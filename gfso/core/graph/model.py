@@ -284,7 +284,7 @@ def on_the_wall(graph: Optional["Graph"], at: datetime) -> datetime:
 def party_kind(graph: "Graph", party: str, registered=None) -> str:
     """WHO makes a party's issuer moves — the one owner of a question four places answered four ways (D-F9):
     `machine` — the system party (`SYSTEM`: the issuer of a goal handed over whole, recorded at its root's creation),
-    or a registered participant;
+    or a registered role the system drives (an `external` one it does not);
     `holder` — the user's standing agent under a mode, whose moves the system never makes;
     `person` — the standing agent with no mode set, or anyone else unregistered: the system holds no role of theirs
     (§10.1: Del names the role's holder) and is passive — their moves come only when they write.
@@ -296,7 +296,10 @@ def party_kind(graph: "Graph", party: str, registered=None) -> str:
         return "machine"
     if str(party) == str(agent_id()):
         return "holder" if _mode(graph) else "person"
-    return "machine" if (registered or {}).get(str(party)) is not None else "person"
+    # …an `external` role is registered only to be addressable: someone outside drives it, so its moves are its own (§10.2)
+    # …the published roster maps an id to its kind, the dispatcher's registry to its config: one reading for both
+    kind = (v.get("kind") if isinstance(v := (registered or {}).get(str(party)), dict) else v)
+    return "machine" if kind not in (None, "external") else "person"
 
 
 def signs_as(issuer, party) -> bool:

@@ -693,8 +693,9 @@ class NodeSteps:
                           + ("; until then no Level-2 review runs, and children the decomposer executes himself "
                              "wait for one" if l2_gate_on(self.engine.graph, t) else ""))
         if flags:
-            directive += (f" | DEADLINE FLAG for the consumer's issuer (§12.10): {flags} — re-ASSIGN the consumer "
-                          f"with a deadline after its producer's, or let it run on its own; nothing is refused")
+            directive += (f" | DEADLINE FLAG (§12.10): {flags} — the issuer of the node due too late re-ASSIGNs it with "
+                          f"a deadline before its consumer's or its parent's, or lets it run on its own; nothing is "
+                          f"refused")
         if advisory:
             directive += f" | advisory (optional): {advisory}"
         # …AND WHO THE SIGNAL WOULD BE SIGNED BY. A directive names the exact next command — "signal

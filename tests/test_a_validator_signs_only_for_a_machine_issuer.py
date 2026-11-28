@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 import gfso.tools as T
+from gfso.core.graph.model import party_kind
 from gfso.core.types import TaskId
 from tests.support import pinned
 from tests.test_a_finding_binds_the_criterion_it_refuted import _seam
@@ -51,4 +52,22 @@ def test_a_validator_signs_for_a_machine_issuer():
     T.signal(e, "kid", "PASS", "val-1")
     e.wait_idle()
     assert e.graph.get_state(KID).name == "DONE"
+    e.stop()
+
+
+def test_a_validator_does_not_sign_for_an_external_issuer():
+    """An `external` role is on the roster only to be addressable; someone outside drives it, so it signs its own."""
+    e = _checked(_seam())
+    e.workforce.publish_roster({"me": "external", "val-1": "llm-validator"})
+    out = T.signal(e, "kid", "PASS", "val-1")
+    e.wait_idle()
+    assert e.graph.get_state(KID).name == "VALIDATING", out
+    e.stop()
+
+
+def test_an_external_issuer_is_a_person_through_the_dispatchers_registry_too():
+    """The dispatcher reads `party_kind` through its registry, whose value is a role's config, not its kind (critic)."""
+    e = _seam()
+    assert party_kind(e.graph, "me", {"me": {"kind": "external"}}) == "person"
+    assert party_kind(e.graph, "me", {"me": {"kind": "llm-executor"}}) == "machine"
     e.stop()

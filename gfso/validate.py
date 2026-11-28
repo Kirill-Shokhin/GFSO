@@ -37,7 +37,7 @@ from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso.issuer import CONTACT_ROUND as _CONTACT, signal_ok as _signal, system_issues
 from gfso.core.types import (BATCH, HOST, LAID, OWNER, AgentId, Criteria, LLMProviderPort, PlaceUnavailable, Probe, Signal, Stage,
                              State, TaskId, Verdict, files_at, system_decides)
-from gfso.engine.verdicts import BEING_OBSERVED, CONTACT_BY, OUTSIDE, READ_NOT_OBSERVED, carried_outside, outside_seen
+from gfso.engine.verdicts import BEING_OBSERVED, CONTACT_BY, OUTSIDE, OUTSIDE_RUN, READ_NOT_OBSERVED, carried_outside, outside_seen
 from gfso.core.protocol.invariants import INTENT, RED_SET, criterion_meant, probes_of, red_set, spoken_verdict, verdict_word
 from gfso.core.protocol.procedure import laid_down_dirs, probe_id
 from gfso.core.protocol.accounting import (NOT_ASKED_AGAIN, SYSTEMS_ACT, canonical_citations, with_engine_observations,
@@ -61,7 +61,6 @@ from gfso.tools import answering
 log = logging.getLogger(__name__)
 
 #: the head of the name of the thread a validation's outside probes run in, after its record (`_observe_outside`)
-OUTSIDE_RUN = "gfso-outside-"
 
 
 def validate_internal_on() -> bool:
@@ -1211,11 +1210,12 @@ def _observe_pins(engine: Engine, parts: list, workdir, built: Optional[list] = 
 
 
 def _on_the_delivery(engine: Engine, parts: list, workdir, probes: list, ex=None, built: Optional[list] = None,
-                     touched: Optional[set] = None, delivered=None) -> dict:
+                     touched: Optional[set] = None, delivered=None, models: bool = False) -> dict:
     """{key: row} — each `(key, criterion, probe)` of `probes` run by the system on a fresh copy of the delivery of
     `parts`, in its own scratch, by `observe.run_checks`, within what is left of the validation's bound: the one door by
     which the system runs a command on a delivery (`_observe_pins`, `_observe_outside`). A probe that could not run is
-    a row with a `note` and no `matched`. Raises `BuildFailed` / `NotTheDelivery` where the copy cannot be built or made."""
+    a row with a `note` and no `matched`. `models`: the probes are a model's own (`run_checks`). Raises `BuildFailed` /
+    `NotTheDelivery` where the copy cannot be built or made."""
     ex, rows = ex or validation_execution(engine), {}
     shell = bool(workdir) and ex.shell()
     why = ("the delivery could not be copied" if shell else "no shell to run it in" if workdir else
@@ -1240,7 +1240,8 @@ def _on_the_delivery(engine: Engine, parts: list, workdir, probes: list, ex=None
                         # left in a place with no recorded commit is the pin's to start clean of (`EXACT_TEXT`)
                         why, rows = ("its inputs could not be laid",
                                      dict(run_checks(ex, probes, workdir, judged_at(tree, workdir, ex),
-                                                     _pins_budget(probes, _scope_cap(parts, engine.graph)), touched)))
+                                                     _pins_budget(probes, _scope_cap(parts, engine.graph)), touched,
+                                                     models)))
             except Uncopied as e:
                 why = str(e)
     return {k: rows.get(k) or {"note": f"not run: {why}"} for k, _, _ in probes}
@@ -1262,7 +1263,7 @@ def _observe_outside(engine: Engine, parts: list, workdir, said: dict, ex=None, 
     probes = [((tid, n), Criteria(OUTSIDE), Probe(o["what"], o["probe"]["command"], o["probe"]["expect"]))
               for tid, obs in beside.items() for n, o in enumerate(obs) if o.get("probe")]
     try:
-        rows = _on_the_delivery(engine, parts, workdir, probes, ex, delivered=delivered) if probes else {}
+        rows = _on_the_delivery(engine, parts, workdir, probes, ex, delivered=delivered, models=True) if probes else {}
     except Exception as e:         # noqa: BLE001 — no verdict rests on it: whatever stopped it is said on its rows
         rows = {k: {"note": f"not run: {e}"} for k, _, _ in probes}
     for tid, obs in beside.items():

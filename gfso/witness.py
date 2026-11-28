@@ -121,8 +121,10 @@ def install(top: Path, project: str, remove: bool = False) -> str:
 
 
 def hook_command(module: str, *args: str) -> str:
-    """The command a hook of gfso runs: this machine's interpreter on `module`, with `args`."""
-    return " ".join((f'"{Path(sys.executable).as_posix()}" -m {module}', *args))
+    """The command a hook of gfso runs: this machine's interpreter on `module`, with `args` — isolated (`-I`): Claude
+    Code runs a hook in the console's current directory, and a console in a worktree of this repository imported that
+    copy of gfso, whose data holds no console records, and its Stop hook signed as no one (2026-11-29)."""
+    return " ".join((f'"{Path(sys.executable).as_posix()}" -I -m {module}', *args))
 
 
 def write_hooks(top: Path, ours, groups: dict) -> Path:

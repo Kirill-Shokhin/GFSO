@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from datetime import datetime
 from typing import Optional
 
 from gfso.config import (FOR_THE_PERSON, PERSON, PERSONS_NAMES, SYSTEMS_OWN, agent_id as _config_agent_id, flag,
                          reserved_refusal)
 from gfso.config import validate_internal as _validate_internal
-from gfso.engine.verdicts import criterion_version, observations, refuted_versions
+from gfso.engine.verdicts import BEING_OBSERVED, OBSERVED, OUTSIDE_RUN, criterion_version, observations, refuted_versions, unanswered_outside
 from gfso.engine.findings import regression, ruling_defect, standing_rulings
 
 
@@ -68,11 +69,12 @@ _EXEC_GATING_CHECKS = ("CHECK-1:", "CHECK-1b", "CHECK-2",
 
 def hole_kind(check_name: str) -> str:
     """What an unmet check does: `gate` — refuses the admission of a split that carries it (§11.5), and after admission
-    is the decomposer's to repair, holding no issued work (§12.10); `flag` — CHECK-3 past the
-    admission that set the deadlines, for the consumer's issuer to re-ASSIGN or let run (§12.10); `advisory` — a check
+    is the decomposer's to repair, holding no issued work (§12.10); `flag` — a deadline crossing past the admission that
+    set the deadlines, along Dep (CHECK-3) or along D (item (6)), for the issuer whose deadline it names to re-ASSIGN or
+    let run (§11.5, §12.10); `advisory` — a check
     the canon puts on no level (the anti-mock CHECK-1c). One owner: the frontier's step and `list_holes` read it."""
     return ("gate" if check_name.startswith(_EXEC_GATING_CHECKS) else
-            "flag" if check_name.startswith("CHECK-3") else "advisory")
+            "flag" if check_name.startswith(("CHECK-3", "§4.5(6)")) else "advisory")
 
 
 def l2_gate_on(graph: "Graph | None" = None, node=None) -> bool:
@@ -1493,6 +1495,55 @@ def _pass_rules(signal_data: SignalData, graph: Graph, audit) -> None:
                        f", or record what YOU observed — `record_verdict({signal_data.task_id}, "
                        f"\"PASS\", observed={{<criterion>: <what you ran and what it printed>}})` "
                        f"— and then signal PASS."))
+        # …AND WHAT THE CHECK SAW BESIDE THE CRITERIA, OBSERVED, IS ANSWERED BEFORE IT IS SIGNED OVER: the critic's
+        # find stops the hand-off, and a validator's stood beside a DONE (VALIDATOR_AS_CRITIC.md, N3)
+        if (_held := outside_holding(graph, audit, task)) and not (signal_data.justification or "").strip():
+            raise ValidationError(_held_by_outside(signal_data.task_id, _held))
+
+
+def outside_holding(graph: Graph, audit, task) -> list:
+    """[(what, row)] holding a seam's PASS until its issuer answers them (N3, slice 1): what the check of the CURRENT
+    delivery — its validator or a contact reader — saw outside the written criteria (§8.3 FM-1.f), the system's own
+    run of its probe observed (`verdicts.OBSERVED`) or is still observing (`BEING_OBSERVED`, while that run's thread lives:
+    signed then, the find would land after the signature it was for; its run gone, the label reads «read, not
+    observed», which holds nothing), not yet answered. No requirement nobody wrote fails V (§2.3, §7.1);
+    the signature is the issuer's (§10.2), and the find is his to answer before he signs. Only at a public node
+    (§10.3: an internal one self-verifies) whose issuer is no machine: a machine issuer has no answering move yet, and
+    holding it would leave the wait with no owner's move (Inv-8) — its lift is the hand-over, a later slice (N8)."""
+    if task is None or not graph.is_public(task) or party_kind(
+            graph, str(graph.issuer_of(task.id)), graph.roster or {}) == "machine":
+        return []
+    rec = graph.exec_verdict_record(task.id)
+    if not record_stands(graph, audit, task, rec):
+        return []
+    return [(k, o) for k, o in unanswered_outside(graph._storage, task.id, rec)
+            if str(o.get("observed") or "").startswith((f"{OBSERVED}:",) + ((BEING_OBSERVED,) if _observing() else ()))]
+
+
+def holding_rows(graph: Graph, audit, task) -> list[dict]:
+    """`outside_holding` as a door hands it out: {what, evidence, observed, run_in_course} each — a page lists them and
+    asks the issuer's answer, or says «wait» while the system's run is in course."""
+    return [{"what": k, "evidence": o.get("evidence"), "observed": o.get("observed"),
+             "run_in_course": str(o.get("observed") or "").startswith(BEING_OBSERVED)}
+            for k, o in outside_holding(graph, audit, task)]
+
+
+def _observing() -> bool:
+    """Is a validation's run of outside probes under way in this process (`OUTSIDE_RUN`)?"""
+    return any(t.name.startswith(OUTSIDE_RUN) for t in threading.enumerate())
+
+
+def _held_by_outside(task_id, held: list) -> str:
+    """The refusal of a PASS `outside_holding` holds: each row, and the issuer's three moves that lift it (§12.16)."""
+    rows = "; ".join(f"«{k}» — {o['observed']}" for k, o in held)
+    return (f"cannot PASS {task_id} yet: the check of this delivery saw {len(held)} thing(s) outside the written "
+            f"criteria, and the system's own run of each probe observed it: {rows}. None fails a criterion (V is the "
+            f"AND of the written ones, §2.3), but the signature is the issuer's (§10.2) and each is his to answer "
+            f"before he signs: sign over them — PASS again with `justification` saying, for each, why it does not "
+            f"stop the acceptance (kept on the log with the PASS); FAIL naming the criterion a find refutes (Inv-3), "
+            f"the executor delivering again; or revise the node, adding the criterion the find shows missing "
+            f"(re-ASSIGN, §12.10).")
+
 
 def _accept_rules(signal_data: SignalData, graph: Graph) -> None:
     """ACCEPT / REJECT_CHALLENGE: the plan gate that admits work (§11.5).
@@ -1548,7 +1599,10 @@ def _accept_rules(signal_data: SignalData, graph: Graph) -> None:
             # the decomposer's moves, so the refusal binds a child his own executor takes (an internal node). A child
             # under another executor is not refused for its issuer's missing review — the system holds its own spawn
             # there (`Engine.execution_blocked_by`, read by the dispatcher), and a person taking it explores (§9.9).
-            if (l2_gate_on(graph, parent) and str(signal_data.source) == str(parent.assignee)
+            # …read off the CHILD's executor, not the sender: the issuer's REJECT_CHALLENGE on another executor's child
+            # was refused for a review that party cannot run, a false challenge then a free veto (§11.4, §12.4)
+            if (l2_gate_on(graph, parent)
+                    and str(graph.get_task(signal_data.task_id).assignee) == str(parent.assignee)
                     and not (checked_by_contact(graph, graph.get_task(signal_data.task_id))
                              and not _l0_holes(graph, parent))):   # L2 only: the Syntactic level always runs (§9.9)
                 gaps = _l2_undischarged(graph, parent)
@@ -2227,7 +2281,7 @@ def signer_refusal(graph: Graph, task_id, signal: Signal, source) -> Optional[st
         issuer = graph.issuer_of(task_id)
         instrument = signal in (Signal.PASS, Signal.FAIL) and str(source) in graph.authorized_validators
         if issuer and not signs_as(issuer, source) and not (
-                instrument and party_kind(graph, str(issuer), graph.roster) in ("machine", "legacy")):
+                instrument and party_kind(graph, str(issuer), graph.roster) == "machine"):
             return (f"{source} is not issuer for {task_id} (issuer={issuer})"
                     + (f": a validator's check is recorded, and the verdict is {issuer}'s to sign (§10.2)"
                        if instrument else ""))

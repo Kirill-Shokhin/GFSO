@@ -574,6 +574,8 @@ class Refusal:
     why: str
     route: Optional[str] = None
     opens_with: Optional[str] = None
+    #: what holds a PASS outside the criteria, as data for a door that must not parse `why` (`holding_rows`)
+    outside: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -602,6 +604,8 @@ class SignalOutcome:
             out["refused_by"] = self.refusal.kind
             if self.refusal.opens_with:
                 out["opens_with"] = self.refusal.opens_with
+            if self.refusal.outside:
+                out.update(needs="justification", outside=list(self.refusal.outside))
         return out
 
 

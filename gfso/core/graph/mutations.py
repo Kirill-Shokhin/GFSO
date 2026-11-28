@@ -18,6 +18,8 @@ def _type_revision(task: Task, effect: MutateGraph, criteria_changed: bool, del_
     Untyped revisions keep each metric's documented bias (q_T under-, q_Del over-approximation);
     a typed reason narrows to the canon member: SPEC_DEFECT → q_T, CAPABILITY_MISMATCH → q_Del."""
     r = effect.revision_reason
+    if criteria_changed:      # …a reopened PASS is refuted only by a fail «under the criteria it passed»; new ones end it
+        task.reopened_from_pass = False
     if criteria_changed and r == RevisionReason.SPEC_DEFECT:
         task.spec_defect_criteria_change = True
     if del_changed and r is not None:

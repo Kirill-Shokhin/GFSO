@@ -457,8 +457,12 @@ def _transition(
     # is the issuer being asked to decide, and one of his three answers — "the forecast was short,
     # take more attempts" — changes only `max_iterations`. Demanding a spec there would force the
     # issuer to restate a contract he is not disputing in order to say the one thing he means.
+    # …and on a live node a re-ASSIGN changing any OTHER packet field alone — the deadline, Del, the rework bound — is a
+    # revision as well (Inv-1 names them all): only one changing nothing is refused
     if (signal == Signal.ASSIGN and state in REASSIGNABLE_STATES
-            and (signal_data.spec is not None or state == State.ESCALATED)):
+            and (signal_data.spec is not None or state == State.ESCALATED
+                 or any(v is not None for v in (signal_data.assignee, signal_data.deadline,
+                                                signal_data.max_iterations)))):
         return (State.OFFERED, [
             MutateGraph(task_id, MutationType.APPLY_SPEC, spec=signal_data.spec,
                         assignee=signal_data.assignee,   # carries a new executor for reassign (Del change); None = keep

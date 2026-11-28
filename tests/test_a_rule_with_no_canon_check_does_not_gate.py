@@ -338,7 +338,7 @@ def test_a_crossing_met_after_the_admission_is_a_flag_and_refuses_nothing():
     e.wait_idle()
     assert _verdicts(e)["CHECK-3:deadlines"] == "unmet", "the crossing went unsaid"
     step = next(s for s in T.next_steps(e, actor="me")["steps"] if s["task_id"] == "root")
-    assert "DEADLINE FLAG for the consumer's issuer" in step["directive"], "the flag reaches nobody (critic r7, B2)"
+    assert "DEADLINE FLAG (§12.10)" in step["directive"], "the flag reaches nobody (critic r7, B2)"
     assert {h["check"].split(":")[0]: h["kind"] for h in T.list_holes(e)["holes"]}["CHECK-3"] == "flag",         "list_holes told the flag's reader to fix it before execution (critic r7, C2)"
     assert T.signal(e, "root.x", "ACCEPT", "me").get("accepted") is True
     e.stop()

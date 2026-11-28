@@ -887,7 +887,7 @@ def validator_packet(engine: Engine, task, deliverable: str, workdir: Optional[s
              f"decide `not_decidable` with why; a delivery that does not build or run is a `fail`. "
              f"This is attempt {int(_gap.get('refusals', 1)) + 1}.\n"
              + ("What it saw OUTSIDE the criteria stays on the record for the issuer — say again only what you would "
-                "correct; the two questions stand as before:\n"
+                "correct; what you are asked stands as the prompt asks it:\n"
                 + "".join(f"- {o.get('what')}\n" for o in _gap["outside"] if isinstance(o, dict))
                 if _gap.get("outside") else "")
              if _gap else "")

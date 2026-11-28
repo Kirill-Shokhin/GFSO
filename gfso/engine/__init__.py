@@ -66,7 +66,7 @@ from .admission import (admit as _admit, admit_register as _admit_register, refu
 from .validation import (AdmissionRefused, _l0_holes, _l2_undischarged, l2_gate_on,
                          no_live_deadline, dep_cycle_closed, issuing_condition, rule_refusal, signer_refusal,
                          whole_waits_for_its_parts, parts_outside_the_delivery as _parts_outside_the_delivery,
-                         mode_kind, party_kind, is_auto_root, displaces_a_refutation, observation_blocker,
+                         mode_kind, party_kind, is_auto_root, displaces_a_refutation, observation_blocker, holding_rows,
                          checked_by_contact as _checked_by_contact,
                          observed_here as _observed_here, held_in_chat as _held_in_chat,
                          owed_observer as _owed_observer, VALIDATOR_CHOSEN, named_checker as _named_checker,
@@ -802,7 +802,11 @@ class Engine:
     def outside_of_this_delivery(self, task_id) -> list:
         """[{what, evidence, observed}] the verdict on the node's current delivery saw outside the criteria, unanswered
         (`verdicts.outside_of_this_delivery`); [] with no verdict on it yet."""
-        return outside_of_this_delivery(self._storage, TaskId(str(task_id)), self.current_exec_verdict(TaskId(str(task_id))))
+        tid = TaskId(str(task_id))
+        held = {r["what"] for r in holding_rows(self._graph, self._audit, self._graph.get_task(tid))}
+        # …each saying whether it holds the PASS now (`holding_rows`): a page shows the wait before any PASS is tried
+        return [{**o, "holds": o.get("what") in held}
+                for o in outside_of_this_delivery(self._storage, tid, self.current_exec_verdict(tid))]
 
     def issued_by_the_person(self, task_id) -> bool:
         """Is `task_id`'s issuer the person — a root under `solo` or `semi`, the goal's issuer outside the graph (§10.1)?
@@ -3059,11 +3063,10 @@ class Engine:
                                  f"validator's record (`set_mode`)")
             if (why := _owed_observer(self._graph, t)) is not None:
                 raise ValueError(f"the validator checks every delivery of {task_id}, not its issuer's to choose: {why}")
-        # …and no checker appointed past a binding FAIL its appointed checker recorded on this delivery — the appointee's
-        # (`by_the_appointee`), read by the PASS gate itself: it is that criterion's value (Inv-2), and a new checker
-        # would sign over it; a record beside the appointee's binds neither
-        if (_appointee(self._graph, t) is not None
-                and (bound := observation_blocker(self._graph, t, self._audit) or {}).get("kind") == "observed_fail"):
+        # …and no checker appointed past a FAIL binding this delivery — whoever recorded it, an appointee or the observer
+        # the mode owes where none was appointed: the PASS gate reads it as that criterion's value (Inv-2), and a new
+        # checker would sign over it, the first appointment no less than a change of one
+        if (bound := observation_blocker(self._graph, t, self._audit) or {}).get("kind") == "observed_fail":
             raise ValueError(f"who checks {task_id} does not change over a FAIL standing on its delivery: "
                              f"{bound['why']}. Its lift: {bound['opens_with']} (§12.16 (ii))")
         self._record_checker(task_id, checker, author, said)
@@ -3355,8 +3358,10 @@ class Engine:
         else:
             kind = "guard" if (st is not None and signal in _admits) else "state"
             _why = _fsm_said or _why
+        held = (tuple(holding_rows(self._graph, self._audit, self._graph.get_task(task_id)))
+                if kind == "rule" and signal == Signal.PASS else ())
         return SignalOutcome(task_id=task_id, signal=signal, accepted=False, from_state=st,
-                             refusal=Refusal(kind=kind, why=_why))
+                             refusal=Refusal(kind=kind, why=_why, outside=held))
 
     def refusal_for(self, task_id: TaskId, signal: Signal, signer: Optional[AgentId] = None,
                     spec: Optional[Spec] = None) -> Optional[Refusal]:

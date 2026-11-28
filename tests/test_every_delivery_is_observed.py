@@ -101,6 +101,19 @@ def test_an_observed_fail_is_not_overruled_by_a_later_instrument_pass():
     e.stop()
 
 
+def test_a_first_appointment_does_not_sign_over_a_fail_the_mode_s_observer_recorded():
+    """Where no checker was appointed the mode's observer's FAIL binds just as an appointee's: naming a checker after it
+    would seat his PASS over that criterion's value (Inv-2) and close the node DONE over a refuted delivery."""
+    e = _solo_delivered_kid(required=False)
+    e.workforce.publish_roster({"val-1": "llm-validator"})
+    _fail(e, "kid")
+    with pytest.raises(ValueError, match="does not change over a FAIL"):
+        e.set_checker(TaskId("kid"), "carol", AgentId("user"), "carol checks it")
+    assert not T.signal(e, "kid", "PASS", "user").get("accepted")
+    assert e.graph.get_state(TaskId("kid")).name == "VALIDATING"
+    e.stop()
+
+
 def test_the_executors_own_fail_binds_nothing():
     e = _solo_delivered_kid()
     e.record_reviewer_verdict(TaskId("kid"), "FAIL", ["k"], reviewer="user", observed={"k": "printed NO"})

@@ -1489,18 +1489,18 @@ def test_a_parent_in_validating_whose_children_wait_on_its_plan_still_has_a_step
 def test_the_plan_gate_holds_every_door_into_execution(monkeypatch):
     """A child got into EXECUTING by disputing its contract and being told no.
 
-    The gate asked its question on ACCEPT alone, and CHALLENGE → REJECT_CHALLENGE lands the node in
-    EXECUTING too (§12.4). Walking the protocol as a person would on 2026-08-21: the ACCEPT was
-    refused for want of a current Level-2 verdict, and the node was already executing."""
+    Walking the protocol on 2026-08-21: CHALLENGE before consent, then REJECT_CHALLENGE, landed the node in EXECUTING.
+    §12.4 returns a challenge rejected before consent to the OFFER — consent is the executor's ACCEPT alone (Inv-1) —,
+    so the way into work stays the ACCEPT. The issuer's answer itself is not refused for a review only the decomposer
+    runs (§12.16 (ii); audit K1, 2026-11-28): refused, a false challenge on another executor's child was a free veto."""
     monkeypatch.setenv("GFSO_L2_GATE", "1")
     e = _engine()
     _root(e)
     T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "the work", "criteria": [criterion("k", "K")]}, "assignee": "worker", "covers": ["c1"]}], accepted_risks=REGISTER)
     T.signal(e, "kid", "CHALLENGE", "worker", justification="the criterion names a missing file")
-    refused = T.signal(e, "kid", "REJECT_CHALLENGE", "user",
-                       justification="the file is created by the build")
-    assert refused["accepted"] is False and "Level-2" in refused["error"]
-    assert e.graph.get_state(TaskId("kid")).name == "CHALLENGED"        # …not executing
+    answered = T.signal(e, "kid", "REJECT_CHALLENGE", "user", justification="the file is created by the build")
+    assert answered["accepted"] is True, answered
+    assert e.graph.get_state(TaskId("kid")).name == "OFFERED"        # …back to the offer, not executing
     e.stop()
 
 

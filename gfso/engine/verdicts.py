@@ -152,10 +152,14 @@ OUTSIDE_NOTE = ("observations outside the written criteria, newest first and non
 
 #: the criterion name an observation's probe runs under (`validate._observe_outside`): it belongs to none
 OUTSIDE = "outside the criteria"
+#: what an observation the system's run of its probe saw on the delivery reads as, first (`outside_seen`)
+OBSERVED = "observed"
 #: …and what an observation the system did not see on the delivery is to its reader
 READ_NOT_OBSERVED = "read, not observed"
 #: …and of one whose probe the system is still running, after the verdict was recorded: not yet either way (critic
 #: over 6b8475ea — shown «read, not observed» meanwhile, a person signed over a find about to be observed)
+#: the thread a validation's outside probes run in, named by its top (`validate._validation_pass`)
+OUTSIDE_RUN = "gfso-outside-"
 BEING_OBSERVED = ("being observed by the system on the delivery — read the verdict again for what it saw; still so "
                   "minutes later, the run ended unfinished (a server stopped): read, not observed")
 
@@ -170,7 +174,8 @@ def outside_seen(probe, row) -> str:
     if not (probe and row and "matched" in row):
         return READ_NOT_OBSERVED + (f": `{probe['command']}` {row['note']}" if probe and row and row.get("note") else "")
     said = f"`{probe['command']}` printed «{' | '.join(str(row.get('out') or '').splitlines())}»"
-    return f"observed: {said}" if row["matched"] else f"{READ_NOT_OBSERVED}: {said}, not its expect «{probe['expect']}»"
+    return (f"{OBSERVED}: {said}" if row["matched"]
+            else f"{READ_NOT_OBSERVED}: {said}, not its expect «{probe['expect']}»")
 
 
 def see_outside(storage, task_id: TaskId, seen: dict) -> None:
@@ -239,12 +244,18 @@ def outside_of_this_delivery(storage, task_id: TaskId, rec) -> list:
     answered them — what the person weighs before signing that delivery. The node's whole unanswered ledger
     (`outside_observations`) told them, on a second delivery, what the first one's validator saw before the second had
     run (fresh client s23g3)."""
-    answered = {str(a.get("what")) for a in ledger_read(storage, task_id, OUTSIDE_ANSWERED, []) if isinstance(a, dict)}
     # …a contact claim on a criterion said as one, with how the check answered it: no criterion failed on it unless the
     # check observed it refuting, and then the FAIL is the verdict's own (`validate._refuted_at_contact`)
     return [{"what": f"contradicts `{o['bears_on']}`: {k}" if o.get("bears_on") else k,
              "evidence": str(o.get("evidence") or ""), "observed": str(o.get("observed") or READ_NOT_OBSERVED)}
-            for o in ((rec or {}).get("outside") or ()) if isinstance(o, dict)
+            for k, o in unanswered_outside(storage, task_id, rec)]
+
+
+def unanswered_outside(storage, task_id: TaskId, rec) -> list:
+    """[(what, row)] of the record `rec`'s observations outside the criteria its node's issuer has not answered
+    (`answer_outside`), `what` as an answer names it."""
+    answered = {str(a.get("what")) for a in ledger_read(storage, task_id, OUTSIDE_ANSWERED, []) if isinstance(a, dict)}
+    return [(k, o) for o in ((rec or {}).get("outside") or ()) if isinstance(o, dict)
             if (k := " ".join(str(o.get("what") or "").split())) and k not in answered]
 
 

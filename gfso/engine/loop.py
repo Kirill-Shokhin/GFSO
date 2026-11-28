@@ -28,9 +28,9 @@ from gfso.core.handlers import run_all_checks, recommend
 
 from .findings import regression, ruled
 from .audit import AuditLog, AuditEntry, VERSION_INSTALLING, consented_on_current_version
-from .verdicts import store_verdict
+from .verdicts import answer_outside, store_verdict
 from .events import EventBus
-from .validation import classify_executor, of_record, pause_record, validate_signal, ValidationError
+from .validation import classify_executor, of_record, outside_holding, pause_record, validate_signal, ValidationError
 
 log = logging.getLogger(__name__)
 
@@ -159,6 +159,16 @@ def _keep_the_moves_facts(signal_data: SignalData, graph: Graph, task_id: TaskId
             # log entry is ever the thing that fails, this line is the only trace left.
             log.warning(f"{task_id}: DELIVER result not persisted ({e}) — validation falls back to "
                         f"the audit log, which is the only copy left of what was delivered")
+
+
+def _keep_the_signers_answer(signal_data: SignalData, graph: Graph, audit) -> None:
+    """The rows an admitted PASS signed over (`outside_holding`: the PASS moves neither the delivery nor its record),
+    answered by its `justification` — that also on the log with it (Thm 11) —, retired from every later read of them
+    (`answer_outside`)."""
+    if signal_data.signal == Signal.PASS and (
+            held := outside_holding(graph, audit, graph.get_task(signal_data.task_id))):
+        answer_outside(graph._storage, signal_data.task_id, [k for k, _ in held], str(signal_data.source), "sign",
+                       str(signal_data.justification))
 
 
 def _keep_the_self_check(signal_data, graph, task_id, audit) -> None:
@@ -380,6 +390,7 @@ def process_signal(
     _log_the_transition(graph, task_id, signal_data, state, new_state)
     _keep_the_moves_facts(signal_data, graph, task_id)
     _keep_the_self_check(signal_data, graph, task_id, audit)
+    _keep_the_signers_answer(signal_data, graph, audit)
     events.emit_transition(task_id, state, new_state, signal_data.signal)
 
 

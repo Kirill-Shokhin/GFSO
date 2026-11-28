@@ -414,7 +414,8 @@ Without an execution, and with host execution allowed on your page, sessions run
 of it: a validation's copy is still the recorded commit where a scratch for it can be made, but nothing
 is read-only to it, no container ends with its run, and a validation with no scratch runs in the
 place itself. One default is set there: every command an agent runs on your machine — an executor's, a validator's,
-the validator's reader's — starts with `PIP_REQUIRE_VIRTUALENV=1`, so a plain `pip install` goes only into a virtual
+the validator's reader's, and a probe one of them wrote that the system runs for it outside the criteria — starts
+with `PIP_REQUIRE_VIRTUALENV=1`, so a plain `pip install` goes only into a virtual
 environment the run makes in its copy, never into the interpreter it was started with: a validator's reader, told to
 build what it ran, had installed its copy into your environment and taken gfso out of it. It is a default, not a
 bound: a command that sets the variable off, or runs `pip --isolated`, installs anyway, and so do other installers

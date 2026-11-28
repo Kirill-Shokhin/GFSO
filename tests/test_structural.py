@@ -1,5 +1,6 @@
 ﻿"""Tests for handlers/structural.py — CHECK-1 through CHECK-6."""
 from datetime import datetime, timedelta
+from gfso.engine.validation import hole_kind
 from gfso.core.types import (Register,
     Task, TaskId, AgentId, Spec, Criteria, CriterionMapping,
     AcceptedRiskItem, Predictability,
@@ -466,3 +467,10 @@ def test_the_agent_door_can_declare_a_scope_boundary():
     assert out["scope"] == ["payment gateway — a separate goal"]
     assert e.graph.get_task(T.TaskId("goal")).spec.scope == ("payment gateway — a separate goal",)
     e.stop()
+
+
+def test_a_child_due_after_its_parent_is_a_flag_for_its_issuer_not_advice():
+    """§11.5, §12.10: item (6)'s crossing past the admission that set it is FLAGGED to the issuer who can revise, as
+    CHECK-3's along Dep is — never shown as optional advice (audit K10, 2026-11-28)."""
+    assert hole_kind("§4.5(6):vertical_deadlines") == hole_kind("CHECK-3:deadlines") == "flag"
+    assert hole_kind("CHECK-1c:anti_mock") == "advisory"

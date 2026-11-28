@@ -21,6 +21,7 @@ from gfso.adapters import snapshots
 from gfso.adapters.execution import LocalExecution, on_host
 from gfso.adapters.llm import headless, toolloop
 from gfso.config import KEEP_THE_INTERPRETER, subprocess_env, work_env
+from gfso.observe import _run
 
 
 @pytest.mark.skipif(sys.prefix != sys.base_prefix, reason="this interpreter is itself a virtual environment")
@@ -64,3 +65,15 @@ def test_the_systems_own_build_is_not_held(tmp_path):
                 return False
     snapshots._build(tmp_path, "pip install -e .", Ex())
     assert "PIP_REQUIRE_VIRTUALENV" not in seen, "the system's own build was held off the interpreter"
+
+
+@pytest.mark.skipif(sys.prefix != sys.base_prefix, reason="this interpreter is itself a virtual environment")
+def test_a_models_probe_the_system_runs_on_this_host_is_held_as_its_other_commands_are(tmp_path):
+    """A validator's probe outside the criteria is a model's command the system runs for it (`_observe_outside`): it
+    decides no verdict, so held it costs a correct delivery nothing; a pinned check stays the system's own."""
+    ex, py = LocalExecution(), sys.executable.replace("\\", "/")
+    cmd = f'"{py}" -m pip install --dry-run --no-index --no-deps six; echo "pip exit=$?"'
+    held = _run(ex, ex.shell(), cmd, str(tmp_path), 120, str(tmp_path), models=True)
+    own = _run(ex, ex.shell(), cmd, str(tmp_path), 120, str(tmp_path))
+    assert "virtualenv" in (held.get("out") or "") and "pip exit=0" not in (held.get("out") or ""), held
+    assert "virtualenv" not in (own.get("out") or ""), own
