@@ -44,7 +44,7 @@ from gfso.adapters.worktrees import NODES as _NODES
 from gfso.adapters.llm.stats import is_limit, refused_by_limit, the_call_was_cut, what_stopped
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso.inflight import being_rewritten
-from gfso.config import LIMIT_RETRY_S, SYSTEM, WATCH, agent_id as _config_agent_id
+from gfso.config import LIMIT_RETRY_S, SYSTEM, WATCH, agent_id as _config_agent_id, work_env
 from gfso.core.graph.model import on_the_wall, project_max_iterations, project_now
 from gfso.core.graph.mutations import Schedule, producers_of
 from gfso.core.graph.review import UNDECIDED, finding_reasons, is_undecided
@@ -62,6 +62,8 @@ from gfso.engine import findings, loose_finding_key
 from gfso.engine.audit import on_current_version
 from gfso.engine.loop import state_bound_left
 from gfso.engine.verdicts import BEING_OBSERVED, OBSERVED, OUTSIDE_RUN
+from gfso.adapters.execution import on_host
+from gfso.adapters.hostpython import lend_interpreter
 from gfso.engine.frontier import refuted_reading, withheld_over
 from gfso.engine.parking import USERS_WAY
 from gfso.engine.validation import (held_by_outside, is_auto_root, party_kind, users_criteria,
@@ -951,8 +953,12 @@ def _derived(command: str, criterion, probe, execution=None) -> tuple[Optional[s
         except ValueError as e:
             return None, f"could not lay down the probe's inputs ({e})"
         cmd = command.replace(INPUTS_TOKEN, laid.get(probe_id(criterion.name, probe), Path(tmp)).as_posix())
+        # …on this host a planner's command runs apart from the person's interpreter, as a judge's does (`work_env`)
+        here = {"env": work_env(str(Path(tmp) / "run"), host=True)} if on_host(ex) and lend_interpreter(
+            str(Path(tmp) / "run"), ex) else {}
         try:
-            p = ex.session(tmp).run([bash, "-c", IN_THE_WORKS_PATH + cmd], cwd=tmp, timeout=DERIVE_TIMEOUT_S)   # a proposed command: its own container
+            p = ex.session(tmp).run([bash, "-c", IN_THE_WORKS_PATH + cmd], cwd=tmp, timeout=DERIVE_TIMEOUT_S,
+                                    **here)   # a proposed command: its own container
         except (OSError, subprocess.TimeoutExpired) as e:
             return None, f"did not finish ({type(e).__name__})"
         if p.returncode:

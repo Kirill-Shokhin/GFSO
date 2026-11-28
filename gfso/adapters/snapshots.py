@@ -26,8 +26,9 @@ from pathlib import Path
 from typing import NamedTuple, Optional
 
 from gfso.adapters import git as G, worktrees as W
-from gfso.adapters.execution import ended_by_watch, past_disk
-from gfso.config import subprocess_env
+from gfso.adapters.execution import ended_by_watch, on_host, past_disk
+from gfso.adapters.hostpython import lend_interpreter
+from gfso.config import COPY_PYTHON, subprocess_env
 from gfso.core.types import IN_THE_WORKS_PATH, LAID, PlaceUnavailable
 
 log = logging.getLogger(__name__)
@@ -132,6 +133,9 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
         if isinstance(e, (NotTheDelivery, Uncopied)):
             raise
         raise Uncopied(f"no checkout of the delivery {commit[:12]} could be made: {e}") from e
+    if on_host(execution):
+        # …the copy's own interpreter, before anything runs in it: its build's and its reader's installs land there
+        lend_interpreter(str(at), execution)
     try:
         ran = "" if build else "nothing: this copy is not built — its reader builds what it runs"
         for step in (lambda: _build(at, delivered[2], execution),   # …where no client's state is (`client`)
@@ -151,6 +155,8 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
             edits.extend(changed_or_unknown(src.repo, at, execution, commit))
     finally:
         execution.remove_tree(str(at))
+        if execution.files.is_dir(f"{at}{COPY_PYTHON}"):
+            execution.remove_tree(f"{at}{COPY_PYTHON}")
 
 
 def judged_at(copy: str, place, execution) -> str:
@@ -559,7 +565,7 @@ def _build(at: Path, declared: Optional[str], execution) -> str:
     ex = execution.session(str(at))
     try:
         r = ex.run([ex.shell() or "sh", "-c", "exec 2>&1\n" + IN_THE_WORKS_PATH + declared], cwd=str(at), timeout=BUILD_S,
-                   env=subprocess_env())
+                   env=subprocess_env(cwd=str(at)) if on_host(execution) else subprocess_env())
     except subprocess.TimeoutExpired:
         raise BuildFailed(f"the judge built with {which}, and it was still running at {BUILD_S} s: ended, and no check "
                           f"was run", declared) from None

@@ -36,6 +36,7 @@ from pathlib import Path
 import psutil
 
 from gfso.core.types import CONTACT_ROUND, LAID, OWNER
+from gfso.config import COPY_PYTHON
 
 #: what this host lends itself in its temp: `ExecutionPort.scratch` and every `mkdtemp` caller name theirs so
 LENT = "gfso-"
@@ -111,8 +112,9 @@ COPY = "delivery"
 
 def _copies(rnd: Path) -> list:
     """The copies of the delivery in a round: its own and one level below it."""
-    return [d for d in (rnd / COPY, *(x / COPY for x in (rnd.iterdir() if rnd.is_dir() else ()) if x.is_dir()))
-            if d.is_dir() and not d.is_symlink()]
+    tops = (rnd, *(x for x in (rnd.iterdir() if rnd.is_dir() else ()) if x.is_dir()))
+    # …and each copy's own interpreter beside it (`hostpython.lend_interpreter`), what its installs put there with it
+    return [d for x in tops for d in (x / COPY, x / f"{COPY}{COPY_PYTHON}") if d.is_dir() and not d.is_symlink()]
 
 
 def _quietly():

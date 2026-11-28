@@ -26,6 +26,7 @@ from typing import Optional
 
 from dataclasses import replace
 
+from gfso.adapters.hostpython import lend_interpreter
 from gfso.config import host_env, work_env
 from gfso.core.types import HOST, IN_THE_WORKS_PATH, INPUTS_TOKEN, PlaceUnavailable
 from gfso.adapters.execution import ended_by_watch, past_disk
@@ -176,6 +177,9 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
                     # (`NotTheDelivery`); read as "not observed" it handed every exact check to the judge's word (critic B9)
                     cause = f"the built delivery could not be copied for this check: ...{str(e)[-120:]}"
                     return {"rc": 1, "out": cause, "stdout": "", "stderr": cause}
+                if ex.files is HOST:
+                    # …its own interpreter beside it, inside this scratch: a check whose command installs lands there
+                    lend_interpreter(own, ex)
                 try:
                     # …this probe's own inputs alone: every criterion's, laid for each check, cost the square of their number
                     dirs = materialize_inputs([replace(c, check=(p,))], Path(laid), ex.files)

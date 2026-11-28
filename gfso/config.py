@@ -792,6 +792,31 @@ SYSTEM_PREFIX = "GFSO_"
 #: what keeps a model's command run on THIS host from installing into the person's interpreter by default: pip refuses
 #: an install outside a virtual environment, one made in the run's own copy is the way to install
 KEEP_THE_INTERPRETER = {"PIP_REQUIRE_VIRTUALENV": "1"}
+#: where a host copy's own interpreter stands: beside the copy, `<copy>.python` (`adapters.hostpython.lend_interpreter`)
+COPY_PYTHON = ".python"
+#: how far above a command's directory its copy may stand (a judge stands in the copy's own subdirectory of a place)
+_COPY_DEPTH = 8
+
+
+def copy_interpreter(cwd: str | None) -> str | None:
+    """The interpreter of its own lent to the host copy `cwd` stands in — `<copy>.python` beside it or an ancestor — or
+    None. Read here, where every command's environment is composed, so no route that runs one on a copy misses it."""
+    if not cwd:
+        return None
+    p = Path(cwd)
+    for d in (p, *p.parents[:_COPY_DEPTH]):
+        if (v := Path(f"{d}{COPY_PYTHON}")).is_dir() and (v / "pyvenv.cfg").is_file():
+            return str(v)
+    return None
+
+
+def apart_env(venv: str, env: dict) -> dict:
+    """What a command on a host copy starts with to run on the copy's own interpreter (`copy_interpreter`): its bin first
+    on PATH, `VIRTUAL_ENV`, pip refusing any interpreter outside a venv, and no user site — with the base's site seen, pip
+    takes `--user` and writes the person's user site, which his interpreter imports (critic, measured)."""
+    bin_ = str(Path(venv) / ("Scripts" if os.name == "nt" else "bin"))
+    return {"PATH": os.pathsep.join(p for p in (bin_, env.get("PATH")) if p), "VIRTUAL_ENV": venv,
+            "PYTHONNOUSERSITE": "1", **KEEP_THE_INTERPRETER}
 
 
 def work_env(cwd: str | None = None, sep: str = os.pathsep, host: bool = False) -> dict:
@@ -814,7 +839,11 @@ def work_env(cwd: str | None = None, sep: str = os.pathsep, host: bool = False) 
     of it, twice in two runs (2026-11-28, rh1 and rh3). Not the system's own runs — a pinned check or a build whose
     command installs FAILed a correct delivery on it (critics) —, and never a container's, whose interpreter is its
     own."""
-    env = {**env_without_secrets(), **(KEEP_THE_INTERPRETER if host else {})}
+    env = env_without_secrets()
+    # …on a host copy the system lent an interpreter of its own, every command runs on it — the system's own build and
+    # checks too, whose `pip install -e .` now lands there instead of in the person's environment; elsewhere a model's
+    # commands are held, as before
+    env.update(apart_env(venv, env) if (venv := copy_interpreter(cwd)) else KEEP_THE_INTERPRETER if host else {})
     if os.name == "nt":
         n = int(env.get("GIT_CONFIG_COUNT") or 0)
         env.update({"GIT_CONFIG_COUNT": str(n + 1), f"GIT_CONFIG_KEY_{n}": "core.longpaths", f"GIT_CONFIG_VALUE_{n}": "true"})

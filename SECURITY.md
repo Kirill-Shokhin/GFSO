@@ -413,16 +413,20 @@ volume by the commit it delivered (`refs/gfso/<project>/delivered/<node>`); what
 Without an execution, and with host execution allowed on your page, sessions run as you, on your machine, with nothing between them and the rest
 of it: a validation's copy is still the recorded commit where a scratch for it can be made, but nothing
 is read-only to it, no container ends with its run, and a validation with no scratch runs in the
-place itself. One default is set there: every command an agent runs on your machine — an executor's, a validator's,
-the validator's reader's, and a probe one of them wrote that the system runs for it outside the criteria — starts
-with `PIP_REQUIRE_VIRTUALENV=1`, so a plain `pip install` goes only into a virtual
-environment the run makes in its copy, never into the interpreter it was started with: a validator's reader, told to
-build what it ran, had installed its copy into your environment and taken gfso out of it. It is a default, not a
-bound: a command that sets the variable off, or runs `pip --isolated`, installs anyway, and so do other installers
-(conda, `uv pip --system`, a `setup.py`), a command that removes files where the packages live, and pip run by an
-interpreter that is itself a virtual environment's. The system's own runs are not under it: a build DELIVER declared,
-and a pinned check whose command installs (`pip install -e .`), install into your interpreter — an editable install
-of a copy the system then removes, left pointing at nothing, and over an installed package of the same name. On your
+place itself. Every copy of your work the system lends a command on your machine — a validation's checkout, a pinned check's copy, a
+derivation's scratch — gets an interpreter of its own beside it: a virtual environment made from the `python` its
+commands would find, seeing your installed packages and installing nothing into them. Every command run there — an
+agent's, a probe's, and the system's own build and checks — starts with that environment first on `PATH`
+(`python`, `pip`, `pip3` are its own), `PIP_REQUIRE_VIRTUALENV=1` and no user site, so `pip install -e .` lands in the
+copy's environment and is removed with the copy. It is a default, not a bound: a command that runs your interpreter by
+its full path with the variable set off, or `pip --isolated` by that path, installs into it anyway, and so do other
+installers (conda, `uv pip --system`) and a command that removes or writes files where your packages or your user-level
+configuration live; where your server's interpreter is itself a virtual environment (a pipx install), pip run by its
+path is not refused at all. Where no environment can be made for a copy (a Python without `venv`), an agent's commands
+there still start with `PIP_REQUIRE_VIRTUALENV=1`, and the system's own build and pinned checks install into your
+interpreter. A pinned
+check on your machine runs in a copy of the built delivery and, as in a container, does not see the build's editable
+install: its command installs what it imports, or reads it from the copy. On your
 machine only a container execution keeps your environment as it was.
 
 How far a project's container reaches outside is a switch you set in its execution's declaration

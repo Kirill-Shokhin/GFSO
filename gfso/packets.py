@@ -795,8 +795,9 @@ CONTACT_ROW = "contact:"
 #: where the contact reading stands: its copy is not built (`snapshot(build=False)`), so no build of the system's stands
 #: on the record's path before the check's — it builds what it runs itself, within its own bound
 _UNBUILT = ("That directory is a checkout of exactly the tree DELIVER recorded, NOT built: build and run what you need "
-            "yourself, there or in your scratch. What needs installing goes into a virtual environment you make in your "
-            "scratch, never into the interpreter you were started with.\n")
+            "yourself, there or in your scratch. Its `python` and `pip` are the copy's own: `pip install -e .` there "
+            "installs into an environment removed with the copy, never into the person's — call them by those names, "
+            "never an interpreter by its full path.\n")
 
 
 def contact_packet(engine: Engine, tasks: list, workdir: Optional[str], scratch: Optional[str],
