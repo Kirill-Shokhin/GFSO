@@ -20,6 +20,8 @@ import subprocess
 import tarfile
 import threading
 import time
+import sysconfig
+import pytest
 from pathlib import Path
 from typing import Optional
 
@@ -357,3 +359,15 @@ def workdir(base, *parts) -> str:
 
 class FakeSpec(SimpleNamespace):
     """A spec stand-in for tests that build nodes by hand."""
+
+
+def _installed_here() -> bool:
+    """Is this checkout's `gfso` console script installed into the interpreter running the suite? A test of the
+    installation runs only where it is: in a host copy's own interpreter or a container none is, and the test
+    would judge that environment, not the code (aps-1, 2026-11-29)."""
+    return any((Path(sysconfig.get_path("scripts")) / n).exists() for n in ("gfso", "gfso.exe"))
+
+
+#: a test of this installation itself (`_installed_here`)
+of_this_installation = pytest.mark.skipif(
+    not _installed_here(), reason="this checkout's console script is not installed into the running interpreter")

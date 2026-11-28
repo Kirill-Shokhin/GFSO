@@ -15,6 +15,7 @@ Both directions are asserted: everything the product reads at runtime is inside,
 documents and research directories are outside. A distribution that quietly ships a 115 KB status
 file or an experiment's transcripts is the same defect wearing the other sign.
 """
+from tests.support import of_this_installation
 import pathlib
 import subprocess
 import sys
@@ -182,6 +183,7 @@ def test_the_installed_wheel_runs_from_a_directory_that_is_not_the_repository(bu
     assert "accepted? False" in demo.stdout and "final: DONE" in demo.stdout
 
 
+@of_this_installation
 def test_the_console_script_is_the_interpreter_it_was_installed_into():
     """`claude mcp add --scope user gfso -- gfso connect` names a console script for this reason: a client
     started outside the virtualenv resolves its own `python`, which is usually not this one."""

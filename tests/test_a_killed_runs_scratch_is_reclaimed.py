@@ -55,7 +55,8 @@ def _gone_pid() -> int:
 
 def test_a_lender_killed_inside_its_scratch_leaves_it_to_the_next_reclaim(tmp_path):
     said = tmp_path / "said.txt"
-    lender = subprocess.Popen([sys.executable, "-c", LEND, str(said), str(Path(__file__).parents[1]), str(tmp_path)])
+    # …the interpreter itself: a venv's python.exe on Windows is a launcher, and killing it leaves the lender running
+    lender = subprocess.Popen([getattr(sys, "_base_executable", sys.executable), "-c", LEND, str(said), str(Path(__file__).parents[1]), str(tmp_path)])
     try:
         for _ in range(300):
             if said.exists() and said.read_text():

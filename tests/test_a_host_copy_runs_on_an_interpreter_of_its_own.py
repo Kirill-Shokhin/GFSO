@@ -19,6 +19,7 @@ import pytest
 from gfso.adapters.execution import LocalExecution
 from gfso.adapters.hostpython import PIP_NAMES, lend_interpreter
 from gfso.adapters.leftovers import _copies
+from gfso import config
 from gfso.config import COPY_PYTHON, copy_interpreter, work_env
 
 PKG = "gfsotinyapart"
@@ -80,7 +81,9 @@ def test_a_copys_interpreter_is_reclaimed_with_the_copy(tmp_path):
     assert Path(f"{at}{COPY_PYTHON}") in _copies(at.parent)
 
 
-def test_with_no_interpreter_lent_a_models_commands_stay_held(tmp_path):
+def test_with_no_interpreter_lent_a_models_commands_stay_held(tmp_path, monkeypatch):
+    # …none lent here, whatever copy this suite itself runs in (a judge's pinned run of it lies under one)
+    monkeypatch.setattr(config, "copy_interpreter", lambda cwd: None)
     env = work_env(str(tmp_path), host=True)
     assert env.get("PIP_REQUIRE_VIRTUALENV") == "1" and "VIRTUAL_ENV" not in env
     assert "PIP_REQUIRE_VIRTUALENV" not in work_env(str(tmp_path))

@@ -17,11 +17,19 @@ import sys
 
 import pytest
 
+from gfso import config
 from gfso.adapters import snapshots
 from gfso.adapters.execution import LocalExecution, on_host
 from gfso.adapters.llm import headless, toolloop
 from gfso.config import KEEP_THE_INTERPRETER, subprocess_env, work_env
 from gfso.observe import _run
+
+
+@pytest.fixture(autouse=True)
+def _no_copy_lent_here(monkeypatch):
+    """These are the cases with no interpreter of its own lent (`config.copy_interpreter`): run as a judge's pinned check
+    of this repository, a test's temp lies under that judge's copy, and the copy's own venv was found from it (aps-2)."""
+    monkeypatch.setattr(config, "copy_interpreter", lambda cwd: None)
 
 
 @pytest.mark.skipif(sys.prefix != sys.base_prefix, reason="this interpreter is itself a virtual environment")

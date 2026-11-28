@@ -5,6 +5,7 @@ correct, and this exists to be BELIEVED. A doctor that prints a path the live se
 or a setup that writes a Claude Desktop entry naming an executable that does not exist, is worse
 than no diagnostic at all — it ends the search that would have found the real problem.
 """
+from tests.support import of_this_installation
 import inspect
 import json
 import pathlib
@@ -26,6 +27,7 @@ from gfso.mcp import connect
 from tests import test_distribution as TD
 
 
+@of_this_installation
 def test_the_console_script_it_names_is_the_one_that_exists():
     """`Path(sys.executable).parent / "gfso"` is right only inside a virtualenv.
 
@@ -204,6 +206,7 @@ def test_an_entry_that_could_not_come_back_says_the_command(monkeypatch, capsys)
     assert "claude mcp add --scope user gfso" in capsys.readouterr().out
 
 
+@of_this_installation
 def test_a_users_entry_naming_this_installation_is_left_alone(monkeypatch, capsys):
     """An entry may carry the person's own environment: only one that starts something else is replaced."""
     _, calls = _setup_with(monkeypatch, capsys, add=EXISTS, get=_entry("User config (all projects)", D.console_script()))
@@ -218,6 +221,7 @@ def test_a_directorys_own_entry_is_said_not_removed(monkeypatch, capsys):
     assert "claude mcp remove gfso -s local" in out and NEW_SESSION not in out, out
 
 
+@of_this_installation
 @pytest.mark.parametrize("scope, command, expected, said", [
     ("Local config (private to you in this project)", "C:/old/gfso.exe", False, "claude mcp remove gfso -s local"),
     ("User config (all projects)", "C:/old/gfso.exe", False, "`gfso setup` registers this one"),

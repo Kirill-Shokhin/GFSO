@@ -230,6 +230,15 @@ def _the_suites_person(_own_state_home):
 
 
 @pytest.fixture(autouse=True)
+def _the_shell_it_ran_in_holds_no_interpreter_switch(monkeypatch):
+    """The suite run inside a host copy's own interpreter (`config.apart_env`: a judge's pinned check of this repository)
+    inherits that copy's switches; a test reading what the system's own runs start with read them as the system's
+    (aps-1, 2026-11-29: 11 red in the judge's copy, none here). Each test starts with none of them."""
+    for k in ("VIRTUAL_ENV", "PIP_REQUIRE_VIRTUALENV", "PYTHONNOUSERSITE"):
+        monkeypatch.delenv(k, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _a_log_in_ends_with_its_test():
     """A connection's log-in (`signin.take`) is the test's own: one live connection holds a name, `user` among them, and
     a holding an earlier test left would be read as another live console's."""
