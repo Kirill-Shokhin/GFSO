@@ -44,7 +44,7 @@ from gfso.adapters.worktrees import NODES as _NODES
 from gfso.adapters.llm.stats import is_limit, refused_by_limit, the_call_was_cut, what_stopped
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso.inflight import being_rewritten
-from gfso.config import LIMIT_RETRY_S, WATCH, agent_id as _config_agent_id
+from gfso.config import LIMIT_RETRY_S, SYSTEM, WATCH, agent_id as _config_agent_id
 from gfso.core.graph.model import on_the_wall, project_max_iterations, project_now
 from gfso.core.graph.mutations import Schedule, producers_of
 from gfso.core.graph.review import UNDECIDED, finding_reasons, is_undecided
@@ -60,9 +60,12 @@ from gfso.decompose.extract import extract_spec
 from gfso.decompose.seams import RUNS, SeamFinding, seam_problems
 from gfso.engine import findings, loose_finding_key
 from gfso.engine.audit import on_current_version
+from gfso.engine.loop import state_bound_left
+from gfso.engine.verdicts import BEING_OBSERVED, OBSERVED, OUTSIDE_RUN
 from gfso.engine.frontier import refuted_reading, withheld_over
 from gfso.engine.parking import USERS_WAY
-from gfso.engine.validation import is_auto_root, party_kind, users_criteria, users_plan
+from gfso.engine.validation import (held_by_outside, is_auto_root, party_kind, users_criteria,
+                                    users_plan)
 from gfso.packets import SHOWN_FINDINGS, must_show, answered_challenges, answers_given, as_shown, capped, list_key, outside_text
 from gfso.engine.events import emit_cb
 from gfso.packets import TECH_REPORT, checkout_note, file_tech_reports
@@ -197,6 +200,11 @@ def signal_ok(engine, task_id: TaskId, sig: Signal, source: str, _why: "list | N
         if _why is not None:
             _why.append(why)
         return False
+    if sig == Signal.PASS and (why := _hand_over(engine, task_id)):
+        log.warning(why)
+        if _why is not None:
+            _why.append(why)
+        return False
     entry = engine.send_signal_sync(SignalData(signal=sig, task_id=task_id,
                                                source=AgentId(source), **kw))
     ok = bool(entry and not entry.rejected)
@@ -205,6 +213,50 @@ def signal_ok(engine, task_id: TaskId, sig: Signal, source: str, _why: "list | N
         if _why is not None:
             _why.append(str(entry.error) if entry is not None and entry.error else "no reason given")
     return ok
+
+
+def _hand_over(engine, task_id) -> Optional[str]:
+    """THE HAND-OVER (N8′): the system party's PASS on a node it issues, held by finds outside the criteria its own run
+    OBSERVED, has no answering move of its own — so the signature of that delivery is handed to the person over it
+    (§10.4, `Engine.hand_over`) and the PASS is not sent. A row the run still observes is waited for first, within what
+    is left of this visit's bound: decided before it, a find nothing confirmed would be handed over. None where
+    nothing holds the PASS this way — the FSM's own door then answers it."""
+    t = engine.graph.get_task(TaskId(task_id))
+    if t is None or str(engine.graph.issuer_of(t.id)) != SYSTEM or t.state != State.VALIDATING:
+        return None
+    _await_the_outside_run(engine, t)
+    held = [(k, o) for k, o in engine.outside_holding(t.id)
+            if str(o.get("observed") or "").startswith(f"{OBSERVED}:")]
+    if not held:
+        return None
+    why = (f"the system party issues it and has no answering move of its own on what its check found, so this "
+           f"delivery's signature is yours over it (§10.4) — {held_by_outside(task_id, held)} Or cancel it.")
+    engine.hand_over(t.id, held, why)
+    return f"{task_id} is handed to the person: {why}"
+
+
+def _await_the_outside_run(engine, t) -> None:
+    """Wait for the system's run of outside probes while a row on `t` is still being observed by it, bounded by what is
+    left of this VALIDATING visit (`state_bound_left`): waited past it, the clock lapses the node first and nothing is
+    handed. Joined on every such run alive: which run writes this node's rows is not named (a scope's top runs them)."""
+    while True:
+        t = engine.graph.get_task(t.id)
+        if t is None or t.state != State.VALIDATING or not any(
+                str(o.get("observed") or "").startswith(BEING_OBSERVED)
+                for _, o in engine.outside_holding(t.id)):
+            return
+        left = (state_bound_left(t, engine.now(), engine.graph) or 0) - HAND_OVER_MARGIN_S
+        alive = [r for r in threading.enumerate() if r.name.startswith(OUTSIDE_RUN)]
+        # …its own run where one is named for it (`validate`: by the scope's top), else any: which writes its rows is open
+        runs = [r for r in alive if r.name == f"{OUTSIDE_RUN}{t.id}"] or alive
+        if left <= 0 or not runs:
+            return
+        runs[0].join(min(left, 30.0))
+
+
+#: how long before VALIDATING's bound the system stops waiting for an outside run: a hand-over made on the last second
+#: races the clock's lapse of the visit it is for
+HAND_OVER_MARGIN_S = 60.0
 
 
 def crit_block(c, laid: "dict | None" = None) -> str:

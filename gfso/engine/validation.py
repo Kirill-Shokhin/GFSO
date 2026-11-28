@@ -7,7 +7,7 @@ import threading
 from datetime import datetime
 from typing import Optional
 
-from gfso.config import (FOR_THE_PERSON, PERSON, PERSONS_NAMES, SYSTEMS_OWN, agent_id as _config_agent_id, flag,
+from gfso.config import (FOR_THE_PERSON, PERSON, PERSONS_NAMES, SYSTEM, SYSTEMS_OWN, agent_id as _config_agent_id, flag,
                          reserved_refusal)
 from gfso.config import validate_internal as _validate_internal
 from gfso.engine.verdicts import BEING_OBSERVED, OBSERVED, OUTSIDE_RUN, criterion_version, observations, refuted_versions, unanswered_outside
@@ -27,7 +27,7 @@ from gfso.core.handlers.constraint import _parse_numeric_bound
 from gfso.core.graph import Graph
 from gfso.core.graph.mutations import producers_of, version_deadline
 from gfso.core.graph.review import SESSION_FIT, finding_keys
-from gfso.core.graph.model import (chosen_checker, PAUSE_KEY, hands_of, is_its_executor, party_kind, signs_as, USERS_PLAN_KEY, REVIEWED_IN_FILE_KEY, admission_key, on_the_wall, project_now, coverage_at, coverage_history, standing_split, dep_scope, generation_of_task, non_leaf_ids, stamped_with,
+from gfso.core.graph.model import (chosen_checker, handed_over, PAUSE_KEY, hands_of, is_its_executor, party_kind, signs_as, USERS_PLAN_KEY, REVIEWED_IN_FILE_KEY, admission_key, on_the_wall, project_now, coverage_at, coverage_history, standing_split, dep_scope, generation_of_task, non_leaf_ids, stamped_with,
                                    recorded_by_an_appointed_observer, logged_criteria, parent_waits, unmaps_key, GENERATION)
 from gfso.engine.audit import VERSION_INSTALLING, on_current_version
 
@@ -1498,7 +1498,7 @@ def _pass_rules(signal_data: SignalData, graph: Graph, audit) -> None:
         # …AND WHAT THE CHECK SAW BESIDE THE CRITERIA, OBSERVED, IS ANSWERED BEFORE IT IS SIGNED OVER: the critic's
         # find stops the hand-off, and a validator's stood beside a DONE (VALIDATOR_AS_CRITIC.md, N3)
         if (_held := outside_holding(graph, audit, task)) and not (signal_data.justification or "").strip():
-            raise ValidationError(_held_by_outside(signal_data.task_id, _held))
+            raise ValidationError(held_by_outside(signal_data.task_id, _held))
 
 
 def outside_holding(graph: Graph, audit, task) -> list:
@@ -1510,8 +1510,10 @@ def outside_holding(graph: Graph, audit, task) -> list:
     the signature is the issuer's (§10.2), and the find is his to answer before he signs. Only at a public node
     (§10.3: an internal one self-verifies) whose issuer is no machine: a machine issuer has no answering move yet, and
     holding it would leave the wait with no owner's move (Inv-8) — its lift is the hand-over, a later slice (N8)."""
-    if task is None or not graph.is_public(task) or party_kind(
-            graph, str(graph.issuer_of(task.id)), graph.roster or {}) == "machine":
+    issuer = str(graph.issuer_of(task.id)) if task is not None else ""
+    # …the system party's own PASS is held too: its question is handed to the person over it (N8′, `issuer.signal_ok`)
+    if task is None or not graph.is_public(task) or issuer != SYSTEM and party_kind(
+            graph, issuer, graph.roster or {}) == "machine":
         return []
     rec = graph.exec_verdict_record(task.id)
     if not record_stands(graph, audit, task, rec):
@@ -1533,11 +1535,16 @@ def _observing() -> bool:
     return any(t.name.startswith(OUTSIDE_RUN) for t in threading.enumerate())
 
 
-def _held_by_outside(task_id, held: list) -> str:
+def held_by_outside(task_id, held: list) -> str:
     """The refusal of a PASS `outside_holding` holds: each row, and the issuer's three moves that lift it (§12.16)."""
     rows = "; ".join(f"«{k}» — {o['observed']}" for k, o in held)
+    # …a row still in the system's run is said as being observed, never as observed: its outcome may still clear it
+    seen = sum(not str(o.get("observed") or "").startswith(BEING_OBSERVED) for _, o in held)
+    how = ("the system's own run of each probe observed it" if seen == len(held) else
+           "the system's own run of each probe is still observing it — wait for its outcome, or answer now"
+           if not seen else f"the system's own run observed {seen} and is still observing {len(held) - seen}")
     return (f"cannot PASS {task_id} yet: the check of this delivery saw {len(held)} thing(s) outside the written "
-            f"criteria, and the system's own run of each probe observed it: {rows}. None fails a criterion (V is the "
+            f"criteria, and {how}: {rows}. None fails a criterion (V is the "
             f"AND of the written ones, §2.3), but the signature is the issuer's (§10.2) and each is his to answer "
             f"before he signs: sign over them — PASS again with `justification` saying, for each, why it does not "
             f"stop the acceptance (kept on the log with the PASS); FAIL naming the criterion a find refutes (Inv-3), "
@@ -1990,8 +1997,11 @@ def persons_node(graph: Graph, task) -> bool:
         return False
     if (kind := mode_kind(graph)) is None:
         return his_seam(graph.issuer_of(task.id), task.assignee)
-    # …and under a mode, a node whose check he keeps himself (`his_check`): his PASS there is the check, so it is his act
-    return graph.get_parent(task.id) is None and kind in (Mode.SOLO, Mode.SEMI) or his_check(graph, task) == "self"
+    # …and under a mode, a node whose check he keeps himself (`his_check`): his PASS there is the check, so it is his act;
+    # and one the system party handed to him (`handed_over`, N8′): his agent signing over the find in its own words is
+    # the self-approval the hand-over exists against
+    return (graph.get_parent(task.id) is None and kind in (Mode.SOLO, Mode.SEMI) or his_check(graph, task) == "self"
+            or handed_over(graph, task) is not None)
 
 
 def pause_record(graph: Graph) -> Optional[dict]:

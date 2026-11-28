@@ -17,7 +17,7 @@ from gfso.core.types import (Signal, State, SignalData, SignalOutcome, Refusal, 
                              StoragePort, ClockPort, SystemClock, RunnerPort, ThreadRunner, TERMINAL_STATES,
                              DoneReason, Mode, RevisionReason, mode_starts_sessions)
 from gfso.core.graph import Graph
-from gfso.core.graph.model import (project_max_iterations, GENERATION, cycle_children, cycle_stands_without,
+from gfso.core.graph.model import (handed_over, HANDED, project_max_iterations, GENERATION, cycle_children, cycle_stands_without,
                                    dep_order_refutations, dep_scope, generation_of_task, start_waits, signs_as,
                                    is_its_executor, persons_over, issuer_moves_key, non_leaf_ids, TECH_KEY,
                                    WITNESS_KEY, witnessed_count, USERS_PLAN_KEY, REVIEWED_IN_FILE_KEY, replaces_key,
@@ -26,6 +26,7 @@ from gfso.core.graph.model import (project_max_iterations, GENERATION, cycle_chi
 from gfso.core.graph.mutations import InvariantViolation, declare, one_per_pair, retire_if_moved, stand_ins_index
 from gfso.core.handlers.structural import run_structural
 from gfso.core.graph import q_T, q_D, q_V, q_Dep, q_Del, false_fail_share
+from gfso.core.graph.metrics import LATER_FAIL
 from gfso.core.graph.review import SESSION_FIT, finding_about, finding_keys, progress_baseline
 from gfso.core.graph.projection import build as build_projection, render as render_projection
 from gfso.core.protocol.fsm import available_signals, not_admissible_here, transition
@@ -67,6 +68,7 @@ from .validation import (AdmissionRefused, _l0_holes, _l2_undischarged, l2_gate_
                          no_live_deadline, dep_cycle_closed, issuing_condition, rule_refusal, signer_refusal,
                          whole_waits_for_its_parts, parts_outside_the_delivery as _parts_outside_the_delivery,
                          mode_kind, party_kind, is_auto_root, displaces_a_refutation, observation_blocker, holding_rows,
+                         outside_holding,
                          checked_by_contact as _checked_by_contact,
                          observed_here as _observed_here, held_in_chat as _held_in_chat,
                          owed_observer as _owed_observer, VALIDATOR_CHOSEN, named_checker as _named_checker,
@@ -1441,10 +1443,10 @@ class Engine:
         # the contract stays an issuer's act (`edit_criteria`), and `claim_drift` shows it.
         # …AND ONLY GROWS UNTIL ITS ISSUER RULES ONE OUT (`findings`) — each with the text it refuted as the run
         # VALIDATED it, the one he rules on, not the spec standing when the record lands
-        if per_criterion:
-            self._file_findings(task_id, task, per_criterion, inputs_dirs, validator_id,
+        self._beside_the_record(task_id, task, verdict, failed_criteria, validator_id, per_criterion, inputs_dirs,
                                 # …no shell on the ledger, no finding run: it ends none
-                                by_hand or (tools_used is not None and not any(str(k).split("(")[0].strip() == "Bash" for k in tools_used)))
+                                by_hand or (tools_used is not None and not any(
+                                    str(k).split("(")[0].strip() == "Bash" for k in tools_used)), log_at)
         # …placed where the run READ it: an instrument hands in the position its claim took when it began
         # (`ValidationClaim.log_at`) — a footing that moved while it ran is after its record; a hand record reads now
         store_verdict(self._storage, task_id, task, verdict, failed_criteria, validator_id,
@@ -1464,6 +1466,29 @@ class Engine:
                                              beside=_unmapped_procedure(self._graph, self._audit, task))
                       if task is not None else {})
         return {"verdict": verdict, "failed_criteria": list(failed_criteria or ())}
+
+    def _beside_the_record(self, task_id, task, verdict, failed_criteria, validator_id, per_criterion, dirs,
+                           ends_none: bool, log_at: Optional[int]) -> None:
+        """What a verdict's landing writes beside its record: the findings it ran (`_file_findings`) and, over a node
+        standing DONE, q_V's discovery event (`_note_a_later_fail`)."""
+        if per_criterion:
+            self._file_findings(task_id, task, per_criterion, dirs, validator_id, ends_none)
+        self._note_a_later_fail(task, verdict, failed_criteria, validator_id, log_at)
+
+    def _note_a_later_fail(self, task, verdict, failed_criteria, validator_id, log_at: Optional[int]) -> None:
+        """A FAIL OVER A NODE STANDING DONE ON A PASS IS q_V's DISCOVERY EVENT (§15.4: «the fail of a post-hoc run, an
+        independent validation over a completed node … which the log carries as the discovery event»), appended beside
+        the log and never erased: the verdict store is per generation, and a REOPEN took the refutation out of q_V with
+        it (audit K4). Only a run that BEGAN after the close (`log_at`, where it read): one begun while the node was
+        validated is a check of that delivery beside the signature, not a post-hoc one."""
+        if not (verdict == Verdict.FAIL and task is not None and task.state == State.DONE and settled_positive(task)):
+            return
+        began = len(self._audit) if log_at is None else log_at
+        if began <= self._audit.last_at(task.id, new_state=State.DONE):
+            return
+        self._appended(f"{LATER_FAIL}{task.id}", {
+            "at": datetime.now().isoformat(timespec="seconds"), "by": str(validator_id),
+            "failed_criteria": list(failed_criteria or ()), "reopens": task.reopens, "log_at": began})
 
     def _the_runs_tree(self, task_id: TaskId, generation: Optional[tuple], tree) -> Optional[str]:
         """The tree a record names (`record_exec_verdict`): the run's own (`ValidationClaim.tree`), else the delivery
@@ -2905,7 +2930,11 @@ class Engine:
                    for t in self.all_tasks() if t.state not in TERMINAL_STATES)
 
     def issuer_kind(self, task_id: TaskId, registered=None) -> str:
-        """`validation.party_kind` of this node's issuer — who makes its issuer moves (holder / machine / person), over the dispatcher's registry when given, else the roster it published."""
+        """`validation.party_kind` of this node's issuer — who makes its issuer moves (holder / machine / person), over the dispatcher's registry when given, else the roster it published.
+        A node the system party handed to the person (`handed_over`, N8′) is the person's: the system makes no issuer
+        move there — no signature, no re-presentation of its lapse (§12.10) — until he answered or the clock closed it."""
+        if handed_over(self._graph, self._graph.get_task(task_id)):
+            return "person"
         return party_kind(self._graph, str(self._graph.issuer_of(task_id)),
                           self.workforce.roster() if registered is None else registered)
 
@@ -2918,6 +2947,9 @@ class Engine:
         out of his goal, which the system does not. A role the person holds himself is his door's under any mode: the
         system makes no move of his (`party_kind`'s holder), so a lock there leaves its owner no move (Inv-8)."""
         if self.mode() is None or (ruling and node and self.users_dispute(TaskId(node))) or self._his_role(node, role):
+            return None
+        # …nor the issuer's role on a node handed to the person (N8′): asked, every door would refuse his answer
+        if role == "issuer" and node and handed_over(self._graph, self._graph.get_task(TaskId(node))):
             return None
         owner = self.owner_of(node, role)
         machine = str(owner) if owner is not None and AgentId(owner) in self.workforce.executor_pool() else None
@@ -2960,6 +2992,25 @@ class Engine:
                     f"the mode stands" if unmade else
                     f"so {'it is' if len(v) == 1 else 'they are'} made without you") for (h, unmade), v in held.items()]
         return "; ".join(([lead + sep.join(free)] if free else []) + notes + shut)
+
+    def outside_holding(self, task_id: TaskId) -> list:
+        """[(what, row)] of finds outside the criteria that hold a PASS on `task_id`'s delivery now (`outside_holding`)."""
+        return outside_holding(self._graph, self._audit, self._graph.get_task(TaskId(task_id)))
+
+    def hand_over(self, task_id: TaskId, rows: list, why: str) -> bool:
+        """HAND the system party's signature on `task_id`'s current delivery to the person over it (N8′, §10.4): its PASS
+        was refused by finds outside the criteria its own run observed (`rows`, [(what, row)]), and it has no answering
+        move of its own. One record per node and generation, said once on the event line (Thm 11); False where it
+        stands already. Nothing else changes — no Del, no packet, no stop: who makes the issuer's moves there reads it
+        (`issuer_kind`, `mode_holder`, `persons_node`, the clock's `project_state_bound`)."""
+        t = self._graph.get_task(task_id)
+        if t is None or handed_over(self._graph, t):
+            return False
+        self._storage.store_setting(f"{HANDED}{task_id}", json.dumps({
+            "generation": list(generation_of_task(t)), "at": datetime.now().isoformat(timespec="seconds"),
+            "rows": [str(k) for k, _ in rows], "why": why, "log_at": len(self._audit)}))
+        self.emit_info("issuer", f"{task_id} is HANDED TO YOU: {why}")
+        return True
 
     def holder_signs(self, task_id: TaskId) -> bool:
         """Is this node's verdict its HOLDER's to sign on the observation? Under SOLO or SEMI the user's

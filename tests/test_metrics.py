@@ -3,6 +3,7 @@ import json
 
 from gfso.core.types import TaskId, AgentId, Task, Spec, Criteria, State, DoneReason, DepEdge
 from gfso.core.graph import Graph, q_T, q_D, q_V, q_Dep, q_Del, false_fail_share
+from gfso.core.graph.metrics import LATER_FAIL
 from gfso.adapters.storage.memory import MemoryStorage
 from gfso import tools as T
 from tests.support import REGISTER, criterion, make_engine
@@ -161,15 +162,17 @@ def test_q_V_ignores_fail():
     )
     assert q_V(g) == 1.0
 
-def test_q_V_posthoc_fail_verdict_is_the_discovery_carrier():
-    # A validate_result FAIL recorded over an already-DONE(pass) node = "pass → later found wrong":
-    # the metric derives it from the verdict store (no flag write needed).
+def test_q_V_posthoc_fail_event_is_the_discovery_carrier():
+    # A post-hoc FAIL over an already-DONE(pass) node = "pass → later found wrong", read off its DISCOVERY EVENT beside
+    # the log (§15.4; `Engine.record_exec_verdict` appends it) — not off the per-generation verdict store, which a
+    # reopen replaces (audit K4): a FAIL standing in the store alone is no event.
     g = _graph(
         _task("t1", State.DONE, done_reason=DoneReason.PASS),
         _task("t2", State.DONE, done_reason=DoneReason.PASS),
     )
-    g._storage.store_exec_verdict(TaskId("t1"), json.dumps(
+    g._storage.store_exec_verdict(TaskId("t2"), json.dumps(
         {"verdict": "FAIL", "failed_criteria": ["c1"], "validator": "val", "iteration": 0}))
+    g._storage.store_setting(f"{LATER_FAIL}t1", json.dumps([{"by": "val", "failed_criteria": ["c1"]}]))
     assert q_V(g) == 0.5
 
 def test_q_V_acceptance_time_pass_verdict_not_counted():

@@ -397,9 +397,31 @@ MAX_BOUND_S = 365 * 86_400
 MAX_ITERATIONS_CEILING = 1_000
 
 
+#: THE HAND-OVER (VALIDATOR_AS_CRITIC.md, N8′): the system party's PASS on a node it issues was refused by a find
+#: outside the criteria its own run observed, and it has no answering move of its own — so that delivery's signature is
+#: the person's over it (§10.4). One record per node, the generation it was made on (`handed_over`).
+HANDED = "handed:"
+#: the states a handed delivery's question stands in: its verdict awaited, then the decision its lapse hands up (§12.5)
+HANDED_STATES = ("VALIDATING", "ESCALATED")
+
+
+def handed_over(graph: Optional["Graph"], task: Optional[Task]) -> Optional[dict]:
+    """The hand-over standing on `task` — its record — or None: made on the node's current generation, the node still
+    VALIDATING or ESCALATED. Only the person's own move ends it (PASS, FAIL, a revision, CANCEL) or the clock's silence:
+    the system makes no issuer move there (`Engine.issuer_kind`), so no re-presentation answers it by dropping it
+    (§12.10)."""
+    if graph is None or task is None or task.state.name not in HANDED_STATES or str(graph.issuer_of(task.id)) != SYSTEM:
+        return None                     # …a mode left AUTO: the issuer is no longer the system party, nothing is handed
+    rec = json.loads(graph.setting(f"{HANDED}{task.id}") or "null")
+    return rec if rec and tuple(rec.get("generation") or ()) == generation_of_task(task) else None
+
+
 def project_state_bound(graph: Optional["Graph"], state_name: str, task: Optional[Task] = None) -> float:
     """One state's own bound (§12.2) in this project: its setting, else — on `task` — a person's scale where the party
-    the state waits on is a person (`waits_on_a_person`), else the server's (`state_bound`)."""
+    the state waits on is a person (`waits_on_a_person`), else the server's (`state_bound`). A handed node waits on the
+    person over the project's own bound too: that one is set for the machine's wait (`handed_over`)."""
+    if task is not None and state_name in HANDED_STATES and handed_over(graph, task):
+        return PERSON_BOUNDS[state_name]
     if own := project_bounds(graph).get(state_name):
         return own
     party = task and (task.assignee if state_name in _ASSIGNEE_WAITS else graph.issuer_of(task.id))

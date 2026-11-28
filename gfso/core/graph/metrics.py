@@ -13,6 +13,8 @@ observations is not "100%")):
 """
 from __future__ import annotations
 
+import json
+
 from typing import Optional
 
 from gfso.core.types import State, Signal, DoneReason, Verdict, passed, settled_positive
@@ -281,21 +283,35 @@ def pass_was_refuted(graph: Graph, t) -> bool:
     seconds later, the FSM correctly refusing that signal on a terminal node — and `status` printing
     `[x] DONE` and the frontier answering COMPLETE for good. The engine knew, by name.
 
-    A record from a SUPERSEDED reopen generation is a verdict on the old cycle, not on this pass
-    (R′ §12.14: the reopen already dropped that verdict; the refuted-old-pass case is carried by the
-    `false_positive` flag, set at the fresh run's first FAIL).
+    Two carriers, both events that stay whatever state the node reaches later (§15.4): a post-hoc run's FAIL over a
+    node standing DONE on a pass (`later_fails`), and a reopened pass's fresh FAIL of the same artifact under the
+    criteria it passed (`false_positive`, set at that FAIL — a revision changing the criteria ends the marker first).
     """
-    if t.false_positive:
-        return True
-    rec = graph.exec_verdict_record(t.id)
-    return bool(rec) and rec.get("verdict") == Verdict.FAIL and rec.get("reopens", 0) == t.reopens
+    return t.false_positive or bool(later_fails(graph, t.id))
+
+
+#: THE DISCOVERY EVENT OF A POST-HOC RUN, on the record beside the log (§15.4: «which the log carries as the discovery
+#: event — a log entry, not an act on the node»): appended when an independent validation FAILs a node standing DONE on
+#: a pass (`Engine.record_exec_verdict`), never erased. Read off the verdict store instead, it was gone at the first
+#: REOPEN (the store is per generation) and any FAIL of the reopened generation counted in its place — one under
+#: criteria a revision had changed among them (audit K4/K5, 2026-11-29).
+LATER_FAIL = "later_fail:"
+
+
+def later_fails(graph: Graph, task_id) -> list:
+    """The post-hoc FAILs recorded over `task_id`'s passes, oldest first (`LATER_FAIL`)."""
+    raw = graph.setting(f"{LATER_FAIL}{task_id}")
+    return json.loads(raw) if raw else []
 
 
 def pass_stands_refuted(graph: Graph, t) -> bool:
     """Does this node stand refuted NOW — what a surface asks, where `pass_was_refuted` is q_V's history: a reopened pass its
     fresh run failed was found wrong for good, and its rework's PASS on this generation is a green that is green."""
     rec = graph.exec_verdict_record(t.id)
-    return not (rec and rec.get("verdict") == Verdict.PASS and rec.get("reopens", 0) == t.reopens) and pass_was_refuted(graph, t)
+    # …the current record too: «refuted now» is what stands on the node, a FAIL of record on this generation among it —
+    # one stored before the discovery event existed, or an appointee's run begun before the close (critic over K4)
+    return not (rec and rec.get("verdict") == Verdict.PASS and rec.get("reopens", 0) == t.reopens) and (
+        pass_was_refuted(graph, t) or bool(rec) and rec.get("verdict") == Verdict.FAIL and rec.get("reopens", 0) == t.reopens)
 
 
 def q_V(graph: Graph) -> Optional[float]:

@@ -96,7 +96,10 @@ def test_a_row_still_being_observed_holds_while_its_run_lives_and_not_after():
     run = threading.Thread(target=stop.wait, name=f"{OUTSIDE_RUN}root", daemon=True)
     run.start()
     try:
-        assert not T.signal(e, "kid", "PASS", "user").get("accepted")
+        r = T.signal(e, "kid", "PASS", "user")
+        assert not r.get("accepted")
+        assert "still observing" in str(r) and "run of each probe observed" not in str(r), \
+            "a row still in the system's run is told as observed"
     finally:
         stop.set()
         run.join()
