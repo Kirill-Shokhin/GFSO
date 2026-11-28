@@ -18,8 +18,8 @@ from gfso.core.graph.model import (project_max_iterations, admission_key, dep_sc
 from gfso.core.graph.mutations import InvariantViolation, Schedule, declare, one_per_pair, producers_of
 from gfso.core.protocol.procedure import admission_defects
 from gfso.core.handlers.structural import run_structural
-from gfso.core.types import (TERMINAL_STATES, AgentId, CriterionMapping, Register, Signal, SignalData, State,
-                             Task, TaskId, seams_apart, settled_positive)
+from gfso.core.types import (TERMINAL_STATES, AgentId, CriterionMapping, Register, RiskMapping, Signal, SignalData,
+                             State, Task, TaskId, seams_apart, settled_positive)
 
 from .loop import refresh_checks
 from .validation import AdmissionRefused, hole_kind, issuing_condition, no_live_deadline, unmapped
@@ -63,11 +63,13 @@ def _bare(children: list[tuple]) -> list[tuple]:
 
 
 def will_stand(graph: Graph, parent, children: list[tuple], covers: dict, register: Optional[Register] = None,
-               replace: bool = False, drops: tuple = (), contract=None, deps: Optional[dict] = None) -> Split:
+               replace: bool = False, drops: tuple = (), contract=None, deps: Optional[dict] = None,
+               risks: Optional[dict] = None) -> Split:
     """The split this admission leaves: its active children without the `drops`, the named `children`
     (`(id, spec, assignee, …)`) re-issued or created with the edges `declared_by` gives them, the node under its new
     `contract` where one is given, mapped by `covers` (child → criteria) — onto the standing pairs, or replacing them —
-    only onto its criteria and its active children, and carrying `register` where one is given."""
+    only onto its criteria and its active children, its risk nodes as `risks` (child → components) names them — a child
+    named there has exactly those, the others keep theirs — and carrying `register` where one is given."""
     declared, children = declared_by(children, deps), _bare(children)
     out = {str(d) for d in drops}
     mine = {str(k.id): k for k in graph.get_active_children(parent.id) if str(k.id) not in out}
@@ -83,8 +85,15 @@ def will_stand(graph: Graph, parent, children: list[tuple], covers: dict, regist
                                     if m.criterion_name in names and str(m.child_id) in mine)
     added = tuple(CriterionMapping(c, TaskId(str(cid))) for cid, cs in covers.items() for c in cs)
     pairs = {(m.criterion_name, str(m.child_id)): m for m in kept + added}
+    # …a child's risk nodes as this act names them, a re-admission versioning the split as its mappings do; one goes
+    # with its child, not with its component, which a later register may name (admitted apart, `admit_register`) —
+    # a pair onto one the register lacks covers nothing CHECK-5 reads
+    risks = {str(k): tuple(v) for k, v in (risks or {}).items()}
+    nodes = (tuple(m for m in parent.risk_mappings if str(m.child_id) not in risks)
+             + tuple(RiskMapping(c, TaskId(k)) for k, cs in risks.items() for c in cs))
     node = dataclasses.replace(parent, spec=spec, criterion_mappings=tuple(pairs.values()),
-                               register=register if register is not None else parent.register)
+                               register=register if register is not None else parent.register,
+                               risk_mappings=tuple(dict.fromkeys(m for m in nodes if str(m.child_id) in mine)))
     named = {str(c[0]) for c in children}
     scoped, deadlines = dep_scope(graph, parent.id)
     edges = ({(str(e.from_id), str(e.to_id)) for e in scoped
@@ -109,7 +118,8 @@ def _producers_first(ids: list, edges) -> tuple:
 
 def refuse_unless_syntactic(graph: Graph, parent, children: list[tuple], covers: dict,
                             register: Optional[Register] = None, replace: bool = False, drops: tuple = (),
-                            contract=None, check: bool = True, deps: Optional[dict] = None) -> Split:
+                            contract=None, check: bool = True, deps: Optional[dict] = None,
+                            risks: Optional[dict] = None) -> Split:
     """§11.5: "a split is admitted to execution only if it passes [the Syntactic level], save what no act of its
     decomposer lifts, which is reported rather than gated". The battery runs over the split as it WILL stand
     (`will_stand`) before anything of the act is written, and the act then writes THAT split (`Split`). It sat on each
@@ -117,7 +127,7 @@ def refuse_unless_syntactic(graph: Graph, parent, children: list[tuple], covers:
     corner 9). What breaks a split admitted clean — a revision of the contract, a child cancelled — is a flag on the
     decomposer's plan (§12.10), never a hold on work already issued. `check=False`: the object without the battery
     (an engine whose signal validation is off gates no plan)."""
-    split = will_stand(graph, parent, children, covers, register, replace, drops, contract, deps)
+    split = will_stand(graph, parent, children, covers, register, replace, drops, contract, deps, risks)
     kids = list(split.children)
     holes = () if not check else tuple(
         f"{c.check_name}: {c.details}"
@@ -314,7 +324,7 @@ def _refuse_ids_alike(graph: Graph, children: list) -> None:
 def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], covers: Optional[dict] = None, *,
           replace: bool = False, register: Optional[Register] = None, drops: tuple = (), contract=None,
           max_iterations: Optional[int] = None, send, revise=None, reopen_refusal=None,
-          check: bool = True, deps: Optional[dict] = None, in_flight=None) -> Split:
+          check: bool = True, deps: Optional[dict] = None, in_flight=None, risks: Optional[dict] = None) -> Split:
     """A split's admission (§11.5) — ONE act for every door: the engine's `decompose_task`, a child created into a
     split, and a host embedding the core with no `Engine`. Whole or nothing: everything the act names is classified
     and every refusal read BEFORE the first write, over the split as it will stand (`Split`); then the writes apply
@@ -324,7 +334,9 @@ def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], cover
 
     `children`: (id, spec, assignee[, deadline]) — created, or re-issued under its id. `deps`: child → the declared
     edges into it, whole (`declared_by`). `covers`: child → criteria; `replace` = those are the node's WHOLE coverage,
-    else they add to the standing pairs. `log_at()`: the log's length now, where the act's records stand in it."""
+    else they add to the standing pairs. `risks`: child → the components it is the risk node for, its whole set in this
+    act; a child it does not name keeps its own — the split's, never written into a child's packet (§11.5). `log_at()`: the log's length now, where the act's records
+    stand in it."""
     parent = graph.get_task(TaskId(str(parent_id)))
     if parent is None:
         raise ValueError(f"parent {parent_id} not found")
@@ -338,7 +350,7 @@ def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], cover
     defaults = _refuse_before_writing(graph, parent, children, reopen_refusal, drops, register, declared,
                                       contract or parent.spec, carried)
     split = refuse_unless_syntactic(graph, parent, children, covers, register, replace, drops, contract, check,
-                                    declared)
+                                    declared, risks)
     unmapped_now = settled_unmapped(graph, parent, split)   # …read before the act writes: what its parts stood at
     if unmapped_now and in_flight is not None and in_flight(parent.id):
         raise ValueError(_in_flight_refusal(parent.id, unmapped_now))
@@ -362,9 +374,12 @@ def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], cover
         _take_back(storage, parent.id, log_was, edges_were)
         raise ValueError(why) from None
     node = graph.get_task(parent.id)
-    if set(node.criterion_mappings) != set(split.node.criterion_mappings):
-        # a pair onto a child this act does not issue — standing unchanged, or settled — is the split's too (§2.4)
-        graph.update_task(parent.id, criterion_mappings=tuple(split.node.criterion_mappings))
+    if ((set(node.criterion_mappings), set(node.risk_mappings))
+            != (set(split.node.criterion_mappings), set(split.node.risk_mappings))):
+        # a pair onto a child this act does not issue — standing unchanged, or settled — is the split's too (§2.4);
+        # a risk node is the split's alone, written here and by no child's ASSIGN (§9.4, §11.5)
+        graph.update_task(parent.id, criterion_mappings=tuple(split.node.criterion_mappings),
+                          risk_mappings=split.node.risk_mappings)
     record_unmaps(storage, log_at(), parent, unmapped_now)
     record_drops(storage, log_at(), parent.id, drops)
     for d in (d for d in drops if graph.get_state(TaskId(str(d))) != State.CANCELLING):
@@ -494,7 +509,8 @@ def record_admission(storage, log_at: int, parent_id: TaskId, split: Split) -> N
     log_.append({"log_at": log_at, "children": [str(k.id) for k in split.children], "issued": list(split.issue),
                  "drops": [str(d) for d in split.drops],
                  "deps": {k: [[str(e.from_id), e.glue] for e in es] for k, es in split.declared.items()},
-                 "mappings": [[m.criterion_name, str(m.child_id)] for m in split.node.criterion_mappings]})
+                 "mappings": [[m.criterion_name, str(m.child_id)] for m in split.node.criterion_mappings],
+                 "risk_mappings": [[m.component, str(m.child_id)] for m in split.node.risk_mappings]})
     storage.store_critique(key, json.dumps(log_))
 
 

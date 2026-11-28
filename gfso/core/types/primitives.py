@@ -216,14 +216,6 @@ class Spec:
                                            # the goal so the exclusion is VISIBLE in the graph, not an implicit
                                            # absence; distinct from ACCEPTED_RISKS (risk EVENTS with a P).
     name: str = ""                         # short node label (UI title); description = the full text
-    # WHICH OF THE PARENT'S RISK COMPONENTS (STD-3, §9.4) THIS NODE IS THE MITIGATION FOR. CHECK-5
-    # asks whether every component has a child addressing it, and it used to answer by looking for
-    # the component's NAME inside a child's description: `component.lower() in desc`. A node called
-    # "drought-resistant seed trial" covered `drought`; one called "irrigation" covered nothing,
-    # and a node that merely MENTIONED the word covered it. Coverage is a claim the split's author
-    # makes, so it is recorded here like `covers` records a criterion's — a check reads a record,
-    # never prose.
-    covers_risks: tuple[str, ...] = ()
 
     def __post_init__(self):
         # Coerce bare strings → AcceptedRiskItem so existing call-sites keep working.
@@ -281,6 +273,16 @@ class Register:
 class CriterionMapping:
     """Explicit mapping: which child is responsible for which parent criterion."""
     criterion_name: str
+    child_id: TaskId
+
+
+@dataclass(frozen=True)
+class RiskMapping:
+    """Which child of a split is the risk node for which STD-3 component of its register (§9.4) — the split's claim,
+    its decomposer's, as a `CriterionMapping` is. It rode the child's packet (`Spec.covers_risks`), so naming a child
+    already at work as a component's risk node rewrote its contract: re-offered, its consent voided, by an act that
+    changes only the split (§11.5, §12.10)."""
+    component: str
     child_id: TaskId
 
 
@@ -390,6 +392,7 @@ class Task:
     reassign_reason_typed: bool = False
     reassign_capability_mismatch: bool = False
     criterion_mappings: tuple[CriterionMapping, ...] = ()
+    risk_mappings: tuple[RiskMapping, ...] = ()
     verified: bool = False  # L2 dirty flag: stored critique is fresh for current decomposition
 
     def label(self, chars: int = LABEL_CHARS) -> str:

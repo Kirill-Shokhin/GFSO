@@ -514,7 +514,7 @@ def check_risk_nodes(task: Task, children: list[Task]) -> CheckResult:
 
     Paper §9.4: risk components group correlated factors with a common root cause. Each component
     must have a corresponding child addressing it — and WHICH child is a claim the split's author
-    makes, recorded on that child (`covers_risks`) exactly as `covers` records a criterion's.
+    makes, recorded on the split (`risk_mappings`) exactly as its `criterion_mappings` record a criterion's.
 
     It was a substring search over prose: `component.lower() in child.description.lower()`. A
     component was "covered" iff some child's text happened to contain its name, so a child called
@@ -537,14 +537,16 @@ def check_risk_nodes(task: Task, children: list[Task]) -> CheckResult:
     accepted = {n.component for n in register_of(task).items
                 if n.component and n.predictability == Predictability.STATISTICAL}
     graded_out = sorted({n.component for n in register_of(task).items if n.component} - accepted)
-    covered = {r for c in children for r in c.spec.covers_risks} | accepted
+    # …a pair onto a child out of the split covers nothing, as a criterion's mapping onto one does not
+    ids = {str(c.id) for c in children}
+    covered = {m.component for m in task.risk_mappings if str(m.child_id) in ids} | accepted
     uncovered = [n for n in register_of(task).components if n not in covered]
 
     # none covered is every component uncovered (§9.5 ∀K): ⊥ is not met, never a skipped pass (§2.3)
     if uncovered:
         return CheckResult("CHECK-5:risk_nodes", False,
-                           f"uncovered risk components: {', '.join(uncovered)} — no child records "
-                           f"`covers_risks` for them and no ACCEPTED_RISKS entry accepts them as a group "
+                           f"uncovered risk components: {', '.join(uncovered)} — the split names no child as their "
+                           f"risk node (`covers_risks`) and no ACCEPTED_RISKS entry accepts them as a group "
                            f"(`component`)"
                            + (f"; the grouped entries for {', '.join(graded_out)} are not graded STATISTICAL, and "
                               f"only a statistical component is accepted by its entry (§9.4) — mitigate it by a "

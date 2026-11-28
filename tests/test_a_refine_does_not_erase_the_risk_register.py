@@ -84,11 +84,12 @@ def test_the_risk_check_does_not_go_green_across_a_refine() -> None:
     Canon v4.1 (§11.5, §12.10): the components ride the split's register into a CLEAN admission (a risk node per
     component); the RED is what a child cancelled after it leaves — a flag on the plan — and a refine must not clear it."""
     e = _root_with(("supply_chain", "infra_outage"))
-    kids = [(TaskId(f"root.{r}"), T._spec_from({"description": f"mitigates {r}", "covers_risks": [r],
+    kids = [(TaskId(f"root.{r}"), T._spec_from({"description": f"mitigates {r}",
                                                 "criteria": [criterion("k", "K holds")]}), AgentId("user"))
             for r in ("supply_chain", "infra_outage")]
     e.decompose_task(TaskId("root"), kids, [CriterionMapping("g", k[0]) for k in kids],
-                     register=Register(REGISTER_ITEMS, ("supply_chain", "infra_outage")))
+                     register=Register(REGISTER_ITEMS, ("supply_chain", "infra_outage")),
+                     covers_risks={str(k[0]): [str(k[0]).split(".")[1]] for k in kids})
     assert _check5(e)[0].passed                            # admitted whole: a risk node per component
     T.signal(e, "root.infra_outage", "CANCEL", "user")    # the decomposer cancels one mitigation …
     T.signal(e, "root.infra_outage", "CONFIRM_CANCEL", "user", in_flight="nothing started")

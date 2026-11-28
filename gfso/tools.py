@@ -141,6 +141,8 @@ _NOT_IN_A_SPEC = {
                 "it (Inv-1), a spec dict does not",
     "assignee": "use `reassign` — a Del change is its own revision (§12.3, counted by q_Del)",
     "del": "use `reassign`",
+    "covers_risks": "which child is a component's risk node is the split's claim, not a packet field (§9.4, "
+                    "§11.5) — name it on the child in `decompose`",
 }
 
 
@@ -162,8 +164,7 @@ def _spec_from(d: dict) -> Spec:
                 _accepted_risks_from(d.get("accepted_risks", [])),
                 risk_components=tuple(d.get("risk_components", ())),
                 scope=tuple(d.get("scope", ())),
-                name=d.get("name", ""),
-                covers_risks=tuple(d.get("covers_risks", ())))
+                name=d.get("name", ""))
 
 
 def task_out(t, engine: Engine, plan: bool = True) -> Optional[dict]:
@@ -222,11 +223,10 @@ def task_out(t, engine: Engine, plan: bool = True) -> Optional[dict]:
         "accepted_risks_recorded": [n.to_dict() for n in register_of(t).items],
         "prefilled_accepted_risks": [n.to_dict() for n in t.spec.accepted_risks],
         "scope": list(t.spec.scope),
-        # STD-3's grouped components and, on a child, which of its parent's this node covers — the
-        # record CHECK-5 reads (§9.4). Neither was ever served, so the check's subject was
-        # invisible from every door that could have repaired it.
+        # STD-3's grouped components and which child is each one's risk node — the record CHECK-5 reads (§9.4).
+        # Neither was ever served, so the check's subject was invisible from every door that could have repaired it.
         "risk_components": list(register_of(t).components),
-        "covers_risks": list(t.spec.covers_risks),
+        "risk_mappings": [{"component": m.component, "child_id": str(m.child_id)} for m in t.risk_mappings],
         "done_reason": t.done_reason.name if t.done_reason else None,
         "iteration": t.iteration, "max_iterations": t.max_iterations, "reopens": t.reopens,
         "deadline": wall(t.deadline),
@@ -1769,14 +1769,14 @@ def _deadline(raw, graph=None):
 
 
 #: a spec's keys as `_spec_from` reads them — each the Spec field of the same name
-_SPEC_KEYS = ("description", "criteria", "accepted_risks", "risk_components", "scope", "name", "covers_risks")
+_SPEC_KEYS = ("description", "criteria", "accepted_risks", "risk_components", "scope", "name")
 
 
 def _named_spec(engine: Engine, child: dict) -> Spec:
     """A child's spec as this act names it. A standing child's field the caller leaves out stands as it is: a
     re-admission names what changes, and a key left out of a re-listing read as emptied — its packet's pre-fill, say —
     re-issued a child the caller meant to leave alone (critic r15)."""
-    spec = _spec_from(child["spec"])
+    spec = _spec_from({k: v for k, v in child["spec"].items() if k != "covers_risks"})   # the split's (`decompose`)
     was = engine.graph.get_task(TaskId(child["task_id"]))
     if was is None:
         return spec
@@ -1967,7 +1967,10 @@ def decompose(engine: Engine, parent_id: str, children: list[dict],
     the nodes still reading it (`readers_of_dropped`) — to be replaced under the new level next.
 
     `accepted_risks` (and its STD-3 `risk_components`) is the SPLIT's register, yours as its decomposer (§9.2):
-    it rides this admission, no revision of the node; each entry as `edit_accepted_risks` documents it.
+    it rides this admission, no revision of the node; each entry as `edit_accepted_risks` documents it. A child's
+    `spec.covers_risks: [<component>, …]` names it the risk node of those components (CHECK-5, §9.4) — the split's
+    claim, that child's whole set in this act (`[]` takes its claims back; a child whose spec does not carry the key
+    keeps them): a child already at work named so keeps its contract and its work.
 
     The split is admitted whole (§11.5): every parent criterion MAPPED to the child that delivers it, every child
     covering one, its register given — or the admission is refused and no child is issued. Declare coverage either way: `covers: ["criterion", …]` on
@@ -2037,6 +2040,9 @@ def decompose(engine: Engine, parent_id: str, children: list[dict],
             for c in children]
     declared = [CriterionMapping(name, TaskId(c["task_id"]))
                 for c in children for name in (c.get("covers") or ())]
+    # …and the components a child is the risk node for, where its spec's `covers_risks` names them, empty included:
+    # its whole set in this act, the split's claim, never written into the child's packet (§9.4, §11.5)
+    risks = {str(c["task_id"]): c["spec"]["covers_risks"] or () for c in children if "covers_risks" in c["spec"]}
     # THIS VERB ADDS CHILDREN; IT DOES NOT RE-AUTHOR THE PARENT'S COVERAGE. `decompose_task` reads a
     # non-None mapping list as the FULL set and prunes everything else — right for the refine path,
     # which passes the whole set, and wrong here, where the list is built from the children of THIS
@@ -2073,7 +2079,7 @@ def decompose(engine: Engine, parent_id: str, children: list[dict],
     out = [task_out(t, engine, plan=False) for t in engine.decompose_task(TaskId(parent_id), kids, maps, max_iterations,
                                                        register=register,
                                                        drops=tuple(TaskId(str(d)) for d in (drops or ())),
-                                                       deps=deps or None)]
+                                                       deps=deps or None, covers_risks=risks)]
     more = _hand_over(engine, _parent, replaced, {str(c["task_id"]): c.get("onto") or {} for c in children})
     out = [{**o, **more.get(str(o["id"]), {})} for o in out]
     # …and a drop no copy replaces yet names who still reads it: the copy that takes them over is the next act's

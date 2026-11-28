@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta
 from gfso.engine.validation import hole_kind
 from gfso.core.types import (Register,
-    Task, TaskId, AgentId, Spec, Criteria, CriterionMapping,
+    Task, TaskId, AgentId, Spec, Criteria, CriterionMapping, RiskMapping,
     AcceptedRiskItem, Predictability,
 )
 from gfso.core.handlers.structural import (check_vertical_deadlines,
@@ -25,15 +25,16 @@ def _entry(item, pred, why="P<1%, out of budget", **kw) -> AcceptedRiskItem:
                             kw.get("impact", "the release slips a day"), kw.get("component", ""))
 
 
-def _task(tid: str, desc: str = "", criteria=(), accepted_risks=(), assignee=None, deadline=None, mappings=(), risk_components=(), covers_risks=()) -> Task:
+def _task(tid: str, desc: str = "", criteria=(), accepted_risks=(), assignee=None, deadline=None, mappings=(), risk_components=(), risks=()) -> Task:
     return Task(
         id=TaskId(tid),
-        spec=Spec(desc, tuple(Criteria(c, c) for c in criteria), covers_risks=tuple(covers_risks)),
+        spec=Spec(desc, tuple(Criteria(c, c) for c in criteria)),
         # the split's register, its decomposer's own carrier (§9.2) — not the packet's pre-fill
         register=Register(tuple(accepted_risks), tuple(risk_components)) if accepted_risks or risk_components else None,
         assignee=AgentId(assignee) if assignee else None,
         deadline=deadline,
         criterion_mappings=tuple(mappings),
+        risk_mappings=tuple(RiskMapping(k, TaskId(c)) for k, c in risks),
     )
 
 
@@ -153,14 +154,15 @@ def test_accepted_risks_leaf_skipped():
 # === CHECK-5: Risk nodes (STD-3) ===
 
 def test_risk_nodes_covered():
-    t = _task("t", risk_components=["drought", "supply_chain"])
-    c1 = _task("c1", desc="handle drought mitigation", covers_risks=["drought"])
-    c2 = _task("c2", desc="supply_chain backup plan", covers_risks=["supply_chain"])
+    t = _task("t", risk_components=["drought", "supply_chain"], risks=[("drought", "c1"), ("supply_chain", "c2")])
+    c1 = _task("c1", desc="handle drought mitigation")
+    c2 = _task("c2", desc="supply_chain backup plan")
     assert check_risk_nodes(t, [c1, c2]).passed
+    assert not check_risk_nodes(t, [c1]).passed, "a pair onto a child out of the split covers nothing"
 
 def test_risk_nodes_uncovered():
-    t = _task("t", risk_components=["drought", "supply_chain"])
-    c1 = _task("c1", desc="handle drought mitigation", covers_risks=["drought"])
+    t = _task("t", risk_components=["drought", "supply_chain"], risks=[("drought", "c1")])
+    c1 = _task("c1", desc="handle drought mitigation")
     result = check_risk_nodes(t, [c1])
     assert not result.passed
     assert "supply_chain" in result.details
@@ -169,9 +171,8 @@ def test_a_component_named_in_a_child_s_prose_is_not_a_coverage_claim():
     """The check read `component.lower() in child.description.lower()`, so a node that MENTIONED
     the word covered the risk and a node that mitigated it under another name did not. Coverage is
     recorded by the split's author (`covers_risks`), never inferred from a description."""
-    t = _task("t", risk_components=["drought"])
-    mentions = _task("c1", desc="assumes no drought in the trial window",
-                     covers_risks=["supply_chain"])
+    t = _task("t", risk_components=["drought"], risks=[("supply_chain", "c1")])
+    mentions = _task("c1", desc="assumes no drought in the trial window")
     result = check_risk_nodes(t, [mentions])
     assert not result.passed, "a word in a description is not a claim that the node covers the risk"
     assert "drought" in result.details
@@ -319,13 +320,13 @@ def test_a_component_is_met_by_its_grouped_entry():
     grouped = _entry("vendor down", Predictability.STATISTICAL, component="vendor")
     t = _task("t", accepted_risks=[grouped, DENIAL], risk_components=["vendor"])
     assert check_risk_nodes(t, [_task("c1")]).passed
-    t2 = _task("t", accepted_risks=[DENIAL], risk_components=["vendor"])
-    assert not check_risk_nodes(t2, [_task("c1", covers_risks=["other"])]).passed
+    t2 = _task("t", accepted_risks=[DENIAL], risk_components=["vendor"], risks=[("other", "c1")])
+    assert not check_risk_nodes(t2, [_task("c1")]).passed
     # …only where STD-2 grades it statistical: a component groups historical problems (critic r4, 2026-10-04)
     for grade in (Predictability.EXTRAORDINARY, None):
         t3 = _task("t", accepted_risks=[_entry("vendor down", grade, component="vendor"), DENIAL],
-                   risk_components=["vendor"])
-        r = check_risk_nodes(t3, [_task("c1", covers_risks=["other"])])
+                   risk_components=["vendor"], risks=[("other", "c1")])
+        r = check_risk_nodes(t3, [_task("c1")])
         assert not r.passed and "not graded STATISTICAL" in r.details, (grade, r.details)
 
 

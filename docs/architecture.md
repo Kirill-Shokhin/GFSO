@@ -879,8 +879,8 @@ encoding is where they show, or are engine gaps.)*
    **Open.**
 
 14. **STD-3 components are records; their factorization is the author's.** A component is named on the split
-   (`risk_components`), and a child's claim to mitigate it is recorded on that child (`covers_risks`), as `covers`
-   records a criterion's; CHECK-5 reads the record and is ⊥, not met, where none exists, and never matches on
+   (`risk_components`), and which child mitigates it is the split's claim, recorded on the split beside its
+   criterion mappings (`risk_mappings`, given per child as `covers_risks`) and never on the child's packet; CHECK-5 reads the record and is ⊥, not met, where none exists, and never matches on
    description text. Which factors group into which component stays the decomposer's statement (§9.4: the grouping
    method is an implementation choice), unchecked beyond its form.
 

@@ -97,7 +97,8 @@ class EventBus:
 
 #: the fields of a node that are its plan — the contract, its holder, its split's mapping and register — and not its
 #: progress (state, rounds, verdict flags), which the transition already tells
-_PLAN_FIELDS = ("spec", "parent_id", "assignee", "deadline", "max_iterations", "register", "criterion_mappings")
+_PLAN_FIELDS = ("spec", "parent_id", "assignee", "deadline", "max_iterations", "register", "criterion_mappings",
+                "risk_mappings")
 
 
 def _plan_of(task) -> str | None:

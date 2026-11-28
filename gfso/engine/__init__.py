@@ -2354,17 +2354,20 @@ class Engine:
         drops: tuple = (),
         contract: Optional[Spec] = None,
         deps: Optional[dict] = None,
+        covers_risks: Optional[dict] = None,
     ) -> list[Task]:
         """A split's admission (§11.5) — `admission.admit`, the one act every door performs. Each child is
         (task_id, spec, assignee[, deadline]); `criterion_mappings` given = the node's FULL coverage, None adds to
         it; `drops` — live children this re-admission leaves out; `contract` — the node's own contract re-authored
         with its split by its issuer, revised only once the act is admitted; `deps` — child → the declared Dep
-        edges into it (`DepEdge`s), whole: the split's declared E_Dep (§15.1)."""
+        edges into it (`DepEdge`s), whole: the split's declared E_Dep (§15.1); `covers_risks` — child → the components of
+        its register it is the risk node for (§9.4), that child's whole set; a child not named keeps its own."""
         covers = {}
         for m in (criterion_mappings or []):
             covers.setdefault(str(m.child_id), []).append(m.criterion_name)
         self._admit(parent_id, children, covers, replace=criterion_mappings is not None, register=register,
-                    drops=drops, contract=contract, max_iterations=max_iterations, deps=deps)
+                    drops=drops, contract=contract, max_iterations=max_iterations, deps=deps,
+                    risks=covers_risks)
         return [self._graph.get_task(TaskId(str(c[0]))) for c in children]
 
     def _admit(self, parent_id, children, covers, **act):

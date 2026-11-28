@@ -18,7 +18,7 @@ from gfso import __version__
 
 from gfso.core.types import (
     TaskId, AgentId, Task, State, DoneReason, AutonomyLevel,
-    Spec, Criteria, Probe, CriterionMapping, AcceptedRiskItem, Register,
+    Spec, Criteria, Probe, CriterionMapping, RiskMapping, AcceptedRiskItem, Register,
     CheckResult, Recommendation, DepEdge, seams_apart,
     StoragePort, TERMINAL_STATES, WORK_STATES, RETIRED_STATES, state_named, mode_starts_sessions,
 )
@@ -327,6 +327,35 @@ def _seams_to_edges(conn, spec_of, spec_json, maps_of, maps_json) -> None:
     conn.commit()
 
 
+def _risk_nodes_to_the_split(conn, spec_of, spec_json) -> None:
+    """An older engine wrote which components a child is the risk node for on the child's packet (`covers_risks`
+    in its spec). It is the split's claim (§9.4, §11.5): each such entry becomes its parent's `RiskMapping` and leaves
+    the child's spec — LOGGED AS A MIGRATION, not as a signal; no packet is re-issued and no pair is lost. A claim whose
+    parent row is not there stays on the spec, said so: moved, it would be lost. Idempotent: what it converts is gone
+    from the spec. Runs before any other migration rewrites a spec, which would drop the key unread."""
+    notes = []
+    for r in conn.execute("SELECT id, parent_id, spec_json FROM tasks").fetchall():
+        if (comps := json.loads(r["spec_json"]).get("covers_risks", None)) is None:
+            continue
+        parent = conn.execute("SELECT risk_mappings_json FROM tasks WHERE id = ?", (r["parent_id"] or "",)).fetchone()
+        if comps and parent is None:
+            notes.append(f"{r['id']}: its claim to be the risk node for {', '.join(comps)} stays on its spec — no "
+                         f"parent row was found to hold it (a migration, not a signal)")
+            continue
+        conn.execute("UPDATE tasks SET spec_json = ? WHERE id = ?", (spec_json(spec_of(r["spec_json"])), r["id"]))
+        if comps:
+            had = json.loads(parent[0] or "[]")
+            new = [{"component": c, "child_id": r["id"]} for c in comps]
+            conn.execute("UPDATE tasks SET risk_mappings_json = ? WHERE id = ?",
+                         (json.dumps(had + [m for m in new if m not in had]), r["parent_id"]))
+            notes.append(f"{r['parent_id']}: {r['id']} is the risk node for {', '.join(comps)} — a claim of the split "
+                         f"an older engine kept on the child's packet, now the split's own; no packet changes "
+                         f"(a migration, not a signal)")
+    conn.executemany("INSERT INTO pipeline_log (ts, source, message) VALUES (?, ?, ?)",
+                     [(datetime.now().isoformat(sep=" ", timespec="seconds"), "migration", n) for n in notes])
+    conn.commit()
+
+
 class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
     def __init__(self, db_path: str = "data/gfso.db"):
         self._db_path = db_path
@@ -448,6 +477,7 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
         ("tasks", "state_entered_at", "TEXT"),                          # Inv-5's per-state clock
         ("tasks", "deadline_supplied", "INTEGER DEFAULT 0"),             # §2.5: the default, logged as supplied
         ("tasks", "register_json", "TEXT"),                             # §9.2: the split's register, its decomposer's
+        ("tasks", "risk_mappings_json", "TEXT DEFAULT '[]'"),           # §9.4: the split's risk nodes
         ("check_results", "vacuous", "INTEGER DEFAULT 0"),   # a green over an EMPTY subject differs
         ("audit_log", "spec_json", "TEXT"),                  # Inv-7: the contract each ASSIGN set
         ("audit_log", "revision_reason", "TEXT"),            # §11.3: a re-ASSIGN's reason is signal data
@@ -480,6 +510,7 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
                 was_reassigned INTEGER DEFAULT 0,
                 false_positive INTEGER DEFAULT 0,
                 criterion_mappings_json TEXT DEFAULT '[]',
+                risk_mappings_json TEXT DEFAULT '[]',
                 verified INTEGER DEFAULT 0,
                 reopens INTEGER DEFAULT 0,
                 max_reopens INTEGER DEFAULT 1,
@@ -600,6 +631,7 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
                                        "AND to_id NOT IN (SELECT id FROM tasks WHERE state = 'BLOCKED')")
         self._migrate_retired_states()
         person.rename(self._conn)           # …the person written `user` where a graph from before 0.4.0 says `agent`
+        _risk_nodes_to_the_split(self._conn, self._spec_from_json, self._spec_to_json)
         _seams_to_edges(self._conn, self._spec_from_json, self._spec_to_json, self._mappings_from_json,
                         self._mappings_to_json)
 
@@ -656,7 +688,6 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
                          for c in spec.criteria],
             "accepted_risks": SqliteStorage._accepted_risks_to_json(spec.accepted_risks),
             "risk_components": list(spec.risk_components),
-            "covers_risks": list(spec.covers_risks),
             "scope": list(spec.scope),
         })
 
@@ -676,7 +707,6 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
             risk_components=tuple(d.get("risk_components", ())),
             scope=tuple(d.get("scope", ())),
             name=d.get("name", ""),
-            covers_risks=tuple(d.get("covers_risks", ())),
         )
 
     @staticmethod
@@ -686,6 +716,10 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
     @staticmethod
     def _mappings_from_json(raw: str) -> tuple[CriterionMapping, ...]:
         return tuple(CriterionMapping(m["criterion_name"], TaskId(m["child_id"])) for m in json.loads(raw))
+
+    @staticmethod
+    def _risk_mappings_from_json(raw) -> tuple[RiskMapping, ...]:
+        return tuple(RiskMapping(m["component"], TaskId(m["child_id"])) for m in json.loads(raw or "[]"))
 
     def _row_to_task(self, row: sqlite3.Row) -> Task:
         state, done_reason = _state_of(row)
@@ -723,6 +757,7 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
         t.was_reassigned = bool(row["was_reassigned"])
         t.false_positive = bool(row["false_positive"])
         t.criterion_mappings = self._mappings_from_json(row["criterion_mappings_json"])
+        t.risk_mappings = self._risk_mappings_from_json(row["risk_mappings_json"])
         t.verified = bool(row["verified"])
         t.reopens = row["reopens"]
         t.max_reopens = row["max_reopens"]
@@ -747,8 +782,8 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
                 was_challenged, was_reassigned, false_positive, criterion_mappings_json, verified,
                 reopens, max_reopens, reopened_from_pass,
                 spec_defect_criteria_change, reassign_reason_typed, reassign_capability_mismatch,
-                revisions, deadline_supplied, register_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                revisions, deadline_supplied, register_json, risk_mappings_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     task.id,
                     self._spec_to_json(task.spec),
@@ -777,6 +812,7 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
                     int(task.deadline_supplied),
                     json.dumps({"items": self._accepted_risks_to_json(task.register.items),
                                 "components": list(task.register.components)}) if task.register is not None else None,
+                    json.dumps([{"component": m.component, "child_id": m.child_id} for m in task.risk_mappings]),
                 ),
             )
 

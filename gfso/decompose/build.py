@@ -67,7 +67,8 @@ def _children_from_spec(engine, d: dict, ns, existing_kids: set, C, max_iteratio
     the root, deps collected per consumer, every unusable item recorded rather than filtered
     in silence — and LANDING them through the FSM. They lived in one body of eighty
     statements, so a reader after either walked both. Returns
-    (children, mappings, deps — child → its declared edges, whole — dropped)."""
+    (children, mappings, risks — child → the components its subtask's `covers_risks` names, where it does — deps — child → its declared
+    edges, whole — dropped)."""
     ids = {str(c["id"]) for c in d.get("subtasks", [])}
     dropped: list[str] = []  # NOTHING is filtered silently — every dropped item is surfaced (returned + logged)
     deps_by_consumer: dict = {}
@@ -111,15 +112,12 @@ def _children_from_spec(engine, d: dict, ns, existing_kids: set, C, max_iteratio
         child_neg = existing_child.spec.accepted_risks if existing_child else ()
         child_scope = existing_child.spec.scope if existing_child else ()
         child_risk = existing_child.spec.risk_components if existing_child else ()
-        # …and WHICH OF THE PARENT'S RISK COMPONENTS this child is the mitigation for (CHECK-5):
-        # the decomposer authors it on a new child, and a refine carries what stands rather than
-        # emptying the record the check reads.
-        child_covers = tuple(c.get("covers_risks") or ()) or (
-            existing_child.spec.covers_risks if existing_child else ())
         children.append((TaskId(ns(cid)), Spec(c.get("description", ""), tuple(crit),
                                                accepted_risks=child_neg, risk_components=child_risk,
-                                               scope=child_scope, name=c.get("name", ""),
-                                               covers_risks=child_covers), child_actor))
+                                               scope=child_scope, name=c.get("name", "")), child_actor))
+    # …and WHICH OF THE PARENT'S RISK COMPONENTS a child is the mitigation for (CHECK-5): the split's claim, its
+    # whole set where the subtask names one, so a refine naming none carries what stands and no packet moves (§11.5)
+    risks = {ns(str(c["id"])): tuple(c["covers_risks"] or ()) for c in d.get("subtasks", []) if "covers_risks" in c}
 
     valid = {c["name"] for c in d.get("root_criteria", [])}
     mappings = []
@@ -137,17 +135,17 @@ def _children_from_spec(engine, d: dict, ns, existing_kids: set, C, max_iteratio
     deps = {str(cid): tuple(DepEdge(TaskId(ns(f)), cid, glue=g) for f, g in deps_by_consumer.get(sid, ()))
             + tuple(e for e in engine.graph.declared_edges(cid) if str(e.from_id) not in sibs)
             for cid, sid in ((c[0], str(s["id"])) for c, s in zip(children, d.get("subtasks", [])))}
-    return children, mappings, deps, dropped
+    return children, mappings, risks, deps, dropped
 
 
 def _admit(engine, rid, changed, mappings, max_iterations, register, drops, dropped: list, contract=None,
-           deps=None) -> bool:
+           deps=None, risks=None) -> bool:
     """The admission (§11.5), one act: the root's contract where this round re-authors it, the children it issues, its
     register, its drops. Does the split stand? What refused it, or what it dropped, goes into `dropped` in the spec's
     ids — the repair loop's problems; refused, nothing of it was written, the contract included (critic r8)."""
     try:
         engine.decompose_task(rid, changed, mappings or None, max_iterations, register=register, drops=drops,
-                              contract=contract, deps=deps)
+                              contract=contract, deps=deps, covers_risks=risks)
         engine.wait_idle()
     except AdmissionRefused as no:
         dropped += [f"the admission refused the split — {h.replace(f'{rid}.', '')}" for h in no.holes]
@@ -157,7 +155,7 @@ def _admit(engine, rid, changed, mappings, max_iterations, register, drops, drop
 
 
 def _this_round(engine, rid, changed, mappings, max_iterations, authored: tuple, drops, dropped: list,
-                contract, deps: dict) -> bool:
+                contract, deps: dict, risks: dict) -> bool:
     """ONE ACT: the children, the root's contract and the register this round changes are one re-admission of the
     split (§11.5) — revised first and admitted after, a refused admission left the contract re-authored over the old
     split (critic r8). A root with no split has nothing to admit: its contract is a plain revision. Does it stand?"""
@@ -166,10 +164,11 @@ def _this_round(engine, rid, changed, mappings, max_iterations, authored: tuple,
     moved = register is not None and register.items != register_of(node).items
     # …AND ITS COVERAGE: the criteria a child covers are the split's (§2.4), so a round that only remaps changes the
     # split and is its re-admission — it was dropped in silence, no child having changed (critic r17)
-    remapped = set(mappings or ()) != set(node.criterion_mappings)
+    remapped = set(mappings or ()) != set(node.criterion_mappings) or any(
+        set(cs) != {m.component for m in node.risk_mappings if str(m.child_id) == k} for k, cs in risks.items())
     if changed or drops or (engine.graph.get_active_children(rid) and (contract is not None or moved or remapped)):
         return _admit(engine, rid, changed, mappings, max_iterations, register, drops, dropped, contract,
-                      {str(c[0]): deps[str(c[0])] for c in changed})
+                      {str(c[0]): deps[str(c[0])] for c in changed}, risks)
     if contract is not None:
         engine.revise(rid, contract, engine.graph.issuer_of(rid)); engine.wait_idle()
     return True
@@ -390,7 +389,7 @@ def _build_graph_live(d: dict, request: str, engine: Engine, rid: TaskId,
         return cid if cid.startswith(f"{root_id}.") else f"{root_id}.{cid}"
 
     C = _whose_the_children_are(engine, d, rid, root_actor, C)
-    children, mappings, deps, dropped = _children_from_spec(engine, d, ns, existing_kids, C, max_iterations)
+    children, mappings, risks, deps, dropped = _children_from_spec(engine, d, ns, existing_kids, C, max_iterations)
     # IDEMPOTENT REBUILD: an untouched child costs ZERO signals — its live state (EXECUTING, a
     # delivered result, its own registers) survives a parent-level refine; only a child whose contract
     # actually changed is re-ASSIGNed (→ OFFERED: the executor re-consents, Inv-1); coverage is the split's.
@@ -400,7 +399,7 @@ def _build_graph_live(d: dict, request: str, engine: Engine, rid: TaskId,
     # above is his go, and a closed plan is his too. Elsewhere a system's split comes by `settle`, a party's call is his
     with system_decides(mode_kind(engine.graph) == Mode.AUTO and not closed):
         stands = _this_round(engine, rid, changed, mappings, max_iterations, _register_of(d), drops, dropped, contract,
-                             deps)
+                             deps, risks)
     if not stands:
         return engine, rid, dropped   # nothing of this split stands: no contract, no register, no consent
     _record_the_session_fit(engine, d, rid, ns)
