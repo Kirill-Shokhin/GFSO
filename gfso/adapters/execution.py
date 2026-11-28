@@ -28,12 +28,12 @@ import time
 import uuid
 from pathlib import Path
 
-from gfso.core.types import (BATCH, HOST, IN_THE_WORKS_PATH, THIS_HOST, LAID, MADE, NODES, PROJECT_ID, ROUNDS, SCRATCH, VOLUME, WORK_PATH, ExecutionPort,
+from gfso.core.types import (BATCH, HOST, IN_THE_WORKS_PATH, THIS_HOST, LAID, MADE, NODES, OWNER, PROJECT_ID, ROUNDS, SCRATCH, VOLUME, WORK_PATH, ExecutionPort,
                              FilesPort, PlaceUnavailable, base_named, base_of_nodes, nodes_dir, nodes_root, place_name)
 from gfso import config as _config_module
 from gfso.config import (CONTAINER_LOG, DEFAULT_PROJECT, ROOT_ID, SECRET_ENV, data_dir, claude_config_dir, container_limits,
                          memory_ceiling, network_record_off, new_flows, HELD_FLOWS, node_disk, executions, executions_path, host_env)
-from gfso.adapters import door, egress, git as G, hostrepo as H, lfs, shell
+from gfso.adapters import door, egress, git as G, hostrepo as H, leftovers, lfs, shell
 from gfso.adapters.records import append, said_of
 from gfso.adapters.children import at_exit, end, popen, run, run_printing
 
@@ -1333,6 +1333,8 @@ class LocalExecution(ExecutionPort):
                 if not os.path.islink(p := os.path.join(d, x)):
                     _own(p)
         shutil.rmtree(path, onerror=_past_a_lock)
+        with contextlib.suppress(OSError):  # …a lent directory's lender mark beside it (`HostFiles.mkdtemp`); none is fine
+            os.remove(os.fspath(path) + OWNER)
 
     def shell(self):
         """On Windows Git's own bash (the one Claude Code runs), never WSL's `bash.exe`, where a `C:/…` inputs path does
@@ -1411,6 +1413,15 @@ def end_leftovers() -> None:
                     append(record, {"at": time.time(), "gap": "a server went with its work standing: what that work did since may not be on the record"})
             run(["docker", "rm", "-f", *ids], timeout=120)
         run(["docker", "network", "prune", "-f", "--filter", f"label={HOME}={_home()}"], timeout=120)
+
+
+def reclaim_lent() -> None:
+    """At a server's start, beside `end_leftovers`: what this host lent itself in its temp for a process gone since —
+    a check's copy a server killed mid-check left (`leftovers`) —, reclaimed in a thread of its own: the start does not
+    wait on a removal of gigabytes, and nothing a live process holds is taken."""
+    ex = LocalExecution()
+    threading.Thread(target=leftovers.reclaim, args=(ex.temp_root(), ex.remove_tree), daemon=True,
+                     name="gfso-reclaim").start()
 
 
 class WayOut:

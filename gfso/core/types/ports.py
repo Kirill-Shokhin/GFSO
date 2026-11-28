@@ -547,6 +547,11 @@ class ExecutionPort(ABC):
         holds nothing."""
 
 
+#: the suffix of the mark naming a lent directory's lender, beside it (`HostFiles.mkdtemp`) — never inside, where it
+#: would be copied with the work
+OWNER = ".owner"
+
+
 class HostFiles(FilesPort):
     """The files of a place that is this host (`LocalExecution`): plain host calls."""
 
@@ -571,6 +576,17 @@ class HostFiles(FilesPort):
 
     def mkdir(self, path: str) -> None:
         os.makedirs(path, exist_ok=True)
+
+    def mkdtemp(self, prefix: str, dir: str) -> str:
+        """…its lender named beside it (`OWNER`: this process's pid): a lender killed before its removal — a `finally`
+        a killed process never runs — leaves it to a later start's reclaim (`adapters.leftovers`), never to the disk
+        for good (8.2 GB of one check's copy outlived a server restarted mid-check, 2026-11-27)."""
+        d = super().mkdtemp(prefix, dir)
+        try:
+            Path(d + OWNER).write_text(str(os.getpid()), encoding="ascii")
+        except OSError:
+            pass        # …unmarked, it is no reclaim's to judge: the lending itself stands
+        return d
 
     def read_tree(self, path: str) -> Optional[dict]:
         if not os.path.isdir(path):

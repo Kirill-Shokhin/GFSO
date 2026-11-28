@@ -21,7 +21,8 @@ from pathlib import Path
 
 from gfso.adapters.children import bind_this_process, end_this_process, open_outside
 from gfso.adapters import resources
-from gfso.adapters.execution import component, end_leftovers, export_places, file_record_path, watch_ceiling, watch_disk
+from gfso.adapters.execution import (component, end_leftovers, export_places, file_record_path, reclaim_lent,
+                                     watch_ceiling, watch_disk)
 from gfso.adapters.netrecord import record_path, said_apart
 from gfso.adapters.records import hold_the_home
 from gfso.adapters.storage import person
@@ -703,6 +704,7 @@ def _serve(args):
     # The server's descendants — executors, validators, their probes — die with it, however it ends.
     bind_this_process()
     end_leftovers()              # …and the project containers of the server that stood here before
+    reclaim_lent()               # …and what this host lent itself for a process gone since
     watch_ceiling()              # …and who pays when every installation's containers together reach the ceiling
     watch_disk()                 # …and who pays when Docker's disk fills
     resources.watch()            # …and what it holds in Docker read on its own schedule, so a page gets it at once

@@ -108,6 +108,8 @@ HOSTS_OWN = {
     ("adapters/execution.py", "LocalExecution.copy_tree", "shutil.copy2(_bounded(s), d)"): "this host IS the place",
     ("adapters/execution.py", "LocalExecution.remove_tree", "os.path.lexists(path)"): "this host IS the place",
     ("adapters/execution.py", "LocalExecution.remove_tree", "os.walk(path)"): "this host IS the place",
+    ("adapters/execution.py", "LocalExecution.remove_tree", "os.remove(os.fspath(path) + OWNER)"):
+        "this host IS the place: a lent directory's lender mark beside it",
     ("adapters/execution.py", "LocalExecution.remove_tree", "os.path.islink((p := os.path.join(d, x)))"): "this host IS the place",
     ("adapters/execution.py", "LocalExecution.remove_tree",
      "shutil.rmtree(path, onerror=_past_a_lock)"): "this host IS the place",
