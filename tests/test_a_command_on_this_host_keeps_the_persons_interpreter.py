@@ -1,0 +1,66 @@
+"""A model's command run on this host does not install into the person's interpreter by default; the system's own runs
+and a container's commands are not held.
+
+Measured 2026-11-28 (rh1, rh3): a contact reader on haiku-5-5, its copy «NOT built: build … yourself», ran
+`pip install -e .[dev]` from that copy into the person's conda environment, and this installation's `gfso` was gone from
+it — twice in two runs. `config.KEEP_THE_INTERPRETER` is in what a model's commands start with on this host (the model
+doors pass `host=on_host(...)` to `work_env`): pip refuses an install outside a virtual environment, one made in the
+run's own copy still installs. The system's own pinned checks and builds are not held: a check or a build whose command
+installs FAILed a correct delivery on it (critics 2 and 3).
+
+CONTROL: drop `KEEP_THE_INTERPRETER` from `work_env` → the refusal test installs (dry run) and fails; default `host` to
+True → the system's-own test fails; drop `host=on_host(...)` from either model door → its wiring test fails.
+"""
+import inspect
+import subprocess
+import sys
+
+import pytest
+
+from gfso.adapters import snapshots
+from gfso.adapters.execution import LocalExecution, on_host
+from gfso.adapters.llm import headless, toolloop
+from gfso.config import KEEP_THE_INTERPRETER, subprocess_env, work_env
+
+
+@pytest.mark.skipif(sys.prefix != sys.base_prefix, reason="this interpreter is itself a virtual environment")
+def test_pip_run_by_a_model_on_this_host_refuses_an_install_into_the_interpreter(tmp_path):
+    got = LocalExecution().command(f'"{sys.executable}" -m pip install --dry-run --no-index --no-deps six',
+                                   cwd=str(tmp_path), timeout=120, env=work_env(str(tmp_path), host=True))
+    said = (got.stdout or "") + (got.stderr or "")
+    assert got.returncode != 0 and "virtualenv" in said, said
+
+
+def test_the_systems_own_runs_and_a_container_are_not_held(tmp_path):
+    for env in (work_env(str(tmp_path)), work_env(str(tmp_path), ":", host=False), subprocess_env(cwd=str(tmp_path))):
+        assert not set(KEEP_THE_INTERPRETER) & set(env)
+    assert on_host(LocalExecution())
+
+
+def test_both_model_doors_say_where_their_commands_run():
+    assert "host=on_host(self._exec)" in inspect.getsource(headless)
+    assert "on_host(self.exec)" in inspect.getsource(toolloop)
+
+
+def test_the_systems_own_build_is_not_held(tmp_path):
+    """The build DELIVER declared is the system's own act on a copy: the executor's prompts name `pip install -e .`
+    as one, and held, a correct delivery FAILed on it (critic 2). SECURITY.md says what that leaves."""
+    seen = {}
+
+    class Ex:
+        def session(self, at):
+            return self
+
+        def shell(self):
+            return "sh"
+
+        def run(self, argv, cwd, timeout, env):
+            seen.update(env)
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        class files:
+            @staticmethod
+            def exists(p):
+                return False
+    snapshots._build(tmp_path, "pip install -e .", Ex())
+    assert "PIP_REQUIRE_VIRTUALENV" not in seen, "the system's own build was held off the interpreter"

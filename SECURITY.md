@@ -413,7 +413,16 @@ volume by the commit it delivered (`refs/gfso/<project>/delivered/<node>`); what
 Without an execution, and with host execution allowed on your page, sessions run as you, on your machine, with nothing between them and the rest
 of it: a validation's copy is still the recorded commit where a scratch for it can be made, but nothing
 is read-only to it, no container ends with its run, and a validation with no scratch runs in the
-place itself.
+place itself. One default is set there: every command an agent runs on your machine — an executor's, a validator's,
+the validator's reader's — starts with `PIP_REQUIRE_VIRTUALENV=1`, so a plain `pip install` goes only into a virtual
+environment the run makes in its copy, never into the interpreter it was started with: a validator's reader, told to
+build what it ran, had installed its copy into your environment and taken gfso out of it. It is a default, not a
+bound: a command that sets the variable off, or runs `pip --isolated`, installs anyway, and so do other installers
+(conda, `uv pip --system`, a `setup.py`), a command that removes files where the packages live, and pip run by an
+interpreter that is itself a virtual environment's. The system's own runs are not under it: a build DELIVER declared,
+and a pinned check whose command installs (`pip install -e .`), install into your interpreter — an editable install
+of a copy the system then removes, left pointing at nothing, and over an installed package of the same name. On your
+machine only a container execution keeps your environment as it was.
 
 How far a project's container reaches outside is a switch you set in its execution's declaration
 (`"network": {"mode": ..., "hosts": [...]}`). For one project, `set_mode(network=...)` can only narrow it —

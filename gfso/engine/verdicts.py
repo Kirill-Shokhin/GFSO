@@ -188,6 +188,10 @@ def see_outside(storage, task_id: TaskId, seen: dict) -> None:
         ledger = observations(storage, task_id)
         if any([onto(r) for r in ledger]):
             ledger_write(storage, task_id, OBSERVATIONS, ledger)
+        # …and the REFUSED report's rows: its observations are carried to the next record, and until one comes the
+        # person reads them there — left «being observed», a true find read «not observed» for good (r3 attempt 10, P-s2)
+        if onto(refused := ledger_read(storage, task_id, REJECTED_REPORT)):
+            ledger_write(storage, task_id, REJECTED_REPORT, refused)
         raw = storage.get_exec_verdict(task_id)
         if raw and onto(rec := json.loads(raw)):
             storage.store_exec_verdict(task_id, json.dumps(rec, default=str))

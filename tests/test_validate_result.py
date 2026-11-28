@@ -14,7 +14,7 @@ import pytest
 import gfso.adapters.llm.headless as _headless
 from gfso.adapters.execution import LocalExecution, scratch_of
 from gfso.adapters.snapshots import BuildFailed
-from gfso.core.types import HostFiles
+from gfso.core.types import OWNER, HostFiles
 from gfso import tools as T
 from gfso import tools_llm as TL
 from gfso.adapters.llm.headless import _tool_use_name, ClaudeCodeProvider
@@ -574,7 +574,7 @@ def test_the_validator_runs_where_the_delivery_IS(tmp_path):
     # BESIDE the delivery, not inside it: a criterion like "every file under the target dir belongs
     # to this package" is otherwise false because of us (measured on the human door 2026-08-22).
     assert not (project / ".gfso-scratch").exists()
-    scratch = list(scratch_of(project, e.project_name, LocalExecution()).iterdir())
+    scratch = [p for p in scratch_of(project, e.project_name, LocalExecution()).iterdir() if not p.name.endswith(OWNER)]
     assert len(scratch) == 1, "a fresh scratch per validation is still made"
     assert str(scratch[0]) in llm.seen["user"], "…and the validator is told where it is"
     e.stop()

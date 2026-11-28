@@ -6,8 +6,11 @@ delivery, 8.2 GB, 30.9k files, from a server restarted mid-check (2026-11-27), w
 the inputs an executor is laid, from 1–4 November. No start reclaimed them, and a sweep of every `gfso-*` there would
 take a directory a live run still holds — this server's, another server's, a test suite's beside it.
 
-So every directory this host lends (`HostFiles.mkdtemp`, the one door) names its lender beside it (`OWNER`: the pid, in
-the core, which has no process table). `reclaim` removes one whose lender is gone and keeps one whose lender lives,
+So every directory this host lends (`HostFiles.mkdtemp`, the one door — the base's import and the accepted bundle's
+landing lent theirs by `tempfile` past it, unmarked, until a critic found them) names its lender beside it (`OWNER`: the
+pid, in the core, which has no process table). Swept: this host's temp, and each judge's scratch in the rounds for a
+contact's round (`CONTACT_ROUND`) — out of the rounds' own pruning, it stood until its project closed when its reader
+was killed; a validation's round there is the pruning's, kept as the evidence a finding names. `reclaim` removes one whose lender is gone and keeps one whose lender lives,
 whatever that process is: the lender lives where a process of that pid exists and started no later than the mark was
 written (within `SLACK_S`) — a pid taken over since started after the mark, so its directory is reclaimed. It removes by
 the system's own removal (`remove`: a copied git's read-only files included; plain `rmtree` left them, and the 8.2 GB
@@ -18,7 +21,10 @@ The cases, each in tests/test_a_killed_runs_scratch_is_reclaimed.py: killed mid-
 held by this process → kept · held by another live process (a second server, a suite) → kept · its pid taken by a
 process started later → reclaimed · host slept with the lender alive → kept · a copy holding read-only files, its lender
 gone → reclaimed whole · unmarked, of any age → kept · a mark that does not read (written this instant): young → kept,
-past `UNREAD_S` → reclaimed · a mark whose directory is gone → the mark removed.
+past `UNREAD_S` → reclaimed · a mark whose directory is gone → the mark removed · what was laid beside a reclaimed
+directory (`LAID`) → removed with it · a contact's round left by a killed reader → reclaimed, a validation's round → kept.
+Not covered: a wall clock stepped back past the lender's age at its marking reads a live lender as gone; directories
+lent before marks (this host's temp held 271 MB of them on 2026-11-28) stay, removed once by hand.
 """
 from __future__ import annotations
 
@@ -29,7 +35,7 @@ from pathlib import Path
 
 import psutil
 
-from gfso.core.types import OWNER
+from gfso.core.types import CONTACT_ROUND, LAID, OWNER
 
 #: what this host lends itself in its temp: `ExecutionPort.scratch` and every `mkdtemp` caller name theirs so
 LENT = "gfso-"
@@ -59,17 +65,21 @@ def _lender(path: Path):
         return ()
 
 
-def reclaim(root: str, remove, now: float | None = None) -> list[str]:
-    """Every directory lent under `root` whose lender is gone, removed by `remove` with its mark; a mark left with no
-    directory removed. Returns what it removed. Each removal on its own: one that fails is tried again at the next."""
+def reclaim(root: str, remove, now: float | None = None, lent: str = LENT, keep: bool = False) -> list[str]:
+    """Every directory lent under `root` (named `lent…`) whose lender is gone, removed by `remove` with its mark and
+    what the system laid beside it (`LAID`, as `scratch` removes the pair: a standing finding's files laid beside an
+    issuer's inputs outlived them, critic); a mark left with no directory removed. `keep`: a validation's round, kept
+    for the rounds' own rotation as the evidence a finding names — only the copies of the delivery its killed run
+    left in it and beside it (`COPY`) are removed, then its mark. Returns what it removed. Each removal on its own: one
+    that fails is tried again at the next."""
     now, gone = time.time() if now is None else now, []
     try:
         entries = list(Path(root).iterdir())
     except OSError:
         return gone                     # …no temp to read: nothing of it reclaimed this time, nothing lost
     for p in entries:
-        if not p.name.startswith(LENT):
-            continue
+        if not p.name.startswith(lent) or p.name.endswith(LAID) or (keep and p.name.startswith(CONTACT_ROUND)):
+            continue                     # …a contact's round is reclaimed whole, never as a validation's (critic 3)
         if p.name.endswith(OWNER):
             if not Path(str(p)[:-len(OWNER)]).exists():
                 with _quietly():
@@ -84,13 +94,25 @@ def reclaim(root: str, remove, now: float | None = None) -> list[str]:
         # …a mark that does not read (half written by its lender this instant) is no lender's death until past the bound
         if (lender_lives(*lender) if lender else young):
             continue
-        with _quietly():
-            remove(str(p))
-        if not p.exists():
+        for d in (_copies(p) + _copies(Path(str(p) + LAID)) if keep else (Path(str(p) + LAID), p)):
+            with _quietly():
+                remove(str(d))
+        if not (_copies(p) + _copies(Path(str(p) + LAID)) if keep else p.exists()):
             with _quietly():
                 os.remove(str(p) + OWNER)
             gone.append(str(p))
     return gone
+
+
+#: what a validation's round holds of the delivery: its copy (`<round>/delivery`, `<round>/batch<N>/delivery`,
+#: `<round>/contact…/delivery`), removed by `snapshot`'s `finally` a killed run never runs
+COPY = "delivery"
+
+
+def _copies(rnd: Path) -> list:
+    """The copies of the delivery in a round: its own and one level below it."""
+    return [d for d in (rnd / COPY, *(x / COPY for x in (rnd.iterdir() if rnd.is_dir() else ()) if x.is_dir()))
+            if d.is_dir() and not d.is_symlink()]
 
 
 def _quietly():

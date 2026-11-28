@@ -789,7 +789,12 @@ SECRET_ENV = re.compile(r"(API_KEY|AUTH_TOKEN|_SECRET|_PASSWORD)$")
 SYSTEM_PREFIX = "GFSO_"
 
 
-def work_env(cwd: str | None = None, sep: str = os.pathsep) -> dict:
+#: what keeps a model's command run on THIS host from installing into the person's interpreter by default: pip refuses
+#: an install outside a virtual environment, one made in the run's own copy is the way to install
+KEEP_THE_INTERPRETER = {"PIP_REQUIRE_VIRTUALENV": "1"}
+
+
+def work_env(cwd: str | None = None, sep: str = os.pathsep, host: bool = False) -> dict:
     """What every command a model child runs on the work starts with, whichever route runs it — the CLI's own tools
     (`subprocess_env`) or the chat API's loop (`toolloop`): `env_without_secrets`, and long paths for every git it runs,
     as the system's own git has them (`worktrees.APART`): a validator's checks under its round's copy passed Windows'
@@ -801,8 +806,15 @@ def work_env(cwd: str | None = None, sep: str = os.pathsep) -> dict:
     the parent dir, 18 passed inside; a verdict is about the delivered tree, §11.3). Ahead of a declared shim, never
     instead of it. `sep` the separator of the place the commands run in: a Linux container read a Windows host's `;`
     as one bogus entry, the tree not first and the shim lost (critic over this). Only a child that runs commands is
-    given it (a one-shot with no tools runs in an empty place of its own: nothing there to import)."""
-    env = env_without_secrets()
+    given it (a one-shot with no tools runs in an empty place of its own: nothing there to import).
+
+    `host`: a MODEL's commands run on this host, its interpreter the person's — `KEEP_THE_INTERPRETER`, a default the
+    model doors set (`headless`, `toolloop`). A contact reader on haiku-5-5, its copy «NOT built: build … yourself»,
+    ran `pip install -e .[dev]` from that copy into the person's environment and took this installation's `gfso` out
+    of it, twice in two runs (2026-11-28, rh1 and rh3). Not the system's own runs — a pinned check or a build whose
+    command installs FAILed a correct delivery on it (critics) —, and never a container's, whose interpreter is its
+    own."""
+    env = {**env_without_secrets(), **(KEEP_THE_INTERPRETER if host else {})}
     if os.name == "nt":
         n = int(env.get("GIT_CONFIG_COUNT") or 0)
         env.update({"GIT_CONFIG_COUNT": str(n + 1), f"GIT_CONFIG_KEY_{n}": "core.longpaths", f"GIT_CONFIG_VALUE_{n}": "true"})
@@ -1041,7 +1053,7 @@ def host_env() -> dict:
 
 
 def subprocess_env(*, credential: dict | None = None, extra: dict | None = None, cwd: str | None = None,
-                   sep: str = os.pathsep) -> dict:
+                   sep: str = os.pathsep, host: bool = False) -> dict:
     """The environment a subprocess inherits — a fresh dict, nothing installed here: this process's, less every key and
     token it holds and every switch of the system's (`env_without_secrets`), plus the one credential a MODEL call is
     given (`credential`, its provider's: `adapters/llm/credentials`) and what the caller names (`extra`).
@@ -1053,7 +1065,7 @@ def subprocess_env(*, credential: dict | None = None, extra: dict | None = None,
     """
     # …the server's mark among them: a gfso a model child runs (a probe running this product's own suite) must not treat
     # itself as the server and end its own children
-    env = {**work_env(cwd, sep), **(credential or {})}
+    env = {**work_env(cwd, sep, host), **(credential or {})}
     # …and room to answer: the CLI's default 32k output cap cut a plan of 14 parts, and the model's re-emission after
     # the cut is what was kept (AUTO haiku 4.5 sql_database, GB_sql_database_tmu9cb784)
     env.setdefault("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "64000")

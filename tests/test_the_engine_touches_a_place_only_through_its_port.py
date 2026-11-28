@@ -41,8 +41,6 @@ HOSTS_OWN = {
     ("adapters/git.py", "is_top", "shutil.which('git')"): "this host's git",
     ("adapters/git.py", "is_top", "Path(base).is_dir()"): "a base: the user's repository, or a workdir asked of",
     ("adapters/execution.py", "Volume._import_base", "open(carried, 'rb')"): "the user's repository, carried in",
-    ("adapters/execution.py", "Volume._import_base", "tempfile.TemporaryDirectory(prefix='gfso-import-')"):
-        "the user's repository, carried in",
     ("adapters/hostrepo.py", "carried_in",
      "(d / 'branch').write_text(git('symbolic-ref', '-q', '--short', 'HEAD').stdout.strip() or 'main')"):
         "the user's repository, carried in",
@@ -68,8 +66,10 @@ HOSTS_OWN = {
     ("workspaces.py", "left_to_merge", "Path(base).is_dir()"): "the repository a chat's part was delivered from, on this host",
     ("workspaces.py", "no_repository", "p.is_dir()"): "a directory a role of this host is named in, at its registration",
     ("workspaces.py", "_name_the_delivery", "Path(repo).is_dir()"): "the repository a chat's root was delivered from, on this host",
-    ("adapters/hostrepo.py", "fetched", "tempfile.TemporaryDirectory(prefix='gfso-land-')"):
-        "the accepted result, landing in the user's repository",
+    **{("adapters/hostrepo.py", "fetched", call): "the accepted result, landing in the user's repository, through a temp"
+       " lent marked (`HostFiles.mkdtemp`)"
+       for call in ("HOST.mkdtemp('gfso-land-', tempfile.gettempdir())", "tempfile.gettempdir()",
+                    "shutil.rmtree(d, ignore_errors=True)", "Path(d + OWNER).unlink(missing_ok=True)")},
     ("validate.py", "_keep_rejected_report", "d.mkdir(parents=True, exist_ok=True)"): "the server's state",
     ("validate.py", "_keep_rejected_report",
      "f.write_text('# refused as a verdict: ' + defects + '\\n\\n' + text, encoding='utf-8')"): "the server's state",

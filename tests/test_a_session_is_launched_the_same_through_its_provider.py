@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from gfso.adapters.llm import credentials
-from gfso.config import SECRET_ENV
+from gfso.config import KEEP_THE_INTERPRETER, SECRET_ENV
 from gfso.llm import llm_factory
 
 SETTINGS = '{"disableAllHooks": true, "language": "", "autoMemoryEnabled": false}'
@@ -92,8 +92,9 @@ def DROPPED() -> set:
     return {k for k in os.environ if SECRET_ENV.search(k) or k.upper().startswith("GFSO_")} | {"GFSO_SERVING"}
 
 
-#: …and on Windows long paths for every git it runs (`config.subprocess_env`)
-ADDED = {"CLAUDE_CODE_MAX_OUTPUT_TOKENS": "64000", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1",
+#: …and on Windows long paths for every git it runs (`config.subprocess_env`), and on this host pip held off the
+#: person's interpreter (`config.KEEP_THE_INTERPRETER`)
+ADDED = {"CLAUDE_CODE_MAX_OUTPUT_TOKENS": "64000", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1", **KEEP_THE_INTERPRETER,
          **({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true"}
             if os.name == "nt" else {})}
 

@@ -28,7 +28,7 @@ import time
 import uuid
 from pathlib import Path
 
-from gfso.core.types import (BATCH, HOST, IN_THE_WORKS_PATH, THIS_HOST, LAID, MADE, NODES, OWNER, PROJECT_ID, ROUNDS, SCRATCH, VOLUME, WORK_PATH, ExecutionPort,
+from gfso.core.types import (BATCH, CONTACT_ROUND, HOST, IN_THE_WORKS_PATH, THIS_HOST, LAID, MADE, NODES, OWNER, PROJECT_ID, ROUNDS, SCRATCH, VOLUME, WORK_PATH, ExecutionPort,
                              FilesPort, PlaceUnavailable, base_named, base_of_nodes, nodes_dir, nodes_root, place_name)
 from gfso import config as _config_module
 from gfso.config import (CONTAINER_LOG, DEFAULT_PROJECT, ROOT_ID, SECRET_ENV, data_dir, claude_config_dir, container_limits,
@@ -1245,10 +1245,15 @@ def _env_names(env_file: str) -> list[str]:
         return []
 
 
+def on_host(execution: ExecutionPort) -> bool:
+    """Do the place's commands run on this host, its interpreter the person's (`config.work_env`)?"""
+    return execution.files is HOST
+
+
 def path_sep(execution: ExecutionPort) -> str:
     """The separator of a path list (PYTHONPATH) as the place's commands read it: this host's own, or a Linux
     container's `:` — a Windows host's `;` reached a container as one bogus entry (`config.work_env`)."""
-    return os.pathsep if execution.files is HOST else ":"
+    return os.pathsep if on_host(execution) else ":"
 
 
 def scrubs(execution: ExecutionPort) -> bool:
@@ -1420,8 +1425,20 @@ def reclaim_lent() -> None:
     a check's copy a server killed mid-check left (`leftovers`) —, reclaimed in a thread of its own: the start does not
     wait on a removal of gigabytes, and nothing a live process holds is taken."""
     ex = LocalExecution()
-    threading.Thread(target=leftovers.reclaim, args=(ex.temp_root(), ex.remove_tree), daemon=True,
-                     name="gfso-reclaim").start()
+    threading.Thread(target=_reclaim_all, args=(ex,), daemon=True, name="gfso-reclaim").start()
+
+
+def _reclaim_all(ex: "LocalExecution") -> None:
+    """This host's temp, and each judge's scratch in its rounds (`host_rounds`): a contact's round there is lent the same
+    way and kept out of the rounds' pruning (it removes itself), so one killed mid-reading stood until its project
+    closed; a validation's round keeps its evidence for the pruning, but the copies of the delivery its killed run left
+    in it went nowhere either (critics over 688f909d)."""
+    leftovers.reclaim(ex.temp_root(), ex.remove_tree)
+    rounds = os.path.join(os.path.realpath(_config_module.data_dir()), ROUNDS)
+    for scratch in (os.path.join(rounds, p, s) for p in ex.files.listdir(rounds)
+                    for s in ex.files.listdir(os.path.join(rounds, p)) if s.startswith(SCRATCH)):
+        leftovers.reclaim(str(scratch), ex.remove_tree, lent=CONTACT_ROUND)
+        leftovers.reclaim(str(scratch), ex.remove_tree, lent="", keep=True)   # …a validation's: its copies alone
 
 
 class WayOut:
@@ -1943,7 +1960,7 @@ class Volume:
                 self.record[1](VOLUME + IMPORTED, json.dumps({**rec, "read": 1}))
             return False
         root = self.root()
-        with tempfile.TemporaryDirectory(prefix="gfso-import-") as d:
+        with LocalExecution().scratch("gfso-import-", system=True) as d:  # …lent marked: a kill mid-import is reclaimed
             commit, carried, notes = H.carried_in(self.base, self.project, Path(d))
             with open(carried, "rb") as stream:
                 got = self._one_shot(image, ["--mount", f"type=volume,src={self.name},dst=/to"],

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from gfso.adapters import git as G, lfs
 from gfso.config import for_the_hands, write_atomic
-from gfso.core.types import PlaceUnavailable
+from gfso.core.types import HOST, OWNER, PlaceUnavailable
 from gfso.places import same_place
 
 
@@ -202,12 +202,16 @@ def fetched(base: Path, bundle: bytes, ref: str = "HEAD") -> str:
     a network path too (critic over a99ea34). `ref`: the bundle's ref fetched."""
     if not bundle.startswith((b"# v2 git bundle\n", b"# v3 git bundle\n")):
         return "what came out is no git bundle"
-    with tempfile.TemporaryDirectory(prefix="gfso-land-") as d:
+    d = HOST.mkdtemp("gfso-land-", tempfile.gettempdir())   # …lent marked: a kill mid-landing is reclaimed (`leftovers`)
+    try:
         (f := Path(d) / "accepted.bundle").write_bytes(bundle)
         # …every object it carries checked as git takes it (`G.FSCK`): the user's git parses it on the host (critic over
         # the stream in use)
         got = G.run(base, *G.FSCK, "fetch", "-q", "--no-recurse-submodules", "--no-write-fetch-head", str(f), ref,
                     plain=True)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)                 # …one plain file in it: nothing read-only to own first
+        Path(d + OWNER).unlink(missing_ok=True)
     return "" if got.returncode == 0 else (got.stderr or "").strip()[-300:] or f"git fetch exited {got.returncode}"
 
 

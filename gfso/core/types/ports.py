@@ -335,6 +335,9 @@ class FilesPort(ABC):
         self.mkdir(d := os.path.join(dir, f"{prefix}{uuid.uuid4().hex[:8]}"))
         return d
 
+    def mark(self, path: str) -> None:
+        """`path`'s lender named beside it, where a later start reclaims what a killed lender left (this host's)."""
+
     def holds(self, path: str) -> bool:
         """Is `path` in a place held apart from this host (`files_at`)? This host holds none apart."""
         return False
@@ -582,11 +585,15 @@ class HostFiles(FilesPort):
         a killed process never runs — leaves it to a later start's reclaim (`adapters.leftovers`), never to the disk
         for good (8.2 GB of one check's copy outlived a server restarted mid-check, 2026-11-27)."""
         d = super().mkdtemp(prefix, dir)
+        self.mark(d)
+        return d
+
+    def mark(self, path: str) -> None:
+        """`path`'s lender named beside it (`OWNER`): this process."""
         try:
-            Path(d + OWNER).write_text(str(os.getpid()), encoding="ascii")
+            Path(path + OWNER).write_text(str(os.getpid()), encoding="ascii")
         except OSError:
             pass        # …unmarked, it is no reclaim's to judge: the lending itself stands
-        return d
 
     def read_tree(self, path: str) -> Optional[dict]:
         if not os.path.isdir(path):
@@ -672,6 +679,9 @@ def base_of_nodes(nodes) -> Path:
 
 #: what names a validation's scratch beside the place it validates (`scratch_of`)
 SCRATCH = ".gfso-scratch-"
+#: what names an issuer's contact among a node's validation rounds — the rounds' rotation leaves it alone, the reclaim
+#: of what a killed lender left takes it (`adapters.leftovers`)
+CONTACT_ROUND = "issuer_"
 #: what names one batch's directory in its validation's round (`<round>/batch<N>`): a session's writable root of its
 #: own, so a process one batch's validator left behind reaches no other batch's copy of the delivery
 BATCH = "batch"

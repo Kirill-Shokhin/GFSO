@@ -19,9 +19,9 @@ from pathlib import Path
 import psutil
 
 from gfso import cli
-from gfso.adapters import leftovers as L
+from gfso.adapters import execution as E, leftovers as L
 from gfso.adapters.execution import LocalExecution
-from gfso.core.types import HOST, OWNER
+from gfso.core.types import CONTACT_ROUND, HOST, LAID, OWNER, ROUNDS, SCRATCH
 
 LEND = ("import sys, time\n"
         "sys.path.insert(0, sys.argv[2])\n"
@@ -130,6 +130,99 @@ def test_the_one_door_marks_and_the_removal_unmarks(tmp_path):
     with LocalExecution().scratch("gfso-check-", dir=str(tmp_path)) as s:
         assert Path(s + OWNER).exists()
     assert not Path(s).exists() and not Path(s + OWNER).exists()
+
+
+def test_what_was_laid_beside_a_lent_directory_goes_with_it(tmp_path):
+    """`scratch` removes the pair (`LAID`); a standing finding's files laid beside an issuer's inputs outlived a killed
+    lender's directory (critic over 688f909d, measured)."""
+    gone = _lent(tmp_path, "gfso-issuer-inputs-dead", _gone_pid())
+    (laid := Path(str(gone) + LAID)).mkdir()
+    (laid / "finding.txt").write_text("x")
+    live = _lent(tmp_path, "gfso-issuer-inputs-live", os.getpid())
+    (live_laid := Path(str(live) + LAID)).mkdir()
+    L.reclaim(str(tmp_path), REMOVE)
+    assert not gone.exists() and not laid.exists(), "the laid sibling of a reclaimed directory stayed"
+    assert live.is_dir() and live_laid.is_dir(), "a live lender's laid files were taken"
+
+
+def test_a_killed_contact_round_is_reclaimed_and_a_killed_validation_round_loses_its_copies_alone(tmp_path, monkeypatch):
+    """A contact's round in a judge's scratch is out of the rounds' pruning (it removes itself): killed mid-reading it
+    stood until its project closed (critic). A validation round is the pruning's, kept as evidence a finding names; the
+    copies of the delivery its killed run left in it went nowhere either (second critic)."""
+    monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path / "data"))
+    (scratch := tmp_path / "data" / ROUNDS / "0a1b2c3d" / (SCRATCH + "deadbeef")).mkdir(parents=True)
+    dead = _lent(scratch, CONTACT_ROUND + "dead", _gone_pid())
+    live = _lent(scratch, CONTACT_ROUND + "live", os.getpid())
+    vround = _lent(scratch, "root_1795800000", _gone_pid())
+    for at in (vround / "delivery", vround / "batch1" / "delivery", vround / "contact_again" / "delivery",
+               Path(str(vround) + LAID) / "batch1" / "delivery"):
+        at.mkdir(parents=True)
+        (at / "copied.py").write_text("x")
+    (vround / "batch1" / "report.json").write_text("{}")
+    held = _lent(scratch, "root_1795800001", os.getpid())
+    (held / "delivery").mkdir()
+    (temp := tmp_path / "temp").mkdir()
+    orphan = _lent(temp, "gfso-check-dead", _gone_pid())
+
+    class Host:
+        remove_tree = staticmethod(REMOVE)
+        files = HOST
+
+        @staticmethod
+        def temp_root():
+            return str(temp)
+
+    E._reclaim_all(Host)
+    assert not dead.exists() and not orphan.exists(), "a killed lender's round or temp copy stayed"
+    assert live.is_dir() and vround.is_dir(), "a live round or a validation round (the pruning's) was taken"
+    assert not list(vround.rglob("delivery")) and not list(Path(str(vround) + LAID).rglob("delivery")),         "a killed validation's copies of the delivery stayed in its round"
+    assert (vround / "batch1" / "report.json").exists() and not Path(str(vround) + OWNER).exists()
+    assert (held / "delivery").is_dir(), "a live validation's copy was taken"
+
+
+def test_a_contact_round_whose_removal_failed_keeps_its_mark_for_the_next_start(tmp_path, monkeypatch):
+    """The validation rounds' pass took a contact's round too and dropped its mark whatever the removal did: one that
+    failed once (a file held on Windows) was left unmarked for good (critic 3, measured)."""
+    monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path / "data"))
+    (scratch := tmp_path / "data" / ROUNDS / "0a1b2c3d" / (SCRATCH + "deadbeef")).mkdir(parents=True)
+    dead = _lent(scratch, CONTACT_ROUND + "dead", _gone_pid())
+    (temp := tmp_path / "temp").mkdir()
+
+    class Failing:
+        files = HOST
+
+        @staticmethod
+        def remove_tree(p):
+            raise PermissionError(p)
+
+        @staticmethod
+        def temp_root():
+            return str(temp)
+
+    E._reclaim_all(Failing)
+    assert dead.is_dir() and Path(str(dead) + OWNER).exists(), "a failed removal lost the round's mark"
+
+    class Host:
+        files = HOST
+        remove_tree = staticmethod(REMOVE)
+
+        @staticmethod
+        def temp_root():
+            return str(temp)
+
+    E._reclaim_all(Host)
+    assert not dead.exists(), "the next start did not take the round"
+
+
+def test_the_system_lends_a_temp_directory_only_through_the_marking_door():
+    """Every directory the system lends itself on this host carries its lender's mark (`HostFiles.mkdtemp`): the base's
+    import and the accepted bundle's landing lent theirs by `tempfile`, unmarked, and a kill mid-import left them for
+    good (critic over 688f909d). The examples' demo directory is the person's, not the system's."""
+    root = Path(cli.__file__).parent
+    found = [f"{p.relative_to(root)}:{n}" for p in root.rglob("*.py") if "examples" not in p.parts
+             for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+             if "TemporaryDirectory(" in line or "tempfile.mkdtemp(" in line]
+    assert not found, f"a temp directory lent past the marking door: {found}"
 
 
 def test_a_server_reclaims_at_its_start():

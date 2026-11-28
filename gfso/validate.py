@@ -35,7 +35,7 @@ from gfso.adapters.llm.stats import (TIMED_OUT, stat_line, calls_of, is_limit, r
                                      torn_among, what_stopped)
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso.issuer import CONTACT_ROUND as _CONTACT, signal_ok as _signal, system_issues
-from gfso.core.types import (BATCH, HOST, LAID, AgentId, Criteria, LLMProviderPort, PlaceUnavailable, Probe, Signal, Stage,
+from gfso.core.types import (BATCH, HOST, LAID, OWNER, AgentId, Criteria, LLMProviderPort, PlaceUnavailable, Probe, Signal, Stage,
                              State, TaskId, Verdict, files_at, system_decides)
 from gfso.engine.verdicts import BEING_OBSERVED, CONTACT_BY, OUTSIDE, READ_NOT_OBSERVED, carried_outside, outside_seen
 from gfso.core.protocol.invariants import INTENT, RED_SET, criterion_meant, probes_of, red_set, spoken_verdict, verdict_word
@@ -548,6 +548,7 @@ def _validation_place(task_id: str, workdir, ex, named: tuple = (), graph=None, 
         while ex.files.exists(scratch := str(root / f"{key}_{at}")):
             at += 1
         ex.files.mkdir(scratch)
+        ex.files.mark(scratch)             # …its copies reclaimed where its validation is killed (`leftovers.reclaim_copies`)
         if graph is not None:              # …in the record of the rounds standing, as it goes (`findings.record_round`)
             record_round(graph, scratch, True)
         # Keep the recent ones (a verdict's evidence is worth reading after the fact) and drop
@@ -562,7 +563,7 @@ def _validation_place(task_id: str, workdir, ex, named: tuple = (), graph=None, 
         # (`_LIVE_ROUNDS`), another's beside it by age, younger than VALIDATING's bound: pruned under a running batch,
         # its directory went (flake, 2026-11-10)
         _LIVE_ROUNDS.add(scratch)
-        rounds = sorted((d for d in ex.files.listdir(str(root)) if not d.startswith(_CONTACT) and not d.endswith(LAID)),
+        rounds = sorted((d for d in ex.files.listdir(str(root)) if not d.startswith(_CONTACT) and not d.endswith((LAID, OWNER))),
                         key=_round_epoch)
         live_since = at - (int(project_state_bound(graph, "VALIDATING")) or 0)
         for old in rounds[:-20]:
@@ -1587,13 +1588,14 @@ def _contact_rows(finds: list, parts: list, top_id: str) -> list:
         p = f.get("probe") if isinstance(f.get("probe"), dict) else {}
         probe = {k: str(p.get(k) or "").strip() for k in ("command", "expect")}
         crit = crit if crit in names[tid] else None
-        # …SHOWN TO THE CHECK WHILE THE ROUTE STANDS (`GFSO_CONTACT_CLAIMS`, on; `0` withdraws it): withdrawn once by the
-        # design's pre-registered rule on a false FAIL (§B.5; SET.md attempt 12, the check's probe importing this
-        # installation's gfso), back on its measure — after that cause was cured, the uninjected tree 3/3 clean, B's
-        # three false claims each answered `not_refuting` by the check: measured on sonnet-5-5 only, and on no real find
-        # outside the criteria filed under one (the class that withdrew it) — both owed before a release. Withdrawn, the claim stands beside the verdict as
+        # …SHOWN TO THE CHECK ONLY WHILE THE ROUTE STANDS (`GFSO_CONTACT_CLAIMS`, off; `1` turns it on): withdrawn twice
+        # by the design's pre-registered rule on a false FAIL (§B.5). First the check's probe importing this
+        # installation's gfso (SET.md attempt 12), cured; then, on the class owed before it stayed on — a REAL find
+        # outside the criteria filed under one: a word counter printing nothing on empty input, filed under «run on
+        # sample.txt it prints one integer», answered `refuting` and FAILed by the check though that criterion's words
+        # hold (SET.md «Planted REAL out-of-criteria find», sonnet-5-5). Withdrawn, the claim stands beside the verdict as
         # an `outside` row, its probe run by the system, the criterion it named said in its words
-        shown = flag("GFSO_CONTACT_CLAIMS", True)
+        shown = flag("GFSO_CONTACT_CLAIMS", False)
         rows.append({"row": uuid.uuid4().hex[:12], "evidence": str(f.get("evidence") or "").strip(), "by": CONTACT_BY,
                      "what": (f"contradicts `{crit}`: " if crit and not shown else "") + str(f["what"]).strip(),
                      "node": tid, "bears_on": crit if shown else None,

@@ -53,7 +53,7 @@ from gfso.core.protocol.procedure import (BOUND_TEXT, EXACT_TEXT, PROCEDURE_TEXT
                                           materialize_inputs, same_probe, shows, PROBE_S, pinned_files, probe_id, probe_key,
                                           probes_from as _checks_of, with_named_files, criterionless)
 from gfso.core.protocol.accounting import not_decidable_as_written, refused_why, unrerunnable
-from gfso.core.types import (AgentId, Criteria, IN_THE_WORKS_PATH, INPUTS_TOKEN, PlaceUnavailable, Register, RevisionReason,
+from gfso.core.types import (AgentId, CONTACT_ROUND, Criteria, IN_THE_WORKS_PATH, INPUTS_TOKEN, PlaceUnavailable, Register, RevisionReason,
                              Signal, SignalData, Spec, Stage, State, TaskId, laid_beside, register_of, set_aside_of,
                              system_decides)
 from gfso.decompose.extract import extract_spec
@@ -147,11 +147,6 @@ class Verbs:
     refine: object       # (engine, node id) -> the refine round's reply
     place: object = None  # (engine, agents, node id) -> the directory the node's work is in, or None
     execution: object = None  # engine -> where its project's sessions and commands run (`ExecutionPort`), None = here
-
-
-
-#: what names an issuer's contact among a node's validation rounds — the rounds' rotation leaves it alone
-CONTACT_ROUND = "issuer_"
 
 
 @contextlib.contextmanager

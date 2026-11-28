@@ -60,7 +60,7 @@ def test_both_routes_name_their_tree_and_their_places_separator():
     tree and their place's separator — one rule, read at both doors; a child with no tools is handed no tree."""
     src = inspect.getsource(headless.ClaudeCodeProvider._attempt)
     assert "cwd=cwd if tools_args is not None else None, sep=path_sep(self._exec)" in src, src
-    assert "work_env(str(self.cwd), path_sep(self.exec))" in inspect.getsource(toolloop.Place.Bash)
+    assert "work_env(str(self.cwd), path_sep(self.exec), on_host(self.exec))" in inspect.getsource(toolloop.Place.Bash)
 
 
 def test_the_systems_own_check_on_this_host_imports_the_trees_package(tmp_path):

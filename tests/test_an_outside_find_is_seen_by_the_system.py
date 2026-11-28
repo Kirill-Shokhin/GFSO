@@ -14,6 +14,7 @@ record-first test; drop `({o['observed']})` from `questions_left_standing` → t
 """
 from __future__ import annotations
 
+import contextlib
 import threading
 
 import gfso.observe as O
@@ -22,7 +23,7 @@ import gfso.tools_llm as TL
 import gfso.validate as VAL
 from gfso.core.types import State, TaskId
 from gfso.engine.closures import questions_left_standing
-from gfso.engine.verdicts import BEING_OBSERVED, READ_NOT_OBSERVED
+from gfso.engine.verdicts import BEING_OBSERVED, READ_NOT_OBSERVED, REJECTED_REPORT, ledger_read, ledger_write, see_outside
 from tests.test_a_small_task_takes_the_canons_acts import (ACCEPTED, ASKED, WORDS, _Validator, _filled, _set_up, _worked, chat,
                                                             pytestmark)
 
@@ -155,3 +156,27 @@ def test_the_caller_is_answered_while_the_outside_run_still_runs(chat, monkeypat
     _settled()
     (row,) = TL.TOOLS["get_verdict"](e, "root")["outside"]
     assert row["observed"] == "observed: `cat f.txt` printed «v1»", row
+
+def test_what_the_system_saw_reaches_a_refused_reports_rows_too():
+    """A refused report (⊥) keeps what it saw outside the criteria for the person and the next record; the system's run
+    of those probes was written onto the record and the ledger only, so the refused report's rows read «being
+    observed … read, not observed» for good — a true find, probed, shown as unseen (r3 attempt 10, P-s2, 2026-11-28)."""
+    class Store:
+        one_write = contextlib.nullcontext()
+
+        def __init__(self):
+            self.kept = {}
+
+        def get_critique(self, k):
+            return self.kept.get(str(k))
+
+        def store_critique(self, k, v):
+            self.kept[str(k)] = v
+
+        def get_exec_verdict(self, k):
+            return None
+
+    s = Store()
+    ledger_write(s, "root", REJECTED_REPORT, {"outside": [{"what": "x", "row": "r1", "observed": BEING_OBSERVED}]})
+    see_outside(s, TaskId("root"), {"r1": "observed: `cat f` printed «v1»"})
+    assert ledger_read(s, "root", REJECTED_REPORT)["outside"][0]["observed"] == "observed: `cat f` printed «v1»"
