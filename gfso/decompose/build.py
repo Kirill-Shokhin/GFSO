@@ -255,7 +255,7 @@ def _record_the_session_fit(engine, d: dict, rid: TaskId, ns) -> None:
     # came back as one part again (GL_cc_light1, six times)
     if "whole_fits_one_session" in d:
         engine.record_session_fit(rid, str(d.get("whole_volume", "")),
-                                  bool(d.get("whole_fits_one_session")) if d.get("subtasks") else None)
+                                  bool(d.get("whole_fits_one_session")) if d.get("subtasks") else None, own_split=True)
     for c in d.get("subtasks", []):
         if "fits_one_session" in c or c.get("split_after"):
             after, cid = c.get("split_after"), TaskId(ns(str(c["id"])))

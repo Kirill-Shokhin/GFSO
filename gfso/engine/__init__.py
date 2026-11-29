@@ -3047,18 +3047,24 @@ class Engine:
                 and self.issuer_kind(task_id) == "machine")
 
     def record_session_fit(self, task_id: TaskId, volume: str, fits: Optional[bool],
-                           after: Optional[dict] = None) -> None:
+                           after: Optional[dict] = None, own_split: bool = False) -> None:
         """The decomposer's count of a node's work and its judgement that one executor session builds and
         checks it — kept beside the contract, not in it: a changed estimate is not a revision (Inv-1). `after`
         ({producers, why}) defers its split until those parts' results stand (FM-6's remedy, §8.6): a node whose split
         waits is not a leaf, so its split is owed. Refused unless every producer it names is a ground the split can
         wait on (`deferral_refused`), its lift naming one or splitting now (§12.16 (ii)); a record already standing
-        on the same producers is the same fixing read back (its reason re-worded by a fold), not a new one."""
-        if after and ((_session_fit(self._graph, task_id) or {}).get("after") or {}).get("producers") != after.get("producers") and (
+        on the same producers is the same fixing read back (its reason re-worded by a fold), not a new one.
+        `own_split`: the node's own split recording its count as a whole — the deferral its parent's plan declared is
+        used, not rewritten, so it is kept as `declared_after` for the parent's review to read as it was (`review_read`);
+        only the parent's plan, listing the node, sets or clears it."""
+        old = _session_fit(self._graph, task_id) or {}
+        if after and (old.get("after") or {}).get("producers") != after.get("producers") and (
                 why := _deferral_refused(self._graph, task_id, after)):
             raise ValueError(why)
+        declared = (old.get("after") or old.get("declared_after")) if own_split and not after else None
         self._storage.store_setting(f"{SESSION_FIT}{task_id}", json.dumps(
-            {"volume": volume, "fits": False if after else fits} | ({"after": after} if after else {})))
+            {"volume": volume, "fits": False if after else fits} | ({"after": after} if after else {})
+            | ({"declared_after": declared} if declared else {})))
         # …and its deferral is a part of its parent's plan, read by the parent's review (`review_read`)
         if (t := self._graph.get_task(task_id)) is not None:
             retire_if_moved(self._graph, t.parent_id, unstamped=False)

@@ -84,11 +84,18 @@ def review_read(graph, task) -> dict:
         "covers": sorted([m.criterion_name, str(m.child_id)] for m in task.criterion_mappings or ()),
         "children": {str(k.id): {"goal": k.spec.description, "criteria": _criteria(k),
                                  "prefill": [n.item for n in k.spec.set_aside],
-                                 "deferral": (json.loads(graph.setting(f"{SESSION_FIT}{k.id}") or "null") or {}).get("after")}
+                                 "deferral": _deferral(graph, k)}
                      for k in kids},
         "deps": sorted([str(e.from_id), str(e.to_id), e.glue or "", bool(e.discovered), bool(e.provisional)]
                        for e in graph.dep_edges() if str(e.from_id) in ids and str(e.to_id) in ids)},
         sort_keys=True, default=str))
+
+
+def _deferral(graph, kid):
+    """The deferral of `kid`'s split its parent's plan declared — standing (`after`) or used by the split since made
+    (`declared_after`, `Engine.record_session_fit`): one value either way, so a deferred split landing stales no review."""
+    fit = json.loads(graph.setting(f"{SESSION_FIT}{kid.id}") or "null") or {}
+    return fit.get("after") or fit.get("declared_after")
 
 
 def read_stamp(graph, task) -> str:
