@@ -16,7 +16,7 @@ from gfso.core.types import EXECUTOR_STATES, INPUTS_TOKEN, Signal, TaskId, files
 from gfso.engine import PERSONS_ACTS, Engine
 from gfso.engine.audit import rejected_on_current_version
 from gfso.engine.findings import round_stands
-from gfso.engine.verdicts import OUTSIDE_NOTE
+from gfso.engine.verdicts import CONTACT_BY, OUTSIDE_NOTE
 from gfso.engine.validation import heard_on, is_auto_root
 from gfso.observe import TAIL
 from gfso.executions import execution_of
@@ -845,6 +845,14 @@ def contact_lines(engine: Engine, rows: list, at: Optional[str]) -> str:
             + "\n".join(_line(r) for r in rows) + "\n\n") if rows else ""
 
 
+def _its_own_outside(refused: dict) -> list:
+    """What a refused report's OWN validator saw outside the criteria — never a contact reading's claim carried beside it
+    (`by` CONTACT_BY): that claim reaches the check only through its own door while `GFSO_CONTACT_CLAIMS` stands
+    (`validate._shown_at_contact`); listed here it reached the retry anyway, which filed it under the criterion and
+    FAILed correct work (E3 vb6-sok, 2026-11-29: «'12'+1 prints 13.000», a reading no criterion writes)."""
+    return [o for o in (refused.get("outside") or ()) if isinstance(o, dict) and o.get("by") != CONTACT_BY]
+
+
 def validator_packet(engine: Engine, task, deliverable: str, workdir: Optional[str],
                       scratch: Optional[str] = None, criteria=None, carry: Optional[dict] = None,
                       seen: Optional[dict] = None, changes: Optional[dict] = None, contact: list = ()) -> str:
@@ -889,8 +897,8 @@ def validator_packet(engine: Engine, task, deliverable: str, workdir: Optional[s
              f"This is attempt {int(_gap.get('refusals', 1)) + 1}.\n"
              + ("What it saw OUTSIDE the criteria stays on the record for the issuer — say again only what you would "
                 "correct; what you are asked stands as the prompt asks it:\n"
-                + "".join(f"- {o.get('what')}\n" for o in _gap["outside"] if isinstance(o, dict))
-                if _gap.get("outside") else "")
+                + "".join(f"- {o.get('what')}\n" for o in _own)
+                if (_own := _its_own_outside(_gap)) else "")
              if _gap else "")
     negl = "\n".join(f"- {n.item}" for n in set_aside_of(task))
     return (f"# Node under validation: {tid} — {task.spec.name}\n\n{task.spec.description}\n{prior}"
