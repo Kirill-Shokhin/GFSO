@@ -2275,8 +2275,8 @@ def signer_refusal(graph: Graph, task_id, signal: Signal, source) -> Optional[st
     System signals carry NO sender (§12.2: the timeout "is not a P2P signal (no agent sends it) but a system mechanism
     enforcing finiteness"), so a SOURCED one is an agent impersonating the clock. An issuer signal is the issuer's —
     the parent's Del, or for a root the goal's issuer (`Graph.issuer_of`) — save that a registered llm-validator, the
-    issuer's AUTHORIZED INSTRUMENT for role V, signs PASS/FAIL where the issuer is a machine (`party_kind`: machine or
-    legacy), Thm 11 still recording the true actor. The signature is the issuer's (§10.2): for a person's or a holder's
+    issuer's AUTHORIZED INSTRUMENT for role V, signs PASS/FAIL where the issuer is a machine (`party_kind`: machine),
+    Thm 11 still recording the true actor. The signature is the issuer's (§10.2): for a person's or a holder's
     node the instrument's check is recorded and they sign it."""
     role = required_role(signal)
     if role == Role.SYSTEM:

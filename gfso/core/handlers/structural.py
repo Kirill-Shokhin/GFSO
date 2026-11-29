@@ -403,7 +403,9 @@ def check_vertical_deadlines(task: Task, children: list[Task]) -> CheckResult:
     promises what passage of time denies. The canon states the rule and gives it no CHECK
     (§20.10, the un-operationalized form items), which is exactly why it is reported under its own
     name and is absent from `_EXEC_GATING_CHECKS`: a rule with no canon row does not acquire the
-    authority to refuse execution by being written inside a result that has one.
+    authority to refuse execution by being written inside a result that has one. Where §11.5 does gate item (6) — over
+    the deadlines an admission sets, while the parent's is ahead — the admission gates it itself
+    (`admission.deadlines_the_act_sets`); this battery row is the flag past it (§12.10, `hole_kind`).
 
     Its silence at zero is real silence. A deadline is a design decision and not a mandatory field
     (`formal/README.md` #6: absence stays silent), so a plan that declares none says nothing here.

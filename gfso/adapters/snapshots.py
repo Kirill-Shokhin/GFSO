@@ -154,9 +154,16 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
         if edits is not None:      # …after a run that ended, not one that raised: its copy is no record
             edits.extend(changed_or_unknown(src.repo, at, execution, commit))
     finally:
-        execution.remove_tree(str(at))
-        if execution.files.is_dir(f"{at}{COPY_PYTHON}"):
-            execution.remove_tree(f"{at}{COPY_PYTHON}")
+        # …a removal refused (a file a process the run left still holds — WinError 32) costs the run nothing: raised here
+        # it replaced the run's outcome, and a validation that had ended left no verdict and no report (ui, 2026-11-29);
+        # on this host the copy stays in its marked round or lent temp, reclaimed at the next server start once its lender
+        # is gone (`leftovers.reclaim`); in a container (no mark, and no WinError 32 there) by the rounds' own pruning
+        for d in (str(at), f"{at}{COPY_PYTHON}"):
+            try:
+                if execution.files.is_dir(d):
+                    execution.remove_tree(d)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                log.warning(f"the copy {d} stays for the leftovers sweep: {e}")
 
 
 def judged_at(copy: str, place, execution) -> str:

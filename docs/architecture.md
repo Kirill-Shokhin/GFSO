@@ -782,7 +782,7 @@ encoding is where they show, or are engine gaps.)*
    (§9.5, §20.10). It is L0 by construction (two packet fields, no domain knowledge), so it rides in a check of its own (`check_vertical_deadlines`,
    `tests/test_structural.py`): a child whose deadline is not strictly before its parent's is flagged
    at the battery — flagged, not refused. §11.5 gates it over an admission's unissued children while the parent's deadline is ahead; there
-   the engine's flag is an engine gap. What the check adds is the implementation's guard, **not** CHECK-3's canon definition — the rule enforced here is §4.5 item (6), and any prose that
+   the admission refuses it itself (`admission.deadlines_the_act_sets`), and past it the battery's flag goes to the issuer whose deadline it names (§12.10). What the check adds is the implementation's guard, **not** CHECK-3's canon definition — the rule enforced here is §4.5 item (6), and any prose that
    credits it to CHECK-3 is wrong about the canon. A packet with no deadline does not conform; a logged
    default is admissible (§12.16).
 
