@@ -2992,6 +2992,17 @@ def persons_move(engine: Engine, tid, sig: str) -> bool:
         sig == Signal.ASSIGN.name and engine.graph.get_state(TaskId(str(tid))) != State.ESCALATED)
 
 
+def _waits_on_others(engine: Engine, t, me: str) -> list[str]:
+    """The open producers BLOCKED `t` waits on, where the engine's rule says the block ends with no issuer move
+    (`Engine.block_clears_itself`: live producers, its order not refuted, not a repeat on producers passed) and each
+    still open is held by someone other than `me` — [] otherwise: then the block is the holder's to answer."""
+    if not engine.block_clears_itself(t):
+        return []
+    open_ = [p for e in engine.graph.dep_edges() if str(e.to_id) == str(t.id)
+             if (p := engine.graph.get_task(e.from_id)) is not None and not settled_positive(p)]
+    return [] if not open_ or any(str(p.assignee) == str(me) for p in open_) else sorted({str(p.id) for p in open_})
+
+
 def _named_checkers_wait(engine: Engine, s: dict, t, me: str) -> bool:
     """Is step `s` the wait on the record of the party its issuer named to check `t` — rewritten for `me`: that party's
     move, its check (`record_verdict`), to it; to anyone else, the issuer included, a wait and no move until the record
@@ -3049,6 +3060,14 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
         # …AND A RULING THE USER MAY MAKE IS NOT A MOVE THE GRAPH WAITS ON: the system answers that dispute itself
         if s["mine"] and s.get("action") == Action.RESOLVE and _t is not None and engine.users_dispute(_t.id)                 and not engine.stops.paused():
             s["optional"] = True
+        # …AND A BLOCK ON ANOTHER'S OPEN WORK IS A WAIT, not the holder's move: the engine refuses RESOLVE_BLOCK while a
+        # blocker stands, and the state's bound hands the decision back at ESCALATED (§12.5) — named the holder's own, it
+        # held a console on a question to the person nine stops in a row (2026-11-29)
+        if s["mine"] and _t is not None and _t.state == State.BLOCKED and (waits := _waits_on_others(engine, _t, me)):
+            s["optional"] = True
+            s["directive"] = (f"WAITING — '{_t.id}' is BLOCKED on {', '.join(waits)}, open and held by others: an honest "
+                              f"wait, no move of yours until they pass (then RESOLVE_BLOCK, or the system lifts it where "
+                              f"it issues) or the state's bound hands you the decision at ESCALATED (§12.5).")
         if _named_checkers_wait(engine, s, _t, me):
             continue
         # …AND AN OBSERVATION THE PROJECT'S INSTRUMENT MAKES BY ITSELF IS NOT THE HOLDER'S MOVE until it gave up: the
