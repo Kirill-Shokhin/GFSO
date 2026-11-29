@@ -148,3 +148,35 @@ def test_the_refusal_and_the_verdict_carry_the_holding_rows_as_data():
     assert r.get("needs") == "justification" and [o["what"] for o in r["outside"]] == [FIND], r
     assert r["outside"][0]["run_in_course"] is False
     e.stop()
+
+
+def test_the_verdicts_rows_say_holds_and_run_in_course_as_the_refusal_does():
+    """get_verdict's rows carry what the refusal's rows carry (ui's critic, 2026-11-29): `run_in_course`, so a page tells
+    «wait, the run is still observing it» from «answer it» before the press; and `holds` for a contact claim on a
+    criterion, whose `what` is said «contradicts `k`: …» while the hold is keyed by the row's own text."""
+    e = _delivered(seen=BEING_OBSERVED)
+    stop = threading.Event()
+    run = threading.Thread(target=stop.wait, name=f"{OUTSIDE_RUN}root", daemon=True)
+    run.start()
+    try:
+        assert [(o["holds"], o["run_in_course"]) for o in e.outside_of_this_delivery("kid")] == [(True, True)]
+    finally:
+        stop.set()
+        run.join()
+    e.stop()
+    e = make_engine(validate_signals=True, state_timeout=0)
+    e.start()
+    T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]}, assignee="user")
+    T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "part", "criteria": [criterion("k")]},
+                             "assignee": "exec-1", "covers": ["g"]}], accepted_risks=REGISTER, agent="user")
+    e.wait_idle()
+    T.signal(e, "root", "ACCEPT", "user")
+    T.signal(e, "kid", "ACCEPT", "exec-1")
+    T.signal(e, "kid", "DELIVER", "exec-1", result="count written", self_validation="PASS")
+    e.wait_idle()
+    instrument_passes(e, TaskId("kid"), validator="val-1",
+                      outside=[{"what": FIND, "evidence": "ran it", "row": 0, "bears_on": "k"}])
+    e.see_outside(TaskId("kid"), {0: SEEN})
+    rows = e.outside_of_this_delivery("kid")
+    assert [o["what"] for o in rows] == [f"contradicts `k`: {FIND}"] and [o["holds"] for o in rows] == [True], rows
+    e.stop()

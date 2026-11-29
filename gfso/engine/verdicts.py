@@ -240,13 +240,13 @@ def outside_observations(storage, task_id: TaskId) -> list:
 
 
 def outside_of_this_delivery(storage, task_id: TaskId, rec) -> list:
-    """[{what, evidence, observed}] the verdict on the CURRENT delivery (`rec`) saw outside the criteria, its issuer not having
+    """[{what, key, evidence, observed}] the verdict on the CURRENT delivery (`rec`) saw outside the criteria, its issuer not having
     answered them — what the person weighs before signing that delivery. The node's whole unanswered ledger
     (`outside_observations`) told them, on a second delivery, what the first one's validator saw before the second had
     run (fresh client s23g3)."""
     # …a contact claim on a criterion said as one, with how the check answered it: no criterion failed on it unless the
     # check observed it refuting, and then the FAIL is the verdict's own (`validate._refuted_at_contact`)
-    return [{"what": f"contradicts `{o['bears_on']}`: {k}" if o.get("bears_on") else k,
+    return [{"what": f"contradicts `{o['bears_on']}`: {k}" if o.get("bears_on") else k, "key": k,
              "evidence": str(o.get("evidence") or ""), "observed": str(o.get("observed") or READ_NOT_OBSERVED)}
             for k, o in unanswered_outside(storage, task_id, rec)]
 

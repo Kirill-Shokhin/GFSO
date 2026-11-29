@@ -802,12 +802,14 @@ class Engine:
         return rec
 
     def outside_of_this_delivery(self, task_id) -> list:
-        """[{what, evidence, observed}] the verdict on the node's current delivery saw outside the criteria, unanswered
+        """[{what, key, evidence, observed, holds, run_in_course}] the verdict on the node's current delivery saw outside the criteria, unanswered
         (`verdicts.outside_of_this_delivery`); [] with no verdict on it yet."""
         tid = TaskId(str(task_id))
-        held = {r["what"] for r in holding_rows(self._graph, self._audit, self._graph.get_task(tid))}
-        # …each saying whether it holds the PASS now (`holding_rows`): a page shows the wait before any PASS is tried
-        return [{**o, "holds": o.get("what") in held}
+        held = {r["what"]: r for r in holding_rows(self._graph, self._audit, self._graph.get_task(tid))}
+        # …each saying whether it holds the PASS now and whether the system's run is still observing it (`holding_rows`,
+        # keyed by the row's own text — `what` carries a contact claim's `contradicts …` prefix): a page shows the wait
+        # before any PASS is tried, and «wait» apart from «answer it»
+        return [{**o, "holds": o["key"] in held, "run_in_course": bool(held.get(o["key"], {}).get("run_in_course"))}
                 for o in outside_of_this_delivery(self._storage, tid, self.current_exec_verdict(tid))]
 
     def issued_by_the_person(self, task_id) -> bool:
