@@ -1700,15 +1700,20 @@ def _beside_at_contact(said: dict, rec: Optional[dict], shown: tuple, held: set,
     return got
 
 
-def _read_then_checked(engine: Engine, top_id: str, parts: list, workdir, scratch, inside, llm, spawn, edits, built,
-                       ex, observed, _cb) -> tuple:
-    """The validation's two acts in their order (design §B.3): the contact reading (`_contact`), then the check shown
-    its claims on criteria (`_validator_texts`), asked both questions where no reading is done — (the reading's record,
-    the claims shown, the rows a ruling holds back, the check's reports)."""
-    contact = _contact(engine, top_id, parts, workdir, scratch, llm, spawn, ex, _cb)
-    shown, held = _shown_at_contact(engine, contact, parts)
-    return contact, shown, held, _validator_texts(engine, llm, parts, workdir, scratch, inside, spawn, edits, built, ex,
-                                                  observed, shown, not (contact or {}).get("done"))
+def _pins_beside_the_reading(engine: Engine, top_id: str, parts: list, workdir, scratch, llm, spawn, ex, built: list,
+                             touched: set, _cb) -> tuple:
+    """(the system's own run of the pinned checks on the delivery as delivered — `_observe_pins` —, the contact
+    reading — `_contact` —), run BESIDE each other: the reading reads its own unbuilt checkout and is handed none of
+    the system's runs (design §B.1), so neither waits on the other. One after the other, a validation of this repository
+    took both in sum (8.5 + 10 min, 2026-11-29). Both end before the check (§B.3), which is shown the claims; whatever
+    the pins' run raises leaves after the reading has ended."""
+    with ThreadPoolExecutor(1, thread_name_prefix=f"contact-{top_id}") as pool:
+        reading = pool.submit(_contact, engine, top_id, parts, workdir, scratch, llm, spawn, ex, _cb)
+        if observed := _observe_pins(engine, parts, workdir, built, ex, touched):
+            _cb(f"{top_id}: the system ran {len(observed)} pinned check(s) on a fresh copy of the delivery — "
+                f"{sum(o.get('matched') is True for o in observed.values())} print what they pin, "
+                f"{sum('matched' not in o for o in observed.values())} could not be run")
+        return observed, reading.result()
 
 
 def _answered_at_contact(engine: Engine, top_id: str, ids: list, texts: list, schema: dict, said: dict, contact,
@@ -1748,14 +1753,11 @@ def _validation_pass(engine: Engine, top_id: str, nodes: list, claims: dict, wor
         for ps in engine.regression_probes(t.id).values() for p in ps), engine.graph, engine.project_name)
     edits, built, unbuilt, touched, contact, shown, held = [], [], None, set(), None, (), set()
     try:
-        # the system's own run of the pinned checks FIRST, on the delivery as delivered (`_observe_pins`)
-        if observed := _observe_pins(engine, parts, workdir, built, ex, touched):
-            _cb(f"{top_id}: the system ran {len(observed)} pinned check(s) on a fresh copy of the delivery — "
-                f"{sum(o.get('matched') is True for o in observed.values())} print what they pin, "
-                f"{sum('matched' not in o for o in observed.values())} could not be run")
-        # …then the contact reading, BEFORE the check, and the check shown its claims
-        contact, shown, held, texts = _read_then_checked(engine, top_id, parts, workdir, scratch, inside, llm, spawn,
-                                                         edits, built, ex, observed, _cb)
+        observed, contact = _pins_beside_the_reading(engine, top_id, parts, workdir, scratch, llm, spawn, ex, built,
+                                                     touched, _cb)
+        shown, held = _shown_at_contact(engine, contact, parts)
+        texts = _validator_texts(engine, llm, parts, workdir, scratch, inside, spawn, edits, built, ex, observed, shown,
+                                 not (contact or {}).get("done"))
     except ValueError as ex:
         return {"task_id": top_id, "error": str(ex)}, ""
     except (BuildFailed, NotTheDelivery) as ex:       # …the delivery's FAIL, nothing checked (`_unjudged`)

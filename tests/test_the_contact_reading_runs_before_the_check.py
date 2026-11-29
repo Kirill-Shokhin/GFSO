@@ -11,6 +11,8 @@ leaves A asked both questions, the role whole. The switch is the person's, on by
 from __future__ import annotations
 
 import json
+import threading
+import time
 import re
 import subprocess
 from pathlib import Path
@@ -531,3 +533,25 @@ def test_a_reading_that_ended_on_its_own_is_asked_for_no_report(contact):
     s.b_ends = ["nothing", "report"]
     _delivered(e, repo, call)
     assert s.order == ["B", "B", "A"] and "Your time for this reading is over" not in s.b_users[1], s.b_users
+
+
+def test_the_reading_runs_beside_the_systems_run_of_the_pins_not_after_it(contact, monkeypatch):
+    """The reading is handed none of the system's runs (§B.1), so it waits on none: it starts while the system is still
+    running the pinned checks. One after the other, a validation of this repository took both in sum — 8.5 min of the
+    system's run, then 10 min of the reading — and the check 8 s (2026-11-29). Both still end before the check (§B.3).
+    CONTROL: call `_contact` after `_observe_pins` → the reading has not started while the pins run."""
+    e, repo, call, s = contact
+    seen, real = {}, VAL._observe_pins
+
+    def pins(*a, **kw):
+        end = time.monotonic() + 20
+        while "B" not in s.order and time.monotonic() < end:
+            time.sleep(0.05)
+        seen["reading_began_during_the_pins"] = "B" in s.order
+        return real(*a, **kw)
+
+    monkeypatch.setattr(VAL, "_observe_pins", pins)
+    _delivered(e, repo, call)
+    assert seen.get("reading_began_during_the_pins") is True, seen
+    assert s.order == ["B", "A"], s.order
+    assert not [t for t in threading.enumerate() if t.name.startswith("contact-")], "the reading outlived its pass"
