@@ -96,6 +96,13 @@ os.environ["CLAUDE_CONFIG_DIR"] = str(Path(MINE) / "claude")
 # directory or database named there outranks the home — the suite's stores were laid in the live server's data
 for _n in ("GFSO_DATA_DIR", "GFSO_DB_PATH"):
     os.environ.pop(_n, None)
+# …and the scaffold's pinned check (`check <name>`, `support.pinned` and the hand-written ones) is a program the system's
+# own run finds, as a real contract's is: not found, its run decides nothing and every criterion on it is ⊥ (design N7).
+# It prints what the scaffold's pins expect of it — «it holds», «ok», «OK»: a pin about the CHECK is a test's own program
+(_bin := Path(MINE) / "bin").mkdir()
+(_bin / "check").write_text("#!/bin/sh\necho it holds\necho ok\necho OK\n", encoding="utf-8", newline="\n")
+(_bin / "check").chmod(0o755)
+os.environ["PATH"] = str(_bin) + os.pathsep + os.environ.get("PATH", "")
 
 from gfso.adapters import execution as E  # noqa: E402
 from gfso import config as _config  # noqa: E402

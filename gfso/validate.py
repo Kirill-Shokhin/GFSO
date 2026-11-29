@@ -1206,7 +1206,9 @@ def _observe_pins(engine: Engine, parts: list, workdir, built: Optional[list] = 
     # …the exact ones first: where the budget ends, the pins left unrun are ⊥ for their criteria (`PAST_BOUND`), and the
     # next validation runs those alone, with the whole budget
     probes.sort(key=lambda x: not x[2].exact)
-    return _on_the_delivery(engine, parts, workdir, probes, ex, built, touched) if probes else {}
+    # …and a delivery with no place has no system run at all: no rows, the role is the instrument (N7's exception);
+    # a row is the system's ⊥, which no validator's run lifts
+    return _on_the_delivery(engine, parts, workdir, probes, ex, built, touched) if probes and workdir else {}
 
 
 def _on_the_delivery(engine: Engine, parts: list, workdir, probes: list, ex=None, built: Optional[list] = None,

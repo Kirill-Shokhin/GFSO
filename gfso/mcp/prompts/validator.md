@@ -28,7 +28,8 @@ what it prints — that shows it, for the issuer, who can write the criterion.
 <!-- /whole -->
 
 Pinned checks are the system's: where the packet says it ran one on the delivery, cite its run and do not run it
-again; where it says run it, run it.
+again; where it says the system's run did not decide one, it stays undecided whatever you run — not yours to run;
+where it says run it, run it.
 
 Report only what changes what the person will act on — the claim, the result, the decision. Wording, layout and
 caveats are not findings. If nothing of that kind is left outside the criteria, say so plainly: that is the answer,

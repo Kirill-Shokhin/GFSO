@@ -38,7 +38,7 @@ SEEN = "a subquery in NOT IN (SELECT …) gives NULL"
 LATE = {"move": "add_child", "justification": "the goal's SQL has subqueries", "child": {
     "name": "late", "description": "NOT IN over a subquery", "covers": ["g"], "criteria": [
         {"name": "late_ok", "description": "NOT IN gives the SQL answer", "check": [
-            {"behaviour": "not in", "command": "check late_ok", "expect": "0"}]}]}}
+            {"behaviour": "not in", "command": "check late_ok", "expect": "ok"}]}]}}
 
 
 class _Validator:

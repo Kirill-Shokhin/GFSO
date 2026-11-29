@@ -26,6 +26,8 @@ from gfso.adapters.execution import ContainerExecution, LocalExecution, scratch_
 from tests.support import criterion, a_repository
 from tests.test_validate_result import _eng, _fenced
 import gfso.validate as VAL
+from gfso.core.protocol.accounting import with_engine_observations
+from gfso.core.types import Criteria
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="a node's place is a git worktree")
 
@@ -435,20 +437,23 @@ def test_an_unreadable_comparison_costs_no_finished_report(monkeypatch, place):
     e.stop()
 
 
-def test_an_edit_in_the_copy_leaves_no_pass_the_systems_run_does_not_decide(monkeypatch, place):
-    """A pin that prints nothing decides nothing by a substring, so its criterion rests on the judge's word — and a judge
-    that changed a delivered file no pinned check changes observed a tree nobody delivered: ⊥ there, the instrument's
-    defect, not a FAIL. CONTROL: `_judged_elsewhere` returning [] — this goes red."""
-    _, at = place
-    e, out, _ = _validate(monkeypatch, at, cmd="rm -f app; true", edit=True)
-    assert out["verdict"] is None and "main.c" in out["verdict_defects"], out
-    assert "instrument's defect" in out["verdict_defects"] and "app," not in out["verdict_defects"], out
-    e.stop()
+def test_an_edit_in_the_copy_leaves_no_pass_the_systems_run_does_not_decide():
+    """A judge that changed a delivered file no pinned check changes observed a tree nobody delivered: where the system's
+    own run does not decide its criterion — since N7, one with no pinned check, a pin the run did not decide being ⊥
+    already — its PASS is ⊥ there, the instrument's defect, not a FAIL. CONTROL: `edited` read nowhere — red."""
+    said = [{"criterion": "one", "verdict": "pass", "evidence": "read it", "probe": [{"command": "cat main.c",
+                                                                                      "expect": "int"}]}]
+    (got,) = with_engine_observations(said, [Criteria("one", "it builds")], {}, {}, ["main.c"])
+    assert got["verdict"] == "undecidable" and "main.c" in str(got["on_no_delivery"]), got
+    assert "instrument's defect" in str(got["on_no_delivery"]), got
 
 
-def test_without_an_edit_a_pin_that_prints_nothing_stays_the_judges_word(monkeypatch, place):
-    """Correct work whose pinned check prints nothing is not ⊥ on every validation (an AUTO stall, each retry paid)."""
+def test_a_pin_that_prints_nothing_leaves_no_pass_and_is_not_the_judges_to_run(monkeypatch, place):
+    """A pinned check that prints nothing decides nothing by a substring (A1 (i)): its criterion is the system's ⊥, never
+    the judge's word (N7) — and the packet does not hand it to the judge to run. The AUTO stall this once guarded
+    against ends at the second such validation, handed to the issuer (`not_asked_again`)."""
     _, at = place
-    e, out, _ = _validate(monkeypatch, at, cmd="rm -f app; true")
-    assert out["verdict"] == "PASS", out
+    e, out, seen = _validate(monkeypatch, at, cmd="rm -f app; true")
+    assert out["verdict"] is None, out
+    assert seen and all("NOT DECIDED by the system's run" in s["packet"] for s in seen), [s["packet"][-600:] for s in seen]
     e.stop()

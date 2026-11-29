@@ -17,7 +17,9 @@ from typing import Iterable, Mapping, Sequence
 
 from gfso.core.types import HOST, INPUTS_TOKEN, Criteria, Probe, unprojected
 from gfso.core.graph.model import is_its_executor
-from gfso.core.protocol.invariants import (ON_NO_DELIVERY, OVER_A_PASS, PAST_BOUND, UNDER_THE_DEFAULT, emits_a_constant,
+from gfso.core.protocol.invariants import (ON_NO_DELIVERY, OVER_A_PASS, PAST_BOUND, SYSTEM_RAN, SYSTEM_UNDECIDED,
+                                          UNDER_THE_DEFAULT,
+                                          emits_a_constant,
                                           good_probes, probe_held, probes_of, spoken_verdict, underprobed)
 from gfso.core.protocol.procedure import (PROBE_S, contains, finding_id, inputs_dir_name, inputs_token, layable_over,
                                           pinned_probes, probe_id, probe_key as _norm, procedure_digest, round_of,
@@ -584,6 +586,9 @@ PAST_ITS_BOUND = ("its check ran past all it could be given on this delivered tr
                   "finish inside its bound, or cancel")
 WRITTEN_AS = ("its words are decidable on no delivery — a defect of the criterion's text (§9.7, §11.2), not of the work: "
               "rewrite it so the delivery can decide it")
+SYSTEM_COULD_NOT = ("the system's own run of its pinned check decided nothing on this delivery, twice, for a cause of "
+                    "the system's (said beside it), not of the work: repair where the system runs it, or re-pin it to a "
+                    "check the system can run there")
 
 
 UNREACHED = ("nothing observed decides it on this delivery — the instrument could not reach it: say so; rewrite it "
@@ -598,7 +603,8 @@ def refused_why(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria] =
     and no labelled probe observed, or a pin it skipped, is undecided too — the class K-b grows, which read off the words
     alone reached the issuer as an empty list (critic over f73c2c2)."""
     asks = lambda e: (WRITTEN_AS if str(e.get("criterion")) in not_decidable_as_written([e]) else
-                      PAST_ITS_BOUND if e.get(PAST_BOUND) and e.get(PAST_WHOLE) else UNREACHED)
+                      PAST_ITS_BOUND if e.get(PAST_BOUND) and e.get(PAST_WHOLE) else
+                      SYSTEM_COULD_NOT if e.get(SYSTEM_UNDECIDED) else UNREACHED)
     unseen, unrun = underprobed(per_criterion), unrun_pinned(criteria, per_criterion) if criteria else {}
     words = {probe_id(c.name, p) for c in criteria or () for p in c.check or () if p.in_words}
     out = []
@@ -641,13 +647,21 @@ def not_asked_again(gaps: Mapping[str, Sequence[str]], per_criterion: Sequence[M
     stopped an auto run for its person with no second look (critic over f73c2c2)."""
     bound = {str(e.get("criterion")) for e in per_criterion or () if e.get(PAST_BOUND) and e.get(PAST_WHOLE)} & set(gaps)
     written = {c for c, b in gaps.items() if c not in bound and len(b) == 1 and str(b[0]).startswith(AS_WRITTEN)}
-    if written and refused_before < 1:
+    # …and a pin the system's own run did not decide (N7): its cause is the system's — no shell, a copy not made, a
+    # program missing where it runs —, the same on the next run, spent once a second run on this delivery met it too
+    # (`refused_before`): re-asked to the end of VALIDATING's bound, auto paid a whole validation each round for it
+    # (critic over N7). Only where the system's run is all that leaves it undecided: a gap the report left is its own
+    system = {str(e.get("criterion")) for e in per_criterion or () if e.get(SYSTEM_UNDECIDED)
+              and set(map(str, gaps.get(str(e.get("criterion")), ()))) <= set(map(str, e.get(ON_NO_DELIVERY) or ()))
+              } & set(gaps) - bound - written
+    if (written or system) and refused_before < 1:
         return ""
-    if not gaps or set(gaps) != bound | written:
+    if not gaps or set(gaps) != bound | written | system:
         return ""
     return (f"{NOT_ASKED_AGAIN}: no further validation of this delivered tree changes it — VALIDATING's bound hands the "
             f"node to its issuer (§12.2): " + "; ".join(f"{', '.join(sorted(cs))} — {asks}" for cs, asks in
-                                                       ((bound, PAST_ITS_BOUND), (written, WRITTEN_AS)) if cs))
+                                                       ((bound, PAST_ITS_BOUND), (written, WRITTEN_AS),
+                                                        (system, SYSTEM_COULD_NOT)) if cs))
 
 
 def not_decidable_as_written(per_criterion: Sequence[Mapping]) -> dict[str, str]:
@@ -678,6 +692,38 @@ def the_systems_run(p: Probe, o: Mapping | None) -> str | None:
     return PRINTED if o.get("rc") not in NOT_RUN_RC and str(o.get("printed") or "").strip() else None
 
 
+def undecided_why(o: Mapping) -> str:
+    """Why the system's run `o` of a pin decided nothing (`the_systems_run` None over a row) — its reason, one wording
+    for the record and the packet."""
+    if "matched" not in o:
+        return str(o.get("note") or "not run")
+    return (f"exited {o.get('rc')}: the shell could not run the program it names" if o.get("rc") in NOT_RUN_RC
+            else "printed nothing")
+
+
+def _resting_on(criteria: Sequence[Criteria], parts: Mapping | None) -> dict[str, list[str]]:
+    """{criterion (normalized): the ids of the pins it rests on} — its own, and a part's read at its parent."""
+    rests: dict[str, list[str]] = {}
+    for k, cs in [*((c.name, (c,)) for c in criteria or ()), *(parts or {}).items()]:
+        rests.setdefault(_norm(k), []).extend(probe_id(c.name, p) for c in cs for p in (c.check or ()))
+    return rests
+
+
+def _as_reported(e: Mapping, rests: Mapping, held: set, pinned: Mapping) -> dict:
+    """Entry `e` with the system's marks alone: a report cannot ⊥ its own FAIL nor speak as the system — and a citation
+    of a pin the system's run matched (`held`) is that run (`SYSTEM_RAN`), no command the role ran: a pin resting on THIS
+    entry's criterion, cited as itself — another criterion's id under a command of the role's own carried a PASS nobody
+    ran (critic over N7)."""
+    e = {k: v for k, v in e.items() if k not in (PAST_BOUND, PAST_WHOLE, UNDER_THE_DEFAULT, OVER_A_PASS, ON_NO_DELIVERY,
+                                                 SYSTEM_UNDECIDED)}
+    if not probes_of(e):
+        return e
+    mine = [pid for pid in rests.get(_norm(e.get("criterion")), ()) if pid in held]
+    own = lambda q, pid: cites(q, pid, pinned[pid]) and _norm(q.get("command")) in ("", _norm(pinned[pid].command))
+    return {**e, "probe": [{**{k: v for k, v in q.items() if k not in (SYSTEM_SAW, SYSTEM_RAN)},
+                            **({SYSTEM_RAN: True} if any(own(q, pid) for pid in mine) else {})} for q in probes_of(e)]}
+
+
 def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria],
                              parts: Mapping[str, Sequence[Criteria]] | None, observed: Mapping | None,
                              edited: Sequence[str] = ()) -> list:
@@ -686,39 +732,40 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
     its `expect` did NOT hold — each citation of it, by id or bare hash, says `held: false`, and every entry of a
     criterion resting on it or on a copy of it (`same_probe`), the node's own or through a part, is a `fail` citing it
     with what it printed (Inv-2, §12.8: an observed divergence is that criterion's fail; Inv-3). Matched, the report
-    stands as it came; not run (a row with a `note` and no `matched`), the entries resting on it stand too, their
-    evidence saying the system did not observe it — a run the system could not make decides nothing (A1 (i)), and the
-    `held` there is visibly the validator's word. A `held: false` is never raised. Before it the PASS on such a probe
-    was the validator's word alone, and FM-3 has no structural guard (§9.10) — a false FAIL costs a round, a false PASS
-    closes a node. A pin not `exact` the system saw print no part of its `expect`: `_reproduced`. `edited`: the delivered
+    stands as it came. One whose run decided nothing (`the_systems_run` None over its row: not run, past its bound,
+    printed nothing, a program the shell did not find) leaves every criterion resting on it ⊥ with the system's reason
+    (`PAST_BOUND` past its bound, else `ON_NO_DELIVERY`): a run the system could not make decides nothing (A1 (i)), and
+    the role's own run of it is another instrument than the one the record names — its citation or `held` there counts
+    for nothing (N7). Only a FAIL the validator showed with its own evidence stands: a refutation is the text's, not
+    the pin's. A `held: false` is never raised. A door with no system run has no rows here, and the role stays the
+    instrument. A pin not `exact` the system saw print no part of its `expect`: `_reproduced`. `edited`: the delivered
     files the judge changed in its copy beyond what the pinned checks change — a PASS the system's run does not decide
     is then ⊥."""
     pinned = {probe_id(c.name, p): p for cs in [criteria or ()] + list((parts or {}).values()) for c in cs
               for p in (c.check or ()) if _norm(p.command)}
     seen = {pid: o for pid, o in (observed or {}).items() if pid in pinned}
-    def _the_reports(e: Mapping) -> dict:    # …the system's marks alone: a report cannot ⊥ its own FAIL, nor speak as the system
-        e = {k: v for k, v in e.items() if k not in (PAST_BOUND, PAST_WHOLE, UNDER_THE_DEFAULT, OVER_A_PASS, ON_NO_DELIVERY)}
-        return {**e, "probe": [{k: v for k, v in q.items() if k != SYSTEM_SAW} for q in probes_of(e)]} if probes_of(e) else e
+    rests = _resting_on(criteria, parts)
+    _the_reports = lambda e: _as_reported(e, rests, held, pinned)
 
     def _copies(seen: dict) -> dict:   # every id one observation is of (`same_probe`)
         seen_as = {same_probe(pinned[pid]): o for pid, o in seen.items()}
         return {pid: seen_as[same_probe(p)] for pid, p in pinned.items() if same_probe(p) in seen_as}
     # …an exact pin that printed otherwise, or any pin whose shell said the program it names in the delivery is not there:
     # the delivery's FAIL. A pin not exact that printed some text but no part of what it pins holds a pass only on what
-    # the report cites it printing (`_reproduced`); one that printed nothing, or whose bare-named program the shell did
-    # not find, observed nothing a substring decides — the validator's word, as before (A1 (i))
+    # the report cites it printing (`_reproduced`); one whose run decided nothing — not run, past its bound, printed
+    # nothing, a bare-named program the shell did not find — is the system's ⊥, never the role's run (A1 (i), N7)
     off = _copies({pid: o for pid, o in seen.items() if o.get("matched") is False
                    and the_systems_run(pinned[pid], o) == DECIDED})
     unshown = {pid: o for pid, o in _copies({pid: o for pid, o in seen.items()
                                               if the_systems_run(pinned[pid], o) == PRINTED}).items() if pid not in off}
-    unseen = {pid: o for pid, o in _copies({pid: o for pid, o in seen.items() if "matched" not in o}).items()
-              if pid not in off and "matched" not in seen.get(pid, {})}
+    held = {pid for pid, o in _copies(seen).items() if o.get("matched") is True}
+    unseen = {pid: o for pid, o in _copies({pid: o for pid, o in seen.items()
+                                            if the_systems_run(pinned[pid], o) is None}).items()
+              if pid not in off and pid not in unshown and pid not in held
+              and the_systems_run(pinned[pid], seen.get(pid)) is None}
     if not (off or unshown or unseen or edited):
         return [_the_reports(e) for e in per_criterion or ()]
-    decided = {pid for pid, o in _copies(seen).items() if o.get("matched") is True} | set(off) | set(unshown)
-    rests: dict[str, list[str]] = {}
-    for k, cs in [*((c.name, (c,)) for c in criteria or ()), *(parts or {}).items()]:
-        rests.setdefault(_norm(k), []).extend(probe_id(c.name, p) for c in cs for p in (c.check or ()))
+    decided = held | set(off) | set(unshown)
     named = lambda q: next((pid for pid in off if str(q.get("id", "")).strip() in (pid, pid.split("#")[-1])), None)
     out = []
     for e in per_criterion or ():
@@ -733,22 +780,30 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
                  "divergences": [*why, *(e.get("divergences") or ())],
                  "probe": probes + [{"id": pid, "behaviour": pinned[pid].behaviour, "command": pinned[pid].command,
                                      "expect": pinned[pid].expect, "held": False, SYSTEM_SAW: True} for pid in hit if pid not in cited]}
-        elif (late := [pid for pid in on if unseen.get(pid, {}).get("timed_out")]) and not (
+        elif (blind := [pid for pid in on if pid in unseen]) and not (
                 spoken_verdict(e.get("verdict")) == "fail" and str(e.get("evidence", "")).strip()):
-            # …a check that ran past its own bound decided nothing (A1 (i)): ⊥, and no PASS over it (Inv-2) — read as
-            # the validator's word, a looping delivery hid from the system's FAIL (security's critic, 2026-10-31). It
-            # only LOWERS a pass: a FAIL the validator showed with evidence is a decision this absence does not undo
+            # …a check whose system's run decided nothing — past its own bound, not run, printed nothing — leaves its
+            # criterion ⊥, and no PASS over it (Inv-2): read as the validator's word, a looping delivery hid from the
+            # system's FAIL (security's critic, 2026-10-31), and the role re-ran a suite the system had not decided (N7,
+            # traced r1). It only LOWERS a pass: a FAIL the validator showed with evidence is a decision this absence
+            # does not undo
+            late = [pid for pid in blind if unseen[pid].get("timed_out")]
             why = [f"the system ran {'exact ' * pinned[pid].exact}pinned check {pid} itself and it "
                    f"{unseen[pid].get('note')}: undecided" for pid in late]
-            e = {**e, "verdict": "undecidable", "probe": probes, PAST_BOUND: late,
-                 PAST_WHOLE: all(unseen[pid].get("whole") for pid in late),
+            other = [f"the system's own run of {'exact ' * pinned[pid].exact}pinned check {pid} did not decide it "
+                     f"({undecided_why(unseen[pid])}): undecided — the system re-runs it or its issuer re-bounds or "
+                     f"re-pins it; the validator's run of it is not the system's" for pid in blind if pid not in late]
+            e = {**e, "verdict": "undecidable", "probe": probes,
+                 **({PAST_BOUND: late, PAST_WHOLE: all(unseen[pid].get("whole") for pid in late)} if late else {}),
                  **({UNDER_THE_DEFAULT: d} if (d := [pid for pid in late if unseen[pid].get("bound_supplied")]) else {}),
-                 "evidence": " | ".join(why + [str(e["evidence"])] if e.get("evidence") else why)}
+                 **({ON_NO_DELIVERY: other, SYSTEM_UNDECIDED: [pid for pid in blind if pid not in late]} if other else {}),
+                 "evidence": " | ".join(why + other + [str(e["evidence"])] if e.get("evidence") else why + other)}
         else:
             if probes:
                 e = {**e, "probe": probes}
-            if blind := [f"the system did not run {'exact ' * pinned[pid].exact}pinned check {pid} itself "
-                         f"({unseen[pid].get('note')}): its holding is the validator's word" for pid in on if pid in unseen]:
+            if blind := [f"the system's own run of {'exact ' * pinned[pid].exact}pinned check {pid} did not decide it "
+                         f"({undecided_why(unseen[pid])}): the FAIL stands on the validator's own evidence"
+                         for pid in on if pid in unseen]:
                 e = {**e, "evidence": " | ".join([str(e["evidence"])] + blind if e.get("evidence") else blind)}
         e = _reproduced(e, [pid for pid in on if pid in unshown], unshown, pinned)
         # …and where the judge changed a delivered file in its copy, its PASS stands only where the system's own run
@@ -769,13 +824,17 @@ def _reproduced(e: dict, unshown: list, seen: Mapping, pinned: Mapping) -> dict:
     `expect` in words shows in no output, and the judge reads it over the system's run."""
     if spoken_verdict(e.get("verdict")) != "pass":
         return e
-    cites = lambda q, pid: (str(q.get("id", "")).strip() in (pid, pid.split("#")[-1])
-                            or _norm(q.get("command")) == _norm(pinned[pid].command))
-    gone = [pid for pid in unshown if not any(cites(q, pid) and contains(seen[pid].get("printed", ""), q.get("expect"))
+    gone = [pid for pid in unshown if not any(cites(q, pid, pinned[pid]) and contains(seen[pid].get("printed", ""),
+                                                                                      q.get("expect"))
                                               for q in probes_of(e))]
     return e if not gone else _on_no_delivery(e, [
         f"the system ran pinned check {pid} on the delivery and it printed {seen[pid].get('out', '')!r}, which shows "
         f"neither {pinned[pid].expect!r} nor what the report cites it printing: undecided" for pid in gone])
+
+
+def cites(q: Mapping, pid: str, p: Probe) -> bool:
+    """Does report probe `q` cite pinned check `pid` (`p`) — by its id, its bare hash, or its command?"""
+    return str(q.get("id", "")).strip() in (pid, pid.split("#")[-1]) or _norm(q.get("command")) == _norm(p.command)
 
 
 def _on_no_delivery(e: dict, why: list) -> dict:

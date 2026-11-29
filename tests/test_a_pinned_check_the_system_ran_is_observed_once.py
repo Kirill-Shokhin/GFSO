@@ -8,8 +8,9 @@ probe», with «need not be run again» beside it. The second run observes nothi
 A check not exact that printed text its `expect` — a substring proxy — does not match is handed as that run too, with
 what it printed: the output IS an observation (§10.2), and the validator decides from it, running the check itself
 only where that output cannot show the behaviour. Measured: replay r1's validator re-ran the suite for ~11 min because
-its pin expected «0 failed», a line green pytest never prints (it printed «5110 passed»). One the system did not run,
-or that printed nothing, stays the validator's to run (`accounting.the_systems_run`).
+its pin expected «0 failed», a line green pytest never prints (it printed «5110 passed»). Only one with no system run at
+all is the validator's to run; one the system's run did not decide is handed as undecided
+(`test_a_pin_the_systems_run_did_not_decide_is_undecided`).
 
 CONTROL: render the command whatever `seen` says (`ran = False` in `packets._probe_line`) and the first and third tests
 go red; hand every run as decided (`run = DECIDED`) and the second does.
@@ -53,13 +54,10 @@ def test_a_pinned_check_the_system_ran_is_handed_once_as_its_run(node):
     assert "it printed «3 passed, 0 failed»" in text, "told not to run it, the validator is not shown what it printed"
 
 
-def test_a_pinned_check_the_system_could_not_run_is_the_validators_to_run(node):
-    e, t, pid = node
-    for seen in (None, {("root", pid): {"note": "not run: no shell to run it in"}},
-                 {("root", pid): {"rc": 0, "printed": "", "matched": False}},
-                 {("root", pid): {"rc": 127, "printed": "pytest: command not found", "matched": False}}):
-        text = validator_packet(e, t, "built it", ".", seen=seen)
-        assert f"run `{CMD}`" in text and "the system RAN" not in text, text
+def test_a_pinned_check_with_no_system_run_is_the_validators_to_run(node):
+    e, t, _ = node
+    text = validator_packet(e, t, "built it", ".", seen=None)
+    assert f"run `{CMD}`" in text and "the system RAN" not in text, text
 
 
 def test_a_pinned_check_whose_proxy_missed_is_handed_with_what_it_printed(node):

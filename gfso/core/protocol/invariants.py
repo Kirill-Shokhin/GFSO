@@ -22,12 +22,19 @@ OVER_A_PASS = "over_a_pass"
 PAST_BOUND = "past_bound"
 #: …those of them whose bound was the system's default, their issuer having stated none: logged as supplied (§2.5)
 UNDER_THE_DEFAULT = "under_the_default"
-#: an entry's pass observed on no delivered tree — a pin's run on the delivery shows neither its `expect` nor the one the
-#: report cites, or the judge changed its copy where the system's own run decides nothing: ⊥ for its criterion, its
-#: reasons read as `PAST_BOUND` is (`accounting.with_engine_observations`)
+#: an entry's word the system's own run on the delivery does not stand behind — a pin's run shows neither its `expect`
+#: nor the one the report cites, the judge changed its copy where the system's own run decides nothing, or a pin it rests
+#: on the system's run did not decide short of its bound (not run, printed nothing, its program not found — N7): ⊥ for
+#: its criterion, its reasons read as `PAST_BOUND` is (`accounting.with_engine_observations`)
 ON_NO_DELIVERY = "on_no_delivery"
+#: …the pins of such an entry the system's run did not decide short of their bound (N7): the system's own fault, which
+#: a second run on the same delivery meeting again hands to its issuer (`accounting.not_asked_again`)
+SYSTEM_UNDECIDED = "system_undecided"
 #: the marks of an entry whose non-pass word is the system's own, from its run of the pins — not the report's
-SYSTEMS_WORD = (OVER_A_PASS, PAST_BOUND, ON_NO_DELIVERY)
+SYSTEMS_WORD = (OVER_A_PASS, PAST_BOUND, ON_NO_DELIVERY, SYSTEM_UNDECIDED)
+#: on a probe citing a pinned check the system's own run on the delivery matched: the system's observation, no command
+#: the role had to run (`unrun_probes`); written only by `accounting.with_engine_observations`
+SYSTEM_RAN = "system_ran"
 
 #: The root criterion the system adds where the person holds the root's work (`tools_llm.with_the_intent`): the result
 #: answers the person's recorded words. A FAIL on it stands on a span of those words (`verdict_report_defects`).
@@ -428,8 +435,9 @@ def unrun_probes(per_criterion: Sequence[Mapping], tools_used: Mapping | None) -
     for e in per_criterion or ():
         if spoken_verdict(e.get("verdict")) != "pass":
             continue
-        probes = probes_of(e)
-        if any(str(p.get("command", "")).strip() for p in probes):
+        # …a citation of a pinned check the system's run matched is that run, not a command of the role's: told not to
+        # run it again, a validator that cited it was refused for running nothing (ui stream, 2026-11-29)
+        if any(str(p.get("command", "")).strip() and not p.get(SYSTEM_RAN) for p in probes_of(e)):
             out.append(str(e.get("criterion")))
     return out
 

@@ -9,8 +9,8 @@ its own: correct work printing to stderr, or a probe that creates its state, fai
 
 CONTROLS (each breaks exactly its test): drop the stderr arm of `observe.printed` — the stderr test; run
 `_observe_pins` after `_validator_texts` — the stateful test; require `_NODES in workdir` in `_observe_pins` — the
-no-place test; drop the `blind` note in `with_engine_observations` — the not-observed test; `_observe_pins` → {} —
-the mismatch tests."""
+no-place test; let the role's word stand on a pin the system did not run (`with_engine_observations`) — the
+not-run test; `_observe_pins` → {} — the mismatch tests."""
 from __future__ import annotations
 
 import json
@@ -114,8 +114,8 @@ def test_a_node_with_no_place_of_its_own_still_gets_the_system_s_run(tmp_path):
     assert out["verdict"] == "FAIL" and out["failed_criteria"] == ["c"], out
 
 
-def test_a_probe_the_system_could_not_run_is_recorded_as_the_validator_s_word(tmp_path, monkeypatch):
-    seen = {}
+def test_a_probe_the_system_could_not_run_is_no_verdict(tmp_path, monkeypatch):
+    """Not the validator's word (N7): its run is another instrument than the system's the record names."""
 
     def _no_shell(e):
         # …no shell for the system's own run alone: the judge's copy is made with one (`snapshots._checkout`)
@@ -126,11 +126,10 @@ def test_a_probe_the_system_could_not_run_is_recorded_as_the_validator_s_word(tm
                 m.setattr(kind, "shell", lambda self: None)
                 return real(*a, **k)
         monkeypatch.setattr(VAL, "_observe_pins", _shell_less)
-        seen["e"] = e
-    assert _validated(tmp_path, "goodbye", before=_no_shell)["verdict"] == "PASS"
-    evidence = json.dumps(T.get_verdict(seen["e"], "n", _trim=False))
-    assert f"did not run exact pinned check {probe_id('c', {'command': CMD})} itself (not run: no shell" in evidence
-    assert "the validator's word" in evidence, evidence
+    out = _validated(tmp_path, "goodbye", before=_no_shell)
+    assert out["verdict"] is None, out
+    assert (f"exact pinned check {probe_id('c', {'command': CMD})} did not decide it (not run: no shell"
+            in out["verdict_defects"]), out
 
 
 def test_the_packet_matches_an_exact_check_by_the_same_rule_and_says_it_does_not(tmp_path):
@@ -212,9 +211,9 @@ def test_a_pin_in_words_with_a_citation_the_delivery_does_not_print_is_no_verdic
 
 # A pin not exact the system ran and got no answer from: past its bound or past the observation's budget, ⊥ as an exact
 # pin's; a 126/127 over a program the delivery names by a path, the delivery's FAIL; a 126/127 over a bare name, or an
-# empty output, the validator's word. CONTROLS: `unseen` over exact pins only — the two ⊥ tests; `delivery_lacks` →
-# False — the path test; drop `o.get("rc") not in NOT_RUN_RC` from `unshown` — the bare-name test; drop the
-# `printed`-is-not-blank clause from `unshown` — the empty test.
+# empty output, ⊥ too — never the validator's word (N7). CONTROLS: `unseen` over exact pins only — the two ⊥ tests;
+# `delivery_lacks` → False — the path test; drop `o.get("rc") not in NOT_RUN_RC` from `unshown` — the bare-name test;
+# drop the `printed`-is-not-blank clause from `unshown` — the empty test.
 
 def test_a_pin_not_exact_past_its_bound_is_no_verdict(tmp_path, monkeypatch):
     monkeypatch.setattr(observe, "PROBE_S", 1)
@@ -233,10 +232,12 @@ def test_a_pin_not_exact_whose_program_the_delivery_lacks_fails(tmp_path):
     assert out["verdict"] == "FAIL" and out["failed_criteria"] == ["c"], out
 
 
-def test_a_pin_not_exact_whose_bare_named_program_the_shell_did_not_find_is_the_validators_word(tmp_path):
-    assert _validated(tmp_path, "hello", exact=False, cmd="no_such_tool_here")["verdict"] == "PASS"
+def test_a_pin_not_exact_whose_bare_named_program_the_shell_did_not_find_is_no_verdict(tmp_path):
+    out = _validated(tmp_path, "hello", exact=False, cmd="no_such_tool_here")
+    assert out["verdict"] is None and "the shell could not run the program" in out["verdict_defects"], out
 
 
-def test_a_pin_not_exact_whose_correct_output_is_empty_is_the_validators_word(tmp_path):
+def test_a_pin_not_exact_that_printed_nothing_is_no_verdict(tmp_path):
+    """Its correct output may be empty: then its issuer re-pins it to decide that (`exact`, `expect: ""`)."""
     out = _validated(tmp_path, "", exact=False, expect="Empty output")
-    assert out.get("verdict") == "PASS", out
+    assert out.get("verdict") is None and "printed nothing" in out["verdict_defects"], out

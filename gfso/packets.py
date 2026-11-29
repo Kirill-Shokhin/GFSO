@@ -11,7 +11,7 @@ from typing import Optional
 
 from gfso.core.protocol.invariants import INTENT, QUOTE_WORDS
 from gfso.core.protocol.procedure import EXACT_READ, laid, materialize_inputs, probe_id, probe_key, same_probe
-from gfso.core.protocol.accounting import DECIDED, the_systems_run, unrerunnable, words_copies
+from gfso.core.protocol.accounting import DECIDED, the_systems_run, undecided_why, unrerunnable, words_copies
 from gfso.core.types import EXECUTOR_STATES, INPUTS_TOKEN, Signal, TaskId, files_at, set_aside_of
 from gfso.engine import PERSONS_ACTS, Engine
 from gfso.engine.audit import rejected_on_current_version
@@ -220,7 +220,7 @@ def _judged_as(p, seen: Optional[dict]) -> str:
     ran = ("" if not seen else " The system ran it on this delivery: it MATCHED — decided, it holds"
            if seen.get("matched") is True else
            f" The system ran it on this delivery: it printed «{_flat(seen.get('out'))}», not that — it does not hold"
-           if seen.get("matched") is False else f" The system could not run it ({seen.get('note')}): yours to observe")
+           if seen.get("matched") is False else "")
     return f"\n      (EXACT: the whole output, compared with {EXACT_READ}.{ran})"
 
 
@@ -572,12 +572,18 @@ def owed_probes(engine: Engine, task, crits) -> list:
     return out
 
 
-def _how_to_observe(run: Optional[str], cmd: str) -> str:
-    """How a validator observes a pin, by the system's run of it (`accounting.the_systems_run`). A pin the system RAN
-    is handed as that run, never as a command to run: told «need not be run again» under «run every pinned probe», a
-    validator re-ran an 11-minute suite the system had just run (11-27). One whose output its `expect` — a substring
-    proxy — missed is handed with that output: replay r1's validator re-ran the suite for ~11 min over a pin expecting
-    «0 failed», a line green pytest never prints (it printed «5110 passed»)."""
+def _how_to_observe(run: Optional[str], cmd: str, seen: Optional[dict] = None) -> str:
+    """How a validator observes a pin, by the system's run of it (`seen`, read by `accounting.the_systems_run`). A pin
+    the system RAN is handed as that run, never as a command to run: told «need not be run again» under «run every
+    pinned probe», a validator re-ran an 11-minute suite the system had just run (11-27). One whose output its `expect`
+    — a substring proxy — missed is handed with that output: replay r1's validator re-ran the suite for ~11 min over a
+    pin expecting «0 failed», a line green pytest never prints (it printed «5110 passed»). One the system's run did not
+    decide is ⊥ on the record whatever the role runs (N7): handed as that, never as a command; only with no system run
+    at all is the role the instrument."""
+    if run is None and seen:
+        return (f"`{cmd}` — NOT DECIDED by the system's run on this delivery ({undecided_why(seen)}): undecided — the "
+                f"system re-runs it or its issuer re-bounds it; not yours to run, and no citation of it decides "
+                f"anything")
     if run is None:
         return f"run `{cmd}`"
     return f"the system RAN `{cmd}` on this delivery — " + (
@@ -650,16 +656,17 @@ def _criteria_text(engine: Engine, task, crits, scratch: Optional[str], workdir:
             return f"    - {'PART’S ' if part else ''}{_in_words(pid, p)}"
         d, s = _dirs.get(pid), (seen or {}).get((tid, pid))
         run = the_systems_run(p, s)
-        ran, how = run is not None, _how_to_observe(run, _cmd(c, p))
+        ran, how, undecided = run is not None, _how_to_observe(run, _cmd(c, p), s), run is None and bool(s)
         return (f"    - {'PART’S ' if part else ''}PINNED CHECK [{pid}] — {p.behaviour}: {how} → {must_show(p, s)}"
                 + ("\n      (the part it belongs to passed its own validation on an earlier delivery; its result "
                    "now stands inside THIS delivery, and this criterion rests on it — "
                    + ("" if ran else "run it here and ") + "report it ONCE, "
                    "under this id, in the probe list of any one criterion that rests on it, with `held`: true if it "
-                   "showed what it must, false if not — and then every criterion resting on it fails)" if part else "")
+                   "showed what it must, false if not — and then every criterion resting on it fails)"
+                   if part and not undecided else "")
                 + (f"\n      (its {len(p.inputs)} input file(s) were written by the system from the "
                    f"contract into {d} — run the command as shown; do not substitute files from "
-                   f"the delivery)" if d and run != DECIDED else ""))
+                   f"the delivery)" if d and run != DECIDED and not undecided else ""))
 
     def _crit_block(c, items) -> str:
         # …A SEAM CRITERION ANSWERED IN ITS OWN ENTRY: reported only under the free-text `seams` note it had no verdict,
@@ -695,7 +702,7 @@ def _criteria_text(engine: Engine, task, crits, scratch: Optional[str], workdir:
         # …AND WHAT IT OWES THAT ANOTHER RUN CARRIES: its verdict is the conjunction of the runs' verdicts on it
         if any(carry.get(pid) != c.name for pid, _ in items):
             lines.append("    - (what this criterion owes is SPLIT between runs of this validation: observe what is "
-                         "listed here — cite what the system ran, run what it did not — and report this criterion on "
+                         "listed here — cite what the system ran, run only what this packet says to run — and report this criterion on "
                          "it — the runs' verdicts on it are conjoined, so one FAIL "
                          "fails it and nothing passes it that a run left undecided)")
         # …AND WHAT ITS ISSUER RULED OUTSIDE IT, with his reason: unseen, the next validator files the same ground again
