@@ -181,8 +181,9 @@ LANDED = "landed"
 #: The root whose plan the user handed in whole (`auto_decompose` with `spec`): under AUTO it is the user's, as the root's
 #: criteria are, and the system does not re-split it (`validation.users_plan`).
 USERS_PLAN_KEY = "users_plan"
-#: the nodes whose plan was built from a file carrying its own Level-2 review (`Engine.reviewed_in_its_file`): the gate
-#: is off under each of them alone — a go on one file turned it off for every goal of a shared graph (s20g1)
+#: the reviews a plan file's go stands on (`Engine.reviewed_in_its_file`): `splits` — each split the system's review of the
+#: file read, as built (`validation.split_as_built`); `subtree` — the roots a person's own reading holds whole. A go on one
+#: file turned the gate off for every goal of a shared graph (s20g1), then for every later split under that plan
 REVIEWED_IN_FILE_KEY = "reviewed_in_file"
 
 

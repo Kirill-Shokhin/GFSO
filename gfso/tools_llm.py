@@ -660,8 +660,8 @@ def _built_from_a_file(engine: Engine, plan: Optional[str], spec: dict, root_id,
     if holds_its_work(engine, root_id):
         # …THE PERSON'S READING IS THIS PLAN'S OWN READING: its decomposer is their own agent, they read it and gave the go in
         # their words; the Level-2 gate stands for the system's own plans, and held the parts on an unannounced review
-        # by the system's model (critic over 354554c)
-        engine.reviewed_in_its_file(root_id)
+        # by the system's model (critic over 354554c); their agent's later splits are theirs as well
+        engine.reviewed_in_its_file(root_id, by_the_person=True)
         engine.emit_info("go", f"{root_id}: the plan's review is the person's own, given with the go")
         place = validator_workdir(engine, default_agents(), TaskId(str(root_id)))
         theirs = on_their_branch(engine, place) if place and switches_branches(engine, root_id) else ""

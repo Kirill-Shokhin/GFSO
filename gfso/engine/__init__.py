@@ -64,7 +64,7 @@ from .workforce import Workforce
 from .admission import (admit as _admit, admit_register as _admit_register, refuse_a_contract_that_pins_nothing,
                         refuse_what_the_act_cannot_take,
                         refuse_a_d_cycle)
-from .validation import (AdmissionRefused, _l0_holes, _l2_undischarged, l2_gate_on,
+from .validation import (AdmissionRefused, _l0_holes, _l2_undischarged, l2_gate_on, reviewed_record, split_as_built,
                          no_live_deadline, dep_cycle_closed, issuing_condition, rule_refusal, signer_refusal,
                          whole_waits_for_its_parts, parts_outside_the_delivery as _parts_outside_the_delivery,
                          mode_kind, party_kind, is_auto_root, displaces_a_refutation, observation_blocker, holding_rows,
@@ -877,11 +877,18 @@ class Engine:
                 + f" — ask them, and sign with their own words: `signal {t.id} PASS|FAIL user_said=<their words>`, or "
                   f"they sign on their page")
 
-    def reviewed_in_its_file(self, node_id) -> None:
-        """Record that the plan just built under `node_id` came from a file its own Level-2 review was run over: the
-        gate is off under it alone (`validation.l2_gate_on`), never for the project's other goals."""
-        marked = json.loads(self._storage.get_setting(REVIEWED_IN_FILE_KEY) or "[]")
-        self._storage.store_setting(REVIEWED_IN_FILE_KEY, json.dumps(sorted({*marked, str(node_id)})))
+    def reviewed_in_its_file(self, node_id, by_the_person: bool = False) -> None:
+        """Record the review the go on a plan file stands on (`validation.reviewed_in_file`): the person's own reading
+        holds the subtree under `node_id`; the system's review over the file holds each split it built, as built now."""
+        rec = reviewed_record(self._graph)
+        if by_the_person:
+            rec["subtree"] = sorted({*rec["subtree"], str(node_id)})
+        todo = [] if by_the_person else [self._graph.get_task(TaskId(str(node_id)))]
+        while todo:
+            if (t := todo.pop()) is not None:
+                rec["splits"][str(t.id)] = split_as_built(self._graph, t)
+                todo += self._graph.get_active_children(t.id)
+        self._storage.store_setting(REVIEWED_IN_FILE_KEY, json.dumps(rec, sort_keys=True))
 
     def give_users_plan(self, root_id) -> None:
         """Record that the plan just built under `root_id` was the user's, handed in whole."""

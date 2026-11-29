@@ -26,7 +26,7 @@ from gfso.core.protocol.accounting import findings_a_ruling_could_lift, pins_rul
 from gfso.core.handlers.constraint import _parse_numeric_bound
 from gfso.core.graph import Graph
 from gfso.core.graph.mutations import producers_of, version_deadline
-from gfso.core.graph.review import SESSION_FIT, finding_keys
+from gfso.core.graph.review import SESSION_FIT, finding_keys, read_stamp
 from gfso.core.graph.model import (chosen_checker, handed_over, PAUSE_KEY, hands_of, is_its_executor, party_kind, signs_as, USERS_PLAN_KEY, REVIEWED_IN_FILE_KEY, admission_key, on_the_wall, project_now, coverage_at, coverage_history, standing_split, dep_scope, generation_of_task, non_leaf_ids, stamped_with,
                                    recorded_by_an_appointed_observer, logged_criteria, parent_waits, unmaps_key, GENERATION)
 from gfso.engine.audit import VERSION_INSTALLING, on_current_version
@@ -102,14 +102,32 @@ def contact_on(graph: "Graph") -> bool:
 
 
 def reviewed_in_file(graph: "Graph", node) -> bool:
-    """Was `node`, or a node above it, built from a plan file carrying its own Level-2 review (`auto_decompose(plan=)`)?"""
-    marked = set(json.loads(graph.setting(REVIEWED_IN_FILE_KEY) or "[]"))
-    t = node
-    while marked and t is not None:
-        if str(t.id) in marked:
+    """Does a review given with a plan file's go stand for `node`'s split? Two records (`Engine.reviewed_in_its_file`):
+    the person's own reading of their own agent's plan holds the whole subtree, as their agent's later splits are theirs
+    too (`subtree`); the system's review over a file holds each split it read, as built (`splits`, `split_as_built`) — a
+    split made or changed after the go (a part added, a repair, a split after contact) is no split it read (§9.1)."""
+    rec = reviewed_record(graph)
+    t, roots = node, set(rec["subtree"])
+    while roots and t is not None:
+        if str(t.id) in roots:
             return True
         t = graph.get_parent(t.id)
-    return False
+    return rec["splits"].get(str(node.id)) == split_as_built(graph, node)
+
+
+def reviewed_record(graph) -> dict:
+    """The record of reviews given with a plan file's go; one of the older form (a list of roots, either route) reads
+    as the subtree it held."""
+    raw = json.loads(graph.setting(REVIEWED_IN_FILE_KEY) or "{}")
+    return ({"subtree": raw, "splits": {}} if isinstance(raw, list)
+            else {"subtree": raw.get("subtree", []), "splits": raw.get("splits", {})})
+
+
+def split_as_built(graph, node) -> str:
+    """`node`'s split as its Level-2 review reads it (`review.read_stamp`): a move that changes none of that — who executes
+    a child, its deadline or bound, a REOPEN on the same contract — leaves the review standing, as it does for the
+    system's own reviewed plans."""
+    return read_stamp(graph, node)
 
 
 def _l2_undischarged(graph: Graph, node) -> Optional[list[str]]:
