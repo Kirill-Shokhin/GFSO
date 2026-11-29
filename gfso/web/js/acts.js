@@ -42,8 +42,30 @@ async function acceptChallenge(a) {
         + buttons({...a, retire: 1, action: 'send-signal'}, `Send ${a.sig}`));
 }
 
+// A PASS OVER A FINDING OUTSIDE THE CRITERIA: where the system confirmed one on this delivery and no one answered it, the
+// engine holds a person's PASS until he says why he signs over it (its rule, 11-29: `needs: "justification"`); the page
+// asks before he presses — the rows get_verdict says hold now — and again where the engine's refusal names them. While
+// the system's run is still in course nothing is asked of him: he waits for it.
+export const holdingRows = (rows, refused = false) => (rows || []).filter(o => refused || o.holds);
+export const inCourse = rows => (rows || []).some(o => o.run_in_course);
+export const overForm = (a, rows) => `<div class="section-title">${a.sig}</div>`
+    + (inCourse(rows) ? faint(OVER.wait, ' block') + `<div class="actions act-buttons"><button class="btn btn-sm btn-muted" data-action="form-cancel">Close</button></div>`
+        : faint(OVER.head, ' block', 'label')
+        + `<ul class="item-list">${rows.map(o => `<li class="check-skip"><div class="verdict-body">${esc(o.what || '')}`
+            + (o.evidence ? `<div class="verdict-evidence">${esc(o.evidence)}</div>` : '') + `</div></li>`).join('')}</ul>`
+        + faint(OVER.why, ' block above', 'label') + `<textarea id="sa-text" rows="3" class="act-field"></textarea>`
+        + buttons({...a, over: 1, action: 'send-signal'}, `Send ${a.sig}`));
+const OVER = {head: 'The check of this delivery saw these outside the criteria, and no one has answered them:',
+              why: 'Why you sign over them (recorded with your PASS)',
+              wait: "The system's check of this delivery is still running — its findings decide whether PASS needs a reason. Wait for it."};
+async function passOver(a) {
+    const vr = await task(a.id, '/verdict').catch(() => null), rows = holdingRows(vr?.outside);
+    return rows.length ? form(overForm(a, rows)) : submitAction(a.id, a.sig, {});
+}
+
 export function sendAction(a) {
     if (a.sig === 'ACCEPT_CHALLENGE') return acceptChallenge(a);
+    if (a.sig === 'PASS') return passOver(a);
     if (!a.prompt && !a.fail) return submitAction(a.id, a.sig, {});
     form(`<div class="section-title">${a.sig}</div>`
         + (a.prompt ? faint(a.prompt, ' block', 'label')
@@ -56,6 +78,11 @@ export function sendAction(a) {
 
 export function submitActionForm(a) {
     const body = {};
+    if (a.over) {
+        const why = $('sa-text')?.value.trim() || '';
+        if (!why) return notice('say why you sign over what the check saw — it is recorded with your PASS', 'bad');
+        return submitAction(a.id, a.sig, {justification: why});
+    }
     if (a.retire) {
         const ids = ruling.filter((p, i) => $('sa-ret-' + i)?.checked).map(p => p.id), why = $('sa-text')?.value.trim() || '';
         if (ids.length && !why) return notice('say why these findings are retired — it is recorded with the ruling', 'bad');
@@ -79,7 +106,16 @@ async function send(url, body, what) {
 }
 const submitAction = (id, signal, extra) => signal === 'REOPEN'
     ? send('/api/run/reopen', {task_id: id}, 'the engine refused the reopen')
+    : signal === 'PASS' ? sendPass(id, extra)
     : send('/api/run/signal', {task_id: id, signal, ...extra}, 'the engine refused that signal');
+// …a PASS the engine holds for what the check saw comes back with the rows it holds on: asked for, not told as a refusal
+export const heldFor = out => out?.accepted === false && out.needs === 'justification' ? holdingRows(out.outside, true) : null;
+async function sendPass(id, extra) {
+    clearNotice();
+    const r = await post('/api/run/signal', {task_id: id, signal: 'PASS', ...extra}), rows = heldFor(await r.clone().json().catch(() => ({})));
+    if (rows && !extra.justification) return form(overForm({id, sig: 'PASS'}, rows));
+    await act(Promise.resolve(r), {what: 'the engine refused that signal', ok: async () => { closeForm(); await S.reload(); }});
+}
 // …each signed by the page's session, never by a name sent: the server signs as the holder of the role (signin.py)
 
 // A verdict is per CRITERION: the engine refuses a PASS silent about one, and text that only restates
