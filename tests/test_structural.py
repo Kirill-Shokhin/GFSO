@@ -276,6 +276,24 @@ def test_accepted_risks_record_extraordinary_ok():
     assert check_accepted_risks(t, _KID).passed
 
 
+def _naming(entry):
+    return Task(id=TaskId("t"), spec=Spec("t", (Criteria("build", "it builds"),)), register=Register((entry, DENIAL)))
+
+
+def test_an_entry_naming_a_criterion_is_reported_and_its_form_still_checked():
+    """K8: a statistical risk to the outcome a criterion states names it (§9.4) — reported, not refused; the canon's
+    CHECK-4 row reads form only (§9.5), and that form is checked on THIS entry too: an ORDINARY one, one with no
+    predictability or no STD-1 fields stays refused. No entry retires a criterion — the verdict door refuses that."""
+    honest = check_accepted_risks(_naming(_entry("mirror outage: the build step cannot fetch", Predictability.STATISTICAL)), _KID)
+    assert honest.passed and "build" in honest.details and "retires no criterion" in honest.details
+    ordinary = check_accepted_risks(_naming(_entry("build breaks", Predictability.ORDINARY)), _KID)
+    assert not ordinary.passed and "ORDINARY" in ordinary.details
+    bare = check_accepted_risks(_naming(AcceptedRiskItem("build breaks")), _KID)
+    assert not bare.passed and "predictability" in bare.details
+    unfilled = check_accepted_risks(_naming(_entry("build breaks", Predictability.STATISTICAL, why="")), _KID)
+    assert not unfilled.passed and "justification" in unfilled.details
+
+
 def test_every_entry_carries_its_estimate():
     """STD-1's four fields, its estimate filled — a P in (0, 1] and an impact (§9.2, CHECK-4 §9.5)."""
     for missing in ({"p": None}, {"p": 0}, {"p": 1.5}, {"impact": ""}, {"revisit": ""}):

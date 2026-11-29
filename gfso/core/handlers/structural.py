@@ -54,8 +54,8 @@ def _mentions(text: str, name: str) -> bool:
 
 
 def risks_naming_own_criteria(task: Task) -> list[str]:
-    """The ACCEPTED_RISKS items of `task` that name one of its own criteria — CHECK-4's first refusal, as data:
-    such an entry is a unilateral amendment of the contract, not a risk (§9.2)."""
+    """The ACCEPTED_RISKS items of `task` that name one of its own criteria — what CHECK-4 reports, as data. Such an
+    entry may be a true risk to the outcome that criterion states (§9.4); it retires no criterion (§9.2, Inv-2)."""
     return [n.item for n in register_of(task).items
             if any(_mentions(n.item, c.name) or _mentions(n.justification, c.name) for c in task.spec.criteria)]
 
@@ -448,7 +448,7 @@ def check_accepted_risks(task: Task, children: list[Task]) -> CheckResult:
     if not register_of(task).items:
         return CheckResult("CHECK-4:accepted_risks", False, "ACCEPTED_RISKS section is empty")
 
-    malformed = []
+    malformed, reported = [], []
     # …AND THE SPLIT'S OWN DENIAL. Every split is a pre-registered hypothesis no discipline certifies a priori, so at
     # least one uncertain event stands behind it — its denial by S — and its estimate is what makes "nonempty" a
     # true report rather than a filler entry (§9.5). Lifted by the decomposer's own entry (§12.16 (ii)).
@@ -469,21 +469,17 @@ def check_accepted_risks(task: Task, children: list[Task]) -> CheckResult:
             elif (missing := _std1_missing(n)):
                 malformed.append(f"the split's denial entry lacks {', '.join(missing)} (§9.5)")
             continue
-        # A ACCEPTED_RISKS entry that names a criterion of THIS node is not a risk record — it is a
-        # unilateral contract amendment (§9.2: the register holds risk FACTORS of the decomposition,
-        # each with an estimable P; §2.2: the criteria ARE the obligation). Observed live (BCB/93):
-        # "test_values criterion cannot pass — canonical test has design flaw" was authored as
-        # EXTRAORDINARY, and the validator then excused the red criterion by it → false PASS. The
-        # canon path for a criterion believed defective is CHALLENGE (spec defect, q_T) or the
-        # issuer's revision — both logged, neither silent.
-        named = [c.name for c in task.spec.criteria
-                 if _mentions(n.item, c.name) or _mentions(n.justification, c.name)]
-        if named:
-            malformed.append(
-                f"'{n.item}' names this node's own criterion ({', '.join(named)}) — a criterion is "
-                f"the obligation, not an acceptable risk (§2.2/§9.2). If it is defective: CHALLENGE "
-                f"it (spec defect) or have the issuer revise it; accepting it as a risk cannot retire it")
-        elif n.predictability is None:
+        # An entry naming one of THIS node's criteria is REPORTED, not refused: a statistical risk is one to «an
+        # outcome a written criterion states» (§9.4, FM-1.b), so naming it is the entry's ordinary content, and the
+        # canon's CHECK-4 row reads form only (§9.5). What such an entry must never do — retire the criterion
+        # (BCB/93: «test_values cannot pass» excused a red conjunct → false PASS) — is refused where the verdict is
+        # formed (`verdict_report_defects`, Inv-2, §9.2 «the register exempts none from validation»); here it was a
+        # second door that only a token-free rewording lifted, and a reworded waiver passed it anyway.
+        if named := [c.name for c in task.spec.criteria
+                     if _mentions(n.item, c.name) or _mentions(n.justification, c.name)]:
+            reported.append(f"'{n.item}' names this node's criterion ({', '.join(named)}): an entry retires no "
+                            f"criterion (§9.2, Inv-2) — one believed defective is CHALLENGEd or revised by its issuer")
+        if n.predictability is None:
             malformed.append(
                 # …and HOW to give it one. This said the record was incomplete and never named the
                 # field: a person wrote "Predictable: yes", "unpredictable", "predictability:
@@ -508,8 +504,8 @@ def check_accepted_risks(task: Task, children: list[Task]) -> CheckResult:
                              f"estimate — `p`, the probability it materializes in (0, 1], and `impact` — its "
                              f"`justification` and its `invalidation_condition`)")
     if malformed:
-        return CheckResult("CHECK-4:accepted_risks", False, "; ".join(malformed))
-    return CheckResult("CHECK-4:accepted_risks", True)
+        return CheckResult("CHECK-4:accepted_risks", False, "; ".join(malformed + reported))
+    return CheckResult("CHECK-4:accepted_risks", True, "; ".join(reported))
 
 
 def check_risk_nodes(task: Task, children: list[Task]) -> CheckResult:

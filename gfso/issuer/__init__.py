@@ -1644,9 +1644,9 @@ def _drop_risk(engine, task, actor, answer, why, verbs):
     """Take out of the split's ACCEPTED_RISKS an entry that names one of this node's own criteria — the one
     plan move that reaches the node's OWN register, and all it may do there.
 
-    Such an entry is CHECK-4's refusal: a unilateral amendment of the contract, not a risk (§9.2). The plan
-    moves act on children and on criteria, so the machine answered `revise_child` eighteen times over that
-    hole on the root's register and ran out of answers (AUTO json_parser, 2026-09-27). Removing is all it
+    CHECK-4 reports such an entry; one that says the criterion fails or cannot pass covers nothing (§9.2) and is
+    the plan checker's finding. The plan moves act on children and on criteria, so the machine once answered
+    `revise_child` eighteen times over such an entry on the root's register (AUTO json_parser, 2026-09-27). Removing is all it
     may do: an added entry reads as licensed under-coverage to the plan checker, and at an AUTO root that
     would narrow the user's goal where `add_criterion` is the only way to change it; and the rest of the
     register, which the machine did not write, stays as it is. The register is never left empty

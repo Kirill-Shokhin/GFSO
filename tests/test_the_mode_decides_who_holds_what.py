@@ -28,6 +28,7 @@ from gfso.sessions import run_consent
 from gfso.roster import AgentRegistry
 from gfso.core.protocol.procedure import probe_id
 from gfso.engine.validation import depth_of, fits_one_session, holder_boundary
+from gfso.core.handlers.structural import risks_naming_own_criteria
 from gfso.core.types import register_of, AgentId, Criteria, Mode, Probe, Register, Signal, SignalData, State, TaskId
 from tests.support import issuer_sweep, DENIAL_ENTRY, criterion, instrument_passes, make_engine, REGISTER
 
@@ -1158,11 +1159,11 @@ def test_under_auto_a_split_past_one_session_puts_a_seam_on_every_piece():
     assert all(e.observed_here(k.id) for k in kids)
 
 
-def test_two_holes_one_revision_opened_are_lifted_by_one_reshape(monkeypatch):
-    """C9-MOVES: the issuer adds criterion `h` while the split's register already names `h` — a coverage hole and a
-    register hole at once. Each single move is a partial re-admission and is refused for the hole it leaves; the
-    decomposer's one act lifting both is `reshape` (§11.5: the split and its register change only by a re-admission,
-    the battery over the split as it will then stand)."""
+def test_a_register_entry_naming_a_new_criterion_is_reported_not_a_hole(monkeypatch):
+    """C9-MOVES after K8: the issuer adds criterion `h` while the split's register already names `h`. The one hole is
+    coverage (CHECK-1); the entry naming `h` is reported by CHECK-4, not refused — a risk to the outcome a criterion
+    states names it (§9.4), and no entry retires a criterion, which the verdict door refuses (Inv-2, §9.2). So
+    `add_child` alone lifts the hole, and `drop_risk` stays an available move."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _engine(Mode.AUTO)
     _goal(e)
@@ -1178,15 +1179,17 @@ def test_two_holes_one_revision_opened_are_lifted_by_one_reshape(monkeypatch):
                                                        "derivations": [_DERIVED_H]}, "the goal grew", None)[0]
     e.wait_idle()
     holes = {h["check"].split(":")[0] for h in T.list_holes(e, "root")["holes"]}
-    assert {"CHECK-1", "CHECK-4"} <= holes, holes
+    assert holes == {"CHECK-1"}, holes
     root = e.graph.get_task(TaskId("root"))
     child = {"name": "h part", "description": "carries h", "criteria": [criterion("kh", "H part holds")], "covers": ["h"]}
-    assert not I.MOVES["add_child"](e, root, actor, {"child": child}, "cover h", None)[0]
-    assert not I.MOVES["drop_risk"](e, root, actor, {"items": [names_h["item"]]}, "names h", None)[0]
-    ok, why = I.MOVES["reshape"](e, root, actor, {"children": [child], "items": [names_h["item"]]}, "both at once", None)
+    ok, why = I.MOVES["add_child"](e, root, actor, {"child": child}, "cover h", None)
     assert ok, why
     e.wait_idle()
     assert not T.list_holes(e, "root")["holes"]
+    root = e.graph.get_task(TaskId("root"))
+    assert names_h["item"] in risks_naming_own_criteria(root)
+    ok, why = I.MOVES["drop_risk"](e, root, actor, {"items": [names_h["item"]]}, "names h", None)
+    assert ok, why
     e.stop()
 
 

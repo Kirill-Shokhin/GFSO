@@ -60,10 +60,11 @@ it, what contract comes next, or is the node to be closed.
   re-authored without them; a new sibling carries them with their checks, after the consumers they run — nothing
   leaves the plan. It is refused where no BLOCK names them or the cycle would still stand: then reshape.
 - **plan** — the plan gate holds the split: fix it (`revise_child`, `add_child`), or `dispute` a finding
-  with the reason the entailment does hold, or `refine` the split. A hole
-  in the split's own ACCEPTED_RISKS (an entry
-  that names one of this node's criteria is closed by `drop_risk` with those entries' text — no child revision
-  reaches the register, and removing such an entry is all the system may do to it. A finding sourced in this
+  with the reason the entailment does hold, or `refine` the split. An entry of the split's own ACCEPTED_RISKS
+  that names one of this node's criteria is no hole by that alone — a statistical risk to the outcome it states is
+  a true entry; one that says a criterion fails or cannot pass covers nothing and excuses nothing (§9.2), and
+  `drop_risk` with its text takes it out — no child revision reaches the register, and removing such an entry is
+  all the system may do to it. A finding sourced in this
   node's OWN contract — its criteria jointly unsatisfiable, one no procedure can decide, or a requirement of its
   goal that no criterion writes and you may not add yourself — no split repairs:
   `challenge` it, naming in `items` the criteria it questions and in the justification why; it goes to the
@@ -74,8 +75,8 @@ it, what contract comes next, or is the node to be closed.
   once and is cancelled; a child that already passed stays), and `items` any register entries that name this
   node's criteria, and `map` the standing children to the criteria of this node each now carries (a mapping is the
   split's: no child is revised by it); a reshape keeps at least one child, so one that drops them all names their
-  replacements. A re-admission is admitted whole: when one change alone would leave a hole (a new
-  criterion AND a register entry naming it), put everything into the one `reshape`. Step by step also works
+  replacements. A re-admission is admitted whole: when one change alone would leave a hole (a child
+  dropped AND the criteria it carried), put everything into the one `reshape`. Step by step also works
   where each step leaves no hole: `add_child` the replacement, then `drop_child` the old one (cancelled; the
   split's last active child is never dropped). Check the mappings in the packet before you say what is
   re-homed.

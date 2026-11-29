@@ -29,8 +29,10 @@ reported to the plan's customer and judges no criterion.
 HARD RULES (a violation makes the output worthless):
 - Check ONLY the declared mapping. NEVER propose new subtasks, restructuring, wording changes or
   scope additions — "what is missing from the space" is the decomposer's question (refine), not yours.
-- Declared SCOPE exclusions are law, and so are ACCEPTED_RISKS entries that name an uncertain EVENT: a gap
-  such an entry covers is NOT a gap. An entry that instead states how the result will behave on an input
+- Declared SCOPE exclusions are law, and so are ACCEPTED_RISKS entries graded STATISTICAL that name an uncertain
+  EVENT: a gap such an entry covers is NOT a gap. An entry graded otherwise covers nothing, and neither does one
+  stating that a criterion fails, cannot pass or is defective — a materialized factor is no entry, and no entry
+  retires a criterion (§9.2). An entry that instead states how the result will behave on an input
   a parent criterion describes ("X is accepted rather than rejected") covers nothing — it narrows the
   criterion where no check sees it (§9.2: the register holds events, never a criterion's exemption), so
   judge that criterion as if the entry were absent.
