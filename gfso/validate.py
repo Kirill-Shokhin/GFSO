@@ -806,15 +806,15 @@ def _pins_budget(probes: list, cap: Optional[int]) -> float:
 
 def _change(engine: Engine, task, commit: str, ex) -> str:
     """What `commit`, the delivery judged, changed since `task`'s work was taken (`packets.change_text`): from the
-    commit the record says that work started at — a chat's ACCEPT, its go for a root (`past.start_of`) — read in the
-    project's store, which holds the delivery once its judge's copy is read (`store.change`). A node whose work the
-    record says no start of — performed by a role of the system, whose ACCEPT records none — is said so, never a base
-    inferred from where its branch happens to stand."""
-    base = past.start_of(engine, task.id) or None
+    commit the record says that work started at — an ACCEPT's, a chat's HEAD or the commit a place of the system's
+    stood at (`workspaces.place_start`), its go for a root (`past.start_record`), with what that record says of it —
+    read in the project's store, which holds the delivery once its judge's copy is read (`store.change`). A node whose
+    work the record says no start of is said so, never a base inferred from where its branch happens to stand."""
+    base, said = past.start_record(engine, task.id)
     try:
-        return change_text(commit, base, base and store.change(engine, ex, base, commit))
+        return change_text(commit, base or None, base and store.change(engine, ex, base, commit), said=said)
     except (OSError, subprocess.TimeoutExpired) as e:
-        return change_text(commit, base, None, str(e))
+        return change_text(commit, base or None, None, str(e), said=said)
 
 
 def _read_by_id(engine: Engine, delivered: Optional[tuple], workdir, ex):

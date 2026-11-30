@@ -29,7 +29,7 @@ from typing import Optional, Union
 from gfso import canon as _canon, past
 from gfso.llm import llm_factory
 from gfso.executions import declaring_role, execution_of, where_it_runs
-from gfso.workspaces import no_repository, unjudged, record_repository, validator_workdir
+from gfso.workspaces import consent_start, no_repository, unjudged, record_repository, validator_workdir
 from gfso.roster import default_agents, publish_the_workforce, staffed
 from gfso.adapters import worktrees as W
 from gfso.adapters.execution import IMPORTED, ContainerExecution
@@ -2348,6 +2348,16 @@ def _reminded_before_a_self_pass(fn):
     return call
 
 
+def _holders_start(engine: Engine, tid, source: str) -> dict:
+    """What the ACCEPT of a holder whose hands perform its OFFERED node records, as the system's own does: the commit
+    its place, made now, stands at (`consent_start`) — else nothing."""
+    t = engine.graph.get_task(tid)
+    if t is not None and t.state == State.OFFERED and str(t.assignee) == str(source) and (
+            start := consent_start(engine, default_agents(), t)):
+        return {"_recorded": (None, start["commit"], None)}
+    return {}
+
+
 @functools.wraps(_tools.signal)
 def signal(engine: Engine, task_id: str, signal: str, source: str, **kw) -> dict:
     """`tools.signal`, where a DELIVER whose sender performs the node in its own chat carries a commit of the project's
@@ -2380,6 +2390,7 @@ def signal(engine: Engine, task_id: str, signal: str, source: str, **kw) -> dict
         kw["_recorded"] = (None, head, W.main_worktree(place))
         if switches_branches(engine, tid) and (theirs := on_their_branch(engine, place)):
             said["say"] = theirs
+    kw.update(_holders_start(engine, tid, source) if sig == "ACCEPT" and "_recorded" not in kw else {})
     deliver = sig == "DELIVER" and (st := engine.graph.get_state(tid)) in (State.EXECUTING, State.REWORKING)
     if deliver and (place := chat_place(engine, source, tid, named)):
         if named and (no := not_its_repository(engine, named)):

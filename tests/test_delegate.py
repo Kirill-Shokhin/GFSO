@@ -249,19 +249,21 @@ def test_dispatcher_autostarts_only_registered_executors(tmp_path):
 
     d = Dispatcher(e, agents, runner=fake_runner)
     started = d.dispatch_once()
-    for _ in range(100):                                    # the run happens on a worker thread
-        if ran:
-            break
+    end = time.monotonic() + 30             # the run happens on a worker thread, after its place is made (`place_start`)
+    while not ran and time.monotonic() < end:
         time.sleep(0.01)
     assert started == ["a1"] and ran == [("a1", "exec-1")]
     assert d.dispatch_once() == []                          # dedup: one spawn per node×iteration
     e.stop()
 
 
-def test_dispatcher_event_driven_autostarts_on_transition(tmp_path):
+def test_dispatcher_event_driven_autostarts_on_transition(tmp_path, monkeypatch):
     """The dispatcher is EVENT-DRIVEN, not tight-polling: with a long safety interval (poll=30s), starting
     it and then assigning a node to a registered executor still autostarts within a beat — woken by the
     ASSIGN→OFFERED transition, not by a poll tick."""
+    # …no place made before the ACCEPT (`place_start`): its runner is a stand-in that never enters one, and the
+    # git work it would cost fell outside the rounds' windows under load; where the work starts is not its subject
+    monkeypatch.setattr(D, "place_start", lambda *a: {})
     e = _eng()
     agents = _agents(tmp_path, ("exec-1", "llm-executor"))
     ran = []
@@ -1333,6 +1335,9 @@ def test_a_consumer_is_not_spawned_while_its_producer_is_unfinished(tmp_path):
     spawned = []
     d = Dispatcher(e, agents, runner=lambda *a, **k: spawned.append(str(a[1])))
     d.dispatch_once()
+    end = time.monotonic() + 30            # …its place is made before its ACCEPT (`place_start`): git's time, not a count
+    while "prod" not in spawned and time.monotonic() < end:
+        time.sleep(0.1)
     time.sleep(0.5)
     assert "prod" in spawned, "…and the control: the producer IS spawned, so the probe can see one"
     assert "cons" not in spawned, "a consumer spawned before its producer can only BLOCK"
@@ -1356,6 +1361,9 @@ def test_a_node_with_children_is_not_spawned_as_if_it_were_a_leaf(tmp_path):
     d = Dispatcher(e, agents, runner=lambda *a, **k: spawned.append(str(a[1])),
                    consent_runner=lambda *a, **k: consented.append(str(a[1])) or {"status": "accepted"})
     d.dispatch_once()
+    end = time.monotonic() + 30            # …its place is made before its ACCEPT (`place_start`): git's time, not a count
+    while "kid" not in spawned and time.monotonic() < end:
+        time.sleep(0.1)
     time.sleep(0.5)
     assert "kid" in spawned, "…the control: the leaf IS spawned, so the probe can see one"
     assert "par" not in spawned, "a parent's work is its children's"
@@ -1495,10 +1503,13 @@ def test_a_parked_executor_is_said_to_its_issuer_and_a_revision_restarts_it(tmp_
     e.stop()
 
 
-def test_a_report_whose_signal_the_fsm_refused_is_parked_not_left_in_flight(tmp_path):
+def test_a_report_whose_signal_the_fsm_refused_is_parked_not_left_in_flight(tmp_path, monkeypatch):
     """Asked of the GRAPH, not of the status word: a report that says "delivered" while no signal took
     effect (the FSM refused the DELIVER) left the node in EXECUTING with its round spent, and the
     issuer read "being worked on" until the deadline. Same path as an unreadable report."""
+    # …no place made before the ACCEPT (`place_start`): its runner is a stand-in that never enters one, and the
+    # git work it would cost fell outside the rounds' windows under load; where the work starts is not its subject
+    monkeypatch.setattr(D, "place_start", lambda *a: {})
     e = _eng()
     agents = _agents(tmp_path, ("exec-1", "llm-executor"))
     tries = []

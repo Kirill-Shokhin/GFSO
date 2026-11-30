@@ -73,6 +73,9 @@ KEPT = "made-by-hand:"
 CARRIED = "carried-by:"
 #: where a chat's work on a root taken at the go started: {branch the person stood on, the commit it started from}
 CHAT_START = "chat_start:"
+#: the system's record of each start its place recorded (`workspaces.place_start`), per node: {the ACCEPT's commit:
+#: {said: '' or what it is, from: the later commit its work started at, where parts joined before it (`moved_start`)}}
+PLACE_START = "place_start:"
 #: a project's chat deliveries, each with its own range's content as it stood at its DELIVER (`delivered`)
 DELIVERED = "past-delivered"
 #: the repositories a project's readings were taken in: {common git directory: its main worktree}
@@ -135,8 +138,48 @@ def started(accepts, went=None) -> str:
 
 def start_of(engine, node) -> str:
     """`started` read off `engine`'s record of `node`."""
-    accepts = (e.commit for e in engine.audit_log(TaskId(str(node))) if e.signal == Signal.ACCEPT and not e.rejected)
-    return started(accepts, json.loads(engine.graph.setting(f"{CHAT_START}{node}") or "{}").get("head"))
+    return start_record(engine, node)[0]
+
+
+def _first(engine, node) -> str:
+    """`started` by the record alone: the go's for a root taken at it, else the commit the CURRENT take's first ACCEPT
+    recorded — a take, the last run of accepted ACCEPTs one sender made from one place: a re-ASSIGN to another
+    party, or the same holder's work moved from its hands' place to its chat, begins one of its own, whose work
+    descends from no commit of the one before (a system's place commit read as a chat's start refused the chat's
+    true work and showed others' as its change, critics over 85ac80cd, f221b643); a re-consent of the same holder
+    continues it, its own work never its start — and a first ACCEPT that recorded none leaves none."""
+    take = []
+    for e in engine.audit_log(TaskId(str(node))):
+        if e.signal == Signal.ACCEPT and not e.rejected:
+            take = [*take, e] if take and (take[-1].source, take[-1].repository) == (e.source, e.repository) else [e]
+    return started((e.commit for e in take[:1]), json.loads(engine.graph.setting(f"{CHAT_START}{node}") or "{}").get(
+        "head"))
+
+
+def start_record(engine, node) -> tuple[str, str]:
+    """(`start_of`, what the system said of that start, '' where it said nothing): where a place of its own was taken
+    at that commit (`workspaces.place_start`), its record beside it — a place made over another start than the commit
+    it was made at, or parts from outside the node it took in before its work began, the start then the commit after
+    them (`moved_start`). An ACCEPT's reason is never read here: it is its sender's words, an executor's among them."""
+    head = _first(engine, node)
+    rec = head and json.loads(engine.graph.setting(f"{PLACE_START}{node}") or "{}").get(head) or {}
+    return rec.get("from") or head, rec.get("said", "")
+
+
+def moved_start(engine, node, at: str, to: str, said: str) -> None:
+    """`node`'s work starts at `to`, not at `at` where the system's place stood as it was taken: the system merged in
+    between what it read no part of the node's own change (`workspaces._enter_workspace`). Only over a start the record
+    reads as `at`; any other is kept."""
+    if not (first := _first(engine, node)):
+        return
+    key = f"{PLACE_START}{node}"
+
+    def _moved(get):
+        rec = json.loads(get(key) or "{}")
+        if ((rec.get(first) or {}).get("from") or first) != at:
+            return {}
+        return {key: json.dumps({**rec, first: {"said": said, "from": to}})}
+    engine.graph.swap_settings(_moved)
 
 
 def _work_of(x) -> dict:

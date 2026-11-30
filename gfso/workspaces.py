@@ -19,6 +19,7 @@ from gfso.config import DEFAULT_PROJECT, MODEL_DEFAULT, data_dir
 from gfso.executions import declaring_role, execution_of, root_key, root_key_of, where_it_runs
 from gfso.llm import llm_factory
 from gfso.made import laid_out_before, made, record
+from gfso.past import PLACE_START, moved_start, start_of
 from gfso.places import cheap_to_ask, same_place
 from gfso.core.graph.model import LANDED, generation_of_task, grounds_key
 from gfso.core.types import HOST, SCRATCH, THIS_HOST, VOLUME, PlaceUnavailable, Signal, TaskId, State, base_of_nodes, nodes_root, PLACES
@@ -399,19 +400,56 @@ def _to_the_chat(engine, agents: "AgentRegistry", whole, ex, rev: str = "HEAD", 
     return None
 
 
-def _ensure_place(engine, agents: "AgentRegistry", task, w: tuple) -> None:
+def _ensure_place(engine, agents: "AgentRegistry", task, w: tuple) -> bool:
     """The node's place, made if absent from where its whole works — that place made first, up the tree: cut from the
     base while its whole had none, a place missed what had already joined the whole (critic r6, 2026-10-04: a part
-    covering its whole's Dep started without the producer that had joined the grandparent)."""
+    covering its whole's Dep started without the producer that had joined the grandparent). Whether it was made now."""
     parent = engine.graph.get_parent(task.id)
     if parent is not None and (pw := _workspace(engine, agents, parent)) is not None and pw[2] != w[2] \
             and same_place(pw[0], w[0]):
         _ensure_place(engine, agents, parent, pw)
     ex = execution_of(engine, agents)
-    W.ensure(w[0], w[1], w[2], _where_it_joins(engine, agents, task, w) or w[0], execution=ex,
-             ground=lambda: _had(engine, task, w, ex) or parent is not None and json.loads(
-                 engine.graph.setting(grounds_key(parent.id)) or "{}").get(str(task.id)))
+    now = W.ensure(w[0], w[1], w[2], _where_it_joins(engine, agents, task, w) or w[0], execution=ex,
+                   ground=lambda: _had(engine, task, w, ex) or parent is not None and json.loads(
+                       engine.graph.setting(grounds_key(parent.id)) or "{}").get(str(task.id)))
     record(engine, w[1], True)
+    return now
+
+
+def place_start(engine, agents: "AgentRegistry", task) -> dict:
+    """What the ACCEPT of a node a role of the system performs carries — the record a chat's ACCEPT writes its HEAD in
+    (`past.start_of`): `commit`, the commit the node's place stands at as its obligation is fixed (§11.2), the place
+    made now where absent — a fact of the system's, its work's start, so its validator reads what the delivery changed
+    since. Where that is another start than the commit the place was made at — a place that stood already (a scope's,
+    an earlier round's) — the system says so in a record of its own beside that commit (`past.PLACE_START`), never in
+    the ACCEPT's reason, which is its sender's words. {} where the node has no place of the system's: no start is
+    recorded, none guessed. Which ACCEPT's commit is the start is the reader's (`past._first`): a re-consent's, standing
+    over the node's own work, never is."""
+    if (w := _workspace(engine, agents, task)) is None:
+        return {}
+    now = _ensure_place(engine, agents, task, w)
+    if not (head := W.head(w[1], execution=execution_of(engine, agents))):
+        return {}
+    said = None if now else (f"its place stood before this ACCEPT: its work starts from {head[:12]}, where the place "
+                             f"stands now, not from the commit it was made at")
+    # …the first word per commit stands, as the first ACCEPT's commit is the start (`past.started`): a later round
+    # over an unmoved place does not rewrite what the start was
+    key = f"{PLACE_START}{task.id}"
+    engine.graph.swap_settings(lambda get: {key: json.dumps({head: {"said": said or ""},
+                                                             **json.loads(get(key) or "{}")})})
+    return {"commit": head}
+
+
+def consent_start(engine, agents: "AgentRegistry", task) -> dict:
+    """`place_start` for an ACCEPT sent outside a session — a decomposer's consent, a holder's own: a place that cannot
+    be made now records no start — never one guessed — and refuses no consent: its first session makes it, as before. A
+    place down stops the project, as wherever it is met (`PlaceUnavailable`)."""
+    try:
+        return place_start(engine, agents, task)
+    except PlaceUnavailable:
+        raise
+    except OSError:
+        return {}
 
 
 def _had(engine, task, w: tuple, ex) -> str | None:
@@ -442,8 +480,9 @@ def _enter_workspace(engine, agents: "AgentRegistry", top, members: list) -> tup
     _ensure_place(engine, agents, top, w)
     inside = {str(m.id) for m in members}
     parts, kept = parts_of(engine, members)
-    unjoined = []
+    unjoined, took, own = [], [], False
     ex = execution_of(engine, agents)
+    before = W.head(place, execution=ex)
     for x in parts.values():
         if x is None or str(x.id) in inside or not (x.state == State.DONE or str(x.id) in kept):
             continue
@@ -456,7 +495,7 @@ def _enter_workspace(engine, agents: "AgentRegistry", top, members: list) -> tup
             if engine.say_once(f"lost:{x.id}:{name}"):
                 engine.emit_info("delegate", f"{x.id}: {name} - it does not join {top.id}")
             continue
-        if engine.graph.get_parent(x.id) is not None and engine.graph.get_parent(x.id).id == top.id:
+        if mine := engine.graph.get_parent(x.id) is not None and engine.graph.get_parent(x.id).id == top.id:
             _before_a_part_joins(engine, top, base, place, ex)
         # …read by its id into the base the merge takes it from, as `_accepted_ref` did before it remembered a read
         # (`_CARRIES`): a commit gone from the base since comes back from the store, not named a merge that failed
@@ -468,7 +507,25 @@ def _enter_workspace(engine, agents: "AgentRegistry", top, members: list) -> tup
                     W.bring(base, place, name, execution=ex)
             except OSError as e:                             # …not carried: the session starts, its packet says why
                 unjoined[-1] = (str(x.id), name, f"{why}; {e}", ref)
+        else:
+            own, took = own or mine, took if mine else [*took, str(x.id)]
+    if took and not own:
+        _started_after(engine, [top, *members], before, W.head(place, execution=ex), took)
     return place, unjoined, w
+
+
+def _started_after(engine, nodes: list, before, now, took: list) -> None:
+    """Where parts from outside the nodes — producers they consume, work they carry on — joined their place before
+    their work began, its start is the commit after them: read from the commit taken at their ACCEPT, the producers'
+    whole change came to the validator as this delivery's (critic over e8c311df). Only a merge the system made, over a
+    start the record reads where the place stood before it (`past.moved_start`); a whole's own children joining are its
+    result (Thm 1) and move nothing — with them in, nothing is moved, none of their merges hidden."""
+    if not before or not now or now == before:
+        return
+    for n in {str(m.id) for m in nodes}:
+        if start_of(engine, n) == before:
+            moved_start(engine, n, before, now, f"its place took in {', '.join(took)} before its work began: the "
+                                                f"change is read from {now[:12]}")
 
 
 def parts_not_there(engine, agents: "AgentRegistry", members: list, place) -> list[tuple]:

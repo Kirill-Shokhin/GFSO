@@ -133,8 +133,11 @@ def _settle_internal(engine, task_id: TaskId, self_check, _cb, observed: bool = 
 
 def report_into_signals(engine, task_id, executor_id, task, report: dict, status: str,
                          llm, _cb, observed: bool = False, workspace: tuple | None = None,
-                         started_on: tuple | None = None, unjoined: list = ()) -> None:
+                         started_on: tuple | None = None, unjoined: list = (), start: dict | None = None) -> None:
     """The executor's report, wrapped into the protocol: challenge · block · deliver.
+
+    `start`: what an ACCEPT sent here carries — the commit the node's place was made at before the session
+    (`workspaces.place_start`), where its work starts.
 
     `unjoined`: the parts whose branch did not merge into the session's tree as it began (`_enter_workspace`); a
     delivery of a whole whose tree still lacks one is not handed in — its result is their integration (§4.3, §8.7).
@@ -179,7 +182,7 @@ def report_into_signals(engine, task_id, executor_id, task, report: dict, status
             _cb(f"{task_id}: executor CHALLENGED the spec — issuer resolves · {stat_line(llm)}")
     elif status == "blocked":
         if task.state.name == "OFFERED":  # consent happened (it worked far enough to find the block)
-            _signal(engine, task_id, Signal.ACCEPT, executor_id)
+            _signal(engine, task_id, Signal.ACCEPT, executor_id, **(start or {}))
         blocker = report.get("blocker_task_id")
         blockers = tuple(TaskId(b) for b in (report.get("blocker_task_ids") or []) if b)
         _signal(engine, task_id, Signal.BLOCK, executor_id, reason=report.get("reason", ""),
@@ -198,7 +201,7 @@ def report_into_signals(engine, task_id, executor_id, task, report: dict, status
     else:  # delivered — the DISPATCHER picks the VALIDATING node up and auto-validates (one path
         # for every delivery, delegated or self-executed; natural node×iteration dedup)
         if task.state.name == "OFFERED":
-            _signal(engine, task_id, Signal.ACCEPT, executor_id)
+            _signal(engine, task_id, Signal.ACCEPT, executor_id, **(start or {}))
         # THE SELF-CHECK RIDES THE DELIVERY, as §11.2 writes the packet: DELIVER carries
         # `self_validation`. The field was asked for in the report schema, typed in `SignalData`,
         # and then dropped on the floor here — so the one thing §10.3 makes an internal node's
@@ -263,7 +266,7 @@ def _not_handed_in(engine, task_id, workspace: tuple | None, artifact: str | Non
 
 def scope_report_into_signals(engine, order: list, executor_id: str, report: dict, llm, _cb,
                                workspace: tuple | None = None, started_on: dict | None = None,
-                               unjoined: list = ()) -> None:
+                               unjoined: list = (), start: dict | None = None) -> None:
     """The scope session's report, wrapped into each node's own signals in build order, parts first. The
     deliveries are not self-settled: they wait in VALIDATING for the scope's one validation. A whole is
     delivered only over parts that are delivered or done — never over a part that blocked, disputed, or was
@@ -307,4 +310,4 @@ def scope_report_into_signals(engine, order: list, executor_id: str, report: dic
         report_into_signals(engine, t.id, executor_id, t, {**entry, "summary": str(entry.get("summary") or "")},
                              decided_status(entry.get("status")) or str(entry.get("status")), llm, _cb,
                              observed=True, workspace=workspace,
-                             started_on=(started_on or {}).get(str(t.id)), unjoined=unjoined)
+                             started_on=(started_on or {}).get(str(t.id)), unjoined=unjoined, start=start)
