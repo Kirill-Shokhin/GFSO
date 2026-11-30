@@ -26,7 +26,6 @@ import gfso.tools_llm as TL
 from gfso.adapters.execution import LocalExecution
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.config import CALLER, SERVES_ENV, Principal
-from gfso.core.protocol.invariants import INTENT
 from gfso.core.types import AgentId, Mode, TaskId
 from gfso.delegate import AgentRegistry, ensure_dispatcher
 from gfso.engine.validation import MODE_SCOPES, heard_on, in_chat_names, mode_scopes, observation_binds, owed_observer
@@ -217,7 +216,7 @@ def test_inside_the_scope_a_go_anywhere_is_the_holders_own_split(tmp_path, no_mo
     assert plan.get("yours"), "the holder writes its plan itself: no model"
     go = _the_go(e)
     assert not go.get("refused") and "gfso/p/work" not in go["say"], go
-    assert INTENT not in [c.name for c in e.graph.get_task(TaskId(ASK)).spec.criteria]
+    assert e.persons_words(e.graph.get_task(TaskId(ASK))) is None, "the holder's goal read as the person's"
     assert not e.observed_here(TaskId(ASK)) and not e.persons_verdict(ASK)
     assert not [h for h in heard_on(e.graph, ASK) if h["act"] in ("go", "request")], "the holder's words heard as the person's"
     assert not _call(CONSOLE, "signal", e, ASK, "ACCEPT", HOLDER).get("refused")
@@ -242,7 +241,7 @@ def test_a_plan_at_the_top_is_checked_and_gone_on_its_contract_as_issued(tmp_pat
     is that contract, and a file off it is refused at the plan and at the go alike."""
     e = _shared(tmp_path)
     handed = _call(CONSOLE, "plan", e, "Write f.txt saying v1.", root_id=X)
-    assert handed.get("yours") and 'name = "engineering"' in handed["text"] and f'name = "{INTENT}"' in handed["text"]
+    assert handed.get("yours") and 'name = "engineering"' in handed["text"]
     assert not _call(CONSOLE, "plan", e, plan=handed["text"].replace('name = ""', 'name = "t"', 1),
                      root_id=X).get("refused_by_the_go")
     off = "\n".join(x for x in YOURS_FILLED.splitlines())
@@ -250,18 +249,14 @@ def test_a_plan_at_the_top_is_checked_and_gone_on_its_contract_as_issued(tmp_pat
     assert any("revision" in r for r in shown["refused_by_the_go"]), shown
     went = _call(CONSOLE, "auto_decompose", e, plan=off, root_id=X)
     assert went.get("refused") and "revision" in went["error"], went
-    assert not shown.get("added_at_the_go"), "the go at the top adds nothing: it maps onto the contract"
 
 
-def test_his_issue_of_a_seam_installs_the_criterion_whoever_holds_it(tmp_path):
-    """His ASSIGN of a seam is his own act on it, the counterpart of his go in his own project: the criterion read
-    against his words is on by default (the author, 2026-11-19), whether its holder works in a chat or is a registered
-    role — and not on a human's node, whose work no pin here reads and which he checks himself."""
-    e, bare = _shared(tmp_path), _shared(tmp_path / "bare", scoped=False, roster={})
-    assert INTENT in [c.name for c in e.graph.get_task(TaskId(X)).spec.criteria]
-    assert INTENT not in [c.name for c in bare.graph.get_task(TaskId(X)).spec.criteria], "unlisted, in no chat: a human"
-    role = _shared(tmp_path / "role", scoped=False, roster={HOLDER: "llm-executor"})
-    assert INTENT in [c.name for c in role.graph.get_task(TaskId(X)).spec.criteria]
+def test_his_issue_of_a_seam_installs_the_criteria_he_wrote_whoever_holds_it(tmp_path):
+    """His ASSIGN of a seam is his own act on it: its criteria are his, as written, whether its holder works in a chat,
+    is a registered role or a human — none of the system's is added (completeness is the Level-2 reading's, §8.3)."""
+    for e in (_shared(tmp_path), _shared(tmp_path / "bare", scoped=False, roster={}),
+              _shared(tmp_path / "role", scoped=False, roster={HOLDER: "llm-executor"})):
+        assert [c.name for c in e.graph.get_task(TaskId(X)).spec.criteria] == ["engineering"]
 
 
 def test_the_tops_packet_changes_only_on_the_persons_words(tmp_path):
@@ -270,7 +265,7 @@ def test_the_tops_packet_changes_only_on_the_persons_words(tmp_path):
     e = _shared(tmp_path)
     refused = _call(ISSUER, "edit_criteria", e, X, [criterion("asked")])
     assert refused.get("refused") and "user_said" in refused["error"], refused
-    assert [c.name for c in e.graph.get_task(TaskId(X)).spec.criteria] == ["engineering", INTENT]
+    assert [c.name for c in e.graph.get_task(TaskId(X)).spec.criteria] == ["engineering"]
     assert not _call(ISSUER, "edit_criteria", e, X, [criterion("asked")], user_said=WORDS).get("refused")
     assert [h["said"] for h in heard_on(e.graph, X) if h["act"] == "revise"][-1] == WORDS
 
@@ -290,15 +285,12 @@ def test_the_top_is_observed_and_closes_on_the_persons_verdict(tmp_path):
     assert [h["said"] for h in heard_on(e.graph, X) if h["act"] == "verdict"] == [ACCEPTED]
 
 
-def test_the_criterion_read_against_his_words_stands_at_the_top(tmp_path):
-    """Where the person holds the work in a chat the root carries `answers_the_persons_words` by default; in a scope
-    its top stands for the root, and nothing below it is his."""
+def test_his_words_are_the_goal_at_the_top_and_nowhere_below_it(tmp_path):
+    """In a scope its top stands for the root: its Level-2 reading reads his words (`persons_words`); below it every node
+    is the holder's own, its goal its description."""
     e = _shared(tmp_path)
     _split(e, X, ASK, HOLDER, HOLDER)
-    spec = {"root_criteria": [criterion("asked")]}
-    assert e.intent_check(node=X) and not e.intent_check(node="root.ui")
-    assert INTENT in [c["name"] for c in TL.with_the_intent(e, spec, X)["root_criteria"]]
-    assert INTENT not in [c["name"] for c in TL.with_the_intent(e, spec, ASK)["root_criteria"]]
+    assert e.persons_words(e.graph.get_task(TaskId(X))) and e.persons_words(e.graph.get_task(TaskId(ASK))) is None
 
 
 def test_who_checks_a_part_is_heard_over_the_scopes_top(tmp_path):
@@ -539,28 +531,28 @@ def test_the_holders_appointment_says_what_runs(tmp_path, monkeypatch):
     assert "now checks" not in say and f"validate_result('{TASK}')" in say, say
 
 
-def test_a_direction_he_adds_later_is_a_top_carrying_the_criterion_his_act_installs(tmp_path):
-    """His ASSIGN of a new direction is his act on it: it becomes a top, and the criterion read against his words comes
-    with that ASSIGN where `intent_check` holds — never by a move of the system's afterwards."""
+def test_a_direction_he_adds_later_is_a_top_carrying_the_criteria_he_wrote(tmp_path):
+    """His ASSIGN of a new direction is his act on it: it becomes a top, its criteria his as written, his words its
+    goal."""
     e = _stream(tmp_path)
     d = "root.stream.d"
     out = _call(PAGE, "decompose", e, Y, [{"task_id": d, "spec": {"description": d, "criteria": [criterion("d")]},
                                            "assignee": HOLDER, "covers": ["k"]}], accepted_risks=REGISTER, agent="user")
     assert not (isinstance(out, dict) and out.get("error")), out
     assert _top(e, d) == d and e.issued_by_the_person(TaskId(d))
-    assert INTENT in [c.name for c in e.graph.get_task(TaskId(d)).spec.criteria]
+    assert [c.name for c in e.graph.get_task(TaskId(d)).spec.criteria] == ["d"]
+    assert e.persons_words(e.graph.get_task(TaskId(d)))
 
 
-def test_his_revision_of_a_top_installs_the_criterion_and_its_holder_maps_it(tmp_path):
-    """A revision he makes of a direction is his act on it: the criterion comes with it, unmapped — CHECK-1 flags it at
-    the revision (§12.10), and the direction's holder maps it by its own re-admission."""
+def test_his_revision_of_a_top_is_heard_as_its_goal(tmp_path):
+    """A revision he makes of a direction is his act on it (§12.10): its criteria as he wrote them, his words heard, and
+    the top's Level-2 reading reads them."""
     e = _stream(tmp_path)
     d = e.graph.get_task(TaskId(DIRS[0]))
     _call(PAGE, "edit_criteria", e, DIRS[0], TL.its_criteria(d) + [criterion("asked")], agent="user",
           user_said=WORDS)
     d = e.graph.get_task(TaskId(DIRS[0]))
-    assert INTENT in [c.name for c in d.spec.criteria]
-    assert INTENT not in {m.criterion_name for m in d.criterion_mappings}, "the system mapped it in the holder's name"
+    assert [c.name for c in d.spec.criteria][-1] == "asked" and WORDS in e.persons_words(d)
 
 
 def test_the_persons_words_at_a_top_are_its_packet_and_what_he_said_over_his_stream(tmp_path):
@@ -582,7 +574,7 @@ def _his(e, n, held):
 
 def test_his_revision_of_the_node_he_holds_is_heard_there_and_read_at_each_top(tmp_path):
     """His redirections are revisions of Y's criteria (his decision of 11-12): made from his page, or with his words,
-    they are heard over Y, so the criterion read against his words at a top quotes them (§6.1 point 3)."""
+    they are heard over Y, so the Level-2 reading at a top reads them (§6.1 point 3)."""
     e = _stream(tmp_path)
     _his(e, "root.stream.d", HOLDER)
     y = e.graph.get_task(TaskId(Y))
@@ -597,16 +589,16 @@ def test_his_revision_of_the_node_he_holds_is_heard_there_and_read_at_each_top(t
     assert "и тесты зелёные" in e.persons_words(e.graph.get_task(TaskId("root.stream.d")))
 
 
-def test_a_reassign_that_makes_a_top_installs_the_criterion_as_the_other_doors_do(tmp_path):
-    """Moving a node of his under Y to another makes it a top by his act (a revision he makes, §12.3): the criterion
-    read against his words comes with it, as with a first ASSIGN."""
+def test_a_reassign_that_makes_a_top_makes_his_words_its_goal(tmp_path):
+    """Moving a node of his under Y to another makes it a top by his act (a revision he makes, §12.3): his words become
+    its goal, as with a first ASSIGN."""
     e = _stream(tmp_path)
     n = "root.stream.mine"
     _his(e, n, "user")
-    assert INTENT not in [c.name for c in e.graph.get_task(TaskId(n)).spec.criteria] and not e.scope_at(n)
+    assert e.persons_words(e.graph.get_task(TaskId(n))) is None and not e.scope_at(n)
     out = _call(PAGE, "reassign", e, n, HOLDER, agent="user")
     assert not (isinstance(out, dict) and (out.get("refused") or out.get("error"))), out
-    assert _top(e, n) == n and INTENT in [c.name for c in e.graph.get_task(TaskId(n)).spec.criteria]
+    assert _top(e, n) == n and e.persons_words(e.graph.get_task(TaskId(n)))
 
 
 def test_a_seam_issued_to_a_registered_machine_is_no_top(tmp_path):

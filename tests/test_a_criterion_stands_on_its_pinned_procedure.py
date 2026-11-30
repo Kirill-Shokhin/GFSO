@@ -25,7 +25,7 @@ from gfso.core.protocol.procedure import probe_id
 from gfso.core.protocol.accounting import unaccounted_for
 from gfso.core.types import TaskId
 from gfso.packets import validator_packet
-from gfso.validate import _VALIDATOR_SCHEMA, _listed_failed, _report_contradicts_itself
+from gfso.validate import _VALIDATOR_SCHEMA
 from tests.support import DENIAL_ENTRY, UNMODELLED_FAULT, criterion, make_engine, REGISTER
 
 #: every round stands: these findings name none the system removed
@@ -153,12 +153,12 @@ def _consumer(check=None):
 
 def test_a_dep_edge_is_no_criterion_and_the_validator_is_not_asked_for_it():
     """A Dep is a relation, not a predicate on the consumer's result (§2.7): its glue was a sentence a validator passed
-    or failed by reading it (9 of 416 archived FAILs rested on one alone). It is an edge record, not in `criteria` —
-    the packet shows it as an edge, and a verdict over the node's own criteria stands."""
+    or failed by reading it (9 of 416 archived FAILs rested on one alone). It is an edge record, not in `criteria`, and
+    the validator's packet carries the criteria alone: a verdict over the node's own criteria stands."""
     e, b = _consumer()
     assert [c.name for c in b.spec.criteria] == ["kb"] and [(x.from_id, x.glue) for x in e.get_dependencies()] == [("a", "b reads a")]
     text = validator_packet(e, b, "built it", ".")
-    assert "**dep__a**" not in text and "b reads a" in text, text
+    assert "**dep__a**" not in text and "b reads a" not in text, text
     e.stop()
 
 
@@ -168,53 +168,15 @@ def test_a_seam_that_pins_a_consumer_side_check_is_a_conjunct():
     e.stop()
 
 
-# === (c) the failed list is derived where the report leaves it out ===
-
-def test_a_report_without_a_failed_list_parses_and_derives_it():
-    """The root.tail shape: no top-level `failed_criteria`."""
-    report = '```json\n{"verdict": "FAIL", "per_criterion": [{"criterion": "a", "verdict": "pass"}, ' \
-             '{"criterion": "b", "verdict": "fail"}]}\n```'
-    parsed = parse_structured(report, _VALIDATOR_SCHEMA)
-    assert parsed is not None
-    assert _listed_failed(parsed) == ["b"] and _report_contradicts_itself(parsed) is None
+# === (c) a report cut short is not read ===
 
 
-def test_a_failed_list_that_disagrees_with_its_entries_is_still_refused():
-    """CONTROL — a FAIL claimed over entries that all pass names nothing observed, and decides nothing; with a red
-    entry the payload is that entry's, whatever the list names."""
-    parsed = {"verdict": "FAIL", "failed_criteria": ["a"], "per_criterion": [{"criterion": "a", "verdict": "pass"},
-                                                                              {"criterion": "b", "verdict": "pass"}]}
-    assert "contradict" in _report_contradicts_itself(parsed)
-    assert "contradict" in _report_contradicts_itself({**parsed, "verdict": "PASS"})
-    assert _report_contradicts_itself({**parsed, "per_criterion": [{"criterion": "b", "verdict": "fail"}]}) is None
 
-
-def test_a_failed_list_short_of_its_entries_is_read_off_them():
-    """A FAIL whose list named one of its three red entries was refused whole, three validations of four nodes left no
-    verdict and the clock escalated two delivered parts (GB_sql_database_tmwsep280, 2026-10-15)."""
-    reds = [{"criterion": c, "verdict": "fail"} for c in ("x", "y", "z")]
-    for listed in (["x"], []):
-        parsed = {"verdict": "FAIL", "failed_criteria": listed, "per_criterion": reds}
-        assert _listed_failed(parsed) == ["x", "y", "z"] and _report_contradicts_itself(parsed) is None
-    assert _report_contradicts_itself({"verdict": "PASS", "failed_criteria": [], "per_criterion": reds}) is None
-
-
-def test_the_root_build_shape_is_read_and_a_report_cut_short_is_not():
-    """The root.build shape — `failed_criteria` written inside the last entry, nothing closed after it — is the shape 23
-    of 25 unreadable batch reports had, each whole (`structured._restored`); cut before the report's own fields, it
-    stays a parse failure."""
-    entry = '```json\n{"verdict": "PASS", "per_criterion": [{"criterion": "a", "verdict": "pass", '
-    read = parse_structured(entry + '"failed_criteria": []}\n```', _VALIDATOR_SCHEMA)
-    assert read is not None and read["failed_criteria"] == [] and read["per_criterion"] == [{"criterion": "a",
-                                                                                           "verdict": "pass"}]
-    assert parse_structured(entry + '"evidence": "ran"}\n```', _VALIDATOR_SCHEMA) is None
 
 
 def test_a_criterion_short_on_another_count_is_refused_for_everything_it_is_short_of(engine):
-    """CONTROL — the whole pinned procedure ran, but a probe that refuted this criterion before was not re-run: the
-    criterion does not stand, and the behaviour named past the procedure is named in its refusal as before."""
+    """CONTROL — the whole pinned procedure ran: the behaviour named past the procedure is named in its refusal as
+    before. (A probe that refuted it before is the system's to run since B4: no count of the report's asks for it.)"""
     e = engine(SWEEP)
-    regression = {ESC: [{"id": f"{ESC}#deadbeef", "command": "printf '\\0101' | ./echo -e"}]}
-    gaps = unaccounted_for(e.graph.get_task(TaskId("root")), [_entry(_ran(SWEEP))], False, "validator", regression,
-                           standing=_STANDS)
-    assert NAMED[1] in gaps[ESC] and any("REFUTED" in g for g in gaps[ESC]), gaps
+    gaps = unaccounted_for(e.graph.get_task(TaskId("root")), [_entry(_ran(SWEEP))], False, "validator")
+    assert NAMED[1] in gaps[ESC], gaps

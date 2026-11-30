@@ -302,7 +302,7 @@ def test_what_the_system_lays_for_a_session_goes_to_its_nodes_temp():
     """Inputs and long lists are laid in the temp of the node they are for, not the temp every node once held."""
     gfso = Path(__file__).resolve().parents[1] / "gfso"
     packets = (gfso / "packets.py").read_text(encoding="utf-8")
-    assert "temp_root()" not in packets and packets.count("node_temp(engine,") == 2 and "temp_of(workdir)" in packets
+    assert "temp_root()" not in packets and packets.count("node_temp(engine,") == 2   # …a validator lays nothing (B4)
 
 
 @pytest.mark.skipif(not _docker(), reason=f"needs docker and {IMAGE}")

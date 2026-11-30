@@ -4,6 +4,7 @@ FSM signals (consent = the executor's own report); auto-validation with auto-ver
 FSM REWORKING loop); unparsed reports never signal. All with fake agent-runners — no network."""
 import json
 import threading
+from pathlib import Path
 import time
 
 import pytest
@@ -15,9 +16,9 @@ from gfso.core.types import (TaskId, AgentId, Mode, Spec, Criteria, CriterionMap
 from gfso import tools as T
 import gfso.delegate as D
 from gfso.delegate import Dispatcher
-from gfso.validate import auto_validate, _checker_validate
+from gfso.validate import auto_validate
 from gfso.sessions import run_executor, EXECUTOR_SCHEMA
-from gfso.roster import AgentRegistry
+from gfso.roster import AgentRegistry, publish_the_instruments
 from tests.support import (committed, make_engine, instrument_passes, criterion, pinned,
                            workdir as workdir_)
 from gfso.decompose.build import build_graph_live
@@ -118,8 +119,7 @@ def _dispatch_validate(e, agents, verdict_payload):
     """One dispatcher round with a fake validator; waits for the worker thread."""
     llm = _AgentLLM(_fenced(verdict_payload))
     d = Dispatcher(e, agents,
-                   validator_runner=lambda en, t, a, model_override=None, sign=True:
-                   auto_validate(en, t, a, _llm=llm, model_override=model_override, sign=sign))
+                   validator_runner=lambda en, t, a, sign=True: auto_validate(en, t, a, _llm=llm, sign=sign))
     started = d.dispatch_once()
     # until the VALIDATION is over, not until the canned text was read: the verdict is recorded and signed
     # after the fake returns, and waiting on the text alone raced that under load
@@ -149,7 +149,7 @@ def test_delivered_report_wraps_accept_deliver_then_dispatcher_autovalidates(tmp
     # the DISPATCHER picks the delivered node up and auto-validates + auto-signals (ONE path for
     # delegated and self-executed deliveries alike)
     started, vllm = _dispatch_validate(e, agents, {"verdict": "PASS", "per_criterion": [
-        {"criterion": "flush", "verdict": "pass", "evidence": "ran check", "behaviours": ["the criterion holds"], "probe": [{"command": "check flush", "expect": "it holds"}]}], "failed_criteria": []})
+        {"criterion": "flush", "verdict": "pass", "evidence": "ran check", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}]}], "failed_criteria": []})
     assert "validate:n1" in started
     assert e.graph.get_state(TaskId("n1")).name == "DONE"
     assert "Write" not in vllm.packets[0]["tools"]          # validator is read-only
@@ -164,15 +164,19 @@ def test_fail_verdict_drives_rework_loop_with_feedback(tmp_path):
                                          "self_validation": "flush: met"})))
     e.wait_idle()
     _dispatch_validate(e, agents, {"verdict": "FAIL", "per_criterion": [
-        {"criterion": "flush", "verdict": "fail", "evidence": "bent", "behaviours": ["the criterion holds"], "probe": [{"command": "check flush", "expect": "it holds"}]}], "failed_criteria": ["flush"]})
+        {"criterion": "flush", "verdict": "fail", "evidence": "bent", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}]}], "failed_criteria": ["flush"]})
     assert e.graph.get_state(TaskId("n1")).name == "REWORKING"       # auto-FAIL → the FSM's own rework loop
-    # the NEXT executor round carries the failed criteria as feedback
+    # the NEXT executor round carries the failed criteria as feedback — and changes the work: the tree the FAIL judged
+    # is refused re-delivery
     llm2 = _AgentLLM(_fenced({"status": "delivered", "summary": "fixed", "self_validation": "ok"}))
+    _run = llm2.run_agent
+    llm2.run_agent = lambda system, user, allowed_tools, cwd=None, timeout=None: (
+        (Path(cwd) / "fix.txt").write_text("fixed\n"), _run(system, user, allowed_tools, cwd, timeout))[1]
     run_executor(e, TaskId("n1"), "exec-1", agents, _llm=llm2)
     e.wait_idle()
     assert "REWORKING" in llm2.packets[0]["user"] and "flush" in llm2.packets[0]["user"]
     _dispatch_validate(e, agents, {"verdict": "PASS", "per_criterion": [
-        {"criterion": "flush", "verdict": "pass", "evidence": "ok", "behaviours": ["the criterion holds"], "probe": [{"command": "check flush", "expect": "it holds"}]}], "failed_criteria": []})
+        {"criterion": "flush", "verdict": "pass", "evidence": "ok", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}]}], "failed_criteria": []})
     assert e.graph.get_state(TaskId("n1")).name == "DONE"
 
 
@@ -188,7 +192,7 @@ def test_a_new_version_tells_the_executor_what_failed_on_the_last_one(tmp_path):
                                          "self_validation": "flush: met"})))
     e.wait_idle()
     _dispatch_validate(e, agents, {"verdict": "FAIL", "per_criterion": [
-        {"criterion": "flush", "verdict": "fail", "evidence": "bent", "behaviours": ["the criterion holds"], "probe": [{"command": "check flush", "expect": "it holds"}]}], "failed_criteria": ["flush"]})
+        {"criterion": "flush", "verdict": "fail", "evidence": "bent", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}]}], "failed_criteria": ["flush"]})
     T.revise(e, "n1", max_iterations=20, agent="exec-1")   # a root: its own issuer
     T.signal(e, "n1", "ACCEPT", "exec-1")
     e.wait_idle()
@@ -208,7 +212,7 @@ def test_selfexecuted_delivery_also_autovalidated(tmp_path):
     T.signal(e, "s1", "ACCEPT", "user")
     T.signal(e, "s1", "DELIVER", "user", result="did it myself; see files")
     started, _ = _dispatch_validate(e, agents, {"verdict": "PASS", "per_criterion": [
-        {"criterion": "flush", "verdict": "pass", "evidence": "checked", "behaviours": ["the criterion holds"], "probe": [{"command": "check flush", "expect": "it holds"}]}], "failed_criteria": []})
+        {"criterion": "flush", "verdict": "pass", "evidence": "checked", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}]}], "failed_criteria": []})
     assert "validate:s1" in started
     assert e.graph.get_state(TaskId("s1")).name == "VALIDATING"    # observed, not signed for the person
 
@@ -525,8 +529,7 @@ def test_parent_validation_waits_for_children_and_rejected_verdict_frees_key(tmp
     T.signal(e, "par", "ACCEPT", "exec-1")
     T.signal(e, "par", "DELIVER", "exec-1", result="premature aggregate", _recorded=committed(tmp_path))
     ok = {"verdict": "PASS",
-          "per_criterion": [{"criterion": "g", "verdict": "pass", "evidence": "aggregate checked", "behaviours": ["the criterion holds"], "probe": [{"command": "check g", "expect": "it holds"},
-                                                                  {"command": "check c", "expect": "it holds"}]}],
+          "per_criterion": [{"criterion": "g", "verdict": "pass", "evidence": "aggregate checked", "observations": [{"behaviour": "the criterion holds", "command": "check g", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "check c", "printed": "it holds"}]}],
           "failed_criteria": []}   # …the part's pinned probe too, over the aggregate: g rests on it
     llm = _AgentLLM(_fenced(ok), _fenced(ok))
     d = Dispatcher(e, agents, runner=lambda *a: None,
@@ -612,7 +615,7 @@ def test_inflight_validator_lock_suppresses_concurrent_duplicates(tmp_path):
             return super().run_agent(system, user, allowed_tools, cwd)
 
     slow = _Blocking(_fenced({"verdict": "PASS", "per_criterion": [
-        {"criterion": "flush", "verdict": "pass", "evidence": "ran", "behaviours": ["the criterion holds"], "probe": [{"command": "check flush", "expect": "it holds"}]}], "failed_criteria": []}))
+        {"criterion": "flush", "verdict": "pass", "evidence": "ran", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}]}], "failed_criteria": []}))
     first: dict = {}
     t = threading.Thread(target=lambda: first.update(VAL.validate_result(e, "n1", _llm=slow)))
     t.start()
@@ -728,7 +731,7 @@ def test_autoverdict_accepted_on_child_nodes_and_human_issuer_skipped(tmp_path):
     T.signal(e, "kid", "ACCEPT", "exec-1")
     T.signal(e, "kid", "DELIVER", "exec-1", result="done; see files", _recorded=committed(tmp_path))
     started, _ = _dispatch_validate(e, agents, {"verdict": "PASS", "per_criterion": [
-        {"criterion": "k", "verdict": "pass", "evidence": "ran", "behaviours": ["the criterion holds"], "probe": [{"command": "check k", "expect": "it holds"}]}], "failed_criteria": []})
+        {"criterion": "k", "verdict": "pass", "evidence": "ran", "observations": [{"behaviour": "the criterion holds", "command": "check k", "printed": "it holds"}]}], "failed_criteria": []})
     assert "validate:kid" in started
     assert e.graph.get_state(TaskId("kid")).name == "DONE"          # val-1's PASS survived the issuer check
     # human-issued node → the dispatcher stays out. Its own project: the human tree is a second goal,
@@ -745,54 +748,24 @@ def test_autoverdict_accepted_on_child_nodes_and_human_issuer_skipped(tmp_path):
     e.stop()
 
 
-def test_unittest_checker_is_a_deterministic_hidden_test_validator(tmp_path):
-    """The `unittest-checker` validator kind (the E0 design the user asked for): a deterministic
-    hidden-test oracle. It runs the project's hidden unittest suite against the delivered solution.py,
-    maps each test method to the criterion of the same name, and returns a verdict with per-criterion
-    evidence — no LLM, no false-PASS, and the executor never sees the tests. Golden → PASS, naive →
-    FAIL with the failing criteria named."""
-    test_code = (
-        "import unittest\n"
-        "class TestCases(unittest.TestCase):\n"
-        "    def test_returns_two(self):\n        self.assertEqual(f(), 2)\n"
-        "    def test_positive(self):\n        self.assertGreater(f(), 0)\n")
-    canon = tmp_path / "canon.py"; canon.write_text(test_code, encoding="utf-8")
-    ws = tmp_path / "ws"; ws.mkdir()
-    mp = tmp_path / "oracle.json"
-    mp.write_text(json.dumps({"proj": {"task_id": "t", "canonical": str(canon),
-                  "workdir": str(ws), "criteria": ["test_returns_two", "test_positive"]}}), encoding="utf-8")
-
-    class _E:
-        project_name = "proj"
-    cfg = {"oracle_map": str(mp)}
-
-    (ws / "solution.py").write_text("def f():\n    return 2\n", encoding="utf-8")
-    out = _checker_validate(_E(), TaskId("root"), cfg)
-    assert out["verdict"] == "PASS" and out["failed_criteria"] == []
-    assert {p["criterion"] for p in out["per_criterion"]} == {"test_returns_two", "test_positive"}
-
-    (ws / "solution.py").write_text("def f():\n    return -5\n", encoding="utf-8")   # fails both
-    out = _checker_validate(_E(), TaskId("root"), cfg)
-    assert out["verdict"] == "FAIL" and "test_positive" in out["failed_criteria"]
-
-    (ws / "solution.py").unlink()                                                    # nothing delivered
-    out = _checker_validate(_E(), TaskId("root"), cfg)
-    assert out["verdict"] == "FAIL" and set(out["failed_criteria"]) == {"test_returns_two", "test_positive"}
-
-
-def test_unittest_checker_kind_registers_and_is_the_default_validator(tmp_path):
-    """…and it must be registered WITH its oracle map.
-
-    Registered without one it could never produce a verdict — the map is where its hidden tests
-    are — while still being the first registered validator, which silently disabled any
-    llm-validator registered after it, for the whole server."""
-    a = AgentRegistry(path=str(tmp_path / "agents.json"))
-    with pytest.raises(ValueError, match="oracle_map"):
-        a.register("val-1", "unittest-checker")
-    a.register("val-1", "unittest-checker", oracle_map=str(tmp_path / "map.json"))
-    assert a.default_validator() == "val-1"
-    assert a.get("val-1")["kind"] == "unittest-checker"
-    assert a.get("val-1")["oracle_map"].endswith("map.json")
+def test_one_kind_of_validator_and_an_entry_of_the_retired_kind_is_read_as_nothing(tmp_path):
+    """A criterion is decided by its pinned checks, run by the system, and one validator over the written criteria: the
+    `unittest-checker` kind is refused at registration, and an entry of it a roster already holds is kept in the file and
+    read as nothing — not the default validator, nobody's, no instrument the graph authorizes — while an `llm-validator`
+    registered after it validates."""
+    path = tmp_path / "agents.json"
+    path.write_text(json.dumps({"chk": {"kind": "unittest-checker", "oracle_map": "m.json", "project": "p"}}),
+                    encoding="utf-8")
+    a = AgentRegistry(path=str(path))
+    with pytest.raises(ValueError, match="unknown kind 'unittest-checker'"):
+        a.register("val-2", "unittest-checker")
+    assert a.default_validator() is None and a.validator_for("exec-1", project="p") is None
+    a.register("val-1", "llm-validator", workdir=str(tmp_path), project="p")
+    assert a.default_validator() == "val-1" and a.validator_for("exec-1", project="p") == "val-1"
+    assert a.get("chk")["kind"] == "unittest-checker"                       # kept as written
+    e = make_engine()
+    publish_the_instruments(e, a.list())
+    assert e.graph.authorized_validators == {"val-1"}
 
 
 def test_executor_turn_cap_is_declared_with_the_role(tmp_path):
@@ -1054,39 +1027,6 @@ def test_a_dispute_met_in_the_work_travels_as_the_signal_that_answers_it(tmp_pat
     e.stop()
 
 
-def test_a_node_that_already_refused_a_report_starts_at_the_retry_tier(tmp_path, monkeypatch):
-    """Where an installation names a retry tier, a node with a refusal behind it starts there — and
-    where it names none (the default), the node stays on its own tier.
-
-    The escalation stuck: once a node refused once, every later delivery validated on opus — 13 of 19
-    validations of the automatic `json_parser` run (2026-09-27), $7.76 of $17.83. It is a patch over
-    the ⊥, not its repair, so it is off unless asked for."""
-    monkeypatch.setenv("GFSO_L2_GATE", "0")
-    e = _eng()
-    agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))
-    T.create_task(e, "solo", {"description": "the work", "criteria": [criterion("k", "K")],
-                              "accepted_risks": REGISTER},
-                  assignee="exec-1")
-    T.signal(e, "solo", "ACCEPT", "exec-1")
-    T.signal(e, "solo", "DELIVER", "exec-1", result="did it")
-    e.record_rejected_report(TaskId("solo"), "criterion k was never decided")
-
-    seen = {}
-
-    def _fake_validate(engine, task_id, agents_, model_override=None):
-        seen["model"] = model_override
-        return "rejected"
-
-    d = Dispatcher(e, agents, runner=lambda *a: None, validator_runner=_fake_validate)
-    monkeypatch.delenv("GFSO_VALIDATOR_RETRY_MODEL", raising=False)
-    d._validate_guarded(TaskId("solo"))
-    assert seen["model"] is None                       # the default: its own tier
-    monkeypatch.setenv("GFSO_VALIDATOR_RETRY_MODEL", "opus")
-    d._validate_guarded(TaskId("solo"))
-    assert seen["model"] == "opus"                     # a named tier: the node starts there
-    e.stop()
-
-
 def test_a_roster_that_cannot_be_read_is_not_treated_as_an_empty_one(tmp_path):
     """Two testers' whole rosters vanished in a day, and one spent a run wondering why no validator
     ever fired.
@@ -1149,7 +1089,7 @@ def test_a_human_issuer_gets_the_validation_and_keeps_the_signature(tmp_path, mo
 
     seen = []
 
-    def _fake(engine, task_id, agents_, model_override=None, sign=True):
+    def _fake(engine, task_id, agents_, sign=True):
         seen.append((str(task_id), sign))
         return "recorded"
 
@@ -1199,7 +1139,7 @@ def test_a_recorded_verdict_is_a_settled_outcome_and_is_not_retried(tmp_path, mo
 
     runs = []
     d = Dispatcher(e, agents, runner=lambda *a: None,
-                   validator_runner=lambda en, t, a, model_override=None, sign=True:
+                   validator_runner=lambda en, t, a, sign=True:
                    (runs.append(str(t)) or "recorded"))
     d.dispatch_once()
     time.sleep(1.0)
@@ -1669,7 +1609,6 @@ def test_under_auto_the_system_validates_its_own_executors_delivery(tmp_path):
     T.signal(e, "kid", "DELIVER", "exec-2", result="nail hammered", _recorded=committed(tmp_path))
     e.wait_idle()
     _dispatch_validate(e, agents, {"verdict": "PASS", "per_criterion": [
-        {"criterion": "flush", "verdict": "pass", "evidence": "ran check", "behaviours": ["the criterion holds"],
-         "probe": [{"command": "check flush", "expect": "it holds"}]}], "failed_criteria": []})
+        {"criterion": "flush", "verdict": "pass", "evidence": "ran check", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}]}], "failed_criteria": []})
     assert e.graph.get_state(TaskId("kid")).name == "DONE"
 

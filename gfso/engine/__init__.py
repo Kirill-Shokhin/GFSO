@@ -17,7 +17,7 @@ from gfso.core.types import (Signal, State, SignalData, SignalOutcome, Refusal, 
                              StoragePort, ClockPort, SystemClock, RunnerPort, ThreadRunner, TERMINAL_STATES,
                              DoneReason, Mode, RevisionReason, mode_starts_sessions)
 from gfso.core.graph import Graph
-from gfso.core.graph.model import (handed_over, HANDED, project_max_iterations, GENERATION, cycle_children, cycle_stands_without,
+from gfso.core.graph.model import (project_max_iterations, GENERATION, cycle_children, cycle_stands_without,
                                    dep_order_refutations, dep_scope, generation_of_task, start_waits, signs_as,
                                    is_its_executor, persons_over, issuer_moves_key, non_leaf_ids, TECH_KEY,
                                    WITNESS_KEY, witnessed_count, USERS_PLAN_KEY, REVIEWED_IN_FILE_KEY, replaces_key,
@@ -32,25 +32,18 @@ from gfso.core.graph.projection import build as build_projection, render as rend
 from gfso.core.protocol.fsm import available_signals, not_admissible_here, transition
 from gfso.core.protocol.validation import required_role, Role
 from gfso.core.protocol.invariants import (decided_verdict, spoken_verdict, probes_of, probes_that_expected_nothing,
-                                           verdict_report_defects, probe_labels, unrun_probes, INTENT)
-from gfso.core.protocol.procedure import (admission_defects, criterionless, probe_id, probe_key, layable_over,
+                                           verdict_report_defects, unrun_probes)
+from gfso.core.protocol.procedure import (admission_defects, criterionless, probe_id,
                                           claim_digest)
-from gfso.core.protocol.accounting import (findings_not_reproduced as _findings_not_reproduced, plan_pins, runs_pin,
-                                           same_expectation, canonical_citations,
-                                           parts_not_shown_holding, parts_read as _parts_read, refuting_probes, merge_regression, unrerunnable,
-                                           not_asked_again, unaccounted_for, with_owed_behaviours, with_part_observations)
+from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read as _parts_read, no_ask_changes,
+                                           unaccounted_for)
 
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSONS_NAMES, SYSTEM, CALLER, MODEL_DEFAULT, VERDICT_FIELD_CHARS,
                          agent_id as _config_agent_id, state_timeout as _config_state_timeout)
 from .audit import (AuditLog, AuditEntry, VERSION_INSTALLING, failed_on_current_version,
                     resolved_on_current_version, on_current_version)
 from .verdicts import (store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
-                       OVERRULED, REJECTED_REPORT, REGRESSION, FAILED_THROUGH_PARTS, CONTACT_READING,
-                       outside_observations, answer_outside,
-                       outside_of_this_delivery, see_outside)
-from .findings import (disputed_findings, ever_pinned, finding_rulings, keep_files, keep_unrun, lay_files, not_reproduced, record_not_reproduced,
-                       released, return_finding as _return_finding, ruled, unrun,
-                       regression as standing_regression, round_stands, standing_rulings)
+                       OVERRULED, REJECTED_REPORT, FAILED_THROUGH_PARTS, ever_pinned, released)
 from .frontier import CHECKS_RUNNING, Frontier, uncovered
 from .authoring import Authorings
 from .claims import Claims
@@ -67,8 +60,7 @@ from .admission import (admit as _admit, admit_register as _admit_register, refu
 from .validation import (AdmissionRefused, _l0_holes, _l2_undischarged, l2_gate_on, reviewed_record, split_as_built,
                          no_live_deadline, dep_cycle_closed, issuing_condition, rule_refusal, signer_refusal,
                          whole_waits_for_its_parts, parts_outside_the_delivery as _parts_outside_the_delivery,
-                         mode_kind, party_kind, is_auto_root, displaces_a_refutation, observation_blocker, holding_rows,
-                         outside_holding,
+                         mode_kind, party_kind, displaces_a_refutation, observation_blocker,
                          checked_by_contact as _checked_by_contact,
                          observed_here as _observed_here, held_in_chat as _held_in_chat,
                          owed_observer as _owed_observer, VALIDATOR_CHOSEN, named_checker as _named_checker,
@@ -78,17 +70,18 @@ from .validation import (AdmissionRefused, _l0_holes, _l2_undischarged, l2_gate_
                          scope_top as _scope_top, scope_members as _scope_members, split_owed as _split_owed,
                          deferral_refused as _deferral_refused, split_waits_on as _split_waits_on,
                          split_after as _split_after, checks_no_longer_run as _checks_no_longer_run,
-                         parts_procedure as _parts_procedure, plans_own_findings as _plans_own_findings,
+                         parts_procedure as _parts_procedure,
                          unmapped_procedure as _unmapped_procedure,
                          settled_procedure as _settled_procedure, observation_binds as _observation_binds,
-                         observation_standing, record_stands as _record_stands, redelivery_refusal,
+                         observation_standing, record_stands as _record_stands, redelivery_refusal, refailed_tree,
+                         contested_parts as _contested_parts,
                          execution_admitted as _execution_admitted, hole_kind, project_mode as _project_mode,
                          depth_of as _depth_of, holder_boundary as _holder_boundary, held_plan_node_refusal,
                          HEARD_ON, IN_CHAT, in_chat_names as _in_chat_names,
                          mode_scopes as _mode_scopes, mode_at as _mode_at, scope_at as _scope_at, outside_the_scopes,
                          heard_on as _heard_on, goal_top as _goal_top, persons_node as _persons_node,
                          observes_by_itself as _observes_by_itself, would_be_a_top as _would_be_a_top,
-                         persons_seam as _persons_seam, his_check as _his_check,
+                         persons_seam as _persons_seam, persons_goal as _persons_goal, his_check as _his_check,
                          executed_by_a_human as _executed_by_a_human, STAFF_HIS_SEAMS, fails_on_this_version, StaleRun)
 from .events import EventBus, PlanWatch, TransitionCallback, ErrorCallback, RejectCallback
 from .loop import _guard_context, event_loop, record_refusal, refresh_checks, timeout_monitor
@@ -96,10 +89,9 @@ from .loop import _guard_context, event_loop, record_refusal, refresh_checks, ti
 log = logging.getLogger(__name__)
 
 #: what a project sets for itself (`set_mode`): the system's model, the Level-2 gate, the switch on the way out, the
-#: deadline nobody typed, the place's observation, the states' own bounds, the rework bound nobody typed, the reading of
-#: each delivery at contact before its check — each in the settings table alone (`Engine.settings`)
-SETTINGS = ("system_model", "planner_model", "l2_gate", "network", "deadline_s", "observe", "bounds", "max_iterations",
-            "intent_check", "contact")
+#: deadline nobody typed, the place's observation, the states' own bounds, the rework bound nobody typed — each in the
+#: settings table alone (`Engine.settings`)
+SETTINGS = ("system_model", "planner_model", "l2_gate", "network", "deadline_s", "observe", "bounds", "max_iterations")
 
 #: THE PERSON'S OWN WORDS on the act a door is making now (`set_mode`'s `user_said`, carried to every verb that can revise
 #: a root's packet): under `solo` and `semi` the root's criteria are the person's agreement, and they change only on their
@@ -431,7 +423,15 @@ class Engine:
 
         `block_sources` / `block_refuted`: a revision of a BLOCKED node may answer its block's records as RESOLVE_BLOCK
         does — the confirmed source set, or refuted (§15.5: a re-ASSIGN's reason adjudicates); unanswered, they close.
+
+        A criterion the revision re-sends under its name with no `asked` keeps the words of the person it states (§2.2:
+        his words are the root's criteria): a revision replaces what it says, never the words it is silent on.
         """
+        if (t := self._graph.get_task(task_id)) is not None:
+            had = {c.name: c.asked for c in t.spec.criteria if c.asked is not None}
+            new_spec = dataclasses.replace(new_spec, criteria=tuple(
+                dataclasses.replace(c, asked=had[c.name]) if c.asked is None and c.name in had else c
+                for c in new_spec.criteria))
         return self._revise(task_id, new_spec, agent, reason=reason, deadline=deadline,
                             max_iterations=max_iterations, block_sources=block_sources, block_refuted=block_refuted)
 
@@ -612,22 +612,7 @@ class Engine:
         settings table, as they stand: a copy kept in the record went stale (no mode → a switch → a mode)."""
         rec = _project_mode(self._graph)
         return rec and {**{k: v for k, v in rec.items() if k != "settings"},
-                        **({"settings": s} if (s := self.settings()) else {}),
-                        "intent_check": self.intent_check(rec)}
-
-    def intent_check(self, rec: Optional[dict] = None, node=None, seam: bool = False) -> bool:
-        """Does a go on a goal's root add `answers_the_persons_words` (`set_mode(intent_check=)`)? Unset: where the person
-        holds the root's work — solo or semi, performed in their chat — where nothing but the person's reading stands
-        between their words and the written criteria (the author, 2026-11-19: «галочкой в ui и по умолчанию»). The value
-        in force, set or not: the page shows it as it acts. On `node`, the mode it lies under (`mode_at`): a top's ask
-        is the person's as his root is. `seam`: a seam he issues to another (`validation.persons_seam`: at any depth, under
-        any mode), by default too — his act installs it there, the page's switch turns it off."""
-        if seam:
-            return self._storage.get_setting("intent_check") != "0"
-        if v := self._storage.get_setting("intent_check"):
-            return v == "1"
-        rec = rec if rec is not None else self.mode_at(node)
-        return (rec or {}).get("mode") in (Mode.SOLO, Mode.SEMI) and (rec or {}).get("perform") == "in_chat"
+                        **({"settings": s} if (s := self.settings()) else {})}
 
     def mode_at(self, node=None) -> Optional[dict]:
         """The record of the mode `node` lies under — its scope's, else the project's (`validation.mode_at`); with no
@@ -747,19 +732,32 @@ class Engine:
     def hear(self, root_id, act: str, said: str, **with_it) -> None:
         """The words recorded over the goal `root_id` on an act of it — the person's request, their words at each go, on
         a revision of its packet, on its verdict; the plan agreed at the go — kept whole with the project, where the feed
-        shows them cut: what `answers_the_persons_words` is read against (`persons_words`). `with_it`: what the act
-        wrote with those words (a revision's `intent`, the criterion's text it installed). Said twice, kept once."""
+        shows them cut: where he sets the goal, what its Level-2 reading reads (`persons_words`). `with_it`: what the
+        act wrote with those words (a checker's appointment). Said twice, kept once."""
         if (said := str(said or "").strip()) and (h := {"act": act, "said": said, **with_it}) not in (
                 was := _heard_on(self._graph, root_id)):
             self._storage.store_setting(f"{HEARD_ON}{root_id}", json.dumps([*was, h]))
 
+    def heard_back(self, root_id, kept: int) -> None:
+        """The words heard over `root_id` back to its first `kept` where no node stands under it: a go whose build made no
+        root heard nothing over it, and words left on an id no node holds would be read as the goal of the next root
+        built under it."""
+        if self._graph.get_task(TaskId(str(root_id))) is None and len(was := _heard_on(self._graph, root_id)) > kept:
+            self._storage.store_setting(f"{HEARD_ON}{root_id}", json.dumps(was[:kept]))
+
+    def heard_count(self, root_id) -> int:
+        """How many utterances are heard over `root_id` (`heard_back`)."""
+        return len(_heard_on(self._graph, root_id))
+
     def persons_words(self, task) -> Optional[list[str]]:
-        """What a FAIL of `answers_the_persons_words` on `task` may quote, one utterance each: the goal as given — its
-        description — and the person's own words recorded over it (`heard_on`, PERSONS_ACTS). The plan is the agent's
-        text, agreed but not said: a quote of it ("format gfso plan 1") cites nobody. At a seam he issues to another below
-        his root, his words over the node he holds and above it too: his stream-level asks. None: `task` has no such
-        criterion."""
-        if all(c.name != INTENT for c in task.spec.criteria):
+        """The goal as the person set it, one utterance each, where he sets it (`validation.persons_goal`: a root, a mode
+        scope's top he asks on, a seam he issues): its description, then his own words recorded over it (`heard_on`,
+        PERSONS_ACTS) — the request, his words at the go and on revisions (§12.10: a clarification after the go is a
+        revision of the criteria, heard). What its Level-2 goal reading checks the criteria against (`critic.runner.
+        goal_of`). The plan is the agent's text, agreed but not said. At a seam he issues to another below his root, his
+        words over the node he holds and above it too: his stream-level asks. None elsewhere: a child's goal is its
+        issuer's words."""
+        if not _persons_goal(self._graph, task):
             return None
         seam = self.mode() is None and self.issued_by_the_person(task.id)
         over, t = [task], self._graph.get_parent(task.id) if seam else None
@@ -801,17 +799,6 @@ class Engine:
                                       + f": {rec['text'][:300]}")
         return rec
 
-    def outside_of_this_delivery(self, task_id) -> list:
-        """[{what, key, evidence, observed, holds, run_in_course}] the verdict on the node's current delivery saw outside the criteria, unanswered
-        (`verdicts.outside_of_this_delivery`); [] with no verdict on it yet."""
-        tid = TaskId(str(task_id))
-        held = {r["what"]: r for r in holding_rows(self._graph, self._audit, self._graph.get_task(tid))}
-        # …each saying whether it holds the PASS now and whether the system's run is still observing it (`holding_rows`,
-        # keyed by the row's own text — `what` carries a contact claim's `contradicts …` prefix): a page shows the wait
-        # before any PASS is tried, and «wait» apart from «answer it»
-        return [{**o, "holds": o["key"] in held, "run_in_course": bool(held.get(o["key"], {}).get("run_in_course"))}
-                for o in outside_of_this_delivery(self._storage, tid, self.current_exec_verdict(tid))]
-
     def issued_by_the_person(self, task_id) -> bool:
         """Is `task_id`'s issuer the person — a root under `solo` or `semi`, the goal's issuer outside the graph (§10.1)?
         Then every issuer move on it is signed by them (§10.2): its verdict, its packet, its answer to a dispute or a
@@ -844,11 +831,9 @@ class Engine:
             return ""
         t = self._graph.get_task(TaskId(str(task_id)))
         rec = self.current_exec_verdict(t.id) or {}
-        # …WHOLE, the reading against their own words first, and only the count bounded, said where it bites: cut at 200
-        # characters a line, the person heard "PASS" over the validator's own caveat on what that PASS rests on, and the
-        # criterion the go adds last was the first a cap dropped (two critics over a8c6035 / 0bbc8b3, fresh client K_2)
-        rows = sorted((e for e in rec.get("per_criterion") or () if isinstance(e, dict)),
-                      key=lambda e: e.get("criterion") != INTENT)
+        # …WHOLE, and only the count bounded, said where it bites: cut at 200 characters a line, the person heard "PASS"
+        # over the validator's own caveat on what that PASS rests on (two critics over a8c6035 / 0bbc8b3, fresh client K_2)
+        rows = [e for e in rec.get("per_criterion") or () if isinstance(e, dict)]
         # …each line on one line and bounded far above any measured (833 chars of 140), its cut said with the read that
         # gives it whole: unbounded, a client's own `| tail` kept the signal line and dropped the reading (critic, 4708aa9)
         def one(text, whole):
@@ -860,20 +845,13 @@ class Engine:
             name, said = e.get("criterion"), e.get("evidence")
             seen.append(f"{name}: {e.get('verdict')}"
                         + (f" ({one(said, f'`get_verdict {t.id} criterion={name}`')})" if said else ""))
-        # …and what it saw beyond them, with what it saw it on: no criterion failed on it, so it is theirs to weigh — a
-        # client shown the criteria alone signed over "x.tar.gz is counted as .gz" without telling them (s23g1)
-        beyond = [one(f"{o['what']} — {o['observed']}" + (f" ({o['evidence']})" if o.get("evidence") else ""),
-                      f"`get_verdict {t.id}`")
-                  for o in outside_of_this_delivery(self._storage, t.id, rec)]
         more = lambda n, cap: f"; and {n - cap} more — `get_verdict {t.id}` reads them all" if n > cap else ""
         if not lines:      # …where the read carries the lines itself (`get_verdict`): the ask alone, not them twice
-            seen, beyond = [], []
+            seen = []
         return (f"The verdict on '{t.id}' is the person's: show them {self.named_checker(t.id) or 'the validator'}'s "
                 f"verdict on each criterion"
                 + (f" — {'; '.join(seen[:12])}{more(len(seen), 12)}" if seen else
-                   " (`per_criterion` and `outside` here)" if not lines else " (the step that asks for it names each)")
-                + (f" — and what it saw outside the criteria, none of it a failed criterion: {'; '.join(beyond[:4])}"
-                   f"{more(len(beyond), 4)}" if beyond else "")
+                   " (`per_criterion` here)" if not lines else " (the step that asks for it names each)")
                 + f" — ask them, and sign with their own words: `signal {t.id} PASS|FAIL user_said=<their words>`, or "
                   f"they sign on their page")
 
@@ -888,6 +866,13 @@ class Engine:
             if (t := todo.pop()) is not None:
                 rec["splits"][str(t.id)] = split_as_built(self._graph, t)
                 todo += self._graph.get_active_children(t.id)
+        self._storage.store_setting(REVIEWED_IN_FILE_KEY, json.dumps(rec, sort_keys=True))
+
+    def not_reviewed_in_its_file(self, node_id) -> None:
+        """The system's file review no longer stands for `node_id`'s own split: the go's words oblige what it never read
+        (`tools_llm._the_gos_obligations`); the splits below it keep theirs."""
+        rec = reviewed_record(self._graph)
+        rec["splits"].pop(str(node_id), None)
         self._storage.store_setting(REVIEWED_IN_FILE_KEY, json.dumps(rec, sort_keys=True))
 
     def give_users_plan(self, root_id) -> None:
@@ -1177,18 +1162,6 @@ class Engine:
 
     # === Execution-validation record (the validate_result verdict; feeds the self-pass gate) ===
 
-    def _as_reported(self, task_id: TaskId, per_criterion: Optional[list], failed: list) -> tuple:
-        """(the node, its report with every pinned probe it cites as the system spelled it cited by its id —
-        `canonical_citations`, the node's own and its parts', its failed list)."""
-        task = self._graph.get_task(task_id)
-        if not (per_criterion and task is not None):
-            return task, per_criterion, failed
-        parts = self.parts_procedure(task_id)
-        # …and every pin it cites `{id, held}` written out, the node's own and its parts', at the record — so the door a
-        # person records through reads a citation as the validator's does (critic over 2b6c6e2)
-        return task, with_part_observations(parts, canonical_citations(per_criterion, task.spec.criteria, parts),
-                                            task.spec.criteria), failed
-
     def record_exec_verdict(self, task_id: TaskId, verdict: str, failed_criteria: list,
                             validator_id: str, per_criterion: Optional[list] = None,
                             tools_used: Optional[dict] = None,
@@ -1197,7 +1170,7 @@ class Engine:
                             model: Optional[str] = None,
                             workdir: Optional[str] = None,
                             by_hand: bool = False, inputs_dirs: tuple = (),
-                            log_at: Optional[int] = None, outside=(), tree=...) -> dict:
+                            log_at: Optional[int] = None, tree=..., unjudged: bool = False) -> dict:
         """Store the independent validator's verdict for the node's CURRENT delivery (stamped with the
         node's GENERATION (iteration, reopens, revisions) — a rework, a reopen OR a revision
         invalidates it: the next
@@ -1218,12 +1191,11 @@ class Engine:
         logged as PASS, and signed PASS — the node closed DONE on evidence the engine had already
         refused to let carry a pass. The demotion is only a guarantee if it reaches the signal.
 
-        `outside`: what the report observed that no criterion states ([{what, evidence}]) — kept with the record for the
-        node's issuer (`outside_the_criteria`); nothing here reads it (Inv-2: the verdict reads only the criteria).
-
         `tree`: the tree the run read — a run hands in the one its claim named when it began (`ValidationClaim.tree`); a
         hand record, the delivery standing now. At a seam the person issues a run of an earlier round is refused here
-        (`StaleRun`): its tree is no longer the one at work, and stored it stood as a check of whatever is."""
+        (`StaleRun`): its tree is no longer the one at work, and stored it stood as a check of whatever is.
+        `unjudged`: a FAIL the validation's copy or build made, no criterion decided on the tree
+        (`validate._unjudged`)."""
         # THE WORD IS COERCED TO THE ENUM HERE, or refused — never stored as the text that arrived.
         # Typed `str` and compared with `== Verdict.PASS`, a value in any other casing matched
         # NEITHER branch: every check below fell through as a no-op, the string went in verbatim, and
@@ -1233,7 +1205,7 @@ class Engine:
         # answer. The human door has always coerced (`tools._self_check_verdict`); the record, which
         # is where EVERY door lands, did not.
         verdict, tree = decided_verdict(verdict), self._the_runs_tree(task_id, generation, tree)
-        task, per_criterion, failed_criteria = self._as_reported(task_id, per_criterion, failed_criteria)
+        task = self._graph.get_task(task_id)
         # A NODE WITH NO CRITERIA HAS NOTHING A VERDICT COULD BE ABOUT, whichever door produced it.
         # V is the conjunction over the node's criteria (§2), and over the empty set that is
         # vacuously TRUE — which is not a verdict. `record_verdict` refused this by name from
@@ -1249,13 +1221,6 @@ class Engine:
                 f"could be ABOUT. V is the conjunction over a node's criteria (§2), and over an "
                 f"empty set that is vacuously true — which is not a verdict. Give it criteria "
                 f"(`edit_criteria`) and validate those.")
-        # …AND A FAIL ON THE PERSON'S WORDS WITH NO REPORT TO CARRY ITS QUOTE: whatever the door, that fail stands on
-        # their words (`verdict_report_defects`), and a bare failed list would carry it past the rule
-        if (verdict == Verdict.FAIL and not per_criterion and task is not None and INTENT in failed_criteria
-                and any(c.name == INTENT for c in task.spec.criteria)):
-            raise ValueError(f"not a verdict on {task_id}: '{INTENT}' is failed with no report on it, so no `quote` "
-                             f"of the person's words — its fail stands on what they said: give its entry with the "
-                             f"quote, then the evidence")
         # …AND A PASS THAT SPEAKS OF NOTHING IS THE SAME ABSENCE, one step along. The guard above
         # catches a node with no criteria; this catches a node whose criteria were simply never
         # addressed. The battery below was gated on `per_criterion is not None`, so a report that
@@ -1274,8 +1239,7 @@ class Engine:
                 f"pass. Say what was observed per criterion, or record what actually happened.")
         if per_criterion is not None and task is not None:
             defects = verdict_report_defects([c.name for c in task.spec.criteria], verdict, per_criterion,
-                                             list(failed_criteria or ()), require_probe=require_probe,
-                                             persons_words=self.persons_words(task))
+                                             list(failed_criteria or ()), require_probe=require_probe)
             if defects:
                 raise ValueError(f"not a verdict on {task_id} (⊥, not pass — §2): "
                                  + "; ".join(defects))
@@ -1291,14 +1255,9 @@ class Engine:
             # reader in the tree, a test asserting the contradiction is merely STORED. Folded into
             # `gaps` so the disposition below (⊥ belongs to the INSTRUMENT, never to the executor's
             # rework budget) applies unchanged.
-            # …owing what a refused report on this delivery named (`with_owed_behaviours`): a retry may not pass by
-            # naming less than the reading it was refused over
-            per_criterion = with_owed_behaviours(per_criterion, self.refused_report_for_this_delivery(task_id))
             gaps = unaccounted_for(task, per_criterion, by_hand, validator_id,
-                                   self.regression_probes(task_id),
                                    internal=not self._graph.is_public(task), dirs=inputs_dirs,
-                                   parts=self.parts_procedure(task_id), delivery=workdir,
-                                   standing=round_stands(self._graph))
+                                   parts=self.parts_procedure(task_id))
             # …AND A PINNED CHECK THE SYSTEM RAN THAT DID NOT FINISH WITHIN ITS OWN BOUND: it decided nothing in finite time
             # (A1 (i)), so its criterion is ⊥ — no PASS over it, and no FAIL either: an honest slow check is no defect of
             # the work, and the executor has nothing to fix (the withdrawn first form landed it in `failed_criteria`
@@ -1319,20 +1278,10 @@ class Engine:
             _refuted = {str(e.get("criterion")) for e in per_criterion
                         if spoken_verdict(e.get("verdict")) == "fail" and str(e.get("evidence", "")).strip()}
             gaps = {c: b for c, b in gaps.items() if c not in _refuted}
-            for _c, _why in self._refiled_rulings(task_id, per_criterion, inputs_dirs).items():
-                gaps.setdefault(_c, []).append(_why)
             if gaps:
-                # …SAYING WHAT THE LINK WAS SOUGHT IN. A missing probe and a probe under another
-                # wording are different facts, and both used to read "NOT OBSERVED" (HTTP door,
-                # wave 27, 2026-09-06: a present, run probe refused over a paraphrase, at the cost
-                # of a wasted run and a costlier retry).
-                _labels = probe_labels(per_criterion)
                 per_criterion = [dict(e, verdict="undecidable",
                                       evidence=f"{e.get('evidence', '')} | NOT OBSERVED: "
-                                               f"{'; '.join(gaps[str(e.get('criterion'))])}"
-                                               + (f" | probes on this criterion were labelled: "
-                                                  f"{'; '.join(_labels[str(e.get('criterion'))])}"
-                                                  if _labels.get(str(e.get("criterion"))) else ""))
+                                               f"{'; '.join(gaps[str(e.get('criterion'))])}")
                                  if str(e.get("criterion")) in gaps else e
                                  for e in per_criterion]
                 # WHOSE DEFECT IS AN UNOBSERVED CONJUNCT. The behaviours are enumerated and the
@@ -1351,28 +1300,23 @@ class Engine:
                 # UNDER-OBSERVED is ⊥ about the instrument, and it never enters `failed_criteria` —
                 # the executor has nothing to fix there. When under-observation is the ONLY reason
                 # the node cannot pass, the report is not a verdict at all: it is refused here, the
-                # node stays in VALIDATING, and the dispatcher's existing path takes over — one
-                # retry, then a NAMED parking for the issuer (§2.3: ⊥ is not pass).
-                #
-                # This is NOT the rule that was tried and withdrawn. That one refused EVERY
-                # under-probed report and stalled a run for 37 minutes with no way forward; the
-                # refusal here fires only when nothing was actually refuted, and it lands on
-                # machinery that did not exist then — the retry-and-park loop in `delegate.py`.
+                # node stays in VALIDATING, and the one ⊥ rule takes over (`validate.after_no_verdict`):
+                # one re-ask on this delivery, then the ⊥ recorded for its issuer (§2.3: ⊥ is not pass).
                 real = [c for c in (failed_criteria or ()) if c not in gaps]
                 if real:
                     verdict, failed_criteria = Verdict.FAIL, sorted(set(real))
                 else:
                     raise ValueError(
-                        (f"{_spent}. " if (_spent := not_asked_again(gaps, per_criterion, self.refusals_on_this_delivery(task_id))) else "") +
+                        (f"{_spent}. " if (_spent := no_ask_changes(gaps, per_criterion)) else "") +
                         f"not a verdict on {task_id} (⊥, not pass — §2.3): the report leaves criteria "
                         f"undecided — behaviours it never observed, or a word that is not a fail — and refutes "
                         f"nothing, so it decides nothing. "
                         + "; ".join(f"criterion '{c}' — unobserved: {', '.join(b)}"
                                     for c, b in sorted(gaps.items()))
-                        + ". Validate again, observing every behaviour each criterion's words state: a pinned "
-                          "check the system ran is cited from its run under its id, never run again; a behaviour "
-                          "no such run shows needs a probe of your own labelled with that `behaviour` (one command "
-                          "observing several carries each label). A criterion nothing you observed decides is "
+                        + ". Validate again, observing every behaviour each criterion's words state, one "
+                          "observation keyed by each: from what the system ran, as the packet shows it, never run "
+                          "again; for a behaviour no such run shows, a command of your own and what it printed. A "
+                          "criterion nothing you observed decides is "
                           "`undecidable`; one whose words no delivery can decide is `not_decidable`, with what in "
                           "them makes it so; a delivery that does not build or run is a `fail`. "
                           "This is the instrument's gap, not the executor's: do not send the node "
@@ -1384,12 +1328,12 @@ class Engine:
                         # "unobserved" to someone who is looking at their probe. That is the whole
                         # distance between "write a probe" and "make this probe print something", and
                         # it cost three paid rounds on honest work before it was said out loud.
-                        + (" NOTE — this report DOES carry a probe for some of these, discarded for "
-                           "expecting no output: "
+                        + (" NOTE — this report DOES carry an observation for some of these, discarded for "
+                           "quoting nothing printed: "
                            + "; ".join(f"'{c}': {', '.join(cmds)}"
                                        for c, cmds in sorted(_silent.items()))
                            + ". An absence has to SHOW: count it (`grep -rc … | grep -v ':0' | wc -l`"
-                             " expecting `0`) or append `; echo exit=$?` and expect the code."
+                             " printing `0`) or append `; echo exit=$?` and quote the code."
                            if (_silent := probes_that_expected_nothing(per_criterion)) else ""))
         # A FAIL OBSERVED ON THIS DELIVERY STANDS. A divergence an independent observer recorded between the
         # result and a criterion IS that criterion's value, fail, and no later record turns it into a pass
@@ -1446,24 +1390,18 @@ class Engine:
         elif (seat and (prior := self.get_exec_verdict(task_id)) and prior.get("verdict") != verdict
               and stamped_with(prior, tuple(generation or self._graph.generation_of(task_id)))):
             ledger_write(self._storage, task_id, OVERRULED, prior)
-        # THE REGRESSION SET GROWS, AND ONLY GROWS. Kept beside the node rather than folded into
-        # the criterion: the pinned procedure is the issuer's pre-registered claim, and rewriting
-        # it at validation time would move the contract under the executor (Inv-1). Promotion into
-        # the contract stays an issuer's act (`edit_criteria`), and `claim_drift` shows it.
-        # …AND ONLY GROWS UNTIL ITS ISSUER RULES ONE OUT (`findings`) — each with the text it refuted as the run
-        # VALIDATED it, the one he rules on, not the spec standing when the record lands
-        self._beside_the_record(task_id, task, verdict, failed_criteria, validator_id, per_criterion, inputs_dirs,
-                                # …no shell on the ledger, no finding run: it ends none
-                                by_hand or (tools_used is not None and not any(
-                                    str(k).split("(")[0].strip() == "Bash" for k in tools_used)), log_at)
+        # …and over a node standing DONE, q_V's discovery event. What a FAIL observed is no ledger of its own: it goes to
+        # the executor with the FAIL (Inv-3, `rework_findings`) — that validator's claim on that delivery (§12.8);
+        # what must hold across deliveries is a criterion, which its issuer pins by a revision (§12.10)
+        self._note_a_later_fail(task, verdict, failed_criteria, validator_id, log_at)
         # …placed where the run READ it: an instrument hands in the position its claim took when it began
         # (`ValidationClaim.log_at`) — a footing that moved while it ran is after its record; a hand record reads now
         store_verdict(self._storage, task_id, task, verdict, failed_criteria, validator_id,
                       generation or self._graph.generation_of(task_id), len(self._audit) if log_at is None else log_at,
                       per_criterion=per_criterion, tools_used=tools_used, model=model,
                       workdir=workdir, by_hand=by_hand, validated=self._validated_versions(task_id),
-                      inputs_dirs=inputs_dirs, outside=outside, tree=tree,
-                      of_record=seat,
+                      inputs_dirs=inputs_dirs, tree=tree,
+                      of_record=seat, unjudged=unjudged,
                       # …which parts this FAIL did not show holding on the delivered result, read now, while this
                       # round's inputs directories still name what the report ran (`_refuted_coverage_refusal`)
                       parts_not_shown_holding=parts_not_shown_holding(self.parts_procedure(task_id), per_criterion or (),
@@ -1475,14 +1413,6 @@ class Engine:
                                              beside=_unmapped_procedure(self._graph, self._audit, task))
                       if task is not None else {})
         return {"verdict": verdict, "failed_criteria": list(failed_criteria or ())}
-
-    def _beside_the_record(self, task_id, task, verdict, failed_criteria, validator_id, per_criterion, dirs,
-                           ends_none: bool, log_at: Optional[int]) -> None:
-        """What a verdict's landing writes beside its record: the findings it ran (`_file_findings`) and, over a node
-        standing DONE, q_V's discovery event (`_note_a_later_fail`)."""
-        if per_criterion:
-            self._file_findings(task_id, task, per_criterion, dirs, validator_id, ends_none)
-        self._note_a_later_fail(task, verdict, failed_criteria, validator_id, log_at)
 
     def _note_a_later_fail(self, task, verdict, failed_criteria, validator_id, log_at: Optional[int]) -> None:
         """A FAIL OVER A NODE STANDING DONE ON A PASS IS q_V's DISCOVERY EVENT (§15.4: «the fail of a post-hoc run, an
@@ -1508,118 +1438,6 @@ class Engine:
                            f"(generation {tuple(generation)}, now {tuple(self._graph.generation_of(task_id))}), and at a "
                            f"seam the person issued a check stands only for the round it read")
         return (self.delivered(task_id) or (None,))[0] if tree is ... else tree
-
-    def _file_findings(self, task_id: TaskId, task, per_criterion: list, dirs, validator_id, ends_none: bool) -> None:
-        """What this report refuted joins the node's findings; what it re-ran as filed and did not reproduce leaves the
-        demand, read only from an independent validator's report that ran a shell: the executor has no hand in it (`findings`)."""
-        found = self._as_filed(task_id, refuting_probes(per_criterion, dirs, texts={
-            **{c.name: c.description for c in (task.spec.criteria if task else ())},
-            **{n: v[0] for n, v in self._validated_versions(task_id).items()}}))
-        if found:
-            ledger_write(self._storage, task_id, REGRESSION, merge_regression(self._stored_regression(task_id), found))
-            # …and the files their commands name in the round, as they stand now that its runs ended: a re-run lays
-            # them from here (`lay_probe_files`), never from the round
-            keep_files(self._graph, self._storage, [p.get("as_run") or "" for ps in found.values() for p in ps])
-        if task is None:
-            return
-        plan = {"": task.spec.criteria, **self.parts_procedure(task_id)}
-        marks = ([] if ends_none or is_its_executor(task, validator_id) else
-                 _findings_not_reproduced(per_criterion, self._stored_regression(task_id), plan, dirs))
-        self._ruled(task_id, record_not_reproduced(self._storage, task, marks, str(validator_id),
-                                                   datetime.now().isoformat(timespec="seconds"), found))
-
-    def _ruled(self, task_id: TaskId, written: list) -> None:
-        """Each ruling just written on the node's findings, on the feed the person's page reads. A ruling is no signal
-        and no protocol act (§11.2, §11.5): its record is the findings ledger, appended (Thm 11); the line shows it."""
-        for criterion, fid, r in written:
-            self.emit_info("ruling", f"{task_id}: finding {fid} ({criterion}) {r['kind'].replace('_', ' ')} by "
-                                     f"{r.get('by')}" + (f": {r['why']}" if r.get("why") else ""))
-
-    def findings_not_reproduced(self, task_id: TaskId) -> list[dict]:
-        """The findings an independent validator re-ran and did not reproduce, standing no longer (`findings.not_reproduced`)."""
-        t = self._graph.get_task(task_id)
-        return not_reproduced(self._storage, t) if t is not None else []
-
-    def finding_rulings(self, task_id: TaskId, finding: str) -> list[dict]:
-        """Every ruling on one finding of the node, oldest first (`findings.finding_rulings`)."""
-        t = self._graph.get_task(task_id)
-        return finding_rulings(self._storage, t, finding) if t is not None else []
-
-    def return_finding(self, task_id: TaskId, finding: str, by: str, why: str) -> bool:
-        """A person gives back a finding a validator did not reproduce: demanded again (`findings.return_finding`)."""
-        if (t := self._graph.get_task(task_id)) is None or not (written := _return_finding(self._storage, t, finding, by, why)):
-            return False
-        self._ruled(task_id, written)
-        return True
-
-    def unrun_findings(self, task_id: TaskId) -> list[dict]:
-        """The standing findings the refused report on the delivery in VALIDATING could not run (`findings.unrun`)."""
-        t = self._graph.get_task(task_id)
-        if t is None or t.state != State.VALIDATING or not stamped_with(rec := self.rejected_report(task_id),
-                                                                        generation_of_task(t)):
-            return []
-        return unrun(self._storage, self._audit.get_entries(task_id), t, rec)
-
-    def rule_unrun(self, task_id: TaskId, ids, by: str, why: str, retire: bool) -> str:
-        """The issuer's ruling on findings a validator could not run, '' where it lands, else why not: retired, each is
-        demanded no more, recorded as not reproduced with the validator's reason (`findings_not_reproduced`, which a person
-        may give back); kept, it stays demanded and is not asked again while its criterion reads as now."""
-        rows = {r["id"]: r for r in self.unrun_findings(task_id)}
-        named, unknown = ruled(ids, rows)
-        if unknown or not named:
-            return (f"name the findings the validator could not run by their ids: {', '.join(rows) or 'none'}"
-                    + (f" — {', '.join(unknown)} is none of them" if unknown else ""))
-        if not why:
-            return "a ruling says why"
-        t = self._graph.get_task(task_id)
-        self._ruled(task_id, keep_unrun(self._storage, t, named, by, why) if not retire else record_not_reproduced(
-            self._storage, t, [(rows[i]["criterion"], i, {
-                "why": f"not run by its validator ({rows[i]['why']}); ruled out by {by}: {why}",
-                "printed": f"not run: {rows[i]['why']}"}) for i in named], by,
-            datetime.now().isoformat(timespec="seconds"), {}, ruled=True))
-        return ""
-
-    def _refiled_rulings(self, task_id: TaskId, per_criterion: list, dirs) -> dict:
-        """{criterion: why} for each FAIL of this report resting only on findings its issuer ruled outside the criterion.
-        A retired finding filed again is that ruling's subject, not a fresh observation — counted as a FAIL, it
-        re-opened the dispute the ruling closed; so it is no refutation, and the record treats it as unobserved."""
-        ruled = {(r.get("criterion"), r.get("id")) for r in self.retired_findings(task_id)}
-        again = self._as_filed(task_id, refuting_probes(per_criterion, dirs))
-        # …a check the plan still runs is no ruling's subject: its PASS refused for what it printed, and its FAIL read as
-        # filed again, no verdict could stand (critic over 9971bef)
-        task, parts = self._graph.get_task(task_id), self.parts_procedure(task_id)
-        same = lambda a, b: " ".join(str(a).split()) == b
-        out = {}
-        for e in per_criterion:
-            ps = again.get(name := " ".join(str(e.get("criterion", "")).split()), ())
-            # …this criterion's: a check lifted from it may still run under another
-            pins = plan_pins({"": [c for c in (task.spec.criteria if task else ()) if same(c.name, name)],
-                              **{k: v for k, v in parts.items() if same(k, name)}})
-            if (ps and spoken_verdict(e.get("verdict")) == "fail" and all((name, p["id"]) in ruled for p in ps)
-                    and not any(runs_pin({**p, "expect": p.get("expect") or pin.expect}, i, pin) for p in ps for i, pin in pins)):
-                out[str(e.get("criterion"))] = ("its refutation rests only on findings its issuer ruled outside this "
-                                                f"criterion ({', '.join(p['id'] for p in ps)}) — filed again, they are "
-                                                f"not a refutation")
-        return out
-
-    def _as_filed(self, task_id: TaskId, found: dict) -> dict:
-        """`found` (`refuting_probes`) with each finding that carries a ruled id but expects something else under its own id:
-        the command is the ruled one, the claim is not, and read as filed again it was ⊥ — no validator could refute the
-        work by the command a ruling took (critic over 9c51566). What the ruled check itself pinned, a line of it included,
-        is the ruling's subject still."""
-        ruled = {(r["criterion"], r["id"]): r for r in self.retired_findings(task_id)}
-        if not ruled:
-            return found
-        pins = {(r["criterion"], r["finding"]): r["expect"] for r in self.checks_no_longer_run(task_id) if r["node"] == str(task_id)}
-
-        def filed(name, p):
-            """The finding as filed: under its own id where its expectation is not the one ruled out."""
-            key = (name, p.get("id"))
-            if key not in ruled or not p.get("expect") or same_expectation(p["expect"], pins.get(key) or ruled[key].get("expect")):
-                return p
-            cmd = str(p.get("as_run") or p.get("command") or "")
-            return {**p, "id": probe_id(name, {"command": f"{cmd} {p['expect']}"}), "cited": ""}
-        return {name: [filed(name, p) for p in ps] for name, ps in found.items()}
 
     def _validated_versions(self, task_id: TaskId) -> dict:
         """{criterion: version} as it stood at the node's last DELIVER — what a verdict validates.
@@ -1767,8 +1585,6 @@ class Engine:
             e = {"criterion": k, "verdict": "fail" if k in _red else "pass", "evidence": str(note)}
             if div:
                 e["divergences"] = div
-            if isinstance(v, dict) and v.get("quote"):
-                e["quote"] = str(v["quote"])
             return dict(e, probe=named) if named else e
 
         self.record_exec_verdict(
@@ -1787,11 +1603,8 @@ class Engine:
                      self._events)
 
     def record_rejected_report(self, task_id: TaskId, defects: str,
-                               per_criterion: Optional[list] = None,
-                               tools_used: Optional[dict] = None,
-                               validated_by: Optional[dict] = None, outside=()) -> None:
-        """Keep a report the engine REFUSED to record as a verdict — as evidence, never as one. `outside`: what it saw
-        outside the criteria, which the next record on this delivery carries (`verdicts.carried_outside`).
+                               per_criterion: Optional[list] = None) -> None:
+        """Keep a report the engine REFUSED to record as a verdict — as evidence, never as one.
 
         §2.3: ⊥ is not a pass, so a refused report stops the node and the issuer decides. They were
         given nothing to decide WITH: the observations lived in a return value the dispatcher does
@@ -1814,12 +1627,6 @@ class Engine:
         ledger_write(self._storage, task_id, REJECTED_REPORT,
                      {"defects": defects,
                          "per_criterion": list(per_criterion or ()),
-                         # the run's tool ledger, so an entry reused on the next attempt keeps the
-                         # evidence that a shell ran behind it (`unrun_probes`)
-                         "tools_used": dict(tools_used or {}),
-                         # …and WHO validated, so an entry reused later says so on the verdict
-                         "validated_by": dict(validated_by or {}),
-                         **({"outside": list(outside)} if outside else {}),
                          "refusals": (int(prev.get("refusals", 0)) + 1) if _same else 1,
                          **stamp(gen), **({"tree": tree} if tree else {}),
                          "ts": datetime.now().isoformat(sep=" ", timespec="seconds")})
@@ -1971,6 +1778,12 @@ class Engine:
         cover (the re-delivery gate's own question, asked as a predicate, not as a refused signal)."""
         task = self._graph.get_task(task_id)
         return self.redelivery_refusal(task) if task is not None else None
+
+    def contested_parts(self, task_id: TaskId) -> Optional[str]:
+        """Does this node's standing FAIL rest on a settled part whose check it did not show holding on its delivery —
+        the split's claim met at contact, its decomposer's to decide (`validation.contested_parts`)."""
+        task = self._graph.get_task(task_id)
+        return _contested_parts(self._graph, task, self._audit) if task is not None else None
 
     def rejected_report(self, task_id: TaskId) -> Optional[dict]:
         """The last refused report on this node, or None. Evidence, not a verdict."""
@@ -2137,86 +1950,6 @@ class Engine:
         """Every version of the node's split register as admitted — {at, by, log_at, items, components} (Thm 11)."""
         return json.loads(self._storage.get_critique(register_log_key(task_id)) or "[]")
 
-    def outside_the_criteria(self, task_id: TaskId, own: bool = True) -> list:
-        """[{node, what, evidence, observed}], newest first — what validators of each active child of this node's split (and, with
-        `own`, of the node itself) observed that none of their criteria states and their issuer — this node's executor —
-        has not yet answered (`verdicts.outside_observations`): candidates for that issuer's judgement
-        (`verdicts.OUTSIDE_NOTE`), never a verdict's input. One read for the issuer's question (`own=False`), its
-        context and the holder's (`tools.get_task`)."""
-        nodes = [*([task_id] if own else []), *(k.id for k in self._graph.get_active_children(task_id))]
-        rows = [(o.pop("log_at"), {"node": str(t), **o}) for t in nodes for o in outside_observations(self._storage, t)]
-        return [r for _, r in sorted(rows, key=lambda x: -x[0])]
-
-    def see_outside(self, task_id: TaskId, seen: dict) -> None:
-        """What the system's own run showed of observations outside the criteria already recorded on this node — {row:
-        observed} onto those rows (`verdicts.see_outside`), never a verdict's input."""
-        see_outside(self._storage, TaskId(str(task_id)), seen)
-
-    def answer_outside(self, rows, by: str, move: str, why: str) -> None:
-        """The issuer answered these rows of `outside_the_criteria` — by `move`, or declining with `why`: retired from
-        every later read, kept in the record (`verdicts.answer_outside`)."""
-        for node in dict.fromkeys(r["node"] for r in rows):
-            answer_outside(self._storage, TaskId(node), [r["what"] for r in rows if r["node"] == node], by, move, why)
-
-    def contact_reading(self, top_id, nodes=None) -> Optional[dict]:
-        """The contact reading kept beside `top_id` (`validate._contact`) where it was made on the delivery of `nodes`
-        (default: the top alone) standing now — its generations and the tree DELIVER recorded —, else None: a new
-        delivery, even of an unchanged tree, is read again (round-4 finding 3: a tree key re-applied a claim to a
-        correct re-delivery with no new reading)."""
-        rec = ledger_read(self._storage, top_id, CONTACT_READING)
-        return rec if isinstance(rec, dict) and rec.get("delivery") == self._contact_key(nodes or [top_id]) else None
-
-    def keep_contact_reading(self, top_id, nodes, rec: dict) -> None:
-        """Keep the contact reading on the delivery of `nodes` standing now beside `top_id`, apart from the check's
-        report: a refused report, a split batch or a stale run of the same delivery reuses it."""
-        ledger_write(self._storage, top_id, CONTACT_READING, {**rec, "delivery": self._contact_key(nodes)})
-
-    def _contact_key(self, nodes) -> dict:
-        return json.loads(json.dumps({"delivered": self.delivered(*nodes), "generations": {
-            str(n): generation_of_task(self._graph.get_task(TaskId(str(n)))) for n in nodes}}))
-
-    def regression_probes(self, task_id: TaskId) -> dict:
-        """{criterion: [probes that have REFUTED it on this node]} — the set every later PASS must re-run. Grows at
-        each verdict that refutes something; shrinks only by its issuer's ruling in force (`findings`)."""
-        task = self._graph.get_task(task_id)
-        return standing_regression(self._storage, self._audit.get_entries(task_id), task) if task is not None else {}
-
-    def lay_probe_files(self, command: str, at, execution, judged=None) -> str:
-        """A standing finding's `command` as its re-run runs under `at`, a judge's own round or batch, over the files
-        the system's record holds of each round it names, and over `judged`, the copy it judges (`findings.lay_files`)."""
-        return lay_files(self._graph, self._storage, command, at, execution, judged)
-
-    def retired_findings(self, task_id: TaskId) -> list[dict]:
-        """The rulings in force on this node — each finding its issuer's ACCEPT_CHALLENGE retired, while its criterion
-        reads as that act left it: {criterion, id, command, by, at, why, text} (`findings.rulings`)."""
-        return standing_rulings(self._storage, self._audit.get_entries(task_id), task_id)
-
-    def carry_findings(self, to_id: TaskId, from_id: TaskId, onto: dict) -> int:
-        """The findings standing on `from_id` handed to `to_id`, which replaces it, each under the names its criterion
-        has there (`onto`: name → [names], else its own) — re-keyed, its id with it, `carried_from` naming where it
-        stood. Merged out of a cycle, root.pp's 254 standing findings went nowhere and the merged child began with none
-        (critic over 28bd5e7); one on a seam the merge dropped went under a name the child has not, and gated nothing
-        (critic over 868ede5): what contact found is the work too. Returns how many."""
-        moved = {}
-        for name, ps in self.regression_probes(from_id).items():
-            for to in onto.get(name) or [name]:
-                for p in ps:
-                    was = str(p.get("as_run") or p.get("command") or "")
-                    run = was.replace(f"{{inputs:{name}#", f"{{inputs:{to}#")
-                    # its id moves with its criterion and keeps what it was filed over (`finding_id`), the files it
-                    # read then being gone now; a run re-pointed onto renamed inputs is another command
-                    pid = (f"{' '.join(to.split())}#{str(p.get('id')).rsplit('#', 1)[-1]}" if run == was
-                           else probe_id(to, {"command": run}))
-                    moved.setdefault(to, []).append({**p, "id": pid, "as_run": run,
-                                                     "carried_from": f"{from_id}:{p.get('id')}"})
-        if moved:
-            ledger_write(self._storage, to_id, REGRESSION, merge_regression(self._stored_regression(to_id), moved))
-        return sum(map(len, moved.values()))
-
-    def _stored_regression(self, task_id: TaskId) -> dict:
-        """The regression set as stored — every refutation ever recorded; what grows it merges into THIS."""
-        return ledger_read(self._storage, task_id, REGRESSION, {})
-
     def _rewritten_after_refutation(self, task_id: TaskId, log, now: dict, crit, version) -> list:
         """Criteria whose version now differs from ANY version of them that was refuted.
 
@@ -2318,7 +2051,7 @@ class Engine:
         # and this report said `narrowed: false`. Such a criterion makes the answer ⊥, not a green.
         _moved_after = self._rewritten_after_refutation(task_id, _log, now, _crit, _version)
         _structural = bool((_risksN - _risks0) or (_scopeN - _scope0) or (set(first) - set(now)))
-        _lift = self.lifted(task_id)
+        _lift = self.checks_no_longer_run(task_id)
         return {
             "task_id": str(task_id),
             "versions": len(entries),
@@ -2326,13 +2059,9 @@ class Engine:
             "risks_added": sorted(_risksN - _risks0),
             "scope_added": sorted(_scopeN - _scope0),
             "reworded_after_refutation": _moved_after,
-            # …AND THE CRITERIA WHOSE REFUTATIONS ITS ISSUER RULED OUT: a PASS over them no longer re-runs what once
-            # failed them — the claim moved after a refutation as surely as by a rewording, so `narrowed` reads ⊥ too
-            "retired_after_refutation": sorted({r["criterion"] for r in _lift["retired_after_refutation"]}),
             # …at any depth: a check lifted below this node is one its PASS, and every PASS above it, no longer runs
-            "checks_no_longer_run": _lift["checks_no_longer_run"],
-            "findings_not_reproduced": _lift["findings_not_reproduced"],
-            "narrowed": True if _structural else (None if _moved_after or any(_lift.values()) else False),
+            "checks_no_longer_run": _lift,
+            "narrowed": True if _structural else (None if _moved_after or _lift else False),
             "risks_dropped": sorted(_risks0 - _risksN),
             "authored": {"at": entries[0].timestamp.isoformat(sep=" ", timespec="seconds"),
                          "criteria": sorted(first)},
@@ -2346,7 +2075,6 @@ class Engine:
                           for e in entries[1:]],
             "accepted_risks_now": [n.item for n in (register_of(task).items if task else ())],
             "scope_now": list(task.spec.scope) if task is not None else [],
-            "retired_findings": self.retired_findings(task_id),
         }
 
     # === Decomposition API ===
@@ -2507,36 +2235,11 @@ class Engine:
             + " (the split re-admitted; every child's contract as it was)")
         return self._graph.get_task(parent_id)
 
-    def users_dispute(self, task_id: TaskId) -> list[str]:
-        """The findings a CHALLENGE at an AUTO root asks to rule out of the user's goal — a ruling only the user, the
-        root's issuer, makes (§10.1): the system answers the dispute without it (REJECT_CHALLENGE, or a contract it
-        adds to), and his door stays open to rule. Ruled by the system, a finding left the user's own criterion (critic
-        over 868ede5); barred from the dispute altogether, a root sat CHALLENGED until the run's ceiling on a challenge
-        that only said the findings could not be met (GB_sql_database_tn03ao788). [] where it is not one."""
-        t = self._graph.get_task(task_id)
-        if t is None or t.state != State.CHALLENGED or not is_auto_root(self._graph, t):
-            return []
-        return disputed_findings(self._storage, self._audit.get_entries(task_id), t)
-
-    def plans_own_findings(self, task_id: TaskId) -> list[str]:
-        """The findings on this node that speak for a check of the plan the system wrote, not for the goal: the system's
-        issuer may rule on these at an AUTO root (`validation.plans_own_findings`). The user's door stays open on them."""
-        return _plans_own_findings(self._graph, self._audit, self._graph.get_task(task_id))
-
     def checks_no_longer_run(self, task_id: TaskId) -> list[dict]:
-        """Each part's check a ruling took off a criterion here or below (`validation.checks_no_longer_run`)."""
+        """Each settled part's check a re-admission left mapped to nothing, here or below (`validation.checks_no_longer_run`):
+        what a PASS here no longer re-runs of what was demanded of it (Thm 11)."""
         t = self._graph.get_task(task_id)
         return _checks_no_longer_run(self._graph, self._audit, t) if t is not None else []
-
-    def lifted(self, task_id: TaskId, *kinds: str) -> dict[str, list[dict]]:
-        """{record: its rows} of what a PASS here no longer re-runs of what once failed it — `kinds` of them, all three
-        by default: findings its issuer ruled out, findings a later validator did not reproduce, checks a ruling took
-        off. Three records, each saying its own thing (a finding ruled out leaves its check running, a check taken off
-        does not), named by these keys wherever they are served: a PASS read without them reads as wide as one still
-        held to all that once failed it (Thm 11)."""
-        read = {"retired_after_refutation": self.retired_findings, "findings_not_reproduced": self.findings_not_reproduced,
-                "checks_no_longer_run": self.checks_no_longer_run}
-        return {k: read[k](task_id) for k in kinds or read}
 
     def challenge_reason(self, task_id: TaskId) -> Optional[str]:
         """The reason the standing CHALLENGE carried — the issuer cannot answer what he cannot read."""
@@ -2554,7 +2257,7 @@ class Engine:
         field is the contract (Inv-1) — only on the person's own words (`PERSONS_WORDS`), which go on the feed; refused
         without them. Asked before the queue of every act that installs a packet. At the node a mode scope stands at,
         his redirections of the stream (his decision of 11-12) are heard there, his words or, from his page, the
-        criteria he wrote: each top's criterion read against his words quotes them (`persons_words`); none is asked.
+        criteria he wrote, what the top's Level-2 reading reads (`persons_words`); none is asked.
         His signed-in page is his act wherever his word stands — what he typed there is his words, heard as the
         criteria he wrote — so it is asked for none."""
         persons, scope = self.guards_his_word(old.id), str(old.id) in _mode_scopes(self._graph)
@@ -2568,7 +2271,7 @@ class Engine:
             return
         words, page = PERSONS_WORDS.get().strip(), (p := CALLER.get()) is not None and p.a_page
         said = words or ("\n".join(c.description for c in (new_spec or old.spec).criteria
-                                   if c not in old.spec.criteria and c.name != INTENT) if page else "")
+                                   if c not in old.spec.criteria) if page else "")
         if not persons:
             self.hear(old.id, "revise", said)
             return
@@ -2579,12 +2282,7 @@ class Engine:
                              f"agreeing as `user_said`, recorded on the project's feed")
         self.emit_info("revise", f"{old.id}'s {', '.join(moved)} changed on the person's words: «{words[:300]}»" if words
                        else f"{old.id}'s {', '.join(moved)} changed from the person's page")
-        # …and the text of `answers_the_persons_words` it installs, where it moves: only such a text of it stands on a
-        # later go beside the system's (`tools_llm.with_the_intent`) — one the plan's agent wrote does not
-        mine = lambda s: next(({"description": c.description, "check": [p.to_dict() for p in c.check]}
-                               for c in s.criteria if c.name == INTENT), None)
-        self.hear(old.id, "revise", said, **({"intent": now} if (now := mine(new_spec or old.spec)) != mine(old.spec)
-                                             and now else {}))
+        self.hear(old.id, "revise", said)
 
     def _declared_alone(self, old: Task, new_spec: Spec, seams: tuple, agent: AgentId, packet_moves: bool):
         """A revision's bare `depends_on` entries, asked by the consumer's issuer alone (else refused, nothing written);
@@ -2942,26 +2640,18 @@ class Engine:
                    for t in self.all_tasks() if t.state not in TERMINAL_STATES)
 
     def issuer_kind(self, task_id: TaskId, registered=None) -> str:
-        """`validation.party_kind` of this node's issuer — who makes its issuer moves (holder / machine / person), over the dispatcher's registry when given, else the roster it published.
-        A node the system party handed to the person (`handed_over`, N8′) is the person's: the system makes no issuer
-        move there — no signature, no re-presentation of its lapse (§12.10) — until he answered or the clock closed it."""
-        if handed_over(self._graph, self._graph.get_task(task_id)):
-            return "person"
+        """`validation.party_kind` of this node's issuer — who makes its issuer moves (holder / machine / person), over the dispatcher's registry when given, else the roster it published."""
         return party_kind(self._graph, str(self._graph.issuer_of(task_id)),
                           self.workforce.roster() if registered is None else registered)
 
-    def mode_holder(self, node, role: Optional[str], ruling: bool = False) -> Optional[str]:
+    def mode_holder(self, node, role: Optional[str]) -> Optional[str]:
         """Who the project's mode gives a move on `node` to when no door may take it — the machine holding `role` there
         ("issuer": the node's issuer; "split": its Del), "system" for one the mode hands to no named machine — or None:
         the door admits it. THE MODE LOCK: the doors refuse by it (`tools_llm._mode_lock`), and every surface that offers
         a move reads it, so none offers what the door then refuses (UI stream 2026-10-26: under AUTO the customer was
-        offered the system's dispute). `ruling` is a ruling on a CHALLENGE — the user's own where it rules a finding
-        out of his goal, which the system does not. A role the person holds himself is his door's under any mode: the
+        offered the system's dispute). A role the person holds himself is his door's under any mode: the
         system makes no move of his (`party_kind`'s holder), so a lock there leaves its owner no move (Inv-8)."""
-        if self.mode() is None or (ruling and node and self.users_dispute(TaskId(node))) or self._his_role(node, role):
-            return None
-        # …nor the issuer's role on a node handed to the person (N8′): asked, every door would refuse his answer
-        if role == "issuer" and node and handed_over(self._graph, self._graph.get_task(TaskId(node))):
+        if self.mode() is None or self._his_role(node, role):
             return None
         owner = self.owner_of(node, role)
         machine = str(owner) if owner is not None and AgentId(owner) in self.workforce.executor_pool() else None
@@ -3004,25 +2694,6 @@ class Engine:
                     f"the mode stands" if unmade else
                     f"so {'it is' if len(v) == 1 else 'they are'} made without you") for (h, unmade), v in held.items()]
         return "; ".join(([lead + sep.join(free)] if free else []) + notes + shut)
-
-    def outside_holding(self, task_id: TaskId) -> list:
-        """[(what, row)] of finds outside the criteria that hold a PASS on `task_id`'s delivery now (`outside_holding`)."""
-        return outside_holding(self._graph, self._audit, self._graph.get_task(TaskId(task_id)))
-
-    def hand_over(self, task_id: TaskId, rows: list, why: str) -> bool:
-        """HAND the system party's signature on `task_id`'s current delivery to the person over it (N8′, §10.4): its PASS
-        was refused by finds outside the criteria its own run observed (`rows`, [(what, row)]), and it has no answering
-        move of its own. One record per node and generation, said once on the event line (Thm 11); False where it
-        stands already. Nothing else changes — no Del, no packet, no stop: who makes the issuer's moves there reads it
-        (`issuer_kind`, `mode_holder`, `persons_node`, the clock's `project_state_bound`)."""
-        t = self._graph.get_task(task_id)
-        if t is None or handed_over(self._graph, t):
-            return False
-        self._storage.store_setting(f"{HANDED}{task_id}", json.dumps({
-            "generation": list(generation_of_task(t)), "at": datetime.now().isoformat(timespec="seconds"),
-            "rows": [str(k) for k, _ in rows], "why": why, "log_at": len(self._audit)}))
-        self.emit_info("issuer", f"{task_id} is HANDED TO YOU: {why}")
-        return True
 
     def holder_signs(self, task_id: TaskId) -> bool:
         """Is this node's verdict its HOLDER's to sign on the observation? Under SOLO or SEMI the user's
@@ -3275,12 +2946,6 @@ class Engine:
         t = self._graph.get_task(task_id)
         return _parts_procedure(self._graph, t, self._audit) if t is not None else {}
 
-    def layable(self, task_id: TaskId) -> set:
-        """The pinned probes whose inputs a validation of this node lays down — its own and its parts', as the PASS
-        gate reads them (`unaccounted_for`): a finding over any other's inputs cannot run."""
-        t = self._graph.get_task(task_id)
-        return layable_over(t.spec.criteria, self.parts_procedure(task_id)) if t is not None else set()
-
     def validation_procedure(self, task_id: TaskId) -> tuple:
         """Every criterion whose pinned probes a validation of this node runs: its own, then its parts'."""
         t = self._graph.get_task(task_id)
@@ -3427,10 +3092,8 @@ class Engine:
         else:
             kind = "guard" if (st is not None and signal in _admits) else "state"
             _why = _fsm_said or _why
-        held = (tuple(holding_rows(self._graph, self._audit, self._graph.get_task(task_id)))
-                if kind == "rule" and signal == Signal.PASS else ())
         return SignalOutcome(task_id=task_id, signal=signal, accepted=False, from_state=st,
-                             refusal=Refusal(kind=kind, why=_why, outside=held))
+                             refusal=Refusal(kind=kind, why=_why))
 
     def refusal_for(self, task_id: TaskId, signal: Signal, signer: Optional[AgentId] = None,
                     spec: Optional[Spec] = None) -> Optional[Refusal]:
@@ -3572,47 +3235,6 @@ class Engine:
         or a revision is about a delivery nobody is validating now."""
         return int((self.refused_report_for_this_delivery(task_id) or {}).get("refusals", 0))
 
-    def reusable_from_refused(self, task_id: TaskId) -> list:
-        """The entries of the refused report on THIS delivery that decide their criterion
-        on their own — so the next attempt validates only the rest.
-
-        A report is refused whole for one gap, and a retry that re-validates everything can fail on a
-        different one: measured 2026-09-22, 7 of 10 refused reports on a delegated `coreutils` run
-        failed that way. The engine already splits a node's criteria across parallel validators and takes
-        the union (`validation_batch`), so an entry kept from the last run on the SAME delivery is a
-        batch that finished early. Each kept entry passes, alone, the very checks the merged report
-        will face again — a well-formed PASS with a probe, every named behaviour observed, every
-        pinned probe and every once-refuting probe run — and the merged report is re-checked whole.
-        """
-        rec = self.refused_report_for_this_delivery(task_id)
-        task = self._graph.get_task(task_id)
-        if not rec or task is None:
-            return []
-        entries = [e for e in (rec.get("per_criterion") or ()) if isinstance(e, dict)]
-        # A report that refuted anything is not mined: its refutation never reached the regression
-        # set (that is written on a recorded verdict), and trusting half of a report that disagreed
-        # with itself is trusting the half nobody can tell apart from the other.
-        if any(spoken_verdict(e.get("verdict")) != "pass" for e in entries):
-            return []
-        known = {c.name for c in task.spec.criteria}
-        regression, parts = self.regression_probes(task_id), self.parts_procedure(task_id)
-        # Each entry against ITS OWN run's ledger — a shell in the next run must not vouch for a
-        # probe the earlier one never executed (`unrun_probes`).
-        # An entry already reused once keeps its FIRST stamp — who validated it, when, and that run's
-        # ledger — through a chain of refusals; the record's own fields describe only the last run.
-        # `judged_by`: the key this record carried before 2026-09-25 — stores written then still hold it
-        this_run = {**(rec.get("validated_by") or rec.get("judged_by") or {}), "ts": rec.get("ts"),
-                    "tools_used": rec.get("tools_used") or {}}
-        stamped = [{**e, "reused_from_refused": e.get("reused_from_refused") or this_run}
-                   for e in entries]
-        return [e for e in stamped
-                if str(e.get("criterion")) in known
-                and not verdict_report_defects([str(e.get("criterion"))], Verdict.PASS, [e], [],
-                                               require_probe=True)
-                and not unaccounted_for(task, [e], False, None, regression, parts=parts,
-                                        standing=round_stands(self._graph))
-                and not unrun_probes([e], e["reused_from_refused"].get("tools_used"))]
-
     def redelivery_refusal(self, task) -> Optional[str]:
         """What the re-delivery gate would say about this node right now, or None if it would pass.
 
@@ -3635,21 +3257,6 @@ class Engine:
     def fails_of(self, task_id: TaskId) -> list:
         """The node's FAIL verdicts under the packet version that stands, in order."""
         return [e for e in on_current_version(self._audit.get_entries(task_id)) if e.signal == Signal.FAIL]
-
-    def fails_over_new_work(self, task_id: TaskId) -> list:
-        """`fails_of`, less each FAIL over an artifact an earlier one of them already judged: a re-delivery of the same
-        files is no new attempt at the work. A delivery of no known identity counts as new. Measured: executors
-        re-handed ONE tree four times while saying the fix lay in another node's file (GB_sql_database_tngo2o700
-        root.joins, tngn3j412 root.scaffold)."""
-        fails, judged, handed, out = set(map(id, self.fails_of(task_id))), set(), None, []
-        for e in on_current_version(self._audit.get_entries(task_id)):
-            if e.signal == Signal.DELIVER:
-                handed = e.artifact
-            elif id(e) in fails:
-                if handed is None or handed not in judged:
-                    out.append(e)
-                judged.add(handed)
-        return out
 
     def accepted_delivery(self, task_id: TaskId) -> tuple:
         """(tree, commit) of the delivery the node's standing PASS accepted (§11.3: the result as it stood at DELIVER) —
@@ -3718,9 +3325,10 @@ class Engine:
         return self.accepted_delivery(task_id)[0]
 
     def rehanded(self, task_id: TaskId) -> bool:
-        """Was the standing FAIL over files an earlier FAIL of this version had already judged (`fails_over_new_work`)?"""
-        fails = self.fails_of(task_id)
-        return bool(fails) and all(f is not fails[-1] for f in self.fails_over_new_work(task_id))
+        """Was the node's last DELIVER refused for handing in a tree a FAIL stands on (`validation.refailed_tree`)?"""
+        last = next((e for e in reversed(self._audit.get_entries(task_id)) if e.signal == Signal.DELIVER), None)
+        return (last is not None and last.rejected
+                and refailed_tree(self._graph, self._graph.get_task(task_id), last.artifact, self._audit) is not None)
 
     def stuck_on(self, task_id: TaskId, rounds: int = CONTRACT_SUSPECT_ROUNDS) -> list[str]:
         """The criteria that failed in EVERY one of this node's last `rounds` FAILs, or [].
@@ -3766,44 +3374,23 @@ class Engine:
         if not rec or rec.get("verdict") != Verdict.FAIL:
             return [], {}
         per = {p.get("criterion"): p.get("evidence", "") for p in (rec.get("per_criterion") or [])}
-        # …LESS WHAT THE NEXT PASS POSITIVELY NO LONGER RUNS: a withdrawn pinned probe's run (its refutation was of the
-        # probe, `without_pinned_runs`), a retired finding, one that cannot run. Shown as an order, it was disputed a
-        # dozen times and no ruling could retire it (AUTO haiku coreutils, root.build, 2026-10-12, three rows); what was
-        # observed goes with it once every probe it was observed through is such
+        # …WHAT THE FAIL OBSERVED, LESS WHAT THE NEXT PASS POSITIVELY NO LONGER RUNS: a withdrawn pinned probe's run (its
+        # refutation was of the probe). Shown as an order, it was disputed a dozen times (AUTO haiku coreutils,
+        # root.build, 2026-10-12); what was observed goes with it once every probe it was observed through is such
         task, entries = self._graph.get_task(task_id), self._audit.get_entries(task_id)
-        lay, standing = self.layable(task_id), self.regression_probes(task_id)
         now = {probe_id(c.name, p) for c in task.spec.criteria for p in (c.check or ())} if task else set()
-        retired = self.retired_findings(task_id)
-        up = round_stands(self._graph)
-        dead = [(c, p) for c, ps in standing.items() for p in ps
-                if unrerunnable(p, lay, rec.get("workdir"), standing=up)]
-        gone = {**{w: c for w, c in ever_pinned(entries, task).items() if w not in now},
-                **{str(r["id"]): str(r.get("command") or "") for r in retired},
-                **{str(p.get("id")): str(p.get("command") or "") for _, p in dead}}
-        # …each under ITS criterion: one probe refutes two criteria as two findings, and retiring one left the other
-        # standing while its run read as settled (critic r6)
-        seen = frozenset((str(c), probe_key(x))
-                         for c, x in [(r["criterion"], r.get("seen")) for r in retired]
-                         + [(c, p.get("seen") or p.get("as_run")) for c, p in dead] if x)
-        # …AS WRITTEN: the regression store keeps each command whitespace-normalized (its identity), which turns a
-        # multi-line probe into one line that no shell runs; the verdict keeps the raw command of this round's probes
-        this_round, spent, settled = {}, set(), {}
+        gone = {w: c for w, c in ever_pinned(entries, task).items() if w not in now}
+        # …AS WRITTEN: the verdict keeps the raw command of the probes it ran
+        cmds, spent, settled = {}, set(), {}
         for pc in rec.get("per_criterion") or ():
             if spoken_verdict(pc.get("verdict")) == "fail":
                 c, ps = str(pc.get("criterion")), list(probes_of(pc))
-                kept = [p for p in ps if not released(p, c, gone, seen)]
+                kept = [p for p in ps if not released(p, c, gone)]
                 if ps and not kept:
                     spent.add(c)
                 settled.setdefault(c, []).extend(str(p.get("id") or probe_id(c, p)) for p in ps if p not in kept)
-                this_round.setdefault(c, []).extend(str(p.get("command")) for p in kept if p.get("command"))
-        for r in retired:
-            settled.setdefault(str(r["criterion"]), []).append(str(r["id"]))
-        # …AS RUN, concretely: the probes of this round first, then every earlier finding, over the directories it
-        # really read rather than the name the store gives them
-        return [(c, "" if c in spent else (per.get(c) or "").strip(),
-                 list(dict.fromkeys(this_round.get(c, []) + [str(p.get("seen") or p.get("as_run") or p.get("command"))
-                                                              for p in standing.get(c) or ()
-                                                              if p.get("command") and str(p.get("id")) not in gone])))
+                cmds.setdefault(c, []).extend(str(p.get("command")) for p in kept if p.get("command"))
+        return [(c, "" if c in spent else (per.get(c) or "").strip(), list(dict.fromkeys(cmds.get(c, []))))
                 for c in rec.get("failed_criteria") or []], {c: list(dict.fromkeys(v)) for c, v in settled.items() if v}
 
     def next_step(self, root_id: Optional[TaskId] = None) -> dict:

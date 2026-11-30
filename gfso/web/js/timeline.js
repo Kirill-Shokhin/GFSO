@@ -26,8 +26,7 @@ function rows(run, nodes) {
     return nodes.map(n => n.id).sort((a, b) => rank(a) - rank(b) || first(a) - first(b) || run.depth[a] - run.depth[b]);
 }
 
-// One bar per piece of work: the engine validates a delivery in batches (`validation_batch` probes a session), and
-// a call may be retried — so the sessions of one kind on one node that no delivery or verdict separates are ONE
+// One bar per piece of work: a call may be retried — so the sessions of one kind on one node that no delivery or verdict separates are ONE
 // a handover: when the session wrote its note, and how full its context stood then against its model's whole window
 const cut = s => ({t: s.end, peak: s.peak, window: s.window, budget: s.budget});
 

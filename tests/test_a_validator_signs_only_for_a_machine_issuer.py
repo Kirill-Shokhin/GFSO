@@ -13,10 +13,26 @@ import pytest
 import gfso.tools as T
 from gfso.core.graph.model import party_kind
 from gfso.core.types import TaskId
-from tests.support import pinned
-from tests.test_a_finding_binds_the_criterion_it_refuted import _seam
+from tests.support import DENIAL_ENTRY, REGISTER, UNMODELLED_FAULT, criterion, make_engine, pinned
 
 KID = TaskId("kid")
+_RISK = [{"item": UNMODELLED_FAULT.item, "predictability": "EXTRAORDINARY", "justification": "no precedent",
+          "invalidation_condition": "one occurs", "p": 0.01, "impact": "the run stops and is resumed"}, DENIAL_ENTRY]
+
+
+def _seam():
+    """`kid` executed by exec-1 and issued by `me` — a seam — on two criteria, delivered."""
+    e = make_engine()
+    e.start()
+    T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")], "accepted_risks": _RISK},
+                  assignee="me")
+    T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "part", "criteria": [
+        criterion("conf"), criterion("other")]}, "assignee": "exec-1", "covers": ["g"]}], accepted_risks=REGISTER)
+    T.signal(e, "root", "ACCEPT", "me")
+    T.signal(e, "kid", "ACCEPT", "exec-1")
+    T.signal(e, "kid", "DELIVER", "exec-1", result="built it")
+    e.wait_idle()
+    return e
 
 
 @pytest.fixture(autouse=True)

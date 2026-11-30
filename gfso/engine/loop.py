@@ -26,11 +26,10 @@ from gfso.core.graph.model import (clock_off_s, dep_scope, keep_the_beat, non_le
 from gfso.core.graph.mutations import apply as apply_mutation, InvariantViolation, refuse_criteria_change, retire_if_moved
 from gfso.core.handlers import run_all_checks, recommend
 
-from .findings import regression, ruled
 from .audit import AuditLog, AuditEntry, VERSION_INSTALLING, consented_on_current_version
-from .verdicts import answer_outside, store_verdict
+from .verdicts import store_verdict
 from .events import EventBus
-from .validation import classify_executor, of_record, outside_holding, pause_record, validate_signal, ValidationError
+from .validation import classify_executor, of_record, pause_record, validate_signal, ValidationError
 
 log = logging.getLogger(__name__)
 
@@ -43,7 +42,7 @@ def _payload_fields(sd: SignalData, installed=None) -> dict:
         result=sd.result, failed_criteria=sd.failed_criteria, action=sd.action,
         in_flight=sd.in_flight, spec=_spec_json(sd, installed),
         revision_reason=sd.revision_reason.name if sd.revision_reason is not None else None,
-        retire_findings=tuple(sd.retire_findings), artifact=sd.artifact, commit=sd.commit,
+        artifact=sd.artifact, commit=sd.commit,
         repository=sd.repository, build=sd.build, by_system=(system := sd.by_system and required_role(sd.signal) == Role.ISSUER),
         via=None if system else sd.via,
     )
@@ -117,17 +116,6 @@ def event_loop(
         signal_queue.task_done()
 
 
-def _ruling_as_it_stood(sd: SignalData, graph, audit: AuditLog) -> SignalData:
-    """A ruling recorded as the full ids it retired when it was made (`findings.ruled` over the findings standing then,
-    the gate's own reading): stored as written, a bare hash was read again at every later read and retired a finding
-    filed afterwards under a criterion nobody disputed (critic over 6eec80c, a person's ruling)."""
-    if not (sd.retire_findings and sd.signal == Signal.ACCEPT_CHALLENGE):
-        return sd
-    standing = [i for ps in regression(graph._storage, audit.get_entries(sd.task_id), graph.get_task(sd.task_id)).values()
-                for p in ps if (i := p.get("id"))]
-    return replace(sd, retire_findings=tuple(ruled(sd.retire_findings, standing)[0]))
-
-
 def record_refusal(signal_data: SignalData, state: State, why: str, audit: AuditLog,
              events: EventBus) -> None:
     """A signal that moved nothing, on the record with its REASON (Inv-7/Thm 11).
@@ -159,16 +147,6 @@ def _keep_the_moves_facts(signal_data: SignalData, graph: Graph, task_id: TaskId
             # log entry is ever the thing that fails, this line is the only trace left.
             log.warning(f"{task_id}: DELIVER result not persisted ({e}) — validation falls back to "
                         f"the audit log, which is the only copy left of what was delivered")
-
-
-def _keep_the_signers_answer(signal_data: SignalData, graph: Graph, audit) -> None:
-    """The rows an admitted PASS signed over (`outside_holding`: the PASS moves neither the delivery nor its record),
-    answered by its `justification` — that also on the log with it (Thm 11) —, retired from every later read of them
-    (`answer_outside`)."""
-    if signal_data.signal == Signal.PASS and (
-            held := outside_holding(graph, audit, graph.get_task(signal_data.task_id))):
-        answer_outside(graph._storage, signal_data.task_id, [k for k, _ in held], str(signal_data.source), "sign",
-                       str(signal_data.justification))
 
 
 def _keep_the_self_check(signal_data, graph, task_id, audit) -> None:
@@ -375,7 +353,6 @@ def process_signal(
 
     # Success
     log.info(f"{task_id}: {state.name} + {signal_data.signal.name} -> {new_state.name}")
-    signal_data = _ruling_as_it_stood(signal_data, graph, audit)
     audit.record(AuditEntry(
         timestamp=datetime.now(), task_id=task_id,
         signal=signal_data.signal, old_state=state,
@@ -390,7 +367,6 @@ def process_signal(
     _log_the_transition(graph, task_id, signal_data, state, new_state)
     _keep_the_moves_facts(signal_data, graph, task_id)
     _keep_the_self_check(signal_data, graph, task_id, audit)
-    _keep_the_signers_answer(signal_data, graph, audit)
     events.emit_transition(task_id, state, new_state, signal_data.signal)
 
 

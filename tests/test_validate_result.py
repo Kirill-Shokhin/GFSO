@@ -20,7 +20,7 @@ from gfso import tools_llm as TL
 from gfso.adapters.llm.headless import _tool_use_name, ClaudeCodeProvider
 from gfso.adapters.llm.stub import StubLLM
 from gfso.core.protocol.invariants import verdict_report_defects
-from tests.support import committed, criterion, hold_a_credential, make_engine, pinned, REGISTER, declare
+from tests.support import committed, criterion, hold_a_credential, make_engine, REGISTER, declare
 import gfso.validate as VAL
 
 
@@ -75,20 +75,20 @@ def _delivered_node(e, tid="n1", extra_dep=False, recorded=None):
 def test_validate_result_happy_path_embeds_contract_and_deliver():
     e = _eng()
     _delivered_node(e, extra_dep=True)
-    # the seam is an edge, no criterion of this node (§2.7): the packet shows it upstream, and a report over the
-    # node's own criteria decides it
+    # the seam is an edge, no criterion of this node (§2.7): the packet carries the criteria alone, and a report over
+    # the node's own criteria decides it
     llm = _ValidatorLLM(_fenced({"verdict": "PASS",
                                  "per_criterion": [
-                                     {"criterion": "flush", "verdict": "pass", "evidence": "read wall.md", "behaviours": ["the criterion holds"], "probe": [{"command": "check flush", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]},
-                                     {"criterion": "holds", "verdict": "pass", "evidence": "ran check", "behaviours": ["the criterion holds"], "probe": [{"command": "check holds", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}],
-                                 "seams": "checked prod output", "failed_criteria": []}))
+                                     {"criterion": "flush", "verdict": "pass", "evidence": "read wall.md", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]},
+                                     {"criterion": "holds", "verdict": "pass", "evidence": "ran check", "observations": [{"behaviour": "the criterion holds", "command": "check holds", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}],
+                                 "failed_criteria": []}))
     out = VAL.validate_result(e, "n1", _llm=llm)
     assert out["verdict"] == "PASS" and out["failed_criteria"] == []
     assert len(out["per_criterion"]) == 2 and out["state"] == "VALIDATING"
     assert out["stats"][-1]["stage"] == "validate_result"
-    # the packet is SELF-CONTAINED: contract + seam + the audit-log DELIVER result, read-only tool set
+    # the packet is SELF-CONTAINED: contract + the audit-log DELIVER result, read-only tool set
     assert "flush" in llm.seen["user"] and "holds verified with 2kg frame" in llm.seen["user"]
-    assert "prod" in llm.seen["user"]                       # seam embedded
+    assert "## Upstream dependencies" not in llm.seen["user"] and "ACCEPTED_RISKS" not in llm.seen["user"]
     assert "Write" not in llm.seen["tools"] and "Read" in llm.seen["tools"]
     e.stop()
 
@@ -99,8 +99,8 @@ def test_validate_result_fail_report_drives_issuer_fail_signal():
     _delivered_node(e)
     llm = _ValidatorLLM(_fenced({"verdict": "FAIL",
                                  "per_criterion": [
-                                     {"criterion": "flush", "verdict": "fail", "evidence": "nail bent", "behaviours": ["the criterion holds"], "probe": [{"command": "pytest -q", "expect": "passed"}]},
-                                     {"criterion": "holds", "verdict": "pass", "evidence": "held", "behaviours": ["the criterion holds"], "probe": [{"command": "check holds", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}],
+                                     {"criterion": "flush", "verdict": "fail", "evidence": "nail bent", "observations": [{"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]},
+                                     {"criterion": "holds", "verdict": "pass", "evidence": "held", "observations": [{"behaviour": "the criterion holds", "command": "check holds", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}],
                                  "failed_criteria": ["flush"]}))
     out = VAL.validate_result(e, "n1", _llm=llm)
     assert out["verdict"] == "FAIL" and out["failed_criteria"] == ["flush"]
@@ -117,7 +117,7 @@ def test_validate_result_requires_a_deliverable():
     assert "error" in out and "DELIVER" in out["error"]
     # explicit deliverable unblocks it (the restart fallback)
     llm = _ValidatorLLM(_fenced({"verdict": "PASS", "per_criterion": [
-        {"criterion": "a", "verdict": "pass", "evidence": "ok", "behaviours": ["the criterion holds"], "probe": [{"command": "check a", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}], "failed_criteria": []}))
+        {"criterion": "a", "verdict": "pass", "evidence": "ok", "observations": [{"behaviour": "the criterion holds", "command": "check a", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}], "failed_criteria": []}))
     out = VAL.validate_result(e, "n2", deliverable="see out.txt", _llm=llm)
     assert out["verdict"] == "PASS" and "see out.txt" in llm.seen["user"]
     e.stop()
@@ -145,10 +145,10 @@ def test_a_pass_over_its_own_red_entry_is_the_fail_its_entry_is():
     _delivered_node(e)
     llm = _ValidatorLLM(_fenced({"verdict": "PASS",
                                  "per_criterion": [
-                                     {"criterion": "flush", "verdict": "pass", "evidence": "flush ok", "behaviours": ["the criterion holds"], "probe": [{"command": "check flush", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]},
+                                     {"criterion": "flush", "verdict": "pass", "evidence": "flush ok", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]},
                                      {"criterion": "holds", "verdict": "fail",
                                       "evidence": "fell off — but the plan ACCEPTED_RISKS this as an "
-                                                  "impossible criterion, so out of scope", "behaviours": ["the criterion holds"], "probe": [{"command": "pytest -q", "expect": "passed"}]}],
+                                                  "impossible criterion, so out of scope", "observations": [{"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}],
                                  "failed_criteria": []}))
     out = VAL.validate_result(e, "n1", _llm=llm)
     assert out["verdict"] == "FAIL" and out["failed_criteria"] == ["holds"], out   # never read as pass
@@ -163,7 +163,7 @@ def test_report_leaving_a_criterion_unspoken_is_not_a_verdict():
     _delivered_node(e)
     llm = _ValidatorLLM(_fenced({"verdict": "PASS",
                                  "per_criterion": [
-                                     {"criterion": "flush", "verdict": "pass", "evidence": "ok", "behaviours": ["the criterion holds"], "probe": [{"command": "check flush", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}],
+                                     {"criterion": "flush", "verdict": "pass", "evidence": "ok", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}],
                                  "failed_criteria": []}))
     out = VAL.validate_result(e, "n1", _llm=llm)
     assert out["verdict"] is None and "holds" in out["verdict_defects"]
@@ -177,80 +177,29 @@ def test_failed_criteria_are_the_reports_own_red_set():
     _delivered_node(e)
     llm = _ValidatorLLM(_fenced({"verdict": "FAIL",
                                  "per_criterion": [
-                                     {"criterion": "flush", "verdict": "fail", "evidence": "bent", "behaviours": ["the criterion holds"], "probe": [{"command": "pytest -q", "expect": "passed"}]},
-                                     {"criterion": "holds", "verdict": "pass", "evidence": "held", "behaviours": ["the criterion holds"], "probe": [{"command": "check holds", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}],
+                                     {"criterion": "flush", "verdict": "fail", "evidence": "bent", "observations": [{"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]},
+                                     {"criterion": "holds", "verdict": "pass", "evidence": "held", "observations": [{"behaviour": "the criterion holds", "command": "check holds", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}],
                                  "failed_criteria": ["holds"]}))
     out = VAL.validate_result(e, "n1", _llm=llm)
     assert out["verdict"] == "FAIL" and out["failed_criteria"] == ["flush"], out
     e.stop()
 
 
-def test_a_nodes_own_report_is_its_entries_and_a_failed_list_its_entries_deny_decides_nothing():
-    """The system computes V from the entries (§2.3, Inv-3); the report's word is not asked. With no word and no list the
-    entries are the verdict; a failed list its own entries pass decided nothing — read as a PASS beside it, a
-    contradiction would have closed the node (critic V2)."""
-    for listed, want in (([], "PASS"), (["holds"], None)):
+def test_a_nodes_own_report_is_its_entries_whatever_word_or_list_it_adds():
+    """The system computes V from the entries (§2.3, Inv-3): the report carries no verdict word and no failed list, and
+    one a validator adds anyway is read by nothing — its entries are the verdict."""
+    for word, listed in ((None, []), ("FAIL", ["holds"])):
         e = _eng()
         _delivered_node(e)
-        llm = _ValidatorLLM(_fenced({"verdict": None, "failed_criteria": listed, "per_criterion": [
-            {"criterion": n, "verdict": "pass", "evidence": "ok", "behaviours": ["the criterion holds"],
-             "probe": [{"command": f"check {n}", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}
+        llm = _ValidatorLLM(_fenced({"verdict": word, "failed_criteria": listed, "per_criterion": [
+            {"criterion": n, "verdict": "pass", "evidence": "ok", "observations": [{"behaviour": "the criterion holds", "command": f"check {n}", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}
             for n in ("flush", "holds")]}))
         out = VAL.validate_result(e, "n1", _llm=llm)
-        assert (out["verdict"] or None) == want, (listed, out)
-        assert (e.get_exec_verdict(T.TaskId("n1")) is None) == (want is None)
+        assert out["verdict"] == "PASS" and out["failed_criteria"] == [], (listed, out)
         e.stop()
 
 
-_GREEN_BATCH = {                       # the batch whose criterion passes, said five ways; its sibling says FAIL consistently
-    "lowercase pass": ("pass", []), "null word": (None, []), "third word": ("PARTIAL", []),
-    "FAIL naming nothing": ("FAIL", []), "FAIL naming the sibling's criterion": ("FAIL", "SIBLING"),
-}
 
-
-@pytest.mark.parametrize("red", ["flush", "holds"])        # which batch says FAIL: first or second
-@pytest.mark.parametrize("shape", list(_GREEN_BATCH))
-def test_each_batch_is_judged_whole_and_the_words_are_conjoined(monkeypatch, shape, red):
-    """The batches of one node's contract are reports, each judged whole as a scope's report is (Inv-3, §7.1), and the
-    node's verdict is their conjunction (§2): `pass` in any casing is PASS, so the sibling's FAIL is the verdict; a
-    batch whose word decided nothing, or that its own entries contradict, leaves the node no verdict, before or after
-    the FAIL. Read by rules of their own, a lowercase word refused a consistent FAIL (critic V2), an undecided word
-    after a FAIL was ignored while one before it refused (critic V3), and an undecided word refused while a
-    contradicting one was absorbed into the FAIL (critic V4)."""
-    monkeypatch.setenv("GFSO_VALIDATION_BATCH", "1")
-    e = _eng()
-    _delivered_node(e)
-    word, listed = _GREEN_BATCH[shape]
-
-    class _Batched(_ValidatorLLM):
-        def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
-            self.calls.append({"duration_ms": 1, "input_tokens": 1, "output_tokens": 1})
-            n = "flush" if "**flush**" in user else "holds"
-            other = "holds" if n == "flush" else "flush"
-            return _fenced({"verdict": "FAIL" if n == red else word,
-                            "failed_criteria": [n] if n == red else ([other] if listed == "SIBLING" else listed),
-                            "per_criterion": [{"criterion": n, "verdict": "fail" if n == red else "pass",
-                                               "evidence": "ran it", "behaviours": ["the criterion holds"],
-                                               "probe": [{"command": f"check {n}", "expect": "it holds"},
-                                                         {"command": "pytest -q", "expect": "passed"}]}]})
-
-    out = VAL.validate_result(e, "n1", _llm=_Batched(""))
-    if shape in ("lowercase pass", "null word"):     # no word is no claim: the engine conjoins the entries (§2.3)
-        assert out["verdict"] == "FAIL" and out["failed_criteria"] == [red]
-    else:
-        assert out["verdict"] is None and out["verdict_defects"]
-        assert e.get_exec_verdict(T.TaskId("n1")) is None
-    e.stop()
-
-
-def test_a_report_over_several_nodes_that_names_no_verdict_decided_nothing():
-    """The scope's reading of a report holds the record's rule (§7.1): a word that is neither PASS nor FAIL decided
-    nothing for any node it covers, however green its entries (critic V3: it recorded PASS for every node)."""
-    green = {"criterion": "a_ok", "verdict": "pass"}
-    for word in ("", "PARTIAL"):      # a word given that is neither; none given is no claim — the entries decide
-        assert VAL._report_contradicts_itself({"verdict": word, "per_criterion": [green], "failed_criteria": []})
-    assert VAL._report_contradicts_itself({"verdict": None, "per_criterion": [green], "failed_criteria": []}) is None
-    assert VAL._report_contradicts_itself({"verdict": "pass", "per_criterion": [green], "failed_criteria": []}) is None
 
 
 def test_verdict_over_a_foreign_contract_is_not_a_verdict():
@@ -259,9 +208,9 @@ def test_verdict_over_a_foreign_contract_is_not_a_verdict():
     _delivered_node(e)
     llm = _ValidatorLLM(_fenced({"verdict": "PASS",
                                  "per_criterion": [
-                                     {"criterion": "flush", "verdict": "pass", "evidence": "ok", "behaviours": ["the criterion holds"], "probe": [{"command": "check flush", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]},
-                                     {"criterion": "holds", "verdict": "pass", "evidence": "ok", "behaviours": ["the criterion holds"], "probe": [{"command": "check holds", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]},
-                                     {"criterion": "painted", "verdict": "pass", "evidence": "ok", "behaviours": ["the criterion holds"], "probe": [{"command": "check painted", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}],
+                                     {"criterion": "flush", "verdict": "pass", "evidence": "ok", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]},
+                                     {"criterion": "holds", "verdict": "pass", "evidence": "ok", "observations": [{"behaviour": "the criterion holds", "command": "check holds", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]},
+                                     {"criterion": "painted", "verdict": "pass", "evidence": "ok", "observations": [{"behaviour": "the criterion holds", "command": "check painted", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}],
                                  "failed_criteria": []}))
     out = VAL.validate_result(e, "n1", _llm=llm)
     assert out["verdict"] is None and "painted" in out["verdict_defects"]
@@ -288,9 +237,9 @@ def test_an_entry_naming_another_node_in_a_nodes_own_report_is_still_its_own():
     _delivered_node(e)
     llm = _ValidatorLLM(_fenced({"verdict": "PASS",
                                  "per_criterion": [
-                                     {"criterion": "flush", "verdict": "pass", "evidence": "ok", "behaviours": ["the criterion holds"], "probe": [{"command": "check flush", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]},
-                                     {"criterion": "holds", "verdict": "pass", "evidence": "ok", "behaviours": ["the criterion holds"], "probe": [{"command": "check holds", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]},
-                                     {"criterion": "zz", "task_id": "other", "verdict": "pass", "evidence": "ok", "behaviours": ["the criterion holds"], "probe": [{"command": "check zz", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}],
+                                     {"criterion": "flush", "verdict": "pass", "evidence": "ok", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]},
+                                     {"criterion": "holds", "verdict": "pass", "evidence": "ok", "observations": [{"behaviour": "the criterion holds", "command": "check holds", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]},
+                                     {"criterion": "zz", "task_id": "other", "verdict": "pass", "evidence": "ok", "observations": [{"behaviour": "the criterion holds", "command": "check zz", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}],
                                  "failed_criteria": []}))
     out = VAL.validate_result(e, "n1", _llm=llm)
     assert out["verdict"] is None and "zz" in out["verdict_defects"]
@@ -303,8 +252,8 @@ def test_recorded_verdict_carries_the_evidence():
     e = _eng()
     _delivered_node(e)
     llm = _ValidatorLLM(_fenced({"verdict": "PASS", "per_criterion": [
-        {"criterion": "flush", "verdict": "pass", "evidence": "measured 0.2mm proud", "behaviours": ["the criterion holds"], "probe": [{"command": "check flush", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]},
-        {"criterion": "holds", "verdict": "pass", "evidence": "2kg for 24h", "behaviours": ["the criterion holds"], "probe": [{"command": "check holds", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}], "failed_criteria": []}))
+        {"criterion": "flush", "verdict": "pass", "evidence": "measured 0.2mm proud", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]},
+        {"criterion": "holds", "verdict": "pass", "evidence": "2kg for 24h", "observations": [{"behaviour": "the criterion holds", "command": "check holds", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}], "failed_criteria": []}))
     VAL.validate_result(e, "n1", _llm=llm)
     rec = e.get_exec_verdict(T.TaskId("n1"))
     assert rec["verdict"] == "PASS"
@@ -327,7 +276,7 @@ def test_validate_result_noops_on_a_node_inside_one_session_s_scope(monkeypatch)
     T.signal(e, "kid", "ACCEPT", "alice")
     T.signal(e, "kid", "DELIVER", "alice", result="done; k met")
     llm = _ValidatorLLM(_fenced({"verdict": "PASS", "per_criterion": [
-        {"criterion": "k", "verdict": "pass", "evidence": "x", "behaviours": ["the criterion holds"], "probe": [{"command": "check k", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}], "failed_criteria": []}))
+        {"criterion": "k", "verdict": "pass", "evidence": "x", "observations": [{"behaviour": "the criterion holds", "command": "check k", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}], "failed_criteria": []}))
     out = VAL.validate_result(e, "kid", _llm=llm)
     assert out.get("internal") is True and out["verdict"] is None
     assert llm.seen is None                         # the validator was NEVER spawned
@@ -349,7 +298,7 @@ def test_validate_result_still_validates_a_delegation_seam():
     T.signal(e, "kid2", "ACCEPT", "bob")
     T.signal(e, "kid2", "DELIVER", "bob", result="done; k met")
     llm = _ValidatorLLM(_fenced({"verdict": "PASS", "per_criterion": [
-        {"criterion": "k", "verdict": "pass", "evidence": "x", "behaviours": ["the criterion holds"], "probe": [{"command": "check k", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}], "failed_criteria": []}))
+        {"criterion": "k", "verdict": "pass", "evidence": "x", "observations": [{"behaviour": "the criterion holds", "command": "check k", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}], "failed_criteria": []}))
     out = VAL.validate_result(e, "kid2", _llm=llm)
     assert out["verdict"] == "PASS" and llm.seen is not None   # seam → validator DID run
     e.stop()
@@ -394,8 +343,8 @@ def test_self_pass_gate_requires_fresh_independent_verdict():
     assert r["accepted"] is False and "verifier" in r["error"]
     # a FAIL verdict on record does NOT unlock PASS (that override is the falsification q_V fears)
     llm_fail = _ValidatorLLM(_fenced({"verdict": "FAIL", "per_criterion": [
-        {"criterion": "flush", "verdict": "fail", "evidence": "bent", "behaviours": ["the criterion holds"], "probe": [{"command": "pytest -q", "expect": "passed"}]},
-        {"criterion": "holds", "verdict": "pass", "evidence": "held", "behaviours": ["the criterion holds"], "probe": [{"command": "check holds", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}], "failed_criteria": ["flush"]}))
+        {"criterion": "flush", "verdict": "fail", "evidence": "bent", "observations": [{"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]},
+        {"criterion": "holds", "verdict": "pass", "evidence": "held", "observations": [{"behaviour": "the criterion holds", "command": "check holds", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}], "failed_criteria": ["flush"]}))
     VAL.validate_result(e, "n1", _llm=llm_fail)
     r = T.signal(e, "n1", "PASS", "alice")
     assert r["accepted"] is False and "FAIL" in r["error"]
@@ -405,8 +354,8 @@ def test_self_pass_gate_requires_fresh_independent_verdict():
     r = T.signal(e, "n1", "PASS", "alice")
     assert r["accepted"] is False and "STALE" in r["error"]
     llm_ok = _ValidatorLLM(_fenced({"verdict": "PASS", "per_criterion": [
-        {"criterion": "flush", "verdict": "pass", "evidence": "ok", "behaviours": ["the criterion holds"], "probe": [{"command": "check flush", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]},
-        {"criterion": "holds", "verdict": "pass", "evidence": "held", "behaviours": ["the criterion holds"], "probe": [{"command": "check holds", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}], "failed_criteria": []}))
+        {"criterion": "flush", "verdict": "pass", "evidence": "ok", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]},
+        {"criterion": "holds", "verdict": "pass", "evidence": "held", "observations": [{"behaviour": "the criterion holds", "command": "check holds", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}], "failed_criteria": []}))
     VAL.validate_result(e, "n1", _llm=llm_ok)
     assert T.signal(e, "n1", "PASS", "alice")["state"] == "DONE"
     e.stop()
@@ -488,8 +437,8 @@ def test_validator_tool_use_is_counted_and_recorded():
     _delivered_node(e)
     e.record_exec_verdict("n1", "FAIL", ["flush"], "validate_result",
                           per_criterion=[{"criterion": "flush", "verdict": "fail",
-                                          "evidence": "Executed: check() -> not flush", "behaviours": ["the criterion holds"], "probe": [{"command": "pytest -q", "expect": "passed"}]},
-                                         {"criterion": "holds", "verdict": "pass", "evidence": "hangs", "behaviours": ["the criterion holds"], "probe": [{"command": "check holds", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}],
+                                          "evidence": "Executed: check() -> not flush", "observations": [{"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]},
+                                         {"criterion": "holds", "verdict": "pass", "evidence": "hangs", "observations": [{"behaviour": "the criterion holds", "command": "check holds", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}],
                           tools_used={"Read": 2})
     rec = e.get_exec_verdict("n1")
     assert rec["tools_used"] == {"Read": 2}
@@ -509,7 +458,7 @@ def test_a_verdict_with_no_reproducible_probe_is_refused():
     Measured (`EVIDENCE_LOG` §13.5): replaying the checkable claims of one run against the exact
     snapshot they validated, four of seven described behaviour the artifact did not have. The
     validator's own contract already said "executed evidence outranks assessment"; nothing checked
-    that an execution happened. Now a per-criterion entry without `probe: {command, expect}` is not
+    that an execution happened. Now a per-criterion entry without `observations: [{command, printed}]` is not
     a verdict — it is ⊥ — and the tool reports the defect instead of recording a claim no one can
     re-run. The refusal rides the SAME path as the other verdict defects, so the validator is
     re-spawned rather than the node silently stalling.
@@ -521,7 +470,7 @@ def test_a_verdict_with_no_reproducible_probe_is_refused():
         {"criterion": "holds", "verdict": "pass", "evidence": "2kg for 24h"}], "failed_criteria": []}))
     out = VAL.validate_result(e, "n1", _llm=llm)
     assert out["verdict"] is None
-    assert "no reproducible probe" in out["verdict_defects"]
+    assert "no reproducible observation" in out["verdict_defects"]
     assert e.get_exec_verdict(T.TaskId("n1")) is None       # nothing recorded, so nothing unlocks a PASS
 
 
@@ -670,11 +619,9 @@ def test_the_record_names_the_model_that_validated():
     llm = _ValidatorLLM(_fenced({"verdict": "PASS",
                                  "per_criterion": [
                                      {"criterion": "flush", "verdict": "pass", "evidence": "ok",
-                                      "behaviours": ["nail head is flush"],
-                                      "probe": [{"command": "check flush", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]},
+                                      "observations": [{"behaviour": "nail head is flush", "command": "check flush", "printed": "it holds"}, {"behaviour": "nail head is flush", "command": "pytest -q", "printed": "passed"}]},
                                      {"criterion": "holds", "verdict": "pass", "evidence": "ok",
-                                      "behaviours": ["picture hangs on it"],
-                                      "probe": [{"command": "check holds", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}],
+                                      "observations": [{"behaviour": "picture hangs on it", "command": "check holds", "printed": "it holds"}, {"behaviour": "picture hangs on it", "command": "pytest -q", "printed": "passed"}]}],
                                  "failed_criteria": []}))
     VAL.validate_result(e, "n1", model="haiku", _llm=llm)
     rec = e.get_exec_verdict(T.TaskId("n1"))
@@ -734,8 +681,7 @@ def test_a_refused_report_reaches_the_issuer_who_has_to_decide(tmp_path):
     _delivered_node(e, recorded=committed(work))
     llm = _ValidatorLLM(_fenced({"verdict": "PASS", "per_criterion": [
         {"criterion": "flush", "verdict": "pass", "evidence": "read it",
-         "behaviours": ["the head sits flush", "and stays flush under load"],
-         "probe": [{"command": "check flush", "expect": "it holds"}, {"command": "python -c \"print('flush')\"", "expect": "flush"}]},
+         "observations": [{"behaviour": "the head sits flush", "command": "check flush", "printed": "it holds"}, {"behaviour": "and stays flush under load", "command": "python -c \"print('flush')\"", "printed": "flush"}]},
         {"criterion": "holds", "verdict": "pass", "evidence": "looked at it"}],
         "failed_criteria": []}))
     out = VAL.validate_result(e, "n1", workdir=str(work), _llm=llm)
@@ -759,9 +705,7 @@ def test_a_retry_that_speaks_a_kept_criterion_again_is_read_by_what_it_saw(monke
     monkeypatch.setenv("GFSO_VALIDATION_BATCH", "0")
     e = _eng()
     _delivered_node(e)
-    ent = lambda c, v="pass": {"criterion": c, "verdict": v, "evidence": "ran it", "behaviours": ["the criterion holds"],
-                               "probe": [{"command": f"check {c}", "expect": "it holds"},
-                                         {"command": "pytest -q", "expect": "passed"}]}
+    ent = lambda c, v="pass": {"criterion": c, "verdict": v, "evidence": "ran it", "observations": [{"behaviour": "the criterion holds", "command": f"check {c}", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}
 
     class _Twice(_ValidatorLLM):
         def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
@@ -779,98 +723,6 @@ def test_a_retry_that_speaks_a_kept_criterion_again_is_read_by_what_it_saw(monke
     e.stop()
 
 
-def test_a_long_contract_is_validated_in_batches_whose_conjunction_is_the_verdict(monkeypatch, tmp_path):
-    """The coverage discipline is what a report fails on a rich contract.
-
-    Measured 2026-08-21: the engine refuses a report that leaves any criterion unspoken or any named
-    behaviour unobserved (§2.3), and on long contracts that is what reports do — 44 refused reports
-    against 57 recorded verdicts, one node refused five times, and two E3 runs stalled at 25 and 42
-    root criteria. V(t) = ⋀ cᵢ (§2), so validating the contract in disjoint batches and taking the
-    conjunction is the SAME verdict: every criterion is validated exactly once, by a run that had room
-    to probe it, and the merged report is refused on the same terms as any other."""
-    monkeypatch.setenv("GFSO_VALIDATION_BATCH", "2")
-    e = _eng()
-    crits = [criterion(f"c{i}", f"criterion {i}") for i in range(5)]
-    T.create_task(e, "big", {"description": "a rich contract", "criteria": crits}, "alice")
-    T.signal(e, "big", "ACCEPT", "alice")
-    (work := tmp_path / "work").mkdir()
-    (work / "notes.md").write_text("built\n")
-    T.signal(e, "big", "DELIVER", "alice", result="built it; see notes", _recorded=committed(work))
-
-    seen = []
-
-    class _Batched:
-        calls = []
-
-        def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
-            validated = [c["name"] for c in crits if f"**{c['name']}**" in user]
-            seen.append(validated)
-            self.calls.append({"duration_ms": 1, "input_tokens": 1, "output_tokens": 1})
-            return _fenced({"verdict": "PASS", "failed_criteria": [],
-                            "per_criterion": [{"criterion": n, "verdict": "pass", "evidence": "ran it",
-                                               "behaviours": ["the criterion holds"],
-                                               "probe": [{"command": f"check {n}", "expect": "it holds"},
-                                                         {"command": "pytest -q", "expect": "passed"}]}
-                                              for n in validated]})
-
-        def tag_last(self, stage):
-            self.calls[-1]["stage"] = stage
-
-    out = VAL.validate_result(e, "big", _llm=_Batched(), workdir=str(work))
-    assert [len(b) for b in seen] == [2, 2, 1]                  # …three runs, disjoint
-    assert sorted(sum(seen, [])) == sorted(c["name"] for c in crits)   # …every criterion once
-    assert out["verdict"] == "PASS" and len(out["per_criterion"]) == 5
-    e.stop()
-
-
-def test_the_batches_of_one_verdict_run_at_the_same_time(monkeypatch, tmp_path):
-    """Batching unblocked acceptance on a rich contract and left its LATENCY additive.
-
-    Measured over 170 recorded validations (2026-08-22): a validation takes a median 46 s at ≤5
-    criteria, 90 s at 6–12, 132 s at 13–24 and 312 s beyond — and a 25-minute wait for one is what
-    ended the last `spreadsheet_engine` segment. The batches validate DISJOINT criteria over the same
-    unchanging delivery, so the conjunction is the same whichever order they finish in; only the
-    client and the scratch may not be shared."""
-    monkeypatch.setenv("GFSO_VALIDATION_BATCH", "2")
-    e = _eng()
-    crits = [criterion(f"c{i}", f"criterion {i}") for i in range(5)]
-    T.create_task(e, "big", {"description": "a rich contract", "criteria": crits}, "alice")
-    T.signal(e, "big", "ACCEPT", "alice")
-    project = tmp_path / "project"
-    project.mkdir()
-    (project / "sum.py").write_text("x = 1" + chr(10), encoding="utf-8")
-    T.signal(e, "big", "DELIVER", "alice", result="built it", _recorded=committed(project))
-
-    at_once = threading.Barrier(3, timeout=20)   # serial runs cannot clear it, and that IS the test
-    places = []
-
-    class _Slow:
-        def __init__(self):
-            self.calls, self.last_tool_calls, self.on_tick, self.stage_hint = [], {}, None, ""
-
-        def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
-            validated = [c["name"] for c in crits if f"**{c['name']}**" in user]
-            places.append([ln for ln in user.splitlines() if "batch" in ln])
-            at_once.wait()                          # …all three batches are inside at the same moment
-            self.calls.append({"duration_ms": 1, "input_tokens": 1, "output_tokens": 1})
-            self.last_tool_calls["Bash"] = 1
-            return _fenced({"verdict": "PASS", "failed_criteria": [],
-                            "per_criterion": [{"criterion": n, "verdict": "pass", "evidence": "ran it",
-                                               "behaviours": ["the criterion holds"],
-                                               "probe": [{"command": f"check {n}", "expect": "it holds"},
-                                                         {"command": "pytest -q", "expect": "passed"}]}
-                                              for n in validated]})
-
-        def tag_last(self, stage):
-            self.calls[-1]["stage"] = stage
-
-    primary = _Slow()
-    out = VAL.validate_result(e, "big", _llm=primary, workdir=str(project), _spawn=_Slow)
-    assert out["verdict"] == "PASS" and len(out["per_criterion"]) == 5
-    assert len(primary.calls) == 3, "every batch's spend is on the validation's own record"
-    assert primary.last_tool_calls["Bash"] == 3
-    assert all(p for p in places), "each batch gets its own scratch"
-    e.stop()
 
 
 def test_a_refuted_criterion_survives_the_under_probing_rule():
@@ -890,11 +742,9 @@ def test_a_refuted_criterion_survives_the_under_probing_rule():
         "per_criterion": [
             {"criterion": "flush", "verdict": "fail",
              "evidence": "there is no test for it: `grep -r flush tests/` prints nothing",
-             "behaviours": ["nail head is flush", "measured after driving"],
-             "probe": [{"command": "grep -r flush tests/", "expect": ""}]},
+             "observations": [{"behaviour": "nail head is flush", "command": "grep -r flush tests/", "printed": ""}, {"behaviour": "measured after driving", "command": "grep -r flush tests/", "printed": ""}]},
             {"criterion": "holds", "verdict": "pass", "evidence": "held 2kg",
-             "behaviours": ["picture hangs"],
-             "probe": [{"command": "check holds", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed", "behaviour": "picture hangs"}]}]}))
+             "observations": [{"behaviour": "picture hangs", "command": "check holds", "printed": "it holds"}, {"behaviour": "picture hangs", "command": "pytest -q", "printed": "passed"}]}]}))
     out = VAL.validate_result(e, "n1", _llm=llm)
     assert out["verdict"] == "FAIL" and out["failed_criteria"] == ["flush"]
     assert T.get_verdict(e, "n1")["verdict"] == "FAIL"      # …and it is on the record, not discarded
@@ -933,10 +783,8 @@ def test_the_workdir_defaults_to_where_the_nodes_Del_is_registered(tmp_path, mon
     _delivered_node(e, recorded=committed(project))        # Del = alice
     _roster_of(monkeypatch, {"alice": {"kind": "llm-executor", "workdir": str(project)}})
     llm = _ValidatorLLM(_fenced({"verdict": "PASS", "failed_criteria": [], "per_criterion": [
-        {"criterion": "flush", "verdict": "pass", "evidence": "ran it", "behaviours": ["nail head is flush"],
-         "probe": [{"command": "check flush", "expect": "it holds"}, {"command": "python sum.py", "expect": "42", "behaviour": "nail head is flush"}]},
-        {"criterion": "holds", "verdict": "pass", "evidence": "ran it", "behaviours": ["picture hangs on it"],
-         "probe": [{"command": "check holds", "expect": "it holds"}, {"command": "python sum.py", "expect": "42", "behaviour": "picture hangs on it"}]}]}))
+        {"criterion": "flush", "verdict": "pass", "evidence": "ran it", "observations": [{"behaviour": "nail head is flush", "command": "check flush", "printed": "it holds"}, {"behaviour": "nail head is flush", "command": "python sum.py", "printed": "42"}]},
+        {"criterion": "holds", "verdict": "pass", "evidence": "ran it", "observations": [{"behaviour": "picture hangs on it", "command": "check holds", "printed": "it holds"}, {"behaviour": "picture hangs on it", "command": "python sum.py", "printed": "42"}]}]}))
     monkeypatch.setattr(VAL, "llm_factory", lambda model, **_: llm)
 
     out = VAL.validate_result(e, "n1")                       # no workdir: the roster has it
@@ -998,104 +846,6 @@ def test_an_unreadable_report_still_says_it_did_not_parse():
     assert "did not parse" in out["verdict_defects"], out["verdict_defects"]
 
 
-def test_a_retry_after_a_refused_report_validates_only_what_it_left_undecided(tmp_path):
-    """A report is refused WHOLE for one gap, and a retry that re-validated everything could fail on a
-    gap the first run did not have (7 of 10 refused reports on a delegated `coreutils` run,
-    2026-09-22). What the refused report decided on its own — a PASS with the pinned probe run and
-    every named behaviour observed — is kept for the SAME delivery, and only the rest is validated
-    again; the merged report is still checked whole."""
-    e = _eng()
-    crits = [criterion("c0", "criterion 0"), criterion("c1", "criterion 1")]
-    T.create_task(e, "n", {"description": "two criteria", "criteria": crits}, "alice")
-    T.signal(e, "n", "ACCEPT", "alice")
-    (work := tmp_path / "work").mkdir()
-    (work / "built.txt").write_text("built\n")
-    T.signal(e, "n", "DELIVER", "alice", result="built it", _recorded=committed(work))
-    seen = []
-
-    def _entry(n, probed=True):
-        return {"criterion": n, "verdict": "pass", "evidence": "ran it",
-                "behaviours": ["the criterion holds"],
-                **({"probe": [{"command": pinned(n)[0].command, "expect": "it holds",
-                               "behaviour": "the criterion holds"}]} if probed else {})}
-
-    class _Validator:
-        calls = []
-
-        def __init__(self, probe_c1):
-            self.probe_c1 = probe_c1
-
-        def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
-            validated = [c["name"] for c in crits if f"**{c['name']}**" in user] or ["c0", "c1"]
-            seen.append(validated)
-            self.calls.append({"duration_ms": 1, "input_tokens": 1, "output_tokens": 1})
-            return _fenced({"verdict": "PASS", "failed_criteria": [],
-                            "per_criterion": [_entry(n, n != "c1" or self.probe_c1) for n in validated]})
-
-        def tag_last(self, stage):
-            self.calls[-1]["stage"] = stage
-
-    first = VAL.validate_result(e, "n", _llm=_Validator(probe_c1=False), workdir=str(work))
-    assert first["verdict"] is None, "c1 carried no probe: the first report must be ⊥"
-    again = VAL.validate_result(e, "n", _llm=_Validator(probe_c1=True), workdir=str(work))
-
-    assert seen[-1] == ["c1"], f"the retry re-validated {seen[-1]}, not only what was left undecided"
-    assert again["verdict"] == "PASS" and {p["criterion"] for p in again["per_criterion"]} == {"c0", "c1"}
-    reused = [p for p in again["per_criterion"] if p.get("reused_from_refused")]
-    assert [p["criterion"] for p in reused] == ["c0"], "the verdict must say which part it reused"
-    e.stop()
-
-
-def _refused_then_reusable(ledger, entries):
-    """A delivered two-criterion node whose last report was refused with `entries` under `ledger`."""
-    e = _eng()
-    T.create_task(e, "n", {"description": "two criteria",
-                           "criteria": [criterion("c0", "criterion 0"), criterion("c1", "criterion 1")]},
-                  "alice")
-    T.signal(e, "n", "ACCEPT", "alice")
-    T.signal(e, "n", "DELIVER", "alice", result="built it")
-    e.record_rejected_report("n", "refused", entries, tools_used=ledger)
-    return e
-
-
-def _probed(n, verdict="pass"):
-    return {"criterion": n, "verdict": verdict, "evidence": "ran it", "behaviours": ["the criterion holds"],
-            "probe": [{"command": pinned(n)[0].command, "expect": "it holds",
-                       "behaviour": "the criterion holds"}]}
-
-
-def test_a_kept_entry_is_held_to_its_own_runs_ledger():
-    """A shell in the NEXT run must not vouch for a probe the refused run never executed: the ledger is
-    per run, and a union of two ledgers passed a PASS nobody ran (found by an outside reviewer)."""
-    e = _refused_then_reusable({"Read": 3}, [_probed("c0"), {"criterion": "c1", "verdict": "pass"}])
-    assert e.reusable_from_refused("n") == [], "an entry whose run had no shell was kept"
-    e.stop()
-    e = _refused_then_reusable({"Bash": 2}, [_probed("c0"), {"criterion": "c1", "verdict": "pass"}])
-    assert [x["criterion"] for x in e.reusable_from_refused("n")] == ["c0"]
-    e.stop()
-
-
-def test_a_report_that_refuted_something_is_not_mined():
-    """Its refutation never reached the regression set, and half of a self-contradicting report is not
-    evidence the other half is sound."""
-    e = _refused_then_reusable({"Bash": 1}, [_probed("c0"), _probed("c1", verdict="fail")])
-    assert e.reusable_from_refused("n") == []
-    e.stop()
-
-
-def test_a_reused_entry_keeps_the_stamp_of_the_run_that_validated_it_through_a_chain_of_refusals():
-    """Refused, refused again, then passed: the entry kept from the FIRST run must still name that run
-    and be held to that run's ledger, not to whichever run was refused last."""
-    e = _refused_then_reusable({"Bash": 1}, [_probed("c0"), {"criterion": "c1", "verdict": "pass"}])
-    first = e.reusable_from_refused("n")
-    e.record_rejected_report("n", "refused again", first + [{"criterion": "c1", "verdict": "pass"}],
-                             tools_used={"Read": 1}, validated_by={"model": "second"})
-    again = e.reusable_from_refused("n")
-    assert [x["criterion"] for x in again] == ["c0"], "a later shell-less run dropped a sound entry"
-    assert again[0]["reused_from_refused"] == first[0]["reused_from_refused"]
-    e.stop()
-
-
 def test_the_validators_process_cap_is_t_validate(monkeypatch):
     """One clock: the validator's run is capped by VALIDATING's own bound, as the executor's is by its deadline.
 
@@ -1130,7 +880,7 @@ def test_a_fail_its_build_made_names_no_model_and_no_tools(monkeypatch):
 
     def built_nothing(*a, **k):
         raise BuildFailed("the judge built with `make`, and it exited 2", "make")
-    monkeypatch.setattr(VAL, "_validator_texts", built_nothing)
+    monkeypatch.setattr(VAL, "_validator_text", built_nothing)
     llm = _ValidatorLLM("never read")
     llm._model, llm.last_tool_calls = "claude-haiku-5-5", {"Read": 3}
     llm.tag_last = lambda stage: None             # …no call to label: the port's own `tag_last` skips an empty ledger

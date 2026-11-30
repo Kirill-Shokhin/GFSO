@@ -1,4 +1,4 @@
-"""A report the engine refuses as a verdict is KEPT, and its place is named in the log.
+"""A report the engine refuses as a verdict is KEPT — on the node, the one store its readers read.
 
 ⊥ is not pass (§2): a refused report stops the node's automatic progress and hands the decision to
 the issuer — so that report is precisely the evidence the issuer needs, and it was the one thing
@@ -28,28 +28,25 @@ def _refusable_report() -> str:
                     "failed_criteria": []})
 
 
-def test_a_refused_report_is_written_beside_the_state(tmp_path, monkeypatch):
+def test_a_refused_report_is_kept_on_the_node(tmp_path, monkeypatch):
+    """One store, the node's ledger — the one `get_verdict` reads and the one ⊥ rule counts (`validate.after_no_verdict`):
+    WHY it was refused and WHAT was observed, both."""
     monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path))
     e = _eng()
     _delivered_node(e)
     out = VAL.validate_result(e, "n1", _llm=_ValidatorLLM(_refusable_report()))
     assert out["verdict"] is None                       # the precondition: it was refused
-    kept = out.get("report_kept_at")
-    assert kept, "the refused report was not kept anywhere"
-    body = open(kept, encoding="utf-8").read()
-    # Both halves must survive: WHY it was refused, and WHAT was said — the defect line alone is a
-    # summary of the evidence, not the evidence.
-    assert "refused as a verdict" in body and out["verdict_defects"][:40] in body
-    assert "flush ok" in body
+    kept = T.get_verdict(e, "n1")["refused_report"]
+    assert out["verdict_defects"][:40] in kept["why_it_is_not_a_verdict"] and "flush ok" in json.dumps(kept), kept
+    assert not (tmp_path / "rejected_verdicts").exists(), "a second, disk copy of the same report"
     e.stop()
 
 
-def test_the_log_names_where_the_refused_report_went(tmp_path, monkeypatch):
+def test_the_log_says_the_report_was_not_a_verdict(tmp_path, monkeypatch):
     monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path))
     e = _eng()
     _delivered_node(e)
-    out = VAL.validate_result(e, "n1", _llm=_ValidatorLLM(_refusable_report()))
+    VAL.validate_result(e, "n1", _llm=_ValidatorLLM(_refusable_report()))
     lines = [r.get("message", "") for r in e.pipeline_log(limit=50)]
-    assert any("NOT a verdict" in m and out["report_kept_at"] in m for m in lines), \
-        "the pipeline log does not say where the refused report was kept"
+    assert any("NOT a verdict" in m for m in lines), lines
     e.stop()

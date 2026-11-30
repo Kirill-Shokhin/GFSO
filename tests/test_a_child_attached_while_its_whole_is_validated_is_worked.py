@@ -1,5 +1,6 @@
-"""A machine signed an AUTO root's PASS while the issuer's answer to a child's `outside` row attached a new part: the gate
-admits that PASS at a seam (§12.8), so the root stood DONE over `root.late`, its places cleared under the part's session,
+"""A machine signed an AUTO root's PASS while the issuer's answer to a question about its split attached a new part (the
+row's question was a child's `outside` row; here contact's refutation of the split, `repair`): the gate admits that PASS
+at a seam (§12.8), so the root stood DONE over `root.late`, its places cleared under the part's session,
 its only settling exit a cancel — then `complete`, the base without the part. A parent is the AND of its active children:
 a machine's PASS reads them in its own step of the log, and the delivery is re-presented; a part's ASSIGN after that step
 meets the issuing condition (§12.7) and attaches nothing. Both orders are forced below, around the step itself."""
@@ -34,18 +35,27 @@ from tests.test_a_node_works_in_its_own_place import _Executor, _git, _repo
 import gfso.validate as VAL
 from gfso.engine.closures import open_nodes, passes_over_open_parts, refuted_passes
 
-SEEN = "a subquery in NOT IN (SELECT …) gives NULL"
+#: what contact refuted at the whole while it is validated, until the part that answers it is attached
+REFUTED = "root FAILED over passing children: a subquery in NOT IN (SELECT …) gives NULL"
 LATE = {"move": "add_child", "justification": "the goal's SQL has subqueries", "child": {
     "name": "late", "description": "NOT IN over a subquery", "covers": ["g"], "criteria": [
         {"name": "late_ok", "description": "NOT IN gives the SQL answer", "check": [
             {"behaviour": "not in", "command": "check late_ok", "expect": "ok"}]}]}}
 
 
+def _refutes(e) -> None:
+    """The whole's split refuted while it is VALIDATING and `root.late` is not attached: its issuer is asked `repair`
+    (`issuer.open_questions`), whose `add_child` attaches the part while the whole is validated."""
+    real = e.decomposition_refuted
+    e.decomposition_refuted = lambda t: (REFUTED if str(t) == "root" and e.graph.get_state(TaskId("root")) == State.VALIDATING
+                                         and e.graph.get_task(TaskId("root.late")) is None else real(t))
+
+
 class _Validator:
     """One validation that passes the node's every criterion on its pinned probes; `first` runs inside it."""
 
-    def __init__(self, e, tid, verdict="PASS", outside=(), first=None):
-        self.e, self.tid, self.verdict, self.outside, self.first, self.calls = e, str(tid), verdict, list(outside), first, []
+    def __init__(self, e, tid, verdict="PASS", first=None):
+        self.e, self.tid, self.verdict, self.first, self.calls = e, str(tid), verdict, first, []
 
     def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
         self.calls.append({"duration_ms": 1, "output_tokens": 1})
@@ -54,14 +64,13 @@ class _Validator:
         if self.first:
             self.first()
         failed = [c.name for c in crits] if self.verdict == "FAIL" else []
-        return "```json\n" + json.dumps({"verdict": self.verdict, "failed_criteria": failed, "outside": self.outside, "per_criterion": [
+        return "```json\n" + json.dumps({"verdict": self.verdict, "failed_criteria": failed, "per_criterion": [
             # …naming the behaviours its probes are labelled with: a behaviour named and observed by no labelled probe
             # leaves its criterion ⊥, and this stub's report must be one a validator could give
             {"criterion": c.name, "verdict": self.verdict.lower(), "evidence": "ran it",
-             "behaviours": list(dict.fromkeys(p.behaviour for p in (c.check or ()) if p.behaviour)) or [f"{c.name} holds"],
-             "probe": [{"command": p.command, "expect": p.expect, "behaviour": p.behaviour} for p in c.check or ()]
-             + [{"id": probe_id(pc.name, p), "command": p.command, "expect": p.expect, "behaviour": p.behaviour}
-                for pc in parts.get(c.name, ()) for p in (pc.check or ())]} for c in crits]}) + "\n```"
+             "observations": [{"behaviour": p.behaviour or f"{c.name} holds", "command": p.command, "printed": p.expect}
+                              for p in [*(c.check or ()), *(p for pc in parts.get(c.name, ()) for p in (pc.check or ()))]]}
+            for c in crits]}) + "\n```"
 
     def tag_last(self, stage):
         self.calls[-1]["stage"] = stage
@@ -107,12 +116,13 @@ def _goal(e, tmp_path, split=True):
 
 
 def _delivered_whole(tmp_path):
-    """An AUTO root VALIDATING, its one part DONE, the part's verdict carrying an `outside` row: asked of the root's issuer."""
+    """An AUTO root VALIDATING, its one part DONE, its split refuted: asked of the root's issuer."""
     e = make_engine(validate_signals=True, state_timeout=0)
     agents = _goal(e, tmp_path)
-    _through_a_seam(e, agents, "root.kid", outside=[{"what": SEEN, "evidence": "printed NULL"}])
+    _refutes(e)
+    _through_a_seam(e, agents, "root.kid")
     _deliver(e, "root")
-    assert I.open_questions(e) == [(TaskId("root"), "outside")], I.open_questions(e)
+    assert I.open_questions(e) == [(TaskId("root"), "repair")], I.open_questions(e)
     return e, agents
 
 
@@ -136,7 +146,7 @@ def _the_race(e, agents, verdict="PASS"):
     out = {}
 
     def turn():
-        out["turn"] = I.issuer_turn(e, TaskId("root"), "outside", "user", _llm=_Issuer(LATE))
+        out["turn"] = I.issuer_turn(e, TaskId("root"), "repair", "user", _llm=_Issuer(LATE))
         e.wait_idle()
 
     out["validated"] = auto_validate(e, TaskId("root"), agents, _llm=_Validator(e, "root", verdict=verdict, first=turn))
@@ -154,6 +164,7 @@ class _Run:
     def __init__(self, tmp_path, monkeypatch, split=True):
         self.base = _repo(tmp_path / "ws")
         self.e = e = make_engine(llm=StubLLM(), validate_signals=True)
+        _refutes(e)
         self.agents = _goal(e, self.base, split)
         e.set_settings({"l2_gate": "1"}, AgentId("user"), "the gate as it stands by default; the suite's conftest has it off")
         self.lied, self.turned, self.tmp = [], False, tmp_path
@@ -188,7 +199,7 @@ class _Run:
     def _settle(self, e, agents, tid, question, actor, verbs):
         if question == "plan" and I.review_due(e, tid):
             return I._review(e, tid, verbs)
-        if question != "outside":
+        if question != "repair":
             return {"status": "gone"}
         if self.answer is None:         # …unread: the validation starts, and the row is the test's to answer when it is about it (`attach`)
             return {"status": "unparsed"}
@@ -199,7 +210,7 @@ class _Run:
         return I.issuer_turn(e, tid, question, actor, _llm=_Issuer(self.answer))
 
     def attach(self):
-        assert I.issuer_turn(self.e, TaskId("root"), "outside", "user", _llm=_Issuer(LATE))["status"] == "applied"
+        assert I.issuer_turn(self.e, TaskId("root"), "repair", "user", _llm=_Issuer(LATE))["status"] == "applied"
         self.e.wait_idle()
         self.turned = True
 
@@ -215,9 +226,8 @@ class _Run:
 
     def _validate(self, e, tid, agents, **k):
         self.validated.append((str(tid), len([x for x in e.audit_log(tid) if x.signal == Signal.DELIVER and not x.rejected])))
-        row = [{"what": SEEN, "evidence": "printed NULL"}] if str(tid) == "root.kid" else []
         said = self.verdicts.get(str(tid)) or ["PASS"]
-        return auto_validate(e, tid, agents, _llm=_Validator(e, tid, verdict=said.pop(0) if len(said) > 1 else said[0], outside=row,
+        return auto_validate(e, tid, agents, _llm=_Validator(e, tid, verdict=said.pop(0) if len(said) > 1 else said[0],
                                                               first=self.first.pop(str(tid), None)), **k)
 
     def in_base(self, name):
@@ -266,7 +276,7 @@ def _force_around_the_pass(run, monkeypatch, assign_first):
     real, armed, turn, ended = loop.process_signal, [1], {}, threading.Event()
 
     def attach():
-        turn.update(I.issuer_turn(run.e, TaskId("root"), "outside", "user", _llm=_Issuer(LATE)))
+        turn.update(I.issuer_turn(run.e, TaskId("root"), "repair", "user", _llm=_Issuer(LATE)))
         ended.set()
 
     def step(sd, graph, agents, llm, q, *rest):
@@ -306,7 +316,7 @@ def test_an_add_child_stepped_before_the_pass_holds_it_and_the_part_reaches_the_
 
 def test_an_add_child_stepped_after_the_pass_attaches_nothing_and_leaves_no_record(tmp_path, monkeypatch):
     """The issuing condition, in the ASSIGN's own step (§12.7): the turn is refused, nothing of its act stands, and the goal
-    is complete without the part — the row it answered unanswered, on the record."""
+    is complete without the part."""
     run = _Run(tmp_path, monkeypatch)
     armed, turn, ended = _force_around_the_pass(run, monkeypatch, assign_first=False)
     e, root = run.e, TaskId("root")
@@ -320,14 +330,12 @@ def test_an_add_child_stepped_after_the_pass_attaches_nothing_and_leaves_no_reco
         assert e._storage.get_critique(admission_key(root)) == was[-1][0] and e._storage.get_dep_edges() == was[-1][1]
         assert e.next_steps()["complete"] is True and e.graph.get_task(root).reopens == 0
         assert run.in_base("kid.txt") and run.in_base("root.txt") and not run.in_base("late.txt")
-        assert [o["what"] for o in e.outside_the_criteria(root, own=False)] == [SEEN], "the row stands, unanswered"
-        assert SEEN in str(e.next_steps(root)["questions_left_standing"]) and SEEN in str(e.next_steps()["questions_left_standing"])
     finally:
         e.stop()
 
 
 def _issuer_first(tmp_path, monkeypatch, answer):
-    """The root delivered with the part's row standing and the issuer's turn held open: no pass starts its validation."""
+    """The root delivered with its split refuted and the issuer's turn held open: no pass starts its validation."""
     run = _Run(tmp_path, monkeypatch)
     run.answer = answer
     run.go.clear()
@@ -343,38 +351,22 @@ def test_the_issuers_part_comes_before_any_validation_of_the_whole(tmp_path, mon
     try:
         run.drive()
         assert [v for v in run.validated if v[0] == "root"] == [("root", 2)], run.validated
-        assert run.over_open == [] and "questions_left_standing" not in run.e.next_steps()
+        assert run.over_open == []
         _the_part_stands_in_the_base(run)
     finally:
         run.e.stop()
 
 
-def test_nothing_attached_the_delivery_is_validated_as_it_stands(tmp_path, monkeypatch):
-    run = _issuer_first(tmp_path, monkeypatch, {"move": "decline", "justification": "NULL there is the SQL's own answer"})
-    e, root = run.e, TaskId("root")
-    try:
-        run.drive(lambda: e.next_steps(root).get("complete") is True and not e.joins.joining_nodes())
-        assert [v for v in run.validated if v[0] == "root"] == [("root", 1)], run.validated
-        assert "questions_left_standing" not in e.next_steps(root) and e.graph.get_task(TaskId("root.late")) is None
-    finally:
-        e.stop()
-
-
-def test_a_question_never_answered_holds_no_validation_and_the_person_hears_it(tmp_path, monkeypatch):
-    """A turn that ended leaving it open is the issuer's say: the question goes on at its rate, the validation starts, and a
-    goal ending over it says what stood."""
+def test_a_question_never_answered_holds_no_validation(tmp_path, monkeypatch):
+    """A turn that ended leaving it open is the issuer's say: the question goes on at its rate, and the validation starts."""
     run = _Run(tmp_path, monkeypatch)
     e, root = run.e, TaskId("root")
-    said, emit = [], e.emit_info
-    monkeypatch.setattr(e, "emit_info", lambda src, msg: (said.append(msg), emit(src, msg))[1])
     try:
         run.drive(lambda: run.d._over())
         assert ("root", 1) in run.validated and e.graph.get_state(root) == State.DONE
         for out in (e.next_steps(), e.next_steps(root)):
-            assert out["complete"] is True and SEEN in str(out["questions_left_standing"]), out
-        assert SEEN in _frontier_line(e.next_steps())
-        run.d.dispatch_once()
-        assert [m for m in said if "the goal is over" in m and SEEN in m], said
+            assert out["complete"] is True, out
+        assert "COMPLETE" in _frontier_line(e.next_steps())
     finally:
         e.stop()
 
@@ -568,7 +560,7 @@ def test_under_auto_no_signature_closes_a_whole_over_a_part_whoever_signs(tmp_pa
     e, agents = _delivered_whole(tmp_path)
     try:
         instrument_passes(e, TaskId("root"))
-        assert I.issuer_turn(e, TaskId("root"), "outside", "user", _llm=_Issuer(LATE))["status"] == "applied"
+        assert I.issuer_turn(e, TaskId("root"), "repair", "user", _llm=_Issuer(LATE))["status"] == "applied"
         e.wait_idle()
         assert "root.late" in str(T.signal(e, "root", "PASS", "user"))
         assert e.graph.get_state(TaskId("root")) == State.VALIDATING
@@ -670,7 +662,7 @@ def test_a_holder_keeps_his_moves_and_is_named_them(tmp_path):
 def test_a_stale_pass_moves_nothing_of_a_node_no_longer_validating(tmp_path):
     """A PASS arriving after a re-ASSIGN and its ACCEPT, or after a lapse: re-presenting it was a decision no issuer made."""
     def again(e):
-        I.issuer_turn(e, TaskId("root"), "outside", "user", _llm=_Issuer(LATE))
+        I.issuer_turn(e, TaskId("root"), "repair", "user", _llm=_Issuer(LATE))
         e.wait_idle()
         VAL._represent(e, e.graph.get_task(TaskId("root")), str(e.graph.issuer_of(TaskId("root"))), {"root.late"})
         e.wait_idle()
@@ -678,7 +670,7 @@ def test_a_stale_pass_moves_nothing_of_a_node_no_longer_validating(tmp_path):
         e.wait_idle()
 
     def lapse(e):
-        I.issuer_turn(e, TaskId("root"), "outside", "user", _llm=_Issuer(LATE))
+        I.issuer_turn(e, TaskId("root"), "repair", "user", _llm=_Issuer(LATE))
         e.wait_idle()
         e.send_signal(SignalData(signal=Signal.TIMEOUT, task_id=TaskId("root")))
         e.wait_idle()
@@ -701,7 +693,7 @@ def test_a_standing_pass_is_not_replayed_over_a_part_attached_since(tmp_path):
     e, agents = _delivered_whole(tmp_path)
     try:
         instrument_passes(e, TaskId("root"))
-        assert I.issuer_turn(e, TaskId("root"), "outside", "user", _llm=_Issuer(LATE))["status"] == "applied"
+        assert I.issuer_turn(e, TaskId("root"), "repair", "user", _llm=_Issuer(LATE))["status"] == "applied"
         e.wait_idle()
         assert auto_validate(e, TaskId("root"), agents, _llm=_Validator(e, "root")) == "rejected"
         assert e.graph.get_state(TaskId("root")) == State.OFFERED, "re-presented, not signed"

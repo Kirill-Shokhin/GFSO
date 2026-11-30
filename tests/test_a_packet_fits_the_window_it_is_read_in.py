@@ -9,23 +9,21 @@ from gfso import issuer as I, packets as P, tools_llm as TL
 from gfso.adapters.llm import headless as H
 from gfso.adapters.llm.stats import stat_line
 from gfso.core.protocol.procedure import admission_defects
-from gfso.core.protocol.accounting import merge_regression, refuting_probes
 from gfso.core.types import Criteria, Mode, Probe, TaskId
 from tests.support import hold_a_credential
 from tests.test_the_mode_decides_who_holds_what import _engine, _goal
-import gfso.validate as VAL
 
 
 def test_a_list_past_the_shown_count_is_in_a_file_the_text_names_none_withheld(tmp_path):
-    lines = [f"standing finding [f{i}]: `query {i} printed 1, not 1.000`" for i in range(P.SHOWN_FINDINGS + 30)]
+    lines = [f"probe [f{i}]: `query {i} printed 1, not 1.000`" for i in range(P.SHOWN_FINDINGS + 30)]
     key = str(tmp_path / "gfso-lists" / "root-Query_execution-findings.md")     # the path `list_key` names
-    text = P.capped(lines, "standing findings", key)
-    assert text.count("standing finding [") == P.SHOWN_FINDINGS
+    text = P.capped(lines, "refuting probes", key)
+    assert text.count("probe [") == P.SHOWN_FINDINGS
     path = text.rsplit(" in ", 1)[1].split(": grep it", 1)[0]
     listed = Path(path).read_text(encoding="utf-8")
     assert all(f"[f{i}]" in listed for i in range(len(lines))), "a line past the shown count was withheld"
-    assert "[f49]" not in text and "30 more standing findings" in text
-    assert P.capped(lines, "standing findings", key) == text, "one file per key"
+    assert "[f49]" not in text and "30 more refuting probes" in text
+    assert P.capped(lines, "refuting probes", key) == text, "one file per key"
 
 
 def test_a_short_list_stays_inline():
@@ -42,15 +40,6 @@ def test_a_call_that_ended_in_error_says_why():
     assert "error" not in stat_line(_Llm())
 
 
-def test_only_what_the_report_says_refuted_enters_the_store():
-    """One root FAIL listed 1,036 probes on one criterion — the union of its split runs, the passing ones' too — and every
-    one was filed as a refutation; the store grew to 1,414 findings."""
-    probe = lambda i, **k: dict({"id": f"p{i}", "behaviour": "b", "command": f"run {i}", "expect": "e"}, **k)
-    passed = {"criterion": "q", "verdict": "pass", "evidence": "ok", "probe": [probe(1), probe(2)]}
-    failed = {"criterion": "q", "verdict": "fail", "evidence": "run 3 printed 1", "probe": [probe(3), probe(4, held=True)]}
-    (entry,) = VAL._conjoined([passed, failed])
-    assert len(entry["probe"]) == 4, "the union the record holds the criterion to is kept"
-    assert [p["as_run"] for p in refuting_probes([entry])["q"]] == ["run 3"]
 
 def test_the_issuer_reads_why_its_nodes_sessions_stopped():
     e = _engine(Mode.AUTO)
@@ -59,15 +48,6 @@ def test_the_issuer_reads_why_its_nodes_sessions_stopped():
                             "prompt_too_long: Prompt is too long")
     e.wait_idle()
     assert "prompt_too_long" in I.issuer_context(e, TaskId("root"), "parked")
-
-
-def test_a_reworded_rerun_of_a_standing_finding_is_that_finding():
-    """605 of 1,467 stored findings were re-runs of a standing one under a reworded command, each a new id."""
-    stored = {"q": [{"id": "q#aaaa1111", "as_run": "printf 'x' | ./db"}]}
-    rerun = {"id": "q#bbbb2222", "as_run": "{ echo x; } | ./db", "cited": "q#aaaa1111"}
-    fresh = {"id": "q#cccc3333", "as_run": "echo y | ./db", "cited": ""}
-    assert [p["id"] for p in merge_regression(stored, {"q": [rerun, fresh]})["q"]] == ["q#aaaa1111", "q#cccc3333"]
-    assert [p["id"] for p in merge_regression(stored, {"q": [dict(rerun, cited="aaaa1111")]})["q"]] == ["q#aaaa1111"]
 
 
 def test_a_probe_that_leaves_its_nodes_directory_is_not_admitted():

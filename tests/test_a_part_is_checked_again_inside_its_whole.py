@@ -16,8 +16,8 @@ from __future__ import annotations
 import pytest
 
 import gfso.tools as T
-from gfso.core.protocol.procedure import laid_down_dirs, probe_id
-from gfso.core.types import State, TaskId
+from gfso.core.protocol.procedure import laid_down_dirs, materialize_inputs, probe_id
+from gfso.core.types import HostFiles, State, TaskId
 from gfso.packets import validator_packet
 from tests.support import REGISTER, UNMODELLED_FAULT, criterion, instrument_passes, make_engine, DENIAL_ENTRY
 from tests.test_one_session_carries_a_scope import (_LLM, _Validator, _delivered, _dispatcher, _drive, _project)
@@ -55,6 +55,12 @@ def _whole_delivered_over_a_passed_part(own=None, part=_RAISES):
     return e
 
 
+def _laid(e, at) -> dict:
+    """{probe id: its directory} — the pins' inputs laid from the contract under `at`, as the system's run lays them."""
+    materialize_inputs(e.validation_procedure(TaskId("root")), at / "probe_inputs", HostFiles())
+    return dict(laid_down_dirs(e.validation_procedure(TaskId("root")), at))
+
+
 def _part_pid(e) -> str:
     c = e.graph.get_task(TaskId("kid")).spec.criteria[0]
     return probe_id(f"kid/{c.name}", c.check[0])
@@ -77,7 +83,7 @@ def test_the_whole_s_validator_is_handed_the_part_s_pinned_check_under_the_crite
     packet = validator_packet(e, e.graph.get_task(TaskId("root")), "the library", None)
     parses = packet.split("**parses**")[1].split("\n- **")[0]
     assert f"PART’S PINNED CHECK [{_part_pid(e)}]" in parses and _RAISES["command"] in parses
-    assert "report it ONCE, under this id, in the probe list of any one criterion that rests on it" in parses
+    assert "every criterion resting on it reads this one row" in parses
     e.stop()
 
 
@@ -155,11 +161,11 @@ def test_a_part_s_probe_over_its_own_inputs_is_not_met_by_the_whole_s_same_comma
     part = {"behaviour": "raises JSONParseError", "command": cmd, "expect": "OK", "inputs": [["t.py", "part"]]}
     e = _whole_delivered_over_a_passed_part(own, part)
     packet = validator_packet(e, e.graph.get_task(TaskId("root")), "the library", None, scratch=str(tmp_path))
-    dirs = dict(laid_down_dirs(e.validation_procedure(TaskId("root")), tmp_path))
+    dirs = _laid(e, tmp_path)
     pid_own, pid_part = probe_id("parses", own), _part_pid(e)
     assert pid_own.split("#")[1] == pid_part.split("#")[1] and dirs[pid_own] != dirs[pid_part]
     assert (dirs[pid_part] / "t.py").read_text(encoding="utf-8") == "part"
-    assert f"PART’S PINNED CHECK [{pid_part}]" in packet and dirs[pid_part].as_posix() in packet
+    assert f"PART’S PINNED CHECK [{pid_part}]" in packet
 
     def ran(*pids):
         return [{"criterion": "parses", "verdict": "pass", "evidence": "ran it", "probe": [
@@ -206,8 +212,7 @@ def test_a_part_s_failure_reported_by_its_laid_command_is_read_with_that_round_s
     part = {"behaviour": "raises JSONParseError", "command": "python {inputs}/t.py", "expect": "OK",
             "inputs": [["t.py", "part"]]}
     e = _whole_delivered_over_a_passed_part(part=part)
-    validator_packet(e, e.graph.get_task(TaskId("root")), "the library", None, scratch=str(tmp_path))   # lays them down
-    dirs = dict(laid_down_dirs(e.validation_procedure(TaskId("root")), tmp_path))
+    dirs = _laid(e, tmp_path)
     laid = {"behaviour": "b", "command": f"python {dirs[_part_pid(e)].as_posix()}/t.py", "expect": "OK",
             "held": False}
     own = e.graph.get_task(TaskId("root")).spec.criteria[0].check[0]
@@ -272,15 +277,6 @@ def test_a_rewrite_two_levels_down_is_read_on_the_root_s_delivery():
     assert leaf_pid in str(ex.value)
     e.stop()
 
-
-def test_a_pass_over_a_part_probe_reported_not_holding_is_not_a_verdict():
-    """What the probe showed is the criterion's value: `held: false` under `pass` is the report contradicting itself
-    (Inv-2) — refused, as a divergence under a pass is (critic r2, 2026-10-04: it closed the node DONE)."""
-    e = _whole_delivered_over_a_passed_part()
-    with pytest.raises(ValueError) as ex:
-        e.record_exec_verdict("root", "PASS", [], "validator", per_criterion=[_entry(e, with_part=True, held=False)])
-    assert "did not hold" in str(ex.value)
-    e.stop()
 
 
 def test_a_fail_that_does_not_show_the_part_holding_leaves_the_repair_to_the_whole():

@@ -86,13 +86,10 @@ def test_the_empty_workdir_refusal_still_speaks_its_own_reason(roster):
     assert "needs `workdir`" in str(ex.value)
 
 
-def test_an_oracle_map_checker_with_a_bad_workdir_is_still_refused(roster, tmp_path):
+def test_a_kind_needing_no_workdir_with_a_bad_one_is_still_refused(roster, tmp_path):
     """A kind that does not REQUIRE a workdir must still not be registered against a fake one."""
-    omap = tmp_path / "map.json"
-    omap.write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError) as ex:
-        roster.register("chk", "unittest-checker", oracle_map=str(omap),
-                        workdir=str(tmp_path / "gone"))
+        roster.register("ext", "external", workdir=str(tmp_path / "gone"))
     assert "not an existing directory" in str(ex.value)
 
 
@@ -234,7 +231,7 @@ def test_a_validator_with_no_workdir_does_not_beat_the_validator_standing_in_the
     roster.register("exec-1", "llm-executor", workdir=str(place))
     roster.register("zzz-real-val", "llm-validator", workdir=str(place))
     raw = json.loads(Path(roster._path).read_text(encoding="utf-8"))
-    raw["aaa-checker"] = {"kind": "unittest-checker", "oracle_map": "m.json"}   # NO workdir
+    raw["aaa-val"] = {"kind": "llm-validator"}                       # NO workdir, written by hand
     Path(roster._path).write_text(json.dumps(raw), encoding="utf-8")
 
     fresh = AgentRegistry(str(roster._path))

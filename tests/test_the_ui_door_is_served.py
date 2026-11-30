@@ -40,7 +40,7 @@ from gfso.tools import (_INDEPENDENCE, PARAM_CHOICES, _is_pure_assent, _self_che
                         next_steps,
                         metrics as tool_metrics, reassign, record_verdict)
 from gfso.api.server import create_app
-from gfso.engine import Engine
+import gfso.tools as T
 from gfso.engine.validation import l2_gate_on
 from gfso.runtime import ProjectRegistry
 from gfso.validate import validate_internal_on
@@ -238,15 +238,6 @@ def test_the_pages_javascript_parses(client):
             r = subprocess.run([node, "--check", str(js)], capture_output=True, text=True)
             assert r.returncode == 0, f"/js/{name} does not parse:\n{r.stderr[:800]}"
 
-
-def test_the_runtime_panel_reports_the_acceptance_dial(monkeypatch, client):
-    """Acceptance is 65–70% of a run's spend on every measurement taken, and one dial decides how
-    much of it runs in parallel. A cost measured without it recorded is a cost measured against an
-    unknown setting — the same "a role differed by ACCIDENT" defect the model tiers were fixed for,
-    one layer down. Read from the owner, like the other two switches.
-    """
-    monkeypatch.setenv("GFSO_VALIDATION_BATCH", "4")
-    assert client.get("/api/runtime").json()["validation_batch"] == 4
 
 
 def test_the_page_says_so_when_its_graph_library_does_not_load(client):
@@ -1275,11 +1266,10 @@ def test_no_read_a_move_starts_holds_the_later_moves(client):
 
 
 def test_the_panel_reads_what_a_verdict_did_not_re_run_under_the_names_the_verb_gives_it(client):
-    """A lifted check read as a plain PASS: the verb carried the records and the page showed none. The verb serves
-    them under the keys their one owner names (`Engine.lifted`)."""
-    owner, panel = inspect.getsource(Engine.lifted), client.get("/js/panel.js").text
-    for name in ("checks_no_longer_run", "findings_not_reproduced", "retired_after_refutation"):
-        assert f'"{name}":' in owner and f"'{name}'" in panel, name
+    """A lifted check read as a plain PASS: the verb carried the record and the page showed none. The verb serves it
+    under the key the page reads (`get_verdict`'s `checks_no_longer_run`)."""
+    verb, panel = inspect.getsource(T.get_verdict), client.get("/js/panel.js").text
+    assert '"checks_no_longer_run"' in verb and "checks_no_longer_run" in panel
 
 
 def test_the_page_reads_what_the_systems_records_say_of_a_run(client):

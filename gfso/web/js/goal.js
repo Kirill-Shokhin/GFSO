@@ -4,13 +4,11 @@
 import {$, esc} from './dom.js';
 import {cap} from './fmt.js';
 import {GOAL, getJSON, post, refusal} from './api.js';
-import {S, begun, signsAs, mineNames, intentOn} from './state.js';
+import {S, begun, signsAs, mineNames} from './state.js';
 import {notice, askInPage, act, askProjectName, NO_ANSWER} from './overlays.js';
 import {PLAN_COST, MODES} from './vocab.js';
 import {critRow, readCrits, pairRow, listRow, readPairs, readList, iso, suggest} from './forms.js';
 import {rootOf} from './tree.js';
-import {intentSwitch} from './header.js';
-import {PLAN} from './hints.js';
 import {answered, refusedBy} from './acts.js';
 
 const root = () => rootOf(S.tasks);
@@ -66,8 +64,6 @@ async function whoHolds() {
           + (shared ? `<p class="gp-note gp-shared">${esc(shared)}</p>` : '')
           + ['solo', 'semi', 'auto'].map(k => `<div class="gp-mode off"><b>${cap(k)}</b><span>${esc(doc[k] || '')}</span>`
               + (r?.modes ? `<span class="gp-needs">${need(r.modes[k].dispatch)}</span>` : '') + '</div>').join('')
-        // …and whether creating it adds the check against the person's words, a mode or none: this door adds it too (critic)
-    $('gp-modes').innerHTML += intentSwitch(PLAN.intentGoal) && `<p class="gp-note">${intentSwitch(PLAN.intentGoal, PLAN.intentGoalSaid(intentOn()))}</p>`;
 }
 
 // ── the contract's rows ──

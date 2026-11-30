@@ -26,6 +26,12 @@ Reduce everything to a canonical, non-redundant **BASIS**:
     anyway; a child that re-runs them as its "work" is the same validation paid for twice, and it
     holds the parent until it too has passed. A checking ARTIFACT the goal itself names — a test
     suite to deliver, a coverage level to reach — is work like any other and is a component.
+    **A piece checks only itself.** A subtask's criteria state what holds of that subtask's own result:
+    the behaviours it builds and the tests of what it touches. A property of the whole — its full test
+    suite, a lint over every file, a build of everything — is a criterion of the node where the pieces come
+    together, mapped to its subtasks jointly, and decided once on that node's delivery. On a subtask it can
+    fail while the subtask's own work is correct (another piece broke a test), and it re-runs the parent's
+    check at every child.
     **Count each piece, and judge it.** Every subtask carries its `volume` — the obvious count of what
     it writes and how many checks it runs — and `fits_one_session`: can one session of the executor
     named under # EXECUTOR build it and run all its checks directly, holding every requirement at once?
@@ -134,7 +140,7 @@ Reduce everything to a canonical, non-redundant **BASIS**:
       merges its streams (`2>&1`) where its output alternates them, and prints the same every time.
       It runs <PROBE_S> seconds at most, the build it starts included, unless the probe states its own
       `bound_s`: a command still running then decides nothing and leaves its criterion undecided, so a
-      check that needs longer (a whole test suite, a large corpus) states the seconds it needs, at most
+      check that needs longer (the whole's test suite on the node where pieces come together, a large corpus) states the seconds it needs, at most
       the validation's own bound.
       Leave it false where it cannot, and where `expect` describes the output in words or names only
       part of it.

@@ -8,7 +8,7 @@ first cut ran it in the validator's copy after the validator, read stdout alone 
 its own: correct work printing to stderr, or a probe that creates its state, failed (critic over 38c16f9).
 
 CONTROLS (each breaks exactly its test): drop the stderr arm of `observe.printed` — the stderr test; run
-`_observe_pins` after `_validator_texts` — the stateful test; require `_NODES in workdir` in `_observe_pins` — the
+`_observe_pins` after `_validator_text` — the stateful test; require `_NODES in workdir` in `_observe_pins` — the
 no-place test; let the role's word stand on a pin the system did not run (`with_engine_observations`) — the
 not-run test; `_observe_pins` → {} — the mismatch tests."""
 from __future__ import annotations
@@ -53,11 +53,9 @@ class _Says:
         if self.runs:
             subprocess.run([LocalExecution().shell(), "-c", self.cmd], cwd=cwd, capture_output=True)
         self.calls.append({"duration_ms": 1, "input_tokens": 1, "output_tokens": 1})
-        return _fenced({"verdict": "PASS", "failed_criteria": [], "per_criterion": [
-            {"criterion": "c", "verdict": "pass", "evidence": "ran it, it printed what it pins",
-             "behaviours": ["it greets"], "divergences": [],
-             "probe": [{"id": probe_id("c", {"command": self.cmd}), "behaviour": "it greets", "command": self.cmd,
-                        "expect": self.expect, "held": True}]}]})
+        return _fenced({"per_criterion": [
+            {"criterion": "c", "verdict": "pass", "evidence": "ran it, it printed what it pins", "divergences": [],
+             "observations": [{"behaviour": "it greets", "command": self.cmd, "printed": self.expect}]}]})
 
     def tag_last(self, stage):
         self.calls[-1]["stage"] = stage
@@ -190,12 +188,6 @@ def test_a_pin_not_exact_whose_output_shows_its_expect_as_a_part_passes(tmp_path
     """…the pin's own `expect` decides, whatever the report cites."""
     assert _validated(tmp_path, "well, hello there", exact=False, cite="nothing it printed")["verdict"] == "PASS"
 
-
-def test_a_pass_over_a_pin_not_exact_the_delivery_does_not_reproduce_is_no_verdict(tmp_path):
-    keep = {}
-    out = _validated(tmp_path, "goodbye", exact=False, keep=keep)
-    assert out["verdict"] is None and out.get("failed_criteria") in (None, []), out
-    assert "which shows neither 'hello' nor what the report cites" in out["verdict_defects"], out
 
 
 def test_a_pin_in_words_passes_on_the_part_of_the_system_s_run_the_report_cites(tmp_path):

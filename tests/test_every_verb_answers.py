@@ -69,7 +69,6 @@ _GOOD: dict[str, dict] = {
     "get_review": {"task_id": "root"},
     "get_verdict": {"task_id": "kid"},
     "dispute_finding": {"task_id": "root", "criterion": "c1", "why": "it does hold"},
-    "return_finding": {"task_id": "root", "finding": "c1#none", "why": "the goal asks for it"},
     "available_actions": {"task_id": "kid", "agent": "user"},
     "get_dependencies": {},
     "metrics": {},
@@ -112,7 +111,6 @@ _GOOD: dict[str, dict] = {
     "tech_report": {"text": "a check contradicts the contract", "task_id": "kid"}, "tech_reports": {"resolved": True},
     "resolve_report": {"report_id": "tr-1", "how": "the check was repinned"},
     "canon": {"section": "12.4"},
-    "rule_unrun_finding": {"task_id": "kid", "findings": ["nope"], "ruling": "retire", "why": "it cannot run"},
 }
 
 # The wrong SHAPE, not merely a wrong value: the class of input that used to reach the interpreter.
@@ -125,7 +123,6 @@ _BAD: dict[str, dict] = {
     "get_review": {"task_id": "no-such-node"},
     "get_verdict": {"task_id": "no-such-node"},
     "dispute_finding": {"task_id": "no-such-node", "criterion": "nope", "why": ""},
-    "return_finding": {"task_id": "no-such-node", "finding": "nope", "why": ""},
     "available_actions": {"task_id": "no-such-node"},
     "get_dependencies": {},
     "metrics": {},
@@ -161,7 +158,6 @@ _BAD: dict[str, dict] = {
     "tech_report": {"text": ["not", "text"], "task_id": {"no": "id"}}, "tech_reports": {"resolved": ["no"]},
     "resolve_report": {"report_id": {"no": "id"}, "how": 3},
     "canon": {"section": ["not", "a", "section"]},
-    "rule_unrun_finding": {"task_id": {"no": "id"}, "findings": "x", "ruling": 3, "why": ["no"]},
 }
 
 

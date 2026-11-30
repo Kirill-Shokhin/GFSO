@@ -6,7 +6,6 @@ opened "this is the same rework request as before" — while the issuer's answer
 Nothing refuses asking again (§11.3: a rejected CHALLENGE forces nothing; Φ2 bounds the dispute); the answer is shown."""
 import pytest
 
-import gfso.packets as P
 import gfso.tools as T
 from gfso.core.types import AgentId, Criteria, Spec, TaskId
 from gfso.issuer import issuer_context
@@ -87,12 +86,10 @@ def test_a_new_version_starts_without_them(e):
     assert ANSWER not in executor_packet(e, e.graph.get_task(TaskId("root")), None)
 
 
-def test_at_an_auto_root_the_rework_order_promises_no_ruling_it_cannot_get(e, monkeypatch):
-    """There only the user retires a finding, so the issuer answers without a ruling: the order names the exit that
-    exists — the next validation judges the finding against the criterion (critic over the dispute fix; tn9fpg788's
-    root disputed one finding 166 times)."""
+def test_the_rework_order_promises_no_ruling(e):
+    """No ruling retires what a FAIL observed: the order names the exit that exists at every node — the next validation
+    decides the criterion afresh on the new delivery, and a probe beyond the criterion is a spec defect raised by
+    CHALLENGE (critic over the dispute fix; tn9fpg788's root disputed one finding 166 times)."""
     t = e.graph.get_task(TaskId("root"))
-    assert "only his ruling retires it" in executor_packet(e, t, None)
-    monkeypatch.setattr(P, "is_auto_root", lambda g, task: True)
     packet = executor_packet(e, t, None)
-    assert "only the user retires a finding" in packet and "only his ruling retires it" not in packet
+    assert "decides it afresh on the new delivery" in packet and "ruling" not in packet, packet

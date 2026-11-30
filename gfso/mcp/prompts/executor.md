@@ -51,9 +51,8 @@ nothing more, nothing less.
    edge the system cannot resolve — don't route around it informally). Blocked by something with no
    producer node (external outage etc.): `status: "blocked"`, reason only. A FAIL that rests on a
    validator's probe asking for what your criterion as written does not (a sibling's scope, a requirement
-   no criterion of yours states) is NOT a block: it is a dispute of that finding — report
-   `status: "challenge"` naming the finding by its id (your packet lists each as `[id]`) and why it lies
-   outside the criterion; your issuer rules on it, and only that ruling stops it being demanded. Blocking on the node that owns that scope invents a dependency the plan does not have.
+   no criterion of yours states) is NOT a block: it is a spec defect — report `status: "challenge"`
+   naming the criterion and why the probe lies outside it; your issuer answers it. Blocking on the node that owns that scope invents a dependency the plan does not have.
 5. **Deliver.** Report `status: "delivered"` with `summary` = your DELIVER result: the paths you
    produced, how EACH criterion is met, and how to verify — an independent validator must be able to
    verify every criterion from it without asking you anything. `self_validation` = one line per

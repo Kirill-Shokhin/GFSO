@@ -120,8 +120,8 @@ class _SlowValidator:
         if self.fails:
             raise RuntimeError("the validator's process died")
         return _fenced({"verdict": "PASS", "failed_criteria": [], "per_criterion": self.entries or [
-            {"criterion": c, "verdict": "pass", "evidence": "ran it", "behaviours": ["the criterion holds"],
-             "probe": [{"command": f"check {c}", "expect": "it holds"}, {"command": "pytest -q", "expect": "passed"}]}
+            {"criterion": c, "verdict": "pass", "evidence": "ran it",
+             "observations": [{"behaviour": "the criterion holds", "command": f"check {c}", "printed": "it holds"}]}
             for c in ("flush", "holds")]})
 
     def tag_last(self, stage):

@@ -12,5 +12,5 @@ def test_the_dispatchers_own_validation_is_in_flight(monkeypatch):
     seen = []
     monkeypatch.setattr(inflight, "LISTENERS", [*inflight.LISTENERS, lambda now: seen.append([w["verb"] for w in now])])
     e = make_engine()
-    V._validate_with(e, roster.default_agents(), "nope", None, "val-1", {"kind": "llm-validator"}, True, None, None)
+    V._validate_with(e, roster.default_agents(), "nope", "val-1", {"kind": "llm-validator"}, None)
     assert ["validate_result"] in seen, seen

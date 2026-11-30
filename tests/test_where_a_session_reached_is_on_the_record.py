@@ -358,7 +358,7 @@ def test_a_validation_reads_where_it_runs_once():
     """Each of a validation's model, scratch, exact checks, reports and later batches read the roster again: a role lost
     meanwhile put the later ones on the host, past the gate the first passed (critic's class, read)."""
     for f in (VAL._refuse_validation, VAL._ready_to_validate, VAL.validate_result, VAL._validation_pass, VAL._observe_pins,
-              VAL._validator_texts, VAL.validate_scope):
+              VAL._validator_text, VAL.validate_scope):
         calls = [n for n in ast.walk(ast.parse(inspect.getsource(f).lstrip()))
                  if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "execution_of"]
         assert not calls, f"{f.__name__} reads the roster again"

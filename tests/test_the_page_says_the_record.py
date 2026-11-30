@@ -60,7 +60,7 @@ say(validatorModelOf({json.dumps(agents)}, 'p', {json.dumps(server)}));""")
     assert of({"shared": {"kind": "llm-validator", "model": "claude-haiku-5-5"}}) == {"model": "claude-haiku-5-5"}
     assert of({"other": {"kind": "llm-validator", "model": "claude-haiku-5-5", "project": "q"}})["byDefault"] is True
     assert of({"p-val": {"kind": "llm-validator", "project": "p"}}) == {"model": "claude-sonnet-5-5"}
-    assert of({"p-ut": {"kind": "unittest-checker", "project": "p"}}) == {"model": None}
+    assert of({"p-ut": {"kind": "unittest-checker", "project": "p"}})["byDefault"] is True   # a retired kind: nobody
 
 
 # ── why no move, each reason once ──
@@ -102,7 +102,7 @@ def lifted_is_signed_by_who_lifted_it(tmp_path):
     says = ("this settled part's check no longer runs under the criterion 'c' of seam: its decomposer ui-draft left "
             "seam.part mapped to nothing, its last re-run unknown (the record predates the reading)")
     unmap = {"node": "seam", "criterion": "c", "check": "seam.part/k#1", "command": "open the live page", "expect": "holds",
-             "finding": None, "decided_by": "ui-draft", "at": "2026-11-26 19:33:26", "source": "unmap", "part": "seam.part",
+             "decided_by": "ui-draft", "at": "2026-11-26 19:33:26", "source": "unmap", "part": "seam.part",
              "why": "re-decomposition: the part maps to no criterion of the split", "rerun": "unknown", "says": says}
     html = lifted_on(tmp_path, [unmap])
     assert "part's check its decomposer unmapped" in html and "a ruling took off" not in html
@@ -116,20 +116,6 @@ def lifted_is_signed_by_who_lifted_it(tmp_path):
     mark = lifted_on(tmp_path, [unmap, escape], "liftedMark")
     assert "<b>2</b><i>lifted</i></span>, 1 unmapped while failing</button>" in mark and "pn-lifted check-fail" in mark
     assert "while failing" not in lifted_on(tmp_path, [unmap], "liftedMark")
-    # …a ruling's row still reads as a ruling, by the system, with its reason
-    ruled = {**unmap, "source": "ruling", "decided_by": "system", "why": "the instrument could not run it", "says": "x",
-             "part": None, "check": "seam.part/k#2", "command": "other"}
-    html = lifted_on(tmp_path, [unmap, ruled])
-    assert "check a ruling took off" in html and "part's check its decomposer unmapped" in html
-    assert "the instrument could not run it" in html and "the system" in html
-    # …and a finding a person ruled out keeps that person's name (`decided_by` says only «person», `by` who)
-    run_out = {"criterion": "c", "id": "f1", "by": "alice", "why": "refuted by contact", "decided_by": "person",
-               "at": "2026-11-20 10:00:00", "command": "a refuted probe"}
-    html = run(tmp_path, f"""const {{S}} = await import(page('state.js'));
-const {{liftedFull}} = await import(page('panel.js'));
-S.tasks = [{{id: 'seam'}}]; S.graph = {{nodes: [], parties: []}}; S.me = {{signs_as: []}};
-say(liftedFull({{d: {{id: 'seam'}}, vr: {{retired_after_refutation: [{json.dumps(run_out)}]}}}}));""")
-    assert '<div class="verdict-evidence">alice, 2026-11-20 10:00</div>' in html
 
 
 # ── what the Events filter holds ──

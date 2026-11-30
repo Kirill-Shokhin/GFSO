@@ -21,13 +21,12 @@ import time
 from gfso import tools_llm as T
 from gfso.engine.frontier import refuted_reading, reopen_is_the_systems, uncovered
 from gfso.engine.joins import NOT_ON_ITS_BRANCH
-from gfso.config import DEFAULT_PROJECT, agent_id as _config_agent_id, max_sessions, provider, validator_retry_model
+from gfso.config import DEFAULT_PROJECT, agent_id as _config_agent_id, max_sessions, provider
 from gfso.llm import llm_factory
 from gfso.places import cheap_to_ask
 from gfso.inflight import flight, being_rewritten, in_flight
 from gfso.core.graph.model import generation_of_task, signs_as
 from gfso.core.protocol.procedure import criterionless, probes_from as _checks_of
-from gfso.core.protocol.accounting import NOT_ASKED_AGAIN
 from gfso.core.types import (TaskId, AgentId, Criteria, Signal, SignalData, Spec, State,
                              Action, Mode, PlaceUnavailable,
                              EXECUTOR_STATES, SPAWNABLE_ACTIONS, passed, register_of)
@@ -44,13 +43,14 @@ from gfso.workspaces import (performer, _place_of, _where_it_joins, _workspace, 
                              land_accepted, left_to_merge, node_workspace, results_a_split_waits_on, root_created,
                              session_scope, stands, validator_workdir)
 from gfso.sessions import unattended_here, run_consent, run_executor, run_scope_executor, stale
-from gfso.validate import auto_validate, auto_validate_scope, pass_held_by_parts_outside
-from gfso.engine.closures import open_nodes, questions_left_standing, refuted_passes
+from gfso.validate import ASK_AGAIN, NOT_STARTED, auto_validate, auto_validate_scope, pass_held_by_parts_outside
+from gfso.engine.closures import open_nodes, refuted_passes
 
 log = logging.getLogger(__name__)
 
-#: How many times a call that was CUT before it answered — a validation, an executor's or a scope's session — is
-#: redialled before the node falls through to the ordinary path (one retry, then parked). Finite: the point of the
+#: How many times a session that was CUT before it answered — an executor's or a scope's — is redialled before the
+#: node falls through to the ordinary path (one retry, then parked); a validation's cut call is the one ⊥ rule's
+#: (`validate.after_no_verdict`). Finite: the point of the
 #: budget is that it ends (Inv-5). SPACED (TORN_DELAY_S, doubling): redialled at once, a session cut by
 #: "API Error: 403" was cut again four seconds later, parked, and its issuer's reassign 15 min on broke the scope
 #: and re-armed the plan's gate — 82 min of re-planning (AUTO haiku coreutils, GB_coreutils_tn5q9r220); the
@@ -63,19 +63,6 @@ TORN_DELAY_S = 30
 #: corrected criteria — a new packet version, re-consented — and `reject` carries the justification
 #: the canon requires of it (§16.12: the negative closure is what makes a challenge answerable).
 #: The model layer the issuer function runs on — handed to it, so it sits below this layer (`Verbs`).
-#: Seconds between re-asks of the validator on a node whose issuer is the system and whose last two
-#: validations left no verdict, until VALIDATING's own bound (T_validate) ends the wait. Short: what comes back
-#: without a verdict here is a model's report that ran and fell short of its coverage (a torn or never-started call
-#: has its own redial), and waiting makes the next one no fuller — at 600 s correct deliveries sat 19–75 min in
-#: VALIDATING (GB_coreutils_tmiy4m001). Each re-ask is a whole validation of minutes, so nothing spins. Where no model
-#: started at all the instant answer is the same refusal again, so that one waits as before (`REVALIDATE_IDLE_S`).
-REVALIDATE_S, REVALIDATE_IDLE_S = 30, 600
-
-
-def _reask_wait(ret) -> float:
-    """How long a node waits before its validator is asked again after two runs with no verdict — one rule for the
-    node's and the scope's doors."""
-    return REVALIDATE_IDLE_S if ret in (None, "no-verdict:never-ran") else REVALIDATE_S
 #: A refused root join is tried again after this many seconds, doubling per refusal up to the cap: the refusal
 #: (a dirty base, a conflict) waits on a person, and each try is a merge and an abort on the user's own tree.
 JOIN_RETRY_S, JOIN_RETRY_MAX_S = 5, 300
@@ -213,7 +200,6 @@ class Dispatcher:
         self._issuer_turns_ended: set = set()   # …the same keys, where a turn ended and left its question standing
         self._issuer_owed: dict = {}       # (node, question) → (owed since, versions reported stuck, last move)
         self._validate = validator_runner or auto_validate
-        self._retry_model: dict = {}   # round key → the tier its RETRY should use
         self._seen: set[str] = set()      # "{task}#{iter}" / "v:{task}#{iter}" — one run per round
         self._rested = False              # the stopped project's containers ended (`_rest`) since its stop
         self._lapsed_said: set[str] = set()   # roles whose owner's departure is already on the record
@@ -224,10 +210,9 @@ class Dispatcher:
         # timing change in the roster read was enough to open the window every time), which is what a
         # latent race does — it waits for the schedule to shift.
         self._claim_lock = threading.Lock()
-        self._retried: set[str] = set()   # validator no-verdict retries (one per node×iteration)
-        #: redials after a CUT call, counted apart from the retry above and per the same key:
-        #: a transport that never delivered a validation must not consume the budget meant for
-        #: a second validation (see the branch in the validate pass).
+        self._retried: set[str] = set()   # a session's one retry (one per node×iteration)
+        #: redials after a CUT session, counted apart from the retry above and per the same key:
+        #: a transport that never delivered a report must not consume the budget meant for a second one.
         self._torn: dict[str, int] = {}
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None   # the loop `start` runs, joined by `stop`
@@ -870,32 +855,19 @@ class Dispatcher:
                 ret = self._scope_validate(self._engine, top_id, self._agents, sign=sign)
             except Exception as e:                      # noqa: BLE001 — a failed run is not a verdict
                 log.warning(f"auto-validate of scope {top_id} failed: {e}")
-                ret = "no-verdict:limit" if _the_place_is_down(self._engine, e) else None
+                _the_place_is_down(self._engine, e)     # …the place's stop, where it is one
+                ret = NOT_STARTED
             if ret == "rejected":
                 self._seen.discard(vkey)                # revalidates, on the standing records, when the graph moves
             if ret in ("pass", "fail", "recorded", "no-instrument", "rejected"):
                 return
-            if ret in ("no-verdict:limit", "no-verdict:spent"):
-                return (self._wait_out_limit(top_id, vkey, "the scope's validator") if ret == "no-verdict:limit"
-                        else self._wait_for_the_issuer(top_id))
-            if ret == "no-verdict:torn" and self._redial(top_id, vkey):   # a cut call is no answer: it spends no retry
-                return
-            if vkey not in self._retried:
-                self._retried.add(vkey)
-                self._seen.discard(vkey)
-                self._dirty.set()
-                self._engine.emit_info("delegate", f"{top_id}: the scope's validation returned no verdict — one retry")
-            elif not self._ask_again_where_the_system_issues(top_id, vkey, _reask_wait(ret)):
-                self._engine.emit_info("delegate", f"{top_id}: the scope's validation produced no verdict twice — "
-                                                   f"its ISSUER must decide (⊥ is not pass, §2.3)")
-                self._engine.parking.park_validation(top_id)
+            self._after_no_verdict(top_id, vkey, ret, "the scope's validator's")
 
     def _publish_the_roster(self) -> None:
         """Who is on the roster, for every reader of the graph: before the stop's return, for a project stands stopped
         after every server start and its finished run read «this name is not on the validator roster» under the very
         validator the page lists (ui stream, 2026-11-03)."""
-        # the FSM accepts a registered validator's PASS/FAIL as the issuer's role-V instrument (§10.3) —
-        # both the LLM validator (a fresh read-only agent) and the deterministic unittest-checker
+        # the FSM accepts a registered validator's PASS/FAIL as the issuer's role-V instrument (§10.3)
         _roster = self._agents.list()
         publish_the_instruments(self._engine, _roster)
         # …AND WHOSE EACH ONE IS. The set above says an instrument EXISTS on this server; it cannot
@@ -924,9 +896,6 @@ class Dispatcher:
         self._publish_the_roster()
         self._clear_what_waited()
         if self._engine.stops.paused() or self._over():
-            if standing := questions_left_standing(self._engine) if self._over() else None:
-                self._say_once(f"standing:{','.join(standing)}", f"the goal is over with what no issuer answered, on the "
-                                                                 f"record: {'; '.join(standing)}")
             self._rest()
             return []      # the user's STOP: nothing new starts; running sessions finish and their signals land
         if self._landing_left():
@@ -1182,12 +1151,12 @@ class Dispatcher:
                 except Exception:
                     pass
 
-    def _redial(self, task_id: TaskId, key: str, whose: str = "the validator's") -> bool:
+    def _redial(self, task_id: TaskId, key: str, whose: str) -> bool:
         """Dial a CUT call again, within its own small budget and after its spacing (TORN_DELAY_S, doubling). True =
         handled here.
 
         The budget is separate from the one retry on purpose: that retry exists to buy a second
-        answer — a VALIDATION of a delivery, an executor's report — and a severed transport produced no
+        answer — an executor's report — and a severed transport produced no
         first one; charging it there is how a node reaches its park having never been answered. Finite,
         because an unbounded redial is the loop Inv-5 exists against.
         """
@@ -1253,153 +1222,55 @@ class Dispatcher:
                 if _t0 is not None:
                     self._seen.discard(self._round_key(_t0, "v:"))
                 return
-            ret = None
             self._engine.parking.unpark_validation(task_id)   # a fresh attempt un-parks it
             try:
-                _t0 = self._engine.graph.get_task(task_id)
-                _mo = self._retry_model.get(self._round_key(_t0, "v:")) if _t0 is not None else None
-                # …AND WHAT THIS NODE HAS ALREADY COST. A refused report is kept beside the node with
-                # a count (§2.3: ⊥ is evidence, not a verdict), and that count survives a restart
-                # and a fresh delivery — where the in-process retry key does not. Measured across the
-                # recent runs: 44 refused reports against 57 recorded verdicts, one node reaching
-                # FIVE refusals. Spending the cheap tier again on a node that has already refused
-                # once buys the same refusal; where the installation names a retry tier, a node
-                # with a refusal behind it starts there (none by default — see validator_retry_model).
-                if _mo is None and self._engine.rejected_report(task_id):   # …any delivery's: the node's history
-                    _mo = validator_retry_model()
-                ret = self._validate(self._engine, task_id, self._agents, **({"model_override": _mo} if _mo else {}),
-                                     **({"sign": sign} if not sign else {}))
-            except Exception as e:
+                ret = self._validate(self._engine, task_id, self._agents, **({"sign": sign} if not sign else {}))
+            except Exception as e:                      # noqa: BLE001 — a failed run is not a verdict
                 log.warning(f"auto-validate failed on {task_id}: {e}")
-                ret = "no-verdict:limit" if _the_place_is_down(self._engine, e) else ret
+                _the_place_is_down(self._engine, e)     # …the place's stop, where it is one
+                ret = NOT_STARTED                       # …nothing was asked, so nothing is counted
             t = self._engine.graph.get_task(task_id)
             if ret == "rejected":
                 # the FSM refused the verdict (e.g. children not settled yet) — NOT a validator
                 # failure: free the key so the node revalidates when the graph next changes,
-                # and never burn the one no-verdict retry on it (observed live: a rejected PASS
+                # and never burn the one re-ask on it (observed live: a rejected PASS
                 # was misread as no-verdict → the retry was wasted → the node stuck for good).
                 if t is not None:
                     self._seen.discard(self._round_key(t, "v:"))
                 return
             # NO-INSTRUMENT: nothing was spawned and nothing failed — no registered validator here, so
             # the verdict is the issuer's own act (§10.2) and the node waits for them, which the
-            # frontier already says. Neither a retry nor a park belongs here.
-            # RECORDED: VALIDATED, AND DELIBERATELY NOT SIGNED — a human issuer's node (§10.2 keeps the
-            # signature theirs). The node stays in VALIDATING BY DESIGN, and the branch below
-            # reads that state as "the validator died" and queues a retry: measured on the human
-            # door 2026-08-22, every recorded verdict was followed by "validator returned no
-            # verdict — one retry queued" and a SECOND paid run over the same delivery, minutes
-            # after the first had already answered. A settled outcome is settled whoever signs.
+            # frontier already says. RECORDED: VALIDATED, AND DELIBERATELY NOT SIGNED — a human issuer's
+            # node (§10.2 keeps the signature theirs); the node stays in VALIDATING BY DESIGN, and a
+            # settled outcome is settled whoever signs (a second paid run followed every recorded
+            # verdict, human door 2026-08-22).
             if ret in ("no-instrument", "recorded"):
                 return
-            # a validator run that died/unparsed leaves VALIDATING with no verdict — ONE retry
             if t is not None and t.state.name == "VALIDATING":
-                key = self._round_key(t, "v:")
-                # A CUT CALL IS NOT AN ANSWER, so it does not spend the answer's budget. The one
-                # retry exists to buy a second VALIDATION of this delivery; a severed transport
-                # produced no validation to be second to, and charging it against that budget is how
-                # a node reaches its park having never been validated once. It gets a budget of its
-                # own instead — small, because an installation that cannot complete a call twice in
-                # a row has a problem no third attempt fixes, and finite, because an unbounded
-                # redial is the loop Inv-5 exists against.
-                if ret in ("no-verdict:limit", "no-verdict:spent"):
-                    return (self._wait_out_limit(task_id, key, "the validator's") if ret == "no-verdict:limit"
-                            else self._wait_for_the_issuer(task_id))
-                if ret == "no-verdict:torn" and self._redial(task_id, key):
-                    return
-                if key not in self._retried:
-                    self._retried.add(key)
-                    self._seen.discard(key)
-                    # …AND ON A STRONGER MODEL. The usual reason a report carries no verdict is
-                    # coverage discipline — the validator names three behaviours and probes two, or
-                    # labels one command for two of them — and that is exactly what a bigger model
-                    # gets right first time (measured 2026-08-20: opus wrote a probe per label and
-                    # passed, sonnet fused labels and was refused twice). Retrying the same tier
-                    # mostly reproduces the same gap: a run ended `validator_no_verdict` after three
-                    # calls and $4.40 with the artifact scoring 0.86 on the held-out suite. The
-                    # retry is the moment to spend more, because it is the last one before the node
-                    # parks and a person is needed.
-                    # …ONLY WHERE THE INSTALLATION ASKS FOR IT. Off by default since 2026-09-27: it
-                    # priced over the refusal instead of removing its cause, and it stuck to the node
-                    # (13 of 19 validations of a small automatic run). `GFSO_VALIDATOR_RETRY_MODEL`
-                    # names the tier; the tier is named in the log either way.
-                    # …AND ONLY WHEN A MODEL ACTUALLY RAN. The escalation answers a report that
-                    # came back thin, which is a model-quality problem. When the instrument never
-                    # reached a model at all — its registered directory holds none of this delivery,
-                    # say — a bigger model changes nothing except the price, and the log's own
-                    # sentence ("a fuller report is usually a coverage-discipline gap") is then a
-                    # wrong diagnosis printed with confidence. Measured 2026-09-05: three runs died
-                    # here, each having spent its two attempts on a validator that never started.
-                    # …and a CUT call earns no escalation either, for the same reason a never-started
-                    # one does not: the tier answers a report's thinness, and neither of these two
-                    # produced a report to be thin. Reaching here means the redials are spent, so
-                    # what follows is the ordinary last attempt, on the node's own tier.
-                    _tier = (validator_retry_model()
-                             if ret not in ("no-verdict:never-ran", "no-verdict:torn") else None)
-                    if _tier:
-                        self._retry_model[key] = _tier
-                    self._engine.emit_info(
-                        "delegate", f"{task_id}: validator returned no verdict — one retry queued, "
-                                    + (f"on {_tier} (a fuller report is usually a coverage-discipline "
-                                       f"gap; the installation named it in GFSO_VALIDATOR_RETRY_MODEL)"
-                                       if _tier else
-                                       "on its OWN tier — " + (
-                                           "no model ran, so a bigger one would only cost more"
-                                           if ret == "no-verdict:never-ran" else
-                                           "the escalation is off (GFSO_VALIDATOR_RETRY_MODEL)")))
-                else:
-                    # The retry produced no verdict either, and ⊥ is not pass (§2.3): the node cannot
-                    # complete, and until now nothing said so — it simply stayed in VALIDATING. That
-                    # is the canon's exhausted-automation case, whose answer is ATTENTION (§19.1's
-                    # third mode), not silence and not auto-acceptance: auto-passing a node no one
-                    # could validate would manufacture exactly the false close this system exists to
-                    # prevent. Measured live (markdown_renderer, 2026-08-12): two unparsed reports,
-                    # then a root sat in VALIDATING until the harness's own wall clock ended the run
-                    # — and what is NOT done here is sending the system timeout, which in v4.0
-                    # routed (VALIDATING, TIMEOUT) to DONE(auto_pass): auto-accepting a node no one
-                    # could validate is the false close this measurement exists to detect. Since v4.1
-                    # the node does not sit here indefinitely either — VALIDATING's own bound hands
-                    # it to its ISSUER in ESCALATED (§16.14), with the delivery still in the log and
-                    # no verdict invented. The driver stops validating it; the protocol carries it to
-                    # the party who decides.
-                    if self._ask_again_where_the_system_issues(task_id, key, _reask_wait(ret)):
-                        return
-                    self._engine.emit_info("delegate",
-                                           f"{task_id}: validator produced no verdict twice — the ISSUER "
-                                           f"must decide (⊥ is not pass, §2.3); no automatic verdict "
-                                           f"will arrive, and VALIDATING's own bound hands the node to "
-                                           f"him (§16.14)")
-                    # …and say it where the DRIVER looks, not only in the log: the frontier kept
-                    # printing "VALIDATE this" while nothing was ever going to come.
-                    self._engine.parking.park_validation(task_id)
+                self._after_no_verdict(task_id, self._round_key(t, "v:"), ret, "the validator's")
+
+    def _after_no_verdict(self, task_id: TaskId, key: str, ret, whose: str) -> None:
+        """The one ⊥ rule's move (`validate.after_no_verdict`), for a node's validation and a scope's alike: nothing was
+        asked — the round given back after the stop's wait, counting nothing —; the one re-ask on this delivery, at once;
+        or the ⊥ recorded — no further ask, VALIDATING's bound hands the node to its issuer (§12.2, §16.14)."""
+        if ret == NOT_STARTED:
+            return self._wait_out_limit(task_id, key, whose)
+        if ret == ASK_AGAIN:
+            self._seen.discard(key)
+            self._dirty.set()
+            return self._engine.emit_info("delegate", f"{task_id}: {whose} call returned no value of V — its one re-ask on "
+                                                      f"this delivery, told why")
+        self._wait_for_the_issuer(task_id)
 
     def _wait_for_the_issuer(self, task_id: TaskId) -> None:
-        """A refusal no re-asked validation changes (`accounting.not_asked_again`: checks past their whole bound, criteria
-        not decidable as written, or both): not validated again — each re-ask was a paid run every half minute until
-        T_validate for the same ⊥ (critics over the timeout ⊥ and over the K-a batch). ⊥ is no event (§12.2): the node
-        waits in VALIDATING, no verdict invented, until its bound hands it to its issuer with the refused report's why
-        (§16.14). One route for every class: where the system issues it waits; a person issuing it is told on their
-        frontier now (`park_validation`) — waiting silently told them nothing (critic over cc4da2d)."""
-        self._engine.emit_info("delegate", f"{task_id}: {NOT_ASKED_AGAIN} — the refused report says no further validation "
-                                           f"of this delivered tree changes it; VALIDATING's bound hands it to its issuer")
+        """The ⊥ recorded (`validate.after_no_verdict`): no further validation of this delivered tree. ⊥ is no event
+        (§12.2): the node waits in VALIDATING, no verdict invented, until its bound hands it to its issuer with the
+        refused report's why (§16.14). Where the system issues it waits; a person issuing it is told on their frontier
+        now (`park_validation`) — waiting silently told them nothing (critic over cc4da2d)."""
+        self._engine.emit_info("delegate", f"{task_id}: its ⊥ on this delivery is recorded — no further validation of "
+                                           f"this delivered tree; VALIDATING's bound hands it to its issuer (§12.2)")
         if not system_issues(self._engine, self._agents, task_id):
             self._engine.parking.park_validation(task_id)
-
-    def _ask_again_where_the_system_issues(self, task_id: TaskId, key: str, wait: float) -> bool:
-        """After two validations with no verdict: where the SYSTEM is the node's issuer, schedule its
-        instrument again rather than park the node for an issuer who would be told to decide.
-
-        Its issuer owes the verdict within T_validate and has no act here but to obtain one, so it keeps
-        asking until the bound hands the node to its issuer function (§16.14). Parking told "the ISSUER
-        must decide" to an AUTO root's customer, who may not move — measured live, it took the project
-        back instead (GB_json_parser_tlvnhk180)."""
-        if not system_issues(self._engine, self._agents, task_id):
-            return False
-        self._engine.emit_info("delegate", f"{task_id}: validator produced no verdict twice (⊥ is not "
-                                           f"pass, §2.3) — asked again in {wait:.0f} s, "
-                                           f"until VALIDATING's bound hands it to its issuer (§16.14)")
-        self._later(wait, self._seen.discard, key)
-        return True
 
     def _on_bus(self, tid=None, old=None, new=None, signal=None) -> None:
         """The transition-bus callback — trivial (set a flag), never blocks the signal path nor

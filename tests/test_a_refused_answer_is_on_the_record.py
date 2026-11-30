@@ -14,7 +14,7 @@ from __future__ import annotations
 from tests.support import a_place
 from gfso import issuer as I
 from gfso.core.types import Mode, Signal, TaskId
-from tests.test_a_ruling_is_part_of_the_acceptance import _auto_root, _challenged_with_a_finding, _no_l2  # noqa: F401
+from tests.test_an_auto_roots_dispute_is_the_systems import _auto_root, _challenged, _no_l2  # noqa: F401
 from tests.test_the_issuer_answers_a_dispute import _ContactLLM
 from tests.test_the_mode_decides_who_holds_what import _engine
 
@@ -26,10 +26,10 @@ def _refusals(e, tid="root"):
 def test_an_acceptance_refused_before_the_signal_is_read_by_the_next_turn(tmp_path):
     e = _engine(Mode.AUTO)
     _auto_root(e)
-    pid = _challenged_with_a_finding(e, "root", "g")
-    llm = _ContactLLM({"decision": "accept", "justification": "not g", "retire_findings": [pid]}, ran={"Bash": 1})
+    _challenged(e, "root")
+    llm = _ContactLLM({"decision": "accept", "justification": "the dispute is right"}, ran={"Bash": 1})
     out = I.answer_the_challenge(e, TaskId("root"), "user", _llm=llm, where=a_place(tmp_path))
-    assert out["status"] == "users", out
+    assert out["status"] == "unparsed" and "decided nothing" in out["why"], out
     (row,) = _refusals(e)
     assert row.signal == Signal.ACCEPT_CHALLENGE and row.error and out["why"][:60] in row.error, row
     told = I.refused_on_this_version(e, TaskId("root"), "user")
@@ -40,7 +40,7 @@ def test_an_acceptance_refused_before_the_signal_is_read_by_the_next_turn(tmp_pa
 def test_a_rejection_that_ran_nothing_is_read_by_the_next_turn(tmp_path):
     e = _engine(Mode.AUTO)
     _auto_root(e)
-    _challenged_with_a_finding(e, "root", "g")
+    _challenged(e, "root")
     llm = _ContactLLM({"decision": "reject", "justification": "it stands"}, ran={})
     out = I.answer_the_challenge(e, TaskId("root"), "user", _llm=llm, where=a_place(tmp_path))
     assert out["status"] == "uncontacted", out

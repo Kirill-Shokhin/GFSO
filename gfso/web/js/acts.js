@@ -2,7 +2,7 @@
 // EVERY SIGNAL THAT CARRIES TEXT ASKS FOR IT IN THE PANEL: a native `prompt()` is one line, unstylable,
 // and BLOCKS the page — a tester's tab froze on `Deliver` and the delivery was lost (wave 26).
 import {$, esc, data} from './dom.js';
-import {task, post} from './api.js';
+import {post} from './api.js';
 import {S, taskOf, hasKids} from './state.js';
 import {mark, PLAN_COST, criteriaOf} from './vocab.js';
 import {notice, clearNotice, askInPage, act} from './overlays.js';
@@ -22,50 +22,7 @@ const faint = (text, cls = '', tag = 'div') => `<${tag} class="act-faint${cls}">
 
 // `Fail` asked for failed criteria as free text, and a name outside the contract is refused (Inv-3) —
 // so they are the node's own criteria, as checkboxes.
-// ACCEPT_CHALLENGE is a ruling: it may retire the validator's findings standing on the node that the challenge named by
-// id (`regression_probes`; tools.py `signal`), with the recorded why — sent bare it accepted the dispute and left every
-// finding demanded (critic). The candidates are only the ids the standing CHALLENGE named; the door refuses others.
-let ruling = [];
-async function acceptChallenge(a) {
-    const d = await task(a.id).catch(() => null);
-    const said = [...(d?.audit || [])].reverse().find(x => x.signal === 'CHALLENGE' && !x.rejected)?.reason || '';
-    // the engine keeps them as {criterion: [probes]} (engine/__init__.py); a finding is named by its id or its bare hash
-    const rp = d?.regression_probes || [], all = Array.isArray(rp) ? rp : Object.values(rp).flat();
-    ruling = all.filter(p => p?.id && (said.includes(p.id) || said.includes(String(p.id).split('#').pop())));
-    if (!ruling.length) return submitAction(a.id, a.sig, {});
-    form(`<div class="section-title">${a.sig}</div>`
-        + faint('Findings the challenge names — tick those this ruling retires (they stop being demanded):', ' block', 'label')
-        + ruling.map((p, i) => `<label class="act-check"><input type="checkbox" id="sa-ret-${i}"> ${esc(p.id)}`
-            + `${p.criterion ? ` · ${esc(p.criterion)}` : ''}${p.command ? ` — <code>${esc(p.command)}</code>` : ''}</label>`).join('')
-        + faint('Why (recorded with the ruling; needed when a finding is retired)', ' block above', 'label')
-        + `<textarea id="sa-text" rows="3" class="act-field"></textarea>`
-        + buttons({...a, retire: 1, action: 'send-signal'}, `Send ${a.sig}`));
-}
-
-// A PASS OVER A FINDING OUTSIDE THE CRITERIA: where the system confirmed one on this delivery and no one answered it, the
-// engine holds a person's PASS until he says why he signs over it (its rule, 11-29: `needs: "justification"`); the page
-// asks before he presses — the rows get_verdict says hold now — and again where the engine's refusal names them. While
-// the system's run is still in course nothing is asked of him: he waits for it.
-export const holdingRows = (rows, refused = false) => (rows || []).filter(o => refused || o.holds);
-export const inCourse = rows => (rows || []).some(o => o.run_in_course);
-export const overForm = (a, rows) => `<div class="section-title">${a.sig}</div>`
-    + (inCourse(rows) ? faint(OVER.wait, ' block') + `<div class="actions act-buttons"><button class="btn btn-sm btn-muted" data-action="form-cancel">Close</button></div>`
-        : faint(OVER.head, ' block', 'label')
-        + `<ul class="item-list">${rows.map(o => `<li class="check-skip"><div class="verdict-body">${esc(o.what || '')}`
-            + (o.evidence ? `<div class="verdict-evidence">${esc(o.evidence)}</div>` : '') + `</div></li>`).join('')}</ul>`
-        + faint(OVER.why, ' block above', 'label') + `<textarea id="sa-text" rows="3" class="act-field"></textarea>`
-        + buttons({...a, over: 1, action: 'send-signal'}, `Send ${a.sig}`));
-const OVER = {head: 'The check of this delivery saw these outside the criteria, and no one has answered them:',
-              why: 'Why you sign over them (recorded with your PASS)',
-              wait: "The system's check of this delivery is still running — its findings decide whether PASS needs a reason. Wait for it."};
-async function passOver(a) {
-    const vr = await task(a.id, '/verdict').catch(() => null), rows = holdingRows(vr?.outside);
-    return rows.length ? form(overForm(a, rows)) : submitAction(a.id, a.sig, {});
-}
-
 export function sendAction(a) {
-    if (a.sig === 'ACCEPT_CHALLENGE') return acceptChallenge(a);
-    if (a.sig === 'PASS') return passOver(a);
     if (!a.prompt && !a.fail) return submitAction(a.id, a.sig, {});
     form(`<div class="section-title">${a.sig}</div>`
         + (a.prompt ? faint(a.prompt, ' block', 'label')
@@ -78,16 +35,6 @@ export function sendAction(a) {
 
 export function submitActionForm(a) {
     const body = {};
-    if (a.over) {
-        const why = $('sa-text')?.value.trim() || '';
-        if (!why) return notice('say why you sign over what the check saw — it is recorded with your PASS', 'bad');
-        return submitAction(a.id, a.sig, {justification: why});
-    }
-    if (a.retire) {
-        const ids = ruling.filter((p, i) => $('sa-ret-' + i)?.checked).map(p => p.id), why = $('sa-text')?.value.trim() || '';
-        if (ids.length && !why) return notice('say why these findings are retired — it is recorded with the ruling', 'bad');
-        return submitAction(a.id, a.sig, ids.length ? {retire_findings: ids, justification: why} : {});
-    }
     if (a.prompt) {
         const v = $('sa-text')?.value || '';
         if (!v.trim()) return notice(`${a.prompt} is required`, 'bad');
@@ -106,16 +53,7 @@ async function send(url, body, what) {
 }
 const submitAction = (id, signal, extra) => signal === 'REOPEN'
     ? send('/api/run/reopen', {task_id: id}, 'the engine refused the reopen')
-    : signal === 'PASS' ? sendPass(id, extra)
     : send('/api/run/signal', {task_id: id, signal, ...extra}, 'the engine refused that signal');
-// …a PASS the engine holds for what the check saw comes back with the rows it holds on: asked for, not told as a refusal
-export const heldFor = out => out?.accepted === false && out.needs === 'justification' ? holdingRows(out.outside, true) : null;
-async function sendPass(id, extra) {
-    clearNotice();
-    const r = await post('/api/run/signal', {task_id: id, signal: 'PASS', ...extra}), rows = heldFor(await r.clone().json().catch(() => ({})));
-    if (rows && !extra.justification) return form(overForm({id, sig: 'PASS'}, rows));
-    await act(Promise.resolve(r), {what: 'the engine refused that signal', ok: async () => { closeForm(); await S.reload(); }});
-}
 // …each signed by the page's session, never by a name sent: the server signs as the holder of the role (signin.py)
 
 // A verdict is per CRITERION: the engine refuses a PASS silent about one, and text that only restates

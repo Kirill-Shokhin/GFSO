@@ -88,7 +88,7 @@ val` : k;
     return span;
 }
 function sessions(calls, audit, pipeline) {
-    // who took an issuer's turn is what the engine narrates («root: exec, on outside — decline»), the node's own Del as often as
+    // who took an issuer's turn is what the engine narrates («root: exec, on plan — refine»), the node's own Del as often as
     // its parent's (53 on a real run: 47 and 6); a turn it names no one for, a dispute's, is the system's
     const turns = pipeline.filter(p => p.source === 'issuer').map(p => { const {node, text} = said(p.message), hit = /^(\S+), on /.exec(text || ''); return hit && {node, by: hit[1], t: at(p.ts)}; }).filter(Boolean);
     const tookTurn = (node, end) => turns.find(x => x.node === node && x.t >= end - 1e3 && x.t <= end + 30e3)?.by;

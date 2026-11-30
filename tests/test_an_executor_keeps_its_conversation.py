@@ -151,14 +151,3 @@ def test_an_executors_round_cut_at_its_timeout_starts_the_next_clean(cli):
     state["ends"] = "timeout"
     assert _run(llm, tmp, _SID, timeout=1) == "" and llm.calls[-1]["stop_reason"] == "timeout"
     assert not llm._transcripts(_SID)
-
-
-def test_a_conversation_cut_at_its_timeout_is_kept_where_its_caller_asks_and_its_next_turn_continues_it(cli):
-    """A reading asked for its report once its time is over (`validate._contact_call`) continues what it saw."""
-    llm, seen, state, tmp = cli
-    state["ends"] = "timeout"
-    _run(llm, tmp, _SID, timeout=1, keep_cut=True)
-    assert llm._transcripts(_SID), "the cut conversation was forgotten though its caller asked to keep it"
-    state["ends"] = "answer"
-    assert _run(llm, tmp, _SID, timeout=60) == "REPORT"
-    assert seen[1][seen[1].index("--resume") + 1] == _SID and not llm._transcripts(_SID)

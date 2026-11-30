@@ -545,25 +545,6 @@ def default_deadline_s() -> float:
     return v if v > 0 else 86_400.0
 
 
-def validation_batch() -> int:
-    """How many PROBES one validator run owes at most — `GFSO_VALIDATION_BATCH`, default 16, `0` = one run over
-    the whole validation. A run owes its criteria's pinned probes, the parts' pinned probes they rest on (each once)
-    and their regression lines; a criterion owing none counts one (`validate._scope_batches`).
-
-    A dial rather than a constant because it is the knob of a MEASURED trade: batching unblocked
-    acceptance on rich contracts (a report must speak to every criterion, §2.3, and on long ones it
-    stopped doing so), and the batches run concurrently, so the size decides how much of a
-    validation happens in parallel. It counted CRITERIA until 2026-10-11, and a criterion is not a unit
-    of work: the c_compiler root (GB_c_compiler_tmqn88552, every role on claude-haiku-5-5) had 4 criteria,
-    one batch, and owed 75 probes (4 pinned, 33 distinct part probes, 38 regression lines) — 17 reports in
-    55 minutes were not a verdict, 15 of them for probes left out. In the same run the same model's reports
-    over lists of at most 16 owed probes (the ten parts; root.vec's reached 16) were verdicts 16 times of 18,
-    and the root's, over 37 and more, 2 times of 19. The default is the largest list it was seen to cover."""
-    try:
-        return max(0, int(os.environ.get("GFSO_VALIDATION_BATCH", VALIDATION_BATCH)))
-    except ValueError:
-        return VALIDATION_BATCH
-
 
 #: new TCP connections a second one container may open under an `open` switch, a burst ten times that; other new flows, bursting to thirty times it, take half
 #: as much again. On Docker Desktop each is a port of a process on the host, of Windows' 16,384 per protocol: for 120 s after a TCP
@@ -709,19 +690,6 @@ def container_limits() -> list[str]:
     return ["--memory", mem, "--memory-swap", mem, "--pids-limit", str(pids), *CONTAINER_LOG]
 
 
-def validator_retry_model() -> str | None:
-    """Which tier validates the RETRY after a validator returns no verdict — `GFSO_VALIDATOR_RETRY_MODEL`,
-    default none: the retry runs on the node's own tier.
-
-    It used to escalate to opus by default, on the reading that a ⊥ report is a coverage gap a bigger
-    model closes. It is a patch over the gap, not its repair, and a costly one: once a node refused
-    once, every later delivery of it validated on opus — on the automatic `json_parser` run
-    (2026-09-27) 13 of 19 validations, $7.76 of $17.83, on a task one sonnet agent finishes in five
-    minutes. The ⊥ is fixed where it arises; an installation that wants the escalation names a tier."""
-    _m = os.environ.get("GFSO_VALIDATOR_RETRY_MODEL", "").strip()
-    return None if _m.lower() in ("off", "none", "") else _m
-
-
 #: How much of the two append-only ledgers one read returns by default. The numbers were written
 #: five times each — the port, both storage adapters, the engine and the HTTP door — and a default
 #: that disagrees between the door and the store is a page that silently ends early.
@@ -834,7 +802,7 @@ def work_env(cwd: str | None = None, sep: str = os.pathsep, host: bool = False) 
     given it (a one-shot with no tools runs in an empty place of its own: nothing there to import).
 
     `host`: a MODEL's commands run on this host, its interpreter the person's — `KEEP_THE_INTERPRETER`, a default the
-    model doors set (`headless`, `toolloop`). A contact reader on haiku-5-5, its copy «NOT built: build … yourself»,
+    model doors set (`headless`, `toolloop`). A model reading a delivery on haiku-5-5, its copy «NOT built: build … yourself»,
     ran `pip install -e .[dev]` from that copy into the person's environment and took this installation's `gfso` out
     of it, twice in two runs (2026-11-28, rh1 and rh3). Not the system's own runs — a pinned check or a build whose
     command installs FAILed a correct delivery on it (critics) —, and never a container's, whose interpreter is its
@@ -948,14 +916,6 @@ def ui_address() -> tuple[str, int]:
     """Host and port the standalone MCP process serves the page on."""
     return (os.environ.get("GFSO_UI_HOST", LOOPBACK), int(os.environ.get("GFSO_UI_PORT", "8000")))
 
-
-# HOW MANY PROBES ONE VALIDATION RUN OWES. V(t) = ⋀ cᵢ (§2), so validating a contract in disjoint
-# batches and taking the conjunction is the same verdict — provided every owed probe is carried exactly
-# once and a criterion split between runs is read as their conjunction, which the merge enforces. It exists
-# because the coverage discipline the engine demands (a probe per behaviour of every criterion) is what a
-# report fails on a rich contract: measured 2026-08-21, 44 refused reports against 57 recorded verdicts,
-# and two E3 runs stalled at 25 and 42 root criteria. 0 = one run for the whole validation, whatever its size.
-VALIDATION_BATCH = 16          # …the DEFAULT; `validation_batch()` decides (a measured dial)
 
 
 def narrate() -> bool:

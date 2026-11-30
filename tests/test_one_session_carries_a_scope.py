@@ -17,7 +17,6 @@ from pathlib import Path
 import gfso.delegate as D
 import gfso.tools as T
 import gfso.tools_llm as TL
-from gfso.core.protocol.procedure import probe_id
 from gfso.core.types import AgentId, Mode, Signal, State, TaskId
 from gfso.decompose.build import build_graph_live
 from gfso.delegate import Dispatcher
@@ -91,17 +90,21 @@ def _delivered(*tids) -> str:
 def _entry(tid, crit, verdict="pass") -> dict:
     return {"task_id": tid, "criterion": crit, "verdict": verdict,
             "evidence": "ran it: it holds" if verdict == "pass" else "ran it: it does not hold",
-            "behaviours": [f"{crit} holds"], "divergences": [] if verdict == "pass" else ["it does not hold"],
-            "probe": [{"command": f"check {crit}", "expect": "it holds", "behaviour": f"{crit} holds"}]}
+            "divergences": [] if verdict == "pass" else ["it does not hold"],
+            "observations": [{"behaviour": f"{crit} holds", "command": f"check {crit}", "printed": "it holds"}],
+            # …and as the record reads it, for the tests that record it through the engine directly (`as_recorded`)
+            "behaviours": [f"{crit} holds"],
+            "probe": [{"behaviour": f"{crit} holds", "command": f"check {crit}", "expect": "it holds"}]}
 
 
 def _entries(e, t, failing=()) -> list:
-    """A node's entries as its validator reports them — each criterion's own probe and, as the packet asks, the
-    pinned probes of the parts already DONE that the criterion rests on."""
+    """A node's entries as its validator reports them — each criterion's own observation and the pinned checks of the
+    parts already DONE that the criterion rests on — in both shapes (`_entry`)."""
     def _one(c):
         x = _entry(str(t.id), c.name, "fail" if (str(t.id), c.name) in failing else "pass")
-        x["probe"] += [{"id": probe_id(pc.name, p), "command": p.command, "expect": p.expect, "behaviour": p.behaviour}
-                       for pc in e.parts_procedure(t.id).get(c.name, ()) for p in pc.check]
+        parts = [p for pc in e.parts_procedure(t.id).get(c.name, ()) for p in pc.check]
+        x["observations"] += [{"behaviour": p.behaviour, "command": p.command, "printed": p.expect} for p in parts]
+        x["probe"] += [{"behaviour": p.behaviour, "command": p.command, "expect": p.expect} for p in parts]
         return x
     return [_one(c) for c in t.spec.criteria]
 
@@ -461,18 +464,6 @@ class _SaysOneThingDoesAnother(_LLM):
         self.calls.append({"duration_ms": 1, "output_tokens": 1})
         return _fenced({**json.loads(_report(self._e)[8:-4]), "verdict": "FAIL", "failed_criteria": ["a_ok"]})
 
-
-def test_a_scope_report_contradicting_its_own_entries_decides_nothing(tmp_path):
-    """The per-node record refuses such a report as ⊥ (Inv-3); read off its entries alone it signed a PASS."""
-    e, agents = _project(tmp_path)
-    executor, per_node = _LLM(_delivered("root.a", "root.b", "root")), []
-    validator = _SaysOneThingDoesAnother(e)
-    # …until the refusal is ON THE RECORD, not until the validator was first called: the record lands after the run
-    _drive(e, _dispatcher(e, agents, executor, validator, per_node),
-           lambda: (e.rejected_report(TaskId("root.a")) or {}).get("defects"), rounds=40)
-    assert e.graph.get_state(TaskId("root.a")) == State.VALIDATING and e.graph.get_state(TaskId("root")) == State.VALIDATING
-    assert "must be the red set" in str((e.rejected_report(TaskId("root.a")) or {}).get("defects"))
-    e.stop()
 
 
 class _SkipsAPart(_Validator):

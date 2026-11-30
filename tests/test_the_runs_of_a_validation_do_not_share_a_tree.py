@@ -1,4 +1,4 @@
-"""The runs of one validation, side by side, each validate their own checkout of the commit DELIVER recorded.
+"""The validator's run validates its own checkout of the commit DELIVER recorded, never the place.
 
 GB_sql_database_tngtvm580 (2026-10-25): the root's validation ran in 12 batches at once, all in the root's place, and
 its pinned checks begin with `make clean`. One run's clean took `./sql_database` from under another's probes; the
@@ -92,10 +92,9 @@ class _Run:
             mine = [(i, b, c) for i, b, c in _LINE.findall(user) if i.startswith(f"{name}#")]
             if mine:
                 entries.append({"criterion": name, "verdict": "pass", "evidence": f"ran it in {self.spell(here)}",
-                                "behaviours": [b for _, b, _ in mine],
-                                "probe": [{"id": i, "behaviour": b, "command": f"cd {self.spell(here)} && {c}",
-                                           "expect": "ok"} for i, b, c in mine]})
-        return _fenced({"verdict": "PASS", "failed_criteria": [], "per_criterion": entries})
+                                "observations": [{"behaviour": b, "command": f"cd {self.spell(here)} && {c}",
+                                                  "printed": "ok"} for i, b, c in mine]})
+        return _fenced({"per_criterion": entries})
 
     def tag_last(self, stage):
         if self.calls:                                     # …as the port's: a validation may have made none
@@ -113,26 +112,24 @@ def _task(e, n: int, cmd: str = "rm -f app; echo ok", at=None):
 
 
 def _validate(monkeypatch, at, n: int = 2, cmd: str = "rm -f app; echo ok", **run):
-    monkeypatch.setenv("GFSO_VALIDATION_BATCH", "1" if n > 1 else "0")
     e = _eng()
     _task(e, n, cmd, at)
-    meet, seen = threading.Barrier(n), []
-
-    out = VAL.validate_result(e, "big", workdir=str(at), _llm=_Run(meet, seen, **run),
-                             _spawn=lambda: _Run(meet, seen, **run))
+    meet, seen = threading.Barrier(1), []
+    out = VAL.validate_result(e, "big", workdir=str(at), _llm=_Run(meet, seen, **run))
     return e, out, seen
 
 
 def _commands(e) -> list:
-    return [p["command"] for x in e.get_exec_verdict(T.TaskId("big"))["per_criterion"] for p in x["probe"]]
+    return [p["command"] for x in e.get_exec_verdict(T.TaskId("big"))["per_criterion"] for p in x["probe"]
+            if not p.get("system_ran")]          # …the validator's, not the system's rows laid over them
 
 
-def test_each_run_validates_its_own_copy_of_the_place_and_the_report_names_the_place(monkeypatch, place):
+def test_the_run_validates_its_own_copy_of_the_place_and_the_report_names_the_place(monkeypatch, place):
     base, at = place
     e, out, seen = _validate(monkeypatch, at)
-    assert len(seen) == 2
+    assert len(seen) == 1                                               # …one call over both criteria
     cwds = {s["cwd"] for s in seen}
-    assert len(cwds) == 2 and str(at) not in cwds                      # …a copy per run, neither the place
+    assert len(cwds) == 1 and str(at) not in cwds                      # …a copy, never the place
     for s in seen:
         assert s["had"] == [".gitignore", "app", "main.c"], s["had"]   # …the commit: nothing uncommitted nor ignored
         assert "a checkout of exactly the tree DELIVER recorded" in s["packet"] and s["cwd"] in s["packet"]
@@ -219,7 +216,9 @@ def test_swap_keeps_every_spelling_and_takes_no_neighbour(monkeypatch):
 
 
 def test_the_copy_is_made_and_removed_where_the_work_runs(monkeypatch, place):
-    """Host-side, a container's symlink is no link: the copy is the execution's, as a delivery's commit is."""
+    """Host-side, a container's symlink is no link: the copy is the execution's, as a delivery's commit is. ONE checkout
+    and build of the delivery, the system's; the judge's copy is a copy of that build, made and removed by the same
+    execution."""
     class _Seen(LocalExecution):
         def __init__(self):
             self.ops = []
@@ -227,16 +226,21 @@ def test_the_copy_is_made_and_removed_where_the_work_runs(monkeypatch, place):
         def remove_tree(self, path):
             self.ops.append(("remove", path))
             super().remove_tree(path)
+
+        def copy_tree(self, src, dst, **kw):
+            self.ops.append(("copy", src, dst))
+            super().copy_tree(src, dst, **kw)
     ex = _Seen()
     made, real = [], S._checkout
     monkeypatch.setattr(VAL, "execution_of", lambda *_: ex)
     monkeypatch.setattr(S, "_checkout", lambda src, at_, *a: (made.append((str(at_), a[-1])), real(src, at_, *a))[1])
     _, at = place
     e, out, _ = _validate(monkeypatch, at)
-    # …the judges', past the system's own checks: a batch's own copy, whatever directories the run lies below
-    judged = [d for d, x in made if Path(d).parent.name.startswith("batch")]
-    assert out["verdict"] == "PASS" and len(judged) == 2 and all(x is ex for d, x in made if d in judged), made
-    assert all(("remove", d) in ex.ops and not Path(d).exists() for d in judged), ex.ops
+    (built, x), = made
+    (_, src, judged), = [o for o in ex.ops if o[0] == "copy" and Path(o[2]).parent.name.startswith("batch")]
+    assert out["verdict"] == "PASS" and x is ex and not Path(built).parent.name.startswith("batch"), made
+    assert Path(src) == Path(built), ex.ops                      # …the judge's copy is of the one build
+    assert all(("remove", d) in ex.ops and not Path(d).exists() for d in (judged, built)), ex.ops
     e.stop()
 
 
@@ -374,10 +378,9 @@ class _Copies(LocalExecution):
 
 def _timed(monkeypatch, at, ex):
     monkeypatch.setattr(VAL, "execution_of", lambda *_: ex)
-    monkeypatch.setenv("GFSO_VALIDATION_BATCH", "1")
     e = _eng()
     _task(e, 2)
-    out = VAL.validate_result(e, "big", workdir=str(at), _llm=_Timed(ex.log), _spawn=lambda: _Timed(ex.log))
+    out = VAL.validate_result(e, "big", workdir=str(at), _llm=_Timed(ex.log))
     return e, out
 
 
@@ -396,10 +399,9 @@ def test_where_places_stand_apart_a_root_judged_in_one_run_is_judged_in_a_copy(m
     base, _ = place
     ex = _Apart([], fail=())
     monkeypatch.setattr(VAL, "execution_of", lambda *_: ex)
-    monkeypatch.setenv("GFSO_VALIDATION_BATCH", "0")
     e = _eng()
     _task(e, 1, at=base)
-    out = VAL.validate_result(e, "big", workdir=str(base), _llm=_Timed(ex.log), _spawn=lambda: _Timed(ex.log))
+    out = VAL.validate_result(e, "big", workdir=str(base), _llm=_Timed(ex.log))
     runs = [x for x in ex.log if x[0] == "run"]
     assert len(runs) == 1 and runs[0][1] != str(base) and runs[0][1].endswith("delivery")
     assert out["verdict"] == "PASS"
@@ -418,10 +420,9 @@ def test_the_runs_cap_is_read_once_its_copy_stands(monkeypatch, place):
                         lambda t, g: order.setdefault(threading.get_ident(), []).append("cap") or real(t, g))
 
     e, out, _ = _validate(monkeypatch, at)
-    # …the two judges', and the system's own run of the pinned checks, whose budget the same remainder caps
-    # (`validate._pins_budget`)
-    runs = [o for o in order.values() if "cap" in o]
-    assert len(runs) == 3 and all(o[:2] == ["copy", "cap"] for o in runs), order
+    # …the one checkout, then the system's own run of the pinned checks, whose budget the same remainder caps
+    # (`validate._pins_budget`), then the one judge's in a copy of that build, read once its copy stands
+    assert list(order.values()) == [["copy", "cap", "cap"]], order
     e.stop()
 
 
@@ -451,7 +452,7 @@ def test_an_edit_in_the_copy_leaves_no_pass_the_systems_run_does_not_decide():
 def test_a_pin_that_prints_nothing_leaves_no_pass_and_is_not_the_judges_to_run(monkeypatch, place):
     """A pinned check that prints nothing decides nothing by a substring (A1 (i)): its criterion is the system's ⊥, never
     the judge's word (N7) — and the packet does not hand it to the judge to run. The AUTO stall this once guarded
-    against ends at the second such validation, handed to the issuer (`not_asked_again`)."""
+    against ends at the second such validation, recorded by the one ⊥ rule (`validate.after_no_verdict`)."""
     _, at = place
     e, out, seen = _validate(monkeypatch, at, cmd="rm -f app; true")
     assert out["verdict"] is None, out

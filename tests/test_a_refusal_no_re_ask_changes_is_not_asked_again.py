@@ -7,7 +7,7 @@ nodes waiting on an undecided part carry no refusal of their own, so read as re-
 the scope's route (critic over 36121d2). At the lapse the issuer — machine or person — is told, for every criterion
 not passed, the validator's word, its evidence and what that class asks of him.
 
-CONTROL: make `accounting.not_asked_again` decide one class at a time and the mix test goes red; read every undecided
+CONTROL: make `accounting.no_ask_changes` decide one class at a time and the mix test goes red; read every undecided
 node's error in `validate._sign_scope` and the scope test does; drop `refused_why` from `issuer_context` / the parked
 frontier directive and the text tests do.
 """
@@ -18,7 +18,7 @@ import pytest
 import gfso.issuer as I
 import gfso.tools as T
 import gfso.validate as VAL
-from gfso.core.protocol.accounting import not_asked_again
+from gfso.core.protocol.accounting import no_ask_changes
 from gfso.core.protocol.invariants import PAST_BOUND
 from gfso.core.types import State, TaskId
 from gfso.engine.frontier import NodeSteps
@@ -54,22 +54,20 @@ def _refused(e, *entries):
     return str(bottom.value)
 
 
-def _classified(why):
-    said = type("E", (), {"emit_info": lambda self, *a: None})()
-    return VAL._classify_no_verdict(said, "n", {"error": why, "stats": [{"cost_usd": 0.1}]})
+def _classified(e):
+    """The dispatcher's word over the delivery's kept ⊥ (`validate.after_no_verdict`)."""
+    return VAL._classify_no_verdict(e, "n", {"verdict_defects": "kept", "stats": [{"cost_usd": 0.1}]})
 
 
 def test_a_check_past_its_bound_beside_a_criterion_not_decidable_as_written_is_not_asked_again():
-    """«not decidable as written» is one reading of the text: spent once a second run on this delivery read it so."""
+    """Each a class no re-ask changes, and their mix too: recorded at once (§1.2's last row)."""
     e = _node()
     entries = (_entry("a", "undecidable", "the system's run of a#1 did not finish", **{
         PAST_BOUND: ["a#1"], "past_bound_whole": True}), _entry("b", "not_decidable", WRITTEN),
         _entry("c", "pass", "it holds"))
-    first = _refused(e, *entries)
-    assert "NOT ASKED AGAIN" not in first and _classified(first) == "no-verdict", first
     why = _refused(e, *entries)
     assert why.startswith("NOT ASKED AGAIN") and "a — " in why and "b — " in why, why
-    assert _classified(why) == "no-verdict:spent", why
+    assert _classified(e) == VAL.BOTTOM, why
     e.stop()
 
 
@@ -78,7 +76,7 @@ def test_an_undecidable_beside_them_is_still_asked_again():
     e = _node()
     why = _refused(e, _entry("b", "not_decidable", WRITTEN), _entry("c", "undecidable", UNREACHED),
                    _entry("a", "pass", "it holds"))
-    assert "NOT ASKED AGAIN" not in why and _classified(why) == "no-verdict", why
+    assert "NOT ASKED AGAIN" not in why and _classified(e) == VAL.ASK_AGAIN, why
     e.stop()
 
 
@@ -87,11 +85,12 @@ def test_a_scope_whose_part_is_not_decidable_reaches_the_route_not_asked_again(t
     e, agents = _project(tmp_path)
     _drive(e, _dispatcher(e, agents, _LLM(_delivered("root.a", "root.b", "root")), _NeverAnswers(), []),
            lambda: e.graph.get_state(TaskId("root")) == State.VALIDATING, rounds=40)
-    refusal = not_asked_again({"a_ok": [f"not decidable as written — the validator: «{WRITTEN}»"]}, [], refused_before=1)
+    refusal = no_ask_changes({"a_ok": [f"not decidable as written — the validator: «{WRITTEN}»"]}, [])
+    e.record_rejected_report(TaskId("root.a"), refusal)
     verdicts = {"root.a": {"verdict": None, "failed_criteria": [], "error": refusal},
                 "root.b": {"verdict": "PASS", "failed_criteria": []}, "root": {"verdict": "PASS", "failed_criteria": []}}
     ret = VAL._sign_scope(e, e.graph.get_task(TaskId("root")), verdicts, "val-1", True)
-    assert ret != "no-verdict" and ret == "no-verdict:spent", ret
+    assert ret == VAL.BOTTOM, ret
     e.stop()
 
 

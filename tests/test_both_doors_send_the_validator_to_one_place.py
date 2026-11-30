@@ -57,8 +57,7 @@ def box(tmp_path, monkeypatch):
 @pytest.mark.parametrize("named", [None, "val-1"])
 def test_the_two_doors_agree_on_where_the_work_is(box, node, named):
     e, reg, tmp_path = box
-    owner = validator_workdir(e, reg, TaskId(node), named_validator=named,
-                            vcfg=(reg.get(named) if named else None))
+    owner = validator_workdir(e, reg, TaskId(node), named_validator=named)
     door = VAL._registered_workdir(e, node, named)
     assert owner == door == str(tmp_path / "WORK"), (
         f"{node} with validator={named}: the owner says {owner}, the manual door says {door}. "

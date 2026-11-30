@@ -174,7 +174,7 @@ check and a chat API provider's command take the image's PATH, a build and a che
 program delivered code laid there replaces one a later step of the check runs by name (one a declared image keeps under its
 home is found last: name its path). The Claude Code client's commands keep the system's directories first, its shell
 restoring the client's own PATH: a program of a declared image that shadows a system one needs activating in the command. What a call prints reaches the server to 64 MiB a stream, its head and tail: the rest is said
-as dropped; a file or directory the system digests or keeps as a finding's is read to 64 MiB, past that not read. A `unittest-checker` runs a delivery in the server's process, so it is refused for a project in a container. That boundary is a container on the one kernel of Docker's
+as dropped; a file or directory the system digests is read to 64 MiB, past that not read. That boundary is a container on the one kernel of Docker's
 VM, shared by every project: not a VM per task, as the best-isolated products use, so an escape from a container crosses
 it. Enhanced Container Isolation is neither required nor checked, and Docker Desktop's licence for an organization is
 yours to check. A role registered with an execution (`register_agent(execution=)`,
@@ -254,12 +254,11 @@ container there, and writes those of this installation alone. A container is kno
   place, never by what stands there, which mounts no model client's state: what that repository's configuration
   tells git to run reaches nothing its agent did not already reach. Commits move between repositories as bundles.
 - No one who validates a delivery works in its executor's place: a validation and an issuer's
-  contact, a root's included, each run in a container of their own copy of it, each batch of a
-  validation in its own, and the place's validation scratch is read-only to its executor. A validation's
-  container mounts exactly three directories: its own round or batch, writable, holding its copy;
+  contact, a root's included, each run in a container of their own copy of it, and the place's
+  validation scratch is read-only to its executor. A validation's
+  container mounts exactly three directories: its own round, writable, holding its copy;
   a temp of its own; and, read-only, the directory the system laid for it from its record beside
-  that round or batch. Nothing else — not the base, not its node's temp, not the place, not another
-  batch of its round, not an earlier round. Each input comes from the system's record, or from
+  that round. Nothing else — not the base, not its node's temp, not the place, not an earlier round. Each input comes from the system's record, or from
   content checked against an id that record holds:
   - The copy is a checkout of the commit recorded at delivery and nothing else — no file the
     executor's ignore rules hid, nothing it built or left in its place, nothing it changed there
@@ -274,12 +273,8 @@ container there, and writes those of this installation alone. A container is kno
     and the base's LFS stores into the copy's own, each kept only where its size and sha256 are its
     pointer's, and the checkout writes their content through the system's own filter; one no store
     holds as its pointer names stays a pointer.
-  - The files a standing finding's command names in the round that found it are recorded by the
-    system, by their sha256, as the finding is filed. A later round's re-run lays them from that record
-    into its read-only directory, and the command it is shown copies them into a fresh directory of
-    its batch before it runs.
-  - A pinned probe's inputs are laid from the contract into the validation's own batch, as the system's
-    own and read-only: the code run beside them may add files there, never change, move or remove a
+  - A pinned probe's inputs are laid from the contract for the system's run of the check that pins
+    them, as the system's own and read-only: the code run beside them may add files there, never change, move or remove a
     pinned one, nor any directory above them up to the root the validation's container writes. A probe
     that edits an input in place fails; it edits a copy it made (none of 4,987 recorded validations'
     commands did otherwise). The system's own exact checks each run in a container started anew —
@@ -297,8 +292,6 @@ container there, and writes those of this installation alone. A container is kno
   Docker error, a timeout, a full disk) gives no verdict, and the validation is asked again. A delivery
   holding a nested repository or a submodule of its own is refused when it is delivered, with what lifts it; one the user's imported commit records, at that commit, passes, empty in every copy, so a check that needs its files has none.
   An issuer's contact, whatever it asks, rules on the same checkout of the recorded commit.
-  A standing finding whose file the record could not keep (not there when it was filed, or past the
-  record's size limit) is shown to the validator, not demanded.
 - A validation's container ends when its run ends, with every process the run left behind; a node's
   place, client and commands containers end once it passed and joined, or was cancelled, and any of its
   rounds' with them. Once every node is settled and the result has landed, all of the project's containers
@@ -338,7 +331,7 @@ container there, and writes those of this installation alone. A container is kno
 - What the delivery needs built is built in that copy, in the validation's container under its network
   switch, before any check: the command the delivery declares (`build`), else `make` where the
   delivered tree has a Makefile at its root, else nothing — the delivered code, run by the validation's
-  side, with a bounded time, in the batch's own container, which mounts no model client's state. Every process the build leaves running ends with it, before any check,
+  side, with a bounded time, in the validation's own container, which mounts no model client's state. Every process the build leaves running ends with it, before any check,
   and a delivered file it changed is put back as delivered; what it adds beside them stays. A build
   that fails is the delivery's FAIL, with its output, and nothing of it stands for later rounds:
   the next delivery's own build is the re-check.
@@ -355,7 +348,7 @@ What one session can still reach:
   and builds included, and nothing is built.
 - Disk has no quota on Docker Desktop: a place, a validation's copy and a container's own layer stand on
   Docker's disk, shared by every project. Each session's work — a node's executor's, and each round
-  or batch of its validations and checks apart — has a bound of its own instead: what it adds, over every
+  of its validations and checks apart — has a bound of its own instead: what it adds, over every
   directory its containers mount writable (its place, its round, its temp, its CLI state) and their
   own layers (bytes, and the paths a layer changed), `GFSO_NODE_DISK` (default 20 GiB) and
   `GFSO_NODE_FILES` (default 1,000,000). It counts from where the system left each directory when it
@@ -395,17 +388,12 @@ What one session can still reach:
   model-client state; its Read tool can. A working directory a command leaves outside the place does
   not carry to the next command.
 - A validation runs the delivered code in its own container: while its run lasts, that code can rewrite
-  what the validation itself writes in its batch — the build included — and what the validation's later commands
+  what the validation itself writes in its round — the build included — and what the validation's later commands
   load (its shell's setup, its home), so a check the validation writes and runs itself is in the
   code's reach; a check that must be trusted is pinned with `exact: true`, and the system runs it in a container of its
   own on a fresh copy. It can also add files beside a pinned probe's
   inputs that a later step of the same command, or a later command of the validation, reads where it
-  lists or searches that directory (a `GNUmakefile` beside a pinned `Makefile`), and a finding's files
-  once the re-run has copied them out of the read-only directory and before it reads them. A file the
-  delivered code rewrote in the validation's batch before its run ended is recorded as it then stood when
-  a finding over it is filed.
-- A finding filed before the system recorded probe files has its files recorded at its first re-run,
-  from its round as it stands then; one whose round is already gone is shown, not demanded.
+  lists or searches that directory (a `GNUmakefile` beside a pinned `Makefile`).
 
 Under a container execution a node performed in your own chat (`perform="in_chat"`) is carried into the
 volume by the commit it delivered (`refs/gfso/<project>/delivered/<node>`); what is not committed is no part of it.

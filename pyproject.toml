@@ -67,8 +67,8 @@ Changelog = "https://github.com/Kirill-Shokhin/GFSO/blob/main/CHANGELOG.md"
 Issues = "https://github.com/Kirill-Shokhin/GFSO/issues"
 
 [project.optional-dependencies]
-# matplotlib: bench suites the unittest-checker runs commonly plot; installed so CI exercises that
-# path instead of silently skipping it (the checker itself does not require it).
+# matplotlib: bench suites the unittest verifier runs commonly plot; installed so CI exercises that
+# path instead of silently skipping it (the verifier itself does not require it).
 # `build`: tests/test_distribution.py builds the artifacts it checks, and without it that whole
 # suite reports SKIP — green, i.e. the load-bearing packaging check would silently not run.
 dev = ["pytest>=7.0", "httpx>=0.25.0", "matplotlib>=3.7", "build>=1.0"]

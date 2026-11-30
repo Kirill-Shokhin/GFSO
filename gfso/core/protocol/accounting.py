@@ -2,88 +2,46 @@
 
 `procedure.py` says what the procedure IS — a probe's identity and digest, what a contract must pin to be admitted,
 where inputs are laid, what a round's files are, how an output is read against `expect`. This module reads a REPORT
-over it: which pinned probes a report ran and cited (`canonical_citations`, `unrun_pinned`, `coverage`), which probes
-refuted a criterion and stand as findings to re-run (`refuting_probes`, `merge_regression`, `unrun_regression`,
-`unrerunnable`), what the system's own runs and the parts' checks add to it (`with_engine_observations`,
-`with_part_observations`, `part_credit`), and what a ruling takes off (`pins_ruled_out`). Every question here starts
-from a report or a regression set; nothing in `procedure.py` asks one back.
+over it: a validator's entry as the record reads it (`as_recorded`), which pinned probes a report accounts for
+(`unrun_pinned`, `coverage`), and what the system's own runs and the parts' checks add to it
+(`with_engine_observations`, `part_credit`). Every question here starts from a report; nothing in `procedure.py` asks
+one back.
 """
 from __future__ import annotations
 
 import re
-from dataclasses import replace
-from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
-from gfso.core.types import HOST, INPUTS_TOKEN, Criteria, Probe, unprojected
+from gfso.core.types import INPUTS_TOKEN, Criteria, Probe
 from gfso.core.graph.model import is_its_executor
 from gfso.core.protocol.invariants import (ON_NO_DELIVERY, OVER_A_PASS, PAST_BOUND, SYSTEM_RAN, SYSTEM_UNDECIDED,
                                           UNDER_THE_DEFAULT,
                                           emits_a_constant,
                                           good_probes, probe_held, probes_of, spoken_verdict, underprobed)
-from gfso.core.protocol.procedure import (PROBE_S, contains, finding_id, inputs_dir_name, inputs_token, layable_over,
-                                          pinned_probes, probe_id, probe_key as _norm, procedure_digest, round_of,
-                                          runs_a_past_build, same_probe, tokenized)
+from gfso.core.protocol.procedure import (PROBE_S, contains, inputs_token, pinned_probes, probe_id,
+                                          probe_key as _norm, procedure_digest, same_probe, tokenized)
 
 
-def canonical_citations(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria],
-                        parts: Mapping[str, Sequence[Criteria]] | None = None) -> list:
-    """The report with each probe it cites by a spelling the system gave a pinned probe — the name of the directory its
-    inputs were laid down in (`inputs_dir_name`), whichever separators the citation kept — cited by that probe's id, the
-    node's own or a part's; a spelling two probes share is left as it came. Read once, where a report is recorded, so no
-    reader spells it again: a validator citing the directory it ran from had 65 truthful PASS reports refused, part
-    probes at a root among them, and its FAILs' runs of pinned probes filed as findings to re-run (E3, 2026-10-22)."""
-    ids = {probe_id(c.name, p) for cs in [criteria or ()] + list((parts or {}).values()) for c in cs
-           for p in (c.check or ()) if _norm(p.command)}
-    by: dict[str, set[str]] = {}
-    for pid in ids:
-        by.setdefault(inputs_dir_name(pid), set()).add(pid)
-    one = {d: next(iter(s)) for d, s in by.items() if len(s) == 1}
-
-    def _cite(q):
-        i = str(q.get("id", "")).strip()
-        to = one.get(inputs_dir_name(i)) if i and i not in ids else None
-        return {**q, "id": to} if to else q
-    return [{**e, "probe": [_cite(q) for q in probes_of(e)]} if probes_of(e) else e for e in per_criterion or ()]
-
-
-def _cited(name: str, cited: str) -> str:
-    """The probe id a citation under criterion `name` names: `criterion#hash` as written, a bare hash read inside `name`,
-    and the spellings the system itself gave the probe — the directory its inputs were laid down in
-    (`inputs_dir_name`), or that name's `#` kept. A validator cited the directory it ran from, `Statements_and_control_flow
-    _79bd1260`, and 65 truthful PASS reports over 7 rows were refused as not having run their pinned checks (E3, 2026-10-22)."""
-    crit, sep, h = cited.rpartition("#")
-    if sep:
-        return f"{name}#{h}" if inputs_dir_name(crit) == inputs_dir_name(name) else cited
-    pre = inputs_dir_name(name) + "_"
-    return f"{name}#{cited[len(pre):]}" if cited.startswith(pre) and len(cited) > len(pre) else f"{name}#{cited}"
 
 
 def _reported_ids(name: str, probes: Sequence[Mapping], dirs: Iterable[tuple[str, object]] = ()) -> set[str]:
-    """The probe ids a report accounts for under criterion `name`: its cited ids — a bare hash read
-    inside the criterion it is reported under — and, for each probe, the id of the command it ran.
-
-    One owner for the three readers (pinned, regression, coverage): measured 2026-09-27, a validator
-    cited pinned probes as `568a2aaa` and the pinned rule alone learned to read it, while the regression
-    rule and the coverage count kept demanding `criterion#hash`."""
+    """The probe ids a report accounts for under criterion `name`: the id a probe carries — the system's row of a pin
+    it ran (`with_engine_observations`), a hand record's pin — and, for each probe, the id of the command it ran. One
+    owner for the readers (pinned, coverage)."""
     out: set[str] = set()
     for p in probes:
         if (_id := str(p.get("id", "")).strip()):
-            out.add(_cited(name, _id))
+            out.add(_id)
         # …AND BY THE COMMAND WHEN THE ID IS ABSENT. A report that ran the pinned command and
         # spelled no id has still run it; refusing it would teach the reader to paste ids
         # instead of commands, which is the fabrication this whole module exists against.
         out.add(probe_id(name, p))
-        # …AND BY THE FINDING IT RE-RAN: a finding over a validator's own scratch file is named by that file's content
-        # too (`finding_id`), read now, where the report's files stand
-        out.add(finding_id(name, str(p.get("command", ""))))
-        # …over this round's inputs directories too: a regression line is stored with them NAMED, and a pinned
-        # probe with its own as `{inputs}`, so the command a validator ran over the directories laid down for it
-        # this round is matched in both forms (`tokenized`).
+        # …over this round's inputs directories too: a pinned probe is stored with its own as `{inputs}`, so the
+        # command a validator ran over the directories laid down for it this round is matched in both forms
+        # (`tokenized`).
         if dirs := tuple(dirs or ()):
             named = tokenized(str(p.get("command", "")), dirs)
             out.add(probe_id(name, {"command": named}))
-            out.add(finding_id(name, named))
             out.add(probe_id(name, {"command": re.sub(r"\{inputs:[^}]*\}", INPUTS_TOKEN, named)}))
     return out
 
@@ -117,23 +75,26 @@ def words_copies(criteria: Iterable[Criteria], parts: Mapping | None = None) -> 
 
 def performed(criteria: Iterable[Criteria], per_criterion: Sequence[Mapping], parts: Mapping | None = None,
               by_hand: bool = False) -> set[str]:
-    """The ids of the checks in words — the node's own and its parts' — this report performed: ONLY by an observation
-    bound to one by its own id. A model's entry cites the id on a probe of the validator's own — a command with what it
-    must show, one that can come out false, and no run or citation of any command pin of the node or its parts; a hand
-    record (§10.2: the check is the evaluation whoever performs it; `record_verdict`) cites the id under an entry with
-    evidence. Never by a label: a command pin sharing the behaviour's words, cited from the system's run as the packet
-    asks, decided the check in words with it (outside critic over 6ab2a458). Performed, every copy is (`words_copies`)."""
+    """The ids of the checks in words — the node's own and its parts' — this report performed. A validator's entry
+    performs one by an observation keyed by that check's own behaviour, exactly as the packet names it (`as_recorded`):
+    a command of its own with what it printed, one that can come out false, and no run of any command pin of the node
+    or its parts — a command pin sharing the behaviour's words, run by the system, decided the check in words with it
+    once (outside critic over 6ab2a458). A hand record (§10.2: the check is the evaluation whoever performs it;
+    `record_verdict`) names the check's id under an entry with evidence. Performed, every copy is (`words_copies`)."""
     copies, pins = words_copies(criteria, parts), [(i, p) for i, p in _every_check(criteria, parts) if _norm(p.command)]
-    hashes: dict[str, set[str]] = {}
-    for pid in copies:
-        hashes.setdefault(pid.split("#")[-1], set()).add(pid)
+    # …keyed by a behaviour ONE check in words states: two that state the same one leave no word on which was performed
+    said: dict[str, dict] = {}
+    for pid, p in _every_check(criteria, parts):
+        if pid in copies:
+            said.setdefault(_norm(p.behaviour), {}).setdefault(same_probe(p), set()).add(pid)
+    said = {b: next(iter(g.values())) for b, g in said.items() if len(g) == 1}
     def _names(q) -> set[str]:
         i = str(q.get("id", "")).strip()
-        return {i} if i in copies else hashes.get(i, set()) if len(hashes.get(i, ())) == 1 else set()
-    def _a_pin(q) -> bool:          # …the system's run, or the validator's run or citation, of a command pin
+        return {i} & set(copies) if i else said.get(_norm(q.get("behaviour")), set()) if _norm(q.get("behaviour")) else set()
+    def _a_pin(q) -> bool:          # …the system's run, or the validator's run, of a command pin
         cmd = re.sub(r"\{inputs:[^}]*\}", INPUTS_TOKEN, str(q.get("command") or ""))
-        return bool(q.get(SYSTEM_SAW)) or any(str(q.get("id", "")).strip() in (i, i.split("#")[-1])
-                                               or _norm(cmd) == _norm(p.command) for i, p in pins)
+        return bool(q.get(SYSTEM_SAW) or q.get(SYSTEM_RAN)) or any(
+            str(q.get("id", "")).strip() == i or _norm(cmd) == _norm(p.command) for i, p in pins)
     out: set[str] = set()
     for e in per_criterion or ():
         hand = by_hand and str(e.get("evidence") or "").strip()
@@ -167,24 +128,6 @@ def unrun_pinned(criteria: Sequence[Criteria], per_criterion: Sequence[Mapping],
         if missing:
             out[c.name] = missing
     return out
-
-
-def orphaned_regression(criteria: Iterable[Criteria], regression: Mapping) -> dict[str, list[str]]:
-    """{criterion name no longer in the contract: [the probes that once refuted it]}.
-
-    The regression set is keyed by criterion NAME, and a plan repair may rename or replace the
-    criterion — which is a NORMAL path here, not a corner: a FAIL that indicts the decomposition is
-    answered by repairing it. The obligation then evaporates silently: nothing matches the new
-    name, nothing is demanded, and the node passes over a repair that was never re-observed.
-
-    It cannot be fixed by demanding the probe against a criterion that no longer exists — the
-    contract legitimately moved. So it is SAID instead: an orphaned refutation is residue, named in
-    the closure, exactly like the behaviour outside the pinned set. Found by an outside reviewer
-    the day this landed; the silent version is the one this whole change exists against.
-    """
-    have = {_norm(c.name) for c in (criteria or ())}
-    return {name: [p.get("id") for p in probes]
-            for name, probes in (regression or {}).items() if _norm(name) not in have}
 
 
 def coverage(criteria: Sequence[Criteria], per_criterion: Sequence[Mapping],
@@ -226,358 +169,32 @@ def coverage(criteria: Sequence[Criteria], per_criterion: Sequence[Mapping],
             "probes_beyond_the_procedure": extra}
 
 
-def without_past_builds(regression: Mapping) -> dict[str, list[dict]]:
-    """The regression set less the findings that run a past round's build (`runs_a_past_build`) — read so wherever the
-    set is demanded, so one filed before this rule stops failing the node too."""
-    return {c: kept for c, ps in (regression or {}).items()
-            if (kept := [p for p in ps if not runs_a_past_build(str(p.get("as_run") or p.get("command") or ""))])}
-
-
-#: what marks a probe that records an act of the SYSTEM's own over the delivery — its build, its copy — failed: the
-#: delivery's FAIL with its cause, never a finding that stands (`refuting_probes`). The next delivery's own build and
-#: copy are its re-check: kept, a failed `make` was demanded of a redelivery whose tree had no Makefile any more, and
-#: only an issuer lifted it (critic over 909e417)
-SYSTEMS_ACT = "systems_act"
 #: on a probe the system marked `held: false` by running it itself, not by the report's word
 SYSTEM_SAW = "system_saw"
 
 
-def refuting_probes(per_criterion: Sequence[Mapping], dirs: Iterable[tuple[str, object]] = (),
-                    texts: Mapping[str, str] | None = None) -> dict[str, list[dict]]:
-    """{criterion: [the probes that REFUTED it this round]} — the regression set's new members, each with the text of
-    the criterion it refuted as the run validated it (`texts`), which the issuer reads when he rules on it.
-
-    What contact found is bought with the run (§9.9 verify-vs-explore), and dropping it after
-    paying is what makes the next round pay again: the executor fixes what was named, the next
-    validator writes its own probes, and the same defect walks back in unobserved.
-
-    It is kept as the NODE's history, deliberately not folded into the criterion. The pinned
-    procedure is the ISSUER's pre-registered claim (Inv-1, §12.14) and growing it silently at
-    validation time would be the contract moving under the executor — the very thing pre-registration
-    forbids; an issuer who wants a finding made permanent promotes it with `edit_criteria`, and
-    `claim_drift` then shows the promotion. Only refuting probes enter: a passing exploration tells
-    a later round nothing it must re-run.
-    """
-    out: dict[str, list[dict]] = {}
-    for e in per_criterion or ():
-        if spoken_verdict(e.get("verdict")) != "fail":
-            continue
-        name = _norm(e.get("criterion"))
-        probes = probes_of(e)
-        # …nor, beside a probe the entry says did not hold, one it says nothing of: the entry named its refutation, and its
-        # own run that matched was filed as one, a shorthand of it standing six rounds (`cat-integrated#2bd5e0d5`,
-        # GB_coreutils_tnyzqh948: the run printed vT-same, the report wrote a line that creates no file)
-        # …the report's own word: the system's mark on a pin it ran (`with_engine_observations`) names nothing of the rest
-        named = any(probe_held(p.get("held")) is False and not p.get(SYSTEM_SAW) for p in probes)
-        # …never one the report says HELD (a part's pinned check), nor one of a split run that passed its share
-        # (`share`, `validate._fold`); unmarked, a root FAIL with 1 refuting probe of 1,336 grew the store by hundreds a
-        # round to 1,414 findings (GB_sql_database_tmxu0n436, 2026-10-15). An unsaid probe of the failing entry is
-        # kept: the validator says `held` only of a part's pinned check, never of its own probes
-        for p in probes:
-            if (not _norm(p.get("command", "")) or probe_held(p.get("held")) is True or p.get("share") == "pass"
-                    or p.get(SYSTEMS_ACT) or p.get(NOT_REFUTING) or (named and probe_held(p.get("held")) is None)
-                    or (e.get(OVER_A_PASS) and not p.get(SYSTEM_SAW))):
-                continue
-            # …AS RUN, with this round's inputs directories NAMED rather than spelled: normalizing a multi-line
-            # program onto one line left a command no shell runs, and the round's directory is gone the next round
-            # — shown that way, the next validator ran its own version and nothing matched (automatic json_parser,
-            # 2026-09-28: one pass refused three times). The id is over the named form, so a later round that runs
-            # the line over its own directory matches it by command as well as by id.
-            run = tokenized(str(p.get("command", "")), dirs)
-            if runs_a_past_build(run):     # this round's inputs directories are named by now, never this
-                continue
-            cited = str(p.get("id", "")).strip()
-            out.setdefault(name, []).append(
-                {"id": finding_id(name, run), "behaviour": _norm(p.get("behaviour", "")) or "found by contact",
-                 "command": _norm(run), "as_run": run, "seen": str(p.get("command", "")),
-                 "cited": (cited if "#" in cited else f"{name}#{cited}") if cited else "",
-                 "expect": _norm(p.get("expect", "")),
-                 **({"refuted_text": texts[name]} if name in (texts or {}) else {})})
+def as_recorded(e: Mapping) -> dict:
+    """A validator's entry (`validate._VALIDATOR_SCHEMA`) as the record reads it: each of its `observations` a probe
+    labelled with the behaviour it observes, what it printed its `expect` — so a behaviour is observed by the
+    observation keyed by it alone (`invariants.underprobed`), and one with no command or nothing printed is named and
+    observed by nothing."""
+    obs = [o for o in e.get("observations") or () if isinstance(o, Mapping)]
+    out = {k: e[k] for k in ("criterion", "verdict", "evidence", "divergences") if k in e}
+    out["behaviours"] = list(dict.fromkeys(b for o in obs if (b := str(o.get("behaviour") or "").strip())))
+    out["probe"] = [{"behaviour": str(o.get("behaviour") or "").strip(), "command": str(o.get("command")),
+                     "expect": str(o.get("printed") or "")}
+                    for o in obs if str(o.get("command") or "").strip()]
     return out
-
-
-#: what a report's probe says of a standing finding it re-ran as filed: why it refutes no criterion, beside what it printed
-NOT_REFUTING = "not_refuting"
-#: …run as filed: from the directory it was asked to run in, and nothing else around it
-_IN_A_DIRECTORY = re.compile(r"""^(?:cd (?:"[^"]*"|'[^']*'|\S+) && )+""")
-
-
-def _in_any_directory(command) -> str:
-    return _IN_A_DIRECTORY.sub("", _norm(command))
-
-
-def plan_pins(plan: Mapping[str, Sequence[Criteria]]) -> list[tuple[str, Probe]]:
-    """[(id, check)] of every check the plan runs ({criterion: criteria}; a check a ruling lifted is no longer in it)."""
-    return [(probe_id(c.name, p), p) for cs in (plan or {}).values() for c in cs for p in c.check or () if _norm(p.command)]
-
-
-def findings_not_reproduced(per_criterion: Sequence[Mapping], regression: Mapping, plan: Mapping[str, Sequence[Criteria]],
-                            dirs: Iterable[tuple[str, object]] = ()) -> list[tuple[str, str, dict]]:
-    """[(criterion, finding id, what the report said)] — each standing finding of a validator's own this report re-ran AS
-    FILED, showed what it printed and said why it refutes no criterion. A finding is his claim about the work, not a
-    criterion (§2.2, §12.8): it stands while the next independent run reproduces it. A check of the plan (`plan`:
-    {criterion: criteria}), and a run the report says did not hold or did not run, is not such a finding."""
-    pins = plan_pins(plan)
-    out = []
-    for e in per_criterion or ():
-        name = _norm(e.get("criterion"))
-        for f in (regression or {}).get(name, ()):
-            if any(runs_pin(f, i, p) for i, p in pins):
-                continue
-            filed = _in_any_directory(f.get("as_run") or f.get("command"))
-            for p in probes_of(e):
-                if (p.get(NOT_REFUTING) and _norm(p.get("printed")) and p.get("ran") is not False
-                        and probe_held(p.get("held")) is not False and f.get("id") in _reported_ids(name, [p], dirs)
-                        and filed and filed == _in_any_directory(tokenized(str(p.get("command", "")), dirs))):
-                    out.append((name, f["id"], {"why": str(p[NOT_REFUTING]), "printed": str(p["printed"])}))
-                    break
-    return out
-
-
-def merge_regression(stored: Mapping, found: Mapping) -> dict[str, list[dict]]:
-    """The node's regression set, grown by this round and never shrunk (dedup by probe id)."""
-    out = {k: list(v) for k, v in (stored or {}).items()}
-    for name, probes in (found or {}).items():
-        have = {p.get("id") for p in out.get(name, ())}
-        # …and a re-run of a standing finding — the report cites its id — under a reworded command is that finding,
-        # standing already: filed under a fresh id, 605 of 1,467 entries were such re-runs, chains six deep
-        # (GB_sql_database_tmxu0n436, 2026-10-15)
-        held_ids = have | {str(i).split("#")[-1] for i in have}
-        out.setdefault(name, []).extend(p for p in probes if p.get("id") not in have and not (
-            p.get("cited") and (p["cited"] in held_ids or str(p["cited"]).split("#")[-1] in held_ids)))
-    return out
-
-
-def without_retired(regression: Mapping, retired: Iterable[Mapping]) -> dict[str, list[dict]]:
-    """The regression set less the findings an issuer's ruling retired, each named by its criterion and id.
-
-    A finding speaks to its CRITERION, and only the issuer's signature decides that criterion (§10.2: the check is the
-    validator's, the signature the issuer's) — so only his ruling, naming it, retires it (`engine.findings`).
-    Every proxy for that ruling misfired: keyed by node, root.pp carried 271 findings across rewrites of what they
-    refuted (GB_c_compiler_tmp5cb096); keyed by the packet's version, a deadline extension erased them all; keyed by the
-    criterion's text, an accepted challenge leaving the text as it was kept the disputed finding demanded and the node
-    stuck, while one retyped full stop wiped an undisputed criterion's every finding (critics over f0584f3, ca228e0)."""
-    gone = {(_norm(r.get("criterion")), r.get("id")) for r in retired or ()}
-    return {k: kept for k, v in (regression or {}).items()
-            if (kept := [p for p in v if (_norm(k), p.get("id")) not in gone])}
-
-
-def without_pinned_runs(regression: Mapping, pinned: Mapping[str, str]) -> dict[str, list[dict]]:
-    """The regression set less the RUNS OF PINNED PROBES — any the node's contract has carried, in force or since
-    withdrawn. It holds the validator's OWN findings: a pinned probe in force is demanded every round anyway
-    (`unrun_pinned`), and a run of it under a second id was a second demand no report could meet — one probe
-    entry carries one id (automatic json_parser, 2026-09-28: one pass refused three times). A withdrawn one's
-    refutation was, by the issuer's revision, of the probe and not of the artifact; kept, it failed the node on
-    every later round and the accepted challenge came back in a loop."""
-    return {k: [p for p in v if pinned_run(p, pinned or {}, k) is None] for k, v in (regression or {}).items()}
-
-
-def pinned_run(p: Mapping, pinned: Mapping[str, str], criterion: str = "") -> str | None:
-    """The id of the pinned probe `p` is a run of — its id, or its command with the probe's own directory named
-    `{inputs}` — else None. Only a probe of the same criterion: another criterion's pinned probe with the same
-    command is a different obligation, and its withdrawal says nothing about this one's finding."""
-    mine = {w: c for w, c in pinned.items() if not criterion or w.split("#")[0] == _norm(criterion)}
-    for key in ("id", "cited"):
-        if p.get(key) in mine:
-            return str(p[key])
-    cmd = str(p.get("as_run") or p.get("command", ""))
-    return next((w for w, c in mine.items()
-                 if inputs_token(w) in cmd and _norm(cmd.replace(inputs_token(w), INPUTS_TOKEN)) == _norm(c)), None)
-
-
-def same_expectation(said: str, pinned: str) -> bool:
-    """Is `said` what `pinned` expects, whole or one whole line of it? A substring is not: `rc=1` in `rc=10`, `ok` in
-    `not ok` (critic over 9c51566). A finding's expectation is stored on one line (`refuting_probes`), so several lines
-    of a pin are compared only as all of them."""
-    said = _norm(said)
-    return bool(said) and (said == _norm(pinned) or said in {_norm(line) for line in str(pinned or "").splitlines()})
-
-
-def runs_pin(finding: Mapping, pid: str, pin: Probe) -> bool:
-    """Does this finding say only what pinned check `pin` (id `pid`) says — its command, over its own inputs directory,
-    and the pin's expectation? The same command with an expectation of the validator's own, or none said, is his
-    reading of the work, not the pin's."""
-    return same_expectation(finding.get("expect"), pin.expect) and _norm(pin.command) == _norm(
-        str(finding.get("as_run") or finding.get("command") or "").replace(inputs_token(pid), INPUTS_TOKEN))
-
-
-def _pins_lifted(crits: Sequence[Criteria], ruled: Iterable[Mapping], keeps_own: bool) -> set[str]:
-    """The ids of the pinned checks in `crits` that `ruled` run (each within what it says stood then, `then`, where said)
-    and their copies — or none where the criterion, with no pin of its own (`keeps_own`), would keep no check at all."""
-    # …a reader's check among them: no ruling runs it (`runs_pin`), and it is a check the criterion keeps
-    pins = [(probe_id(c.name, p), p) for c in crits for p in c.check or () if p.pins]
-    gone = {same_probe(p) for i, p in pins for r in ruled
-            if runs_pin(r, i, p) and ("then" not in r or same_probe(p) in r["then"])}
-    return {i for i, p in pins if same_probe(p) in gone} if keeps_own or any(same_probe(p) not in gone for _, p in pins) else set()
-
-
-def _pinned_criteria(criteria: Iterable[Criteria]) -> set[str]:
-    return {_norm(c.name) for c in criteria or () if any(p.pins for p in c.check or ())}
-
-
-def pins_ruled_out(parts: Mapping[str, Sequence[Criteria]], rulings: Iterable[Mapping], own: Iterable[Criteria]) -> dict[str, set[str]]:
-    """{criterion of the whole: the ids of its parts' pinned checks these rulings take off it} — ONE decision of what a
-    ruling lifts: under the criterion it names only, and never a criterion's last check."""
-    pinned = _pinned_criteria(own)
-    out = {}
-    for name, crits in (parts or {}).items():
-        mine = [r for r in rulings or () if _norm(r.get("criterion")) == _norm(name)]
-        if mine and (ids := _pins_lifted(crits, mine, _norm(name) in pinned)):
-            out[name] = ids
-    return out
-
-
-def without_pins(parts: Mapping[str, Sequence[Criteria]], gone: Mapping[str, set]) -> dict:
-    """`parts` less `gone` (`pins_ruled_out`). The part's own contract stays as it settled."""
-    out = {}
-    for name, crits in (parts or {}).items():
-        kept = (replace(c, check=tuple(p for p in c.check or () if probe_id(c.name, p) not in gone.get(name, ()))) for c in crits)
-        if left := tuple(c for c in kept if c.check):
-            out[name] = left
-    return out
-
-
-def findings_a_ruling_could_lift(regression: Mapping, parts: Mapping[str, Sequence[Criteria]], own: Sequence[Criteria]) -> list[str]:
-    """The ids of the findings in `regression` that only say a pinned check of a part THEIR criterion rests on does not
-    hold, a check none of `own` pins, and whose ruling that criterion's last check would not hold back."""
-    mine = [(probe_id(c.name, p), p) for c in own or () for p in c.check or () if _norm(p.command)]
-    named = [{**f, "criterion": k} for k, fs in (regression or {}).items() for f in fs
-             if not any(runs_pin(f, i, p) for i, p in mine)]
-    lifted = pins_ruled_out(parts, named, own)
-    pins = {name: [(i, p) for c in crits for p in c.check or () if (i := probe_id(c.name, p)) in lifted.get(name, ())]
-            for name, crits in (parts or {}).items()}
-    return [f["id"] for f in named for name, ps in pins.items()
-            if _norm(name) == _norm(f["criterion"]) and any(runs_pin(f, i, p) for i, p in ps)]
-
-
-def unrun_regression(regression: Mapping, per_criterion: Sequence[Mapping],
-                     dirs: Iterable[tuple[str, object]] = (), layable: Iterable[str] | None = None,
-                     delivery: str | Path | None = None, *, standing) -> dict[str, list[str]]:
-    """{criterion: [ids of once-refuting probes this PASS did not re-run]}.
-
-    A criterion that failed here before passes now only if the observation that refuted it was
-    made again. Anything else is a pass over an untested repair.
-    """
-    verdicts, ran = _read_report(per_criterion, dirs)
-    out: dict[str, list[str]] = {}
-    for name, probes in (regression or {}).items():
-        if verdicts.get(_norm(name)) != "pass":
-            continue
-        missing = [p["id"] for p in probes if p.get("id") not in ran.get(_norm(name), set())
-                   and not unrerunnable(p, layable, delivery, standing=standing)]
-        if missing:
-            out[name] = missing
-    return out
-
-
-#: A word of a command that names a file by an absolute path — POSIX, or a Windows drive. A bare backslash begins no
-#: path: `\n#endif` in a printf is an escape, and read as a rooted path it was "gone" on a Windows engine.
-_ABSOLUTE = re.compile(r"^(?:/|[A-Za-z]:[\\/])")
-#: The system tree every container of an execution carries (FHS): what a command reads there is the environment's.
-_ENVIRONMENT = re.compile(r"^/(?:dev|proc|sys|usr|bin|sbin|lib|lib32|lib64|libx32|etc)(?:/|$)")
-
-
-def unrerunnable(p: Mapping, layable: Iterable[str] | None, delivery: str | Path | None = None, *, standing) -> str:
-    """Why a stored finding cannot be re-run as recorded — '' where it can. Such a finding is SHOWN, not demanded: a
-    probe that cannot run decides nothing (A1 (i)), and demanding it holds the node `undecidable` whatever is repaired.
-
-    Two ways. It reads the inputs of a probe the contract no longer pins: they are not laid down any more, as a finding
-    orphaned by a rename. Or it names a file by an absolute path that is GONE here, now — neither it nor the directory
-    it would sit in exists — outside the delivery's own tree, where a missing file is what the finding may be about:
-    an earlier validation's pruned scratch (`root.pp_1791646628/dt/hh3.c`, GB_c_compiler_tmp5cb096). Read where the
-    place holding it stands (`files_at`), when it is asked. A marker for "some validation's scratch" in its place made
-    198 of that node's 271 findings advisory, most of them programs the validator wrote there that still stood and still
-    ran (critic over f0584f3): a finding is demanded while it can run."""
-    cmd = str(p.get("as_run") or p.get("command") or "")
-    if layable is not None and set(re.findall(r"\{inputs:([^}]*)\}", cmd)) - set(layable):
-        return "it reads the inputs of a probe the contract no longer pins"
-    home = Path(str(delivery)).as_posix().rstrip("/") + "/" if delivery else None
-    # a path under a pinned probe's inputs is laid down every round: never gone — cut whole, `{inputs:X}/tests/a.c`
-    # left `/tests/a.c` behind, an absolute path that never existed
-    gone = [w for w in re.split(r"[\s'\"=<>|;&()`]+", re.sub(r"\{inputs:[^}]*\}[^\s'\"=<>|;&()`]*", "", cmd))
-            if _ABSOLUTE.match(w) and not (home and (Path(w).as_posix() + "/").startswith(home)) and _gone(w, standing)]
-    return f"it names {', '.join(gone)}, which no longer exist here" if gone else ""
-
-
-def _gone(path: str, standing) -> bool:
-    """Is what `path` names gone? In a round, the round no longer standing and its content not in the system's record
-    either (`standing`, asked of (the round's path, its name, `path`)) — kept as it makes and removes rounds and files
-    findings, asked of no container; else neither it nor its directory there on this host: the
-    base and what lies outside every place are this host's until the places and the base move into volumes. Under a
-    system directory of the layout before each named its project, gone: no container mounts it, a re-run would not
-    find it (`unprojected`)."""
-    if unprojected(path):
-        return True
-    if (r := round_of(path)) is not None:
-        return not standing((*r, path))
-    # …the system tree of the environment a command runs in is never gone: asked of a Windows engine, `/dev/stdin` and
-    # `/dev/null` did not exist, and a finding kept and laid whole went out raw to judge and executor alike — 429 of
-    # one day's findings, c_compiler rows looping on lines no one could run (2026-10-30)
-    if _ENVIRONMENT.match(Path(path).as_posix()):
-        return False
-    return not HOST.exists(path) and not HOST.exists(str(Path(path).parent))
-
-
-def _cmd_key(command: str) -> str:
-    """A command's identity whichever criterion it is reported under — the hash `probe_id` gives it."""
-    return probe_id("", {"command": command}).split("#")[1]
-
-
-def _cited_as(p: Mapping) -> str:
-    return f"`{i}`" if (i := str(p.get("id", "")).strip()) else "its command"
-
-
-def with_part_observations(parts: Mapping[str, Sequence[Criteria]], per_criterion: Sequence[Mapping],
-                           criteria: Sequence[Criteria] = ()) -> list:
-    """The report's entries, each pinned probe it cites written out in full — the node's own (`criteria`) and its parts':
-    a citation `{id, held}` — the form the validator's packet asks for — given the pinned command, expectation and
-    behaviour it names, and a criterion resting on a part probe another entry of the report observed given that
-    observation. A criterion whose only procedure was a part probe carried by another run was refused for "no
-    reproducible probe", and a validator invented one whose expectation then disagreed with the pinned one (finder over
-    190f4db; GB_sql_database_tn03ao788); an own pin cited as the packet asks observed nothing once a pin no longer carried
-    a criterion by having run (critic over 2b6c6e2). An entry with nothing to write out is returned as it came."""
-    pinned = {probe_id(c.name, p): p for cs in (parts or {}).values() for c in cs for p in (c.check or ()) if _norm(p.command)}
-    own = {probe_id(c.name, p): p for c in criteria or () for p in (c.check or ()) if _norm(p.command)}
-    if not (pinned or own):
-        return list(per_criterion or ())
-    every = {**own, **pinned}
-    # …an own pin's `expect` the report gave kept: where the system's run printed what its pinned `expect` — a substring
-    # proxy — missed, the packet asks for one that is part of that output, and the pinned one written over it stored a
-    # held pin over a line the system saw NOT printed (critic over b4129a7). A part's is the pinned one (GB_sql above)
-    full = lambda q, pid: {**q, "command": every[pid].command, "behaviour": q.get("behaviour") or every[pid].behaviour,
-                           "expect": q["expect"] if pid in own and str(q.get("expect") or "").strip() else every[pid].expect}
-    cited = lambda q: str(q.get("id", "")).strip() in every and not _norm(q.get("command", ""))
-    out = [{**e, "probe": [full(q, str(q["id"]).strip()) if cited(q) else q for q in probes_of(e)]}
-           if any(cited(q) for q in probes_of(e)) else e for e in per_criterion or ()]
-    if not pinned:
-        return out
-    # …never one the report says, anywhere and however cited, did not hold (one observation: `part_credit`)
-    failed = {pid for e in out for q in probes_of(e) if probe_held(q.get("held")) is False
-              for pid in pinned if str(q.get("id", "")).strip() in (pid, pid.split("#")[-1])}
-    failed |= {pid for pid in pinned if same_probe(pinned[pid]) in {same_probe(pinned[x]) for x in failed}}
-    seen = {str(q.get("id")): q for e in out for q in probes_of(e) if str(q.get("id", "")) in pinned
-            and str(q.get("id")) not in failed and _norm(q.get("command", "")) and probe_held(q.get("held")) is True}
-    lent = []
-    for e in out:
-        rests = [probe_id(c.name, p) for c in (parts or {}).get(str(e.get("criterion")), ()) for p in (c.check or ())]
-        got = [seen[i] for i in rests if i in seen]
-        if got and not probes_of(e):     # lent only to an entry that cites nothing itself
-            e = {**e, "probe": got}
-        # …and what such a probe observes is the behaviour the entry names, where it named none
-        if not [b for b in (e.get("behaviours") or ()) if str(b).strip()] and                 (named := [q["behaviour"] for q in probes_of(e) if str(q.get("id", "")) in pinned and q.get("behaviour")]):
-            e = {**e, "behaviours": named}
-        lent.append(e)
-    return lent
 
 
 #: …and whether every one of them had its WHOLE bound (no budget cutting it): then the same tree times out again, and
-#: asking the validation again only pays for the same ⊥ (`not_asked_again`)
+#: asking the validation again only pays for the same ⊥ (`no_ask_changes`)
 PAST_WHOLE = "past_bound_whole"
 #: a shell's exit when the command could not be run at all — not found, not executable: no observation of the delivery
 NOT_RUN_RC = (126, 127)
 #: the gap of a criterion its validator found not decidable as written (`not_decidable_as_written`), and its word
 AS_WRITTEN, NOT_DECIDABLE = "not decidable as written", "not_decidable"
-#: said first in a refusal no re-asked validation changes (`not_asked_again`) — read by the dispatcher, which stops asking
+#: said first in a ⊥ no re-ask changes (`no_ask_changes`) — read by the one ⊥ rule, which records it at once
 NOT_ASKED_AGAIN = "NOT ASKED AGAIN"
 #: what each class a re-ask cannot change asks of the issuer — one owner, for the refusal and the issuer's question
 PAST_ITS_BOUND = ("its check ran past all it could be given on this delivered tree — its own bound, or the validation's "
@@ -620,48 +237,18 @@ def refused_why(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria] =
     return out
 
 
-def with_owed_behaviours(per_criterion: Sequence[Mapping], refused: Mapping | None) -> list:
-    """The report's entries, each owing too the behaviours the refused report on THIS delivery named under its criterion
-    — unless it refutes the criterion. Judged report by report, a retry that simply stopped naming the behaviour it was
-    refused over passed (critic over f73c2c2: «sorts ascending and is stable under ties», the second named and dropped):
-    which behaviours a criterion's words state does not shrink between two readings of one delivery (§2.3)."""
-    named: dict[str, list[str]] = {}
-    for e in (refused or {}).get("per_criterion") or ():
-        if isinstance(e, Mapping):
-            named.setdefault(_norm(e.get("criterion")), []).extend(
-                str(b) for b in (e.get("behaviours") or ()) if str(b).strip())
-    out = []
-    for e in per_criterion or ():
-        have = [str(b) for b in (e.get("behaviours") or ())]
-        add = [b for b in dict.fromkeys(named.get(_norm(e.get("criterion")), ())) if b not in have]
-        out.append({**e, "behaviours": have + add} if add and spoken_verdict(e.get("verdict")) != "fail" else e)
-    return out
-
-
-def not_asked_again(gaps: Mapping[str, Sequence[str]], per_criterion: Sequence[Mapping], refused_before: int = 0) -> str:
-    """What a refusal over `gaps` says first where re-asking the validation cannot change it — every gap of a class no
-    re-ask changes: a check past its whole bound, a criterion not decidable as written, or any mix of the two (§12.2: ⊥
-    is no event; the bound hands the node to its issuer) — naming which criteria are which; else "". A check past its
-    whole bound is MEASURED (the same tree times out again); «not decidable as written» is one validator's READING of the
-    text, so it is spent only once a second run on this delivery read it so too (`refused_before`): one wrong reading
-    stopped an auto run for its person with no second look (critic over f73c2c2)."""
+def no_ask_changes(gaps: Mapping[str, Sequence[str]], per_criterion: Sequence[Mapping]) -> str:
+    """What a ⊥ over `gaps` says first where every gap is one no re-ask changes — a check of the system's past its whole
+    bound (the same tree times out again), a criterion its validator found not decidable as written (the words must
+    change), or a mix of the two — naming which criteria are which, after `NOT_ASKED_AGAIN`; else "". The one ⊥ rule
+    reads the mark (`validate.after_no_verdict`): such a ⊥ is recorded at once, with no re-ask (§12.2)."""
     bound = {str(e.get("criterion")) for e in per_criterion or () if e.get(PAST_BOUND) and e.get(PAST_WHOLE)} & set(gaps)
     written = {c for c, b in gaps.items() if c not in bound and len(b) == 1 and str(b[0]).startswith(AS_WRITTEN)}
-    # …and a pin the system's own run did not decide (N7): its cause is the system's — no shell, a copy not made, a
-    # program missing where it runs —, the same on the next run, spent once a second run on this delivery met it too
-    # (`refused_before`): re-asked to the end of VALIDATING's bound, auto paid a whole validation each round for it
-    # (critic over N7). Only where the system's run is all that leaves it undecided: a gap the report left is its own
-    system = {str(e.get("criterion")) for e in per_criterion or () if e.get(SYSTEM_UNDECIDED)
-              and set(map(str, gaps.get(str(e.get("criterion")), ()))) <= set(map(str, e.get(ON_NO_DELIVERY) or ()))
-              } & set(gaps) - bound - written
-    if (written or system) and refused_before < 1:
-        return ""
-    if not gaps or set(gaps) != bound | written | system:
+    if not gaps or set(gaps) != bound | written:
         return ""
     return (f"{NOT_ASKED_AGAIN}: no further validation of this delivered tree changes it — VALIDATING's bound hands the "
             f"node to its issuer (§12.2): " + "; ".join(f"{', '.join(sorted(cs))} — {asks}" for cs, asks in
-                                                       ((bound, PAST_ITS_BOUND), (written, WRITTEN_AS),
-                                                        (system, SYSTEM_COULD_NOT)) if cs))
+                                                       ((bound, PAST_ITS_BOUND), (written, WRITTEN_AS)) if cs))
 
 
 def not_decidable_as_written(per_criterion: Sequence[Mapping]) -> dict[str, str]:
@@ -709,51 +296,35 @@ def _resting_on(criteria: Sequence[Criteria], parts: Mapping | None) -> dict[str
     return rests
 
 
-def _as_reported(e: Mapping, rests: Mapping, held: set, pinned: Mapping) -> dict:
-    """Entry `e` with the system's marks alone: a report cannot ⊥ its own FAIL nor speak as the system — and a citation
-    of a pin the system's run matched (`held`) is that run (`SYSTEM_RAN`), no command the role ran: a pin resting on THIS
-    entry's criterion, cited as itself — another criterion's id under a command of the role's own carried a PASS nobody
-    ran (critic over N7)."""
-    e = {k: v for k, v in e.items() if k not in (PAST_BOUND, PAST_WHOLE, UNDER_THE_DEFAULT, OVER_A_PASS, ON_NO_DELIVERY,
-                                                 SYSTEM_UNDECIDED)}
-    if not probes_of(e):
-        return e
-    mine = [pid for pid in rests.get(_norm(e.get("criterion")), ()) if pid in held]
-    own = lambda q, pid: cites(q, pid, pinned[pid]) and _norm(q.get("command")) in ("", _norm(pinned[pid].command))
-    return {**e, "probe": [{**{k: v for k, v in q.items() if k not in (SYSTEM_SAW, SYSTEM_RAN)},
-                            **({SYSTEM_RAN: True} if any(own(q, pid) for pid in mine) else {})} for q in probes_of(e)]}
-
 
 def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria],
                              parts: Mapping[str, Sequence[Criteria]] | None, observed: Mapping | None,
                              edited: Sequence[str] = ()) -> list:
-    """The report with what the system itself observed of its pinned probes (`observed`: {probe id: {matched,
-    out, note}}, `validate._observe_pins`) put where every reader of `held` reads it: a probe it saw print other than
-    its `expect` did NOT hold — each citation of it, by id or bare hash, says `held: false`, and every entry of a
-    criterion resting on it or on a copy of it (`same_probe`), the node's own or through a part, is a `fail` citing it
-    with what it printed (Inv-2, §12.8: an observed divergence is that criterion's fail; Inv-3). Matched, the report
-    stands as it came. One whose run decided nothing (`the_systems_run` None over its row: not run, past its bound,
-    printed nothing, a program the shell did not find) leaves every criterion resting on it ⊥ with the system's reason
-    (`PAST_BOUND` past its bound, else `ON_NO_DELIVERY`): a run the system could not make decides nothing (A1 (i)), and
-    the role's own run of it is another instrument than the one the record names — its citation or `held` there counts
-    for nothing (N7). Only a FAIL the validator showed with its own evidence stands: a refutation is the text's, not
-    the pin's. A `held: false` is never raised. A door with no system run has no rows here, and the role stays the
-    instrument. A pin not `exact` the system saw print no part of its `expect`: `_reproduced`. `edited`: the delivered
-    files the judge changed in its copy beyond what the pinned checks change — a PASS the system's run does not decide
-    is then ⊥."""
+    """The report with the system's own run of its pinned probes (`observed`: {probe id: {matched, out, note}},
+    `validate._observe_pins`) laid over it by the engine — the validator cites none. Every entry of a criterion resting
+    on a pin, or on a copy of it (`same_probe`), the node's own or through a part, carries the system's row of it: a
+    probe with its id, `SYSTEM_RAN`, and `held` where the run decided it. A pin it saw print other than its `expect`
+    (`the_systems_run` DECIDED, unmatched) did NOT hold: the entry is a `fail` on it with what it printed (Inv-2,
+    §12.8: an observed divergence is that criterion's fail; Inv-3). One whose run decided nothing (`the_systems_run`
+    None over its row: not run, past its bound, printed nothing, a program the shell did not find) leaves the criterion
+    ⊥ with the system's reason (`PAST_BOUND` past its bound, else `ON_NO_DELIVERY`): a run the system could not make
+    decides nothing (A1 (i)), and the role's own run of it is another instrument (N7). Only a FAIL the validator showed
+    with its own evidence stands over it: a refutation is the text's, not the pin's. A matched pin, or one that printed
+    some text but no part of what it pins (PRINTED), is an observation the validator reads — never a PASS by itself: a
+    PASS always has its reading of the criterion's words (§8.7 (ii)), so a `held: false` is never raised. A door with
+    no system run has no rows here, and the role stays the instrument. `edited`: the delivered files the judge changed
+    in its copy beyond what the pinned checks change — a PASS the system's run does not decide is then ⊥."""
     pinned = {probe_id(c.name, p): p for cs in [criteria or ()] + list((parts or {}).values()) for c in cs
               for p in (c.check or ()) if _norm(p.command)}
     seen = {pid: o for pid, o in (observed or {}).items() if pid in pinned}
     rests = _resting_on(criteria, parts)
-    _the_reports = lambda e: _as_reported(e, rests, held, pinned)
 
     def _copies(seen: dict) -> dict:   # every id one observation is of (`same_probe`)
         seen_as = {same_probe(pinned[pid]): o for pid, o in seen.items()}
         return {pid: seen_as[same_probe(p)] for pid, p in pinned.items() if same_probe(p) in seen_as}
     # …an exact pin that printed otherwise, or any pin whose shell said the program it names in the delivery is not there:
-    # the delivery's FAIL. A pin not exact that printed some text but no part of what it pins holds a pass only on what
-    # the report cites it printing (`_reproduced`); one whose run decided nothing — not run, past its bound, printed
-    # nothing, a bare-named program the shell did not find — is the system's ⊥, never the role's run (A1 (i), N7)
+    # the delivery's FAIL; one whose run decided nothing — not run, past its bound, printed nothing, a bare-named program
+    # the shell did not find — is the system's ⊥, never the role's run (A1 (i), N7)
     off = _copies({pid: o for pid, o in seen.items() if o.get("matched") is False
                    and the_systems_run(pinned[pid], o) == DECIDED})
     unshown = {pid: o for pid, o in _copies({pid: o for pid, o in seen.items()
@@ -763,49 +334,63 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
                                             if the_systems_run(pinned[pid], o) is None}).items()
               if pid not in off and pid not in unshown and pid not in held
               and the_systems_run(pinned[pid], seen.get(pid)) is None}
-    if not (off or unshown or unseen or edited):
-        return [_the_reports(e) for e in per_criterion or ()]
-    decided = held | set(off) | set(unshown)
-    named = lambda q: next((pid for pid in off if str(q.get("id", "")).strip() in (pid, pid.split("#")[-1])), None)
+    # …what the system's run decides alone: a row it printed short of its pin (PRINTED) is the judge's reading, and a
+    # judge that changed its copy read it over a tree no longer the delivery
+    decided = held | set(off)
+    # …what each run the validator may read printed, by its command: a validator's observation is that run only where
+    # what it says printed is a part of what the run printed — stamped by the command alone, an invented `printed: ok`
+    # over a run that printed `Traceback: 3 failed` read as the system's (critic over B3)
+    ran = {_norm(pinned[pid].command): _printed(o) for pid, o in _copies(seen).items() if pid in held | set(unshown)}
     out = []
     for e in per_criterion or ():
-        e = _the_reports(e)
-        probes = [{**q, "held": False, SYSTEM_SAW: True} if named(q) else q for q in probes_of(e)]
+        # …the system's marks are the engine's alone: a report cannot ⊥ its own FAIL nor speak as the system
+        e = {k: v for k, v in e.items() if k not in (PAST_BOUND, PAST_WHOLE, UNDER_THE_DEFAULT, OVER_A_PASS,
+                                                     ON_NO_DELIVERY, SYSTEM_UNDECIDED)}
         on = list(dict.fromkeys(rests.get(_norm(e.get("criterion")), ())))
+        # …a command of the validator's that is a pin the system ran, quoted from its row: that run, no shell of its own
+        theirs = [{k: v for k, v in q.items() if k not in (SYSTEM_SAW, SYSTEM_RAN)} for q in probes_of(e)]
+        probes = [{**q, **({SYSTEM_RAN: True} if contains(ran.get(_norm(q.get("command")), ""), str(q.get("expect") or ""))
+                           else {})} for q in theirs]
+        have = {str(q.get("id", "")).strip() for q in probes}
+        probes += [_pin_row(pid, pinned[pid], pid in held, unshown.get(pid)) for pid in on
+                   if pid in held | set(unshown) and pid not in have]
         if hit := [pid for pid in on if pid in off]:
             why = [f"the system ran pinned check {pid} itself and it printed {off[pid].get('out', '')!r}, not "
-                   f"{'the whole output' if pinned[pid].exact else 'what'} it pins, {pinned[pid].expect!r}" for pid in hit]
-            cited = {named(q) for q in probes}
-            e = {**e, **({OVER_A_PASS: True} if spoken_verdict(e.get("verdict")) != "fail" else {}), "verdict": "fail", "evidence": " | ".join(why + [str(e["evidence"])] if e.get("evidence") else why),
+                   f"{'the whole output' if pinned[pid].exact else 'what'} it pins, {pinned[pid].expect!r}"
+                   for pid in hit]
+            e = {**e, **({OVER_A_PASS: True} if spoken_verdict(e.get("verdict")) != "fail" else {}), "verdict": "fail",
+                 "evidence": " | ".join(why + [str(e["evidence"])] if e.get("evidence") else why),
                  "divergences": [*why, *(e.get("divergences") or ())],
                  "probe": probes + [{"id": pid, "behaviour": pinned[pid].behaviour, "command": pinned[pid].command,
-                                     "expect": pinned[pid].expect, "held": False, SYSTEM_SAW: True} for pid in hit if pid not in cited]}
+                                     "expect": pinned[pid].expect, "held": False, SYSTEM_SAW: True} for pid in hit]}
         elif (blind := [pid for pid in on if pid in unseen]) and not (
                 spoken_verdict(e.get("verdict")) == "fail" and str(e.get("evidence", "")).strip()):
             # …a check whose system's run decided nothing — past its own bound, not run, printed nothing — leaves its
             # criterion ⊥, and no PASS over it (Inv-2): read as the validator's word, a looping delivery hid from the
-            # system's FAIL (security's critic, 2026-10-31), and the role re-ran a suite the system had not decided (N7,
-            # traced r1). It only LOWERS a pass: a FAIL the validator showed with evidence is a decision this absence
-            # does not undo
+            # system's FAIL (security's critic, 2026-10-31). It only LOWERS a pass: a FAIL the validator showed with
+            # evidence is a decision this absence does not undo
             late = [pid for pid in blind if unseen[pid].get("timed_out")]
             why = [f"the system ran {'exact ' * pinned[pid].exact}pinned check {pid} itself and it "
                    f"{unseen[pid].get('note')}: undecided" for pid in late]
             other = [f"the system's own run of {'exact ' * pinned[pid].exact}pinned check {pid} did not decide it "
                      f"({undecided_why(unseen[pid])}): undecided — the system re-runs it or its issuer re-bounds or "
-                     f"re-pins it; the validator's run of it is not the system's" for pid in blind if pid not in late]
+                     f"re-pins it" for pid in blind if pid not in late]
             e = {**e, "verdict": "undecidable", "probe": probes,
                  **({PAST_BOUND: late, PAST_WHOLE: all(unseen[pid].get("whole") for pid in late)} if late else {}),
                  **({UNDER_THE_DEFAULT: d} if (d := [pid for pid in late if unseen[pid].get("bound_supplied")]) else {}),
                  **({ON_NO_DELIVERY: other, SYSTEM_UNDECIDED: [pid for pid in blind if pid not in late]} if other else {}),
                  "evidence": " | ".join(why + other + [str(e["evidence"])] if e.get("evidence") else why + other)}
         else:
-            if probes:
-                e = {**e, "probe": probes}
+            e = {**e, "probe": probes} if probes or "probe" in e else e
             if blind := [f"the system's own run of {'exact ' * pinned[pid].exact}pinned check {pid} did not decide it "
                          f"({undecided_why(unseen[pid])}): the FAIL stands on the validator's own evidence"
                          for pid in on if pid in unseen]:
                 e = {**e, "evidence": " | ".join([str(e["evidence"])] + blind if e.get("evidence") else blind)}
-        e = _reproduced(e, [pid for pid in on if pid in unshown], unshown, pinned)
+        # …quoted only by an observation of that pin's own command: any observation's `printed` counted, and an
+        # unrelated `ls | grep -c tmp` → `0` passed a run that printed `FAILED (failures=3)` (critic over 156d05c3)
+        e = _lowered(e, [(pid, unshown[pid]) for pid in on if pid in unshown and not any(
+            _norm(q.get("command")) == _norm(pinned[pid].command)
+            and contains(_printed(unshown[pid]), str(q.get("expect") or "")) for q in theirs)])
         # …and where the judge changed a delivered file in its copy, its PASS stands only where the system's own run
         # decided the criterion: what it observed beyond that was observed on no delivered tree
         if edited and spoken_verdict(e.get("verdict")) == "pass" and not (on and set(on) <= decided):
@@ -817,29 +402,33 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
     return out
 
 
-def _reproduced(e: dict, unshown: list, seen: Mapping, pinned: Mapping) -> dict:
-    """`e`, or — where it passes over pins (`unshown`, not `exact`) the system's run on the delivery printed no part of
-    (`seen`) — ⊥ for its criterion (`ON_NO_DELIVERY`): a pass whose cited `expect` that same run does not show either was
-    observed on no delivered tree — a judge's copy it changed, state an earlier probe of its left. Not a FAIL: an
-    `expect` in words shows in no output, and the judge reads it over the system's run."""
-    if spoken_verdict(e.get("verdict")) != "pass":
+def _pin_row(pid: str, p: Probe, held: bool, o: Mapping | None) -> dict:
+    """The system's row of a pin it ran, as a probe of the entry resting on it: `held` where its run matched, else what
+    it printed, for the validator to read."""
+    return {"id": pid, "behaviour": p.behaviour, "command": p.command, SYSTEM_RAN: True,
+            **({"expect": p.expect, "held": True} if held else {"expect": str((o or {}).get("out") or _printed(o or {}))})}
+
+
+def _lowered(e: dict, unquoted: Sequence[tuple]) -> dict:
+    """`e` as ⊥ for a PASS over a pin whose run printed no part of its `expect` (PRINTED: the row is what the validator
+    decides from, §10.2) where no observation of that pin's own command quotes what that run printed (`unquoted`:
+    [(pin, row)]) — a pass on `ls → check.py` over a check that printed `bad` passed on the validator's word alone (critic
+    over B3); a part's row too, credited only through the pass it rests on (`_part_reading`)."""
+    if spoken_verdict(e.get("verdict")) != "pass" or not unquoted:
         return e
-    gone = [pid for pid in unshown if not any(cites(q, pid, pinned[pid]) and contains(seen[pid].get("printed", ""),
-                                                                                      q.get("expect"))
-                                              for q in probes_of(e))]
-    return e if not gone else _on_no_delivery(e, [
-        f"the system ran pinned check {pid} on the delivery and it printed {seen[pid].get('out', '')!r}, which shows "
-        f"neither {pinned[pid].expect!r} nor what the report cites it printing: undecided" for pid in gone])
+    return _on_no_delivery(e, [f"the system ran pinned check {pid} itself and it printed {str(o.get('out') or '')!r}, "
+                               f"which does not show what it pins, and no observation of this report quotes that "
+                               f"output: undecided" for pid, o in unquoted])
 
 
-def cites(q: Mapping, pid: str, p: Probe) -> bool:
-    """Does report probe `q` cite pinned check `pid` (`p`) — by its id, its bare hash, or its command?"""
-    return str(q.get("id", "")).strip() in (pid, pid.split("#")[-1]) or _norm(q.get("command")) == _norm(p.command)
+def _printed(o: Mapping) -> str:
+    """All a system's run printed (`observe.run_checks`: its streams), else its tail."""
+    return str(o.get("printed") or o.get("out") or "")
 
 
 def _on_no_delivery(e: dict, why: list) -> dict:
     """`e` as ⊥ for its criterion, `why` its reasons (`ON_NO_DELIVERY`): a pass observed on no delivered tree."""
-    return {**e, "verdict": "undecidable", ON_NO_DELIVERY: why,
+    return {**e, "verdict": "undecidable", ON_NO_DELIVERY: [*(e.get(ON_NO_DELIVERY) or ()), *why],
             "evidence": " | ".join(why + [str(e["evidence"])] if e.get("evidence") else why)}
 
 
@@ -853,25 +442,6 @@ def delivery_lacks(o: Mapping) -> bool:
     return o.get("rc") in NOT_RUN_RC and bool(_LACKS.search(str(o.get("printed") or "")))
 
 
-def _citable(known: Mapping) -> tuple[dict, dict, dict]:
-    """The ways a citation names a pinned probe — by bare hash, by command over its own inputs directory — and each
-    probe's copies (`same_probe`), over every probe a report may cite."""
-    by_hash: dict[str, set[str]] = {}
-    by_cmd: dict[str, set[str]] = {}
-    copies: dict[tuple, set[str]] = {}
-    for pid, (c, p) in known.items():
-        copies.setdefault(same_probe(p), set()).add(pid)
-        by_hash.setdefault(pid.split("#")[-1], set()).add(pid)
-        by_cmd.setdefault(_cmd_key(p.command.replace(INPUTS_TOKEN, inputs_token(pid))), set()).add(pid)
-    return by_hash, by_cmd, copies
-
-
-def _named_by(p: Mapping, known: Mapping, by_hash: Mapping, by_cmd: Mapping, dirs: tuple) -> tuple[set, set]:
-    """(every probe a citation could mean, the ones it names): its full id names one; else hash and command together."""
-    i, cmd = str(p.get("id", "")).strip(), str(p.get("command", ""))
-    h = set() if "#" in i else by_hash.get(i, set())
-    m = {x for k in {_cmd_key(cmd), _cmd_key(tokenized(cmd, dirs))} for x in by_cmd.get(k, ())} if _norm(cmd) else set()
-    return h | m, {i} if i in known else (h & m) or (h | m)
 
 
 def part_credit(parts: Mapping[str, Sequence[Criteria]], per_criterion: Sequence[Mapping],
@@ -887,23 +457,21 @@ def _part_reading(parts: Mapping[str, Sequence[Criteria]], per_criterion: Sequen
     (`unrun_parts`), "was it shown holding" (`parts_not_shown_holding`), the refusal's words (`unaccounted_for`) and
     what an unmap's record says of its part (`parts_read`) all read this.
 
-    ONE OBSERVATION, HOWEVER IT IS CITED: a part's probe — its command, its expectation, this delivery — is one fact
-    whichever criterion of the whole rests on it. A citation names it by its full id, by a bare hash only it has, or by
-    its exact command (over its own inputs directory); one naming two demanded probes — two parts', or the whole's own
-    and a part's — names neither. Named with `held: true` anywhere, or with no `held` under a criterion the report
-    passes that rests on it, and nowhere reported `held: false` nor cited without `held: true` under a criterion it does not pass, it was
-    observed holding for every criterion that rests on it. Credited across criteria only by full id with `held: true`,
-    the c_compiler root (GB_c_compiler_tmqn88552) had 17 reports refused, four of which ran every part probe and cited
-    each once by bare hash or command — and the refusal said they "were not run"."""
+    ONE OBSERVATION, WHEREVER IT STANDS: a part's probe — its command, its expectation, this delivery — is one fact
+    whichever criterion of the whole rests on it, and each copy of it (`same_probe`) is it. A probe names it by its id
+    — the system's row of it (`with_engine_observations`), a hand record's — or by its exact command (a run where the
+    system had none). Shown `held: true` anywhere, or with no `held` under a criterion the report passes that rests on
+    it, and nowhere `held: false`, it was observed holding for every criterion that rests on it."""
     demanded = {probe_id(c.name, p): (c, p) for cs in (parts or {}).values() for c in cs for p in (c.check or ())
                 if _norm(p.command)}
     known = {**{probe_id(c.name, p): (c, p) for c in own or () for p in (c.check or ()) if _norm(p.command)}, **demanded}
-    by_hash, by_cmd, copies = _citable(known)
+    copies: dict[tuple, set[str]] = {}
+    by_cmd: dict[str, set[str]] = {}
+    for pid, (_, p) in known.items():
+        copies.setdefault(same_probe(p), set()).add(pid)
+        by_cmd.setdefault(_norm(p.command.replace(INPUTS_TOKEN, inputs_token(pid))), set()).add(pid)
     dirs = tuple(dirs or ())
-    # which part probes each criterion of the whole RESTS on: a passed criterion vouches, without `held`, only for those —
-    # a command met under an unrelated criterion that passes (its own exploration, "3 failed") is no observation of it
-    # …and on its OWN pinned probes: cited there it is their run (`unrun_pinned`), so of every copy of them a part carries
-    # — which the packet no longer lists again (critic over the probe identity, 2026-10-27)
+    # which part probes each criterion of the whole RESTS on: a passed criterion vouches, without `held`, only for those
     rests: dict[str, set[str]] = {}
     for k, cs in [*(parts or {}).items(), *((c.name, (c,)) for c in own or ())]:
         rests.setdefault(_norm(k), set()).update(probe_id(c.name, p) for c in cs for p in (c.check or ()) if _norm(p.command))
@@ -913,38 +481,21 @@ def _part_reading(parts: Mapping[str, Sequence[Criteria]], per_criterion: Sequen
     for e in per_criterion or ():
         name, verdict = _norm(e.get("criterion")), spoken_verdict(e.get("verdict"))
         for p in probes_of(e):
-            cand, named = _named_by(p, known, by_hash, by_cmd, dirs)
-            if len({same_probe(known[x][1]) for x in named}) > 1:
-                for pid in named & set(demanded):
-                    why.setdefault(pid, []).append(f"cited by {_cited_as(p)} under '{name}', which names {len(named)} "
-                                                   f"demanded probes ({', '.join(sorted(named))}) — cite it by its full id")
+            i = str(p.get("id", "")).strip()
+            named = {i} if i in known else set().union(*(by_cmd.get(_norm(c), set()) for c in {
+                str(p.get("command", "")), tokenized(str(p.get("command", "")), dirs)})) if not i else set()
+            if len({same_probe(known[x][1]) for x in named}) != 1:
                 continue
-            # …one observation, cited by any of its ids, is each copy's: SHOWN HOLDING it holds for each (the sql root,
-            # 2026-10-27: six of seven validations ⊥ on one sound delivery, a twin cited by its copy's full id read as
-            # "not run"), reported NOT holding it voids each (a contradiction errs to a false FAIL — replay mutation,
-            # 2026-10-27); cited short of either it speaks only of the id it names (critic r3, 2026-10-26)
-            each = set().union(*(copies[same_probe(known[x][1])] for x in named))
-            for pid in (cand - each) & set(demanded):
-                why.setdefault(pid, []).append(f"its hash or command, cited under '{name}', was read as {', '.join(named)} "
-                                               "— cite this one by its own full id")
-            if not each & set(demanded):
-                continue
+            each = copies[same_probe(known[next(iter(named))][1])] & set(demanded)
             held = probe_held(p.get("held"))
             if held is True or (held is None and verdict == "pass" and each & rests.get(name, set())):
-                good |= each & set(demanded)
-                continue
-            if held is False:                                # one observation said failing: no copy of it holds
-                named = each
-            for pid in named & set(demanded):
-                if held is None and verdict == "pass":
-                    why.setdefault(pid, []).append(f"cited by {_cited_as(p)} under '{name}', which does not rest on it, "
-                                                   "without `held: true` — say whether it held")
-                    continue
-                bad.add(pid)
-                why.setdefault(pid, []).append(
-                    f"reported `held: false` under '{name}' — it did not hold, and every criterion resting on it fails"
-                    if held is False else f"cited by {_cited_as(p)} under '{name}', which the report does not pass, "
-                                          "without `held: true` — say whether it held")
+                good |= each
+            elif held is False:                                # one observation said failing: no copy of it holds
+                bad |= each
+            else:
+                for pid in each:
+                    why.setdefault(pid, []).append(f"shown under '{name}', which the report does not pass or which does "
+                                                   "not rest on it, without saying whether it held")
     credited = good - bad
     return credited, {pid: w for pid, w in why.items() if pid not in credited}, bad
 
@@ -1018,16 +569,15 @@ def parts_not_shown_holding(parts: Mapping[str, Sequence[Criteria]], per_criteri
 
 
 def unaccounted_for(task, per_criterion: Sequence[Mapping], by_hand: bool, validator_id,
-                    regression: Mapping, internal: bool = False,
-                    dirs: Iterable[tuple[str, object]] = (),
-                    parts: Mapping[str, Sequence[Criteria]] | None = None,
-                    delivery: str | Path | None = None, *, standing) -> dict[str, list[str]]:
+                    internal: bool = False, dirs: Iterable[tuple[str, object]] = (),
+                    parts: Mapping[str, Sequence[Criteria]] | None = None) -> dict[str, list[str]]:
     """{criterion: [what this report did not account for]} — ONE owner for that question.
 
-    Five sources, one answer: the behaviours the report itself named and did not probe
+    Four sources, one answer: the behaviours the report itself named and did not probe
     (`underprobed`), a criterion it gives a word neither pass nor fail, the procedure the CONTRACT
-    pinned and the report skipped, the probes that already REFUTED this node once, and the pinned
-    procedure of every part `parts` names under the criterion it is mapped to (`unrun_parts`). They
+    pinned and the report skipped, and the pinned procedure of every part `parts` names under the
+    criterion it is mapped to (`unrun_parts`) — the probes that once REFUTED this node the system runs
+    itself, and one it could not run leaves its criterion ⊥ (`with_engine_observations`). They
     are ways of saying the same thing — a conjunct nobody decided has no value (§2.3): no pass, and
     no FAIL either, which names only what was refuted (Inv-3) — and they lived as appended blocks inside a
     verdict recorder that had grown past the size the suite's FORM ratchet holds at zero. That
@@ -1082,37 +632,25 @@ def unaccounted_for(task, per_criterion: Sequence[Mapping], by_hand: bool, valid
         if read := [i for i in ids if i in words]:
             gaps.setdefault(name, []).append(
                 "the procedure in words this criterion PINS was not performed: " + ", ".join(read)
-                + " — no probe of the report's own cites its id with a command and what it must show")
-    # What contact already found here was paid for with a round (§9.9). Re-running it is what makes
-    # a repair CHECKED rather than asserted: the loop this closes is the executor fixing what was
-    # named while the next validator writes fresh probes and never looks there again.
-    layable = layable_over(task.spec.criteria, parts)
-    for name, ids in unrun_regression(regression, per_criterion, dirs, layable, delivery, standing=standing).items():
-        gaps.setdefault(name, []).append(
-            "a probe that REFUTED this criterion in an earlier round was not re-run: "
-            + ", ".join(ids)
-            + " — a pass over a repair nobody re-observed is not a verdict on the repair")
-    # …SAID AS IT IS: a probe the report names but cannot be credited with is not a probe "not run" — told so, the
-    # validator re-read every probe and dropped a different subset each round (GB_c_compiler_tmqn88552)
+                + " — no observation of the report's own is keyed by its behaviour with a command and what it "
+                  "printed")
+    # …SAID AS IT IS: a probe the report shows but cannot be credited with is not a probe "not run" (GB_c_compiler_tmqn88552)
     _, why = part_credit(parts, per_criterion, dirs, task.spec.criteria)
     for name, ids in unrun_parts(parts, per_criterion, dirs, own=task.spec.criteria, by_hand=bool(by_hand)).items():
         if read := [i for i in ids if i in words]:
             gaps.setdefault(name, []).append(
                 "the procedure in words of a part this criterion rests on was not performed over this delivery: "
-                + ", ".join(read) + " — no probe of the report's own cites its id with a command and what it must "
-                  "show")
+                + ", ".join(read) + " — no observation of the report's own is keyed by its behaviour with a command "
+                  "and what it printed")
             ids = [i for i in ids if i not in words]
         if unseen := [i for i in ids if i not in why]:
             gaps.setdefault(name, []).append(
                 "the pinned procedure of a part this criterion rests on was not run over this delivery — nothing of "
-                "it (its id, its hash or its command) appears in the report: " + ", ".join(unseen)
+                "it (the system's row of it, or its command) appears in the report: " + ", ".join(unseen)
                 + " — the part passed on its own earlier delivery; its result as it stands inside this one "
                   "is what this criterion decides (§11.3, §4.3)")
         if cited := [i for i in ids if i in why]:
             gaps.setdefault(name, []).append(
                 "the pinned procedure of a part this criterion rests on appears in the report but cannot be credited: "
-                + "; ".join(f"{i} — {' and '.join(dict.fromkeys(why[i]))}" for i in cited)
-                + " — one citation serves every criterion resting on it when it names that probe alone (its full "
-                  "id, a hash or a command no other demanded probe has) with `held: true`, or without `held` under a "
-                  "criterion the report passes")
+                + "; ".join(f"{i} — {' and '.join(dict.fromkeys(why[i]))}" for i in cited))
     return gaps

@@ -28,14 +28,14 @@ export const viaWord = v => !v ? '' : v === 'session' || v === 'local-peer' ? 'o
 // `_validators_of`) on its own model — every mode registers one, on the project's system model —, an instrument with no model
 // naming none; else `validate_result` at a door, on the server's model unless its call names another (critic: the server's
 // alone named Sonnet where an AUTO project's validator runs on Haiku, the header saying so)
-// THE SYSTEM'S VALIDATOR, one reading for every line that names it: the roster's instrument kinds (roster.py), or the call
+// THE SYSTEM'S VALIDATOR, one reading for every line that names it: the roster's instrument kind (roster.py), or the call
 // itself — whatever role name a record of it is signed under, it reads «the validator» (critic: «val» beside «the validator»)
-const INSTRUMENTS = ['llm-validator', 'unittest-checker'];
-export const isInstrument = who => who === 'validate_result' || INSTRUMENTS.includes(S.agents?.[who]?.kind);
+const INSTRUMENT = 'llm-validator';
+export const isInstrument = who => who === 'validate_result' || S.agents?.[who]?.kind === INSTRUMENT;
 // …the roster as the page holds it, taken whole at each read (main.js): who is an instrument, and the model it runs on
 export const takeRoster = (agents, serverModel) => { S.agents = agents || {}; S.validatorModel = validatorModelOf(S.agents, PROJECT, serverModel); };
 export const validatorModelOf = (agents, project, serverModel) => {
-    const v = Object.values(agents || {}).find(c => INSTRUMENTS.includes(c.kind) && [project, null, undefined].includes(c.project));
+    const v = Object.values(agents || {}).find(c => c.kind === INSTRUMENT && [project, null, undefined].includes(c.project));
     return v ? {model: v.kind === 'llm-validator' ? v.model || serverModel : null} : {model: serverModel, byDefault: true}; };
 export const moverOf = a => {
     const by = a.source && agentName(a.source);
@@ -86,9 +86,6 @@ export const taskOf = id => S.tasks.find(t => t.id === id) || {};
 // WHAT THE GO HEARD (`graph.heard`: where the work runs, what its copy lacks, the goal as given), whatever the mode —
 // the mode block carried it alone, and a project with no mode said none of it (critic); the mode's copy where the server is older
 export const heard = () => S.graph.heard || S.graph.mode || {};
-// WHETHER A GO ADDS THE CHECK AGAINST THE PERSON'S WORDS, as the engine acts on it, set or by default, a mode or none
-// (`heard.intent_check`; the mode's copy where the server is older); undefined where the server says nothing
-export const intentOn = () => S.graph.heard?.intent_check ?? S.graph.mode?.intent_check;
 // …per goal (`by_root`): one setting a project gave every goal the latest go's words; an older server's flat keys only
 // where the project has one goal
 export const atTheGo = root => heard().by_root?.[root?.id] || (heard().by_root || S.tasks.filter(t => !t.parent_id).length > 1 ? {} : heard());

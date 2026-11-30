@@ -22,7 +22,6 @@ import gfso.packets as P
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.config import CALLER, STANDING, Principal
-from gfso.core.protocol.invariants import INTENT
 from gfso.core.types import AgentId, Mode, TaskId
 from gfso.delegate import Dispatcher, ensure_dispatcher
 from gfso.engine import validation as V
@@ -91,8 +90,7 @@ def _issued(tmp_path, staffed: bool = True, mode=None, checker: str = "validator
 
 def _fails(e):
     e.record_exec_verdict(TaskId(SEAM), "FAIL", ["d"], "p-val", per_criterion=[
-        {"criterion": "d", "verdict": "fail", "evidence": "ran check d: it printed NO", "divergences": ["printed NO"]},
-        {"criterion": INTENT, "verdict": "pass", "evidence": "read against his words: it answers them"}])
+        {"criterion": "d", "verdict": "fail", "evidence": "ran check d: it printed NO", "divergences": ["printed NO"]}])
 
 
 def _checked(e, tree, passes=True):
@@ -199,9 +197,9 @@ def test_a_node_handed_over_with_no_roster_is_an_agents_for_good(tmp_path):
 
 
 @pytest.mark.parametrize("first, then", [(HUMAN, "exec-1"), ("exec-1", HUMAN)])
-def test_a_reassign_hands_the_words_criterion_with_the_check_to_the_new_del(tmp_path, first, then):
-    """One classification, at each hand-over: the words criterion is there iff the Del is an agent of the system, as the
-    checker is the validator — a re-ASSIGN is a new version, its criteria re-consented (§12.3)."""
+def test_a_reassign_hands_the_check_to_the_new_del_with_the_criteria_as_written(tmp_path, first, then):
+    """One classification, at each hand-over: the checker is the validator iff the Del is an agent of the system — a
+    re-ASSIGN is a new version, its criteria re-consented (§12.3) as he wrote them."""
     a_repository(tmp_path)
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
@@ -215,10 +213,8 @@ def test_a_reassign_hands_the_words_criterion_with_the_check_to_the_new_del(tmp_
     assert not _call(PAGE, "reassign", e, SEAM, then).get("refused")
     e.wait_idle()
     t = e.graph.get_task(TaskId(SEAM))
-    words = INTENT in {c.name for c in t.spec.criteria}
-    assert str(t.assignee) == then and words == (then == "exec-1"), [c.name for c in t.spec.criteria]
+    assert str(t.assignee) == then and [c.name for c in t.spec.criteria] == ["k"], [c.name for c in t.spec.criteria]
     assert V.his_check(e.graph, t) == ("validator" if then == "exec-1" else "self")
-    assert not [p for c in t.spec.criteria for p in c.check if "git" in p.command] or then == "exec-1"
 
 
 def test_with_no_roster_a_read_records_nothing_and_takes_no_one_for_a_human(tmp_path):
@@ -416,7 +412,6 @@ def _refused_twice(e, tree):
         for _ in range(2):
             e.record_rejected_report(TaskId(SEAM), "could not decide d", entries)
         assert e.refusals_on_this_delivery(TaskId(SEAM)) == 2
-        assert e.reusable_from_refused(TaskId(SEAM)), "the entry is reusable on its own tree"
 
 
 def test_two_refused_reports_on_one_tree_leave_a_repaired_tree_checkable(tmp_path):
@@ -437,15 +432,6 @@ def test_the_third_run_refused_on_one_tree_names_the_holders_lift_not_validating
     said = stop and stop["error"]
     assert said and "VALIDATING" not in said and "changed tree" not in said, stop
     assert said.index("CHALLENGE") < said.index("a repair of what failed"), said
-
-
-def test_a_check_of_a_new_tree_reuses_nothing_from_a_report_on_another(tmp_path):
-    """A check of tree-2 stands on tree-2 alone: entries of a refused report on tree-1 are not its."""
-    e, _ = _issued(tmp_path)
-    _refused_twice(e, "tree-1")
-    with e.judging_before_delivery(SEAM, "tree-2", "c-tree-2"):
-        crits, kept = VAL._left_to_validate(e, e.graph.get_task(TaskId(SEAM)))
-    assert not kept and len(crits) == len(e.graph.get_task(TaskId(SEAM)).spec.criteria)
 
 
 # ── 7. a check stands on the delivery it observed; his FAIL's why reaches the next check; no delivery mid-check ────
@@ -488,8 +474,10 @@ def test_no_delivery_lands_while_a_check_before_it_runs(tmp_path):
 # ── 8. which check stands for a tree: one owner (`validation.standing_check`) ─────────────────────────────────────
 
 def _entries(e):
-    """A passing report's entries over every criterion of the seam, each with its pinned probe and behaviours."""
+    """A passing report's entries over every criterion of the seam, each with its pinned probe and behaviours — as the
+    validator writes them (`observations`) and as the record reads them (`behaviours`, `probe`)."""
     return [{"criterion": c.name, "verdict": "pass", "evidence": f"ran the check for `{c.name}`: it holds",
+             "observations": [{"behaviour": p.behaviour, "command": p.command, "printed": p.expect} for p in c.check],
              "behaviours": [p.behaviour for p in c.check],
              "probe": [{"behaviour": p.behaviour, "command": p.command, "expect": p.expect} for p in c.check]}
             for c in e.graph.get_task(TaskId(SEAM)).spec.criteria]
@@ -575,7 +563,7 @@ def test_a_runs_record_names_the_tree_its_claim_named_when_it_began(tmp_path):
     _delivers(e, "tree-1")
     claim = e.claims.begin_validation(TaskId(SEAM), tree="tree-1")
     with e.judging_before_delivery(SEAM, "tree-2", "c-tree-2"):
-        VAL._record_node(e, e.graph.get_task(TaskId(SEAM)), _entries(e), {}, "p-val", object(), claim, None,
+        VAL._record_node(e, e.graph.get_task(TaskId(SEAM)), _entries(e), "p-val", object(), claim, None,
                         str(tmp_path), None)
     e.claims.end_validation(claim)
     assert e.current_exec_verdict(TaskId(SEAM))["tree"] == "tree-1"
@@ -596,7 +584,6 @@ def test_under_semi_a_node_he_issues_below_his_root_is_his_seam(tmp_path):
     """Every seam he issues, at any depth: past the validator's FAIL his own hand does not turn it into a pass."""
     e, _ = _issued(tmp_path, mode=Mode.SEMI)
     assert e.persons_seam(SEAM) and e.checker(TaskId(SEAM)) == "validator"
-    assert INTENT in {c.name for c in e.graph.get_task(TaskId(SEAM)).spec.criteria}, "his words, as at every seam of his"
     assert _delivers(e).get("accepted")
     _fails(e)
     with contextlib.suppress(ValueError):
@@ -667,14 +654,6 @@ def test_a_validator_he_appoints_on_a_humans_node_is_owed_before_his_pass(tmp_pa
     assert not out.get("accepted") and "observ" in out["error"], out
     instrument_passes(e, TaskId(SEAM), validator="p-val")
     assert _call(PAGE, "signal", e, SEAM, "PASS", "user")["state"] == "DONE"
-
-
-def test_a_humans_node_carries_no_pin_reading_this_repositorys_git(tmp_path):
-    """Its work is met in meetings and other repositories: a pin over this `git log` decides nothing of it."""
-    e, _ = _issued(tmp_path, checker=None, holder=HUMAN)
-    crits = e.graph.get_task(TaskId(SEAM)).spec.criteria
-    assert INTENT not in {c.name for c in crits}
-    assert not [p for c in crits for p in c.check if "git" in p.command], crits
 
 
 def _solo_root_delivered(mode=Mode.SOLO):

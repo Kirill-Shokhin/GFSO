@@ -38,12 +38,10 @@ def _claimed_pass_over_an_unobserved_behaviour() -> str:
         "verdict": "PASS",
         "per_criterion": [
             {"criterion": "flush", "verdict": "pass", "evidence": "flush ok",
-             "behaviours": ["nail head is flush"],
-             "probe": [{"command": "check flush", "expect": "it holds"}]},
+             "observations": [{"behaviour": "nail head is flush", "command": "check flush", "printed": "it holds"}]},
             {"criterion": "holds", "verdict": "pass", "evidence": "looks solid",
-             # two behaviours named, one probe given — the second was never observed
-             "behaviours": ["it holds a picture", "it holds a 2kg frame"],
-             "probe": [{"command": "hang a picture", "expect": "it holds"}]}],
+             # two behaviours named, one observed — the second by nothing
+             "observations": [{"behaviour": "it holds a picture", "command": "hang a picture", "printed": "it holds"}, {"behaviour": "it holds a 2kg frame", "command": "", "printed": ""}]}],
         "failed_criteria": []})
 
 
@@ -53,11 +51,9 @@ def _refuted_and_underprobed() -> str:
         "verdict": "FAIL",
         "per_criterion": [
             {"criterion": "flush", "verdict": "fail", "evidence": "stands 2mm proud",
-             "behaviours": ["nail head is flush"],
-             "probe": [{"command": "check flush", "expect": "1 failed"}]},
+             "observations": [{"behaviour": "nail head is flush", "command": "check flush", "printed": "1 failed"}]},
             {"criterion": "holds", "verdict": "pass", "evidence": "looks solid",
-             "behaviours": ["it holds a picture", "it holds a 2kg frame"],
-             "probe": [{"command": "hang a picture", "expect": "it holds"}]}],
+             "observations": [{"behaviour": "it holds a picture", "command": "hang a picture", "printed": "it holds"}, {"behaviour": "it holds a 2kg frame", "command": "", "printed": ""}]}],
         "failed_criteria": ["flush"]})
 
 
@@ -107,11 +103,9 @@ def test_an_honest_pass_is_still_a_pass():
         "verdict": "PASS",
         "per_criterion": [
             {"criterion": "flush", "verdict": "pass", "evidence": "flush ok",
-             "behaviours": ["nail head is flush"],
-             "probe": [{"command": "check flush", "expect": "it holds"}]},
+             "observations": [{"behaviour": "nail head is flush", "command": "check flush", "printed": "it holds"}]},
             {"criterion": "holds", "verdict": "pass", "evidence": "hung a 2kg frame on it",
-             "behaviours": ["it holds a 2kg frame"],
-             "probe": [{"command": "check holds", "expect": "it holds"}]}],
+             "observations": [{"behaviour": "it holds a 2kg frame", "command": "check holds", "printed": "it holds"}]}],
         "failed_criteria": []})
     out = VAL.validate_result(e, "n1", _llm=_ValidatorLLM(honest))
     assert out["verdict"] == "PASS" and "verdict_demoted_from" not in out

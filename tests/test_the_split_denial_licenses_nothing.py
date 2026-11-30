@@ -33,15 +33,17 @@ def _whole():
 
 
 def test_the_denial_is_not_set_aside_for_the_validator_nor_the_executor():
+    """The executor reads the risks set aside; the validator reads none of the register (Inv-2: no register turns a
+    divergence into a pass), so neither reads the denial as one."""
     e = _whole()
     root = e.graph.get_task(TaskId("root"))
-    for packet in (packets.validator_packet(e, root, "delivered", None),
-                   packets.scope_validator_packet(e, [(root, "delivered", root.spec.criteria)], None, None,
-                                                     frozenset({"root"})),
-                   packets.executor_packet(e, root, "ws"),
-                   packets._scope_node_block(e, 1, root, root, frozenset({"root"}))):
+    for packet in (packets.executor_packet(e, root, "ws"), packets._scope_node_block(e, 1, root, root, frozenset({"root"}))):
         assert UNMODELLED_FAULT.item in packet, "a risk event the split accepts is still shown"
         assert DENIAL.item not in packet, "the split's denial read as a risk the plan set aside"
+    for packet in (packets.validator_packet(e, root, "delivered", None),
+                   packets.scope_validator_packet(e, [(root, "delivered", root.spec.criteria)], None, None,
+                                                     frozenset({"root"}))):
+        assert UNMODELLED_FAULT.item not in packet and DENIAL.item not in packet, "the validator reads the register"
     e.stop()
 
 

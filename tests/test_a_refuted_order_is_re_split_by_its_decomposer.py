@@ -15,7 +15,6 @@ work-keeping test goes red.
 """
 from __future__ import annotations
 
-import json
 import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -24,7 +23,6 @@ import pytest
 
 from gfso import issuer as I, tools as T
 from gfso.adapters import worktrees as W
-from gfso.core.protocol.procedure import probe_id
 from gfso.workspaces import _enter_workspace, _ensure_place, _workspace
 from gfso.core.types import Mode, State, TaskId
 from gfso.delegate import AgentRegistry
@@ -176,19 +174,3 @@ def test_a_reshape_reads_a_child_it_creates_by_its_name():
     e.stop()
 
 
-def _found(e, tid, crit, command):
-    """A finding of the validator's own standing on `tid`'s criterion `crit`, as a FAIL leaves it."""
-    e._graph._storage.store_critique(TaskId(f"{tid}#regression-probes"), json.dumps({crit: [
-        {"id": probe_id(crit, {"command": command}), "behaviour": "found by contact", "command": command,
-         "as_run": command, "expect": "exit=0"}]}))
-
-
-def test_a_replacement_under_the_same_name_carries_the_findings_too():
-    e, root = _two()
-    _found(e, "root.part", "k", "./x f.c; echo $?")
-    ok, why = I._readmit(e, root, {"drop": ["root.part"], "children": [
-        {"name": "part", "covers": ["g"], "criteria": [criterion("k", "K holds, as replaced")]}]})
-    e.wait_idle()
-    assert ok, why
-    assert [p["command"] for p in e.regression_probes(TaskId("root.part_2"))["k"]] == ["./x f.c; echo $?"]
-    e.stop()

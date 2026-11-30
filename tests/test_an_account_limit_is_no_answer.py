@@ -92,37 +92,34 @@ def test_an_executor_session_the_limit_ended_is_asked_again_not_parked(tmp_path,
             assert len(runs) >= 3, f"the round was not given back after the limit: {len(runs)} run(s)"
 
 
-def test_a_validation_the_limit_refused_spends_no_retry_and_buys_no_tier(tmp_path, monkeypatch):
-    """The dispatcher's reading of the validator door's answer: two verdict-less validations park where no re-ask
-    applies — the control; two limit-refused ones do not, and no stronger tier is bought for a refusal no model saw."""
+def test_a_validation_the_limit_refused_is_asked_again_and_parks_nothing(tmp_path, monkeypatch):
+    """The dispatcher's reading of the one ⊥ rule's word: a limit-refused validation is not started — given back
+    after the stop's wait, asked again, parked never; the control, a recorded ⊥, parks for the person issuing it."""
     monkeypatch.setattr(D, "LIMIT_RETRY_S", 0)
-    monkeypatch.setenv("GFSO_VALIDATOR_RETRY_MODEL", "opus")
-    for ret, want_parked in (("no-verdict:limit", False), ("no-verdict", True)):
+    for ret, want_parked in ((VAL.NOT_STARTED, False), (VAL.BOTTOM, True)):
         e = make_engine(validate_signals=True, state_timeout=0)
         e.start()
         agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))
         _a_delivery(e)
         tiers = []
         d = Dispatcher(e, agents, runner=lambda *a: None,
-                       validator_runner=lambda en, t, ag, model_override=None, sign=True, _r=ret:
-                       tiers.append(model_override) or _r)
+                       validator_runner=lambda en, t, ag, sign=True, _r=ret: tiers.append(1) or _r)
         for _ in range(4):
             d.dispatch_once()
             time.sleep(0.6)
         parked = "kid" in {str(x) for x in e.parking.parked_validations()}
         e.stop()
         assert parked == want_parked, (ret, tiers)
-        if ret == "no-verdict:limit":
-            assert len(tiers) >= 3 and all(t is None for t in tiers), tiers
+        if ret == VAL.NOT_STARTED:
+            assert len(tiers) >= 3, tiers
 
 
 def test_the_validator_door_reads_the_limit_off_the_calls():
-    """`_auto_validate`'s classification: a run any of whose calls the limit refused is `no-verdict:limit`."""
+    """`_auto_validate`'s classification: a run the limit refused kept no ⊥, so it is not started."""
     e = make_engine()
     ret = VAL._classify_no_verdict(e, "kid", {"verdict": None, "stats": [
         {"error": "api_error: usage_limit_reached: You've hit your session limit"}]})
-    assert ret == "no-verdict:limit"
-    assert VAL._classify_no_verdict(e, "kid", {"verdict": None, "stats": [{"error": None, "cost_usd": 0.1}]}) == "no-verdict"
+    assert ret == VAL.NOT_STARTED
 
 
 def test_the_runners_say_which_session_the_limit_ended(monkeypatch, tmp_path):
@@ -155,13 +152,13 @@ def test_an_unsigned_validation_reads_the_limit_too(tmp_path, monkeypatch):
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))
     _a_delivery(e)
     monkeypatch.setattr(VAL, "_validate_with", lambda *a, **k: dict(_LIMITED))
-    assert VAL.auto_validate(e, "kid", agents, sign=False) == "no-verdict:limit"
+    assert VAL.auto_validate(e, "kid", agents, sign=False) == VAL.NOT_STARTED
     e.stop()
 
 
 def test_the_scope_validation_door_reads_the_limit(monkeypatch):
     """The door every split one session carries is validated through (critic): a scope run the limit refused is
-    `no-verdict:limit`, and the dispatcher waits it out instead of re-asking every 30 s."""
+    not started, and the dispatcher waits it out."""
     e = make_engine()
     member = types.SimpleNamespace(id="kid", state=types.SimpleNamespace(name="VALIDATING"))
     monkeypatch.setattr(VAL, "_which_instrument_validates", lambda *a: "val-1")
@@ -169,12 +166,11 @@ def test_the_scope_validation_door_reads_the_limit(monkeypatch):
     monkeypatch.setattr(VAL, "validator_workdir", lambda *a, **k: None)
     monkeypatch.setattr(e, "scope_members", lambda top: [member])
     agents = types.SimpleNamespace(get=lambda k: {}, list=lambda: {})
-    for stats, want in ((_LIMITED["stats"], "no-verdict:limit"), ([{"error": None}], "no-verdict")):
-        monkeypatch.setattr(VAL, "validate_scope", lambda *a, _s=stats, **k: {"verdicts": {}, "stats": _s})
-        assert VAL.auto_validate_scope(e, "root", agents) == want
+    monkeypatch.setattr(VAL, "validate_scope", lambda *a, **k: {"verdicts": {}, "stats": _LIMITED["stats"]})
+    assert VAL.auto_validate_scope(e, "root", agents) == VAL.NOT_STARTED
     waits = []
     monkeypatch.setattr(D, "LIMIT_RETRY_S", 0)
-    d = D.Dispatcher(e, agents, scope_validator=lambda *a, **k: "no-verdict:limit")
+    d = D.Dispatcher(e, agents, scope_validator=lambda *a, **k: VAL.NOT_STARTED)
     monkeypatch.setattr(d._engine, "scope_members", lambda top: [])
     monkeypatch.setattr(d, "_scope_key", lambda members: "K")
     monkeypatch.setattr(d, "_give_back", lambda key, delay: waits.append(delay))
@@ -199,7 +195,7 @@ class _LimitedProvider:
 
 
 def test_a_limit_refused_validation_leaves_no_refused_report(tmp_path):
-    """The real door, no return value injected: a limit-refused validation is `no-verdict:limit` on both paths and
+    """The real door, no return value injected: a limit-refused validation is not started on both paths and
     books NO refused report — booked, each probe of a window raised the node's refusal count, so the next validation
     ran on the retry tier, the issuer was told to narrow the contract and the validator "attempt 16" (critic)."""
     (tmp_path / "work.py").write_text("x = 1\n")
@@ -208,7 +204,7 @@ def test_a_limit_refused_validation_leaves_no_refused_report(tmp_path):
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))
     _a_delivery(e, tmp_path)
     for sign in (True, False, True):
-        assert VAL.auto_validate(e, "kid", agents, _llm=_LimitedProvider(), sign=sign) == "no-verdict:limit", sign
+        assert VAL.auto_validate(e, "kid", agents, _llm=_LimitedProvider(), sign=sign) == VAL.NOT_STARTED, sign
     assert e.rejected_report("kid") is None, e.rejected_report("kid")
     e.stop()
 

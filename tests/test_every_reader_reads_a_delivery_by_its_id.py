@@ -61,7 +61,7 @@ def test_a_removed_places_delivery_is_judged_and_landed_by_its_id(tmp_path):
     """Read from the place it was made in, a delivery whose place was removed was a missing object — the delivery's FAIL
     (`NotTheDelivery`) — and its landing had nothing to name."""
     repo, e, head = _delivered_from_a_worktree(tmp_path)
-    # …the judge's own read (`_validator_texts`, `_observe_pins`): from the directory it stands in, by the id
+    # …the judge's own read (`_validator_text`, `_observe_pins`): from the directory it stands in, by the id
     with snapshot(VAL._read_by_id(e, e.delivered(TaskId("root")), repo, None), tmp_path / "judge",
                   LocalExecution(), delivered=e.delivered(TaskId("root"))) as at:
         assert (Path(at) / "f.txt").read_text().strip() == "v1", "the judge did not read the delivery by its id"

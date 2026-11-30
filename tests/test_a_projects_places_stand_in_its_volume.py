@@ -22,7 +22,6 @@ from tests.support import a_repository
 import gfso.adapters.door as D
 import gfso.adapters.execution as E
 import gfso.adapters.worktrees as W
-import gfso.engine.findings as F
 import gfso.workspaces as WS
 import gfso.executions as X
 import gfso.made as M
@@ -434,8 +433,7 @@ def test_live_a_place_and_a_round_carried_in_stand_by_the_record_once_their_host
     x.volume.carried = lambda dirs: M.carried(engine, dirs)
     try:
         assert x.files.is_dir(str(a := x.own / "a")) and not (tmp_path / ".gfso-nodes-ws" / "p").exists()
-        r1 = str(x.own / ".gfso-scratch-a" / "r1")
-        assert M.made(engine, str(a)) and F.round_stands(graph)((r1, ".gfso-scratch-a/r1"))
+        assert M.made(engine, str(a))
         assert not M.made(engine, str(x.own / "b")), "the host is not asked once the volume is recorded"
     finally:
         x.stop()

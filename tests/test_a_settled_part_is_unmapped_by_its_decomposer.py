@@ -16,6 +16,7 @@ read the verdict of record alone there instead of `observations`, the earlier-ro
 place of the failing one among those standing, the any-order test; drop `beside` from the engine's `parts_read`, the
 landed-after-the-unmap test. The re-run is read when the row is read, through the protocol's own signals: frozen at the
 unmap, or read off one record, the rows went stale (critics over a7b9480, a27426f)."""
+import dataclasses as dc
 import json
 
 import anyio
@@ -25,14 +26,17 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from gfso import tools as T
 from gfso import tools_llm as TL
 from gfso.core.protocol.procedure import probe_id
-from gfso.core.types import AgentId, CriterionMapping, Mode, Signal, SignalData, State, TaskId
+from gfso.core.types import AgentId, CriterionMapping, DoneReason, Mode, Signal, SignalData, State, TaskId
 from gfso.engine.closures import closure_of
 from gfso.engine.verdicts import OBSERVATIONS, ledger_write, observations
 from gfso.mcp.server import _bind
 from tests.support import REGISTER, criterion, make_engine
-from tests.test_a_check_of_the_plan_is_not_the_goal import _settled
 
 ROOT, A = TaskId("root"), TaskId("root.a")
+
+
+def _settled(e, tid):
+    e._graph.save_task(dc.replace(e.graph.get_task(TaskId(tid)), state=State.DONE, done_reason=DoneReason.PASS))
 UNMAP_A = [{"criterion_name": "g", "child_id": "root.a"}]
 
 

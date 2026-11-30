@@ -9,16 +9,11 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from gfso.core.protocol.invariants import INTENT, QUOTE_WORDS
-from gfso.core.protocol.procedure import EXACT_READ, laid, materialize_inputs, probe_id, probe_key, same_probe
-from gfso.core.protocol.accounting import DECIDED, the_systems_run, undecided_why, unrerunnable, words_copies
-from gfso.core.types import EXECUTOR_STATES, INPUTS_TOKEN, Signal, TaskId, files_at, set_aside_of
-from gfso.engine import PERSONS_ACTS, Engine
+from gfso.core.protocol.procedure import EXACT_READ, materialize_inputs, probe_id, same_probe
+from gfso.core.protocol.accounting import DECIDED, the_systems_run, undecided_why
+from gfso.core.types import EXECUTOR_STATES, INPUTS_TOKEN, Signal, TaskId, Verdict, files_at, set_aside_of
+from gfso.engine import Engine
 from gfso.engine.audit import rejected_on_current_version
-from gfso.engine.findings import round_stands
-from gfso.engine.verdicts import CONTACT_BY, OUTSIDE_NOTE
-from gfso.engine.validation import heard_on, is_auto_root
-from gfso.observe import TAIL
 from gfso.executions import execution_of
 from gfso.workspaces import _unjoined_text, base_of, node_temp
 
@@ -94,13 +89,13 @@ def _working_directory(workdir: Optional[str], validating: bool = False) -> str:
 
 def snapshot_note(tree: str, built: str) -> str:
     """What a validator run in its own copy of the delivery (`adapters.snapshots`) is told about where it stands — a
-    checkout of the tree DELIVER recorded, read by its id; `built`: what the system built in it."""
+    copy of the validation's one build of the tree DELIVER recorded, read by its id; `built`: what that build ran."""
     return (f"\nThis run has the delivery to itself: {tree} is a checkout of exactly the tree DELIVER recorded — nothing "
             f"the delivery's directory holds besides (ignored or untracked files, build outputs, an environment) is in "
-            f"it — built by the system before you with {built}, made for this run alone, while the "
-            f"other runs of this validation work in copies of their own: wherever the contract or the report names "
-            f"the delivery's directory, it means this one. Build and clean as the checks say: the delivery's files are "
-            f"not reached from here. Run no git command that writes (no commit, checkout -b, gc, worktree prune). You "
+            f"it — built once by the system with {built}, the build the system's checks ran on, copied for this run "
+            f"alone: wherever the contract or the report names the delivery's directory, it means this one. It is "
+            f"built: build nothing again; the delivery's files are not reached from here. Run no git command that "
+            f"writes (no commit, checkout -b, gc, worktree prune). You "
             f"are still READ-ONLY: change no file the delivery holds — the copy is compared with the delivery before it "
             f"goes, and a committed file that differs is recorded as your edit.\n")
 
@@ -119,7 +114,7 @@ def change_text(commit: str, base: Optional[str], got: Optional[tuple] = None, w
     criterion names that its pinned test did not reach; both misses were a scenario no pinned check builds in which
     the CHANGE makes a criterion false, which the critic, handed the diff, attacked. It says WHERE to probe, never what
     the verdict is: a criterion is decided by the behaviour observed (§10.2, V = ⋀ cᵢ), and a requirement the change
-    meets or breaks that no criterion writes is read at contact (§8.3 FM-1.f), the `outside` list's. One line where no
+    meets or breaks that no criterion writes is read at contact (§8.3 FM-1.f), never here. One line where no
     base is recorded (`past.start_of`) or none is read (`why`) — never a base guessed."""
     head = "## What this delivery changed — where to probe, not a verdict: a criterion is decided by what you observe\n"
     if not base:
@@ -150,7 +145,7 @@ _OBSERVED = ("Before this session the system ran each check pinned to your crite
              "as it stands, in the criteria's order, with no build step first: a check over a program the tree has not "
              "built, or built from older sources, shows that and not your work. It is an observation, not a verdict — "
              "the validator builds as it needs and decides. It does not cover what the validator runs beyond these "
-             "checks: the standing findings of an earlier round, the parts' own pinned checks, what it explores. Use it "
+             "checks: the parts' own pinned checks, what it explores. Use it "
              "to see where the work stands; confirm with your own run before you deliver. An EXACT check is the "
              "exception: the system runs it again itself, the same way, on a fresh copy of your delivery, and an "
              "output other than its pin fails its criterion whatever the validator says — one that cannot print its "
@@ -215,8 +210,8 @@ def _judged_as(p, seen: Optional[dict]) -> str:
                 f"\n      (The system ran it on this delivery: its output shows that — it printed «{_flat(seen.get('out'))}».)"
                 if seen.get("matched") else
                 f"\n      (The system ran it on this delivery: it printed «{_flat(seen.get('out'))}», which does not "
-                f"show that word for word. Judge it over that output; a pass holds only where the `expect` you cite "
-                f"for it is a part of what that run printed.)")
+                f"show that word for word. Judge it over that output: a pass holds only where an observation of yours "
+                f"quotes, in `printed`, a part of what that run printed.)")
     ran = ("" if not seen else " The system ran it on this delivery: it MATCHED — decided, it holds"
            if seen.get("matched") is True else
            f" The system ran it on this delivery: it printed «{_flat(seen.get('out'))}», not that — it does not hold"
@@ -321,14 +316,13 @@ def _rework_section(engine, task) -> str:
     return rework
 
 
-#: Said to the executor whose last delivery re-handed files a FAIL had already judged (`Engine.rehanded`): the round
-#: decided nothing new, and the move that does is his. Re-handing one tree three times while its report said the fix lay
-#: in another node's file, a leaf was split over rounds that tried nothing (GB_sql_database_tngo2o700 root.joins).
-_REHANDED = ("\nYour last delivery handed in the very files a FAIL had already judged, unchanged, and the FAIL stands "
-             "on exactly them: re-handing them again decides nothing new. Change the result; or, where what it lacks "
-             "is another node's to make, report `status: \"blocked\"` naming that node; or, where a finding asks for "
-             "what your criterion as written does not, report `status: \"challenge\"` naming it by its id. An issuer's "
-             "words in a rejection retire no finding — only an acceptance naming its id does.\n")
+#: Said to the executor whose last delivery re-handed files a FAIL stands on and was refused (`Engine.rehanded`): the
+#: move that decides something is his. Re-handing one tree three times while its report said the fix lay in another
+#: node's file, a leaf was split over rounds that tried nothing (GB_sql_database_tngo2o700 root.joins).
+_REHANDED = ("\nYour last delivery handed in the very files the FAIL judged, unchanged, and was refused: the FAIL "
+             "stands on exactly them, and handing them in again decides nothing new. Change the result; or, where what it lacks "
+             "is another node's to make, report `status: \"blocked\"` naming that node; or, where what failed asks for "
+             "what your criterion as written does not, report `status: \"challenge\"` naming the criterion.\n")
 
 
 def _failed_through_parts(engine, task, failed: list) -> dict:
@@ -349,50 +343,30 @@ def _through_parts_text(through: dict) -> str:
 
 
 def _why_it_failed(engine, task, failed: list) -> str:
-    """Per failed criterion, what the validator observed and every probe that has refuted it, each as written."""
+    """Per failed criterion, what the validator observed on the delivery it FAILed and the probes it observed that
+    through, each as written (Inv-3): that validator's claim on that delivery (§12.8), no order beyond the criterion."""
     why = {c: (ev, cmds) for c, ev, cmds in engine.rework_findings(task.id)}
-    out = [("The validator's probes are not the checks above. Run the ones below before you deliver — every probe "
-            "that has refuted a criterion; what it observed says which still do. Each is ONE instance: the "
-            "criterion is what must hold, and the validator probes beyond these. A probe that asks for what the "
-            "criterion as written does not — another node's scope, a requirement no criterion of yours states — is a "
-            "finding you dispute, not a dependency: report `status: \"challenge\"` naming that finding by its id "
-            "(listed below) and why it lies outside the criterion — "
-            + ("this node's criteria are the user's goal and only the user retires a finding of it, so your issuer "
-               "answers without retiring it: what decides it is the next validation, which runs it again and judges "
-               "what it prints against the criterion as written — meet the criterion and deliver"
-               if is_auto_root(engine.graph, task) else "your issuer rules on it, and only his ruling retires it")
-            + "; `blocked` is for another node's output you really need.")]
-    standing = engine.regression_probes(task.id)
-    workdir = (engine.get_exec_verdict(task.id) or {}).get("workdir")
+    out = [("The validator's probes are not the checks above. They are what it observed on your last delivery: run "
+            "them before you deliver; what it observed says which still fail. Each is ONE instance: the criterion is "
+            "what must hold, and the next validation decides it afresh on the new delivery. A probe that asks for "
+            "what the criterion as written does not — another node's scope, a requirement no criterion of yours "
+            "states — is a spec defect you raise: report `status: \"challenge\"` naming the criterion and why; "
+            "`blocked` is for another node's output you really need.")]
     settled = engine.rework_settled(task.id)
-    # …EACH BY THE ID IT IS DISPUTED AND RULED ON, and each settled id by what it ran: told "name the finding by its id",
-    # an executor met this round's probes bare and the settled ones as ids alone, and disputed a retired finding again
-    # because "the packet gives no [id] for it" (GB_sql_database_tngo2o700 root.joins, audit 52)
-    ran = {(c, probe_key(x)): str(p["id"]) for c, ps in standing.items() for p in ps if p.get("id")
-           for x in (p.get("seen"), p.get("as_run"), p.get("command")) if x}
-    said = {str(r["id"]): str(r.get("seen") or r.get("command") or "") for r in engine.retired_findings(task.id)}
-    said.update({str(p["id"]): str(p.get("seen") or p.get("as_run") or p.get("command") or "")
-                 for ps in standing.values() for p in ps if p.get("id")})
     for f in failed:
         ev, cmds = why.get(f, ("", []))
         out.append(f"- {f}" + (f"\n  what it observed: {ev}" if ev else "")
-                   + (f"\n  settled, NOT demanded — the next PASS does not run them; nothing to dispute (where what "
-                      f"it observed still names one, that part is settled):"
-                      + capped([f"[{i}]" + (f": `{said[i].replace(chr(10), ' ⏎ ')}`" if said.get(i) else "")
-                                for i in settled[f]], "settled findings", list_key(engine, task.id, f, "settled"))
+                   + (f"\n  settled, NOT demanded — the next PASS does not run them (a pinned probe since withdrawn):"
+                      + capped([f"[{i}]" for i in settled[f]], "settled probes", list_key(engine, task.id, f, "settled"))
                       if settled.get(f) else "")
-                   + capped([f"probe{f' [{i}]' if (i := ran.get((f, probe_key(cmd)))) else ''}: "
-                             f"`{cmd.replace(chr(10), ' ⏎ ')}`" for cmd in cmds], "refuting probes",
-                            list_key(engine, task.id, f, "probes"))
-                   + capped([f"standing finding [{p.get('id')}]: `{p.get('seen') or p.get('as_run')}`"
-                             + (f" — {w}: shown, not demanded"
-                                if (w := unrerunnable(p, engine.layable(task.id), workdir,
-                                                      standing=round_stands(engine.graph))) else "")
-                             for p in standing.get(f, ())], "standing findings", list_key(engine, task.id, f, "findings")))
+                   # …AS WRITTEN: a program of several lines one-lined is a command no shell runs (critic, 2026-09-27)
+                   + capped([f"probe: `{cmd}`" for cmd in cmds], "refuting probes",
+                            list_key(engine, task.id, f, "probes")))
     return "\n".join(out) + "\n"
 
 
-#: Lines of one list — a failed criterion's refuting probes, its standing findings — a packet shows in its text; the
+#: Lines of one list — a failed criterion's refuting probes — a packet shows in its text; the
+
 #: whole list is in a file it names. Every one inline, a root's 1,414 findings and 1,152 probes made its packet ~250k
 #: tokens and every executor and consent session died `prompt_too_long` (GB_sql_database_tmxu0n436, 2026-10-15).
 SHOWN_FINDINGS = 20
@@ -507,25 +481,6 @@ def scope_packet(engine, top, order: list, workdir: str | None, unjoined: list =
             + _working_directory(workdir))
 
 
-def _regression_line(p: dict, dirs: dict, workdir: Optional[str], engine, at: Optional[str] = None) -> str:
-    """One once-refuting probe, shown over this round's inputs directories and asked for under its id — over the files
-    of its own round the system laid under `at`, the judge's own round or batch, from its record (`lay_probe_files`)."""
-    cmd = laid(p.get("as_run") or p.get("command", ""), dirs)
-    # …over the copy its judge works in, which `tools_llm._run` makes at `<at>/delivery`; kept first: then asked
-    shown = engine.lay_probe_files(cmd, at, execution_of(engine), Path(at) / "delivery") if at else cmd
-    why = unrerunnable(p, dirs, workdir, standing=round_stands(engine.graph))
-    cmd = cmd if why else shown
-    orphan = f"({why} — shown, not demanded) " if why else ""
-    return (f"    - REGRESSION [{p.get('id')}] (an earlier validator's finding: his claim about the work, not a criterion, "
-            f"unless the contract pins this very check — re-run it as written and report it under this id) — "
-            f"{p.get('behaviour')}: run `{cmd}` {orphan}"
-            f"(recorded then: «{p.get('expect')}», which may be what was required or what was "
-            f"seen — decide from what it prints now against the criterion's own requirement. Where the work now does what it "
-            f"asked, say `held: true`: it stays demanded, so a later rework cannot undo that unseen. Where the finding itself "
-            f"was wrong, what it demands never being what the criterion requires, do not fail on it: say on this probe "
-            f"`printed` and `not_refuting`, why; it is then demanded no more, and that stays on the record)")
-
-
 #: The one optional field every role's answer carries for a TECH REPORT (`Engine.tech_report`): said small, so it is
 #: used where the system itself leaves no honest move, not as a second place for complaints about the task. Opened with
 #: "Leave it out: that is the normal answer", it was left out by every role of all 8 smokes of 2026-10-25, the joins
@@ -533,8 +488,7 @@ def _regression_line(p: dict, dirs: dict, workdir: Optional[str], engine, at: Op
 TECH_REPORT = {"type": "string", "description":
                "Usually absent: it moves nothing in this run, it goes to the system's maker, and \"no defect found\" "
                "is no report. One line, when the SYSTEM, not the task, left you no honest move — you re-deliver an "
-               "unchanged result because the fix lies in another node's file; a finding you are held to shows no id "
-               "to dispute it by; a ruling contradicts itself (calls a finding out of scope while it keeps binding); a "
+               "unchanged result because the fix lies in another node's file; a "
                "tool cannot run; an answer ignored what you showed. A defect of THIS task's contract — a pinned check "
                "that cannot pass on correct work, a criterion that cannot be decided — is no tech report: it is the "
                "executor's CHALLENGE, which the task's issuer answers."}
@@ -550,175 +504,93 @@ def file_tech_reports(engine: Engine, report, role: str, actor: str, task_id) ->
 
 def owed_probes(engine: Engine, task, crits) -> list:
     """[(criterion, [(probe id, what to show)…])] — what validating `crits` of `task` OWES, criterion by criterion: its
-    pinned probes, the pinned probes of the DONE parts it rests on, and the probes that once refuted it.
+    pinned probes and the pinned probes of the DONE parts it rests on — the list the system runs on the delivery
+    (`validate._observe_pins`) and the packet shows its rows by.
 
     A part's probe is owed ONCE, under the first criterion resting on it: one observation serves every criterion on
     it (`accounting.part_credit`) — and not at all where the same probe is already owed, the whole's own or another
     part's (`procedure.same_probe`): a copy owed again was the same command run two or three times under ids a weak
     validator mixed, and a whole's functional checks copied into a part landed under its first criterion, "build and
     hygiene", where the validator read them as out of scope (the sql root, 2026-10-27: six ⊥ validations of one sound
-    delivery). What to show is a (criterion, probe, is a part's) triple for a pinned probe and the stored probe for a
-    regression line. THE one enumeration: the packet writes it out and the batching counts it."""
-    tid = TaskId(str(task.id))
-    reg, parts = engine.regression_probes(tid), engine.parts_procedure(tid)
+    delivery). What to show is a (criterion, probe, is a part's) triple. THE one enumeration the packet writes out."""
+    parts = engine.parts_procedure(TaskId(str(task.id)))
     shown = {same_probe(p) for c in crits for p in (c.check or ())}
     out = []
     for c in crits:
         own = [(probe_id(c.name, p), (c, p, False)) for p in (c.check or ())]
         mine = [(probe_id(pc.name, p), (pc, p, True)) for pc in parts.get(c.name, ()) for p in (pc.check or ())
                 if p.pins and same_probe(p) not in shown and not shown.add(same_probe(p))]
-        pinned = {pid for pid, _ in own}
-        out.append((c, own + mine + [(p.get("id"), p) for p in reg.get(c.name, ()) if p.get("id") not in pinned]))
+        out.append((c, own + mine))
     return out
 
 
 def _how_to_observe(run: Optional[str], cmd: str, seen: Optional[dict] = None) -> str:
-    """How a validator observes a pin, by the system's run of it (`seen`, read by `accounting.the_systems_run`). A pin
-    the system RAN is handed as that run, never as a command to run: told «need not be run again» under «run every
-    pinned probe», a validator re-ran an 11-minute suite the system had just run (11-27). One whose output its `expect`
-    — a substring proxy — missed is handed with that output: replay r1's validator re-ran the suite for ~11 min over a
-    pin expecting «0 failed», a line green pytest never prints (it printed «5110 passed»). One the system's run did not
-    decide is ⊥ on the record whatever the role runs (N7): handed as that, never as a command; only with no system run
-    at all is the role the instrument."""
+    """What a validator is told of a pin, by the system's run of it (`seen`, read by `accounting.the_systems_run`): a pin
+    the system RAN is handed as that run, never as a command to run — told «need not be run again» under «run every
+    pinned probe», a validator re-ran an 11-minute suite the system had just run (11-27); one whose output its `expect`
+    — a substring proxy — missed is handed with that output, which is what it decides from (replay r1: a pin expecting
+    «0 failed», a line green pytest never prints, over «5110 passed»). One the system's run did not decide is ⊥ on the
+    record whatever the role runs (N7). Only with no system run at all is the role the instrument."""
     if run is None and seen:
-        return (f"`{cmd}` — NOT DECIDED by the system's run on this delivery ({undecided_why(seen)}): undecided — the "
-                f"system re-runs it or its issuer re-bounds it; not yours to run, and no citation of it decides "
-                f"anything")
+        return (f"`{cmd}` — NOT DECIDED by the system's run on this delivery ({undecided_why(seen)}): its criterion is "
+                f"undecided on the record whatever you run")
     if run is None:
         return f"run `{cmd}`"
     return f"the system RAN `{cmd}` on this delivery — " + (
-        "cite it under this id with `held`, never run it again" if run == DECIDED else
+        "read its outcome below; never run it again" if run == DECIDED else
         "what it printed is below, and its `expect` is a substring proxy that did not match it: decide from that "
-        "output whether the behaviour holds, citing it under this id with an `expect` that is a part of what it "
-        "printed; run it yourself only if that output cannot show it")
-
-
-def _owed_as(pid: str, copies: dict, carry: dict) -> str:
-    """The id a check is owed under: a check in words restated at the whole, or by another part, is one check
-    (`accounting.words_copies`), owed under the copy the packet carries — shown as another run's, the validator was told
-    it was not his while the gate demanded it (outside critic over 6ab2a458)."""
-    return next((i for i in copies.get(pid, ()) if i in carry), pid)
+        "output whether the behaviour holds; run it yourself only if that output cannot show it")
 
 
 def _in_words(pid: str, p) -> str:
-    """A reader's check as its validator is handed it (`Probe.in_words`): a procedure to perform, observed only by a probe
-    of its own cited under this id (`accounting.performed`)."""
-    return (f"PINNED PROCEDURE [{pid}] — {p.behaviour}: {p.procedure} → perform it, and report it under ITS id: a probe "
-            f"of your own with `id`: {pid}, the command you ran and what it must show — no label, no pinned check's run "
-            f"and no other id stands for it")
+    """A reader's check as its validator is handed it (`Probe.in_words`): a procedure to perform, observed only by an
+    observation keyed by its behaviour (`accounting.performed`)."""
+    return (f"PINNED PROCEDURE [{pid}] — {p.behaviour}: {p.procedure} → perform it, and give it its own observation "
+            f"keyed by exactly «{p.behaviour}»: a command of your own and what it printed — no pinned check's run "
+            f"stands for it")
 
 
-def _validators_inputs(engine: Engine, criteria, scratch: Optional[str], workdir: Optional[str]) -> dict:
-    """{probe id: its directory} — every pinned probe's INPUTS laid down for a validation from the contract, by the system,
-    under `scratch` (else a temp of the work's): never read from the delivery, where the executor could have grown them
-    (the corpus that moved under `c_compiler`)."""
-    if not any(p.inputs for c in criteria for p in (c.check or ())):
-        return {}
-    ex = execution_of(engine)
-    at = Path(scratch) / "probe_inputs" if scratch else ex.files.mkdtemp("gfso-probe-inputs-", ex.temp_of(workdir))
-    with ex.system_writes(str(at)):                         # …the system's laying: no judge's disk growth
-        return materialize_inputs(criteria, at, ex.files)
-
-
-def _criteria_text(engine: Engine, task, crits, scratch: Optional[str], workdir: Optional[str] = None,
-                   carry: Optional[dict] = None, seen: Optional[dict] = None) -> str:
-    """The criteria one run validates, each with the pinned probes it must run and the once-refuting probes it
-    must re-run — over this round's inputs directories, laid down under `scratch` from the contract.
-
-    `carry`: {probe id: the criterion it is written under} for the probes THIS run carries, when one validation is
-    split between runs by what it owes (`validate._scope_batches`); None = everything `owed_probes` lists.
-    `seen`: {(node, probe id): the system's own run of that pinned probe on this delivery} (`validate._observe_pins`)."""
+def _criteria_text(engine: Engine, task, crits, workdir: Optional[str] = None, seen: Optional[dict] = None) -> str:
+    """The criteria the validation decides, each with what the system ran of the pins it rests on and what that
+    printed, and the checks in words it performs. `seen`: {(node, probe id): the
+    system's own run of it on this delivery} (`validate._observe_pins`)."""
     tid = str(task.id)
-    # THE PROCEDURE EACH CRITERION PINS, handed over as part of the contract. It is not advice: a
-    # PASS that skips a pinned probe is refused at the record, so the validator has to see them — and
-    # seeing them is also what stops it re-inventing a weaker set of its own (A1/§2, Inv-1 §12.3).
-    # …AND THE PINNED PROCEDURE OF EVERY DONE PART, under the criterion of this node it rests on: a part's PASS
-    # was on its own delivery, and this one may have rewritten it (`validation.parts_procedure`).
-    _retired = engine.retired_findings(TaskId(tid))
-    _parts = engine.parts_procedure(TaskId(tid))
-    _copies = words_copies(task.spec.criteria, _parts)
-    _part_probes = {probe_id(pc.name, p): (pc, p) for pcs in _parts.values() for pc in pcs for p in (pc.check or ())}
-    _dirs = _validators_inputs(engine, engine.validation_procedure(TaskId(tid)), scratch, workdir)
+    # THE PROCEDURE EACH CRITERION PINS, handed over as part of the contract, as the system ran it on this delivery: the
+    # validator reads those rows and runs none of them (A1/§2, Inv-1 §12.3) — and the pinned procedure of every DONE part,
+    # under the criterion of this node it rests on: a part's PASS was on its own delivery, and this one may have
+    # rewritten it (`validation.parts_procedure`)
     owed = owed_probes(engine, task, crits)
-    if carry is None:
-        carry = {pid: c.name for c, items in owed for pid, _ in items}
-
-    def _cmd(c, p) -> str:
-        d = _dirs.get(probe_id(c.name, p))
-        # …with forward slashes: the command is read by a shell, and a Windows path dropped into it
-        # verbatim turns every separator into an escape — the pinned probe then does not run as
-        # shown, which is the one thing a pinned probe may not do.
-        return p.command.replace(INPUTS_TOKEN, d.as_posix()) if d else p.command
+    _parts = engine.parts_procedure(TaskId(tid))
+    shown_under = {pid: c.name for c, items in owed for pid, _ in items}
 
     def _probe_line(c, p, part: bool = False) -> str:
         pid = probe_id(c.name, p)
-        if p.in_words:      # …never run by the system, so never a run to cite nor a command to run
+        if p.in_words:      # …never run by the system: performed by the validator
             return f"    - {'PART’S ' if part else ''}{_in_words(pid, p)}"
-        d, s = _dirs.get(pid), (seen or {}).get((tid, pid))
-        run = the_systems_run(p, s)
-        ran, how, undecided = run is not None, _how_to_observe(run, _cmd(c, p), s), run is None and bool(s)
-        return (f"    - {'PART’S ' if part else ''}PINNED CHECK [{pid}] — {p.behaviour}: {how} → {must_show(p, s)}"
-                + ("\n      (the part it belongs to passed its own validation on an earlier delivery; its result "
-                   "now stands inside THIS delivery, and this criterion rests on it — "
-                   + ("" if ran else "run it here and ") + "report it ONCE, "
-                   "under this id, in the probe list of any one criterion that rests on it, with `held`: true if it "
-                   "showed what it must, false if not — and then every criterion resting on it fails)"
-                   if part and not undecided else "")
-                + (f"\n      (its {len(p.inputs)} input file(s) were written by the system from the "
-                   f"contract into {d} — run the command as shown; do not substitute files from "
-                   f"the delivery)" if d and run != DECIDED and not undecided else ""))
+        s = (seen or {}).get((tid, pid))
+        return (f"    - {'PART’S ' if part else ''}PINNED CHECK [{pid}] — {p.behaviour}: "
+                f"{_how_to_observe(the_systems_run(p, s), p.command, s)} → {must_show(p, s)}"
+                + ("\n      (the part it belongs to passed its own validation on an earlier delivery; its result now "
+                   "stands inside THIS delivery, and every criterion resting on it reads this one row)" if part else ""))
 
     def _crit_block(c, items) -> str:
-        # …A SEAM CRITERION ANSWERED IN ITS OWN ENTRY: reported only under the free-text `seams` note it had no verdict,
-        # and the report was refused (AUTO coreutils, 2026-10-10)
+        # …A SEAM CRITERION ANSWERED IN ITS OWN ENTRY: reported only under a free-text note it had no verdict, and the
+        # report was refused (AUTO coreutils, 2026-10-10)
         lines = [f"- **{c.name}**: {c.description}"] + (
-            ["    - (a SEAM criterion: give it its OWN `per_criterion` entry under this exact name, with a probe over "
-             "the producer's real output — the `seams` note is free text and decides no criterion)"]
+            ["    - (a SEAM criterion: give it its OWN `per_criterion` entry under this exact name, observed over the "
+             "producer's real output)"]
             if c.depends_on else [])
-        # …handed over NEUTRALLY, a regression line. A refuting probe's recorded `expect` is sometimes what the
-        # criterion required and sometimes what the failing round printed: "must show" had a repaired delivery FAILed
-        # for no longer printing the error (GB_coreutils_tltuq7652), and "it showed" inverted the guard for the
-        # majority that recorded the requirement. The criterion decides; the probe is what to run.
-        lines += [(_probe_line(*x) if isinstance(x, tuple) else _regression_line(x, _dirs, workdir, engine, scratch))
-                  for pid, x in items if carry.get(pid) == c.name]
-        # A PART'S PROBE WRITTEN ELSEWHERE serves this criterion too: one observation of it, wherever it is made
+        lines += [_probe_line(*x) for _, x in items]
+        # A PART'S PROBE SHOWN UNDER ANOTHER CRITERION serves this criterion too: one observation of it, one row
         again: dict = {}
-        for pid in dict.fromkeys(_owed_as(probe_id(pc.name, p), _copies, carry) for pc in _parts.get(c.name, ())
-                                 for p in (pc.check or ()) if p.pins):
-            if carry.get(pid) != c.name:
-                again.setdefault(carry.get(pid), []).append(pid)
-        lines += [f"    - rests also on the PART’S PINNED CHECKS written out under **{at}**: {', '.join(ids)} — one "
-                  f"observation of each serves this criterion too" for at, ids in again.items() if at is not None]
-        # …ONE CARRIED BY ANOTHER RUN, shown as the contract pins it: named by id alone, a validator read it as owed and
-        # unrunnable, rebuilt it from its expected file — an unsorted diff of a sorting check — and filed held: false,
-        # which failed every criterion resting on it (GB_sql_database_tngtvm580 root, 2026-10-25)
-        if None in again:
-            lines.append("    - rests also on the PART’S PINNED CHECKS below, each observed by ANOTHER run of this "
-                         "validation — shown as the contract pins them so you know what they run and must show; not "
-                         "yours to run or report, and one observation of each serves this criterion:")
-            lines += [f"      · [{pid}] — {p.behaviour}: " + (f"«{p.procedure}», performed in words" if p.in_words
-                                                         else f"`{_cmd(pc, p)}` → {must_show(p)}")
-                      for pid in again[None] for pc, p in [_part_probes[pid]]]
-        # …AND WHAT IT OWES THAT ANOTHER RUN CARRIES: its verdict is the conjunction of the runs' verdicts on it
-        if any(carry.get(pid) != c.name for pid, _ in items):
-            lines.append("    - (what this criterion owes is SPLIT between runs of this validation: observe what is "
-                         "listed here — cite what the system ran, run only what this packet says to run — and report this criterion on "
-                         "it — the runs' verdicts on it are conjoined, so one FAIL "
-                         "fails it and nothing passes it that a run left undecided)")
-        # …AND WHAT ITS ISSUER RULED OUTSIDE IT, with his reason: unseen, the next validator files the same ground again
-        lines += [f"    - RULED OUT by its issuer [{r.get('id')}] `{r.get('command')}` — {r.get('why') or 'no reason given'}: "
-                  f"not this criterion's; a FAIL resting on it is not a refutation" for r in _retired
-                  if r.get("criterion") == c.name]
+        for pid in dict.fromkeys(probe_id(pc.name, p) for pc in _parts.get(c.name, ()) for p in (pc.check or ()) if p.pins):
+            if (at := shown_under.get(pid)) not in (None, c.name):
+                again.setdefault(at, []).append(pid)
+        lines += [f"    - rests also on the PART’S PINNED CHECKS shown under **{at}**: {', '.join(ids)} — the same "
+                  f"observation serves this criterion" for at, ids in again.items()]
         return "\n".join(lines)
 
     return "\n".join(_crit_block(c, items) for c, items in owed) or "- (none)"
-
-
-def _seam_lines(engine: Engine, task, inside=frozenset()) -> list:
-    """The node's upstream Dep seams, to be checked against the producer's real output — those from outside
-    `inside` only, where a scope's own seams are its listed nodes."""
-    return [f"- consumes `{e.from_id}` ({name}, state {prod.state.name if prod else '?'}){_glue(e)}"
-            for e, name, prod in _upstream(engine, task, inside)]
 
 
 def _scratch_note(scratch: Optional[str]) -> str:
@@ -731,56 +603,6 @@ def _scratch_note(scratch: Optional[str]) -> str:
             f"and files you leave there become part of what the next validator sees (measured: a "
             f"120 MB fixture and a stray CSV left behind in a delivered tree). Read and RUN "
             f"anything you like in place; create nothing.\n" if scratch else "")
-
-
-def _evidence_short(defects: str) -> bool:
-    """Was the refusal about what the report observed (probes, behaviours) — else about its form (a name, a verdict word)?
-    Told "what was missing is the EVIDENCE" after a refusal for a label, validators re-ran the probes and kept the label
-    (GB_sql_database_tn03ao788)."""
-    if "is not a criterion of this node" in defects or "contradict" in defects:
-        return False
-    return any(k in defects for k in ("probe", "behaviour", "observ", "pinned", "divergence"))
-
-
-#: what each recorded act over a goal is called where the validator reads it (`Engine.hear`)
-_HEARD = {"request": "The person's request, as they asked it", "go": "The person's words at a go",
-          "plan": "The plan agreed at the go — the agent's text, context to read the words by, not quotable",
-          "revise": "The person's words on a revision of the goal's packet", "verdict": "The person's words on a verdict"}
-
-
-def _goal_words(engine: Engine, task) -> tuple[str, str]:
-    """(the person's own words recorded over the goal `task` serves, as sections; where they were said over a whole it
-    is a part of, the line saying so) — the words alone, never what a criterion of theirs is read by."""
-    at, heard = task, []
-    # …the person's own acts only, as `Engine.persons_words` reads them: the plan and a checker's appointment are the
-    # agent's and the system's, and printed as «the goal» they buried the person's words (critic over the rewrite)
-    mine = lambda n: [h for h in heard_on(engine.graph, n) if h["act"] in PERSONS_ACTS]      # noqa: E731
-    while at is not None and not (heard := mine(at.id)):    # …a part's: its nearest whole's
-        at = engine.graph.get_parent(at.id)
-    # …and said to be a whole's where they are: a part answers its share of them, and every sibling's share landed in
-    # `outside` as probed rows the issuer must read (critic over 2b6c6e2; the cure 89ca38b9 carried in the old prose)
-    share = ("" if at is task else " — said over the whole this node is a part of: this node answers its own share "
-             "of them, its criteria above; what a sibling part covers is not missing here")
-    return "".join(f"### {_HEARD.get(h['act'], h['act'])}\n{h['said']}\n\n" for h in heard), share
-
-
-def _persons_words(engine: Engine, task, crits) -> str:
-    """What `answers_the_persons_words` is read against, where `crits` carry it: every word recorded over the goal, in
-    the order said (`validation.heard_on`); the goal as given is the node's description. Where no criterion carries it,
-    the same words as the goal the delivery serves — what an outside critic is handed first, and a validator without
-    them read a planner's text as the goal (critic over the rewrite, 2026-11-27); "" where none are recorded."""
-    if INTENT not in {c.name for c in crits}:
-        said, share = _goal_words(engine, task)
-        return (f"## The person's recorded words — the goal this delivery serves (question 1; no criterion of theirs is "
-                f"judged here){share}\n\n{said}" if said else "")
-    return (f"## The person's recorded words — what `{INTENT}` is read against\n"
-            "The goal as given is the node's description above; then, as recorded. Read the criterion's own text "
-            "first: the person's clarifications written into it bind. Then their words are its content — a thing they "
-            "ask that the result misses is its fail; what they would also want, with nothing of theirs to quote, goes "
-            "in `outside`. Any verdict short of pass carries "
-            "`quote`: ONE unbroken span (no `…`) of at least "
-            f"{QUOTE_WORDS} words of ONE of the person's own utterances (the goal, their words), or the whole of a shorter one:\n\n"
-            + "".join(f"### {_HEARD.get(h['act'], h['act'])}\n{h['said']}\n\n" for h in heard_on(engine.graph, task.id)))
 
 
 def _issuers_fails(engine: Engine, task, validating: bool) -> str:
@@ -797,162 +619,55 @@ def _issuers_fails(engine: Engine, task, validating: bool) -> str:
                       f"{f['said'] or '(no words recorded with it)'}\n" for f in fails))
 
 
-#: the key a contact row is carried under in a batch's `carry`, as a unit of that batch's size (`validate._scope_batches`)
-CONTACT_ROW = "contact:"
-#: where the contact reading stands: its copy is not built (`snapshot(build=False)`), so no build of the system's stands
-#: on the record's path before the check's — it builds what it runs itself, within its own bound
-_UNBUILT = ("That directory is a checkout of exactly the tree DELIVER recorded, NOT built: build and run what you need "
-            "yourself, there or in your scratch. Its `python` and `pip` are the copy's own: `pip install -e .` there "
-            "installs into an environment removed with the copy, never into the person's — call them by those names, "
-            "never an interpreter by its full path.\n")
-
-
-def contact_packet(engine: Engine, tasks: list, workdir: Optional[str], scratch: Optional[str],
-                   changes: Optional[dict] = None) -> str:
-    """The contact reading's input — the kit critic's (design §B.1): each node's goal, its description and the person's
-    own words alone; its criteria as prose, which a find must name or say none writes (FM-1.f is a relation to them,
-    §8.3); what the delivery changed (`changes`: {node: its `change_text`}); where it stands. `tasks`: one node, or a
-    scope's, each under its heading. Not held: the pins or the system's runs of them, the DELIVER report, the
-    ACCEPTED_RISKS, the rulings, earlier answers, refused reports, the per-criterion form — handed a form to close and
-    green runs to cite into it, a reader closes it and stops (replay r3: the critic probed the defect 2/2, the validator
-    handed them 0/4)."""
-    scope = len(tasks) > 1
-    blocks = []
-    for t in tasks:
-        said, share = _goal_words(engine, t)
-        blocks.append((f"## Node `{t.id}` — {t.spec.name}\n\n" if scope else f"# The goal — {t.spec.name}\n\n")
-                      + f"{t.spec.description}\n\n"
-                      + (f"### The person's own words{share}\n\n{said}" if said and not (scope and share) else "")
-                      + "### What must hold — the written criteria\n"
-                      + "".join(f"- **{c.name}**: {c.description}\n" for c in t.spec.criteria) + "\n"
-                      + (changes or {}).get(str(t.id), ""))
-    return ("\n".join(blocks)
-            + ("Each find names its node in `node`, by the id in its heading.\n\n" if scope else "")
-            + _working_directory(workdir, validating=True) + _UNBUILT + _scratch_note(scratch))
-
-
-def contact_lines(engine: Engine, rows: list, at: Optional[str]) -> str:
-    """The contact reading's claims on criteria, shown to the check as claims to test — each under its own id, never
-    owed (design §B.1 «Why shown, not owed»): a command over a file the reader wrote in its round laid under `at`, the
-    check's own round or batch, as a regression line's is (`lay_probe_files`). "" where none is shown."""
-    def _line(r) -> str:
-        cmd = (r.get("probe") or {}).get("command")
-        shown = engine.lay_probe_files(cmd, at, execution_of(engine), Path(at) / "delivery") if cmd and at else cmd
-        return (f"- CONTACT [{r['id']}] on **{r['bears_on']}** (an outside reader's claim that this criterion is "
-                f"contradicted — not a criterion, not demanded) — {r['what']}: "
-                + (f"run `{shown}` (it showed then «{r['probe'].get('expect')}»)" if cmd else
-                   f"read, no command: {r.get('evidence') or '(it said nothing it rests on)'}")
-                + (f" — a `refuting` answer on `{INTENT}` carries `quote`, the span of the person's words it misses"
-                   if r["bears_on"] == INTENT else ""))
-    return ("## CONTACT — what an outside reader claims contradicts a criterion\n"
-            "An outside reader read this delivery against the goal before you. Each line is its claim, tested as the "
-            "DELIVER report is: run what it names if you choose, and decide from what it prints against the criterion's "
-            "own words. Answer each in `contact`, under its id: `refuting` — what it shows contradicts the criterion, "
-            "which then fails with your evidence —, `held`, `not_refuting` with why, or `not_run` with why.\n"
-            + "\n".join(_line(r) for r in rows) + "\n\n") if rows else ""
-
-
-def _its_own_outside(refused: dict) -> list:
-    """What a refused report's OWN validator saw outside the criteria — never a contact reading's claim carried beside it
-    (`by` CONTACT_BY): that claim reaches the check only through its own door while `GFSO_CONTACT_CLAIMS` stands
-    (`validate._shown_at_contact`); listed here it reached the retry anyway, which filed it under the criterion and
-    FAILed correct work (E3 vb6-sok, 2026-11-29: «'12'+1 prints 13.000», a reading no criterion writes)."""
-    return [o for o in (refused.get("outside") or ()) if isinstance(o, dict) and o.get("by") != CONTACT_BY]
-
-
 def validator_packet(engine: Engine, task, deliverable: str, workdir: Optional[str],
-                      scratch: Optional[str] = None, criteria=None, carry: Optional[dict] = None,
-                      seen: Optional[dict] = None, changes: Optional[dict] = None, contact: list = ()) -> str:
-    """The validator's self-contained input: contract + seams + ACCEPTED_RISKS + the DELIVER report + what the
-    delivery changed (`changes`: {node: its `change_text`}; none where the caller read none) + the contact reading's
-    claims this run is shown (`contact`, `contact_lines`).
-    Embedded by the system — the validator has no graph access (read-only instrument, §10.3).
-
-    `criteria` names the SUBSET this run validates (all of them by default). A rich contract is validated
-    in batches whose conjunction is the same verdict (§2 V = ⋀ cᵢ), because the coverage discipline
-    is what one report fails when the contract is long. `carry`: the probes this run carries; `seen`: the system's own
-    runs of its exact ones (`_criteria_text`)."""
+                      scratch: Optional[str] = None,
+                      seen: Optional[dict] = None, changes: Optional[dict] = None) -> str:
+    """The validator's self-contained input: contract + the DELIVER report + what the delivery changed (`changes`: {node: its `change_text`}; none where the caller read none).
+    Embedded by the system — the validator has no graph access (read-only instrument, §10.3). `seen`: the system's own
+    runs of the pins (`_criteria_text`). On the one re-ask one line says why the last report on this delivery was not
+    admitted (`_refused_line`)."""
     tid = str(task.id)
-    _crits = tuple(criteria if criteria is not None else task.spec.criteria)
-    crits = _criteria_text(engine, task, _crits, scratch, workdir, carry, seen)
-    ups = _seam_lines(engine, task)
-    # WHAT THE LAST ATTEMPT ON THIS DELIVERY WAS MISSING. Measured across every run this
-    # installation has recorded (2026-09-05): the validator is 56.5% of all spend — $441.77 of
-    # $782.10 over 904 calls — and 151 of its reports decided NOTHING, of which **140 named
-    # behaviours they never probed**. The rule that refuses them is load-bearing (an unobserved
-    # conjunct cannot carry a pass, §2.3) and the failure is not capability: the report was
-    # well-formed and its commands were real, it simply did not run one per behaviour it had
-    # listed. So the retry re-validated the whole node from scratch at a HIGHER tier — paying twice
-    # for a bookkeeping gap — while the one thing that would close it, the list of what went
-    # unobserved, sat in the record and reached nobody. An ordinary user had all three of their
-    # nodes refused on the first report, at a paid round each, and called the validation loop the
-    # worst part of the honest path (wave 25).
-    _gap = engine.refused_report_for_this_delivery(TaskId(tid)) or {}
-    prior = (f"\n## YOUR PREVIOUS REPORT ON THIS DELIVERY WAS REFUSED — read this first\n"
-             f"{_gap.get('defects')}\n\n"
-             f"Nothing about the work has changed since; "
-             + ("what was missing is the EVIDENCE. " if _evidence_short(str(_gap.get("defects"))) else
-                f"what was wrong is the report's FORM — name each criterion exactly as this packet lists it, "
-                f"and give its verdict on its own entry; then, as before: ")
-             + f"Validate the same delivery again: a criterion passes only on what was observed of every "
-             f"behaviour its words state — cite a pinned check the system ran from its run, under its id, "
-             f"never running it again; for a behaviour no such run shows, give a labelled probe of your own "
-             f"— a command, what its output must show, and the `behaviour` it observes (one command observing "
-             f"several carries each label). Every behaviour the refused report named stays owed — naming fewer this "
-             f"time decides nothing. A criterion nothing you observed decides is `undecidable`, one whose words no delivery can "
-             f"decide `not_decidable` with why; a delivery that does not build or run is a `fail`. "
-             f"This is attempt {int(_gap.get('refusals', 1)) + 1}.\n"
-             + ("What it saw OUTSIDE the criteria stays on the record for the issuer — say again only what you would "
-                "correct; what you are asked stands as the prompt asks it:\n"
-                + "".join(f"- {o.get('what')}\n" for o in _own)
-                if (_own := _its_own_outside(_gap)) else "")
-             if _gap else "")
-    negl = "\n".join(f"- {n.item}" for n in set_aside_of(task))
-    return (f"# Node under validation: {tid} — {task.spec.name}\n\n{task.spec.description}\n{prior}"
-            f"{_issuers_fails(engine, task, True)}\n"
-            + (f"## Contract — the criteria (the ENTIRE obligation of the verdict; use these EXACT names in your "
-               f"report, each criterion in its own `per_criterion` entry; a dependency below is an edge, not a criterion)\n" if len(_crits) == len(task.spec.criteria) else
-               f"## Contract — the criteria THIS RUN VALIDATES ({len(_crits)} of "
-               f"{len(task.spec.criteria)}; the others are validated by their own runs, and the node's "
-               f"verdict is their conjunction, §2). Use these EXACT names and report on EVERY "
-               f"one, each in its own `per_criterion` entry:\n")
-            + f"{crits}\n\n" + contact_lines(engine, list(contact), scratch) + _persons_words(engine, task, _crits) +
-            f"## Upstream dependencies (edges, not criteria — a stub where one should be goes in the `seams` advisory)\n"
-            f"{chr(10).join(ups) or '- none'}\n\n"
-            f"## ACCEPTED_RISKS — risk factors the PLAN set aside. Do not fail the node for a gap "
-            f"that lives ONLY here. It retires no criterion above: where an entry and a criterion "
-            f"speak of the same behaviour the CRITERION decides, and a divergence from it is that "
-            f"criterion's value — fail (Inv-2, §9.2)\n"
-            f"{negl or '- none'}\n\n"
+    crits = _criteria_text(engine, task, tuple(task.spec.criteria), workdir, seen)
+    return (f"# Node under validation: {tid} — {task.spec.name}\n\n{task.spec.description}\n"
+            f"{_refused_line(engine, task)}{_last_fail_line(engine, task)}{_issuers_fails(engine, task, True)}\n"
+            f"## Contract — the criteria (the ENTIRE obligation of the verdict; use these EXACT names in your "
+            f"report, each criterion in its own `per_criterion` entry)\n"
+            + f"{crits}\n\n"
             f"## Executor's DELIVER report — its CLAIM, what you test (where the work lives, how each criterion is claimed met)\n"
             f"{deliverable}\n\n" + (changes or {}).get(tid, "")
             + _working_directory(workdir, validating=True) + _scratch_note(scratch))
 
 
-def scope_validator_packet(engine: Engine, batch: list, workdir: Optional[str], scratch: Optional[str],
-                            inside: frozenset, seen: Optional[dict] = None, changes: Optional[dict] = None,
-                            contact: Optional[dict] = None) -> str:
+def _refused_line(engine: Engine, task) -> str:
+    """The one line the re-ask is told (`validate.after_no_verdict`): why the last report on this delivery was not
+    admitted — the refusal, or which criteria it left undecided."""
+    gap = (engine.refused_report_for_this_delivery(task.id) or {}).get("defects")
+    return f"\nThe last report on this delivery was not admitted: {gap}\n" if gap else ""
+
+
+def _last_fail_line(engine: Engine, task) -> str:
+    """One line on where to look: the FAIL recorded on an earlier delivery of this node, by the criteria it named. It
+    binds nothing — that FAIL was that validator's claim on that delivery (§12.8); this one decides each criterion
+    afresh, and what must keep holding is a criterion its issuer pins (§12.10)."""
+    rec = engine.get_exec_verdict(task.id) or {}
+    if rec.get("verdict") != Verdict.FAIL or engine.current_exec_verdict(task.id) is not None:
+        return ""
+    return (f"\nWhere to look, binding nothing: an earlier delivery of this node FAILED "
+            f"{', '.join(rec.get('failed_criteria') or ()) or 'its criteria'}.\n")
+
+
+def scope_validator_packet(engine: Engine, parts: list, workdir: Optional[str], scratch: Optional[str],
+                            inside: frozenset, seen: Optional[dict] = None, changes: Optional[dict] = None) -> str:
     """ONE validator's input over a scope's deliveries: every node under its own heading, with its criteria,
-    pinned probes and regression lines, the contact reading's claims on them (`contact`: {node: its rows shown}), its
-    seams from outside the scope, its ACCEPTED_RISKS and its own DELIVER report and what its delivery changed — the
+    pinned probes, its own DELIVER report and what its delivery changed — the
     single-node packet's content, node by node."""
     blocks = []
-    for task, deliverable, crits, *carry in batch:
+    for task, deliverable, crits in parts:
         tid = str(task.id)
-        place = str(Path(scratch) / tid) if scratch else None
-        ups = "\n".join(_seam_lines(engine, task, inside)) or "- none"
-        negl = "\n".join(f"- {n.item}" for n in set_aside_of(task)) or "- none"
-        gap = (engine.refused_report_for_this_delivery(task.id) or {}).get("defects")
-        blocks.append(f"## Node `{tid}` — {task.spec.name}\n\n{task.spec.description}\n"
-                      + (f"\nYOUR PREVIOUS REPORT ON THIS DELIVERY WAS REFUSED: {gap}\n" if gap else "")
-                      + _issuers_fails(engine, task, True)
+        blocks.append(f"## Node `{tid}` — {task.spec.name}\n\n{task.spec.description}\n" + _refused_line(engine, task)
+                      + _last_fail_line(engine, task) + _issuers_fails(engine, task, True)
                       + f"\n### Criteria of `{tid}` this run validates — report each with task_id `{tid}`\n"
-                      f"{_criteria_text(engine, task, crits, place, workdir, *carry, seen=seen)}\n\n"
-                      + contact_lines(engine, (contact or {}).get(tid, []), place) + _persons_words(engine, task, crits) +
-                      f"### Upstream dependencies from outside the scope (edges, not criteria — a stub where "
-                      f"one should be goes in the `seams` advisory)\n{ups}\n\n"
-                      f"### ACCEPTED_RISKS of `{tid}` — the plan set these aside; none retires a criterion, "
-                      f"and a divergence from a criterion is its value, fail (Inv-2, §9.2)\n{negl}\n\n"
+                      f"{_criteria_text(engine, task, crits, workdir, seen)}\n\n"
                       f"### Executor's DELIVER report for `{tid}` — its CLAIM, what you test\n{deliverable}\n"
                       + ("\n" + changes[tid] if tid in (changes or {}) else ""))
     return ("# One scope under validation — the nodes one executor session delivered, parts before the whole\n\n"
@@ -962,20 +677,6 @@ def scope_validator_packet(engine: Engine, batch: list, workdir: Optional[str], 
             "conjunction of its own criteria (§2): a part that fails is that part's FAIL.\n\n"
             + "\n".join(blocks)
             + "\n" + _working_directory(workdir, validating=True) + _scratch_note(scratch))
-
-
-def outside_text(engine: Engine, task_id, rows: list, lists: Optional[str] = None) -> str:
-    """The issuer's section of rows of `Engine.outside_the_criteria`, bounded as a packet's lists are (`capped`), each
-    evidence by its tail as an observed check's is (`observe.TAIL`; the whole stays on the record): one evidence of 5000
-    characters took an issuer packet from 1.4k to 7k. Empty where there are none. `lists`: where its file goes (`list_key`)."""
-    return ("## What validators observed outside the written criteria\nThese are " + OUTSIDE_NOTE
-            + capped([f"`{r['node']}`: {r['what']} — {_flat(_tail(r['observed']))}"
-                      + (f"; the validator's evidence: {_flat(_tail(r['evidence']))}" if r["evidence"] else "")
-                      for r in rows], "observations", list_key(engine, task_id, "outside", at=lists))) if rows else ""
-
-
-def _tail(text: str) -> str:
-    return text if len(text) <= TAIL else "…" + text[-TAIL:]
 
 
 #: distinct rejected challenges a packet shows, newest last — each WHOLE: a ruling binds, and one cut at 1500 characters

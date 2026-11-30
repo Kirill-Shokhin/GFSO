@@ -68,9 +68,9 @@ def _lender(path: Path):
 
 def reclaim(root: str, remove, now: float | None = None, lent: str = LENT, keep: bool = False) -> list[str]:
     """Every directory lent under `root` (named `lent…`) whose lender is gone, removed by `remove` with its mark and
-    what the system laid beside it (`LAID`, as `scratch` removes the pair: a standing finding's files laid beside an
-    issuer's inputs outlived them, critic); a mark left with no directory removed. `keep`: a validation's round, kept
-    for the rounds' own rotation as the evidence a finding names — only the copies of the delivery its killed run
+    what the system laid beside it (`LAID`, as `scratch` removes the pair: what was laid beside an issuer's inputs
+    outlived them, critic); a mark left with no directory removed. `keep`: a validation's round, kept
+    for the rounds' own rotation as a verdict's evidence — only the copies of the delivery its killed run
     left in it and beside it (`COPY`) are removed, then its mark. Returns what it removed. Each removal on its own: one
     that fails is tried again at the next."""
     now, gone = time.time() if now is None else now, []

@@ -1,6 +1,6 @@
 """A user puts a new level into a tree: a live child moves under a new intermediate node only by its issuer's acts —
 dropped from its parent's split, and a copy issued under the intermediate that names it in `replaces` (§11.5, §15.1:
-no act moves a parent). The copy carries on its work and its findings, its sibling consumers are handed to the copy in
+no act moves a parent). The copy carries on its work, its sibling consumers are handed to the copy in
 the same act and re-offered, a consumer in another branch is named to its own issuer and left as it stands; a settled
 child is moved by nothing, and another party's contract is not re-issued by this one.
 
@@ -14,7 +14,7 @@ import pytest
 from gfso import tools as T
 from gfso.core.types import State, TaskId
 from tests.support import criterion
-from tests.test_a_refuted_order_is_re_split_by_its_decomposer import _deps, _found
+from tests.test_a_refuted_order_is_re_split_by_its_decomposer import _deps
 from tests.test_the_mode_decides_who_holds_what import _RISK, _admit, _engine, _kid
 
 
@@ -32,7 +32,6 @@ def tree():
     T.TOOLS["add_dependency"](e, "root.k2", "root.b.x")
     k3 = e.graph.get_task(TaskId("root.k3"))
     T.signal(e, "root.k3", "ACCEPT", str(k3.assignee))
-    _found(e, "root.k2", "k2", "./k2 f.c; echo $?")
     e.wait_idle()
     yield e
     e.stop()
@@ -62,7 +61,6 @@ def test_a_copy_under_the_new_level_carries_the_dropped_child_on(tree):
     assert e.replaces(TaskId("root.grp.k2")) == ["root.k2"]
     assert "root.k2" in {str(t.id) for t in e.carried_work(TaskId("root.grp.k2"))}
     assert not e.carried_work(TaskId("root.grp"))            # …the copy carries it, not the intermediate
-    assert [p["command"] for p in e.regression_probes(TaskId("root.grp.k2"))["k2"]] == ["./k2 f.c; echo $?"]
 
 
 def test_its_sibling_consumer_reads_the_copy_and_is_offered_it_anew(tree):
@@ -453,12 +451,10 @@ def _across(e):
 
 def test_a_node_moves_into_another_branch_and_carries_its_work(tree):
     e = tree
-    _found(e, "root.b.x", "x", "./x f.c; echo $?")
     out = _across(e)
     assert isinstance(out, list), out
     assert e.replaces(TaskId("root.k1.x")) == ["root.b.x"]
     assert "root.b.x" in {str(t.id) for t in e.carried_work(TaskId("root.k1.x"))}
-    assert [p["command"] for p in e.regression_probes(TaskId("root.k1.x"))["x"]] == ["./x f.c; echo $?"]
 
 
 def test_the_link_back_is_found_wherever_the_copy_lies(tree):
@@ -490,7 +486,6 @@ def test_the_subtree_of_a_dropped_node_is_rebuilt_under_its_copy(tree):
     """k2 dropped with its part k2.a (§12.6): the copy of k2 under the new level takes a copy of k2.a under itself."""
     e = tree
     _admit(e, "root.k2", _kid("root.k2.a", ["k2"], criterion("a", "A")))
-    _found(e, "root.k2.a", "a", "./a f.c; echo $?")
     _level(e)
     assert e.graph.get_state(TaskId("root.k2.a")) == State.CANCELLING
     _copy(e)
@@ -499,7 +494,6 @@ def test_the_subtree_of_a_dropped_node_is_rebuilt_under_its_copy(tree):
     e.wait_idle()
     assert isinstance(out, list), out
     assert T.get_task(e, "root.k2.a")["replaced_by"] == ["root.grp.k2.a"]
-    assert [p["command"] for p in e.regression_probes(TaskId("root.grp.k2.a"))["a"]] == ["./a f.c; echo $?"]
 
 
 def test_a_live_node_of_another_branch_is_still_moved_only_once_dropped(tree):

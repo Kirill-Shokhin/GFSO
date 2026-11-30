@@ -19,7 +19,7 @@ from gfso.core.protocol.procedure import probe_id
 from gfso.core.types import Criteria, Probe
 from gfso.packets import validator_packet
 from tests.test_a_pinned_check_the_system_ran_is_observed_once import CMD, node  # noqa: F401 — the fixture
-from gfso.core.protocol.accounting import NOT_ASKED_AGAIN, SYSTEM_COULD_NOT, not_asked_again
+from gfso.core.protocol.accounting import no_ask_changes
 
 C = Criteria("c", "the suite passes", check=(Probe("the suite", CMD, "0 failed"),))
 PID = probe_id("c", C.check[0])
@@ -60,24 +60,19 @@ def test_the_packet_hands_an_undecided_pin_as_undecided_never_to_run(node):  # n
     e, t, pid = node
     for s in (NOT_RUN, *UNDECIDED.values()):
         text = validator_packet(e, t, "built it", ".", seen={("root", pid): s})
-        assert "NOT DECIDED by the system's run" in text and "not yours to run" in text, text
+        assert "NOT DECIDED by the system's run" in text and "undecided on the record whatever you run" in text, text
         assert f"run `{CMD}`" not in text, text
     assert f"run `{CMD}`" in validator_packet(e, t, "built it", ".", seen=None)
 
 
-def test_a_pin_the_system_could_not_run_twice_goes_to_its_issuer_not_round_again():
-    """Its cause is the system's — no shell, a copy not made, a program missing where it runs — and the same on the next
-    run: re-asked to the end of VALIDATING's bound, auto paid a whole validation each round for it (critic over N7).
-    Once a second run on this delivery met it too, the refusal is not asked again, and its issuer is told the system's
-    cause, never «rewrite the criterion»."""
+def test_a_pin_the_system_could_not_run_takes_the_one_re_ask_as_any_undecided_entry():
+    """Its cause is the system's — no shell, a copy not made, a program missing where it runs: an undecided entry, so
+    the one ⊥ rule's one re-ask, then the ⊥ recorded by the count (`validate.after_no_verdict`), never re-asked to the
+    end of VALIDATING's bound (critic over N7); it is no class recorded at once (`no_ask_changes`)."""
     c = Criteria("suite", "the suite passes", check=(Probe("the suite", "python -m pytest -q", "0 failed"),))
     pid = probe_id("suite", c.check[0])
     said = [{"criterion": "suite", "verdict": "pass", "evidence": "ran it", "behaviours": ["the suite"],
              "probe": [{"id": pid, "held": True}]}]
     (e,) = with_engine_observations(said, [c], {}, {pid: {"note": "not run: no shell to run it in"}})
     gaps = {"suite": list(e["on_no_delivery"])}
-    assert not_asked_again(gaps, [e], refused_before=0) == "", "spent on its first meeting"
-    spent = not_asked_again(gaps, [e], refused_before=1)
-    assert spent.startswith(NOT_ASKED_AGAIN) and SYSTEM_COULD_NOT in spent, spent
-    # …a gap the report itself left beside it keeps it the report's to redo
-    assert not_asked_again({"suite": [*gaps["suite"], "named and observed by no labelled probe: x"]}, [e], 1) == ""
+    assert gaps["suite"] and no_ask_changes(gaps, [e]) == "", "recorded at once, with no re-ask"

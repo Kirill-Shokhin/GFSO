@@ -1,6 +1,4 @@
-"""Execution verifiers — the deterministic half of validation, where a suite decides rather than a
-model. The issuer's hidden-test oracle lives here; it is cheap and authoritative, which is why a
-recorded LLM verdict never pre-empts it.
+"""Execution verifiers — `VerifierPort` adapters an embedder wires, where a suite decides rather than a model.
 """
 from .subprocess_verifier import SubprocessVerifier, run_code, ExecutionResult
 from .unittest_verifier import UnittestVerifier, evaluate_unittest

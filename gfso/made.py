@@ -8,7 +8,6 @@ from pathlib import Path
 
 from gfso.core.protocol.procedure import round_of
 from gfso.core.types import HOST, MADE, NODES, PLACES, VOLUME, base_named, base_of_nodes, nodes_root
-from gfso.engine.findings import record_round
 
 
 #: the places this process asked about where the record had none, and found not made (`made`)
@@ -73,10 +72,8 @@ def _spelled(place) -> str:
 
 
 def carried(engine, dirs) -> None:
-    """The places and rounds a copy-in carried into the project's volume, recorded as made — before their host copy
-    is consumed, which the record of places made before it was kept fell back on (`made`, `round_stands`)."""
+    """The places a copy-in carried into the project's volume, recorded as made — before their host copy is consumed,
+    which the record of places made before it was kept fell back on (`made`). A validation's round is no place."""
     for d in map(_laid_out_now, dirs):        # …carried in from beside the base, recorded by the names they now stand by
-        if round_of(d):
-            record_round(engine.graph, d, True)
-        elif not Path(d).parent.name.startswith("."):
+        if not round_of(d) and not Path(d).parent.name.startswith("."):
             record(engine, _spelled(d), True)

@@ -1,9 +1,8 @@
 """What a build, a check or an agent's filter prints reaches the server's memory, past every container's limit and the
 machine's ceiling, none of which count it: held whole, a loop on print added 100 MiB a second to the server (critic, on
-the running code). Each stream is kept to a head and a tail, and a unittest-checker, which runs a delivery in the server's
-own process, is refused where the project's work runs in a container.
+the running code). Each stream is kept to a head and a tail.
 
-CONTROLS: let `run_printing` read with `communicate` and the first test goes red; drop the refusal and the last does."""
+CONTROLS: let `run_printing` read with `communicate` and the first test goes red."""
 from __future__ import annotations
 
 import subprocess
@@ -13,9 +12,7 @@ import pytest
 
 from gfso.adapters import children as C
 from gfso.adapters import execution as E
-from gfso.core.protocol import procedure as P
 from gfso.adapters.execution import LocalExecution
-from gfso.validate import _checker_validate
 from tests.test_a_session_holds_only_its_own_place import made, project  # noqa: F401 — a fixture
 
 PRINTS = "import sys\nfor _ in range(%d): sys.stdout.write('head' + 'x' * 65532); sys.stderr.write('e' * 1024)\nprint('the end')"
@@ -41,21 +38,7 @@ def test_a_program_past_its_time_is_ended_and_raises():
         C.run_printing([sys.executable, "-c", "import time; time.sleep(60)"], timeout=1)
 
 
-class _InAContainer:
-    files = object()
-
-
-def test_a_checker_does_not_run_a_delivery_on_this_machine_for_a_project_in_a_container(tmp_path):
-    out = _checker_validate(None, "t", {"oracle_map": str(tmp_path / "none")}, str(tmp_path), _InAContainer())
-    assert out["verdict"] is None and "refused" in out["note"]
-
-
-def test_a_file_or_a_directory_past_the_bound_is_not_read_whole_into_the_server(tmp_path, monkeypatch):
-    monkeypatch.setattr(P, "DIGEST_CAP", 8)
-    (big := tmp_path / "big").write_bytes(b"x" * 9)
-    assert P._digest(big) is None
-    (small := tmp_path / "small").write_bytes(b"x" * 8)
-    assert P._digest(small)
+def test_a_directory_past_the_bound_is_not_read_whole_into_the_server():
 
     class _Files(E.ContainerFiles):
         def __init__(self):

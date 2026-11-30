@@ -84,7 +84,7 @@ def _delivered(x, monkeypatch, flip: bool, build=None, before: str = ""):
     assert signal_ok(e, TaskId("big"), Signal.DELIVER, "alice", result="f", artifact=tree, commit=W.head(a, execution=x),
                      build=build)
     judge = _Judge(x)
-    out = VAL.validate_result(e, "big", workdir=str(a), _llm=judge, _spawn=lambda: judge)
+    out = VAL.validate_result(e, "big", workdir=str(a), _llm=judge)
     return out, judge, e
 
 
@@ -561,7 +561,7 @@ def test_live_a_standing_finding_reruns_the_probe_it_was_filed_over_and_its_roun
         deliver = lambda: signal_ok(e, TaskId("big"), Signal.DELIVER, "alice", result="f", artifact=tree,
                                     commit=W.head(a, execution=x))
         assert deliver()
-        assert VAL.validate_result(e, "big", workdir=str(a), _llm=judge, _spawn=lambda: judge)["verdict"] == "FAIL"
+        assert VAL.validate_result(e, "big", workdir=str(a), _llm=judge)["verdict"] == "FAIL"
         (first,) = [r for r in x.files.listdir(str(scratch_of(a, "p", x))) if not r.endswith(".laid")]
         batch = scratch_of(a, "p", x) / first / "batch1"
         alive = x.files.read_bytes(str(batch / "alive"))
@@ -570,7 +570,7 @@ def test_live_a_standing_finding_reruns_the_probe_it_was_filed_over_and_its_roun
         x.files.write_bytes(str(batch / "probe.sh"), b"echo held\nexit 0\n")    # …rewritten after its finding was filed
         T.signal(e, "big", "FAIL", "alice", failed_criteria=["one"])
         assert deliver(), e.graph.get_task(TaskId("big")).state
-        VAL.validate_result(e, "big", workdir=str(a), _llm=judge, _spawn=lambda: judge)
+        VAL.validate_result(e, "big", workdir=str(a), _llm=judge)
         assert judge.rounds == 2 and judge.reran, "round 2 was handed the standing finding to re-run"
         assert [(out, rc) for _, out, rc, *_ in judge.reran] == [("refuted", 1)], judge.reran
         assert judge.earlier != 0, "round 2's judge reads round 1's directory"

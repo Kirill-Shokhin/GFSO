@@ -1,14 +1,11 @@
-"""At the root's close the project's validation and contact rounds and its temp go, each round out of the record of the
-rounds standing; the base, a place that did not join and anything else of the project's directory stay."""
+"""At the root's close the project's validation and contact rounds and its temp go; the base, a place that did not join and anything else of the project's directory stay."""
 from types import SimpleNamespace as N
 
 import pytest
 
 from gfso import workspaces as WS
 from gfso.adapters.execution import LocalExecution, scratch_of
-from gfso.core.protocol.procedure import round_of
 from gfso.core.types import PlaceUnavailable, nodes_root
-from gfso.engine.findings import _ROUND, record_round
 from tests.support import make_engine
 
 
@@ -29,8 +26,6 @@ def _cleared(tmp_path, monkeypatch, holder_has_a_workdir=True):
     e = make_engine(llm=None, check_interval=10_000)
     monkeypatch.setattr(e, "project_name", "p", raising=False)
     base, own, rounds = _project(tmp_path)
-    for r in rounds:
-        record_round(e.graph, str(r), True)
     root = N(id="root", assignee="a")
     monkeypatch.setattr(e, "all_tasks", lambda: [])
     monkeypatch.setattr(WS, "llm_factory", lambda *a, **k: N(forget=lambda c: None))
@@ -47,11 +42,10 @@ def _cleared(tmp_path, monkeypatch, holder_has_a_workdir=True):
     return e, base, own, rounds
 
 
-def test_the_rounds_go_and_the_record_says_so(tmp_path, monkeypatch):
+def test_the_rounds_go(tmp_path, monkeypatch):
     e, base, own, rounds = _cleared(tmp_path, monkeypatch)
     assert not any(p.name.startswith(".gfso-scratch-") or p.name == ".gfso-tmp" for p in own.iterdir())
     assert not any(r.parent.exists() for r in rounds), "this host's scratch too"
-    assert all(e.graph.setting(_ROUND + round_of(r)[1]) == "0" for r in rounds)
 
 
 def test_a_root_held_with_no_workdir_still_clears(tmp_path, monkeypatch):

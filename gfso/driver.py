@@ -406,8 +406,7 @@ def _frontier_line(nxt: dict) -> str:
     if nxt.get("refuted_passes") and not nxt.get("steps") and nxt.get("directive"):
         return f"frontier: NOT COMPLETE — {nxt['directive']}"
     if nxt.get("complete"):
-        return "frontier: COMPLETE — the root is DONE/PASS" + "".join(
-            f"\n  left unanswered: {q}" for q in nxt.get("questions_left_standing") or ())
+        return "frontier: COMPLETE — the root is DONE/PASS"
     steps = list(nxt.get("steps") or ())
     mine = [s for s in steps if s.get("mine")]
     if mine:

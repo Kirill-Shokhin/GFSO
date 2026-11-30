@@ -282,13 +282,9 @@ class _Agreement:
     ever the TASK it is judged by. Findings are kept per criterion: a re-judged criterion replaces its own, a failed
     call (⊥) changes none. One the TASK itself demands both ways is its author's (§9.7): reported, never repaired."""
 
-    def __init__(self, llm, engine: Engine, root_id: str, task: str, on: bool, contract_fixed: bool, asks: str = "",
-                 root=None):
+    def __init__(self, llm, engine: Engine, root_id: str, task: str, on: bool, contract_fixed: bool, asks: str = ""):
         self.llm, self.engine, self.root_id, self.task, self.on, self.held = llm, engine, root_id, task, on, contract_fixed
         self.asks = asks        # …the customer's notes: they ask too (`_reference`)
-        # …what the SYSTEM writes into the root beside the plan's author, at every build of this authoring
-        # (`decompose_into(system_root=)`): never shown to the author's rounds as theirs to judge or repair
-        self.root = root or (lambda spec: spec)
         self.found: dict[tuple, tuple[str, str]] = {}
         self.undecided: set[tuple] = set()
         self.unplaced = 0
@@ -580,7 +576,7 @@ def _build_verified(spec: dict, request: str, engine: Engine, root_id: str, assi
     try:
         say_progress("builder: wholesale build through the FSM…", progress)
         staged("builder")
-        eng, rid, dropped = build_graph_live(agree.root(spec), request, engine, root_id=root_id, assignee=assignee,
+        eng, rid, dropped = build_graph_live(spec, request, engine, root_id=root_id, assignee=assignee,
                                                  max_iterations=max_iterations, closed=closed,
                                                  child_assignee=child_assignee, contract_fixed=contract_fixed)
         # …AND WHAT THE GO WILL REFUSE, after each build: a post-build patch rewrote parts and seams and nothing read its
@@ -605,7 +601,7 @@ def _build_verified(spec: dict, request: str, engine: Engine, root_id: str, assi
             say_progress(f"{r + 1}/{REPAIR_ROUNDS} repairer {stat_line(llm)} · patched: {', '.join(patched)}", progress)
             if any(k in fixed for k in _CRITERIA_FIELDS):
                 agree.judge(spec)       # before the rebuild: what the patch rewrote still differs from the graph
-            eng, rid, dropped = build_graph_live(agree.root(spec), request, engine, root_id=root_id, assignee=assignee,
+            eng, rid, dropped = build_graph_live(spec, request, engine, root_id=root_id, assignee=assignee,
                                                  max_iterations=max_iterations,
                                                  child_assignee=child_assignee, contract_fixed=contract_fixed)
             problems = found()
@@ -1074,7 +1070,7 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
                    fast: bool = False, max_iterations: int | None = None,
                    child_assignee: str | None = None, spec: dict | None = None,
                    executor: str = "", author: str | None = None, closed: bool = False,
-                   contact: str = "", pins: "PinsOnTheBase | None" = None, system_root=None) -> DecomposeResult:
+                   contact: str = "", pins: "PinsOnTheBase | None" = None) -> DecomposeResult:
     """Agent-facing: run the init search↔fold on `request`, build the result INTO a LIVE engine THROUGH
     the FSM (signals) under `root_id`, verify + repair until `list_holes` is clean (or return the
     residue honestly) — then apply `depth−1` refine operations over the BUILT graph (each verified;
@@ -1087,9 +1083,7 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
     price left out of both. `author` — the party authoring the split: a node's contract is re-authored only by its
     issuer, so where the author is not the issuer the split maps onto the contract as issued (`held_contract`).
     `closed` — `spec` is the user's plan handed in whole: built as it stands or refused, never repaired by a model.
-    `pins` — the plan's pins run over the base as they are written, those that cannot run repaired (`PinsOnTheBase`).
-    `system_root(spec) -> spec` — what the system writes into the root at every build, whatever the route (a criterion
-    of its own, `tools_llm.with_the_intent`); the author's rounds never read it as theirs."""
+    `pins` — the plan's pins run over the base as they are written, those that cannot run repaired (`PinsOnTheBase`)."""
     t0 = time.time()
     llm = llm or _default_llm(model)
     depth = max(1, depth)
@@ -1102,7 +1096,7 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
     held = existing is not None and author is not None and not signs_as(engine.graph.issuer_of(existing.id), author)
     given = spec
     contract = _the_request(existing, request, held)    # the contract before this authoring: what its criteria are judged by
-    agree = _Agreement(llm, engine, root_id, contract, given is None, held, root=system_root)
+    agree = _Agreement(llm, engine, root_id, contract, given is None, held)
     if existing is not None and engine.graph.get_active_children(TaskId(root_id)):
         say_progress(f"{root_id} is already decomposed → {depth} refine round(s) over the existing graph",
                   progress)

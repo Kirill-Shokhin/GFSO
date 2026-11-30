@@ -92,9 +92,9 @@ class _Validator:
         crits = [c.name for c in self.e.graph.get_task(TaskId(self.tid)).spec.criteria]
         parts = self.e.parts_procedure(TaskId(self.tid))      # the DONE parts' pinned checks, as the packet hands them
         return _fenced({"verdict": "PASS", "failed_criteria": [], "per_criterion": [
-            {"criterion": c, "verdict": "pass", "evidence": "ran it: it holds", "behaviours": [f"{c} holds"],
-             "probe": [{"command": f"check {c}", "expect": "it holds", "behaviour": f"{c} holds"}]
-             + [{"id": probe_id(pc.name, p), "command": p.command, "expect": p.expect, "behaviour": p.behaviour}
+            {"criterion": c, "verdict": "pass", "evidence": "ran it: it holds",
+             "observations": [{"behaviour": f"{c} holds", "command": f"check {c}", "printed": "it holds"}]
+             + [{"behaviour": p.behaviour, "command": p.command, "printed": p.expect}
                 for pc in parts.get(c, ()) for p in (pc.check or ())]} for c in crits]})
 
     def tag_last(self, stage):

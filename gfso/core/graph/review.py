@@ -55,10 +55,15 @@ def _criteria(task) -> dict:
     return {c.name: [c.description, sorted(map(probe_view, c.check or ()), key=str)] for c in task.spec.criteria}
 
 
-def goal_key(task) -> str:
-    """What the reading of a node's goal obligations reads — its id, goal text and declared scope exclusions — as one
-    digest: the obligations on record are this text's, re-read only when it moves."""
-    return _digest([str(task.id), task.spec.description, list(task.spec.scope)])
+#: the settings key under which a node's recorded words are kept, + its id (`Engine.hear`)
+HEARD_ON = "heard_on:"
+
+
+def goal_key(task, goal=None) -> str:
+    """What the reading of a node's goal obligations reads — its id, goal text (`goal`: the person's words where he sets
+    it, `critic.runner.goal_of`; else its description) and declared scope exclusions — as one digest: the obligations on
+    record are this text's, re-read only when it moves."""
+    return _digest([str(task.id), task.spec.description if goal is None else goal, list(task.spec.scope)])
 
 
 def side_id(said) -> str:
@@ -73,8 +78,9 @@ def review_read(graph, task) -> dict:
     issuer's word, §10.1) and the deferral of its split the parent's plan wrote (§8.6); the Dep edges between those
     children, as the projection tags them. Nothing else moves its verdict — not who executes a child (§10.1), not a
     child's name, scope or own split's register, nothing inside a child's subtree: its split is a re-admission of the
-    child (§11.5), not a part of the plan the parent's review read. As JSON reads it back, so a stored part compares
-    with a fresh one."""
+    child (§11.5), not a part of the plan the parent's review read. Nor the person's words heard over it: whether a go's
+    words add an obligation is a completeness reading of them (`critic.runner.heard_obligations`), not a move of the
+    read. As JSON reads it back, so a stored part compares with a fresh one."""
     kids = sorted(graph.get_active_children(task.id), key=lambda k: str(k.id))
     ids = {str(k.id) for k in kids}
     return json.loads(json.dumps({

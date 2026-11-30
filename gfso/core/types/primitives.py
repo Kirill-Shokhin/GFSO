@@ -503,9 +503,6 @@ class SignalData:
     build: Optional[str] = None
     self_validation: Optional[Verdict] = None      # DELIVER
     new_spec: Optional[Spec] = None                # ACCEPT_CHALLENGE
-    # ACCEPT_CHALLENGE: the issuer's ruling — ids of the validator's findings the executor's CHALLENGE named that this
-    # acceptance holds outside their criterion as written (`engine.findings`); part of the act, never a second step
-    retire_findings: tuple[str, ...] = ()
     justification: Optional[str] = None            # REJECT_CHALLENGE
     failed_criteria: tuple[str, ...] = ()          # FAIL
     action: Optional[str] = None                   # RESOLVE_BLOCK
@@ -577,8 +574,6 @@ class Refusal:
     why: str
     route: Optional[str] = None
     opens_with: Optional[str] = None
-    #: what holds a PASS outside the criteria, as data for a door that must not parse `why` (`holding_rows`)
-    outside: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -607,8 +602,6 @@ class SignalOutcome:
             out["refused_by"] = self.refusal.kind
             if self.refusal.opens_with:
                 out["opens_with"] = self.refusal.opens_with
-            if self.refusal.outside:
-                out.update(needs="justification", outside=list(self.refusal.outside))
         return out
 
 

@@ -14,9 +14,8 @@ and only the canon's moves as answers, each checked by code before anything is s
 - split      a childless node judged larger than one session of its executor: its split is owed (§3.7)
 - parked     an executor round left the node in its hands twice: re-ASSIGN or CANCEL
 - external   BLOCKED on nothing the graph holds: resolve with an action, re-ASSIGN, or CANCEL
-- outside    a child's validator saw what no criterion writes: a split move that writes it, or a logged reason not to
 
-`plan`, `repair`, `split` and `outside` are the moves of the node's own executor (the author of its split and the issuer of
+`plan`, `repair` and `split` are the moves of the node's own executor (the author of its split and the issuer of
 its children); the other four are the node's issuer's. Under AUTO the root's criteria are append-only:
 the user's contract is changed only by the user — their text; a pinned check is re-pinned by an accepted dispute.
 """
@@ -44,31 +43,29 @@ from gfso.adapters.worktrees import NODES as _NODES
 from gfso.adapters.llm.stats import is_limit, refused_by_limit, the_call_was_cut, what_stopped
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso.inflight import being_rewritten
-from gfso.config import LIMIT_RETRY_S, SYSTEM, WATCH, agent_id as _config_agent_id, work_env
+from gfso.config import LIMIT_RETRY_S, WATCH, agent_id as _config_agent_id, work_env
 from gfso.core.graph.model import on_the_wall, project_max_iterations, project_now
 from gfso.core.graph.mutations import Schedule, producers_of
 from gfso.core.graph.review import UNDECIDED, finding_reasons, is_undecided
 from gfso.core.handlers.structural import risks_naming_own_criteria
-from gfso.core.protocol.procedure import (BOUND_TEXT, EXACT_TEXT, PROCEDURE_TEXT, as_read, inputs_token, laid as over_dirs,
+from gfso.core.protocol.procedure import (BOUND_TEXT, EXACT_TEXT, PROCEDURE_TEXT, as_read, inputs_token,
                                           materialize_inputs, same_probe, shows, PROBE_S, pinned_files, probe_id, probe_key,
                                           probes_from as _checks_of, with_named_files, criterionless)
-from gfso.core.protocol.accounting import not_decidable_as_written, refused_why, unrerunnable
+from gfso.core.protocol.accounting import not_decidable_as_written, refused_why
 from gfso.core.types import (AgentId, CONTACT_ROUND, Criteria, IN_THE_WORKS_PATH, INPUTS_TOKEN, PlaceUnavailable, Register, RevisionReason,
-                             Signal, SignalData, Spec, Stage, State, TaskId, laid_beside, register_of, set_aside_of,
+                             Signal, SignalData, Spec, Stage, State, TaskId, register_of, set_aside_of,
                              system_decides)
 from gfso.decompose.extract import extract_spec
 from gfso.decompose.seams import RUNS, SeamFinding, seam_problems
-from gfso.engine import findings, loose_finding_key
+from gfso.engine import loose_finding_key
 from gfso.engine.audit import on_current_version
-from gfso.engine.loop import state_bound_left
-from gfso.engine.verdicts import BEING_OBSERVED, OBSERVED, OUTSIDE_RUN
 from gfso.adapters.execution import on_host
 from gfso.adapters.hostpython import lend_interpreter
 from gfso.engine.frontier import refuted_reading, withheld_over
 from gfso.engine.parking import USERS_WAY
-from gfso.engine.validation import (held_by_outside, is_auto_root, party_kind, users_criteria,
+from gfso.engine.validation import (is_auto_root, party_kind, users_criteria,
                                     users_plan)
-from gfso.packets import SHOWN_FINDINGS, must_show, answered_challenges, answers_given, as_shown, capped, list_key, outside_text
+from gfso.packets import must_show, answered_challenges, answers_given, as_shown
 from gfso.engine.events import emit_cb
 from gfso.packets import TECH_REPORT, checkout_note, file_tech_reports
 from gfso.engine.closures import refuted_passes
@@ -96,7 +93,7 @@ DELIVERY_TAIL = 4000
 TRAIL = 30
 
 #: The questions whose mover is the node's EXECUTOR (the author of its split); the rest are its issuer's.
-SPLIT_QUESTIONS = ("plan", "repair", "split", "outside")
+SPLIT_QUESTIONS = ("plan", "repair", "split")
 
 #: What the issuer answering a dispute may use in the node's workspace: the validator's envelope, read and run.
 #: A dispute says what the contract's checks do in the world — a fact about S, which only contact reads
@@ -157,9 +154,8 @@ class Verbs:
 @contextlib.contextmanager
 def _contact_place(where: str, ex, project=None):
     """Where an issuer's contact with a node lays its inputs and its copy of the place: a ROUND OF THAT NODE'S
-    VALIDATION SCRATCH, as a validator's run is (`tools_llm`) — its session reads the probes the node's standing
-    findings name as the system laid them from its record (`_standing_findings`), writes only its own round, and no
-    other node's session reaches it. A root's too where places stand apart: in the base it worked in its executor's
+    VALIDATION SCRATCH, as a validator's run is — its session writes only its own round, and no other node's session
+    reaches it. A root's too where places stand apart: in the base it worked in its executor's
     container and could change the delivery. On this host, for a place that is no node's (the base, a chat's tree),
     the temp its session holds: its copy is read by id there all the same. `project`: whose places hold a base's
     rounds (`scratch_of`). Gone when the contact ends, with
@@ -170,18 +166,6 @@ def _contact_place(where: str, ex, project=None):
         lent = ex.scratch(CONTACT_ROUND, dir=str(scratch_of(where, project, ex)))
     with lent as d:
         yield d
-
-@contextlib.contextmanager
-def _round(engine, tmp):
-    """A contact's round in the record of the rounds standing (`findings.record_round`) while it stands."""
-    if tmp:
-        findings.record_round(engine.graph, tmp, True)
-    try:
-        yield
-    finally:
-        if tmp:
-            findings.record_round(engine.graph, tmp, False)
-
 
 def _execution(engine, verbs: "Verbs | None"):
     return verbs.execution(engine) if verbs is not None and verbs.execution is not None else None
@@ -202,11 +186,6 @@ def signal_ok(engine, task_id: TaskId, sig: Signal, source: str, _why: "list | N
         if _why is not None:
             _why.append(why)
         return False
-    if sig == Signal.PASS and (why := _hand_over(engine, task_id)):
-        log.warning(why)
-        if _why is not None:
-            _why.append(why)
-        return False
     entry = engine.send_signal_sync(SignalData(signal=sig, task_id=task_id,
                                                source=AgentId(source), **kw))
     ok = bool(entry and not entry.rejected)
@@ -215,50 +194,6 @@ def signal_ok(engine, task_id: TaskId, sig: Signal, source: str, _why: "list | N
         if _why is not None:
             _why.append(str(entry.error) if entry is not None and entry.error else "no reason given")
     return ok
-
-
-def _hand_over(engine, task_id) -> Optional[str]:
-    """THE HAND-OVER (N8′): the system party's PASS on a node it issues, held by finds outside the criteria its own run
-    OBSERVED, has no answering move of its own — so the signature of that delivery is handed to the person over it
-    (§10.4, `Engine.hand_over`) and the PASS is not sent. A row the run still observes is waited for first, within what
-    is left of this visit's bound: decided before it, a find nothing confirmed would be handed over. None where
-    nothing holds the PASS this way — the FSM's own door then answers it."""
-    t = engine.graph.get_task(TaskId(task_id))
-    if t is None or str(engine.graph.issuer_of(t.id)) != SYSTEM or t.state != State.VALIDATING:
-        return None
-    _await_the_outside_run(engine, t)
-    held = [(k, o) for k, o in engine.outside_holding(t.id)
-            if str(o.get("observed") or "").startswith(f"{OBSERVED}:")]
-    if not held:
-        return None
-    why = (f"the system party issues it and has no answering move of its own on what its check found, so this "
-           f"delivery's signature is yours over it (§10.4) — {held_by_outside(task_id, held)} Or cancel it.")
-    engine.hand_over(t.id, held, why)
-    return f"{task_id} is handed to the person: {why}"
-
-
-def _await_the_outside_run(engine, t) -> None:
-    """Wait for the system's run of outside probes while a row on `t` is still being observed by it, bounded by what is
-    left of this VALIDATING visit (`state_bound_left`): waited past it, the clock lapses the node first and nothing is
-    handed. Joined on every such run alive: which run writes this node's rows is not named (a scope's top runs them)."""
-    while True:
-        t = engine.graph.get_task(t.id)
-        if t is None or t.state != State.VALIDATING or not any(
-                str(o.get("observed") or "").startswith(BEING_OBSERVED)
-                for _, o in engine.outside_holding(t.id)):
-            return
-        left = (state_bound_left(t, engine.now(), engine.graph) or 0) - HAND_OVER_MARGIN_S
-        alive = [r for r in threading.enumerate() if r.name.startswith(OUTSIDE_RUN)]
-        # …its own run where one is named for it (`validate`: by the scope's top), else any: which writes its rows is open
-        runs = [r for r in alive if r.name == f"{OUTSIDE_RUN}{t.id}"] or alive
-        if left <= 0 or not runs:
-            return
-        runs[0].join(min(left, 30.0))
-
-
-#: how long before VALIDATING's bound the system stops waiting for an outside run: a hand-over made on the last second
-#: races the clock's lapse of the visit it is for
-HAND_OVER_MARGIN_S = 60.0
 
 
 def crit_block(c, laid: "dict | None" = None) -> str:
@@ -306,14 +241,14 @@ def questioned(engine, task) -> frozenset:
 
 
 def names_a_probe(said: str, c) -> bool:
-    """Does a dispute's text name one of `c`'s probes — by its id's hash (`findings.named`), or by its behaviour
+    """Does a dispute's text name one of `c`'s probes — by its id's hash, written in any form, or by its behaviour
     quoted whole? A dispute that misnamed the criterion («runtime-cwd-safe-imports» for «runs-from-any-cwd-and-safe-imports»)
     and quoted its probe's behaviour word for word questioned nothing: the issuer's re-pin of that probe was dropped,
     its acceptance refused as changing nothing, and it rejected a true dispute — two FAIL rounds, ~15 min (s17c). Whole,
     and quoted: a behaviour that is a phrase of the quoted one (`the count is correct`), or said in passing, names no
     probe — a criterion nobody disputed would be re-pinned."""
     flat, norm = " ".join(said.split()).lower(), lambda t: " ".join(str(t or "").split()).lower().rstrip(" .,;:!?")
-    return bool(findings.named(said, [probe_id(c.name, p) for p in c.check])) or any(
+    return any(re.search(rf"(?<!\w){probe_id(c.name, p).rsplit('#', 1)[-1]}(?!\w)", said) for p in c.check) or any(
         (b := norm(p.behaviour)) and re.search(rf"{re.escape(o)}\s*{re.escape(b)}[\s.,;:!?]*{re.escape(e)}", flat)
         for p in c.check for o, e in _QUOTES)
 
@@ -381,7 +316,7 @@ def _what_happened(engine, task) -> list[str]:
         gone = {c for c, ev, cmds in engine.rework_findings(task.id) if said.get(c) and not (ev or cmds)}  # all released
         out.append(f"## The last recorded verdict: {rec.get('verdict')}\n" + "\n".join(
             f"- {p.get('criterion')}: {p.get('verdict') or p.get('result')} — "
-            + ("nothing it was refuted by binds the next PASS (a withdrawn pinned probe, a retired finding): not "
+            + ("nothing it was refuted by binds the next PASS (a withdrawn pinned probe): not "
                "demanded" if p.get("criterion") in gone else str(p.get("observed") or p.get("evidence") or "")[:400])
             for p in rec.get("per_criterion") or []))
     if delivered := engine.deliver_result(task.id):
@@ -396,39 +331,17 @@ def _what_happened(engine, task) -> list[str]:
     return out
 
 
-def _standing_findings(engine, task_id, lists: "str | None" = None, ex=None, laid_dirs: "dict | None" = None) -> str:
-    """The node's regression set, a line per finding with its id, as run, as the engine demands it — bounded as the
-    executor's packet is (`capped`): the whole set inline, 562k characters, would end the dispute's issuer session
-    `prompt_too_long` (GB_sql_database_tmxu0n436). `lists`: where its file goes (`list_key`) — the contact's own round,
-    where each finding's files are laid from the system's record and its command shown over them
-    (`Engine.lay_probe_files`, through `ex`): the contact mounts no earlier round. A command over a pinned probe's
-    inputs (`{inputs:<id>}`) is shown over the directory this turn laid them in (`laid_dirs`), as the validator's is."""
-    workdir, up = (engine.get_exec_verdict(task_id) or {}).get("workdir"), findings.round_stands(engine.graph)
-    # …over the copy the contact works in, which `_ask` makes at `<lists>/place`
-    run = lambda p, why: (engine.lay_probe_files(over_dirs(p["as_run"], laid_dirs), lists, ex, Path(lists) / "place")
-                          if lists and ex and p.get("as_run") and not why else p.get("seen") or p.get("as_run"))
-    return "".join(f"\n- {c}:" + capped([f"[{p.get('id')}] {p.get('behaviour')}: `{run(p, why)}` "
-                                         f"(recorded: «{p.get('expect')}»)" + (f" — {why}: shown, not demanded" if why
-                                                                               else "")
-                                         for p in ps for why in [unrerunnable(p, None, workdir, standing=up)]],
-                                        "standing findings", list_key(engine, task_id, c, "issuer", at=lists))
-                   for c, ps in engine.regression_probes(task_id).items()).lstrip("\n")
-
-
 def _decided_nothing(engine, task, answer: dict) -> str:
-    """Why an acceptance that changed and retired nothing is no decision, and the move that is one: where the dispute
-    questions a criterion, its re-pin — steered to REJECT there, an issuer rejected a true dispute (s17c)."""
-    if said := [str(i) for i in answer.get("retire_findings") or ()]:
-        return ("your acceptance retired nothing: " + ", ".join(said) + " names only findings the dispute did not name "
-                "— rule only on what it named. Where the disputed probe is not demanded, REJECT the dispute saying so"
-                + _LAST_CHECK)
+    """Why an acceptance that changed nothing is no decision, and the move that is one: where the dispute questions a
+    criterion, its re-pin — steered to REJECT there, an issuer rejected a true dispute (s17c)."""
     if asked := sorted(questioned(engine, task)):
-        return (f"your acceptance changed no criterion as it will stand and retired no standing finding, so it decided "
-                f"nothing. The dispute questions {', '.join(asked)}: where its check fails correct work, ACCEPT with that "
+        return (f"your acceptance changed no criterion as it will stand, so it decided nothing. The dispute questions "
+                f"{', '.join(asked)}: where its check fails correct work, ACCEPT with that "
                 f"criterion's disputed probe replaced by one whose expectation holds, every other probe carried")
-    return ("your acceptance changed no criterion as it will stand and retired no standing finding, so it decided "
-            "nothing. Where the disputed probe is not demanded — no standing finding carries it — the dispute has "
-            "nothing to take back: REJECT it saying so, and the executor delivers" + _LAST_CHECK)
+    return ("your acceptance changed no criterion as it will stand, so it decided nothing. Where the disputed probe "
+            "is no check of the contract — what a validator ran on an earlier delivery binds nothing — the dispute has "
+            "nothing to take back: REJECT it saying so, and the executor delivers. Where a check of the contract is "
+            "false on correct work, ACCEPT with that criterion replaced by one whose check holds")
 
 
 def _accepted_spec(engine, task, criteria: list, every: bool = False):
@@ -440,7 +353,7 @@ def _accepted_spec(engine, task, criteria: list, every: bool = False):
                      split=_split_of(engine, task))
 
 
-def _no_decision(engine, task, answer: dict, spec, retire) -> str:
+def _no_decision(engine, task, answer: dict, spec) -> str:
     """Why an acceptance decides nothing, and the move that is one — '' where it decides. A re-pin the contract does not
     take refuses it whole, beside whatever else it changes: taken in part, the impossible pin stayed and the executor
     re-consented to it; told only "changed nothing", an issuer whose re-pin of the disputed probe was left out rejected a
@@ -464,10 +377,10 @@ def _no_decision(engine, task, answer: dict, spec, retire) -> str:
                 f"refused whole. A root check is re-pinned only where the dispute questions it "
                 f"({', '.join(sorted(asked)) or 'none here'}). Re-pin what it questions; where its ground is a check it "
                 f"does not name, REJECT naming that check's id, and the executor disputes it by name")
-    # an acceptance that changes no criterion as it will stand and retires no standing finding answers nothing:
+    # an acceptance that changes no criterion as it will stand answers nothing:
     # re-offered unchanged, it was challenged again ten times and the part closed by count (AUTO haiku coreutils,
     # root.build, 2026-10-12) — the criteria echoed back as they stand included (11 of them, same row)
-    unchanged = not retire and took == {c.name: c for c in task.spec.criteria}
+    unchanged = took == {c.name: c for c in task.spec.criteria}
     return _decided_nothing(engine, task, answer) if unchanged else ""
 
 
@@ -571,12 +484,6 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
     if why := refused_why(lapsed_report(engine, task), task.spec.criteria):
         out.append("## Why its validation decided nothing — the refused report, per criterion not passed\n"
                    + "\n".join(f"- {w}" for w in why))
-    # …and what validators saw beyond the criteria in the WHOLE split this question's moves lie in: FM-1.f met at contact
-    # (§8.3). Shown only the asking node's subtree, a split re-planned by promotions answering a sibling's block never
-    # saw the hole another child's validator wrote (critic over 5cad9c4)
-    holder = task.id if split or task.parent_id is None else task.parent_id
-    rows = engine.outside_the_criteria(holder, own=not split and task.parent_id is None)
-    out += [s for s in [outside_text(engine, holder, rows, lists)] if s]
     if question == "plan":
         out.append(f"## What the plan gate holds open\n{_gate_findings(engine, task_id)}")
         # …and the issuer's answers to this node's challenges on the version in force: unseen, a rejected challenge was
@@ -588,10 +495,6 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
                                                    or "- a child consumes a producer that was cancelled (see the split above)"))
         if seams := seam_findings(engine, task_id):
             out.append(_seams_text(seams))
-    if question == "unrun":
-        out.append("## What its validator could not run\n" + "\n".join(
-            f"- {r['criterion']}: [{r['id']}] `{r['as_run']}` — the validator: «{r['why']}»"
-            for r in engine.unrun_findings(task_id)))
     if question == "external" and (order := engine.order_refuted_by(task_id)):
         out.append(f"## What its block names cannot come first\n{order}")
     if question == "dispute":
@@ -599,33 +502,6 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
                    f"{engine.challenge_reason(task_id) or '(no reason recorded)'}")
         if given := answers_given(engine, task):
             out.append(given.strip())
-        # …AND THE FINDINGS IT MAY BE DISPUTING. A FAIL can rest on a validator's own probe, which no criterion names
-        # (a `<wchar.h>` program, a sibling's scope, failed root.pp round after round — GB_c_compiler_tmp5cb096); the
-        # issuer judged the challenge with the contract alone in view and none of what was demanded under it
-        # …and what retiring one over a part's pinned check does, said wherever it may be ruled: told at an AUTO root
-        # only, a node below believed the part's pin was the part's contract and out of its reach (c_compiler pp-rest)
-        own = engine.plans_own_findings(task_id)
-        lifts = (f" {', '.join(own)} only say a settled part's pinned check does not hold. Run it: where it is false on "
-                 "correct work (it held only while a sibling's work was missing), accept, naming those ids in "
-                 "`retire_findings`: the part stays as it settled, this node's validation stops running that check under "
-                 "the criteria those ids stand on, and a later change of a criterion's text ends the ruling. Where the "
-                 "work broke it, reject." if own else "")
-        out.append("## The validator's findings standing on this node — every PASS of it must re-run them\n"
-                   # …a command copying out of `<round>.laid` reads a directory BESIDE the round, read-only: an issuer
-                   # looked for it inside its round and ruled the finding unrunnable (row 4, c_compiler, 2026-10-30)
-                   + (f"(A command that starts by copying out of `{laid_beside(lists).as_posix()}` reads the "
-                      f"files the system recorded when the finding was filed, laid there beside your round, read-only: "
-                      f"run it as shown.)\n" if lists else "")
-                   + (_standing_findings(engine, task_id, lists, ex, laid) or "- none")
-                   + ("\n\nUnder AUTO this node's criteria are the user's goal: only the user rules a finding of the "
-                      "validator outside them — answer without `retire_findings`."
-                      + (" Except a check of the plan, not of the goal:" + lifts if lifts else "")
-                      if is_auto_root(engine.graph, task) or users_plan(engine.graph) else
-                      "\n\nA finding stays demanded until you rule it outside its criterion as written: accept, naming "
-                      "in `retire_findings` a finding the dispute named — its full id retires it under that criterion, "
-                      "its bare hash under every criterion it stands on. Nothing else retires one — not a reworded "
-                      "criterion, not a conceded pinned probe — and a later change of that criterion's text ends the "
-                      "ruling." + lifts))
     if question == "plan":
         # …AND THE NODE'S OWN REGISTER, which the context showed only as its parent's: a root has none above it,
         # so a hole on the root's register was asked about with the register itself nowhere in view.
@@ -655,7 +531,7 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
                   "the same result and it is validated then; closing it is not a move here."
                   if _validation_lapsed(engine, task) else
                   "\n\nThis is the user's goal under AUTO: closing it is theirs, not yours — continue it with a contract "
-                  "the standing findings can be met under; unanswered, it closes by its bound."
+                  "it can be met under; unanswered, it closes by its bound."
                   if "cancel" in q["moves"] and "cancel" not in moves else
                   "\n\nThis node is part of the plan the user handed in: `cancel` does not close it here — it STOPS the "
                   "whole run and tells the user this plan cannot be carried. Choose it only for that; a part that ran "
@@ -702,7 +578,11 @@ QUESTIONS = {
                       "carries them with their checks, after the consumers they run. Otherwise, in ONE `reshape` "
                       "drop the children the cycle runs through and add those that replace them, cut so that none "
                       "waits on one that waits on it. Or a child waits on a producer that was cancelled (drop that "
-                      "Dep, and cover what it fed another way).",
+                      "Dep, and cover what it fed another way). Or contact CONTESTS it: the node FAILED where a SETTLED part's own "
+                      "pinned check did not hold on the node's delivery — if the delivery broke the part, the split "
+                      "stands and the node's executor repairs the work; if the part's criterion does not hold on the "
+                      "whole, `reshape` with `unmap` takes that part's check off the node, the part staying DONE, and "
+                      "gives the criterion the child that carries it.",
                "moves": ("revise_child", "split_off", "add_child", "drop_child", "reshape", "drop_dependency",
                          "resplit")},
     "split": {"ask": "this childless node was judged larger than one session of its executor, so it is not a "
@@ -721,19 +601,6 @@ QUESTIONS = {
                         "only the size of its own work names nothing it lacks, and resumes so), re-issue it "
                         "(a contract it can meet without that), or close it.",
                  "moves": ("promote", "resolve_block", "reassign", "cancel")},
-    "outside": {"ask": "a validator of a child of this split observed what none of the criteria writes (listed above "
-                       "under «What validators observed outside the written criteria»); no verdict rests on it. Judge "
-                       "each against the goal: where the goal needs it, write it into the split — revise the child that "
-                       "should carry it, or, where that child is SETTLED, add a child (or reshape) that does; where it "
-                       "does not, `decline` with why. Either answers every observation listed, once.",
-                "moves": ("revise_child", "add_child", "reshape", "decline")},
-    "unrun": {"ask": "the validator could not run the standing findings listed above under «What its validator could "
-                     "not run» as they were filed — their own setup failed, it says why — so the PASS waits on them, and "
-                     "no truthful report of the validator's lifts that. Run each as shown. Where it cannot run on any "
-                     "delivery (it reads what no round lays, a copy gone with its round), `retire` it, naming it in "
-                     "`retire_findings`: demanded no more, on the record with the validator's reason and yours. Where "
-                     "it can, or you cannot tell, `keep` it, naming it the same way: it stays demanded.",
-              "moves": ("retire", "keep")},
 }
 
 _CRITERIA = {"type": "array", "items": {"type": "object", "properties": {
@@ -799,6 +666,11 @@ MOVE_SCHEMA = {
         "map": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}},
                 "description": "reshape: children standing in the split → this node's criteria each now carries "
                                "(added to what it carries) — the split's mapping, no child revised"},
+        "unmap": {"type": "array", "items": {"type": "object", "properties": {
+                      "criterion_name": {"type": "string"}, "child_id": {"type": "string"}},
+                      "required": ["criterion_name", "child_id"]},
+                  "description": "reshape: standing pairs taken out of the split's mapping — a SETTLED part whose "
+                                 "criterion does not hold on this node leaves its validation, and stays DONE"},
         # add_criterion reuses `criteria`: the NEW criteria to append to this node's own contract
         "another_executor": {"type": "boolean", "description": "reassign: hand it to a different executor"},
         "extend_hours": {"type": "number", "description": "reassign: the new deadline, hours from now"},
@@ -806,8 +678,6 @@ MOVE_SCHEMA = {
         "action": {"type": "string", "description": "resolve_block: what was done about the blocker"},
         "cause": {"type": "string", "enum": ["spec_defect", "scope_expansion", "capability_mismatch", "other"],
                   "description": "reassign / revise_child / add_criterion: why the contract or its executor changes"},
-        "retire_findings": {"type": "array", "items": {"type": "string"},
-                            "description": "retire / keep: the ids of the findings the validator could not run you rule on"},
     },
     "required": ["move", "justification"],
 }
@@ -824,13 +694,7 @@ ISSUER_SCHEMA = {
         "criteria": {**_CRITERIA, "description":
                      "ON ACCEPT ONLY, and only when the contract changes: on a node of a plan the user gave, only the "
                      "criteria you ADD (the user's stand as written, and one you omit is kept); otherwise the WHOLE set "
-                     "as it will then stand, each with its pinned `check` — one you omit is dropped. An accept that "
-                     "only rules findings out (`retire_findings`) carries no criteria."},
-        "retire_findings": {"type": "array", "items": {"type": "string"}, "description":
-                            "ON ACCEPT ONLY: ids of the validator's standing findings (listed in the packet) that the "
-                            "dispute named by id and you rule outside the criterion as written — no longer demanded "
-                            "of this node while that criterion's text stands; your justification is recorded as why. "
-                            "Leave out every finding the criterion does ask for."},
+                     "as it will then stand, each with its pinned `check` — one you omit is dropped."},
         "derivations": _DERIVATIONS,
     },
     "required": ["decision", "justification"],
@@ -1467,7 +1331,9 @@ def _reshape(engine, task, actor, answer, why, verbs):
     holes at once — a revision adding criterion `h` while the register names `h` — `add_child` was refused for the
     register hole it left and `drop_risk` for the coverage hole, though one act lifting both was the decomposer's
     own (sync map, C9-MOVES). Here: `children` added (each as `add_child` takes one), `drop` children leaving the
-    split, `items` register entries that name this node's criteria taken out — admitted whole or not at all."""
+    split, `items` register entries that name this node's criteria taken out, `unmap` standing pairs taken out (a
+    settled part's check leaving its whole, the re-cut a contested split asks, §8.7 (iii)) — admitted whole or not at
+    all."""
     decomposer = str(task.assignee)
     if held_by_a_holder(engine, decomposer):
         return False, f"reshaping {task.id}'s split is its decomposer's move ({decomposer}), not the system's"
@@ -1497,7 +1363,7 @@ def _redecompose(engine, task, actor, answer, why, verbs):
 def _readmit(engine, task, answer) -> tuple[bool, str]:
     """The one re-admission behind `reshape`, `add_child` and `drop_child`. A child it drops and replaces — the new
     child named as it was, or naming it in `replaces` — is handed to `decompose` as that child's `replaces`, the one
-    mechanism both doors share: its consumers, work and findings go to the replacement there."""
+    mechanism both doors share: its consumers and work go to the replacement there."""
     drop, named = [_child_ref(engine, task, d) for d in answer.get("drop") or []], answer.get("children") or []
     leaving, cids = frozenset(drop), []
     for c in named:
@@ -1511,7 +1377,7 @@ def _readmit(engine, task, answer) -> tuple[bool, str]:
         kid, bad = _new_child(engine, task, c, cid, ids, leaving)
         if bad:
             return False, bad
-        kids.append({**kid, "replaces": [d for d, x in replaced.items() if x == cid], "onto": c.get("onto") or {}})
+        kids.append({**kid, "replaces": [d for d, x in replaced.items() if x == cid]})
     register, asked = register_of(task), [str(i) for i in (answer.get("items") or [])]
     if bad := [i for i in asked if i not in set(risks_naming_own_criteria(task))]:
         return False, f"`items` names {', '.join(bad)} — only register entries naming this node's criteria go"
@@ -1521,22 +1387,24 @@ def _readmit(engine, task, answer) -> tuple[bool, str]:
              for k, v in (answer.get("map") or {}).items()}
     if bad := [k for k in remap if k not in live | set(cids)]:
         return False, f"`map` names {', '.join(bad)} — not a child standing in {task.id}'s split, nor one this act adds"
-    if not (kids or drop or asked or any(remap.values())):
-        return False, ("a reshape adds `children`, `drop`s children, takes register `items` out or `map`s standing "
-                       "children to this node's criteria — it named none")
+    unmap = [{"criterion_name": str(u.get("criterion_name")), "child_id": _child_ref(engine, task, u.get("child_id"))}
+             for u in answer.get("unmap") or () if isinstance(u, dict)]
+    if not (kids or drop or asked or any(remap.values()) or unmap):
+        return False, ("a reshape adds `children`, `drop`s children, takes register `items` out, `map`s standing "
+                       "children to this node's criteria or `unmap`s standing pairs — it named none")
     # …AND IS NOT A DISSOLUTION, as `drop_child` is not (critic round 19): dropping every child that stays, with none
     # in their place, turns the node into a leaf with its split gone and its register vacuous (critic r13)
     if drop and not kids and not {str(k.id) for k in engine.graph.get_active_children(task.id)
                                   if k.state != State.CANCELLING} - set(drop):
         return False, (f"this drops every child of {task.id}'s split and adds none — name in `children` the ones "
                        f"that replace them, in the same reshape")
-    bad = _decompose_errors(engine, task, kids, drops=drop,
+    bad = _decompose_errors(engine, task, kids, drops=drop, unmap=unmap or None,
                             mappings=[{"criterion_name": c, "child_id": k} for k, cs in remap.items() for c in cs],
                             **({"accepted_risks": [n.to_dict() for n in kept],
                                 "risk_components": list(register.components)} if asked else {}))
     # …said in this issuer's own moves: the refusal names the tool door's verbs, and the whole act here is one reshape
     return (not bad, "; ".join(bad) + (" — as this node's issuer: everything the split needs in ONE `reshape` "
-                                       "(`children`, `drop`, `items`, `map`)" if bad else ""))
+                                       "(`children`, `drop`, `items`, `map`, `unmap`)" if bad else ""))
 
 
 def _cycle_in_hand(engine, task) -> Optional[dict]:
@@ -1767,9 +1635,6 @@ def moves_for(engine, task, question: str) -> tuple:
     # user did not make
     if users_plan(engine.graph):
         moves = tuple(m for m in moves if m not in ("promote", "drop_dependency", "redecompose", "split_off"))
-    # …nor a finding ruled out of the user's goal, as a dispute's ruling is not (`_USERS_DISPUTE`): that one is theirs
-    if question == "unrun" and (is_auto_root(engine.graph, task) or users_plan(engine.graph)):
-        moves = ()
     return moves
 
 
@@ -1935,25 +1800,7 @@ def _resplit(engine, task, actor, answer, why, verbs):
     return True, ""
 
 
-def _decline(engine, task, actor, answer, why, verbs):
-    """The issuer's reason not to write what a validator saw outside the criteria into the split: no signal — the
-    answer itself, logged and kept with the observations it retires (`issuer_turn`)."""
-    return (True, "") if why else (False, "a decline says why the goal does not need what was observed")
-
-
-def _retire(engine, task, actor, answer, why, verbs, retire=True):
-    """The issuer's ruling on the findings a validator could not run (`Engine.rule_unrun`): no signal, the node waits in
-    VALIDATING for its next validation, which a retired finding no longer binds."""
-    refused = engine.rule_unrun(task.id, answer.get("retire_findings") or (), actor, why, retire)
-    return not refused, refused
-
-
-def _keep(engine, task, actor, answer, why, verbs):
-    """…kept: the findings stay demanded (`_retire`)."""
-    return _retire(engine, task, actor, answer, why, verbs, retire=False)
-
-
-MOVES = {"retire": _retire, "keep": _keep, "cancel": _cancel, "decline": _decline, "drop_dependency": _drop_dependency, "drop_child": _drop_child, "resplit": _resplit, "resolve_block": _resolve_block, "reassign": _reassign, "promote": _promote,
+MOVES = {"cancel": _cancel, "drop_dependency": _drop_dependency, "drop_child": _drop_child, "resplit": _resplit, "resolve_block": _resolve_block, "reassign": _reassign, "promote": _promote,
          "add_criterion": _add_criterion, "drop_risk": _drop_risk,
          "revise_child": _revise_child, "split_off": _split_off, "add_child": _add_child, "reshape": _reshape, "redecompose": _redecompose, "dispute": _dispute,
          "refine": _refine, "challenge": _challenge}
@@ -1990,11 +1837,11 @@ def _ask(engine, task_id, question, actor, schema, refusal, verbs, _llm, where=N
     # …WITH THE NODE'S PINNED INPUTS LAID DOWN, as a validator's are: a probe reading `{inputs}` run as written
     # printed "No such file" and then its `ok`, and a rejection "it prints ok" passed the shell rule having checked
     # nothing (critic over session a597fc08). The answer names the directory as `{inputs}` again.
-    # …ALL THE VALIDATION LAYS, its parts' too (`validation_procedure`): laid its own alone, an issuer ruling on findings
-    # over a settled part's pins found no file and ruled on the text (c_compiler pp-rest, 2026-11-06)
+    # …ALL THE VALIDATION LAYS, its parts' too (`validation_procedure`): laid its own alone, an issuer ruling on a
+    # settled part's pins found no file and ruled on the text (c_compiler pp-rest, 2026-11-06)
     at_place, text, laid = ex or LocalExecution(), "", {}
     try:
-        with (_contact_place(where, at_place, engine.project_name) if where else contextlib.nullcontext()) as tmp,                 _round(engine, tmp):
+        with (_contact_place(where, at_place, engine.project_name) if where else contextlib.nullcontext()) as tmp:
             laid = materialize_inputs(engine.validation_procedure(task_id), tmp, at_place.files) if tmp else {}
             packet = issuer_context(engine, task_id, question, refusal, laid, tmp, at_place) + schema_instruction(schema)
             with (verbs.busy("issuer_turn", engine, task_id) if verbs else contextlib.nullcontext()):
@@ -2064,38 +1911,8 @@ def _unlaid(x, dirs: dict):
     return {k: _unlaid(v, dirs) for k, v in x.items()} if isinstance(x, dict) else x
 
 
-#: A plan's check no ruling may lift, as a criterion's last, false on correct work: the one move that changes it.
-_LAST_CHECK = (". Where it IS demanded, as a check of the plan a ruling may not lift, and you ran it false on correct work, "
-               "ACCEPT with that criterion replaced by one whose check holds")
-
-
 def _ran_a_shell(ran: dict) -> bool:
     return any(str(k).split("(")[0].strip() == "Bash" for k in ran)
-
-
-#: Said wherever a dispute at an AUTO root asks to rule a finding out of the user's goal (`Engine.users_dispute`).
-_USERS_DISPUTE = ("{0}'s dispute asks to rule {1} outside the user's goal, and under AUTO only the user makes that ruling "
-                  "(§10.1): answer it without `retire_findings` — REJECT_CHALLENGE, the finding staying demanded, with "
-                  "what the executor must do to meet it, or ACCEPT_CHALLENGE with criteria you add. Your ruling was not "
-                  "made; the user's door to it stays open.")
-
-
-def _ruling(engine, task_id, answer) -> tuple[list, str]:
-    """(the standing findings the answer's ruling retires, why it is refused — '' where it is not), read as the gate
-    reads it (`findings.ruled`). It lands what the dispute named; the rest stays demanded and the executor may dispute
-    it by name — refused whole, the same four ids were ruled on three times and the part closed by count (root.tr,
-    2026-10-12). What it names that stands nowhere is refused by name, never dropped: the issuer names it right."""
-    standing = [s for ps in engine.regression_probes(task_id).values() for p in ps if (s := p.get("id"))]
-    retire, unknown = findings.ruled((answer or {}).get("retire_findings") or (), standing)
-    said = findings.named(engine.challenge_reason(task_id) or "", standing)
-    # …and what it names past the dispute is SAID to stay, never left for the issuer to believe retired: a ruling that
-    # landed in part read as whole, and the node failed four times on what it thought it lifted (GF_cc_full1)
-    if kept := [i for i in retire if i not in said]:
-        engine.emit_info("issuer", f"{task_id}: the ruling's {', '.join(kept)} stay demanded — the dispute did not name "
-                                   f"them; the executor may dispute them by name")
-    return [i for i in retire if i in said], (
-        f"your ruling names {', '.join(unknown)}, which no finding standing on {task_id} is — the standing ones are "
-        f"{', '.join(standing) or 'none'}: name each by its id as shown, or by its bare hash" if unknown else "")
 
 
 #: the dispute's two answers, as the refusal of either is recorded (`_turned_back`)
@@ -2121,46 +1938,22 @@ def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb
         return {"task_id": str(task_id), "status": "gone"}
     answer, ran = _ask(engine, task_id, "dispute", issuer_id, ISSUER_SCHEMA, refusal, verbs, _llm, where)
     decision = str((answer or {}).get("decision", "")).strip().lower()
-    retire, unknown = _ruling(engine, task_id, answer)
     if answer is None or decision not in ("accept", "reject"):
         # an acceptance names the contract it installs; falling through to a rejection would send the
         # executor back carrying a justification written to mean the issuer AGREED with him
         _cb(f"{task_id}: the issuer's adjudication decided nothing — the dispute stands")
         return {"task_id": str(task_id), "status": "unparsed"}
-    # …AND A RULING THAT RETIRES A FINDING IS HELD TO THE SAME CONTACT: it takes back an observation of the work, and
-    # an answer that ran nothing is a guess either way (critic over 28bd5e7)
-    if (decision == "reject" or retire) and ran is not None and not _ran_a_shell(ran):
+    if decision == "reject" and ran is not None and not _ran_a_shell(ran):
         # the dispute is not adjudicated yet: the question stands, asked again after its backoff
-        return _turned_back(engine, task_id, _R if decision == "reject" else _A, issuer_id, {
+        return _turned_back(engine, task_id, _R, issuer_id, {
             "task_id": str(task_id), "status": "uncontacted",
-            "why": f"the {'rejection' if decision == 'reject' else 'ruling on the findings'} ran nothing: run the "
-                   f"disputed checks in the workspace and decide on what they show, quoting each command and its "
-                   f"output"})
+            "why": "the rejection ran nothing: run the disputed checks in the workspace and decide on what they show, "
+                   "quoting each command and its output"})
     if decision == "reject":
         ok, why = _signalled(engine, task_id, Signal.REJECT_CHALLENGE, issuer_id,
                              justification=str(answer.get("justification", "")) or "the contract stands")
         engine.emit_info("issuer", f"{task_id}: dispute {'REJECTED' if ok else 'reject REFUSED'} by {issuer_id}")
         return {"task_id": str(task_id), "status": "rejected" if ok else "refused", "why": why}
-    # …AND A PLAN HANDED IN IS CLOSED AT EVERY DEPTH: ruled below its root the finding went and the check stayed, a loop;
-    # the run stops with the signal instead (`settle`)
-    if retire and users_plan(engine.graph):
-        return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "users",
-                                                           "why": _USERS_DISPUTE.format(task_id, ", ".join(retire))})
-    if retire and (asked := engine.users_dispute(task_id)):
-        # …THE RULING, NOT THE DISPUTE, IS THE USER'S: the system still rejects it or adds to the contract — a rejection
-        # is read first, a stray ruling beside it ignored. Barred from every move, the root sat CHALLENGED on a dispute
-        # that only said the findings could not be met, until the run's ceiling (GB_sql_database_tn03ao788, 2026-10-16)
-        # …A CHECK OF THE PLAN THE SYSTEM WROTE IS NOT THE GOAL: refused its ruling, the 17 criteria resting on one part's
-        # stub pin failed round after round, with no exit but the ceiling (GB_coreutils_tnyzqh948, 2026-11-04). What the
-        # ruling may not reach stays demanded, and the executor may dispute it again.
-        own = engine.plans_own_findings(task_id)
-        if not (retire := [i for i in retire if i in own]):
-            theirs = [i for i in asked if i not in own]
-            return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "users",
-                                                               "why": _USERS_DISPUTE.format(task_id, ", ".join(theirs))})
-    # …AND WHAT IT NAMES THAT STANDS NOWHERE IS REFUSED BY NAME, never dropped: the issuer names it right (§12.16 (ii))
-    if unknown:
-        return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "refused", "why": unknown})
     try:
         # …below an AUTO root, a node of the user's plan takes additions only — no re-pin: its expected outputs are the
         # user's, and one re-pinned to what the build printed contradicted the root's own (GB_sql_database_tne9fg736)
@@ -2168,7 +1961,7 @@ def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb
     except Exception as e:                              # noqa: BLE001 — a malformed contract is refused
         return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "refused",
                                                            "why": f"the corrected contract is malformed: {e}"})
-    if why := _no_decision(engine, task, answer, spec, retire):
+    if why := _no_decision(engine, task, answer, spec):
         _cb(f"{task_id}: the issuer's acceptance decided nothing — the dispute stands")
         return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "unparsed", "why": why})
     # …AND IT MAY DROP ONLY WHAT THE DISPUTE QUESTIONED (§14.3's FM-2 answer removes one of two that
@@ -2184,9 +1977,8 @@ def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb
     if bad := off_the_goal(engine, task, spec, answer, where, verbs):
         return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "would_narrow",
                                                            "why": bad, "dropped": dropped})
-    # the ruling rides the acceptance — one act, refused whole where it may not be made (`validation.ruling_refusal`)
     ok, why = _signalled(engine, task_id, Signal.ACCEPT_CHALLENGE, issuer_id, new_spec=spec,
-                         retire_findings=tuple(retire), justification=str(answer.get("justification") or "") or None)
+                         justification=str(answer.get("justification") or "") or None)
     # …WITH ITS REASON: 35 refusals of one node's acceptance (GB_sql_database_tn8rdk788 `value`, 180 min of re-challenges)
     # left the log saying only "REFUSED", and why could not be read back from the row
     engine.emit_info("issuer", f"{task_id}: dispute {'ACCEPTED' if ok else 'accept REFUSED'} by {issuer_id}"
@@ -2214,23 +2006,13 @@ def issuer_turn(engine, task_id: TaskId, question: str, actor: str, verbs: "Verb
         out = answer_the_challenge(engine, task_id, actor, _llm, refusal=refusal, verbs=verbs, where=where)
         return {**out, "status": "applied" if out["status"] in ("accepted", "rejected") else out["status"]}
     ep = episode(engine.graph.get_task(task_id))
-    # what an `outside` answer answers: the observations its packet shows INLINE, read as it is built — one recorded
-    # during the turn, or past the inline cap (the issuer of a split question has no tool to read the overflow file),
-    # was not shown and stays asked: marking all answered lost the earliest, the row's own hole (critic over d6c48ea)
-    shown = engine.outside_the_criteria(task_id, own=False)[:SHOWN_FINDINGS] if question == "outside" else ()
     answer, ran = _ask(engine, task_id, question, actor, MOVE_SCHEMA, refusal, verbs, _llm, where)
     if answer is None:
         return {"status": "unparsed", "why": "the answer was not one JSON object by the schema"}
-    # …a retirement takes back an observation of the work, held to contact as a dispute's ruling is
-    if question == "unrun" and answer.get("move") == "retire" and ran is not None and not _ran_a_shell(ran):
-        return {"status": "uncontacted", "why": "the retirement ran nothing: run each finding in the workspace and rule "
-                                                "on what it shows, quoting each command and its output"}
     if not _still_open(engine, task_id, question, ep):
         return {"status": "gone"}
     before = _contract_checks(engine, task_id)
     done, why = apply_move(engine, task_id, question, actor, answer, verbs, where)
-    if done and shown:
-        engine.answer_outside(shown, actor, str(answer.get("move")), str(answer.get("justification") or ""))
     changed = _checks_changed(before, _contract_checks(engine, task_id)) if done else 0
     engine.emit_info("issuer", f"{task_id}: {actor}, on {question} — {answer.get('move')}"   # read by `refined`
                      + (f" — CONTRACT REWRITTEN under work in hand: {changed} check(s) changed" if changed else "")
@@ -2242,7 +2024,7 @@ def issuer_turn(engine, task_id: TaskId, question: str, actor: str, verbs: "Verb
 
 #: The order in which one node's questions are asked — ONE at a time per node, so an escalation's
 #: CANCEL and a plan repair never race on the same subtree.
-PRIORITY = ("dispute", "escalation", "external", "parked", "unrun", "repair", "split", "plan", "outside")
+PRIORITY = ("dispute", "escalation", "external", "parked", "repair", "split", "plan")
 
 #: Seconds a node's question waits after a settle no model answered (unavailable, a failed turn) before it is asked
 #: again, per such settle already spent — a transport failure gets time to pass, and nothing spins.
@@ -2421,8 +2203,6 @@ def open_questions(engine) -> list[tuple[TaskId, str]]:
             qs.append("external")
         elif str(t.id) in parked:
             qs.append("parked")
-        elif t.state == State.VALIDATING and engine.unrun_findings(t.id):
-            qs.append("unrun")
         kids = engine.graph.get_active_children(t.id)
         # …a deferred split only once the results it waits on stand: asked at issue, it is the guess FM-6 names (§8.6)
         if (t.state in (State.OFFERED, State.EXECUTING, State.REWORKING) and system_splits(engine, t)
@@ -2430,18 +2210,16 @@ def open_questions(engine) -> list[tuple[TaskId, str]]:
             qs.append("split")
         if kids and t.state not in (State.DONE, State.ABANDONED, State.CANCELLING):
             refuted = engine.decomposition_refuted(t.id)
+            # …and a settled part's check not shown holding on the whole: the split's claim met at contact, its
+            # decomposer's to decide (§8.7 (iii)) — the executor's re-delivery stays open beside it. Not on a plan the
+            # user handed in: there the question stops the run (`settle`), and the re-delivery with it
             if (refuted and not awaits_the_plans_review(refuted) or engine.dep_order_refuted(t.id)
-                    or any(_starved(engine, k) for k in kids)):
+                    or any(_starved(engine, k) for k in kids)
+                    or not users_plan(engine.graph) and engine.contested_parts(t.id)):
                 qs.append("repair")
             elif refuted or engine.split_holes(t.id) or any(
                     k.state in (State.OFFERED, State.CHALLENGED) and engine.execution_blocked_by(k.id) for k in kids):
                 qs.append("plan")
-            # …and what a child's validator saw that no criterion writes, asked of the split's holder — the child's
-            # issuer — once, holding nothing: shown only in a context, it was readable and never delivered: a validator
-            # wrote the very hole the held-out suite then failed, the node passed and the root closed DONE (5cad9c4).
-            # Not in a plan the user handed in: only its author writes into it
-            if not users_plan(engine.graph) and engine.outside_the_criteria(t.id, own=False):
-                qs.append("outside")
         if qs:
             found[t.id] = min(qs, key=PRIORITY.index)
     return list(found.items())
@@ -2538,12 +2316,13 @@ def _review(engine, task_id: TaskId, verbs: Verbs) -> dict:
 
 
 def what_contact_refuted(engine, task_id: TaskId) -> str:
-    """What contact refuted in this node's split, each of the three ways a repair is owed: its FAIL over passing
-    children, its order, a child waiting on a producer that was cancelled."""
+    """What contact refuted in this node's split, each of the four ways a repair is owed: its FAIL over passing
+    children, its FAIL over a settled part not shown holding on its delivery, its order, a child waiting on a producer
+    that was cancelled."""
     starved = [f"{k.id} waits on {', '.join(ps)}, cancelled — drop that Dep and cover what it fed another way"
                for k in engine.graph.get_active_children(task_id) if (ps := _cancelled_producers(engine, k))]
-    return "\n".join(filter(None, (engine.decomposition_refuted(task_id), engine.dep_order_refuted(task_id),
-                                   *_named_by_blocks(engine, task_id), *starved)))
+    return "\n".join(filter(None, (engine.decomposition_refuted(task_id), engine.contested_parts(task_id),
+                                   engine.dep_order_refuted(task_id), *_named_by_blocks(engine, task_id), *starved)))
 
 
 def _named_by_blocks(engine, task_id: TaskId) -> list[str]:
@@ -2599,13 +2378,6 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
         why = f"{task_id}: {engine.parking.execution_park_said(t)}; {USERS_WAY}"
         engine.stops.pause("system", why)
         return {"status": "users", "why": why}
-    if question == "unrun" and not moves_for(engine, engine.graph.get_task(task_id), question):
-        why = (f"{task_id}'s validator could not run " + "; ".join(
-            f"{r['id']} ({r['why']})" for r in engine.unrun_findings(task_id)) + ", so its PASS waits on them; only the "
-            f"user rules a finding out of the user's goal or plan: `rule_unrun_finding(task_id, findings, ruling, why)`, then "
-            f"`start_project` — the node waits in VALIDATING")
-        engine.stops.pause("system", why)
-        return {"status": "users", "why": why}
     if question == "split":
         # ONE admissible move, and it is not a judgement: the refine round authors the split (SEARCH + the
         # form audit), the same verb a plan question may call; a model turn would only choose it
@@ -2631,8 +2403,8 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
         out = issuer_turn(engine, task_id, question, actor, verbs, where=where,
                           refusal=str(out.get("why") or out["status"]))
     # …A DISPUTE A CLOSED PLAN CANNOT ANSWER IS THE USER'S: asked of a model again it was thrown away again, no line said,
-    # 29 calls in 27 min (tracker, 2026-11-03); and so is one its issuer twice asked to rule out, which he may not there
-    if question == "dispute" and out["status"] in ("unparsed", "users") and users_plan(engine.graph):
+    # 29 calls in 27 min (tracker, 2026-11-03)
+    if question == "dispute" and out["status"] == "unparsed" and users_plan(engine.graph):
         why = (f"the plan the user gave cannot go on at {task_id}: its executor disputes a check, and only the user "
                f"changes a check of that plan, by handing a corrected plan as a new goal (`auto_decompose` with `spec`): "
                f"{str(engine.challenge_reason(task_id) or '')[:300]}")

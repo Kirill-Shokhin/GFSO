@@ -278,7 +278,7 @@ class ToolLoop:
                             f"— run the tool again if you need it]")
             m["_elided"] = True
 
-    def run(self, system, user, allowed_tools, cwd, timeout, max_turns, session, keep_cut=False) -> str:
+    def run(self, system, user, allowed_tools, cwd, timeout, max_turns, session) -> str:
         """The run's final answer, or "" where it gave none; its record booked on the provider either way."""
         p, t0 = self.p, time.monotonic()
         names = [n for n in dict.fromkeys(t.split("(", 1)[0].strip() for t in allowed_tools) if n in TOOLS]
@@ -305,8 +305,7 @@ class ToolLoop:
                 tools.exec.commands_ended()
         p.book(turns, t0, ended=ended, resumed=resumed, stop_reason=stop, error=error, place=place)
         if kept is not None:                # only a round cut at its cap is continued (the CLI's rule)
-            # …and one cut at its time where its caller asks (`keep_cut`, the CLI's rule)
-            if stop == "max_turns" or ended in ("limit", "unavailable", "unauthorized") or keep_cut and stop == TIMED_OUT:
+            if stop == "max_turns" or ended in ("limit", "unavailable", "unauthorized"):
                 # …and a round a stop refused mid-run is continued after the lift, as the CLI's is (`headless`)
                 files.write_bytes(kept, json.dumps(msgs).encode())
             else:

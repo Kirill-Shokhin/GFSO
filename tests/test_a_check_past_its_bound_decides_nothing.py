@@ -11,7 +11,6 @@ import time
 
 import gfso.observe as O
 import gfso.tools_llm as TL
-from gfso.validate import _classify_no_verdict
 from gfso.core.protocol.procedure import probe_id
 from gfso.core.protocol.accounting import NOT_ASKED_AGAIN, PAST_WHOLE, with_engine_observations
 from gfso.core.protocol.invariants import PAST_BOUND
@@ -69,12 +68,13 @@ def test_a_looping_check_after_slow_honest_ones_is_no_pass(tmp_path, monkeypatch
 
 def test_a_whole_bound_spent_is_not_asked_again(tmp_path, monkeypatch):
     """Given its whole bound and still unfinished, the same tree times out again: the refusal says so, and the
-    dispatcher reads it as `no-verdict:spent` — no paid re-ask every half minute until T_validate (critic)."""
+    one ⊥ rule records it at once (`validate.after_no_verdict`) — no paid re-ask until T_validate (critic)."""
     monkeypatch.setattr(O, "PROBE_S", 2)
     out = _validated(tmp_path, "hello", cmd="while :; do :; done; cat out.txt")
     assert NOT_ASKED_AGAIN in str(out.get("verdict_defects")), out
-    said = type("E", (), {"emit_info": lambda self, *a: None})()
-    assert _classify_no_verdict(said, "n", out) == "no-verdict:spent"
+    kept = type("E", (), {"refused_report_for_this_delivery": lambda self, t: {
+        "refusals": 1, "defects": out["verdict_defects"]}})()
+    assert VAL.after_no_verdict(kept, "n", True) == VAL.BOTTOM
 
 
 def test_the_systems_read_of_the_delivery_spends_none_of_a_checks_budget(tmp_path, monkeypatch):

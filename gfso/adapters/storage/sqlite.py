@@ -481,7 +481,7 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
         ("check_results", "vacuous", "INTEGER DEFAULT 0"),   # a green over an EMPTY subject differs
         ("audit_log", "spec_json", "TEXT"),                  # Inv-7: the contract each ASSIGN set
         ("audit_log", "revision_reason", "TEXT"),            # §11.3: a re-ASSIGN's reason is signal data
-        ("audit_log", "retire_findings_json", "TEXT"),       # §10.2: the ruling an ACCEPT_CHALLENGE makes
+        ("audit_log", "retire_findings_json", "TEXT"),       # a ruling's ids, written before findings were removed: history
         ("audit_log", "artifact", "TEXT"),                   # §11.2: what a DELIVER handed over, by identity
         ("audit_log", "delivered_commit", "TEXT"),           # …and the commit that carried it
         ("audit_log", "delivered_repository", "TEXT"),       # …and the repository a chat's delivery was recorded in
@@ -967,13 +967,13 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
             c.execute(
                 "INSERT INTO audit_log (ts, task_id, signal, old_state, new_state, effects_json, "
                 "rejected, error, source, reason, justification, result, failed_criteria_json, "
-                "action, in_flight, spec_json, revision_reason, retire_findings_json, artifact, delivered_commit, "
-                "delivered_repository, delivered_build, by_system, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "action, in_flight, spec_json, revision_reason, artifact, delivered_commit, "
+                "delivered_repository, delivered_build, by_system, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (row["ts"], row["task_id"], row["signal"], row.get("old_state"), row.get("new_state"),
                  json.dumps(row.get("effects") or []), int(bool(row.get("rejected"))), row.get("error"),
                  row.get("source"), row.get("reason"), row.get("justification"), row.get("result"),
                  json.dumps(row.get("failed_criteria") or []), row.get("action"), row.get("in_flight"),
-                 row.get("spec"), row.get("revision_reason"), json.dumps(row.get("retire_findings") or []),
+                 row.get("spec"), row.get("revision_reason"),
                  row.get("artifact"), row.get("commit"), row.get("repository"), row.get("build"), int(bool(row.get("by_system"))),
                  row.get("via")))
 
@@ -990,7 +990,6 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
             "action": r["action"], "in_flight": r["in_flight"],
             "spec": (r["spec_json"] if "spec_json" in r.keys() else None),
             "revision_reason": r["revision_reason"],
-            "retire_findings": json.loads(r["retire_findings_json"] or "[]") if "retire_findings_json" in r.keys() else [],
             "artifact": r["artifact"] if "artifact" in r.keys() else None,
             "commit": r["delivered_commit"] if "delivered_commit" in r.keys() else None,
             "repository": r["delivered_repository"] if "delivered_repository" in r.keys() else None,

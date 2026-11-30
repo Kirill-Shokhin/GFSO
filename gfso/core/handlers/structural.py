@@ -4,7 +4,6 @@ from __future__ import annotations
 import re
 
 from gfso.core.types import Task, CheckResult, Predictability, DepEdge, State, register_of
-from gfso.core.protocol.invariants import INTENT
 from gfso.core.protocol.procedure import (LEAVES_THE_WORKDIR, admission_defects, criterionless, degenerate_procedures, reads_an_unpinned_set,
                                           unread_inputs)
 
@@ -224,9 +223,7 @@ def check_non_redundancy(task: Task, children: list[Task]) -> CheckResult:
     if not task.criterion_mappings:
         return CheckResult("CHECK-1b:no_orphan", True, "no mappings declared", skipped=True)
 
-    # …by a criterion of its own: the go maps the root's intent criterion to every part (`with_the_intent`), so that
-    # mapping says nothing a part does, and a child it alone maps is an orphan
-    mapped_children = {m.child_id for m in task.criterion_mappings if m.criterion_name != INTENT}
+    mapped_children = {m.child_id for m in task.criterion_mappings}
     # …over the children a re-admission can still drop: one whose verdict is settled is not re-checked (§11.5) — no act
     # of the decomposer drops it, so a criterion removed from it left a flag only a false mapping could lift
     redundant = [c.id for c in children if c.id not in mapped_children and c.state != State.DONE]

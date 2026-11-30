@@ -27,15 +27,12 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
   past the system is recorded with no actor (`unsigned`), never as the person.
 - In a project with no mode, every seam the person issues to another name keeps his word, with no scope set: an issuer
   move there from an agent's connection carries his words (`user_said`), from his page none; a call no door served keeps
-  the earlier rule. His issue of a seam to another name, at any depth and under any mode, installs
-  `answers_the_persons_words` by default, and so does a revision he makes of one (`set_mode(intent_check=False)` turns
-  it off).
+  the earlier rule.
 - A seam's holder working in its chat holds it solo by its own act: a move under its name over MCP (taken by `act_as`, or launched with its token) records that it performs in a
   chat, and each seam the person issues to it is a top as the mode scope made it. `set_mode(node=…)` is refused with
   that reason, the page's switch is gone, and a scope stored earlier reads its holders as working in a chat.
 - Every seam the person issues — any node whose version he signed for another name, at any depth and under any mode,
-  his whatever mode is set after it — is checked by the project's validator against every criterion, his words'
-  included, and `set_checker(…, "self")` is refused there. The check comes before the result reaches him: the holder's
+  his whatever mode is set after it — is checked by the project's validator against every criterion, and `set_checker(…, "self")` is refused there. The check comes before the result reaches him: the holder's
   DELIVER of a tree is refused while no check of it stands or a FAIL does, naming the failed criteria. Any FAIL of that
   tree under the current criteria, his or the validator's, stands whatever comes after, so a FAIL sends the holder to
   rework; else the validator's last PASS of the current round stands. A check names the tree its run read when it began,
@@ -47,6 +44,32 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
   of its own round naming none, and registering the validator where it records none says so. With no validator
   registered, the issue, the delivery and the
   refused PASS name its registration.
+- A validation is the system's run of the pinned checks on one build of the delivery and one validator call that
+  decides each written criterion from what was observed; the verdict is the AND of the criteria, computed by the
+  engine. The validator searches nothing past the criteria. What a FAIL observed goes to the executor with the FAIL and
+  binds nothing past that delivery; what must keep holding is a criterion its issuer pins by a revision (§12.10).
+- A DELIVER handing in the very tree a FAIL stands on, under the criteria and split that stand, is refused at every
+  door, naming the FAIL's criteria: no second validation is bought for the same files. Its executor changes the work or
+  CHALLENGEs the criterion; a revision, or a re-cut of the split, lifts it. A FAIL that decided no criterion — the
+  validation's copy or build of the tree failed — does not stand on it: the same tree is validated again. One validator
+  kind remains, `llm-validator`.
+- A validation that returns no verdict follows one rule: not started, it waits and is given back; started with no
+  value, it is asked once more; a second no-value is recorded ⊥. A door refusal no wait lifts (no working directory, no
+  DELIVER on record, no copy possible) is recorded ⊥ at once with its cause.
+- The person's words reach the validator only as the root's written criteria; the Level-2 goal reading reads them
+  before the go, and new words of his re-gate it. A revision keeps a criterion's `asked` unless it says other words.
+
+### Removed
+- The validator's second model (contact reading: `set_mode(contact=)`, `GFSO_CONTACT`), its outside finds, the seams
+  advisory and the hand-over of a held seam (`get_verdict`'s `outside`, the issuer's `outside` question).
+- Validation batches and citations (`GFSO_VALIDATION_BATCH`), the retry model (`GFSO_VALIDATOR_RETRY_MODEL`) and the
+  other re-validation routes.
+- The criterion the go added, «answers the person's words» (`intent_check`, the report's `quote` field).
+- The cross-delivery ledger of standing findings and the rulings on it: the verbs `return_finding` and
+  `rule_unrun_finding`, `retire_findings` on ACCEPT_CHALLENGE, `get_task`'s `regression_probes`, `get_verdict`'s
+  `findings_not_reproduced` and `retired_after_refutation`, the closure's `orphaned_refutations`.
+- The roster kind `unittest-checker` and `register_agent`'s `oracle_map`: `register_agent` refuses the kind, and an
+  entry of it already on a roster is kept in the file and read as nothing — no node is validated by it.
 
 ### Added
 - A mode holds on the work the person issues below a node he holds (§10.4: autonomy is per task and role, not a global
@@ -57,10 +80,8 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
   its ASSIGN. Setting the scope changes no packet. Inside a top, every node issued goes to its holder (a third party is
   refused as a seam inside solo) and self-verifies below the seam, who checks it being the holder's own choice, no words
   of the person's. At X the person's word stands, as at the root of his own solo project (§10.1, §10.2): every issuer
-  move there — its packet, its verdict, its re-issue — carries his words or comes from his page;
-  `answers_the_persons_words` comes, by default, only with his own act on X — its first ASSIGN or a revision he makes —
-  and is mapped by X's holder, CHECK-1 flagging it until then; what it is read against is X's packet and his words over
-  Y and above it. X is observed by the scope's validator. A go anywhere in a top is the holder's own split — no words,
+  move there — its packet, its verdict, its re-issue — carries his words or comes from his page; X's
+  Level-2 goal reading reads X's packet and his words over Y and above it. X is observed by the scope's validator. A go anywhere in a top is the holder's own split — no words,
   nothing heard as the person's — and at X maps onto the contract as issued, its checks included: `plan(request,
   root_id=X)` hands a file whose root criteria are X's contract, a file off it is refused at the plan and at the go, and
   the go says it maps onto that contract, never that the file's checks were fixed. Below X, `plan(request, root_id=)`
@@ -69,8 +90,8 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
   and only what the system would do by itself with the scope's validator is cut: no delivery there is validated, bound
   or said to be by itself, and a restart stops nothing on its account. The graph read serves `scopes` and each node's
   `scope` and `mode_top`. His revisions of Y — from his page, or with his words — are heard on Y, so each top's
-  criterion read against his words quotes them; a re-ASSIGN that makes a node of his a top installs that criterion as
-  his first ASSIGN does; a top is never issued or re-issued to a registered machine, which executes by dispatch where
+  Level-2 goal reading reads them; a re-ASSIGN that makes a node of his a top makes his words its goal as his first
+  ASSIGN does; a top is never issued or re-issued to a registered machine, which executes by dispatch where
   the mode performs in a chat; and with a scope, a node on a name of the person's is his at a server start, whatever
   executors the project has, so the project runs on.
 - A console already running takes a stream's name without a relaunch: `act_as(name)` over its own gfso connection, for
@@ -127,10 +148,11 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
   frontier: it holds no stop and wakes no `gfso wait`; the offer before it stays the holder's move. It reads `GET /api/steps`: the frontier as the call's signer and the run's state, marking nothing. The frontier
   marks each move that is the person's — an issuer move on a node he issued — `persons`.
 
-- Where the person holds the root (solo or semi, performed in their chat) the go adds the criterion
-  `answers_the_persons_words`: the validator reads the result against the person's own recorded words — the goal as
-  given, each go, revision and verdict — and a non-pass quotes one span of them. On by default there; `set_mode
-  (intent_check=)` turns it, on the person's words; the page shows the switch before the go.
+- Where the person sets the goal — a root, a mode scope's top, a seam he issues — its Level-2 goal reading reads his
+  own recorded words, the goal as given, the request as he asked it and his words at the go and on revisions, not the
+  plan's goal alone; a criterion whose pinned check is in words decides the obligation its `asked` quotes. The
+  validator reads the written criteria alone: its packet carries no words of the person's, and the system adds no
+  criterion of its own at the go.
 - `set_checker(task_id, checker, user_said)`: who checks a part below the root's seam is its issuer's choice — `self`,
   its holder, or `validator`, observing its every delivery, its PASS standing on that record — on the person's words;
   the signature is the issuer's either way (§10.2). Where the instrument is owed — a seam, or the top of a scope no
@@ -139,7 +161,6 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
 - `set_mode(..., workdir=)` registers the project's validator where it has none, and on the agent door `project=`
   enters that project: a small solo in_chat task takes the canon's acts — set_mode, the plan asked and handed in, the
   go, DELIVER, `gfso wait`, the person's PASS — and no call beside them.
-- `get_verdict` serves `outside`: what the verdict on the current delivery saw beyond the written criteria, unanswered.
 - A tech report says from whom, to whom and about what: each carries an `id`, its `actor` (who signed it), its `node`
   and its `addressee` — the node's issuer, whose moves can give the reporter its move back, or the person where that
   issuer is a machine (no packet reads a report back) or no node is named. `resolve_report(report_id, how)` resolves
@@ -161,9 +182,8 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
   validator observes the root, running the parts' pinned checks, and a part only where its issuer chose the validator;
   `validate_result` checks one whenever the agent asks.
 - DELIVER starts the validation of an observed node by itself and says how its end is waited; the step that asks the
-  person to sign carries each criterion's reading — the one against their words first — and what the validator saw
-  outside the criteria on this delivery, each on one line under a bound that names where it is whole; `gfso wait`
-  prints that step whole.
+  person to sign carries each criterion's reading, each on one line under a bound that names where it is whole;
+  `gfso wait` prints that step whole.
 - A wait a person owns runs on a person's clock: where the party a waiting state waits on is the user-agent outside
   AUTO (SOLO, the part of SEMI it holds, its issuer moves over the children it issues, and a graph with no mode, where it
   is the person) or a person no registered role stands for, a project that sets no bounds of its own waits OFFERED,
@@ -278,9 +298,8 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
   of the work could decide — such notes came back NOT ANSWERED on every round.
 - A delivery whose `build` is only quotes (`""`, a client's way of saying none) builds nothing; it was run as a
   command, exited 127, and failed every criterion.
-- Deleting a project removes its places on this machine under every base and the reports refused as verdicts, which
-  are now kept under the project's name; a file a process still holds keeps only its own directory, and the deletion
-  completes.
+- Deleting a project removes its places on this machine under every base; a file a process still holds keeps only its
+  own directory, and the deletion completes.
 - The instructions name this machine where the person chose it (`in_chat`, an executor with no container).
 - A report holding a backslash-u with no four hex digits after it (a Windows path's user directory) is read, the
   sequence as written; a report still unread after that repair is located where the model wrote the error.

@@ -209,8 +209,8 @@ def test_under_solo_the_instrument_observes_and_the_holder_signs(tmp_path, monke
     agents = _agents(tmp_path, ("p-val", "llm-validator"))
     agents._agents["p-val"]["project"] = "p"
     started, _ = _dispatch_validate(e, agents, {"verdict": "PASS", "failed_criteria": [], "per_criterion": [
-        {"criterion": "k", "verdict": "pass", "evidence": "ran `check k`: OK", "behaviours": ["the criterion holds"],
-         "probe": [{"command": "check k", "expect": "it holds"}]}]})
+        {"criterion": "k", "verdict": "pass", "evidence": "ran `check k`: OK", "divergences": [],
+         "observations": [{"behaviour": "the criterion holds", "command": "check k", "printed": "it holds"}]}]})
     assert "validate:kid" in started
     assert e.graph.get_state(TaskId("kid")).name == "VALIDATING"            # observed, not signed
     assert e.get_exec_verdict(TaskId("kid"))["verdict"] == "PASS"
@@ -431,8 +431,9 @@ def test_with_no_mode_the_validator_checks_where_one_is_registered(tmp_path):
     agents = _agents(tmp_path, ("p-val", "llm-validator"))
     agents._agents["p-val"]["project"] = "p"
     _dispatch_validate(e, agents, {"verdict": "FAIL", "failed_criteria": ["k"], "per_criterion": [
-        {"criterion": "k", "verdict": "fail", "evidence": "ran `check k`: NO", "behaviours": ["the criterion holds"],
-         "probe": [{"command": "check k", "expect": "it holds"}]}]})
+        {"criterion": "k", "verdict": "fail", "evidence": "ran `check k`: NO", "divergences": ["printed NO where k holds"],
+         "observations": [{"behaviour": "the criterion holds", "command": "check k", "printed": "NO",
+                           "refutes": True}]}]})
     assert T.get_task(e, "kid")["checker"] == "validator"
     assert not T.signal(e, "kid", "PASS", "user").get("accepted")
     r = TL.set_checker(e, "kid", "self", user_said="сам", agent="user")

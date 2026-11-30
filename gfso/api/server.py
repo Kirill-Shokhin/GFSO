@@ -1079,14 +1079,7 @@ def _mount_runtime(app, _e, _live_leases, _scope_name) -> None:
                 "local_agents": _config.local_agents(),
                 # …and what a page needs to be the person (`config.page_auth`): `key` once `--protected` declared it
                 "page_auth": _config.page_auth(),
-                # …AND HOW MUCH OF ONE VERDICT RUNS AT ONCE. Acceptance is 65-70% of a run's spend on
-                # every measurement taken, and this dial is what decides how much of it happens in
-                # parallel — so a cost measured without it recorded is a cost measured against an
-                # unknown setting. Read from the owner, like the two switches above.
-                "validation_batch": _config.validation_batch(),
                 "max_sessions": _config.max_sessions(),
-                # …in ITS unit: it counted criteria before 2026-10-11, and a row that recorded 12 then is not 12 now
-                "validation_batch_unit": "owed probes",
                 # …AND WHICH MODEL PLAYS THE SYSTEM'S ROLES: a server started for another model would be reused
                 # by a run that asked for this one, and its rows would say a model that did not run
                 "system_model": _config.MODEL_DEFAULT,

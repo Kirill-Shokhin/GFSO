@@ -17,10 +17,10 @@ from gfso.core.types import (Action, DoneReason, Mode, Signal, State, TERMINAL_S
                              Verdict, Wait, settled_positive)
 from .moves import Move, door_holder
 from .parking import USERS_WAY
-from .validation import depth_of, mode_kind, users_criteria, hole_kind, l2_gate_on, observation_blocker
+from .validation import depth_of, is_auto_root, mode_kind, users_criteria, hole_kind, l2_gate_on, observation_blocker
 from .closures import (auto_accepted_closures, closed_over_an_open_plan_review, closure_of, closures_by_hand,
                        hand_overruled_closures, nodes_with_a_refused_report, open_nodes, passes_over_open_parts,
-                       questions_left_standing, refuted_passes)
+                       refuted_passes)
 
 #: Actions whose signal is the ISSUER's to give (§11.2) — everything else is the executor's.
 
@@ -447,25 +447,19 @@ class NodeSteps:
             cand = (2, t, Action.RESOLVE,
                     f"'{t.id}' ({nm}) is CHALLENGED — its executor disputes the contract: "
                     f"\"{(self.engine.challenge_reason(t.id) or '')[:400]}\". "
-                    # …AND AT AN AUTO ROOT THE SYSTEM ANSWERS THE DISPUTE, only a ruling on a finding is the user's
-                    # (`Engine.users_dispute`): told "nothing moves until you close it", a customer stopped the whole
-                    # run to ask the person what the system closed a minute later (fresh install, run B, 2026-11-04)
-                    # …and a check of the plan the system wrote is not such a ruling (`Engine.plans_own_findings`)
-                    + (f"The system answers this dispute by itself and the work goes on: keep waiting."
-                       + (f" | THE USER'S QUESTION, optional: it asks to rule {', '.join(_theirs)} outside the user's "
-                          f"goal, which the system never rules: tell the person in a line. Only if they rule, send their "
-                          f"answer: ACCEPT_CHALLENGE with `retire_findings` naming what they rule out, or REJECT_CHALLENGE "
-                          f"with why the goal asks for it."
-                          if (_theirs := [i for i in _asked if i not in self.engine.plans_own_findings(t.id)]) else "")
-                       if (_asked := self.engine.users_dispute(t.id)) and not self.engine.stops.paused() else
-                       # …AND WHERE THE ISSUER IS THE PERSON, THE ANSWER IS THEIRS: told "This is YOURS", their agent
-                       # answered the question it had put to them by its own CHALLENGE, in their name (critic, in-process)
-                       (f"{theirs}; nothing moves until it is closed: ACCEPT_CHALLENGE with the new spec if they find "
-                        f"the dispute right, or REJECT_CHALLENGE with their reason if the contract stands."
-                        if (theirs := self.engine.persons_answer(t.id)) else
-                        f"This is YOURS and nothing moves until you close it: ACCEPT_CHALLENGE with the new spec if "
-                        f"the dispute is right (the node returns to OFFERED and its executor consents afresh), or "
-                        f"REJECT_CHALLENGE with the justification if the contract stands.")))
+                    # …AND AT AN AUTO ROOT THE SYSTEM ANSWERS THE DISPUTE while the run runs: told "nothing moves until you
+                    # close it", a customer stopped the whole run to ask the person what the system closed a minute later
+                    # (fresh install, run B, 2026-11-04)
+                    + ("The system answers this dispute by itself and the work goes on: keep waiting."
+                       if is_auto_root(self.engine.graph, t) and not self.engine.stops.paused() else
+                    # …AND WHERE THE ISSUER IS THE PERSON, THE ANSWER IS THEIRS: told "This is YOURS", their agent
+                    # answered the question it had put to them by its own CHALLENGE, in their name (critic, in-process)
+                       f"{theirs}; nothing moves until it is closed: ACCEPT_CHALLENGE with the new spec if they find "
+                       f"the dispute right, or REJECT_CHALLENGE with their reason if the contract stands."
+                       if (theirs := self.engine.persons_answer(t.id)) else
+                       f"This is YOURS and nothing moves until you close it: ACCEPT_CHALLENGE with the new spec if "
+                       f"the dispute is right (the node returns to OFFERED and its executor consents afresh), or "
+                       f"REJECT_CHALLENGE with the justification if the contract stands."))
         elif t.state == State.EXECUTING and kids and all(_passed(k) for k in kids):
             cand = self._aggregate_or_repair(t, nm, crits)
         elif t.state == State.CANCELLING:
@@ -657,8 +651,8 @@ class NodeSteps:
         unmet, flags, advisory = ([f"{c.check_name}: {c.details}" for c in allc if hole_kind(c.check_name) == k]
                                   for k in ("gate", "flag", "advisory"))
         if str(t.id) in self.engine.parking.parked_validations():
-            directive += (" | AUTOMATIC VALIDATION GAVE UP here: two validator reports carried no "
-                          "verdict, so no automatic verdict is coming, and when VALIDATING's own bound "
+            directive += (" | AUTOMATIC VALIDATION GAVE UP here: its ⊥ on this delivery is recorded — the "
+                          "one re-ask spent, or a ⊥ no re-ask changes — so no automatic verdict is coming, and when VALIDATING's own bound "
                           "passes the delivery is handed to you in ESCALATED unvalidated (§2.3: ⊥ is not "
                           "pass; §16.14). Act before that: run `validate_result` "
                           "yourself, or record a verdict and sign as the issuer."
@@ -727,14 +721,6 @@ def _not_complete_while_open(engine, open_now: list[str]) -> dict:
                           f"verdict standing on work nobody has done. "
                           + "; ".join(engine.offer(Move("reopen", n, f"`reopen('{n}')` earns it again", unmade=True), lead="")
                                       for n in sorted(closed)))}
-
-
-def _left_standing(left: list[str]) -> dict:
-    """What `complete` must not leave out: what a validator saw and no issuer answered before the node above it closed."""
-    return {"questions_left_standing": left,
-            "questions_left_standing_note": ("observed outside the criteria, not answered when the node above it closed: "
-                                             "neither in the verdict nor worked. Under a settled node nothing is owed "
-                                             "(§12.7), so no one is asked it any more; it is yours to weigh.")} if left else {}
 
 
 #: the last walk each frontier made in a door call, and what it was keyed on (`walked_once`)
@@ -1225,7 +1211,7 @@ class Frontier:
         check can establish that a self-named reviewer is independent (§15.7) — so a correct override
         must stay finishable. What must not happen is that it finishes SILENTLY.
         """
-        extra: dict = _left_standing(questions_left_standing(self.engine, root_id))
+        extra: dict = {}
         if _open_plan := closed_over_an_open_plan_review(self.engine, root_id):
             extra |= {"closed_over_an_open_plan_review": _open_plan,
                       "closed_over_an_open_plan_review_note":

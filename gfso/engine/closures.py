@@ -14,7 +14,6 @@ from typing import Optional
 from gfso.core.types import DoneReason, TaskId, TERMINAL_STATES, passed, register_of, settled_positive
 from gfso.core.graph import pass_stands_refuted
 from gfso.core.graph.model import is_its_executor
-from gfso.core.protocol.accounting import orphaned_regression
 from gfso.core.protocol.procedure import claim_digest, reads_an_unpinned_set
 
 
@@ -147,11 +146,7 @@ def closure_of(engine, task_id: TaskId) -> Optional[dict]:
                 k: v for k, v in (engine.claim_drift(task_id) or {}).items()
                 if k in ("risks_added", "scope_added", "dropped", "reworded_after_refutation") and v
             } or None) if _auth and _auth != _now else None,
-            # …AND A REFUTATION ITS ISSUER RULED OUT, which moves no digest: the claim reads the same and the PASS
-            # re-ran less than what once failed it (`findings`)
-            "retired_after_refutation": sorted({r["criterion"] for r in engine.lifted(
-                task_id, "retired_after_refutation")["retired_after_refutation"]}) or None,
-            # …and the parts' checks it no longer ran — a ruling's or an unmap's, each with its signer (`checks_no_longer_run`)
+            # …and the parts' checks it no longer ran — an unmap's, with its signer (`checks_no_longer_run`)
             "checks_no_longer_run": engine.checks_no_longer_run(task_id) or None,
             "pinned_probes": rec.get("pinned_probes"),
             "pinned_probes_run": rec.get("pinned_probes_run"),
@@ -163,12 +158,6 @@ def closure_of(engine, task_id: TaskId) -> Optional[dict]:
             # a later reading of the verdict has to be able to weigh.
             "probes_over_unpinned_sets": reads_an_unpinned_set(t.spec.criteria) or None,
             "beyond_the_procedure": rec.get("probes_beyond_the_procedure"),
-            # A refutation whose criterion was renamed or replaced by a plan repair: the
-            # obligation to re-run it cannot be enforced against a criterion that no longer
-            # exists, so it is named here rather than lost. Silence is the failure mode this
-            # whole change exists against.
-            "orphaned_refutations": orphaned_regression(       # a finding filed under a bare Dep edge is one too
-                t.spec.criteria, engine.regression_probes(task_id)) or None,
             # THE RESIDUE, AND IT IS NOT ONE SENTENCE. What the pinned set does not reach is
             # unchecked; so is a pinned probe that never ran (the internal self-report door, §10.3, closes a
             # node without running any); and so is the sensitivity of the procedure ITSELF — no
@@ -256,13 +245,6 @@ def open_nodes(engine, root_id: Optional[TaskId] = None) -> list[str]:
     """The nodes not settled yet: what a goal's end, a clearing of its places and `complete` all ask of it (Thm 1: a
     passed parent over an open child is a claim that no longer holds)."""
     return [str(t.id) for t in _within(engine, root_id) if t.state not in TERMINAL_STATES]
-
-
-def questions_left_standing(engine, root_id: Optional[TaskId] = None) -> list[str]:
-    """What validators observed outside the criteria and no issuer answered, over nodes now settled: asked of no one any
-    more (`issuer.open_questions` stops at a settled node), so said where a person reads the end."""
-    return [f"{t.id}: {o['node']} saw {o['what']} ({o['observed']})" for t in _within(engine, root_id) if t.state in TERMINAL_STATES
-            for o in engine.outside_the_criteria(t.id, own=engine.graph.get_parent(t.id) is None)]
 
 
 def refuted_passes(engine, root_id: Optional[TaskId] = None) -> list[str]:

@@ -22,7 +22,6 @@ from gfso.made import laid_out_before, made, record
 from gfso.places import cheap_to_ask, same_place
 from gfso.core.graph.model import LANDED, generation_of_task, grounds_key
 from gfso.core.types import HOST, SCRATCH, THIS_HOST, VOLUME, PlaceUnavailable, Signal, TaskId, State, base_of_nodes, nodes_root, PLACES
-from gfso.engine.findings import record_round
 from gfso.engine.joins import NOT_ON_ITS_BRANCH
 from gfso.engine.validation import delivered_repository, hands_of
 from gfso.roster import AgentRegistry
@@ -705,8 +704,8 @@ def drop_node_branches(project: str, bases) -> list[str]:
 
 
 def rejected_reports_dir(project: str) -> Path:
-    """Where a project's reports refused as verdicts are kept (`validate._keep_rejected_report`): under the project's
-    own name, a node's id naming a node in every project."""
+    """Where an earlier version kept a project's reports refused as verdicts on disk — read only to delete them with
+    their project: the node's ledger is their one store now (`Engine.record_rejected_report`)."""
     return data_dir() / "rejected_verdicts" / component(project or DEFAULT_PROJECT)
 
 
@@ -753,8 +752,7 @@ def conversation_of(engine, task_id, executor_id, role: str) -> str:
 
 def _clear_what_nothing_reads(engine, ex, base) -> list:
     """At the close, with no node open and no validation running (`_clear_places`), the project's validation and contact
-    rounds and its temp serve nothing: each removed, every round out of the record of the rounds standing — a finding's
-    files the record kept (`findings.keep_files`) re-lay them. Kept: the base and its read copy, unjoined places, the
+    rounds and its temp serve nothing: each removed. Kept: the base and its read copy, unjoined places, the
     sessions' state. Returns what could not be removed."""
     p, left = engine.project_name, []
     # …and on this host the rounds laid among the project's places before they moved to `host_rounds`
@@ -765,7 +763,6 @@ def _clear_what_nothing_reads(engine, ex, base) -> list:
         try:
             for r in ex.files.listdir(str(d)) if ex.files.is_dir(str(d)) else []:
                 ex.remove_tree(str(d / r))
-                record_round(engine.graph, str(d / r), False)
             ex.remove_tree(str(d))
         except OSError:
             left.append(f"{d.name} (rounds and temp)")
@@ -861,17 +858,6 @@ def results_a_split_waits_on(engine, agents: "AgentRegistry", task_id) -> str:
             "its criteria are its contract above.\n\n" + "\n\n".join(out)) if out else ""
 
 
-def _oracle_workdir(engine, vcfg: dict):
-    """The workspace for this project from the issuer-side oracle map (same map the unittest-checker
-    uses), so a criteria validator runs the code where the executor delivered it. None if absent."""
-    project = getattr(engine, "project_name", None) or DEFAULT_PROJECT
-    try:
-        entry = json.loads(Path(vcfg["oracle_map"]).read_text(encoding="utf-8")).get(project)
-        return entry.get("workdir") if entry else None
-    except Exception:
-        return None
-
-
 def _children_workdir(engine, agents: AgentRegistry, task_id: TaskId) -> str | None:
     """Where this node's work actually lives: the workdir of a registered child executor.
 
@@ -883,8 +869,7 @@ def _children_workdir(engine, agents: AgentRegistry, task_id: TaskId) -> str | N
     return None
 
 
-def validator_workdir(engine, agents: AgentRegistry, task_id: TaskId,
-                    named_validator: str | None = None, vcfg: dict | None = None) -> str | None:
+def validator_workdir(engine, agents: AgentRegistry, task_id: TaskId, named_validator: str | None = None) -> str | None:
     """WHERE THE VALIDATOR OF THIS NODE STANDS — one answer, whichever door asked.
 
     There were two, and they disagreed. Probed 2026-09-07 with an executor registered against
@@ -912,7 +897,7 @@ def validator_workdir(engine, agents: AgentRegistry, task_id: TaskId,
                    agents.validator_for(executor, project=engine.project_name))
     # …and before the roster's directory, the node's OWN place when it has one: the roster names the base every
     # executor branches from, where a sibling may be mid-edit — the torn read a node workspace exists against
-    # …and last but the oracle the repository its last DELIVER recorded (its main worktree's top): a chat registered
+    # …and last the repository its last DELIVER recorded (its main worktree's top): a chat registered
     # nowhere is validated with no workdir passed by hand, while a judge registered below that top keeps its directory
     recorded = delivered_repository(engine.graph.audit, task)
     return (node_workspace(engine, agents, task_id)
@@ -920,5 +905,4 @@ def validator_workdir(engine, agents: AgentRegistry, task_id: TaskId,
             or _children_workdir(engine, agents, task_id)
             or next((wd for who in roster_side
                      if who and (wd := (agents.get(str(who)) or {}).get("workdir"))), None)
-            or (recorded if recorded and execution_of(engine, agents).files.is_dir(recorded) else None)
-            or _oracle_workdir(engine, vcfg or {}))
+            or (recorded if recorded and execution_of(engine, agents).files.is_dir(recorded) else None))

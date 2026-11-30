@@ -262,6 +262,16 @@ class PlaceUnavailable(OSError):
         self.place, self.why = place, why
 
 
+#: on a door's answer: it refused the act for a cause of the place no wait lifts (`AgentsRefused`, a validation's door
+#: refusals, `validate.after_no_verdict`) — no stop of the project, the cause the issuer's to read
+STRUCTURAL = "structural"
+
+
+class AgentsRefused(PlaceUnavailable):
+    """A base no session of its project may run in (`ExecutionPort.agents_refused`): no wait lifts it, so it stops no
+    project; the door answers it with its cause (`STRUCTURAL`)."""
+
+
 class FilesPort(ABC):
     """THE FILES OF A PLACE, read and written where the place is — an execution's (`ExecutionPort.files`): the system
     touches a node's place, a judge's copy, a scratch round, a temp or its own copies through these alone, since a
@@ -686,7 +696,7 @@ CONTACT_ROUND = "issuer_"
 #: own, so a process one batch's validator left behind reaches no other batch's copy of the delivery
 BATCH = "batch"
 #: what names, beside a judge's round or batch (`<root>.laid`), the directory the system lays what that judge reads from
-#: the system's record — a standing finding's files (`engine.findings.lay_files`), a pinned probe's inputs: written by
+#: the system's record — a pinned probe's inputs: written by
 #: the system alone, mounted read-only to the judge, so nothing the delivered code it runs does rewrites them
 LAID = ".laid"
 
@@ -763,10 +773,8 @@ class LLMProviderPort(ABC):
 
     def run_agent(self, system: str, user: str, allowed_tools: tuple[str, ...], cwd: Optional[str] = None,
                   timeout: Optional[int] = None, max_turns: Optional[int] = None,
-                  session: Optional[str] = None, keep_cut: bool = False) -> str:
-        """One agent run with work tools in `cwd`, continuing `session` where named; its final report. `keep_cut`: a
-        named conversation cut at its `timeout` is kept for its next turn — every other round of a named one but a turn
-        cap's starts clean (the author's clean-context rule)."""
+                  session: Optional[str] = None) -> str:
+        """One agent run with work tools in `cwd`, continuing `session` where named; its final report."""
         raise NotImplementedError(f"{type(self).__name__} runs no agents (`runs_agents` is False)")
 
     def forget(self, session: str) -> None:

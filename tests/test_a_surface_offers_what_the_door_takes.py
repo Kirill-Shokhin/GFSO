@@ -19,7 +19,7 @@ import gfso.tools as T
 from gfso.core.types import Action, DoneReason, Mode, State, TaskId
 from gfso.tools_llm import _mode_lock
 from tests.support import criterion
-from tests.test_a_ruling_is_part_of_the_acceptance import _auto_root, _challenged_with_a_finding
+from tests.test_an_auto_roots_dispute_is_the_systems import _auto_root, _challenged
 from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
 
 
@@ -44,26 +44,12 @@ def _offered(e, tid, who):
 def test_under_auto_the_systems_dispute_is_offered_to_no_one_outside():
     e = _engine(Mode.AUTO)
     _auto_root(e)
-    _challenged_with_a_finding(e, "root", "g", reason="g cannot be decided as written")
-    assert not e.users_dispute(TaskId("root"))
+    _challenged(e, "root", reason="g cannot be decided as written")
     steps = [s for s in T.next_steps(e, actor="user")["steps"] if s["task_id"] == "root"]
     assert steps and all(not s["mine"] and s["performed_by"] == "system" for s in steps), steps
     for who in ("user", "*"):
         acts = _offered(e, "root", who)
         assert [a for a in acts if not _door_takes(e, "root", a)] == [], acts
-    e.stop()
-
-
-def test_under_auto_the_users_own_dispute_stays_his():
-    e = _engine(Mode.AUTO)
-    _auto_root(e)
-    _challenged_with_a_finding(e, "root", "g")
-    assert e.users_dispute(TaskId("root"))
-    (step,) = [s for s in T.next_steps(e, actor="user")["steps"] if s["task_id"] == "root"]
-    assert step["action"] == Action.RESOLVE and step["mine"] and step["performed_by"] == "user", step
-    out = T.TOOLS["available_actions"](e, "root", "user")
-    assert {"ACCEPT_CHALLENGE", "REJECT_CHALLENGE"} <= set(out["actions"]) and "CANCEL" not in out["actions"], out
-    assert all(_door_takes(e, "root", a) for a in out["actions"]) and out["performed_by"]["ACCEPT_CHALLENGE"] == "user"
     e.stop()
 
 

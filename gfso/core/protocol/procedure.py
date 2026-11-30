@@ -35,8 +35,8 @@ from gfso.core.protocol.invariants import emits_a_constant
 
 
 def probe_key(command) -> str:
-    """A command as a probe's identity reads it: whitespace runs as one, the ends stripped. THE one key — the
-    regression store, a report matched to its pin, a corpus carried to a re-written probe all look a probe up by it,
+    """A command as a probe's identity reads it: whitespace runs as one, the ends stripped. THE one key — a
+    report matched to its pin, a corpus carried to a re-written probe all look a probe up by it,
     and one spelling apart would lose the match silently."""
     return " ".join(str(command or "").split())
 
@@ -49,7 +49,7 @@ def probe_id(criterion_name: str, probe: Probe | Mapping) -> str:
 
     The identity is the COMMAND, not the position: a procedure that gains a probe must not rename
     the ones already there, or a report naming what it ran would stop matching what was pinned the
-    round before — and the growth of the regression set is the point (§9.9 / the append rule).
+    round before.
     """
     probe = Probe.of(probe)
     # THE COMMAND ALONE, deliberately — the inputs move the procedure's DIGEST, not the probe's
@@ -61,64 +61,13 @@ def probe_id(criterion_name: str, probe: Probe | Mapping) -> str:
     # an outside reviewer; the repo's own history says what that bookkeeping costs — 140 of 151
     # useless reports failed on it.
     # …AND NOT THE VALIDATION ROUND: a validator's own file sits in that round's scratch (`<task>_<epoch>`, beside the
-    # delivery — tools_llm `_validation_place`), so one probe filed in four rounds was four findings, each to be re-run
-    # and each to be ruled on apart (p_wide.c on root.pp, GB_c_compiler_tmp5cb096)
+    # delivery — `validate._validation_place`), so one probe run in four rounds keeps one name
     seed = _ROUND.sub(r"\1{round}", _norm(probe.command)) or _norm(probe.procedure) or _norm(probe.behaviour)
     return f"{_norm(criterion_name)}#{hashlib.sha256(seed.encode('utf-8')).hexdigest()[:8]}"
 
 
 #: The round of a validation's scratch in a path: `.gfso-scratch-<delivery>/<task>_<epoch>/`.
 _ROUND = re.compile(r"(\.gfso-scratch-[^/\\\s'\"]+[/\\][^/\\\s'\"]*?_)\d+(?=[/\\])")
-#: What separates the words of a command that may each be a path.
-_WORD = re.compile(r"[\s'\"=<>|;&()`]+")
-
-
-def finding_id(criterion_name: str, command: str) -> str:
-    """The id of a validator's finding as it is FILED — when the files its command names in its round's scratch still
-    stand, the validator having just run it. The same probe is the same command over the same files: the round is
-    folded out of the id only together with the CONTENT of every scratch file it names, so one program filed in four
-    rounds is one finding, and two programs a validator gave one name (`t.c`) in two rounds are two. Where a named
-    scratch file is not there to read, the round stays in the id — distinct, never merged with another. A command that
-    names no scratch file is identified as `probe_id` identifies it.
-
-    Folding the round alone, a `t.c` testing macros — inside the criterion — took the id of an earlier `t.c` testing
-    wide characters that its issuer had ruled outside it, and its FAIL was refused as that ruling's subject (critic over
-    3982699): a refutation lost by a name."""
-    cmd = _norm(command)
-    named = [w for w in _WORD.split(cmd) if _ROUND.search(w) and round_of(w) is not None]   # …as `round_words` reads one
-    if not named:
-        return probe_id(criterion_name, {"command": command})
-    digests = [_content(Path(w)) for w in named]
-    seed = cmd if None in digests else _ROUND.sub(r"\1{round}", cmd) + "\x00" + "\x00".join(digests)
-    return f"{_norm(criterion_name)}#{hashlib.sha256(seed.encode('utf-8')).hexdigest()[:8]}"
-
-
-def _content(path: Path) -> str | None:
-    """A digest of what stands at `path` — a file's bytes, or a directory's files by their place in it — or None. Read
-    where the place holding it is (`files_at`): a round's scratch may stand nowhere on this host. Once while the round
-    stands (`_read_once`)."""
-    try:
-        return _read_once("digest", path, lambda: _digest(path))
-    except OSError:
-        return None                       # unreadable is not there to read: the round stays in the id
-
-
-#: the most of a file a digest reads: past it, no digest, and the round stays in the id
-DIGEST_CAP = 64 << 20
-
-
-def _digest(path: Path) -> str | None:
-    fs = files_at(path)
-    if (raw := fs.read_bytes(str(path), DIGEST_CAP + 1)) is not None:     # …an agent writes it: never whole into this process
-        return hashlib.sha256(raw).hexdigest() if len(raw) <= DIGEST_CAP else None
-    if (tree := fs.read_tree(str(path))) is not None:
-        h = hashlib.sha256()
-        for rel, raw in sorted(tree.items(), key=lambda x: Path(x[0])):
-            h.update(rel.encode("utf-8") + b"\x00" + raw + b"\x00")
-        return h.hexdigest()
-    return None
-
-
 def inputs_digest(probe: Probe) -> str:
     """'' for a probe that carries no files, so every id and digest pinned before inputs existed stays."""
     if not probe.inputs:
@@ -499,7 +448,23 @@ def admission_defects(criteria: Iterable[Criteria]) -> list[str]:
             f"forbids nothing (§1.3, §9.6) and a PASS on it observes no work; pin a command that runs the delivery"
             for k, v in sorted(hollow_procedures(crit).items())]
     out += [f"{k}: {UNBOUNDED_CHECK} — {', '.join(v)}" for k, v in sorted(unrunnable_bounds(crit).items())]
+    out += [f"{', '.join(v)}: two checks in words state one behaviour «{b}» — a check in words is performed by the "
+            f"observation keyed by its behaviour, so two keyed alike leave no word on which was performed and neither "
+            f"can pass; give each its own behaviour" for b, v in sorted(shared_word_behaviours(crit).items())]
     return out
+
+
+def shared_word_behaviours(criteria: Iterable[Criteria]) -> dict[str, list[str]]:
+    """{behaviour: the criteria whose checks in words state it} for each behaviour two DIFFERENT checks in words of
+    the contract state (`same_probe`: a copy of one check is that check). `accounting.performed` reads a check in words
+    performed by the observation keyed by its behaviour, and two keyed alike were each left unperformed (critic over
+    B3)."""
+    by: dict[str, dict] = {}
+    for c in criteria or ():
+        for p in c.check or ():
+            if p.in_words:
+                by.setdefault(_norm(p.behaviour), {}).setdefault(same_probe(p), set()).add(c.name)
+    return {b: sorted(set().union(*g.values())) for b, g in by.items() if len(g) > 1}
 
 
 def unrunnable_bounds(criteria: Iterable[Criteria]) -> dict[str, list[str]]:
@@ -646,72 +611,6 @@ def degenerate_procedures(criteria: Iterable[Criteria]) -> dict[str, list[str]]:
     return out
 
 
-def runs_a_past_build(command: str) -> bool:
-    """Does the command use a BUILD a past validation round left in its scratch, rather than make it? Re-run on a later
-    delivery it runs that round's build of the old source: its outcome no longer depends on what was delivered, and a
-    finding kept with it fails every round whatever the executor fixes (root.parse_stmt, 7 FAILs in 33 min on
-    `printf … | …/.gfso-scratch-root.parse_stmt/root.parse_stmt_<epoch>/x/chk`, GB_sql_database_tn9kf3836).
-
-    Read off the FILE, not the shell's syntax — a wrapper (`timeout`, `env`, `valgrind`), a second line or a test hides
-    a program from any parse, and a script or Makefile there runs the delivery: a word in a round's scratch naming a
-    binary the command does not itself write. A scratch source compiled with the delivery, a script, a pinned probe's
-    inputs (laid again each round) stay findings; a file no longer there is not identified, so it stays too."""
-    return any(_binary(Path(w)) and not _writes(command or "", w) for w in round_words(command))
-
-
-def round_inputs(command: str) -> list[str]:
-    """`round_words` the command reads rather than makes — a compiler's or redirect's output is no input (`_writes`)."""
-    return [w for w in round_words(command) if not _writes(command or "", w)]
-
-
-def round_words(command: str) -> list[str]:
-    """The words of `command` naming a file in a validation round's scratch — its judge's own, not a pinned probe's
-    inputs, which are laid again each round — once each, in order."""
-    return [w for w in dict.fromkeys(_WORD.split(command or ""))
-            if _ROUND.search(w) and round_of(w) is not None and "/probe_inputs/" not in w.replace("\\", "/")]
-
-
-def _binary(path: Path) -> bool:
-    """A built program: an executable's header (ELF, PE, Mach-O). Not any file with a NUL in it — a database the delivery
-    writes, or an input of NUL bytes, is data the delivery reads, and a finding over it re-runs the delivery (critic)."""
-    try:
-        head = _read_once("head", path, lambda: files_at(path).read_bytes(str(path), 4))   # where the round stands
-    except OSError:
-        return False
-    return bool(head) and head.startswith((b"\x7fELF", b"MZ", b"\xcf\xfa\xed\xfe"))
-
-
-#: what was read of a round's files, by (what, path) — every read of the standing findings asks it again
-#: (`without_past_builds`, `finding_id`), and a round's files are its judge's, done, until the system removes the round
-_READ: dict = {}
-
-
-def _read_once(what: str, path, read):
-    """`read()` of a round's file, once per process while the round stands (`forget_round`)."""
-    if (key := (what, os.path.normcase(os.path.normpath(str(path))))) not in _READ:
-        _READ[key] = read()
-    return _READ[key]
-
-
-def forget_round(path: str) -> None:
-    """The round at `path` is gone: what was read of its files goes with it."""
-    under = os.path.normcase(os.path.normpath(str(path)))
-    for k in [k for k in _READ if k[1] == under or k[1].startswith(under + os.sep)]:
-        _READ.pop(k, None)
-
-
-def _writes(cmd: str, path: str) -> bool:
-    """Does the command make `path` itself — a compiler's or redirect's output, a copy's target, or a build run over its
-    directory?"""
-    p, end = re.escape(path), r"(?=$|[\s'\"`;&|)<>])"
-    name = re.escape(path.replace("\\", "/").rsplit("/", 1)[-1])
-    # `-o chk` after a `cd` into its directory makes it too; not the `-o` inside a word (`pytest-of-…`)
-    return bool(re.search(rf"(?:(?<![\w-])-o\s*|--output[= ]\s*|>\s*)['\"]?(?:{p}|{name}){end}", cmd)
-                or re.search(rf"\b(?:cp|mv|install|ln)\b[^;&|\n]*\s['\"]?{p}{end}", cmd)
-                or (re.search(r"\b(?:make|cmake|ninja|meson)\b", cmd)
-                    and path.replace("\\", "/").rsplit("/", 1)[0] in cmd.replace(path, "")))
-
-
 def inputs_dir_name(pid: str) -> str:
     """The directory a pinned probe's inputs are laid down in — named after the probe, one spelling."""
     return re.sub(r"[^A-Za-z0-9_.-]", "_", pid)
@@ -823,16 +722,6 @@ def _spellings(data: str) -> tuple[str, ...]:
     return tuple({_spelled(os.path.abspath(data)), _spelled(os.path.realpath(data))})
 
 
-def layable_pids(criteria: Iterable[Criteria]) -> set[str]:
-    """The pinned probes whose inputs this contract lays down — what a stored `{inputs:<id>}` can be shown over."""
-    return {probe_id(c.name, p) for c in criteria or () for p in (c.check or ()) if p.inputs}
-
-
-def layable_over(criteria: Iterable[Criteria], parts: Mapping | None) -> set[str]:
-    """`layable_pids` of a node's validation: its own criteria and its parts' (`parts`: {criterion: their criteria})."""
-    return layable_pids(tuple(criteria or ()) + tuple(c for cs in (parts or {}).values() for c in cs))
-
-
 def part_criteria(part_id, criteria: Iterable[Criteria]) -> tuple[Criteria, ...]:
     """A part's criteria as its whole's validation demands them, each named `<part>/<criterion>` — so every
     probe id, inputs directory and `{inputs:<id>}` token is the part's own and never the whole's, whose
@@ -848,7 +737,7 @@ PROBE_S = 60
 #: What an author is told a check's `bound_s` is — one text for every schema that pins a probe, the default from its owner.
 BOUND_TEXT = (f"the seconds the system's own run of this command may take, its build included; left out, {PROBE_S}. A "
               "command still running then decides nothing and leaves its criterion undecided, so state the bound a slow "
-              "check needs (a whole test suite, a large corpus), at most the validation's own bound")
+              "check needs (the whole's test suite on the node where pieces come together, a large corpus), at most the validation's own bound")
 #: …and what a refusal of one says it must be
 UNBOUNDED_CHECK = ("a check's `bound_s` is seconds above 0 and at most the validation's own bound, T_validate (§12.2): "
                    "past it the validation cuts the run every time and it decides nothing, unbounded it is no finite "

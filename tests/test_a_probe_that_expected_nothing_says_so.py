@@ -62,7 +62,7 @@ def test_the_refusal_names_the_discarded_probe_rather_than_calling_it_missing():
         e.record_exec_verdict(TaskId("leaf"), "PASS", [], "val-1", per_criterion=_SILENT_PROBE)
 
     said = str(caught.value)
-    assert "discarded for expecting no output" in said, said
+    assert "discarded for quoting nothing printed" in said, said
     assert "grep -rin configparser iniq/" in said, said
     assert "echo exit=$?" in said, "the repair has to be shown, not only the diagnosis"
     e.stop()

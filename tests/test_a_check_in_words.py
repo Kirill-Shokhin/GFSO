@@ -24,7 +24,8 @@ from tests.test_the_mode_decides_who_holds_what import _FakeLLM, _admit, _engine
 from gfso import tools as T, tools_llm as TL
 from gfso.core.protocol.procedure import admission_defects, probe_id, procedure_digest
 from gfso import issuer as I
-from gfso.core.protocol.accounting import coverage, unrun_parts, unrun_pinned, with_part_observations
+from gfso.core.protocol.accounting import coverage, unrun_parts, unrun_pinned
+from gfso.core.protocol.invariants import SYSTEM_RAN
 from gfso.core.types import Criteria, Mode, Probe, TaskId
 from tests.test_validate_result import _eng, _fenced
 import gfso.validate as VAL
@@ -53,9 +54,10 @@ class _Reader:
     def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
         self.user = user
         self.calls.append({"duration_ms": 1, "input_tokens": 1, "output_tokens": 1})
-        return _fenced({"verdict": "PASS", "failed_criteria": [], "per_criterion": [
-            {"criterion": "c", "verdict": "pass", "evidence": "read the table against the prompt",
-             "behaviours": [p["behaviour"] for p in self.probes], "divergences": [], "probe": self.probes}]})
+        return _fenced({"per_criterion": [
+            {"criterion": "c", "verdict": "pass", "evidence": "read the table against the prompt", "divergences": [],
+             "observations": [{"behaviour": p["behaviour"], "command": p["command"], "printed": p["expect"]}
+                              for p in self.probes]}]})
 
     def tag_last(self, stage):
         self.calls[-1]["stage"] = stage
@@ -85,9 +87,8 @@ def _validated(tmp_path, monkeypatch, probes) -> tuple[dict, _Reader, list]:
         e.stop()
 
 
-#: the validator's own probe of the check in words, cited under ITS id — the only observation that performs it
-OWN = [{"id": probe_id("c", READ), "behaviour": BEH, "command": "grep -c '|' table.md && cat prompt.md", "expect": "1",
-        "held": True}]
+#: the validator's own observation of the check in words, keyed by ITS behaviour — what performs it
+OWN = [{"behaviour": BEH, "command": "grep -c '|' table.md && cat prompt.md", "expect": "1"}]
 
 
 def test_the_system_never_runs_a_check_in_words_and_hands_it_as_a_procedure_to_perform(tmp_path, monkeypatch):
@@ -98,15 +99,15 @@ def test_the_system_never_runs_a_check_in_words_and_hands_it_as_a_procedure_to_p
     assert f"PINNED CHECK [{pid}]" not in llm.user and "the system RAN" not in llm.user
 
 
-def test_a_report_citing_it_on_its_own_probe_passes(tmp_path, monkeypatch):
+def test_a_report_observing_it_under_its_behaviour_passes(tmp_path, monkeypatch):
     out, _, _ = _validated(tmp_path, monkeypatch, OWN)
     assert out["verdict"] == "PASS", out
 
 
 def test_a_report_observing_nothing_of_it_leaves_it_undecided(tmp_path, monkeypatch):
-    """…its probe labelled with the behaviour and citing no id: the pinned procedure was not performed."""
-    out, _, _ = _validated(tmp_path, monkeypatch, [{"behaviour": BEH, "command": "cat table.md", "expect": "|",
-                                                    "held": True}])
+    """…its observation keyed by another behaviour: the pinned procedure was not performed."""
+    out, _, _ = _validated(tmp_path, monkeypatch, [{"behaviour": "the table is there", "command": "cat table.md",
+                                                    "expect": "|"}])
     assert out["verdict"] is None and "not performed" in str(out.get("verdict_defects")), out
 
 
@@ -161,11 +162,11 @@ def test_a_part_s_check_in_words_performed_once_serves_every_criterion_of_the_wh
     assert unrun_parts(parts, report) == {}
 
 
-def test_a_constant_citing_it_performs_nothing_and_a_label_alone_performs_nothing():
+def test_a_constant_keyed_by_it_performs_nothing_and_an_observation_keyed_by_it_does():
     c, pid = Criteria("c", "d", check=(Probe.of(READ),)), probe_id("c", READ)
-    assert unrun_pinned([c], [_entry("c", {"id": pid, "behaviour": BEH, "command": "echo ok", "expect": "ok"})]) == {
+    assert unrun_pinned([c], [_entry("c", {"behaviour": BEH, "command": "echo ok", "expect": "ok"})]) == {
         "c": [pid]}
-    assert unrun_pinned([c], [_entry("c", LABELLED)]) == {"c": [pid]}
+    assert unrun_pinned([c], [_entry("c", LABELLED)]) == {}
     assert unrun_pinned([c], [_entry("c", {**LABELLED, "id": pid})]) == {}
 
 
@@ -204,14 +205,15 @@ def test_the_plan_door_teaches_the_check_in_words_beside_the_command():
     assert "`procedure`" in from_repo and "procedure = " in TL.YOURS, "the plan door teaches commands only"
 
 
-# === the outside critic over 6ab2a458: a check in words is performed only under its own id ===
+# === the outside critic over 6ab2a458: a check in words is performed by no command pin's run ===
 
 def test_a_command_pin_s_run_sharing_the_behaviour_s_words_performs_no_check_in_words():
-    """The packet asks a validator to cite a command pin from the system's run (`{id, held}`); filled in with the pin's
-    behaviour (`with_part_observations`), that citation decided the check in words sharing the label — a false PASS."""
+    """The system's row of a command pin, laid with the pin's behaviour (`with_engine_observations`), once decided the
+    check in words sharing the label — a false PASS."""
     pin = Probe(BEH, "grep -c '|' table.md", "1")
     c = Criteria("c", "d", check=(pin, Probe.of(READ)))
-    cited = with_part_observations({}, [_entry("c", {"id": probe_id("c", pin), "held": True})], [c])
+    cited = [_entry("c", {"id": probe_id("c", pin), "behaviour": BEH, "command": pin.command, "expect": "1",
+                          "held": True, SYSTEM_RAN: True})]
     assert unrun_pinned([c], cited) == {"c": [probe_id("c", READ)]}, cited
     rerun = [_entry("c", {"id": probe_id("c", READ), "behaviour": BEH, "command": pin.command, "expect": "1"})]
     assert unrun_pinned([c], rerun) == {"c": [probe_id("c", READ)]}, "the pin's command cited under its id is the pin's run"
@@ -266,7 +268,7 @@ class _Restated:
 
 def test_the_packet_hands_a_restated_check_in_words_once_as_this_run_s_own():
     eng = _Restated()
-    text = _criteria_text(eng, SimpleNamespace(id="root", spec=FakeSpec(criteria=eng.crits)), eng.crits, None)
+    text = _criteria_text(eng, SimpleNamespace(id="root", spec=FakeSpec(criteria=eng.crits)), eng.crits)
     assert f"PINNED PROCEDURE [{probe_id('g', READ)}]" in text and "ANOTHER run" not in text, text
 
 

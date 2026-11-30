@@ -15,9 +15,8 @@ json object is upper-case — an invitation to a model to mix them. What that bo
 """
 import pytest
 
-from gfso.core.protocol.invariants import (decided_verdict, spoken_verdict, unrun_probes,
+from gfso.core.protocol.invariants import (decided_verdict, red_set, spoken_verdict, unrun_probes,
                                            verdict_report_defects)
-from gfso.core.protocol.accounting import refuting_probes
 from gfso.core.types import Verdict
 
 _RED = [{"criterion": "c1", "verdict": "fail", "evidence": "it broke"}]
@@ -59,12 +58,12 @@ def test_the_per_criterion_reader_is_one_reader():
 
 def test_failed_is_a_fail_for_the_battery_and_for_every_reader_after_it():
     """The battery records a FAIL citing a criterion spoken `failed` (non-pass is red); its readers must then read
-    the same word as the same fail, or the refuting probe is not kept for the next round (critic, 2026-10-07).
+    the same word as the same fail, or the engine's AND reads the criterion as not failed (critic, 2026-10-07).
     `passed` is not read as a pass: a word taken as a pass could close a node."""
     entry = {"criterion": "c", "verdict": "Failed", "evidence": "it broke",
              "probe": [{"command": "./check c", "expect": "ok"}]}
     assert spoken_verdict("Failed") == "fail"
-    assert list(refuting_probes([entry])) == ["c"]
+    assert red_set([entry], ["c"]) == ["c"]
     assert spoken_verdict("passed") != "pass"
 
 

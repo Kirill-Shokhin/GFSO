@@ -648,11 +648,7 @@ method + ONE registry entry → it appears on all three at once, zero per-adapte
 
 - `runtime.build_engine_from_env` = the shared CORE constructor (one Engine from `GFSO_DB_PATH`).
   Every setting it reads is owned by `gfso/config.py`, where the engine reads the environment
-  (`GFSO_L2_GATE` stays a direct read at its enforcement point, deliberately): the provider, storage and model tiers, paths, and the measured dials — `GFSO_VALIDATION_BATCH`
-  (how many probes one validator run owes at most — pinned, the parts' pinned ones each once, regression lines —
-  and so how much of a validation runs in parallel; a criterion owing more is split between runs and read as their
-  conjunction) and
-  `GFSO_VALIDATOR_RETRY_MODEL` (a tier for the retry after a ⊥ report; unset, the retry stays on the node's own tier), and
+  (`GFSO_L2_GATE` stays a direct read at its enforcement point, deliberately): the provider, storage and model tiers, paths, and the measured dials —
   `GFSO_SYSTEM_MODEL` (the model every system-side role runs on — the plan's author and reviewer, the issuer's function,
   and any executor or validator whose roster entry names none; read when the server starts). The
   declaration in `data/serve.json` is applied through `config.fill_env_gaps` wherever a server is
@@ -839,8 +835,9 @@ encoding is where they show, or are engine gaps.)*
    decomposer is the child's executor, who lifts it by his own moves — the review and the disposition of its
    findings (§12.16 (ii)); another executor's child is not refused, and the system holds its own spawn there instead
    (`Engine.execution_blocked_by`, read by the dispatcher), a person taking it exploring (§9.9). A review is current
-   for one version of the plan: an admission, a revision of the parent's or a child's contract, and a child's
-   settled cancellation each stale it
+   for one version of the plan: an admission, a revision of the parent's or a child's contract, a child's
+   settled cancellation, and the person's new goal-setting words where he sets the goal (`review.goal_words`) each
+   stale it
    (`gfso/engine/validation.py`, `tests/test_l2_gate.py`). §9.5 does not gate the Pragmatic level, and the
    gate cites no canon address for itself.
 
@@ -924,20 +921,17 @@ encoding is where they show, or are engine gaps.)*
    recorded by the one caller whose act on the store kept it, and a stop is taken off in one act (`_take_the_stop`),
    so of two engines lifting it one records. The record is no revision: a revision enters OFFERED (§12.3), so it
    would re-offer every consented node, re-present every delivery at the cost of a re-consent and a re-delivery
-   (§12.10), and make the person's issuer moves on his own nodes; the record stands beside the log, as a finding's
-   ruling does (corner 18), and the version and its consent stand.
+   (§12.10), and make the person's issuer moves on his own nodes; the record stands beside the log, an act of the
+   implementation (§11.1 names signals and protocol acts, and it is neither), and the version and its consent stand.
 17. **No re-issue out of ESCALATED is counted, the AUTO root included (CLOSED).** §12.15: "ESCALATED's re-ASSIGN
    unmakes no settlement and is not counted". The machine re-issuing the AUTO root once had a count of its own; it is
    gone. Every re-issue is a new version that ends by its deadline and the per-state bounds (Φ2), below the root inside
    the parent's deadline, and what the re-issues spend is bounded by the account's limit.
-18. **A ruling on a finding is recorded in the findings ledger, not on the log — a reading of §11.1, declared.**
-   §11.1: "every signal and every protocol act is appended to it". A ruling on a finding (`rule_unrun_finding`,
-   `return_finding`, a validator's not-reproduced mark) is neither: it is none of the twelve signals (§11.2) and
-   neither an admission nor a root creation (§11.5): it is an act of the implementation.
-   Thm 11 asks every decision a record with its author and timestamp, and the findings ledger gives it: each ruling is
-   appended to its finding's `rulings` (kind, by, why, at, the criterion's text), never rewritten, and the finding's
-   standing is read off its latest deciding ruling (`gfso/engine/findings.py`). Each ruling is also a `ruling` line of
-   the feed, so the person's page shows it (`Engine._ruled`).
+18. **A finding binds nothing past its delivery; there is no findings ledger (CLOSED).** §12.8: what a validator
+   observed is its claim on that delivery, its criterion's fail there. A FAIL's observations go to the executor with
+   the FAIL (Inv-3) and are not carried to the next delivery; what must keep holding across deliveries is a criterion,
+   which its issuer pins by a revision (§12.10). With no cross-delivery ledger there is no ruling on a finding to
+   record, on the log or beside it.
 19. **The person's name is signed from his page or a connection logged in as him — a reading of §10.1–10.2,
    declared.** §10.1: Del names the role's holder; §10.2: the signature is the issuer's. The canon says nothing of
    transports, and the local person and his user-agents share the name `user` (PERSON_NAME (M)). A door therefore
@@ -961,10 +955,9 @@ encoding is where they show, or are engine gaps.)*
    `PERSONS_NAMES` party and whose Del is not (`his_seam`), with no scope set. Every issuer move there that comes
    through a door is his: from an agent's connection with his words (`user_said`), from his page as it is
    (`Engine.guards_his_word`, read by `_the_persons_packet` and the door's `_the_persons_move`). A call that no door
-   served is the system's own and keeps the earlier rule. The criterion `answers_the_persons_words` comes with his
-   act of issuing a seam to another name, at any depth and under any mode — `persons_seam`'s own rule, his signature
-   on the version — at its first ASSIGN, a re-ASSIGN that makes it one or a revision he makes, and never with a
-   system move (`tools_llm._his_intent`). It is on by default, and `set_mode(intent_check=False)` turns it off. §10.4 makes
+   served is the system's own and keeps the earlier rule. A seam he issues carries the criteria he writes, none of
+   the system's; where he sets a goal (`validation.persons_goal`: a root, a top, a seam he issues) his recorded words
+   are what its Level-2 goal reading reads (`Engine.persons_words`, `critic.runner.goal_of`). §10.4 makes
    autonomy per task and role. The level a seam is held at is its executor's own fact: a move signed under a stream's
    name over MCP, taken by `act_as` or launched with its token, records that the name performs in a chat
    (`Engine.performs_in_chat`, the `in_chat` setting), at one carrier, the door's signing (`tools_llm._signed`). Each seam he issues to such a name is a top
@@ -980,7 +973,7 @@ encoding is where they show, or are engine gaps.)*
    by the mode set after it; a node the system's holder issues below him is the mode's) makes the project's
    validator its owed observer (`owed_observer`), so it observes every delivery by itself, `checker` reads
    `validator` whether one is staffed or not, and `set_checker` refuses `self` there (he may ask for the validator
-   again, which adds nothing). The validator reads every criterion, `answers_the_persons_words` included. Which check
+   again, which adds nothing). The validator reads every criterion and nothing else. Which check
    stands for a tree has one owner, `validation.standing_check`, read by the holder's DELIVER gate
    (`unchecked_at_his_seam`), his PASS gate (`observation_standing`, `observation_blocker`) and so the frontier. Any
    FAIL naming the tree under the current packet version decides it, whatever came after: a validator's or his hand's
@@ -995,7 +988,7 @@ encoding is where they show, or are engine gaps.)*
    against the tree it was made on (`Engine._on_this_delivery`), so a repaired tree is checkable afresh and reuses
    no entry of another's. The holder's step says the check before the DELIVER (`Frontier._checked_first`). A FAIL
    its issuer signs himself carries its why in his words alone: its criteria and words reach the holder's rework and
-   the validator's next check as findings it decides on the new tree (`Engine.issuers_fails`). This reads §12.16
+   the validator's next check, which decides each on the new tree (`Engine.issuers_fails`). This reads §12.16
    (ii): a standing verdict under the current criteria indicts that tree, and the lift is truthful work. Once
    delivered, his PASS stands on that check: while none stands his PASS is refused, a record by his own hand is no
    observation, and past a FAIL his PASS is refused too. The system makes none of his moves: his FAIL is his own

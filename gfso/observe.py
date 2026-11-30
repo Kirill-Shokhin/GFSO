@@ -92,16 +92,14 @@ def observe_place(engine, tasks, place: Optional[str], cap: Optional[int] = None
     return seen
 
 
-def run_checks(ex, probes, place: str, tree: Optional[str], budget: float, touched: Optional[set] = None,
-               models: bool = False) -> list:
+def run_checks(ex, probes, place: str, tree: Optional[str], budget: float, touched: Optional[set] = None) -> list:
     """[(key, {criterion, behaviour, command, expect, exact, bound_s, bound_supplied, rc, out, printed, matched, note})] —
     each `(key, criterion, probe)` of `probes` run in `tree`, a copy of `place`, with its inputs laid from the contract:
     each distinct command once, its own bound at most (`bound_of`; `bound_supplied` where that is the default, as a
     supplied deadline is logged, §2.5) and `budget` in all — what bounds the caller's state —, matched by `printed`. []
     where nothing can run: no copy, no shell, inputs that cannot be laid as pinned (refused at admission). The one runner of the system's own checks: before a
     session (`observe_place`) and over a fresh copy of a delivery at its validation (`validate._observe_pins`).
-    `touched`: gets the delivered files each check changed in its own copy — what a judge running it changes too.
-    `models`: the commands are a model's (a validator's probes outside the criteria), run as its own commands are."""
+    `touched`: gets the delivered files each check changed in its own copy — what a judge running it changes too."""
     if not (tree and probes and (bash := ex.shell())):
         return []
     crits = list({id(c): c for _, c, _ in probes}.values())
@@ -128,8 +126,8 @@ def run_checks(ex, probes, place: str, tree: Optional[str], budget: float, touch
             # …the copies' time not counted: a large delivered tree spent the budget copying, and its later checks —
             # the failing one among them — went unrun, the judge's word deciding (critic B8)
             left = budget - (time.monotonic() - t0 - sum(copying))
-            ran[once] = (_fresh_run(ex, bash, c, p, tree, min(bound, left), place, copying, touched,
-                                    base, models) if left >= 1
+            ran[once] = (_fresh_run(ex, bash, c, p, tree, min(bound, left), place, copying, touched, base)
+                         if left >= 1
                          else {"note": "not run: the observation's time ran out"})
             # …not finished in the time it was given — its own bound, or what the observation's budget left it, or none
             # left at all —: it decided nothing in finite time, and the delivery's own code spends that budget, so a
@@ -151,7 +149,7 @@ def run_checks(ex, probes, place: str, tree: Optional[str], budget: float, touch
 
 
 def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copying: list,
-               touched: Optional[set] = None, base: Optional[tuple] = None, models: bool = False) -> dict:
+               touched: Optional[set] = None, base: Optional[tuple] = None) -> dict:
     """One check from what the system laid: the copy's container started anew — every process and file an earlier
     check left outside the copy gone with the last one (`release`) —, the pinned inputs laid afresh, as the system's,
     in a directory no earlier check could know the name of. A check runs the delivery's code, and what it left steered
@@ -183,15 +181,16 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
                 try:
                     # …this probe's own inputs alone: every criterion's, laid for each check, cost the square of their number
                     dirs = materialize_inputs([replace(c, check=(p,))], Path(laid), ex.files)
-                except (OSError, subprocess.TimeoutExpired) as e:
+                    cmd = p.command
+                except (OSError, subprocess.TimeoutExpired, ValueError) as e:
                     return {"note": f"not run: its inputs could not be laid ({e})"}
             # …nor their time counted: the system's own write left later checks of a rich contract unrun, the judge's word
             # deciding them, as its removal below would (critic B9)
             copying.append(time.monotonic() - t0)
             try:
                 d = dirs.get(probe_id(c.name, p))
-                got = _run(ex, bash, swap(p.command.replace(INPUTS_TOKEN, d.as_posix()) if d else p.command, place, own),
-                           own, timeout, place, models)
+                got = _run(ex, bash, swap(cmd.replace(INPUTS_TOKEN, d.as_posix()) if d else cmd, place, own),
+                           own, timeout, place)
                 # …ended by the machine's memory watch: a neighbour's pressure is no observation of this delivery (critic B7)
                 if ended_by_watch(ex.session(own)):
                     return {"note": f"not run: {WATCHED}"}
@@ -374,7 +373,7 @@ def _both(got: dict) -> str:
     return f"{got['stdout']}\n{got['stderr']}"
 
 
-def _run(ex, bash: str, cmd: str, tree: str, timeout: float, place: str, models: bool = False) -> dict:
+def _run(ex, bash: str, cmd: str, tree: str, timeout: float, place: str) -> dict:
     """One check's observation: its exit code, its streams and the tail of all it printed, the copy's path named as the
     place throughout — an expect naming a path in the place reads it there — or why it gave no observation."""
     try:
@@ -385,10 +384,9 @@ def _run(ex, bash: str, cmd: str, tree: str, timeout: float, place: str, models:
         # with the server's own, a check whose commands left the copy's root imported this host's editable install of
         # the delivered package, and a test of this repository went red only in the judge's copy (2026-11-28) — a
         # verdict about another tree than the one delivered (§11.3), and the server's keys and switches handed to the
-        # delivery's code; a model's own probe holding the person's interpreter as its other commands do (`work_env`'s
-        # `host`). A container holds nothing of this host: its own environment stands
+        # delivery's code. A container holds nothing of this host: its own environment stands
         r = ex.session(tree).run([bash, "-c", IN_THE_WORKS_PATH + cmd], cwd=tree, timeout=timeout,
-                                 **({"env": work_env(tree, host=models)} if ex.files is HOST else {}))
+                                 **({"env": work_env(tree)} if ex.files is HOST else {}))
     except subprocess.TimeoutExpired:
         return {"note": f"did not finish in {int(timeout)} s"}
     except OSError as e:

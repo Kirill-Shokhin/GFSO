@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from typing import Iterable, Mapping, Optional, Sequence
+from typing import Iterable, Mapping, Sequence
 
 from gfso.core.types import SignalData, Signal, Verdict
 
@@ -28,18 +28,13 @@ UNDER_THE_DEFAULT = "under_the_default"
 #: its criterion, its reasons read as `PAST_BOUND` is (`accounting.with_engine_observations`)
 ON_NO_DELIVERY = "on_no_delivery"
 #: …the pins of such an entry the system's run did not decide short of their bound (N7): the system's own fault, which
-#: a second run on the same delivery meeting again hands to its issuer (`accounting.not_asked_again`)
+#: the one re-ask on the same delivery meeting again leaves recorded as ⊥ for its issuer (`validate.after_no_verdict`)
 SYSTEM_UNDECIDED = "system_undecided"
 #: the marks of an entry whose non-pass word is the system's own, from its run of the pins — not the report's
 SYSTEMS_WORD = (OVER_A_PASS, PAST_BOUND, ON_NO_DELIVERY, SYSTEM_UNDECIDED)
 #: on a probe citing a pinned check the system's own run on the delivery matched: the system's observation, no command
 #: the role had to run (`unrun_probes`); written only by `accounting.with_engine_observations`
 SYSTEM_RAN = "system_ran"
-
-#: The root criterion the system adds where the person holds the root's work (`tools_llm.with_the_intent`): the result
-#: answers the person's recorded words. A FAIL on it stands on a span of those words (`verdict_report_defects`).
-INTENT = "answers_the_persons_words"
-
 
 def word_normal(text: str) -> str:
     """`text` as words alone — case, ё/е, punctuation, quote and dash forms and spacing dropped — framed by spaces."""
@@ -56,22 +51,6 @@ def quoted_in(quote, text: str) -> bool:
     said = word_normal(text)
     parts = [w for x in re.split(r"…|\.\.\.", str(quote or "")) if (w := word_normal(x)).strip()]
     return bool(parts) and all(w in said for w in parts)
-
-
-#: the fewest words a quote of the person spans — one word ("да", "the") is found in any record and cites nothing
-QUOTE_WORDS = 3
-
-
-def quotes_the_person(quote, said: Sequence[str]) -> bool:
-    """Is `quote` ONE contiguous span of one of the person's utterances `said`, found as written by `word_normal`, of
-    QUOTE_WORDS words or more — or the whole of an utterance shorter than that ("да, делай")? No `…` parts: scattered
-    words ("the … the … the") are found in any record and cite nobody (critic over 89454da)."""
-    text = str(quote or "")
-    if "…" in text or "..." in text:
-        return False
-    w = word_normal(text)
-    return bool(w.strip()) and any(
-        w in (u := word_normal(x)) and (len(w.split()) >= QUOTE_WORDS or w == u) for x in said)
 
 
 _DEGENERATE = re.compile(r"^\s*(echo|printf|true|/bin/true)\b[^|;&$`\n\r]*$", re.I)   # one line: a second runs work
@@ -237,8 +216,7 @@ def _says_something(entry: Mapping) -> bool:
 def verdict_report_defects(criteria: Sequence[str], verdict: str,
                            per_criterion: Sequence[Mapping],
                            failed_criteria: Sequence[str],
-                           require_probe: bool = False,
-                           persons_words: Optional[Sequence[str]] = None) -> list[str]:
+                           require_probe: bool = False) -> list[str]:
     """Is this validation report a VERDICT at all? (§2 V(t) = ⋀ᵢ cᵢ over the node's criteria.)
 
     A verdict is the conjunction over the WHOLE contract. So a report is not a verdict — it is ⊥,
@@ -278,13 +256,12 @@ def verdict_report_defects(criteria: Sequence[str], verdict: str,
     defects = []
 
     for missing in [n for n in names if n not in spoken]:
-        # …SAYING WHAT TO ADD: a seam criterion covered only in the free-text `seams` note was refused here as
-        # "no verdict" (AUTO coreutils, 2026-10-10) — that note carries no verdict word and no probe, so it is read as none
+        # …SAYING WHAT TO ADD: a criterion spoken to only outside its own entry was refused here as a bare "no verdict"
+        # (AUTO coreutils, 2026-10-10) — free text carries no verdict word and no probe, so the refusal names the entry
         defects.append(f"criterion '{missing}' has no verdict — V = AND over ALL criteria (§2); "
                        f"an unevaluated criterion is ⊥, not pass. Speak to it under its exact name — in a "
                        f"validator's report, its own `per_criterion` entry {{criterion: '{missing}', verdict, "
-                       f"evidence, behaviours, probe, divergences}} — the "
-                       f"`seams` note is free text and decides no criterion")
+                       f"evidence, observations, divergences}}")
     # …SAVE AN EMPTY PASS: about a non-criterion it observes nothing, no conjunct of V; "every criterion spoken" guards.
     # Refused, one `placeholder` entry voided a root's validation of seven criteria (GB_coreutils_tmsq57348).
     for foreign in [n for n in spoken if n not in known
@@ -312,28 +289,6 @@ def verdict_report_defects(criteria: Sequence[str], verdict: str,
                 f"ACCEPTED_RISKS (§9.2) holds risk factors of the decomposition and retires no "
                 f"criterion. If the criterion itself is wrong, the issuer changes it "
                 f"(`edit_criteria`) or accepts the gap by his own act — a verdict cannot")
-        # …AND A PROBE THE REPORT ITSELF SAYS DID NOT HOLD: a part's pinned check reported `held: false` is an
-        # observation that the criterion resting on it fails on this delivery (Inv-2) — the same shape, one field over
-        # (critic r2, 2026-10-04: a PASS over it was recorded and the node closed DONE).
-        unheld = [str(p.get("id") or p.get("command") or "").strip()
-                  for p in probes_of(e) if probe_held(p.get("held")) is False]
-        if name in known and unheld and spoken_verdict(e.get("verdict")) == "pass":
-            defects.append(f"criterion '{name}' is marked pass while the report says its probe did not hold "
-                           f"({'; '.join(unheld)}) — what the probe showed is the criterion's value, and it is "
-                           f"fail (Inv-2, §12.8)")
-        # …AND A FAIL ON THE PERSON'S WORDS STANDS ON THEM: its `quote` is a span of what they said (`persons_words`),
-        # or it is "they would also want X" with nothing to quote — the validator's requirement, not theirs (§8.3, §2.2).
-        # ANY non-pass word the report gives it: red_set counts each red ("undecidable", "not met"); only the system's
-        # own word from its run of the pins (SYSTEMS_WORD) is no report's to quote for
-        if (name == INTENT and name in known and persons_words is not None
-                and spoken_verdict(e.get("verdict")) != "pass" and not any(e.get(k) for k in SYSTEMS_WORD)
-                and not quotes_the_person(e.get("quote"), persons_words)):
-            defects.append(f"criterion '{INTENT}' is not passed with no `quote` of the person's own words "
-                           f"({str(e.get('quote') or '')[:200]!r}) — its fail stands on what they said: quote one "
-                           f"unbroken span (no `…`) of {QUOTE_WORDS} words or more of one thing they said (the goal, their words at the go "
-                           f"or on a later act — the plan is not theirs to quote), or the whole of a shorter one, as "
-                           f"written, then the evidence; with nothing of theirs to quote it does not fail")
-
     red = set(red_set(per_criterion, known))
     if verdict == Verdict.PASS and red:
         defects.append(f"verdict PASS contradicts the report's own evidence: {', '.join(sorted(red))} "
@@ -357,7 +312,6 @@ def verdict_report_defects(criteria: Sequence[str], verdict: str,
             # ranges) and one honest, reproducing probe over the first — the second failed against
             # the reference implementation. Reproducibility is not coverage, so the report must
             # enumerate what the criterion demands and carry a probe for each.
-            probes = probes_of(e)
             # A REFUTATION'S EXPECTED OUTPUT CAN BE NOTHING. `expect` is what makes a probe
             # re-runnable, and for a criterion the report FAILED the observation is often an
             # absence — "`grep -r flush tests/` prints nothing" — which has no expected line to
@@ -369,20 +323,17 @@ def verdict_report_defects(criteria: Sequence[str], verdict: str,
             behaviours = [b for b in (e.get("behaviours") or []) if str(b).strip()]
             if not good:
                 defects.append(
-                    f"criterion '{name}' carries no reproducible probe — a verdict states what it "
-                    f"OBSERVED, so every criterion needs `probe: [{{command, expect}}]`: the command "
-                    f"to re-run against the delivered artifact, and what its output must show. "
-                    f"An assessment with no re-runnable observation is not evidence. When the behaviour "
-                    f"IS an absence — nothing printed, no file written, no second line — make the "
-                    f"absence PRINT: pipe through `wc -l` and expect `0`, `echo \"EXIT=$?\"`, or "
-                    f"`test ! -e x && echo ABSENT`. An empty `expect` is not an observation of "
-                    f"silence, it is the absence of an observation, and nothing can tell the two "
-                    f"apart afterwards")
+                    f"criterion '{name}' carries no reproducible observation — a verdict states what it "
+                    f"OBSERVED, so every criterion needs `observations: [{{behaviour, command, printed}}]`: the "
+                    f"command to re-run against the delivered artifact, and what it printed. An assessment with no "
+                    f"re-runnable observation is not evidence. When the behaviour IS an absence — nothing printed, no "
+                    f"file written, no second line — make the absence PRINT: pipe through `wc -l` and quote `0`, "
+                    f"`echo \"EXIT=$?\"`, or `test ! -e x && echo ABSENT`. Nothing printed is not an observation of "
+                    f"silence, it is the absence of an observation")
             elif not behaviours:
                 defects.append(
-                    f"criterion '{name}' names no behaviours — list what it DEMANDS, one entry per "
-                    f"conjunct, so a probe can be shown for each. A criterion asserted whole and "
-                    f"tested in part is the false-PASS this field exists to close")
+                    f"criterion '{name}' names no behaviours — one observation per behaviour its words state, "
+                    f"keyed by it. A criterion asserted whole and tested in part is the false-PASS this closes")
     return defects
 
 
@@ -443,130 +394,28 @@ def unrun_probes(per_criterion: Sequence[Mapping], tools_used: Mapping | None) -
 
 
 def underprobed(per_criterion: Sequence[Mapping]) -> dict[str, list[str]]:
-    """Criteria whose named behaviours outnumber their probes → {criterion: untested behaviours}.
+    """Criteria whose named behaviours were not all observed → {criterion: unobserved behaviours}: a behaviour is
+    observed by a probe labelled with it, exactly — a validator keys each observation by its behaviour
+    (`accounting.as_recorded`) — that names a command and what it printed (`good_probes`).
 
-    NOT a malformed report: the verdict is well-formed, its EVIDENCE is short of what the criterion
-    demands. So this is not ⊥ at the report level (that would stall the node and end the run over an
-    incomplete proof), it is ⊥ at the CRITERION level — an unobserved conjunct is not decided, so it
-    cannot be `pass` (§2.3: ⊥ is not pass), and the node goes back for rework naming exactly what
-    was never observed. Measured: a criterion naming three behaviours passed on one honest probe of
-    the first, and the delivery closed as done with the second broken.
-    """
+    NOT a malformed report: the verdict is well-formed, its EVIDENCE is short of what the criterion demands. So this is
+    not ⊥ at the report level, it is ⊥ at the CRITERION level — an unobserved conjunct is not decided, so it cannot be
+    `pass` (§2.3), and the node goes back naming exactly what was never observed. Measured: a criterion naming three
+    behaviours passed on one honest probe of the first, and the delivery closed as done with the second broken. Keyed
+    by the behaviour itself, no label is matched to another's paraphrase: the fuzzy matcher that stood here was bought
+    by validators listing behaviours in one wording and labelling probes in another. An entry whose probes carry no
+    label at all — a record written by a door of the engine's own, not a validator's report — is held to their number,
+    the system's rows of its pins not among them: the strict reading of three behaviours probed once."""
     out: dict[str, list[str]] = {}
     for e in per_criterion or ():
-        probes = probes_of(e)
-        good = good_probes(e)   # an absence has no `expect`
-        behaviours = [str(b).strip() for b in (e.get("behaviours") or []) if str(b).strip()]
-        if not behaviours:
-            continue
-        # WHICH behaviours a probe observes, when the report says so. Counting was a proxy for
-        # coverage and it is wrong in both directions: one command can honestly observe two
-        # behaviours (a single test asserting both), and two commands can observe the same one
-        # twice. Measured live on this repository's own graph: five criteria whose evidence was
-        # complete — a named test per behaviour, run and passing — were demoted because the
-        # validator had enumerated more behaviours than commands. A demotion that fires on complete
-        # evidence teaches its reader to route around it, which is how a guard becomes decoration.
-        claimed = {str(p.get("behaviour", "")).strip().lower()
-                   for p in good if str(p.get("behaviour", "")).strip()}
-        if claimed:
-            # …AND THE UNLABELLED PROBES STILL COUNT FOR WHAT IS LEFT. The two arms used to be
-            # exclusive: one label anywhere in the report switched the whole criterion from
-            # counting to matching, so a MIXED report — some probes labelled, some not — had its
-            # unlabelled probes drop out of the reckoning entirely and was demoted for behaviours
-            # it had in fact observed. That mixture is now the NORMAL shape: a contract pins its
-            # probes in the CONTRACT's wording while the validator enumerates behaviours in its own,
-            # so the pinned probe arrives labelled beside the validator's unlabelled ones and the mode
-            # flipped on its presence. A rule that fires because evidence was ADDED teaches its
-            # reader to send less of it. (Found twice, independently, while the suite was brought
-            # onto the pinned-procedure contract — before a paid run could pay for it.)
-            # …AND THE FORGIVENESS IS BOUNDED BY THE OLD BAR, not by the count of spare probes
-            # alone. Truncating the missing list by that count forgives behaviours chosen by list
-            # order, so three junk probes bought a clean report on a criterion naming three
-            # behaviours and probing one — the very defect the label arm exists to catch, made
-            # reachable on purpose (measured by an outside reviewer the day this landed). The
-            # unlabelled probes may only cover the remainder where they would have covered it
-            # BEFORE any labels existed: the cardinality bar of the unlabelled arm below.
-            # …AND A PROBE THAT CANNOT COME OUT FALSE COVERS NOTHING. Cardinality alone could not
-            # tell the honest mixed report from the attack on it: three `echo ok` probes bought a
-            # clean report on a criterion naming three behaviours and probing one (reproduced by a
-            # reviewer through the real door, after the first bound was added). What separates
-            # them is not how many probes there are but whether a probe could observe anything at
-            # all — a constant emitter forbids nothing (§1.3), so it is not spare capacity.
-            _spare = (len([p for p in good
-                           if not str(p.get("behaviour", "")).strip()
-                           and not emits_a_constant(p.get("command", ""))])
-                      if len(good) >= len(behaviours) else 0)
-            if missing := _unobserved_by_label(behaviours, claimed)[_spare:]:
-                out[str(e.get("criterion"))] = missing
-            continue
-        # No labels: cardinality stays the only mechanical proxy available, and the strict reading
-        # is the safe one — the case it was built for is a criterion of three behaviours probed once.
-        if len(good) < len(behaviours):
-            out[str(e.get("criterion"))] = behaviours[len(good):]
+        good = good_probes(e)
+        behaviours = list(dict.fromkeys(b for b in (str(x).strip() for x in e.get("behaviours") or ()) if b))
+        seen = {b for p in good if (b := str(p.get("behaviour", "")).strip())}
+        if missing := ([b for b in behaviours if b not in seen] if seen else
+                       behaviours[len([p for p in good if not p.get(SYSTEM_RAN)]):]):
+            out[str(e.get("criterion"))] = missing
     return out
 
-
-def _unobserved_by_label(behaviours: list, claimed: set) -> list:
-    """The behaviours no probe LABEL accounts for.
-
-    Its own function, not a closure inside `underprobed`: the FORM ratchet holds
-    `F_function_over_size_limit` at zero, and this matching — three ways of linking a behaviour to
-    a label, each one bought by a measured false demotion — is a question of its own.
-    """
-    # Matched by containment either way, because both strings are the validator's own prose
-    # and it paraphrases its own list — "it changes no state" against "lapse handling mutates
-    # no node state". Requiring them identical made the LINK depend on wording, so complete
-    # evidence was demoted over a rewritten label. What must exist is the link; recognising
-    # it is the engine's business, not the writer's.
-    # …and containment ALONE is still too literal, because one command legitimately observes
-    # several behaviours and gets ONE fused label for all of them. Measured 2026-08-20 on a
-    # live run: behaviours ["pytest exits 0", "at least 1 test collected and run"] against
-    # the label "pytest exits 0 with >=1 test collected and run" — the same command, really
-    # observing both. Containment caught the first and missed the second ("at least 1" vs
-    # ">=1"), so a complete report was refused, the validation was re-run, and a second
-    # refusal parked the node. Four of ten validator runs in that hour were spent on this,
-    # and the barrier was the writer's phrasing, never the coverage.
-    # So the fallback is overlap of CONTENT words: a behaviour counts as observed when most
-    # of what it says appears in a label. This must not become "no matching at all" — an
-    # unrelated label still leaves the behaviour unobserved, which is the case the rule
-    # exists for — hence a high bar and a floor under how much must overlap.
-    _NOISE = {"the", "a", "an", "is", "are", "it", "its", "and", "or", "of", "to", "in",
-              "on", "with", "that", "this", "no", "not", "at", "least", "than", "be"}
-
-    def _words(s: str) -> set:
-        return {w for w in re.findall(r"[a-z0-9_]+", s.lower()) if w not in _NOISE}
-
-    # …AND THE OVERLAP IS MEASURED AGAINST THE SHORTER SIDE, not always against the
-    # behaviour. A behaviour that carries a literal — an absolute path, a command, a number
-    # — has a long word set, so a label that names the same fact in ordinary words scores
-    # against a denominator inflated by the literal and is refused. Measured on the HTTP
-    # door (wave 27, 2026-09-06): behaviour "ratelimit.py exists at exactly
-    # C:/…/gfso-wave27/http/ratelimit.py" against the probe label "ratelimit.py exists at
-    # exactly the target path" — the SAME fact, the probe present and run, four words shared
-    # out of six on the label and thirteen on the behaviour. The report was refused as
-    # "names behaviours it never observed", which was false about it, and the caller paid a
-    # wasted run plus a three-times-costlier retry.
-    # The floor keeps the loosened arm honest: a label of one or two words would otherwise
-    # match anything, so it must carry at least three content words to be validated this way.
-    def _covered(b: str) -> bool:
-        bl = b.strip().lower()
-        if any(bl in c or c in bl for c in claimed):
-            return True
-        bw = _words(bl)
-        if len(bw) < 2:              # too little content to validate overlap on
-            return False
-        for c in claimed:
-            cw = _words(c)
-            if not cw:
-                continue
-            shared = len(bw & cw)
-            if shared / len(bw) >= 0.6:
-                return True
-            if len(cw) >= 3 and shared / len(cw) >= 0.6:
-                return True
-        return False
-
-    return [b for b in behaviours if not _covered(b)]
 
 
 PURE_ASSENT = frozenset("""
@@ -637,20 +486,3 @@ def content_words(text: str) -> set:
             if w.strip("._-/") and w.strip("._-/") not in PURE_ASSENT}
 
 
-def probe_labels(per_criterion: Sequence[Mapping]) -> dict[str, list[str]]:
-    """Per criterion, the behaviour LABELS its probes carried — what a coverage miss was sought in.
-
-    "It names behaviours it never observed" is the right sentence when a probe is absent and the
-    wrong one when a probe is present under another wording, and the reader could not tell which
-    they had: an integrator lost a run and paid for a three-times-costlier retry over a paraphrase
-    (HTTP door, wave 27, 2026-09-06 — "the refusal text is factually wrong about this report").
-    So the demotion says what it compared against, and a wording gap is visible as one.
-    """
-    out: dict[str, list[str]] = {}
-    for e in per_criterion or ():
-        probes = probes_of(e)
-        labels = sorted({str(p.get("behaviour", "")).strip() for p in probes
-                         if str(p.get("behaviour", "")).strip()})
-        if labels:
-            out[str(e.get("criterion"))] = labels
-    return out

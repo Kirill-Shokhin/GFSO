@@ -50,7 +50,7 @@ def test_each_check_is_seen_as_it_prints_on_the_place(tmp_path):
     text = executor_packet(e, t, str(place), seen={"root": seen})
     assert "Your place as the system found it" in text and "not a verdict" in text and "no build step" in text
     assert "`cat done.txt` → printed what it must show" in text
-    assert "`./tool` → exit" in text and "standing findings" in text, "the text says what it does not cover"
+    assert "`./tool` → exit" in text and "the parts' own pinned checks" in text, "the text says what it does not cover"
 
 
 def test_one_command_pinned_twice_is_matched_against_each_expectation(tmp_path):

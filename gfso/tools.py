@@ -34,13 +34,12 @@ from gfso.config import (DEFAULT_PROJECT, data_dir as _data_dir, for_the_hands, 
 from gfso.engine import Engine, second_root_refusal
 from gfso.engine.frontier import OBSERVE, WITHHOLDS, recovery_said, refuted_reading, step_role
 from gfso.engine.moves import CHECKS, DOOR_KEYS, READS, Move, door_holder, role_holder, signal_role, signer_due
-from gfso.engine.verdicts import OUTSIDE_NOTE
 from gfso.engine.validation import hands_of, holder_boundary, mode_kind, mode_scopes, party_kind as _party_kind
 from gfso.engine.closures import closure_of, verdict_provenance
 import functools
 import inspect
 import logging
-from gfso.core.types import PlaceUnavailable
+from gfso.core.types import AgentsRefused, PlaceUnavailable, STRUCTURAL
 
 
 # The verbs that may bring a PROJECT into existence — everything else answers "no such project"
@@ -153,7 +152,8 @@ def _spec_from(d: dict) -> Spec:
             + ". Nothing was applied: the rest of this call would have gone through and that field "
               "would have been dropped in silence.")
     crits = tuple(Criteria(c["name"], c.get("description", ""), depends_on=_dep_of(c),
-                           check=_checks_of(c), composition=str(c.get("composition", "") or ""))
+                           check=_checks_of(c), composition=str(c.get("composition", "") or ""),
+                           asked=c.get("asked") or None)
                   for c in d.get("criteria", []))
     # `scope` is read here, not only written back in `task_out`: without it the agent's door could
     # not express a scope BOUNDARY at all, and the only place left to put one was the risk register —
@@ -190,6 +190,8 @@ def task_out(t, engine: Engine, plan: bool = True) -> Optional[dict]:
                       # pre-registration defeat this all exists to prevent. The same class the
                       # repo already paid for with `depends_on`.
                       "check": [p.to_dict() for p in (c.check or ())],
+                      # …and the person's words it states (`asked`), which a revision carries unless it says others
+                      **({"asked": c.asked} if c.asked else {}),
                       # …and each pinned probe's id, in the check's order: a verdict by hand names the probes it ran by
                       # them (`record_verdict` observed {note, ran}), and the page had no way to — a person's PASS on a
                       # seam was refused as "the procedure this criterion PINS was not run" (ui probe, 2026-11-14)
@@ -298,15 +300,9 @@ def get_task(engine: Engine, task_id: str) -> Optional[dict]:
         out["checker_choices"] = engine.checker_choices_now(t.id)    # …and whom the caller may appoint now
     if (blocked := _blocked_by(engine, t)):
         out["blocked_by"] = blocked
-    # …the validator's findings standing on it — what a ruling (ACCEPT_CHALLENGE `retire_findings`) names by id
-    if (found := engine.regression_probes(TaskId(task_id))):
-        out["regression_probes"] = found
     # …and the provenance of a move (§11.5: a live child moves by a drop and a copy): what it stands in for, what stands in
     # for it
     out.update({k: v for k, v in (("replaces", engine.replaces(t.id)), ("replaced_by", engine.replaced_by(t.id))) if v})
-    # …and what its validators, and its children's, observed outside the written criteria — the holder is its issuer
-    if (seen := engine.outside_the_criteria(t.id)):
-        out["outside_the_criteria"] = {"observations": seen, "judge": OUTSIDE_NOTE}
     return out
 
 
@@ -499,8 +495,6 @@ def _what_there_is_to_decide_with(engine: Engine, task_id: str, out: dict,
                                                     "why_it_is_not_a_verdict"),
             "refusals_on_this_node": engine.refusals_on_this_delivery(TaskId(task_id)),   # two = the contract, not the run
             "observed_anyway": obs,
-            # …and what it saw outside the criteria: the issuer's, refused verdict or not (§8.3)
-            **({"outside": rej["outside"]} if rej.get("outside") else {}),
             "ts": rej.get("ts"),
             "note": "this is EVIDENCE, not a verdict: the validator could not decide every criterion, "
                     "and ⊥ is not a pass. Read it, then either run the validation again or record "
@@ -727,12 +721,6 @@ def _bound_the_read(out: dict, task_id: str, trimmed: list, keep: int) -> None:
             f"(`get_verdict {task_id} criterion=<name>`).")
 
 
-def _outside_seen(engine: Engine, task_id: str) -> list:
-    """[{what, evidence, observed}] the verdict on the current delivery saw outside the criteria, unanswered — what the sign-off step
-    tells the person (`Engine.persons_verdict`); the page had no other read of it."""
-    return engine.outside_of_this_delivery(TaskId(task_id))
-
-
 def _beside_the_record(engine: Engine, task_id: str) -> dict:
     """At a node whose issuer appointed its checker: who it is, and the records standing beside its verdict of record —
     others', never read as the verdict (`validation.of_record`). {} elsewhere."""
@@ -815,15 +803,10 @@ def get_verdict(engine: Engine, task_id: str, criterion: str = "", _trim: bool =
            # …and WHERE it was validated, so a probe that no longer reproduces is diagnosable rather
            # than mysterious (a rename after the verdict made every stored command unreplayable).
            "workdir": (rec or {}).get("workdir") or "",
-           "outside": _outside_seen(engine, task_id),
            "ts": (rec or {}).get("ts"), **_beside_the_record(engine, task_id)}
-    # …AND WHAT IT NO LONGER RE-RAN BY ITS ISSUER'S RULING: a PASS read without it reads as wide as one that re-ran all
-    # …AND WHAT A VALIDATOR RE-RAN AND DID NOT REPRODUCE, AND WHICH PARTS' CHECKS NO LONGER RUN (`Engine.lifted`)
-    _lift = engine.lifted(TaskId(task_id))
-    _lift["retired_after_refutation"] = [{**{k: r.get(k) for k in ("criterion", "id", "by", "why", "command", "expect", "at")},
-                                          "decided_by": "system" if r.get("by_system") else "person"}
-                                         for r in _lift["retired_after_refutation"]]
-    out.update({k: v for k, v in _lift.items() if v})
+    # …AND WHICH PARTS' CHECKS IT NO LONGER RUNS: a PASS read without them reads as wide as one that re-ran all
+    if lifted := engine.checks_no_longer_run(TaskId(task_id)):
+        out["checks_no_longer_run"] = lifted
     if criterion:
         out.update(_criterion_in_full(engine, task_id, rec, criterion))
     # …AND SAY IT WHEN THE STATE AND THE RECORD DISAGREE. A node can stand at PASS while this very
@@ -931,30 +914,6 @@ def get_verdict(engine: Engine, task_id: str, criterion: str = "", _trim: bool =
     _bound_the_read(out, task_id, _trimmed, _keep)
     return {**out, **({"say": theirs} if out.get("verdict") and out["state"] == "VALIDATING"
                       and (theirs := engine.persons_verdict(TaskId(task_id), lines=False)) else {})}
-
-
-def return_finding(engine: Engine, task_id: str, finding: str, why: str, agent: str = "") -> dict:
-    """Give back a validator's finding a later validator did not reproduce (`get_verdict`'s `findings_not_reproduced`):
-    it is demanded of every later PASS again, and no validator's run takes it off. `why` is recorded."""
-    if not why.strip():
-        return {"error": "a returned finding says why"}
-    if not engine.return_finding(TaskId(task_id), finding, agent or caller_id(), why):
-        return {"error": f"no finding {finding} on {task_id} stands as not reproduced"}
-    t = engine.graph.get_task(TaskId(task_id))
-    return {"returned": finding, **({"note": "demanded of the next PASS: this node has none coming until it is reopened"}
-                                    if t is not None and t.state in (State.DONE, State.ABANDONED) else {})}
-
-
-def rule_unrun_finding(engine: Engine, task_id: str, findings: list, ruling: str, why: str, agent: str = "") -> dict:
-    """Rule on standing findings the node's validator reported it could not run (`ran: false`) — at an AUTO root or in a
-    plan the user handed in, the user's move, and the run stopped for it. `ruling="retire"`: each is demanded no more,
-    recorded as not reproduced with your reason (`return_finding` gives it back); `"keep"`: it stays demanded and is not
-    asked again while its criterion reads as now. `findings`: the ids the stop names. Then `start_project`."""
-    if ruling not in ("retire", "keep"):
-        return {"error": "ruling is `retire` or `keep`"}
-    refused = engine.rule_unrun(TaskId(task_id), findings, agent or caller_id(), (why or "").strip(), ruling == "retire")
-    return {"error": refused} if refused else {"ruled": ruling, "findings": list(findings),
-                                               "next": "start_project, if the run is stopped"}
 
 
 def dispute_finding(engine: Engine, task_id: str, criterion: Union[str, list], why: str, agent: str = "") -> dict:
@@ -1165,6 +1124,8 @@ def answering(fn):
                 msg = (f"the payload is missing a required key: {msg}. `gfso run {fn.__name__} "
                        f"--help` (or the tool's description) gives the shape it expects.")
             return {"error": msg, "refused": True}
+        except AgentsRefused as ex:          # …no wait lifts it: no stop, its cause said (`STRUCTURAL`)
+            return {"error": str(ex), STRUCTURAL: True}
         except PlaceUnavailable as ex:
             # …met outside a model call — a place's file read or written through its execution: the stop a booked call
             # makes (`Stops.stop_for_the_place`)
@@ -1401,8 +1362,7 @@ def _mode_read(engine: Engine) -> Optional[dict]:
 def heard(engine: Engine) -> dict:
     """What the person must hear of this project whatever its mode: where its work runs (live, from the roster) and what
     the go recorded — a project with work and no mode, run on this machine, said nothing of it (ui critic, 2026-11-17)."""
-    # …and whether a go adds the criterion read against their words: a project setting, in force with no mode too
-    return {"runs_on_host": engine.workforce.runs_on_host(), "intent_check": engine.intent_check(), **at_the_go(engine)}
+    return {"runs_on_host": engine.workforce.runs_on_host(), **at_the_go(engine)}
 
 
 #: the setting the go records what the person must hear at it under (`tools_llm.recorded_at_the_go`); where the work
@@ -1884,9 +1844,9 @@ def _readers(engine: Engine, d: str) -> list[tuple]:
     return [(t, str(x.id)) for x in engine.graph.provenance_subtree(TaskId(d)) for t in index.get(str(x.id), ())]
 
 
-def _hand_over(engine: Engine, parent, replaced: dict, onto: dict) -> dict:
+def _hand_over(engine: Engine, parent, replaced: dict) -> dict:
     """The admitted replacements carry on what they replace: the provenance (`record_replacement`, whence
-    `carried_work`, §12.16 (ii)), the standing findings under the names each criterion has in the copy (`onto`), and —
+    `carried_work`, §12.16 (ii)), and —
     a node dropped from the split above — its consumers standing there, re-admitted onto the copy by that split's holder,
     who issued it. A consumer in another branch is its own issuer's revision (§2.7, §12.10): named, never rewritten.
     {copy id: what its reply adds}."""
@@ -1894,8 +1854,6 @@ def _hand_over(engine: Engine, parent, replaced: dict, onto: dict) -> dict:
     for d, cid in replaced.items():
         engine.record_replacement(TaskId(cid), [d])
         out.setdefault(cid, {"replaces": engine.replaces(TaskId(cid))})
-        if n := engine.carry_findings(TaskId(cid), TaskId(d), onto.get(cid, {}).get(d, {})):
-            engine.emit_info("issuer", f"{cid}: carries {n} finding(s) standing on {d}, which it replaces")
     # …each split a replaced node left, re-admitted by its holder — the replaced node's issuer, who admits the copy
     # (`_replaced`); a split closing with it re-admits nothing, its consumers closing too (§12.6)
     homes: dict = {}
@@ -1953,13 +1911,12 @@ def decompose(engine: Engine, parent_id: str, children: list[dict],
     its `spec.accepted_risks` is its packet's pre-fill — `prefilled_accepted_risks` on `get_task`, whose
     `accepted_risks` is the register of the child's own split.
     Desugars to one ASSIGN per child. children: [{task_id, spec, assignee, covers, deadline?, max_iterations?,
-    deps?, replaces?, onto?}]; an omitted assignee = `user` (you execute it yourself; name someone only to really delegate).
+    deps?, replaces?}]; an omitted assignee = `user` (you execute it yourself; name someone only to really delegate).
     `deps: [{from, glue}]` — the split's declared Dep edges into that child, whole (§15.1): the producers it waits
     for and what of their result it reads; left out, a standing child keeps the edges it has.
     `replaces: [<id>, …]` — a new child stands in for nodes dropped: by this act's `drops`, or dropped or cancelled
     already anywhere in the graph — another branch's, or beneath a node dropped with its subtree, rebuilt level by level
-    (a live node moves only so, §11.5; it never changes parent). The copy carries on their committed work and standing
-    findings (under the names `onto: {<replaced id>: {<its criterion>: [<names here>]}}` gives, else their own); the
+    (a live node moves only so, §11.5; it never changes parent). The copy carries on their committed work; the
     consumers in the replaced one's split are re-admitted onto the copy in the same act, and re-offered; one in another branch is named in the
     reply (`readers_elsewhere`, with its issuer, whose revision it is); a child of the act reading a node another
     child replaces reads the copy. Refused for a settled child (it stays where it closed; REOPEN is no way to move it),
@@ -2080,7 +2037,7 @@ def decompose(engine: Engine, parent_id: str, children: list[dict],
                                                        register=register,
                                                        drops=tuple(TaskId(str(d)) for d in (drops or ())),
                                                        deps=deps or None, covers_risks=risks)]
-    more = _hand_over(engine, _parent, replaced, {str(c["task_id"]): c.get("onto") or {} for c in children})
+    more = _hand_over(engine, _parent, replaced)
     out = [{**o, **more.get(str(o["id"]), {})} for o in out]
     # …and a drop no copy replaces yet names who still reads it: the copy that takes them over is the next act's
     # …or a child of this act still names, its chain ending on a node dropped and replaced by none
@@ -2333,7 +2290,7 @@ def edit_criteria(engine: Engine, task_id: str, criteria: list[dict], agent: str
     try:
         crits = tuple(Criteria(c["name"], c.get("description", ""), depends_on=_dep_of(c),
                                check=_checks_of(c),
-                               composition=str(c.get("composition", "") or ""))
+                               composition=str(c.get("composition", "") or ""), asked=c.get("asked") or None)
                       for c in criteria)
     except (ValueError, KeyError, TypeError) as ex:
         return {"refused": True, "error": str(ex)}
@@ -2682,7 +2639,7 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
            in_flight: Optional[str] = None, blocker_task_id: Optional[str] = None,
            blocker_task_ids: Optional[list] = None,
            external: bool = False, failed_criteria: Optional[list] = None,
-           retire_findings: Optional[list] = None, build: Optional[str] = None,
+           build: Optional[str] = None,
            _recorded: Optional[tuple] = None) -> dict:
     """The protocol's signals at their one door (the lifecycle transaction): ACCEPT / DELIVER / PASS / FAIL / BLOCK /
     RESOLVE_BLOCK / CHALLENGE / ACCEPT_CHALLENGE / REJECT_CHALLENGE / CANCEL / CONFIRM_CANCEL — the move a step names
@@ -2706,11 +2663,6 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
     The alphabet here is the TWELVE P2P signals and nothing else: `TIMEOUT` is the system's finiteness
     trigger (Inv-5), "not a P2P signal (no agent sends it)" — §12.2 — so this door refuses it by name.
 
-    ACCEPT_CHALLENGE may carry `retire_findings`: ids of the validator's findings standing on the node (`get_task`'s
-    `regression_probes`, the dispute packet's list) that this ruling holds outside the criterion as written — retired
-    with it, `justification` the recorded why; the only way a finding stops being demanded. The CHALLENGE must have
-    named each by its id, and the ruling holds while its criterion reads as this act leaves it.
-
     `_recorded`: (tree, commit, repository) the system recorded for a DELIVER, or (None, the HEAD it was taken at, its
     repository) for an ACCEPT — of a chat's work (`tools_llm.signal`), never a caller's."""
     sig = _p2p_signal(signal)
@@ -2729,16 +2681,12 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
             blocker_task_id=TaskId(blocker_task_id) if blocker_task_id else None,
             blocker_task_ids=tuple(TaskId(b) for b in (blocker_task_ids or []) if b),
             external=bool(external),
-            failed_criteria=tuple(failed_criteria or ()), retire_findings=tuple(map(str, retire_findings or ()))))
+            failed_criteria=tuple(failed_criteria or ())))
     except ValueError as ex:                      # …refused before the queue (`Engine._refuse_before_the_queue`)
         return {"accepted": False, "state": (st := engine.graph.get_state(TaskId(task_id))) and st.name, "error": str(ex)}
     st = engine.graph.get_state(TaskId(task_id))
     ok = bool(entry and not entry.rejected)
     out = {"accepted": ok, "state": st.name if st else None}
-    if ok and retire_findings:
-        # …as recorded, the full ids it retired (`loop._ruling_as_it_stood`): a bare hash echoed back hid that it landed
-        # under every criterion the finding stood on
-        out["retired_findings"] = list(dict.fromkeys(map(str, entry.retire_findings or retire_findings)))
     if ok:
         _what_an_ACCEPTED_signal_owes_its_sender(engine, task_id, sig, st, source, out)
     else:
@@ -3050,16 +2998,13 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
         owner = engine.owner_of(s.get("task_id"), role)
         # …AND THE MODE'S LOCK, the one the door refuses by: under AUTO the root's dispute, the system's to answer, was
         # `mine` to the customer the root names its issuer, and the door then refused his ruling (UI stream 2026-10-26)
-        held = engine.mode_holder(s.get("task_id"), role, ruling=s.get("action") == Action.RESOLVE)
+        held = engine.mode_holder(s.get("task_id"), role)
         s["performed_by"] = by = held or str(owner or "")
         s["mine"] = by == me or not by
         # …AND A MOVE THAT IS THE PERSON'S, where the door would ask his words for it (`persons_move`): a wait on him,
         # never a console's own move — the hold lets the console stop on it (`gfso.hold`)
         if _t is not None and persons_move(engine, _t.id, _STEP_SIGNAL.get(s.get("action"))):
             s["persons"] = True
-        # …AND A RULING THE USER MAY MAKE IS NOT A MOVE THE GRAPH WAITS ON: the system answers that dispute itself
-        if s["mine"] and s.get("action") == Action.RESOLVE and _t is not None and engine.users_dispute(_t.id)                 and not engine.stops.paused():
-            s["optional"] = True
         # …AND A BLOCK ON ANOTHER'S OPEN WORK IS A WAIT, not the holder's move: the engine refuses RESOLVE_BLOCK while a
         # blocker stands, and the state's bound hands the decision back at ESCALATED (§12.5) — named the holder's own, it
         # held a console on a question to the person nine stops in a row (2026-11-29)
@@ -3422,8 +3367,7 @@ def resolve_report(engine: Engine, report_id: str, how: str, actor: Optional[str
 TOOLS = {
     "get_task": get_task, "project": project, "get_checks": get_checks, "get_graph": get_graph,
     "list_holes": list_holes, "get_review": get_review, "get_verdict": get_verdict,
-    "dispute_finding": dispute_finding, "rule_unrun_finding": rule_unrun_finding,
-    "return_finding": return_finding,
+    "dispute_finding": dispute_finding,
     "available_actions": available_actions, "get_dependencies": get_dependencies, "metrics": metrics,
     "usage": usage,
     "create_task": create_task, "decompose": decompose,

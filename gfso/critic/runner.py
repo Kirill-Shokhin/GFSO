@@ -114,14 +114,14 @@ def review_decomposition(engine, node_id: TaskId, llm=None) -> NodeCritique:
     _was = engine.graph.get_task(node_id)
     # what this round reads, stamped before it reads: an edit landing while the checker runs is one it did not read
     _read = {"read": review_read(engine._graph, _was), "read_stamp": read_stamp(engine._graph, _was),
-             "goal_key": goal_key(_was)} if _was is not None else {}
+             "goal_key": goal_key(_was, goal_of(engine, _was))} if _was is not None else {}
     critique = critique_node(engine, node_id, used)
     _node = engine.graph.get_task(node_id)
     rec = {**asdict(critique),   # + review provenance: re-validation UX needs "who reviewed, when"
            # …and the GOAL the obligations were mined out of. The sufficiency check asks a question
            # about this text; when it has not changed, later rounds re-check the answers instead of
            # re-reading it (see `_goal_changed`).
-           "goal_text": (_was.spec.description if _was is not None else ""), **_read,
+           "goal_text": (goal_of(engine, _was) if _was is not None else ""), **_read,
            # …and WHICH PLAN was reviewed, so the next round can tell "this is the same plan" from
            # "this is a different one". Without it a criterion already ruled sufficient was
            # re-litigated every round, and the gate answered differently about an unchanged object.
@@ -624,7 +624,8 @@ def record_goal_reading(engine, task, obligations) -> None:
     engine._graph._storage.store_critique(task.id, json.dumps({
         **asdict(NodeCritique(str(task.id), gate_passed=False, undecided_obligations=tuple(obligations), goal_read=True)),
         **_goal_record(engine, task, obligations, None),
-        "goal_text": task.spec.description, "goal_key": goal_key(task), "measured": False, "by": "authoring",
+        "goal_text": goal_of(engine, task), "goal_key": goal_key(task, goal_of(engine, task)), "measured": False,
+        "by": "authoring",
         "ts": datetime.now().isoformat(sep=" ", timespec="seconds")}))
 
 
@@ -643,13 +644,14 @@ def _to_recheck(engine, task, prior: dict) -> tuple:
 def _goal_record(engine, task, obligations, before: Optional[dict]) -> dict:
     """The goal reading's part of a node's record: every obligation the goal was read to carry — the fresh reading's, or
     the one carried while the goal text stands — and the deciders they were last judged against."""
-    whole = ((obligations.whole if isinstance(obligations, _Reading) else tuple(obligations)) if _goal_changed(before, task)
+    whole = ((obligations.whole if isinstance(obligations, _Reading) else tuple(obligations))
+             if _goal_changed(before, task, goal_of(engine, task))
              else tuple((before or {}).get("goal_obligations") or (before or {}).get("undecided_obligations") or ()))
     return {"goal_obligations": [{"obligation": g.get("obligation", ""), "admits": _first_reading(g)} for g in whole],
             "deciders": _deciders(engine, task)}
 
 
-def _goal_changed(prior: Optional[dict], task) -> bool:
+def _goal_changed(prior: Optional[dict], task, goal: Optional[str] = None) -> bool:
     """Is the node's own GOAL text different from the one the obligations were mined out of?
 
     The sufficiency check asks a question ABOUT THE GOAL: what does this text require that no
@@ -662,7 +664,8 @@ def _goal_changed(prior: Optional[dict], task) -> bool:
     if prior is None or (read := _goal_read_in(prior)) is None:
         return True
     # keyed by what the reading reads (`goal_key`: the scope exclusions with the text); a record older than the key, by text
-    return prior["goal_key"] != goal_key(task) if prior.get("goal_key") else str(read) != str(task.spec.description)
+    goal = task.spec.description if goal is None else goal
+    return prior["goal_key"] != goal_key(task, goal) if prior.get("goal_key") else str(read) != str(goal)
 
 
 def _goal_read_in(rec: dict) -> Optional[str]:
@@ -707,12 +710,22 @@ def _still_undecided(engine, task, llm, prior: tuple, *,
 #: every round named a fresh form of one ban for a new criterion and a new part: 11 rounds, 77 minutes, 19 parts from 9,
 #: no work started (coreutils, 2026-11-03). What a check does not reach is its residue (§8.4), read at contact (§3.5).
 _DECIDE_ASK = ("For EACH numbered obligation decide one thing only: does a pinned check of the criteria as they now "
-               "stand — the node's own and its split's — probe every clause the obligation's own words name? {pins} A "
+               "stand — the node's own and its split's — probe every clause the obligation's own words name, a check "
+               "in words counting for the obligation its criterion's `asked` quotes? {pins} A "
                "ban is a clause like any other: a check that refuses the thing it forbids decides it, and another "
                "disguise of that thing is the check's residue. Answer with the numbers of the obligations that are now "
                "decided (`decided`), and for each one still undecided (`open`) its number and the clause of its own "
                "words no pinned check probes. Name nothing new: what the goal carries was enumerated when it was "
                "read, and this round is about what the criteria decide.")
+
+
+def goal_of(engine, task) -> str:
+    """The GOAL a node's Level-2 reading reads (FM-1.f, §8.3): where the person sets it (`Engine.persons_words`) his
+    words — the goal as given, then the request and his words at the go and on revisions, each once —, for the plan's
+    goal may narrow what he asked and completeness is checked against what he asked; elsewhere its description, its
+    issuer's words."""
+    words = engine.persons_words(task) if engine is not None else None
+    return "\n\n".join(dict.fromkeys(w for w in words if str(w).strip())) if words else task.spec.description
 
 
 def _decide(engine, task, llm, prior: tuple) -> tuple[dict, ...]:
@@ -728,7 +741,7 @@ def _decide(engine, task, llm, prior: tuple) -> tuple[dict, ...]:
     listed = "\n".join(f"{i + 1}. {g.get('obligation', '')}" for i, g in enumerate(prior))
     crits = _own_criteria(task) or "- (none)"
     split = _split_criteria(engine, task)
-    user = (f"# THE NODE: {task.id}\n\n# GOAL\n{task.spec.description}\n\n"
+    user = (f"# THE NODE: {task.id}\n\n# GOAL\n{goal_of(engine, task)}\n\n"
             f"# ITS CRITERIA NOW\n{crits}\n\n"
             + (f"# THE CRITERIA OF ITS SPLIT (its children's, with their pinned checks)\n{split}\n\n" if split else "")
             + _inputs_section(engine, task)
@@ -795,13 +808,16 @@ def _first_reading(g: dict) -> str:
 PINS_DECIDE = ("A criterion's run is its PINNED CHECKS, listed under it: where a criterion has pinned checks it decides "
                "only what they probe — a clause its own wording names that no pinned check probes is undecided. A "
                "behaviour its pins DO probe is decided: \"any …\" / \"every …\" over it is the pins' sample, its residue "
-               "read when the work is validated, never an undecided obligation.")
+               "read when the work is validated, never an undecided obligation. A pinned check IN WORDS (no command: "
+               "its validator performs it) decides an obligation its criterion's `asked` — the goal's words the "
+               "criterion states, shown under it — quotes: no command decides such a requirement, and the validator's "
+               "performing that check is its run.")
 
 
 def _blocks(criteria, tag: str = "") -> list[str]:
     """Each criterion with its pinned checks, one block apiece — what a criterion decides is what its pins probe (A1(i)),
     and a reader shown only the prose counted a clause no pin probes as decided (critic over e379c65)."""
-    return [f"- {tag}{c.name}: {c.description}"
+    return [f"- {tag}{c.name}: {c.description}" + (f"\n    asked: «{c.asked}»" if c.asked else "")
             + "".join("\n" + l for l in pinned_lines(map(probe_view, c.check or ()), "    ")) for c in criteria]
 
 
@@ -867,16 +883,51 @@ def goal_obligations(llm, goal: str, notes: str = "") -> list:
     gate's own question, before any plan exists (the authoring's first fold takes them as its findings); given `notes`,
     what the customer's notes on a plan for that goal require of its result (`NOTES`). [] where the reading did not run
     or parse: no list is no claim that the goal carries none."""
+    return _obligations_read(llm, goal, notes) or []
+
+
+def _obligations_read(llm, goal: str, notes: str = "") -> Optional[list]:
+    """`goal_obligations`' reading — None where it did not run or parse."""
     system = (Path(__file__).parent / "prompts" / "undecided.md").read_text(encoding="utf-8")
     user = (f"# THE NODE: {ROOT_ID}\n\n" + (NOTES.format(goal=goal, notes=notes) if notes else
             f"# GOAL\n{goal}\n\n# DECLARED SCOPE EXCLUSIONS (deliberate absences — never obligations)\n- (none "
             f"declared)\n\nName every obligation of the GOAL, each with the result that would break it.")
             + schema_instruction(UNDECIDED_SCHEMA))
     try:
-        return list((parse_structured(llm.complete(prompt=user, context=system) or "", UNDECIDED_SCHEMA) or {})
-                    .get("gaps") or ())
+        parsed = parse_structured(llm.complete(prompt=user, context=system) or "", UNDECIDED_SCHEMA)
     except Exception:       # a reading that could not run names nothing; the caller falls back to its search
-        return []
+        return None
+    return None if parsed is None else list(parsed.get("gaps") or ())
+
+
+def heard_obligations(engine, task, llm, said: str) -> Optional[tuple]:
+    """What the person's words at a go over a reviewed plan oblige that no pinned check of its criteria decides — Level
+    2's goal-obligation reading (§9.1) over those words alone, against the criteria as written: the demands on the result
+    the words state (`NOTES`), then those the criteria leave undecided (`_still_undecided`). Whether words add an
+    obligation is a completeness reading, never a list of words: () where they state none — an approval in any
+    phrasing —; None where the reading did not run, which is no claim of none."""
+    asked = _obligations_read(llm, task.spec.description, said)
+    if not asked:
+        return asked if asked is None else ()
+    return _still_undecided(engine, task, llm, tuple(asked))
+
+
+def hold_the_go(engine, task, found: tuple) -> None:
+    """The go's words found to oblige what no criterion carries hold the plan's execution (§9.1): each is an open
+    Level-2 finding of the review that stands, named `undecided: …` (`review.undecided_key`), so the plan question names
+    it, and its lifts are the plan's — a criterion with a pinned check deciding it (the review then runs again over the
+    changed plan), or a dispute. Without a stored review (a plan file's, run elsewhere) the record is this reading's."""
+    rec = _prior_review(engine, task) or {**asdict(NodeCritique(str(task.id), gate_passed=True, goal_read=True)),
+                                          "by": "the go's words"}
+    said = [{"obligation": g.get("obligation", ""), "admits": g.get("admits", ""), "of": "go"} for g in found]
+    rec.update(semantic_covered=False, measured=True,
+               undecided_obligations=[*(rec.get("undecided_obligations") or ()), *said],
+               semantic_findings="\n".join(filter(None, [rec.get("semantic_findings") or "",
+                                                         *(undecided_line(g, "the go's words") for g in said)])),
+               read=review_read(engine._graph, task), read_stamp=read_stamp(engine._graph, task),
+               ts=datetime.now().isoformat(sep=" ", timespec="seconds"))
+    engine._graph._storage.store_critique(task.id, json.dumps(rec))
+    engine._graph.update_task(task.id, verified=True)
 
 
 def _undecided_obligations(engine, task, llm, *, stage: Stage = Stage.UNDECIDED_OBLIGATIONS) -> Optional[tuple[dict, ...]]:
@@ -904,11 +955,12 @@ def _undecided_obligations(engine, task, llm, *, stage: Stage = Stage.UNDECIDED_
     excluded = "\n".join(f"- {x}" for x in task.spec.scope) or "- (none declared)"
     # THE GOAL ALONE: the list is the goal's, read without the plan. Asked for what the plan does NOT decide, the reading
     # left out what it did, and once its decider left the plan nothing could name it again (critic over f417836)
-    user = (f"# THE NODE: {task.id}\n\n# GOAL\n{task.spec.description}\n\n"
+    goal = goal_of(engine, task)
+    user = (f"# THE NODE: {task.id}\n\n# GOAL\n{goal}\n\n"
             f"# DECLARED SCOPE EXCLUSIONS (deliberate absences — never obligations)\n{excluded}\n\n"
             f"Name every obligation of the GOAL, each with the result that would break it.")
     prior = _prior_review(engine, task)
-    if not _goal_changed(prior, task):
+    if not _goal_changed(prior, task, goal):
         # THE GOAL HAS NOT MOVED, so the obligations it carries have not either. What CAN have
         # changed is whether the node's criteria now decide them, and that is what this round asks —
         # about the list already on record, not about the text again.

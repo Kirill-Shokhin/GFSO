@@ -2982,8 +2982,8 @@ class PlaceContainer(ContainerExecution):
 
     def _mounts(self) -> list:
         """(directory, read-only?) for each directory the container holds. A judge's round or batch writable with a
-        temp of its own, and what the system laid for it from its record read-only beside it (`laid_beside`): a standing
-        finding's files — never an earlier round, whose files the delivered code run there could rewrite after its
+        temp of its own, and what the system laid for it from its record read-only beside it (`laid_beside`) — never
+        an earlier round, whose files the delivered code run there could rewrite after its
         judge ran them, and whose container outlived its run (critic over the judged tree: a forged `../probe.sh`
         re-run, rc 0); a directory of the system's checks, writable with a temp of its own and what was laid beside it read-only. Nothing else: no base, no
         node's temp, no place, no other round or batch. A judge runs the delivered tree it was handed, and anything more
@@ -3000,7 +3000,7 @@ class PlaceContainer(ContainerExecution):
         if self.rw.is_relative_to(tmp):
             return [*([] if self.rw == self.base else [(self.base, True)]), (self.rw, False)]
         # its validations' scratch read-only beside its place, a root's base as a node's clone: its rounds hold the
-        # probes the node's standing findings re-run, which the node's own executor must not rewrite (critic 3 over the
+        # evidence of its validations, which the node's own executor must not rewrite (critic 3 over the
         # session slice); no judge works here (`apart`)
         own = [(self.rw, False), (scratch_of(self.rw, self.project_name, self), True)]
         return [*([] if self.rw == self.base else [(self.base, True)]), *own, (Path(self.temp_root()), False)]

@@ -21,7 +21,6 @@ Scoped to the delivery, because a refusal from before a rework is about work nob
 """
 from __future__ import annotations
 
-import json
 
 from gfso import packets, tools as T
 from gfso.core.types import TaskId
@@ -51,11 +50,11 @@ def test_a_first_attempt_carries_no_such_section():
     e.start()
     _delivered(e)
 
-    assert "PREVIOUS REPORT" not in _packet(e)
+    assert "not admitted" not in _packet(e)
     e.stop()
 
 
-def test_a_retry_is_handed_the_exact_gap_and_the_attempt_number():
+def test_the_one_re_ask_is_handed_the_exact_gap_in_one_line():
     e = make_engine()
     e.start()
     _delivered(e)
@@ -63,11 +62,10 @@ def test_a_retry_is_handed_the_exact_gap_and_the_attempt_number():
 
     said = _packet(e)
 
-    assert "PREVIOUS REPORT ON THIS DELIVERY WAS REFUSED" in said
-    assert "unobserved: the file exists, the file is readable" in said, (
-        "the retry is told it failed and not what was missing")
-    assert "this is attempt 2" in said.lower(), said[-400:]
-    assert "of every behaviour its words state" in said and "labelled probe" in said, "the repair is not stated"
+    line = [x for x in said.splitlines() if x.startswith("The last report on this delivery was not admitted:")]
+    assert len(line) == 1, said[:600]
+    assert "unobserved: the file exists, the file is readable" in line[0], (
+        "the re-ask is told it failed and not what was missing")
     e.stop()
 
 
@@ -84,23 +82,5 @@ def test_the_gap_does_not_survive_a_rework():
     e.wait_idle()
 
     assert e.refused_report_for_this_delivery(TaskId("leaf")) is None
-    assert "PREVIOUS REPORT" not in _packet(e)
+    assert "not admitted" not in _packet(e)
     e.stop()
-
-
-def test_a_regression_probe_is_handed_over_to_be_run_not_as_an_output_it_must_show():
-    """A refuting probe's recorded `expect` is sometimes the criterion's requirement (`EXIT:0`) and sometimes
-    the failing round's output (`unknown command`). Handed back as "must show", the second had a repaired
-    delivery FAILed for no longer printing the error; handed back as "it showed", the first would pass a
-    delivery that regressed. The criterion decides; the line only says what to run and what was recorded."""
-    e = make_engine()
-    e.start()
-    T.create_task(e, "leaf", {"description": "the work", "criteria": [criterion("k", "K")]})
-    e._graph._storage.store_critique(TaskId("leaf#regression-probes"), json.dumps({"k": [
-        {"id": "r1", "behaviour": "sorts by key", "command": "./sort -k2 f",
-         "expect": "coreutils: unknown command '-k2'"},
-        {"id": "r2", "behaviour": "exit code", "command": "./sort f; echo EXIT:$?", "expect": "EXIT:0"}]}))
-    text = _packet(e)
-    assert "recorded then: «coreutils: unknown command '-k2'»" in text and "recorded then: «EXIT:0»" in text
-    assert "must show: coreutils" not in text and "must show: EXIT" not in text
-    assert "when it refuted, it showed" not in text

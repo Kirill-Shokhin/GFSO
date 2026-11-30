@@ -128,8 +128,7 @@ class AgentRegistry:
         return False
 
     def register(self, agent_id: str, kind: str, model: str = MODEL_DEFAULT,
-                 workdir: str | None = None, validator: str | None = None,
-                 oracle_map: str | None = None, max_turns: int | None = None,
+                 workdir: str | None = None, validator: str | None = None, max_turns: int | None = None,
                  client: str | None = None, project: str | None = None, execution: str | None = None,
                  context_budget: int | None = None) -> dict:
         """Put a role on the server-wide roster: its kind, model tier, workdir and bindings.
@@ -138,23 +137,16 @@ class AgentRegistry:
         because its Del names a registered executor, so a mis-registration is silent until a
         node never starts. What can be checked here is checked here.
         """
-        if kind not in ("llm-executor", "llm-validator", "unittest-checker", "external"):
-            raise ValueError(f"unknown kind {kind!r} (llm-executor | llm-validator | unittest-checker "
-                             f"| external; a human needs no registration — unregistered = human)")
+        # …one kind of validator: what decides a criterion is its pinned checks, run by the system, and one validator
+        # over the written criteria. A roster entry of a kind not here, kept in the file, is read as nothing.
+        if kind not in ("llm-executor", "llm-validator", "external"):
+            raise ValueError(f"unknown kind {kind!r} (llm-executor | llm-validator | external; a human needs no "
+                             f"registration — unregistered = human)")
         # An agent role with no working directory cannot work, and the ways it failed were the worst
         # available: the executor's spawn raised into a blanket handler that only logged, and the
         # node was never retried; the validator's error was discarded and the node sat in VALIDATING
         # forever. Neither reached the user. This is the earliest point at which the missing fact
         # can be named, and the only one where naming it costs nothing.
-        if kind == "unittest-checker" and not oracle_map:
-            # It reads its hidden tests from an issuer-side map, and there was no way to give it
-            # one through `register_agent` — so a checker registered through the product's own door
-            # ALWAYS returned no verdict, and, being the first registered validator, silently
-            # disabled any llm-validator registered after it.
-            raise ValueError(
-                f"registering {agent_id!r} as unittest-checker needs `oracle_map`: the path to the "
-                f"issuer-side map of hidden tests it runs. Without it no verdict can ever be "
-                f"produced, and its presence would stop an llm-validator from being used.")
         if kind in ("llm-executor", "llm-validator") and not workdir:
             raise ValueError(
                 f"registering {agent_id!r} as {kind} needs `workdir`: the directory of the project "
@@ -223,8 +215,6 @@ class AgentRegistry:
                 # project, and without this the only thing distinguishing another run's validator
                 # from yours was the directory it happened to name.
                 self._agents[agent_id]["project"] = project
-            if oracle_map:
-                self._agents[agent_id]["oracle_map"] = oracle_map
             if max_turns:
                 # The executor's step budget, declared with the role rather than inherited from
                 # whatever the transport defaults to: two runs of "the same agent" under different
@@ -419,7 +409,7 @@ class AgentRegistry:
         # one door and offered at the next. With no other validator the honest answer is none — the node
         # waits for its issuer, who is told to register one.
         validators = {aid: c for aid, c in self._agents.items()
-                  if c.get("kind") in ("llm-validator", "unittest-checker")
+                  if c.get("kind") == "llm-validator"
                   and str(aid) != str(executor_id or "")}
         # SCOPE FIRST, THEN PLACE — two independent coordinates of ONE choice, in that order.
         # THE PROJECT IS THE ISOLATION BOUNDARY, and the roster is one shared file. A person who
@@ -537,12 +527,11 @@ class AgentRegistry:
             return True
 
     def default_validator(self) -> str | None:
-        """The auto-validation instrument: the FIRST registered validator — an `llm-validator` (a fresh
-        read-only agent) or a `unittest-checker` (a deterministic hidden-test runner, the issuer's
-        oracle). With none registered, validation stays the issuer's manual act."""
+        """The auto-validation instrument: the FIRST registered `llm-validator` (a fresh read-only agent). With none
+        registered, validation stays the issuer's manual act."""
         self._load()
         for aid, a in self._agents.items():
-            if a.get("kind") in ("llm-validator", "unittest-checker"):
+            if a.get("kind") == "llm-validator":
                 return aid
         return None
 
@@ -589,10 +578,9 @@ def staffed(engine=None) -> AgentRegistry:
 def publish_the_instruments(engine, roster: dict) -> None:
     """Hand the engine the roster's instruments and whose each is (`Workforce.has_an_instrument`): published with the
     executors, so a server's start decides a project's stop knowing whether a validator of its own would run there."""
-    kinds = ("llm-validator", "unittest-checker")
-    engine.graph.authorized_validators ={aid for aid, cfg in roster.items() if cfg.get("kind") in kinds}
+    engine.graph.authorized_validators = {aid for aid, cfg in roster.items() if cfg.get("kind") == "llm-validator"}
     engine.workforce.publish_validator_projects({aid: cfg.get("project") for aid, cfg in roster.items()
-                                                 if cfg.get("kind") in kinds})
+                                                 if cfg.get("kind") == "llm-validator"})
 
 
 def publish_the_workforce(engine, roster: dict) -> None:

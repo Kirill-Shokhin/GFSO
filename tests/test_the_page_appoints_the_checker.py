@@ -73,7 +73,7 @@ def verdict_line(tmp_path, vr):
     return run(tmp_path, f"""const {{S, takeRoster}} = await import(page('state.js'));
 const {{verdict}} = await import(page('panel.js'));
 S.tasks = []; S.graph = {{nodes: [], parties: []}}; S.me = {{signs_as: []}};
-takeRoster({{'p-val': {{kind: 'llm-validator', project: 'p'}}, 'p-oracle': {{kind: 'unittest-checker', project: 'p'}},
+takeRoster({{'p-val': {{kind: 'llm-validator', project: 'p'}},
              rev: {{kind: 'human'}}}}, 'claude-sonnet-5-5');
 say(verdict({{vr: {json.dumps(vr)}}}));""")
 
@@ -94,7 +94,7 @@ def test_others_records_stand_beside_the_appointees(tmp_path):
 
 def test_the_systems_validator_is_named_as_such_on_every_line(tmp_path):
     # …whatever role it signed under: the verdict of record when it is the appointee, and a record beside another's
-    for who in ("p-val", "p-oracle", "validate_result"):
+    for who in ("p-val", "validate_result"):
         html = verdict_line(tmp_path, {"verdict": "FAIL", "validator": who, "checker": "validator",
                                        "others": [{"validator": who, "verdict": "PASS", "by_hand": False, "ts": None}]})
         assert "validated by the validator" in html and "Beside it: PASS — the validator" in html, who

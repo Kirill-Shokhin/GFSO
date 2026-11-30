@@ -110,34 +110,6 @@ def test_the_inputs_survive_the_disk(tmp_path):
     assert back.criteria[0].check[0].inputs == spec.criteria[0].check[0].inputs
 
 
-def test_what_the_executor_wrote_cannot_stand_in_for_the_pinned_corpus(tmp_path):
-    """The property, end to end: the command the validator is given reads the ISSUER's files.
-
-    The delivery holds a file of the same name with different content — the shape the `c_compiler`
-    corpus had — and the substituted command points away from it, at what the system wrote from the
-    contract. Without the substitution the same command would read whatever the workspace held."""
-    delivery = tmp_path / "workdir"
-    (delivery / "sub").mkdir(parents=True)
-    (delivery / "sub" / "a.c").write_text("int main(){return 1;}  /* the executor's own */",
-                                          encoding="utf-8")
-    e = make_engine()
-    e.start()
-    probe = Probe("compiles the corpus", "for f in {inputs}/sub/*.c; do ./cc $f; done", "done",
-                  {"sub/a.c": "int main(){return 0;}"})
-    T.create_task(e, "leaf", {"description": "a leaf",
-                              "criteria": [{"name": "c", "description": "compiles",
-                                            "check": [probe.to_dict()]}],
-                              "accepted_risks": REGISTER},
-                  assignee="user")
-    e.wait_idle()
-    packet = packets.validator_packet(e, e.graph.get_task(TaskId("leaf")), "built it", str(delivery),
-                                  str(tmp_path / "scratch"))
-    laid = next(f for f in (tmp_path / "scratch" / "probe_inputs").rglob("a.c"))
-    assert laid.read_text(encoding="utf-8") == "int main(){return 0;}"
-    assert str(laid.parent.parent) in packet, "the command was not pointed at the pinned corpus"
-    assert str(delivery) not in packet.split("Working directory")[0]
-    e.stop()
-
 
 def test_the_by_hand_door_lays_the_corpus_down_too():
     """The door where this project's false passes were measured must not be the one door this never
@@ -158,21 +130,6 @@ def test_the_by_hand_door_lays_the_corpus_down_too():
     assert one["files"] == ["a.c"]
     e.stop()
 
-
-def test_the_validator_is_handed_the_laid_down_directory_not_the_delivery(tmp_path):
-    e = make_engine()
-    e.start()
-    T.create_task(e, "leaf", {"description": "a leaf",
-                              "criteria": [{"name": "c", "description": "compiles",
-                                            "check": [_probe().to_dict()]}],
-                              "accepted_risks": REGISTER},
-                  assignee="user")
-    e.wait_idle()
-    packet = packets.validator_packet(e, e.graph.get_task(TaskId("leaf")), "built it", ".", str(tmp_path))
-    laid = tmp_path / "probe_inputs"
-    assert "{inputs}" not in packet and str(laid) in packet
-    assert any(f.name == "a.c" for f in laid.rglob("*"))
-    e.stop()
 
 
 def test_the_executor_reads_the_inputs_its_contract_will_be_run_over(tmp_path):

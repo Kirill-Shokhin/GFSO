@@ -2,7 +2,8 @@
 
 Critic r5 over the corner-9 branch: (1) a later child's packet refused INSIDE the issuing loop left the earlier ones
 issued under a split no battery had admitted; (2) with the register read off the split alone, an issuer's pre-filled
-ACCEPTED_RISKS on a leaf — a packet field it forms (§10.1) — reached no executor and no validator.
+ACCEPTED_RISKS on a leaf — a packet field it forms (§10.1) — reached no executor. The validator reads none of it: no
+register turns a divergence into a pass (Inv-2), so the validator's packet carries no ACCEPTED_RISKS.
 """
 from __future__ import annotations
 
@@ -34,7 +35,7 @@ def test_a_later_childs_refused_packet_leaves_no_earlier_child_issued():
     e.stop()
 
 
-def test_the_issuers_pre_fill_on_a_leaf_reaches_its_executor_and_its_validator():
+def test_the_issuers_pre_fill_on_a_leaf_reaches_its_executor_and_not_its_validator():
     e = make_engine()
     e.start()
     T.create_task(e, "leaf", {"description": "a page", "criteria": [criterion("renders", "it renders")],
@@ -42,5 +43,5 @@ def test_the_issuers_pre_fill_on_a_leaf_reaches_its_executor_and_its_validator()
     e.wait_idle()
     task = e.graph.get_task(TaskId("leaf"))
     assert "IE11 is not supported" in executor_packet(e, task, None)
-    assert "IE11 is not supported" in validator_packet(e, task, "it renders", None)
+    assert "IE11 is not supported" not in validator_packet(e, task, "it renders", None)
     e.stop()

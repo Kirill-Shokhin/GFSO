@@ -1,13 +1,13 @@
 """A criterion its validator finds not decidable as written is a defect of its text: not asked again, its author's.
 
 A report whose only gaps are criteria the validator calls `not_decidable` is no verdict (§2.3) — and no FAIL either, the
-executor has nothing to fix. Re-asked as a labelling gap is, it looped under AUTO: one retry, then a paid re-ask every
-REVALIDATE_S until VALIDATING's bound, then the same contract re-presented to the same ⊥ (critic over b4129a7). By
-§9.7 and §11.2 (form item (1)) it is sourced in the task: the dispatcher asks no more, as for a check past its whole
-bound — one rule, `accounting.not_asked_again` —, and the issuer is told each criterion with the validator's why. A labelling gap — a behaviour named, no labelled probe — stays re-asked: a retry cures it.
+executor has nothing to fix. Re-asked as a labelling gap is, it looped under AUTO (critic over b4129a7). By §9.7 and
+§11.2 (form item (1)) it is sourced in the task: by the one ⊥ rule it is recorded at once, with no re-ask, as a check
+past its whole bound is (`accounting.no_ask_changes`, `validate.after_no_verdict`), and the issuer is told each
+criterion with the validator's why. A labelling gap — a behaviour named, no labelled probe — takes the one re-ask.
 
-CONTROL: route `no-verdict:spent` as a plain `no-verdict` in the dispatcher and the dispatcher tests go red; drop the
-as-written class from `accounting.not_asked_again` and the record test does.
+CONTROL: route `BOTTOM` as `ASK_AGAIN` in the dispatcher and the dispatcher tests go red; drop the as-written class
+from `accounting.no_ask_changes` and the record test does.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ import gfso.issuer as I
 import gfso.tools as T
 from gfso.core.types import TaskId
 from gfso.delegate import Dispatcher
-from gfso.validate import _classify_no_verdict
+from gfso.validate import ASK_AGAIN, BOTTOM, after_no_verdict
 from tests.support import criterion, make_engine
 from tests.test_a_validator_that_never_ran_is_not_a_model_problem import _a_delivery
 from tests.test_delegate import _agents
@@ -55,38 +55,32 @@ def _refused(e, *entries):
     return str(bottom.value)
 
 
-def _said(e):
-    return type("E", (), {"emit_info": lambda self, *a: None})()
-
-
-def test_a_refusal_over_criteria_not_decidable_as_written_says_it_is_not_asked_again():
+def test_a_refusal_over_criteria_not_decidable_as_written_is_recorded_at_once():
     e = _delivered()
-    entries = (_entry("a", "not_decidable", WHY, behaviours=3), _entry("b", "pass", "it holds", 1))
-    first = _refused(e, *entries)        # …one reading: asked once more, a second run's reading spends it
-    assert not first.startswith("NOT ASKED AGAIN") and WHY in first, first
-    why = _refused(e, *entries)
+    why = _refused(e, _entry("a", "not_decidable", WHY, behaviours=3), _entry("b", "pass", "it holds", 1))
     assert why.startswith("NOT ASKED AGAIN") and WHY in why, why
-    assert _classify_no_verdict(_said(e), "n", {"error": why, "stats": [{"cost_usd": 0.1}]}) == "no-verdict:spent"
+    assert after_no_verdict(e, "n", True) == BOTTOM
     e.stop()
 
 
 def test_a_labelling_gap_beside_it_stays_re_asked():
-    """CONTROL — a behaviour named and probed by nothing labelled: a retry can cure it, so it is asked again."""
+    """CONTROL — a behaviour named and probed by nothing labelled: a re-ask can cure it, so it takes the one."""
     e = _delivered()
     why = _refused(e, _entry("a", "not_decidable", WHY), _entry("b", "pass", "it holds", behaviours=2))
     assert "NOT ASKED AGAIN" not in why, why
-    assert _classify_no_verdict(_said(e), "n", {"error": why, "stats": [{"cost_usd": 0.1}]}) == "no-verdict"
+    assert after_no_verdict(e, "n", True) == ASK_AGAIN
     e.stop()
 
 
-def _dispatch(tmp_path, ret, rounds=3):
+def _dispatch(tmp_path, rets, rounds=3):
+    """The dispatcher over a validator answering `rets` in turn (the last one repeated)."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))
     _a_delivery(e)
     runs = []
     d = Dispatcher(e, agents, runner=lambda *a: None,
-                   validator_runner=lambda *a, **k: runs.append(1) or ret)
+                   validator_runner=lambda *a, **k: runs.append(1) or rets[min(len(runs), len(rets)) - 1])
     for _ in range(rounds):
         d.dispatch_once()
         time.sleep(0.5)
@@ -98,33 +92,33 @@ def _dispatch(tmp_path, ret, rounds=3):
 
 def test_where_the_system_issues_it_waits_for_the_issuer(tmp_path, monkeypatch):
     monkeypatch.setattr("gfso.delegate.system_issues", lambda *a: True)
-    runs, log, parked = _dispatch(tmp_path, "no-verdict:spent")
+    runs, log, parked = _dispatch(tmp_path, [BOTTOM])
     assert runs == 1, runs
-    assert "NOT ASKED AGAIN" in log and not parked, log[-600:]
+    assert "is recorded" in log and not parked, log[-600:]
 
 
 def test_a_person_issuer_is_told_on_their_frontier_at_once(tmp_path):
-    """A person issuing the node waits on nothing silent: after its retry the refusal parks as any other does, its
-    validator's why in the refused report (critic over cc4da2d: in VALIDATING for 14 days, their step «VALIDATE»)."""
-    runs, log, parked = _dispatch(tmp_path, "no-verdict:spent")
+    """A person issuing the node waits on nothing silent: the recorded ⊥ parks for him, its validator's why in the
+    refused report (critic over cc4da2d: in VALIDATING for 14 days, their step «VALIDATE»)."""
+    runs, log, parked = _dispatch(tmp_path, [BOTTOM])
     assert runs == 1 and parked, (runs, parked)
 
 
 def test_nothing_observed_is_the_instruments_not_the_texts():
-    """CONTROL — «I observed nothing deciding it» (`undecidable`) is re-asked, never «rewrite the criterion»: a delivery
-    that did not build went that way when one word carried both (critic over cc4da2d)."""
+    """CONTROL — «I observed nothing deciding it» (`undecidable`) takes the one re-ask, never «rewrite the criterion»: a
+    delivery that did not build went that way when one word carried both (critic over cc4da2d)."""
     e = _delivered()
     why = _refused(e, _entry("a", "undecidable", "could not observe: make fails, ./prog not built"),
                    _entry("b", "pass", "it holds"))
     assert "NOT ASKED AGAIN" not in why, why
-    assert _classify_no_verdict(_said(e), "n", {"error": why, "stats": [{"cost_usd": 0.1}]}) == "no-verdict"
+    assert after_no_verdict(e, "n", True) == ASK_AGAIN
     e.stop()
 
 
-def test_a_labelling_gap_is_retried_then_parked_as_before(tmp_path):
-    """CONTROL — the re-askable class keeps its route: one retry, then the issuer's park."""
-    runs, log, parked = _dispatch(tmp_path, "no-verdict")
-    assert runs == 2 and parked and "NOT ASKED AGAIN" not in log, (runs, parked)
+def test_a_labelling_gap_takes_the_one_re_ask_then_is_recorded(tmp_path):
+    """CONTROL — the re-askable class: the one re-ask, then the recorded ⊥ parks for the person issuing it."""
+    runs, log, parked = _dispatch(tmp_path, [ASK_AGAIN, BOTTOM])
+    assert runs == 2 and parked, (runs, parked)
 
 
 def test_the_issuer_is_told_each_criterion_and_why(monkeypatch):

@@ -4,8 +4,8 @@ connection that took no name — reads, and its move is refused naming how to si
 который залогинился под именем user может писать в граф»; 2026-11-21: «взятие имени и есть логининг агента в системе»).
 
 His seams keep his word by default: in a project with no mode, a node he issues to another is his to move (§10.1,
-§10.2) — from an agent's connection signing as his name only with his words, from his page as it is — and the criterion
-read against his words comes with his act of issuing it. What a seam's holder does in its chat follows from the name
+§10.2) — from an agent's connection signing as his name only with his words, from his page as it is — and its criteria
+are the ones he writes. What a seam's holder does in its chat follows from the name
 taken (`act_as`), the executor's own fact, with no button set by anyone."""
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ from gfso import config, driver, signin
 from gfso.adapters.llm.stub import StubLLM
 from gfso.api.server import create_app
 from gfso.config import CALLER, LEASE_HEADER, Principal
-from gfso.core.protocol.invariants import INTENT
 from gfso.core.types import TaskId
 from gfso.engine import validation as V
 from tests.support import REGISTER, criterion, instrument_passes, make_engine
@@ -167,19 +166,12 @@ def test_his_page_passes_a_seam_he_issued_as_it_is(door):
 
 # ── 3. no button ──────────────────────────────────────────────────────────────
 
-def test_his_issue_of_a_seam_installs_the_criterion_read_against_his_words(door):
+def test_his_issue_of_a_seam_installs_the_criteria_he_wrote_alone(door):
     e, _ = door
-    e.workforce.publish_roster({"engineering": "llm-executor"})      # …a role: a human's node gets none (`_by_an_agent`)
+    e.workforce.publish_roster({"engineering": "llm-executor"})
     _his_seam(e)
-    assert any(c.name == INTENT for c in e.graph.get_task(TaskId("root.eng")).spec.criteria)
-    assert all(c.name != INTENT for c in e.graph.get_task(TaskId("root")).spec.criteria)
-
-
-def test_the_page_switch_turns_the_criterion_off_at_his_next_issue(door):
-    e, _ = door
-    assert not _call(PAGE, "set_mode", e, intent_check=False).get("refused")
-    _his_seam(e)
-    assert all(c.name != INTENT for c in e.graph.get_task(TaskId("root.eng")).spec.criteria)
+    assert [c.name for c in e.graph.get_task(TaskId("root.eng")).spec.criteria] == ["d"]
+    assert [c.name for c in e.graph.get_task(TaskId("root")).spec.criteria] == ["g"]
 
 
 def test_a_name_taken_in_a_chat_holds_each_seam_he_issues_to_it_with_no_scope_set(door):

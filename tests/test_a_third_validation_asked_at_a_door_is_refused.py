@@ -1,10 +1,9 @@
-"""Two reports on one delivery that decided nothing are about the contract, not the run: a third validator run asked at
-a door is refused, naming the moves that lift it; the system's own asking (VALIDATING's issuer obtaining its verdict,
-§16.14) is never refused there. The count is this delivery's — a refusal before a re-delivery counts nothing.
+"""Two reports on one delivery that decided nothing are the one ⊥ rule's recorded ⊥ (`validate.after_no_verdict`): a
+third run is refused at the door, naming the moves that lift it — whoever asks, a person at a door or the system's own
+dispatcher, one count. The count is this delivery's — a refusal before a re-delivery counts nothing.
 
-CONTROLS: `>= 2` → `>= 99` in `_refuse_validation` — the door test; drop `CALLER.get() is not None` — the system test;
-`refusals_on_this_delivery` reading `rejected_report` raw — the re-delivery test; `known` ignored in `red_set` — the
-red-set test."""
+CONTROLS: `>= 2` → `>= 99` in `after_no_verdict` — the door tests; `refusals_on_this_delivery` reading
+`rejected_report` raw — the re-delivery test; `known` ignored in `red_set` — the red-set test."""
 from __future__ import annotations
 
 from gfso import tools as T
@@ -49,10 +48,10 @@ def test_a_third_run_asked_at_a_door_is_refused_with_what_lifts_it(tmp_path):
     e.stop()
 
 
-def test_the_systems_own_asking_is_not_refused(tmp_path):
+def test_the_systems_own_asking_obeys_the_same_count(tmp_path):
     e, _RAN[:] = _refused_twice(tmp_path), []
-    VAL.validate_result(e, "n1", _llm=_Counts(), workdir=str(tmp_path))
-    assert _RAN, "the system's own validation was refused"
+    out = VAL.validate_result(e, "n1", _llm=_Counts(), workdir=str(tmp_path))
+    assert out["verdict"] is None and not _RAN, out
     e.stop()
 
 

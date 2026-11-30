@@ -23,15 +23,11 @@ from pathlib import PurePosixPath
 import pytest
 
 import gfso.tools as T
-from gfso.packets import executor_packet, validator_packet
 from gfso.core.protocol.procedure import claim_digest, laid, probe_id, procedure_digest, tokenized
-from gfso.core.protocol.accounting import orphaned_regression, unrun_regression, without_pinned_runs
+from gfso.engine.verdicts import released
 from gfso.core.types import AgentId, Criteria, Probe, Signal, SignalData, Spec, TaskId, register_of
 from tests.support import REGISTER, UNMODELLED_FAULT, criterion, make_engine, DENIAL_ENTRY
 from gfso.engine.closures import closure_of
-
-#: every round stands: these findings name none the system removed
-_STANDS = lambda r: True
 
 _RISK = [{"item": UNMODELLED_FAULT.item, "predictability": "EXTRAORDINARY", "justification": "no precedent", "invalidation_condition": "one occurs", "p": 0.01, "impact": "the run stops and is resumed"}, DENIAL_ENTRY]
 
@@ -172,30 +168,6 @@ def test_the_same_pass_stands_when_the_pinned_probe_was_run():
     e.stop()
 
 
-def test_a_pinned_probe_cited_by_its_hash_under_its_criterion_counts_as_run():
-    """The hash names the probe; the criterion is the entry it is reported under. Measured 2026-09-27: a
-    validator ran every pinned probe of a root, cited them as `568a2aaa`, rewrote the commands onto one
-    line — and the report was refused as "the procedure was not run", then paid again on Opus."""
-    e = _engine(criterion("exits_zero"))
-    _delivered(e)
-    c = e.graph.get_task("root").spec.criteria[0]
-    bare = probe_id(c.name, c.check[0]).split("#", 1)[1]
-    out = e.record_exec_verdict(
-        "root", "PASS", [], "validator",
-        per_criterion=[{"criterion": "exits_zero", "verdict": "pass", "evidence": "ran it",
-                        "probe": [{"id": bare, "behaviour": c.check[0].behaviour,
-                                   "command": c.check[0].command + "  # reformatted", "expect": "it holds"}]}])
-    assert out["verdict"] == "PASS"
-    e.stop()
-
-
-def test_a_once_refuting_probe_cited_by_its_hash_counts_as_re_run():
-    """The regression set is shown to the validator in the same `crit#hash` form as the pinned probes,
-    so it reads the bare hash the same way — else a rework round refuses what the first round accepted."""
-    reg = {"exits_zero": [{"id": "exits_zero#1a2b3c4d", "command": "run it"}]}
-    ran = [{"criterion": "exits_zero", "verdict": "pass", "probe": [{"id": "1a2b3c4d", "command": "run  it"}]}]
-    assert unrun_regression(reg, ran, standing=_STANDS) == {}
-    assert unrun_regression(reg, [dict(ran[0], probe=[{"id": "ffffffff", "command": "other"}])], standing=_STANDS)
 
 
 def test_a_hash_from_another_criterion_does_not_count_as_this_ones_probe():
@@ -246,29 +218,6 @@ def test_a_refutation_is_not_asked_to_sweep_the_whole_procedure_first():
     e.stop()
 
 
-# === what contact found is re-run next time ===
-
-def test_a_probe_that_once_refuted_the_node_must_be_re_run_to_pass_it():
-    e = _engine(criterion("exits_zero"))
-    _delivered(e)
-    e.record_exec_verdict("root", "FAIL", ["exits_zero"], "validator",
-                          per_criterion=[{"criterion": "exits_zero", "verdict": "fail",
-                                          "evidence": "it exits 1",
-                                          "probe": [{"behaviour": "exit code on an empty file",
-                                                     "command": "./x empty.c; echo $?",
-                                                     "expect": "0"}]}])
-    assert "exits_zero" in e.regression_probes("root"), "what contact found was thrown away"
-    c = e.graph.get_task("root").spec.criteria[0]
-    with pytest.raises(ValueError) as ex:
-        e.record_exec_verdict(
-            "root", "PASS", [], "validator",
-            per_criterion=[{"criterion": "exits_zero", "verdict": "pass", "evidence": "fixed",
-                            "probe": [{"command": c.check[0].command, "expect": "it holds",
-                                       "behaviour": c.check[0].behaviour}]}])
-    assert "REFUTED" in str(ex.value)
-    e.stop()
-
-
 def test_the_pinned_contract_is_not_rewritten_behind_the_executor():
     """The regression set is the NODE's history, not the criterion's text: growing the contract at
     validation time would move it under the executor, which is exactly what Inv-1 forbids. Promotion
@@ -315,55 +264,6 @@ def test_the_digest_is_a_function_of_the_procedure_alone():
     assert procedure_digest(a) != procedure_digest(
         (Criteria("c", "d", check=(Probe("b", "run y", "ok"),)),))
 
-
-def test_a_report_is_not_demoted_for_adding_the_pinned_probe():
-    """The mixed shape is the NORMAL one, and it used to be punished.
-
-    `underprobed` flips from counting probes to matching their labels the moment any probe carries
-    one. A contract pins its probes in the CONTRACT's wording; the validator enumerates behaviours in
-    its own and often labels nothing. So the pinned probe arrives labelled beside the validator's
-    unlabelled ones, the mode flips on its presence, and the validator's own probes stop counting —
-    a report demoted because evidence was ADDED. Found by two independent workers while the corpus
-    was being brought onto this contract, which is how a rule that only bites in live runs gets
-    caught before a live run pays for it.
-    """
-    e = _engine(criterion("exits_zero"))
-    _delivered(e)
-    c = e.graph.get_task("root").spec.criteria[0]
-    out = e.record_exec_verdict(
-        "root", "PASS", [], "validator",
-        per_criterion=[{"criterion": "exits_zero", "verdict": "pass", "evidence": "ran both",
-                        "behaviours": ["the binary exits zero", "it prints the count"],
-                        "probe": [{"command": c.check[0].command, "expect": "it holds",
-                                   "behaviour": c.check[0].behaviour},        # pinned, labelled
-                                  {"command": "./x t.txt", "expect": "3"},    # validator's, unlabelled
-                                  {"command": "./x t.txt; echo $?", "expect": "0"}]}])
-    assert out["verdict"] == "PASS"
-    e.stop()
-
-
-def test_a_refutation_orphaned_by_a_plan_repair_is_named_not_lost():
-    """Renaming a criterion used to retire its refutation in silence.
-
-    The regression set is keyed by criterion NAME, and repairing the plan after a FAIL — renaming
-    or replacing the criterion — is a normal path here, not a corner. The obligation to re-run what
-    contact found then matched nothing, was demanded of nobody, and the node could pass over a
-    repair no one re-observed. It cannot be enforced against a criterion that no longer exists (the
-    contract legitimately moved), so it is SAID: named in the closure as residue, beside the
-    behaviour outside the pinned set. Found by an outside reviewer the day this landed.
-    """
-    e = _engine(criterion("exits_zero"))
-    _delivered(e)
-    e.record_exec_verdict("root", "FAIL", ["exits_zero"], "validator",
-                          per_criterion=[{"criterion": "exits_zero", "verdict": "fail",
-                                          "evidence": "it exits 1",
-                                          "probe": [{"behaviour": "exit code", "command": "./x; echo $?",
-                                                     "expect": "0"}]}])
-    T.edit_criteria(e, "root", [criterion("exit_status")], agent="me")   # the plan repair renames it
-    e.wait_idle()
-    orphans = orphaned_regression(e.graph.get_task("root").spec.criteria, e.regression_probes("root"))
-    assert "exits_zero" in orphans, "the refutation was retired by a rename, in silence"
-    e.stop()
 
 
 def test_a_procedure_that_cannot_fail_is_refused_and_a_constant_beside_a_real_probe_is_named():
@@ -608,25 +508,6 @@ def _laid(pid):
     return f"C:/x/.gfso-scratch-ws/kid_1/probe_inputs/{pid.replace('#', '_')}"
 
 
-def test_at_a_seam_the_issuer_s_accepted_challenge_withdraws_the_pinned_run_and_the_validator_s_own_finding_stays():
-    """Kept, the withdrawn command failed the node on every later round and the accepted challenge came back
-    in a loop (automatic json_parser, 2026-09-28). A finding of the validator's own stays — even one whose
-    command reads a file in the withdrawn probe's inputs directory."""
-    e = _seam_with_pinned(_BAD)
-    pid = probe_id("conf", Probe.of(_BAD))
-    _refuted(e, "kid", f"python {_laid(pid)}/t.py", own=f"python -m jp {_laid(pid)}/deep.json",
-             dirs=((pid, _laid(pid)),))
-    T.signal(e, "kid", "FAIL", "me", failed_criteria=["conf"])
-    T.signal(e, "kid", "CHALLENGE", "exec-1", reason="the probe's script cannot import the module it tests")
-    t = e.graph.get_task("kid")
-    good = Probe.of({"behaviour": "escapes", "command": "python -c 'escapes()'", "expect": "OK"})
-    entry = e.send_signal_sync(SignalData(signal=Signal.ACCEPT_CHALLENGE, task_id=TaskId("kid"), source=AgentId("me"),
-                                          new_spec=Spec(t.spec.description, (Criteria("conf", "c", check=(good,)),))))
-    assert entry is not None and not entry.rejected, entry and entry.error
-    assert [p["as_run"] for p in e.regression_probes("kid")["conf"]] == ["python -m jp {inputs:" + pid + "}/deep.json"]
-    e.stop()
-
-
 def test_a_holder_who_issues_his_own_node_lifts_a_withdrawn_probe_s_refutation_and_the_record_says_so():
     """Where the issuer is the executor, revising his own procedure is his lift (§14.4 (ii)); kept, the withdrawn
     probe's run refused every later PASS. The move is not silent: claim_drift names the criterion."""
@@ -641,61 +522,7 @@ def test_a_holder_who_issues_his_own_node_lifts_a_withdrawn_probe_s_refutation_a
     e.send_signal_sync(SignalData(signal=Signal.ACCEPT_CHALLENGE, task_id=TaskId("root"), source=AgentId("me"),
                                   new_spec=Spec(t.spec.description, (Criteria("conf", "c", check=(ok,)),),
                                                 accepted_risks=t.spec.accepted_risks)))
-    assert [p["command"] for p in e.regression_probes("root")["conf"]] == ["python -m jp {d}/deep.json"]
     assert "conf" in e.claim_drift(TaskId("root"))["reworded_after_refutation"]
-    e.stop()
-
-
-def test_a_regression_line_is_shown_runnable_this_round_and_re_run_by_command_or_id(tmp_path):
-    """The round's inputs directory is laid down fresh each time and the store collapsed a program onto one line,
-    so the command a FAIL recorded could not be run as shown the next round: the validator ran its own version,
-    no command matched, and one PASS was refused three times (automatic json_parser, 2026-09-28). The directory
-    is now named in the stored command and laid down again at display, and the command shown matches."""
-    e = _seam_with_pinned(_BAD)
-    pid = probe_id("conf", Probe.of(_BAD))
-    old, new = tmp_path / "r1", tmp_path / "r2"
-    d_old = (old / "probe_inputs" / pid.replace("#", "_"))
-    d_old.mkdir(parents=True)
-    own = f'cd ws && PYTHONPATH=. python "{d_old.as_posix()}/t.py"\necho done'
-    e.record_exec_verdict("kid", "FAIL", ["conf"], "validator", inputs_dirs=((pid, d_old),), per_criterion=[{
-        "criterion": "conf", "verdict": "fail", "evidence": "ModuleNotFoundError",
-        "probe": [{"behaviour": "escapes", "expect": "OK", "command": own}]}])
-    (stored,) = e.regression_probes("kid")["conf"]
-    assert stored["as_run"] == 'cd ws && PYTHONPATH=. python "{inputs:' + pid + '}/t.py"\necho done'
-    packet = validator_packet(e, e.graph.get_task("kid"), "fixed it", None, scratch=str(new))
-    d_new = new / "probe_inputs" / pid.replace("#", "_")
-    shown = f'cd ws && PYTHONPATH=. python "{d_new.as_posix()}/t.py"\necho done'
-    assert shown in packet and "report it under this id" in packet
-    T.signal(e, "kid", "FAIL", "me", failed_criteria=["conf"])
-    T.signal(e, "kid", "DELIVER", "exec-1", result="fixed it")
-    e.wait_idle()
-    out = e.record_exec_verdict("kid", "PASS", [], "validator", inputs_dirs=((pid, d_new),), per_criterion=[{
-        "criterion": "conf", "verdict": "pass", "evidence": "holds",
-        "probe": [{"behaviour": "escapes", "command": f"python {d_new.as_posix()}/t.py", "expect": "OK"},
-                  {"behaviour": "escapes", "command": shown, "expect": "done"}]}])
-    assert out["verdict"] == "PASS", out
-    e.stop()
-
-
-def test_a_retired_finding_over_laid_inputs_is_named_settled_not_ordered(tmp_path):
-    """A finding over the round's laid inputs is stored with the directory as a token, so its own run in the FAIL never
-    matched its retired id: the executor kept the order and disputed it eight more times (critic r5, tmsami100 #47);
-    an observation the round's other probes still carry stays, and the retired id is named settled beside it."""
-    e = _seam_with_pinned(_BAD)
-    pid = probe_id("conf", Probe.of(_BAD))
-    d = tmp_path / "r1" / "probe_inputs" / pid.replace("#", "_")
-    d.mkdir(parents=True)
-    own = f"python {d.as_posix()}/t.py --own"
-    e.record_exec_verdict("kid", "FAIL", ["conf"], "validator", inputs_dirs=((pid, d),), per_criterion=[{
-        "criterion": "conf", "verdict": "fail", "evidence": "the own run broke",
-        "probe": [{"behaviour": "escapes", "expect": "OK", "command": own}]}])
-    T.signal(e, "kid", "FAIL", "me", failed_criteria=["conf"])
-    (fid,) = [p["id"] for p in e.regression_probes("kid")["conf"]]
-    T.signal(e, "kid", "CHALLENGE", "exec-1", reason=f"finding {fid} is another node's")
-    assert T.signal(e, "kid", "ACCEPT_CHALLENGE", "me", retire_findings=[fid], justification="it is")["accepted"]
-    e.wait_idle()
-    packet = executor_packet(e, e.graph.get_task("kid"), "ws")
-    assert own not in packet and "the own run broke" not in packet, packet
     e.stop()
 
 
@@ -708,43 +535,12 @@ def test_a_stored_command_names_its_round_s_directory_and_nothing_around_it():
     assert laid(named, {pid: "D:/n"}) == 'PYTHONPATH="C:/e3/ws" python "D:/n/t.py" < D:/n/in.json'
 
 
-def test_another_criterion_s_withdrawn_probe_does_not_take_this_one_s_finding():
-    reg = {"api_errors": [{"id": "api_errors#aa", "command": "python -m pytest -q"}]}
-    assert without_pinned_runs(reg, {"perf#bb": "python -m pytest -q"}) == reg
+def test_another_criterion_s_withdrawn_probe_does_not_settle_this_one_s_observation():
+    """A FAIL's probe is settled for the rework only as a run of a pinned probe of ITS criterion since withdrawn."""
+    p = {"id": "api_errors#aa", "command": "python -m pytest -q"}
+    assert not released(p, "api_errors", {"perf#bb": "python -m pytest -q"})
+    assert released(p, "api_errors", {"api_errors#aa": "python -m pytest -q"})        # …control: its own
 
-
-def test_a_pinned_probe_s_refuting_run_is_demanded_once_as_the_pinned_probe(tmp_path):
-    """One probe entry carries one id. A pinned probe's refuting run stored under an id of its own was a second
-    demand beside the pinned one that no report could meet (one pass refused three times, 2026-09-28): the
-    regression set holds the validator's own findings, and the pinned probe is demanded as itself."""
-    e = _seam_with_pinned(_BAD)
-    pid = probe_id("conf", Probe.of(_BAD))
-    d1 = tmp_path / "r1" / "probe_inputs" / pid.replace("#", "_")
-    e.record_exec_verdict("kid", "FAIL", ["conf"], "validator", inputs_dirs=((pid, d1),), per_criterion=[{
-        "criterion": "conf", "verdict": "fail", "evidence": "ModuleNotFoundError",
-        "probe": [{"id": pid.split("#")[1], "behaviour": "escapes", "expect": "OK",
-                   "command": f"python {d1.as_posix()}/t.py"}]}])
-    assert e.regression_probes("kid").get("conf", []) == []
-    assert e.rework_findings("kid")[0][2] == [f"python {d1.as_posix()}/t.py"]   # the executor sees it as run
-    T.signal(e, "kid", "FAIL", "me", failed_criteria=["conf"])
-    T.signal(e, "kid", "DELIVER", "exec-1", result="fixed it")
-    e.wait_idle()
-    d2 = tmp_path / "r2" / "probe_inputs" / pid.replace("#", "_")
-    out = e.record_exec_verdict("kid", "PASS", [], "validator", inputs_dirs=((pid, d2),), per_criterion=[{
-        "criterion": "conf", "verdict": "pass", "evidence": "holds",
-        "probe": [{"id": pid.split("#")[1], "behaviour": "escapes", "command": f'python "{d2.as_posix()}/t.py"',
-                   "expect": "OK"}]}])
-    assert out["verdict"] == "PASS", out
-    e.stop()
-
-
-def test_a_finding_over_a_withdrawn_probe_s_inputs_is_shown_not_demanded(tmp_path):
-    """Its files are not laid down any more, so it cannot be re-run as recorded — a FAIL on "no such file"
-    would stand on nothing the current contract faults (§14.4 (ii))."""
-    reg = {"conf": [{"id": "conf#aa", "command": "x", "as_run": "python -m jp {inputs:conf#gone}/deep.json"}]}
-    ran = [{"criterion": "conf", "verdict": "pass", "probe": [{"command": "other", "expect": "ok"}]}]
-    assert unrun_regression(reg, ran, layable={"conf#here"}, standing=_STANDS) == {}
-    assert unrun_regression(reg, ran, layable={"conf#gone"}, standing=_STANDS) == {"conf": ["conf#aa"]}
 
 
 def test_two_probes_of_one_criterion_on_one_command_are_refused_at_admission():

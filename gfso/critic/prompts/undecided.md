@@ -7,7 +7,9 @@ same text twice, it should come out the same.
 
 ## What you are given
 
-The node's GOAL (its description — for a root, the request as it arrived) and its declared scope exclusions.
+The node's GOAL and its declared scope exclusions. Where the person sets the goal — a root, the top he asks on, a node
+he issues — the GOAL is his words: the goal as given, then his request and his words at the go and on revisions, each
+as he said it; where later words of his correct earlier ones, the later stand. Elsewhere it is the node's description.
 
 ## What you produce
 

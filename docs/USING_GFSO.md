@@ -136,7 +136,9 @@ draws it `∅` rather than a tick, because a row of ticks that verified nothing 
 the mapped children's criteria — taken as facts about the world — actually *carry* it, and names the
 gap where they do not. Structure cannot see this: a criterion with a covering child passes Level 0
 even when that child's criteria could not possibly deliver it, and you would then meet the hole in
-code, as a refused delivery.
+code, as a refused delivery. Where you set the goal (a root, a seam you issue), the goal it reads is your own
+words — the request as you asked it, your words at the go and on revisions — and new words of yours re-gate the go;
+your words reach the validator only as the root's written criteria.
 
 Every gap the review names must be dispositioned before work starts. Either fix the plan
 (`edit_criteria` / `map_criterion` / add a child — any shape edit stales the review, so re-run it),
@@ -233,30 +235,27 @@ session is told which branches did not join, and integrating them is its work. W
 the places whose branches joined are removed; the others stay and are named. A project dir that is
 not a repository is shared by every executor as it stands, and the log says so once.
 
-**What a validation reads.** A delivery's validation — each of its batches, the system's own run of the exact
-checks, an issuer's contact — runs in a copy that is a checkout of the commit DELIVER recorded and nothing else:
+**What a validation reads.** A delivery's validation — the system's own run of the exact checks, the validator's
+call, an issuer's contact — runs in a copy that is a checkout of the commit DELIVER recorded and nothing else:
 files the executor's `.gitignore` hides, binaries and environments it built, anything changed in its place after
 DELIVER are not in it. Under a container execution the validation's container mounts three directories — its own round
-or batch (holding the copy), a temp of its own, and read-only what the system laid for it from its record — and
-not the project dir, the node's temp or place, another batch, or an earlier round, so a delivered link or build
+(holding the copy), a temp of its own, and read-only what the system laid for it from its record — and
+not the project dir, the node's temp or place, or an earlier round, so a delivered link or build
 step reaches nothing the executor can still change; the container ends when the run does, with whatever the run
 left running. Where each input comes from: the copy's objects are streamed from the executor's container into a
 git the system makes and hashed again against their ids (no size limit but the disk); Git LFS files are checked
 out as their content, from objects streamed from the place's and the base's LFS stores and kept only where their
-sha256 is the pointer's; a standing finding's probe files are recorded by the system as the finding is filed and
-laid from that record for its re-run, which starts from a fresh copy of them in the validation's batch; pinned inputs
-come from the contract. What the result needs built is built there by the system, in the validation's container,
+sha256 is the pointer's; pinned inputs come from the contract. What the result needs built is built there by the system, in the validation's container,
 before any check: DELIVER's `build` when the executor gave one (`""` = nothing to build), else `make` where the
 delivered tree has a Makefile at its root, else nothing; the executor's DELIVER instructions ask it to declare one.
 A build that fails, or still runs after 10 minutes, is the delivery's FAIL with its output as the cause, and no
 check runs; the executor's next packet says which build ran and, where it failed, its output, and an issuer ruling
-on a dispute of that FAIL gets the copy unbuilt with that output; nothing of a failed build stands as a finding — the
+on a dispute of that FAIL gets the copy unbuilt with that output; nothing of a failed build binds past it — the
 next delivery's own build re-checks it. Whatever the build leaves running ends before any check, and a delivered file
 it changed is put back as delivered (said in the packet line). A checkout the delivery itself makes impossible (an
 object missing or rewritten, a commit not carrying the recorded tree) is the delivery's FAIL too, its cause in the
 executor's next packet, and its issuer rules on that cause; one that fails for another cause (Docker, a timeout, the
-disk) gives no verdict and is asked again — never the live place in its stead. A standing finding whose file the
-record could not keep is shown, not demanded. A delivery with no recorded
+disk) gives no verdict and is asked again — never the live place in its stead. A delivery with no recorded
 commit (a project dir with no git, a DELIVER an agent sends through the door) is copied as it stands, and nothing
 is built.
 
@@ -437,18 +436,17 @@ so is a Level-2 finding discharged with `"nah"`. This is a floor on ASSERTION, n
 It cannot refuse a sentence naming a command that was never run, and it does not pretend to: at a door
 where you name yourself, the explicit record IS the guarantee (§10.3), and it carries your name.
 
-**What a `PASS` no longer re-ran, it says.** The criteria are the goal's; what the system made up on the way is its own to
-refute, on the record. `get_verdict` names both ways it happens, so a `PASS` does not read as wider than it is:
+**What a validation decides, and what a `PASS` no longer re-ran.** A validation is the system's run of the pinned
+checks on one build of the delivery and one validator call that decides each written criterion from what was observed;
+`V` is the AND of the written criteria, and nothing searches past them. What a `FAIL` observed goes to the executor
+with the `FAIL` and binds nothing past that delivery: what must keep holding is a criterion, which its issuer pins by
+a revision (§12.10). A validation that returns no verdict waits where it never started, is asked once more where it
+started and gave no value, and is recorded ⊥ at the second; a door refusal no wait lifts (no working directory, no
+DELIVER on record, no copy possible) is recorded ⊥ at once with its cause.
 
-* `findings_not_reproduced` — a finding a validator tried on its own, filed only where its report said it refuted, stands while
-  it is reproduced. A later validator whose report ran a shell and names that very command, what it printed and why the finding
-  was wrong ends it; that the command was really run, and what it printed, is the validator's word, as its `PASS` is. No later
-  `PASS` re-runs it. You can give it back with `return_finding(task_id, finding, why)`: it is demanded of every later
-  `PASS` again, and no validator's run takes it off. A plan's criteria and its pinned checks are not such findings.
-* `checks_no_longer_run` — on a plan the system wrote, under `auto`, a part's check that holds only while a sibling's work is
-  missing can be ruled out by the system's issuer after a session that ran commands over the delivery, never the last check of a
-  criterion; a check left in place stays demanded, and its `FAIL` stands. The part stays as it
-  settled; the verdict lists each check, here or below. A plan handed in stops instead.
+`get_verdict` names the one way a `PASS` reads narrower than its parts: `checks_no_longer_run` — a settled part's check
+a re-admission left mapped to nothing, signed by its decomposer, with the part's last re-run; the verdict lists each,
+here or below.
 
 **When a criterion fails, the rework flows down, not around.** If the failed criteria are covered by
 children, the engine refuses a re-delivery over an untouched subtree: contact refuted the split, not

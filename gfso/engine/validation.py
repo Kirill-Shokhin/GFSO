@@ -3,31 +3,28 @@ from __future__ import annotations
 
 import json
 import re
-import threading
 from datetime import datetime
 from typing import Optional
 
-from gfso.config import (FOR_THE_PERSON, PERSON, PERSONS_NAMES, SYSTEM, SYSTEMS_OWN, agent_id as _config_agent_id, flag,
+from gfso.config import (FOR_THE_PERSON, PERSON, PERSONS_NAMES, SYSTEMS_OWN, agent_id as _config_agent_id, flag,
                          reserved_refusal)
 from gfso.config import validate_internal as _validate_internal
-from gfso.engine.verdicts import BEING_OBSERVED, OBSERVED, OUTSIDE_RUN, criterion_version, observations, refuted_versions, unanswered_outside
-from gfso.engine.findings import regression, ruling_defect, standing_rulings
+from gfso.engine.verdicts import criterion_version, observations, refuted_versions
 
 
-from gfso.core.types import (Mode, Probe, Signal, SignalData, Stage, State, CriticVerdict, DoneReason, TaskId,
+from gfso.core.types import (Mode, Signal, SignalData, Stage, State, CriticVerdict, DoneReason, TaskId,
                              TERMINAL_STATES, Verdict, passed, settled_positive)
 from gfso.core.protocol.fsm import available_signals, not_admissible_here
 from gfso.core.protocol.validation import Role, required_role
 from gfso.core.protocol.invariants import (validate_fail_has_criteria,
                                            fail_names_this_contract, verdict_word)
 from gfso.core.handlers.structural import run_structural
-from gfso.core.protocol.procedure import criteria_without_procedure, part_criteria, probe_id, same_probe
-from gfso.core.protocol.accounting import findings_a_ruling_could_lift, pins_ruled_out, runs_pin, without_pins
+from gfso.core.protocol.procedure import criteria_without_procedure, part_criteria, probe_id
 from gfso.core.handlers.constraint import _parse_numeric_bound
 from gfso.core.graph import Graph
 from gfso.core.graph.mutations import producers_of, version_deadline
-from gfso.core.graph.review import SESSION_FIT, finding_keys, read_stamp
-from gfso.core.graph.model import (chosen_checker, handed_over, PAUSE_KEY, hands_of, is_its_executor, party_kind, signs_as, USERS_PLAN_KEY, REVIEWED_IN_FILE_KEY, admission_key, on_the_wall, project_now, coverage_at, coverage_history, standing_split, dep_scope, generation_of_task, non_leaf_ids, stamped_with,
+from gfso.core.graph.review import HEARD_ON, SESSION_FIT, finding_keys, read_stamp
+from gfso.core.graph.model import (chosen_checker, PAUSE_KEY, hands_of, is_its_executor, party_kind, signs_as, USERS_PLAN_KEY, REVIEWED_IN_FILE_KEY, admission_key, on_the_wall, project_now, coverage_at, coverage_history, standing_split, dep_scope, generation_of_task, non_leaf_ids, stamped_with,
                                    recorded_by_an_appointed_observer, logged_criteria, parent_waits, unmaps_key, GENERATION)
 from gfso.engine.audit import VERSION_INSTALLING, on_current_version
 
@@ -88,17 +85,6 @@ def l2_gate_on(graph: "Graph | None" = None, node=None) -> bool:
     if graph is not None and (v := graph.setting("l2_gate")) is not None:
         return v == "1"
     return flag("GFSO_L2_GATE", True)
-
-
-def contact_on(graph: "Graph") -> bool:
-    """Is each validation here read at contact before its check (`validate._contact`)? The person's switch
-    (`set_mode(contact=)`), on by default; `GFSO_CONTACT=0` is the server's for a project that set none. The reading is
-    the system's ADOPTED check — the canon owes it at no seam, and no value it fixes prices it (§9.9 *boundary*) —, put
-    at every seam by the author's «не хуже критика»; its cost and the risk it reads are the person's, so the switch is
-    theirs (M11), and turning it off breaks no requirement."""
-    if (v := graph.setting("contact")) is not None:
-        return v == "1"
-    return flag("GFSO_CONTACT", True)
 
 
 def reviewed_in_file(graph: "Graph", node) -> bool:
@@ -310,10 +296,6 @@ def parts_procedure(graph: Graph, task, audit) -> dict:
     """{criterion of the whole: the pinned procedure of each part mapped to it (`part_criteria`)} — what a
     validation of `task` runs over its delivered result besides its own procedure (`accounting.unrun_parts`).
 
-    Less a pinned check the system's issuer ruled out under that criterion (`_ruled_out`): a part's pin true only while
-    its siblings were stubs is false on the finished whole, and retiring the finding alone left the system running the
-    pin and failing every criterion mapped to the part (GB_coreutils_tnyzqh948, 17 of 21).
-
     Only the parts already DONE: a part still in VALIDATING is validated in the same run as its whole — a scope's
     one validation lays parts and whole over one artifact — and runs its procedure there under its own name; one
     DONE was settled before this validation began, on its own earlier delivery, whoever settled it (an internal
@@ -322,11 +304,6 @@ def parts_procedure(graph: Graph, task, audit) -> dict:
     then — and so, as a DONE part's procedure, its own DONE parts' too: a part's procedure here is the whole of what
     its validation ran (`settled_procedure`), so a rewrite at any depth below is read on this delivery (critic r1,
     2026-10-04: root → mid → leaf, a rewritten leaf closed the root DONE when only mid's probes were demanded)."""
-    raw = _parts_as_settled(graph, task, audit)
-    return without_pins(raw, _ruled_out(graph, audit, task, raw))
-
-
-def _parts_as_settled(graph: Graph, task, audit) -> dict:
     done = {str(c.id): c for c in graph.get_active_children(task.id) if settled_positive(c)}
     out: dict = {}
     for name in dict.fromkeys(m.criterion_name for m in task.criterion_mappings):
@@ -337,57 +314,11 @@ def _parts_as_settled(graph: Graph, task, audit) -> dict:
     return out
 
 
-def _system_may_lift(graph: Graph) -> bool:
-    """A plan the system wrote and runs: a person's self-signed ruling keeps the part's check (a holder's plan is his to
-    re-cut: lifted, a SOLO root closed DONE over a check its parent would have reworked on, critic over 9c51566), and a
-    plan handed in is closed (`issuer.settle` stops the run)."""
-    return mode_kind(graph) == Mode.AUTO and not users_plan(graph)
-
-
-def _pins_then(graph: Graph, audit, task, ts: str) -> set:
-    """What each pinned check below `task` was when the log stood at `ts` (`same_probe`, read off its append-only versions):
-    a ruling lifts that check, and another corpus or expectation pinned since is another check, demanded again."""
-    out: set = set()
-    for t in graph.subtree(task.id):
-        versions = [e for e in audit.get_entries(t.id) if e.signal in VERSION_INSTALLING and not e.rejected and e.spec
-                    and e.timestamp.isoformat() <= ts]
-        for c in logged_criteria(versions[-1].spec) if versions else ():
-            out |= {same_probe(Probe.of(p)) for p in c.get("check") or ()}
-    return out
-
-
-def _ruled_out(graph: Graph, audit, task, raw: dict) -> dict:
-    """{criterion: the ids of the parts' checks the system's rulings in force took off it} (`accounting.pins_ruled_out`)."""
-    if not raw or not _system_may_lift(graph):
-        return {}
-    rulings = [{**r, "then": _pins_then(graph, audit, task, r["ts"])}
-               for r in standing_rulings(graph._storage, audit.get_entries(task.id), task.id) if r["by_system"]]
-    return pins_ruled_out(raw, rulings, task.spec.criteria)
-
-
 def checks_no_longer_run(graph: Graph, audit, task) -> list[dict]:
-    """Each part's check taken off a criterion, at `task` or anywhere below it: what its PASS, and every PASS over it, no
-    longer ran (Thm 11) — {node, criterion, check, command, expect, inputs, decided_by, at, why, source, says}. Two
-    sources, one record: a ruling by the system's issuer (`source: ruling`), and a re-admission that left a settled part
-    mapped to nothing (`source: unmap`, `unmapped_checks`), signed by its decomposer, with the part's last re-run."""
-    out = []
-    for t in graph.subtree(task.id):
-        out += unmapped_checks(graph, audit, t)
-        entries = audit.get_entries(t.id)
-        if not any(e.retire_findings for e in entries):
-            continue
-        raw = _parts_as_settled(graph, t, audit)
-        rulings = standing_rulings(graph._storage, entries, t.id)
-        for name, ids in _ruled_out(graph, audit, t, raw).items():
-            for c in raw[name]:
-                for p in c.check or ():
-                    if (i := probe_id(c.name, p)) in ids:
-                        by = next((r for r in rulings if r["by_system"] and runs_pin(r, i, p)), {})
-                        out.append({"node": str(t.id), "criterion": name, "check": i, "command": p.command,
-                                    "expect": p.expect, "inputs": sorted(k for k, _ in p.inputs), "finding": by.get("id"),
-                                    "decided_by": "system", "at": by.get("at"), "why": by.get("why"), "source": "ruling",
-                                    "says": f"this part's check no longer runs under the criterion {name!r} of {t.id}"})
-    return out
+    """Each settled part's check a re-admission left mapped to nothing, at `task` or anywhere below it: what its PASS,
+    and every PASS over it, no longer ran (Thm 11) — {node, criterion, check, command, expect, inputs, decided_by, at,
+    why, source, says} (`unmapped_checks`), signed by its decomposer, with the part's last re-run."""
+    return [r for t in graph.subtree(task.id) for r in unmapped_checks(graph, audit, t)]
 
 
 #: a settled part's last re-run on its whole's delivery, as an unmap's row says it
@@ -479,7 +410,7 @@ def unmapped_checks(graph: Graph, audit, t) -> list[dict]:
     out = []
     for (name, part), r in _standing_unmaps(graph, t).items():
         rerun = last_rerun(graph, audit, t, part, [c["check"] for c in r["checks"]])
-        out += [{"node": str(t.id), "criterion": name, **c, "finding": None, "decided_by": r["by"], "at": r["at"],
+        out += [{"node": str(t.id), "criterion": name, **c, "decided_by": r["by"], "at": r["at"],
                  "why": "re-decomposition: the part maps to no criterion of the split", "source": "unmap", "part": part,
                  **rerun, "says": (f"this settled part's check no longer runs under the criterion {name!r} of {t.id}: its "
                                    f"decomposer {r['by']} left {part} mapped to nothing" + _rerun_says(rerun))}
@@ -491,18 +422,6 @@ def settled_procedure(graph: Graph, task, audit) -> tuple:
     """Every criterion whose pinned probes a validation of `task` runs over its delivery: its own, then its DONE
     parts' (`parts_procedure`) — what a whole above it demands again of it."""
     return tuple(task.spec.criteria) + tuple(c for cs in parts_procedure(graph, task, audit).values() for c in cs)
-
-
-def plans_own_findings(graph: Graph, audit, task) -> list[str]:
-    """The findings standing on `task` that only say a settled part's pinned check does not hold: a check of the plan the
-    system wrote, which contact may refute and its issuer may rule on, even at an AUTO root (the author, 2026-11-04: «он
-    может быть сильным но не идеальным»). Only a check of a part THEIR criterion rests on, none the task's own criteria
-    pin too, and never the criterion's last check: those speak for the goal (`accounting.findings_a_ruling_could_lift`).
-    None under a plan the user handed in."""
-    if task is None or not _system_may_lift(graph):
-        return []
-    return findings_a_ruling_could_lift(regression(graph._storage, audit.get_entries(task.id), task),
-                                        parts_procedure(graph, task, audit), task.spec.criteria)
 
 
 def record_stands(graph: Graph, audit, task, rec: Optional[dict]) -> bool:
@@ -752,31 +671,80 @@ class StaleRun(ValueError):
     """A validator run of an earlier round landing at a seam the person issues (`Engine.record_exec_verdict`)."""
 
 
-def standing_check(graph: Graph, audit, task, tree: Optional[str]) -> Optional[dict]:
-    """The check that decides `tree` at a seam the person issues, or None where none stands — the one owner the DELIVER
-    gate (`unchecked_at_his_seam`), his PASS gate (`observation_standing`, `observation_blocker`) and the frontier read.
+def standing_check(graph: Graph, audit, task, tree: Optional[str], decided: bool = False) -> Optional[dict]:
+    """The check that decides `tree` on `task`, or None where none stands — the one owner every node's DELIVER gate
+    (`refailed_tree`), and at a seam the person issues his (`unchecked_at_his_seam`), his PASS gate
+    (`observation_standing`, `observation_blocker`) and the frontier read.
 
     Any FAIL naming the tree under the current packet version decides it, whatever came after — an appointed observer's
-    record (the validator's, or his by hand) or his FAIL signal over a delivery of it: a FAIL forces rework, and its
-    criteria are the union every such FAIL named. Else the last PASS by ledger position — never `log_at`, which two
-    checks with no signal between share — of a validator run of the current generation over a footing that still
-    stands (`record_stands`): a hand PASS of his is no check.
+    record (the validator's, or his by hand) or a FAIL signal over a delivery of it: a FAIL forces rework, and its
+    criteria are the union every such FAIL named. Not a FAIL made before the node's split last moved (`split_moved_at`;
+    its FAIL signals dated by the last of them): what decides its criteria on a tree is then another procedure, as under
+    a revision. Else the last PASS by ledger position — never `log_at`, which two checks with no signal between share —
+    of a validator run of the current generation over a footing that still stands (`record_stands`): a hand PASS of his
+    is no check.
     A record names the tree its run's claim named when it began (`ValidationClaim.tree`). With no tree (a delivery that
-    recorded none) only records of the current generation naming none are read: nothing else is about that delivery."""
+    recorded none) only records of the current generation naming none are read: nothing else is about that delivery.
+    `decided`: only a FAIL that decided a criterion on the tree — not one its copy or build made (`unjudged`), nor
+    a FAIL signal over a tree whose every FAIL record is such."""
     if task is None:
         return None
     issuer, gen = graph.issuer_of(task.id), generation_of_task(task)
     mine = [r for r in observations(graph._storage, task.id)
             if r.get("tree") == tree and (r.get("reopens", 0), r.get("revisions", 0)) == (task.reopens, task.revisions)
             and recorded_by_an_appointed_observer(r, task, issuer) and (tree is not None or stamped_with(r, gen))]
-    fails = [r for r in mine if str(r.get("verdict")) == Verdict.FAIL] + [
-        {"verdict": Verdict.FAIL, "failed_criteria": f["criteria"], "validator": f["by"], "signal": True}
-        for f in fails_on_this_version(audit, task) if tree is not None and f["tree"] == tree]
+    fails = [r for r in mine if str(r.get("verdict")) == Verdict.FAIL]
+    signed = [f for f in fails_on_this_version(audit, task) if tree is not None and f["tree"] == tree]
+    if (fails or signed) and (moved := split_moved_at(graph, audit, task)) >= 0:
+        fails = [r for r in fails if not isinstance(r.get("log_at"), int) or r["log_at"] > moved]
+        signed = signed if audit.last_at(task.id, signal=Signal.FAIL) > moved else []
+    if decided and fails:
+        signed = signed if any(not r.get("unjudged") for r in fails) else []
+        fails = [r for r in fails if not r.get("unjudged")]
+    fails +=[{"verdict": Verdict.FAIL, "failed_criteria": f["criteria"], "validator": f["by"], "signal": True}
+              for f in signed]
     if fails:
         return {**fails[-1], "failed_criteria": list(dict.fromkeys(
             str(c) for r in fails for c in (r.get("failed_criteria") or ["its verdict"])))}
     return next((r for r in reversed(mine) if str(r.get("verdict")) == Verdict.PASS and not r.get("by_hand")
                  and record_stands(graph, audit, task, r)), None)
+
+
+def split_moved_at(graph: Graph, audit, task) -> int:
+    """The log position at which `task`'s split last moved — a re-admission that changed its coverage (§2.4,
+    `coverage_history`) or a version installed on one of its parts (§12.3), its making included: the parts' pins its
+    criteria carry are then other ones (§8.7) —, or -1. Read against a FAIL, only a move after it counts."""
+    if audit is None:
+        return -1
+    hist = coverage_history(graph._storage, audit, task.id)
+    # …an admission keyed (L, -1) stands just before entry L
+    return max([k[0] + min(k[1], 0) for (k, c), (_, was) in zip(hist[1:], hist) if c != was]
+               + [audit.last_at(k.id, signal=s) for k in graph.get_active_children(task.id) for s in VERSION_INSTALLING],
+               default=-1)
+
+
+def refailed_tree(graph: Graph, task, artifact, audit) -> Optional[str]:
+    """Why a DELIVER handing in `artifact` is refused — a FAIL stands on that very tree under the criteria that stand
+    (`standing_check`) — or None. V is a function of the delivered result (§2.3; §8.6: true after a move exactly when
+    true at it), and DELIVER presents the result as it stands (§11.3): the files a FAIL judged, handed in again, are that
+    result, so no validation is bought for them — a second one saying otherwise would be a verdict on nothing new. The
+    lifts are the executor's own truthful moves, each keeping the work (§12.16 (ii)): change the result, or CHALLENGE
+    the criterion; an issuer's revision installs other criteria and none stands. One rule at every door a DELIVER comes
+    through (`_deliver_rules`); a delivery that records no tree is of no known identity and passes. A FAIL that decided
+    no criterion on the tree — its copy or build failed, often for the system's own bound (`validate._unjudged`) —
+    stands on it against no re-delivery: the next validation builds it again, and a build broken in the tree FAILs
+    again."""
+    if task is None or not artifact:
+        return None
+    rec = standing_check(graph, audit, task, artifact, decided=True)
+    if rec is None or str(rec.get("verdict")) != Verdict.FAIL:
+        return None
+    return (f"cannot DELIVER {task.id}: this tree stands failed on {', '.join(rec['failed_criteria'])} under the "
+            f"current criteria — these are the very files that FAIL judged, and handing them in again decides nothing "
+            f"new. Change the result where it failed (`get_verdict('{task.id}')` reads why) and deliver the change"
+            + (f" — `validate_result('{task.id}')` judges your committed tree before you deliver it"
+               if persons_seam(graph, task) else "")
+            + "; where a criterion asks for what it should not, CHALLENGE it")
 
 
 def owed_observer(graph: Graph, task) -> Optional[str]:
@@ -1142,51 +1110,11 @@ def _refuted_coverage_refusal(graph: Graph, task, rec: dict, audit) -> Optional[
         FAIL showed not holding is not untouched in this sense — it failed on the delivered result (§8.5),
         so the repair is the aggregate's — and so is one the FAIL did not show holding there: the pattern needs
         every child shown passing on the delivered result (`accounting.parts_not_shown_holding`, with the record).
+        Such a settled part's contest is no refusal: it is its decomposer's question beside it (`contested_parts`).
       · REPAIRED — a coverer was touched (reopened, revised, or newly added), or the criterion's coverage was
         re-admitted (§2.4: a remap is the split's, and moves no child): admitted, as before.
     """
-    now = {c.name: c for c in task.spec.criteria}
-    was = rec.get("criteria_text") or {}
-    fail_at = audit.last_at(task.id, signal=Signal.FAIL)
-    covered_then, _ = coverage_at(coverage_history(graph._storage, audit, task.id), fail_at)
-    # …A PART WHOSE OWN PINNED PROBE REFUTED THE CRITERION was read on this node's delivered result, not on its own
-    # earlier delivery: the whole's delivery broke it, its executor repairs it, and that is no refuted decomposition.
-    read_here = rec.get("parts_not_shown_holding") or {}
-    dropped, loosened, edited, unrepaired = [], [], [], []
-    split, left = _split_the_fail_refutes(graph, task, covered_then, audit, fail_at)
-    for crit in _failed_criteria(rec, audit, task.id, fail_at, was, now):
-        coverers = [m.child_id for m in split.criterion_mappings if m.criterion_name == crit]
-        if crit not in now:
-            dropped.append(crit)
-            continue
-        if not coverers:
-            continue                      # the parent's own layer — a parent-level fix is legitimate
-        old_desc = was.get(crit)
-        if old_desc is not None and old_desc != now[crit].description:
-            (loosened if _fail_extension_shrank(old_desc, now[crit].description)
-             else edited).append(crit)
-            continue
-        # …OR ITS PROCEDURE WAS REVISED: the refutation came from the observer's pinned probe, and the
-        # canon's remedy against a deterministic observer is a revision that corrects that procedure
-        # (Inv-1) — nothing a child could re-do repairs it. Refusing it as "the decomposition was
-        # refuted" left a good delivery after a false observation no way through (2026-09-27). The
-        # revision stays on the record (`claim_drift` names a criterion rewritten after refutation).
-        # …through the same re-check an edited text gets (L0 + a current L2 verdict): a probe loosened to
-        # what the result already prints is the cheapest false close there is.
-        refuted = refuted_versions(graph._storage, task.id).get(crit)
-        if refuted and criterion_version(now[crit].description,
-                                         [p.to_dict() for p in (now[crit].check or ())]) not in refuted:
-            edited.append(crit)
-            continue
-        # …and none is untouched where the split was re-admitted with this criterion's coverage changed (§2.4)
-        untouched = [str(cid) for cid in coverers
-                     if (covered_then is None
-                         or {k for c, k in covered_then if c == crit and k not in left} == {str(k) for k in coverers})
-                     and (child := graph.get_task(cid)) is not None and child.state == State.DONE
-                     and audit.last_at(cid) < fail_at and str(cid) not in read_here.get(crit, ())]
-        if len(untouched) == len(coverers):
-            unrepaired.append(f"{crit} (covered by: {', '.join(untouched)})")
-
+    dropped, loosened, edited, unrepaired, _ = _contact_reading(graph, task, rec, audit)
     revision = (f"The canonical repair is the DECOMPOSITION's: re-admit {task.id}'s split with a corrected "
                 f"mapping or an added covering child, so that the mapped children's criteria carry the "
                 f"parent's (map_criterion / add a child — §11.5), or revise this node (edit_criteria, "
@@ -1228,6 +1156,57 @@ def _refuted_coverage_refusal(graph: Graph, task, rec: dict, audit) -> Optional[
                 f"since that FAIL — contact refuted the DECOMPOSITION, not the aggregate "
                 f"({'; '.join(unrepaired)}). " + revision)
     return None
+
+
+def _contact_reading(graph: Graph, task, rec: dict, audit) -> tuple[list, list, list, list, dict]:
+    """(dropped, loosened, edited, unrepaired, contested) of the standing FAIL's criteria (`_refuted_coverage_refusal`);
+    `contested`: {criterion: settled parts, untouched since the FAIL and mapped to it as then, whose pinned check the
+    FAIL did not show holding on this node's delivery} — the split's claim met at contact undecided (`contested_parts`)."""
+    now = {c.name: c for c in task.spec.criteria}
+    was = rec.get("criteria_text") or {}
+    fail_at = audit.last_at(task.id, signal=Signal.FAIL)
+    covered_then, _ = coverage_at(coverage_history(graph._storage, audit, task.id), fail_at)
+    # …A PART WHOSE OWN PINNED PROBE REFUTED THE CRITERION was read on this node's delivered result, not on its own
+    # earlier delivery: the whole's delivery may have broken it — no refused re-delivery, but its contest (`contested`)
+    read_here = rec.get("parts_not_shown_holding") or {}
+    dropped, loosened, edited, unrepaired, contested = [], [], [], [], {}
+    split, left = _split_the_fail_refutes(graph, task, covered_then, audit, fail_at)
+    for crit in _failed_criteria(rec, audit, task.id, fail_at, was, now):
+        coverers = [m.child_id for m in split.criterion_mappings if m.criterion_name == crit]
+        if crit not in now:
+            dropped.append(crit)
+            continue
+        if not coverers:
+            continue                      # the parent's own layer — a parent-level fix is legitimate
+        old_desc = was.get(crit)
+        if old_desc is not None and old_desc != now[crit].description:
+            (loosened if _fail_extension_shrank(old_desc, now[crit].description)
+             else edited).append(crit)
+            continue
+        # …OR ITS PROCEDURE WAS REVISED: the refutation came from the observer's pinned probe, and the
+        # canon's remedy against a deterministic observer is a revision that corrects that procedure
+        # (Inv-1) — nothing a child could re-do repairs it. Refusing it as "the decomposition was
+        # refuted" left a good delivery after a false observation no way through (2026-09-27). The
+        # revision stays on the record (`claim_drift` names a criterion rewritten after refutation).
+        # …through the same re-check an edited text gets (L0 + a current L2 verdict): a probe loosened to
+        # what the result already prints is the cheapest false close there is.
+        refuted = refuted_versions(graph._storage, task.id).get(crit)
+        if refuted and criterion_version(now[crit].description,
+                                         [p.to_dict() for p in (now[crit].check or ())]) not in refuted:
+            edited.append(crit)
+            continue
+        # …and none is untouched where the split was re-admitted with this criterion's coverage changed (§2.4)
+        still = [str(cid) for cid in coverers
+                 if (covered_then is None
+                     or {k for c, k in covered_then if c == crit and k not in left} == {str(k) for k in coverers})
+                 and (child := graph.get_task(cid)) is not None and child.state == State.DONE
+                 and audit.last_at(cid) < fail_at]
+        untouched = [k for k in still if k not in read_here.get(crit, ())]
+        if len(untouched) == len(coverers):
+            unrepaired.append(f"{crit} (covered by: {', '.join(untouched)})")
+        if held := [k for k in still if k in read_here.get(crit, ())]:
+            contested[crit] = held
+    return dropped, loosened, edited, unrepaired, contested
 
 
 def _l0_holes(graph: Graph, parent) -> list:
@@ -1418,7 +1397,7 @@ def _pass_rules(signal_data: SignalData, graph: Graph, audit) -> None:
         # `validate_result` (the instrument) or `record_verdict` (a person saying what they observed
         # — refused without evidence). What is refused is a PASS standing on nothing.
         # An AUTHORIZED INSTRUMENT (§10.4: the issuer's role-V instrument — a registered
-        # `llm-validator` or `unittest-checker`) opens this gate BY WHAT IT RECORDED, not by whose
+        # `llm-validator`) opens this gate BY WHAT IT RECORDED, not by whose
         # name is on the signal. Until 2026-09-05 the rule read the other way — "its signature is the
         # verdict, not an impression about one, so it opens the gate without a second record" — and
         # the two paragraphs below are the two cuts that were taken out of that sentence before the
@@ -1513,61 +1492,6 @@ def _pass_rules(signal_data: SignalData, graph: Graph, audit) -> None:
                        f", or record what YOU observed — `record_verdict({signal_data.task_id}, "
                        f"\"PASS\", observed={{<criterion>: <what you ran and what it printed>}})` "
                        f"— and then signal PASS."))
-        # …AND WHAT THE CHECK SAW BESIDE THE CRITERIA, OBSERVED, IS ANSWERED BEFORE IT IS SIGNED OVER: the critic's
-        # find stops the hand-off, and a validator's stood beside a DONE (VALIDATOR_AS_CRITIC.md, N3)
-        if (_held := outside_holding(graph, audit, task)) and not (signal_data.justification or "").strip():
-            raise ValidationError(held_by_outside(signal_data.task_id, _held))
-
-
-def outside_holding(graph: Graph, audit, task) -> list:
-    """[(what, row)] holding a seam's PASS until its issuer answers them (N3, slice 1): what the check of the CURRENT
-    delivery — its validator or a contact reader — saw outside the written criteria (§8.3 FM-1.f), the system's own
-    run of its probe observed (`verdicts.OBSERVED`) or is still observing (`BEING_OBSERVED`, while that run's thread lives:
-    signed then, the find would land after the signature it was for; its run gone, the label reads «read, not
-    observed», which holds nothing), not yet answered. No requirement nobody wrote fails V (§2.3, §7.1);
-    the signature is the issuer's (§10.2), and the find is his to answer before he signs. Only at a public node
-    (§10.3: an internal one self-verifies) whose issuer is no machine: a machine issuer has no answering move yet, and
-    holding it would leave the wait with no owner's move (Inv-8) — its lift is the hand-over, a later slice (N8)."""
-    issuer = str(graph.issuer_of(task.id)) if task is not None else ""
-    # …the system party's own PASS is held too: its question is handed to the person over it (N8′, `issuer.signal_ok`)
-    if task is None or not graph.is_public(task) or issuer != SYSTEM and party_kind(
-            graph, issuer, graph.roster or {}) == "machine":
-        return []
-    rec = graph.exec_verdict_record(task.id)
-    if not record_stands(graph, audit, task, rec):
-        return []
-    return [(k, o) for k, o in unanswered_outside(graph._storage, task.id, rec)
-            if str(o.get("observed") or "").startswith((f"{OBSERVED}:",) + ((BEING_OBSERVED,) if _observing() else ()))]
-
-
-def holding_rows(graph: Graph, audit, task) -> list[dict]:
-    """`outside_holding` as a door hands it out: {what, evidence, observed, run_in_course} each — a page lists them and
-    asks the issuer's answer, or says «wait» while the system's run is in course."""
-    return [{"what": k, "evidence": o.get("evidence"), "observed": o.get("observed"),
-             "run_in_course": str(o.get("observed") or "").startswith(BEING_OBSERVED)}
-            for k, o in outside_holding(graph, audit, task)]
-
-
-def _observing() -> bool:
-    """Is a validation's run of outside probes under way in this process (`OUTSIDE_RUN`)?"""
-    return any(t.name.startswith(OUTSIDE_RUN) for t in threading.enumerate())
-
-
-def held_by_outside(task_id, held: list) -> str:
-    """The refusal of a PASS `outside_holding` holds: each row, and the issuer's three moves that lift it (§12.16)."""
-    rows = "; ".join(f"«{k}» — {o['observed']}" for k, o in held)
-    # …a row still in the system's run is said as being observed, never as observed: its outcome may still clear it
-    seen = sum(not str(o.get("observed") or "").startswith(BEING_OBSERVED) for _, o in held)
-    how = ("the system's own run of each probe observed it" if seen == len(held) else
-           "the system's own run of each probe is still observing it — wait for its outcome, or answer now"
-           if not seen else f"the system's own run observed {seen} and is still observing {len(held) - seen}")
-    return (f"cannot PASS {task_id} yet: the check of this delivery saw {len(held)} thing(s) outside the written "
-            f"criteria, and {how}: {rows}. None fails a criterion (V is the "
-            f"AND of the written ones, §2.3), but the signature is the issuer's (§10.2) and each is his to answer "
-            f"before he signs: sign over them — PASS again with `justification` saying, for each, why it does not "
-            f"stop the acceptance (kept on the log with the PASS); FAIL naming the criterion a find refutes (Inv-3), "
-            f"the executor delivering again; or revise the node, adding the criterion the find shows missing "
-            f"(re-ASSIGN, §12.10).")
 
 
 def _accept_rules(signal_data: SignalData, graph: Graph) -> None:
@@ -1685,7 +1609,7 @@ _ENDS_A_BLOCK = (State.BLOCKED, State.ESCALATED)
 def is_auto_root(graph: Graph, task) -> bool:
     """Is this the root of a project the system runs in AUTO — where its criteria are the user's goal, and every move
     on it the system's on the user's behalf? One predicate for every rule that keeps that goal from being argued away:
-    the machine issuer's dispute of a review finding, its answer to a challenge, a ruling retiring a finding."""
+    the machine issuer's dispute of a review finding, its answer to a challenge."""
     return task is not None and task.parent_id is None and mode_kind(graph) == Mode.AUTO
 
 
@@ -1703,22 +1627,6 @@ def users_criteria(graph: Graph, task) -> bool:
     goal, and every node of a plan the user handed in (`users_plan`)? The one predicate every door that rewrites a
     contract on the system's side reads."""
     return is_auto_root(graph, task) or (task is not None and users_plan(graph))
-
-
-def ruling_refusal(signal_data: SignalData, graph: Graph, audit=None) -> Optional[str]:
-    """Why the ruling this signal carries (`retire_findings`) is refused, or None — the signal refused whole, so the
-    node stays CHALLENGED with both truthful answers open: ACCEPT_CHALLENGE without a ruling, or REJECT_CHALLENGE
-    (Inv-8). A ruling rides an ACCEPT_CHALLENGE only, and names findings standing on the node that the CHALLENGE named
-    by id (`findings.ruling_defect`). Who may make it is not this gate's to tell: at an AUTO root the user and the
-    system both sign as the root's issuer, and only the system is barred — it answers such a dispute without a ruling
-    (`Engine.users_dispute`), while the user's own ruling there is his to make."""
-    sd = signal_data
-    if not sd.retire_findings:
-        return None
-    if sd.signal != Signal.ACCEPT_CHALLENGE:
-        return f"{sd.signal.name} carries `retire_findings` — a ruling on findings rides an ACCEPT_CHALLENGE only"
-    return ruling_defect(graph._storage, audit.get_entries(sd.task_id) if audit is not None else [],
-                         graph.get_task(sd.task_id), sd.retire_findings)
 
 
 def _adjudication_rules(signal_data: SignalData, graph: Graph, state) -> None:
@@ -1840,7 +1748,7 @@ def _deliver_rules(signal_data: SignalData, graph: Graph, audit) -> None:
         # refuted criterion also deletes the mapping that pointed at it, so a mapping-keyed trigger
         # would let exactly the false close through. A leaf is out of scope by the same reading —
         # its contract belongs to the issuer above, whose CHECK-1 surfaces any hole a rewrite leaves.
-        if (refusal := redelivery_refusal(graph, task, audit)
+        if (refusal := redelivery_refusal(graph, task, audit) or refailed_tree(graph, task, signal_data.artifact, audit)
                 or unchecked_at_his_seam(graph, task, signal_data.artifact, audit)) is not None:
             raise ValidationError(refusal)
 
@@ -1860,36 +1768,26 @@ def fails_on_this_version(audit, task) -> list[dict]:
 
 
 def unchecked_at_his_seam(graph: Graph, task, artifact, audit=None) -> Optional[str]:
-    """Why a DELIVER at a seam the person issues is refused — the check standing for the very tree handed in
-    (`standing_check`) is a FAIL, or none stands — or None. The check stands before the result is brought to him (his
-    word): a check of the committed tree before the delivery (`validate_result` on the node at work,
-    `Engine.judging_before_delivery`), or the validation of an earlier delivery of the same tree. A FAIL, his or the
-    validator's, sends the holder to rework, and handing in the tree it failed is none, whatever a later check of that
-    tree says. The lift is the holder's own truthful work: repair what failed, have the repair checked, deliver it
-    (§12.16 (ii): a standing verdict under the current criteria indicts that tree). Under a revision of the criteria
-    every check and FAIL is of an earlier version and none stands. A delivery that records no tree, and one a registered
-    machine makes, is observed after it lands, its PASS bound as at every seam of his (`observation_blocker`). While a
-    check before the delivery runs, no delivery lands: its validation would read the tree in flight (`Engine.delivered`)
-    and that check would overwrite its record."""
+    """Why a DELIVER at a seam the person issues is refused — no check stands for the very tree handed in
+    (`standing_check`) — or None. The check stands before the result is brought to him (his word): a check of the
+    committed tree before the delivery (`validate_result` on the node at work, `Engine.judging_before_delivery`), or the
+    validation of an earlier delivery of the same tree. A tree a FAIL stands on is refused at every node
+    (`refailed_tree`), asked first. A delivery that records no tree, and one a registered machine makes, is observed
+    after it lands, its PASS bound as at every seam of his (`observation_blocker`). While a check before the delivery
+    runs, no delivery lands: its validation would read the tree in flight (`Engine.delivered`) and that check would
+    overwrite its record."""
     if task is None or not persons_seam(graph, task):
         return None
     if str(task.id) in graph.judging:
         return (f"cannot DELIVER {task.id}: a check of its committed tree before the delivery is running now — wait for "
                 f"its verdict (`get_verdict` reads it once it lands; `gfso wait` waits on it), then DELIVER the tree it passed")
-    if not artifact:
+    if (not artifact or standing_check(graph, audit, task, artifact) is not None
+            or party_kind(graph, str(task.assignee), graph.roster or {}) == "machine"):
         return None
-    rec = standing_check(graph, audit, task, artifact)
-    failed = rec is not None and str(rec.get("verdict")) == Verdict.FAIL
-    if not failed and (rec is not None or party_kind(graph, str(task.assignee), graph.roster or {}) == "machine"):
-        return None
-    return (f"cannot DELIVER {task.id}: "
-            + (f"this tree stands failed on {', '.join(rec['failed_criteria'])} under the current criteria"
-               if failed else "the validator has not checked this tree")
-            + f", and {task.id} is {HIS_WORD_ON_THE_SEAM}. "
-            + ("A FAIL is answered by rework: repair what failed (`get_verdict` reads why), commit it, and "
-               if failed else "Commit the work and ")
-            + f"have it checked before you deliver it — `validate_result('{task.id}')` judges your committed tree — "
-              f"then DELIVER that tree once its check passes; where a criterion is what is wrong, CHALLENGE it")
+    return (f"cannot DELIVER {task.id}: the validator has not checked this tree, and {task.id} is {HIS_WORD_ON_THE_SEAM}. "
+            f"Commit the work and have it checked before you deliver it — `validate_result('{task.id}')` judges your "
+            f"committed tree — then DELIVER that tree once its check passes; where a criterion is what is wrong, "
+            f"CHALLENGE it")
 
 
 def project_mode(graph: Graph) -> Optional[dict]:
@@ -1903,8 +1801,6 @@ def project_mode(graph: Graph) -> Optional[dict]:
 MODE_SCOPES = "mode_scopes"
 #: the settings key of the names that perform in a chat here, {name: {since}} (`Engine.performs_in_chat`)
 IN_CHAT = "in_chat"
-#: the settings key under which a node's recorded words are kept, + its id (`Engine.hear`)
-HEARD_ON = "heard_on:"
 
 
 def his_seam(issuer, held) -> bool:
@@ -2004,6 +1900,13 @@ def goal_top(graph: Graph, task) -> bool:
         (scoped := scope_at(graph, task)) is not None and str(scoped[1].id) == str(task.id))
 
 
+def persons_goal(graph: Graph, task) -> bool:
+    """Does the person set `task`'s goal — a graph root (his request), the top of a mode scope he asks on, a seam he
+    issues to another (`his_seam`)? There his words are the goal its Level-2 reading checks the criteria against
+    (`Engine.persons_words`); below, a node's goal is its issuer's description."""
+    return task is not None and (goal_top(graph, task) or his_seam(graph.issuer_of(task.id), task.assignee))
+
+
 def persons_node(graph: Graph, task) -> bool:
     """Is `task` where the person's word stands — the root of his project under solo or semi, or, in a project with no
     mode, a seam he issues to another (`his_seam`), whoever holds it and however it is worked? His go, his packet and
@@ -2015,11 +1918,8 @@ def persons_node(graph: Graph, task) -> bool:
         return False
     if (kind := mode_kind(graph)) is None:
         return his_seam(graph.issuer_of(task.id), task.assignee)
-    # …and under a mode, a node whose check he keeps himself (`his_check`): his PASS there is the check, so it is his act;
-    # and one the system party handed to him (`handed_over`, N8′): his agent signing over the find in its own words is
-    # the self-approval the hand-over exists against
-    return (graph.get_parent(task.id) is None and kind in (Mode.SOLO, Mode.SEMI) or his_check(graph, task) == "self"
-            or handed_over(graph, task) is not None)
+    # …and under a mode, a node whose check he keeps himself (`his_check`): his PASS there is the check, so it is his act
+    return graph.get_parent(task.id) is None and kind in (Mode.SOLO, Mode.SEMI) or his_check(graph, task) == "self"
 
 
 def pause_record(graph: Graph) -> Optional[dict]:
@@ -2153,6 +2053,12 @@ def redelivery_refusal(graph: Graph, task, audit) -> Optional[str]:
     integrate them … DELIVER". The executor obeyed the directive, was refused twice, and the run
     ended there. Advice the engine forbids is worse than no advice.
     """
+    rec = _standing_fail(graph, task)
+    return _refuted_coverage_refusal(graph, task, rec, audit) if rec else None
+
+
+def _standing_fail(graph: Graph, task) -> Optional[dict]:
+    """The FAIL a split node in work has not answered by a delivery — the record the re-delivery gate reads — or None."""
     if task is None or task.state not in (State.REWORKING, State.EXECUTING):
         return None
     if not graph.get_active_children(task.id):
@@ -2164,9 +2070,26 @@ def redelivery_refusal(graph: Graph, task, audit) -> Optional[str]:
     # the canonical route — `edit_criteria`, which IS a revision — put the counter back to zero and
     # the standing refutation stopped matching: the gate that refuses a re-delivery over a criterion
     # the repair REMOVED went quiet exactly where the repair happens.
-    if not (rec and rec.get("verdict") == Verdict.FAIL and rec.get("reopens", 0) == task.reopens):
+    return rec if rec and rec.get("verdict") == Verdict.FAIL and rec.get("reopens", 0) == task.reopens else None
+
+
+def contested_parts(graph: Graph, task, audit) -> Optional[str]:
+    """The standing FAIL's criteria that rest on a settled part whose pinned check it did not show holding on this
+    node's delivery — or None. A parent failing over a part that passed its own is the split's claim met at contact
+    (§8.7 (iii), FM-1.d/FM-1.e): whether the WORK broke the part or the part's criterion does not hold on the whole is
+    not the record's to say — it is the split's decomposer's, by re-admission (§11.5). Neither exit is closed: the
+    re-delivery stands admitted (`_refuted_coverage_refusal`), and this is the repair question's other one."""
+    if not (rec := _standing_fail(graph, task)):
         return None
-    return _refuted_coverage_refusal(graph, task, rec, audit)
+    *_, contested = _contact_reading(graph, task, rec, audit)
+    return "; ".join(
+        f"{crit}: the settled part{'s' if len(ks) > 1 else ''} {', '.join(ks)} it is mapped to did not show "
+        f"{'their' if len(ks) > 1 else 'its'} pinned check holding on {task.id}'s delivery — which holds is its "
+        f"decomposer's: the delivery broke the part (its executor repairs the work and re-delivers, the split stands), "
+        f"or the part's criterion does not hold on the whole (re-cut the split: `reshape` with `unmap` "
+        f"[{', '.join(f'{{criterion_name: {crit}, child_id: {k}}}' for k in ks)}] takes the check off {task.id}'s "
+        f"validation, the part staying DONE, and `map`/`children` give {crit} the child that carries it where none "
+        f"else does)" for crit, ks in contested.items()) or None
 
 
 def no_live_deadline(graph: Graph, task, parent_id=None) -> Optional[str]:
@@ -2351,8 +2274,6 @@ def _rules(signal_data: SignalData, graph: Graph, audit=None) -> None:
     if why := packet_refusal(signal_data, graph, _st):
         raise ValidationError(why)
     _adjudication_rules(signal_data, graph, _st)
-    if why := ruling_refusal(signal_data, graph, audit):
-        raise ValidationError(why)
 
     # Invariant 3: FAIL must specify failed criteria
     if not validate_fail_has_criteria(signal_data):

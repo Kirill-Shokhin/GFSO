@@ -26,7 +26,6 @@ import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso import driver, runtime as _rt, serverctl
 from gfso.adapters.storage.sqlite import SqliteStorage
-from gfso.config import validator_retry_model
 from gfso.core.types import (DoneReason, Signal, SignalData, State, TaskId, passed,
                              settled_positive)
 from gfso.critic import runner as _runner
@@ -290,11 +289,9 @@ def test_the_verdict_directive_is_read_against_the_current_state():
         "verdict": "PASS",
         "per_criterion": [
             {"criterion": "flush", "verdict": "pass", "evidence": "ok",
-             "behaviours": ["nail head is flush"],
-             "probe": [{"command": "check flush", "expect": "it holds"}]},
+             "observations": [{"behaviour": "nail head is flush", "command": "check flush", "printed": "it holds"}]},
             {"criterion": "holds", "verdict": "pass", "evidence": "hung a 2kg frame",
-             "behaviours": ["it holds a 2kg frame"],
-             "probe": [{"command": "check holds", "expect": "it holds"}]}],
+             "observations": [{"behaviour": "it holds a 2kg frame", "command": "check holds", "printed": "it holds"}]}],
         "failed_criteria": []})
     VAL.validate_result(e, "n1", _llm=_ValidatorLLM(honest))
     T.signal(e, "n1", "PASS", "alice")                       # the ISSUER settles it
@@ -2063,22 +2060,6 @@ def test_a_verb_that_lives_on_another_door_says_which_one(capsys):
 
     assert _cli_run(["no_such_verb"]) == 1                       # …and a real unknown is still unknown
     assert "unknown command" in json.loads(capsys.readouterr().out)["error"]
-
-
-def test_the_validator_escalation_can_be_refused(monkeypatch):
-    """A ⊥ report escalated the retry to opus with nothing able to stop it.
-
-    Registering a validator as `sonnet` bought an opus run on every node that refused once, and no
-    door said so or offered a way to say no (measured on the human door 2026-08-22). The escalation
-    is now off by default (2026-09-27: a patch over the ⊥, not its repair) and a term of the
-    installation (`GFSO_VALIDATOR_RETRY_MODEL` names a tier)."""
-    monkeypatch.delenv("GFSO_VALIDATOR_RETRY_MODEL", raising=False)
-    assert validator_retry_model() is None
-    monkeypatch.setenv("GFSO_VALIDATOR_RETRY_MODEL", "sonnet")
-    assert validator_retry_model() == "sonnet"
-    for said_no in ("off", "none", ""):
-        monkeypatch.setenv("GFSO_VALIDATOR_RETRY_MODEL", said_no)
-        assert validator_retry_model() is None
 
 
 def test_a_root_validate_step_is_not_everybodys():

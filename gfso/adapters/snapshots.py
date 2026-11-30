@@ -94,7 +94,7 @@ def live(place, execution) -> Source:
 
 @contextmanager
 def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Optional[tuple] = None,
-             built: Optional[list] = None, unbuilt_ok: bool = False, build: bool = True):
+             built: Optional[list] = None, unbuilt_ok: bool = False):
     """A checkout at `at` of the commit `delivered` names — the (tree, commit, build) DELIVER recorded —, for one run,
     yielded as a path, read from `source`: the project's store by the delivery's id (`store.held`, a `Source`, or the
     call that reads it), or a git that holds it (`live`).
@@ -106,9 +106,7 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
     so does a delivery with no recorded commit: no live place is ever judged in its stead —, a failed build
     `BuildFailed`, all before anything runs in it; `unbuilt_ok`: a failed build is said in `built` and the copy yielded
     unbuilt (an issuer ruling on a FAIL that build made). Whatever the build left running ends with it, and a tracked
-    file it changed is put back as delivered (`_after_build`). Not `build`: the checkout as recorded, nothing built nor
-    put back — a reader that builds what it runs itself, inside its own bound (the contact reading, `validate._contact`):
-    no build of the system's stands on the record's path for it, and none can fail there."""
+    file it changed is put back as delivered (`_after_build`)."""
     if not (commit := delivered[1] if delivered and delivered[1] else None):
         raise Uncopied("no commit was recorded for the delivery: no copy of it is made, and no place is judged as it "
                        "stands — deliver it again")
@@ -137,9 +135,9 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
         # …the copy's own interpreter, before anything runs in it: its build's and its reader's installs land there
         lend_interpreter(str(at), execution)
     try:
-        ran = "" if build else "nothing: this copy is not built — its reader builds what it runs"
+        ran = ""
         for step in (lambda: _build(at, delivered[2], execution),   # …where no client's state is (`client`)
-                     lambda: _put_back(at, delivered[0], commit, execution, smudged)) if build else ():
+                     lambda: _put_back(at, delivered[0], commit, execution, smudged)):
             try:
                 ran += step()
             except BuildFailed as e:
@@ -154,16 +152,46 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
         if edits is not None:      # …after a run that ended, not one that raised: its copy is no record
             edits.extend(changed_or_unknown(src.repo, at, execution, commit))
     finally:
-        # …a removal refused (a file a process the run left still holds — WinError 32) costs the run nothing: raised here
-        # it replaced the run's outcome, and a validation that had ended left no verdict and no report (ui, 2026-11-29);
-        # on this host the copy stays in its marked round or lent temp, reclaimed at the next server start once its lender
-        # is gone (`leftovers.reclaim`); in a container (no mark, and no WinError 32 there) by the rounds' own pruning
-        for d in (str(at), f"{at}{COPY_PYTHON}"):
-            try:
-                if execution.files.is_dir(d):
-                    execution.remove_tree(d)
-            except (OSError, subprocess.TimeoutExpired) as e:
-                log.warning(f"the copy {d} stays for the leftovers sweep: {e}")
+        _remove(at, execution)
+
+
+@contextmanager
+def copy_of(tree, at, execution, edits: Optional[list] = None, commit: Optional[str] = None):
+    """A copy at `at` of `tree`, a checkout `snapshot` yielded BUILT, for one more run over that one build — a
+    validation builds its delivery once (§11.3: one delivery, one result), and its validator reads a copy of what its
+    checks ran on. Its own interpreter beside it on this host; on leaving, the tracked files the run changed from
+    `commit` go into `edits` and the copy is removed. A copy the built tree makes impossible raises `NotTheDelivery`:
+    its files are the delivery's to choose, as a check's copy of them is (`observe._fresh_run`)."""
+    at = Path(at)
+    try:
+        with execution.system_writes(str(at)):
+            execution.files.mkdir(str(at.parent))
+            execution.copy_tree(str(tree), str(at))
+    except (OSError, subprocess.TimeoutExpired) as e:
+        _remove(at, execution)
+        raise NotTheDelivery(f"the built delivery could not be copied for its validator: ...{str(e)[-200:]}") from e
+    if on_host(execution):
+        lend_interpreter(str(at), execution)
+    try:
+        yield str(at)
+        if edits is not None:
+            edits.extend(changed_or_unknown(tree, at, execution, commit))
+    finally:
+        _remove(at, execution)
+
+
+def _remove(at, execution) -> None:
+    """A run's copy and its lent interpreter removed. A removal refused (a file a process the run left still holds —
+    WinError 32) costs the run nothing: raised here it replaced the run's outcome, and a validation that had ended left
+    no verdict and no report (ui, 2026-11-29); on this host the copy stays in its marked round or lent temp, reclaimed
+    at the next server start once its lender is gone (`leftovers.reclaim`); in a container (no mark, and no WinError 32
+    there) by the rounds' own pruning."""
+    for d in (str(at), f"{at}{COPY_PYTHON}"):
+        try:
+            if execution.files.is_dir(d):
+                execution.remove_tree(d)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            log.warning(f"the copy {d} stays for the leftovers sweep: {e}")
 
 
 def judged_at(copy: str, place, execution) -> str:

@@ -24,7 +24,7 @@ import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.core.types import AgentId, DoneReason, Mode, Signal, State, TaskId
 from tests.support import criterion, declare
-from tests.test_a_ruling_is_part_of_the_acceptance import _challenged_with_a_finding
+from tests.test_an_auto_roots_dispute_is_the_systems import _challenged
 from tests.test_the_mode_decides_who_holds_what import _RISK, _admit, _engine, _kid
 
 ME = "user"
@@ -143,7 +143,7 @@ SCENES = {
     "producer being joined": lambda e: (declare(e, "b", "a"), _states(e, root=X, b=PASS, a=State.OFFERED),
                                         e.joins.mark_joining("b", True)),
     "parked execution": lambda e: (_states(e, root=X, a=X, a_x=X, a_z=X, b=X), e.parking.park_execution(TaskId("b"))),
-    "the user's own dispute": lambda e: (_states(e, root=State.OFFERED), _challenged_with_a_finding(e, "root", "g")),
+    "a dispute of the root": lambda e: (_states(e, root=State.OFFERED), _challenged(e, "root")),
 }
 MODES = {"none": (None, None), "solo": (Mode.SOLO, None), "semi1": (Mode.SEMI, None), "semi2": (Mode.SEMI, 2),
          "auto": (Mode.AUTO, None)}

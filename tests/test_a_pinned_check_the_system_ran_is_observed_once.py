@@ -20,9 +20,7 @@ from __future__ import annotations
 import pytest
 
 import gfso.tools as T
-from gfso.core.protocol.accounting import with_engine_observations
 from gfso.core.protocol.procedure import probe_id
-from gfso.core.types import Criteria, Probe
 from gfso.packets import validator_packet
 from tests.support import DENIAL_ENTRY, UNMODELLED_FAULT, make_engine
 
@@ -70,19 +68,6 @@ def test_a_pinned_check_whose_proxy_missed_is_handed_with_what_it_printed(node):
     assert f"run `{CMD}`" not in text, text
 
 
-def test_citing_what_the_systems_run_printed_is_evidence_for_the_record():
-    """The record reads such a report as the packet hands it: a pass citing the pin with an `expect` that is part of
-    what the system's run printed stands; one citing the missed proxy is ⊥ (`accounting._reproduced`)."""
-    p = Probe("the suite", CMD, "0 failed")
-    c = Criteria("suite", "the suite passes", check=(p,))
-    pid = probe_id("suite", p)
-    seen = {pid: {"rc": 0, "printed": "....\n5110 passed in 640s", "out": "5110 passed in 640s", "matched": False}}
-    cite = lambda expect: [{"criterion": "suite", "verdict": "pass", "evidence": "the system's run", "behaviours":
-                            ["the suite"], "probe": [{"id": pid, "command": CMD, "expect": expect,
-                                                      "behaviour": "the suite"}]}]
-    assert with_engine_observations(cite("5110 passed"), [c], {}, seen)[0]["verdict"] == "pass"
-    assert with_engine_observations(cite("0 failed"), [c], {}, seen)[0]["verdict"] == "undecidable"
-
 
 def test_an_exact_check_that_did_not_match_is_handed_as_decided(monkeypatch):
     """An exact pin's run decides it either way — an output other than its pin fails its criterion whatever the
@@ -102,14 +87,3 @@ def test_an_exact_check_that_did_not_match_is_handed_as_decided(monkeypatch):
     assert "the system RAN `./tool` on this delivery" in text and "printed «not ok»" in text, text
 
 
-def test_the_record_keeps_the_expect_the_validator_cited_for_an_own_pin(node):
-    """Cited `{id, held, expect}` as the packet asks where the proxy missed, the stored record reads the line the
-    validator cited from the system's output — not the pin's own, which that run did not print (critic over b4129a7)."""
-    e, t, pid = node
-    T.signal(e, "root", "ACCEPT", "me")
-    T.signal(e, "root", "DELIVER", "me", result="built it")
-    e.record_exec_verdict("root", "PASS", [], "val-1", require_probe=True, per_criterion=[
-        {"criterion": "suite", "verdict": "pass", "evidence": "the system's run printed 5110 passed",
-         "behaviours": ["the suite"], "probe": [{"id": pid, "held": True, "expect": "5110 passed"}], "divergences": []}])
-    (probe,) = e.get_exec_verdict("root")["per_criterion"][0]["probe"]
-    assert probe["expect"] == "5110 passed" and probe["command"] == CMD, probe

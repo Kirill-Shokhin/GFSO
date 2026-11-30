@@ -9,6 +9,7 @@ The first version of this rule REFUSED such a report outright, and the next run 
 the node stalled on ⊥ and the run ended over an incomplete proof. Demotion is the honest reading —
 the report IS a verdict, the unobserved conjunct simply is not decided (§2.3: ⊥ is not pass).
 """
+from gfso.core.protocol.accounting import as_recorded
 from gfso.core.protocol.invariants import underprobed
 
 
@@ -66,19 +67,6 @@ def test_unnamed_probes_are_still_counted():
     assert gaps == {"c": ["b", "c3"]}
 
 
-def test_the_link_survives_the_validator_paraphrasing_its_own_list():
-    """Both strings are the validator's own prose, and it rewrites its own labels.
-
-    Measured live: a criterion whose behaviour read "it changes no state" carried a probe labelled
-    "lapse handling mutates no node state" — the same behaviour, the same test, demoted because the
-    two strings were not identical. What must exist is the LINK; recognising it is the engine's job.
-    """
-    gaps = underprobed([{"criterion": "c",
-                         "behaviours": ["mutates no node state"],
-                         "probe": [{"command": "pytest -q", "expect": "1 passed",
-                                    "behaviour": "lapse handling mutates no node state at all"}]}])
-    assert gaps == {}
-
 
 def test_an_unrelated_label_does_not_cover_a_behaviour():
     """Tolerant matching must not become no matching: a label about something else leaves the
@@ -90,21 +78,6 @@ def test_an_unrelated_label_does_not_cover_a_behaviour():
     assert gaps == {"c": ["mutates no node state"]}
 
 
-def test_one_command_with_a_fused_label_covers_the_behaviours_it_names():
-    """A single command really observing two behaviours gets ONE label for both.
-
-    Measured live 2026-08-20: behaviours ["pytest exits 0", "at least 1 test collected and run"]
-    against the label "pytest exits 0 with >=1 test collected and run" — the same run, genuinely
-    observing both. Containment caught the first and missed the second ("at least 1" vs ">=1"), so
-    a COMPLETE report was refused, re-run, refused again, and the node parked. Four of ten
-    validator runs that hour were spent on the writer's phrasing.
-    """
-    gaps = underprobed([{"criterion": "tests_pass",
-                         "behaviours": ["pytest exits 0", "at least 1 test collected and run"],
-                         "probe": [{"command": "pytest -q", "expect": "passed",
-                                    "behaviour": "pytest exits 0 with >=1 test collected and run"}]}])
-    assert gaps == {}
-
 
 def test_overlap_matching_does_not_swallow_an_unrelated_label():
     """The tolerance must stay a tolerance: a label about something else leaves the behaviour
@@ -115,3 +88,20 @@ def test_overlap_matching_does_not_swallow_an_unrelated_label():
                          "probe": [{"command": "pytest -q", "expect": "1 passed",
                                     "behaviour": "hold space accumulates across lines"}]}])
     assert gaps == {"c": ["the parser rejects an unterminated s command"]}
+
+
+def test_a_paraphrased_label_is_another_behaviour():
+    """Keyed by the behaviour itself: a validator gives one observation per behaviour, under the behaviour's own words
+    (`accounting.as_recorded`), so a label in other words observes nothing of it — no fuzzy link is read."""
+    gaps = underprobed([{"criterion": "c",
+                         "behaviours": ["mutates no node state"],
+                         "probe": [{"command": "pytest -q", "expect": "1 passed",
+                                    "behaviour": "lapse handling mutates no node state at all"}]}])
+    assert gaps == {"c": ["mutates no node state"]}
+
+
+def test_a_validators_observation_with_nothing_printed_observes_nothing():
+    e = as_recorded({"criterion": "c", "verdict": "pass", "evidence": "ran",
+                     "observations": [{"behaviour": "a", "command": "x", "printed": "1"},
+                                      {"behaviour": "b", "command": "y", "printed": ""}]})
+    assert underprobed([e]) == {"c": ["b"]}

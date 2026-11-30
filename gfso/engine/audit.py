@@ -35,8 +35,6 @@ class AuditEntry:
     # …AND WHY IT WAS REVISED. A re-ASSIGN's reason is signal data logged with it, not a packet field (§11.3); its
     # typed cause (§15.4) landed only on the node's metric flags, so the log — Thm 11's record — never said it.
     revision_reason: Optional[str] = None
-    # …AND THE RULING AN ACCEPT_CHALLENGE MAKES: the findings it retires, on the row of the act that retires them
-    retire_findings: tuple[str, ...] = ()
     # …AND WHAT A DELIVER HANDED OVER, by identity: re-handing the same files is no new attempt at the work
     artifact: Optional[str] = None
     commit: Optional[str] = None                   # …and the commit that carried it
@@ -125,7 +123,7 @@ class AuditLog:
             "justification": e.justification, "result": e.result,
             "failed_criteria": list(e.failed_criteria), "action": e.action,
             "in_flight": e.in_flight, "spec": e.spec, "revision_reason": e.revision_reason,
-            "retire_findings": list(e.retire_findings), "artifact": e.artifact, "commit": e.commit,
+            "artifact": e.artifact, "commit": e.commit,
             "repository": e.repository, "build": e.build, "by_system": e.by_system, "via": e.via,
         }
 
@@ -142,7 +140,7 @@ class AuditLog:
             reason=r.get("reason"), justification=r.get("justification"), result=r.get("result"),
             failed_criteria=tuple(r.get("failed_criteria") or ()), action=r.get("action"),
             in_flight=r.get("in_flight"), spec=r.get("spec"), revision_reason=r.get("revision_reason"),
-            retire_findings=tuple(r.get("retire_findings") or ()), artifact=r.get("artifact"),
+            artifact=r.get("artifact"),
             commit=r.get("commit"), repository=r.get("repository"), build=r.get("build"), by_system=bool(r.get("by_system")),
             via=r.get("via"),
         )
