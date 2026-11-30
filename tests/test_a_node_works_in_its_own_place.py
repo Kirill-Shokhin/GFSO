@@ -121,9 +121,11 @@ def _plan(tmp_path, git=True, whole="kirill"):
     return e, agents, base
 
 
-def _drive(e, d, until, bound: float = 90.0) -> None:
+def _drive(e, d, until, bound: float = 240.0) -> None:
     """The dispatcher's rounds until `until` holds, bounded by wall time, not by a count of rounds: a round's length is
-    the machine's (a git child per session on a loaded runner), so a count measured something else than the wait."""
+    the machine's (a git child per session on a loaded runner), so a count measured something else than the wait. The
+    bound catches a hang, under the suite's own 300 s a test: a whole's round ran 80 s under load on main and on a batch
+    alike, and 90 s failed either at random (measured 2026-11-30)."""
     end = time.monotonic() + bound
     while not until():
         assert time.monotonic() < end, f"not reached in {bound}s: {({t.id: t.state.name for t in e.all_tasks()})}"
