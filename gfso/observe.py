@@ -26,8 +26,9 @@ from typing import Optional
 
 from dataclasses import replace
 
-from gfso.adapters.hostpython import lend_interpreter
-from gfso.config import host_env, work_env
+from gfso.adapters.hostpython import Unlent, lend_interpreter
+from gfso.core.protocol.accounting import UNDECLARED
+from gfso.config import host_env, judge_python, work_env
 from gfso.core.types import HOST, IN_THE_WORKS_PATH, INPUTS_TOKEN, PlaceUnavailable
 from gfso.adapters.execution import ended_by_watch, past_disk
 from gfso import store
@@ -177,7 +178,10 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
                     return {"rc": 1, "out": cause, "stdout": "", "stderr": cause}
                 if ex.files is HOST:
                     # …its own interpreter beside it, inside this scratch: a check whose command installs lands there
-                    lend_interpreter(own, ex)
+                    try:
+                        lend_interpreter(own, ex)
+                    except Unlent as e:             # …the installation's own lack: nothing of the delivery ran
+                        return {"note": f"not run: {e}"}
                 try:
                     # …this probe's own inputs alone: every criterion's, laid for each check, cost the square of their number
                     dirs = materialize_inputs([replace(c, check=(p,))], Path(laid), ex.files)
@@ -191,6 +195,8 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
                 d = dirs.get(probe_id(c.name, p))
                 got = _run(ex, bash, swap(cmd.replace(INPUTS_TOKEN, d.as_posix()) if d else cmd, place, own),
                            own, timeout, place)
+                if ex.files is HOST and not judge_python():     # …the raising console's python: not the pin's
+                    got = {**got, UNDECLARED: True}
                 # …ended by the machine's memory watch: a neighbour's pressure is no observation of this delivery (critic B7)
                 if ended_by_watch(ex.session(own)):
                     return {"note": f"not run: {WATCHED}"}

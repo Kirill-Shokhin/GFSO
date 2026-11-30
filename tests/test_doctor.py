@@ -119,12 +119,14 @@ def _setup_with(monkeypatch, capsys, exe="claude", add=(0, ""), get="") -> tuple
         out = get if argv[1:3] == ["mcp", "get"] else "gfso: gfso connect - connected"
         return type("R", (), {"returncode": rc, "stdout": out, "stderr": err})
 
-    monkeypatch.setattr(D.shutil, "which", lambda name: exe)
+    monkeypatch.setattr(D.shutil, "which", lambda name, **k: exe)
     monkeypatch.setattr(D.children, "run", run)
     monkeypatch.setattr(D, "port_state", lambda: ("free", "nothing is listening"))
     monkeypatch.setattr(D, "open_outside", lambda url: None)
     monkeypatch.setattr(D, "desktop_config_path", lambda: None)
     monkeypatch.setattr(D, "install_execution", lambda: "agent image: x")
+    # …not the session's shared serve.json: a declaration left there turns every later host judge's run declared
+    monkeypatch.setattr(D, "declare_judge_python", lambda: "judges on this host run on x (declared)")
     monkeypatch.setattr(D, "doctor", lambda: print("the doctor's table") or 0)
     monkeypatch.setattr("gfso.mcp.connect.ensure_correct", lambda *a, **k: {"action": "none"})
     assert D.setup() == 0
@@ -231,7 +233,7 @@ def test_the_doctor_reads_the_entry_a_session_here_starts(monkeypatch, scope, co
     """A stale entry connects: read by its line alone it was "registered" while a session here started another
     installation."""
     command = command or str(D.console_script())
-    monkeypatch.setattr(D.shutil, "which", lambda name: "claude")
+    monkeypatch.setattr(D.shutil, "which", lambda name, **k: "claude")
     monkeypatch.setattr(D.children, "run", lambda argv, **kw: type("R", (), {"returncode": 0, "stdout": (
         _entry(scope, command) if argv[1:3] == ["mcp", "get"] else f"gfso: {command} connect - ✓ Connected")}))
     ok, line = D.mcp_registered()
@@ -244,7 +246,7 @@ def test_the_doctor_reads_the_entry_a_session_here_starts(monkeypatch, scope, co
     ("other: gfso connect - ✓ Connected\ngfso: gfso.exe connect - ✓ Connected", True),
 ])
 def test_the_doctor_reads_the_door_by_its_name_and_its_connection(monkeypatch, listing, expected):
-    monkeypatch.setattr(D.shutil, "which", lambda name: "claude")
+    monkeypatch.setattr(D.shutil, "which", lambda name, **k: "claude")
     monkeypatch.setattr(D.children, "run", lambda argv, **kw: type("R", (), {"returncode": 0, "stdout": listing}))
     assert D.mcp_registered()[0] is expected
 
@@ -292,7 +294,7 @@ def test_asking_whether_the_door_is_registered_cannot_restart_the_server(monkeyp
     class _Out:
         returncode, stdout = 0, "gfso: ..."
 
-    monkeypatch.setattr(D.shutil, "which", lambda name: "claude")
+    monkeypatch.setattr(D.shutil, "which", lambda name, **k: "claude")
     monkeypatch.setattr(D.children, "run",
                         lambda argv, **kw: seen.update(env=kw.get("env") or {}) or _Out())
     assert D.mcp_registered()[0] is True
@@ -346,6 +348,7 @@ def test_doctor_ends_on_ready_or_on_what_is_left(monkeypatch, capsys):
 
 def _doctor_with(monkeypatch, held, blocking=()):
     monkeypatch.setattr(D, "_execution_report", lambda: ([("docker", "ok")], list(blocking)))
+    monkeypatch.setattr(D, "judge_python_row", lambda: (("judge python", "x"), []))
     monkeypatch.setattr(D, "port_state", lambda: ("free", "nothing is listening"))
     monkeypatch.setattr(D, "claude_cli", lambda: (True, "present"))
     monkeypatch.setattr(D, "mcp_registered", lambda: (True, "registered"))
@@ -361,7 +364,7 @@ def test_setup_starts_an_installed_docker_desktop_whose_daemon_is_down(monkeypat
     ran, states = [], iter([(True, "engine 29")])
     monkeypatch.setenv("GFSO_NO_WINDOWS", "0")              # …nothing is started: the run is a fake
     monkeypatch.setattr(D.sys, "platform", platform)
-    monkeypatch.setattr(D.shutil, "which", lambda name: "docker")
+    monkeypatch.setattr(D.shutil, "which", lambda name, **k: "docker")
     monkeypatch.setattr(D.children, "run", lambda argv, **kw: ran.append(argv))
     monkeypatch.setattr(D, "docker_state", lambda: next(states))
     assert D.start_docker(5) is starts
@@ -369,7 +372,7 @@ def test_setup_starts_an_installed_docker_desktop_whose_daemon_is_down(monkeypat
 
 
 def test_doctor_names_the_command_that_installs_docker_here(monkeypatch):
-    monkeypatch.setattr(D.shutil, "which", lambda name: None)
+    monkeypatch.setattr(D.shutil, "which", lambda name, **k: None)
     monkeypatch.setattr(D.sys, "platform", "win32")
     assert "winget install -e --id Docker.DockerDesktop" in D.docker_state()[1]
 
@@ -402,7 +405,7 @@ def test_doctor_and_every_execution_ask_docker_one_question(monkeypatch):
     """"Is Docker up" was decided three times with three timeouts and three readings of its failure (ortho audit F13):
     doctor and an execution's refusal read one `docker_server`."""
     down = "failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine"
-    monkeypatch.setattr(D.shutil, "which", lambda name: "docker")
+    monkeypatch.setattr(D.shutil, "which", lambda name, **k: "docker")
     monkeypatch.setattr(E, "run", lambda args, **kw: subprocess.CompletedProcess(args, 1, "", down))
     assert D.docker_state() == (False, f"installed, its daemon does not answer — start Docker (docker): {down}")
     assert E._unavailable(None, storage=False) == down
@@ -444,7 +447,7 @@ def test_setup_says_it_starts_no_docker_where_no_window_may_open(monkeypatch, ca
     ran = []
     monkeypatch.setenv("GFSO_NO_WINDOWS", "1")
     monkeypatch.setattr(D.sys, "platform", "win32")
-    monkeypatch.setattr(D.shutil, "which", lambda name: "docker")
+    monkeypatch.setattr(D.shutil, "which", lambda name, **k: "docker")
     monkeypatch.setattr(D.children, "run", lambda argv, **kw: ran.append(argv))
     monkeypatch.setattr(D, "docker_state", lambda: (False, "its daemon does not answer"))
     assert D.start_docker(5) is False and ran == []

@@ -134,7 +134,7 @@ def test_the_image_is_named_by_its_file():
 
 def test_doctor_names_what_stops_delegated_work_in_one_line_each(home, monkeypatch):
     monkeypatch.setattr(D, "local_word", lambda: False)
-    monkeypatch.setattr(D.shutil, "which", lambda name: None)
+    monkeypatch.setattr(D.shutil, "which", lambda name, **k: None)
     rows, blocking = D._execution_report()
     assert dict(rows)["docker"].startswith("NOT USABLE") and "NONE DECLARED" in dict(rows)["execution"]
     assert any("Docker" in b for b in blocking) and any("no container execution" in b for b in blocking)

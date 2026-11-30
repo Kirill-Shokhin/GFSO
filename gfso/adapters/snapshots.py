@@ -27,7 +27,7 @@ from typing import NamedTuple, Optional
 
 from gfso.adapters import git as G, worktrees as W
 from gfso.adapters.execution import ended_by_watch, on_host, past_disk
-from gfso.adapters.hostpython import lend_interpreter
+from gfso.adapters.hostpython import Unlent, lend_interpreter
 from gfso.config import COPY_PYTHON, subprocess_env
 from gfso.core.types import IN_THE_WORKS_PATH, LAID, PlaceUnavailable
 
@@ -131,10 +131,9 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
         if isinstance(e, (NotTheDelivery, Uncopied)):
             raise
         raise Uncopied(f"no checkout of the delivery {commit[:12]} could be made: {e}") from e
-    if on_host(execution):
-        # …the copy's own interpreter, before anything runs in it: its build's and its reader's installs land there
-        lend_interpreter(str(at), execution)
     try:
+        # …the copy's own interpreter, before anything runs in it: its build's and its reader's installs land there
+        _lend(at, execution)
         ran = ""
         for step in (lambda: _build(at, delivered[2], execution),   # …where no client's state is (`client`)
                      lambda: _put_back(at, delivered[0], commit, execution, smudged)):
@@ -155,6 +154,16 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
         _remove(at, execution)
 
 
+def _lend(at: Path, execution) -> None:
+    """A copy on this host its own interpreter (`lend_interpreter`); the installation's declared one not there is no
+    copy, for a cause not the delivery's (`Uncopied`)."""
+    if on_host(execution):
+        try:
+            lend_interpreter(str(at), execution)
+        except Unlent as e:
+            raise Uncopied(str(e)) from e
+
+
 @contextmanager
 def copy_of(tree, at, execution, edits: Optional[list] = None, commit: Optional[str] = None):
     """A copy at `at` of `tree`, a checkout `snapshot` yielded BUILT, for one more run over that one build — a
@@ -170,9 +179,8 @@ def copy_of(tree, at, execution, edits: Optional[list] = None, commit: Optional[
     except (OSError, subprocess.TimeoutExpired) as e:
         _remove(at, execution)
         raise NotTheDelivery(f"the built delivery could not be copied for its validator: ...{str(e)[-200:]}") from e
-    if on_host(execution):
-        lend_interpreter(str(at), execution)
     try:
+        _lend(at, execution)
         yield str(at)
         if edits is not None:
             edits.extend(changed_or_unknown(tree, at, execution, commit))

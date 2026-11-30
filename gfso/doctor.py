@@ -32,7 +32,8 @@ from gfso import serverctl, updates
 from gfso.serverctl import port_state
 from gfso.adapters import children
 from gfso.adapters.children import app, console, open_outside, windows_allowed
-from gfso.adapters.execution import AGENT_DOCKERFILE, docker_server
+from gfso.adapters.execution import AGENT_DOCKERFILE, LocalExecution, docker_server
+from gfso.adapters.hostpython import cannot_serve, path_python
 from gfso.adapters.llm import credentials, headless, registry
 from gfso import config as _config
 from gfso.config import DEFAULT_EXECUTION, install_spec, db_path as _config_db_path
@@ -380,7 +381,8 @@ def doctor() -> int:
         blocking.append("the gfso executable is not where this installation says it is")
 
     where, unrun = _execution_report()
-    blocking += unrun
+    judge, unjudged = judge_python_row()
+    where, blocking = [*where, judge], blocking + unrun + unjudged
 
     live, live_notes, live_drift = _live_server_report(serverctl, home)
     drift += live_drift
@@ -527,6 +529,37 @@ def start_docker(wait_s: int = STEP_WAIT_S) -> bool:
     except Exception:
         pass
     return docker_state()[0]
+
+
+def judge_python_row() -> tuple[tuple[str, str], list[str]]:
+    """Which interpreter a judge's commands on this host start with (`hostpython._base_python`): (the row, blocking)."""
+    if d := _config.judge_python():
+        if not Path(d).is_file():
+            return ("judge python", d + "   NOT THERE — every copy judged on this host is refused"), \
+                [f"the declared judge python {d} is not there"]
+        # …a copy lent as a judged copy is, its own packages seen there: a file there that makes no environment, or one
+        # whose packages the copy does not see, serves no judge all the same
+        if why := cannot_serve(LocalExecution()):
+            return ("judge python", f"{d}   CANNOT SERVE — every copy judged on this host is refused"), [why]
+        return ("judge python", d), []
+    return ("judge python", f"none declared — whatever `python` the console that raises the server finds (this one's: "
+                            f"{path_python()}); `gfso setup` declares it"), \
+        ["no judge python declared: judges on this host run on the python of whichever console raised the server — "
+         "`gfso setup` declares one"]
+
+
+def declare_judge_python() -> str:
+    """Declare, where none is, the interpreter this console finds as `python` as the one every judge on this host runs
+    on (`config.JUDGE_PYTHON`): the person's own, chosen once by the installation, never the PATH of whichever console
+    raises the shared server later (2026-11-26). One it finds no file of is not declared."""
+    if d := _config.judge_python():
+        return f"judges on this host run on {d} (declared)"
+    if not Path(py := path_python()).is_file():
+        return f"no judge python declared: `python` here is {py!r}, no file — {_config.JUDGE_PYTHON} in " \
+               f"{serverctl.declared_path()} names one"
+    serverctl.declare(_config.JUDGE_PYTHON, py)
+    return (f"judges on this host run on {py}: the python this console finds, now declared for this installation "
+            f"({_config.JUDGE_PYTHON} in {serverctl.declared_path()}; change it there)")
 
 
 def install_execution() -> str:
@@ -679,6 +712,7 @@ def setup(desktop: bool = False) -> int:
         print("\nClaude Desktop not touched; `gfso setup --desktop` only if the person names it.")
 
     print("\n" + install_execution())
+    print(declare_judge_python())
 
     # LEFT: `gfso.mcp.connect` imports the third-party `mcp` SDK at module level, and doctor is
     # the command that must still run on an installation where that dependency is missing.

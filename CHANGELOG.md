@@ -236,6 +236,27 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
   never by a `[review]` line in the file; any other file is gated as any split.
 
 ### Fixed
+- A copy judged on this host gets its interpreter from the one the installation declares (`GFSO_JUDGE_PYTHON` in
+  `data/serve.json`, or exported), no longer from the `python` on the PATH of whichever console raised the shared
+  server: raised from a console on another conda env, every judge ran that env's python and a delivery green on its own
+  run got «No module named pytest». `gfso setup` declares the python its console finds where none is declared, and
+  says so. `gfso doctor` names it and blocks where none is declared (naming `gfso setup`), where the declared one is
+  not there, where a copy lent from it as a judged copy is makes no environment, and where the declared interpreter's
+  site directories are not on that copy's `sys.path` as a judged command starts it. Declared none, the raising
+  console's python stays the fallback, logged as unchosen; a declared one that is not there, makes no environment or
+  does not say its site directories, refuses the copy, a cause not the delivery's, never replaced. The copy sees the
+  declared interpreter's whole environment: its site directories — purelib, platlib and its user site where it reads
+  one, asked of it — are processed in the copy as site directories (`site.addsitedir`, their own `.pth` files run:
+  editable installs, pywin32, namespace packages), while the copy's own user site stays off and its `pip install
+  --user` refused. After the copy's own `bin`, PATH holds the declared interpreter's scripts directory — on posix only
+  where it is a venv's or a conda env's —, and on Windows a `python3` shim stands beside the pip shims.
+- A pinned check run on an interpreter the installation never declared, whose own `-m` line says it has no module the
+  command runs (`python -m pytest` → «No module named pytest»), decided nothing of the delivery, exact or not: its
+  criterion is undecided (⊥), the reason saying how to declare one, instead of the output handed to the validator to
+  FAIL on — a FAIL that then refused the same tree's re-delivery; a validator's FAIL whose evidence names that same
+  missing module does not stand over the ⊥. The tree is judged again: the one re-ask, then past the recorded ⊥ the
+  issuer's re-ASSIGN keeping the contract and the executor's re-delivery of it. On the declared interpreter, or in a
+  container, the same line is decided as observed.
 - Under `solo` and `semi` every issuer move on the root is the person's (§10.1, §10.2, §11.2): ACCEPT_CHALLENGE,
   REJECT_CHALLENGE, RESOLVE_BLOCK, CANCEL and the re-issue of an ESCALATED root (`revise`, `reassign`), as PASS and
   FAIL already were. From an agent's connection each carries their words (`user_said`), heard on the feed and kept

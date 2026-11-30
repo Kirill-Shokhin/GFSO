@@ -532,8 +532,8 @@ def _how_to_observe(run: Optional[str], cmd: str, seen: Optional[dict] = None) -
     «0 failed», a line green pytest never prints, over «5110 passed»). One the system's run did not decide is ⊥ on the
     record whatever the role runs (N7). Only with no system run at all is the role the instrument."""
     if run is None and seen:
-        return (f"`{cmd}` — NOT DECIDED by the system's run on this delivery ({undecided_why(seen)}): its criterion is "
-                f"undecided on the record whatever you run")
+        return (f"`{cmd}` — NOT DECIDED by the system's run on this delivery ({undecided_why(seen, cmd)}): its "
+                f"criterion is undecided on the record whatever you run")
     if run is None:
         return f"run `{cmd}`"
     return f"the system RAN `{cmd}` on this delivery — " + (

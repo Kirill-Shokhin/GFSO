@@ -60,7 +60,7 @@ from gfso.decompose.seams import RUNS, SeamFinding, seam_problems
 from gfso.engine import loose_finding_key
 from gfso.engine.audit import on_current_version
 from gfso.adapters.execution import on_host
-from gfso.adapters.hostpython import lend_interpreter
+from gfso.adapters.hostpython import Unlent, lend_interpreter
 from gfso.engine.frontier import refuted_reading, withheld_over
 from gfso.engine.parking import USERS_WAY
 from gfso.engine.validation import (is_auto_root, party_kind, users_criteria,
@@ -818,8 +818,11 @@ def _derived(command: str, criterion, probe, execution=None) -> tuple[Optional[s
             return None, f"could not lay down the probe's inputs ({e})"
         cmd = command.replace(INPUTS_TOKEN, laid.get(probe_id(criterion.name, probe), Path(tmp)).as_posix())
         # …on this host a planner's command runs apart from the person's interpreter, as a judge's does (`work_env`)
-        here = {"env": work_env(str(Path(tmp) / "run"), host=True)} if on_host(ex) and lend_interpreter(
-            str(Path(tmp) / "run"), ex) else {}
+        try:
+            here = {"env": work_env(str(Path(tmp) / "run"), host=True)} if on_host(ex) and lend_interpreter(
+                str(Path(tmp) / "run"), ex) else {}
+        except Unlent as e:
+            return None, f"could not run: {e}"
         try:
             p = ex.session(tmp).run([bash, "-c", IN_THE_WORKS_PATH + cmd], cwd=tmp, timeout=DERIVE_TIMEOUT_S,
                                     **here)   # a proposed command: its own container

@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from typing import Iterable, Mapping, Sequence
 
+from gfso.config import JUDGE_PYTHON
 from gfso.core.types import INPUTS_TOKEN, Criteria, Probe
 from gfso.core.graph.model import is_its_executor
 from gfso.core.protocol.invariants import (ON_NO_DELIVERY, OVER_A_PASS, PAST_BOUND, SYSTEM_RAN, SYSTEM_UNDECIDED,
@@ -274,16 +275,24 @@ def the_systems_run(p: Probe, o: Mapping | None) -> str | None:
     program the shell did not find: nothing a reader decides from)."""
     if not o or o.get("matched") not in (True, False):
         return None
-    if o["matched"] is True or p.exact or delivery_lacks(o):
+    if o["matched"] is True:
+        return DECIDED
+    if runner_absent(p.command, o):     # …its program never started, exact or not: nothing it printed is the delivery's
+        return None
+    if p.exact or delivery_lacks(o):
         return DECIDED
     return PRINTED if o.get("rc") not in NOT_RUN_RC and str(o.get("printed") or "").strip() else None
 
 
-def undecided_why(o: Mapping) -> str:
-    """Why the system's run `o` of a pin decided nothing (`the_systems_run` None over a row) — its reason, one wording
-    for the record and the packet."""
+def undecided_why(o: Mapping, command: str = "") -> str:
+    """Why the system's run `o` of a pin (its `command`) decided nothing (`the_systems_run` None over a row) — its
+    reason, one wording for the record and the packet."""
     if "matched" not in o:
         return str(o.get("note") or "not run")
+    if m := runner_absent(command, o):
+        return (f"not run: the interpreter it ran under, one this installation never declared, has no module {m!r}, "
+                f"the program it runs — a cause of where it ran, not of the work; `gfso setup` declares the judges' "
+                f"interpreter ({JUDGE_PYTHON} in data/serve.json)")
     return (f"exited {o.get('rc')}: the shell could not run the program it names" if o.get("rc") in NOT_RUN_RC
             else "printed nothing")
 
@@ -309,7 +318,8 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
     None over its row: not run, past its bound, printed nothing, a program the shell did not find) leaves the criterion
     ⊥ with the system's reason (`PAST_BOUND` past its bound, else `ON_NO_DELIVERY`): a run the system could not make
     decides nothing (A1 (i)), and the role's own run of it is another instrument (N7). Only a FAIL the validator showed
-    with its own evidence stands over it: a refutation is the text's, not the pin's. A matched pin, or one that printed
+    with its own evidence stands over it — not one naming the module the system's run lacked (`_on_the_same_lack`): a
+    refutation is the text's, not the pin's. A matched pin, or one that printed
     some text but no part of what it pins (PRINTED), is an observation the validator reads — never a PASS by itself: a
     PASS always has its reading of the criterion's words (§8.7 (ii)), so a `held: false` is never raised. A door with
     no system run has no rows here, and the role stays the instrument. `edited`: the delivered files the judge changed
@@ -364,7 +374,8 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
                  "probe": probes + [{"id": pid, "behaviour": pinned[pid].behaviour, "command": pinned[pid].command,
                                      "expect": pinned[pid].expect, "held": False, SYSTEM_SAW: True} for pid in hit]}
         elif (blind := [pid for pid in on if pid in unseen]) and not (
-                spoken_verdict(e.get("verdict")) == "fail" and str(e.get("evidence", "")).strip()):
+                spoken_verdict(e.get("verdict")) == "fail" and str(e.get("evidence", "")).strip()
+                and not _on_the_same_lack(e, [(pinned[pid].command, unseen[pid]) for pid in blind])):
             # …a check whose system's run decided nothing — past its own bound, not run, printed nothing — leaves its
             # criterion ⊥, and no PASS over it (Inv-2): read as the validator's word, a looping delivery hid from the
             # system's FAIL (security's critic, 2026-10-31). It only LOWERS a pass: a FAIL the validator showed with
@@ -373,8 +384,8 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
             why = [f"the system ran {'exact ' * pinned[pid].exact}pinned check {pid} itself and it "
                    f"{unseen[pid].get('note')}: undecided" for pid in late]
             other = [f"the system's own run of {'exact ' * pinned[pid].exact}pinned check {pid} did not decide it "
-                     f"({undecided_why(unseen[pid])}): undecided — the system re-runs it or its issuer re-bounds or "
-                     f"re-pins it" for pid in blind if pid not in late]
+                     f"({undecided_why(unseen[pid], pinned[pid].command)}): undecided — the system re-runs it or its "
+                     f"issuer re-bounds or re-pins it" for pid in blind if pid not in late]
             e = {**e, "verdict": "undecidable", "probe": probes,
                  **({PAST_BOUND: late, PAST_WHOLE: all(unseen[pid].get("whole") for pid in late)} if late else {}),
                  **({UNDER_THE_DEFAULT: d} if (d := [pid for pid in late if unseen[pid].get("bound_supplied")]) else {}),
@@ -383,7 +394,8 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
         else:
             e = {**e, "probe": probes} if probes or "probe" in e else e
             if blind := [f"the system's own run of {'exact ' * pinned[pid].exact}pinned check {pid} did not decide it "
-                         f"({undecided_why(unseen[pid])}): the FAIL stands on the validator's own evidence"
+                         f"({undecided_why(unseen[pid], pinned[pid].command)}): the FAIL stands on the validator's "
+                         f"own evidence"
                          for pid in on if pid in unseen]:
                 e = {**e, "evidence": " | ".join([str(e["evidence"])] + blind if e.get("evidence") else blind)}
         # …quoted only by an observation of that pin's own command: any observation's `printed` counted, and an
@@ -434,6 +446,42 @@ def _on_no_delivery(e: dict, why: list) -> dict:
 
 #: a shell's word that a program a check names by a path — in the delivery, not rooted — is not there or will not run
 _LACKS = re.compile(r"(?:^|[\s:])(?!/)[^\s:/]*/[^\s:]*: (?:No such file or directory|Permission denied)", re.M)
+
+
+#: a module a check's own command runs by an interpreter (`python -m pytest`, `py -3 -m pytest`), named after its `-m`
+_RUNS_MODULE = re.compile(r"(?:^|[\s/\\;&|(\"'])(?:python[\d.]*|py)(?:\.exe)?[\"']?"
+                          r"(?:\s+-[XW]\s+\S+|\s+-[^\sm]\S*)*\s+-m\s*([A-Za-z_][\w.]*)")
+
+#: the interpreter's own line that it found no module to run by `-m` (`runpy`: its exe, then the word) — never a
+#: traceback's, where the delivery's own import of its own package says the same name
+_NO_MODULE = re.compile(r"^(?:.*[\\/])?(?:python[\w.-]*|py)(?:\.exe)?: (?:No module named (\S+)|Error while finding "
+                        r"module specification for '([^']+)' \(ModuleNotFoundError: No module named '([^']+)'\))\r?$",
+                        re.M)
+
+#: a run of a check on a host copy whose interpreter the installation never declared (`observe._fresh_run`)
+UNDECLARED = "on_an_undeclared_python"
+
+
+def runner_absent(command: str, o: Mapping) -> str:
+    """The module `command` runs by `-m` that its interpreter said it has none of (`No module named pytest`), or '' —
+    only where that interpreter is not one the installation declares (`UNDECLARED`): the check did not run as its pin
+    defines it, `python` in a pin being the installation's, and its run observed nothing of the delivery. A judge's
+    interpreter came from the console that raised the server, no pytest in it, and a delivery green on its own run was
+    FAILed by its judge (2026-11-26). On a declared one the line is an observation, decided as observed: a delivery
+    that never made its module FAILs on it (critic)."""
+    if not o.get(UNDECLARED):
+        return ""
+    said = [(spec, missing or bare) for bare, spec, missing in _NO_MODULE.findall(_printed(o))]
+    return next((m for m in _RUNS_MODULE.findall(command or "")
+                 if any(spec in ("", m) and (x == m or m.startswith(x + ".")) for spec, x in said)), "")
+
+
+def _on_the_same_lack(e: Mapping, rows: Sequence[tuple[str, Mapping]]) -> bool:
+    """Does entry `e`'s evidence name a module one of `rows` [(command, the system's run)] read as its interpreter's
+    lack (`runner_absent`)? — then the validator's FAIL is that lack again, a cause of where it ran, not of the work:
+    the incident's judge, its FAIL standing over the ⊥ (critic, measured)."""
+    said = re.findall(r"No module named '?([\w.]+)", " ".join(map(str, [e.get("evidence"), *(e.get("divergences") or ())])))
+    return any(n == m or m.startswith(n + ".") for m in (runner_absent(c, o) for c, o in rows) if m for n in said)
 
 
 def delivery_lacks(o: Mapping) -> bool:

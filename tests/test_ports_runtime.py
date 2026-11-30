@@ -393,10 +393,11 @@ def test_setup_says_one_line_of_desktop_and_prints_no_config(monkeypatch, capsys
     monkeypatch.setenv("GFSO_HOME", str(tmp_path))
     monkeypatch.setattr(doctor, "port_state", lambda: ("free", "nothing is listening"))
     monkeypatch.setattr(doctor, "open_outside", lambda url: None)
-    monkeypatch.setattr(doctor.shutil, "which", lambda name: None)   # no claude CLI to register with
+    monkeypatch.setattr(doctor.shutil, "which", lambda name, **k: None)   # no claude CLI to register with
     monkeypatch.setattr(doctor, "desktop_config_path", lambda: tmp_path)   # Desktop "installed"
     monkeypatch.setattr("gfso.mcp.connect.ensure_correct", lambda *a, **k: {"action": "none"})
     monkeypatch.setattr(doctor, "doctor", lambda: 0)
+    monkeypatch.setattr(doctor, "declare_judge_python", lambda: "")   # …not into the session's shared serve.json
 
     doctor.setup()
     out = capsys.readouterr().out

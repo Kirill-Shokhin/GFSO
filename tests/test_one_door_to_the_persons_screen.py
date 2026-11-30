@@ -132,7 +132,7 @@ def started(monkeypatch):
 def test_what_doctor_runs_opens_no_console(monkeypatch, started):
     """`gfso doctor` runs from an agent's tool, a parent with no console: each of its ten `claude`/`docker` runs went past
     the door with no window flag. CONTROL: drop `popen`'s CREATE_NO_WINDOW and it is red."""
-    monkeypatch.setattr(doctor.shutil, "which", lambda name: name)
+    monkeypatch.setattr(doctor.shutil, "which", lambda name, **k: name)
     doctor.claude_cli()
     doctor.docker_state()
     doctor.image_present("img")

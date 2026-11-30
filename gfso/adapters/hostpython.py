@@ -8,15 +8,17 @@ environment a command starts with, never a reading of what it says.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Optional
 
-from gfso.config import COPY_PYTHON, env_without_secrets
+from gfso.config import COPY_PYTHON, JUDGE_PYTHON, env_without_secrets, judge_python, work_env
 
 log = logging.getLogger(__name__)
 
@@ -24,42 +26,140 @@ log = logging.getLogger(__name__)
 #: base's own exe, and a correct `pip3 install -e .` was refused (critic, measured)
 PIP_NAMES = ("pip", "pip3", f"pip3.{sys.version_info.minor}")
 VENV_S = 60
+#: what an interpreter says of its own site directories there are: its purelib, platlib, and user site where it reads one
+_ITS_SITES = ("import json,os,site,sysconfig;p=sysconfig.get_paths();"
+              "u=[site.getusersitepackages()] if site.ENABLE_USER_SITE else [];"
+              "print(json.dumps([d for d in dict.fromkeys([p['purelib'],p['platlib'],*u]) if os.path.isdir(d)]))")
+
+
+_unchosen: set = set()
+
+
+class Unlent(Exception):
+    """The interpreter the installation declares for its judges is not there: no copy is lent one, nor any other in its
+    place — a cause not the delivery's (`snapshots.Uncopied` where a copy is judged)."""
+
+
+def path_python(path: Optional[str] = None) -> str:
+    """The interpreter a console whose PATH is `path` (None: this process's) reaches as `python` — the person's, not
+    this process's: under a pipx install the server's own venv is not what a command finds, and a venv made from a venv
+    takes the base under it, the person's packages gone from the copy's commands (critic, measured)."""
+    return shutil.which("python", path=path) or shutil.which("python3", path=path) or sys.executable
 
 
 def _base_python(env: dict) -> str:
-    """The interpreter the copy's commands would reach as `python` by PATH — the person's — not this process's: under a
-    pipx install the server's own venv is not what a command finds, and a venv made from a venv takes the base under it,
-    the person's packages gone from the copy's commands (critic, measured)."""
-    return shutil.which("python", path=env.get("PATH")) or shutil.which("python3", path=env.get("PATH")) or sys.executable
+    """The interpreter the installation declares (`config.judge_python`), never replaced: a declared one that is not
+    there refuses the copy (`Unlent`). Declared none, the one `python` on the PATH the server was raised with — the
+    raising console's, said so, unchosen."""
+    if declared := judge_python():
+        if not Path(declared).is_file():
+            raise Unlent(f"the judges' interpreter this installation declares ({JUDGE_PYTHON} = {declared}) is not "
+                         f"there: declare the one to judge on (`gfso setup` writes it, `data/serve.json`)")
+        return declared
+    if (found := path_python(env.get("PATH"))) not in _unchosen:
+        _unchosen.add(found)
+        log.warning(f"judges run on {found}: the python of the console that raised this server, which this installation "
+                    f"never chose — `gfso setup` declares one ({JUDGE_PYTHON})")
+    return found
+
+
+def _unmade(at: str, base: str, why) -> None:
+    """No interpreter of its own for `at`: held as before where the installation declares none; refused (`Unlent`)
+    where it declares one — run held, the copy's commands reached the raising console's python, the very one the
+    declaration is against (critic, measured)."""
+    if judge_python():
+        raise Unlent(f"the judges' interpreter this installation declares ({JUDGE_PYTHON} = {base}) made no environment "
+                     f"for {at} ({why}): declare one that serves (`gfso setup` writes it, `data/serve.json`)")
+    log.warning(f"no interpreter of its own for {at} ({why}): its commands run held, not apart")
 
 
 def lend_interpreter(at: str, execution) -> Optional[str]:
     """Make the copy `at`'s own interpreter beside it, `<at>.python` — `venv --system-site-packages --without-pip`,
     0.05 s measured: the person's packages stay importable, an install lands in the copy's prefix, `python -m pip`
     imported from the base — with a shim for each name pip is called by. Its path, or None where none could be made
-    (the copy then runs held as before: `PIP_REQUIRE_VIRTUALENV` alone, said in SECURITY.md)."""
+    (the copy then runs held as before: `PIP_REQUIRE_VIRTUALENV` alone, said in SECURITY.md). Made from the interpreter
+    the installation declares (`_base_python`), and refused (`Unlent`) where that one is not there or makes none."""
     venv = Path(f"{at}{COPY_PYTHON}")
+    base = _base_python(env_without_secrets())
+    sites = []
     try:
+        if judge_python():
+            sites = own_sites(base, execution, str(Path(at).parent))
         # …through the place's own execution, as every start of the system's is (`execution_of`)
         r = execution.session(str(Path(at).parent)).run(
-            [_base_python(env_without_secrets()), "-m", "venv", "--system-site-packages", "--without-pip", str(venv)],
+            [base, "-m", "venv", "--system-site-packages", "--without-pip", str(venv)],
             cwd=str(Path(at).parent), timeout=VENV_S)
         if r.returncode:
             raise OSError(f"venv exited {r.returncode}: {(r.stderr or r.stdout or '')[-300:]}")
-    except (OSError, subprocess.SubprocessError) as e:
-        log.warning(f"no interpreter of its own for {at} ({e}): its commands run held, not apart")
-        return None
-    bin_ = venv / ("Scripts" if os.name == "nt" else "bin")
-    py = next((p for p in (bin_ / "python.exe", bin_ / "python") if p.exists()), None)
-    if py is None:
-        return None
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        return _unmade(at, base, e)
+    if (py := _python_in(venv)) is None:
+        return _unmade(at, base, f"no interpreter in {venv}")
     try:
-        for name in PIP_NAMES:
+        _see_declared(venv, sites)
+    except OSError as e:
+        return _unmade(at, base, e)
+    bin_ = py.parent
+    try:
+        # …and `python3`, which a Windows venv lacks: left to PATH it reached the raising console's (critic, measured)
+        for name, args in [*((n, "-m pip ") for n in PIP_NAMES), *((("python3", ""),) if os.name == "nt" else ())]:
             sh = bin_ / name
-            sh.write_text(f'#!/bin/sh\nexec "{py.as_posix()}" -m pip "$@"\n', encoding="utf-8", newline="\n")
+            sh.write_text(f'#!/bin/sh\nexec "{py.as_posix()}" {args}"$@"\n', encoding="utf-8", newline="\n")
             sh.chmod(0o755)
             if os.name == "nt":
-                (bin_ / f"{name}.cmd").write_text(f'@"%~dp0{py.name}" -m pip %*\r\n', encoding="utf-8", newline="")
-    except OSError as e:                # …a shim unwritten: that name reaches the base's pip, which refuses (the variable)
-        log.warning(f"the pip shims of {venv} were not all written ({e})")
+                (bin_ / f"{name}.cmd").write_text(f'@"%~dp0{py.name}" {args}%*\r\n', encoding="utf-8", newline="")
+    except OSError as e:                # …a shim unwritten: that name reaches the base's, refused or stray (the variable)
+        log.warning(f"the shims of {venv} were not all written ({e})")
     return str(venv)
+
+
+def _python_in(venv: Path) -> Optional[Path]:
+    """The interpreter of the venv `venv`, or None."""
+    bin_ = venv / ("Scripts" if os.name == "nt" else "bin")
+    return next((p for p in (bin_ / "python.exe", bin_ / "python") if p.exists()), None)
+
+
+def _said(python: str, code: str, execution, cwd: str, env: Optional[dict] = None):
+    """What `python -c code` printed last, as JSON; OSError where it failed or said nothing."""
+    r = execution.session(cwd).run([python, "-c", code], cwd=cwd, timeout=VENV_S, env=env)
+    if r.returncode or not (lines := (r.stdout or "").strip().splitlines()):
+        raise OSError(f"{python} exited {r.returncode} and said {(r.stderr or r.stdout or 'nothing')[-300:]}")
+    return json.loads(lines[-1])
+
+
+def own_sites(python: str, execution, cwd: str) -> list[str]:
+    """`python`'s own site directories — purelib, platlib, its user site where it reads one —, asked of it, never
+    computed: the layout is the interpreter's."""
+    return _said(python, _ITS_SITES, execution, cwd)
+
+
+def _see_declared(venv: Path, dirs: list[str]) -> None:
+    """The declared interpreter's site directories processed as site directories in the copy's venv, after its own —
+    their `.pth` files run (an editable install, pywin32, namespace packages): `venv --system-site-packages` from a
+    venv's python takes its BASE's site, and a user site is off in the copy (its own `--user` refused) — the declared
+    one's pytest vanished from the copy either way (critic, measured)."""
+    site = next(iter([*venv.glob("Lib/site-packages"), *venv.glob("lib/python*/site-packages")]), None)
+    if site is None:
+        raise OSError(f"no site-packages in {venv}")
+    (site / "gfso-declared.pth").write_text("".join(f"import site; site.addsitedir({d!r})\n" for d in dirs),
+                                            encoding="utf-8")
+
+
+def cannot_serve(execution) -> str:
+    """Why the declared interpreter cannot serve a judged copy, or '': a copy lent from it as a judged copy is, and the
+    declared interpreter's own site directories on that copy's `sys.path` (`gfso doctor`)."""
+    same = lambda p: os.path.normcase(os.path.normpath(p))        # noqa: E731
+    with tempfile.TemporaryDirectory(prefix="gfso-serve-") as t:
+        try:
+            venv = lend_interpreter(probe := str(Path(t) / "probe"), execution)
+            dirs = own_sites(judge_python(), execution, t)
+            # …in the environment a judged copy's command starts with (`work_env`): its own user site off
+            seen = {same(p) for p in _said(str(_python_in(Path(venv))), "import json,sys;print(json.dumps(sys.path))",
+                                           execution, t, env=work_env(probe))}
+        except Unlent as e:
+            return str(e)
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError) as e:
+            return f"a copy lent from it did not answer ({e})"
+    if missing := [d for d in dirs if same(d) not in seen]:
+        return f"a copy lent from it does not see its own packages ({', '.join(missing)})"
+    return ""

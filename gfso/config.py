@@ -564,13 +564,30 @@ def new_flows() -> int:
 
 def network_record_off() -> bool:
     """Has this installation said it runs off the record of where its sessions reach (`netrecord`, SECURITY.md)?"""
-    if os.environ.get("GFSO_NETWORK_RECORD") == "off":
-        return True
     # …or in the file: `gfso mcp` never takes it into its environment, and the refusal names that file
+    return "off" in (os.environ.get("GFSO_NETWORK_RECORD"), _serve_json("GFSO_NETWORK_RECORD"))
+
+
+def _serve_json(key: str) -> str | None:
+    """What `data/serve.json`, the installation's declaration, says of `key` — read from the file itself, whatever
+    environment this process was started with."""
     try:
-        return json.loads((data_dir() / "serve.json").read_text(encoding="utf-8")).get("GFSO_NETWORK_RECORD") == "off"
+        v = json.loads((data_dir() / "serve.json").read_text(encoding="utf-8")).get(key)
     except (OSError, ValueError, AttributeError):
-        return False
+        return None
+    return None if v is None else str(v)
+
+
+#: the interpreter every judged host copy's own is made from (`hostpython.lend_interpreter`), as the installation
+#: declares it — written by `gfso setup`: the shared server inherits the whole environment of the console that raised it,
+#: and a `gfso connect` from a console on another conda env gave every judge that env's python, no pytest in it (2026-11-26)
+JUDGE_PYTHON = "GFSO_JUDGE_PYTHON"
+
+
+def judge_python() -> str | None:
+    """The interpreter the installation declares its judges run on — exported, else in `data/serve.json` —, None where
+    it declares none."""
+    return os.environ.get(JUDGE_PYTHON) or _serve_json(JUDGE_PYTHON) or None
 
 
 #: the person's word that this host runs dispatched work, written only from their page (`set_local_agents`)
@@ -781,10 +798,24 @@ def copy_interpreter(cwd: str | None) -> str | None:
 def apart_env(venv: str, env: dict) -> dict:
     """What a command on a host copy starts with to run on the copy's own interpreter (`copy_interpreter`): its bin first
     on PATH, `VIRTUAL_ENV`, pip refusing any interpreter outside a venv, and no user site — with the base's site seen, pip
-    takes `--user` and writes the person's user site, which his interpreter imports (critic, measured)."""
+    takes `--user` and writes the person's user site, which his interpreter imports (critic, measured). Next on PATH the
+    declared base's own scripts: the venv holds none, and `pytest -q` went down the inherited PATH to the raising
+    console's env (critic, measured)."""
     bin_ = str(Path(venv) / ("Scripts" if os.name == "nt" else "bin"))
-    return {"PATH": os.pathsep.join(p for p in (bin_, env.get("PATH")) if p), "VIRTUAL_ENV": venv,
+    base = own_scripts(d) if (d := judge_python()) else None
+    return {"PATH": os.pathsep.join(p for p in (bin_, base, env.get("PATH")) if p), "VIRTUAL_ENV": venv,
             "PYTHONNOUSERSITE": "1", **KEEP_THE_INTERPRETER}
+
+
+def own_scripts(python: str, nt: bool = os.name == "nt") -> str | None:
+    """The directory of the scripts `python`'s own environment installs, or None where that is no environment of its
+    own: on Windows `Scripts` beside a base install's exe (a venv's exe already in it); on posix the exe's `bin` only
+    under a venv's or a conda env's prefix — a system python's `/usr/bin` first shadowed `/usr/local/bin`, nvm's and
+    cargo's tools with the distro's (critic)."""
+    p = Path(python).parent
+    if nt:
+        return str(p if p.name.lower() == "scripts" else p / "Scripts")
+    return str(p) if any((p.parent / m).exists() for m in ("pyvenv.cfg", "conda-meta")) else None
 
 
 def work_env(cwd: str | None = None, sep: str = os.pathsep, host: bool = False) -> dict:
