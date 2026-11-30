@@ -107,20 +107,27 @@ def test_a_declared_python_that_makes_no_environment_refuses_the_copy_never_the_
     assert "CANNOT SERVE" in row[1] and blocking
 
 
-def test_a_bare_tool_name_on_a_judged_copy_reaches_the_declared_interpreter_never_the_raiser_s_path(raiser):
+def test_a_bare_tool_name_on_a_judged_copy_reaches_the_declared_interpreter_never_the_raiser_s_path(raiser, tmp_path):
     """The copy's venv is made without pip and holds no console scripts (no `python3` on Windows): `pytest -q` or
-    `python3 -c …` went on down the inherited PATH to the raising console's env first (critic, measured)."""
+    `python3 -c …` went on down the inherited PATH to the raising console's env first (critic, measured). The declared
+    environment is built here, its own `pytest` in its scripts: declared as the interpreter the test runs under, it
+    passed in a console whose env holds pytest and failed in a judged copy's venv, which holds none (measured)."""
     at, mark, serve = raiser
     stray = Path(os.environ["PATH"].split(os.pathsep)[0])
     for name in ("pytest", "python3"):
         (stray / name).write_text(f'#!/bin/sh\necho {name} > "{mark.as_posix()}"\nexit 3\n', newline="\n")
         (stray / name).chmod(0o755)
-    _declare(serve, sys.executable)
+    v = tmp_path / "decl"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(v)], check=True, timeout=120)
+    py = next(p for p in (v / "Scripts" / "python.exe", v / "bin" / "python") if p.exists())
+    (own := py.parent / "pytest").write_text("#!/bin/sh\necho declared-pytest\n", newline="\n")
+    own.chmod(0o755)
+    _declare(serve, str(py))
     assert lend_interpreter(str(at), LocalExecution())
-    r = subprocess.run([LocalExecution().shell(), "-c", "pytest --version && python3 -c 'print(7)'"], cwd=str(at),
+    r = subprocess.run([LocalExecution().shell(), "-c", "pytest && python3 -c 'print(7)'"], cwd=str(at),
                        env={**os.environ, **config.work_env(str(at))}, capture_output=True, text=True, timeout=60)
     assert not mark.exists(), mark.read_text()
-    assert r.returncode == 0 and r.stdout.strip().endswith("7"), (r.stdout, r.stderr)
+    assert r.returncode == 0 and "declared-pytest" in r.stdout and r.stdout.strip().endswith("7"), (r.stdout, r.stderr)
 
 
 def _purelib(py) -> Path:
