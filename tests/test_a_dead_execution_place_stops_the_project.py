@@ -83,6 +83,9 @@ def test_a_session_its_place_could_not_start_is_neither_cut_nor_a_report_and_sto
 def test_an_executor_round_on_a_dead_place_is_given_back_and_runs_again_once_the_place_answers(tmp_path, monkeypatch):
     """The measured run end to end through the real executor door: no CUT redial, no unreadable report, no park — the
     project stopped as the system, nothing started while it stands, and the round runs again after the place answers."""
+    # …no place made before the ACCEPT (`place_start`): its runner is a stand-in that never enters one, and the
+    # git work it would cost fell outside the rounds' windows under load; where the work starts is not its subject
+    monkeypatch.setattr(D, "place_start", lambda *a: {})
     ex, docker = _place(tmp_path, monkeypatch)
     monkeypatch.setattr(S, "_enter_workspace", lambda engine, agents_, task, order: (str(tmp_path / "ws"), [], None))
     monkeypatch.setattr(S, "executor_packet", lambda *a, **k: "packet")
@@ -126,6 +129,9 @@ def test_a_parked_node_s_machine_issuer_meets_the_dead_place_as_the_stop_and_is_
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")))
     said = []
     e.emit_info = lambda src, msg, _s=said: _s.append(msg)
+    # …no place made before the ACCEPT (`place_start`): the runners here are stand-ins that never enter one, and two
+    # clones on this host's git moved the leaf's park behind its whole's in the rounds this order is read in
+    monkeypatch.setattr(D, "place_start", lambda *a: {})
     d = Dispatcher(e, agents, runner=lambda *a: {"status": "unparsed"}, consent_runner=lambda *a: {"status": "unparsed"})
     for _ in range(8):
         d.dispatch_once()

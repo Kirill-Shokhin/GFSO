@@ -40,8 +40,8 @@ from gfso.adapters.execution import release_rounds
 from gfso.executions import execution_of, where_it_runs
 from gfso.made import made
 from gfso.workspaces import (performer, _place_of, _where_it_joins, _workspace, clear_workspaces, join_whole,
-                             land_accepted, left_to_merge, node_workspace, results_a_split_waits_on, root_created,
-                             session_scope, stands, validator_workdir)
+                             land_accepted, left_to_merge, node_workspace, place_start, results_a_split_waits_on,
+                             root_created, session_scope, stands, validator_workdir)
 from gfso.sessions import unattended_here, run_consent, run_executor, run_scope_executor, stale
 from gfso.validate import ASK_AGAIN, NOT_STARTED, auto_validate, auto_validate_scope, pass_held_by_parts_outside
 from gfso.engine.closures import open_nodes, refuted_passes
@@ -805,11 +805,15 @@ class Dispatcher:
             self._seen.discard(key)
             return
         self._engine.parking.unpark_execution(top_id)
-        for m in members:
-            if m.state == State.OFFERED and self._agents.get(executor_id) is not None:
-                _signal(self._engine, m.id, Signal.ACCEPT, executor_id)
-        before = sum(self._engine.accepted_moves(m.id) for m in members)
         try:
+            # …the scope's one place made first, the commit it stands at each ACCEPT's: where their work starts
+            start = None
+            for m in members:
+                if m.state == State.OFFERED and self._agents.get(executor_id) is not None:
+                    if start is None:
+                        start = place_start(self._engine, self._agents, self._engine.graph.get_task(top_id))
+                    _signal(self._engine, m.id, Signal.ACCEPT, executor_id, **start)
+            before = sum(self._engine.accepted_moves(m.id) for m in members)
             out = self._scope_runner(self._engine, top_id, executor_id, self._agents)
             if isinstance(out, dict) and out.get("status") in ("not_consented", "too_late", "stale"):
                 return                    # a member re-offered or moved before the session began: not this round's
@@ -1097,17 +1101,19 @@ class Dispatcher:
             self._lapsed_said.discard(f"nowd:{task_id}:{executor_id}")
             self._engine.parking.unpark_execution(task_id)                     # a fresh run un-parks it
             _t = self._engine.graph.get_task(task_id)
-            if _t is not None and _t.state.name == "OFFERED":
-                if self._agents.get(executor_id) is None:
-                    self._seen.discard(self._round_key(_t))   # a holder's node re-offered while queued: its
-                    return                                    # consent, not ours; the round waits for it
-                _signal(self._engine, task_id, Signal.ACCEPT, executor_id)
-            # WHETHER ANYTHING TOOK EFFECT, by the node's ACCEPTED log entries: a BLOCK and its resolution
-            # during the run move no generation, and on this clock can re-enter EXECUTING within the same
-            # tick, so neither the generation nor the entry time tells a new visit from the old one. Every
-            # accepted transition is an entry (Thm 11); a refused one is not counted.
-            _before = self._engine.accepted_moves(task_id)
+            if _t is not None and _t.state.name == "OFFERED" and self._agents.get(executor_id) is None:
+                self._seen.discard(self._round_key(_t))   # a holder's node re-offered while queued: its
+                return                                    # consent, not ours; the round waits for it
             try:
+                # …its place made first, the commit it stands at the ACCEPT's: where its work starts (`place_start`)
+                if _t is not None and _t.state.name == "OFFERED":
+                    _signal(self._engine, task_id, Signal.ACCEPT, executor_id,
+                            **place_start(self._engine, self._agents, _t))
+                # WHETHER ANYTHING TOOK EFFECT, by the node's ACCEPTED log entries: a BLOCK and its resolution
+                # during the run move no generation, and on this clock can re-enter EXECUTING within the same
+                # tick, so neither the generation nor the entry time tells a new visit from the old one. Every
+                # accepted transition is an entry (Thm 11); a refused one is not counted.
+                _before = self._engine.accepted_moves(task_id)
                 out = self._runner(self._engine, task_id, executor_id, self._agents)
                 if isinstance(out, dict) and out.get("status") in ("not_consented", "too_late"):
                     return                # re-offered before its session began: the round waits for the holder

@@ -17,7 +17,7 @@ from gfso.engine.events import emit_cb
 from gfso.issuer import signal_ok as _signal
 from gfso.roster import AgentRegistry, _resolution_note, missing_workdir
 from gfso.executions import execution_of, where_it_runs
-from gfso.workspaces import _enter_workspace, conversation_of, parts_not_there, performer, project_llm
+from gfso.workspaces import _enter_workspace, conversation_of, parts_not_there, performer, place_start, project_llm
 from gfso.observe import observe_place
 from gfso.adapters import worktrees as W
 from gfso.adapters.execution import ended_past_disk, place_past_disk
@@ -256,6 +256,8 @@ def run_executor(engine, task_id: TaskId, executor_id: str, agents: AgentRegistr
     cap = _session_cap(engine, [task])
     if late := _too_late(engine, task_id, cap):
         return late
+    # …a node not yet consented to (a direct call): the commit its place is made at, for the ACCEPT its report sends
+    start = place_start(engine, agents, task) if task.state == State.OFFERED else {}
     cwd, unjoined, ws = _enter_workspace(engine, agents, task, [task])
     lost, cap = _not_there(engine, agents, task_id, [task], cwd, cap, _cb)
     seen, cap = _observed(engine, task_id, [task], cwd, cap, _cb)
@@ -297,7 +299,7 @@ def run_executor(engine, task_id: TaskId, executor_id: str, agents: AgentRegistr
                          status or str(report.get("status")), llm, _cb,
                          observed=engine.observed_here(task_id)
                          and agents.validator_for(hands or executor_id, project=engine.project_name) is not None,
-                         workspace=ws, started_on=started_on, unjoined=unjoined)
+                         workspace=ws, started_on=started_on, unjoined=unjoined, start=start)
     return {"task_id": str(task_id), "status": status or "undecided",
             "reported_status": None if status else report.get("status"), "stats": stats}
 
@@ -330,7 +332,9 @@ def run_consent(engine, task_id: TaskId, executor_id: str, agents: "AgentRegistr
                      f"Del={k.assignee}" for k in engine.graph.get_active_children(task_id)) or "- none"
     # …IN ITS OWN PLACE, made now as its first session would make it (`_enter_workspace`): asked in the base, before
     # its executor made one, it shared the base's model-client state with the root's executor and read its
-    # conversations (measured, a stand-in model driving the real CLI). With no git base, the roster's directory
+    # conversations (measured, a stand-in model driving the real CLI). With no git base, the roster's directory. The
+    # commit it is made at is what its ACCEPT records as its work's start (`place_start`), before parts join it
+    start = place_start(engine, agents, task)
     here = _enter_workspace(engine, agents, task, [task])[0] or cfg.get("workdir")
     packet = (executor_packet(engine, task, here)
               + f"\n## The split under your node — built by its children, merged into your tree: what your criteria "
@@ -353,7 +357,7 @@ def run_consent(engine, task_id: TaskId, executor_id: str, agents: "AgentRegistr
                      reason=str(answer.get("reason") or "the contract is defective"))
         _cb(f"{task_id}: {executor_id} CHALLENGED its contract" if ok else f"{task_id}: CHALLENGE refused")
         return {"task_id": str(task_id), "status": "challenged" if ok else "refused"}
-    ok = _signal(engine, task_id, Signal.ACCEPT, executor_id)
+    ok = _signal(engine, task_id, Signal.ACCEPT, executor_id, **start)
     _cb(f"{task_id}: {executor_id} ACCEPTED its contract" if ok else f"{task_id}: ACCEPT refused")
     return {"task_id": str(task_id), "status": "accepted" if ok else "refused"}
 
@@ -390,6 +394,7 @@ def run_scope_executor(engine, top_id: TaskId, executor_id: str, agents: AgentRe
     if late := _too_late(engine, top_id, cap):
         return late
     top = engine.graph.get_task(top_id)
+    start = place_start(engine, agents, top) if any(t.state == State.OFFERED for t in todo) else {}
     cwd, unjoined, ws = _enter_workspace(engine, agents, top, order)
     lost, cap = _not_there(engine, agents, top_id, order, cwd, cap, _cb)
     seen, cap = _observed(engine, top_id, todo, cwd, cap, _cb)
@@ -417,5 +422,5 @@ def run_scope_executor(engine, top_id: TaskId, executor_id: str, agents: AgentRe
                 "cut": the_call_was_cut(llm, text or ""), "limit": refused_by_limit(calls_of(llm)), "past_disk": past,
                 "disk_ended": ended}
     scope_report_into_signals(engine, order, executor_id, report, llm, _cb, workspace=ws, started_on=started_on,
-                               unjoined=unjoined)
+                               unjoined=unjoined, start=start)
     return {"task_id": str(top_id), "status": "reported", "stats": stats}

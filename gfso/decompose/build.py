@@ -13,6 +13,8 @@ from gfso.engine import AdmissionRefused, Engine
 from gfso.config import ROOT_ID
 from gfso.core.graph.model import signs_as
 from gfso.engine.validation import depth_of, mode_kind
+from gfso.roster import default_agents
+from gfso.workspaces import consent_start
 from gfso.core.protocol.procedure import probes_from as _checks_of
 from gfso.core.types import (
     Spec, Criteria, AcceptedRiskItem, CriterionMapping, TaskId, AgentId,
@@ -414,5 +416,7 @@ def _build_graph_live(d: dict, request: str, engine: Engine, rid: TaskId,
     # held node in SEMI is not taken without a split) see the split that exists — accepted first, a build
     # that proposed no children left a childless root in work, past the rule (critic round 7).
     if engine.graph.get_state(rid) == State.OFFERED and signs_as(engine.graph.issuer_of(rid), root_actor):
-        engine.send_signal_sync(SignalData(signal=Signal.ACCEPT, task_id=rid, source=root_actor)); engine.wait_idle()
+        engine.send_signal_sync(SignalData(signal=Signal.ACCEPT, task_id=rid, source=root_actor,
+                                           **consent_start(engine, default_agents(), engine.graph.get_task(rid))))
+        engine.wait_idle()
     return engine, rid, dropped

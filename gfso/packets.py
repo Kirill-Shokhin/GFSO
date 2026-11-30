@@ -106,7 +106,7 @@ def snapshot_note(tree: str, built: str) -> str:
 CHANGE_CAP = 40_000
 
 
-def change_text(commit: str, base: Optional[str], got: Optional[tuple] = None, why: str = "") -> str:
+def change_text(commit: str, base: Optional[str], got: Optional[tuple] = None, why: str = "", said: str = "") -> str:
     """The validator's section of what the delivery changed: the `--stat` and the patch `got` from `base`, the commit
     its node's work was taken at, to `commit`, the one DELIVER recorded (`store.change`), the patch bounded by
     CHANGE_CAP, the cut said where it falls. Measured on three outcome-changing defects an outside critic found under
@@ -115,11 +115,13 @@ def change_text(commit: str, base: Optional[str], got: Optional[tuple] = None, w
     the CHANGE makes a criterion false, which the critic, handed the diff, attacked. It says WHERE to probe, never what
     the verdict is: a criterion is decided by the behaviour observed (§10.2, V = ⋀ cᵢ), and a requirement the change
     meets or breaks that no criterion writes is read at contact (§8.3 FM-1.f), never here. One line where no
-    base is recorded (`past.start_of`) or none is read (`why`) — never a base guessed."""
+    base is recorded (`past.start_of`) or none is read (`why`) — never a base guessed; `said`, what the record of that
+    start says of it (`past.start_record`)."""
     head = "## What this delivery changed — where to probe, not a verdict: a criterion is decided by what you observe\n"
     if not base:
         return (head + f"No commit is recorded where this node's work was taken, so what {commit[:12]} changed is not "
                        f"read: probe the delivery as it stands.\n\n")
+    head += f"The record of that start says: {said}.\n" if said else ""
     if got is None:
         return head + f"From {base[:12]}, where this node's work was taken, to {commit[:12]}: not read ({why}).\n\n"
     stat, patch = got

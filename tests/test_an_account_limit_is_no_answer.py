@@ -72,6 +72,9 @@ def test_the_cli_words_for_its_window_are_a_limit_and_other_errors_are_not():
 
 def test_an_executor_session_the_limit_ended_is_asked_again_not_parked(tmp_path, monkeypatch):
     """The pair: the same unparsed session, with and without the limit — only the limit is spared the park."""
+    # …no place made before the ACCEPT (`place_start`): its runner is a stand-in that never enters one, and the
+    # git work it would cost fell outside the rounds' windows under load; where the work starts is not its subject
+    monkeypatch.setattr(D, "place_start", lambda *a: {})
     monkeypatch.setattr(D, "LIMIT_RETRY_S", 0)
     for limit, want_parked in ((True, False), (False, True)):
         e = make_engine(validate_signals=True, state_timeout=0)
