@@ -236,6 +236,16 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
   never by a `[review]` line in the file; any other file is gated as any split.
 
 ### Fixed
+- A name a console took (`act_as`) is the console's, not one bridge's: the holding is kept under the console (its
+  process by pid and start time), so every live gfso connection of it signs as the name — a new bridge Claude Code
+  gives it on `/mcp` or after a crash, where before the name stayed on the gone bridge's lease and the Stop hook said
+  «seam not held: this console signs as no one», and either of two live bridges alike. Not covered: a resumed
+  conversation or a restarted Claude Code runs as a new process and still takes the name again.
+  A bridge's lease stays the credential, a console's only while its bridge is alive and recorded under it; the taking
+  is recorded once with the connection that took it, whose digest its moves carry (`as:`); one live console holds a
+  name. A sign-in state from before opens under its write lock, each holding read under the console its connection's
+  record names, else under its own connection — one way: an older build cannot take a name on a migrated state; a stdio server's end no longer logs its console out, and one recorded
+  under no console, its own console, lets its name go as it ends.
 - A copy judged on this host gets its interpreter from the one the installation declares (`GFSO_JUDGE_PYTHON` in
   `data/serve.json`, or exported), no longer from the `python` on the PATH of whichever console raised the shared
   server: raised from a console on another conda env, every judge ran that env's python and a delivery green on its own

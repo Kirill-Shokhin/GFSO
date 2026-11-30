@@ -1,12 +1,16 @@
 """A console already running takes a stream's name over its own gfso connection (`act_as`), no relaunch: the stream is a
-name the person opened and assigned, never a console or a session (DEV_GRAPH_AND_TEAM §1). The connection is its
-bridge's lease, so the name outlives a `/clear` and a rebuilt leg; one live connection holds a name (Del unique, §2.6);
-the taking is recorded with who, which name and when, and every move after it carries the connection (Thm 11)."""
+name the person opened and assigned, never a console or a session (DEV_GRAPH_AND_TEAM §1). The name is the console's
+(one console is one Del, §2.6): every live connection of it signs as it — a `/clear`, a rebuilt leg, a new bridge, a
+pair of bridges —, its bridge's lease the credential; one live console holds a name (Del unique); the taking is
+recorded once with who, which name, which console, the connection that took it and when, and every move after it
+carries that connection (Thm 11)."""
 import contextlib
 import json
 import os
+import sqlite3
 import subprocess
 import sys
+import threading
 import uuid
 
 import anyio
@@ -16,9 +20,10 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.shared.memory import create_connected_server_and_client_session
+from starlette.testclient import TestClient
 
 import gfso.tools as T
-from gfso import config, signin
+from gfso import config, hold as H, signin
 from gfso.api.server import create_app
 from gfso.core.types import Signal, TaskId
 from gfso.mcp import connect as C, stdio
@@ -197,7 +202,30 @@ def test_a_stdio_servers_connection_is_recorded_under_its_console_so_its_hook_si
         signin.take(signin.PROCESS_LEASE, "user")
         assert _from_a_child() == signin.PROCESS_LEASE
     assert _from_a_child() == "None", "the record outlived the server"
-    assert signin.holds(signin.PROCESS_LEASE) is None, "its name stayed held past the process"
+    assert signin.holds(signin.PROCESS_LEASE) is None, "its lease, unrecorded, still a credential of the console"
+
+
+def test_a_connections_end_keeps_its_consoles_name_and_frees_its_own(monkeypatch):
+    """A stdio server's end (`end_connection`): recorded under a console, the name stays the console's for its next
+    connection; recorded under none, the connection is its own console and its name goes with it — kept, it would stand
+    forever where no lease list is known. CONTROL: an unrecorded connection's name kept past its end — another
+    connection is refused it with no list known."""
+    monkeypatch.setattr(signin, "LIVE_LEASES", None)                # …pure stdio: no server's lease list
+    alone, other = _lease(), _lease()
+    signin.take(alone, "user")
+    signin.end_connection(alone)
+    assert signin.take(other, "user").signs_as == ("user",), "an unrecorded connection's name outlived it"
+    signin.let_go(other)
+    first, nxt = _lease(), _lease()
+    signin.record_console(first, console=psutil.Process())
+    signin.take(first, "user")
+    signin.end_connection(first)
+    signin.record_console(nxt, console=psutil.Process())
+    try:
+        assert signin.holds(nxt) == "user", "the console's name went with one connection's end"
+    finally:
+        signin.let_go(nxt)
+        signin.forget_console(nxt)
 
 
 def test_a_recorded_connection_is_alive_while_its_process_is_whatever_the_servers_list_says(monkeypatch):
@@ -360,9 +388,9 @@ def test_a_gfso_call_from_the_consoles_shell_signs_as_its_connections_name(go, t
     e, go = go
     _stream(e, go, "eng7")
     one = _lease()
-    assert go(one, "act_as", name="eng7")["name"] == "eng7"
-    signin.record_console(one, console=psutil.Process())     # …as a bridge does, here under this very process
+    signin.record_console(one, console=psutil.Process())     # …as a bridge does at its start, here under this process
     try:
+        assert go(one, "act_as", name="eng7")["name"] == "eng7"
         probe = "from gfso import signin; p = signin.local_principal(); print(p.name, p.via)"
         out = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, env=os.environ, timeout=60)
         assert out.stdout.split()[0] == "eng7" and out.stdout.split()[1].startswith("as:"), out
@@ -404,3 +432,204 @@ def test_the_record_of_a_bridge_that_is_gone_is_dropped_not_read():
     assert list(signin._consoles().glob("*.json")), "recorded"
     assert _from_a_child() == "None"
     assert not (signin._consoles() / f"{signin._hash(dead)[:16]}.json").exists()
+
+
+# …the name is the console's, not one bridge's: the author, 2026-11-27, «Stop says: seam not held: this console signs as
+# no one» in a console that had taken its name — Claude Code gives a running console a new bridge (`/mcp`, a crash) or
+# a pair of them, each a new lease
+
+
+@contextlib.contextmanager
+def _procs(n):
+    """`n` live processes of this user, standing for a console's bridges or another console; killed after."""
+    ps = [subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"]) for _ in range(n)]
+    try:
+        yield [psutil.Process(p.pid) for p in ps]
+    finally:
+        for p in ps:
+            p.kill()
+            p.wait()
+
+
+def _end(proc):
+    """A bridge gone: Claude Code replaced it, or it crashed."""
+    proc.kill()
+    proc.wait(30)
+
+
+def _as_taken_by(lease) -> str:
+    return f"as:{signin._hash(lease)[:12]}"
+
+
+def _accepted_via(e, node) -> list:
+    return [(str(a.source), a.via) for a in e.audit_log(TaskId(node)) if a.signal == Signal.ACCEPT and not a.rejected]
+
+
+def _hook(e, lease):
+    """The Stop hook's read (`hold._ask`), its credential the lease of the bridge `console_lease` resolved to."""
+    c = TestClient(create_app(e), base_url="http://127.0.0.1:8000")
+    c.cookies.clear()
+    return lambda project: c.get("/api/steps", headers={config.LEASE_HEADER: lease}).json()
+
+
+def test_a_console_given_a_new_bridge_signs_as_its_name_and_its_hook_holds_it(go):
+    """Claude Code gives a running console a new bridge — `/mcp`, or after a crash —: a new process, a new lease, the
+    old one gone. The name is the console's: the new connection signs as it with no new `act_as`, its moves carrying
+    the connection that took it, and the Stop hook through it is held on the console's move. CONTROL: the holding kept
+    by the taking bridge's lease (ea16ffbc) — the new connection signs as no one and the hook says «seam not held: this
+    console signs as no one»."""
+    e, go = go
+    _stream(e, go, "eng8")
+    old, new = _lease(), _lease()
+    try:
+        with _procs(1) as (bridge,):
+            signin.record_console(old, bridge=bridge, console=psutil.Process())
+            assert go(old, "act_as", name="eng8")["name"] == "eng8"
+            _end(bridge)
+        signin.record_console(new, console=psutil.Process())         # …the new bridge, alive as this process is
+        assert go(new, "act_as")["signs_as"] == ["eng8"]
+        go(new, "signal", task_id="eng8-root", signal="ACCEPT")
+        e.wait_idle()
+        assert _accepted_via(e, "eng8-root") == [("eng8", _as_taken_by(old))]
+        out = H.decide({}, "default", _hook(e, new))
+        assert out.get("decision") == "block" and "eng8-root" in out["reason"], out
+    finally:
+        signin.forget_console(old)
+        signin.forget_console(new)
+
+
+def test_a_console_with_two_live_bridges_signs_as_its_name_through_either(go):
+    """Claude Code can start a pair of bridges for one console: the name taken through one is the console's, so the
+    other signs as it, and so does the Stop hook whichever bridge `console_lease` resolves to. CONTROL: the holding per
+    lease — the other bridge, and a hook resolved to it, sign as no one."""
+    e, go = go
+    _stream(e, go, "eng9b")
+    one, two = _lease(), _lease()
+    with _procs(2) as bridges:
+        try:
+            for lease, bridge in zip((one, two), bridges):
+                signin.record_console(lease, bridge=bridge, console=psutil.Process())
+            assert go(one, "act_as", name="eng9b")["name"] == "eng9b"
+            assert go(two, "act_as")["signs_as"] == ["eng9b"]
+            for lease in (one, two):
+                steps = _hook(e, lease)("default")
+                assert steps["signer"] == "eng9b" and not steps.get("unsigned") and not steps.get("refused"), steps
+            probe = ("from gfso import signin; l = signin.console_lease(); p = signin.held(l); "
+                     "print(l in (%r, %r), p and p.name, p and p.via)" % (one, two))
+            out = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, env=os.environ,
+                                 timeout=60)
+            assert out.stdout.split() == ["True", "eng9b", _as_taken_by(one)], out
+        finally:
+            signin.forget_console(one)
+            signin.forget_console(two)
+
+
+def test_another_console_never_gets_the_name_while_the_first_lives(go):
+    """The name is one console's: another console reads as no one and is refused the name while the first lives — its
+    bridge replaced, the old one gone, the new one alive; once the first has no live connection the name passes, and
+    the first, coming back, signs as no one. CONTROL: liveness by the taking bridge alone (ea16ffbc) — the second
+    console takes the name from a console still working under it."""
+    e, go = go
+    _stream(e, go, "engC")
+    old, new, theirs = _lease(), _lease(), _lease()
+    with _procs(3) as (bridge, their_bridge, their_console):
+        try:
+            signin.record_console(old, bridge=bridge, console=psutil.Process())
+            signin.record_console(theirs, bridge=their_bridge, console=their_console)
+            assert go(old, "act_as", name="engC")["name"] == "engC"
+            _end(bridge)
+            signin.record_console(new, console=psutil.Process())
+            assert go(theirs, "act_as")["signs_as"] == []
+            out = go(theirs, "act_as", name="engC")
+            assert out.get("refused") and "held by another connection" in out["error"], out
+            assert go(new, "act_as")["signs_as"] == ["engC"]
+            signin.forget_console(new)                                # …the first console's last connection ends
+            assert go(theirs, "act_as", name="engC")["name"] == "engC"
+            signin.record_console(new, console=psutil.Process())
+            back = go(new, "act_as")
+            assert back["kind"] == "none" and "another connection took it" in back["lift"], back
+        finally:
+            for lease in (old, new, theirs):
+                signin.forget_console(lease)
+
+
+def test_the_taking_is_recorded_once_with_the_connection_that_took_it(go):
+    """The taking is one record — the name, the console, the connection that took it (its digest) and its time —:
+    another connection of the console signs, and asks the same name again, writing no taking of its own, and its moves
+    carry the taking connection (`as:`). CONTROL: a holding per connection — the second refused the name its console
+    holds, or a second record; `as:` the mover's own lease — red."""
+    e, go = go
+    _stream(e, go, "engD")
+    one, two = _lease(), _lease()
+    taking = lambda: signin._held("SELECT name, lease, since FROM holds WHERE name = 'engD'")  # noqa: E731
+    with _procs(2) as bridges:
+        try:
+            for lease, bridge in zip((one, two), bridges):
+                signin.record_console(lease, bridge=bridge, console=psutil.Process())
+            assert go(one, "act_as", name="engD")["name"] == "engD"
+            first = taking()
+            assert [r[:2] for r in first] == [("engD", signin._hash(one))], first
+            out = go(two, "act_as", name="engD")
+            assert out.get("name") == "engD", out
+            go(two, "signal", task_id="engD-root", signal="ACCEPT")
+            e.wait_idle()
+            assert taking() == first, "a second taking written"
+            assert signin._held("SELECT console FROM holds WHERE name = 'engD'") == \
+                [(json.dumps(signin._stamp(psutil.Process())),)], "kept under no console"
+            assert _accepted_via(e, "engD-root") == [("engD", _as_taken_by(one))]
+        finally:
+            signin.forget_console(one)
+            signin.forget_console(two)
+
+
+#: the sign-in state as ea16ffbc made it: holdings by lease, no console
+_OLD_STATE = """
+    CREATE TABLE names (name TEXT PRIMARY KEY, person TEXT NOT NULL);
+    CREATE TABLE sessions (hash TEXT PRIMARY KEY, person TEXT NOT NULL, made REAL NOT NULL, host TEXT);
+    CREATE TABLE tokens (hash TEXT PRIMARY KEY, id TEXT NOT NULL, person TEXT NOT NULL, name TEXT NOT NULL,
+                         made REAL NOT NULL);
+    CREATE TABLE codes (hash TEXT PRIMARY KEY, person TEXT NOT NULL, until REAL NOT NULL);
+    CREATE TABLE marks (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE holds (lease TEXT PRIMARY KEY, name TEXT NOT NULL, person TEXT NOT NULL, via TEXT NOT NULL,
+                        since REAL NOT NULL, lost REAL);
+"""
+
+
+def test_an_old_state_opens_under_many_at_once_and_its_holdings_keep_working(monkeypatch, tmp_path):
+    """A sign-in state from before (holdings by lease) opens under many openers at once, none failing — every console's
+    hook, shell and bridge open it after an upgrade —; a holding whose connection's record names a console is read
+    under that console, so its new bridge signs as the name the gone one took, and one recorded under none stays its
+    own connection's. CONTROL: the console's new bridge signing as no one; an opener failing on the column another
+    added."""
+    monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(signin, "LIVE_LEASES", lambda: [])
+    old, own, new = _lease(), _lease(), _lease()
+    signin._state().parent.mkdir(parents=True)
+    with contextlib.closing(sqlite3.connect(signin._state())) as db, db:
+        db.executescript(_OLD_STATE)
+        db.executemany("INSERT INTO holds VALUES (?, ?, 'local', 'claim', ?, NULL)",
+                       [(signin._hash(old), "olda", 1.0), (signin._hash(own), "ownb", 2.0)])
+    try:
+        with _procs(1) as (bridge,):
+            signin.record_console(old, bridge=bridge, console=psutil.Process())
+            _end(bridge)
+        signin.record_console(new, console=psutil.Process())
+        start, read = threading.Barrier(8), []
+
+        def opener():
+            start.wait()
+            try:
+                p = signin.held(new)
+                read.append((p.name, p.via) if p else None)
+            except Exception as ex:          # noqa: BLE001 — the failure is what is counted
+                read.append(repr(ex))
+        threads = [threading.Thread(target=opener) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(60)
+        assert read == [("olda", _as_taken_by(old))] * 8, read
+        assert signin.held(own).signs_as == ("ownb",)
+    finally:
+        signin.forget_console(old)
+        signin.forget_console(new)

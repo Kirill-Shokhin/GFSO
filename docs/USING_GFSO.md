@@ -355,11 +355,13 @@ move names no one, `signs_as` every name it may sign as.
   the authoring verbs and `reviewer` on `record_verdict` are not in the MCP schema at all.
 * **A console of its own name** (`engineering`, a reviewer's console) takes it while it runs: `act_as("engineering")`
   over its gfso connection, for a name you opened — a node you assigned to it — or issued (`gfso agent <name>`). From
-  then on that connection signs as that name alone, until its gfso connection ends or it logs out or in under another
-  (`act_as('')`, `act_as('<other>')`): `/clear` keeps it, a server restart keeps it. One live connection holds a name
-  at a time: a second console asking for it is refused, naming since when it
-  is held; once the first console's bridge is gone the name passes, and the first, should it come back, signs as no
-  one. `act_as()` with no name says who the connection signs as. Under `gfso up --protected` the claim is not enough:
+  then on that console signs as that name alone, until the console ends or logs out or in under another
+  (`act_as('')`, `act_as('<other>')`): the name is the console's, so every gfso connection of it signs as it —
+  `/clear` keeps it, a new connection (`/mcp`, a bridge that crashed) and a second one keep it, a server restart
+  keeps it — and its moves carry the connection that took it. A resumed conversation (`claude --resume`) or a
+  restarted Claude Code runs as a new process and today takes the name again; whether it is the same console is open. One live console holds a name at a time: a second
+  console asking for it is refused, naming since when it is held; once the first console has no live connection the
+  name passes, and the first, should it come back, signs as no one. `act_as()` with no name says who the connection signs as. Under `gfso up --protected` the claim is not enough:
   pass `token=`, the one `gfso agent <name>` prints at your shell. Launching with that token (`GFSO_TOKEN=<token>
   claude`) still works, and is the way past loopback, where every call carries its credential. The console is one
   party: a `gfso` call made in its process tree (`gfso run`, `gfso wait` from its shell) finds its live bridge by the

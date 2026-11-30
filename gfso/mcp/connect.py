@@ -482,7 +482,7 @@ async def _relay(url: str, client_read, client_write) -> None:
     try:
         # this console's credential, set at its launch outside the agent, signs every move of this connection; its
         # client kind is the door entry's, said beside it
-        # …and its lease, the connection a name taken on it (`act_as`) is held under, the same across every rebuilt leg
+        # …and its lease, the credential of this connection of its console, the same across every rebuilt leg
         named = {**credential_header(), LEASE_HEADER: LEASE, **({CLIENT_HEADER: c} if (c := launch_client()) else {})}
         async with streamablehttp_client(url, headers=named, terminate_on_close=True) as (srv_read, srv_write, _sid):
             # …on a reconnect; a no-op the first time. Bounded: a server that took the session and never answered its
@@ -522,9 +522,9 @@ async def _relay(url: str, client_read, client_write) -> None:
         raise
 
 
-#: this bridge's lease, one per process: held on the server by the heartbeat, and the connection every call names, so a
-#: name taken on it (`act_as`) outlives a `/clear` and a rebuilt leg and ends with this process; unguessable, as it
-#: names the connection a stream's name is held under
+#: this bridge's lease, one per process: held on the server by the heartbeat, and the connection every call names, the
+#: same across a `/clear` and a rebuilt leg; a name taken on it (`act_as`) is its console's (`signin.take`), which the
+#: lease proves the call is from while this process lives — unguessable, as it is that credential
 LEASE = uuid.uuid4().hex
 
 

@@ -544,8 +544,9 @@ def _act_as(where, _Ctx):
         """WHO THIS CONNECTION SIGNS AS, and its log-in. No `name`: `{name, kind, how, signs_as}` of this connection.
         A connection that has taken no name reads and signs nothing. `act_as('user')` logs it in as the person;
         `act_as('<name>')` as a stream you opened (a node you assigned to it) or a name issued to you — taken again,
-        another name re-logs it in under that one; `act_as('')` logs it out. The name holds until its gfso connection
-        ends (`/clear` keeps it); one live connection holds a name at a time. Under `gfso up --protected` pass
+        another name re-logs it in under that one; `act_as('')` logs it out. The name is your console's: every gfso
+        connection of it signs as it — after `/clear`, a new connection (`/mcp`) or a second one alike — until the
+        console ends or logs out; one live console holds a name at a time. Under `gfso up --protected` pass
         `token`, the one `gfso agent <name>` prints at your shell (`gfso agent user` for the person's own). Leaving a
         name is voluntary, as taking it is: where it still owes moves of its own in any project, the first call leaves
         nothing and names them (`reminder`, `confirm_needed`); repeated with `confirm=true` it leaves, the reply naming

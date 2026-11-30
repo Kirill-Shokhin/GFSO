@@ -112,8 +112,8 @@ def test_a_lost_holding_logs_in_again_by_the_same_door():
     """A connection whose name another took logs in again, under it or another name, or out — never the person."""
     lease = uuid.uuid4().hex
     with signin._db() as db:
-        db.execute("INSERT INTO holds VALUES (?, ?, ?, ?, ?, ?)", (signin._hash(lease), "eng-lost", "local", "claim",
-                                                                   1.0, 2.0))
+        h = signin._hash(lease)     # …a connection recorded under no console is its own
+        db.execute("INSERT INTO holds VALUES (?, ?, ?, ?, ?, ?, ?)", (h, "eng-lost", "local", "claim", 1.0, 2.0, h))
     p = signin.held(lease)
     assert not p.signs_as and "act_as('eng-lost')" in p.lift and "act_as('')" in p.lift, p.lift
 

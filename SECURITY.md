@@ -72,14 +72,22 @@ no forwarding header taken for the client, so the OS is always asked of the real
   one name its running connection took (`act_as`): locally by default a name you opened (a node you assigned to it)
   or issued, taken by the claim alone — your OS user is you already, and the token file is readable by it, so a token
   there would guard nothing and cost a relaunch; under `--protected` only with that name's token; past loopback not at
-  all, the token riding every call instead. The taking is kept with your name, the connection's digest and its time,
-  and holds for the connection's life — its bridge's lease, unguessable, honoured only from your own process at
-  loopback — so the connection never signs as you again. A `gfso` call made in that console's process tree (its
+  all, the token riding every call instead. The taking is the console's, kept once with your name, the console (its
+  process by pid and start time), the digest of the connection that took it and its time, and holds for the console's
+  life: every live connection of that console signs as the name — after `/clear`, a new bridge (`/mcp`, a crash) or a
+  second one alike — and its moves carry `as:` the taking connection's digest; so the console never signs as you
+  again. A bridge's lease stays the credential: unguessable, honoured only from your own process at loopback, and a
+  console's only while the bridge it names is alive and recorded under that console; a connection recorded under no
+  console is its own. Under `--protected` the token guards the taking, not what follows it: a process of your OS user
+  can write a console record of its own and sign through that console's taking, as it can read gfso's state. A resumed
+  conversation or a restarted Claude Code runs as a new process and today takes the name again; whether it is the same
+  console is not settled by this. A `gfso` call made in that console's process tree (its
   shell's `gfso run`, `gfso wait`) signs as the same name: it finds the live bridge whose console is its nearest
   ancestor by a record under gfso's state (console and bridge by pid and start time; a record whose bridge is gone is
   dropped). A call detached from that tree (its shell gone, started elsewhere) finds none and reads, signing nothing;
-  one in the tree of a connection that took no name reads too, the CLI being no MCP door. One live connection holds a
-  name at a time, and for one lease grace after a server start every holding counts as live. A name the system's roles hold (an
+  one in the tree of a connection that took no name reads too, the CLI being no MCP door. One live console holds a
+  name at a time — alive while a connection recorded under it is; one recorded under none while the server sees its
+  lease, and for one lease grace after a server start every such holding counts as live. A name the system's roles hold (an
   executor's, a validator's) is neither issued nor taken;
 - your own agent signs as `user` over an MCP connection logged in as you (`act_as('user')`; under `--protected` with
   the token `gfso agent user` prints). Locally any process of yours can open a bridge and log it in: nothing closes

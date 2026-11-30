@@ -3,7 +3,7 @@
 A move is signed by a name its person owns, resolved here from the call's credential and never typed by the caller
 (docs/notes/SIGN_IN.md): a page session signs as any name the person owns, a token as its one name; with no credential,
 on a server bound to loopback and from a process of its own OS user, a page as the person, an MCP connection as the one
-name it took (`take`: its log-in, `user` among them), and any other client — an MCP connection that has taken none
+name its console took (`take`: its log-in, `user` among them), and any other client — an MCP connection that has taken none
 too — signs nothing (`BARE`): it reads. Everything is kept hashed in gfso's state, so it
 survives a restart; a process of the same OS user can read that state, and SECURITY.md says so.
 """
@@ -105,7 +105,18 @@ def _held(query: str, *args) -> list:
         return db.execute(query, args).fetchall()
 
 
+#: the columns later builds added to the state: (table, column)
+_ADDED = (("sessions", "host"), ("holds", "console"))
+
+
+def _missing(db) -> set:
+    """The added columns this state lacks."""
+    return {(t, c) for t, c in _ADDED if c not in {r[1] for r in db.execute(f"PRAGMA table_info({t})")}}
+
+
 def _made(db, fresh: bool):
+    # …a holding is its console's (`_console`): `lease` the digest of the connection that took it, `console` what it is
+    # kept under, one holding a console
     db.executescript("""
         CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY, person TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, person TEXT NOT NULL, made REAL NOT NULL,
@@ -115,15 +126,43 @@ def _made(db, fresh: bool):
         CREATE TABLE IF NOT EXISTS codes (hash TEXT PRIMARY KEY, person TEXT NOT NULL, until REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS marks (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS holds (lease TEXT PRIMARY KEY, name TEXT NOT NULL, person TEXT NOT NULL,
-                                          via TEXT NOT NULL, since REAL NOT NULL, lost REAL);
+                                          via TEXT NOT NULL, since REAL NOT NULL, lost REAL, console TEXT);
     """)
-    if "host" not in {r[1] for r in db.execute("PRAGMA table_info(sessions)")}:
-        db.execute("ALTER TABLE sessions ADD COLUMN host TEXT")
-        # …and the sessions from before go: their cookie reached every port of 127.0.0.1, another account's too
-        db.execute("DELETE FROM sessions")
+    if _missing(db):
+        _migrate(db)
+    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS holds_console ON holds (console)")
     if fresh:
         db.executemany("INSERT OR IGNORE INTO names VALUES (?, ?)", [(n, LOCAL_PERSON) for n in _names_in_the_graphs()])
     return db
+
+
+def _migrate(db) -> None:
+    """The columns a later build added, looked at again under the write lock: every console's hook, shell and bridge
+    open the state, so after an upgrade several open the old one at once, and an ALTER between another's look and its
+    own failed it. A holding from before is kept under the console its connection's record names, else under its own
+    connection; of two a console held then (two bridges of one console), its latest live one stays, as a re-log-in
+    keeps."""
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        missing = _missing(db)
+        if ("sessions", "host") in missing:
+            db.execute("ALTER TABLE sessions ADD COLUMN host TEXT")
+            # …and the sessions from before go: their cookie reached every port of 127.0.0.1, another account's too
+            db.execute("DELETE FROM sessions")
+        if ("holds", "console") in missing:
+            db.execute("ALTER TABLE holds ADD COLUMN console TEXT")
+            kept = set()
+            for (h,) in db.execute("SELECT lease FROM holds ORDER BY lost IS NOT NULL, since DESC").fetchall():
+                key = json.dumps(r["console"]) if (r := _record(h)) else h
+                if key in kept:
+                    db.execute("DELETE FROM holds WHERE lease = ?", (h,))
+                else:
+                    kept.add(key)
+                    db.execute("UPDATE holds SET console = ? WHERE lease = ?", (key, h))
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
 
 
 def _systems() -> dict:
@@ -384,17 +423,41 @@ def _when(t: float) -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))
 
 
-def held(lease: str | None) -> Principal | None:
-    """The name the connection of bridge lease `lease` took (`take`), as its principal; None where it took none. A
-    holding lost to another connection, made by a claim under `--protected`, or of a name no longer its person's is
-    refused, never read as the person: the console was a stream's, and its moves are not his."""
-    row = next(iter(_held("SELECT name, person, via, since, lost FROM holds WHERE lease = ?", _hash(lease))), None) \
+def _console(lease: str) -> str:
+    """What the holding of the connection of `lease` is kept under: its console — the stamp its live record names
+    (`record_console`) — so every live connection of one console reads one holding, a new bridge and a pair alike (one
+    console is one Del, §2.6); recorded under none, the connection is its own console, kept under its lease's digest.
+    The lease stays the credential: unguessable, and a console's only through a live connection recorded under it."""
+    h = _hash(lease)
+    return json.dumps(r["console"]) if (r := _record(h)) and _alive(r["bridge"]) else h
+
+
+def _holding(lease: str | None, what: str, where: str = "") -> tuple | None:
+    """`what` of the holding of `lease`'s console (`where` narrowing it); None where it holds none."""
+    return next(iter(_held(f"SELECT {what} FROM holds WHERE console = ?{where}", _console(lease))), None) \
         if lease else None
-    if row is None:
+
+
+def _live(key: str, leases: set | None) -> bool:
+    """Is what a holding is kept under alive: a console while a connection recorded under it is; a connection recorded
+    under none while its record's process is, else while the server's lease list holds it (`leases`, its digests), or
+    no list is known yet."""
+    if key.startswith("["):
+        return any(json.dumps(r["console"]) == key for r in _records())
+    alive = _recorded_alive(key)
+    return alive if alive is not None else leases is None or key in leases
+
+
+def held(lease: str | None) -> Principal | None:
+    """The name the console of the connection of bridge lease `lease` took (`take`), as its principal — its `via` the
+    connection that took it —; None where it took none. A holding lost to another console, made by a claim under
+    `--protected`, or of a name no longer its person's is refused, never read as the person: the console was a
+    stream's, and its moves are not his."""
+    if (row := _holding(lease, "name, person, via, since, lost, lease")) is None:
         return None
-    name, person, via, since, lost = row
+    name, person, via, since, lost, took = row
     if lost:
-        return _refused(f"this connection took `{name}` at {_when(since)}, and another connection took it at "
+        return _refused(f"this console took `{name}` at {_when(since)}, and another connection took it at "
                         f"{_when(lost)} while this one was silent: log in again (`act_as('{name}')`, or another name), "
                         f"or out (`act_as('')`)")
     if via == "claim" and protected():
@@ -404,28 +467,29 @@ def held(lease: str | None) -> Principal | None:
         what = f"now the system's ({kind})" if kind else "no longer issued: its token was revoked"
         return _refused(f"`{name}` is {what}: this connection signs as nothing. Log it in under a name of yours "
                         f"(`act_as('user')`, `act_as('<name>')`), or out (`act_as('')`)")
-    return Principal(name, (name,), f"as:{_hash(lease)[:12]}", f"acting as {name} since {_when(since)}", person)
+    return Principal(name, (name,), f"as:{took[:12]}", f"acting as {name} since {_when(since)}", person)
 
 
 def holds(lease: str | None) -> str | None:
-    """The name the connection of `lease` took, whatever its holding reads as now; None where it took none."""
-    return next(iter(_held("SELECT name FROM holds WHERE lease = ?", _hash(lease))), (None,))[0] if lease else None
+    """The name the console of `lease`'s connection took, whatever its holding reads as now; None where it took none."""
+    return (_holding(lease, "name") or (None,))[0]
 
 
 def live_holding(lease: str | None) -> str | None:
-    """The name the connection of `lease` holds still — None where it took none, or another connection took it since
-    (lost): what it owes is that connection's now."""
-    return next(iter(_held("SELECT name FROM holds WHERE lease = ? AND lost IS NULL", _hash(lease))),
-                (None,))[0] if lease else None
+    """The name the console of `lease`'s connection holds still — None where it took none, or another console took it
+    since (lost): what it owes is that console's now."""
+    return (_holding(lease, "name", " AND lost IS NULL") or (None,))[0]
 
 
 def take(lease: str | None, name: str, token: str = "", issued: bool = False) -> Principal:
-    """The connection of lease `lease` logs in as `name` — the person's own (`PERSON`) or a stream's — from now until
-    its bridge ends or it logs out (`let_go`): the holding kept in the sign-in state, so it outlives a `/clear` and a
-    server restart, and recorded with its person, its credential and its time (Thm 11). Locally by default the person's
-    own connection may take his name, or a name he owns or issued (`issued`: a node he assigned to it): his OS user is
-    him already. Under `--protected` the name's own token is required. Taking another name re-logs the connection in
-    under it; one name is held by one live connection (§2.6). ValueError says why not."""
+    """The connection of lease `lease` logs its console in as `name` — the person's own (`PERSON`) or a stream's — from
+    now until the console ends or logs out (`let_go`): the holding is the console's (`_console`), kept in the sign-in
+    state, so every live connection of it signs as the name — a `/clear`, a new bridge, a pair of bridges, a server
+    restart alike —, and the taking is recorded once with its person, its credential, the connection that took it and
+    its time (Thm 11). Locally by default the person's own connection may take his name, or a name he owns or issued
+    (`issued`: a node he assigned to it): his OS user is him already. Under `--protected` the name's own token is
+    required. Taking another name re-logs the console in under it; one name is held by one live console (§2.6).
+    ValueError says why not."""
     if not lease:
         raise ValueError("this connection names no bridge lease: a console takes a name through `gfso connect`")
     if bound_beyond_loopback():
@@ -450,36 +514,49 @@ def take(lease: str | None, name: str, token: str = "", issued: bool = False) ->
     else:
         raise ValueError(f"`{name}` is not a name of yours: assign it a node first (its Del is yours to set, §10.1), "
                          f"or issue it (`gfso agent {name}`)")
-    h, now = _hash(lease), time.time()
+    h, key, now = _hash(lease), _console(lease), time.time()
     with _db() as db:
-        mine = db.execute("SELECT name FROM holds WHERE lease = ?", (h,)).fetchone()
+        mine = db.execute("SELECT name, lost FROM holds WHERE console = ?", (key,)).fetchone()
         seen = LIVE_LEASES() if LIVE_LEASES is not None else None
         live = None if seen is None else {_hash(x) for x in seen}
-        for other, since in db.execute("SELECT lease, since FROM holds WHERE name = ? AND lost IS NULL AND lease != ?",
-                                       (name, h)).fetchall():
-            # …a connection recorded under its console is alive while its process is — a bridge's and a stdio
-            # server's alike, whatever the server's own list of leases knows; one unrecorded, by that list
-            if (alive := _recorded_alive(other)) or (alive is None and (live is None or other in live)):
-                raise ValueError(f"`{name}` is held by another connection since {_when(since)} (as:{other[:12]}): Del "
-                                 f"names one accountable party (§2.6), so one console holds a name at a time. Work in "
-                                 f"that console, or close it: the name frees when its bridge ends")
-            db.execute("UPDATE holds SET lost = ? WHERE lease = ?", (now, other))
+        for other, by, since in db.execute("SELECT console, lease, since FROM holds WHERE name = ? AND lost IS NULL "
+                                           "AND console != ?", (name, key)).fetchall():
+            if _live(other, live):
+                raise ValueError(f"`{name}` is held by another connection since {_when(since)} (as:{by[:12]}), another "
+                                 f"console's: Del names one accountable party (§2.6), so one console holds a name at a "
+                                 f"time. Work in that console, or close it: the name frees when it ends")
+            db.execute("UPDATE holds SET lost = ? WHERE console = ?", (now, other))
+        # …a taking of this connection's kept under another key than its console's now is superseded by this one
+        db.execute("DELETE FROM holds WHERE lease = ? AND console != ?", (h, key))
+        took = mine is None or mine[0] != name or mine[1] is not None
         if mine is None:
-            db.execute("INSERT INTO holds VALUES (?, ?, ?, ?, ?, NULL)", (h, name, LOCAL_PERSON, via, now))
-        elif mine[0] != name:           # …a re-log-in under another name: its own time, the old holding ended
-            db.execute("UPDATE holds SET name = ?, via = ?, since = ?, lost = NULL WHERE lease = ?", (name, via, now, h))
+            db.execute("INSERT INTO holds (lease, name, person, via, since, lost, console) VALUES (?, ?, ?, ?, ?, NULL, "
+                       "?)", (h, name, LOCAL_PERSON, via, now, key))
+        elif took:                      # …a re-log-in under another name, or into one lost: a taking of its own
+            db.execute("UPDATE holds SET lease = ?, name = ?, via = ?, since = ?, lost = NULL WHERE console = ?",
+                       (h, name, via, now, key))
         elif token:
-            db.execute("UPDATE holds SET via = ? WHERE lease = ?", (via, h))   # …a claim, now with its token
-    print(f"[gfso] connection as:{h[:12]} acts as `{name}` ({via}), for {LOCAL_PERSON}", flush=True)
+            db.execute("UPDATE holds SET via = ? WHERE console = ?", (via, key))   # …a claim, now with its token
+    if took:
+        print(f"[gfso] connection as:{h[:12]} logs its console in as `{name}` ({via}), for {LOCAL_PERSON}", flush=True)
     return held(lease)
 
 
 def let_go(lease: str | None) -> None:
-    """The connection of `lease` logs out: the name it took is free, and it reads and signs nothing until it takes one."""
+    """The connection of `lease` logs its console out: the name it took is free, and every connection of the console
+    reads and signs nothing until one takes a name."""
     if lease:
         with _db() as db:
-            if db.execute("DELETE FROM holds WHERE lease = ?", (_hash(lease),)).rowcount:
-                print(f"[gfso] connection as:{_hash(lease)[:12]} logged out", flush=True)
+            if db.execute("DELETE FROM holds WHERE console = ?", (_console(lease),)).rowcount:
+                print(f"[gfso] connection as:{_hash(lease)[:12]} logged its console out", flush=True)
+
+
+def end_connection(lease: str) -> None:
+    """A connection's end: its console's name stays for the console's next connection; a connection recorded under no
+    console is its own console, and its name goes with it — kept, it would stand forever where no lease list is known."""
+    if _console(lease) == _hash(lease):
+        let_go(lease)
+    forget_console(lease)
 
 
 def local_principal(mcp: bool = False) -> Principal:
@@ -543,9 +620,9 @@ def _alive(stamp) -> bool:
 
 
 def record_console(lease: str, bridge: psutil.Process | None = None, console: psutil.Process | None = None) -> None:
-    """This bridge's lease written under its console's process and its own: a `gfso` call from that console's shell
-    finds it (`console_lease`) and signs as the name its connection took — one console is one Del (§2.6), its shell
-    and its MCP connection alike."""
+    """This bridge's lease written under its console's process and its own: the name a connection of the console took
+    is the console's (`_console`), so this connection signs as it, and a `gfso` call from that console's shell finds it
+    (`console_lease`) and signs alike — one console is one Del (§2.6), its shell and every MCP connection of it."""
     try:
         bridge = bridge or psutil.Process()
         if (console := console or _console_of(bridge)) is None:
@@ -557,14 +634,34 @@ def record_console(lease: str, bridge: psutil.Process | None = None, console: ps
         pass                      # …no console found: its shell signs as it did, by its own credential
 
 
+def _record(hashed: str) -> dict | None:
+    """The console record of the connection whose lease hashes to `hashed` (`record_console`), or None."""
+    try:
+        r = json.loads((_consoles() / f"{hashed[:16]}.json").read_text(encoding="utf-8"))
+        return r if _hash(r["lease"]) == hashed and r["console"] and r["bridge"] else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def _recorded_alive(hashed: str) -> bool | None:
     """Is the connection whose lease hashes to `hashed` alive by its own process — its console record's bridge
     (`record_console`)? None where it is recorded under no console."""
-    try:
-        bridge = json.loads((_consoles() / f"{hashed[:16]}.json").read_text(encoding="utf-8"))["bridge"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-    return _alive(bridge)
+    return None if (r := _record(hashed)) is None else _alive(r["bridge"])
+
+
+def _records():
+    """The records of the live connections; one whose bridge is gone (killed past its own cleanup) dropped as read."""
+    if not _consoles().is_dir():
+        return
+    for f in _consoles().glob("*.json"):
+        try:
+            r = json.loads(f.read_text(encoding="utf-8"))
+            if not _alive(r["bridge"]):
+                f.unlink(missing_ok=True)
+            elif r["console"] and r["lease"]:
+                yield r
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
 
 
 def forget_console(lease: str) -> None:
@@ -573,21 +670,10 @@ def forget_console(lease: str) -> None:
 
 
 def console_lease() -> str | None:
-    """The lease of the live bridge whose console is this process's NEAREST such ancestor (`record_console`) — a console
-    started from another's shell is its own — or None: outside every console, or detached from it (a chain that no
-    longer reaches the console). A record whose bridge is gone (killed past its own cleanup) is dropped as it is read."""
-    if not _consoles().is_dir():
-        return None
-    by_console = {}
-    for f in _consoles().glob("*.json"):
-        try:
-            r = json.loads(f.read_text(encoding="utf-8"))
-            if not _alive(r["bridge"]):
-                f.unlink(missing_ok=True)
-                continue
-            by_console[tuple(r["console"])] = r["lease"]
-        except (OSError, ValueError, KeyError, TypeError):
-            continue
+    """The lease of a live bridge whose console is this process's NEAREST such ancestor (`record_console`) — a console
+    started from another's shell is its own; of two bridges of it either, both signing as its name — or None: outside
+    every console, or detached from it (a chain that no longer reaches the console)."""
+    by_console = {tuple(r["console"]): r["lease"] for r in _records()}
     try:
         return next((by_console[s] for a in psutil.Process().parents() if (s := tuple(_stamp(a))) in by_console), None)
     except psutil.Error:
