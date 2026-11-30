@@ -14,12 +14,10 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from typing import Optional
 
 from gfso.config import COPY_PYTHON, JUDGE_PYTHON, env_without_secrets, judge_python, work_env
-
 log = logging.getLogger(__name__)
 
 #: the names a command reaches pip by, each a shim onto the copy's interpreter: left to PATH, `pip3` resolved to the
@@ -149,7 +147,8 @@ def cannot_serve(execution) -> str:
     """Why the declared interpreter cannot serve a judged copy, or '': a copy lent from it as a judged copy is, and the
     declared interpreter's own site directories on that copy's `sys.path` (`gfso doctor`)."""
     same = lambda p: os.path.normcase(os.path.normpath(p))        # noqa: E731
-    with tempfile.TemporaryDirectory(prefix="gfso-serve-") as t:
+    # …lent through the execution's own door, marked: a kill mid-probe is reclaimed
+    with execution.scratch("gfso-serve-", system=True) as t:
         try:
             venv = lend_interpreter(probe := str(Path(t) / "probe"), execution)
             dirs = own_sites(judge_python(), execution, t)
