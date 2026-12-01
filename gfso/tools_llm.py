@@ -2521,11 +2521,11 @@ def _mode_lock(name: str, fn):
         engine, node = args.get("engine"), args.get(key)
         if engine is None or args.get("writing"):        # …a read by handle moves nothing
             return fn(*a, **kw)
-        if (holder := door_holder(engine, name, node, args.get("signal"))) is None:
+        if (holder := door_holder(engine, name, node, args.get("signal"), args.get("register"))) is None:
             # …AND SIGNED BY WHO HOLDS THE ROLE: an unsigned move is the door's standing identity's, and one by anyone
             # else was taken and logged as the holder's (ui's human-door critic, 2026-11-14)
-            if (due := signer_due(engine, name, node)) and (signer := args.get(signer_arg(name)) or caller_id()) != due:
-                role = "issuer" if door_role(engine, name, node) == "issuer" else "executor (Del)"
+            if (due := signer_due(engine, name, node, args.get("register"))) and (signer := args.get(signer_arg(name)) or caller_id()) != due:
+                role = "issuer" if door_role(engine, name, node, register=args.get("register")) == "issuer" else "executor (Del)"
                 raise ValueError(
                     f"`{name}` on '{node}' is its {role}'s move: '{signer}' is not the {role} of '{node}' — "
                     f"'{due}' is. Sign it as '{due}' (`{signer_arg(name)}`), or ask '{due}' to make it.")
@@ -2552,7 +2552,7 @@ def _mode_lock(name: str, fn):
 def _holder_of(engine, verb: str, args: dict) -> Optional[str]:
     """The holder of the role `verb` needs on the node its call names (`moves.role_holder`)."""
     key = DOOR_KEYS.get(verb, (None,))[0]
-    return role_holder(engine, verb, args.get(key) if key else None, args.get("signal"))
+    return role_holder(engine, verb, args.get(key) if key else None, args.get("signal"), args.get("register"))
 
 
 def _signed(name: str, fn):

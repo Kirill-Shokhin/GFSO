@@ -2131,7 +2131,8 @@ def _contract_moved_under_you(before, expect_criteria) -> Optional[dict]:
 
 
 _CARRY_THE_REST = ("— or use the verb that carries the rest: `edit_criteria` for criteria, `edit_accepted_risks` for the "
-                   "register and its STD-3 components (the packet's from its issuer, the split's from its decomposer), "
+                   "register and its STD-3 components (the packet's from its issuer, the split's from its decomposer — "
+                   "`register=\"packet\"` where he is both), "
                    "`edit_scope` for the scope, `reassign` for the executor")
 
 
@@ -2212,7 +2213,8 @@ def revise(engine: Engine, task_id: str, spec: Optional[dict] = None, agent: str
 
 
 def edit_accepted_risks(engine: Engine, task_id: str, accepted_risks: list,
-                        agent: str = "", risk_components: Optional[list] = None) -> Optional[dict]:
+                        agent: str = "", risk_components: Optional[list] = None,
+                        register: Optional[str] = None) -> Optional[dict]:
     """Replace a node's ACCEPTED_RISKS (the RISK register: events with a materialization P — a scope
     boundary has no P and belongs in `scope`, via `edit_scope`, not here). Whose word it is decides where it lands:
     the node's Del — its decomposer — writes the SPLIT's register, admitted with the split, no revision (§9.2, §11.5);
@@ -2222,15 +2224,21 @@ def edit_accepted_risks(engine: Engine, task_id: str, accepted_risks: list,
     decomposed node (CHECK-4), and the register carries the split's own denial by S as one more entry:
     {denial: true, p: the recorded refutation rate of comparable splits, else your estimate, justification} (§9.5).
     `risk_components`: the same register's STD-3 components — the grouping its entries accept (§9.4), so this verb is
-    theirs too; omitted, they stay as they are, `[]` removes them."""
+    theirs too; omitted, they stay as they are, `[]` removes them.
+    `register`: "packet" | "split" — which of the two it writes, each still refused to the wrong role. Omitted, the role
+    decides as above; so where the caller holds both — the issuer being the node's own Del over a split (a self-issued
+    root, every split under SOLO) — the packet's pre-fill is reached only by naming it (§12.16 (ii))."""
     agent = agent or caller_id()
-    was = engine.graph.get_task(TaskId(task_id))
+    if (was := engine.graph.get_task(TaskId(task_id))) is None:
+        return {"error": f"unknown task {task_id}"}
     items = _accepted_risks_from(accepted_risks)
     comps = None if risk_components is None else tuple(risk_components)
-    # the split's register where there is a split and its decomposer writes; else the packet's pre-fill (a leaf's
-    # register is vacuous, §9.2) — the issuer's revision, refused to anyone else
-    decomposer = (was is not None and str(agent) == str(was.assignee)
-                  and bool(engine.graph.get_active_children(TaskId(task_id))))
+    if register not in (None, "packet", "split"):
+        return {"refused": True, "error": f"`register` is \"packet\" or \"split\", not {register!r}"}
+    # the one named; else the split's register where there is a split and its decomposer writes, the packet's pre-fill
+    # otherwise (a leaf's register is vacuous, §9.2) — the issuer's revision, refused to anyone else
+    decomposer = (register == "split" if register else
+                  str(agent) == str(was.assignee) and bool(engine.graph.get_active_children(TaskId(task_id))))
     out = task_out(engine.admit_register(TaskId(task_id), Register(items, register_of(was).components if comps is None
                                                                     else comps), AgentId(agent))
                     if decomposer else engine.edit_accepted_risks(TaskId(task_id), items, AgentId(agent), comps),

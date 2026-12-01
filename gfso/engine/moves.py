@@ -83,12 +83,15 @@ READS = frozenset({"get_task", "project", "get_checks", "get_graph", "list_holes
 CHECKS = frozenset({"validate_result", "review_decomposition", "record_verdict"})
 
 
-def door_role(engine, verb: str, node, signal: Optional[str] = None) -> Optional[str]:
-    """The role `verb` on `node` is keyed by at the door — "issuer" or "split" — or None where it names no node."""
+def door_role(engine, verb: str, node, signal: Optional[str] = None, register: Optional[str] = None) -> Optional[str]:
+    """The role `verb` on `node` is keyed by at the door — "issuer" or "split" — or None where it names no node.
+    `register`: the one `edit_accepted_risks` names — the packet's is its issuer's, the split's its Del's (§9.2, §10.1)."""
     side = DOOR_KEYS[verb][1]
     if side == "signal":
         return signal_role(str(signal or "").upper())
     if side == "risks":
+        if register in ("packet", "split"):
+            return "issuer" if register == "packet" else "split"
         # a machine Del's own moves are in-process, never through a door: here the caller writes as the issuer (the
         # packet's pre-fill) wherever the Del is a machine, and as the split's decomposer otherwise
         t = engine.graph.get_task(TaskId(node)) if node else None
@@ -96,29 +99,29 @@ def door_role(engine, verb: str, node, signal: Optional[str] = None) -> Optional
     return side
 
 
-def door_holder(engine, verb: str, node, signal: Optional[str] = None) -> Optional[str]:
+def door_holder(engine, verb: str, node, signal: Optional[str] = None, register: Optional[str] = None) -> Optional[str]:
     """Who the mode gives `verb` on `node` to, where the door refuses it from anyone else — None: the door takes it."""
     if verb not in DOOR_KEYS or engine.mode() is None or (verb == "auto_decompose" and not engine.all_tasks()):
         return None                              # stating the goal is the customer's one act
     if DOOR_KEYS[verb][0] is None and engine.nothing_left():
         return None                              # the roster outlives a goal that ended: its roles are anyone's to free
-    return engine.mode_holder(node, door_role(engine, verb, node, signal))
+    return engine.mode_holder(node, door_role(engine, verb, node, signal, register))
 
 
-def signer_due(engine, verb: str, node) -> Optional[str]:
+def signer_due(engine, verb: str, node, register: Optional[str] = None) -> Optional[str]:
     """Who alone may sign `verb` on `node` at a door: the holder of the role the verb is keyed by — the node's issuer
     for its contract, its Del for its split (§10.1, Inv-8: a state moves only by its owner's moves) — or None where the
     verb is a check, a signal (its `source` is checked by the engine) or names no node that stands."""
     if verb not in DOOR_KEYS or verb in CHECKS or DOOR_KEYS[verb][1] in (None, "signal"):
         return None
-    return role_holder(engine, verb, node)
+    return role_holder(engine, verb, node, register=register)
 
 
-def role_holder(engine, verb: str, node, signal: Optional[str] = None) -> Optional[str]:
+def role_holder(engine, verb: str, node, signal: Optional[str] = None, register: Optional[str] = None) -> Optional[str]:
     """Who holds the role `verb` on `node` is keyed by — the node's issuer, or its Del for a split — or None where the
     verb names no node that stands. A page session's omitted signer defaults to it where the person owns the name."""
     t = engine.graph.get_task(TaskId(node)) if engine is not None and node else None
-    if t is None or (role := door_role(engine, verb, node, signal)) is None:
+    if t is None or (role := door_role(engine, verb, node, signal, register)) is None:
         return None
     return str(persons_over(engine.graph.issuer_of(t.id)) if role == "issuer" else t.assignee or "") or None
 
