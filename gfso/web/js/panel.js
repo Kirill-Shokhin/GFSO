@@ -183,7 +183,7 @@ function criteria({d, vr, rounds}) {
 const facets = ctx => `<div class="pn-facets">${FACETS.map(f => chip(f, ctx)).join('')}</div>`;
 
 const btn = (cls, label, action, attrs) => `<button class="btn btn-sm ${cls}"${data({action, ...attrs})}>${label}</button>`;
-const sig = (id, a) => btn(a.cls, a.label, 'signal', {id, sig: a.s, prompt: a.prompt, fail: a.needsCriteria && 1});
+const sig = (id, a, more = {}) => btn(a.cls, a.label, 'signal', {id, sig: a.s, prompt: a.prompt, fail: a.needsCriteria && 1, ...more});
 
 // Every signal the engine admits here (/actions) and the moves that are no signal (vocab.js) — the plan-repair Edit
 // wherever a re-ASSIGN is legal, not on OFFERED alone (a tester was trapped on an EXECUTING root, wave 27). The forms
@@ -205,7 +205,9 @@ function actions({d, acts, vr}) {
     // it so (signin.py), the page sends none. A performer left unnamed is anyone's: the session's own name signs it.
     const by = acts?.performed_by || {}, mv = acts?.moves || {}, mine = minePerformer, as = n => n || S.me?.name || '';
     const open = (acts?.actions || []).filter(sg => mine(by[sg])).map(sg => [sg, look(sg, s)]).filter(([, a]) => a)
-        .map(([sg, a]) => [as(by[sg]), sig(d.id, a.s === 'DELIVER' && s === 'REWORKING' ? {...a, label: 'Re-deliver'} : a)]);
+        .map(([sg, a]) => [as(by[sg]), sig(d.id, a.s === 'DELIVER' && s === 'REWORKING' ? {...a, label: 'Re-deliver'} : a,
+            // …an accepted dispute's corrected contract is written in Edit's form, its risks as Edit's are (W5)
+            a.s === 'ACCEPT_CHALLENGE' ? {risks: owns(mv.edit_accepted_risks) ? mv.edit_accepted_risks : ''} : {})]);
     const may = (...vs) => as(vs.map(v => mv[v]).find(n => n && owns(n)) ?? null);
     const ownsAny = (...vs) => vs.some(v => owns(mv[v]));
     // a check is anyone's (§10.2), signed as the name the door gives it (`checks`: a verdict the issuer's, a review the split's
@@ -230,7 +232,9 @@ function actions({d, acts, vr}) {
     const gate = why.map(w => `<div class="pn-note check-skip">${esc(spoken(w))}</div>`).join('');
     if (!m?.mode) { const btns = signed([...open, ...moves]); return btns || gate ? foot(gate, btns) : ''; }
     const steps = (S.mySteps?.get(d.id) || []).filter(x => x.mine);
-    if (!steps.length) return '';
+    // …with no step named, the issuer's catch-alls stand all the same — CANCEL, a re-ASSIGN by Edit — where the engine
+    // names them this page's (§12.4, §12.13): hidden under a mode, they were moves no one could make here (audit 12-01, W8)
+    if (!steps.length) { const btns = signed([...open, ...moves]); return btns || gate ? foot(gate, btns) : ''; }
     // …a step's directive is written for whoever asked — the session's own name — so it is said only on that name's steps:
     // under another of the person's names it read «NOT YOURS» beside the move offered (critic 3)
     const told = x => m.mode !== 'auto' && (!x.performed_by || x.performed_by === S.me?.name) ? spoken(x.directive || '') : '';

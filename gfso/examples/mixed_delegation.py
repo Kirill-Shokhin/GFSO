@@ -2,7 +2,8 @@
 
 Assignment IS delegation: the dispatcher picks up the node whose Del is a registered
 llm-executor, spawns a headless Claude executor with the packet, wraps its report into FSM
-signals, and the registered llm-validator signs the verdict. The human keeps every other node.
+signals, and the registered llm-validator checks the delivery and records its verdict — the human issuer signs it (§10.2).
+The human keeps every other node.
 SPAWNS REAL MODEL RUNS — needs the Claude Code CLI (`claude`) on PATH."""
 import sys
 from gfso.examples import delegation, scratch

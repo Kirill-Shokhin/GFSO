@@ -168,8 +168,9 @@ export async function setMode(d) {
 // '' when the switch moved — the page then re-reads its header (main.js); signed by the page's session, `via` telling it from a console
 const switchRun = (verb, body) => act(post(`/api/run/${verb}`, body), {ok: null});
 export async function stopRun() {
-    const why = await askInPage('Stop this run? Nothing new starts — no executor, validator or issuer session, no '
-        + `timeout. Sessions running now finish and their signals land; the graph is not changed. Signed as <b>${esc(S.me?.name || '')}</b>.`,
+    const why = await askInPage('Stop this run? Nothing new starts — no executor, validator or issuer session'
+        + (clockOnly() ? '; deadlines and timeouts still run on the wall (on a graph people hold none is suspended).' : ', no timeout.')
+        + ` Sessions running now finish and their signals land; the graph is not changed. Signed as <b>${esc(S.me?.name || '')}</b>.`,
         {yes: 'Stop', field: 'why — kept with the stop, shown to whoever looks (optional)'});
     return why === false ? false : switchRun('stop_project', {why});
 }
@@ -178,7 +179,9 @@ export async function startRun() {
     const auto = S.graph.mode?.mode === 'auto';
     return await askInPage('Start this run again? The system starts sessions here once more'
         + (auto ? ' — under AUTO its executors, validators and issuer act and spend on their own.' : '.')
-        + ` The time it stood stopped does not count against any deadline. Signed as <b>${esc(S.me?.name || '')}</b>.`, {yes: 'Start'})
+        + (clockOnly() ? ' Deadlines ran on the wall while it stood: on a graph people hold, no deadline is suspended.'
+            : ' The time it stood stopped does not count against any deadline.')
+        + ` Signed as <b>${esc(S.me?.name || '')}</b>.`, {yes: 'Start'})
         && switchRun('start_project', {});
 }
 

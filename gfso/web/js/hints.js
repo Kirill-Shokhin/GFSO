@@ -91,7 +91,6 @@ const KEY = [
     {glyph: '<i class="cv cv-done"></i>', head: "A part's state, not a verdict", means: 'a coverage cell: the part responsible for that criterion; the row\'s mark is the root\'s own'},
     {group: 'Nodes'},
     node('done', 'Closed, passed', ''),
-    {glyph: '<i class="kn kn-done kn-x"></i>', head: 'Closed by FAIL', means: 'closed on its FAIL; the cross is the FAIL mark of every view'},
     node('busy', 'Taken, not closed', 'busy'),
     node('delivered', 'Handed in, its verdict owed', 'delivered'),
     node('attend', 'Handed over, not taken yet', 'attend'),
@@ -105,7 +104,7 @@ const KEY = [
 export const keyPop = () => pop('How to read the page', 'Each mark means one thing in every view.', KEY.map(it => it.group ? it : {...it, key: true}));
 
 // ── LABELS drawn beside a thing ──
-export const CELLS = [['done', 'part done'], ['open', 'part open'], ['rework', 'part in rework'], ['shut', 'part closed by FAIL'], ['gone', 'part cancelled']];
+export const CELLS = [['done', 'part done'], ['open', 'part open'], ['rework', 'part in rework'], ['shut', 'part closed by FAIL (an old engine)'], ['gone', 'part cancelled']];
 
 // ── the page's frame: index.html names these by `data-hint`, `mountHints()` writes them; the views use `frame()` ──
 const FRAME = {
@@ -210,7 +209,8 @@ export const H = {
         stuck: 'Nothing can move', stalled: 'Stalled: the goal is open and nothing has happened',
     }[kind] || 'Your moves, as the engine names them', rows),
     // work past the system: what it is, then where (`pastTheSystem`, header.js)
-    past: rows => hover('Made where no node was taken', 'Never refused: counted, as a decision with no record is a defect', rows),
+    // …work the log has no node for, the product's own observation — not a protocol defect (§15.1, §16.9 exc. 11; W13)
+    past: rows => hover('Made where no node was taken', "Never refused: counted as work the log has no node for, the system's own observation", rows),
     stuck: 'No actionable node and the root is not DONE',
     stalled: 'Nobody owes a move the engine names, and no one acts on any node — a run that stopped without an end; Events shows its last act',
     stop: hover('Stop the run', 'Nothing new starts: no executor, validator or issuer session, no timeout',
@@ -219,8 +219,10 @@ export const H = {
     stopping: (by, at, why, working) => hover(`By ${by}\t${at}`, why, `${working.length} still at work; each finishes and its signal lands:`, working),
     stopped: (by, at, why) => hover(`By ${by}\t${at}`, why, 'Nothing runs and no timeout fires until it is started again'),
     // …on a graph people hold the system runs nothing there: the switch holds its clock alone, and people's moves land
-    clockStart: hover('Start the clock again', 'The time it stood is left off every deadline and timeout'),
-    clockStopped: (by, at, why) => hover(`By ${by}\t${at}`, why, 'No deadline or timeout runs on; every person\'s move still lands'),
+    // …and a deadline is never suspended (§12.2): on a graph people hold the engine runs deadlines and timeouts on the wall
+    // whatever this switch says (audit 12-01, W9)
+    clockStart: hover('Start the clock again', 'The system may act here again; deadlines and timeouts ran on the wall while it stood'),
+    clockStopped: (by, at, why) => hover(`By ${by}\t${at}`, why, 'The system acts on nothing here; deadlines and timeouts still run on the wall, and every person\'s move lands'),
     // the mode: the three modes as items, this project's marked, then how this project's was set
     mode: (doc, mode, set, change = []) => pop('Who holds the work', "It decides which nodes a person holds and which the system does; once the project has work, only the person's page changes it.",
         [...Object.entries(doc).map(([m, text]) => ({head: cap(m), tag: m === mode ? 'this project' : '', on: m === mode, means: text})),
@@ -308,8 +310,8 @@ export const STRIP = {
 };
 
 // ── the node's panel and reader ──
-export const ISSUER_MOVES = "The executor stopped and the decision is the issuer's: raise the rework bound (Revise → max_iterations) "
-    + 'if the forecast was short, change or narrow the criteria (Revise) if the plan is wrong, or close it (Cancel — it cascades '
+export const ISSUER_MOVES = "A wait ran out or the rework budget was spent, and the decision is the issuer's: raise the bound (Edit → attempts or deadline) "
+    + 'if the forecast was short, change or narrow the criteria (the same Edit, one act) if the plan is wrong, or close it (Cancel — it cascades '
     + "the live subtree). Silence closes it too, by this state's own timeout; it never drifts to a pass.";
 // why a criterion has no value at a round (run.js `critAt`, and the panel's reading of the current verdict)
 const NO_VALUE = {unchecked: 'not checked yet', unanswered: 'no verdict on this delivery', current: 'not decided at this verdict',
@@ -354,8 +356,12 @@ export const PANEL = {
     model: id => hover(id),
     signed: hover('Who signed it'),
     // the L2 review's way out, said under its findings (a label: it is needed exactly when the review fails)
-    twoWays: 'Two ways out: EDIT the criteria this names (the fix retires this verdict — run the review again after it), '
-        + 'or record why a finding is wrong (<code>dispute_finding</code>).',
+    // …a FORM defect of the split is its decomposer's to repair (§9.7, audit 12-01 W11): never by lowering the parent's
+    // criteria it names, which is the false-close shape; a packet at fault is a CHALLENGE to its issuer (§11.5)
+    twoWays: "Ways out, the split's: DECOMPOSE again — map the criterion this names, add a part, or tighten a part's criteria "
+        + "(the fix retires this verdict — run the review again after it); enter it in the split's register only where it is an "
+        + 'uncertain event; CHALLENGE the issuer where the criterion itself is at fault; or record why a finding is wrong '
+        + '(<code>dispute_finding</code>).',
     probe: bhs => hover('What it checks', bhs),
 };
 

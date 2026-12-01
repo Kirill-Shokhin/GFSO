@@ -1,9 +1,8 @@
 """LLM-company: the fully autonomous org — no human in the loop.
 
 `auto_decompose` authors a VERIFIED task graph from one request; the event-driven dispatcher
-spawns a registered executor per free leaf (dep-gated), an independent validator signs every
-delivery, and the root completes only when the whole tree is DONE/PASS — nothing completes by
-impression. SPAWNS REAL MODEL RUNS (several executors + validators, ~5-10 min) — needs the
+spawns a registered executor per free leaf (dep-gated), an independent validator checks every
+delivery, and the root completes on its own PASS — the check of the delivered whole, never an impression. SPAWNS REAL MODEL RUNS (several executors + validators, ~5-10 min) — needs the
 Claude Code CLI (`claude`) on PATH."""
 import time
 from gfso.examples import delegation, scratch
@@ -48,7 +47,8 @@ def main() -> None:
     print("subtasks:", [s["id"] for s in out["subtasks"]], "· holes:", out["holes"])
     # …and the children go to the OTHER worker, which is what makes each of them a seam.
     for kid in out["subtasks"]:
-        T.reassign(e, kid["id"], "exec-2", reason="capability_mismatch")
+        # …a routing choice made up front, not a mismatch found in the work: typed `other`, so q_Del is not charged
+        T.reassign(e, kid["id"], "exec-2", reason="other")
 
     # THE COORDINATOR'S OWN STEP, which this demo used to skip. `auto_decompose` verifies the plan
     # STRUCTURALLY (Level 0: coverage, mappings, the DAG); execution is gated on Level 2 as well

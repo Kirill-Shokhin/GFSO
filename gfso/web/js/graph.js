@@ -410,7 +410,7 @@ function placeBadges() {
         const b = n.boundingBox(BODY), f = foldOf(id), w = b.x2 - b.x1 - 2 * TAG_IN, hang = `left:${b.x1 + TAG_IN}px;top:${b.y2 - 1}px;width:${w}px`;
         // the folded parts hang under the node: their count, and those failing now in the accent
         // …each a count as every count on the page (`tally`: the figure at its line's size — critic 5); a click on it unfolds
-        const tag = f.n ? `<div class="cy-fold${f.decide.length + f.shut.length + f.contested.length + f.failing.length ? ' asks' : ''}" data-node="${esc(id)}" style="${hang}"${TIP.fold([f.held.length && `${f.held.length} in work`, f.decide.length && `${f.decide.length} waiting on a decision`, f.shut.length && `${f.shut.length} closed by FAIL`,
+        const tag = f.n ? `<div class="cy-fold${f.decide.length + f.shut.length + f.contested.length + f.failing.length ? ' asks' : ''}" data-node="${esc(id)}" style="${hang}"${TIP.fold([f.held.length && `${f.held.length} in work`, f.decide.length && `${f.decide.length} waiting on a decision`, f.shut.length && `${f.shut.length} closed by FAIL (an old engine)`,
                 f.contested.length && `${f.contested.length} contested`, f.failing.length && `${f.failing.length} sent back`])}>${count(w, f.direct, f.direct > 1 ? 'parts' : 'part')}`
 
             + (f.held.length ? `<i class="cy-live on"${beat()}></i>` : '') + '</div>' : '';

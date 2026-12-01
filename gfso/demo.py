@@ -149,7 +149,7 @@ def seed_demo(engine: Engine) -> None:
     log.info("Demo project seeded.")
     log.info("  You are: PM (top-level issuer for release-v2)")
     log.info("  Tech Lead: issuer for subtasks, executor for release-v2")
-    log.info("  Developers: alice (backend), bob (frontend/blocked), carol (db/done), dave (docs/review)")
+    log.info("  Developers: alice (backend), bob (frontend/blocked), carol (db/done), dave (docs/offered)")
     log.info("")
     log.info("  Try: click on 'Backend API' → Deliver → then Pass as tech-lead")
     log.info("       click on 'Frontend UI' → Resolve Block as tech-lead")

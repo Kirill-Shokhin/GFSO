@@ -2,10 +2,11 @@
 // EVERY SIGNAL THAT CARRIES TEXT ASKS FOR IT IN THE PANEL: a native `prompt()` is one line, unstylable,
 // and BLOCKS the page — a tester's tab froze on `Deliver` and the delivery was lost (wave 26).
 import {$, esc, data} from './dom.js';
-import {post} from './api.js';
+import {task, post} from './api.js';
 import {S, taskOf, hasKids} from './state.js';
 import {mark, PLAN_COST, criteriaOf} from './vocab.js';
 import {notice, clearNotice, askInPage, act} from './overlays.js';
+import {openEdit} from './author.js';
 
 // the criteria a verdict is over — a Dep edge's bare declaration is none, and a FAIL may not name it
 const critNames = id => criteriaOf(taskOf(id));
@@ -20,9 +21,53 @@ const buttons = (attrs, label) => `<div class="actions act-buttons">`
     + `<button class="btn btn-sm btn-muted" data-action="form-cancel">Cancel</button></div>`;
 const faint = (text, cls = '', tag = 'div') => `<${tag} class="act-faint${cls}">${text}</${tag}>`;
 
+// A BLOCK NAMES WHAT IT WAITS ON, AND ITS ANSWER CONFIRMS OR REFUTES IT (§11.3, §15.5): each prerequisite node a BLOCK names
+// is a provisional Dep edge, fed to q_Dep; RESOLVE_BLOCK confirms the ones that were real or refutes all (`external`).
+// Sent bare from the page, a block named nothing and its answer adjudicated nothing (audit 12-01, W6).
+export const nodesNamed = (text, tasks) => String(text || '').split(',').map(x => x.trim()).filter(Boolean)
+    .map(x => (tasks.find(t => t.id === x) || tasks.find(t => (t.name || '').toLowerCase() === x.toLowerCase()) || {}).id || null);
+export const blockBody = (reason, named) => named.some(x => x === null) ? null
+    : {reason, ...named.length ? {blocker_task_ids: named} : {}};
+// …none confirmed is «none was real» (`external`): an empty list reads at the door as «not given» and confirmed them all (critic, 12-01)
+export const resolveBody = (action, waits, confirmed, none) => none || (waits.length && !confirmed.some(Boolean)) ? {action, external: true}
+    : {action, ...waits.length ? {blocker_task_ids: waits.filter((w, i) => confirmed[i])} : {}};
+function blockForm(a) {
+    form(`<div class="section-title">${a.sig}</div>` + faint('Why the work cannot go on', ' block', 'label')
+        + `<textarea id="sa-text" rows="3" class="act-field"></textarea>`
+        + faint('What it waits on — the nodes, by id or name, comma-separated (each becomes a provisional dependency; empty if the cause is outside the graph)', ' block above', 'label')
+        + `<input id="sa-nodes" class="act-field">` + buttons({...a, block: 1, action: 'send-signal'}, `Send ${a.sig}`));
+}
+let blockedOn = [];
+async function resolveForm(a) {
+    blockedOn = (await task(a.id).catch(() => null))?.blocked_by?.waits_on || [];
+    form(`<div class="section-title">${a.sig}</div>` + faint('How the block was answered', ' block', 'label')
+        + `<textarea id="sa-text" rows="3" class="act-field"></textarea>`
+        + (blockedOn.length ? faint('Which of what it named were real prerequisites:', ' block above', 'label')
+            + blockedOn.map((w, i) => `<label class="act-check"><input type="checkbox" id="sa-dep-${i}" checked> ${esc(taskOf(w)?.name || w)}</label>`).join('') : '')
+        + `<label class="act-check"><input type="checkbox" id="sa-none"> none was a real prerequisite (the cause was outside the graph)</label>`
+        + buttons({...a, resolve: 1, action: 'send-signal'}, `Send ${a.sig}`));
+}
+
 // `Fail` asked for failed criteria as free text, and a name outside the contract is refused (Inv-3) —
 // so they are the node's own criteria, as checkboxes.
+// A DELIVERY HANDS OVER THE ARTIFACT AND A SELF-CHECK (§11.2): at an internal node the verdict may read exactly that
+// self-check (§11.3), and the page sent `result` alone (audit 12-01, W7). The build command rides it where the work needs one.
+export const deliverBody = (result, self, build) => ({result, ...self ? {self_validation: self} : {}, ...build ? {build} : {}});
+function deliverForm(a) {
+    form(`<div class="section-title">${a.sig}</div>` + faint('result', ' block', 'label')
+        + `<textarea id="sa-text" rows="4" class="act-field" placeholder="what you delivered, and what you checked about it"></textarea>`
+        + faint('Your own check of it', ' block above', 'label')
+        + `<select id="sa-self" class="act-field"><option value="">— none —</option><option>PASS</option><option>FAIL</option></select>`
+        + faint('The command that builds it from the committed files (empty: none, or make where there is a Makefile)', ' block above', 'label')
+        + `<input id="sa-build" class="act-field">` + buttons({...a, deliver: 1, action: 'send-signal'}, `Send ${a.sig}`));
+}
+
 export function sendAction(a) {
+    if (a.sig === 'DELIVER') return deliverForm(a);
+    if (a.sig === 'BLOCK') return blockForm(a);
+    if (a.sig === 'RESOLVE_BLOCK') return resolveForm(a);
+    // …the dispute's positive closure carries the corrected contract (§11.2 ACCEPT_CHALLENGE(new_spec), audit 12-01, W5)
+    if (a.sig === 'ACCEPT_CHALLENGE') return openEdit({id: a.id, risks: a.risks, answer: 1});
     if (!a.prompt && !a.fail) return submitAction(a.id, a.sig, {});
     form(`<div class="section-title">${a.sig}</div>`
         + (a.prompt ? faint(a.prompt, ' block', 'label')
@@ -35,6 +80,23 @@ export function sendAction(a) {
 
 export function submitActionForm(a) {
     const body = {};
+    if (a.deliver) {
+        const result = $('sa-text')?.value || '';
+        if (!result.trim()) return notice('result is required', 'bad');
+        return submitAction(a.id, a.sig, deliverBody(result, $('sa-self')?.value || '', $('sa-build')?.value.trim() || ''));
+    }
+    if (a.block) {
+        const reason = $('sa-text')?.value.trim() || '', b = blockBody(reason, nodesNamed($('sa-nodes')?.value, S.tasks));
+        if (!reason) return notice('say why the work cannot go on', 'bad');
+        if (!b) return notice('a node named is not in this graph — name each by its id or its exact name', 'bad');
+        return submitAction(a.id, a.sig, b);
+    }
+    if (a.resolve) {
+        const action = $('sa-text')?.value.trim() || '';
+        if (!action) return notice('say how the block was answered', 'bad');
+        return submitAction(a.id, a.sig, resolveBody(action, blockedOn, blockedOn.map((w, i) => !!$('sa-dep-' + i)?.checked),
+                                                     !!$('sa-none')?.checked));
+    }
     if (a.prompt) {
         const v = $('sa-text')?.value || '';
         if (!v.trim()) return notice(`${a.prompt} is required`, 'bad');
@@ -107,8 +169,13 @@ export const refusedBy = d => d.refused || d.error ? String(d.error || d.refused
 
 export async function aiDecompose({id}) {
     const kids = hasKids(id);
+    // …and what it may do to the node's own contract is asked BEFORE, never only warned after (§12.10: the issuer does not
+    // swap criteria under a node silently; audit 12-01, W16): where this node's holder is also its issuer, the authoring may
+    // rewrite its criteria as well as split it
+    const d = taskOf(id), self = d && d.assignee && d.parent_id && taskOf(d.parent_id)?.assignee === d.assignee;
     if (!(await askInPage(`${kids ? 'Refine the existing decomposition (one search↔audit round over the graph)'
-            : 'Auto-decompose this node (search↔audit → verified subtree)'}? ${PLAN_COST}`))) return;
+            : 'Auto-decompose this node (search↔audit → verified subtree)'}? ${PLAN_COST}`
+            + (self ? ' Its holder is also its issuer, so the authoring may also rewrite this node\'s own criteria (the old set stays in its history).' : '')))) return;
     // WHAT IT DID TO YOUR CONTRACT, SAID: authoring a subtree REWRITES the node's own criteria, and a tester's
     // four hand-written ones were replaced with no warning (wave 27). The old set is in the log (Inv-7).
     const before = critNames(id);

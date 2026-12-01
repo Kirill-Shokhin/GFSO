@@ -40,8 +40,15 @@ function probeRow(box, p = {}) {
 }
 // a row is a check where it states its behaviour and one form whole — dropped, a reader's check left the contract narrower
 export const keptProbe = p => Boolean(p.behaviour && ((p.command && p.expect) || p.procedure));
-const readProbes = row => [...row.querySelectorAll('.probe-row')].map(r => ({...r._was,
-    ...Object.fromEntries(PROBE.map((k, i) => [k, r.querySelectorAll('input')[i].value.trim()]))})).filter(keptProbe);
+// …and a STORED check left as it was rides back whenever the engine pins it (Probe.pins: a command or a procedure): kept
+// only by the typed rule, an Edit of one criterion dropped a neighbour's stored check whose `expect` is empty and the
+// whole contract was refused (critic, 12-01). A single-line <input> strips CR and LF, so «as it was» reads that way.
+const field = v => String(v || '').replace(/[\r\n]/g, '').trim();
+export const keptRow = (p, was) => keptProbe(p) || (!!was && Boolean(was.command || was.procedure)
+    && PROBE.every(k => p[k] === field(was[k])));
+const readProbes = row => [...row.querySelectorAll('.probe-row')].map(r => [{...r._was,
+    ...Object.fromEntries(PROBE.map((k, i) => [k, r.querySelectorAll('input')[i].value.trim()]))}, r._was])
+    .filter(([p, was]) => keptRow(p, was)).map(([p]) => p);
 export function critRow(box, c = {}, opts = {}) {
     const row = pairRow(box, c.name, c.description, opts), probes = el('div', {className: 'probes'});
     // a seam (`depends_on`) decides nothing about this node, so it pins no check (procedure.py)
@@ -55,6 +62,11 @@ export function critRow(box, c = {}, opts = {}) {
     mark();
 }
 // a row with a name is a criterion even before its description — admission must judge what is on the screen
+// …a criterion as its drawn row reads back untouched (pure, for a test): a single-line <input> strips CR and LF from its
+// value, so a stored line break never reads back. The page itself measures «changed» against the drawn rows (author.js).
+export const asRead = c => ({...c, name: field(c.name), description: field(c.description),
+    check: (c.check || []).filter(p => keptRow({...p, ...Object.fromEntries(PROBE.map(k => [k, field(p[k])]))}, p))
+        .map(p => ({...p, ...Object.fromEntries(PROBE.map(k => [k, field(p[k])]))}))});
 export const readCrits = box => readPairs(box, undefined, false, r => ({...r._was, check: readProbes(r)}));
 export const readList = box => [...box.querySelectorAll('.list-item input')].map(i => i.value.trim()).filter(Boolean);
 export const iso = v => v ? new Date(v).toISOString() : null;

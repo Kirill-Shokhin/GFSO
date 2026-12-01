@@ -48,7 +48,9 @@ const LOOK = Object.fromEntries([
 ].map(a => [a.s, a]));
 export const look = (sig, state) => LOOK[sig === 'ASSIGN' && terminal(state) ? 'REOPEN' : sig];
 // The state predicates every view reads, written once: terminal (§12.1), delivered — the engine's settled_positive,
-// DONE by a PASS or the timeout's AUTO_PASS — and working (consented work or its validation in course).
+// DONE by a PASS — and working (consented work or its validation in course). DONE is entered only through PASS (§12.4,
+// v4.1 removed auto_pass): a DONE by AUTO_PASS or by FAIL is a row an older engine wrote, read where it stands, never
+// offered as live vocabulary (audit 12-01, W14).
 export const terminal = s => s === 'DONE' || s === 'ABANDONED';
 export const delivered = t => t?.state === 'DONE' && (t.done_reason === 'PASS' || t.done_reason === 'AUTO_PASS');
 export const closedByFail = t => t?.state === 'DONE' && t.done_reason === 'FAIL';
