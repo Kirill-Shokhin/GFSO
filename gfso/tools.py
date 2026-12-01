@@ -3382,9 +3382,10 @@ def next_steps(engine: Engine, root_id: Optional[str] = None, actor: Optional[st
 
 
 def is_offer(s: dict) -> bool:
-    """A step that only asks its holder's consent to an OFFERED node, with no plan hole or flag to say over it."""
+    """A step that only asks its holder's consent to an OFFERED node, with no plan hole, flag or authoring to say over
+    it."""
     return (s.get("action") == Action.ACCEPT and s.get("state") == "OFFERED" and not s.get("unmet_checks")
-            and not s.get("flags"))
+            and not s.get("flags") and not s.get("written_over"))
 
 
 def _named_offer(engine: Engine, s: dict) -> dict:

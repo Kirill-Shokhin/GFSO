@@ -419,21 +419,24 @@ def _childrens_executor(engine: Engine, root_id: str, assignee: str, executor: O
 
 
 def _refused_while_written(engine: Engine, node: str, other: tuple) -> dict:
-    """The refusal of a move on `node` while the authoring `other` ((node, handle), `Engine.authorings.over`) writes over
-    it: it names what it waits on and lifts when that ends (§12.16(ii))."""
-    n, h = other
-    where = "that node" if n == node else "in its subtree" if n in engine.authorings.lineage(node) else "above it"
-    return {"refused": True, "task_id": node, "being_rewritten": h or n,
-            "error": f"being_rewritten: an authoring is writing {n} now, and {node} is {where}: one split has one writer, "
-                     f"and nothing moves in it while it is written — this call started nothing; it may be made once the "
-                     f"authoring has ended, " + (f"`auto_decompose(writing=\"{h}\")` answering it then and `gfso wait` "
-                                                 f"waking on it" if h else "`next_steps` naming it in flight meanwhile")}
+    """The refusal of a second authoring of `node` while `other` ((node, handle), `Engine.authorings.take`) writes it:
+    one node's split has one writer. It names its sender's own lift now — a split by hand lands at once, and the running
+    authoring's landing keeps it (§12.16 (ii)) — and the end of the one writing it."""
+    h = other[1]
+    return {"refused": True, "task_id": node, "being_rewritten": h or node,
+            "error": f"being_rewritten: an authoring is writing {node}'s split now, and one split has one writer — this "
+                     f"call started nothing. A split of {node} by hand lands now, and that authoring's landing keeps "
+                     f"it rather than writing over it: `decompose('{node}', …)` (or `map_criterion` for coverage). An "
+                     f"authoring of it may be asked again once that one has ended, "
+                     + (f"`auto_decompose(writing=\"{h}\")` answering it then and `gfso wait` waking on it" if h
+                        else "`next_steps` naming it in flight meanwhile")}
 
 
 def _alone_on_its_subtree(fn):
-    """ONE AUTHORING PER SUBTREE, at the authoring's own entry, so every path to it is held: a request, a refine, a plan
-    file's go, the page, the system's own split. While one writes a node, another on it, above it or below it is refused
-    — two writers on one split killed the authoring (gb-coreutils-tnq7tv040, 2026-10-30). A read by handle writes
+    """ONE AUTHORING PER NODE, at the authoring's own entry, so every path to it is held: a request, a refine, a plan
+    file's go, the page, the system's own split. While one writes a node's split, another of the same node is refused —
+    two writers on one split killed the authoring (gb-coreutils-tnq7tv040, 2026-10-30); one above or below writes
+    another split and runs, each landing reading the other's off the log (`Authorings.landing`). A read by handle writes
     nothing; a writing its door's call claimed for it keeps that claim (`Authorings.writing`)."""
     sig = inspect.signature(fn)
 
@@ -494,8 +497,9 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     `plan` is THE GO on a plan file (`plan` / `refine_plan`, a path or the text): the project is built from the goal
     and the plan the file holds, exactly or refused; from then on contact may repair it, for the system wrote it. Under
     `solo` and `semi` the go is the person's: `user_said`, their own words agreeing to the plan they were shown.
-    One authoring per subtree: while one writes a node, one on it, above it or below it is refused, and every move in
-    the subtree it writes waits for it to end (`being_rewritten`).
+    One authoring per node: while one writes a node's split, another of that node is refused (`being_rewritten`); one
+    above or below it runs, and every other move in the subtree it writes lands — its landing keeps what each did
+    (`Authorings.landing`).
 
     At a door an authoring from a request, or a refine, is written in a thread of the server's as a plan is (`_once`):
     the call answers within a few seconds — a refusal or a short run as itself, past that `{writing: <handle>}` —, the
@@ -1471,7 +1475,8 @@ def _written_past_its_call(fn):
     """`auto_decompose` at a door: an authoring from a request, or a refine, written in a thread of the server's through
     the plans' one channel (`_once`), its whole answer kept by its handle and `gfso wait` waking on it. Its subtree is
     claimed in the call, under the handle, and let go by the writing at its end (`Authorings.writing`), so from the call
-    on every move there is refused naming it (`being_rewritten`) and the frontier holds it in flight. What it answers within
+    on a second authoring of that node is refused naming it (`being_rewritten`), a move in its subtree lands and the
+    authoring's landing reads it off the log (`Authorings.landing`), and the frontier names it in flight. What it answers within
     ANSWER_WITHIN_SECONDS is the call's answer — a refusal, a short run —; past that `{writing}`. An answer that cannot be
     kept — the model's error, the run dead — is its handle's error, said on the feed. In the call: the CLI's direct path,
     a read by handle, and the go on a plan written (`plan`, a closed `spec`), which runs no model."""
@@ -1515,8 +1520,9 @@ def _written_past_its_call(fn):
             if key not in _PLANNING or w.answer.done():
                 return _by_handle(handle, engine.project_name)
             return {**_answer_of(key), "running": "auto_decompose", "root_id": node, "task_id": node,
-                    "lands": f"the graph it builds is read by `get_graph` as it stands; every move in {node}'s subtree "
-                             f"is refused until it ends, `next_steps` naming it in flight"}
+                    "lands": f"the graph it builds is read by `get_graph` as it stands; a move in {node}'s subtree "
+                             f"meanwhile lands, and the authoring keeps it rather than writing over it, `next_steps` "
+                             f"naming it in flight"}
     return _call
 
 
@@ -2614,22 +2620,16 @@ def _signed(name: str, fn):
 
 # The COMPLETE transport registry the doors bind — every verb wrapped so none of them can raise
 # into one (`answering`, above), each signed by its call's credential (`_signed`).
-#: the arguments of a move that name a node
-_NODE_ARGS = ("task_id", "parent_id", "child_id", "from_id", "to_id", "blocker_task_id", "blocker_task_ids")
-
-
-def _held_while_written(name: str, fn):
-    """A move at a door naming a node inside a subtree an authoring writes now — any node it names: an edge's two ends,
-    a blocker list — or, a split, one above it, is refused naming that authoring (`being_rewritten`): nothing lands in a
-    subtree while it is written, and the refusal lifts when the authoring ends (§12.16(ii)). A switch of mode waits for
-    every authoring of the project: it hands roots between the person and the system party (`Engine._hand_over`) under
-    the issuer the authoring was started for. `auto_decompose`'s own entry holds it for an authoring."""
-    if name != "set_mode" and (name not in DOOR_KEYS or name == "auto_decompose"):
+def _mode_waits_for_the_authorings(name: str, fn):
+    """A switch of mode waits for every authoring of the project. It is no move (§12.16: a move is a signal with its
+    payload), so no refusal clause governs it: it re-seats the roles — who holds the go and the roots' issuer roles,
+    autonomy being per task and role (§10.4, `Engine._hand_over`) —, and an authoring in flight carries a go given under
+    the mode it was asked in, which its landing would sign under another. The wait is the authoring's own finite run.
+    Every move on a node lands as any move does while an authoring writes there, and the authoring's landing reads it
+    off the log and keeps it (`Authorings.landing`)."""
+    if name != "set_mode":
         return fn
-    sig, above = inspect.signature(fn), name == "decompose"
-
-    def _named(at: dict) -> list:
-        return [str(x) for k in _NODE_ARGS if at.get(k) for x in ([at[k]] if isinstance(at[k], str) else at[k])]
+    sig = inspect.signature(fn)
 
     @functools.wraps(fn)
     def _call(*a, **kw):
@@ -2637,26 +2637,20 @@ def _held_while_written(name: str, fn):
             at = sig.bind_partial(*a, **kw).arguments
         except TypeError:
             return fn(*a, **kw)                  # the door answers a malformed call in its own terms
-        engine = at["engine"]
-        if name == "set_mode":
-            if not at.get("mode") or not (held := engine.authorings.held()):
-                return fn(*a, **kw)
-            return {"refused": True, "being_rewritten": [h or n for n, h in held.items()],
-                    "error": "being_rewritten: a switch of mode hands roots between the person and the system party, "
-                             "and it waits for every authoring of the project — " + "; ".join(
-                                 f"{n}" + (f" (`auto_decompose(writing=\"{h}\")`)" if h else "") for n, h in held.items())
-                             + " — this call started nothing; it may be made once they have ended (`gfso wait` wakes "
-                               "on each), or after `stop_project`"}
-        for node in _named(at):
-            if (other := engine.authorings.over(node, above and node == str(at.get("parent_id")))) is not None:
-                return _refused_while_written(engine, node, other)
-        return fn(*a, **kw)
+        if not at.get("mode") or not (held := at["engine"].authorings.held()):
+            return fn(*a, **kw)
+        return {"refused": True, "being_rewritten": [h or n for n, h in held.items()],
+                "error": "being_rewritten: a switch of mode hands roots between the person and the system party, "
+                         "and it waits for every authoring of the project — " + "; ".join(
+                             f"{n}" + (f" (`auto_decompose(writing=\"{h}\")`)" if h else "") for n, h in held.items())
+                         + " — this call started nothing; it may be made once they have ended (`gfso wait` wakes "
+                           "on each); a move on a node lands meanwhile"}
     return _call
 
 
 def _at_a_door(name: str, fn):
-    """`fn` as a door calls it: held while its subtree is written, and off its call where it runs a model."""
-    return _held_while_written(name, _written_past_its_call(fn) if name == "auto_decompose" else
+    """`fn` as a door calls it: a switch of mode waiting for the authorings, off its call where it runs a model."""
+    return _mode_waits_for_the_authorings(name, _written_past_its_call(fn) if name == "auto_decompose" else
                                _off_the_call(name, fn, OFF_THE_CALL[name]) if name in OFF_THE_CALL else fn)
 
 

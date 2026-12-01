@@ -10,6 +10,7 @@ import logging
 from typing import Optional
 
 from gfso.engine import AdmissionRefused, Engine
+from gfso.engine.authoring import MOVED, REISSUED
 from gfso.config import ROOT_ID
 from gfso.core.graph.model import signs_as, standing_split
 from gfso.engine.validation import depth_of, mode_kind
@@ -53,9 +54,11 @@ def build_graph_live(d: dict, request: str, engine: Engine, root_id: str = ROOT_
     # graph (the counter nests across the repair loop's re-builds; _dispatch_wake pokes the loop).
     engine._dispatch_quiesce = getattr(engine, "_dispatch_quiesce", 0) + 1
     try:
-        return _build_graph_live(held_contract(d, engine.graph.get_task(rid)) if contract_fixed else d, request,
-                                 engine, rid, A, max_iterations, AgentId(child_assignee) if child_assignee else A,
-                                 contract_fixed, closed)
+        with engine.authorings.landing(rid) as moved:     # …one act over what moved while it wrote
+            eng, rid, dropped, consents = _build_graph_live(
+                held_contract(d, engine.graph.get_task(rid)) if contract_fixed else d, request, engine, rid, A,
+                max_iterations, AgentId(child_assignee) if child_assignee else A, contract_fixed, closed, moved)
+        return eng, rid, dropped + (_consented(engine, rid, consents) if consents is not None else [])
     finally:
         engine._dispatch_quiesce = max(0, getattr(engine, "_dispatch_quiesce", 1) - 1)
         if not engine._dispatch_quiesce:
@@ -227,6 +230,34 @@ def _children_that_changed(engine, rid, children, mappings, dropped: list, deps:
     return changed
 
 
+def _keeping_what_moved(existing, contract, moved: dict, changed: list, drops: tuple, mappings: list,
+                        dropped: list) -> tuple:
+    """(changed, drops, contract) without what something moved while the authoring wrote (`Authorings.landing`): a child
+    a move reached, on it or below it, and the node's own contract where one reached the node itself — the move was made
+    on the version as it stood, which a plan written before it would revise from under it (Inv-1) —, each standing as
+    that move left it, said in `dropped`; a child kept from the drop keeps the criteria it covers (§2.4) too, and the
+    split kept under a contract it did not revise maps none of the criteria that revision would have added. A node
+    built in this round had nothing move on it."""
+    if existing is None:
+        return changed, drops, contract
+    if contract is not None and (w := moved.get(str(existing.id))) and w[1] == MOVED:
+        names = {c.name for c in existing.spec.criteria}
+        gone = sorted({m.criterion_name for m in mappings if m.criterion_name not in names})
+        mappings[:] = [m for m in mappings if m.criterion_name in names]
+        dropped.append(f"{existing.id}: {w[0]} moved it while this authoring wrote — its contract stands as that move "
+                       f"left it, and this round did NOT revise it" + (f" (nor mapped the criteria it would have added: "
+                                                                       f"{', '.join(gone)})" if gone else ""))
+        contract = None
+    dropped += [f"child {c}: {moved[c][0]} moved it while this authoring wrote — it stands as that move left it, and this "
+                f"round did NOT {'drop' if c in map(str, drops) else 'change'} it: route the change to a NEW subtask, or "
+                f"leave it as it stands" for c in sorted({*(str(c[0]) for c in changed), *map(str, drops)}) if c in moved]
+    kept = [str(d) for d in drops if str(d) in moved]
+    if kept:
+        names = {c.name for c in (contract or existing.spec).criteria}
+        mappings += [m for m in existing.criterion_mappings if str(m.child_id) in kept and m.criterion_name in names]
+    return [c for c in changed if str(c[0]) not in moved], tuple(d for d in drops if str(d) not in kept), contract
+
+
 def _fits_whole(d: dict) -> bool:
     """The decomposer judged the node AND every piece of it to fit one session of the named executor."""
     return bool(d.get("whole_fits_one_session")) and all(bool(c.get("fits_one_session"))
@@ -337,8 +368,9 @@ def _root_register(engine: Engine, rid: TaskId, register: tuple) -> Optional[Reg
 def _build_graph_live(d: dict, request: str, engine: Engine, rid: TaskId,
                       A: AgentId, max_iterations: int | None = None,
                       C: AgentId | None = None, contract_fixed: bool = False,
-                      closed: bool = False) -> tuple[Engine, TaskId, list[str]]:
+                      closed: bool = False, moved: dict | None = None) -> tuple:
     root_id = str(rid)
+    moved = moved or {}
     # Whose the ROOT is and whose the WORK is are two questions. `A` answers the first (the root's
     # Del, and so the ISSUER of every child, §10.1); `C` answers the second. They coincide unless a
     # caller asked to delegate the children — which is what a caller passing an executor's id almost
@@ -350,6 +382,11 @@ def _build_graph_live(d: dict, request: str, engine: Engine, rid: TaskId,
     scp = tuple(f"{s['item']} — {s['why_out']}" if s.get("why_out") else s["item"]
                 for s in d.get("scope", []))  # §9.2 scope-boundary exclusions — objectified on the root
     existing = engine.graph.get_task(rid)
+    # …A MOVE MADE WHILE IT WROTE IS KEPT, NOT WRITTEN OVER: the landing reads the split as it stands now (§11.5), and
+    # this round's plan was written before that move — a split or packet re-issued meanwhile takes nothing of it
+    if (w := moved.get(root_id)) and w[1] == REISSUED:
+        return engine, rid, [f"{root_id}: {w[0]} re-issued, re-admitted or cancelled it while this authoring wrote — "
+                             f"this round's split did not land over it, and no later round of it runs"], None
     # The ROOT's two acts belong to two parties: re-authoring its contract is its ISSUER's (the goal's
     # issuer, `Graph.issuer_of` — the root's own Del only at a self-assigned root), and ACCEPT is its
     # EXECUTOR's consent. Using A for either would be a foreign actor re-authoring or accepting someone
@@ -397,13 +434,14 @@ def _build_graph_live(d: dict, request: str, engine: Engine, rid: TaskId,
     # actually changed is re-ASSIGNed (→ OFFERED: the executor re-consents, Inv-1); coverage is the split's.
     changed = _children_that_changed(engine, rid, children, mappings, dropped, deps)
     drops = _the_children_this_split_drops(engine, rid, children)
+    changed, drops, contract = _keeping_what_moved(existing, contract, moved, changed, drops, mappings, dropped)
     # under AUTO a plan the model authored is the system's, though the customer's call runs it: the root's first ASSIGN
     # above is his go, and a closed plan is his too. Elsewhere a system's split comes by `settle`, a party's call is his
     with system_decides(mode_kind(engine.graph) == Mode.AUTO and not closed):
         stands = _this_round(engine, rid, changed, mappings, max_iterations, _register_of(d), drops, dropped, contract,
                              deps, risks)
     if not stands:
-        return engine, rid, dropped   # nothing of this split stands: no contract, no register, no consent
+        return engine, rid, dropped, None   # nothing of this split stands: no contract, no register, no consent
     _record_the_session_fit(engine, d, rid, ns)
     for item in dropped:
         log.warning(f"build_graph_live dropped: {item}")
@@ -415,8 +453,24 @@ def _build_graph_live(d: dict, request: str, engine: Engine, rid: TaskId,
     # AFTER the split, not before: the consent is to the goal AS SPLIT, and the engine's rules on it (a
     # held node in SEMI is not taken without a split) see the split that exists — accepted first, a build
     # that proposed no children left a childless root in work, past the rule (critic round 7).
-    if engine.graph.get_state(rid) == State.OFFERED and signs_as(engine.graph.issuer_of(rid), root_actor):
-        engine.send_signal_sync(SignalData(signal=Signal.ACCEPT, task_id=rid, source=root_actor,
-                                           **consent_start(engine, default_agents(), engine.graph.get_task(rid))))
-        engine.wait_idle()
-    return engine, rid, dropped
+    return engine, rid, dropped, root_actor if _consents(engine, rid, root_actor) else None
+
+
+def _consents(engine: Engine, rid: TaskId, actor: AgentId) -> bool:
+    """Is the root's consent the builder's to give now: OFFERED, and its issuer signing as `actor`?"""
+    return engine.graph.get_state(rid) == State.OFFERED and signs_as(engine.graph.issuer_of(rid), actor)
+
+
+def _consented(engine: Engine, rid: TaskId, actor: AgentId) -> list[str]:
+    """The builder's consent to the root as split: its place made OUTSIDE the landing's act — git, a container, whose
+    time no one bounds, and which no landing reads off the log —, so no signal of the engine waits behind it; the ACCEPT
+    then in an act of its own that the authoring's next landing reads past, only where it is still his to give and on
+    the version it split — a root re-issued meanwhile is a version no landing of it read (Inv-1), said, not taken."""
+    start = consent_start(engine, default_agents(), engine.graph.get_task(rid))
+    with engine.authorings.landing(rid) as moved:
+        if (w := moved.get(str(rid))) and w[1] == REISSUED:
+            return [f"{rid}: {w[0]} re-issued it while its place was made — this authoring did NOT consent to that "
+                    f"version, which none of its landings read"]
+        if _consents(engine, rid, actor):
+            engine.send_signal_sync(SignalData(signal=Signal.ACCEPT, task_id=rid, source=actor, **start))
+    return []

@@ -8,6 +8,7 @@ import dataclasses
 import hashlib
 import json
 import logging
+import queue
 import threading
 from datetime import datetime, timedelta
 from typing import Callable, Optional
@@ -84,7 +85,7 @@ from .validation import (AdmissionRefused, _l0_holes, _l2_undischarged, l2_gate_
                          persons_seam as _persons_seam, persons_goal as _persons_goal, his_check as _his_check,
                          executed_by_a_human as _executed_by_a_human, STAFF_HIS_SEAMS, fails_on_this_version, StaleRun)
 from .events import EventBus, PlanWatch, TransitionCallback, ErrorCallback, RejectCallback
-from .loop import _guard_context, event_loop, record_refusal, refresh_checks, timeout_monitor
+from .loop import _guard_context, event_loop, process_signal, record_refusal, refresh_checks, timeout_monitor
 
 log = logging.getLogger(__name__)
 
@@ -163,6 +164,11 @@ class CheckRunning(RuntimeError):
     """A check of a node's committed tree before its delivery is running already (`Engine.judging_before_delivery`)."""
 
 
+class _Acting(threading.local):
+    """How deep in an act (`Engine.one_act`) this thread is."""
+    depth = 0
+
+
 class Engine:
     """GFSO Engine — single entry point for building systems on the protocol.
 
@@ -231,7 +237,10 @@ class Engine:
         #: keys of notices that must be said once, not once per poll (`say_once`)
         self._said_once: set = set()
         self.claims = Claims(self._graph, self._clock, self._audit)   # who runs a model over a node now
-        self.authorings = Authorings(self._graph)                     # …and who writes a subtree now
+        #: one act of several writes against the one signal path (`one_act`): the loop's lock, the splits' — one
+        #: admission at a time —, this thread's depth in one, and [acts begun, one running now] for a sender's wait
+        self._act, self._splits, self._acting, self._acts = threading.RLock(), threading.RLock(), _Acting(), [0, False]
+        self.authorings = Authorings(self._graph, self._audit, storage, self.one_act)   # …and who writes a subtree now
         self.joins = Joins(self._graph)          # where each passed result stands (`mark_joining`)
         self.workforce = Workforce(self._graph, lambda: self.project_name)   # who works here (published)
         self.parking = Parking(self._graph, self.accepted_moves)   # what waits on an undecided park
@@ -258,7 +267,7 @@ class Engine:
 
         self._runner.spawn(
             lambda: event_loop(self._graph, self._agents, lambda: self._llm, self._queue,
-                               self._audit, self._events, self._validate),
+                               self._audit, self._events, self._validate, self._act),
             name="gfso-event-loop")
 
         self._runner.spawn(
@@ -476,7 +485,8 @@ class Engine:
 
     def admit_register(self, task_id: TaskId, register: Register, agent: AgentId) -> Task:
         """The decomposer's act on his own node: the split's register admitted with it (§11.5) — `admission`."""
-        t = _admit_register(self._graph, self._storage, len(self._audit), task_id, register, agent, self._validate)
+        with self._splits:
+            t = _admit_register(self._graph, self._storage, len(self._audit), task_id, register, agent, self._validate)
         self._recompute_checks(task_id)
         return t
 
@@ -2180,11 +2190,14 @@ class Engine:
         return [self._graph.get_task(TaskId(str(c[0]))) for c in children]
 
     def _admit(self, parent_id, children, covers, **act):
-        """The engine's hands for the act: its signals, its issuer's revision, its R′ gate, its log."""
-        return _admit(self._graph, self._storage, lambda: len(self._audit), parent_id, children, covers,
-                      send=self.send_signal_sync, reopen_refusal=self.reopen_refusal, check=act.pop("check", self._validate),
-                      revise=lambda c: self._revise(TaskId(str(parent_id)), c,
-                                                    self._graph.issuer_of(TaskId(str(parent_id)))), **act)
+        """The engine's hands for the act: its signals, its issuer's revision, its R′ gate, its log — one admission at a
+        time, none while an authoring lands (`one_act`)."""
+        with self._splits:
+            return _admit(self._graph, self._storage, lambda: len(self._audit), parent_id, children, covers,
+                          send=self.send_signal_sync, reopen_refusal=self.reopen_refusal,
+                          check=act.pop("check", self._validate),
+                          revise=lambda c: self._revise(TaskId(str(parent_id)), c,
+                                                        self._graph.issuer_of(TaskId(str(parent_id)))), **act)
 
     # === Dependency API ===
 
@@ -3726,15 +3739,25 @@ class Engine:
         _capture_reject = lambda tid, signal, _state: _take(tid, signal)
 
         signal_data = self._refuse_before_the_queue(signal_data)
-        self._events.on_transition(_capture)
-        self._events.on_reject(_capture_reject)
-        self._events.on_error(_refused_by_an_invariant)
-        self._queue.put(signal_data)
-        done_event.wait(timeout=timeout)
-
-        # Clean up one-shot callbacks
-        self._events.off(_capture, _capture_reject, _refused_by_an_invariant)
-        entry = result[0] if result else None
+        if self._acting.depth:
+            entry = self._applied_in_the_act(signal_data)
+        else:
+            self._events.on_transition(_capture)
+            self._events.on_reject(_capture_reject)
+            self._events.on_error(_refused_by_an_invariant)
+            acts = tuple(self._acts)
+            self._queue.put(signal_data)
+            # …AN ACT IS THE LOG'S ONE STEP, NOT A REFUSAL: a signal sent while one runs lands right after it, in log
+            # order (§12.14), so the sender's own `timeout` is counted past it, whole after its end — told "no entry",
+            # he read a move that lands as refused. Bounded: each further wait is an act's, and an act runs no model
+            # and waits on no one
+            while not done_event.wait(timeout=timeout):
+                was, acts = acts, tuple(self._acts)
+                if not (was[1] or acts[1] or acts[0] != was[0]):
+                    break
+            # Clean up one-shot callbacks
+            self._events.off(_capture, _capture_reject, _refused_by_an_invariant)
+            entry = result[0] if result else None
         # …a dispute's answer that TOOK settles what a revision that took settles, from whichever door it came
         if entry is not None and not entry.rejected and signal_data.signal == Signal.ACCEPT_CHALLENGE:
             self._settled_revision(signal_data.task_id)
@@ -3756,5 +3779,36 @@ class Engine:
         return self._validate
 
     def wait_idle(self, timeout: float = 5.0) -> None:
-        """Wait for queue to drain. Useful for testing."""
-        self._queue.join()
+        """Wait for queue to drain. Useful for testing. Inside an act its own signals have landed already, and what
+        the queue holds lands after it."""
+        if not self._acting.depth:
+            self._queue.join()
+
+    @contextlib.contextmanager
+    def one_act(self):
+        """ONE ACT OF SEVERAL WRITES against the one signal path — an authoring's landing (`Authorings.landing`): no
+        admission runs beside it and the loop applies no signal while it runs; its own signals are applied in its thread
+        as it sends them (`_applied_in_the_act`), so what it read off the log stands when it writes (§11.5)."""
+        with self._splits, self._act:
+            if not self._acting.depth:
+                self._acts[:] = self._acts[0] + 1, True
+            self._acting.depth += 1
+            try:
+                yield
+            finally:
+                self._acting.depth -= 1
+                self._acts[1] = bool(self._acting.depth)
+
+    def _applied_in_the_act(self, sd: SignalData) -> AuditEntry | None:
+        """`sd` applied in this act's thread, as the loop would (`process_signal`), with what it sets off — a cascade's
+        CANCELs — so the act lands whole: its own entry, or None."""
+        n, todo = len(self._audit), queue.SimpleQueue()
+        todo.put(sd)
+        while not todo.empty():
+            try:
+                process_signal(todo.get(), self._graph, self._agents, self._llm, todo, self._audit, self._events,
+                               self._validate)
+            except Exception:
+                log.error(f"a step in the act on {sd.task_id} raised and was dropped", exc_info=True)
+        return next((e for e in self._audit.get_entries()[n:] if e.task_id == sd.task_id and e.signal == sd.signal),
+                    None)

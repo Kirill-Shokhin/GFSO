@@ -99,6 +99,16 @@ _INFLIGHT_LOCK = __import__("threading").Lock()
 
 
 def being_rewritten(engine, task_id) -> bool:
-    """Is `task_id` inside a subtree an authoring is writing now (`Engine.authorings`, on it or above)? Nothing else may
-    move there meanwhile."""
+    """Is `task_id` inside a subtree an authoring is writing now (`Engine.authorings`, on it or above)? The system
+    starts no session there meanwhile: a session's ACCEPT would pin the node's packet as it stands, and the landing,
+    keeping what moved, would then keep the stale packet over the system's own replan — the system racing itself. No
+    one's move is refused by it, and no move is owed by a session not started."""
     return engine.authorings.over(task_id) is not None
+
+
+def being_split(engine, task_id) -> bool:
+    """Is `task_id`'s own split being written now (`Authorings.take`)? The machine issuer asks no question on it
+    meanwhile — two writers on one split killed the authoring (gb-coreutils-tnq7tv040) —, while a question below it is
+    asked: an answer owed to an executor whose clock runs is no work on a plan being replaced, and the landing keeps
+    it."""
+    return str(task_id) in engine.authorings.held()

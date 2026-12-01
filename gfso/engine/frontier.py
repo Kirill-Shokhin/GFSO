@@ -710,6 +710,12 @@ class NodeSteps:
                           f"refused")
         if advisory:
             directive += f" | advisory (optional): {advisory}"
+        # …AND AN AUTHORING WRITING OVER IT, said, not hidden: the move is its owner's and lands now (Inv-8), and the
+        # authoring's landing keeps what it does (`Authorings.landing`) — hidden, he waited on someone else's act for no
+        # move of his that waits on it
+        if (w := self.engine.authorings.over(t.id)) is not None:
+            directive += (f" | AN AUTHORING IS WRITING {w[0]} over this node now: this move lands as any does, and its "
+                          f"landing keeps what the move did rather than writing its plan over it")
         # …AND WHO THE SIGNAL WOULD BE SIGNED BY. A directive names the exact next command — "signal
         # ACCEPT to put it back to work" — and on a door where `source` is required that command is
         # incomplete: the caller sent it, got "signal needs source", and had to go read the help
@@ -723,7 +729,8 @@ class NodeSteps:
                 "role": role,
                 # ALL of them: V is the conjunction over the whole contract (§2.3), and `record_verdict`
                 # enforces that — so a step that lists fewer is a step whose instruction cannot be followed.
-                "criteria": [c.name for c in t.spec.criteria], "directive": directive}
+                "criteria": [c.name for c in t.spec.criteria], "directive": directive,
+                **({"written_over": w[0]} if w is not None else {})}
 
 
 def _not_complete_while_open(engine, open_now: list[str]) -> dict:
@@ -1017,14 +1024,6 @@ def _at_work(engine, running: list, held: list) -> dict:
                 + ". Those arrive by themselves; a second instrument on the same "
                   "delivery would validate it twice; what lands may be yours to sign. "
                 + how_it_is_waited(engine.project_name, "one is yours"))}
-
-
-def _held_while_written(engine, t, held: list) -> bool:
-    """Is `t` in a subtree an authoring writes now? Then it takes no step — every door refuses a move there until it
-    ends — and `held` says what it waits on."""
-    if (w := engine.authorings.wait(t)) is not None:
-        held.append(w)
-    return w is not None
 
 
 class Frontier:
@@ -1451,8 +1450,7 @@ class Frontier:
             # 2026-08-22, two round-trips). Following the instruction has to be enough.
             crits = [c.name for c in t.spec.criteria]
             nm = t.spec.name or str(t.id)
-            if _held_while_written(self.engine, t, held) or self.steps.plan_gate_step(t, kids, crits, nm, cands, held,
-                                                                                        _passed):
+            if self.steps.plan_gate_step(t, kids, crits, nm, cands, held, _passed):
                 continue
             if self._waits_on_work_in_progress(t, kids, held, _passed):
                 continue

@@ -296,18 +296,15 @@ def writing(monkeypatch):
         e.stop()
 
 
-def test_one_authoring_per_subtree_on_every_path(writing):
-    """While one authoring writes `root.core`, another on it, on the root above it, the go on a plan file, and the
-    system's own split are refused naming it — the authoring's own entry is the one owner; once it has ended, one may
-    be asked."""
+def test_one_authoring_per_node_on_every_path(writing):
+    """While one authoring writes `root.core`, another of it — a request, the system's own split — is refused naming it
+    and the hand route that lands now; the authoring's own entry is the one owner; once it has ended, one may be asked.
+    One above or below writes another split and runs (`test_an_authoring_holds_no_move`)."""
     e, h = writing
     assert e.authorings.held() == {"root.core": h}
-    for args in ({"request": "again", "root_id": "root.core"}, {"request": "the whole", "root_id": "root"},
-                 {"plan": Go._file()}):
-        out = _asked(e, **args)
-        assert out.get("refused") and out["being_rewritten"] == h and "an authoring is writing root.core now" in \
-            out["error"], (args, out)
-    assert TL.SYSTEM_TOOLS["auto_decompose"](e, request="the system's split", root_id="root").get("refused")
+    out = _asked(e, request="again", root_id="root.core")
+    assert out.get("refused") and out["being_rewritten"] == h and "writing root.core's split now" in out["error"]         and "decompose('root.core'" in out["error"], out
+    assert TL.SYSTEM_TOOLS["auto_decompose"](e, request="the system's split", root_id="root.core").get("refused")
     OPEN.set()
     _settled(lambda: not e.authorings.held())
 
@@ -324,31 +321,31 @@ def test_the_wait_waits_on_an_authoring_and_wakes_with_its_whole_answer(writing)
     assert woke["answers"][h]["root_id"] == "root.core" and "holes" in woke["answers"][h], woke
 
 
-def test_the_frontier_holds_the_subtree_being_written_in_flight(writing):
-    """`next_steps` names the authoring in flight with its handle and holds every step in its subtree, saying what it
-    waits on; the steps come back once it ends."""
+def test_the_frontier_names_the_authoring_in_flight_and_offers_the_steps_under_it(writing):
+    """`next_steps` names the authoring in flight with its handle and offers each step in its subtree as it is — the
+    owner's move lands (Inv-8) —, saying that an authoring writes over it and keeps what the move does; the note goes
+    once it ends.
+    CONTROL: hide the steps under an authoring (main's frontier) and `root.core`'s ACCEPT is not offered."""
     e, h = writing
     seen = TL.next_steps(e)
     assert any(w["task_id"] == "root.core" and w.get("writing") == h for w in seen.get("in_flight") or ()), seen
-    assert not [s for s in seen.get("steps") or () if s["task_id"] == "root.core"], seen
-    assert any(w["task_id"] == "root.core" and w["kind"] == "authoring" for w in seen.get("waiting") or ()), seen
+    mine = [s for s in seen.get("steps") or () if s["task_id"] == "root.core"]
+    assert mine and all("AN AUTHORING IS WRITING root.core" in s["directive"] for s in mine), seen
     OPEN.set()
     _settled(lambda: not e.authorings.held())
-    assert not any(w.get("writing") for w in TL.next_steps(e).get("in_flight") or ())
+    seen = TL.next_steps(e)
+    assert not any(w.get("writing") for w in seen.get("in_flight") or ())
+    assert not any("AN AUTHORING" in s["directive"] for s in seen.get("steps") or ()), seen
 
 
-def test_a_move_in_the_subtree_being_written_is_refused_naming_it(writing):
-    """A move on the node being written, and a split of the node above it, are refused naming the authoring they wait
-    on; once it ends the same move is the node's own state's to take or refuse (it lands where nothing else moved it:
-    `test_an_authoring_that_dies_…`)."""
+def test_a_move_in_the_subtree_being_written_lands_and_is_told_to_it(writing):
+    """A move on the node being written lands while it writes — refused, its sender could lift it only by waiting on
+    someone else's act (§12.16 (ii)) —; the authoring's landing reads it off the log and keeps it
+    (`test_an_authoring_holds_no_move`)."""
     e, h = writing
-    accept = lambda: TL.TOOLS["signal"](e, "root.core", "ACCEPT", "user")
-    for out in (accept(), TL.TOOLS["decompose"](e, "root", [], accepted_risks=REGISTER)):
-        assert out.get("refused") and out["being_rewritten"] == h and "being_rewritten" in out["error"], out
-    assert e.graph.get_task(TaskId("root.core")).state.name == "OFFERED"
-    OPEN.set()
-    _settled(lambda: not e.authorings.held())
-    assert "being_rewritten" not in accept()
+    out = TL.TOOLS["signal"](e, "root.core", "ACCEPT", "user")
+    assert out.get("accepted") and "being_rewritten" not in out, out
+    assert e.graph.get_task(TaskId("root.core")).state.name == "EXECUTING"
 
 
 def test_an_authoring_that_dies_leaves_its_error_on_its_handle_and_frees_its_subtree(monkeypatch):
@@ -530,20 +527,19 @@ def test_a_claim_with_no_writing_behind_it_is_let_go(monkeypatch):
         e.stop()
 
 
-def test_every_node_a_move_names_is_held_and_a_switch_of_mode_waits(monkeypatch):
-    """An edge from the node being written to a sibling names it as its producer: refused; a switch of mode, which hands
-    roots between the person and the system party, waits for the authoring too."""
+def test_every_node_a_move_names_is_told_and_a_switch_of_mode_waits(monkeypatch):
+    """An edge from the node being written to a sibling lands; a switch of mode — no move on a node (§12.16), it hands
+    roots between the person and the system party — waits for the authoring."""
     gates = _dying_at(monkeypatch, "root.core")
     e = _split(("root.core", "root.side"))
     try:
         h = _asked(e, request="the core", root_id="root.core")["writing"]
         edge = TL.TOOLS["add_dependency"](e, "root.core", "root.side", glue="its output")
-        assert edge.get("refused") and edge["being_rewritten"] == h, edge
+        assert not edge.get("refused") and not edge.get("error"), edge
         switch = TL.TOOLS["set_mode"](e, "solo", user_said="solo, please")
         assert switch.get("refused") and switch["being_rewritten"] == [h] and h in switch["error"], switch
         gates["root.core"].set()
         _settled(lambda: not e.authorings.held())
-        assert "being_rewritten" not in TL.TOOLS["add_dependency"](e, "root.core", "root.side", glue="its output")
     finally:
         gates["root.core"].set()
         e.stop()

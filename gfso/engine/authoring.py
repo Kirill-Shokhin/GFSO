@@ -1,19 +1,26 @@
-"""The subtrees an authoring writes now: one writer each, held from the call that asked for it to the end of its writing,
-wherever that runs, and nothing else moves there meanwhile — a scope session started on round 1's nodes while round 2
-rebuilt them (GB_coreutils_tn5lhw152, 2026-10-19), and the machine issuer answered the plan question on a root the
-authoring was still converging on the gate: two writers on one split, the authoring died (gb-coreutils-tnq7tv040,
-2026-10-30)."""
+"""The subtrees an authoring writes now, held from the call that asked for it to the end of its writing, wherever that
+runs: one authoring per node, for a node's split has one writer — another above or below it writes another split, and
+each reads the other's landing off the log. Any party's move there lands as any move does, a wait on someone else's act
+being no lift of his own (§12.16 (ii)); the system's own parties start nothing there (`inflight.being_rewritten`) — the
+machine issuer answered the plan question on a root the authoring was converging on (gb-coreutils-tnq7tv040,
+2026-10-30). Each landing of the authoring
+reads the log for what moved meanwhile (`landing`) and keeps it rather than rewriting it from a plan written before it —
+a scope session started on round 1's nodes while round 2 rebuilt them (GB_coreutils_tn5lhw152, 2026-10-19)."""
 from __future__ import annotations
 
 import contextlib
 import contextvars
+import json
 import threading
 from typing import Optional
 
 from gfso.core.graph import Graph
-from gfso.core.types import TaskId, Wait
+from gfso.core.graph.model import admission_key, register_log_key
+from gfso.core.types import Signal, TaskId
 
 
+#: how a move logged meanwhile reached a node (`Authorings.landing`), weakest first
+BELOW, MOVED, REISSUED = range(3)
 #: the nodes whose subtree this context writes: it reads its own subtree unheld — the go's answer read its own step
 _MINE = contextvars.ContextVar("gfso_authoring_mine", default=frozenset())
 
@@ -21,8 +28,10 @@ _MINE = contextvars.ContextVar("gfso_authoring_mine", default=frozenset())
 class Authorings:
     """{node: handle} of the authorings writing in one engine's graph; a handle names one written past its call."""
 
-    def __init__(self, graph: Graph):
-        self._graph, self._lock, self._held = graph, threading.Lock(), {}
+    def __init__(self, graph: Graph, audit=None, storage=None, act=contextlib.nullcontext):
+        self._graph, self._audit, self._storage, self._act = graph, audit, storage, act
+        #: {node: [what of the logs its authoring has read (`_marks`), {node: (move, reach)} it read there]}
+        self._lock, self._held, self._read = threading.Lock(), {}, {}
 
     def lineage(self, node) -> list:
         """`node` and every node above it, nearest first."""
@@ -32,16 +41,12 @@ class Authorings:
             t = self._graph.get_task(t.parent_id)
         return out
 
-    def _over(self, node, above: bool) -> Optional[tuple]:
-        """`over`, under the lock."""
-        mine = self.lineage(node)
-        return next(((n, h) for n, h in self._held.items() if n in mine or above and str(node) in self.lineage(n)), None)
-
-    def over(self, node, above: bool = False) -> Optional[tuple]:
-        """(node, handle) of the authoring writing `node` or a node above it — and, `above`, one below it —, or None;
-        never this context's own."""
+    def over(self, node) -> Optional[tuple]:
+        """(node, handle) of the authoring writing `node` or the nearest node above it, or None; never this context's
+        own."""
+        line = self.lineage(node)
         with self._lock:
-            return None if (w := self._over(node, above)) is None or w[0] in _MINE.get() else w
+            return next(((n, self._held[n]) for n in line if n in self._held and n not in _MINE.get()), None)
 
     @staticmethod
     def mine(node) -> bool:
@@ -64,16 +69,75 @@ class Authorings:
             return dict(self._held)
 
     def take(self, node, handle: Optional[str] = None) -> Optional[tuple]:
-        """Claim `node`'s subtree for one authoring: None where it is taken, else the authoring on it, above or below."""
-        with self._lock:
-            if (other := self._over(node, True)) is None:
-                self._held[str(node)] = handle
-            return other
+        """Claim `node`'s split for one authoring: None where it is taken, else (node, handle) of the one writing it. One
+        above or below writes another split, and reads this one's landings off the log as this one reads its own. What
+        the logs hold of the subtree now is what its landings read past (`landing`)."""
+        with self._act(), self._lock:      # …read between two acts, never inside an admission or a step
+            if (h := self._held.get(str(node), self)) is not self:
+                return str(node), h
+            self._held[str(node)], self._read[str(node)] = handle, [self._marks(node), {}]
+            return None
+
+    def superseded(self, node) -> Optional[str]:
+        """The move that re-issued or cancelled the node this context writes, read by its last landing — no later round
+        of it lands (`decompose.build`), so none is paid for — or None."""
+        n = next((n for n in self.lineage(node) if n in _MINE.get() and n in self._read), None)
+        w = self._read[n][1].get(n) if n is not None else None
+        return w[0] if w and w[1] == REISSUED else None
 
     def let_go(self, node) -> None:
         """The authoring of `node` has ended: its subtree is free."""
         with self._lock:
             self._held.pop(str(node), None)
+            self._read.pop(str(node), None)
+
+    def _subtree(self, node) -> list:
+        """`node` and every node below it, as the graph holds them now."""
+        return [str(t.id) for t in self._storage.get_all_tasks() if str(node) in self.lineage(t.id)]
+
+    def _records(self, node) -> tuple:
+        """How many admissions of `node`'s split, and versions of its register, are logged (§11.5, Thm 11)."""
+        return tuple(len(json.loads(self._storage.get_critique(k(node)) or "[]")) for k in (admission_key,
+                                                                                          register_log_key))
+
+    def _marks(self, node) -> tuple:
+        """(the signal log's length, {node: `_records`} over `node`'s subtree): where the logs stand."""
+        return len(self._audit or ()), {p: self._records(p) for p in self._subtree(node)}
+
+    @contextlib.contextmanager
+    def landing(self, node):
+        """ONE LANDING of the authoring this context writes over `node`, one act (`Engine.one_act`): what the logs took
+        on its subtree since it last read them — any party's signal, by any route, an admission or a register version
+        (§11.1, §11.5, Thm 11) — is read, and yielded with all it read before: {node: (the move, how it reached the
+        node: `REISSUED` by an ASSIGN, an ACCEPT_CHALLENGE's packet, a CANCEL or a re-admission of its split, `MOVED` by
+        any other signal on it, `BELOW` by a move under it)}, the latest of the strongest on every node up to the
+        authored one. Its own writes are read past when it ends. Outside an authoring: an act reading nothing."""
+        with self._act():
+            n = next((n for n in self.lineage(node) if n in _MINE.get() and n in self._read), None)
+            if n is None:
+                yield {}
+                return
+            (at, recs), moved = self._read[n]
+            sub = self._subtree(n)
+            for e in self._audit.get_entries()[at:]:
+                if not e.rejected and str(e.task_id) in sub:
+                    self._moved(n, moved, str(e.task_id), f"`{e.signal.name}` by {e.source or 'the clock'}",
+                                REISSUED if e.signal in (Signal.ASSIGN, Signal.ACCEPT_CHALLENGE, Signal.CANCEL)
+                                else MOVED)
+            for p in sub:
+                if self._records(p) != recs.get(p, (0, 0)):
+                    self._moved(n, moved, p, "a re-admission of its split", REISSUED)
+            try:
+                yield dict(moved)
+            finally:
+                self._read[n][0] = self._marks(n)
+
+    def _moved(self, n: str, moved: dict, x: str, what: str, how: int) -> None:
+        """`what` on `x`, and below every node between it and the authored `n`: the latest of the strongest reach."""
+        line = self.lineage(x)
+        for y, at in ((y, how if i == 0 else BELOW) for i, y in enumerate(line[:line.index(n) + 1])):
+            if at >= (moved.get(y) or ("", -1))[1]:
+                moved[y] = (what if y == x else f"{what} on {x}", at)
 
     @contextlib.contextmanager
     def holding(self, node, handle: Optional[str] = None):
@@ -94,12 +158,3 @@ class Authorings:
         return [{"task_id": n, "state": t.state.name if (t := self._graph.get_task(TaskId(n))) else None,
                  "why": "has its subtree being written — an authoring is running", "opens_with": self._opens(h),
                  **({"writing": h} if h else {})} for n, h in self.held().items()]
-
-    def wait(self, t) -> Optional[dict]:
-        """Why `t` takes no step while an authoring writes over it — the wait waits on the authoring, not on its owner —
-        or None."""
-        if (w := self.over(t.id)) is None:
-            return None
-        return Wait(task_id=str(t.id), state=t.state.name, assignee=t.assignee, kind="authoring",
-                    waits_on=(f"the authoring of {w[0]}",), why=f"an authoring is writing {w[0]}, over this node",
-                    opens_with=self._opens(w[1])).as_dict()

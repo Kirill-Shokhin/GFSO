@@ -1,8 +1,9 @@
-"""While `auto_decompose` writes a subtree, the machine issuer answers no question in it. The authoring now converges
-the plan on the gate itself; the issuer answered the plan question on the same root meanwhile — two writers on one
-split, and the authoring died (gb-coreutils-tnq7tv040, 2026-10-30).
+"""While `auto_decompose` writes a node's split, the machine issuer answers no question on that node. The authoring
+converges the plan on the gate itself; the issuer answered the plan question on the same root meanwhile — two writers
+on one split, and the authoring died (gb-coreutils-tnq7tv040, 2026-10-30). A question below it is asked
+(`test_an_authoring_holds_no_move`).
 
-CONTROL: drop `being_rewritten` from the sweep and the question is answered under the authoring."""
+CONTROL: drop `being_split` from the sweep and the question is answered under the authoring."""
 import threading
 
 import gfso.issuer as I

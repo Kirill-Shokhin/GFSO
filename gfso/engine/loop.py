@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import contextlib
 import queue
 import threading
 import time
@@ -92,17 +93,18 @@ def event_loop(
     audit: AuditLog,
     events: EventBus,
     validate: bool = True,
+    act=None,
 ) -> None:
-    """THE default pump (ThreadRunner substrate): blocking queue.get until the poison pill.
-    The protocol step itself is `process_signal` — substrate-free; another RunnerPort host
-    (asyncio, distributed) drives THAT from its own loop and never calls this function."""
+    """THE pump of the engine's signals: blocking queue.get until the poison pill, each step (`process_signal`) under
+    `act` — the lock an act of several writes holds (`Engine.one_act`), so no step lands inside one. The engine spawns
+    it on its runner with its own lock; with none, a step takes none."""
     while True:
         signal_data = signal_queue.get()
         if signal_data is None:
             break  # poison pill
         try:
-            process_signal(signal_data, graph, agents, get_llm(), signal_queue, audit, events,
-                           validate)
+            with act or contextlib.nullcontext():
+                process_signal(signal_data, graph, agents, get_llm(), signal_queue, audit, events, validate)
         except Exception:
             # ONE BAD STEP IS NOT THE END OF THE ENGINE. A malformed value that reached the graph
             # made the DAG check raise, the exception left this pump, and the thread ended — after

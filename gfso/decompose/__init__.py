@@ -586,7 +586,8 @@ def _build_verified(spec: dict, request: str, engine: Engine, root_id: str, assi
         say_progress(f"builder: {len(engine.graph.get_active_children(rid))} nodes · {len(dropped)} dropped · "
                   f"{len(problems)} problem(s)", progress)
         for r in range(0 if closed else REPAIR_ROUNDS):      # …a closed plan's residue is said, not patched
-            if not problems:
+            # …nor one whose node a move re-issued or cancelled meanwhile: no later round of it lands
+            if not problems or engine.authorings.superseded(root_id):
                 break
             say_progress(f"{r + 1}/{REPAIR_ROUNDS} repairer: {len(problems)} problem(s) → corrective auditor (patch)…",
                       progress)
@@ -1113,7 +1114,7 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
             changed, spec, holes = _refine_round(engine, req, root_id, assignee, llm, progress=progress,
                                                  label=f"{i + 1}/{depth}", executor=executor, contract_fixed=held,
                                                  agree=agree, pins=pins)
-            if not changed:
+            if not changed or engine.authorings.superseded(root_id):
                 break
     else:
         # the combined text is what the DECOMPOSER reads; the goal text a build keeps is the caller's (critic round 13)
@@ -1129,7 +1130,7 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
             changed, spec, holes = _refine_round(engine, request, root_id, assignee, llm, progress=progress,
                                                  label=f"{i + 1}/{depth}", executor=executor, contract_fixed=held,
                                                  agree=agree, pins=pins)
-            if not changed:
+            if not changed or engine.authorings.superseded(root_id):
                 break
     # THE QUESTION THE GATE WILL ASK, ASKED BY WHOEVER WRITES THE ANSWER. The sufficiency check —
     # "what does this goal require that no criterion of this node decides" (FM-1.f) — ran only at
