@@ -42,7 +42,8 @@ import gfso.decompose as _decompose
 from gfso.adapters.execution import network_of, node_key
 from gfso.decompose import NoPlan, decompose_into, artifact as _artifact, planning as _planning, kept as _kept
 from gfso.engine.events import emit_cb
-from gfso.engine.moves import DOOR_KEYS, READS, SIGNERS, door_holder, door_role, role_holder, signer_arg, signer_due
+from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
+                               signer_due)
 from gfso.engine.validation import (depth_of, hands_of, heard_on,
                                    holder_boundary, in_chat_names, mode_kind)
 from gfso.core.graph.metrics import DIAGNOSTIC_MEANS
@@ -2521,14 +2522,18 @@ def _mode_lock(name: str, fn):
         engine, node = args.get("engine"), args.get(key)
         if engine is None or args.get("writing"):        # …a read by handle moves nothing
             return fn(*a, **kw)
-        if (holder := door_holder(engine, name, node, args.get("signal"), args.get("register"))) is None:
+        # …the register an ACCEPTED_RISKS edit means is the signer's (`moves.register_meant`), so he is read first
+        signer, register = args.get(signer_arg(name)) or caller_id(), args.get("register")
+        lift = register_lift(engine, node, signer, register) if DOOR_KEYS[name][1] == "risks" else ""
+        if (holder := door_holder(engine, name, node, args.get("signal"), register, signer)) is None:
             # …AND SIGNED BY WHO HOLDS THE ROLE: an unsigned move is the door's standing identity's, and one by anyone
             # else was taken and logged as the holder's (ui's human-door critic, 2026-11-14)
-            if (due := signer_due(engine, name, node, args.get("register"))) and (signer := args.get(signer_arg(name)) or caller_id()) != due:
-                role = "issuer" if door_role(engine, name, node, register=args.get("register")) == "issuer" else "executor (Del)"
+            if (due := signer_due(engine, name, node, register, signer)) and signer != due:
+                role = ("issuer" if door_role(engine, name, node, register=register, caller=signer) == "issuer"
+                        else "executor (Del)")
                 raise ValueError(
                     f"`{name}` on '{node}' is its {role}'s move: '{signer}' is not the {role} of '{node}' — "
-                    f"'{due}' is. Sign it as '{due}' (`{signer_arg(name)}`), or ask '{due}' to make it.")
+                    f"'{due}' is. Sign it as '{due}' (`{signer_arg(name)}`), or ask '{due}' to make it{lift}.")
             return fn(*a, **kw)
         mode = engine.mode()
         if mode_kind(engine.graph) == Mode.AUTO:
@@ -2540,19 +2545,20 @@ def _mode_lock(name: str, fn):
                 + ("Nothing is stated yet: `plan(request)` with the user's request writes the plan you read, and `auto_decompose(plan=path)` is the go. "
                    if not engine.all_tasks() else "") +
                 f"The mode is the USER's choice, not yours: if the work seems to need another holder, "
-                f"tell the user and ask — change it only on their word.")
+                f"tell the user and ask — change it only on their word{lift}.")
         raise ValueError(
             f"this project runs in {mode['mode']} (set by {mode.get('by')}): '{node}' is held "
             f"below the boundary, so `{name}` on it is {holder}'s move — a machine's role at the "
             f"autonomous level of §10.4, whatever name the call is signed with. You hold the "
-            f"levels above; moving the boundary is the user's choice — ask them.")
+            f"levels above; moving the boundary is the user's choice — ask them{lift}.")
     return _call
 
 
 def _holder_of(engine, verb: str, args: dict) -> Optional[str]:
     """The holder of the role `verb` needs on the node its call names (`moves.role_holder`)."""
     key = DOOR_KEYS.get(verb, (None,))[0]
-    return role_holder(engine, verb, args.get(key) if key else None, args.get("signal"), args.get("register"))
+    return role_holder(engine, verb, args.get(key) if key else None, args.get("signal"), args.get("register"),
+                       args.get(signer_arg(verb)) or None)
 
 
 def _signed(name: str, fn):

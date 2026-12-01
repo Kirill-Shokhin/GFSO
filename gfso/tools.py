@@ -33,7 +33,8 @@ from gfso.config import (DEFAULT_PROJECT, data_dir as _data_dir, for_the_hands, 
                          caller_id)
 from gfso.engine import Engine, second_root_refusal
 from gfso.engine.frontier import OBSERVE, WITHHOLDS, recovery_said, refuted_reading, step_role
-from gfso.engine.moves import CHECKS, DOOR_KEYS, READS, Move, door_holder, role_holder, signal_role, signer_due
+from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, door_holder, register_lift, register_meant,
+                               registers, role_holder, signal_role, signer_due)
 from gfso.engine.validation import hands_of, holder_boundary, mode_kind, mode_scopes, party_kind as _party_kind
 from gfso.engine.closures import closure_of, verdict_provenance
 import functools
@@ -1252,16 +1253,24 @@ def available_actions(engine: Engine, task_id: str, agent: Optional[str] = None)
     # verifier ≠ executor gate rejects it is the same lie in the other direction: the affordance
     # surface must agree with the machine, in both directions (§10.3).
     acts, gate_note, withheld = _gated_out(engine, t, task_id, who, acts)
+    asker = None if who == "*" else who
     # …and WHO performs each: the party the engine takes it from, not one a client infers from `perform` and the act
     out = {"task_id": task_id, "state": t.state.name, "actions": acts,
            "performed_by": {a: (door_holder(engine, "signal", task_id, a)
                                 or str(engine.owner_of(task_id, signal_role(a)) or "")) for a in acts},
            # …and the structural moves on it with who signs each, as the door checks them (`signer_due`): a page
            # kept its own copy of that rule (ui critic, 2026-11-14). A settled node takes only its way back
+           # (an ACCEPTED_RISKS edit naming no register: the one the asker means, `moves.register_meant`)
            "moves": {v: due for v in DOOR_KEYS
-                     if (v == "reopen") == (t.state in TERMINAL_STATES) and door_holder(engine, v, task_id) is None
-                     and (due := signer_due(engine, v, task_id)) and who in ("*", due)
+                     if (v == "reopen") == (t.state in TERMINAL_STATES)
+                     and door_holder(engine, v, task_id, caller=asker) is None
+                     and (due := signer_due(engine, v, task_id, caller=asker)) and who in ("*", due)
                      and (v != "set_checker" or engine.checker_choosable(TaskId(task_id)))},   # …a seam is no choice
+           # …and each REGISTER the node has with its own signer — the split's its Del's, the packet's pre-fill its
+           # issuer's (§9.2, §10.1): `edit_accepted_risks(register=<key>)`, signed as the value, writes that one
+           "registers": {r: s for r, s in registers(engine, task_id).items()
+                         if t.state not in TERMINAL_STATES and who in ("*", s)
+                         and door_holder(engine, "edit_accepted_risks", task_id, register=r) is None},
            # …and the checks (anyone may run one, §10.2): the name a page session's call of each is signed
            # as where the person owns it — the role's holder, the door's own default (`tools_llm._signed`)
            "checks": {v: h for v in sorted(CHECKS) if (h := role_holder(engine, v, task_id))}}
@@ -2225,9 +2234,11 @@ def edit_accepted_risks(engine: Engine, task_id: str, accepted_risks: list,
     {denial: true, p: the recorded refutation rate of comparable splits, else your estimate, justification} (§9.5).
     `risk_components`: the same register's STD-3 components — the grouping its entries accept (§9.4), so this verb is
     theirs too; omitted, they stay as they are, `[]` removes them.
-    `register`: "packet" | "split" — which of the two it writes, each still refused to the wrong role. Omitted, the role
-    decides as above; so where the caller holds both — the issuer being the node's own Del over a split (a self-issued
-    root, every split under SOLO) — the packet's pre-fill is reached only by naming it (§12.16 (ii))."""
+    `register`: "packet" | "split" — which of the two it writes, each still refused to the wrong role. Omitted, the one
+    the caller signs, the split's first (`moves.register_meant`, the rule the doors and `available_actions` read); so
+    where the caller holds both — the issuer being the node's own Del over a split (a self-issued root, every split
+    under SOLO) — the packet's pre-fill is reached only by naming it (§12.16 (ii)). `available_actions.registers` lists
+    each register the node has with its signer."""
     agent = agent or caller_id()
     if (was := engine.graph.get_task(TaskId(task_id))) is None:
         return {"error": f"unknown task {task_id}"}
@@ -2235,10 +2246,12 @@ def edit_accepted_risks(engine: Engine, task_id: str, accepted_risks: list,
     comps = None if risk_components is None else tuple(risk_components)
     if register not in (None, "packet", "split"):
         return {"refused": True, "error": f"`register` is \"packet\" or \"split\", not {register!r}"}
-    # the one named; else the split's register where there is a split and its decomposer writes, the packet's pre-fill
-    # otherwise (a leaf's register is vacuous, §9.2) — the issuer's revision, refused to anyone else
-    decomposer = (register == "split" if register else
-                  str(agent) == str(was.assignee) and bool(engine.graph.get_active_children(TaskId(task_id))))
+    if (meant := register_meant(engine, task_id, agent, register)) is None:
+        return {"refused": True, "error": f"'{task_id}' has no split, so no split's register (a leaf's is vacuous, §9.2): "
+                                          f"its one register is {REGISTER_SAID['packet']}, "
+                                          f"'{registers(engine, task_id)['packet']}''s"
+                                          + register_lift(engine, task_id, agent, register)}
+    decomposer = meant[0] == "split"
     out = task_out(engine.admit_register(TaskId(task_id), Register(items, register_of(was).components if comps is None
                                                                     else comps), AgentId(agent))
                     if decomposer else engine.edit_accepted_risks(TaskId(task_id), items, AgentId(agent), comps),
@@ -2252,8 +2265,7 @@ def edit_accepted_risks(engine: Engine, task_id: str, accepted_risks: list,
         out["accepted_risks_recorded"] = [
             n.to_dict()
             for n in ((register_of(t).items if decomposer else t.spec.accepted_risks) if t is not None else ())]
-        out["written_as"] = ("the split's register (its decomposer's, §9.2)" if decomposer
-                             else "the packet's pre-filled ACCEPTED_RISKS (its issuer's, a revision, §10.1)")
+        out["written_as"] = REGISTER_SAID[meant[0]]
         out = _said_state_change(engine, task_id, was.state if was is not None else None, out)
     return out
 

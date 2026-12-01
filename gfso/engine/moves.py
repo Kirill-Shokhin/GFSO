@@ -83,46 +83,97 @@ READS = frozenset({"get_task", "project", "get_checks", "get_graph", "list_holes
 CHECKS = frozenset({"validate_result", "review_decomposition", "record_verdict"})
 
 
-def door_role(engine, verb: str, node, signal: Optional[str] = None, register: Optional[str] = None) -> Optional[str]:
+#: the two registers an ACCEPTED_RISKS edit can mean, each with the role that signs it: the split's, its decomposer Del(t)'s
+#: statement about his own split, changed only by his admission (§9.2, §11.5); the packet's pre-fill, task data, changed only
+#: by its issuer's revision (§10.1, Inv-1)
+REGISTER_ROLES = {"split": "split", "packet": "issuer"}
+#: …and what each is, as an answer says which one an edit wrote
+REGISTER_SAID = {"split": "the split's register (its decomposer's, §9.2)",
+                 "packet": "the packet's pre-filled ACCEPTED_RISKS (its issuer's, a revision, §10.1)"}
+
+
+def _holder(engine, t, role: str) -> str:
+    """Who holds `role` on `t` at a door: the person over its issuer for the issuer's, its Del for the split's."""
+    return str(persons_over(engine.graph.issuer_of(t.id)) if role == "issuer" else t.assignee or "")
+
+
+def registers(engine, node) -> dict:
+    """The registers `node` has, each with who signs it — a leaf's split register is vacuous (§9.2): it has none."""
+    t = engine.graph.get_task(TaskId(node)) if engine is not None and node else None
+    if t is None:
+        return {}
+    return {r: _holder(engine, t, role) for r, role in REGISTER_ROLES.items()
+            if r == "packet" or engine.graph.get_active_children(t.id)}
+
+
+def register_meant(engine, node, caller: Optional[str] = None, register: Optional[str] = None) -> Optional[tuple]:
+    """THE ONE RULE for which register an ACCEPTED_RISKS edit on `node` means and who signs it — (register, signer), or
+    None where the node has no such register. The one named; omitted, the one `caller` signs, the split's first: over a
+    split its Del's word is his statement of it (§9.2), the issuer's only the packet's (§10.1) — and where he holds both
+    (a self-issued root, every split under SOLO) the split's, the register CHECK-4/5 read, the packet's reached by naming
+    it. Where he signs neither, the packet's: its issuer's, the signer a refusal names. No caller (a page's call naming no
+    signer, the any-role list): the split's where its Del signs at a door — a person —, else the packet's; a machine Del
+    moves in process, never through one. That no-caller branch is the PAGE'S INTERIM DEFAULT, not the canon's rule — with
+    no caller the canon gives two registers and two signers (`registers`) — kept while the page reads the single
+    `moves.edit_accepted_risks` and posts no register; it goes when the page reads `available_actions.registers`.
+    The door's signer, the verb's write and the list all read this."""
+    regs = registers(engine, node)
+    if register is None:
+        machine = lambda n: AgentId(n) in engine.workforce.executor_pool()
+        register = next((r for r in ("split", "packet") if r in regs and (
+            regs[r] == str(caller) if caller is not None else not machine(regs[r]))), "packet")
+    return (register, regs[register]) if register in regs else None
+
+
+def door_role(engine, verb: str, node, signal: Optional[str] = None, register: Optional[str] = None,
+              caller: Optional[str] = None) -> Optional[str]:
     """The role `verb` on `node` is keyed by at the door — "issuer" or "split" — or None where it names no node.
-    `register`: the one `edit_accepted_risks` names — the packet's is its issuer's, the split's its Del's (§9.2, §10.1)."""
+    `edit_accepted_risks`: the role that signs the register `caller` means (`register_meant`)."""
     side = DOOR_KEYS[verb][1]
     if side == "signal":
         return signal_role(str(signal or "").upper())
     if side == "risks":
-        if register in ("packet", "split"):
-            return "issuer" if register == "packet" else "split"
-        # a machine Del's own moves are in-process, never through a door: here the caller writes as the issuer (the
-        # packet's pre-fill) wherever the Del is a machine, and as the split's decomposer otherwise
-        t = engine.graph.get_task(TaskId(node)) if node else None
-        return None if t is None else "issuer" if AgentId(t.assignee) in engine.workforce.executor_pool() else "split"
+        meant = register_meant(engine, node, caller, register) if engine is not None else None
+        return None if meant is None else REGISTER_ROLES[meant[0]]
     return side
 
 
-def door_holder(engine, verb: str, node, signal: Optional[str] = None, register: Optional[str] = None) -> Optional[str]:
+def door_holder(engine, verb: str, node, signal: Optional[str] = None, register: Optional[str] = None,
+                caller: Optional[str] = None) -> Optional[str]:
     """Who the mode gives `verb` on `node` to, where the door refuses it from anyone else — None: the door takes it."""
     if verb not in DOOR_KEYS or engine.mode() is None or (verb == "auto_decompose" and not engine.all_tasks()):
         return None                              # stating the goal is the customer's one act
     if DOOR_KEYS[verb][0] is None and engine.nothing_left():
         return None                              # the roster outlives a goal that ended: its roles are anyone's to free
-    return engine.mode_holder(node, door_role(engine, verb, node, signal, register))
+    if (role := door_role(engine, verb, node, signal, register, caller)) is None and DOOR_KEYS[verb][1] == "risks":
+        role = REGISTER_ROLES["packet"]          # a register the node has not: the mode asked on the one it has, so its
+    return engine.mode_holder(node, role)        # refusal speaks where that is locked, the verb's where it is open
 
 
-def signer_due(engine, verb: str, node, register: Optional[str] = None) -> Optional[str]:
+def signer_due(engine, verb: str, node, register: Optional[str] = None, caller: Optional[str] = None) -> Optional[str]:
     """Who alone may sign `verb` on `node` at a door: the holder of the role the verb is keyed by — the node's issuer
     for its contract, its Del for its split (§10.1, Inv-8: a state moves only by its owner's moves) — or None where the
     verb is a check, a signal (its `source` is checked by the engine) or names no node that stands."""
     if verb not in DOOR_KEYS or verb in CHECKS or DOOR_KEYS[verb][1] in (None, "signal"):
         return None
-    return role_holder(engine, verb, node, register=register)
+    return role_holder(engine, verb, node, register=register, caller=caller)
 
 
-def role_holder(engine, verb: str, node, signal: Optional[str] = None, register: Optional[str] = None) -> Optional[str]:
+def role_holder(engine, verb: str, node, signal: Optional[str] = None, register: Optional[str] = None,
+                caller: Optional[str] = None) -> Optional[str]:
     """Who holds the role `verb` on `node` is keyed by — the node's issuer, or its Del for a split — or None where the
     verb names no node that stands. A page session's omitted signer defaults to it where the person owns the name."""
     t = engine.graph.get_task(TaskId(node)) if engine is not None and node else None
-    if t is None or (role := door_role(engine, verb, node, signal, register)) is None:
+    if t is None or (role := door_role(engine, verb, node, signal, register, caller)) is None:
         return None
-    return str(persons_over(engine.graph.issuer_of(t.id)) if role == "issuer" else t.assignee or "") or None
+    return _holder(engine, t, role) or None
 
 
+def register_lift(engine, node, caller: str, register: Optional[str] = None) -> str:
+    """THE ONE HINT every refusal of `caller`'s ACCEPTED_RISKS edit takes — the door's, the mode's, the verb's: the
+    register he signs, other than the one his call meant, whose door the mode leaves open (§12.16 (ii)) — empty where
+    none does, so no refusal names a register its sender cannot reach."""
+    meant = register_meant(engine, node, caller, register)
+    lift = next((r for r, s in registers(engine, node).items() if s == str(caller) and (meant is None or r != meant[0])
+                 and door_holder(engine, "edit_accepted_risks", node, register=r, caller=caller) is None), None)
+    return "" if lift is None else f" — name `register=\"{lift}\"`: {REGISTER_SAID[lift]} is yours to write"
