@@ -585,6 +585,12 @@ def his_check(graph: Graph, task) -> Optional[str]:
     return "validator" if validator_chosen(graph, task) or not executed_by_a_human(graph, task) else "self"
 
 
+def checks_it_himself(graph: Graph, task, who) -> bool:
+    """Is `who` the person at a node whose check he keeps himself (`his_check` «self») — his word there the check and
+    the signature both (§10.2)?"""
+    return task is not None and his_check(graph, task) == "self" and str(who or "") in PERSONS_NAMES
+
+
 def persons_seam(graph: Graph, task) -> bool:
     """Is `task` a seam the person issues to another name — his name its issuer, Del(parent) (§10.1: the role moving
     with a change of Del(parent)), another's its Del (`his_seam`), at any depth, under any mode — whose check is not his own (`his_check`): the validator's, by his
@@ -1459,8 +1465,7 @@ def _pass_rules(signal_data: SignalData, graph: Graph, audit) -> None:
         _on_roster = str(signal_data.source or "") in graph.authorized_validators
         # …save where he checks it himself (`his_check`): check and signature are both his, one person's, and his PASS —
         # with his words from a connection, or from his page — carries both (§10.2); a FAIL of his stays a FAIL (Inv-3)
-        if (task is not None and graph.is_public(task)
-                and not (his_check(graph, task) == "self" and str(signal_data.source or "") in PERSONS_NAMES)):
+        if (task is not None and graph.is_public(task) and not checks_it_himself(graph, task, signal_data.source)):
             rec = graph.exec_verdict_record(signal_data.task_id)
             it, ro, rev = generation_of_task(task)
             # The question "does a CURRENT pass stand here" has one owner (`record_stands`); what stays

@@ -815,6 +815,10 @@ def get_verdict(engine: Engine, task_id: str, criterion: str = "", _trim: bool =
     # …AND WHICH PARTS' CHECKS IT NO LONGER RUNS: a PASS read without them reads as wide as one that re-ran all
     if lifted := engine.checks_no_longer_run(TaskId(task_id)):
         out["checks_no_longer_run"] = lifted
+    # …AND WHICH PARTS IT PASSED OVER SHOWN FAILING: its issuer's departure from AND, the split's denial its decomposer
+    # reads ({criterion: [parts]}, §11.2 PASS)
+    if (rec or {}).get("verdict") == Verdict.PASS and (denied := rec.get("parts_not_shown_holding")):
+        out["split_denied"] = denied
     if criterion:
         out.update(_criterion_in_full(engine, task_id, rec, criterion))
     # …AND SAY IT WHEN THE STATE AND THE RECORD DISAGREE. A node can stand at PASS while this very
@@ -3209,7 +3213,9 @@ def record_verdict(engine: Engine, task_id: str, verdict: str,
     name no criterion of the node are kept out of the verdict and named back to you, not refused.
     An entry may carry `divergences: [...]` — what you saw that differs from what the criterion
     states. A criterion carrying one cannot be recorded `pass`: the divergence IS its value, and no
-    register entry empties the list (Inv-2, §12.8)."""
+    register entry empties the list (Inv-2, §12.8). An entry names the pinned checks it ran (`ran`: ids or commands) and
+    those it ran and saw NOT holding (`failing`); where you check a node you issue yourself, your PASS over a part's
+    check `failing` on the whole stands, and the split's denial goes on the record to its decomposer (§11.2)."""
     # SAY WHAT YOU OBSERVED — the same demand the machine door makes, at the grade a person can meet.
     # A validator's report is refused unless every criterion carries a re-runnable probe ("assessment
     # with no re-runnable observation is not evidence"); this door asked for nothing at all, and a

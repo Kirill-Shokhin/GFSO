@@ -81,7 +81,7 @@ from .validation import (AdmissionRefused, _l0_holes, _l2_undischarged, l2_gate_
                          HEARD_ON, IN_CHAT, in_chat_names as _in_chat_names,
                          mode_scopes as _mode_scopes, mode_at as _mode_at, scope_at as _scope_at, outside_the_scopes,
                          heard_on as _heard_on, goal_top as _goal_top, persons_node as _persons_node,
-                         observes_by_itself as _observes_by_itself, would_be_a_top as _would_be_a_top,
+                         observes_by_itself as _observes_by_itself, would_be_a_top as _would_be_a_top, checks_it_himself,
                          persons_seam as _persons_seam, persons_goal as _persons_goal, his_check as _his_check,
                          executed_by_a_human as _executed_by_a_human, STAFF_HIS_SEAMS, fails_on_this_version, StaleRun)
 from .events import EventBus, PlanWatch, TransitionCallback, ErrorCallback, RejectCallback
@@ -1301,7 +1301,8 @@ class Engine:
             # rework budget) applies unchanged.
             gaps = unaccounted_for(task, per_criterion, by_hand, validator_id,
                                    internal=not self._graph.is_public(task), dirs=inputs_dirs,
-                                   parts=parts)
+                                   parts=parts, departs=bool(by_hand) and checks_it_himself(self._graph, task,
+                                                                                             validator_id))
             # …AND A PINNED CHECK THE SYSTEM RAN THAT DID NOT FINISH WITHIN ITS OWN BOUND: it decided nothing in finite time
             # (A1 (i)), so its criterion is ⊥ — no PASS over it, and no FAIL either: an honest slow check is no defect of
             # the work, and the executor has nothing to fix (the withdrawn first form landed it in `failed_criteria`
@@ -1447,14 +1448,20 @@ class Engine:
                       inputs_dirs=inputs_dirs, tree=tree,
                       of_record=seat, unjudged=unjudged,
                       # …which parts this FAIL did not show holding on the delivered result, read now, while this
-                      # round's inputs directories still name what the report ran (`_refuted_coverage_refusal`)
-                      parts_not_shown_holding=parts_not_shown_holding(parts, per_criterion or (),
-                                                          inputs_dirs, own=task.spec.criteria)
-                      if task is not None and verdict == Verdict.FAIL else {},
+                      # round's inputs directories still name what the report ran (`_refuted_coverage_refusal`) — and
+                      # which a PASS stands over shown failing: the split's denial it carries (§11.2 PASS)
+                      parts_not_shown_holding=(denied := parts_not_shown_holding(parts, per_criterion or (),
+                                                                                 inputs_dirs, own=task.spec.criteria)
+                                               if task is not None else {}),
                       # …and what it read of each part's check — a part unmapped while it ran among them, since it ran it
                       parts_read=_parts_read(parts, per_criterion or (), inputs_dirs, own=task.spec.criteria)
                       if task is not None else {},
                       parts_run={n: sorted({c.name.split("/", 1)[0] for c in cs}) for n, cs in parts.items()})
+        if verdict == Verdict.PASS and denied:
+            self.emit_info("verdict", f"{task_id}: {validator_id}'s PASS stands over "
+                           + "; ".join(f"{c}: {', '.join(ks)}" for c, ks in denied.items())
+                           + f" shown failing on this delivery — the split's denial met at its check, to its "
+                             f"decomposer {task.assignee} (§11.2): the part's criterion does not hold on the whole")
         return {"verdict": verdict, "failed_criteria": list(failed_criteria or ())}
 
     def _note_a_later_fail(self, task, verdict, failed_criteria, validator_id, log_at: Optional[int]) -> None:
@@ -1620,13 +1627,16 @@ class Engine:
 
         def _entry(k, v):
             note = v.get("note", v.get("observed", "")) if isinstance(v, dict) else v
-            ran = [str(x) for x in (v.get("ran") or ())] if isinstance(v, dict) else []
+            # …and which of them he ran and saw NOT holding (`failing`): run, and shown failing (`held: false`)
+            ran, failing = ([str(x) for x in (v.get(key) or ())] if isinstance(v, dict) else []
+                            for key in ("ran", "failing"))
             pinned = {probe_id(c.name, p): p for c in ([_crit[k]] if k in _crit else []) + list(_parts.get(k, ()))
                       for p in (c.check or ())}
-            named = [dict(p.to_dict(), id=pid)
-                     for pid, p in pinned.items()
-                     if pid in ran or any(str(p.command).strip() and str(p.command).strip() in r
-                                          for r in ran)]
+
+            def _cites(pid, p, said) -> bool:
+                return pid in said or any(str(p.command).strip() and str(p.command).strip() in r for r in said)
+            named = [dict(p.to_dict(), id=pid, **({"held": False} if _cites(pid, p, failing) else {}))
+                     for pid, p in pinned.items() if _cites(pid, p, ran + failing)]
             # …AND WHAT THE PERSON SAW THAT DIFFERS FROM WHAT THE CRITERION STATES. Same field the
             # instrument's report carries, and for the same reason: a divergence IS the criterion's
             # value (Inv-2, §12.8), so it must be recordable at the hand door too — otherwise the

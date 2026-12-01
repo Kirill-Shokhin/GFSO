@@ -450,6 +450,13 @@ DELIVER on record, no copy possible) is recorded ⊥ at once with its cause.
 a re-admission left mapped to nothing, signed by its decomposer, with the part's last re-run; the verdict lists each,
 here or below.
 
+A whole's validation re-runs each settled part's pinned check on the whole's delivered result. At the instrument a
+part's check printing otherwise fails the criterion resting on it. Where you check a node you issue yourself, your
+`record_verdict` may pass that criterion over a part's check you ran and saw fail (`failing` beside `ran`): the PASS is
+yours and stands, a true PASS departing from the children's AND (§11.2), and `get_verdict` names the parts it passed
+over as `split_denied` — the split's denial, for its decomposer. A part's check your report does not show at all
+still leaves the criterion undecided.
+
 **When a criterion fails, the rework flows down, not around.** If the failed criteria are covered by
 children, the engine refuses a re-delivery over an untouched subtree: contact refuted the split, not
 the aggregate (§15.4). Reopen the covering child, fix it there — or revise its contract, remap it, or

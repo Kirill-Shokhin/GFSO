@@ -604,31 +604,37 @@ def unrun_parts(parts: Mapping[str, Sequence[Criteria]], per_criterion: Sequence
 
 def parts_not_shown_holding(parts: Mapping[str, Sequence[Criteria]], per_criterion: Sequence[Mapping],
                             dirs: Iterable[tuple[str, object]] = (), own: Sequence[Criteria] = ()) -> dict[str, list[str]]:
-    """{criterion of the whole the report FAILED: [the direct parts demanded under it that it did not show holding]}.
+    """{criterion of the whole the report FAILED: [the direct parts demanded under it that it did not show holding]} —
+    and of one it PASSED over parts it shows failing (below).
 
     "Every mapped child passes while the parent fails" is the pattern a refuted split leaves (§15.4 q_D, §8.5) — and
     since a whole's validation reads its parts on the WHOLE's delivered result, a child passes there only as far as
     the report shows its demanded probes holding (`part_credit`). A part it did not show holding — reported failing,
-    or cited under a failing criterion without `held: true`, as a hand record cannot say it — has no recorded value of
+    or cited under a failing criterion without `held: true` — has no recorded value of
     the delivered work (§8.4): the FAIL may be the whole's delivery breaking it, which its executor repairs, and a
     refusal resting on the pattern would ask him for an untrue revision of a sound split (§12.16 (ii); critic r2,
-    2026-10-04). Read when the verdict is recorded, with that round's inputs directories, and stored with it."""
-    credited, _ = part_credit(parts, per_criterion, dirs, own)
+    2026-10-04). Read when the verdict is recorded, with that round's inputs directories, and stored with it.
+
+    And under a criterion the report PASSES, the parts it shows run and not holding: a PASS standing over them is its
+    issuer's own departure from AND, which carries the split's denial to its decomposer as a FAIL does (§11.2 PASS) —
+    a PASS anyone else signs over them is no value (`unaccounted_for`) and reaches no record."""
+    credited, _, bad = _part_reading(parts, per_criterion, dirs, own)
     out: dict[str, list[str]] = {}
     for e in per_criterion or ():
-        name = _norm(e.get("criterion"))
-        if spoken_verdict(e.get("verdict")) != "fail":
+        name, verdict = _norm(e.get("criterion")), spoken_verdict(e.get("verdict"))
+        if verdict not in ("fail", "pass"):
             continue
         crits = next((cs for n, cs in (parts or {}).items() if _norm(n) == name), ())
         if left := sorted({c.name.split("/", 1)[0] for c in crits for p in (c.check or ())
-                           if _norm(p.command) and probe_id(c.name, p) not in credited}):
+                           if _norm(p.command) and (pid := probe_id(c.name, p)) not in credited
+                           and (verdict == "fail" or pid in bad)}):
             out[name] = left
     return out
 
 
 def unaccounted_for(task, per_criterion: Sequence[Mapping], by_hand: bool, validator_id,
                     internal: bool = False, dirs: Iterable[tuple[str, object]] = (),
-                    parts: Mapping[str, Sequence[Criteria]] | None = None) -> dict[str, list[str]]:
+                    parts: Mapping[str, Sequence[Criteria]] | None = None, departs: bool = False) -> dict[str, list[str]]:
     """{criterion: [what this report did not account for]} — ONE owner for that question.
 
     Four sources, one answer: the behaviours the report itself named and did not probe
@@ -693,8 +699,18 @@ def unaccounted_for(task, per_criterion: Sequence[Mapping], by_hand: bool, valid
                 + " — no observation of the report's own is keyed by its behaviour with a command and what it "
                   "printed")
     # …SAID AS IT IS: a probe the report shows but cannot be credited with is not a probe "not run" (GB_c_compiler_tmqn88552)
-    _, why = part_credit(parts, per_criterion, dirs, task.spec.criteria)
+    _, why, bad = _part_reading(parts, per_criterion, dirs, task.spec.criteria)
     for name, ids in unrun_parts(parts, per_criterion, dirs, own=task.spec.criteria, by_hand=bool(by_hand)).items():
+        # …nor one it shows run and NOT holding under a criterion it passes. Where the PASS is the person's own at a
+        # node he checks himself it is his true PASS departing from AND, the split's denial carried to its decomposer
+        # (§11.2 PASS, `parts_not_shown_holding`); anyone else's is no value over it (Inv-2)
+        if failing := [i for i in ids if i in bad]:
+            if not departs:
+                gaps.setdefault(name, []).append(
+                    "the pinned procedure of a part this criterion rests on ran over this delivery and the report has it "
+                    "shown not holding: " + ", ".join(failing) + " — an observed divergence is the criterion's fail "
+                    "(Inv-2); a PASS over it is its issuer's own, departing from the split (§11.2)")
+            ids = [i for i in ids if i not in bad]
         if read := [i for i in ids if i in words]:
             gaps.setdefault(name, []).append(
                 "the procedure in words of a part this criterion rests on was not performed over this delivery: "
