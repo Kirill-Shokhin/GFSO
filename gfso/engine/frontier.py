@@ -12,7 +12,6 @@ from gfso.engine.joins import NOT_ON_ITS_BRANCH
 from gfso.config import ONE_CALL, agent_id as _config_agent_id, how_it_is_waited
 from gfso.core.graph.model import is_its_executor, party_kind, root_of
 from gfso.core.graph.review import is_undecided
-from gfso.core.protocol.accounting import refused_why
 from gfso.core.types import (Action, DoneReason, Mode, Signal, State, TERMINAL_STATES, WORK_STATES, Task, TaskId,
                              Verdict, Wait, settled_positive)
 from .moves import Move, door_holder
@@ -164,7 +163,12 @@ class NodeSteps:
             return (1, t, Action.VALIDATE,
                     (f"SIGN THE VERDICT on '{t.id}' ({nm}) — FAIL: " if _ob["kind"] == "observed_fail"
                      else f"{OBSERVE} of '{t.id}' ({nm}) before any PASS: ")
-                    + f"{_ob['why']}. {_ob['opens_with'][:1].upper()}{_ob['opens_with'][1:]}.")
+                    + f"{_ob['why']}. "
+                    # …but no validator observes a delivery whose ⊥ is recorded: the door refuses it (`validation_spent`)
+                    + (f"Its ⊥ on this delivery is recorded, so no validator run is asked of it again. Its delivery is "
+                       f"{self.engine.undecided_said(t.id)} — {self.engine.undecided_moves(t.id)}."
+                       if _ob["kind"] == "unobserved" and self.engine.validation_spent(t.id) else
+                       f"{_ob['opens_with'][:1].upper()}{_ob['opens_with'][1:]}."))
         # On a SEAM, say what a PASS costs before it is refused. The directive read "signal
         # PASS if every criterion holds" to everyone, including the very executor whose PASS
         # the gate rejects (§10.3) — so a person following it literally walked into the
@@ -225,11 +229,11 @@ class NodeSteps:
                      f"manage to check. "
                      + ("Re-running the same tier usually returns the same gap: try a stronger "
                         "model, or record your own verdict with what you observed."
-                        if _bot < 2 else
-                        "Do NOT run the same tier again: repeated ⊥ on one node is about the "
-                        "CONTRACT, not the run — narrow what this node promises "
-                        f"(`edit_criteria('{t.id}', …)`), escalate the model, or record your "
-                        "own verdict.") if _bot else "")
+                        if not self.engine.validation_spent(t.id) else
+                        "Do NOT run the same tier again, nor another: its ⊥ is recorded, and no validator runs "
+                        "on it again. Its delivery is "
+                        + self.engine.undecided_said(t.id) + " — " + self.engine.undecided_moves(t.id) + ".")
+                     if _bot else "")
         cand = (1, t, Action.VALIDATE,
                 f"VALIDATE '{t.id}' ({nm}): check the deliverable against criteria {crits}; signal "
                 f"PASS if every criterion holds, else FAIL with the failed criteria."
@@ -238,8 +242,9 @@ class NodeSteps:
                 + (f" NOTE: {_beside}." if (_beside := self.engine.fails_beside(t.id)) else "")
                 + (f" This node is a SEAM, so its own executor ({t.assignee}) cannot sign a "
                    f"PASS until an INDEPENDENT verdict is on the record for this delivery — "
-                   f"`validate_result` (a fresh read-only agent that RUNS the criteria) or "
-                   f"`record_verdict` by another person. With one recorded, the signal is "
+                   + ("" if self.engine.validation_spent(t.id) else
+                      "`validate_result` (a fresh read-only agent that RUNS the criteria) or ")
+                   + f"`record_verdict` by another person. With one recorded, the signal is "
                    f"accepted from them as usual." if seam else ""))
         return cand
 
@@ -654,15 +659,14 @@ class NodeSteps:
             directive += (" | AUTOMATIC VALIDATION GAVE UP here: its ⊥ on this delivery is recorded — the "
                           "one re-ask spent, or a ⊥ no re-ask changes — so no automatic verdict is coming, and when VALIDATING's own bound "
                           "passes the delivery is handed to you in ESCALATED unvalidated (§2.3: ⊥ is not "
-                          "pass; §16.14). Act before that: run `validate_result` "
-                          "yourself, or record a verdict and sign as the issuer."
+                          "pass; §16.14). "
+                          # …only moves the doors admit: `validate_result` is refused on a recorded ⊥ (`validation_spent`)
+                          + self.engine.undecided_moves(t.id, lead="Act before that: ") + "."
                           + (" What the validator DID observe before it gave up is on the record: "
                              "`get_verdict` shows it under `refused_report` — evidence, not a "
                              "verdict." if self.engine.rejected_report(t.id) else "")
                           # …and why, per criterion not passed, with what each asks of them (`accounting.refused_why`)
-                          + ("".join(f" · {w}" for w in refused_why(
-                              (self.engine.refused_report_for_this_delivery(t.id) or {}).get("per_criterion"),
-                              t.spec.criteria))))
+                          + f" Its delivery is {self.engine.undecided_said(t.id)}.")
         if (_why := self.engine.parking.contested_reason(t.id)):
             directive += (f" | ITS EXECUTOR DISPUTES THE CONTRACT and could not say so in a signal "
                           f"(the state does not admit CHALLENGE — §12.4 admits it from OFFERED and, "

@@ -10,7 +10,7 @@ one back.
 from __future__ import annotations
 
 import re
-from typing import Iterable, Mapping, Sequence
+from typing import Iterable, Mapping, Optional, Sequence
 
 from gfso.config import JUDGE_PYTHON
 from gfso.core.types import INPUTS_TOKEN, Criteria, Probe
@@ -211,18 +211,24 @@ SYSTEM_COULD_NOT = ("the system's own run of its pinned check decided nothing on
 
 UNREACHED = ("nothing observed decides it on this delivery — the instrument could not reach it: say so; rewrite it "
              "decidable here, or re-present it")
+#: …the same, where the validation already read this whole input and left it ⊥ (`Engine.input_spent`): a
+#: re-presentation of it buys no run, so it is not offered
+UNREACHED_SPENT = ("nothing observed decides it on this delivery — the instrument could not reach it, and the same input "
+                   "is not run again: say so; rewrite it decidable here, or state what its check needs")
 
 
-def refused_why(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria] = ()) -> list[str]:
+def refused_why(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria] = (), spent: bool = False) -> list[str]:
     """For each criterion a refused report left undecided — the criterion, its validator's word, its evidence, and what
     that class asks of the node's issuer (`WRITTEN_AS`, `PAST_ITS_BOUND`, `UNREACHED`) — THE one rendering, for the
     machine issuer's question and the person's frontier at the lapse (§12.2: the bound hands the node over; Thm 11: with
     why). Read off the report's own words AND its gaps: a criterion the validator called `pass` with a behaviour it named
     and no labelled probe observed, or a pin it skipped, is undecided too — the class K-b grows, which read off the words
-    alone reached the issuer as an empty list (critic over f73c2c2)."""
+    alone reached the issuer as an empty list (critic over f73c2c2). `spent`: the validation read this whole input and
+    its ⊥ is recorded, so no class is told a re-presentation helps."""
+    unreached = UNREACHED_SPENT if spent else UNREACHED
     asks = lambda e: (WRITTEN_AS if str(e.get("criterion")) in not_decidable_as_written([e]) else
                       PAST_ITS_BOUND if e.get(PAST_BOUND) and e.get(PAST_WHOLE) else
-                      SYSTEM_COULD_NOT if e.get(SYSTEM_UNDECIDED) else UNREACHED)
+                      SYSTEM_COULD_NOT if e.get(SYSTEM_UNDECIDED) else unreached)
     unseen, unrun = underprobed(per_criterion), unrun_pinned(criteria, per_criterion) if criteria else {}
     words = {probe_id(c.name, p) for c in criteria or () for p in c.check or () if p.in_words}
     out = []
@@ -234,8 +240,15 @@ def refused_why(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria] =
         elif gap := [*(f"named and observed by no labelled probe: {b}" for b in unseen.get(c, ())),
                      *(f"pinned procedure in words not performed: {p}" if p in words else
                        f"pinned check not cited from the system's run: {p}" for p in unrun.get(c, ()))]:
-            out.append(f"{c} — pass, undecided: {'; '.join(gap)} — {UNREACHED}")
+            out.append(f"{c} — pass, undecided: {'; '.join(gap)} — {unreached}")
     return out
+
+
+def bottom_recorded(rec: Optional[Mapping]) -> bool:
+    """Does this refused-report record (`Engine.refused_report_for_this_delivery`) leave its ⊥ recorded — two reports
+    that decided nothing, the first ask and its one re-ask, or one whose gaps no re-ask changes (`no_ask_changes`)? Read
+    by the one ⊥ rule (`validate.after_no_verdict`) and by every surface that must not offer a run it refuses."""
+    return int((rec or {}).get("refusals", 0)) >= 2 or NOT_ASKED_AGAIN in str((rec or {}).get("defects") or "")
 
 
 def no_ask_changes(gaps: Mapping[str, Sequence[str]], per_criterion: Sequence[Mapping]) -> str:

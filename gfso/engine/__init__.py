@@ -5,6 +5,7 @@ from contextvars import ContextVar
 
 import contextlib
 import dataclasses
+import hashlib
 import json
 import logging
 import threading
@@ -32,11 +33,11 @@ from gfso.core.graph.projection import build as build_projection, render as rend
 from gfso.core.protocol.fsm import available_signals, not_admissible_here, transition
 from gfso.core.protocol.validation import required_role, Role
 from gfso.core.protocol.invariants import (decided_verdict, spoken_verdict, probes_of, probes_that_expected_nothing,
-                                           verdict_report_defects, unrun_probes)
+                                           verdict_report_defects, unrun_probes, SYSTEM_UNDECIDED)
 from gfso.core.protocol.procedure import (admission_defects, criterionless, probe_id,
-                                          claim_digest)
+                                          claim_digest, decision_digest, procedure_digest)
 from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read as _parts_read, no_ask_changes,
-                                           unaccounted_for)
+                                           unaccounted_for, bottom_recorded, refused_why)
 
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSONS_NAMES, SYSTEM, CALLER, MODEL_DEFAULT, VERDICT_FIELD_CHARS,
                          agent_id as _config_agent_id, state_timeout as _config_state_timeout)
@@ -60,7 +61,7 @@ from .admission import (admit as _admit, admit_register as _admit_register, refu
 from .validation import (AdmissionRefused, _l0_holes, _l2_undischarged, l2_gate_on, reviewed_record, split_as_built,
                          no_live_deadline, dep_cycle_closed, issuing_condition, rule_refusal, signer_refusal,
                          whole_waits_for_its_parts, parts_outside_the_delivery as _parts_outside_the_delivery,
-                         mode_kind, party_kind, displaces_a_refutation, observation_blocker,
+                         mode_kind, party_kind, displaces_a_refutation, observation_blocker, observation_refusal,
                          checked_by_contact as _checked_by_contact,
                          observed_here as _observed_here, held_in_chat as _held_in_chat,
                          owed_observer as _owed_observer, VALIDATOR_CHOSEN, named_checker as _named_checker,
@@ -1476,6 +1477,18 @@ class Engine:
         """
         return ledger_read(self._storage, task_id, CLOSING)
 
+    def reviewer_refused(self, task, reviewer) -> Optional[str]:
+        """Why `record_reviewer_verdict` refuses `reviewer` on `task` whatever he records, or None — the one rule the
+        door applies and every surface offering the move reads (`undecided_moves`)."""
+        if is_its_executor(task, reviewer) and self._graph.is_public(task):
+            return (f"reviewer {reviewer!r} is the node's own executor and {task.id} is a "
+                    f"SEAM (a root, or its Del differs from its parent's) — an independent "
+                    f"verdict cannot come from the executor there (verifier ≠ executor, "
+                    f"§10.3). Run `validate_result`, or have someone else record it. (On an "
+                    f"INTERNAL node — same Del as its parent — your own verdict IS the "
+                    f"record the canon asks for, and this verb takes it.)")
+        return None
+
     def record_reviewer_verdict(self, task_id: TaskId, verdict: str, failed_criteria: list,
                                 reviewer: str, observed: Optional[dict] = None) -> None:
         """The HUMAN counterpart of validate_result's record: an independent reviewer's verdict on
@@ -1530,13 +1543,8 @@ class Engine:
         # person's node reached DONE with no evidence anywhere, and the honest path was the closed
         # one. On a seam this still refuses; on an internal node the self-verdict is recorded, with
         # what was observed, which is exactly what §10.3 asks a self-verifying node to carry.
-        if is_its_executor(task, reviewer) and self._graph.is_public(task):
-            raise ValueError(f"reviewer {reviewer!r} is the node's own executor and {task_id} is a "
-                             f"SEAM (a root, or its Del differs from its parent's) — an independent "
-                             f"verdict cannot come from the executor there (verifier ≠ executor, "
-                             f"§10.3). Run `validate_result`, or have someone else record it. (On an "
-                             f"INTERNAL node — same Del as its parent — your own verdict IS the "
-                             f"record the canon asks for, and this verb takes it.)")
+        if (why := self.reviewer_refused(task, reviewer)) is not None:
+            raise ValueError(why)
         # …AND A PASS ON A WHOLE WAITS FOR ITS PARTS, as the instrument's door does (`validate_result`): what a
         # whole's check runs includes every DONE part's procedure (`parts_procedure`), so a PASS made while a part is
         # still open demanded nothing of it, and it stood after the part passed (critic r2, 2026-10-04). A FAIL needs
@@ -1615,21 +1623,56 @@ class Engine:
         Counts the refusals on this node, because nothing did: three ⊥ in a row on one node cost four
         paid runs, three minutes and about half a dollar with no surface anywhere saying how many
         attempts is normal (measured on the human door 2026-08-21). The count is what lets the caller
-        be told, at the second one, that re-running is no longer the move."""
-        prev = self.rejected_report(task_id) or {}
+        be told, at the second one, that re-running is no longer the move.
+
+        A report that READ — per criterion, none left undecided by the system's own run of a pin for a cause of the
+        system's (`SYSTEM_UNDECIDED`) — also counts as a `reading` of the validation's whole input
+        (`validation_input`), and that count outlives the version: a re-issue presenting the same input again meets
+        it (`refused_report_for_this_delivery`). One that read nothing — refused before a model ran, unparsed, cut — is
+        the instrument's, and stays its generation's alone."""
         # …STAMPED WITH THE DELIVERY IT IS ABOUT, and counted per delivery. Without the stamp the
         # count is a lifetime total: a node that produced two ⊥, was reworked and re-delivered
         # cleanly still reads "two reports in a row could not decide" — advice about a delivery
         # nobody attempted. It is the same generation rule every other record here carries, and the
         # frontier now reads this one, so a stale count would be advice given to a driver.
+        now = self.refused_report_for_this_delivery(task_id) or {}
         gen = generation_of_task(self._graph.get_task(task_id))
-        _same, tree = self._on_this_delivery(task_id, prev), (self.delivered(task_id) or (None,))[0]
+        tree = (self.delivered(task_id) or (None,))[0]
+        read = (any(isinstance(x, dict) for x in per_criterion or ())
+                and not any(isinstance(x, dict) and x.get(SYSTEM_UNDECIDED) for x in per_criterion or ())
+                and self.validation_input(task_id))
+        reading = now.get("reading")
+        if read:
+            reading = {"input": read, "n": (int(reading["n"]) if reading and reading["input"] == read else 0) + 1,
+                       "defects": defects, "per_criterion": list(per_criterion)}
+        # …a re-ask that read nothing leaves the reading before it the delivery's, per criterion
+        elif reading and not any(isinstance(x, dict) for x in per_criterion or ()):
+            per_criterion = reading["per_criterion"]
         ledger_write(self._storage, task_id, REJECTED_REPORT,
                      {"defects": defects,
                          "per_criterion": list(per_criterion or ()),
-                         "refusals": (int(prev.get("refusals", 0)) + 1) if _same else 1,
+                         "refusals": int(now.get("refusals", 0)) + 1,
                          **stamp(gen), **({"tree": tree} if tree else {}),
+                         **({"reading": reading} if reading else {}),
                          "ts": datetime.now().isoformat(sep=" ", timespec="seconds")})
+
+    def validation_input(self, task_id: TaskId) -> Optional[str]:
+        """A 16-hex digest over what a validation of this node's delivery decides on: the delivered tree and the build
+        its judge runs, the contract (`procedure.decision_digest`: description, criteria words, pinned procedures), its
+        issuer's standing FAILs on this version, and the procedures of the parts it runs. Not the DELIVER report's
+        wording: a question stands on the criteria and the delivered result (§12.10), and an executor writes its report
+        afresh each session — keyed by it, a reworded re-delivery of the same tree bought a paid run every cycle. None
+        where the delivery recorded no tree: nothing then identifies what was read. A run asked of an input whose ⊥ is
+        recorded is no run (§10.2: the implementation's own check): it decides nothing new."""
+        t, got = self._graph.get_task(task_id), self.delivered(task_id)
+        if t is None or not got or not got[0]:
+            return None
+        h = hashlib.sha256(f"{got[0]}\x00{decision_digest(t.spec)}\x00{got[2] or ''}".encode("utf-8"))
+        for f in self.issuers_fails(task_id):
+            h.update(f"\x01{sorted(map(str, f.get('criteria') or ()))}\x02{f.get('said') or ''}".encode("utf-8"))
+        for name, parts in sorted(self.parts_procedure(task_id).items()):
+            h.update(f"\x03{name}\x04{procedure_digest(parts)}".encode("utf-8"))
+        return h.hexdigest()[:16]
 
     def pass_blocked_by(self, task_id: TaskId) -> Optional[dict]:
         """Why a PASS on this node would be refused whoever signs it — or None when nothing does.
@@ -3092,8 +3135,25 @@ class Engine:
         else:
             kind = "guard" if (st is not None and signal in _admits) else "state"
             _why = _fsm_said or _why
+        # …a PASS waiting on an observation no validator will now make: its lift is said as the other surfaces say it
+        if kind == "rule" and signal == Signal.PASS and (over := self._unobserved_over_a_bottom(task_id, _why)):
+            return SignalOutcome(task_id=task_id, signal=signal, accepted=False, from_state=st,
+                                 refusal=Refusal(kind=kind, why=over[0], route=over[1]))
         return SignalOutcome(task_id=task_id, signal=signal, accepted=False, from_state=st,
                              refusal=Refusal(kind=kind, why=_why))
+
+    def _unobserved_over_a_bottom(self, task_id, said: str) -> Optional[tuple]:
+        """(why, route) for a PASS the observation gate refused (`observation_refusal`, kind `unobserved`) on a delivery
+        whose ⊥ is recorded: its gate's own reason, and in place of «wait for the validator», which no run answers now
+        (`validation_spent`), the moves `undecided_moves` names. None elsewhere."""
+        t = self._graph.get_task(task_id)
+        ob = observation_blocker(self._graph, t, self._audit) if t is not None else None
+        if not ob or ob["kind"] != "unobserved" or not self.validation_spent(task_id) \
+                or not str(said).startswith(observation_refusal(task_id, ob)):
+            return None
+        return (f"cannot PASS {task_id}: {ob['why']}.",
+                f"Its ⊥ on this delivery is recorded, so no validator run is asked of it again. Its delivery is "
+                f"{self.undecided_said(task_id)} — {self.undecided_moves(task_id)}.")
 
     def refusal_for(self, task_id: TaskId, signal: Signal, signer: Optional[AgentId] = None,
                     spec: Optional[Spec] = None) -> Optional[Refusal]:
@@ -3218,9 +3278,20 @@ class Engine:
         the one that pays for it — the packet handed to the validator on its next attempt. Scoped to the
         generation, because a refusal from before a rework is about a delivery nobody made, and to the tree it
         judged (`_on_this_delivery`).
+
+        …and, past its generation, the record's READING where the validation's whole input is the one it read
+        (`validation_input`): a re-issue moves the generation without moving what a run reads, and a machine issuer
+        re-presenting the same input after each lapse bought two paid runs each time, bounded by nothing but the
+        deadlines. Carried, the record counts its readings alone — a ⊥ that read nothing is its own generation's —, so a
+        reading whose one re-ask is still owed keeps it, and one whose re-ask was spent is recorded for its issuer.
         """
         rec = self.rejected_report(task_id)
-        return rec if self._on_this_delivery(task_id, rec) else None
+        if self._on_this_delivery(task_id, rec):
+            return rec
+        if (r := (rec or {}).get("reading")) and r.get("input") == self.validation_input(task_id):
+            return {**rec, "refusals": int(r["n"]), "defects": r["defects"], "per_criterion": r["per_criterion"],
+                    "carried": True}
+        return None
 
     def _on_this_delivery(self, task_id: TaskId, rec: Optional[dict]) -> bool:
         """Is `rec` about the delivery standing now — its generation, and the tree it judged where it names one? A
@@ -3234,6 +3305,71 @@ class Engine:
         """How many reports on the CURRENT delivery were refused as ⊥ — 0 where none was: a count from before a rework
         or a revision is about a delivery nobody is validating now."""
         return int((self.refused_report_for_this_delivery(task_id) or {}).get("refusals", 0))
+
+    def validation_spent(self, task_id: TaskId) -> bool:
+        """Is this delivery's ⊥ recorded (`accounting.bottom_recorded`)? Then no run is asked of it again, from any door
+        (`validate.after_no_verdict`), and no surface offers one."""
+        return bottom_recorded(self.refused_report_for_this_delivery(task_id))
+
+    def input_spent(self, task_id: TaskId) -> bool:
+        """Was the validation's whole input as it stands now read and left ⊥, its re-ask spent (`validation_input`)? Then
+        a re-presentation of it, by any issuer's re-ASSIGN, buys no run; only a change of what is read does. Else a ⊥
+        recorded here read nothing, and re-presented it is run afresh."""
+        r = (self.rejected_report(task_id) or {}).get("reading")
+        return bool(r) and bottom_recorded({"refusals": r["n"], "defects": r["defects"]}) \
+            and r["input"] == self.validation_input(task_id)
+
+    def lapsed_from(self, task_id) -> Optional[State]:
+        """The state whose bound handed this ESCALATED node to its issuer — read off how it ENTERED its decision — or
+        None."""
+        t = self._graph.get_task(task_id)
+        if t is None or t.state != State.ESCALATED:
+            return None
+        entered = next((e for e in reversed(self._audit.get_entries(t.id))
+                        if not e.rejected and e.new_state == State.ESCALATED), None)
+        return entered.old_state if entered and entered.signal == Signal.TIMEOUT else None
+
+    def undecided_said(self, task_id) -> str:
+        """What a delivery's recorded ⊥ says to its issuer: per criterion, what was not decided and why
+        (`accounting.refused_why`); or, where its validator returned no reading, that and the cause on the record."""
+        t, rec = self._graph.get_task(task_id), self.refused_report_for_this_delivery(task_id) or {}
+        why = " · ".join(refused_why(rec.get("per_criterion") or (), t.spec.criteria if t else (),
+                                     spent=self.input_spent(task_id)))
+        return (f"not decided, per criterion: {why}" if why else
+                "undecided: its validator returned no reading of this delivery — the instrument's or its place's gap, not the "
+                "criteria's: " + str(rec.get("defects") or "no cause recorded")[:400])
+
+    def undecided_moves(self, task_id, lead: str = "") -> str:
+        """The issuer's moves on a delivery whose ⊥ is recorded, each one its door admits (§12.16 (ii)) and each one
+        changing the outcome: sign on what he observed (VALIDATING only); re-present it where what was read is not spent
+        — a fresh run; rewrite what could not be decided or state what its check needs; appoint who checks it and
+        re-present it; or close it. A re-presentation of the same whole input is admitted too (§12.10) and not offered:
+        it buys no run (`input_spent`)."""
+        n, t = str(task_id), self._graph.get_task(task_id)
+        here = t is not None and t.state == State.VALIDATING
+        # …his own record only where its door takes it from him: not on a seam he also executes (`reviewer_refused`)
+        signs = here and self.reviewer_refused(t, persons_over(self._graph.issuer_of(t.id))) is None
+        return self.offer(
+            *([Move("record_verdict", n, f"record the verdict yourself with what you observed "
+                                         f"(`record_verdict('{n}', …)`), then sign it")] if signs else []),
+            *([] if self.input_spent(task_id) else
+              [Move("revise", n, f"re-present it under its contract unchanged (`revise('{n}', …)`): what was read "
+                                 f"decided nothing yet, and a re-presentation buys a fresh run of the validator")]),
+            Move("edit_criteria", n, f"rewrite a criterion its delivery could not decide, or state what its check needs "
+                                     f"— the bound it runs within (`bound_s`), what it reads (`edit_criteria('{n}', …)`)"),
+            *([Move("set_checker", n, f"re-assign its check — appoint who checks it (`set_checker('{n}', 'self' or a "
+                                      f"party)`, on the person's page where the seam is his)"
+                                      + ("" if here else f", then re-present it (`revise('{n}', …)`)"))]
+              if self.checker_choosable(TaskId(n)) else []),
+            Move("signal", n, f"or close it (`signal('{n}', 'CANCEL')`, which cascades the live subtree)",
+                 Signal.CANCEL.name),
+            sep="; ", lead=lead)
+
+    def undecided_at_the_lapse(self, task_id) -> bool:
+        """Did VALIDATING's bound hand this node on over a ⊥ standing on its delivery (§12.2) — its re-ask spent or still
+        owed? Then its issuer is told why per criterion, never that a clock ran out: the one predicate the person's
+        surfaces read, as the machine issuer's packet does (`issuer.lapsed_report`)."""
+        return self.lapsed_from(task_id) == State.VALIDATING and self.refused_report_for_this_delivery(task_id) is not None
 
     def redelivery_refusal(self, task) -> Optional[str]:
         """What the re-delivery gate would say about this node right now, or None if it would pass.
@@ -3454,6 +3590,16 @@ class Engine:
         if t is None:
             return "the ISSUER decides — the node is gone from this graph."
         spent, n = t.done_reason == DoneReason.FAIL, str(task_id)
+        lead = (f"{theirs}; the moves: " if (theirs := self.persons_answer(n))
+                else "the ISSUER decides, and has these moves: ")
+        # …a delivery its validation could not decide is no clock that ran out: told per criterion why, and the moves
+        # that change the outcome (`undecided_moves`)
+        if self.undecided_at_the_lapse(task_id):
+            return (f"Its delivery is {self.undecided_said(task_id)} — {self.undecided_moves(task_id, lead=lead)}."
+                    + (" Re-presented with the same tree and build under the same contract — its report reworded or "
+                       "not —, the recorded ⊥ stands and no validator runs."
+                       if self.input_spent(task_id) else "")
+                    + " Silence closes it too, by the state's own timeout — it never drifts to PASS.")
         first = (f"raise the rework bound (`revise('{task_id}', max_iterations=N)`; "
                  f"{t.iteration}/{t.max_iterations} spent) if the forecast was short rather than "
                  f"the plan wrong"
@@ -3479,6 +3625,10 @@ class Engine:
             return (f"its rework loop is spent ({t.iteration}/{t.max_iterations}, §12.5) — a "
                     f"standing FAIL, and a parent's PASS is the AND over its children, so nothing "
                     f"above it completes until its issuer decides")
+        if t is not None and self.undecided_at_the_lapse(task_id):
+            return ("its validation decided nothing on this delivery (§2.3: ⊥ is no verdict) and VALIDATING's bound "
+                    "handed it on (§12.2) — not a verdict on the work, and nothing above it completes until its issuer "
+                    "decides")
         return ("it ran out of time (§12.5: a deadline missed, a block nobody cleared, or a delivery nobody "
                 "validated in time) — "
                 "not a verdict on the work, and nothing above it completes until its issuer decides")

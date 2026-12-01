@@ -481,7 +481,7 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
         out.append(f"## Its own split\n{_own_split(engine, task) if split else _split_lines(engine, task)}")
     if not plan:   # a repair needs what was observed failing: the verdict and the delivery ride here
         out += _what_happened(engine, task)
-    if why := refused_why(lapsed_report(engine, task), task.spec.criteria):
+    if why := refused_why(lapsed_report(engine, task), task.spec.criteria, spent=engine.input_spent(task.id)):
         out.append("## Why its validation decided nothing — the refused report, per criterion not passed\n"
                    + "\n".join(f"- {w}" for w in why))
     if question == "plan":
@@ -518,6 +518,18 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
                   "that finds a contract so challenges it) — continue it with a new contract whose deadline leaves what it "
                   "waits on time; closing it is not a move here."
                   if _offer_lapsed(engine, task) else
+                  "\n\nIts delivery stands unvalidated: its validation read this delivery under this contract — the "
+                  "delivered tree and its build, the criteria and their checks — and decided nothing, its one re-ask "
+                  "spent; each criterion it "
+                  "did not pass is listed above under «Why its validation decided nothing» with what it asks of you. "
+                  "Only a change of what the validation reads changes that: rewrite a criterion not decidable as "
+                  "written, its check with it (`criteria`); state what a check needs — the bound it runs within "
+                  "(`bound_s`), what it reads — or re-pin it. `reassign` carries your answers and the executor "
+                  "re-delivers under them, validated then; a `reassign` changing none of it is admitted, but the same "
+                  "tree re-delivered under the same contract — its report reworded or not — is not run again: its "
+                  "recorded ⊥ stands and VALIDATING's bound hands the node back here. "
+                  "Closing it is not a move here."
+                  if lapsed_report(engine, task) and engine.input_spent(task.id) else
                   "\n\nIts delivery stands unvalidated: its validation was refused, and each criterion it did not "
                   "pass is listed above under «Why its validation decided nothing» with what it asks of you — rewrite "
                   "one not decidable as written, its check with it; state the bound a check past it needs, or re-pin "
@@ -982,17 +994,14 @@ def _validation_lapsed(engine, task) -> bool:
 def lapsed_report(engine, task) -> list:
     """The refused report's entries where this node's validation lapsed over it — VALIDATING's bound passed with that
     report on this delivery (§12.2) —, read for the why per criterion (`accounting.refused_why`); [] otherwise."""
+    # …the predicate `Engine.undecided_at_the_lapse` reads, through this module's own lapse (`_validation_lapsed`)
     rec = (engine.refused_report_for_this_delivery(task.id) or {}) if _validation_lapsed(engine, task) else {}
     return list(rec.get("per_criterion") or ())
 
 
 def _lapsed_from(engine, task) -> Optional[State]:
-    """The state whose bound handed this ESCALATED node to its issuer — read off how it ENTERED its decision — or None."""
-    if task is None or task.state != State.ESCALATED:
-        return None
-    entered = next((e for e in reversed(engine.audit_log(task.id)) if not e.rejected and e.new_state == State.ESCALATED),
-                   None)
-    return entered.old_state if entered and entered.signal == Signal.TIMEOUT else None
+    """The state whose bound handed this ESCALATED node to its issuer (`Engine.lapsed_from`), or None."""
+    return engine.lapsed_from(task.id) if task is not None else None
 
 
 def _cancel(engine, task, actor, answer, why, verbs):
