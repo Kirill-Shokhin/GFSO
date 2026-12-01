@@ -747,7 +747,8 @@ def refailed_tree(graph: Graph, task, artifact, audit) -> Optional[str]:
             f"new. Change the result where it failed (`get_verdict('{task.id}')` reads why) and deliver the change"
             + (f" — `validate_result('{task.id}')` judges your committed tree before you deliver it"
                if persons_seam(graph, task) else "")
-            + "; where a criterion asks for what it should not, CHALLENGE it")
+            + "; where the FAIL read a criterion as asking what its words do not state, CHALLENGE it naming the "
+              "criterion, that reading and those words")
 
 
 def owed_observer(graph: Graph, task) -> Optional[str]:

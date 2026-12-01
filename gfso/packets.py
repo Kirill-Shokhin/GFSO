@@ -322,9 +322,11 @@ def _rework_section(engine, task) -> str:
 #: move that decides something is his. Re-handing one tree three times while its report said the fix lay in another
 #: node's file, a leaf was split over rounds that tried nothing (GB_sql_database_tngo2o700 root.joins).
 _REHANDED = ("\nYour last delivery handed in the very files the FAIL judged, unchanged, and was refused: the FAIL "
-             "stands on exactly them, and handing them in again decides nothing new. Change the result; or, where what it lacks "
-             "is another node's to make, report `status: \"blocked\"` naming that node; or, where what failed asks for "
-             "what your criterion as written does not, report `status: \"challenge\"` naming the criterion.\n")
+             "stands on exactly them, and handing them in again decides nothing new. Change the result; or, where your "
+             "criterion as written needs another node's output you lack, report `status: \"blocked\"` naming that node "
+             "(a probe asking for another node's scope is no block); or, where what failed asks for "
+             "what your criterion as written does not, report `status: \"challenge\"` naming the criterion, the "
+             "reading the FAIL applied and the words of the criterion that do not state it.\n")
 
 
 def _failed_through_parts(engine, task, failed: list) -> dict:
@@ -352,7 +354,9 @@ def _why_it_failed(engine, task, failed: list) -> str:
             "them before you deliver; what it observed says which still fail. Each is ONE instance: the criterion is "
             "what must hold, and the next validation decides it afresh on the new delivery. A probe that asks for "
             "what the criterion as written does not — another node's scope, a requirement no criterion of yours "
-            "states — is a spec defect you raise: report `status: \"challenge\"` naming the criterion and why; "
+            "states — is a dispute over what that criterion asks: change the result, or report `status: "
+            "\"challenge\"` naming the criterion, the reading the FAIL applied and the words of the criterion that do "
+            "not state it (rejected, you rework); "
             "`blocked` is for another node's output you really need.")]
     settled = engine.rework_settled(task.id)
     for f in failed:
@@ -710,7 +714,8 @@ def answered_challenges(engine: Engine, task) -> str:
     if not got:
         return ""
     return ("\n## Your challenges of this contract that its issuer REJECTED — each is answered\n"
-            "A rejected challenge leaves the contract as written, and the next validation runs what it disputed again, "
+            "A rejected challenge leaves the contract as written, and the next validation — of a changed delivery: the "
+            "same files are not judged again — runs what it disputed again, "
             "judging what it prints against the criterion as written — your delivery is where that is decided. The "
             "same ground raised again is a question already answered and gets the same answer. Challenge again only "
             "with what the answer below does not meet — a new observation, quoted; otherwise meet the criteria as "
