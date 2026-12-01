@@ -737,7 +737,7 @@ def setup(desktop: bool = False) -> int:
               "`gfso demo human_only`: a look that spends no model (the gate refusing a self-signed PASS)"]
     if door and code == 0:
         print("\nWhat it is: a task said in words becomes a plan whose checks are fixed before the work; agents in Docker "
-              "carry it out unattended, someone other than the executor signs each verdict, and the result comes as a "
+              "carry it out unattended, a verdict at every seam is signed by someone other than the executor, and the result comes as a "
               "branch, the person's own untouched. Its tools explain the rest.")
     print("\nDo now yourself, without asking:\n" + "\n".join(f"- {x}" for x in do_now))
     if door:                     # …a client reads its servers at its start: a session already open has no gfso tools

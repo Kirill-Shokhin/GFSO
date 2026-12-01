@@ -2264,7 +2264,10 @@ def edit_scope(engine: Engine, task_id: str, scope: list, agent: str = "") -> Op
     out = task_out(engine.revise(
         TaskId(task_id),
         dataclasses.replace(spec, scope=items),
-        AgentId(agent), reason=_reason_from("scope_expansion")), engine, plan=False)
+        # …typed by what it does: an exclusion lifted widens the work (§15.4 scope_expansion); one added narrows it,
+        # which is no expansion — typed so, a revision's cause would be false on the record (§16.9 exc. 7)
+        AgentId(agent), reason=_reason_from("scope_expansion" if set(spec.scope) - set(items) and not set(items) - set(spec.scope)
+                                            else "other")), engine, plan=False)
     if isinstance(out, dict):
         t = engine.graph.get_task(TaskId(task_id))
         out["scope_recorded"] = list(t.spec.scope) if t is not None else []

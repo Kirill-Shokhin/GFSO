@@ -9,9 +9,11 @@ contract as it stands (Inv-1, §12.10: a version binds its executor only by his 
 each other, and the split under it gives you what integrating it will need.
 
 **challenge** — the contract is defective as written. Name WHICH criteria and WHY in `reason`: a
-contradiction, a criterion no procedure can decide, one that asks for what the goal does not, or
-work the split leaves to nobody. The issuer answers — a corrected contract, or a rejection with its
-reason — and you are asked again.
+contradiction, a criterion no procedure can decide, one that asks for what the goal does not, or a
+criterion the goal needs and the contract lacks. The issuer answers — a corrected contract, or a
+rejection with its reason — and you are asked again. Work the split under you leaves to nobody while
+every criterion it needs is written is the split's defect, not the contract's: accept, and name the
+gap in `tech_report` — the split is re-admitted by its decomposer, not answered by the issuer.
 
 Do not challenge because the work is large or hard; that is what the split is for. Do not accept a
 contract you already know cannot be delivered; saying so now is what the challenge exists for.

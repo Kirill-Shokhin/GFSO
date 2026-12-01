@@ -79,11 +79,11 @@ def _prompt() -> str:
     """The issuer's instructions, the per-check bound said from its one owner (`procedure.PROBE_S`)."""
     return PROMPT.read_text(encoding="utf-8").replace("<PROBE_S>", str(PROBE_S))
 
-#: The largest rework budget a re-issued contract may carry, as a multiple of the project's default: an extension, not
-#: an open loop.
+#: The largest rework budget a re-issued contract may carry, as a multiple of the project's default — the machine
+#: issuer's own forecast of the rounds a re-issue earns (§12.15 Φ3: a counter is a forecast; finiteness is the deadline's, Φ2).
 REWORK_EXTENSION = 2
 
-#: The longest a re-issued contract may run, in hours: an extension, not an open end.
+#: The longest a re-issued contract may run, in hours — the machine issuer's forecast of what a re-issue earns.
 MAX_EXTEND_HOURS = 48
 
 #: The tail of a delivery the issuer reads — the part that says what was done and what was checked.

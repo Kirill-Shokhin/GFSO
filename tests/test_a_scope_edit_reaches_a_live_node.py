@@ -1,4 +1,4 @@
-"""`edit_scope` on an issued node is a revision typed scope_expansion (§15.4) that takes. The door sent its cause as a
+"""`edit_scope` on an issued node is a revision, typed by what it does (§15.4), that takes. The door sent its cause as a
 plain string, the engine's loop read it as a RevisionReason, and the re-ASSIGN was dropped on every live node with no
 refusal on the log; a revision's cause is now typed at the call, where a wrong one fails loudly."""
 from __future__ import annotations
@@ -16,6 +16,9 @@ def test_a_scope_edit_on_an_issued_node_takes_and_is_typed():
     out = TL.TOOLS["edit_scope"](e, "root", ["vectors — out of this goal"], agent="user")
     assert "error" not in out, out
     assert e.graph.get_task(TaskId("root")).spec.scope == ("vectors — out of this goal",)
+    # …an exclusion added narrows the work: no scope expansion on the record (§16.9 exc. 7)
+    assert e.audit_log(TaskId("root"))[-1].revision_reason == "OTHER"
+    TL.TOOLS["edit_scope"](e, "root", [], agent="user")
     assert e.audit_log(TaskId("root"))[-1].revision_reason == "SCOPE_EXPANSION"
 
 

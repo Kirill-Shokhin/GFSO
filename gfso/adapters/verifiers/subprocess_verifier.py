@@ -20,12 +20,12 @@ Criterion type, dispatched in this order — first match wins:
                         finish within `timeout` (default 10s)
   - none of them      → not decidable here; reported FAILED, never silently skipped
 
-Two ways this passes WITHOUT measuring, both of them real:
+Two places this does not measure what it seems to:
   * The performance check needs `example_input` — a constructor argument that defaults to `""`. With
     it unset (and nothing in this package sets it) `_generate_scaled_input` returns None and the
-    criterion is recorded PASSED with "skipped: cannot generate input" in its details. Even when it
-    is set, scaling is defined only for a first line that is a flat JSON array or a quoted string.
-    A green performance criterion is evidence of nothing until its detail line is read.
+    criterion is recorded UNDECIDED (not passed, `skipped`) — no observation is no pass (Inv-2). Even
+    when it is set, scaling is defined only for a first line that is a flat JSON array or a quoted
+    string.
   * `starter_code` changes what a criterion MEANS. With a `def <name>(self` in it, the deliverable
     is spliced at module level, `from typing import *` is prepended, and the harness calls
     `Solution().<name>(<the input lines as literal arguments>)` — so the deliverable must itself
@@ -181,7 +181,8 @@ class SubprocessVerifier(VerifierPort):
         large_input = self._generate_scaled_input(crit.n)
         if not large_input:
             log.warning(f"{crit.name}: cannot generate input, skipping")
-            return CheckResult(crit.name, True, "skipped: cannot generate input")
+            return CheckResult(crit.name, False, "undecided: cannot generate input — no observation, so no pass (Inv-2)",
+                               skipped=True)
         log.info(f"{crit.name}: perf check n={crit.n} timeout={timeout}s ({len(large_input)} chars)")
         runnable, stdin = self._build_runnable(code, large_input)
         r = run_code(runnable, stdin, timeout=float(timeout))
