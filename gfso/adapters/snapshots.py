@@ -176,6 +176,9 @@ def copy_of(tree, at, execution, edits: Optional[list] = None, commit: Optional[
         with execution.system_writes(str(at)):
             execution.files.mkdir(str(at.parent))
             execution.copy_tree(str(tree), str(at))
+    except PlaceUnavailable:
+        _remove(at, execution)
+        raise                    # …the place down is its project's stop, as at the checkout — never the delivery's FAIL
     except (OSError, subprocess.TimeoutExpired) as e:
         _remove(at, execution)
         raise NotTheDelivery(f"the built delivery could not be copied for its validator: ...{str(e)[-200:]}") from e

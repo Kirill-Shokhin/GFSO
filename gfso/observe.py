@@ -170,6 +170,8 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
             with ex.system_writes(root):                # …no check's growth against its disk bound
                 try:
                     ex.copy_tree(tree, own)
+                except PlaceUnavailable:
+                    raise        # …the place down is its project's stop, as at the checkout — never the pin's rc 1
                 except (OSError, subprocess.TimeoutExpired) as e:
                     # …the copy is of the BUILT delivery, whose files are the delivery's to choose: one it makes impossible
                     # to copy (a path past the system's limit) is its FAIL, the cause said — as the checkout's
@@ -186,6 +188,8 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
                     # …this probe's own inputs alone: every criterion's, laid for each check, cost the square of their number
                     dirs = materialize_inputs([replace(c, check=(p,))], Path(laid), ex.files)
                     cmd = p.command
+                except PlaceUnavailable:
+                    raise
                 except (OSError, subprocess.TimeoutExpired, ValueError) as e:
                     return {"note": f"not run: its inputs could not be laid ({e})"}
             # …nor their time counted: the system's own write left later checks of a rich contract unrun, the judge's word
@@ -395,6 +399,8 @@ def _run(ex, bash: str, cmd: str, tree: str, timeout: float, place: str) -> dict
                                  **({"env": work_env(tree)} if ex.files is HOST else {}))
     except subprocess.TimeoutExpired:
         return {"note": f"did not finish in {int(timeout)} s"}
+    except PlaceUnavailable:
+        raise                    # …the place down is its project's stop, as at the copy and the checkout
     except OSError as e:
         return {"note": f"could not run ({e})"}
     o, e = (swap(x or "", tree, place) for x in (r.stdout, r.stderr))
