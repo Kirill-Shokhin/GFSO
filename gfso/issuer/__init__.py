@@ -13,7 +13,8 @@ and only the canon's moves as answers, each checked by code before anything is s
 - repair     contact refuted the decomposition: revise the covering child, or add one
 - split      a childless node judged larger than one session of its executor: its split is owed (§3.7)
 - parked     an executor round left the node in its hands twice: re-ASSIGN or CANCEL
-- external   BLOCKED on nothing the graph holds: resolve with an action, re-ASSIGN, or CANCEL
+- external   BLOCKED and no producer still to finish clears it: resolve (confirming the named producers it needs),
+             promote, re-ASSIGN, or CANCEL
 
 `plan`, `repair` and `split` are the moves of the node's own executor (the author of its split and the issuer of
 its children); the other four are the node's issuer's. Under AUTO the root's criteria are append-only:
@@ -495,8 +496,11 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
                                                    or "- a child consumes a producer that was cancelled (see the split above)"))
         if seams := seam_findings(engine, task_id):
             out.append(_seams_text(seams))
-    if question == "external" and (order := engine.order_refuted_by(task_id)):
-        out.append(f"## What its block names cannot come first\n{order}")
+    if question == "external":
+        named = "\n".join(f"- `{p}` — {engine.graph.get_state(TaskId(p)).name}" for p in block_named(engine, task_id))
+        out.append(f"## The producers its block named (`prerequisites` picks from these)\n{named or '- none'}")
+        if order := engine.order_refuted_by(task_id):
+            out.append(f"## What its block names cannot come first\n{order}")
     if question == "dispute":
         out.append(f"## THE DISPUTE, in its executor's words\n"
                    f"{engine.challenge_reason(task_id) or '(no reason recorded)'}")
@@ -605,12 +609,14 @@ QUESTIONS = {
                "moves": ("reassign", "cancel")},
     "external": {"ask": "the node is BLOCKED and no producer finishing will clear it — it names nothing the "
                         "graph still has to produce, or producers that already passed, or producers that "
-                        "cannot finish before it (its reason is in the trail). If what it lacks is something "
-                        "this project can produce, PROMOTE it — a producer beside it in the split you hold, which "
-                        "it then waits for (§11.3: mandatory for a producible blocker). Otherwise resolve it "
-                        "(what it names is not what it needs: the record is refuted and it resumes — a block that names "
-                        "only the size of its own work names nothing it lacks, and resumes so), re-issue it "
-                        "(a contract it can meet without that), or close it.",
+                        "cannot finish before it (its reason is in the trail). RESOLVE what its block named: of "
+                        "those producers, `prerequisites` lists the ones it really needs — they have passed, so they "
+                        "are confirmed into its Dep — and the rest are refuted as it resumes (`[]`: none of them; a "
+                        "block that names only the size of its own work names nothing it lacks, and resumes so). If "
+                        "what it lacks is something this project can produce that no node makes yet, PROMOTE it — a "
+                        "producer beside it in the split you hold, which it then waits for (§11.3: mandatory for a "
+                        "producible blocker) — never a second producer for one that already passed. Else re-issue "
+                        "it (a contract it can meet without that), or close it.",
                  "moves": ("promote", "resolve_block", "reassign", "cancel")},
 }
 
@@ -687,6 +693,10 @@ MOVE_SCHEMA = {
         "extend_hours": {"type": "number", "description": "reassign: the new deadline, hours from now"},
         "max_iterations": {"type": "integer", "description": "reassign: the new contract's rework budget"},
         "action": {"type": "string", "description": "resolve_block: what was done about the blocker"},
+        "prerequisites": {"type": "array", "items": {"type": "string"},
+                          "description": "resolve_block: the ids, among the producers its block named, whose result "
+                                         "the node really needs — each enters its Dep; the others, and all where you "
+                                         "name none, are retracted"},
         "cause": {"type": "string", "enum": ["spec_defect", "scope_expansion", "capability_mismatch", "other"],
                   "description": "reassign / revise_child / add_criterion: why the contract or its executor changes"},
     },
@@ -1021,9 +1031,29 @@ def _cancel(engine, task, actor, answer, why, verbs):
     return _signalled(engine, task.id, Signal.CANCEL, actor, reason=why or "the issuer closes it")
 
 
+def block_named(engine, task_id: TaskId) -> list[str]:
+    """The producers this node's standing BLOCK named — its provisional records, each adopted into Dep only when the
+    issuer's answer confirms it (§11.3)."""
+    return sorted({str(e.from_id) for e in engine.get_dependencies() if str(e.to_id) == str(task_id) and e.provisional})
+
+
 def _resolve_block(engine, task, actor, answer, why, verbs):
-    return _signalled(engine, task.id, Signal.RESOLVE_BLOCK, actor, external=True,
-                      action=str(answer.get("action") or why))
+    """RESOLVE_BLOCK as its issuer's adjudication of what the BLOCK named (§11.3, §15.5): the `prerequisites` it names
+    are confirmed, the rest retract, and none named is `external` — every record refuted. Retracted wholesale, a real
+    prerequisite on a producer that had passed counted as a false discovery in q_Dep. A producer the block did not
+    name is no answer to it: a new prerequisite is a promotion or a declared Dep."""
+    named, real = block_named(engine, task.id), list(dict.fromkeys(map(str, answer.get("prerequisites") or ())))
+    # …and over a block that named producers the answer must say which: left out, the move would retract every one —
+    # the very wholesale refutation this answer exists to replace; `[]` is the answer «none of them»
+    if named and "prerequisites" not in answer:
+        return False, (f"{task.id}'s block named {named}: say which of them it really needs in `prerequisites` "
+                       f"(those enter its Dep, the rest are retracted; `[]` if none)")
+    if bad := [p for p in real if p not in named]:
+        return False, (f"`prerequisites` names {bad}, which {task.id}'s block did not name (it named "
+                       f"{named or 'none'}): only what it named is confirmed here — a prerequisite it did not name is "
+                       f"`promote`d or declared as a Dep")
+    return _signalled(engine, task.id, Signal.RESOLVE_BLOCK, actor, external=not real,
+                      blocker_task_ids=tuple(TaskId(p) for p in real), action=str(answer.get("action") or why))
 
 
 def _cause(answer, *types: RevisionReason, default=RevisionReason.OTHER) -> RevisionReason:

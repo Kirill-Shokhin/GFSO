@@ -154,7 +154,7 @@ def test_the_machine_issuer_answers_a_block_that_names_what_cannot_come_first():
     T.signal(e, "a", "BLOCK", "worker", reason="a needs b", blocker_task_ids=["b"])
     e.wait_idle()
     ok, why = I.apply_move(e, TaskId("a"), "external", str(e.graph.issuer_of(TaskId("a"))),
-                           {"move": "resolve_block", "justification": "a's contract does not read b"})
+                           {"move": "resolve_block", "justification": "a's contract does not read b", "prerequisites": []})
     e.wait_idle()
     assert ok, why
     assert e.graph.get_task(TaskId("a")).state.name == "EXECUTING"
@@ -201,7 +201,7 @@ def test_a_block_held_to_after_it_was_refuted_is_the_splits_question():
     T.signal(e, "a", "ACCEPT", "worker")
     T.signal(e, "a", "BLOCK", "worker", reason="a needs b", blocker_task_ids=["b"])
     e.wait_idle()
-    assert I.apply_move(e, TaskId("a"), "external", issuer, {"move": "resolve_block", "justification": "no"})[0]
+    assert I.apply_move(e, TaskId("a"), "external", issuer, {"move": "resolve_block", "justification": "no", "prerequisites": []})[0]
     T.signal(e, "a", "BLOCK", "worker", reason="a really needs b", blocker_task_ids=["b"])
     e.wait_idle()
     qs = set(I.open_questions(e))

@@ -89,10 +89,13 @@ it, what contract comes next, or is the node to be closed.
   `revise_child` only adds to a child; it never takes anything out — `split_off` moves criteria, on a refuted cycle.
 - **parked** — the executor's rounds ended twice with no signal: `reassign` (perhaps to another
   executor) or `cancel`.
-- **external** — blocked on something no node produces. If it is something this project can produce, `promote`
-  it — a producer beside the blocked node, which then waits for it (§11.3: promotion is mandatory for a
-  producible blocker). Only what nobody here can produce — a vendor, the world — is answered by `resolve_block`
-  with what was done about it, `reassign`, or `cancel`.
+- **external** — blocked, and no producer still to finish will clear it. `resolve_block` answers what the block
+  named: in `prerequisites`, the producers it named that the node really needs — they have passed, so those enter
+  its Dep and it resumes; the rest are retracted (`[]`: none of them). It answers too a blocker nobody here can
+  produce — a vendor, the world — with what was done about it. Something this project can produce that no node
+  makes yet is `promote`d — a producer beside the blocked node, which then waits for it (§11.3: promotion is
+  mandatory for a producible blocker); never a second producer for one that already passed. Else `reassign` or
+  `cancel`.
 
 - **Say why the contract or its executor changes** (`cause`, on `reassign`, `revise_child`, `add_criterion`):
   `spec_defect` — the criteria were wrong or missing what the goal needs; `scope_expansion` — the goal itself
