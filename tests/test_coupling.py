@@ -44,7 +44,6 @@ ALLOWED_PRIVATE: set[tuple[str, str]] = {
     # block 1: EventBus gains an unsubscribe
     ("gfso.api.server", "_events"), ("gfso.api.server", "_on_transition"),
     ("gfso.api.server", "_on_reject"), ("gfso.api.server", "_on_info"),
-    ("gfso.engine", "_on_transition"), ("gfso.engine", "_on_reject"),
     # block 1: Engine gains quiesce()
     ("gfso.decompose", "_dispatch_quiesce"), ("gfso.decompose.build", "_dispatch_quiesce"),
     # block 1: the gate publishes a query surface
@@ -154,7 +153,7 @@ BASE_COUNT = {"private_reach": 1,   # ← `issuer_of` published (2026-08-22); �
               # a guard whose own bookkeeping makes it blind — appeared inside these instruments.
               # 28: the SDK's `initialize` answer, the one carrier of a client kind's instructions (2026-11-15)
               # 27: the tool door reads a plan's open findings and split holes off the engine's facade (2026-11-25)
-              "allowed_private": 27,
+              "allowed_private": 25,
               "allowed_duck": 11,   # ← `_project_name` retired: one spelling of an engine's project (2026-11-20)
               "allowed_path": 3,
               "allowed_patch": 4}

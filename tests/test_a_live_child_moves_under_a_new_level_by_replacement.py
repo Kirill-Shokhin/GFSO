@@ -15,6 +15,7 @@ from gfso import tools as T
 from gfso.core.types import State, TaskId
 from tests.support import criterion
 from tests.test_a_refuted_order_is_re_split_by_its_decomposer import _deps
+from tests.test_an_auto_roots_dispute_is_the_systems import _challenged
 from tests.test_the_mode_decides_who_holds_what import _RISK, _admit, _engine, _kid
 
 
@@ -335,7 +336,7 @@ def test_a_copy_s_given_deps_win(tree):
     assert _deps(e, "root.grp.k3") == set()
 
 
-@pytest.mark.parametrize("door", ["edit_criteria", "revise", "create_task"])
+@pytest.mark.parametrize("door", ["edit_criteria", "revise", "create_task", "accept_challenge"])
 def test_every_door_that_writes_a_criterion_reads_the_copy_of_a_dropped_producer(tree, door):
     """A criterion's `depends_on` enters through the one place every version of a packet enters (ASSIGN, revision):
     named onto a dropped node its copy stands in for, it reads the copy, whichever door wrote it (critic, 11-19)."""
@@ -350,12 +351,36 @@ def test_every_door_that_writes_a_criterion_reads_the_copy_of_a_dropped_producer
         out, at = T.TOOLS["edit_criteria"](e, "root.k1", k1 + [reads]), "root.k1"
     elif door == "revise":
         out, at = T.TOOLS["revise"](e, "root.k1", spec={"criteria": k1 + [reads]}, reason="scope_expansion"), "root.k1"
+    elif door == "accept_challenge":
+        _challenged(e, "root.k1")
+        out, at = T.signal(e, "root.k1", "ACCEPT_CHALLENGE", str(e.graph.issuer_of(TaskId("root.k1"))),
+                           new_spec={"criteria": k1 + [reads]}), "root.k1"
     else:
         out, at = T.TOOLS["create_task"](e, "root.b.z", {"description": "z", "criteria": [reads]},
                                          parent_id="root.b", covers=["b"]), "root.b.z"
     e.wait_idle()
     assert not (isinstance(out, dict) and (out.get("error") or out.get("refused"))), out
     assert {str(c.depends_on) for c in e.graph.get_task(TaskId(at)).spec.criteria if c.depends_on} == {"root.grp.k2"}
+
+
+def test_an_accepted_dispute_reads_its_waits_onto_the_copy_as_a_revision_does(tree):
+    """A dispute's answer that TOOK settles what a revision settles: its read moved onto the copy, its wait moved with
+    it — left on the dropped producer, which never reaches DONE, the node never starts (critic over d2fb151e)."""
+    e = tree
+    T.TOOLS["add_dependency"](e, "root.k2", "root.b.x", check=criterion("reads_k2")["check"])
+    e.wait_idle()
+    _level(e)
+    _copy(e)
+    x = e.graph.get_task(TaskId("root.b.x"))
+    crits = [{"name": c.name, "description": c.description, **({"depends_on": str(c.depends_on)} if c.depends_on else {}),
+              "check": [{"behaviour": p.behaviour, "command": p.command, "expect": p.expect} for p in c.check]}
+             for c in x.spec.criteria]
+    _challenged(e, "root.b.x")
+    out = T.signal(e, "root.b.x", "ACCEPT_CHALLENGE", str(e.graph.issuer_of(TaskId("root.b.x"))),
+                   new_spec={"description": x.spec.description, "criteria": crits})
+    e.wait_idle()
+    assert out["accepted"], out
+    assert _deps(e, "root.b.x") == {"root.grp.k2"}, _deps(e, "root.b.x")
 
 
 def test_a_new_criterion_on_a_dropped_node_nothing_replaces_is_refused(tree):

@@ -2127,6 +2127,27 @@ def _contract_moved_under_you(before, expect_criteria) -> Optional[dict]:
                         f"carries now, and re-send with the new `expect_criteria`.")}
 
 
+_CARRY_THE_REST = ("— or use the verb that carries the rest: `edit_criteria` for criteria, `edit_accepted_risks` for the "
+                   "register, `reassign` for the executor")
+
+
+def _would_delete(t, spec: dict, verb: str, rest: str = _CARRY_THE_REST, absent_only: bool = False) -> Optional[dict]:
+    """The refusal of a WHOLE contract that omits what the node holds — a key omitted is a key removed. `absent_only`:
+    a register or scope sent empty is meant (a dispute's answer dropping an entry has no other act to say it in); the
+    criteria never — a packet over none is no contract (§2.2)."""
+    if not (_loses := [name for name, key in (("criteria", "criteria"), ("ACCEPTED_RISKS", "accepted_risks"),
+                                              ("scope", "scope")) if getattr(t.spec, key, ())
+                       and (key not in spec if absent_only and key != "criteria" else not spec.get(key))]):
+        return None
+    return {"error": f"this would DELETE {', '.join(_loses)} from {t.id}: {verb} installs the WHOLE contract, and a "
+                     f"key you omit is a key you remove. Pass them (unchanged is fine) if you mean to keep them {rest}. "
+                     f"Its criterion→child mappings go with the criteria.",
+            # `refused` = the verb did not act (the marker the HTTP door reads for its status). A verb's other
+            # `{error: …}` answers report an OUTCOME — `signal` reaching the FSM and being told no is a successful
+            # call — and stay 200.
+            "refused": True, "would_delete": _loses}
+
+
 def revise(engine: Engine, task_id: str, spec: Optional[dict] = None, agent: str = "",
            reason: Optional[str] = None,
            expect_criteria: Optional[list] = None,
@@ -2172,21 +2193,8 @@ def revise(engine: Engine, task_id: str, spec: Optional[dict] = None, agent: str
                               f"field to change on its own — `max_iterations` or `deadline`. To change "
                               f"one part of the contract and carry the rest, use `edit_criteria` or "
                               f"`edit_accepted_risks`.")}
-    if isinstance(spec, dict):
-        _loses = [name for name, key in (("criteria", "criteria"), ("ACCEPTED_RISKS", "accepted_risks"),
-                                         ("scope", "scope"))
-                  if getattr(t.spec, key, ()) and not spec.get(key)]
-        if _loses:
-            return {"error": f"this revision would DELETE {', '.join(_loses)} from {task_id}: "
-                             f"`revise` replaces the WHOLE contract, and a key you omit is a key you "
-                             f"remove. Pass them (unchanged is fine) if you mean to keep them — or "
-                             f"use the verb that carries the rest: `edit_criteria` for criteria, "
-                             f"`edit_accepted_risks` for the register, `reassign` for the executor. "
-                             f"Its criterion→child mappings go with the criteria.",
-                    # `refused` = the verb did not act (the marker the HTTP door reads for its
-                    # status). A verb's other `{error: …}` answers report an OUTCOME — `signal`
-                    # reaching the FSM and being told no is a successful call — and stay 200.
-                    "refused": True, "would_delete": _loses}
+    if isinstance(spec, dict) and (_loses := _would_delete(t, spec, "`revise`")):
+        return _loses
     # spec=None carries the node's OWN contract unchanged — the bound-only revision above.
     return task_out(engine.revise(TaskId(task_id),
                                    _spec_from(spec) if spec is not None else t.spec,
@@ -2642,7 +2650,7 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
            in_flight: Optional[str] = None, blocker_task_id: Optional[str] = None,
            blocker_task_ids: Optional[list] = None,
            external: bool = False, failed_criteria: Optional[list] = None,
-           build: Optional[str] = None,
+           build: Optional[str] = None, new_spec: Optional[dict] = None,
            _recorded: Optional[tuple] = None) -> dict:
     """The protocol's signals at their one door (the lifecycle transaction): ACCEPT / DELIVER / PASS / FAIL / BLOCK /
     RESOLVE_BLOCK / CHALLENGE / ACCEPT_CHALLENGE / REJECT_CHALLENGE / CANCEL / CONFIRM_CANCEL — the move a step names
@@ -2653,7 +2661,8 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
     validator's input) and `build`: the command that builds the result from its committed files — where DELIVER records a
     commit, the judge checks a checkout of it, nothing ignored or untracked, and runs this there before any check (`""` =
     nothing to build; left out: `make` where the tree has a Makefile at its root, else nothing).
-    FAIL requires `failed_criteria` (Inv-3). CANCEL opens the two-step abandon handshake (→ CANCELLING);
+    FAIL requires `failed_criteria` (Inv-3). ACCEPT_CHALLENGE may carry `new_spec` — the WHOLE corrected contract, as
+    `revise` takes it — installed by that one act (§11.2, §11.3), the executor asked again. CANCEL opens the two-step abandon handshake (→ CANCELLING);
     the executor settles it with CONFIRM_CANCEL (pass `in_flight` = the state of work at cancellation) →
     ABANDONED. BLOCK on undeclared prerequisites that are EXISTING nodes: pass `blocker_task_ids` with
     EVERY node you actually need (never collapse several blockers into one — each records a provisional
@@ -2670,6 +2679,20 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
     repository) for an ACCEPT — of a chat's work (`tools_llm.signal`), never a caller's."""
     sig = _p2p_signal(signal)
     artifact, commit, repository = _recorded if sig in (Signal.DELIVER, Signal.ACCEPT) and _recorded else (None, None, None)
+    spec = None
+    if new_spec is not None:
+        if sig != Signal.ACCEPT_CHALLENGE:
+            return {"refused": True, "error": f"`new_spec` rides ACCEPT_CHALLENGE alone (§11.2), not {sig.name}: a "
+                                              f"contract changed any other way is a revision (`revise`)"}
+        if (t := engine.graph.get_task(TaskId(task_id))) is not None and (_loses := _would_delete(
+                t, new_spec, "ACCEPT_CHALLENGE's `new_spec`",
+                "in `new_spec` (an empty list where you mean none) — a verb changing them beside it is a re-ASSIGN, "
+                "which replaces the dispute unanswered", absent_only=True)):
+            return _loses
+        try:
+            spec = _spec_from(new_spec)
+        except (KeyError, TypeError, ValueError) as ex:
+            return {"refused": True, "error": f"`new_spec` is not a contract: {ex}"}
     try:
         entry = engine.send_signal_sync(SignalData(
             signal=sig, task_id=TaskId(task_id), source=AgentId(source),
@@ -2683,7 +2706,7 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
             in_flight=in_flight,
             blocker_task_id=TaskId(blocker_task_id) if blocker_task_id else None,
             blocker_task_ids=tuple(TaskId(b) for b in (blocker_task_ids or []) if b),
-            external=bool(external),
+            external=bool(external), new_spec=spec,
             failed_criteria=tuple(failed_criteria or ())))
     except ValueError as ex:                      # …refused before the queue (`Engine._refuse_before_the_queue`)
         return {"accepted": False, "state": (st := engine.graph.get_state(TaskId(task_id))) and st.name, "error": str(ex)}

@@ -53,6 +53,11 @@ class EventBus:
         """Subscribe to errors raised while handling a signal: `cb(task_id, signal, exc)`."""
         self._on_error.append(callback)
 
+    def off(self, *callbacks) -> None:
+        """Unsubscribe each of `callbacks` from whatever it was subscribed to — a one-shot listener's end."""
+        for hooks in (self._on_transition, self._on_error, self._on_reject, self._on_info):
+            hooks[:] = [cb for cb in hooks if cb not in callbacks]
+
     def on_reject(self, callback: RejectCallback) -> None:
         """Subscribe to REFUSED signals — the FSM said no: `cb(task_id, signal, state)`."""
         self._on_reject.append(callback)

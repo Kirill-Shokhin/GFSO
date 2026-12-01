@@ -133,6 +133,14 @@ def _typed_cause(reason):
     return reason
 
 
+def _keeps_asked(old: Spec, new: Spec) -> Spec:
+    """`new` with the person's words kept on each criterion it re-sends under its name without them (§2.2: his words
+    are the root's criteria) — a new version replaces what it says, never the words it is silent on."""
+    had = {c.name: c.asked for c in old.criteria if c.asked is not None}
+    return dataclasses.replace(new, criteria=tuple(
+        dataclasses.replace(c, asked=had[c.name]) if c.asked is None and c.name in had else c for c in new.criteria))
+
+
 def second_root_refusal(tasks, task_id) -> Optional[str]:
     """Why a parentless node `task_id` may not be made where the project already has its root — None where it may.
     ONE ROOT PER PROJECT: a parentless node is not a free-standing task, it is THE goal, V(root) the project's verdict,
@@ -297,19 +305,39 @@ class Engine:
 
     def send_signal(self, signal_data: SignalData) -> None:
         """Send a signal into the engine. Primary entry point."""
-        self._refuse_before_the_queue(signal_data)
-        self._queue.put(signal_data)
+        self._queue.put(self._refuse_before_the_queue(signal_data))
 
-    def _refuse_before_the_queue(self, sd: SignalData) -> None:
-        """What a signal is refused before the queue, in its sender's thread: an ASSIGN on a settled node — R′'s edge,
-        whatever door sent it — while the place cannot work it (`reopen_place_refusal`, a probe the loop never runs)."""
+    def _refuse_before_the_queue(self, sd: SignalData) -> SignalData:
+        """What a signal is refused before the queue, in its sender's thread — and the signal as it enters: an ASSIGN on
+        a settled node — R′'s edge, whatever door sent it — while the place cannot work it (`reopen_place_refusal`, a
+        probe the loop never runs); an ACCEPT_CHALLENGE's new contract read in as a revision's is (`_answers_packet`)."""
         t = self._graph.get_task(sd.task_id) if sd.signal in (Signal.ASSIGN, Signal.ACCEPT_CHALLENGE) else None
         if t is not None and sd.signal == Signal.ASSIGN and (why := self.stops.reopen_place_refusal(t)):
             raise ValueError(why)
+        if t is not None and sd.signal == Signal.ACCEPT_CHALLENGE and sd.new_spec is not None:
+            sd = dataclasses.replace(sd, new_spec=self._answers_packet(t, sd.new_spec))
         # …and a root's criteria changed only on the person's words, by every act that installs a packet: a re-ASSIGN
         # and an ACCEPT_CHALLENGE alike (§11.3: it "installs a packet exactly as an ASSIGN does"; §12.16)
         if t is not None:
             self._the_persons_packet(t, sd.new_spec if sd.signal == Signal.ACCEPT_CHALLENGE else sd.spec, sd.deadline)
+        return sd
+
+    def _answers_packet(self, old: Task, new_spec: Spec) -> Spec:
+        """A dispute's corrected contract read in as a revision's is, at every door that sends one (§11.3: it "installs
+        a packet exactly as an ASSIGN does"; §12.16: what an implementation requires of a packet it requires of
+        new_spec): the person's words kept on a criterion re-sent without them, each producer read as it stands now.
+        A bare `depends_on` entry is refused: declaring an edge is the
+        split's act (`add_dependency`), which a dispute's answer does not make — the issuer lifts it by giving the entry its check, or by that act after the answer."""
+        new_spec = self._read_live(_keeps_asked(old.spec, new_spec), old.spec)
+        if self._wire_seams(new_spec, old.id)[1]:
+            raise ValueError(f"ACCEPT_CHALLENGE's new contract for {old.id} carries a bare `depends_on` entry: that "
+                             f"declares a Dep edge, the split's act, not the dispute's answer — give the entry its "
+                             f"check, or answer first and declare the edge after with `add_dependency` (declared while "
+                             f"the dispute stands, it re-issues the node and the dispute goes unanswered)")
+        # …a contract pinning nothing is the loop's invariant to refuse, ON THE LOG, where every installed packet lands
+        # (`loop._validate_effects`; `send_signal_sync` hears it and names it); what settles once it took is
+        # `send_signal_sync`'s (`_settled_revision`)
+        return new_spec
 
     def assign_task(
         self,
@@ -429,10 +457,7 @@ class Engine:
         his words are the root's criteria): a revision replaces what it says, never the words it is silent on.
         """
         if (t := self._graph.get_task(task_id)) is not None:
-            had = {c.name: c.asked for c in t.spec.criteria if c.asked is not None}
-            new_spec = dataclasses.replace(new_spec, criteria=tuple(
-                dataclasses.replace(c, asked=had[c.name]) if c.asked is None and c.name in had else c
-                for c in new_spec.criteria))
+            new_spec = _keeps_asked(t.spec, new_spec)
         return self._revise(task_id, new_spec, agent, reason=reason, deadline=deadline,
                             max_iterations=max_iterations, block_sources=block_sources, block_refuted=block_refuted)
 
@@ -3684,22 +3709,31 @@ class Engine:
                     result.append(entries[-1])
                 done_event.set()
 
+        def _refused_by_an_invariant(tid, signal, _exc):
+            """…and a refusal the loop's invariants made (`emit_error`): its own rejected entry, which names the
+            invariant — unheard, the sender waited out `timeout` and was told only that a guard said no."""
+            if tid == signal_data.task_id and signal == signal_data.signal:
+                if (entries := self._audit.get_entries(tid)) and entries[-1].signal == signal and entries[-1].rejected:
+                    result.append(entries[-1])
+                done_event.set()
+
         _capture = lambda tid, _old, _new, signal: _take(tid, signal)
         _capture_reject = lambda tid, signal, _state: _take(tid, signal)
 
-        self._refuse_before_the_queue(signal_data)
+        signal_data = self._refuse_before_the_queue(signal_data)
         self._events.on_transition(_capture)
         self._events.on_reject(_capture_reject)
+        self._events.on_error(_refused_by_an_invariant)
         self._queue.put(signal_data)
         done_event.wait(timeout=timeout)
 
         # Clean up one-shot callbacks
-        if _capture in self._events._on_transition:
-            self._events._on_transition.remove(_capture)
-        if _capture_reject in self._events._on_reject:
-            self._events._on_reject.remove(_capture_reject)
-
-        return result[0] if result else None
+        self._events.off(_capture, _capture_reject, _refused_by_an_invariant)
+        entry = result[0] if result else None
+        # …a dispute's answer that TOOK settles what a revision that took settles, from whichever door it came
+        if entry is not None and not entry.rejected and signal_data.signal == Signal.ACCEPT_CHALLENGE:
+            self._settled_revision(signal_data.task_id)
+        return entry
 
     # === Internal ===
 
