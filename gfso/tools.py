@@ -228,6 +228,9 @@ def task_out(t, engine: Engine, plan: bool = True) -> Optional[dict]:
         # STD-3's grouped components and which child is each one's risk node — the record CHECK-5 reads (§9.4).
         # Neither was ever served, so the check's subject was invisible from every door that could have repaired it.
         "risk_components": list(register_of(t).components),
+        # …and the packet's own, as its pre-filled register sits beside the split's: a reader that cannot see them cannot
+        # send them back, and a whole-contract revision would then remove them (Inv-1, `_would_delete`)
+        "packet_risk_components": list(t.spec.risk_components),
         "risk_mappings": [{"component": m.component, "child_id": str(m.child_id)} for m in t.risk_mappings],
         "done_reason": t.done_reason.name if t.done_reason else None,
         "iteration": t.iteration, "max_iterations": t.max_iterations, "reopens": t.reopens,
@@ -2128,7 +2131,8 @@ def _contract_moved_under_you(before, expect_criteria) -> Optional[dict]:
 
 
 _CARRY_THE_REST = ("— or use the verb that carries the rest: `edit_criteria` for criteria, `edit_accepted_risks` for the "
-                   "register, `reassign` for the executor")
+                   "register and its STD-3 components (the packet's from its issuer, the split's from its decomposer), "
+                   "`edit_scope` for the scope, `reassign` for the executor")
 
 
 def _would_delete(t, spec: dict, verb: str, rest: str = _CARRY_THE_REST, absent_only: bool = False) -> Optional[dict]:
@@ -2136,11 +2140,14 @@ def _would_delete(t, spec: dict, verb: str, rest: str = _CARRY_THE_REST, absent_
     a register or scope sent empty is meant (a dispute's answer dropping an entry has no other act to say it in); the
     criteria never — a packet over none is no contract (§2.2)."""
     if not (_loses := [name for name, key in (("criteria", "criteria"), ("ACCEPTED_RISKS", "accepted_risks"),
-                                              ("scope", "scope")) if getattr(t.spec, key, ())
+                                              ("STD-3 risk_components", "risk_components"), ("scope", "scope"))
+                       if getattr(t.spec, key, ())
                        and (key not in spec if absent_only and key != "criteria" else not spec.get(key))]):
         return None
     return {"error": f"this would DELETE {', '.join(_loses)} from {t.id}: {verb} installs the WHOLE contract, and a "
-                     f"key you omit is a key you remove. Pass them (unchanged is fine) if you mean to keep them {rest}. "
+                     f"key you omit is a key you remove. Pass them (unchanged is fine) if you mean to keep them, as the node "
+                     f"read serves the packet's own: `prefilled_accepted_risks`, `packet_risk_components`, `scope` — its "
+                     f"`accepted_risks` and `risk_components` are the split's register {rest}. "
                      f"Its criterion→child mappings go with the criteria.",
             # `refused` = the verb did not act (the marker the HTTP door reads for its status). A verb's other
             # `{error: …}` answers report an OUTCOME — `signal` reaching the FSM and being told no is a successful
@@ -2205,7 +2212,7 @@ def revise(engine: Engine, task_id: str, spec: Optional[dict] = None, agent: str
 
 
 def edit_accepted_risks(engine: Engine, task_id: str, accepted_risks: list,
-                        agent: str = "") -> Optional[dict]:
+                        agent: str = "", risk_components: Optional[list] = None) -> Optional[dict]:
     """Replace a node's ACCEPTED_RISKS (the RISK register: events with a materialization P — a scope
     boundary has no P and belongs in `scope`, via `edit_scope`, not here). Whose word it is decides where it lands:
     the node's Del — its decomposer — writes the SPLIT's register, admitted with the split, no revision (§9.2, §11.5);
@@ -2213,16 +2220,21 @@ def edit_accepted_risks(engine: Engine, task_id: str, accepted_risks: list,
     {item, predictability: STATISTICAL|EXTRAORDINARY, p: in (0, 1], impact, justification, invalidation_condition,
     component: the STD-3 component it accepts as a group, if any} — every field is mandatory per factor on a
     decomposed node (CHECK-4), and the register carries the split's own denial by S as one more entry:
-    {denial: true, p: the recorded refutation rate of comparable splits, else your estimate, justification} (§9.5)."""
+    {denial: true, p: the recorded refutation rate of comparable splits, else your estimate, justification} (§9.5).
+    `risk_components`: the same register's STD-3 components — the grouping its entries accept (§9.4), so this verb is
+    theirs too; omitted, they stay as they are, `[]` removes them."""
     agent = agent or caller_id()
     was = engine.graph.get_task(TaskId(task_id))
     items = _accepted_risks_from(accepted_risks)
+    comps = None if risk_components is None else tuple(risk_components)
     # the split's register where there is a split and its decomposer writes; else the packet's pre-fill (a leaf's
     # register is vacuous, §9.2) — the issuer's revision, refused to anyone else
     decomposer = (was is not None and str(agent) == str(was.assignee)
                   and bool(engine.graph.get_active_children(TaskId(task_id))))
-    out = task_out(engine.admit_register(TaskId(task_id), Register(items, register_of(was).components), AgentId(agent))
-                    if decomposer else engine.edit_accepted_risks(TaskId(task_id), items, AgentId(agent)), engine, plan=False)
+    out = task_out(engine.admit_register(TaskId(task_id), Register(items, register_of(was).components if comps is None
+                                                                    else comps), AgentId(agent))
+                    if decomposer else engine.edit_accepted_risks(TaskId(task_id), items, AgentId(agent), comps),
+                   engine, plan=False)
     if isinstance(out, dict):
         # THE REGISTER AS RECORDED, not just the item texts. The node projection carries each risk's
         # `item` alone, so a person who classified one as STATISTICAL with a justification and an

@@ -461,14 +461,18 @@ class Engine:
         return self._revise(task_id, new_spec, agent, reason=reason, deadline=deadline,
                             max_iterations=max_iterations, block_sources=block_sources, block_refuted=block_refuted)
 
-    def edit_accepted_risks(self, task_id: TaskId, accepted_risks: tuple, agent: AgentId) -> Task:
-        """UPPER convenience = read-modify-write over REVISE: replace a node's ACCEPTED_RISKS, keep the rest.
+    def edit_accepted_risks(self, task_id: TaskId, accepted_risks: tuple, agent: AgentId,
+                            risk_components: Optional[tuple] = None) -> Task:
+        """UPPER convenience = read-modify-write over REVISE: replace a node's ACCEPTED_RISKS — and, given, its STD-3
+        components, the grouping of the same register (§9.4) — keep the rest.
         Desugars to the lower signal path (no new command, no bypass). The whole packet is re-sent; the
         unchanged fields are carried for you (the human/agent edits one field)."""
         t = self._graph.get_task(task_id)
         if t is None:
             raise ValueError(f"task {task_id} not found")
-        new_spec = dataclasses.replace(t.spec, accepted_risks=tuple(accepted_risks))
+        new_spec = dataclasses.replace(t.spec, accepted_risks=tuple(accepted_risks),
+                                       risk_components=(t.spec.risk_components if risk_components is None
+                                                        else tuple(risk_components)))
         return self.revise(task_id, new_spec, agent)
 
     def admit_register(self, task_id: TaskId, register: Register, agent: AgentId) -> Task:
