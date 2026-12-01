@@ -10,6 +10,7 @@ what is committed enters a project.
 from __future__ import annotations
 
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -107,25 +108,31 @@ class _Reads:
     """A fake validator that reads f.txt where it is started, and reports nothing parseable (the cwd is the point)."""
 
     def __init__(self):
-        self.cwd, self.read, self.calls = None, None, []
+        self.cwd, self.read, self.calls, self.ran = None, None, [], threading.Event()
 
     def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
         self.cwd = cwd
         self.read = (Path(cwd) / "f.txt").read_text().strip() if cwd and (Path(cwd) / "f.txt").is_file() else None
         self.calls.append({"duration_ms": 1, "output_tokens": 1})
+        self.ran.set()                       # …last: a reader waiting on it sees `cwd` and `read` both
         return "no report"
 
     def tag_last(self, stage):
         self.calls[-1]["stage"] = stage
 
 
-def test_the_validator_of_a_chat_delivery_runs_in_its_checkout_not_in_the_users_tree(tmp_path):
+def test_the_validator_of_a_chat_delivery_runs_in_its_checkout_not_in_the_users_tree(tmp_path, monkeypatch):
     """Live 2026-11-13 (inchat-live-1113-1835): the commit was recorded and the lone validator still ran in the user's
-    repository — a run alone on this host copied only a node's place — and judged the line written after DELIVER."""
+    repository — a run alone on this host copied only a node's place — and judged the line written after DELIVER.
+    The run observed is the product's own: a registered validator starts the project's dispatcher, which validates the
+    seam's delivery by itself — a second call here raced it for the claim and lost 1 run in ~30 (measured 2026-12-01)."""
+    llm, written = _Reads(), threading.Event()
+    # …the factory is asked before the claim and the checkout, so the validator's copy is always made after v2 is written
+    monkeypatch.setattr(VAL, "llm_factory", lambda *a, **k: (written.wait(30), llm)[1])
     repo, e, _, _ = _delivered_v1(tmp_path)
     (repo / "f.txt").write_text("v2 — written after DELIVER\n")
-    llm = _Reads()
-    VAL.validate_result(e, "root", _llm=llm)
+    written.set()
+    assert llm.ran.wait(60), "the dispatcher never validated the delivery"
     assert llm.cwd and Path(llm.cwd).resolve() != repo.resolve(), f"the validator ran in the user's tree: {llm.cwd}"
     assert llm.read == "v1", llm.read
 
