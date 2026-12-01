@@ -628,8 +628,15 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
                 if (table, column) == ("dep_edges", "closed"):
                     # a record an older build left open after its node left BLOCKED was never answered:
                     # closed now, or the node's NEXT block is blamed on it (critic, 2026-09-27)
-                    self._conn.execute("UPDATE dep_edges SET closed = 1, provisional = 0 WHERE provisional = 1 "
-                                       "AND to_id NOT IN (SELECT id FROM tasks WHERE state = 'BLOCKED')")
+                    left = ("provisional = 1 AND to_id NOT IN (SELECT id FROM tasks WHERE state = 'BLOCKED')")
+                    pairs = self._conn.execute(f"SELECT from_id, to_id FROM dep_edges WHERE {left}").fetchall()
+                    self._conn.execute(f"UPDATE dep_edges SET closed = 1, provisional = 0 WHERE {left}")
+                    # …LOGGED AS A MIGRATION: the BLOCK on the signal log still names the record open (Thm 11)
+                    self._conn.executemany(
+                        "INSERT INTO pipeline_log (ts, source, message) VALUES (?, ?, ?)",
+                        [(datetime.now().isoformat(sep=" ", timespec="seconds"), "migration",
+                          f"{r['to_id']}: its provisional Dep record from {r['from_id']}, left open by an older build "
+                          f"after it left BLOCKED, closed (a migration, not a signal)") for r in pairs])
         self._migrate_retired_states()
         person.rename(self._conn)           # …the person written `user` where a graph from before 0.4.0 says `agent`
         _risk_nodes_to_the_split(self._conn, self._spec_from_json, self._spec_to_json)
@@ -925,9 +932,10 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
         with self._write() as c:
             c.execute(
                 "INSERT INTO pipeline_log (ts, source, message) VALUES (?, ?, ?)", (ts, source, message))
-            # pragmatic cap (designs §6): keep the last 10k rows — one indexed delete, cheap per insert
-            c.execute(
-                "DELETE FROM pipeline_log WHERE id <= (SELECT MAX(id) FROM pipeline_log) - 10000")
+            # pragmatic cap (designs §6): keep the last 10k rows — one indexed delete, cheap per insert — save a
+            # migration's: it is the only record of a state, criterion or mapping changed under the signal log (Thm 11)
+            c.execute("DELETE FROM pipeline_log WHERE id <= (SELECT MAX(id) FROM pipeline_log) - 10000 "
+                      "AND source != 'migration'")
 
     def get_pipeline(self, limit: int = PIPELINE_PAGE, about: str = "") -> list[dict]:
         with self._read() as c:
