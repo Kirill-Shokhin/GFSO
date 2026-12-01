@@ -3,8 +3,8 @@ consent cannot be gated (§16.9 #11, §12.16), and opacity inside the protocol i
 so it is never refused, only measured, from records and never from what an agent says of itself.
 
 One predicate for both catches (`at_work` over `spans`), by the moment: a change is attached to an obligation iff, when
-it was made, a node attached to that repository was taken — in a work state (`WORK_STATES`, §12.1), a direction taken
-for months as much as a leaf, whoever holds it —, over every project this server holds, open or only on disk (read
+it was made, a node attached to that repository was taken — held under a consented version (`taken`), a direction
+taken for months as much as a leaf, whoever holds it —, over every project this server holds, open or only on disk (read
 there without opening it). Attached: to the repository its ACCEPT recorded (`tools_llm.signal`, a chat's ACCEPT: the
 repository it is performed in, by its main worktree, and its HEAD); an ACCEPT that recorded none, or one whose place
 no longer stands — every one before that record — of a node its holder performs in their own chat (no role of the
@@ -54,7 +54,7 @@ from gfso.adapters import worktrees as W
 from gfso.adapters.storage.sqlite import peek_work
 from gfso.config import CALLER, DEFAULT_PROJECT, agent_id, agents_path, caller_id, db_path, unsigned
 from gfso.core.graph.model import LANDED, root_of
-from gfso.core.types import TERMINAL_STATES, WORK_STATES, Signal, TaskId
+from gfso.core.types import TERMINAL_STATES, Signal, TaskId
 from gfso.places import cheap_to_ask
 from gfso.roster import AgentRegistry
 from gfso.witness import installed
@@ -89,16 +89,39 @@ OPEN = lambda: ()  # noqa: E731
 _PEEKED: dict = {}
 #: a commit → its change (`_changes`): what a commit changes is its id's to keep
 _CHANGES: dict = {}
-WORK = frozenset(s.name for s in WORK_STATES)
+#: the states a consented version stands in (§12.1): its work, and the issuer's three waits on it — the log is read
+#: across every move into or out of one
+CONSENTED = frozenset({"EXECUTING", "REWORKING", "BLOCKED", "CHALLENGED", "VALIDATING"})
 #: the actor of a witness a call signed by no one sent (`signin.BARE`, a console's hook with no name taken): it is
 #: recorded, moving nothing, and never under the person's name
 UNSIGNED = "unsigned"
-SAY = ("GFSO: {repo} changed in {tool}, while you hold no node at work in it; the system recorded it as work past the "
-       "system (project {project}). Take the node this work is for (ACCEPT it), or stop.")
+SAY = ("GFSO: {repo} changed in {tool}, while you hold no node taken in it; the system recorded it as work past the "
+       "system (project {project}). {then}")
+#: what the writer may still do, by the state of the node it holds (`_then`): only a move that state admits to it (§12.4)
+THEN = {"OFFERED": "{node} is offered to you, not consented: ACCEPT {node} if this work is for it, or stop.",
+        "CHALLENGED": "{node} waits on the issuer's answer to your challenge, before consent: stop until it comes.",
+        "CANCELLING": "{node} is being cancelled: this work is outside its contract — stop; CONFIRM_CANCEL reports "
+                      "what is in flight.",
+        "ESCALATED": "{node} is ESCALATED: the decision is the issuer's; this work is outside its contract and no move "
+                     "of yours takes it in — stop.",
+        "taken": "{node} is taken, but this repository is not where it is attached: stop.",
+        None: "You hold no live node this work could be for: stop."}
+
+
+def taken(state, consented: bool) -> bool:
+    """Does a node in `state` hold a version consented and not settled — `consented`: its log says it was taken as it
+    entered `state`? ACCEPT fixes the start of the obligation (§11.2) and consent stands for its version (§11.3,
+    §12.11) through the issuer's waits on it — a block, a challenge, a delivery's validation, whose work its executor
+    continues reaching a verdict through a new delivery (§11.3) — until the version is settled, withdrawn (CANCELLING)
+    or replaced by one not consented (OFFERED), or the decision is the issuer's (ESCALATED). Each such state is entered
+    only from consent but CHALLENGED, a CHALLENGE being sent before consent too (§11.3, §12.4): there the record decides.
+    Every end is a logged move: a work state past its deadline is ended by the clock's timeout into ESCALATED, and the
+    deadline does not cut VALIDATING — a delivery inside the contract has met it (§12.2)."""
+    return state in CONSENTED and (consented or state != "CHALLENGED")
 
 
 class Span(NamedTuple):
-    """A node taken, attached to a repository: from the second it entered a work state until the second it left one
+    """A node taken (`taken`), attached to a repository: from the second it was taken until the last second it was
     (None: taken now), and who holds it now."""
     repository: str
     node: str
@@ -183,25 +206,26 @@ def moved_start(engine, node, at: str, to: str, said: str) -> None:
 
 
 def _work_of(x) -> dict:
-    """{"name", "taken": {node: holder}, "log": [(node, signal name, old state, new state, commit, repository, signer,
-    unix time)] — its accepted ACCEPTs, DELIVERs and moves into or out of a work state, oldest first —, "landed": the
-    commit its accepted result landed as or None, "delivered" (`DELIVERED`), "read_in" (`READ_IN`)} of one project:
-    from its engine where open, else peeked at in its record (`peek_work`), never opened as a store, as building an
-    engine starts its dispatcher."""
+    """{"name", "nodes": {node: (holder, state)}, "log": [(node, signal name, old state, new state, commit,
+    repository, signer, unix time)] — its accepted ACCEPTs, DELIVERs and moves into or out of a state of `CONSENTED`,
+    oldest first —, "landed": the commit its accepted result landed as or None, "delivered" (`DELIVERED`), "read_in"
+    (`READ_IN`)} of one project: from its engine where open, else peeked at in its record (`peek_work`), never opened as
+    a store, as building an engine starts its dispatcher."""
     if not isinstance(x, (str, os.PathLike)):
         named = lambda s: s and s.name                                                       # noqa: E731
         return {"name": x.project_name,
-                "taken": {str(t.id): str(t.assignee) for t in x.all_tasks() if t.state in WORK_STATES},
+                "nodes": {str(t.id): (str(t.assignee), t.state.name) for t in x.all_tasks()},
                 "log": [(str(e.task_id), e.signal.name, named(e.old_state), named(e.new_state), e.commit, e.repository,
                          e.source and str(e.source), math.floor(e.timestamp.timestamp())) for e in x.audit_log()
                         if not e.rejected and (e.signal in (Signal.ACCEPT, Signal.DELIVER)
-                                               or {named(e.old_state), named(e.new_state)} & WORK)],
+                                               or {named(e.old_state), named(e.new_state)} & CONSENTED)],
                 "landed": json.loads(x.graph.setting(LANDED) or "{}").get("sha"),
                 **{f: json.loads(x.graph.setting(key) or "{}") for f, key in (("delivered", DELIVERED),
                                                                                ("read_in", READ_IN))}}
     stamp = tuple((st.st_mtime_ns, st.st_size) if (st := _stat(f)) else None for f in (x, f"{x}-wal"))
     if (hit := _PEEKED.get(x)) is None or hit[0] != stamp:
-        got = peek_work(str(x), (DELIVERED, READ_IN)) or {"taken": {}, "log": [], "landed": None, "kept": {}}
+        got = peek_work(str(x), (DELIVERED, READ_IN), CONSENTED) or {
+            "nodes": {}, "log": [], "landed": None, "kept": {}}
         mine = os.path.normcase(os.path.abspath(x)) == os.path.normcase(os.path.abspath(db_path()))
         _PEEKED[x] = hit = (stamp, {**got, "name": DEFAULT_PROJECT if mine else Path(x).stem,
                                     "log": [(*r[:-1], math.floor(datetime.fromisoformat(r[-1]).timestamp()))
@@ -241,13 +265,13 @@ def _works_in(w, agents, named: dict) -> dict:
 
 
 def spans(engine, agents) -> list[Span]:
-    """Every node taken, over every project held here, with each repository it is attached to (the module says which):
-    from its move into a work state to its move out of one, read from its project's log; still taken, held by whom
-    its project says now."""
+    """Every node taken (`taken`), over every project held here, with each repository it is attached to (the module
+    says which): from the move that took it to the move that ended it, read from its project's log; still taken, held
+    by whom its project says now — every boundary a logged move, none read from a clock."""
     out, named = [], {}
     for w in _works(engine):
         where = list(_works_in(w, agents, named))
-        opened, accepted = {}, {}
+        opened, accepted, consented = {}, {}, {}
 
         def _attached(node, since, taken_by, until, holder):
             r, signer = taken_by
@@ -257,13 +281,17 @@ def spans(engine, agents) -> list[Span]:
         for node, s, old, new, _, r, signer, at in w["log"]:
             if s == "ACCEPT":
                 accepted[node] = (r, signer)
-            if new in WORK and old not in WORK:
+            if new is None or new == old:
+                continue
+            consented[node] = taken(new, consented.get(node, False))
+            if consented[node] and node not in opened:
                 opened[node] = (at, accepted.get(node, (None, None)))
-            elif old in WORK and new not in WORK and node in opened:
+            elif not consented[node] and node in opened:
                 out += _attached(node, *opened.pop(node), at, None)
-        for node, holder in w["taken"].items():
-            since, taken_by = opened.pop(node, (0, accepted.get(node, (None, holder))))
-            out += _attached(node, since, taken_by, None, holder)
+        for node, (holder, state) in w["nodes"].items():
+            if taken(state, node in opened):
+                since, taken_by = opened.pop(node, (0, accepted.get(node, (None, holder))))
+                out += _attached(node, since, taken_by, None, holder)
     return out
 
 
@@ -484,12 +512,32 @@ def witness(engine, repository_path: str, tool: str = "", paths=(), key: str = "
     if root is None or root.state in TERMINAL_STATES or k is None:
         return {}
     p = CALLER.get()
-    if at_work(spans(engine, AgentRegistry(agents_path())), k, math.floor(time.time()),
-               {p.name, *p.signs_as} if p is not None else {agent_id()}):
+    taken_, me = spans(engine, AgentRegistry(agents_path())), {p.name, *p.signs_as} if p is not None else {agent_id()}
+    if at_work(taken_, k, math.floor(time.time()), me):
         return {}
     if not key or all(r.get("key") != key for r in engine.witnessed_writes()):
         paths = [str(p) for p in paths or ()]
-        engine.witnessed(f"{repository_path} changed in {tool or 'a tool call'} with no node of its signer at work "
+        engine.witnessed(f"{repository_path} changed in {tool or 'a tool call'} with no node of its signer taken "
                          f"there: {len(paths)} path(s): " + ", ".join(paths[:10]) + (" …" if len(paths) > 10 else ""),
                          caller_id() if unsigned() is None else UNSIGNED, key)
-    return {"say": SAY.format(repo=repository_path, tool=tool or "a tool call", project=engine.project_name)}
+    return {"say": SAY.format(repo=repository_path, tool=tool or "a tool call", project=engine.project_name,
+                              then=_then(engine, me))}
+
+
+def _then(engine, me) -> str:
+    """What the writer may still do (`THEN`), by the logged state of the node of this project it holds that admits the
+    most: one offered to it — ACCEPT, the one way into consented work (§12.4) —, else one whose answer is the issuer's —
+    a challenge before consent, a closing, the decision (ESCALATED) —, else one taken, which this repository is not
+    attached to."""
+    def _kind(t):
+        s = t.state.name
+        # …a challenge before consent: the move into it was made from the offer
+        if s in ("OFFERED", "CANCELLING", "ESCALATED") or s == "CHALLENGED" and next(
+                (e.old_state.name for e in reversed(engine.audit_log(t.id)) if not e.rejected and e.new_state == t.state),
+                None) == "OFFERED":
+            return s
+        return "taken" if s in CONSENTED else None
+    held = sorted(((k, t) for t in engine.all_tasks() if str(t.assignee) in me and (k := _kind(t))),
+                  key=lambda x: list(THEN).index(x[0]))
+    k, t = held[0] if held else (None, None)
+    return THEN[k].format(node=t and t.id)

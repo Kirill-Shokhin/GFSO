@@ -67,7 +67,7 @@ DIAGNOSTIC_MEANS = {
                        "decision is a defect (Thm 11).",
     "witnessed": "work past the system as it happened, NOT a quality score: the writes a console's witness "
                  "(`gfso witness`, installed by the person) saw in this project's repository while no node of it "
-                 "was at work there — `count`, and the `last` of them. Never refused (§16.9).",
+                 "was taken there — `count`, and the `last` of them. Never refused (§16.9).",
 }
 
 Q_MEANS = {

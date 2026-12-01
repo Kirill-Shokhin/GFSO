@@ -1,7 +1,7 @@
 """The console's witness: a Claude Code hook that, after each tool call, tells the system when the call changed its
 repository's working tree, and the agent what the system answered (`past.witness`: recorded where no node of the
-project is at work in that repository — «take the node or stop»). It asks one fact and judges none: git's own status
-of the tree, each path it names with its size and mtime, read before the call (`PreToolUse`) and after it (`PostToolUse`,
+project is taken in that repository — and what the state of the node it holds admits, or stop). It asks one fact
+and judges none: git's own status of the tree, each path it names with its size and mtime, read before the call (`PreToolUse`) and after it (`PostToolUse`,
 `PostToolUseFailure` — a call that failed may have written), paired by the call's own id, so a person's edit between two
 calls is no call's. A write by Bash is seen because the tree is compared, not the command; a checkout, a pull or a merge
 that leaves the tree clean changes no status line and is no write. It never blocks: no exit 2, no `decision`.

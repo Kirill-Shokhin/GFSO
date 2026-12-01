@@ -331,7 +331,7 @@ def _add_watch_parsers(sub) -> None:
                                   "from the live server; nothing printed with no server answering. For a status line")
 
     witp = sub.add_parser("witness", help="A Claude Code hook: a tool call that changed this repository's working tree "
-                                          "while no node of the project is at work in it is recorded in the project "
+                                          "while no node of the project is taken in it is recorded in the project "
                                           "and told to the agent; it never blocks. Installed only when you ask, in "
                                           "this repository alone. Without a flag: one hook run (the event on stdin).")
     witp.add_argument("project")

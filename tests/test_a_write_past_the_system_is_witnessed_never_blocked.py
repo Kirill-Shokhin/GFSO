@@ -62,7 +62,7 @@ def test_a_write_with_no_node_at_work_is_recorded_and_said_and_one_under_a_node_
     _deliver(e)
     out = _call(e, repo, lambda: (repo / "a.txt").write_text("b"))
     said = out["hookSpecificOutput"]
-    assert said["hookEventName"] == "PostToolUse" and "take the node" in said["additionalContext"].lower()
+    assert said["hookEventName"] == "PostToolUse" and "outside its contract" in said["additionalContext"]
     assert "decision" not in out and "decision" not in said, "the witness blocks nothing"
     seen = TL.TOOLS["metrics"](e)["witnessed"]
     assert seen["count"] == 1 and "a.txt" in seen["last"][0]["text"], seen

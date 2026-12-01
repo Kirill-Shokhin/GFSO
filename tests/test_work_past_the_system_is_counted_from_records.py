@@ -22,7 +22,7 @@ import gfso.past as P
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.adapters import worktrees as W
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, Mode, Signal, SignalData, TaskId
 from tests.support import REGISTER, criterion, make_engine
 from gfso.roster import default_agents
 from gfso.workspaces import validator_workdir
@@ -84,7 +84,12 @@ def _deliver(e):
     if (head := _git(at, "rev-parse", "HEAD")) == P.start_of(e, "root"):
         at = _git(at, "commit-tree", "-m", "nothing changed", "-p", head, f"{head}^{{tree}}")
     assert TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="f.txt", self_validation="PASS", place=at)["accepted"]
-    time.sleep(1.1)              # …git's clock is whole seconds: what is made in the DELIVER's second is the node's
+    # …and its validation's wait lapses (the clock's timeout moves it into ESCALATED): a delivery awaiting its verdict is still the
+    # obligation's (`past.taken`), and from here on no node is taken there
+    t = e.graph.get_task(TaskId("root"))
+    e.send_signal_sync(SignalData(signal=Signal.TIMEOUT, task_id=t.id, visit=(t.state, t.state_entered_at)))
+    assert e.graph.get_task(TaskId("root")).state.name == "ESCALATED"
+    time.sleep(1.1)              # …git's clock is whole seconds: what is made in the lapse's second is the node's
 
 
 def _past(e) -> dict:
@@ -168,8 +173,9 @@ def test_what_a_reflog_no_longer_holds_the_projects_record_keeps(repo):
     assert _past(later)["read_from"] >= 4070908800, "the reading does not say from when its record holds"
 
 
-def test_a_commit_made_after_the_delivery_is_counted_and_the_delivered_and_the_older_are_not(repo):
-    """The delivered commit is in its delivery's own range; what stood before the project is outside the window."""
+def test_a_commit_made_after_the_delivery_lapsed_is_counted_and_the_delivered_and_the_older_are_not(repo):
+    """The delivered commit is in its delivery's own range; what stood before the project is outside the window; what
+    is made once its validation lapsed (ESCALATED: the decision the issuer's) is past the system."""
     e = _in_chat(repo)
     a = _commit(repo, "f.txt", "v1\n")
     _deliver(e)
@@ -512,13 +518,13 @@ def test_a_file_restored_to_what_a_commit_before_the_project_left_is_new_work(re
     assert (got["count"], got["commits"]) == (1, [back]), got
 
 
-def test_a_commit_in_the_second_its_node_was_delivered_is_the_nodes(repo):
-    """The reflog's clock is whole seconds: a commit in the second the DELIVER closed its node's span cannot be read as
-    after it, and the agent's `commit && DELIVER` is the common case. CONTROL: the span's end read exclusively — the
+def test_a_commit_in_the_second_its_delivery_lapsed_is_the_nodes(repo):
+    """The reflog's clock is whole seconds: a commit in the second the move that closed its node's span was made — here
+    its delivery's lapse into ESCALATED — cannot be read as after it. CONTROL: the span's end read exclusively — the
     commit reads past."""
     e = _in_chat(repo)
     _deliver(e)
-    at = int(next(x for x in e.audit_log() if x.signal.name == "DELIVER").timestamp.timestamp())
+    at = int(next(x for x in e.audit_log() if x.new_state and x.new_state.name == "ESCALATED").timestamp.timestamp())
     same = _commit(repo, "g.txt", when=f"@{at} +0000")
     got = _past(e)
     assert (got["count"], same in got["commits"]) == (0, False), got

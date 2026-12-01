@@ -2372,7 +2372,7 @@ def signal(engine: Engine, task_id: str, signal: str, source: str, **kw) -> dict
     delivered (§11.3: the result as it stands at DELIVER). A party whose session the system runs records its own
     place's commit (`reports.committed_place`); a directory inside a work tree delivers that tree's commit, and one in
     none is refused before any write, its lift named. An ACCEPT of such a chat carries the HEAD that repository stood
-    on when the work was taken, and the repository: where and from when a node is at work in it, as the system's own record
+    on when the work was taken, and the repository: where and from when a node is taken in it, as the system's own record
     (`past.spans`). Either records the repository by its main worktree (`W.main_worktree`): a linked worktree is
     removed once its work is merged, and the record must outlive it."""
     said, tid, sig, after, unaccepted = {}, TaskId(task_id), str(signal).strip().upper(), [], []

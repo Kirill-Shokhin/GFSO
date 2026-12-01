@@ -929,7 +929,7 @@ class Engine:
         return log[i]
 
     def witnessed(self, text: str, actor: str, key: str = "") -> dict:
-        """A write a console's witness saw in this project's repository while no node of it was at work there: work past
+        """A write a console's witness saw in this project's repository while no node of it was taken there: work past
         the system, the project's own record beside the commits no delivery holds — never the system's defect
         (`tech_report`), and it moves nothing (§11.3); `key`, the write's own fingerprint. The last hundred are kept, each
         carrying `n`, how many were ever seen; an open page hears it as the `witnessed` line."""
