@@ -31,7 +31,7 @@ from gfso.core.types import (BATCH, HOST, LAID, OWNER, AgentId, LLMProviderPort,
                              TaskId, Verdict, system_decides)
 from gfso.core.protocol.invariants import criterion_meant, red_set
 from gfso.core.protocol.procedure import laid_down_dirs
-from gfso.core.protocol.accounting import NOT_ASKED_AGAIN, as_recorded, with_engine_observations
+from gfso.core.protocol.accounting import NOT_ASKED_AGAIN, as_recorded, bottom_recorded, with_engine_observations
 from gfso.core.graph.model import generation_of_task, project_now, project_state_bound
 from gfso.observe import FRESH_S, OBSERVE_S, run_checks
 from gfso.places import cheap_to_ask
@@ -165,8 +165,8 @@ def after_no_verdict(engine, task_id, started: bool) -> str:
     whole bound, a criterion not decidable as written); else the one re-ask where this run started, told in one line
     why (`packets.validator_packet`); else nothing was asked (`NOT_STARTED`: the account's limit, the place down, a
     transport or copy refused before a model ran), which counts nothing."""
-    rec = engine.refused_report_for_this_delivery(TaskId(task_id)) or {}
-    if int(rec.get("refusals", 0)) >= 2 or NOT_ASKED_AGAIN in str(rec.get("defects") or ""):
+    rec = engine.refused_report_for_this_delivery(TaskId(task_id))
+    if bottom_recorded(rec):
         return BOTTOM
     return ASK_AGAIN if started and rec else NOT_STARTED     # …a re-ask only over a counted ⊥: none loops uncounted
 

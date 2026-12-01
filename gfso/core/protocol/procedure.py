@@ -122,6 +122,18 @@ def procedure_digest(criteria: Iterable[Criteria]) -> str:
     return h.hexdigest()[:16]
 
 
+def decision_digest(spec) -> str:
+    """A 16-hex digest over what a validation reads of a contract: the node's description, each criterion's words and
+    its pinned procedure (`procedure_digest`) — the contract's part of a validation's whole input
+    (`Engine.validation_input`)."""
+    h = hashlib.sha256(procedure_digest(spec.criteria).encode("utf-8"))
+    h.update(b"\x0a" + _norm(spec.description).encode("utf-8"))
+    for c in sorted(spec.criteria or (), key=lambda x: _norm(x.name)):
+        for part in (c.name, c.description, c.input, c.expected):
+            h.update(b"\x00" + _norm(part).encode("utf-8"))
+    return h.hexdigest()[:16]
+
+
 def claim_digest(spec, register=None) -> str:
     """A digest over the WHOLE claim: the criteria, their pinned procedures, the risk register and
     the declared scope.

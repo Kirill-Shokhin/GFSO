@@ -496,9 +496,13 @@ def _what_there_is_to_decide_with(engine: Engine, task_id: str, out: dict,
             "refusals_on_this_node": engine.refusals_on_this_delivery(TaskId(task_id)),   # two = the contract, not the run
             "observed_anyway": obs,
             "ts": rej.get("ts"),
+            # …offering only what the doors admit: a run of an input whose ⊥ is recorded is refused (`validation_spent`)
             "note": "this is EVIDENCE, not a verdict: the validator could not decide every criterion, "
-                    "and ⊥ is not a pass. Read it, then either run the validation again or record "
-                    "your own verdict.",
+                    "and ⊥ is not a pass. "
+                    + ("Its ⊥ on this delivery is recorded: no validator runs on it again. "
+                       if engine.validation_spent(TaskId(task_id)) else
+                       "Its re-ask is still owed (one, by the system). ")
+                    + f"{engine.undecided_moves(TaskId(task_id), lead='Read it, then: ')}.",
         }
 
 
@@ -889,9 +893,9 @@ def get_verdict(engine: Engine, task_id: str, criterion: str = "", _trim: bool =
         out["note"] = (
             (f"a validator DID report on {task_id} and the engine REFUSED the report as ⊥ — "
              f"{engine.refusals_on_this_delivery(TaskId(task_id))} time(s) on this delivery; see `refused_report` below for what it "
-             f"managed to observe. This is not a verdict and never becomes one: put your own "
-             f"observation on the record with `record_verdict`, or narrow what the node promises "
-             f"(`edit_criteria`).")
+             f"managed to observe. This is not a verdict and never becomes one: "
+             + f"its delivery is {engine.undecided_said(TaskId(task_id))} — "
+               f"{engine.undecided_moves(TaskId(task_id))}.")
             if _ref else
             (f"no execution verdict recorded for {task_id} — it has not been validated "
              f"(state {t.state.name}). `get_review` reads the verdict on its PLAN."))
@@ -906,10 +910,9 @@ def get_verdict(engine: Engine, task_id: str, criterion: str = "", _trim: bool =
             out["automatic_validation"] = "gave up"
             out["note"] += (" AUTOMATIC VALIDATION HAS GIVEN UP on this node: the instrument was run "
                             "and could not produce a verdict, so nothing further will arrive by "
-                            "itself (⊥ is not pass, §2.3 — the issuer decides). Narrow what the "
-                            "node promises (`edit_criteria`), or record what YOU "
-                            "observed (`record_verdict`). Waiting is the one thing that will not "
-                            "work.")
+                            "itself (⊥ is not pass, §2.3 — the issuer decides): "
+                            f"{engine.undecided_moves(TaskId(task_id))}. Waiting is the one thing "
+                            "that will not work.")
     _what_there_is_to_decide_with(engine, task_id, out, _trimmed, _keep)
     _bound_the_read(out, task_id, _trimmed, _keep)
     return {**out, **({"say": theirs} if out.get("verdict") and out["state"] == "VALIDATING"

@@ -989,6 +989,12 @@ def observation_standing(graph: Graph, task, audit, tree: Optional[str] = None) 
     return {"pass": any(str(r.get("verdict")) == Verdict.PASS for r in appointed), "fails": fails}
 
 
+def observation_refusal(task_id, ob: dict) -> str:
+    """The PASS refusal the observation gate raises over `ob` (`observation_blocker`) — one text, so a surface that
+    tells this refusal apart (`Engine._unobserved_over_a_bottom`) compares with it, never with a copy of its words."""
+    return f"cannot PASS {task_id}: {ob['why']}. {ob['opens_with'][:1].upper()}{ob['opens_with'][1:]}."
+
+
 def observation_blocker(graph: Graph, task, audit) -> Optional[dict]:
     """Why no PASS may be signed on this delivery, for or against an appointed observation — or None.
 
@@ -1365,8 +1371,7 @@ def _pass_rules(signal_data: SignalData, graph: Graph, audit) -> None:
         # on an appointed observer's record, never on the executor's self-check or a passer-by's hand.
         _rec = graph.exec_verdict_record(signal_data.task_id) if task is not None else None
         if task is not None and (_ob := observation_blocker(graph, task, audit)):
-            raise ValidationError(f"cannot PASS {signal_data.task_id}: {_ob['why']}. {_ob['opens_with'][:1].upper()}"
-                                  f"{_ob['opens_with'][1:]}.")
+            raise ValidationError(observation_refusal(signal_data.task_id, _ob))
         if (task is not None and signal_data.source
                 and not graph.is_public(task)
                 and not stands_as_pass(graph, audit, task, _rec)):

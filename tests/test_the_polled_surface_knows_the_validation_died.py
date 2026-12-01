@@ -46,7 +46,7 @@ def test_a_parked_node_says_so_where_the_user_was_told_to_look():
 
     assert out["automatic_validation"] == "gave up", out
     assert "Waiting is the one thing that will not work" in out["note"], out["note"]
-    assert "record_verdict" in out["note"], "the way out is not named"
+    assert "edit_criteria" in out["note"] and "CANCEL" in out["note"], "the way out is not named"
     e.stop()
 
 

@@ -77,7 +77,8 @@ def test_a_refused_report_is_not_reported_as_never_validated():
                              [{"criterion": "c", "verdict": "pass", "evidence": "looked at it"}])
     v = T.get_verdict(e, "n")
     assert v["verdict"] is None
-    assert "REFUSED" in v["note"] and "record_verdict" in v["note"]
+    # …and the ways out are the moves its doors admit (`undecided_moves`), never one the door then refuses
+    assert "REFUSED" in v["note"] and "edit_criteria" in v["note"] and "CANCEL" in v["note"]
     assert v.get("refused_report"), "…and what it managed to observe is right there"
     e.stop()
 
