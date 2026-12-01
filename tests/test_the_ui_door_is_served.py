@@ -331,15 +331,12 @@ def test_the_numbers_arrive_with_what_they_are_about(client):
         )
 
 
-def test_an_untyped_handoff_says_what_it_costs():
-    """Delegating to a registered executor must not silently charge the delegation metric.
+def test_an_untyped_handoff_says_what_it_counts_as():
+    """An untyped Del change says, at the act, that q_Del does not count it and names the word that would.
 
-    Measured 2026-09-02 on a live delegated run: DEL read 25% in red, and the three "defects" were
-    the run's own dispatcher handing its three leaves to its three executors — the product's
-    headline feature scoring itself as a failure. The count is CORRECT and deliberately
-    over-approximate (§15.6 dial 3: a metric must never improve by leaving the reason out), so the repair
-    is at the surface — the act reports its own cost, with the word to use, at the moment it is
-    made rather than in help the caller was not reading.
+    q_Del counts only a reassignment its issuer typed capability_mismatch (§15.4, §15.6 dial 3), so an
+    executor that could not do the work, left untyped, goes uncounted; the reply names the type at the
+    moment it is made, not in help the caller was not reading. A typed act is not lectured.
     """
     e = make_engine()
     e.start()
@@ -348,11 +345,11 @@ def test_an_untyped_handoff_says_what_it_costs():
         e.wait_idle()
 
         untyped = reassign(e, "root", "other_worker")
-        assert "counts_against_q_Del" in untyped, "an untyped Del change did not say what it costs"
-        assert "reason='other'" in untyped["counts_against_q_Del"], "it did not name the word to use"
+        assert "not_counted_in_q_Del" in untyped, "an untyped Del change did not say what it counts as"
+        assert "reason='capability_mismatch'" in untyped["not_counted_in_q_Del"], "it did not name the word to use"
 
         typed = reassign(e, "root", "worker", reason="other")
-        assert "counts_against_q_Del" not in typed, "a typed hand-off must not be lectured"
+        assert "not_counted_in_q_Del" not in typed, "a typed hand-off must not be lectured"
     finally:
         e.stop()
 

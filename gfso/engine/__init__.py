@@ -455,8 +455,7 @@ class Engine:
 
         `reason` (optional RevisionReason, §15.4): the causal type of the revision — SPEC_DEFECT
         (criteria were wrong → counts in q_T) / SCOPE_EXPANSION (sanctioned §15.4 — never counts) /
-        CAPABILITY_MISMATCH (Del change → counts in q_Del) / OTHER. Untyped keeps each metric's
-        documented bias.
+        CAPABILITY_MISMATCH (Del change → counts in q_Del) / OTHER. Untyped counts in neither numerator.
 
         `block_sources` / `block_refuted`: a revision of a BLOCKED node may answer its block's records as RESOLVE_BLOCK
         does — the confirmed source set, or refuted (§15.5: a re-ASSIGN's reason adjudicates); unanswered, they close.
@@ -518,8 +517,8 @@ class Engine:
     def reassign(self, task_id: TaskId, new_assignee: AgentId, reason=None) -> Task:
         """UPPER: change a node's executor (Del). Canon Inv-1 fixes Del(t) at ASSIGN too → a change is a
         revision: re-ASSIGN (same id) carrying the new executor (the issuer acts). `reason` (§15.4):
-        CAPABILITY_MISMATCH counts in q_Del; another typed reason (load, handoff) does NOT; untyped
-        keeps the documented over-approximation (every untyped Del change counts). Same node returned."""
+        CAPABILITY_MISMATCH alone counts in q_Del; another reason (load, handoff), or none, does not — the type is
+        the issuer's (§15.6 dial 3). Same node returned."""
         t = self._graph.get_task(task_id)
         if t is None:
             raise ValueError(f"task {task_id} not found")

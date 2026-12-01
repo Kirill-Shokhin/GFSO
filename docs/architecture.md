@@ -161,8 +161,8 @@ Under a mode a PASS at an observed node stands on an appointed observer's record
 `self_validation`. `GFSO_VALIDATE_INTERNAL=1` observes every delivery, for measurement. The ROOT is always a seam: "done" (root DONE/PASS) never
 completes on a self-stamp. Revision reasons are typed in the packet (§15.8:
 `spec_defect | scope_expansion | capability_mismatch | other`) — q_T counts typed spec-defect criteria
-changes, q_Del narrows to capability_mismatch where typed and keeps its documented over-approximation
-where untyped.
+changes, q_Del counts a reassignment typed capability_mismatch; an untyped revision is in neither
+numerator, the type being the issuer's (§15.6 dial 3).
 
 **Parallelism is registration, not a second driver.** `next_steps` returns the whole actionable
 frontier with `parallel_ok` on the execute-class steps — pairwise independent by construction, each a

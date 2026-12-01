@@ -21,7 +21,7 @@ from gfso.core.types import (HOST, INPUTS_TOKEN,
     SignalData, Signal, Predictability, Action, EXECUTOR_ACTIONS, SPAWNABLE_ACTIONS, Verdict, State,
     RevisionReason, Register, register_of, settled_positive, passed, TERMINAL_STATES,
 )
-from gfso.core.graph.metrics import DIAGNOSTIC_MEANS, Q_GRADES, Q_MEANS, alarm, q_T_numerator, q_V_reversed
+from gfso.core.graph.metrics import DIAGNOSTIC_MEANS, Q_GRADES, Q_MEANS, alarm, pass_recorded, q_T_numerator, q_V_reversed
 from gfso.core.graph.model import door_off_s, on_the_wall, root_of, signs_as, standing_split
 from gfso.core.graph.mutations import producers_of, readers_index
 from gfso.core.protocol.invariants import PURE_ASSENT, content_words, is_pure_assent, verdict_word
@@ -1583,7 +1583,7 @@ def metrics(engine: Engine) -> dict:
     # …and the same for q_V, which was the one number with no way to see inside it: a reader watched
     # it go 0.5 then 0.8 with nothing naming WHICH pass had been taken back (measured 2026-08-21).
     if reversed_ := q_V_reversed(engine.graph):
-        out["q_V_from"] = {"passes": sum(1 for t in tasks if settled_positive(t)),
+        out["q_V_from"] = {"passes": len(pass_recorded(engine.graph)),
                            "later_found_wrong": reversed_}
     # BOTH doors serve every number with what it is about — `false_fail_share` runs the
     # OPPOSITE way to every q_* (high is bad) and is the one most easily read backwards.
@@ -2461,8 +2461,8 @@ def reassign(engine: Engine, task_id: str, assignee: str,
              reason: Optional[str] = None, agent: str = "") -> Optional[dict]:
     """Change a node's executor (Del). Canon Inv-1 fixes Del at ASSIGN → a change = revision: re-ASSIGN
     (same id) carrying the new executor (the issuer acts; the subtree is retained — no cascade).
-    `reason` (optional, §15.4): capability_mismatch = the executor could not do the work (counts in
-    q_Del) | other (load/handoff; does not count). Untyped counts — omit only when genuinely unknown.
+    `reason` (optional, §15.4): capability_mismatch = the executor could not do the work (the only Del change
+    q_Del counts) | other (load/handoff). The type is the issuer's (§15.6 dial 3): untyped, q_Del does not count it.
     DELEGATING work to a registered executor is `other`: nobody failed at anything, and typing it as
     a capability mismatch would charge q_Del for an ordinary hand-off (measured 2026-08-21 — a caller
     reached for the nearest-looking value and stopped to reason it out)."""
@@ -2483,17 +2483,13 @@ def reassign(engine: Engine, task_id: str, assignee: str,
                           f"check (§10.3); {engine.checker(TaskId(task_id))} checks it meanwhile" if now is None else
                           f"{now}'s appointment to check {task_id} stands again: it no longer executes it — its "
                           f"issuer's appointment, changed by `set_checker`")
-    # Say what the untyped act COSTS, at the moment of the act. The verb's help has said this since
-    # 2026-08-21 and the caller still has to be reading help to see it; measured 2026-09-02 on a live
-    # delegated run, whose DEL read 25% in red because three ordinary hand-offs to the run's own
-    # executors went untyped. The over-approximation is deliberate (a metric must never improve by
-    # omitting a reason) — so the fix is to tell the caller, not to soften the count.
+    # Say what the untyped act counts as, at the moment of the act: q_Del counts a capability mismatch only where its
+    # issuer typed one (§15.4, §15.6 dial 3), so an executor that could not do the work, left untyped, goes uncounted.
     if isinstance(out, dict) and reason is None and was and was != str(assignee):
-        out["counts_against_q_Del"] = (
-            f"Del changed {was} → {assignee} with no reason given, so it counts as a delegation "
-            f"defect (the untyped case is counted on purpose — the metric must not improve by "
-            f"leaving the reason out). If nobody failed here, say reason='other'; reserve "
-            f"reason='capability_mismatch' for an executor that could not do the work.")
+        out["not_counted_in_q_Del"] = (
+            f"Del changed {was} → {assignee} with no reason given, so q_Del does not count it: it counts a "
+            f"reassignment typed reason='capability_mismatch' — say that if {was} could not do the work; "
+            f"a hand-off is reason='other'.")
     return out
 
 

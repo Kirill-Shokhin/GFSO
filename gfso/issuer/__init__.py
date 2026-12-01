@@ -1087,8 +1087,8 @@ def _reassign(engine, task, actor, answer, why, verbs, where=None):
     reads = producers_of(spec, engine.graph.declared_edges(task.id))
     deadline = Schedule(engine.graph, parent, {str(task.id): (None, reads, None)}, want=want).defaults()[str(task.id)] or want
     # TYPED (§15.6 dial 3 — the cause is the issuer's to give): a re-issue out of ESCALATED is routine, and a change
-    # of executor to keep the seams is no capability mismatch; untyped, every machine re-issue counted against q_Del
-    # (sync audit, C-F3). A criteria change here answers no spec defect the machine could name.
+    # of executor to keep the seams is no capability mismatch. A criteria change here answers no spec defect the machine
+    # could name.
     engine.revise(task.id, spec, AgentId(actor), deadline=deadline, max_iterations=budget,
                   reason=_cause(answer, RevisionReason.SPEC_DEFECT, RevisionReason.SCOPE_EXPANSION)
                   if spec.criteria != task.spec.criteria else RevisionReason.OTHER)

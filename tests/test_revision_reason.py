@@ -2,8 +2,7 @@
 
 q_T's canon numerator includes «criteria изменены по дефекту спеки»; q_Del counts only
 re-ASSIGN(capability_mismatch). Both members require the revision REASON typed on the
-re-ASSIGN. Untyped revisions keep each metric's documented bias: q_T under-approximates
-(challenges only), q_Del over-approximates (every untyped Del change counts).
+re-ASSIGN, the type being the issuer's (§15.6 dial 3): an untyped revision is in neither numerator.
 """
 import pytest
 
@@ -102,12 +101,12 @@ def test_qdel_counts_only_typed_capability_mismatch(engine):
     assert q_Del(engine._graph) == pytest.approx(1 - 1 / 3)  # only the mismatch counts
 
 
-def test_untyped_del_change_keeps_overapproximation(engine):
-    """An untyped Del change still counts — the metric never silently improves by omission."""
+def test_untyped_del_change_is_no_capability_mismatch(engine):
+    """q_Del counts a reassignment typed capability_mismatch (§15.4); an untyped one is in the denominator only."""
     engine.assign_task(TaskId("a"), spec("goal", "c1", risks=False), AgentId("boss"))
     engine.wait_idle()
     engine.reassign(TaskId("a"), AgentId("w1"))
-    assert q_Del(engine._graph) == 0.0
+    assert q_Del(engine._graph) == 1.0
 
 
 def test_reason_persists_sqlite(tmp_path):

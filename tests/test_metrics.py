@@ -26,6 +26,13 @@ def _graph(*tasks):
     return g
 
 
+def _pass_logged(g, *ids):
+    """The log's record of an admitted PASS — q_V's population event (§15.4)."""
+    for i in ids:
+        g._storage.append_audit({"task_id": i, "signal": "PASS", "rejected": False})
+    return g
+
+
 # === q_T: spec quality ===
 
 def test_q_T_perfect():
@@ -136,47 +143,47 @@ def test_q_D_mixed_half():
 # === q_V: validation quality (1 - false_positives / passed) ===
 
 def test_q_V_no_false_positives():
-    g = _graph(
+    g = _pass_logged(_graph(
         _task("t1", State.DONE, done_reason=DoneReason.PASS),
         _task("t2", State.DONE, done_reason=DoneReason.PASS),
-    )
+    ), "t1", "t2")
     assert q_V(g) == 1.0
 
 def test_q_V_half_false_positive():
     t1 = _task("t1", State.DONE, done_reason=DoneReason.PASS)
     t1.false_positive = True
-    g = _graph(t1, _task("t2", State.DONE, done_reason=DoneReason.PASS))
+    g = _pass_logged(_graph(t1, _task("t2", State.DONE, done_reason=DoneReason.PASS)), "t1", "t2")
     assert q_V(g) == 0.5
 
-def test_q_V_auto_pass_counts():
-    # auto-pass included in denominator (can also be false positive)
+def test_q_V_auto_pass_is_in_neither_set():
+    # settled positive with no PASS on the log: neither population nor numerator (§15.4)
     t1 = _task("t1", State.DONE, done_reason=DoneReason.AUTO_PASS)
     t1.false_positive = True
-    g = _graph(t1, _task("t2", State.DONE, done_reason=DoneReason.PASS))
-    assert q_V(g) == 0.5
+    g = _pass_logged(_graph(t1, _task("t2", State.DONE, done_reason=DoneReason.PASS)), "t2")
+    assert q_V(g) == 1.0
 
 def test_q_V_ignores_fail():
-    g = _graph(
+    g = _pass_logged(_graph(
         _task("t1", State.DONE, done_reason=DoneReason.PASS),
         _task("t2", State.DONE, done_reason=DoneReason.FAIL),
-    )
+    ), "t1")
     assert q_V(g) == 1.0
 
 def test_q_V_posthoc_fail_event_is_the_discovery_carrier():
     # A post-hoc FAIL over an already-DONE(pass) node = "pass → later found wrong", read off its DISCOVERY EVENT beside
     # the log (§15.4; `Engine.record_exec_verdict` appends it) — not off the per-generation verdict store, which a
     # reopen replaces (audit K4): a FAIL standing in the store alone is no event.
-    g = _graph(
+    g = _pass_logged(_graph(
         _task("t1", State.DONE, done_reason=DoneReason.PASS),
         _task("t2", State.DONE, done_reason=DoneReason.PASS),
-    )
+    ), "t1", "t2")
     g._storage.store_exec_verdict(TaskId("t2"), json.dumps(
         {"verdict": "FAIL", "failed_criteria": ["c1"], "validator": "val", "iteration": 0}))
     g._storage.store_setting(f"{LATER_FAIL}t1", json.dumps([{"by": "val", "failed_criteria": ["c1"]}]))
     assert q_V(g) == 0.5
 
 def test_q_V_acceptance_time_pass_verdict_not_counted():
-    g = _graph(_task("t1", State.DONE, done_reason=DoneReason.PASS))
+    g = _pass_logged(_graph(_task("t1", State.DONE, done_reason=DoneReason.PASS)), "t1")
     g._storage.store_exec_verdict(TaskId("t1"), json.dumps(
         {"verdict": "PASS", "failed_criteria": [], "validator": "val", "iteration": 0}))
     assert q_V(g) == 1.0
@@ -239,7 +246,7 @@ def test_q_Dep_no_deps_is_undefined():
     assert q_Dep(g) is None   # ⊥ (§15.4)
 
 
-# === q_Del: delegation quality (1 - reassigned/done) ===
+# === q_Del: delegation quality (1 - reassigned for capability_mismatch / issued) ===
 
 def test_q_Del_no_reassignment():
     g = _graph(
@@ -250,7 +257,7 @@ def test_q_Del_no_reassignment():
 
 def test_q_Del_half_reassigned():
     t1 = _task("t1", State.DONE, done_reason=DoneReason.PASS)
-    t1.was_reassigned = True
+    t1.reassign_capability_mismatch = True
     g = _graph(
         t1,
         _task("t2", State.DONE, done_reason=DoneReason.PASS),
@@ -265,13 +272,13 @@ def test_q_Del_reassigned_then_cancelled_still_counts():
     # Event-timeliness (v3.8): a mis-delegated node that never reaches DONE stays counted
     # (Inv-1: the re-ASSIGN-with-Del-change event is what q_Del counts).
     t2 = _task("t2", State.ABANDONED)
-    t2.was_reassigned = True
+    t2.reassign_capability_mismatch = True
     g = _graph(_task("t1", State.DONE, done_reason=DoneReason.PASS), t2)
     assert q_Del(g) == 0.5
 
 def test_q_Del_reassign_counts_at_the_event():
     t1 = _task("t1", State.EXECUTING)
-    t1.was_reassigned = True
+    t1.reassign_capability_mismatch = True
     g = _graph(t1, _task("t2", State.EXECUTING))
     assert q_Del(g) == 0.5
 

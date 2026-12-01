@@ -15,8 +15,8 @@ from gfso.core.types import (
 
 def _type_revision(task: Task, effect: MutateGraph, criteria_changed: bool, del_changed: bool) -> None:
     """§15.4 causal typing — the ONE place a revision's reason lands on the node's metric flags.
-    Untyped revisions keep each metric's documented bias (q_T under-, q_Del over-approximation);
-    a typed reason narrows to the canon member: SPEC_DEFECT → q_T, CAPABILITY_MISMATCH → q_Del."""
+    A typed reason makes the canon member: SPEC_DEFECT → q_T, CAPABILITY_MISMATCH → q_Del; an untyped revision is
+    neither (§15.6 dial 3: the cause is the issuer's to type)."""
     r = effect.revision_reason
     if criteria_changed:      # …a reopened PASS is refuted only by a fail «under the criteria it passed»; new ones end it
         task.reopened_from_pass = False

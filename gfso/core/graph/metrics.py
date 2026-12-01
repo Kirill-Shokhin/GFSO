@@ -7,7 +7,7 @@ observations is not "100%")):
   q_T   = 1 − |{n : challenged ∨ criteria changed for a spec defect}| / |{n : contract issued (ASSIGN)}|
   q_D   = 1 − |{n : non-atomic, own validation FAILed while all active children passed}|
               / |{n : non-atomic, own verdict (pass∨fail) while all active children passed}|  (auto_pass excluded)
-  q_V   = 1 − |{n : false_positive}| / |{n : DONE(pass) ∨ DONE(auto)}|   (a PASS later found wrong, §15.4)
+  q_V   = 1 − |{n : a PASS recorded, later failed}| / |{n : a PASS recorded}|   (§15.4)
   q_Dep = |declared| / |declared ∪ discovered|
   q_Del = 1 − |{n : re-ASSIGN(capability_mismatch)}| / |{n : contract issued (ASSIGN)}|
 """
@@ -17,7 +17,7 @@ import json
 
 from typing import Optional
 
-from gfso.core.types import State, Signal, DoneReason, Verdict, passed, settled_positive
+from gfso.core.types import State, Signal, DoneReason, Verdict, passed
 from .model import Graph
 
 
@@ -252,26 +252,13 @@ def q_D(graph: Graph) -> Optional[float]:
     return 1.0 - defects / denom
 
 
-def once_settled_positive(t) -> bool:
-    """Did this node EVER close without a refusal — whether or not it still stands there?
-
-    q_V's population was `settled_positive`, read off the CURRENT state, and §15.4's own carrier
-    falls out of it: a DONE that is reopened and then FAILs is "exactly the pass→later-fail term of
-    q_V", and by the time that term exists the node is in REWORKING, i.e. no longer DONE. So the
-    node left the denominator AND the numerator together, and the one event the canon names as q_V's
-    discovery carrier moved the metric by nothing at all. `false_positive` is set precisely at that
-    fresh FAIL (and by a manual mark), so it is what says "this once settled positive" after the
-    settlement has been taken back.
-    """
-    return settled_positive(t) or t.false_positive
-
-
-def _pass_recorded(graph: Graph) -> list:
-    """q_V's population, "a PASS was recorded" (§15.4): a node standing settled positive, or once settled so — a
-    reopen erases V = pass, not the record of it, which the log keeps."""
+def pass_recorded(graph: Graph) -> list:
+    """q_V's population, «a PASS recorded» (§15.4): the nodes the log records an admitted PASS for, whatever state they
+    reach later — a reopen erases V = pass, not the record of it. A node settled positive by anything else (an older
+    build's auto_pass row) is in neither of q_V's sets: the log records no PASS for it."""
     logged = {str(r.get("task_id")) for r in graph._storage.load_audit()
               if r.get("signal") == Signal.PASS.name and not r.get("rejected")}
-    return [t for t in graph._storage.get_all_tasks() if once_settled_positive(t) or str(t.id) in logged]
+    return [t for t in graph._storage.get_all_tasks() if str(t.id) in logged]
 
 
 def pass_was_refuted(graph: Graph, t) -> bool:
@@ -326,17 +313,10 @@ def q_V(graph: Graph) -> Optional[float]:
     what makes someone re-run the check — without any re-check q_V remains optimistic; that blind
     zone is the canon's, not the instrument's).
     """
-    # "a PASS was recorded" (§15.4): every node that completed WITHOUT a refusal, auto_pass included (§15.6 records
-    # that close apart from a pass — and counts it here), and it stays in once a reopen has taken the settlement
-    # back (§12.14) — whether its fresh run then failed the same artifact or not: the record is the log's.
-    positives = _pass_recorded(graph)
+    positives = pass_recorded(graph)
     if not positives:
         return None  # empty population → ⊥ (§15.4)
-
-    def _later_failed(t) -> bool:
-        return pass_was_refuted(graph, t)
-
-    return 1.0 - len([t for t in positives if _later_failed(t)]) / len(positives)
+    return 1.0 - sum(1 for t in positives if pass_was_refuted(graph, t)) / len(positives)
 
 
 def q_V_reversed(graph: Graph) -> list[str]:
@@ -346,7 +326,7 @@ def q_V_reversed(graph: Graph) -> list[str]:
     node had had its PASS taken back (measured on the human door 2026-08-21, beside a `q_T` that
     does name its nodes). Derived from the same predicate q_V counts with, so the list and the
     number can never disagree."""
-    return [str(t.id) for t in _pass_recorded(graph) if pass_was_refuted(graph, t)]
+    return [str(t.id) for t in pass_recorded(graph) if pass_was_refuted(graph, t)]
 
 
 def false_fail_share(graph: Graph) -> Optional[float]:
@@ -406,19 +386,12 @@ def q_Dep(graph: Graph) -> Optional[float]:
 def q_Del(graph: Graph) -> Optional[float]:
     """Delegation quality (canon §15.4/§15.6, v3.8): 1 − (mis-delegations) / (issued contracts).
 
-    High q_Del = right executor chosen first time. Low = capability mismatches. Event-timely: the
-    defect counts at its protocol event (re-ASSIGN with a Del change — Inv-1, §15.4 "это событие и
-    считает q_Del"), NOT gated on DONE — a reassigned node that never reaches DONE stays counted.
-    Population = issued contracts (Del is total from ASSIGN) ⟹ numerator ⊆ denominator.
-    The canon counts only re-ASSIGN(capability_mismatch) — instrumented via the §15.4 reason
-    typing: a node whose Del changes under a TYPED reason counts only when that reason is
-    CAPABILITY_MISMATCH; a node whose Del changed UNTYPED keeps the documented over-approximation
-    (every untyped Del change counts, so the metric never silently improves by omitting the reason).
+    High q_Del = right executor chosen first time. Low = capability mismatches. Event-timely: counted at the re-ASSIGN,
+    NOT gated on DONE — a reassigned node that never reaches DONE stays counted. Population = issued contracts (Del is
+    total from ASSIGN). The numerator is «reassignment for capability_mismatch» (§15.4): the type is the issuer's to
+    give (§15.6 dial 3), so a Del change typed otherwise or not at all is in the denominator only.
     """
     all_tasks = graph._storage.get_all_tasks()
     if not all_tasks:
         return None  # empty population → ⊥ (§15.4)
-    reassigned = sum(1 for t in all_tasks
-                     if (t.reassign_capability_mismatch if t.reassign_reason_typed
-                         else t.was_reassigned))
-    return 1.0 - reassigned / len(all_tasks)
+    return 1.0 - sum(1 for t in all_tasks if t.reassign_capability_mismatch) / len(all_tasks)

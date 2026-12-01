@@ -197,9 +197,8 @@ class Stage(StrEnum):
 class RevisionReason(Enum):
     """Causal type of a revision (re-ASSIGN, §12.3 Inv-1) — §15.4: the causally-typed members of
     q_T («criteria изменены по дефекту спеки») and q_Del (re-ASSIGN(capability_mismatch)) require
-    the revision reason typed in the packet. Optional: an untyped revision keeps each metric's
-    documented bias (q_T under-approximates — counts challenges only; q_Del over-approximates —
-    counts every Del change)."""
+    the revision reason typed in the packet. Optional: the type is the issuer's (§15.6 dial 3), and an
+    untyped revision is in neither numerator (q_T then counts its challenges only, q_Del nothing)."""
     SPEC_DEFECT = auto()          # criteria changed because the contract itself was defective → q_T member
     SCOPE_EXPANSION = auto()      # sanctioned goal re-ASSIGN with new criteria (§12.3/§15.4) — NOT a defect
     CAPABILITY_MISMATCH = auto()  # Del change because the executor could not do the work → q_Del member

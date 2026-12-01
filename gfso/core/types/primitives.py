@@ -386,8 +386,8 @@ class Task:
     # contract — §12.4 admits a re-ASSIGN from VALIDATING, and §12.10 voids the pending delivery with it.
     revisions: int = 0
     # §15.4 causal typing of revisions. spec_defect_criteria_change = the q_T member («criteria
-    # изменены по дефекту спеки»); reassign_* refine q_Del: when a Del change carried a typed
-    # reason, only CAPABILITY_MISMATCH counts (untyped keeps the documented over-approximation).
+    # изменены по дефекту спеки»); reassign_capability_mismatch = the q_Del member, a Del change typed
+    # CAPABILITY_MISMATCH (an untyped one is no member).
     spec_defect_criteria_change: bool = False
     reassign_reason_typed: bool = False
     reassign_capability_mismatch: bool = False
