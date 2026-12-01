@@ -68,6 +68,19 @@ TORN_DELAY_S = 30
 JOIN_RETRY_S, JOIN_RETRY_MAX_S = 5, 300
 
 
+def session_mark(engine, members) -> dict:
+    """{member: its log's length} as a session over them begins — where what the session did starts on the log."""
+    return {str(m.id): len(engine.audit_log(m.id)) for m in members}
+
+
+def session_moved_nothing(engine, mark: dict) -> bool:
+    """Did the session that began at `mark` leave its members as it found them: no accepted move, and no dispute of its
+    executor refused during it — which is his issuer's to answer, not a round to give back (Inv-8)? A dispute standing
+    from before the session is none of its doing, and does not hide a session that did nothing."""
+    return not any(any(not x.rejected for x in engine.audit_log(TaskId(tid))[n:])
+                   or engine.parking.with_the_issuer(TaskId(tid), since=n) for tid, n in mark.items())
+
+
 def _the_place_is_down(engine, e: Exception) -> bool:
     """Did a round meet its execution place down outside a model call (a git or a copy in the container)? Then it is
     the stop a booked call makes (`Engine.stop_for_the_place`), and the round answered nothing."""
@@ -761,7 +774,6 @@ class Dispatcher:
         if (not self._agents.owner_is_live(performer(self._engine, self._agents, top.assignee)[0])
                 or (own_consent and any(m.state == State.OFFERED for m in open_))
                 or self._engine.parking.is_execution_parked(top)
-                or any(self._engine.parking.contested_reason(m.id) for m in open_)
                 or any(self._engine.decomposition_refuted(m.id) or self._engine.dep_order_refuted(m.id)
                        for m in open_ if self._engine.graph.get_active_children(m.id))
                 or any(self._split_owed_said(m) for m in open_)):
@@ -813,12 +825,11 @@ class Dispatcher:
                     if start is None:
                         start = place_start(self._engine, self._agents, self._engine.graph.get_task(top_id))
                     _signal(self._engine, m.id, Signal.ACCEPT, executor_id, **start)
-            before = sum(self._engine.accepted_moves(m.id) for m in members)
+            mark = session_mark(self._engine, members)
             out = self._scope_runner(self._engine, top_id, executor_id, self._agents)
             if isinstance(out, dict) and out.get("status") in ("not_consented", "too_late", "stale"):
                 return                    # a member re-offered or moved before the session began: not this round's
-            if (sum(self._engine.accepted_moves(m.id) for m in members) == before
-                    and not any(self._engine.parking.contested_reason(m.id) for m in members)):
+            if session_moved_nothing(self._engine, mark):
                 self._one_retry_then_park(top_id, "u:", f"the scope session reported "
                                           f"{(out or {}).get('status')!r} and no signal took effect", claim=key,
                                           cut=bool((out or {}).get("cut")), limit=bool((out or {}).get("limit")),
@@ -1127,8 +1138,7 @@ class Dispatcher:
                 # issuer read "being worked on". One retry, then parked and handed to the issuer.
                 _now = self._engine.graph.get_task(task_id)
                 if (_now is not None and _now.state.name in EXECUTOR_STATES
-                        and self._engine.accepted_moves(task_id) == _before
-                        and not self._engine.parking.contested_reason(task_id)):
+                        and self._engine.accepted_moves(task_id) == _before):
                     _st = out.get("status") if isinstance(out, dict) else None
                     _what = ("unreadable executor report" if _st == "unparsed" else
                              f"executor reported status {out.get('reported_status')!r}, which is none of "

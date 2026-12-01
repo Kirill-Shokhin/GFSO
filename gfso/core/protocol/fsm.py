@@ -540,9 +540,19 @@ def _transition(
 _ROUTES = {
     (Signal.CHALLENGE, State.VALIDATING): (
         "the delivery is already with its issuer — a contract objection now travels with the FAIL "
-        "you expect: put it in the re-DELIVER, or CHALLENGE from REWORKING once the FAIL lands "
-        "(§12.4 admits it there; BLOCK is for a blocker, not for a contract you dispute)"),
+        "you expect: CHALLENGE from REWORKING once the FAIL lands "
+        "(BLOCK is for a blocker, not for a contract you dispute)"),
 }
+
+#: The states v4.1 admits CHALLENGE from (§12.4), read off the table above — and the words every text on a dispute's
+#: path says them in, so none of them goes on saying v4.0's "from OFFERED".
+CHALLENGE_FROM = tuple(s for s in State if Signal.CHALLENGE in available_signals(s))
+CHALLENGE_FROM_SAID = ", ".join(s.name for s in CHALLENGE_FROM[:-1]) + f" and {CHALLENGE_FROM[-1].name}"
+#: …and what becomes of one refused elsewhere: its reason is not lost (`Parking.contested_reason`)
+_CHALLENGE_REFUSED = (f"§12.4 admits CHALLENGE from {CHALLENGE_FROM_SAID}; an executor's CHALLENGE refused here stands "
+                      f"on the log with its reason, before its issuer, until the issuer answers it (a revision, a "
+                      f"CANCEL), the node ends, or, back in one of those states, its executor's first act there "
+                      f"carries it (a CHALLENGE) or withdraws it (a DELIVER, a BLOCK)")
 
 
 def not_admissible_here(signal: Signal, state: State) -> str:
@@ -559,4 +569,5 @@ def not_admissible_here(signal: Signal, state: State) -> str:
     _route = _ROUTES.get((signal, state))
     return (f"{signal.name} is not admitted by state {state.name} (§12.4) — admitted here: "
             + ", ".join(s.name for s in _valid)
-            + (f". {_route}" if _route else ""))
+            + (f". {_route}" if _route else "")
+            + (f". {_CHALLENGE_REFUSED}" if signal == Signal.CHALLENGE and state != State.CHALLENGED else ""))

@@ -12,6 +12,7 @@ from gfso.engine.joins import NOT_ON_ITS_BRANCH
 from gfso.config import ONE_CALL, agent_id as _config_agent_id, how_it_is_waited
 from gfso.core.graph.model import is_its_executor, party_kind, root_of
 from gfso.core.graph.review import is_undecided
+from gfso.core.protocol.fsm import CHALLENGE_FROM_SAID
 from gfso.core.types import (Action, DoneReason, Mode, Signal, State, TERMINAL_STATES, WORK_STATES, Task, TaskId,
                              Verdict, Wait, settled_positive)
 from .moves import Move, door_holder
@@ -668,9 +669,12 @@ class NodeSteps:
                           # …and why, per criterion not passed, with what each asks of them (`accounting.refused_why`)
                           + f" Its delivery is {self.engine.undecided_said(t.id)}.")
         if (_why := self.engine.parking.contested_reason(t.id)):
+            # …open until the issuer answers it or its executor's first act where CHALLENGE is his carries or withdraws
+            # it (`Parking.contested_reason`); said as what moves the node meanwhile: its executor where the state admits
+            # CHALLENGE (his packet asks for it, `packets.open_dispute`), its validation in VALIDATING, else nobody
+            held = self.engine.parking.with_the_issuer(t.id) and t.state == State.ESCALATED
             directive += (f" | ITS EXECUTOR DISPUTES THE CONTRACT and could not say so in a signal "
-                          f"(the state does not admit CHALLENGE — §12.4 admits it from OFFERED and, "
-                          f"after consent, from EXECUTING and REWORKING): "
+                          f"(refused where CHALLENGE is not admitted — §12.4 admits it from {CHALLENGE_FROM_SAID}): "
                           f"\"{_why}\". "
                           + self.engine.offer(
                               Move("revise", str(t.id), f"`revise('{t.id}', …)` if the dispute is right (that returns "
@@ -678,9 +682,19 @@ class NodeSteps:
                                                         f"new contract)"),
                               Move("reassign", str(t.id), f"`reassign('{t.id}', …)` if the contract stands and this "
                                                           f"executor cannot do it"),
-                              lead="This is YOURS — nothing will move until you settle it: ")
-                          + ". Re-running the same executor under the same contract reproduces the dispute and "
-                            "pays for it.")
+                              lead=("This is YOURS — nothing will move until you settle it: " if held else
+                                    "Its validation moves the node meanwhile — a FAIL with rounds left returns it to its "
+                                    "executor, whose first act there raises the dispute as a CHALLENGE for you to answer "
+                                    "or withdraws it; a PASS ends it. Yours to settle first: "
+                                    if t.state == State.VALIDATING else
+                                    "Your RESOLVE_BLOCK returns it to its executor, whose first act in EXECUTING raises "
+                                    "the dispute as a CHALLENGE for you to answer or withdraws it. Yours to settle "
+                                    "first: " if t.state == State.BLOCKED else
+                                    f"{t.state.name} admits CHALLENGE, and its executor's packet asks it to raise the "
+                                    f"dispute as one, for you to answer, or to withdraw it by meeting the criteria; "
+                                    f"until then it stays open, yours to settle first: "))
+                          + (". Re-running the same executor under the same contract reproduces the dispute and "
+                             "pays for it." if held else "."))
         if unmet:
             directive += (f" | PLAN HOLES since its admission (§12.10 — a flag, no refusal of the children's "
                           f"moves): {unmet} — " + self.engine.offer(Move(

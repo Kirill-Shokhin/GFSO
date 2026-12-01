@@ -11,6 +11,7 @@ from gfso.adapters.llm.stats import stat_line
 from gfso.core.protocol.invariants import verdict_word
 from gfso.core.graph.model import generation_of_task
 from gfso.core.types import EXECUTOR_STATES, TaskId, Signal, Verdict
+from gfso.core.protocol.fsm import CHALLENGE_FROM_SAID
 from gfso.issuer import signal_ok as _signal
 from gfso.packets import DELIVERED, HELD
 from gfso.executions import execution_of
@@ -160,24 +161,22 @@ def report_into_signals(engine, task_id, executor_id, task, report: dict, status
         # The dispute travels as the signal wherever the state admits it — OFFERED, and, since
         # v4.1, EXECUTING and REWORKING, where most spec defects are actually met (§12.4): the
         # issuer then owes ACCEPT_CHALLENGE or REJECT_CHALLENGE, which are the dispute's own two
-        # closures. Where it is NOT admissible (a delivery already with its issuer), the reason is
-        # still not lost: it is recorded where the issuer reads and the node stays with its
-        # executor. Measured 2026-08-21, before the post-consent edge existed — a run's leaf
-        # challenged during rework at 01:27, the signal was refused, and the graph never moved
-        # again; the run ended `graph_stalled` twenty-five minutes later.
+        # closures. Where it is NOT admissible (a delivery already with its issuer, a block), the
+        # reason is still not lost: the refused CHALLENGE is on the log with it, which the frontier
+        # hands to the ISSUER as a step of their own (`Parking.contested_reason`), and the node stays
+        # with its executor — not re-spawned: the same executor under the same contract would
+        # dispute it again, a paid loop. Measured 2026-08-21, before the post-consent edge existed —
+        # a run's leaf challenged during rework at 01:27, the signal was refused, and the graph
+        # never moved again; the run ended `graph_stalled` twenty-five minutes later.
         if not _signal(engine, task_id, Signal.CHALLENGE, executor_id,
                        reason=report.get("reason", "")):
             _cb(f"{task_id}: the executor disputes the contract, and a CHALLENGE is not admissible "
-                f"in {task.state.name} (§12.4 admits it from OFFERED) — its reason is on the record "
-                f"for the ISSUER: {report.get('reason', '')[:400]}. The node stays with its "
-                f"executor; to renegotiate, `revise` it (which returns it to OFFERED) — a node "
+                f"in {task.state.name} (§12.4 admits it from {CHALLENGE_FROM_SAID}) — its reason is "
+                f"on the record for the ISSUER: {report.get('reason', '')[:400]}. The node is its "
+                f"issuer's to answer; to renegotiate, `revise` it (which returns it to OFFERED) — a node "
                 f"whose executor has stopped believing in its contract will keep failing it.")
             engine.emit_info("delegate", f"{task_id}: contested during {task.state.name} — "
                                          f"{report.get('reason', '')[:200]}")
-            # Not re-spawned: the same executor under the same contract will dispute it again, and
-            # that is a paid loop. Recorded as CONTESTED instead, which the frontier hands to the
-            # ISSUER as a step of their own — the party who can actually change a contract.
-            engine.parking.contest(task_id, report.get("reason", ""))
         else:
             _cb(f"{task_id}: executor CHALLENGED the spec — issuer resolves · {stat_line(llm)}")
     elif status == "blocked":

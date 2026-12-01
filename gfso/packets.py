@@ -13,6 +13,7 @@ from gfso.core.protocol.procedure import EXACT_READ, materialize_inputs, probe_i
 from gfso.core.protocol.accounting import DECIDED, the_systems_run, undecided_why
 from gfso.core.types import EXECUTOR_STATES, INPUTS_TOKEN, Signal, TaskId, Verdict, files_at, set_aside_of
 from gfso.engine import Engine
+from gfso.core.protocol.fsm import CHALLENGE_FROM
 from gfso.engine.audit import rejected_on_current_version
 from gfso.executions import execution_of
 from gfso.workspaces import _unjoined_text, base_of, node_temp
@@ -262,7 +263,7 @@ def executor_packet(engine, task, workdir: str | None, unjoined: list = (), seen
             f"They are here for one reason: if you cannot proceed because something one of them owns "
             f"does not exist yet, report `status: \"blocked\"` and NAME it in `blocker_task_ids`. That "
             f"is a real dependency the plan did not declare, and naming it is what records it.\n"
-            f"{chr(10).join(sibs) or '- none'}\n{CHALLENGE_WHEN}{rework}{answered_challenges(engine, task)}"
+            f"{chr(10).join(sibs) or '- none'}\n{CHALLENGE_WHEN}{rework}{answered_challenges(engine, task)}{open_dispute(engine, task)}"
             f"{_observed_section((seen or {}).get(tid, []))}{_unjoined_text(unjoined)}{_not_there_text(lost)}{_last_delivery_text(engine, [task])}\n"
             + _working_directory(workdir))
 
@@ -434,7 +435,7 @@ def _scope_node_block(engine, i: int, t, top, inside: frozenset, seen: dict | No
             f"{crits}\n\n"
             f"### Inputs from outside your scope (the REAL outputs, no stubs)\n{ups}\n\n"
             f"### ACCEPTED_RISKS (declared plan assumptions — do not gold-plate against these)\n{negl}\n"
-            f"{_rework_section(engine, t)}{answered_challenges(engine, t)}"
+            f"{_rework_section(engine, t)}{answered_challenges(engine, t)}{open_dispute(engine, t)}"
             f"{_observed_section((seen or {}).get(str(t.id), []), '###')}")
 
 
@@ -722,6 +723,18 @@ def answered_challenges(engine: Engine, task) -> str:
             "written and deliver.\n"
             + "".join(f"- you said{f' ({n} times)' if n > 1 else ''}: «{a or '(no reason recorded)'}»\n"
                       f"  your issuer answered: «{j or '(no justification)'}»\n" for a, j, n in got))
+
+
+def open_dispute(engine: Engine, task) -> str:
+    """For the executor whose dispute was refused where CHALLENGE is not admitted, once the node stands where it is: the
+    dispute is still open (§11.3), and CHALLENGE is now its channel, with the issuer's two answers (§12.4, §16.12)."""
+    if task.state not in CHALLENGE_FROM or not (why := engine.parking.contested_reason(task.id)):
+        return ""
+    return (f"\n## Your dispute of this contract is still open — raise it now as a CHALLENGE\n"
+            f"You disputed it where CHALLENGE is not admitted, and it was refused; your reason is on the record: "
+            f"«{why}». {task.state.name} admits CHALLENGE: if it still holds, report `status: \"challenge\"` with it, "
+            f"and your issuer answers it; if it no longer does, meet the criteria as written — a delivery or a block "
+            f"withdraws it.\n")
 
 
 def answers_given(engine: Engine, task) -> str:

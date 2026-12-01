@@ -1991,12 +1991,11 @@ class Engine:
         return dataclasses.replace(spec, criteria=tuple(crits)) if crits != list(spec.criteria) else spec
 
     def _settled_revision(self, task_id: TaskId) -> None:
-        """What a revision that TOOK settles: the recorded dispute (the node goes back to OFFERED under a contract its
-        executor takes afresh), and the node's declared edges read as its criteria now read — a read moved onto a copy
+        """What a revision that TOOK settles beyond its own log entry (which settles a recorded dispute by itself,
+        `Parking.contested_reason`): the node's declared edges read as its criteria now read — a read moved onto a copy
         with its wait left on the dropped node never starts (critic over e164a12). Only after the ASSIGN: every refusal
         of the revision comes before any write, and the node as it now stands is re-declared unchanged, so nothing is
         issued again (critic over dec95cf)."""
-        self.parking.uncontest(task_id)
         t = self._graph.get_task(task_id)
         edges = self._graph.declared_edges(task_id) if t is not None else ()
         now = tuple(dataclasses.replace(e, from_id=TaskId(self.resolved(e.from_id))) for e in edges)

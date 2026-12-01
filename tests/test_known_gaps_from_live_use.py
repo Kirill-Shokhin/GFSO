@@ -2170,9 +2170,9 @@ def test_a_refused_signal_says_where_the_intent_goes():
     # REWORKING admit CHALLENGE since v4.1 — the dispute met in the work is carried by the protocol.)
     out = T.signal(e, "kid", "CHALLENGE", "worker", reason="the criterion cannot hold")
     assert out["accepted"] is False
-    assert "re-DELIVER" in out["error"] and "§12.4" in out["error"]
+    assert "CHALLENGE from REWORKING" in out["error"] and "§12.4" in out["error"]
     logged = [a for a in e.audit_log(TaskId("kid")) if a.rejected][-1]
-    assert logged.error and "re-DELIVER" in logged.error, "the refusal reached the log without its reason"
+    assert logged.error and "CHALLENGE from REWORKING" in logged.error, "the refusal reached the log without its reason"
     e.stop()
 
 

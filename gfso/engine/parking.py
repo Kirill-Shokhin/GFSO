@@ -1,14 +1,23 @@
 """What waits on a decision nobody has made yet: a node whose automatic validation gave up, one whose executor stopped
 twice without a signal, one whose executor disputes its contract from a state where CHALLENGE is not admissible.
 
-In memory on purpose — each park is exactly as durable as the decision behind it, and a restart re-tries. It was three
-fields and eight methods inside `Engine`, beside the signal machine (sync audit, D-F10)."""
+The two parks are in memory on purpose — each is exactly as durable as the decision behind it, and a restart re-tries.
+The dispute is not a park: it is the executor's word, on the log as its refused CHALLENGE, and read from there. It was
+three fields and eight methods inside `Engine`, beside the signal machine (sync audit, D-F10)."""
 from __future__ import annotations
 
 from typing import Callable, Optional
 
-from gfso.core.graph.model import Graph, generation_of_task
-from gfso.core.types import State, Task, TaskId
+from gfso.core.graph.model import Graph, generation_of_task, is_its_executor
+from gfso.core.protocol.fsm import CHALLENGE_FROM
+from gfso.core.types import TERMINAL_STATES, Signal, State, Task, TaskId
+from gfso.engine.audit import VERSION_INSTALLING
+
+#: The states whose entry answers a dispute: the CANCEL's, and the terminals, where no contract is left to dispute
+_ANSWERED = TERMINAL_STATES | {State.CANCELLING}
+#: …and those where a refused CHALLENGE is no such dispute: where it is admitted it was refused for something else, which
+#: its refusal names; in CHALLENGED the standing CHALLENGE carries it
+_CARRIED = frozenset(CHALLENGE_FROM) | {State.CHALLENGED} | _ANSWERED
 
 
 class Parking:
@@ -31,13 +40,6 @@ class Parking:
         # revision, or any transition (a BLOCK and its resolution included) ends it by itself — no exit
         # has to remember to clear it.
         self._execution_parked: dict[str, tuple] = {}
-        # Nodes whose EXECUTOR disputes the contract from a state where CHALLENGE is not
-        # admissible (§12.4 admits it from OFFERED only). The dispute is real and belongs to
-        # the issuer; without somewhere to put it the signal was refused and the node stood
-        # still with its round spent — a run died that way on 2026-08-21. In memory on
-        # purpose, like `_validation_parked`: a restart re-offers the node to its executor,
-        # and if the dispute is real it will be raised again.
-        self._contested: dict[str, str] = {}
 
     def park_validation(self, task_id) -> None:
         """The dispatcher's record: automatic validation of this node gave up (two reports, no verdict)."""
@@ -47,19 +49,39 @@ class Parking:
         """A fresh validation attempt has started — the park no longer describes it."""
         self._validation_parked.discard(str(task_id))
 
-    def uncontest(self, task_id) -> None:
-        """The issuer's revision settled the dispute by construction (the node is re-offered)."""
-        self._contested.pop(str(task_id), None)
+    def contested_reason(self, task_id: TaskId, since: int = 0) -> Optional[str]:
+        """Why this node's executor disputes its contract from a state where CHALLENGE is not admissible (§12.4 admits
+        it from OFFERED, EXECUTING and REWORKING), or None. `since`: only a dispute refused at or after this place in the
+        node's log — what one session of his raised (`delegate.session_moved_nothing`).
 
-    def contest(self, task_id: TaskId, why: str) -> None:
-        """Record that the node's EXECUTOR disputes its contract from a state where CHALLENGE is not
-        admissible (§12.4 admits it from OFFERED only). The frontier hands it to the issuer, whose
-        `revise` settles it by construction — the node returns to OFFERED to be taken afresh."""
-        self._contested[str(task_id)] = (why or "no reason given")[:600]
+        A dispute is the executor's report. It is open from his CHALLENGE refused in a state where CHALLENGE is
+        inadmissible, until either the issuer's answering act — a new version (ASSIGN, ACCEPT_CHALLENGE), a CANCEL, a
+        terminal state — or the executor's own first accepted act in a state where CHALLENGE was his channel: a
+        CHALLENGE there carries it, now a dispute with its two answers (§12.4, §16.12); a DELIVER or BLOCK there
+        withdraws it — he had the channel and chose to meet the criteria. Refused in CHALLENGED it is none: the standing
+        CHALLENGE carries it and REJECT_CHALLENGE answers it.
 
-    def contested_reason(self, task_id: TaskId) -> Optional[str]:
-        """Why this node's executor disputes its contract, or None."""
-        return self._contested.get(str(task_id))
+        Read off the log, where the refused CHALLENGE stands with its signer and reason (Inv-7): one record, which a
+        restart reads back the same — a copy in memory died with the process and the issuer's step with it (§11.1,
+        Thm 11). Settled is not erased: the refused row stays on the log as history."""
+        t, audit = self._graph.get_task(task_id), self._graph.audit
+        log = audit.get_entries(task_id) if t is not None and audit is not None else []
+        for i in range(len(log) - 1, -1, -1):
+            e = log[i]
+            if not e.rejected and (e.signal in VERSION_INSTALLING or e.new_state in _ANSWERED
+                                   or e.old_state in CHALLENGE_FROM and is_its_executor(t, e.source)):
+                return None
+            if (e.rejected and e.signal == Signal.CHALLENGE and e.old_state not in _CARRIED
+                    and is_its_executor(t, e.source)):
+                return (e.reason or "no reason given")[:600] if i >= since else None
+        return None
+
+    def with_the_issuer(self, task_id: TaskId, since: int = 0) -> Optional[str]:
+        """The open dispute while it is the issuer's alone — the node stands where CHALLENGE is not admissible, so its
+        executor has no signal to carry it; in a state that admits it the node is its executor's, his first act there
+        carrying or withdrawing it."""
+        t = self._graph.get_task(task_id)
+        return self.contested_reason(task_id, since) if t is not None and t.state not in CHALLENGE_FROM else None
 
     def parked_validations(self) -> frozenset:
         """Nodes whose automatic validation has GIVEN UP — read by the doors, written by the dispatcher.
