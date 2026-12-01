@@ -38,7 +38,7 @@ from gfso.places import cheap_to_ask
 from gfso.engine import CheckRunning, Engine
 from gfso.engine.events import emit_cb
 from gfso.engine.loop import state_bound_left
-from gfso.engine.validation import StaleRun, whole_waits_for_its_parts
+from gfso.engine.validation import StaleRun, procedure_with, whole_waits_for_its_parts
 from gfso.engine.closures import verdict_provenance
 from gfso.config import MODEL_DEFAULT, state_bound, validate_internal
 from gfso.packets import (BUILT, TECH_REPORT, UNCOPIED, last_deliver_result, scope_order,
@@ -719,10 +719,9 @@ def _record_node(engine: Engine, task, entries: list, validator, llm, claim, mod
         rec = engine.record_exec_verdict(task.id, verdict, failed,
                                          validator or "validate_result", per_criterion=entries,
                                          tools_used=tools, require_probe=True, generation=claim.key[1:],
-                                         log_at=claim.log_at, tree=claim.tree, model=_model, workdir=workdir,
-                                         unjudged=unjudged,
-                                         inputs_dirs=laid_down_dirs(
-                                             engine.validation_procedure(task.id), scratch)) or {}
+                                         log_at=claim.log_at, tree=claim.tree, parts=claim.parts, model=_model,
+                                         workdir=workdir, unjudged=unjudged,
+                                         inputs_dirs=laid_down_dirs(procedure_with(task, claim.parts), scratch)) or {}
     except StaleRun as e:       # …a run of an earlier round decides nothing now, nor counts against the round at work
         return {"verdict": None, "failed_criteria": [], "error": str(e), "stale": True}
     except ValueError as e:
@@ -770,7 +769,7 @@ def _the_build(engine: Engine, parts: list, workdir, ex, built: list):
             yield tree
 
 
-def _observe_pins(engine: Engine, parts: list, workdir, tree: Optional[str], ex,
+def _observe_pins(engine: Engine, parts: list, workdir, tree: Optional[str], ex, procedure: dict,
                   touched: Optional[set] = None) -> dict:
     """{(node, probe id): {matched, out, printed, note, …}} — what validating the criteria left to validate OWES
     (`packets.owed_probes`), run by the system itself ON THE DELIVERY: every pinned probe, own and parts', each on a
@@ -779,9 +778,11 @@ def _observe_pins(engine: Engine, parts: list, workdir, tree: Optional[str], ex,
     is matched as a part of what it prints, and where it printed no part of its `expect` the validator decides from
     that output (`accounting.PRINTED`). A probe the system could not run is a row with a `note` and no `matched`, said in the record as not
     observed. Laid over the report before it is recorded (`accounting.with_engine_observations`); the place itself is
-    never run in. `touched`: gets the delivered files the checks changed in their copies (`_judged_elsewhere`)."""
+    never run in. `procedure`: {node: the parts' procedure its run runs} (`ValidationClaim.parts`). `touched`: gets the
+    delivered files the checks changed in their copies (`_judged_elsewhere`)."""
     probes = [((str(task.id), pid), x[0], x[1]) for task, _, crits in parts
-              for _, items in owed_probes(engine, task, crits) for pid, x in items if x[1].command.strip()]
+              for _, items in owed_probes(engine, task, crits, procedure[str(task.id)]) for pid, x in items
+              if x[1].command.strip()]
     # …the exact ones first: where the budget ends, the pins left unrun are ⊥ for their criteria (`PAST_BOUND`), and the
     # next validation runs those alone, with the whole budget
     probes.sort(key=lambda x: not x[2].exact)
@@ -867,22 +868,23 @@ def _prompt(name: str) -> str:
 
 def _validator_text(engine: Engine, llm, parts: list, workdir, scratch, inside: Optional[frozenset], tree: Optional[str],
                     edits: Optional[list] = None, built: Optional[list] = None, ex=None,
-                    seen: Optional[dict] = None) -> str:
+                    seen: Optional[dict] = None, procedure: Optional[dict] = None) -> str:
     """The validator's ONE report over the parts' deliveries — one call, whatever the contract's size (§2.3: V is one
     conjunction, nothing split): the system runs the pinned checks (`_observe_pins`), and
     the validator reads their rows (`seen`) instead of running them. A scope's parts stand each under its own heading
     (`inside` its members); a node validated on its own (`inside` None) gets its own packet, its contract whole. It works in a copy of `tree`, the validation's one build (`_the_build`): it
-    builds nothing, `built` says what the build ran."""
+    builds nothing, `built` says what the build ran. `procedure`: {node: the parts' procedure its run runs}."""
     system = _prompt("validator.md")
     ex, delivered = ex or validation_execution(engine), engine.delivered(*(t.id for t, *_ in parts))
     if inside is not None:
         schema = _SCOPE_VALIDATOR_SCHEMA
-        body = lambda place, changes=None: scope_validator_packet(engine, parts, workdir, place, inside, seen, changes)
+        body = lambda place, changes=None: scope_validator_packet(engine, parts, workdir, place, inside, seen, changes,
+                                                                  procedure)
     else:
         (task, deliverable, _), = parts
         schema = _VALIDATOR_SCHEMA
         body = lambda place, changes=None: validator_packet(engine, task, deliverable, workdir, place, seen=seen,
-                                                            changes=changes)
+                                                            changes=changes, procedure=procedure)
     # a run copies a node's own place; on this host never a shared directory with no git base: that is the user's whole
     # tree (a copy per validation was refused on one of 77k files), and nothing there is isolated to begin with. Where
     # places stand apart it copies whatever it judges, a root's base too; and wherever DELIVER recorded a commit, that
@@ -929,12 +931,15 @@ def _validation_pass(engine: Engine, top_id: str, nodes: list, claims: dict, wor
     (`_observe_pins`), then the validator's one report over every node's whole contract in a copy of that build, then
     each node's OWN
     verdict recorded over its own entries (`_record_node`). Records only; the signatures are the caller's.
-    `nodes`: [(task, its deliverable)]; `claims`: {node: its validation claim}.
+    `nodes`: [(task, its deliverable)]; `claims`: {node: its validation claim} — the parts' procedure each run runs is
+    the one its claim named when it began (`ValidationClaim.parts`), read by the system's run, the packet, the merge and
+    the record alike: read again at landing, it dropped what the run observed of a part unmapped mid-run (§11.5, Thm 11).
 
     Returns (out, the reports' text): out = {task_id, stats, verdicts: {node: …}, reports: {node: what its reports
     claimed, with its entries}} — or, where the transport refused to start, `error`; where a report did not parse, the
     kept report and no `verdicts`."""
     parts = [(t, d, list(t.spec.criteria)) for t, d in nodes]
+    procedure = {tid: c.parts for tid, c in claims.items()}
     ex = ex or validation_execution(engine)
     # The validator runs WHERE THE WORK IS, with a private scratch BESIDE it (`_validation_place`): a shared scratch
     # let one run validate another's leftovers, and a scratch made the working directory opened the validator in an
@@ -943,11 +948,12 @@ def _validation_pass(engine: Engine, top_id: str, nodes: list, claims: dict, wor
     edits, built, unbuilt, touched, observed = [], [], None, set(), {}
     try:
         with _the_build(engine, parts, workdir, ex, built) as tree:
-            if observed := _observe_pins(engine, parts, workdir, tree, ex, touched):
+            if observed := _observe_pins(engine, parts, workdir, tree, ex, procedure, touched):
                 _cb(f"{top_id}: the system ran {len(observed)} pinned check(s) on fresh copies "
                     f"of the delivery — {sum(o.get('matched') is True for o in observed.values())} print what they "
                     f"pin, {sum('matched' not in o for o in observed.values())} could not be run")
-            text = _validator_text(engine, llm, parts, workdir, scratch, inside, tree, edits, built, ex, observed)
+            text = _validator_text(engine, llm, parts, workdir, scratch, inside, tree, edits, built, ex, observed,
+                                   procedure)
     except ValueError as ex:
         return {"task_id": top_id, "error": str(ex)}, ""
     except (BuildFailed, NotTheDelivery) as ex:       # …the delivery's FAIL, nothing checked (`_unjudged`)
@@ -1002,8 +1008,7 @@ def _validation_pass(engine: Engine, top_id: str, nodes: list, claims: dict, wor
     # …over the entries what the system itself saw its pinned checks print (`_observe_pins`), laid by the engine, so the
     # record and the answer both read the same report
     whole = {str(t.id): with_engine_observations(
-        entries[str(t.id)], t.spec.criteria,
-        engine.parts_procedure(t.id),
+        entries[str(t.id)], t.spec.criteria, procedure[str(t.id)],
         {pid: o for (tid, pid), o in observed.items() if tid == str(t.id)}, moved[:10])
         for t, _ in nodes}
     out["reports"] = {tid: {**said[tid], "per_criterion": whole[tid]} for tid in entries}

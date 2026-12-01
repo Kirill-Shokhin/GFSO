@@ -90,6 +90,7 @@ def store_verdict(storage, task_id: TaskId, task, verdict: str, failed_criteria,
                   model: Optional[str] = None, workdir: Optional[str] = None,
                   by_hand: bool = False, validated: Optional[dict] = None,
                   parts_not_shown_holding: Optional[dict] = None, parts_read: Optional[dict] = None,
+                  parts_run: Optional[dict] = None,
                   inputs_dirs: tuple = (),
                   tree: Optional[str] = None, of_record: bool = True, unjudged: bool = False) -> None:
     """Write the record for THIS delivery — `storage` is the port, handed in by the caller that owns it. `generation` = (iteration, reopens, revisions) as it stood
@@ -139,6 +140,10 @@ def store_verdict(storage, task_id: TaskId, task, verdict: str, failed_criteria,
         # …and what it read of each part's probe, held or failing (`accounting.parts_read`), with this round's inputs
         # directories: an unmap's record reads it later, when they no longer name what the report ran
         "parts_read": dict(parts_read or {}),
+        # …and the settled parts its run held each criterion to (`ValidationClaim.parts`): the coverage a FAIL refuted is
+        # this, never the split read at the FAIL's place in the log, which an unmap admitted mid-run shares
+        # (`validation.coverage_refuted`)
+        "parts_run": {n: list(ks) for n, ks in (parts_run or {}).items()},
         "criteria_text": {c.name: c.description for c in task.spec.criteria}
         if task is not None else {},
         # What the validator actually DID, by tool. Its report may claim an execution; this says

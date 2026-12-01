@@ -324,7 +324,7 @@ def _refuse_ids_alike(graph: Graph, children: list) -> None:
 def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], covers: Optional[dict] = None, *,
           replace: bool = False, register: Optional[Register] = None, drops: tuple = (), contract=None,
           max_iterations: Optional[int] = None, send, revise=None, reopen_refusal=None,
-          check: bool = True, deps: Optional[dict] = None, in_flight=None, risks: Optional[dict] = None) -> Split:
+          check: bool = True, deps: Optional[dict] = None, risks: Optional[dict] = None) -> Split:
     """A split's admission (§11.5) — ONE act for every door: the engine's `decompose_task`, a child created into a
     split, and a host embedding the core with no `Engine`. Whole or nothing: everything the act names is classified
     and every refusal read BEFORE the first write, over the split as it will stand (`Split`); then the writes apply
@@ -351,9 +351,10 @@ def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], cover
                                       contract or parent.spec, carried)
     split = refuse_unless_syntactic(graph, parent, children, covers, register, replace, drops, contract, check,
                                     declared, risks)
-    unmapped_now = settled_unmapped(graph, parent, split)   # …read before the act writes: what its parts stood at
-    if unmapped_now and in_flight is not None and in_flight(parent.id):
-        raise ValueError(_in_flight_refusal(parent.id, unmapped_now))
+    # …read before the act writes: what its parts stood at. Admitted while a validation of the node is in flight too: that
+    # run reads the parts' procedure its claim named when it began (`ValidationClaim.parts`), so the unmap drops nothing
+    # it observed — and a wait is no move of the decomposer's that could lift a refusal (§12.16 (ii))
+    unmapped_now = settled_unmapped(graph, parent, split)
     if contract is not None and contract != parent.spec:
         revise(contract)                                    # the act's first write: refused, nothing stands
     log_was, edges_were = storage.get_critique(admission_key(parent.id)), storage.get_dep_edges()
@@ -525,19 +526,6 @@ def settled_unmapped(graph: Graph, parent, split: Split) -> list[dict]:
             for m in sorted(set(parent.criterion_mappings) - set(split.node.criterion_mappings),
                             key=lambda m: (m.criterion_name, str(m.child_id)))
             if m.criterion_name in names and settled_positive(graph.get_task(m.child_id))]
-
-
-def _in_flight_refusal(parent_id, rows: list[dict]) -> str:
-    """Why an act that unmaps a settled part waits while a validation of its whole is in flight (`in_flight`): the run
-    observed the part's checks at its start and merges them over the procedure standing when it lands, so an unmap
-    between drops what it saw — a failing check among it — and the whole records a PASS the part's run refuted, the
-    2026-10-04 escape behind the very record that exists to name it (critic over 6d9f7a7). Liftable by the decomposer's
-    own truthful move, which keeps the work: wait for the verdict, then unmap (§12.16 (ii))."""
-    parts = ", ".join(sorted({f"{r['part']} ({r['criterion']})" for r in rows}))
-    return (f"a validation of {parent_id}'s delivery is in flight, and this act leaves its settled part(s) {parts} mapped "
-            f"to nothing: the run is reading their checks on that delivery, and an unmap now would drop what it observes. "
-            f"Wait for its verdict (`gfso wait`, `get_verdict('{parent_id}')`), then make the same act; nothing of it was "
-            f"written")
 
 
 def record_unmaps(storage, log_at: int, parent, rows: list[dict]) -> None:

@@ -504,7 +504,7 @@ def file_tech_reports(engine: Engine, report, role: str, actor: str, task_id) ->
             engine.tech_report(r["tech_report"], role, actor, r.get("task_id") or task_id)
 
 
-def owed_probes(engine: Engine, task, crits) -> list:
+def owed_probes(engine: Engine, task, crits, parts: Optional[dict] = None) -> list:
     """[(criterion, [(probe id, what to show)…])] — what validating `crits` of `task` OWES, criterion by criterion: its
     pinned probes and the pinned probes of the DONE parts it rests on — the list the system runs on the delivery
     (`validate._observe_pins`) and the packet shows its rows by.
@@ -514,8 +514,9 @@ def owed_probes(engine: Engine, task, crits) -> list:
     part's (`procedure.same_probe`): a copy owed again was the same command run two or three times under ids a weak
     validator mixed, and a whole's functional checks copied into a part landed under its first criterion, "build and
     hygiene", where the validator read them as out of scope (the sql root, 2026-10-27: six ⊥ validations of one sound
-    delivery). What to show is a (criterion, probe, is a part's) triple. THE one enumeration the packet writes out."""
-    parts = engine.parts_procedure(TaskId(str(task.id)))
+    delivery). What to show is a (criterion, probe, is a part's) triple. THE one enumeration the packet writes out.
+    `parts`: the parts' procedure a run runs (`ValidationClaim.parts`); none, the node's standing now."""
+    parts = engine.parts_procedure(TaskId(str(task.id))) if parts is None else parts
     shown = {same_probe(p) for c in crits for p in (c.check or ())}
     out = []
     for c in crits:
@@ -552,17 +553,18 @@ def _in_words(pid: str, p) -> str:
             f"stands for it")
 
 
-def _criteria_text(engine: Engine, task, crits, workdir: Optional[str] = None, seen: Optional[dict] = None) -> str:
+def _criteria_text(engine: Engine, task, crits, workdir: Optional[str] = None, seen: Optional[dict] = None,
+                   parts: Optional[dict] = None) -> str:
     """The criteria the validation decides, each with what the system ran of the pins it rests on and what that
     printed, and the checks in words it performs. `seen`: {(node, probe id): the
-    system's own run of it on this delivery} (`validate._observe_pins`)."""
+    system's own run of it on this delivery} (`validate._observe_pins`); `parts`: the parts' procedure that run runs."""
     tid = str(task.id)
     # THE PROCEDURE EACH CRITERION PINS, handed over as part of the contract, as the system ran it on this delivery: the
     # validator reads those rows and runs none of them (A1/§2, Inv-1 §12.3) — and the pinned procedure of every DONE part,
     # under the criterion of this node it rests on: a part's PASS was on its own delivery, and this one may have
     # rewritten it (`validation.parts_procedure`)
-    owed = owed_probes(engine, task, crits)
-    _parts = engine.parts_procedure(TaskId(tid))
+    _parts = engine.parts_procedure(TaskId(tid)) if parts is None else parts
+    owed = owed_probes(engine, task, crits, _parts)
     shown_under = {pid: c.name for c, items in owed for pid, _ in items}
 
     def _probe_line(c, p, part: bool = False) -> str:
@@ -623,13 +625,14 @@ def _issuers_fails(engine: Engine, task, validating: bool) -> str:
 
 def validator_packet(engine: Engine, task, deliverable: str, workdir: Optional[str],
                       scratch: Optional[str] = None,
-                      seen: Optional[dict] = None, changes: Optional[dict] = None) -> str:
+                      seen: Optional[dict] = None, changes: Optional[dict] = None,
+                      procedure: Optional[dict] = None) -> str:
     """The validator's self-contained input: contract + the DELIVER report + what the delivery changed (`changes`: {node: its `change_text`}; none where the caller read none).
     Embedded by the system — the validator has no graph access (read-only instrument, §10.3). `seen`: the system's own
-    runs of the pins (`_criteria_text`). On the one re-ask one line says why the last report on this delivery was not
-    admitted (`_refused_line`)."""
+    runs of the pins (`_criteria_text`); `procedure`: {node: the parts' procedure its run runs}. On the one re-ask one
+    line says why the last report on this delivery was not admitted (`_refused_line`)."""
     tid = str(task.id)
-    crits = _criteria_text(engine, task, tuple(task.spec.criteria), workdir, seen)
+    crits = _criteria_text(engine, task, tuple(task.spec.criteria), workdir, seen, (procedure or {}).get(tid))
     return (f"# Node under validation: {tid} — {task.spec.name}\n\n{task.spec.description}\n"
             f"{_refused_line(engine, task)}{_last_fail_line(engine, task)}{_issuers_fails(engine, task, True)}\n"
             f"## Contract — the criteria (the ENTIRE obligation of the verdict; use these EXACT names in your "
@@ -659,7 +662,8 @@ def _last_fail_line(engine: Engine, task) -> str:
 
 
 def scope_validator_packet(engine: Engine, parts: list, workdir: Optional[str], scratch: Optional[str],
-                            inside: frozenset, seen: Optional[dict] = None, changes: Optional[dict] = None) -> str:
+                            inside: frozenset, seen: Optional[dict] = None, changes: Optional[dict] = None,
+                            procedure: Optional[dict] = None) -> str:
     """ONE validator's input over a scope's deliveries: every node under its own heading, with its criteria,
     pinned probes, its own DELIVER report and what its delivery changed — the
     single-node packet's content, node by node."""
@@ -669,7 +673,7 @@ def scope_validator_packet(engine: Engine, parts: list, workdir: Optional[str], 
         blocks.append(f"## Node `{tid}` — {task.spec.name}\n\n{task.spec.description}\n" + _refused_line(engine, task)
                       + _last_fail_line(engine, task) + _issuers_fails(engine, task, True)
                       + f"\n### Criteria of `{tid}` this run validates — report each with task_id `{tid}`\n"
-                      f"{_criteria_text(engine, task, crits, workdir, seen)}\n\n"
+                      f"{_criteria_text(engine, task, crits, workdir, seen, (procedure or {}).get(tid))}\n\n"
                       f"### Executor's DELIVER report for `{tid}` — its CLAIM, what you test\n{deliverable}\n"
                       + ("\n" + changes[tid] if tid in (changes or {}) else ""))
     return ("# One scope under validation — the nodes one executor session delivered, parts before the whole\n\n"

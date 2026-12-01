@@ -562,17 +562,14 @@ def _part_reading(parts: Mapping[str, Sequence[Criteria]], per_criterion: Sequen
 
 
 def parts_read(parts: Mapping[str, Sequence[Criteria]], per_criterion: Sequence[Mapping],
-               dirs: Iterable[tuple[str, object]] = (), own: Sequence[Criteria] = (),
-               beside: Mapping[str, Sequence[Criteria]] | None = None) -> dict[str, str]:
+               dirs: Iterable[tuple[str, object]] = (), own: Sequence[Criteria] = ()) -> dict[str, str]:
     """{part probe the report speaks of: `held` | `failing`} — `part_credit`'s own reading kept with the record: shown
     holding; or reported not holding under any criterion, cited under one it fails without `held: true`, or — a probe
     of `parts`, the demanded procedure — not shown holding under a criterion it fails that rests on it
-    (`parts_not_shown_holding`'s reading). `beside`: probes no longer demanded (an unmapped settled part's) read only as
-    the report cites them: a run that began before their unmap may still speak of them. Read when the verdict is
-    recorded, over that round's inputs directories, which a later reader no longer has."""
-    # …under a key no criterion bears: a criterion's pass vouches only for the probes resting on it
-    read = {**(parts or {}), **{f"(no longer demanded under {n})": cs for n, cs in (beside or {}).items()}}
-    credited, _, bad = _part_reading(read, per_criterion, dirs, own)
+    (`parts_not_shown_holding`'s reading). `parts`: the procedure the run ran (`ValidationClaim.parts`) — a part
+    unmapped while it ran is still among them. Read when the verdict is recorded, over that round's inputs directories,
+    which a later reader no longer has."""
+    credited, _, bad = _part_reading(parts, per_criterion, dirs, own)
     failed = {_norm(e.get("criterion")) for e in per_criterion or () if spoken_verdict(e.get("verdict")) == "fail"}
     unshown = {probe_id(c.name, p) for n, cs in (parts or {}).items() if _norm(n) in failed
                for c in cs for p in (c.check or ()) if _norm(p.command)} - credited

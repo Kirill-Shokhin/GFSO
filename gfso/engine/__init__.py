@@ -72,7 +72,6 @@ from .validation import (AdmissionRefused, _l0_holes, _l2_undischarged, l2_gate_
                          deferral_refused as _deferral_refused, split_waits_on as _split_waits_on,
                          split_after as _split_after, checks_no_longer_run as _checks_no_longer_run,
                          parts_procedure as _parts_procedure,
-                         unmapped_procedure as _unmapped_procedure,
                          settled_procedure as _settled_procedure, observation_binds as _observation_binds,
                          observation_standing, record_stands as _record_stands, redelivery_refusal, refailed_tree,
                          contested_parts as _contested_parts,
@@ -1200,7 +1199,8 @@ class Engine:
                             model: Optional[str] = None,
                             workdir: Optional[str] = None,
                             by_hand: bool = False, inputs_dirs: tuple = (),
-                            log_at: Optional[int] = None, tree=..., unjudged: bool = False) -> dict:
+                            log_at: Optional[int] = None, tree=..., unjudged: bool = False,
+                            parts: Optional[dict] = None) -> dict:
         """Store the independent validator's verdict for the node's CURRENT delivery (stamped with the
         node's GENERATION (iteration, reopens, revisions) — a rework, a reopen OR a revision
         invalidates it: the next
@@ -1225,7 +1225,10 @@ class Engine:
         hand record, the delivery standing now. At a seam the person issues a run of an earlier round is refused here
         (`StaleRun`): its tree is no longer the one at work, and stored it stood as a check of whatever is.
         `unjudged`: a FAIL the validation's copy or build made, no criterion decided on the tree
-        (`validate._unjudged`)."""
+        (`validate._unjudged`). `parts`: the parts' procedure the run ran — a run hands in the one its claim named when it
+        began (`ValidationClaim.parts`); a hand record, the node's standing now. Every reading of the parts' checks below
+        is of that one procedure: read now, an unmap admitted mid-run dropped the part's failing observation and the
+        whole recorded a PASS its own run refuted (the 2026-10-04 escape)."""
         # THE WORD IS COERCED TO THE ENUM HERE, or refused — never stored as the text that arrived.
         # Typed `str` and compared with `== Verdict.PASS`, a value in any other casing matched
         # NEITHER branch: every check below fell through as a no-op, the string went in verbatim, and
@@ -1235,6 +1238,7 @@ class Engine:
         # answer. The human door has always coerced (`tools._self_check_verdict`); the record, which
         # is where EVERY door lands, did not.
         verdict, tree = decided_verdict(verdict), self._the_runs_tree(task_id, generation, tree)
+        parts = self.parts_procedure(task_id) if parts is None else parts
         task = self._graph.get_task(task_id)
         # A NODE WITH NO CRITERIA HAS NOTHING A VERDICT COULD BE ABOUT, whichever door produced it.
         # V is the conjunction over the node's criteria (§2), and over the empty set that is
@@ -1287,7 +1291,7 @@ class Engine:
             # rework budget) applies unchanged.
             gaps = unaccounted_for(task, per_criterion, by_hand, validator_id,
                                    internal=not self._graph.is_public(task), dirs=inputs_dirs,
-                                   parts=self.parts_procedure(task_id))
+                                   parts=parts)
             # …AND A PINNED CHECK THE SYSTEM RAN THAT DID NOT FINISH WITHIN ITS OWN BOUND: it decided nothing in finite time
             # (A1 (i)), so its criterion is ⊥ — no PASS over it, and no FAIL either: an honest slow check is no defect of
             # the work, and the executor has nothing to fix (the withdrawn first form landed it in `failed_criteria`
@@ -1434,14 +1438,13 @@ class Engine:
                       of_record=seat, unjudged=unjudged,
                       # …which parts this FAIL did not show holding on the delivered result, read now, while this
                       # round's inputs directories still name what the report ran (`_refuted_coverage_refusal`)
-                      parts_not_shown_holding=parts_not_shown_holding(self.parts_procedure(task_id), per_criterion or (),
+                      parts_not_shown_holding=parts_not_shown_holding(parts, per_criterion or (),
                                                           inputs_dirs, own=task.spec.criteria)
                       if task is not None and verdict == Verdict.FAIL else {},
-                      # …and what it read of each part's check, those of a part unmapped while it ran among them
-                      parts_read=_parts_read(self.parts_procedure(task_id), per_criterion or (), inputs_dirs,
-                                             own=task.spec.criteria,
-                                             beside=_unmapped_procedure(self._graph, self._audit, task))
-                      if task is not None else {})
+                      # …and what it read of each part's check — a part unmapped while it ran among them, since it ran it
+                      parts_read=_parts_read(parts, per_criterion or (), inputs_dirs, own=task.spec.criteria)
+                      if task is not None else {},
+                      parts_run={n: sorted({c.name.split("/", 1)[0] for c in cs}) for n, cs in parts.items()})
         return {"verdict": verdict, "failed_criteria": list(failed_criteria or ())}
 
     def _note_a_later_fail(self, task, verdict, failed_criteria, validator_id, log_at: Optional[int]) -> None:
@@ -2181,7 +2184,6 @@ class Engine:
         """The engine's hands for the act: its signals, its issuer's revision, its R′ gate, its log."""
         return _admit(self._graph, self._storage, lambda: len(self._audit), parent_id, children, covers,
                       send=self.send_signal_sync, reopen_refusal=self.reopen_refusal, check=act.pop("check", self._validate),
-                      in_flight=self.claims.validation_in_flight,
                       revise=lambda c: self._revise(TaskId(str(parent_id)), c,
                                                     self._graph.issuer_of(TaskId(str(parent_id)))), **act)
 

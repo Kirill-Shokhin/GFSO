@@ -12,6 +12,7 @@ from typing import NamedTuple, Optional
 from gfso.config import VALIDATION_CLAIM_TTL
 from gfso.core.graph.model import Graph
 from gfso.core.types import TaskId
+from gfso.engine.validation import parts_procedure
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +27,11 @@ class ValidationClaim(NamedTuple):
     #: the tree of the delivery it reads, named when it began — its record names it, whatever the place holds when the
     #: run lands (`Engine.delivered` follows a check before the next delivery)
     tree: Optional[str] = None
+    #: the parts' procedure it runs (`validation.parts_procedure`), named when it began — the system's run of the pins,
+    #: the merge of what that run printed and the record all read this one, never the node's as it stands when the run
+    #: lands: a re-admission unmapping a settled part mid-run then cannot drop what the run observed of it (the
+    #: 2026-10-04 escape), and a run begun after the unmap is not held to the part (§11.5, Thm 11)
+    parts: Optional[dict] = None
 
 
 class Claims:
@@ -103,7 +109,9 @@ class Claims:
                 log.warning(f"the validation claim on {task_id} is older than "
                             f"{VALIDATION_CLAIM_TTL:.0f}s with nothing behind it — reclaiming")
             self._val_inflight[key] = self._clock.now()
-            return ValidationClaim(key, len(self._audit), tree)
+            t = self._graph.get_task(TaskId(str(task_id)))
+            return ValidationClaim(key, len(self._audit), tree,
+                                   parts_procedure(self._graph, t, self._audit) if t is not None else {})
 
     def end_validation(self, key) -> None:
         """Release the in-flight validator claim taken by `begin_validation`. Idempotent: a key that is

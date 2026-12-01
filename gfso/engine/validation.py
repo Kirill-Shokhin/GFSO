@@ -336,17 +336,6 @@ def unmapped(graph: Graph, audit, parent, m) -> dict:
                        for c in part_criteria(part.id, settled_procedure(graph, part, audit)) for p in c.check or ()]}
 
 
-def unmapped_procedure(graph: Graph, audit, t) -> dict:
-    """{criterion: the checks of the settled parts unmapped from it that stay unmapped} — no longer demanded, still
-    read as a report cites them (`accounting.parts_read`'s `beside`): a validation that began before the unmap judges the
-    delivery they were demanded on, and its run is what the unmap's row reads (the 2026-10-04 escape)."""
-    out: dict = {}
-    for name, part in _standing_unmaps(graph, t):
-        p = graph.get_task(TaskId(part))
-        out[name] = out.get(name, ()) + part_criteria(p.id, settled_procedure(graph, p, audit))
-    return out
-
-
 def _standing_unmaps(graph: Graph, t) -> dict:
     """{(criterion, part): the latest unmap act of the pair} for the pairs of `t` still unmapped (`admission.record_unmaps`)."""
     standing = {(m.criterion_name, str(m.child_id)) for m in t.criterion_mappings}
@@ -421,7 +410,13 @@ def unmapped_checks(graph: Graph, audit, t) -> list[dict]:
 def settled_procedure(graph: Graph, task, audit) -> tuple:
     """Every criterion whose pinned probes a validation of `task` runs over its delivery: its own, then its DONE
     parts' (`parts_procedure`) — what a whole above it demands again of it."""
-    return tuple(task.spec.criteria) + tuple(c for cs in parts_procedure(graph, task, audit).values() for c in cs)
+    return procedure_with(task, parts_procedure(graph, task, audit))
+
+
+def procedure_with(task, parts: dict) -> tuple:
+    """`task`'s own criteria, then the parts' procedure `parts` names — the node's standing (`settled_procedure`), or
+    the one a run ran (`ValidationClaim.parts`)."""
+    return tuple(task.spec.criteria) + tuple(c for cs in parts.values() for c in cs)
 
 
 def record_stands(graph: Graph, audit, task, rec: Optional[dict]) -> bool:
@@ -695,6 +690,14 @@ def standing_check(graph: Graph, audit, task, tree: Optional[str], decided: bool
             and recorded_by_an_appointed_observer(r, task, issuer) and (tree is not None or stamped_with(r, gen))]
     fails = [r for r in mine if str(r.get("verdict")) == Verdict.FAIL]
     signed = [f for f in fails_on_this_version(audit, task) if tree is not None and f["tree"] == tree]
+    # …nor one whose run held a criterion to a part the split maps there no more (`parts_run`): unmapped while it ran, the
+    # tree stood refused under a procedure no longer in force — the same unmap after the FAIL lifted it (critic over
+    # 651963ab); its FAIL signals with it, as over a tree no FAIL decided. Read before the split's move by the log: dated
+    # after the record, that move took the record first and left the signal standing alone (critic over 507965c2)
+    standing = {(m.criterion_name, str(m.child_id)) for m in task.criterion_mappings}
+    if gone := [r for r in fails if {(c, k) for c, ks in (r.get("parts_run") or {}).items() for k in ks} - standing]:
+        fails = [r for r in fails if r not in gone]
+        signed = signed if fails else []
     if (fails or signed) and (moved := split_moved_at(graph, audit, task)) >= 0:
         fails = [r for r in fails if not isinstance(r.get("log_at"), int) or r["log_at"] > moved]
         signed = signed if audit.last_at(task.id, signal=Signal.FAIL) > moved else []
@@ -1071,6 +1074,24 @@ def observation_blocker(graph: Graph, task, audit) -> Optional[dict]:
     return None
 
 
+def coverage_refuted(graph: Graph, task, rec: dict, audit, fail_at: int):
+    """The coverage {(criterion, child)} the FAIL `rec` refuted: the settled parts its run held each criterion to (its
+    `parts_run`, the claim's `ValidationClaim.parts`), and the coverers not yet settled when the run began, as the split
+    stood at the FAIL. Read off the log alone, an unmap admitted mid-run — a re-admission writes no entry, so it shares
+    the run's start and the FAIL's place — read as made before the FAIL: «g covered by root.b, untouched» refused the
+    executor's repair of the part the delivery broke, and no move lifted it (§12.16 (ii); critic over 651963ab). A part
+    mapped mid-run, settled before it began, was never held: its mapping moved the coverage. A record from before
+    `parts_run` reads the log."""
+    cov, _ = coverage_at(coverage_history(graph._storage, audit, task.id), fail_at)
+    if "parts_run" not in rec or cov is None:
+        return cov
+    began = rec.get("log_at", fail_at)
+    settled = lambda k: (t := graph.get_task(TaskId(k))) is not None and settled_positive(t) \
+        and audit.last_at(TaskId(k), new_state=State.DONE) < began
+    return frozenset({(c, k) for c, ks in rec["parts_run"].items() for k in ks}
+                     | {(c, k) for c, k in cov if not settled(k)})
+
+
 def _split_the_fail_refutes(graph: Graph, task, covered_then, audit, fail_at: int):
     """(the split as it stands, the children that had left it before the FAIL). §12.6: a settled cancellation takes its
     child out of the plan. Read raw, a coverer ABANDONED before the FAIL was never DONE, so no failed criterion it
@@ -1171,7 +1192,7 @@ def _contact_reading(graph: Graph, task, rec: dict, audit) -> tuple[list, list, 
     now = {c.name: c for c in task.spec.criteria}
     was = rec.get("criteria_text") or {}
     fail_at = audit.last_at(task.id, signal=Signal.FAIL)
-    covered_then, _ = coverage_at(coverage_history(graph._storage, audit, task.id), fail_at)
+    covered_then = coverage_refuted(graph, task, rec, audit, fail_at)
     # …A PART WHOSE OWN PINNED PROBE REFUTED THE CRITERION was read on this node's delivered result, not on its own
     # earlier delivery: the whole's delivery may have broken it — no refused re-delivery, but its contest (`contested`)
     read_here = rec.get("parts_not_shown_holding") or {}

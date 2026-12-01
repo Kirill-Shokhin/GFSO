@@ -13,11 +13,24 @@ CONTROLS: drop the `unmap` pruning in `tools.decompose` and the first test goes 
 `get_verdict` half; drop `checks_no_longer_run` from `closures.closure_of`, its closure half; drop `record_stands` from
 `validation.last_rerun`, the FAIL-and-rework test; read `parts_not_shown_holding` alone there, the other-criterion test;
 read the verdict of record alone there instead of `observations`, the earlier-round test; take the newest reading in
-place of the failing one among those standing, the any-order test; drop `beside` from the engine's `parts_read`, the
-landed-after-the-unmap test. The re-run is read when the row is read, through the protocol's own signals: frozen at the
-unmap, or read off one record, the rows went stale (critics over a7b9480, a27426f)."""
+place of the failing one among those standing, the any-order test. The re-run is read when the row is read, through the
+protocol's own signals: frozen at the unmap, or read off one record, the rows went stale (critics over a7b9480, a27426f).
+
+A validation in flight does not hold the unmap back (§12.16 (ii): a wait is no move of the decomposer's): its run reads
+the parts' procedure its claim named when it began (`ValidationClaim.parts`) — the system's run of the pins, the merge
+of what it printed and the record alike. Read again at landing, the merge dropped the part's failing observation and the
+whole recorded a PASS its own run refuted; dated by the log instead, a run begun after an unmap that wrote no log entry
+was held to the part (critic over c4aa9570). The mid-run tests drive `validate_result` itself over a real delivery.
+CONTROLS: read `engine.parts_procedure` in the merge (`validate._validation_pass`) — the mid-run FAIL test; in
+`record_exec_verdict` — its row; restore the admission's in-flight refusal — both mid-run tests. A FAIL's run answers
+for its coverage too: read the coverage it refuted off the log (`validation.coverage_refuted`) — the repaired
+re-delivery after a mid-run unmap; keep its record standing on the tree in `standing_check` — the unchanged one."""
 import dataclasses as dc
 import json
+import subprocess
+from pathlib import Path
+
+import pytest
 
 import anyio
 from mcp.server.fastmcp import FastMCP
@@ -25,12 +38,15 @@ from mcp.shared.memory import create_connected_server_and_client_session
 
 from gfso import tools as T
 from gfso import tools_llm as TL
+from gfso import validate as VAL
+from gfso.adapters.execution import LocalExecution
 from gfso.core.protocol.procedure import probe_id
 from gfso.core.types import AgentId, CriterionMapping, DoneReason, Mode, Signal, SignalData, State, TaskId
 from gfso.engine.closures import closure_of
 from gfso.engine.verdicts import OBSERVATIONS, ledger_write, observations
 from gfso.mcp.server import _bind
-from tests.support import REGISTER, criterion, make_engine
+from tests.support import REGISTER, committed, criterion, make_engine
+from tests.test_validate_result import _fenced
 
 ROOT, A = TaskId("root"), TaskId("root.a")
 
@@ -308,38 +324,124 @@ def test_unmap_record_reads_a_failing_run_on_this_delivery_whoever_recorded_it_a
         e.stop()
 
 
-def test_unmap_record_reads_a_run_that_lands_after_the_unmap_on_the_delivery_it_judged():
-    """The 2026-10-04 escape itself: the unmap is admitted while the whole's validation runs on the same delivery, and its
-    FAIL lands citing the part's check not holding. Read over the procedure as it stood at landing, the record kept no
-    word of the part, and the row said «never re-run» (critic over a27426f)."""
-    e = _whole()
-    _delivered(e)
-    pid, began = _the_parts_check(e), len(e._audit)
-    _split(e, _kid("root.b", ["g"]), unmap=UNMAP_A)
-    e.record_exec_verdict(ROOT, "FAIL", ["g"], "validator", log_at=began, per_criterion=[
-        {"criterion": "g", "verdict": "fail", "evidence": "the part's check broke", "probe": [_cited(pid, False)]}])
+#: the whole's own pinned check and its sibling part's, holding on the delivery; the unmapped part's, failing there: the
+#: whole's executor broke it
+WHOLE = {"behaviour": "the whole says so", "command": "cat whole.txt", "expect": "whole", "exact": True}
+SIBLING = {"behaviour": "the sibling holds", "command": "cat b.txt", "expect": "b holds", "exact": True}
+PART = {"behaviour": "the part holds", "command": "cat part.txt", "expect": "part holds", "exact": True}
+
+
+class _Validator:
+    """A validator passing `g` on the whole's own check — no part's it cites —, making `during` while it runs: what the
+    system's own run of the pins printed is laid over its report by the engine (`with_engine_observations`)."""
+    def __init__(self, during=lambda: None):
+        self.during, self.calls, self.last_tool_calls, self.on_tick, self.stage_hint = during, [], {"Bash": 1}, None, ""
+
+    def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
+        subprocess.run([LocalExecution().shell(), "-c", WHOLE["command"]], cwd=cwd, capture_output=True)
+        self.during()
+        self.calls.append({"duration_ms": 1, "input_tokens": 1, "output_tokens": 1})
+        return _fenced({"per_criterion": [
+            {"criterion": "g", "verdict": "pass", "evidence": "it says whole", "divergences": [],
+             "observations": [{"behaviour": WHOLE["behaviour"], "command": WHOLE["command"], "printed": "whole"}]}]})
+
+    def tag_last(self, stage):
+        self.calls[-1]["stage"] = stage
+
+
+def _a_whole_over_a_broken_part(tmp_path):
+    """alice's root, delivered, its own check holding there; carol's root.a and root.b covering g, settled — root.b's
+    check holding on the delivery, root.a's failing."""
+    e = make_engine(validate_signals=True, state_timeout=0)
+    e.start()
+    TL.TOOLS["create_task"](e, task_id="root", spec={"description": "goal", "criteria": [criterion("g", check=[WHOLE])]},
+                            assignee="alice", agent="alice")
+    _split(e, *({**_kid(cid, ["g"]), "spec": {"description": cid, "criteria": [criterion(cid[-1], check=[pin])]}}
+                for cid, pin in (("root.a", PART), ("root.b", SIBLING))))
+    _settled(e, "root.a")
+    _settled(e, "root.b")
+    place = tmp_path / ".gfso-nodes-p" / "root"
+    place.mkdir(parents=True)
+    for name, text in (("whole.txt", "whole"), ("b.txt", "b holds"), ("part.txt", "part broken")):
+        (place / name).write_text(text + "\n")
+    T.signal(e, "root", "ACCEPT", "alice")
+    T.signal(e, "root", "DELIVER", "alice", result="the whole, part.txt rewritten", _recorded=committed(place))
+    e.wait_idle()
+    assert e.graph.get_task(ROOT).state == State.VALIDATING, e.graph.get_task(ROOT).state
+    return e, str(place)
+
+
+def _unmap(e):
+    """alice leaves root.a mapped to nothing, root.b standing under g: an act issuing no child."""
+    out = _split(e, unmap=UNMAP_A)
+    assert not (isinstance(out, dict) and (out.get("refused") or out.get("error"))), out
+    assert not _pins(e) - {SIBLING["command"]}, "the unmap was not admitted"
+
+
+def test_unmap_admitted_mid_validation_keeps_the_runs_failing_observation_of_the_part(tmp_path):
+    """The 2026-10-04 escape on the instrument's own path: the system's run of the pins observes the part's check failing,
+    the decomposer unmaps the part while the validator runs, and the report lands passing. The unmap is admitted — a wait
+    is no move of his (§12.16 (ii)) — and the run's FAIL stands on the record, the row reading it failing on this delivery."""
+    e, place = _a_whole_over_a_broken_part(tmp_path)
+    pid = probe_id("root.a/a", e.graph.get_task(A).spec.criteria[0].check[0])
+    out = VAL.validate_result(e, "root", workdir=place, _llm=_Validator(lambda: _unmap(e)))
+    assert e.checks_no_longer_run(ROOT), "the unmap was not made while the validation ran"
+    assert out["verdict"] == "FAIL" and out["failed_criteria"] == ["g"], out
+    assert json.loads(e._storage.get_exec_verdict(ROOT))["parts_read"].get(pid) == "failing"
     (row,) = e.checks_no_longer_run(ROOT)
-    assert row["rerun"] == "failing" and row["rerun_on_this_delivery"], row
+    assert row["rerun"] == "failing" and row["rerun_on_this_delivery"] and "while failing" in row["says"], row
     e.stop()
 
 
-def test_unmap_waits_for_a_validation_of_the_whole_in_flight_and_its_failing_run_is_on_the_record():
-    """The system's run observes the part's pinned check at its start and merges it over the procedure standing when its
-    report lands: an unmap admitted between took the part out, the failing check was dropped, the whole recorded PASS and
-    the row said «never re-run» (critic over 6d9f7a7). The race is refused, naming the run and its lift: wait for its
-    verdict, then unmap (§12.16 (ii)); nothing of the act is written."""
-    e = _whole()
-    _delivered(e)
-    claim = e.claims.begin_validation(ROOT)
-    out = _split(e, _kid("root.b", ["g"]), unmap=UNMAP_A)
-    assert (out.get("refused") or out.get("error")) and "validation" in str(out) and "in flight" in str(out), out
-    assert _pins(e) and not e.graph.get_task(TaskId("root.b")) and e.checks_no_longer_run(ROOT) == []
-    _verdict_on_the_whole(e, "FAIL", [{"criterion": "g", "verdict": "fail", "evidence": "broke",
-                                       "probe": [_cited(_the_parts_check(e), False)]}])
-    e.claims.end_validation(claim)
-    _split(e, _kid("root.b", ["g"]), unmap=UNMAP_A)
+def test_a_validation_begun_after_the_unmap_is_not_held_to_the_unmapped_part(tmp_path):
+    """The part unmapped on the delivery in hand, nothing logged between the act and the next run: that run neither runs
+    nor demands the part's check, and its PASS is no ⊥ for want of it — dated by the log instead, the act writing no entry
+    past its own, the run was held to the part (critic over c4aa9570)."""
+    e, place = _a_whole_over_a_broken_part(tmp_path)
+    _unmap(e)
+    out = VAL.validate_result(e, "root", workdir=place, _llm=_Validator())
+    assert out["verdict"] == "PASS", out
     (row,) = e.checks_no_longer_run(ROOT)
-    assert row["rerun"] == "failing" and row["rerun_on_this_delivery"], row
+    assert row["rerun"] == "never re-run", row
+    e.stop()
+
+
+def _redelivered(e, place, then=lambda: None, repaired=True):
+    """The whole's FAIL signed, `then`, and its executor re-delivers — the part's file repaired, or the tree as it was."""
+    _signal(e, Signal.FAIL, result="g failed", failed_criteria=["g"])
+    assert e.graph.get_task(ROOT).state == State.REWORKING
+    then()
+    if repaired:
+        (Path(place) / "part.txt").write_text("part holds\n")
+    return T.signal(e, "root", "DELIVER", "alice", result="the whole again", _recorded=committed(place))
+
+
+def _logged_then_unmapped(e):
+    """An entry logged after the run began — a DELIVER the settled root.b refuses —, then the unmap."""
+    T.signal(e, "root.b", "DELIVER", "carol", result="again")
+    e.wait_idle()
+    _unmap(e)
+
+
+@pytest.mark.parametrize("repaired", [True, False])
+@pytest.mark.parametrize("unmap_mid_run", [True, "after an entry", False])
+def test_a_fail_through_a_part_unmapped_mid_run_is_repaired_by_the_wholes_executor(tmp_path, unmap_mid_run, repaired):
+    """The run held g to root.a and root.b and showed root.a not holding: the delivery broke the part, and the whole's
+    executor repairs it. Read by log position, the coverage that FAIL refuted was the one after the unmap — the run's
+    start, the unmap and the FAIL share one place in the log, a re-admission writing no entry — so it read «g covered by
+    root.b, untouched» and refused the repaired re-delivery as a refuted decomposition, a refusal no move lifts
+    (§12.16 (ii); critic over 651963ab). The coverage a FAIL refuted is what its run held each criterion to. With an
+    entry logged between the run's start and the unmap, the split's move dated after the record took the record off the
+    tree first and the signed FAIL alone kept the unchanged tree refused (critic over 507965c2). Control: the same unmap
+    after the FAIL is signed."""
+    e, place = _a_whole_over_a_broken_part(tmp_path)
+    during = {True: lambda: _unmap(e), "after an entry": lambda: _logged_then_unmapped(e)}.get(unmap_mid_run, lambda: None)
+    out = VAL.validate_result(e, "root", workdir=place, _llm=_Validator(during))
+    assert out["verdict"] == "FAIL" and out["failed_criteria"] == ["g"], out
+    got = _redelivered(e, place, then=lambda: unmap_mid_run or _unmap(e), repaired=repaired)
+    e.wait_idle()
+    assert not (isinstance(got, dict) and (got.get("error") or got.get("refused"))), got
+    assert e.graph.get_task(ROOT).state == State.VALIDATING, (e.graph.get_task(ROOT).state, got)
     e.stop()
 
 
