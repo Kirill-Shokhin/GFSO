@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from gfso import delegate, tools as T, tools_llm as TL
-from gfso.adapters import worktrees as W
+from gfso import delegate, store as ST, tools as T, tools_llm as TL
+from gfso.adapters import children, worktrees as W
 from gfso.adapters.execution import LocalExecution, scratch_of
 from gfso.adapters.llm.stub import StubLLM
 from gfso.core.protocol.procedure import probe_id
@@ -121,11 +121,15 @@ def _plan(tmp_path, git=True, whole="kirill"):
     return e, agents, base
 
 
-def _drive(e, d, until, bound: float = 240.0) -> None:
-    """The dispatcher's rounds until `until` holds, bounded by wall time, not by a count of rounds: a round's length is
-    the machine's (a git child per session on a loaded runner), so a count measured something else than the wait. The
-    bound catches a hang, under the suite's own 300 s a test: a whole's round ran 80 s under load on main and on a batch
-    alike, and 90 s failed either at random (measured 2026-11-30)."""
+def _drive(e, d, until, bound: float = 180.0) -> None:
+    """The dispatcher's rounds until `until` holds, bounded by wall time, not by a count of rounds. A dispatcher pass is
+    milliseconds (4 ms alone, 6 under load); what is waited for is the sessions, judges and joins it starts, and they are
+    child processes — 80-95 % of each one's time: some 60 a session, 30 a validation, 10 a join, each a git, a copy's own
+    interpreter, a check's shell. Their number is the engine's work; what each costs is the machine's: 40 ms alone, 70-95
+    ms under the default suite's 16 workers (measured 2026-12-01, two samples each). The longest wait here,
+    a root over a person's whole over two parts, is some 300 children end to end: 17 s alone, 25 s under that load (32 s
+    while every judge kept its delivery again). The bound catches a hang, not a slow machine: past five times that and
+    twice the 80 s once seen on a heavier one, and under the suite's own 300 s a test, so a hang names its states."""
     end = time.monotonic() + bound
     while not until():
         assert time.monotonic() < end, f"not reached in {bound}s: {({t.id: t.state.name for t in e.all_tasks()})}"
@@ -174,6 +178,66 @@ def test_two_parts_run_at_once_each_in_its_own_tree(tmp_path):
     # the delivery is a commit, its executor's, naming the node
     assert _git(base, "log", "-1", "--format=%an|%s", "gfso/p/a") == "exec-2|gfso: a delivery"
     assert _git(base, "show", "gfso/p/a:a.c") == "A"
+
+
+def test_a_delivery_from_a_place_is_kept_at_deliver_and_its_judge_keeps_nothing_again(tmp_path, monkeypatch):
+    """The keep DELIVER starts records the delivery (`store.KEPT`) and its judge, reading right after, waits for it and
+    keeps nothing again: on a Windows host the keep ran a bare `sh` no PATH there holds and failed after its commit was
+    taken, and a judge reading while it still ran found the commit absent — each kept it a second time, streamed in
+    again (measured 2026-12-01: 3 of 3 rounds). The host here has no `sh` on its PATH whatever launched the suite —
+    Git Bash and Linux have one, and a bare `sh` passed there."""
+    real_popen = children.popen
+
+    def no_bare_sh(args, *a, **k):
+        if isinstance(args, (list, tuple)) and args and str(args[0]).lower() in ("sh", "sh.exe"):
+            raise FileNotFoundError(2, "no sh on this host's PATH", str(args[0]))
+        return real_popen(args, *a, **k)
+    monkeypatch.setattr(children, "popen", no_bare_sh)
+    keeps = []
+    real = ST._keep
+    monkeypatch.setattr(ST, "_keep", lambda *a, **k: (keeps.append(a[2]), real(*a, **k))[1])
+    e, agents, _ = _plan(tmp_path, whole="exec-1")
+    said: list = []
+    e.on_info(lambda src, msg: said.append(msg))
+    _run(e, agents, {"a": _Executor("a", {"a.c": "A\n"}), "b": _Executor("b", {"b.c": "B\n"}),
+                     "par": _Executor("par", {})}, _in(e, "a", "b", states=(State.DONE,)))
+    delivered = {e.accepted_delivery(TaskId(t))[1] for t in ("a", "b")}
+    assert not [m for m in said if "is not kept" in m], said
+    assert all(e.graph.setting(ST.KEPT + c) is not None for c in delivered)
+    assert all(keeps.count(c) == 1 for c in delivered), keeps
+    e.stop()
+
+
+def test_two_readers_of_one_absent_commit_stream_it_into_the_store_once(tmp_path, monkeypatch):
+    """Asked before the store's lock, two readers of a commit the store lacks — two sessions observing the base they
+    both start from — each found it absent and each streamed it whole. Each reader's second question (`_take`'s) waits
+    here for the other's: both meet only where it is asked outside the lock; under it the first streams while the second
+    waits on the lock, and the meeting lapses."""
+    base = _repo(tmp_path / "ws")
+    commit = _git(base, "rev-parse", "HEAD")
+    e = make_engine()
+    e.start()
+    e.project_name = "p"
+    meet, asked, real_whole, real_stream, streams = threading.Barrier(2, timeout=3), threading.local(), ST._whole, \
+        ST._stream, []
+
+    def whole(*a):
+        asked.n = getattr(asked, "n", 0) + 1
+        if asked.n == 2:
+            try:
+                meet.wait()
+            except threading.BrokenBarrierError:   # …the other reader is held on the store's lock: the cured case
+                asked.lapsed = True
+        return real_whole(*a)
+    monkeypatch.setattr(ST, "_whole", whole)
+    monkeypatch.setattr(ST, "_stream", lambda *a, **k: (streams.append(a[2]), real_stream(*a, **k))[1])
+    readers = [threading.Thread(target=ST.held, args=(e, None, commit, (str(base), None))) for _ in range(2)]
+    for r in readers:
+        r.start()
+    for r in readers:
+        r.join(60)
+    assert streams == [commit], streams
+    e.stop()
 
 
 def test_a_nodes_validator_reads_that_nodes_own_tree(tmp_path):

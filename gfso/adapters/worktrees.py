@@ -548,9 +548,12 @@ _LACKING = 'while read -r p; do for s; do [ -f "$s/$p" ] && continue 2; done; ec
 
 def pointed(repo, revs: list, execution) -> dict:
     """{oid: (size, path)} of the LFS pointers in the commits `revs` names (`rev-list` arguments) in the repository
-    at `repo`, read in its own container as git stores them — no filter runs to read them."""
-    r = execution.session(str(repo)).run(["sh", "-c", _POINTED, "sh", " ".join(revs), *apart(execution)],
-                                         cwd=str(repo), timeout=_SLOW, env=_env())
+    at `repo`, read in its own container as git stores them — no filter runs to read them. By the shell its execution
+    starts (`ExecutionPort.shell`): a bare `sh` is on no Windows host's PATH but Git's own, and every keep of a delivery
+    there failed after its commit was taken — its record unwritten, the judge keeping it again (measured 2026-12-01)."""
+    s = execution.session(str(repo))
+    r = s.run([s.shell() or "sh", "-c", _POINTED, "sh", " ".join(revs), *apart(execution)], cwd=str(repo),
+              timeout=_SLOW, env=_env())
     if r.returncode or (len(r.stdout) > children.PRINTED_CAP and children.CUT in r.stdout):
         raise OSError(f"{repo}: its LFS pointers could not be read ({r.stderr.strip()[-300:] or 'past what the server holds'})")
     listing, _, batch = r.stdout.partition("\n\n")
@@ -614,7 +617,8 @@ def carry_lfs(base, src, dst, want: dict, execution) -> list[str]:
     write, so a forged one in the first store gives way to the next. [The paths whose object no store held]."""
     into, there = execution.session(str(dst)), execution.session(str(src))
     take = lambda store, oid, size: there.pipe(
-        ["cat", "--", lfs.path_in(store, oid)], cwd=str(src), into=into, timeout=_SLOW, into_cwd=str(dst),
+        [there.shell() or "sh", "-c", 'cat -- "$1"', "sh", lfs.path_in(store, oid)], cwd=str(src), into=into,
+        timeout=_SLOW, into_cwd=str(dst),
         into_args=[into.python, "-I", "-c", _TAKE_LFS, _stores(base, dst)[0], oid, str(size)])[2].returncode == 0
     return [path for oid, (size, path) in want.items() if not any(take(s, oid, size) for s in _stores(base, src))]
 

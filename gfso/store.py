@@ -214,9 +214,11 @@ def _take(engine, ex, commit: str, src, at, pack: Optional[str] = None) -> None:
             host.pipe([host.shell() or "bash", "-c", 'cat "$1"', "sh", Path(pack).as_posix()], cwd=str(Path(pack).parent), into=into,
                       into_cwd=store, into_args=G.argv("index-pack", "--stdin", "--fix-thin", "--strict"),
                       timeout=TAKE_S, into_env=G.env())
-    if _whole(store, ex, commit):
-        return
     with W.one_at_a_time(store):
+        # …asked under the lock: asked before it, two readers of one commit (two sessions observing the base they both
+        # start from) each found it absent and each streamed it whole (measured 2026-12-01)
+        if _whole(store, ex, commit):
+            return
         rc, err, r = _stream(at if at is not None else LocalExecution(), src, commit, into, store, _tips(store, ex))
         if rc or r.returncode or not _whole(store, ex, commit):
             raise OSError(f"{commit[:12]} could not be taken from {src} into the project's store: "
@@ -247,8 +249,8 @@ def keep(engine, ex, commit: str, src, place, at=None, first=lambda: None, pack:
          ) -> threading.Thread:
     """THE KEEP of an admitted delivery, in the background — DELIVER waits on nothing of the system's: the thread
     that keeps it (`_keep`, from `pack`, its admission's verified pack, where one is), after `first`, the caller's own
-    write of the act. A failure is said on the feed, never the delivery's undoing: its first reader keeps what is
-    absent while the place still holds it (`held`)."""
+    write of the act. A reader of the commit waits for it (`_kept_first`); a failure is said on the feed, never the
+    delivery's undoing: its first reader keeps what is absent while the place still holds it (`held`)."""
     def _run():
         try:
             first()
@@ -258,9 +260,29 @@ def keep(engine, ex, commit: str, src, place, at=None, first=lambda: None, pack:
                 engine.emit_info("delivery", f"{commit[:12]} is not kept in the project's store: {e}")
         finally:
             discard(pack)
+            with _GUARD:
+                if _KEEPS.get(key) is t:
+                    del _KEEPS[key]
     t = threading.Thread(target=_run, daemon=True, name=f"{KEEPING}{commit[:12]}")
+    with _GUARD:
+        _KEEPS[key := (id(engine), commit)] = t
     t.start()
     return t
+
+
+#: the keeps running now, by (engine, commit): a reader of a commit waits for its keep rather than keeping it beside it
+_KEEPS: dict[tuple, threading.Thread] = {}
+_GUARD = threading.Lock()
+
+
+def _kept_first(engine, commit: str) -> None:
+    """The keep of `commit` running now, waited for (`keep`): the judge reads right after DELIVER, while the keep its
+    DELIVER started still streams, and found the commit not whole — it streamed the delivery into the store a second
+    time and measured its place again (measured 2026-12-01: 3 of 3 validations read with the keep still running)."""
+    with _GUARD:
+        t = _KEEPS.get((id(engine), commit))
+    if t is not None and t is not threading.current_thread():
+        t.join(TAKE_S)
 
 
 def _keep(engine, ex, commit: str, src, place, at, pack: Optional[str] = None) -> None:
@@ -333,6 +355,7 @@ def held(engine, ex, commit: str, *places: tuple) -> Source:
     the comparators its keep recorded. `Absent` where no store holds it and no place gives it whole: no copy, no
     verdict (⊥), never a FAIL of the delivery."""
     store, ex = _where(engine, ex)
+    _kept_first(engine, commit)
     if not (_whole(store, ex, commit) and engine.graph.setting(KEPT + commit) is not None):
         why = []
         for src, at in dict.fromkeys([*places, *_candidates(engine, commit, ex)]):
