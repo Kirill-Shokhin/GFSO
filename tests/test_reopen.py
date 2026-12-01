@@ -18,6 +18,7 @@ from gfso.core.types import (
     State, Signal, SignalData, TaskId, AgentId, Spec, Criteria, DoneReason,
 )
 from gfso.core.graph.metrics import q_V
+from gfso.core.graph.model import standing_split
 from gfso import tools as T
 from tests.support import criterion, make_engine, pinned, reviewer_passes, spec, REGISTER, REGISTER_SPLIT
 from gfso.core.types import CriterionMapping, DepEdge
@@ -445,13 +446,11 @@ def test_passing_a_leaf_says_what_it_freezes():
     e.stop()
 
 
-def test_reopen_drops_a_mapping_whose_child_is_gone():
-    """A REOPEN is a re-authorship, so the mappings that point at nothing go with it.
-
-    The code path existed with no test behind it (found by an outside verification pass over the
-    v4.1 batch). What it guards: a node reopened after its child was cancelled kept COVERING its
-    criterion through a tombstone, and CHECK-1 read that criterion as covered — a coverage claim
-    resting on a node that is not there (FM-1.a, §8.3, read green).
+def test_a_reopen_keeps_the_pair_onto_a_gone_child_and_covers_nothing_through_it():
+    """A REOPEN installs a packet version; it does not move the split, which changes only by a re-admission (§11.5).
+    The pair onto a cancelled child stays as history — R′'s consumption test reads it (§12.14) — and covers nothing:
+    the battery reads the active children alone (§12.6, `standing_split`). What it guards: a node reopened after its
+    child was cancelled read its criterion as covered through a tombstone (FM-1.a, §8.3, read green).
     """
     e = make_engine()
     e.start()
@@ -478,9 +477,9 @@ def test_reopen_drops_a_mapping_whose_child_is_gone():
 
         e.reopen(TaskId("p"), AgentId("worker"))
         e.wait_idle()
-        kept = [m.criterion_name for m in e.graph.get_task(TaskId("p")).criterion_mappings]
-        assert "c" not in kept, (
-            f"the reopened node still covers 'c' through an ABANDONED child: {kept}")
+        p = e.graph.get_task(TaskId("p"))
+        assert ("c", "kid") in {(m.criterion_name, str(m.child_id)) for m in p.criterion_mappings}
+        assert standing_split(e.graph, p)[0].criterion_mappings == (), "covers 'c' through an ABANDONED child"
     finally:
         e.stop()
 

@@ -54,7 +54,7 @@ def extract_spec(engine, root_id: str = ROOT_ID) -> dict:
                           for cr in root.spec.criteria],
         "subtasks": subtasks,
         "mappings": [{"criterion": m.criterion_name, "child_id": dens(m.child_id)}
-                     for m in root.criterion_mappings],
+                     for m in root.criterion_mappings if m.child_id in {k.id for k in kids}],
         "deps": deps,
         "accepted_risks": [n.to_dict() for n in register_of(root).set_aside],
         # the split's denial under the schema's own key, as the decomposer is asked for it (§9.5)

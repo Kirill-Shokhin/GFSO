@@ -11,7 +11,7 @@ from typing import Optional
 
 from gfso.engine import AdmissionRefused, Engine
 from gfso.config import ROOT_ID
-from gfso.core.graph.model import signs_as
+from gfso.core.graph.model import signs_as, standing_split
 from gfso.engine.validation import depth_of, mode_kind
 from gfso.roster import default_agents
 from gfso.workspaces import consent_start
@@ -166,7 +166,7 @@ def _this_round(engine, rid, changed, mappings, max_iterations, authored: tuple,
     moved = register is not None and register.items != register_of(node).items
     # …AND ITS COVERAGE: the criteria a child covers are the split's (§2.4), so a round that only remaps changes the
     # split and is its re-admission — it was dropped in silence, no child having changed (critic r17)
-    remapped = set(mappings or ()) != set(node.criterion_mappings) or any(
+    remapped = set(mappings or ()) != set(standing_split(engine.graph, node)[0].criterion_mappings) or any(
         set(cs) != {m.component for m in node.risk_mappings if str(m.child_id) == k} for k, cs in risks.items())
     if changed or drops or (engine.graph.get_active_children(rid) and (contract is not None or moved or remapped)):
         return _admit(engine, rid, changed, mappings, max_iterations, register, drops, dropped, contract,

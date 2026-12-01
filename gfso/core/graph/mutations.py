@@ -256,21 +256,7 @@ def _apply_spec(graph: Graph, task: Optional[Task], effect: MutateGraph) -> list
     if effect.max_iterations is not None:
         task.max_iterations = effect.max_iterations
     task.done_reason = None  # re-authored → a fresh contract, no longer a ABANDONED tombstone (clears stale flag)
-    # a criteria change strands this node's own mappings that point at a now-removed criterion → prune them here
-    # (logged, part of APPLY_SPEC) so no stale mapping persists; the now-unmapped child surfaces via CHECK-1b.
-    _valid = {c.name for c in task.spec.criteria}
-    # …AND THE MAPPINGS WHOSE CHILD IS GONE. A cancelled child leaves the parent pointing at a
-    # tombstone, and CHECK-1 reads that as an invalid mapping — correctly, and forever: measured on
-    # the human door 2026-08-21, a coverage hole that `map_criterion` could only add beside,
-    # `edit_criteria` did not touch, `revise` refused, and the person escaped by guessing an
-    # undocumented rebuild that wiped every OTHER mapping too. A re-author is the node's own act on
-    # its own coverage, so it prunes what no longer exists — the criterion it covered becomes an
-    # honest, fixable CHECK-1 hole instead of a permanent one.
-    _live = {str(t.id) for t in graph.get_active_children(task.id)} if graph is not None else None
-    _dead = (lambda m: _live is not None and str(m.child_id) not in _live)
-    if any(m.criterion_name not in _valid or _dead(m) for m in task.criterion_mappings):
-        task.criterion_mappings = tuple(m for m in task.criterion_mappings
-                                        if m.criterion_name in _valid and not _dead(m))
+    _version_coverage(task)
     if effect.assignee is not None:  # reassign (Del change) via the same pre-acceptance channel
         if effect.assignee != task.assignee:
             task.was_reassigned = True  # q_Del
@@ -290,6 +276,17 @@ def _apply_spec(graph: Graph, task: Optional[Task], effect: MutateGraph) -> list
     for nid in (task.id, task.parent_id):
         retire_if_moved(graph, nid, unstamped=new_contract)
     return []
+
+
+def _version_coverage(task: Task) -> None:
+    """The node's coverage under the version just installed: a pair onto a criterion the version no longer has goes
+    with it — the child left covering nothing is CHECK-1b's dangling cover, which a revision flags (§12.10), and the
+    log reads a version so (`coverage_history`). A pair onto a child out of the plan stays as the last admission fixed
+    it: the split changes only by a re-admission (§11.5), the battery reads the active children alone (§12.6,
+    `standing_split`), and the consumption test reads the pair — pruned, a settled child read as mapped to no
+    criterion, so a deadline's revision consumed it and refused the reopen R′ admits (§12.14)."""
+    names = {c.name for c in task.spec.criteria}
+    task.criterion_mappings = tuple(m for m in task.criterion_mappings if m.criterion_name in names)
 
 
 def _reopen(graph: Graph, task: Optional[Task], effect: MutateGraph) -> list[TaskId]:
@@ -325,17 +322,9 @@ def _reopen(graph: Graph, task: Optional[Task], effect: MutateGraph) -> list[Tas
                                                              supplied=effect.deadline_supplied, assignee=effect.assignee)
     if effect.max_iterations is not None:
         task.max_iterations = effect.max_iterations
-    # THE MAPPINGS THAT POINT AT NOTHING GO, as they do on any other re-authorship: a reopened node
-    # whose child was cancelled while it sat terminal kept covering its criterion through a
-    # tombstone, and CHECK-1 read that as covered.
-    _live = {str(t.id) for t in graph.get_active_children(task.id)} if graph is not None else None
-    _dead = (lambda m: _live is not None and str(m.child_id) not in _live)
     if effect.spec is not None:
         task.spec = effect.spec
-    _valid = {c.name for c in task.spec.criteria}
-    if any(m.criterion_name not in _valid or _dead(m) for m in task.criterion_mappings):
-        task.criterion_mappings = tuple(m for m in task.criterion_mappings
-                                        if m.criterion_name in _valid and not _dead(m))
+    _version_coverage(task)
     if effect.assignee is not None and effect.assignee != task.assignee:
         task.was_reassigned = True  # q_Del: a Del change is a Del change, reopen or not
         task.assignee = effect.assignee

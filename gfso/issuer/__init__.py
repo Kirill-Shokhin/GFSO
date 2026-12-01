@@ -565,7 +565,7 @@ QUESTIONS = {
                     "one no procedure can decide, or a requirement of its goal no criterion writes), which no "
                     "split repairs, challenge the contract to its issuer.",
              "moves": ("revise_child", "add_child", "drop_child", "reshape", "add_criterion", "drop_risk",
-                       "resplit", "dispute", "refine", "challenge")},
+                       "dispute", "refine", "challenge")},
     "dispute": {"ask": "the executor CHALLENGED this contract. Can the contract be met as written? A report that the "
                        "work is more than one session names no defect: its sessions continue one another (each hands "
                        "over to the next) until the criteria hold or the deadline; reject it "
@@ -595,8 +595,7 @@ QUESTIONS = {
                       "stands and the node's executor repairs the work; if the part's criterion does not hold on the "
                       "whole, `reshape` with `unmap` takes that part's check off the node, the part staying DONE, and "
                       "gives the criterion the child that carries it.",
-               "moves": ("revise_child", "split_off", "add_child", "drop_child", "reshape", "drop_dependency",
-                         "resplit")},
+               "moves": ("revise_child", "split_off", "add_child", "drop_child", "reshape", "drop_dependency")},
     "split": {"ask": "this childless node was judged larger than one session of its executor, so it is not a "
                      "leaf and its split is owed (§3.7, §11.5 deferred decomposition): its DELIVER as a leaf "
                      "is refused. Split it.",
@@ -1793,26 +1792,7 @@ def _decompose_errors(engine, task, kids: list, **kw) -> list[str]:
     return [str(o["error"]) for o in (out if isinstance(out, list) else [out]) if isinstance(o, dict) and o.get("error")]
 
 
-def _resplit(engine, task, actor, answer, why, verbs):
-    """Re-issue the node's own contract unchanged: its split then drops the mappings to children that
-    were cancelled, so what they covered becomes an honest coverage hole a new child can fill (the
-    re-issue is the node's issuer's act, and its executor consents afresh)."""
-    issuer = str(engine.graph.issuer_of(task.id))
-    if held_by_a_holder(engine, issuer):
-        return False, f"re-issuing {task.id} is its issuer's move ({issuer}), not the system's"
-    live = {str(k.id) for k in engine.graph.get_active_children(task.id)}
-    if not any(str(m.child_id) not in live for m in task.criterion_mappings):
-        # …and the move for a split that as a whole does not carry the goal is named too: three answers in a row asked
-        # `resplit` to rebuild the split and were sent only to `drop_child` (GB_c_compiler_tnqqhf184)
-        return False, ("`resplit` only re-issues the node to prune mappings to children that are gone, and none is — it "
-                       "would change nothing. To rebuild the split as a whole, `refine` (the decomposer re-cuts it over "
-                       "the gate's findings, while no child is at work); to reshape one part, `drop_child` the child "
-                       "that is wrongly cut and add the one that replaces it")
-    engine.revise(task.id, task.spec, AgentId(issuer), reason=RevisionReason.OTHER)
-    return True, ""
-
-
-MOVES = {"cancel": _cancel, "drop_dependency": _drop_dependency, "drop_child": _drop_child, "resplit": _resplit, "resolve_block": _resolve_block, "reassign": _reassign, "promote": _promote,
+MOVES = {"cancel": _cancel, "drop_dependency": _drop_dependency, "drop_child": _drop_child,"resolve_block": _resolve_block, "reassign": _reassign, "promote": _promote,
          "add_criterion": _add_criterion, "drop_risk": _drop_risk,
          "revise_child": _revise_child, "split_off": _split_off, "add_child": _add_child, "reshape": _reshape, "redecompose": _redecompose, "dispute": _dispute,
          "refine": _refine, "challenge": _challenge}

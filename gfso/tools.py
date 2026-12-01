@@ -22,7 +22,7 @@ from gfso.core.types import (HOST, INPUTS_TOKEN,
     RevisionReason, Register, register_of, settled_positive, passed, TERMINAL_STATES,
 )
 from gfso.core.graph.metrics import DIAGNOSTIC_MEANS, Q_GRADES, Q_MEANS, alarm, q_T_numerator, q_V_reversed
-from gfso.core.graph.model import door_off_s, on_the_wall, root_of, signs_as
+from gfso.core.graph.model import door_off_s, on_the_wall, root_of, signs_as, standing_split
 from gfso.core.graph.mutations import producers_of, readers_index
 from gfso.core.protocol.invariants import PURE_ASSENT, content_words, is_pure_assent, verdict_word
 from gfso.core.protocol.procedure import (admission_defects, materialize_inputs, probe_id,
@@ -2369,7 +2369,8 @@ def edit_criteria(engine: Engine, task_id: str, criteria: list[dict], agent: str
             out["coverage_dropped_note"] = (
                 f"{len(_lost)} criterion→child mapping(s) went with the criteria this call replaced; "
                 f"`map_criterion` can re-make them onto the children still in the split, a passed one included.")
-        _covered = {m.criterion_name for m in (_after.criterion_mappings or ())}
+        # …over the split as it stands: a pair onto a cancelled child is history the revision keeps (§11.5), no cover
+        _covered = {m.criterion_name for m in standing_split(engine.graph, _after)[0].criterion_mappings}
         if _uncovered := [c.name for c in _after.spec.criteria
                           if c.name not in _covered]:
             if engine.graph.get_active_children(TaskId(task_id)):

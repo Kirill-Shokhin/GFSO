@@ -963,10 +963,10 @@ def test_the_machine_issuer_can_reshape_a_split_whose_children_need_each_other(m
                            "child": {"name": "b", "description": "b", "criteria": [criterion("kb", "B holds")],
                                      "covers": ["h"]}})
     assert ok and e.graph.get_task(TaskId("root.b_2")) is not None, why   # a dropped child's id does not block the name
-    # the re-admission covering around the dropped child carried no mapping onto it (§12.6: out of the plan), so
-    # there is nothing left for a re-issue to prune
+    # the re-admission covering around the dropped child carried no mapping onto it (§12.6: out of the plan)
     assert e.split_holes(TaskId("root")) == []
-    assert not I.apply_move(e, TaskId("root"), "plan", issuer, {"move": "resplit", "justification": "prune b"})[0]
+    assert ("h", "root.b") not in {(m.criterion_name, str(m.child_id))
+                                   for m in e.graph.get_task(TaskId("root")).criterion_mappings}
     assert not I.apply_move(e, TaskId("root"), "plan", issuer, {"move": "drop_child", "child_id": "b",
                             "justification": "again"})[0], "a settled child stays in the split"
 

@@ -27,6 +27,7 @@ from typing import Optional
 
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso.config import CHECKER_READINGS, ROOT_ID, SUFFICIENCY_READINGS
+from gfso.core.graph.model import standing_split
 from gfso.core.graph.projection import input_files, pinned_lines, probe_view
 from gfso.core.graph.review import (carried_disputes, goal_key, progress_baseline, read_stamp, review_read, side_id,
                                     undecided_line)
@@ -423,11 +424,13 @@ def _criterion_stamps(engine, task) -> dict:
     # …AND THE PINNED CHECKS, since the checker judges them (prompts/checker.md): a child's pin swapped for `true`
     # under the same name and text carried `sufficient` forward on the swapped-out probe (critic over e379c65)
     pins = lambda c: json.dumps(sorted(map(probe_view, c.check or ()), key=str))
-    kids = {str(k.id): tuple(sorted((c.name, c.description, pins(c)) for c in k.spec.criteria))
-            for k in engine._graph.get_children(task.id)}
+    # …over the split as it stands (§12.6): a pair onto a cancelled child is history a revision keeps (§11.5), and read
+    # as coverage it carried a `sufficient` forward on a child no longer in the plan
+    split, kids = standing_split(engine._graph, task)
+    kids = {str(k.id): tuple(sorted((c.name, c.description, pins(c)) for c in k.spec.criteria)) for k in kids}
     out = {}
     for c in task.spec.criteria:
-        covering = tuple(sorted(str(m.child_id) for m in (task.criterion_mappings or ())
+        covering = tuple(sorted(str(m.child_id) for m in split.criterion_mappings
                                 if m.criterion_name == c.name))
         out[c.name] = [f"{c.description}\n{pins(c)}", list(covering),
                        [[k, list(kids.get(k, ()))] for k in covering]]

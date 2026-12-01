@@ -23,7 +23,7 @@ from gfso.core.graph.model import (project_max_iterations, GENERATION, cycle_chi
                                    is_its_executor, persons_over, issuer_moves_key, non_leaf_ids, TECH_KEY,
                                    WITNESS_KEY, witnessed_count, USERS_PLAN_KEY, REVIEWED_IN_FILE_KEY, replaces_key,
                                    checker_choices_key, root_of, root_issuer_key, register_log_key, stamp,
-                                   stamped_with, project_now, logged_criteria, goal_deps_key)
+                                   stamped_with, project_now, logged_criteria, goal_deps_key, standing_split)
 from gfso.core.graph.mutations import InvariantViolation, declare, one_per_pair, retire_if_moved, stand_ins_index
 from gfso.core.handlers.structural import run_structural
 from gfso.core.graph import q_T, q_D, q_V, q_Dep, q_Del, false_fail_share
@@ -2635,7 +2635,7 @@ class Engine:
         node = self._graph.get_task(node_id)
         if node is None:
             raise ValueError(f"node {node_id} not found")
-        children = self._graph.get_active_children(node_id)  # critic reasons over the ACTIVE decomposition
+        node, children = standing_split(self._graph, node)  # critic reasons over the ACTIVE decomposition (§12.6)
         deps = self._graph.dep_edges()
         checks = self.get_checks(node_id)  # one on-demand path (no stale store)
         # Build the typed NodeProjection, then render it at the LLM/API str boundary.
