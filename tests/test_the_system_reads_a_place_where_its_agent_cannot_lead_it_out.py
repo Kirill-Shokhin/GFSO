@@ -119,7 +119,10 @@ def test_a_call_that_did_not_run_is_no_absence(project, monkeypatch):
         project.files.is_dir(root)
     answers[:] = [(1, "Error response from daemon: No such container: x"), (0, "")]
     assert project.files.is_dir(root), "gone under a live server: started again, once"
-    answers[:] = [(1, "failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine")]
+    # …the daemon's words, and its own probe agreeing (`place_down`): the place down
+    down = "failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine"
+    answers[:] = [(1, down)]
+    monkeypatch.setattr(E, "docker_server", lambda: ("", down))
     with pytest.raises(PlaceUnavailable):
         project.files.listdir(root)
 

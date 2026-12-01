@@ -2346,7 +2346,7 @@ class _SystemWrites:
 def _run_and_admit(ex) -> None:
     """The container of `ex` running, its volumes asked again, and known to what watches it, before any agent's code runs."""
     if (got := run(ex.run_args(), timeout=120, text=True)).returncode:
-        if down := ex.storage_down(got.stderr):     # …a new directory failing to mount (case 15)
+        if down := ex.place_down(got.stderr):     # …a new directory failing to mount (case 15)
             raise PlaceUnavailable(ex.name, down)
         raise subprocess.CalledProcessError(got.returncode, "docker run", got.stdout, got.stderr)
     ex.volume.require(ex.run_args())                 # …again: one made by Docker between the asking and the run
@@ -2543,10 +2543,15 @@ class ContainerExecution(_SystemWrites, ExecutionPort):
     #: dispatched work, and the plan's reader, refused over a base with no places or held as a tree (`_refused_over`)
     agents_refused = lambda self: _refused_over(self)  # noqa: E731
 
-    def storage_down(self, why: str):
-        """`why` an I/O error AND the system's own probe of the storage failing: a place down — never the words alone,
-        which a session's output or a link of its own to `/proc/self/mem` can print."""
-        return _STORAGE.search(why or "") and self.unavailable(storage=True)
+    def place_down(self, why: str):
+        """Why the place is down, where `why` reads so — an I/O error (its storage) or the Docker client's own words for
+        a daemon it cannot reach — AND the system's own probe of it fails; else None. Never the words alone: the stderr
+        of a call carries what the session's code printed and the names of the delivery's files, so the words alone let
+        a delivery turn its own FAIL into the project's stop (critic, a `cp` error naming a directory called «error
+        during connect»; and a link of its own to `/proc/self/mem`)."""
+        why = why or ""
+        return (self.unavailable(storage=True) if _STORAGE.search(why) else
+                self.unavailable() if _DOWN.search(why) else None)
 
     def which(self, program: str):
         return program                         # resolved on the container's PATH when the call starts
@@ -2583,7 +2588,7 @@ class ContainerExecution(_SystemWrites, ExecutionPort):
         except subprocess.TimeoutExpired:
             self._end_inside(call)
             raise
-        if done.returncode and (down := self.storage_down(done.stderr)):
+        if done.returncode and (down := self.place_down(done.stderr)):
             raise PlaceUnavailable(self.name, down)
         return subprocess.CompletedProcess(args, done.returncode, self.to_outside(done.stdout or ""),
                                            self.to_outside(done.stderr or ""))
@@ -2618,7 +2623,7 @@ class ContainerExecution(_SystemWrites, ExecutionPort):
                             start=True, input=b"\0".join(p.encode() for p in leave_out))
         if r.returncode:
             err = r.stderr.decode("utf-8", "replace").strip()
-            if down := self.storage_down(err):
+            if down := self.place_down(err):
                 raise PlaceUnavailable(self.name, down)
             raise OSError(f"{dst} already exists or cannot be made: a copy is made only where nothing stands "
                           f"({err[-200:]})" if r.returncode == 3 else
@@ -2735,11 +2740,13 @@ class ContainerFiles(FilesPort):
         for again in (False, True):
             done = at.bytes_call(["sh", "-c", _FILE_OPS[op], "sh", *args], cwd=cwd, input=data, root=root)
             why = (done.stderr or b"").decode(errors="replace").strip()
-            if done.returncode and _GONE.search(why) and not again:
+            # …gone, or the daemon's words while its probe answers (back between the two, or a file of the delivery's
+            # named so): asked once more — idempotent, and a name the delivery chose fails the same way twice
+            if done.returncode and (_GONE.search(why) or _DOWN.search(why)) and not again:
                 _STARTED.pop(at.container, None)
                 continue
-            if done.returncode and (_DOWN.search(why) or (down := self.ex.storage_down(why))):
-                raise PlaceUnavailable(at.name, why if _DOWN.search(why) else down)
+            if done.returncode and (down := self.ex.place_down(why)):
+                raise PlaceUnavailable(at.name, down)
             if done.returncode >= 125 or (done.returncode and _GONE.search(why)):
                 raise OSError(f"{op} {args[0]} did not run in {at.container} (exit {done.returncode}): {why[-300:]}")
             return done
