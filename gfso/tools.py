@@ -35,7 +35,8 @@ from gfso.engine import Engine, second_root_refusal
 from gfso.engine.frontier import OBSERVE, WITHHOLDS, recovery_said, refuted_reading, said, step_role
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, door_holder, register_lift, register_meant,
                                registers, role_holder, signal_role, signer_due)
-from gfso.engine.validation import hands_of, holder_boundary, mode_kind, mode_scopes, party_kind as _party_kind
+from gfso.engine.validation import (checks_it_himself as _checks_it_himself, hands_of, holder_boundary, mode_kind,
+                                    mode_scopes, party_kind as _party_kind)
 from gfso.engine.closures import closure_of, verdict_provenance
 import functools
 import inspect
@@ -289,6 +290,18 @@ def _blocked_by(engine: Engine, t) -> Optional[dict]:
                          else "clear what the reason names, then RESOLVE_BLOCK (the issuer's signal, §12.4)")}
 
 
+def _my_record(engine: Engine, t, who: str) -> dict:
+    """What `who`'s record_verdict + PASS do at `t`, read off the gates' own answers: whose record the PASS waits on
+    (`Engine.checker` — "self" and "independent" are its issuer's, a self-check or his own record; else the validator or
+    the named party), his record the verdict exactly where that is he (`signs_as`), and whether he checks it himself
+    (`validation.checks_it_himself`), the PASS gate's exemption. A «self» there is not his where he is not the issuer:
+    an internal node is its holder's to self-verify."""
+    checker, issuer = engine.checker(t.id), str(engine.graph.issuer_of(t.id) or "")
+    by = issuer if checker in ("self", "independent") else checker
+    return {"is_the_verdict": by == issuer and signs_as(issuer, who),
+            "checks_it_himself": _checks_it_himself(engine.graph, t, who), "decided_by": by}
+
+
 def get_task(engine: Engine, task_id: str) -> Optional[dict]:
     """Read a task node (spec, state, assignee, criteria, ACCEPTED_RISKS)."""
     t = engine.graph.get_task(TaskId(task_id))
@@ -302,6 +315,8 @@ def get_task(engine: Engine, task_id: str) -> Optional[dict]:
         out["checker_chosen"] = made
     if signs_as(engine.graph.issuer_of(t.id), caller_id()) and engine.checker_choosable(t.id):
         out["checker_choices"] = engine.checker_choices_now(t.id)    # …and whom the caller may appoint now
+    if unsigned() is None:                                           # …and what the caller's own record will be there
+        out["my_record"] = _my_record(engine, t, caller_id())
     if (blocked := _blocked_by(engine, t)):
         out["blocked_by"] = blocked
     if runs := engine.critiques(t.id):       # …and what its critic found, each run (`critique`)
