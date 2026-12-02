@@ -824,7 +824,7 @@ def own_scripts(python: str, nt: bool = os.name == "nt") -> str | None:
     return str(p) if any((p.parent / m).exists() for m in ("pyvenv.cfg", "conda-meta")) else None
 
 
-def work_env(cwd: str | None = None, sep: str = os.pathsep, host: bool = False) -> dict:
+def work_env(cwd: str | None = None, sep: str = os.pathsep, host: bool | None = None) -> dict:
     """What every command a model child runs on the work starts with, whichever route runs it — the CLI's own tools
     (`subprocess_env`) or the chat API's loop (`toolloop`): `env_without_secrets`, and long paths for every git it runs,
     as the system's own git has them (`worktrees.APART`): a validator's checks under its round's copy passed Windows'
@@ -843,12 +843,15 @@ def work_env(cwd: str | None = None, sep: str = os.pathsep, host: bool = False) 
     ran `pip install -e .[dev]` from that copy into the person's environment and took this installation's `gfso` out
     of it, twice in two runs (2026-11-28, rh1 and rh3). Not the system's own runs — a pinned check or a build whose
     command installs FAILed a correct delivery on it (critics) —, and never a container's, whose interpreter is its
-    own."""
+    own. A model door says where its commands run, `host=on_host(...)`: False is a container; None (the default) the
+    system's own command on this host."""
     env = env_without_secrets()
-    # …on a host copy the system lent an interpreter of its own, every command runs on it — the system's own build and
-    # checks too, whose `pip install -e .` now lands there instead of in the person's environment; elsewhere a model's
-    # commands are held, as before
-    env.update(apart_env(venv, env) if (venv := copy_interpreter(cwd)) else KEEP_THE_INTERPRETER if host else {})
+    # …on a host copy the system lent an interpreter of its own, every command ON THIS HOST runs on it — the system's own
+    # build and checks too, whose `pip install -e .` now lands there instead of in the person's environment; elsewhere a
+    # model's commands are held, as before. Never a container's: inside a judged copy its place lies under the copy, and
+    # the copy's Windows PATH went in by `docker exec -e PATH`, the container finding no `ls` (live-diag, 2026-12-02)
+    venv = copy_interpreter(cwd) if host is not False else None
+    env.update(apart_env(venv, env) if venv else KEEP_THE_INTERPRETER if host else {})
     if os.name == "nt":
         n = int(env.get("GIT_CONFIG_COUNT") or 0)
         env.update({"GIT_CONFIG_COUNT": str(n + 1), f"GIT_CONFIG_KEY_{n}": "core.longpaths", f"GIT_CONFIG_VALUE_{n}": "true"})
@@ -1079,7 +1082,7 @@ def host_env() -> dict:
 
 
 def subprocess_env(*, credential: dict | None = None, extra: dict | None = None, cwd: str | None = None,
-                   sep: str = os.pathsep, host: bool = False) -> dict:
+                   sep: str = os.pathsep, host: bool | None = None) -> dict:
     """The environment a subprocess inherits — a fresh dict, nothing installed here: this process's, less every key and
     token it holds and every switch of the system's (`env_without_secrets`), plus the one credential a MODEL call is
     given (`credential`, its provider's: `adapters/llm/credentials`) and what the caller names (`extra`).
