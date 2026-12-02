@@ -22,7 +22,7 @@ from gfso.core.types import (HOST, INPUTS_TOKEN,
     RevisionReason, Register, register_of, settled_positive, passed, TERMINAL_STATES,
 )
 from gfso.core.graph.metrics import DIAGNOSTIC_MEANS, Q_GRADES, Q_MEANS, alarm, pass_recorded, q_T_numerator, q_V_reversed
-from gfso.core.graph.model import critiques_key, door_off_s, on_the_wall, root_of, signs_as, standing_split
+from gfso.core.graph.model import door_off_s, on_the_wall, root_of, signs_as, standing_split
 from gfso.core.graph.mutations import producers_of, readers_index
 from gfso.core.protocol.invariants import PURE_ASSENT, content_words, is_pure_assent, verdict_word
 from gfso.core.protocol.procedure import (admission_defects, materialize_inputs, probe_id,
@@ -305,7 +305,7 @@ def get_task(engine: Engine, task_id: str) -> Optional[dict]:
         out["checker_choices"] = engine.checker_choices_now(t.id)    # …and whom the caller may appoint now
     if (blocked := _blocked_by(engine, t)):
         out["blocked_by"] = blocked
-    if runs := engine.get_critique(critiques_key(t.id)):         # …and what its critic found, each run (`critique`)
+    if runs := engine.critiques(t.id):       # …and what its critic found, each run (`critique`)
         now = (engine.delivered(t.id) or (None, None))[1]           # …each saying if the commit it judged is the delivery
         out["critiques"] = [{**r, "current": bool(now) and (r.get("tree") or {}).get("commit") == now} for r in runs]
     # …and the provenance of a move (§11.5: a live child moves by a drop and a copy): what it stands in for, what stands in

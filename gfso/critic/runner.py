@@ -817,7 +817,7 @@ PINS_DECIDE = ("A criterion's run is its PINNED CHECKS, listed under it: where a
                "performing that check is its run.")
 
 
-def _blocks(criteria, tag: str = "") -> list[str]:
+def criterion_blocks(criteria, tag: str = "") -> list[str]:
     """Each criterion with its pinned checks, one block apiece — what a criterion decides is what its pins probe (A1(i)),
     and a reader shown only the prose counted a clause no pin probes as decided (critic over e379c65)."""
     return [f"- {tag}{c.name}: {c.description}" + (f"\n    asked: «{c.asked}»" if c.asked else "")
@@ -830,7 +830,7 @@ def _split_blocks(engine, task) -> list[str]:
     validation re-runs the mapped parts' pins on the integrated result (`parts_procedure`); an unmapped DONE child's pins
     it never runs (critic over fe4a6fc). Judged on the root's own pins alone, the gate opened 16–55 "undecided" findings
     on plans that reached held-out 1.0, 85–90 % of all it found (scratchpad/gatecal, 2026-10-31)."""
-    return [b for k in _mapped_kids(engine, task) for b in _blocks(k.spec.criteria, f"[{k.id}] ")]
+    return [b for k in _mapped_kids(engine, task) for b in criterion_blocks(k.spec.criteria, f"[{k.id}] ")]
 
 
 def _mapped_kids(engine, task) -> list:
@@ -852,14 +852,14 @@ def _inputs_section(engine, task) -> str:
 
 
 def _own_criteria(task) -> str:
-    return "\n".join(_blocks(task.spec.criteria))
+    return "\n".join(criterion_blocks(task.spec.criteria))
 
 
 def _deciders(engine, task) -> list[str]:
     """What can decide the node's goal obligations — its own criteria and its split's, each with its pins — as digests.
     An obligation once decided stays decided while every one of these still stands: a pin added decides more, never
     less. One gone or changed — a child dropped or unmapped, a pin rewritten — may have been what decided it."""
-    return sorted(hashlib.sha256(b.encode()).hexdigest()[:16] for b in _blocks(task.spec.criteria) + _split_blocks(engine, task))
+    return sorted(hashlib.sha256(b.encode()).hexdigest()[:16] for b in criterion_blocks(task.spec.criteria) + _split_blocks(engine, task))
 
 
 def undecided_of(engine, task, llm, obligations) -> tuple[dict, ...]:

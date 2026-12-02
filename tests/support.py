@@ -34,8 +34,9 @@ from gfso.adapters.storage.memory import MemoryStorage
 from gfso.core.types.ports import ClockPort, RunnerPort, StoragePort
 from gfso import tools as T
 from gfso.core.protocol.procedure import probe_id
-from gfso.core.types import TaskId, Probe, AcceptedRiskItem, Criteria, Predictability, Register, Spec
+from gfso.core.types import TaskId, AgentId, Mode, Probe, AcceptedRiskItem, Criteria, Predictability, Register, Spec
 from gfso.engine import Engine
+from gfso.roster import default_agents
 from types import SimpleNamespace
 
 #: What a decomposition declares it knowingly does not cover. Every split the engine admits carries a register
@@ -387,8 +388,6 @@ def a_solo_part(delivered: bool = False, said: str = "", result: str = "a.txt", 
     """His solo root split into a part he holds himself — an internal node, its issuer its holder — taken into work and,
     `delivered`, handed in with `result` (and, with a `place`, its commit); `said`: his words heard over the root at its
     go. `place`: the directory his roster entry names — the node's place."""
-    from gfso.core.types import AgentId, Mode
-    from gfso.roster import default_agents
     if place is not None:
         default_agents().register("user", "external", workdir=str(place))
     e = make_engine(validate_signals=True, state_timeout=0)

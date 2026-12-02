@@ -275,7 +275,7 @@ def critique(engine: Engine, task_id: str, angle: str = "", agent: Optional[str]
     try:
         run = _critic_critique.critique(engine, TaskId(task_id), llm, angle=angle, by=agent or caller_id())
     finally:
-        engine.record_llm_usage(Stage.CRITIQUE, getattr(llm, "calls", ()), TaskId(task_id))
+        engine.record_llm_usage(Stage.CRITIQUE, llm, TaskId(task_id))
     return {"task_id": task_id, **run,
             "say": "each finding is a suspicion until you check it; confirmed, it goes by its channel as your own move. "
                    f"This run is on {task_id}'s record (`get_task` → `critiques`)"}

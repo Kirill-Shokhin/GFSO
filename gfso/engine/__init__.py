@@ -23,7 +23,7 @@ from gfso.core.graph.model import (project_max_iterations, GENERATION, cycle_chi
                                    dep_order_refutations, dep_scope, generation_of_task, start_waits, signs_as,
                                    is_its_executor, persons_over, issuer_moves_key, non_leaf_ids, TECH_KEY,
                                    WITNESS_KEY, witnessed_count, USERS_PLAN_KEY, REVIEWED_IN_FILE_KEY, replaces_key,
-                                   checker_choices_key, root_of, root_issuer_key, register_log_key, stamp,
+                                   checker_choices_key, critiques_key, root_of, root_issuer_key, register_log_key, stamp,
                                    stamped_with, project_now, logged_criteria, goal_deps_key, standing_split)
 from gfso.core.graph.mutations import InvariantViolation, declare, one_per_pair, retire_if_moved, stand_ins_index
 from gfso.core.handlers.structural import run_structural
@@ -197,7 +197,7 @@ class Engine:
         storage = PlanWatch(storage, self._events)
         self._graph = Graph(storage)
         self._storage = storage           # the port this engine was given — its own, not reached for under the graph
-        self._tech_lock = threading.Lock()  # one writer of each list kept in one setting (`_appended`)
+        self._tech_lock = threading.Lock()  # one writer of each list kept in one record (`_appended`, `record_critique`)
         self._agents = agents
         self._llm = llm
         self._check_interval = check_interval
@@ -975,6 +975,20 @@ class Engine:
     def get_critique(self, node_id: TaskId) -> Optional[dict]:
         raw = self._storage.get_critique(node_id)
         return json.loads(raw) if raw else None
+
+    def critiques(self, task_id) -> list:
+        """[{run, by, role, state, tree, angle, read, findings, model, at, log_at}] the critic's runs over `task_id`,
+        oldest first (`critic.critique`)."""
+        return self.get_critique(critiques_key(task_id)) or []
+
+    def record_critique(self, task_id, run: dict) -> dict:
+        """One run of the critic over `task_id` appended to its record, numbered and placed in the signal log, and
+        returned — one append at a time: two runs ending together each read the list and wrote it back with one lost."""
+        with self._tech_lock:
+            runs = self.critiques(task_id)
+            run = {"run": len(runs) + 1, **run, "log_at": len(self._audit)}
+            self._storage.store_critique(critiques_key(task_id), json.dumps([*runs, run]))
+        return run
 
     def dispute_review_finding(self, node_id: TaskId, criterion: str, why: str,
                                agent: AgentId) -> dict:

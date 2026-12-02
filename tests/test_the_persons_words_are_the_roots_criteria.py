@@ -6,7 +6,7 @@ asked it, his words at the go and on revisions —, an obligation of them that n
 criterion in words whose `asked` quotes it decides it. The validator reads the criteria alone.
 
 CONTROL (run): read `task.spec.description` in `goal_of` and the narrowed-goal and L2 cases go red; drop the `asked`
-line from `_blocks` and the in-words and L2 cases go red."""
+line from `criterion_blocks` and the in-words and L2 cases go red."""
 from __future__ import annotations
 
 import inspect

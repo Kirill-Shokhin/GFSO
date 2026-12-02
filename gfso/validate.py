@@ -521,14 +521,15 @@ def committed_head(place) -> Optional[tuple]:
 
 
 def read_only_run(engine: Engine, task_id: str, llm, system: str, prompt_of) -> tuple:
-    """(text, seen) of a read-only agent over the node's tree, judging nothing — the critic's (`critic.critique`): while
+    """(text, seen, model) of a read-only agent over the node's tree, judging nothing — the critic's (`critic.critique`): while
     the node is its executor's (OFFERED, EXECUTING, REWORKING) its place's HEAD, the work as it now stands — in rework the
     last DELIVER is the tree that failed —, from VALIDATING on the commit its last DELIVER recorded; checked out as a
     validator's copy is (`snapshot` into a round of its own beside the place, `_validation_place`), stood in where the
     place stands in it (`judged_at`), and run in with the validator's tools.
     `prompt_of(seen)` writes the run's prompt; `seen`: {place, tree, commit} of what the run was given, or {unseen: why}
-    where no copy stood — the prompt then a one-shot over what it says, the tree read by no one."""
-    t = engine.graph.get_task(TaskId(task_id))
+    where no copy stood — the prompt then a one-shot over what it says, the tree read by no one; `model`: what it ran on,
+    as a validator's record names it (`_instrument_of`)."""
+    t, model = engine.graph.get_task(TaskId(task_id)), _instrument_of(llm, "")[1]
     ex = validation_execution(engine)
     place = validator_workdir(engine, default_agents(), t.id)
     at_work = t.state in (State.OFFERED, State.EXECUTING, State.REWORKING)
@@ -554,10 +555,10 @@ def read_only_run(engine: Engine, task_id: str, llm, system: str, prompt_of) -> 
             why = f"no scratch beside {place} to copy it into"
         if copy is None:
             seen = {"unseen": why}
-            return llm.complete(prompt=prompt_of(seen), context=system), seen
+            return llm.complete(prompt=prompt_of(seen), context=system), seen, model
         seen, here = {"place": str(place), "tree": of[0], "commit": of[1]}, judged_at(copy, place, ex)
         return swap(llm.run_agent(system, prompt_of({**seen, "copy": here}), allowed_tools=_VALIDATOR_TOOLS,
-                                  cwd=here), here, place), seen
+                                  cwd=here), here, place), seen, model
 
 
 def _before_its_delivery(engine: Engine, task_id: str, workdir, validator) -> Optional[dict]:
