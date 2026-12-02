@@ -3381,6 +3381,14 @@ class Engine:
                         if not e.rejected and e.new_state == State.ESCALATED), None)
         return entered.old_state if entered and entered.signal == Signal.TIMEOUT else None
 
+    def lapse_bound(self, task_id) -> Optional[str]:
+        """The bound whose firing handed this ESCALATED node to its issuer, as the log carries it (§12.2): `deadline` or
+        `state:<S>`; None where it entered otherwise, or by a row written before the bound was logged."""
+        if self.lapsed_from(task_id) is None:
+            return None
+        return next((e.bound for e in reversed(self._audit.get_entries(TaskId(str(task_id))))
+                     if not e.rejected and e.new_state == State.ESCALATED), None)
+
     def undecided_said(self, task_id) -> str:
         """What a delivery's recorded ⊥ says to its issuer: per criterion, what was not decided and why
         (`accounting.refused_why`); or, where its validator returned no reading, that and the cause on the record."""
@@ -3656,6 +3664,15 @@ class Engine:
                  f"{t.iteration}/{t.max_iterations} spent) if the forecast was short rather than "
                  f"the plan wrong"
                  if spent else
+                 f"re-issue it: its deadline did not run out, {bound[6:]}'s own bound did (§12.2), and any revision — "
+                 f"`revise('{task_id}', deadline=…)` with the same or a later deadline, a changed contract, or "
+                 f"`reassign` to another executor — is a new version that enters OFFERED with that bound afresh (§12.3)"
+                 + (f"; a BLOCKER nobody cleared stays uncleared by it: RESOLVE_BLOCK is not admissible here, so "
+                              f"clear it outside the graph or revise the contract around it "
+                              f"(`get_dependencies('{task_id}')` names what it was waiting on)"
+                              if bound == "state:BLOCKED" else "")
+                 if (bound := self.lapse_bound(task_id) or "").startswith("state:")
+                 and not (t.deadline is not None and t.deadline <= project_now(self._graph)) else
                  f"give it more time (`revise('{task_id}', deadline=…)`) if the clock is what ran "
                  f"out — but if what ran out was a BLOCKER nobody cleared, more time alone will not "
                  f"help: RESOLVE_BLOCK is not admissible here, so clear it outside the graph and "

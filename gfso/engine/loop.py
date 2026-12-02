@@ -45,7 +45,7 @@ def _payload_fields(sd: SignalData, installed=None) -> dict:
         revision_reason=sd.revision_reason.name if sd.revision_reason is not None else None,
         artifact=sd.artifact, commit=sd.commit,
         repository=sd.repository, build=sd.build, by_system=(system := sd.by_system and required_role(sd.signal) == Role.ISSUER),
-        via=None if system else sd.via,
+        via=None if system else sd.via, bound=sd.bound,
     )
 
 
@@ -529,6 +529,16 @@ def state_bound_passed(task, now: float, graph=None) -> bool:
     return left is not None and left < 0
 
 
+def fired_bound(task, now: float, graph, overdue: bool) -> str:
+    """Which bound a TIMEOUT fires on, as the log carries it (§12.2): `deadline` or `state:<S>` — of two passed, the one
+    that passed first («whichever comes first»); a tick late on both does not make the deadline the one that fired."""
+    left = state_bound_left(task, now, graph)
+    state_at = now + left if left is not None and left < 0 else None
+    if overdue and (state_at is None or task.deadline.timestamp() <= state_at):
+        return "deadline"
+    return f"state:{task.state.name}"
+
+
 def entered_on_a_spent_bound(task, graph: Graph) -> bool:
     """Was the bound that governs this state ALREADY passed when the state was entered (§12.2)?
 
@@ -567,7 +577,7 @@ def _the_clock_speaks_first(signal_data: SignalData, graph: Graph, state: State,
     if (not validate or signal_data.signal in (Signal.TIMEOUT, Signal.CANCEL)
             or state in TERMINAL_STATES or not entered_on_a_spent_bound(task, graph)):
         return False
-    signal_queue.put(SignalData(signal=Signal.TIMEOUT, task_id=task.id, visit=visit))
+    signal_queue.put(SignalData(signal=Signal.TIMEOUT, task_id=task.id, visit=visit, bound="deadline"))
     record_refusal(signal_data, state,
              f"{state.name} was entered on a deadline already spent (§12.2), so it is a "
              f"zero-length transit and admits no signal: the timeout it fires on entry is on its "
@@ -688,6 +698,7 @@ def timeout_monitor(
                     # straight to ESCALATED.
                     signal_queue.put(SignalData(
                         signal=Signal.TIMEOUT, task_id=task.id, visit=visit,
+                        bound=fired_bound(task, now, graph, bool(overdue)),
                     ))
         # Clean up terminal tasks (memory hygiene; correctness now rides on the visit key)
         last_fired = {tid: v for tid, v in last_fired.items()

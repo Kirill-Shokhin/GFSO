@@ -489,6 +489,7 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
         ("audit_log", "delivered_build", "TEXT"),            # …and how its judge builds it
         ("audit_log", "by_system", "INTEGER DEFAULT 0"),     # §11.6: the system made this issuer move
         ("audit_log", "via", "TEXT"),                        # the credential the signer came through
+        ("audit_log", "bound", "TEXT"),                      # §12.2: the bound a TIMEOUT fired on
     )
 
     def _init_tables(self):
@@ -607,7 +608,8 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
                 delivered_repository TEXT,
                 delivered_build TEXT,
                 by_system INTEGER DEFAULT 0,
-                via TEXT
+                via TEXT,
+                bound TEXT
             );
         """)
         # Defensive migrations for DBs created before these columns existed. DATA, not twenty
@@ -977,14 +979,14 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
                 "INSERT INTO audit_log (ts, task_id, signal, old_state, new_state, effects_json, "
                 "rejected, error, source, reason, justification, result, failed_criteria_json, "
                 "action, in_flight, spec_json, revision_reason, artifact, delivered_commit, "
-                "delivered_repository, delivered_build, by_system, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "delivered_repository, delivered_build, by_system, via, bound) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (row["ts"], row["task_id"], row["signal"], row.get("old_state"), row.get("new_state"),
                  json.dumps(row.get("effects") or []), int(bool(row.get("rejected"))), row.get("error"),
                  row.get("source"), row.get("reason"), row.get("justification"), row.get("result"),
                  json.dumps(row.get("failed_criteria") or []), row.get("action"), row.get("in_flight"),
                  row.get("spec"), row.get("revision_reason"),
                  row.get("artifact"), row.get("commit"), row.get("repository"), row.get("build"), int(bool(row.get("by_system"))),
-                 row.get("via")))
+                 row.get("via"), row.get("bound")))
 
     def load_audit(self) -> list[dict]:
         with self._read() as c:
@@ -1005,4 +1007,5 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
             "build": r["delivered_build"] if "delivered_build" in r.keys() else None,
             "by_system": bool(r["by_system"]),
             "via": r["via"] if "via" in r.keys() else None,
+            "bound": r["bound"] if "bound" in r.keys() else None,
         } for r in rows]

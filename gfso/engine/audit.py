@@ -46,6 +46,7 @@ class AuditEntry:
     # …AND THE CREDENTIAL THE SIGNER CAME THROUGH (`session`, a token's id, `default`): locally every credential is the one
     # person's, so this, not the name, tells his click on the page from his console's move. None: no door's call.
     via: Optional[str] = None
+    bound: Optional[str] = None    # a TIMEOUT's bound that fired (§12.2); a row written before this column says nothing
 
 
 class AuditLog:
@@ -125,6 +126,7 @@ class AuditLog:
             "in_flight": e.in_flight, "spec": e.spec, "revision_reason": e.revision_reason,
             "artifact": e.artifact, "commit": e.commit,
             "repository": e.repository, "build": e.build, "by_system": e.by_system, "via": e.via,
+            "bound": e.bound,
         }
 
     @staticmethod
@@ -142,7 +144,7 @@ class AuditLog:
             in_flight=r.get("in_flight"), spec=r.get("spec"), revision_reason=r.get("revision_reason"),
             artifact=r.get("artifact"),
             commit=r.get("commit"), repository=r.get("repository"), build=r.get("build"), by_system=bool(r.get("by_system")),
-            via=r.get("via"),
+            via=r.get("via"), bound=r.get("bound"),
         )
 
 

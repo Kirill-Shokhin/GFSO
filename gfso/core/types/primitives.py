@@ -513,6 +513,9 @@ class SignalData:
     # a visit it never measured — in particular not on a fresh OFFERED entered by a new packet
     # version, whose deadline is its own (§12.3).
     visit: Optional[tuple] = None
+    # …AND WHICH BOUND FIRED: `deadline` (the packet's, §12.3) or `state:<S>` (the state's own, Inv-5) — the log carries
+    # "the bound that fired and when" (§12.2), and the issuer's moves differ by it
+    bound: Optional[str] = None
     by_system: bool = field(default_factory=_SYSTEM_DECIDES.get)   # `system_decides`, read where the signal is built
     # …and the credential the signer came through (`session`, a token's id, `default`), read where it is built too
     via: Optional[str] = field(default_factory=caller_via)

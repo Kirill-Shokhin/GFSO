@@ -89,6 +89,7 @@ class AuditEntryOut(BaseModel):
     spec: str | None = None
     by_system: bool = False  # the system made this issuer move; `source` is who it signed as (§10.1, §10.2, Thm 11)
     via: str | None = None   # the credential `source` signed through: `session`, a token's id, `default`
+    bound: str | None = None  # a TIMEOUT's bound that fired: `deadline` or `state:<S>` (§12.2)
 
 class SuggestCriteriaRequest(BaseModel):
     description: str
@@ -124,5 +125,5 @@ def audit_to_out(e: AuditEntry) -> AuditEntryOut:
         effects=list(e.effects), rejected=e.rejected, error=e.error,
         source=e.source, reason=e.reason, justification=e.justification,
         result=e.result, failed_criteria=list(e.failed_criteria), action=e.action,
-        in_flight=e.in_flight, spec=e.spec, by_system=e.by_system, via=e.via,
+        in_flight=e.in_flight, spec=e.spec, by_system=e.by_system, via=e.via, bound=e.bound,
     )
