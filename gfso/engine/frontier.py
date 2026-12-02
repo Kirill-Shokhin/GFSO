@@ -1042,9 +1042,8 @@ class Frontier:
         two guards spelled it two ways and BOTH were wrong at the edges. They asked
         `not passed(k) and k.state in TERMINAL_STATES` over `get_children`:
 
-        * `passed` refuses `AUTO_PASS`, and the canon counts the timeout close AS acceptance
-          (§16.14) — the PASS gate itself uses `settled_positive`. So a child accepted
-          by the clock was read as "settled WITHOUT passing", and the frontier told the operator the
+        * `passed` refuses `AUTO_PASS`, while the PASS gate reads such a legacy row as accepted
+          (`settled_positive`). So a child an older build closed by the clock was read as "settled WITHOUT passing", and the frontier told the operator the
           run could never close and prescribed FAIL + re-decompose over a node whose very next PASS
           the engine accepts. A destructive instruction, minted by the guard that exists to prevent
           a silent stall.
@@ -1241,12 +1240,13 @@ class Frontier:
         if _auto := auto_accepted_closures(self.engine, root_id):
             extra |= {"auto_accepted_closures": _auto,
                       "auto_accepted_note":
-                          (f"{', '.join(_auto)} reached DONE on the CLOCK — the issuer did not "
-                           f"answer in time, so the protocol accepted the delivery for them "
-                           f"(§16.14 records it apart from a pass). Nobody validated it. "
-                           f"The conjunction above stands on it as on any accepted child (§16.14), "
-                           f"which is exactly why it is named here: the one thing to weigh about "
-                           f"this result is that a part of it was never checked.")}
+                          (f"{', '.join(_auto)} reached DONE on the CLOCK under an older build — its "
+                           f"issuer did not answer in time and that build closed the delivery as accepted. "
+                           f"The protocol makes no such close now (v4.1: a VALIDATING timeout goes to "
+                           f"ESCALATED, §12.4, §16.14), but the record stands, and the conjunction above "
+                           f"still stands on it as on an accepted child. Nobody validated it, which is "
+                           f"exactly why it is named here: the one thing to weigh about this result is "
+                           f"that a part of it was never checked.")}
         if _over := passes_over_open_parts(self.engine, root_id):
             extra |= {"passes_over_open_parts": _over,
                       "passes_over_open_parts_note":
@@ -1281,9 +1281,8 @@ class Frontier:
         any candidate, and keeping them inside the collecting loop made that loop look as though
         it might return a terminal from anywhere in its body.
         """
-        # SETTLED POSITIVE, not `passed`. A root closed by the clock (§16.14's auto_pass, which
-        # §16.14 counts AS acceptance and which `_how_this_closed` below already annotates as
-        # such) failed the strict test, so a FINISHED run was answered `stuck: true`, "the block is
+        # SETTLED POSITIVE, not `passed`. A root an older build closed by the clock (a legacy
+        # DONE(AUTO_PASS) row — v4.1 writes none; `_how_this_closed` below annotates it) failed the strict test, so a FINISHED run was answered `stuck: true`, "the block is
         # structural: check `list_holes`" — with `blocked_by: []`, an empty `list_holes`, and no
         # signal any party could send except a REOPEN the finality gate may refuse. The completion
         # answer says HOW it closed; it must not deny that it did.

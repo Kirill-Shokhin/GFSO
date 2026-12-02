@@ -195,7 +195,7 @@ def _(tid: TaskId, ctx: GuardContext) -> TransitionResult:
 
 @_row(State.BLOCKED, Signal.TIMEOUT)
 def _(tid: TaskId, ctx: GuardContext) -> TransitionResult:
-    # Direct to ESCALATED — block IS the escalation signal
+    # Direct to ESCALATED: the block's bound fired with its prerequisite still open (§12.4)
     return (State.ESCALATED, [
         _mg(tid, State.ESCALATED),
     ])
@@ -217,8 +217,7 @@ def _(tid: TaskId, ctx: GuardContext) -> TransitionResult:
     # ESCALATION trigger (§12.15: "the FAIL↔REWORKING loop bounded by max_iterations", with
     # escalation as its exit), not a terminal acceptance: the canon carries NO terminal for
     # "V = fail, settled" — its negative terminals are ABANDONED (V = ⊥, cancelled) and ESCALATED
-    # (attention needed) — and §12.4 states as fact that DONE is reached through acceptance
-    # (PASS ∨ auto_pass), never through fail. A DONE(fail) also becomes CONSUMABLE under R′
+    # (attention needed) — and §12.4 reaches DONE only through PASS, never through fail. A DONE(fail) also becomes CONSUMABLE under R′
     # (§12.14), letting a Dep-consumer read-and-build on a failure, and buries the exact event
     # §19.1's third mode exists to surface. Closes corner #3 of `formal/README.md`.
     if ctx.iteration < ctx.max_iterations:
@@ -281,9 +280,8 @@ def _(tid: TaskId, ctx: GuardContext) -> TransitionResult:
 def _(tid: TaskId, ctx: GuardContext) -> TransitionResult:
     # Inv-5 applies again now that this is a live state, and the destination is forced by what the
     # state means. The issuer was handed a decision and did not make it; the node may not sit for
-    # ever (finiteness), and it may not drift toward PASS either — the VALIDATING auto-pass exists
-    # because a delivered result with no verdict in time is an issuer-inaction ACCEPTANCE, whereas
-    # here nothing is on the table to accept: the executor stopped. Silence therefore CLOSES.
+    # ever (finiteness), and it may not drift toward PASS either — silence makes no acceptance
+    # (§16.14), and here nothing is even on the table: the executor stopped. Silence therefore CLOSES.
     #
     # Through CANCELLING, not straight to ABANDONED, and the difference is the SUBTREE. Escalation
     # cascades nothing, so an escalated node's children are still live under their own contracts;

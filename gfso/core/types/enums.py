@@ -123,7 +123,7 @@ class Signal(Enum):
 class DoneReason(Enum):
     PASS = auto()
     FAIL = auto()
-    AUTO_PASS = auto()
+    AUTO_PASS = auto()  # legacy only: v4.0's VALIDATING timeout close, removed in v4.1 (§12.4, §16.14); nothing writes it
     CANCELLED = auto()  # legacy only (pre-v3.7 DBs stored cancellation as DONE(cancelled)); new cancellations end in State.ABANDONED
 
 

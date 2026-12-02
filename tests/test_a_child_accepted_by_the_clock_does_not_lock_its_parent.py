@@ -86,6 +86,8 @@ def test_the_completion_says_which_part_nobody_checked():
         "a result standing on an unchecked part must say so where the reader already looks"
     assert "CLOCK" in (step.get("auto_accepted_note") or ""), \
         "the note has to name what happened, not merely flag the node"
+    assert "older build" in step["auto_accepted_note"] and "protocol accepted" not in step["auto_accepted_note"], \
+        "v4.1 makes no close on the clock: the note may not say the protocol accepts (§16.14)"
     e.stop()
 
 

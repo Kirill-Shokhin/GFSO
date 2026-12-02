@@ -1304,18 +1304,12 @@ def _pass_rules(signal_data: SignalData, graph: Graph, audit) -> None:
         # that advice records a verdict about work that does not exist, or fails again for the real
         # reason nobody named: nothing has been delivered (measured on the human door 2026-08-22).
         # Outside VALIDATING the FSM's own answer is the true one, and it is what the caller gets.
-        # …AND THE CONJUNCTION ASKS WHETHER THE CHILD WAS ACCEPTED, not whether its pass was
-        # earned. §12.4 states it outright — "DONE is reached through acceptance (PASS ∨ auto_pass),
-        # never through fail" — and §16.14 calls the timeout edge auto-ACCEPTANCE. Reading the
-        # conjunction as `passed` (DONE with a verdict someone gave) excluded auto_pass, and since
-        # the child is terminal and, once its parent has delivered, CONSUMED, there was no way
-        # back: probed 2026-09-07 end to end — the parent's PASS refused, `reopen` refused as
-        # consumed, and `next_step` reporting `stuck: false` while advising the very signal the
-        # engine forbids. A permanent lock with a green frontier over it.
-        # The auto-acceptance is not thereby laundered into an earned pass: it stays recorded apart
-        # (§16.14), q_D still excludes it, q_V still carries its risk through the pass→later-fail
-        # term, and the acceptance below NAMES the children it stood on rather than absorbing them
-        # silently — the making-explicit answer to a weaker conjunct, instead of a stalled graph.
+        # …AND THE CONJUNCTION READS `settled_positive`, for legacy data only. v4.1 routes a
+        # VALIDATING timeout to ESCALATED (§12.4, §16.14), so nothing writes DONE(AUTO_PASS) now; a
+        # row an older build wrote is a terminal, and once its parent has delivered, CONSUMED child —
+        # read as unaccepted it locked its whole ancestry with no move left (probed 2026-09-07: the
+        # parent's PASS refused, `reopen` refused as consumed). Such a child stays recorded apart
+        # (`auto_accepted_closures`) and the acceptance below NAMES the children it stood on.
         _t0 = graph.get_task(signal_data.task_id)
         _waits = whole_waits_for_its_parts(graph, _t0)
         unaccepted = [c.id for c in graph.get_active_children(signal_data.task_id)

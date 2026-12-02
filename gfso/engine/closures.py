@@ -57,8 +57,8 @@ def _within(engine, root_id: Optional[TaskId] = None) -> list:
     …AND THE SUBTREE IS THE EDGES, not the spelling. Scoping by the `root.child` prefix is true
     of graphs `auto_decompose` builds and false of every graph built by hand, where a person
     names a node `parser` and the engine records its parent perfectly well. Those graphs then
-    fell out of every scoped question silently: probed 2026-09-07, a child accepted by the clock
-    under `root` was absent from the scoped list and present in the unscoped one. The prefix is
+    fell out of every scoped question silently: probed 2026-09-07, a child an older build closed by the
+    clock under `root` was absent from the scoped list and present in the unscoped one. The prefix is
     kept as well — an id that spells its ancestry still answers, even before its parent edge
     exists — but the relation the graph actually holds is what decides.
     """
@@ -208,13 +208,12 @@ def passes_over_open_parts(engine, root_id: Optional[TaskId] = None) -> list[str
 
 
 def auto_accepted_closures(engine, root_id: Optional[TaskId] = None) -> list[str]:
-    """Settled nodes that reached DONE on the CLOCK — the issuer never answered (§12.4, §16.14).
+    """Settled nodes an older build closed on the CLOCK — the issuer never answered.
 
-    The third weight of evidence beside a hand verdict and an instrument's: none at all. The
-    canon makes auto_pass an acceptance (§16.14), so a parent's conjunction stands on such a
-    child exactly as it stands on a validated one — which is why the fact has to travel. Before
-    this, the conjunction refused it instead, and a child accepted by the clock locked its whole
-    ancestry with no exit (probed 2026-09-07: the parent's PASS refused, `reopen` refused as
+    The third weight of evidence beside a hand verdict and an instrument's: none at all. v4.1 removed
+    this close (§12.4, §16.14 — the timeout goes to ESCALATED), so these are legacy rows; a parent's
+    conjunction still stands on such a child as on a validated one, which is why the fact has to
+    travel. Before, the conjunction refused it, and such a child locked its whole ancestry with no exit (probed 2026-09-07: the parent's PASS refused, `reopen` refused as
     consumed, `next_step` reporting `stuck: false`). Accepting it and SAYING so is the trade;
     accepting it silently would be the same lock's mirror image, a green nobody can weigh.
     """

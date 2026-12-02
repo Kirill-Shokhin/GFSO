@@ -96,8 +96,8 @@ class Joins:
     def landed(self, t) -> bool:
         """Is this node accepted AND has its join where its whole works ended — no join of it in flight. A join that
         ended refused leaves the part on its branch, named to its whole as integration work (`unjoined_parts`).
-        Accepted is `settled_positive`: a DONE(AUTO_PASS) row an older build wrote is what a parent's conjunction
-        accepts (§16.14) — asking for an EARNED pass locked its whole ancestry with no exit."""
+        Accepted is `settled_positive`: a DONE(AUTO_PASS) row an older build wrote is legacy data a parent's
+        conjunction still reads as accepted — asking for an EARNED pass locked its whole ancestry with no exit."""
         return settled_positive(t) and str(t.id) not in self._joining
 
     def open_parts(self, task_id: TaskId) -> list:

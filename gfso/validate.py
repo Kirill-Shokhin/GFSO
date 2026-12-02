@@ -1345,7 +1345,7 @@ def _classify_no_verdict(engine, task_id: TaskId, out: dict) -> str:
 
 
 def auto_validate(engine, task_id: TaskId, agents: AgentRegistry, _llm=None, sign: bool = True) -> str | None:
-    """DELIVER→VALIDATING auto-fires the registered validator instrument; the verdict AUTO_PASS-SIGNALS
+    """DELIVER→VALIDATING auto-fires the registered validator instrument; the verdict signals
     (PASS → DONE; FAIL(failed_criteria) → REWORKING — the rework loop lives in the FSM, max_iterations
     bounds it). verdict:null NEVER auto-signals — the one escalation to the issuer. Returns the
     outcome for the dispatcher: 'pass'/'fail' (signed), 'rejected' (the FSM refused the verdict —

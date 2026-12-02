@@ -3,8 +3,8 @@
 The issuer's ONLY act is setting Del: a node whose assignee is a REGISTERED llm-executor is picked up
 from the frontier by the DISPATCHER, which spawns a headless executor (work tools, scoped cwd), wraps
 its single structured report into the canonical FSM signals (ACCEPT/DELIVER/BLOCK/CHALLENGE,
-source = the executor's id — the executor itself never touches the graph), then AUTO_PASS-VALIDATES on
-DELIVER→VALIDATING with the registered llm-validator instrument and AUTO_PASS-SIGNALS the verdict
+source = the executor's id — the executor itself never touches the graph), then automatically validates on
+DELIVER→VALIDATING with the registered llm-validator instrument and signals the verdict
 (PASS → DONE; FAIL(failed_criteria) → the FSM's own REWORKING loop, bounded by max_iterations).
 An unparsed validator report NEVER auto-signals — it escalates to the issuer (the one manual point).
 Unregistered ids = human = the system stays passive (the safe default); registered NON-executor kinds

@@ -6,7 +6,7 @@ ABANDONED/ESCALATED stays counted; empty population → None (⊥ — undefined,
 observations is not "100%")):
   q_T   = 1 − |{n : challenged ∨ criteria changed for a spec defect}| / |{n : contract issued (ASSIGN)}|
   q_D   = 1 − |{n : non-atomic, own validation FAILed while all active children passed}|
-              / |{n : non-atomic, own verdict (pass∨fail) while all active children passed}|  (auto_pass excluded)
+              / |{n : non-atomic, own verdict (pass∨fail) while all active children passed}|  (a legacy auto_pass row excluded)
   q_V   = 1 − |{n : a PASS recorded, later failed}| / |{n : a PASS recorded}|   (§15.4)
   q_Dep = |declared| / |declared ∪ discovered|
   q_Del = 1 − |{n : re-ASSIGN(capability_mismatch)}| / |{n : contract issued (ASSIGN)}|
@@ -218,7 +218,7 @@ def q_D(graph: Graph) -> Optional[float]:
     numerator ≡ denominator ⟹ q_D ≡ 1; the defect (it manifests as FAIL→REWORKING, never DONE) was unobservable.
 
     Signal of "parent FAILed its own validation ≥ once" = `iteration > 0` (INCREMENT_ITERATION fires ONLY on
-    VALIDATING+FAIL→REWORKING, fsm.py) OR done_reason==FAIL (rework exhausted). auto_pass (done_reason==AUTO_PASS) is
+    VALIDATING+FAIL→REWORKING, fsm.py) OR done_reason==FAIL (rework exhausted). a legacy auto_pass row (done_reason==AUTO_PASS) is
     issuer inaction, not a verdict → excluded (§16.14). q_D observes only the DETECTED subset — a blind spot
     shared by parent and children still passes wrongly and stays in §15.4's residual.
 

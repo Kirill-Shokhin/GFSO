@@ -619,17 +619,18 @@ def passed(task: "Task | None") -> bool:
     The question was written in nine places and three spellings (an enum compare, a `.name` string
     compare, a `getattr(…, "name", "")` compare), and they were not equivalent: some counted
     AUTO_PASS and some did not, which is a difference in MEANING carried by an accident of style.
-    §15.6 records the timeout close apart from a pass precisely because it is not one — so that is the
-    other predicate, below, and a caller picks which question it is asking.
+    The legacy timeout close is not a pass — that is the other predicate, below, and a caller picks
+    which question it is asking.
     """
     return task is not None and task.state is State.DONE and task.done_reason is DoneReason.PASS
 
 
 def settled_positive(task: "Task | None") -> bool:
-    """DONE and not refused — an earned PASS *or* the timeout's auto_pass (§15.6, Ch. 16).
+    """DONE and not refused — an earned PASS, or a DONE(AUTO_PASS) row an older build wrote.
 
-    For populations where the canon counts a node that completed without a refusal, however it got
-    there. Anything that must not accept a verdict nobody gave uses `passed` instead.
+    Legacy data only: v4.1 removed auto_pass (§12.4, §16.14) and nothing writes it; the read stays so a
+    parent over such a child is not locked with no move left. Anything that must not accept a verdict
+    nobody gave uses `passed` instead.
     """
     return (task is not None and task.state is State.DONE
             and task.done_reason in (DoneReason.PASS, DoneReason.AUTO_PASS))
