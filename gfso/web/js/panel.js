@@ -224,7 +224,10 @@ function actions({d, acts, vr}) {
     // holder's) where that name is yours, else as the session itself
     const checker = v => owns(acts?.checks?.[v]) ? acts.checks[v] : as(null);
     const moves = m?.mode === 'auto' ? [] : [
-        can(s, 'V') && [checker('record_verdict'), btn('btn-muted', 'Record verdict', 'verdict', {...id, as: checker('record_verdict')})],
+        // …his own record of the check only where his word IS the check (`my_record.is_the_verdict`: he keeps the check, §10.2);
+        // where the validator or a named party checks it his act is the signature alone, Pass|Fail over their report — offered
+        // everywhere, the form read as owing the validator's work (the author, 12-02: «я же не валидатор? … зачем это все?»)
+        can(s, 'V') && d.my_record?.is_the_verdict && [checker('record_verdict'), btn('btn-muted', 'Record verdict', 'verdict', {...id, as: checker('record_verdict')})],
         // ONE AI verb, dispatched by the node's state: undecomposed → author; decomposed → one refine round.
         // AI review is the standalone L2 door — hand-authored graphs never pass decompose's semantic pass.
         ...can(s, 'D') ? [ownsAny('decompose') && [may('decompose'), btn('btn-purple', 'Decompose', 'decompose', id)],
@@ -270,16 +273,16 @@ const foot = (note, btns) => `<div class="pn-foot">${note}${btns ? `<div class="
 const signed = pairs => [...pairs.reduce((g, [n, b]) => g.set(n, [...(g.get(n) || []), b]), new Map())]
     .map(([n, bs]) => `<span class="act-as"${PANEL.signedAs(n)}>as <b>${esc(agentName(n))}</b></span>${bs.join('')}`).join('');
 
-// who ran it, one grid row per role: «Executed by · haiku 5.5 ×12»
-const ROLE_ORDER = ['plan', 'consent', 'exec', 'issuer', 'val'];   // executed, issued, validated — one order on every node
-// a node's by-model lines: from its own calls (`nodeWork`, read with its panel) — the run's where the ledger was read whole
+// the model's calls spent on the node, one row: «Model calls: planning sonnet 5.5 ×7; validation ×2» — as «Planned by» and
+// «Validated by» they read as the node's parties beside its Checker (the author, 12-02: «это что и зачем если при этом Checker you»)
+const ROLE_ORDER = ['plan', 'consent', 'exec', 'issuer', 'val'];   // one order on every node
+// a node's calls: from its own read (`nodeWork`, with its panel) — the run's where the ledger was read whole
 const nodeWork = new Map();
-const signedBy = (run, id, w = S.callsRead ? run?.work : nodeWork.get(id)) => [
-    ...Object.entries(w?.byNode[id] || {}).sort(([a], [b]) => ROLE_ORDER.indexOf(a) - ROLE_ORDER.indexOf(b)).map(([kind, ms]) =>
-        prop(KIND[kind]?.by.replace(/^./, c => c.toUpperCase()) + ' by',
-             Object.entries(ms).map(([m, n]) => `<b${PANEL.model(m)}>${esc(modelName(m))}</b>${n > 1 ? `<sup>×${n}</sup>` : ''}`).join(', '))),
+const signedBy = (run, id, w = S.callsRead ? run?.work : nodeWork.get(id)) => { const byKind = Object.entries(w?.byNode[id] || {}).sort(([a], [b]) => ROLE_ORDER.indexOf(a) - ROLE_ORDER.indexOf(b)); return [
+    byKind.length ? prop('Model calls', byKind.map(([kind, ms]) => `${esc(KIND[kind]?.name || kind)} `
+        + Object.entries(ms).map(([m, n]) => `<b${PANEL.model(m)}>${esc(modelName(m))}</b>${n > 1 ? `<sup>×${n}</sup>` : ''}`).join(', ')).join('<br>')) : '',
     ...Object.entries(w?.unansweredOn[id] || {}).map(([k, n]) => prop('Unanswered', `<span class="wk-none">${tally(n, `${KIND[k].name} ${n > 1 ? 'sessions' : 'session'}`)}</span>`)),
-].join('');
+].join(''); };
 
 // why a node stands waiting on its issuer, while it does: a dispute's words, a block's — FIRST under the head, wrapped to a few
 // lines (`.pn-why`), the whole one click away: it is why the node waits, and on one line under the validator's report it was not found (the author, 2026-11-24: «почему

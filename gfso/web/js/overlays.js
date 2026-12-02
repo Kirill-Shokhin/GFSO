@@ -48,7 +48,7 @@ export const askInPage = (question, {yes = 'Run it', field} = {}) => new Promise
     b.setAttribute('role', 'alertdialog'); b.setAttribute('aria-modal', 'true'); b.setAttribute('aria-labelledby', 'ask-q');
     b.innerHTML = `<div class="ask-q" id="ask-q">${question}</div>`
         + (field ? `<input id="ask-text" class="ask-text" placeholder="${field}">` : '')
-        + `<div class="actions"><button class="btn btn-sm" id="ask-yes">${yes}</button><button class="btn btn-sm btn-muted" id="ask-no">Cancel</button></div>`;
+        + `<div class="actions"><button class="btn btn-sm btn-green" id="ask-yes">${yes}</button><button class="btn btn-sm btn-muted" id="ask-no">Cancel</button></div>`;
     const esc = e => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return done(false); }
         // …a typed answer goes on Enter, as the prompt() it replaced did (critic, 12-02)

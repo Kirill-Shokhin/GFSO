@@ -169,3 +169,11 @@ def test_his_own_check_in_words_answered_held_is_sent_held_and_the_engine_record
         assert T.get_verdict(e, "n")["verdict"] == "PASS"
     finally:
         e.stop()
+
+
+def test_the_form_is_offered_only_where_his_word_is_the_check():
+    """«я же не валидатор? разве не валидатор должен мне издателю приносить что он прогонял» (the author, 12-02): where the
+    validator or a named party checks the node his act is the signature, Pass|Fail over their report; «Record verdict» —
+    his own record of the check — only where the engine says his record IS the verdict (`my_record.is_the_verdict`)."""
+    panel = (HERE.parent / "gfso" / "web" / "js" / "panel.js").read_text(encoding="utf-8")
+    assert "can(s, 'V') && d.my_record?.is_the_verdict && [checker('record_verdict')" in panel

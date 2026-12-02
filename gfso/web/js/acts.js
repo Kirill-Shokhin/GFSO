@@ -4,7 +4,7 @@
 import {$, esc, data} from './dom.js';
 import {task, post} from './api.js';
 import {S, taskOf, hasKids, signsAs} from './state.js';
-import {mark, PLAN_COST, criteriaOf} from './vocab.js';
+import {mark, PLAN_COST, criteriaOf, look} from './vocab.js';
 import {notice, clearNotice, askInPage, act} from './overlays.js';
 import {openEdit} from './author.js';
 
@@ -16,8 +16,12 @@ const form = html => {
     if (f) f.innerHTML = `<div class="section act-form">${html}</div>`;
 };
 export const closeForm = () => { const f = $('inline-form'); if (f) f.innerHTML = ''; };
+// …the form's own act in its signal's tone, as the panel's button that opened it (the author, 12-02: «кнопки send cancel и send
+// fail имеют неверный дизайн»: a bare `btn` drew the browser's grey); a quiet signal's act is filled, so it never reads as
+// the Cancel beside it
+const SEND = (sig, tone = look(sig)?.cls) => !tone || tone === 'btn-muted' ? 'btn-green' : tone;
 const buttons = (attrs, label) => `<div class="actions act-buttons">`
-    + `<button class="btn btn-sm"${data(attrs)}>${label}</button>`
+    + `<button class="btn btn-sm ${SEND(attrs.sig)}"${data(attrs)}>${label}</button>`
     + `<button class="btn btn-sm btn-muted" data-action="form-cancel">Cancel</button></div>`;
 const faint = (text, cls = '', tag = 'div') => `<${tag} class="act-faint${cls}">${text}</${tag}>`;
 
@@ -207,13 +211,10 @@ export async function recordVerdict({id, as}) {
     const d = held, crits = critNames(id), checks = crits.map(c => checksOf(d, c)), himself = himselfOf(mine), m = mine;
     form(`<div class="section-title">Record a verdict</div>`
         + faint(introOf(m), ' below')
-        // …signed as the node's issuer where that name is yours, else your own name (`user`) — the door's choice, said (panel.js)
-        // …and where that name is the node's own executor, said as what the record will be: its self-check (§10.3), never
-        // an independent verdict (critic 2: «never its executor (ui-draft)» beside «Signed as ui-draft»)
-        + faint(as && as === d.assignee
-            ? `Signed as <b>${esc(as)}</b>, this node's own executor: recorded as its self-check, not an independent verdict.`
-            : `Signed as ${as ? `<b>${esc(as)}</b>` : "this node's issuer where that name is yours, else your own name"}`
-              + ` — never its executor (${esc(d.assignee || '?')}).`, ' below')
+        // …who signs is said only where it changes what the record is: his own node's, a self-check (§10.3), never an
+        // independent verdict. «Signed as user — never its executor» said to him on every node told him nothing (the author,
+        // 12-02: «это кому написано?»)
+        + (as && as === d.assignee ? faint(`You are this node's own executor: your record is its self-check, not an independent verdict.`, ' below') : '')
         + (verdictRows(crits, checks, himself) || '<div class="act-small">This node has no criteria, so there is nothing a verdict could be about.</div>')
         + `<div class="act-faint vd-total" id="vd-total"></div>`
         + buttons({action: 'send-verdict', id}, 'Record'));

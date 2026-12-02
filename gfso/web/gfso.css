@@ -51,6 +51,30 @@
 
 /* ============ Reset & body ============ */
 * { margin: 0; padding: 0; box-sizing: border-box; }
+/* EVERY CONTROL IS THE PAGE'S OWN: one the rules below draw takes them, and one they do not still never falls to the
+   browser's grey button, inset field or blue box (the author, 12-02: «кнопки send cancel и send fail имеют неверный дизайн.
+   также как и чекбоксы … проблема у тебя систематическая»). `:where` weighs nothing, so any rule of the page's own wins. */
+:where(button, input, select, textarea) { font-family: inherit; color: inherit; }
+:where(button) { background: none; border: 0; cursor: pointer; }
+:where(input:not([type=checkbox]):not([type=radio]), select, textarea) {
+    background: var(--ui-input); color: var(--ui-text); border: 1px solid var(--hair); border-radius: var(--radius);
+    padding: 6px 10px; font-size: 12px; outline: none;
+}
+:where(input:not([type=checkbox]):not([type=radio]), select, textarea):focus { border-color: var(--acc); }
+/* …a box and a dot are drawn by the page as well: the browser's white box stood unchecked beside the page's own fields */
+input[type=checkbox], input[type=radio] {
+    appearance: none; -webkit-appearance: none; flex: none; width: 14px; height: 14px; margin: 0; padding: 0;
+    display: inline-grid; place-content: center; vertical-align: -2px; cursor: pointer;
+    background: var(--ui-input); border: 1px solid var(--ui-text-soft); border-radius: 2px;
+}
+input[type=radio] { border-radius: 50%; }
+input[type=checkbox]::before { content: ''; width: 8px; height: 8px; background: var(--bg);
+    clip-path: polygon(14% 44%, 0 59%, 40% 100%, 100% 22%, 85% 8%, 39% 70%); transform: scale(0); }
+input[type=radio]::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--ink); transform: scale(0); }
+input[type=checkbox]:checked { background: var(--ink); border-color: var(--ink); }
+input[type=checkbox]:checked::before, input[type=radio]:checked::before { transform: scale(1); }
+input[type=radio]:checked { border-color: var(--ink); }
+input[type=checkbox]:disabled, input[type=radio]:disabled { opacity: 0.5; cursor: not-allowed; }
 html, body { height: 100%; overflow: hidden; }
 body {
     font-family: var(--font-body);
@@ -630,6 +654,7 @@ body.deck-drag .deck { position: absolute; left: 0; right: 0; bottom: 0; z-index
 #ask-box { top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 60; max-width: 520px;
            padding: 14px 16px; font-size: 13px; box-shadow: 0 6px 28px rgba(0,0,0,.5); }
 #ask-box .ask-q { margin-bottom: 10px; }
+#ask-box .btn-green { background: var(--bg); color: var(--ink); }   /* on the box's own ink the filled act is the light one */
 #ask-box .ask-text { width: 100%; box-sizing: border-box; margin-bottom: 10px; }
 #new-project-box { display: inline-flex; gap: 4px; margin-left: 6px; }
 #new-project-name { width: 150px; }
@@ -646,6 +671,7 @@ body.deck-drag .deck { position: absolute; left: 0; right: 0; bottom: 0; z-index
     padding: 6px 14px;
     border: 1px solid transparent;
     border-radius: var(--radius);
+    background: var(--ui-card); color: var(--ui-text);   /* a button with no tone of its own: the card's, never the browser's grey */
     cursor: pointer;
     font-size: 12px;
     font-weight: 500;
@@ -663,7 +689,8 @@ body.deck-drag .deck { position: absolute; left: 0; right: 0; bottom: 0; z-index
 .btn-red    { background: var(--acc);           color: var(--bg); }
 .btn-purple { background: var(--st-validating); color: var(--ink); }
 .btn-muted  { background: transparent; color: var(--ui-on-chrome); border-color: var(--hair-on-chrome); opacity: 0.85; }
-.btn-green:hover, .btn-orange:hover, .btn-blue:hover, .btn-red:hover, .btn-purple:hover { filter: brightness(1.10); }
+.btn-green:hover, .btn-orange:hover, .btn-blue:hover, .btn-red:hover { filter: brightness(1.10); }
+.btn-purple:hover { border-color: var(--ui-text-soft); }   /* lightened, the beige face was the page's own */
 .btn-muted:hover { opacity: 1; border-color: var(--ui-on-chrome); }
 
 /* ============ Main / Graph ============ */
@@ -933,7 +960,7 @@ body.deck-drag .deck { position: absolute; left: 0; right: 0; bottom: 0; z-index
     letter-spacing: -0.014em;
     margin-bottom: 16px;
 }
-.modal input, .goal-panel input, .goal-panel textarea {
+.modal input:where(:not([type=checkbox], [type=radio])), .goal-panel input:where(:not([type=checkbox], [type=radio])), .goal-panel textarea {
     width: 100%;
     font-family: var(--font-body);
     background: var(--ui-input);
@@ -971,11 +998,8 @@ body.deck-drag .deck { position: absolute; left: 0; right: 0; bottom: 0; z-index
 .act-faint.block { display: block; }
 .act-faint.above { margin-top: 6px; }
 .act-faint.below { margin-bottom: 6px; }
-.act-check { display: block; font-size: 13px; }
+.act-check { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; font-size: 13px; }
 .act-small.act-sub { margin-left: 18px; }
-/* a box in a modal stays a box beside its words: the modal's text-field rule (full width, padding) took it over */
-.modal .act-check { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; }
-.modal .act-check input[type=checkbox] { width: auto; flex: none; margin: 0; padding: 0; }   /* a part's check seen failing, under the «I ran» it qualifies */
 .act-field { width: 100%; box-sizing: border-box; }
 .act-crit { margin: 6px 0; }
 .act-small { font-size: 12px; }
@@ -984,7 +1008,7 @@ body.deck-drag .deck { position: absolute; left: 0; right: 0; bottom: 0; z-index
 /* the Decompose modal's subtask rows (author.js) */
 .child-form .dc-assignee { width: 120px; }
 .child-form .dc-deadline { width: 180px; }
-.child-form .dc-ai { margin-left: 4px; }
+.child-form .dc-ai { margin-left: 4px; border-color: var(--ui-text-soft); }   /* its tone is the card's own */
 .child-form .dc-criteria-rows { margin-top: 4px; }
 .child-form .dc-accepted_risks-rows { margin-top: 6px; }
 .child-form .dc-add { font-size: 10px; }
@@ -1296,6 +1320,8 @@ body.manual .toolbar .tb-help { margin-left: 0; }
     border-top: 1px solid var(--hair);
 }
 .pn-foot .actions { margin-top: 0; }
+.pn-foot .actions.act-buttons { margin-top: 10px; }   /* a form's acts stand off its last field */
+.pn-foot .section.act-form { margin-top: 10px; }
 .pn-step { font-size: 11.5px; color: var(--ink-soft); line-height: 1.45; margin-bottom: 6px; }   /* the engine's own words for the step */
 
 /* ============ Reader — the node's long texts, a slide-over left of the panel ============ */
@@ -1340,7 +1366,7 @@ body.manual .toolbar .tb-help { margin-left: 0; }
 /* ============ The goal constructor — the reader's slide-over, from the left ============ */
 .goal-panel { left: 0; right: auto; z-index: 30; border-left: none; box-shadow: 16px 0 32px -20px color-mix(in srgb, var(--ink) 30%, transparent); }
 .goal-panel textarea { resize: vertical; line-height: 1.5; }
-.goal-panel input[type="radio"] { width: auto; margin: 3px 0 0; }
+.goal-panel input[type="radio"] { margin: 3px 0 0; }
 .goal-panel .criterion-row input { width: auto; margin: 0; }
 .goal-panel .criterion-row .cr-desc { flex: 1; }
 .goal-panel .list-add { margin-top: 4px; }
@@ -1366,9 +1392,11 @@ body.manual .toolbar .tb-help { margin-left: 0; }
 .criterion-row { flex-wrap: wrap; }
 .criterion-row .probes { flex-basis: 100%; display: grid; gap: 4px; padding-left: 14px; }
 .criterion-row .probes:empty { display: none; }
-.probe-row { display: flex; gap: 4px; align-items: center; }
-.probe-row input { flex: 1; min-width: 0; width: auto; margin: 0; font-family: var(--font-mono); font-size: 11px; }
-.probe-row .pr-behaviour { flex: 1.4; font-family: var(--font-body); }
+/* …its fields wrap, two to a line where four cannot be read: one row of four ran off the Edit window's edge */
+.criterion-row:has(> .probes) { flex-wrap: wrap; }
+.probe-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.probe-row input { flex: 1 1 150px; min-width: 0; width: auto; margin: 0; font-family: var(--font-mono); font-size: 11px; }
+.probe-row .pr-behaviour { flex: 1.4 1 180px; font-family: var(--font-body); }
 .cr-check { background: none; border: 1px dashed var(--hair); border-radius: var(--radius); color: var(--ui-text-soft); font-family: var(--font-mono); font-size: 10px; padding: 2px 6px; cursor: pointer; white-space: nowrap; }
 .cr-check:hover { color: var(--ink); border-color: var(--ink-soft); }
 .cr-need { display: none; flex-basis: 100%; padding-left: 14px; font-family: var(--font-mono); font-size: 10px; color: var(--acc); }
@@ -1815,8 +1843,8 @@ button.rs-switch { cursor: pointer; min-height: 32px; }   /* a finger's target, 
 /* THE VERDICT FORM (acts.js `verdictRows`): per criterion a head (name, Pass | Fail), its checks each with one row of choices
    (not run | held | did not hold), a line of what was run — the panel's fields drawn as the modal's (the author, 12-02:
    «опять недизайновые элементы») */
-.act-form input.act-field, .act-form textarea.act-field {
-    background: var(--ui-card); color: var(--ui-text); border: 1px solid var(--hair); border-radius: var(--radius);
+.act-form input.act-field, .act-form textarea.act-field, .act-form select.act-field {
+    background: var(--ui-input); color: var(--ui-text); border: 1px solid var(--hair); border-radius: var(--radius);
     padding: 6px 10px; font-size: 12px; font-family: var(--font-body); outline: none; margin-top: 4px;
 }
 .act-form .act-field::placeholder { color: var(--ink-caption); }
@@ -1845,3 +1873,26 @@ button.rs-switch { cursor: pointer; min-height: 32px; }   /* a finger's target, 
 .vd-value { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.02em; color: var(--ink-caption); }
 .vd-crit.vd-fails .vd-value { color: var(--acc); }
 .vd-total { margin-top: 8px; }
+
+/* one drop-down on the page, its arrow the page's own */
+.act-form select.act-field, .crit-mapping select, .role-select.mine-as select {
+    appearance: none; -webkit-appearance: none; padding-right: 24px; background-repeat: no-repeat; background-size: 4px 4px;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+    background-position: right 13px center, right 9px center;
+}
+
+/* …and the parts a browser draws inside a field: the date's icon is the page's own, a number's and a search's little buttons are none */
+input::-webkit-calendar-picker-indicator {
+    width: 12px; height: 12px; padding: 0; margin-left: 6px; opacity: 0.6; cursor: pointer;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23080503'%3E%3Cpath d='M1 2.5h10v8.5H1zM1 5h10M3.5 1v2.5M8.5 1v2.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+input::-webkit-calendar-picker-indicator:hover { opacity: 1; }
+input::-webkit-datetime-edit-fields-wrapper { font-family: var(--font-mono); font-size: 11px; padding: 0; }
+input::-webkit-datetime-edit-day-field:focus, input::-webkit-datetime-edit-month-field:focus, input::-webkit-datetime-edit-year-field:focus,
+input::-webkit-datetime-edit-hour-field:focus, input::-webkit-datetime-edit-minute-field:focus { background: var(--ink); color: var(--bg); }
+input[type=number] { appearance: textfield; -moz-appearance: textfield; }
+input::-webkit-inner-spin-button, input::-webkit-outer-spin-button, input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; margin: 0; }
+@media (max-width: 700px) {   /* a new project's name takes a line of its own: on one it lay over the header's buttons */
+    #new-project-box { position: fixed; left: 12px; right: 12px; top: 8px; z-index: 70; margin: 0; padding: 6px; background: var(--ink); }
+    #new-project-box #new-project-name { flex: 1; width: auto; min-width: 0; }
+}
