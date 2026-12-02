@@ -16,8 +16,9 @@ from gfso.core.types import AgentId, TaskId
 class Workforce:
     """The participants one engine's project may be given, as the dispatcher last published them."""
 
-    def __init__(self, graph: Graph, project: Callable[[], Optional[str]]):
-        self._graph, self._project = graph, project
+    def __init__(self, graph: Graph, project: Callable[[], Optional[str]], before_a_turn: Callable[[str], None]):
+        # …`before_a_turn(by)`: the beat kept before the roster turns the project's frame (`Stops.before_the_frame_turns`)
+        self._graph, self._project, self._before_a_turn = graph, project, before_a_turn
         # WHO, OF THE NON-HUMAN PARTICIPANTS, IS WHAT — {id: kind}, published downward by the dispatcher each round and
         # kept on the graph (`Graph.roster`): the surfaces read it here, the clocks there (`model.waits_on_a_person`)
         #: WHOSE each published instrument is — `{validator id: project or None}`, written by
@@ -37,6 +38,8 @@ class Workforce:
         """The dispatcher's answer to "who of the non-human participants is what" — `{id: kind}`. True when it changes
         a roster already published — the first publication after a start is no change."""
         kinds, was = dict(kinds or {}), self._graph.roster
+        if kinds != was:
+            self._before_a_turn("the roster")   # …who is a person decides the frame (`time_holds`)
         self._graph.roster = kinds
         return was is not None and was != kinds
 

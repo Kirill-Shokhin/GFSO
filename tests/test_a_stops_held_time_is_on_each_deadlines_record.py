@@ -14,7 +14,7 @@ from gfso.adapters.storage.memory import MemoryStorage
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.roster import AgentRegistry
 from gfso.core.types import AgentId, Mode, TaskId
-from gfso.core.graph.model import CLOCK_BEAT_KEY, clock_off_s, keep_off
+from gfso.core.graph.model import CLOCK_BEAT_KEY, clock_off_s, keep_off, project_clock
 from tests.support import criterion, make_engine
 from tests.test_the_run_stops_and_starts import _Gate
 
@@ -146,8 +146,10 @@ def test_two_engines_on_one_store_leave_each_held_second_off_once_and_record_it_
 
 
 def test_the_cli_path_keeps_the_server_down_gap_of_a_project_a_registered_executor_holds(tmp_path, monkeypatch):
-    """No mode, the live node a registered executor's: the system carries the work. The CLI opened the engine before
-    anyone published the roster, read the node as a person's and let the server-down hour run on the wall."""
+    """No mode, the live node a registered executor's, the root's issuer the person: he shares the clock, so the
+    server-down hour runs on the wall and moves no deadline («общие часы — настенные», 2026-12-02) — and is kept as
+    time nobody ran (H), which the executor's own wait does not age by. The CLI opened the engine before anyone
+    published the roster: the hour is kept all the same."""
     for k, v in (("GFSO_DATA_DIR", tmp_path / "data"), ("GFSO_HOME", tmp_path), ("GFSO_AGENTS_PATH", tmp_path / "a.json"),
                  ("GFSO_DB_PATH", tmp_path / "data" / "gfso.db"), ("GFSO_STORAGE", "sqlite"), ("GFSO_LLM", "none")):
         monkeypatch.setenv(k, str(v))
@@ -163,10 +165,11 @@ def test_the_cli_path_keeps_the_server_down_gap_of_a_project_a_registered_execut
     monkeypatch.setattr(D, "build_engine_from_env", lambda **k: opened.append(real(**k)) or opened[-1])
     D._locally(T.TOOLS["get_task"], None, ["n"], {})
     [cli] = opened
-    moves, off = cli.stops.deadline_moves("n"), clock_off_s(cli.graph)
+    moves, (off, unrun) = cli.stops.deadline_moves("n"), project_clock(cli.graph)
+    held = off + unrun
     cli.stop()
-    assert cli.system_carries_work() and abs(off - 3600) < 5, off
-    assert [m["stopped_by"] for m in moves] == ["the server was down"], moves
+    assert cli.system_carries_work() and off < 1 and abs(held - 3600) < 5, (off, held)
+    assert moves == [], moves
 
 
 def test_a_persons_stop_on_a_graph_people_hold_does_not_suspend_a_deadline(monkeypatch):

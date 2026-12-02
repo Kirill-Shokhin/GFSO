@@ -15,7 +15,7 @@ from gfso.config import (BOUNDED_STATES, PERSON_BOUNDS, PERSON_DEADLINE_S, PERSO
                          default_deadline_s, state_bound)
 
 from gfso.core.types import (
-    TaskId, AgentId, Task, State, Signal, Verdict,
+    TaskId, AgentId, Mode, Task, State, Signal, Verdict,
     GuardContext, GraphContext, CheckResult, Recommendation,
     DispatchPayload, DepEdge, StoragePort, DEFAULT_MAX_ITERATIONS, TERMINAL_STATES,
 )
@@ -194,12 +194,16 @@ USERS_PLAN_KEY = "users_plan"
 REVIEWED_IN_FILE_KEY = "reviewed_in_file"
 
 
-#: The seconds this project did NOT run, kept off its clocks. ONE RULE: its time runs only while its own monitor ticks
-#: over it and it is not stopped — a tick under a stop, a gap between two ticks (a host asleep), the gap since the last
-#: beat when its engine starts (a server down, the project not loaded) are left off, each wall second once. A bound times
-#: a party's wait (§12.2); where nothing runs the project, no party's move is made, and a deadline spent there was spent
-#: by nobody (measured: a row stopped 6.5 h woke with every work node ESCALATED). docs/notes/PROJECT_CLOCK.md.
+#: The seconds this project's clocks leave off — machine time, where every wait is a machine's (`time_holds`). ONE RULE
+#: for what nobody ran: its time runs only while its own monitor ticks over it and it is not stopped — a tick under a
+#: stop, a gap between two ticks (a host asleep), the gap since the last beat when its engine starts (a server down, the
+#: project not loaded) are time nobody ran, each wall second once. A bound times a party's wait (§12.2); where every
+#: party is a machine none moved there (measured: a row stopped 6.5 h woke with every work node ESCALATED). Where a person
+#: shares the clock it is the wall's («общие часы — настенные», 2026-12-02). docs/notes/PROJECT_CLOCK.md.
 CLOCK_OFF_KEY = "clock_off_s"
+#: H: every second nobody ran this project, by the same rule on EVERY graph, held or not — what a machine's own visit
+#: does not age by on the wall (`visit_age`). Only grows; a project from before it reads its off time, all it held.
+HELD_KEY = "held_s"
 #: The wall time its engine last ticked over it (`loop.timeout_monitor`): the start of a gap nobody ran in.
 CLOCK_BEAT_KEY = "clock_beat"
 
@@ -214,44 +218,81 @@ def kept_off(graph: "Graph") -> float:
     return float(v) if v else 0.0
 
 
-def clock_off_s(graph: "Graph") -> float:
-    """How much wall time this project's clocks leave out NOW: what the ticks kept off (`CLOCK_OFF_KEY`), plus what is
-    pending since the last beat by the same rule — all of it under a stop, all of a gap too long to be a tick — so a bound
-    read between two ticks (a delivery landing right after a wake) already sees the sleep off (critic over the clock, r3)."""
-    if graph is None:
+def _kept_held(get) -> float:
+    """H as kept (`HELD_KEY`), over a settings reader."""
+    return float(get(HELD_KEY) or get(CLOCK_OFF_KEY) or 0)
+
+
+def unrun_since_the_beat(graph: "Graph") -> float:
+    """The wall time since the last beat nobody ran the project in, by the beat's rule (`keep_the_beat`) — all of it
+    under a stop, all of a gap too long to be a tick — pending until the next tick keeps it."""
+    if graph is None or not (beat := graph.setting(CLOCK_BEAT_KEY)):
         return 0.0
-    pending = 0.0
-    if beat := graph.setting(CLOCK_BEAT_KEY):
-        gap = time.time() - float(beat)
-        stopped = bool(json.loads(graph.setting(PAUSE_KEY) or "null"))
-        pending = gap if (stopped or gap > NO_TICK_S) and time_holds(graph) else 0.0
-    return kept_off(graph) + max(0.0, pending)
+    gap = time.time() - float(beat)
+    return max(0.0, gap) if json.loads(graph.setting(PAUSE_KEY) or "null") or gap > NO_TICK_S else 0.0
 
 
-def time_holds(graph: "Graph") -> bool:
-    """Does wall time nobody ran this project in stay off its clocks — a stop, a server down, a host asleep? Only where
-    the system carries its work (`Graph.carries_work`): a bound spent there was spent by nobody, while on a graph people
-    hold their deadlines run on the wall as the canon's never-suspended deadline does (§12.2; the author, 2026-11-15:
-    «там очевидно и часы вести не для кого»). Read at the moment a gap is left off, so a project changing hands
-    mid-stop holds from the tick it carries work and not before. A graph no engine runs: yes, as it always was."""
-    return graph.carries_work is None or bool(graph.carries_work())
+def project_clock(graph: Optional["Graph"], holds: Optional[bool] = None) -> tuple[float, float]:
+    """The project's clock NOW, (clock_off, D), its frame asked once (`time_holds`, or `holds` where the caller decided
+    it over the nodes in its hands — the monitor, once a tick: asked per node it reloaded every live node per node).
+    clock_off: what the ticks kept off (`CLOCK_OFF_KEY`), plus what is pending since the last beat where time holds — so
+    a bound read between two ticks (a delivery landing right after a wake) already sees the sleep off (critic over the
+    clock, r3). D = H − clock_off: the time nobody ran this project that its clock does not already leave off, H what
+    the beats kept (`HELD_KEY`) plus what is pending. D stands still on machine time and grows by every unrun second on
+    the wall; a visit stamps it at entry (`enter_state`), so one entered between a wake and the next tick is stamped
+    right."""
+    if graph is None:
+        return 0.0, 0.0
+    pending = unrun_since_the_beat(graph)
+    off = kept_off(graph) + (pending if pending and (time_holds(graph) if holds is None else holds) else 0.0)
+    return off, _kept_held(graph.setting) + pending - off
+
+
+def clock_off_s(graph: Optional["Graph"], holds: Optional[bool] = None) -> float:
+    """How much wall time this project's clocks leave out NOW (`project_clock`)."""
+    return project_clock(graph, holds)[0]
+
+
+def unrun_s(graph: Optional["Graph"], holds: Optional[bool] = None) -> float:
+    """D NOW (`project_clock`)."""
+    return project_clock(graph, holds)[1]
+
+
+def time_holds(graph: "Graph", tasks: Optional[list] = None) -> bool:
+    """Does this project run on machine time — the wall less every second nobody ran it? Only where every wait is a
+    machine's: AUTO, and no live node's assignee or issuer a person (`a_persons_wait`). For a person machine time has no
+    meaning, and one clock per project keeps its deadlines comparable (§2.7, §11.5 (6)), so wherever one shares it the
+    clock is the wall's — the canon's never-suspended deadline (§12.2; the author, 2026-12-02: «общие часы —
+    настенные»). Read at the moment a gap is left off: a project changing frame holds from the tick it is machine-only
+    and not before, and keeps what it held. A graph no engine runs: yes, as it always was. `tasks`: the live nodes,
+    where the caller holds them already."""
+    if graph.carries_work is None:
+        return True
+    return (_mode(graph) or {}).get("mode") == Mode.AUTO and not any(
+        a_persons_wait(graph, s, t) for t in (graph.active_tasks() if tasks is None else tasks)
+        for s in _EACH_PARTYS_WAIT)
 
 
 def keep_off(graph: "Graph", seconds: float) -> None:
-    """Leave `seconds` of wall time off this project's clocks, as one act on the store (`Graph.swap_settings`)."""
-    graph.swap_settings(lambda get: {CLOCK_OFF_KEY: str(float(get(CLOCK_OFF_KEY) or 0) + seconds)})
+    """Leave `seconds` of wall time off this project's clocks — time nobody ran it, so H's too — as one act on the
+    store (`Graph.swap_settings`)."""
+    graph.swap_settings(lambda get: {CLOCK_OFF_KEY: str(float(get(CLOCK_OFF_KEY) or 0) + seconds),
+                                     HELD_KEY: str(_kept_held(get) + seconds)})
 
 
-def keep_the_beat(graph: "Graph", wall: float) -> Optional[tuple[float, float]]:
+def keep_the_beat(graph: "Graph", wall: float, holds: Optional[bool] = None) -> Optional[tuple[float, float]]:
     """THE ONE DECISION of how much wall time is held between the project's last kept beat and `wall` — an engine's start
     (a server down) and every tick of its monitor (a host asleep, a stop) ask it alike. Read over the STORED beat and
     off, in one act on the store (`Graph.swap_settings`), never over a caller's memory: any number of monitors and
     engines over one project — a server and a stdio MCP process on one .db — leave each wall second off once, as the
-    second to come finds the gap kept (the beat at or past its `wall`) and keeps nothing. Held, by `clock_off_s`'s rule:
-    all of it under a stop, all of a gap too long to be a tick, and only where time holds (`time_holds`); the beat moves
-    to `wall` either way. Returns the start of a gap held outside a stop and the off kept before it — what the deadlines'
-    record names (`Stops.record_the_gap`), by the one caller that kept it — else None."""
-    holds, out = time_holds(graph), None    # …who carries the work, read before the act: it is not the clock's to race
+    second to come finds the gap kept (the beat at or past its `wall`) and keeps nothing. Nobody ran it, by
+    `clock_off_s`'s rule: all of it under a stop, all of a gap too long to be a tick. That goes to H on every graph (a
+    machine's visit on the wall does not age by it) and off the clocks only where time holds (`time_holds`); the beat
+    moves to `wall` either way. Returns the start of a gap held outside a stop and the off kept before it — what the
+    deadlines' record names (`Stops.record_the_gap`), by the one caller that kept it — else None. `holds`: the frame,
+    where the caller decided it this tick."""
+    # …the frame, read before the act: it is not the clock's to race
+    holds, out = time_holds(graph) if holds is None else holds, None
 
     def beat(get):
         """The beat moved to `wall` and the gap held, inside the store's one act — nothing where it is kept already."""
@@ -261,11 +302,30 @@ def keep_the_beat(graph: "Graph", wall: float) -> Optional[tuple[float, float]]:
             return {}
         before, gap = float(get(CLOCK_OFF_KEY) or 0), wall - float(was or wall)
         stopped = bool(json.loads(get(PAUSE_KEY) or "null"))
-        held = holds and (stopped or gap > NO_TICK_S)
-        out = (float(was), before) if held and not stopped else None   # …under a stop, the stop's lift records it
-        return {CLOCK_BEAT_KEY: str(wall), **({CLOCK_OFF_KEY: str(before + gap)} if held else {})}
+        unrun = stopped or gap > NO_TICK_S
+        out = (float(was), before) if unrun and holds and not stopped else None   # …under a stop, its lift records it
+        return {CLOCK_BEAT_KEY: str(wall), **({HELD_KEY: str(_kept_held(get) + gap)} if unrun else {}),
+                **({CLOCK_OFF_KEY: str(before + gap)} if unrun and holds else {})}
     graph.swap_settings(beat)
     return out
+
+
+def enter_state(graph: "Graph", task: Task) -> None:
+    """Stamp the visit `task` begins now (Inv-5: every state carries its own clock): its entry on the project's clocks,
+    and D (`unrun_s`), from which its age, a machine's, leaves off what nobody ran (`visit_age`)."""
+    off, task.entered_unrun_s = project_clock(graph)
+    task.state_entered_at = datetime.now() - timedelta(seconds=off)
+
+
+def visit_age(graph: "Graph", task: Task, now: float, unrun: Optional[float] = None) -> float:
+    """Seconds this visit has aged at project time `now`. A person's wait (`a_persons_wait`) ages on the project's clock;
+    a machine's only on the time the system ran it: every unrun second since its entry the clock did not already leave
+    off (D_now − D_entry) comes off — none under machine time, where D stands still. `unrun`: D_now, where the caller
+    read the clock with `now` (`project_clock`)."""
+    age = now - (task.state_entered_at or task.created_at).timestamp()
+    if a_persons_wait(graph, task.state.name, task):
+        return age
+    return age - ((unrun_s(graph) if unrun is None else unrun) - task.entered_unrun_s)
 
 
 def project_now(graph: Optional["Graph"]) -> datetime:
@@ -343,9 +403,12 @@ def hands_of(graph: Optional["Graph"], party) -> Optional[str]:
     return m.get("hands") if m and m.get("perform") == "dispatch" and str(party) == str(agent_id()) else None
 
 
-#: the states whose wait the ASSIGNEE ends (its consent, its handshake); every other bounded state waits on the issuer —
-#: its answer to a dispute or a block, its decision on a lapsed node, its signature on a verdict (`Engine.holder_signs`)
-_ASSIGNEE_WAITS = ("OFFERED", "CANCELLING")
+#: the states the PERFORMER owns (§12.13: consented work binds the executor; the cancel's handshake is his) — under
+#: dispatch the system's session moves in them in the holder's name (`hands_of`)
+_PERFORMERS_WAITS = ("EXECUTING", "REWORKING", "CANCELLING")
+#: the states the ASSIGNEE owns — his consent and the performer's; every other state waits on the issuer — his answer
+#: to a dispute or a block, his decision on a lapsed node, his signature on a verdict (`Engine.holder_signs`)
+_ASSIGNEE_WAITS = ("OFFERED", *_PERFORMERS_WAITS)
 
 
 def waits_on_a_person(graph: Optional["Graph"], party) -> bool:
@@ -359,6 +422,21 @@ def waits_on_a_person(graph: Optional["Graph"], party) -> bool:
         return False
     kind = party_kind(graph, str(party), graph.roster or {})
     return kind == "holder" or kind == "person" and (graph.roster is not None or str(party) == str(agent_id()))
+
+
+def a_persons_wait(graph: Optional["Graph"], state_name: str, task: Optional[Task]) -> bool:
+    """Is `task`'s wait in `state_name` a person's — its owner (§12.13: the assignee's consent, work and handshake, the
+    issuer's every other) one whose moves come only when a person writes (`waits_on_a_person`)? THE ONE PREDICATE of a
+    wait's scale (`project_state_bound`), its clock (`visit_age`) and the project's frame (`time_holds`)."""
+    if graph is None or task is None:
+        return False
+    party = task.assignee if state_name in _ASSIGNEE_WAITS else graph.issuer_of(task.id)
+    # …the performer's states: under dispatch the system's session moves in them in the holder's name
+    return waits_on_a_person(graph, party) and not (state_name in _PERFORMERS_WAITS and hands_of(graph, party))
+
+
+#: a node's two parties, each by a state it owns: the assignee's consent, the issuer's decision
+_EACH_PARTYS_WAIT = ("OFFERED", "ESCALATED")
 
 
 def project_deadline_s(graph: "Graph", assignee=None, issuer=None) -> float:
@@ -407,12 +485,10 @@ MAX_ITERATIONS_CEILING = 1_000
 
 def project_state_bound(graph: Optional["Graph"], state_name: str, task: Optional[Task] = None) -> float:
     """One state's own bound (§12.2) in this project: its setting, else — on `task` — a person's scale where the party
-    the state waits on is a person (`waits_on_a_person`), else the server's (`state_bound`)."""
+    the state waits on is a person (`a_persons_wait`), else the server's (`state_bound`)."""
     if own := project_bounds(graph).get(state_name):
         return own
-    party = task and (task.assignee if state_name in _ASSIGNEE_WAITS else graph.issuer_of(task.id))
-    # …a cancel's handshake is the performer's: under dispatch the system's session answers it in the holder's name
-    person = waits_on_a_person(graph, party) and not (state_name == "CANCELLING" and hands_of(graph, party))
+    person = a_persons_wait(graph, state_name, task)
     return PERSON_BOUNDS[state_name] if state_name in PERSON_BOUNDS and person else state_bound(state_name)
 
 

@@ -242,7 +242,8 @@ class Engine:
         self._act, self._splits, self._acting, self._acts = threading.RLock(), threading.RLock(), _Acting(), [0, False]
         self.authorings = Authorings(self._graph, self._audit, storage, self.one_act)   # …and who writes a subtree now
         self.joins = Joins(self._graph)          # where each passed result stands (`mark_joining`)
-        self.workforce = Workforce(self._graph, lambda: self.project_name)   # who works here (published)
+        self.workforce = Workforce(self._graph, lambda: self.project_name,   # who works here (published)
+                                   lambda by: self.stops.before_the_frame_turns(by))
         self.parking = Parking(self._graph, self.accepted_moves)   # what waits on an undecided park
         # …its lines through `emit_info` as it stands when said: a reader wrapping the engine's event line hears them
         self.stops = Stops(self._graph, storage, self._audit, lambda *a, **k: self.emit_info(*a, **k), self._records,
@@ -267,7 +268,8 @@ class Engine:
 
         self._runner.spawn(
             lambda: event_loop(self._graph, self._agents, lambda: self._llm, self._queue,
-                               self._audit, self._events, self._validate, self._act),
+                               self._audit, self._events, self._validate, self._act,
+                               lambda: self.stops.before_the_frame_turns("a signal")),
             name="gfso-event-loop")
 
         self._runner.spawn(
@@ -603,6 +605,7 @@ class Engine:
         """Hand the issuer role of the root `root` to `to`, logged where it moved (`issuer_moves_key`): the moves
         already on the log keep their signers, the ones from here on are `to`'s (§10.1: a change of who holds the role
         moves it at that change; §10.4: switching is who occupies the role)."""
+        self.stops.before_the_frame_turns("the hand-over")
         was = str(self._graph.issuer_of(root.id))
         log = json.loads(self._storage.get_setting(issuer_moves_key(root.id)) or "[]")
         self._storage.store_setting(issuer_moves_key(root.id), json.dumps([*log, {
@@ -718,6 +721,7 @@ class Engine:
         if scopes := _mode_scopes(self._graph):
             raise ValueError(f"seams the person issued here are held in their holders' chats (under "
                              f"{', '.join(scopes)}): a project mode beside them would answer who holds a node twice")
+        self.stops.before_the_frame_turns("the mode")
         was = mode_kind(self._graph)
         # numbered and stamped: a mode switched and switched back leaves a DIFFERENT record, so a reader
         # comparing records (an experiment's validity check, an audit) sees that it moved at all
@@ -3852,6 +3856,7 @@ class Engine:
     def _applied_in_the_act(self, sd: SignalData) -> AuditEntry | None:
         """`sd` applied in this act's thread, as the loop would (`process_signal`), with what it sets off — a cascade's
         CANCELs — so the act lands whole: its own entry, or None."""
+        self.stops.before_the_frame_turns("a signal")
         n, todo = len(self._audit), queue.SimpleQueue()
         todo.put(sd)
         while not todo.empty():

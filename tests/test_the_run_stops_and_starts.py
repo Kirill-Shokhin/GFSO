@@ -78,8 +78,9 @@ def test_time_no_engine_ticked_over_a_project_is_left_off_its_clocks_once():
     over it (no second carrier for the same seconds)."""
     for stopped in (False, True):
         gone = MemoryStorage()
-        gone.store_setting(CLOCK_BEAT_KEY, str(time.time() - 3600))
         e = _carried(make_engine(storage=gone, llm=None, check_interval=0.1))
+        # …the gap slept under AUTO: one before the mode is set is the frame's that stood then (`before_the_frame_turns`)
+        gone.store_setting(CLOCK_BEAT_KEY, str(time.time() - 3600))
         if stopped:
             e.stops.pause("the-user", "")
         e.start()

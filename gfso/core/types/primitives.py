@@ -369,9 +369,11 @@ class Task:
     max_iterations: int = DEFAULT_MAX_ITERATIONS
     deadline: Optional[datetime] = None
     created_at: datetime = field(default_factory=datetime.now)
-    # Inv-5 clock: when the CURRENT state was entered (stamped at every state change). Deliberately
-    # not persisted — a restart re-arms the clock from load time; finiteness still holds.
+    # Inv-5 clock: when the CURRENT state was entered (stamped at every state change), on the project's clocks.
     state_entered_at: datetime = field(default_factory=datetime.now)
+    # …and D at that entry (`model.unrun_s`): what a machine's visit does not age by is what D grew since. A row from
+    # before it reads 0 — the D every project starts at (`model.HELD_KEY`).
+    entered_unrun_s: float = 0.0
     # THE DEADLINE WAS THE ENGINE'S, NOT THE ISSUER'S. §2.5 lets an implementation write a default
     # into a packet the issuer left without one — "logged as supplied" — and that is what the flag
     # is for: a default is a bound, not a CLAIM about ordering, so CHECK-3 has nothing the issuer

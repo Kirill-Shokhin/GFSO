@@ -476,6 +476,7 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
         ("tasks", "reassign_capability_mismatch", "INTEGER DEFAULT 0"),
         ("tasks", "revisions", "INTEGER DEFAULT 0"),                    # contract generation (Inv-1)
         ("tasks", "state_entered_at", "TEXT"),                          # Inv-5's per-state clock
+        ("tasks", "entered_unrun_s", "REAL"),                           # …and D at its entry (`model.enter_state`)
         ("tasks", "deadline_supplied", "INTEGER DEFAULT 0"),             # §2.5: the default, logged as supplied
         ("tasks", "register_json", "TEXT"),                             # §9.2: the split's register, its decomposer's
         ("tasks", "risk_mappings_json", "TEXT DEFAULT '[]'"),           # §9.4: the split's risk nodes
@@ -506,6 +507,7 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
                 deadline TEXT,
                 created_at TEXT NOT NULL,
                 state_entered_at TEXT,
+                entered_unrun_s REAL,
                 done_reason TEXT,
                 autonomy TEXT DEFAULT 'MANUAL',
                 was_challenged INTEGER DEFAULT 0,
@@ -651,14 +653,15 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
         and an audit row would claim a transition the protocol never made. The node enters its new
         state now, so its bound counts from the migration (a node parked in OVERDUE under the old
         machine reaches ESCALATED with the issuer's whole window ahead of it) — on the project's clocks (`project_now`)."""
-        off = float((self._conn.execute("SELECT value FROM settings WHERE key = 'clock_off_s'").fetchone() or [0])[0] or 0)
-        now = (datetime.now() - timedelta(seconds=off)).isoformat()
+        kept = dict(self._conn.execute("SELECT key, value FROM settings WHERE key IN ('clock_off_s', 'held_s')").fetchall())
+        off = float(kept.get("clock_off_s") or 0)
+        now, unrun = (datetime.now() - timedelta(seconds=off)).isoformat(), float(kept.get("held_s") or off) - off
         for old, new in RETIRED_STATES.items():
             ids = [r["id"] for r in self._conn.execute("SELECT id FROM tasks WHERE state = ?", (old,))]
             if not ids:
                 continue
-            self._conn.execute("UPDATE tasks SET state = ?, state_entered_at = ? WHERE state = ?",
-                               (new.name, now, old))
+            self._conn.execute("UPDATE tasks SET state = ?, state_entered_at = ?, entered_unrun_s = ? WHERE state = ?",
+                               (new.name, now, unrun, old))
             self._conn.executemany(
                 "INSERT INTO pipeline_log (ts, source, message) VALUES (?, ?, ?)",
                 [(datetime.now().isoformat(sep=" ", timespec="seconds"), "migration",
@@ -759,6 +762,9 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
         # moves with the process nor collapses the ordering between nodes.
         _sea = row["state_entered_at"] if "state_entered_at" in row.keys() else None
         t.state_entered_at = datetime.fromisoformat(_sea) if _sea else t.created_at
+        # …and D at that entry; a row from before it reads 0, the D a project starts at (`model.HELD_KEY`): its age neither
+        # loses what its clock already left off nor gains the time the project held before
+        t.entered_unrun_s = float(row["entered_unrun_s"] or 0) if "entered_unrun_s" in row.keys() else 0.0
         t.deadline_supplied = bool(row["deadline_supplied"]) if "deadline_supplied" in row.keys() else False
         _reg = json.loads(row["register_json"]) if "register_json" in row.keys() and row["register_json"] else None
         t.register = (Register(self._accepted_risks_from_json(_reg.get("items", ())), tuple(_reg.get("components", ())))
@@ -788,12 +794,12 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
             c.execute(
                 """INSERT OR REPLACE INTO tasks
                (id, spec_json, state, parent_id, assignee, iteration, max_iterations,
-                deadline, created_at, state_entered_at, done_reason, autonomy,
+                deadline, created_at, state_entered_at, entered_unrun_s, done_reason, autonomy,
                 was_challenged, was_reassigned, false_positive, criterion_mappings_json, verified,
                 reopens, max_reopens, reopened_from_pass,
                 spec_defect_criteria_change, reassign_reason_typed, reassign_capability_mismatch,
                 revisions, deadline_supplied, register_json, risk_mappings_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     task.id,
                     self._spec_to_json(task.spec),
@@ -805,6 +811,7 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
                     task.deadline.isoformat() if task.deadline else None,
                     task.created_at.isoformat(),
                     task.state_entered_at.isoformat() if task.state_entered_at else None,
+                    float(task.entered_unrun_s),
                     task.done_reason.name if task.done_reason else None,
                     task.autonomy.name,
                     int(task.was_challenged),

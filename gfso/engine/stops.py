@@ -16,7 +16,8 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from gfso.config import LIMIT_RETRY_S, caller_via
-from gfso.core.graph.model import DEADLINE_MOVES, PAUSE_KEY, clock_off_s, keep_the_beat, on_the_wall
+from gfso.core.graph.model import (DEADLINE_MOVES, PAUSE_KEY, clock_off_s, keep_the_beat, on_the_wall,
+                                   unrun_since_the_beat)
 from .validation import pause_record
 
 #: How long after the account's limit says it lifts the system starts the project it stopped: a clock or two apart.
@@ -96,6 +97,14 @@ class Stops:
         stop's held time and again at the next tick, and a Stop there would leave off unrecorded — and recorded, `cause`."""
         if gap := keep_the_beat(self._graph, time.time()):
             self.record_the_gap(cause, *gap, by)
+
+    def before_the_frame_turns(self, by: str) -> None:
+        """The beat kept BEFORE an act that can turn the project's frame (`time_holds`) — a mode set, a root's issuer
+        handed over, any signal (a node created, assigned, settled or reopened changes who waits): what nobody ran so
+        far is the old frame's, as a stop and a start keep theirs. Kept at the next tick instead, a sleep under AUTO
+        went whole to the wall by a hand-over right after the wake (critic over 2e566f8f). Nothing pending: nothing."""
+        if unrun_since_the_beat(self._graph):
+            self.keep_the_beat("the host slept", by)
 
     def _take_the_stop(self, standing: Optional[dict] = None) -> Optional[dict]:
         """The stop taken off as one act on the store (`Graph.swap_settings`) — `standing`, where given, only while it is

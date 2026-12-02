@@ -27,7 +27,8 @@ def _type_revision(task: Task, effect: MutateGraph, criteria_changed: bool, del_
         if r == RevisionReason.CAPABILITY_MISMATCH:
             task.reassign_capability_mismatch = True
 from .review import read_stamp
-from .model import Graph, logged_declarations, project_deadline_s, project_now, replaces_key, root_issuer_key
+from .model import (Graph, enter_state, logged_declarations, project_deadline_s, project_now, replaces_key,
+                    root_issuer_key)
 from gfso.core.types import settled_positive
 from gfso.config import default_deadline_s
 
@@ -129,7 +130,7 @@ def _set_state(graph: Graph, task: Optional[Task], effect: MutateGraph) -> list[
 
     task_was = task.state
     if task.state != new_state:
-        task.state_entered_at = project_now(graph)   # Inv-5: every state carries its own clock, on the project's
+        enter_state(graph, task)   # Inv-5: every state carries its own clock, on the project's
     task.state = new_state
 
     if effect.done_reason is not None:
@@ -223,7 +224,7 @@ def _apply_spec(graph: Graph, task: Optional[Task], effect: MutateGraph) -> list
     task.revisions = task.revisions + 1
     # …A NEW VERSION IS A NEW VISIT (§12.2): restamped here, so a re-ASSIGN landing OFFERED → OFFERED poses a new wait and
     # a timeout fired for the old version's visit is dropped rather than carried onto the new contract
-    task.state_entered_at = project_now(graph)
+    enter_state(graph, task)
     # THE REWORKING BUDGET IS THIS VERSION'S, so a new version starts it over (Φ3, §12.15):
     # `max_iterations` is the issuer's forecast of rounds for ONE contract, and counting a previous
     # contract's refusals against a repaired one spends the new forecast before the work begins —
@@ -709,8 +710,8 @@ def _create_task(graph: Graph, effect: MutateGraph) -> list[TaskId]:
         max_iterations=effect.max_iterations,
         # the claim as authored, frozen here and nowhere else (revisions leave it alone)
         authored=effect.spec,
-        state_entered_at=project_now(graph),
     )
+    enter_state(graph, task)
     graph.save_task(task)
     _declare_references(graph, task)
     # Mapping = the child declares which parent criteria it covers (§2 non-redundancy). Recorded as a
