@@ -48,7 +48,9 @@ def call(tmp_path, module, fn, *args):
 
 def read(e, tid):
     """The node as `task(id)` serves it: the tool door's read with its direct children (server.get_task)."""
-    return {**T.get_task(e, tid), "children": [T.task_out(c, e, plan=False) for c in e.graph.get_children(TaskId(tid))]}
+    return {**T.get_task(e, tid), "children": [T.task_out(c, e, plan=False) for c in e.graph.get_children(TaskId(tid))],
+            # …and the registers the node has with each one's signer, as the panel reads them (`/actions?role=*`)
+            "_registers": T.available_actions(e, tid, "*").get("registers") or {}}
 
 
 
@@ -80,16 +82,30 @@ def local_of(s):
     return (t.astimezone() if t.tzinfo else t).strftime("%Y-%m-%dT%H:%M")
 
 
+def mine(d, risks_as):
+    """The registers the panel hands the form: those the engine names `risks_as` the signer of (`myRegisters`)."""
+    return {r: n for r, n in d["_registers"].items() if n == risks_as}
+
+
 def edit_opened(tmp_path, d, risks_as, answer=False):
     """`edit` as `openEdit` fills it from `d`: the page's own `editState`."""
-    return call(tmp_path, "author.js", "editState", d, risks_as, answer)
+    return call(tmp_path, "author.js", "editState", d, mine(d, risks_as), answer)
 
 
-def edit_acts(tmp_path, d, risks_as, **typed):
+def typed_risks(e, riskItems):
+    """The lists as the form holds them, `riskItems` typed into the register the signer means — the split's where he holds
+    it, else the packet's (the engine's `register_meant` for one who signs both)."""
+    risks = {r: v["items"] for r, v in e["regs"].items()}
+    if riskItems is not None:
+        risks["split" if "split" in risks else "packet"] = riskItems
+    return risks
+
+
+def edit_acts(tmp_path, d, risks_as, riskItems=None, **typed):
     """What submitEdit sends: the form as it opened, `typed` changed in it."""
     e = edit_opened(tmp_path, d, risks_as)
-    form = {"criteria": [untouched(c) for c in d.get("criteria") or []], "riskItems": e["risks"], "assignee": e["assignee"],
-            "maxIt": "" if e["maxIt"] is None else str(e["maxIt"]), "deadline": e["deadline"], **typed}
+    form = {"criteria": [untouched(c) for c in d.get("criteria") or []], "risks": typed_risks(e, riskItems),
+            "assignee": e["assignee"], "maxIt": "" if e["maxIt"] is None else str(e["maxIt"]), "deadline": e["deadline"], **typed}
     return call(tmp_path, "author.js", "editActs", e, form)
 
 
@@ -305,7 +321,7 @@ def test_the_issuer_removes_the_last_prefilled_risk(tmp_path):
     e = a_part(_engine(), {"description": "goal", "criteria": [criterion("c", "it holds")],
                            "accepted_risks": REGISTER[:1]})
     acts = edit_acts(tmp_path, read(e, "n"), ME, riskItems=[])
-    assert acts[0] == ["edit_accepted_risks", {"accepted_risks": []}]
+    assert acts[0] == ["edit_accepted_risks", {"accepted_risks": [], "register": "packet"}]
     out = send(e, "n", acts)
     assert not any(map(refused, out)), out
     assert packet(e, "n").accepted_risks == ()
@@ -335,10 +351,10 @@ def challenged(e, packet_spec):
     return e
 
 
-def answer_acts(tmp_path, d, risks_as, **typed):
+def answer_acts(tmp_path, d, risks_as, riskItems=None, **typed):
     e = edit_opened(tmp_path, d, risks_as, answer=True)
-    form = {"criteria": [untouched(c) for c in d.get("criteria") or []], "riskItems": e["risks"], "assignee": e["assignee"],
-            "maxIt": "", "deadline": "", **typed}
+    form = {"criteria": [untouched(c) for c in d.get("criteria") or []], "risks": typed_risks(e, riskItems),
+            "assignee": e["assignee"], "maxIt": "", "deadline": "", **typed}
     return call(tmp_path, "author.js", "answerActs", e, form)
 
 
@@ -440,7 +456,7 @@ def test_an_accepted_challenge_keeps_the_packets_own_components(tmp_path):
 
 def test_the_panel_routes_each_dispute_and_block_answer_to_its_form():
     acts = (HERE.parent / "gfso" / "web" / "js" / "acts.js").read_text(encoding="utf-8")
-    assert "if (a.sig === 'ACCEPT_CHALLENGE') return openEdit({id: a.id, risks: a.risks, answer: 1});" in acts
+    assert "if (a.sig === 'ACCEPT_CHALLENGE') return openEdit({id: a.id, regs: a.regs, answer: 1});" in acts
     assert "if (a.sig === 'RESOLVE_BLOCK') return resolveForm(a);" in acts and "if (a.sig === 'BLOCK') return blockForm(a);" in acts
     assert "if (a.sig === 'DELIVER') return deliverForm(a);" in acts
     # …and Edit's «changed» is against what the drawn rows read back, the stand-in above (`asRead`) only modelling it

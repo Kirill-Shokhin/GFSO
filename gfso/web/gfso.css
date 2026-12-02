@@ -972,9 +972,15 @@ body.deck-drag .deck { position: absolute; left: 0; right: 0; bottom: 0; z-index
 .act-faint.above { margin-top: 6px; }
 .act-faint.below { margin-bottom: 6px; }
 .act-check { display: block; font-size: 13px; }
+.act-small.act-sub { margin-left: 18px; }
+/* a box in a modal stays a box beside its words: the modal's text-field rule (full width, padding) took it over */
+.modal .act-check { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; }
+.modal .act-check input[type=checkbox] { width: auto; flex: none; margin: 0; padding: 0; }   /* a part's check seen failing, under the «I ran» it qualifies */
 .act-field { width: 100%; box-sizing: border-box; }
 .act-crit { margin: 6px 0; }
 .act-small { font-size: 12px; }
+/* in a verdict's row each «I ran» on its own line, a part's «did not hold» under the check it qualifies */
+.act-crit > .act-small { display: block; }
 /* the Decompose modal's subtask rows (author.js) */
 .child-form .dc-assignee { width: 120px; }
 .child-form .dc-deadline { width: 180px; }
@@ -1805,3 +1811,37 @@ button.rs-switch { cursor: pointer; min-height: 32px; }   /* a finger's target, 
 @media (max-width: 640px) { .iw-row { grid-template-columns: 10px minmax(0, 1fr) 5em; } .iw-row > span:nth-of-type(1), .iw-row > span:nth-of-type(2) { display: none; } }
 .iw-idle { margin: 0; font-size: 11px; color: var(--ink-caption); line-height: 1.5; }
 .iw-idle .iw-none { color: var(--ink-faint); font-style: italic; margin-right: 6px; }
+
+/* THE VERDICT FORM (acts.js `verdictRows`): per criterion a head (name, Pass | Fail), its checks each with one row of choices
+   (not run | held | did not hold), a line of what was run — the panel's fields drawn as the modal's (the author, 12-02:
+   «опять недизайновые элементы») */
+.act-form input.act-field, .act-form textarea.act-field {
+    background: var(--ui-card); color: var(--ui-text); border: 1px solid var(--hair); border-radius: var(--radius);
+    padding: 6px 10px; font-size: 12px; font-family: var(--font-body); outline: none; margin-top: 4px;
+}
+.act-form .act-field::placeholder { color: var(--ink-caption); }
+.act-form .act-field:focus { border-color: var(--acc); }
+.seg { display: inline-flex; flex: none; border: 1px solid var(--hair); border-radius: 2px; overflow: hidden; }
+.seg label { display: block; cursor: pointer; }
+.seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.seg span { display: block; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.02em; padding: 3px 8px;
+            color: var(--ui-text-soft); white-space: nowrap; }
+.seg label + label span { border-left: 1px solid var(--hair); }
+.seg label:hover span { color: var(--ink); }
+.seg input:checked + span { background: var(--ink); color: var(--ui-page); }
+.seg input[value=fail]:checked + span, .seg input[value=failed]:checked + span { background: var(--acc); color: var(--ui-page); }
+.seg input:focus-visible + span { outline: 2px solid var(--acc); outline-offset: -2px; }
+.vd-crit { border-top: 1px solid var(--hair-soft); padding: 10px 0 8px; }
+.vd-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.vd-check .vd-what { display: block; margin-bottom: 4px; }
+.vd-name { font-weight: 600; font-size: 13px; word-break: break-word; }
+.vd-check { margin-top: 6px; }
+.vd-what { font-size: 12px; color: var(--ui-text-soft); word-break: break-word; }
+.vd-what i { font-style: normal; color: var(--ink-caption); }
+.vd-parts { border-top: 1px solid var(--hair-soft); padding: 10px 0 8px; }
+.vd-parts > .act-faint { margin: 2px 0 4px; }
+.vd-crit.vd-fails .vd-name { color: var(--acc); }
+@media (pointer: coarse) { .seg span { padding: 8px 10px; } }
+.vd-value { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.02em; color: var(--ink-caption); }
+.vd-crit.vd-fails .vd-value { color: var(--acc); }
+.vd-total { margin-top: 8px; }

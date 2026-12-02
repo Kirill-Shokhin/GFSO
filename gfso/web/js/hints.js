@@ -338,6 +338,7 @@ export const PANEL = {
     // …who checks the part is its issuer's choice, the signature theirs either way (§10.2; the author, 11-20, via engineering)
     appoint: 'Checked by',
     someoneElse: 'someone else, by name…',
+    splitDenied: (c, parts) => `Passed over ${parts.join(', ')} not holding on ${c}: the split's denial, to its decomposer`,
     askName: 'Who checks it? Their name, as they sign',
     byIssuer: who => `${who}, its issuer`,
     // …the records of others where the checker was appointed: evidence beside its record, never the verdict (§10.2)

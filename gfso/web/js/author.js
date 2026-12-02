@@ -6,104 +6,143 @@ import {notice, act, askInPage} from './overlays.js';
 import {frame} from './hints.js';
 import {critRow, listRow, readCrits, readList, iso, suggest, asRead} from './forms.js';
 import {terminal} from './vocab.js';
+import {nodesNamed} from './acts.js';
 
 const modal = (id, on) => $(id).classList.toggle('active', on);
 export const closeModal = ({modal: id}) => modal(id, false);
 
 // ── Edit: a revision (RMW over edit_criteria / edit_accepted_risks / reassign) ──
-const edit = {id: null, assignee: '', crits: [], risks: [], recorded: {}};
+const edit = {id: null, assignee: '', crits: [], regs: {}};
 export const addEditCriterion = c => critRow($('edit-criteria-rows'), c, {cls: 'ec'});
-export const addEditAcceptedRisk = value => listRow($('edit-accepted_risks-list'), 'excluded factor…', value);
+// TWO REGISTERS, EACH ITS OWN SIGNER (§9.2, §10.1): the packet's pre-filled ACCEPTED_RISKS is its issuer's, the split's
+// register its decomposer's (the node's Del) — one list per register the engine names this page's signer for
+// (`available_actions.registers`), each sent naming it. One list whose register the page guessed left the issuer of a node
+// a person executes over a split no move for his own pre-fill (audit 12-02, item 1)
+const REGS = ['packet', 'split'];
+const regList = r => $(`edit-risks-${r}-list`);
+export const addEditAcceptedRisk = (r, value) => listRow(regList(r), 'excluded factor…', value);
+// `registers` as the panel hands it over in a data attribute: «packet=user;split=ui-draft»
+export const regsOf = s => Object.fromEntries(String(s || '').split(';').map(x => x.split('=')).filter(([r, n]) => REGS.includes(r) && n));
 
-// THE FORM AS IT OPENS ON THE NODE `d` (pure, so a test runs the page's own reading): WHOSE list it edits is whose word it
-// writes (§9.2, §10.1) — the executor over its own split edits the split's register; anyone else, its issuer, the packet's
-// pre-fill. The server routes the same way, and signs it as the name the panel was told (`moves.edit_accepted_risks`); a
-// page that owns no such name has no list here.
-export function editState(d, risksAs, answer) {
-    const own = risksAs === (d.assignee || '') && (d.children || []).length > 0;
-    const risks = own ? (d.accepted_risks_recorded || []) : (d.prefilled_accepted_risks || []);
-    return {id: d.id, own, risksAs: risksAs || '', assignee: d.assignee || '', risks: risks.map(n => n.item),
-            // a kept row posts its RECORDED form, so an edit elsewhere does not strip P, impact, denial (critic r4, 2026-10-04)
-            recorded: Object.fromEntries(risks.map(n => [n.item, n])),
+// THE FORM AS IT OPENS ON THE NODE `d` (pure, so a test runs the page's own reading), `regs` the registers this page signs,
+// {register: signer}: each list as recorded — a kept row posts its RECORDED form, so an edit elsewhere does not strip P,
+// impact, denial (critic r4, 2026-10-04).
+export function editState(d, regs, answer) {
+    const listed = {packet: d.prefilled_accepted_risks || [], split: d.accepted_risks_recorded || []};
+    return {id: d.id, assignee: d.assignee || '',
+            regs: Object.fromEntries(REGS.filter(r => r in (regs || {})).map(r => [r, {as: regs[r], items: listed[r].map(n => n.item),
+                                                                                  recorded: Object.fromEntries(listed[r].map(n => [n.item, n]))}])),
             // …the rest of the packet a revision carries whole (§12.3), its own STD-3 components among it — never
             // `risk_components`, which task_out serves as the SPLIT's (critic, 12-01); an engine not serving them sends none
             spec: {name: d.name || '', description: d.description || '', scope: d.scope || [],
                    ...'packet_risk_components' in d ? {risk_components: d.packet_risk_components || []} : {}},
-            prefill: d.prefilled_accepted_risks || [],     // …the packet's, carried where the form edits the split's
+            prefill: d.prefilled_accepted_risks || [],     // …the packet's, carried whole where this page does not edit it
             maxIt: d.max_iterations ?? null, deadline: localOf(d.deadline), answer: !!answer,
-            crits: (d.criteria || []).map(asRead).filter(c => c.name)};   // what the form holds untouched: «changed» is against this
+            // …the block a BLOCKED node is under, what it named: a revision answers it in the same act (§15.5)
+            blockedOn: d.state === 'BLOCKED' ? d.blocked_by?.waits_on || [] : [],
+            crits: (d.criteria || []).map(asRead).filter(c => c.name),   // what the form holds untouched: «changed» is against this
+            // …and the criteria as RECORDED, carried by a revision that changes none of them: the rows' reading strips line
+            // breaks (an <input>), and a pre-fill or bound change rewrote every multi-line check it rode with (critic, 12-02)
+            stored: d.criteria || []};
 }
 
-export async function openEdit({id, risks: risksAs, answer}) {
+export async function openEdit({id, regs, answer}) {
     const d = await task(id);
-    Object.assign(edit, editState(d, risksAs, answer));
-    $('edit-risks').hidden = !edit.risksAs;
-    $('edit-risks-as').textContent = edit.risksAs;
-    // …answering a challenge corrects the contract alone: the bound and the executor are a revision's, not the dispute's
+    Object.assign(edit, editState(d, regsOf(regs), answer));
+    for (const r of REGS) {
+        $(`edit-risks-${r}`).hidden = !edit.regs[r];
+        $(`edit-risks-${r}-as`).textContent = edit.regs[r]?.as || '';
+        regList(r).innerHTML = '';
+        (edit.regs[r]?.items || []).forEach(v => addEditAcceptedRisk(r, v));
+    }
+    // …answering a challenge corrects the contract alone: the bound, the executor and the split's own register are not the
+    // dispute's (the split's register is no packet field)
     $('edit-title').textContent = answer ? 'Accept Challenge: the corrected contract' : 'Edit Node';
     $('edit-answer').hidden = !answer; $('edit-rest').hidden = !!answer;
+    if (answer) $('edit-risks-split').hidden = true;
     $('edit-criteria-rows').innerHTML = '';
     (d.criteria || []).forEach(addEditCriterion);
     // «changed» is measured against what the drawn rows read back, never a copy of that reading: measured against the
     // stored text, a criterion with a line break (which an <input> strips) read as changed on every Save (critic, 12-01)
     edit.crits = readCrits($('edit-criteria-rows'));
-    $('edit-accepted_risks-list').innerHTML = '';
-    edit.risks.forEach(addEditAcceptedRisk);
     $('edit-assignee').value = edit.assignee;
     $('edit-max-iterations').value = edit.maxIt ?? '';
     $('edit-deadline').value = edit.deadline;
+    $('edit-block').hidden = !edit.blockedOn.length;
+    $('edit-block-rows').innerHTML = blockRows(edit.blockedOn, w => S.tasks?.find(t => t.id === w)?.name || w);
     modal('edit-modal', true);
 }
 // a stored ISO moment as the datetime-local field reads it (local wall time, minutes)
 const localOf = s => { if (!s) return ''; const t = new Date(String(s).includes('T') ? s : String(s).replace(' ', 'T'));
     return isNaN(t) ? '' : new Date(t - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
 
+// what the form changed: criteria, and each register it holds; a register's list as sent, its kept rows in recorded form
+const kept = (e, form, r) => (form.risks?.[r] || []).map(i => e.regs[r].recorded[i] || i);
+const moved = (e, form) => ({crits: JSON.stringify(form.criteria) !== JSON.stringify(e.crits),
+    ...Object.fromEntries(REGS.map(r => [r, !!e.regs[r] && JSON.stringify(form.risks?.[r] || []) !== JSON.stringify(e.regs[r].items)]))});
+// the whole contract as the form now holds it (§12.3): the packet's pre-fill as the form holds it where it edits it
+// THE BLOCK'S QUESTION, drawn and read by one pair of ids (pure, so a test ties the two halves)
+export const blockRows = (waits, name) => waits.map((w, i) => `<label class="act-check"><input type="checkbox" id="eb-dep-${i}" checked> `
+        + `${esc(name(w))}</label>`).join('')
+    + `<label class="act-check"><input type="checkbox" id="eb-none"> none was a real prerequisite (the cause was outside the graph)</label>`
+    + `<input id="eb-others" class="act-field" placeholder="or the nodes it really waited on, by id or name, comma-separated">`;
+export const blockRead = (waits, el, tasks) => ({confirmed: waits.map((w, i) => !!el('eb-dep-' + i)?.checked), none: !!el('eb-none')?.checked,
+    others: nodesNamed(el('eb-others')?.value, tasks)});
+const contract = (e, form, asIs = false) => ({...e.spec, criteria: moved(e, form).crits ? form.criteria : e.stored || form.criteria,
+    accepted_risks: e.regs.packet && !asIs ? kept(e, form, 'packet') : e.prefill});
+// A REVISION OF A BLOCKED NODE ANSWERS ITS BLOCK (§11.3, §15.5): the prerequisites it named that were real confirmed, the rest
+// refuted, or none real; sent bare, the block's records closed unanswered and still counted in q_Dep (audit 12-02, item 2).
+// None ticked is «none was real», never an empty list, which the door reads as «not given» (critic, 12-01)
+// …and re-attributed (`others`: nodes it truly waited on that it did not name), the whole set as the door takes it — the
+// named ones not ticked refuted (critic, 12-02: «re-attributed» was in the criterion and not on the form)
+export const blockAnswer = (waits, confirmed = [], none = false, others = []) => { if (!waits.length) return {};
+    const real = [...new Set([...waits.filter((w, i) => confirmed[i]), ...others])];
+    return none || !real.length ? {block_refuted: true} : {block_sources: real}; };
+const send = (e, form, r) => ['edit_accepted_risks', {accepted_risks: kept(e, form, r), register: r}];
+
 // ONE ACT, ONE REVISION (§12.3, §12.5): what the issuer changed of the packet — criteria, its pre-filled risks, the bound
 // (attempts, deadline) — goes as ONE `revise`, the whole contract carried with it; «he continues by a re-ASSIGN, raising
 // the bound and changing criteria being one act» (§12.5): two verbs were two re-ASSIGNs, and the bound had no field at
-// all, so an ESCALATED node's issuer could not raise it from the page (audit 12-01, W1, W12). The decomposer's own
-// register is no revision (§9.2): it goes alone. A new executor is the one other act, sent only when named.
-const moved = (e, form) => ({crits: JSON.stringify(form.criteria) !== JSON.stringify(e.crits),
-                             risks: !!e.risksAs && JSON.stringify(form.riskItems) !== JSON.stringify(e.risks)});
-// the whole contract as the form now holds it (§12.3): the packet's pre-fill is the form's list unless it edits the split's
-const contract = (e, form) => ({...e.spec, criteria: form.criteria,
-    accepted_risks: e.own || !e.risksAs ? e.prefill || [] : form.riskItems.map(i => e.recorded[i] || i)});
-
+// all, so an ESCALATED node's issuer could not raise it from the page (audit 12-01, W1, W12). The split's register is no
+// revision (§9.2): it goes alone, by its verb. A new executor is the one other act, sent only when named.
 export function editActs(e, form) {
-    const {crits: critsMoved, risks: risksMoved} = moved(e, form);
-    const register = form.riskItems.map(i => e.recorded[i] || i);
+    const m = moved(e, form), pre = kept(e, form, 'packet');
     const maxIt = form.maxIt === '' ? null : Number(form.maxIt), boundMoved = maxIt !== (e.maxIt ?? null) && maxIt !== null;
     const deadlineMoved = !!form.deadline && form.deadline !== e.deadline;
-    // …the issuer's pre-fill rides the revise that goes anyway (criteria or bound changed): one re-ASSIGN, never two. Alone,
-    // or emptied, it goes by its own verb: `revise` refuses an emptied list as a deletion, so the last pre-filled risk could
-    // not be removed by it (critic, 12-01) — emptied beside a bound change it is two acts, the engine admitting no one
-    const rides = risksMoved && !e.own && register.length > 0 && (critsMoved || boundMoved || deadlineMoved);
-    const contractMoved = critsMoved || rides;
-    const out = [];
-    // …the split's own register is no packet field: always its own verb (§9.2)
-    // …emptied beside a criteria or bound change: the list goes first by its own verb, then the revise deletes nothing
-    const emptied = risksMoved && !e.own && register.length === 0;
-    if (risksMoved && (e.own || !contractMoved || emptied)) out.push(['edit_accepted_risks', {accepted_risks: register}]);
-    if (contractMoved || boundMoved || deadlineMoved)
-        out.push(['revise', {...contractMoved ? {spec: contract(e, form), expect_criteria: e.crits.map(c => c.name)} : {},
-                             ...boundMoved ? {max_iterations: maxIt} : {}, ...deadlineMoved ? {deadline: iso(form.deadline)} : {}}]);
+    // …the pre-fill rides the revise that goes anyway (criteria or bound changed): one re-ASSIGN, never two. Alone, or
+    // emptied, it goes by its own verb first: `revise` refuses an emptied list as a deletion (critic, 12-01).
+    // ON A BLOCKED NODE the first re-ASSIGN is the one that may answer its block (it leaves BLOCKED): every packet change goes
+    // by the revise carrying the answer — an emptied pre-fill after it, the revise carrying the pre-fill as it stands; first
+    // by its own verb, the block closed unanswered and the revise after it was refused off BLOCKED (critic, 12-02)
+    const blocked = (e.blockedOn || []).length > 0;
+    const rides = m.packet && pre.length > 0 && (m.crits || boundMoved || deadlineMoved || blocked);
+    const emptiedAfter = m.packet && !pre.length && blocked;
+    const contractMoved = m.crits || rides || emptiedAfter;
+    const revise = contractMoved || boundMoved || deadlineMoved ? [['revise', {
+        ...contractMoved ? {spec: contract(e, form, emptiedAfter), expect_criteria: e.crits.map(c => c.name)} : {},
+        ...boundMoved ? {max_iterations: maxIt} : {}, ...deadlineMoved ? {deadline: iso(form.deadline)} : {},
+        ...blockAnswer(e.blockedOn || [], form.block?.confirmed, form.block?.none, form.block?.others)}]] : [];
+    const alone = m.packet && !rides ? [send(e, form, 'packet')] : [];
+    const out = [...m.split ? [send(e, form, 'split')] : [], ...emptiedAfter ? [...revise, ...alone] : [...alone, ...revise]];
     if (form.assignee && form.assignee !== e.assignee) out.push(['reassign', {assignee: form.assignee}]);
     return out;
 }
 
 // THE DISPUTE'S POSITIVE CLOSURE CARRIES ITS NEW SPEC (§11.2, §11.3): ACCEPT_CHALLENGE installs the corrected contract as
 // ASSIGN does, in one act, the executor asked again. Sent bare it re-offered the contract unchanged and the correction
-// went as a separate revision — a re-ASSIGN that replaced the dispute unanswered (§12.10; audit 12-01, W5). The split's
-// own register is no packet field: it goes by its verb, never in the answer.
+// went as a separate revision — a re-ASSIGN that replaced the dispute unanswered (§12.10; audit 12-01, W5). The pre-fill
+// rides the answer; the split's own register is no packet field and is not offered here.
 export function answerActs(e, form) {
-    const m = moved(e, form), changed = m.crits || (m.risks && !e.own);
-    return [...m.risks && e.own ? [['edit_accepted_risks', {accepted_risks: form.riskItems.map(i => e.recorded[i] || i)}]] : [],
-            ['signal', {signal: 'ACCEPT_CHALLENGE', ...changed ? {new_spec: contract(e, form)} : {}}]];
+    const m = moved(e, form);
+    return [['signal', {signal: 'ACCEPT_CHALLENGE', ...m.crits || m.packet ? {new_spec: contract(e, form)} : {}}]];
 }
 
 export async function submitEdit() {
-    const form = {criteria: readCrits($('edit-criteria-rows')), riskItems: readList($('edit-accepted_risks-list')),
-        assignee: $('edit-assignee').value.trim(), maxIt: $('edit-max-iterations').value.trim(), deadline: $('edit-deadline').value};
+    const form = {criteria: readCrits($('edit-criteria-rows')),
+        risks: Object.fromEntries(REGS.filter(r => edit.regs[r]).map(r => [r, readList(regList(r))])),
+        assignee: $('edit-assignee').value.trim(), maxIt: $('edit-max-iterations').value.trim(), deadline: $('edit-deadline').value,
+        block: blockRead(edit.blockedOn, $, S.tasks || [])};
+    if (form.block.others.some(x => x === null)) return notice('a node named is not in this graph — name each by its id or its exact name', 'bad');
     const sends = edit.answer ? answerActs(edit, form) : editActs(edit, form);
     if (!sends.length) notice('Nothing changed — no revision sent.', 'ok');
     // the first refusal stops the rest

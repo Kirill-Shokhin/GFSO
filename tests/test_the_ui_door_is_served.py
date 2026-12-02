@@ -1222,7 +1222,8 @@ def test_mine_is_a_view_remembered_per_project(client):
 def test_one_edit_is_one_revision(client):
     """Each authoring verb is a re-ASSIGN (Inv-1); the form sent all of them on every submit."""
     page = _ui(client)
-    assert "critsMoved" in page and "risksMoved" in page, (
+    # …what moved, criteria and each register apart (author.js `moved`)
+    assert "const moved = (e, form) =>" in page and "const contractMoved = m.crits || rides" in page, (
         "the form has to send what CHANGED — two identical ASSIGNs for one act is what wave 26 saw")
 
 

@@ -126,8 +126,12 @@ export const liftedFull = ({d, vr}) => { const kinds = lifted(vr);
 
 // …and others' records beside it under every one of its forms — before the appointee records, a FAIL of the validator's
 // standing is exactly what the issuer needs to see (critic)
-export const verdict = ({vr}) => verdictLine(vr)
+export const verdict = ({vr}) => verdictLine(vr) + splitDenied(vr).map(s => `<div class="pn-note check-fail">${esc(s)}</div>`).join('')
     + besideTheRecord(vr).map(s => `<div class="pn-note check-skip"${PANEL.beside}>${esc(PANEL.besideWord)} ${esc(s)}</div>`).join('');
+// THE SPLIT'S DENIAL HIS PASS CARRIES (§11.2): the parts whose checks he saw NOT holding on the whole's tree, by criterion —
+// the departure from AND its decomposer reads (`split_denied`), said under the verdict, never folded into it
+export const splitDenied = vr => Object.entries(vr?.split_denied || {}).map(([c, parts]) =>
+    PANEL.splitDenied(c, parts.map(p => nameOf(taskOf(p)) || p)));
 function verdictLine(vr) {
     if (vr?.verdict) return `<div class="pn-verdict ${vr.verdict === 'PASS' ? 'check-pass' : 'check-fail'}">${glyph(vr.verdict)}<b>${vr.verdict}</b>`
         + `<span class="pn-who">${signer(vr)}</span>${vr.ts ? `<span class="pn-when">${when(vr.ts)}</span>` : ''}`
@@ -183,6 +187,9 @@ function criteria({d, vr, rounds}) {
 const facets = ctx => `<div class="pn-facets">${FACETS.map(f => chip(f, ctx)).join('')}</div>`;
 
 const btn = (cls, label, action, attrs) => `<button class="btn btn-sm ${cls}"${data({action, ...attrs})}>${label}</button>`;
+// THE REGISTERS THIS PAGE SIGNS, each with its signer, as the engine names them (`registers`: the packet's pre-fill its
+// issuer's, the split's its Del's) — handed to the Edit form as «packet=user;split=ui-draft»
+export const myRegisters = acts => Object.entries(acts?.registers || {}).filter(([, n]) => owns(n)).map(([r, n]) => `${r}=${n}`).join(';');
 const sig = (id, a, more = {}) => btn(a.cls, a.label, 'signal', {id, sig: a.s, prompt: a.prompt, fail: a.needsCriteria && 1, ...more});
 
 // Every signal the engine admits here (/actions) and the moves that are no signal (vocab.js) — the plan-repair Edit
@@ -207,7 +214,7 @@ function actions({d, acts, vr}) {
     const open = (acts?.actions || []).filter(sg => mine(by[sg])).map(sg => [sg, look(sg, s)]).filter(([, a]) => a)
         .map(([sg, a]) => [as(by[sg]), sig(d.id, a.s === 'DELIVER' && s === 'REWORKING' ? {...a, label: 'Re-deliver'} : a,
             // …an accepted dispute's corrected contract is written in Edit's form, its risks as Edit's are (W5)
-            a.s === 'ACCEPT_CHALLENGE' ? {risks: owns(mv.edit_accepted_risks) ? mv.edit_accepted_risks : ''} : {})]);
+            a.s === 'ACCEPT_CHALLENGE' ? {regs: myRegisters(acts)} : {})]);
     const may = (...vs) => as(vs.map(v => mv[v]).find(n => n && owns(n)) ?? null);
     const ownsAny = (...vs) => vs.some(v => owns(mv[v]));
     // a check is anyone's (§10.2), signed as the name the door gives it (`checks`: a verdict the issuer's, a review the split's
@@ -223,7 +230,7 @@ function actions({d, acts, vr}) {
         // the split's own register (edit_accepted_risks) is its holder's, not an Edit
         // …its register part signed apart (`edit_accepted_risks`: the split's holder's where a person holds the node), told to the form
         can(s, 'E') && ownsAny('revise', 'edit_criteria', 'reassign') && [may('revise', 'edit_criteria', 'reassign'),
-            btn('btn-muted', 'Edit', 'edit', {...id, risks: owns(mv.edit_accepted_risks) ? mv.edit_accepted_risks : ''})]].filter(Boolean);
+            btn('btn-muted', 'Edit', 'edit', {...id, regs: myRegisters(acts)})]].filter(Boolean);
     // …and why a move is not offered, each in the engine's own sentence (`withheld`, and `why_none` when nothing is):
     // a missing button said nothing (a probe: a Reject Challenge withheld for a Level-2 verdict the page never named);
     // `gate` also carries asides written for an agent's verbs, which a person's buttons already perform (critic)

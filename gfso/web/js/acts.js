@@ -67,7 +67,7 @@ export function sendAction(a) {
     if (a.sig === 'BLOCK') return blockForm(a);
     if (a.sig === 'RESOLVE_BLOCK') return resolveForm(a);
     // …the dispute's positive closure carries the corrected contract (§11.2 ACCEPT_CHALLENGE(new_spec), audit 12-01, W5)
-    if (a.sig === 'ACCEPT_CHALLENGE') return openEdit({id: a.id, risks: a.risks, answer: 1});
+    if (a.sig === 'ACCEPT_CHALLENGE') return openEdit({id: a.id, regs: a.regs, answer: 1});
     if (!a.prompt && !a.fail) return submitAction(a.id, a.sig, {});
     form(`<div class="section-title">${a.sig}</div>`
         + (a.prompt ? faint(a.prompt, ' block', 'label')
@@ -120,20 +120,87 @@ const submitAction = (id, signal, extra) => signal === 'REOPEN'
 
 // A verdict is per CRITERION: the engine refuses a PASS silent about one, and text that only restates
 // the verdict ("ok") — neither of which a one-line prompt could avoid.
-export function recordVerdict({id, as}) {
-    const d = taskOf(id);
-    // …each criterion's pinned checks, to tick the ones run: the engine credits a PASS only with the probes it names
-    // (`ran`), and a typed line alone was refused on every seam (a probe, 2026-11-14)
-    const pinned = c => { const cr = (taskOf(id).criteria || []).find(x => x.name === c) || {};
-        // …and the DONE parts' pinned checks the criterion rests on: a whole's verdict accounts for them too (critic)
-        return [...(cr.check || []).map((p, j) => ({id: cr.probe_ids?.[j], what: p.behaviour || p.command})),
-                ...(cr.part_probes || []).map(p => ({id: p.id, what: `${p.check} (part's ${p.criterion})`}))].filter(p => p.id); };
-    const rows = critNames(id).map((c, i) => `<div class="act-crit">${faint(esc(c), ' block', 'label')}`
-        + pinned(c).map((p, j) => `<label class="act-small"><input type="checkbox" id="ran-${i}-${j}" data-probe="${esc(p.id)}"> I ran: ${esc(p.what)}</label>`).join('')
-        + `<input id="obs-${i}" class="act-field" placeholder="what you ran and what it printed">`
-        + `<label class="act-small"><input type="checkbox" id="fail-${i}"> this criterion FAILED</label></div>`).join('');
+// …each criterion's pinned checks: a criterion IS a decidable predicate, its pinned check (A1, §2.2), so where he checks the
+// node himself the outcome of each IS the criterion's value (§10.2: the check evaluates the criteria) — and the engine
+// credits a PASS only with the probes it names (`ran`). The DONE parts' pinned checks the criterion rests on are listed too:
+// a whole's verdict accounts for them (critic)
+const checksOf = (d, c) => { const cr = (d.criteria || []).find(x => x.name === c) || {};
+    return [...(cr.check || []).map((p, j) => ({id: cr.probe_ids?.[j], what: p.behaviour || p.command})),
+            ...(cr.part_probes || []).map(p => ({id: p.id, what: p.check, part: p.criterion}))].filter(p => p.id); };
+
+// EACH CHECK IS ASKED ONCE, AND ONLY WHAT IT IS (the author, 12-02, over three bare checkboxes per criterion: «не понял что
+// это вообще за галочки такие … Откуда они по канону?»). A check is one run on one tree: held, or did not hold; not run
+// (unanswered, or taken back) claims nothing. A criterion's value is the AND of its own checks (§2.3): FAIL on the
+// first that did not hold, PASS when all held — never a second Pass|Fail beside them; one with no check of its own is asked
+// Pass|Fail. A DONE part's check, listed once however many criteria rest on it (one probe is one observation), is no
+// criterion of this node: a PASS needs it run (the engine refuses one over a part's check not run), and where it did not
+// hold, it carries the split's denial to the part's decomposer (§11.2 PASS) only by the PASS of one whose word is the check
+// and the signature both (`checks_it_himself`: the person, at a node he checks himself) — for anyone else an observed
+// divergence is the criterion's fail (Inv-2), and the engine refuses a PASS over it (critic, 12-02). A PASS names what was
+// run on every criterion (a check in words is credited only with its line); a FAIL goes as soon as one criterion fails,
+// what was not run not asked for it.
+const seg = (name, opts) => `<span class="seg" role="radiogroup">${opts.map(([v, l]) =>
+    `<label><input type="radio" name="${name}" value="${v}"><span>${l}</span></label>`).join('')}</span>`;
+const RAN = [['no', 'not run'], ['held', 'held'], ['failed', 'did not hold']];
+// the form's one list of checks: each probe once, with the criteria it stands under
+export const checkList = checks => { const by = new Map();
+    checks.forEach((cs, i) => cs.forEach(p => { if (!by.has(p.id)) by.set(p.id, {...p, under: []}); by.get(p.id).under.push(i); }));
+    return [...by.values()]; };
+const row = (p, k, crits) => `<div class="vd-check"><span class="vd-what">${esc(p.what)}`
+    + (p.part ? ` <i>— under ${p.under.map(i => esc(crits[i])).join(', ')}</i>` : '') + `</span>${seg(`vc-${k}`, RAN)}</div>`;
+export const verdictRows = (crits, checks, himself) => { const list = checkList(checks), parts = list.filter(p => p.part);
+    return crits.map((c, i) => { const own = list.map((p, k) => [p, k]).filter(([p]) => !p.part && p.under[0] === i);
+        return `<div class="vd-crit" data-i="${i}"><div class="vd-head"><span class="vd-name">${esc(c)}</span>`
+            + (checks[i].some(p => !p.part) ? `<span class="vd-value" id="vd-value-${i}"></span>` : seg(`vv-${i}`, [['pass', 'Pass'], ['fail', 'Fail']]))
+            + `</div>${own.map(([p, k]) => row(p, k, crits)).join('')}`
+            + `<input id="obs-${i}" class="act-field" placeholder="what you ran and what it printed"></div>`; }).join('')
+        + (parts.length ? `<div class="vd-parts"><div class="vd-name">Its parts' checks, run on this node's tree</div>`
+            + `<div class="act-faint">A pass needs each run. ${himself ? "One that did not hold leaves this node's verdict as it is: if this node passes, it goes to the one who split it."
+                : 'One that did not hold fails the criteria it stands under.'}</div>`
+            + list.map((p, k) => p.part ? row(p, k, crits) : '').join('') + `</div>` : ''); };
+
+// WHAT HE ANSWERED, as the engine takes it (`record_verdict`): per criterion his line, the checks run under it (`ran`), of
+// those the parts' that did not hold (`failing`, where he checks it himself) and that held (`held`). `open`: what a PASS still lacks — a check
+// not run, a bare criterion unsaid, a criterion's line empty; a FAIL needs none of it
+export const verdictOf = (crits, checks, said, himself = false) => {
+    const list = checkList(checks), at = id => { const a = said.checks?.[list.findIndex(p => p.id === id)]; return a === 'no' ? '' : a || ''; };
+    const own = i => checks[i].filter(p => !p.part), parts = i => checks[i].filter(p => p.part);
+    const note = i => (said.notes?.[i] || '').trim();
+    const failed = crits.filter((c, i) => (own(i).length ? own(i).some(p => at(p.id) === 'failed') : said.verdicts?.[i] === 'fail')
+        || (!himself && parts(i).some(p => at(p.id) === 'failed')));
+    const open = crits.filter((c, i) => !failed.includes(c)
+        && ((own(i).length ? own(i).some(p => !at(p.id)) : !said.verdicts?.[i]) || parts(i).some(p => !at(p.id)) || !note(i)));
+    const observed = Object.fromEntries(crits.map((c, i) => {
+        const ran = checks[i].filter(p => at(p.id)).map(p => p.id);
+        const failing = himself ? parts(i).filter(p => at(p.id) === 'failed').map(p => p.id) : [];
+        // …and those seen holding, said so: under a FAILED criterion a part merely `ran` reads not shown holding (engine f17de271)
+        const held = parts(i).filter(p => at(p.id) === 'held').map(p => p.id);
+        const note = said.notes?.[i] || '';
+        return [c, ran.length ? {note, ran, ...failing.length ? {failing} : {}, ...held.length ? {held} : {}} : note]; }));
+    return {observed, failed, open, verdict: failed.length ? 'FAIL' : open.length ? null : 'PASS'};
+};
+const radios = () => Object.fromEntries([...document.querySelectorAll('#inline-form input[type=radio]:checked')].map(x => [x.name, x.value]));
+const saidOf = crits => { const r = radios();
+    return {verdicts: crits.map((c, i) => r[`vv-${i}`]), notes: crits.map((c, i) => $('obs-' + i)?.value || ''),
+            checks: Object.fromEntries(Object.entries(r).filter(([k]) => k.startsWith('vc-')).map(([k, v]) => [Number(k.slice(3)), v]))}; };
+// WHAT HIS RECORD WILL BE is the engine's to say, never the page's guess (`my_record` on the node's read: is it the verdict,
+// is his word the check and the signature both — `checks_it_himself` —, whose check decides): guessed from `checker`, the
+// page promised a PASS over a part's failing check the engine refused, on an internal node no one was appointed to check,
+// and «you check it yourself» where his record only stands beside the validator's (critic, 12-02). Not served: neither said
+let mine = null;
+const himselfOf = m => !!m?.checks_it_himself;
+const whose = m => m.decided_by === 'validator' ? "the validator's" : `${esc(m.decided_by)}'s`;
+export const introOf = m => (m && !m.is_the_verdict ? `Your record stands beside ${whose(m)} check, which decides this node's verdict. ` : '')
+    + 'Say how each check you ran came out — a criterion holds when all its checks held — and name what you ran and what it showed ("ok" is refused: it restates the verdict instead of recording a check).';
+export const totalOf = (v, m) => { const go = m && !m.is_the_verdict ? 'Will add beside it' : 'Will record';
+    return v.verdict === 'FAIL' ? `${go}: FAIL on ${v.failed.join(', ')}` : v.verdict === 'PASS' ? `${go}: PASS`
+        : `A pass still needs each check run and a line on: ${v.open.join(', ')}`; };
+
+export async function recordVerdict({id, as}) {
+    mine = (await task(id).catch(() => null))?.my_record || null;
+    const d = taskOf(id), crits = critNames(id), checks = crits.map(c => checksOf(d, c)), himself = himselfOf(mine), m = mine;
     form(`<div class="section-title">Record a verdict</div>`
-        + faint('One line per criterion, naming what you ran and what it showed. "ok" is refused: it restates the verdict instead of recording a check.', ' below')
+        + faint(introOf(m), ' below')
         // …signed as the node's issuer where that name is yours, else your own name (`user`) — the door's choice, said (panel.js)
         // …and where that name is the node's own executor, said as what the record will be: its self-check (§10.3), never
         // an independent verdict (critic 2: «never its executor (ui-draft)» beside «Signed as ui-draft»)
@@ -141,17 +208,24 @@ export function recordVerdict({id, as}) {
             ? `Signed as <b>${esc(as)}</b>, this node's own executor: recorded as its self-check, not an independent verdict.`
             : `Signed as ${as ? `<b>${esc(as)}</b>` : "this node's issuer where that name is yours, else your own name"}`
               + ` — never its executor (${esc(d.assignee || '?')}).`, ' below')
-        + (rows || '<div class="act-small">This node has no criteria, so there is nothing a verdict could be about.</div>')
+        + (verdictRows(crits, checks, himself) || '<div class="act-small">This node has no criteria, so there is nothing a verdict could be about.</div>')
+        + `<div class="act-faint vd-total" id="vd-total"></div>`
         + buttons({action: 'send-verdict', id}, 'Record'));
+    // …each criterion's value and the whole's, said as they are chosen — as they will be sent
+    const f = $('inline-form'), show = () => { const v = verdictOf(crits, checks, saidOf(crits), himself);
+        crits.forEach((c, i) => { const out = $(`vd-value-${i}`);
+            f.querySelector(`.vd-crit[data-i="${i}"]`)?.classList.toggle('vd-fails', v.failed.includes(c));
+            if (out) out.textContent = v.failed.includes(c) ? 'Fail' : v.open.includes(c) ? 'undecided' : 'Pass'; });
+        $('vd-total').textContent = totalOf(v, m); };
+    if (f) { f.onchange = f.oninput = show; show(); }
 }
 
 export function submitVerdict({id}) {
-    const crits = critNames(id), failed = crits.filter((c, i) => $('fail-' + i)?.checked);
-    const ran = i => [...document.querySelectorAll(`[id^="ran-${i}-"]:checked`)].map(x => x.dataset.probe);
-    const observed = Object.fromEntries(crits.map((c, i) => [c, ran(i).length ? {note: $('obs-' + i)?.value || '', ran: ran(i)} : $('obs-' + i)?.value || '']));
+    const d = taskOf(id), crits = critNames(id), v = verdictOf(crits, crits.map(c => checksOf(d, c)), saidOf(crits), himselfOf(mine));
+    if (!v.verdict) return notice(`${totalOf(v, mine)} — or a check that did not hold, for a FAIL`, 'bad');
     // e.g. reviewer == executor — the engine refuses
-    return send('/api/run/record_verdict', {task_id: id, observed, verdict: failed.length ? 'FAIL' : 'PASS',
-                                            failed_criteria: failed}, 'the engine refused that verdict');
+    return send('/api/run/record_verdict', {task_id: id, observed: v.observed, verdict: v.verdict, failed_criteria: v.failed},
+                'the engine refused that verdict');
 }
 
 // An authoring past its call (`tools_llm._written_past_its_call`) goes on in the server, its whole answer kept by the
