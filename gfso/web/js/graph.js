@@ -10,7 +10,7 @@ import {failingNow, failedOf} from './run.js';
 import {card, TIP, waitWords, failedWords} from './hints.js';
 import {css, beat} from './draw.js';
 import {childrenOf, ancestorsIn} from './tree.js';
-import {planChanged, decide, decidedBefore, foldInto, isHidden, foldOf, asking, viewed} from './fold.js';
+import {planChanged, decide, foldInto, isHidden, foldOf, asking, viewed} from './fold.js';
 import {FOCUS, TOP, topOf, openFocus} from './api.js';
 
 // Leaf tokens are hex literals (draw.js css).
@@ -551,16 +551,10 @@ export async function drawGraph(found, anew = false) {
         // them with, belong to a project without one, where a node is held by whoever it names (author, 2026-10-26)
         document.body.classList.toggle('manual', !g.mode?.mode);
         document.body.classList.remove('project-missing');
-        // a changed plan is measured whole before anything is painted, and only then folded; the layout runs unanimated and
-        // the moves below stay in one task, so the whole drawing is never seen
         const view = {zoom: cy.zoom(), pan: {...cy.pan()}}, sameProject = S.project === drawnIn;
-        if (planChanged(g.nodes)) {
-            cy.resize();
-            if (!decidedBefore(g, [cy.width(), cy.height(), FLOOR])) {
-                place(g);
-                if (cy.nodes().length) { await laid(false); cy.fit(undefined, 30); decide(g.nodes, cy.zoom() < FLOOR); cy.viewport(view); }
-            }
-        }
+        // a changed plan's fold, by the plan alone (fold.js); the canvas told its size, which the path over a part's view changes:
+        // without it a move framed the drawing for the last view's height, off its middle (critic: 0.83 became 0.72)
+        if (planChanged(g.nodes)) { cy.resize(); decide(g.nodes); }
         const undrawable = place(g);
         // a move lets go of a node its new view gathers into «N closed» (register §12): Up from a group's view left its part
         // chosen, its panel open over the group (critic)

@@ -2,42 +2,33 @@
 // The canvas draws what this says and measures for it; nothing here knows of the canvas.
 // A plan too large to read whole folds a part's own parts — a 49-part plan drawn whole was dust at zoom 0.24 (audit DQ1/E2);
 // the view's own parts always stand, and the reader goes down into a part by its tag or a double-click, never unfolds it.
-import {S, taskOf, nowOf, kept, keep, inView, inWorkOf} from './state.js';
+import {S, taskOf, nowOf, inView, inWorkOf} from './state.js';
 import {bucketOf, cancelled, contested, closedByFail} from './vocab.js';
 import {failingNow} from './run.js';
 import {depths, ancestorsIn, childrenOf} from './tree.js';
 import {FOCUS, TOP} from './api.js';
 
 let folding = false, plan = null;
-// …remembered per view, so a move back to a part seen before lays it out once, not twice
-const KEY = () => `fold:${S.project}|${FOCUS}`;
 let hidden = {};                                // id → the drawn node it is folded into
 
 // Decided on the plan itself, never on what is drawn of it: the folded drawing of a plan fits by being folded (critic 7: a
 // folded plan gaining one part came out whole at the next read, then folded at the next part). So a changed set of nodes
-// is decided anew: `whole` says so and clears the fold, the canvas measures the whole drawing and answers `decide`.
+// is decided anew, when its set of nodes changes and then only.
 export function planChanged(nodes) {
     const now = `${S.project}|${nodes.map(n => n.id).sort().join('|')}`;
     if (now === plan) return false;
     plan = now; folding = false;
     return true;
 }
-export const decide = (nodes, tooSmall) => {
+// …by how many nodes it holds, never by the canvas nor by what is drawn: «fits at zoom 0.6» drew one 45-node plan whole on a
+// 1920 screen and folded on a 1500 one, so the same plan flipped as a panel or the deck changed the canvas (the author,
+// 12-02: «перестали сворачиваться ноды и весь граф вываливается целиком … спускаюсь вниз поднимаюсь наверх и опять»); a count
+// of the drawing, its settled parts gathered, would flip it again as its work closed (critic).
+const FOLD_AT = 20;
+export const decide = nodes => {
     const parent = Object.fromEntries(nodes.map(n => [n.id, n.parent_id]));
-    folding = tooSmall && nodes.some(n => parent[parent[n.id]]);
-    keep(KEY(), JSON.stringify({measured, folding}));
-};
-// The same drawing on the same canvas measures the same, so a load of a plan this viewer has seen lays the whole out no more:
-// on a phone that layout was a second of the load. False: measure, and `decide` answers.
-let measured = null;
-// its hash: the drawing itself is 15 kB a plan in a store no one empties, and a collision costs a look, never a word
-const hashed = text => [...text].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, text.length);
-export const decidedBefore = (g, canvas) => {
-    measured = hashed(JSON.stringify([g.nodes.map(n => [n.id, n.name]), g.edges.map(e => [e.source, e.target, e.type]), canvas]));
-    const was = kept(KEY(), JSON.parse);
-    if (was?.measured !== measured) return false;
-    folding = was.folding;
-    return true;
+    // …the plan's own: a node from outside drawn at a part's edge for its wait is no node of it
+    folding = nodes.filter(n => !n.outside).length > FOLD_AT && nodes.some(n => parent[parent[n.id]]);
 };
 
 // THE VIEW FROM ONE PART (`?focus=`): that part and everything under it, drawn as the goal is — its own parts standing, a
