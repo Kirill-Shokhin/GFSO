@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from gfso.core.protocol.procedure import EXACT_READ, materialize_inputs, probe_id, same_probe
+from gfso.core.protocol.procedure import EXACT_READ, EXIT_DECIDES, materialize_inputs, probe_id, same_probe
 from gfso.core.protocol.accounting import DECIDED, the_systems_run, undecided_why
 from gfso.core.types import EXECUTOR_STATES, INPUTS_TOKEN, Signal, TaskId, Verdict, files_at, set_aside_of
 from gfso.engine import Engine
@@ -206,7 +206,7 @@ def must_show(p, seen: Optional[dict] = None) -> str:
     # …a run that did not hold says so only where it decided (`the_systems_run`): a program the place lacks is undecided
     failed = bool(seen) and seen.get("matched") is False and the_systems_run(p, seen) == DECIDED
     if p.by_exit:
-        return "must exit 0 (decided by the exit code of its last step alone, whatever it prints)" + (
+        return EXIT_DECIDES + (
             "\n      (The system ran it on this delivery: it exited 0 — decided, it holds)" if (seen or {}).get("matched")
             else f"\n      (The system ran it on this delivery: it exited {seen.get('rc')}, printing "
                  f"«{_flat(seen.get('out'))}» — it does not hold)" if failed else "")

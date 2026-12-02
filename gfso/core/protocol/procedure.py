@@ -718,6 +718,8 @@ EXACT_TEXT = ("true when `expect` is the COMPLETE output the command prints on c
 
 
 #: What an author is told a check's `procedure` is — one text for every schema that pins a probe (`Probe.procedure`).
+#: what an exit-decided pin is told, at every door that names it (the packet, the pin-inputs door)
+EXIT_DECIDES = "must exit 0 (decided by the exit code of its last step alone, whatever it prints)"
 EXPECT_TEXT = ("what the command's output must show; left empty (and not `exact`), the check is decided by the "
                "exit code of the command's LAST step alone — it holds exactly when the run exits 0, whatever it prints: make "
                "the program whose exit decides the last step (`pytest -q > log 2>&1; cat log` is decided by `cat`); a pipe "

@@ -25,7 +25,7 @@ from gfso.core.graph.metrics import DIAGNOSTIC_MEANS, Q_GRADES, Q_MEANS, alarm, 
 from gfso.core.graph.model import door_off_s, on_the_wall, root_of, signs_as, standing_split
 from gfso.core.graph.mutations import producers_of, readers_index
 from gfso.core.protocol.invariants import PURE_ASSENT, content_words, is_pure_assent, verdict_word
-from gfso.core.protocol.procedure import (admission_defects, materialize_inputs, probe_id,
+from gfso.core.protocol.procedure import (EXIT_DECIDES, admission_defects, materialize_inputs, probe_id,
                                           probes_from as _checks_of)
 from gfso.core.protocol.validation import P2P_SIGNALS, Role
 from gfso.config import (DEFAULT_PROJECT, data_dir as _data_dir, for_the_hands, how_it_is_waited,
@@ -37,7 +37,6 @@ from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, do
                                registers, role_holder, signal_role, signer_due)
 from gfso.engine.validation import hands_of, holder_boundary, mode_kind, mode_scopes, party_kind as _party_kind
 from gfso.engine.closures import closure_of, verdict_provenance
-from gfso.packets import must_show
 import functools
 import inspect
 import logging
@@ -3188,7 +3187,7 @@ def probe_inputs(engine: Engine, task_id: str) -> dict:
     return {"task_id": task_id, "probes": [
         {"criterion": name, "id": (pid := probe_id(c.name, p)),
          "command": p.command.replace(INPUTS_TOKEN, dirs[pid].as_posix()),
-         "expect": p.expect, **({"decided": must_show(p)} if p.by_exit else {}), "inputs_dir": dirs[pid].as_posix(),
+         "expect": p.expect, **({"decided": EXIT_DECIDES} if p.by_exit else {}), "inputs_dir": dirs[pid].as_posix(),
          "files": [x for x, _ in p.inputs]}
         for name, c in under for p in (c.check or ()) if p.inputs]}
 
