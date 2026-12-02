@@ -2,6 +2,8 @@
 by the node's issuer, the split's register by its decomposer, one list per register the engine names the page's signer
 for (`available_actions.registers`), each sent naming it. Decided on the record: a real node on an in-process engine, read
 as the page reads it, the page's own functions under node, every body posted to its verb, the registers read back."""
+import json
+
 import pytest
 
 import gfso.tools as T
@@ -181,3 +183,36 @@ const box = {}; for (const m of html.matchAll(/<input ([^>]*)>/g)) { const id = 
 box['eb-dep-1'].checked = false; box['eb-others'].value = 'K4';
 say([Object.keys(box), blockRead(['k2', 'k3'], id => box[id], [{id: 'k4', name: 'K4'}])]);""")
     assert said == [["eb-dep-0", "eb-dep-1", "eb-none", "eb-others"], {"confirmed": [True, False], "none": False, "others": ["k4"]}]
+
+
+def drawn_and_read(tmp_path, crits, typed):
+    """The page's own `readCrits` over the rows `critRow` drew from `crits`, each <input> holding its value as a browser does
+    (CR and LF stripped), `typed` = {criterion: {field: value}} typed over them."""
+    from tests.test_the_pages_moves_as_the_canon_has_them import run
+    return run(tmp_path, r"""const {readCrits} = await import(page('forms.js'));
+const crits = %s, typed = %s, PROBE = ['behaviour', 'command', 'expect', 'procedure'];
+const inp = v => ({value: String(v ?? '').replace(/[\r\n]/g, '')});
+const rows = crits.map(c => { const t = typed[c.name] || {};
+    const probes = (c.check || []).map(p => ({_was: p, querySelectorAll: () => PROBE.map(k => inp(p[k]))}));
+    const pair = [inp(t.name ?? c.name), inp(t.description ?? c.description)];
+    return {_was: c, querySelectorAll: s => s === '.probe-row' ? probes : pair}; });
+say(readCrits({querySelectorAll: () => rows}));""" % (json.dumps(crits), json.dumps(typed)))
+
+
+def test_an_edit_of_one_criterion_keeps_every_other_as_recorded(tmp_path):
+    """Changing one criterion re-sends the whole list (§12.3): read back through single-line inputs, the others lost their line
+    breaks — a revision of criteria he never touched under his name (Inv-1). A field left as drawn reads back as recorded."""
+    e = _engine()
+    multi = {"name": "b", "description": "b holds" + chr(10) + "on two lines",
+             "check": [{"behaviour": "b answers", "command": "./b; echo rc=$?", "expect": "b" + chr(10) + "rc=0", "exact": True}]}
+    T.TOOLS["create_task"](e, "r", {"description": "root", "criteria": [criterion("a", "A"), multi]}, assignee=ME)
+    e.wait_idle()
+    d = read(e, "r")
+    form = drawn_and_read(tmp_path, d["criteria"], {"a": {"description": "A, now stricter"}})
+    acts = edit_acts(tmp_path, d, ME, criteria=form)
+    assert acts[0][0] == "revise", acts
+    assert not any(map(refused, send(e, "r", acts))), acts
+    after = {c.name: c for c in packet(e, "r").criteria}
+    assert after["a"].description == "A, now stricter"
+    assert after["b"].description == multi["description"]
+    assert [p.expect for p in after["b"].check] == [multi["check"][0]["expect"]]

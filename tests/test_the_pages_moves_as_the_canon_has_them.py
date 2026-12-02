@@ -58,20 +58,21 @@ def read(e, tid):
 FIELDS = ("behaviour", "command", "expect", "procedure")
 
 
-def typed_in(v):
-    """A single-line <input>'s value: the HTML value sanitization strips CR and LF; `readPairs` trims."""
-    return str(v or "").replace(chr(13), "").replace(chr(10), "").strip()
+def back(v):
+    """A field nobody typed in, as `readCrits` reads it: the recorded text itself, though the single-line <input> holds it
+    with CR and LF stripped (forms.js `back`; the page's own reading over such inputs: test_the_page_edits_each_register)."""
+    return "" if v is None else str(v)
 
 
 def untouched(c):
     """`readCrits` over the row `critRow` drew from `c`, nobody typing in it: the input's own sanitizing modelled here,
     independently of the page's stand-in `asRead` (Edit's baseline), and the rows kept by the page's own `keptRow`
     (`readProbes`), so a page dropping a check the engine pins is seen."""
-    probes = [{**p, **{k: typed_in(p.get(k)) for k in FIELDS}} for p in c.get("check") or []]
+    probes = [{**p, **{k: back(p.get(k)) for k in FIELDS}} for p in c.get("check") or []]
     pairs = json.dumps([[p, w] for p, w in zip(probes, c.get("check") or [])])
     kept = run(Path(tempfile.mkdtemp()), "const {keptRow} = await import(page('forms.js'));"
                                          f"say({pairs}.filter(([p, w]) => keptRow(p, w)).map(([p]) => p));")
-    return {**c, "name": typed_in(c["name"]), "description": typed_in(c.get("description")), "check": kept}
+    return {**c, "name": back(c["name"]), "description": back(c.get("description")), "check": kept}
 
 
 def local_of(s):
