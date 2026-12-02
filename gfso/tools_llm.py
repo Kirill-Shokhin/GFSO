@@ -816,10 +816,11 @@ class _Writing:
         self.handle, self.answer = _handle_of(key), Future()
 
 
-def _once(key: tuple, write, engine=None) -> dict:
+def _once(key: tuple, write, engine=None, ended=lambda: None) -> dict:
     """One writing of `write()` per `key` (`key[0]` the verb, `key[1]` the project), in a thread of the server's: a call
     while it runs answers `{writing: <handle>}`, one after it — or the verb with `writing=<handle>` — the written answer.
     A new plan asked for is the one its project waits on. An error is answered once and written again when asked again.
+    `ended()` runs as its end is recorded, under the same lock: no reader sees the one without the other.
     On the CLI's direct path the writing is done in the call: no thread would outlive its process."""
     if _config_written_in_the_call.get():
         return answering(write)()
@@ -835,7 +836,8 @@ def _once(key: tuple, write, engine=None) -> dict:
             _kept.open_writing(project, handle, _slot(key))
         if started := key not in _PLANNING:
             w = _PLANNING[key] = _Writing(key)
-            threading.Thread(target=contextvars.copy_context().run, args=(_written_in_its_thread, key, w, write, engine),
+            threading.Thread(target=contextvars.copy_context().run,
+                             args=(_written_in_its_thread, key, w, write, engine, ended),
                              daemon=True, name=f"gfso-{key[0]}").start()
         return _answer_of(key, started)
 
@@ -899,20 +901,23 @@ def told(project, handle) -> None:
         _kept.mark(project, handle, told=True)
 
 
-def _written_in_its_thread(key: tuple, w: _Writing, write, engine) -> None:
+def _written_in_its_thread(key: tuple, w: _Writing, write, engine, ended) -> None:
     """Write one plan, marked in flight under its project (`engine`; none: `write` marks itself), so a reconcile from
     another session does not restart under it; what it came to is kept: the answer by its handle, and the state of the
     plan its project waits on."""
     with flight(key[0], engine, ROOT_ID) if engine is not None else nullcontext():
         out = answering(write)()
     with _PLANNING_LOCK:
-        if "error" in out:
-            _kept.mark(key[1], w.handle, state="failed", error=str(out["error"])[:2000])
-        else:
-            _kept.keep_answer(key[1], w.handle, out)
-            _kept.mark(key[1], w.handle, state="written")     # …or let go, its project waiting on another now
-            _PLANNING.pop(key, None)
-    w.answer.set_result(out)
+        try:
+            if "error" in out:
+                _kept.mark(key[1], w.handle, state="failed", error=str(out["error"])[:2000])
+            else:
+                _kept.keep_answer(key[1], w.handle, out)
+                _kept.mark(key[1], w.handle, state="written")     # …or let go, its project waiting on another now
+                _PLANNING.pop(key, None)
+        finally:      # …its end unkept (a store that cannot be written), still answered in memory and its claim let go
+            w.answer.set_result(out)
+            ended()
 
 
 #: how long a writing takes, by its verb, as its answer says it
@@ -1474,7 +1479,7 @@ def _shown_until(kw: dict, gone: threading.Event) -> None:
 def _written_past_its_call(fn):
     """`auto_decompose` at a door: an authoring from a request, or a refine, written in a thread of the server's through
     the plans' one channel (`_once`), its whole answer kept by its handle and `gfso wait` waking on it. Its subtree is
-    claimed in the call, under the handle, and let go by the writing at its end (`Authorings.writing`), so from the call
+    claimed in the call, under the handle, and let go as the writing's end is recorded (`_once`), so from the call
     on a second authoring of that node is refused naming it (`being_rewritten`), a move in its subtree lands and the
     authoring's landing reads it off the log (`Authorings.landing`), and the frontier names it in flight. What it answers within
     ANSWER_WITHIN_SECONDS is the call's answer — a refusal, a short run —; past that `{writing}`. An answer that cannot be
@@ -1496,8 +1501,9 @@ def _written_past_its_call(fn):
         _shown_until(kw, gone)
 
         def write() -> dict:
-            """The authoring, its subtree let go at its end, an error past the call said on the feed."""
-            with engine.authorings.writing(node):
+            """The authoring, its subtree let go as its end is recorded (`_once`), an error past the call said on the
+            feed: let go before, a reader seeing it free read the authoring still writing."""
+            with engine.authorings.writing(node, held=True):
                 out = answering(fn)(*a, **kw)
             if out.get("error") and not engine.all_tasks():
                 out["error"] = (f"{out['error']} — project {engine.project_name} holds nothing: "
@@ -1507,7 +1513,7 @@ def _written_past_its_call(fn):
                                                    f"{str(out['error'])[:400]}")
             return out
         try:
-            _once(key, write)
+            _once(key, write, ended=lambda: engine.authorings.let_go(node))
         except BaseException:          # …no writing behind the claim: never a subtree held by nothing (Inv-8)
             engine.authorings.let_go(node)
             raise

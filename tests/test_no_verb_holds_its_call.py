@@ -417,6 +417,13 @@ def _dying_at(monkeypatch, *nodes) -> dict:
     return gates
 
 
+def _state_of(project, handle):
+    """The state of the writing `handle` on the record, read as the server reads it: under the lock it is written under,
+    never mid-replace — a Windows reader opening it then read no record (`test_a_writings_end_is_read_whole`)."""
+    with TL._PLANNING_LOCK:
+        return TL._kept.record(project, handle).get("state")
+
+
 def test_two_authorings_of_one_project_are_each_listed_and_each_wakes_the_wait(monkeypatch):
     """Two authorings on sibling nodes write at once: `next_steps` lists both, the wait wakes on the first's end with
     its answer while the other is still listed writing, and again on the second's — one record per project lost one."""
@@ -449,7 +456,7 @@ def test_a_writing_ending_between_the_waits_two_reads_is_not_said_writing(monkey
             first.append(1)
             gates["root.a"].set()
             deadline = time.time() + 20
-            while TL._kept.record(project, ha).get("state") != "failed" and time.time() < deadline:
+            while _state_of(project, ha) != "failed" and time.time() < deadline:
                 time.sleep(0.02)
         return ends(project, handles)
     try:
@@ -475,7 +482,7 @@ def test_a_writing_ending_as_a_wait_runs_out_still_wakes_the_next_wait(monkeypat
         if not gates["root.a"].is_set():
             gates["root.a"].set()
             deadline = time.time() + 20
-            while TL._kept.record(project, ha).get("state") != "failed" and time.time() < deadline:
+            while _state_of(project, ha) != "failed" and time.time() < deadline:
                 time.sleep(0.02)
         return got
     try:

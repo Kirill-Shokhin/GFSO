@@ -54,14 +54,16 @@ class Authorings:
         return str(node) in _MINE.get()
 
     @contextlib.contextmanager
-    def writing(self, node):
-        """This context writes `node`'s subtree, claimed for it (`take`), and lets it go at its end."""
+    def writing(self, node, held: bool = False):
+        """This context writes `node`'s subtree, claimed for it (`take`), and lets it go at its end — `held`: its caller
+        lets it go (`let_go`), once that end is recorded where it is read."""
         token = _MINE.set(_MINE.get() | {str(node)})
         try:
             yield
         finally:
             _MINE.reset(token)
-            self.let_go(node)
+            if not held:
+                self.let_go(node)
 
     def held(self) -> dict:
         """{node: handle} of the authorings writing now."""
