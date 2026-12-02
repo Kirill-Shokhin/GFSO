@@ -9,8 +9,8 @@ import pytest
 import gfso.tools as T
 from tests.support import REGISTER, criterion
 from tests.test_the_mode_decides_who_holds_what import _engine
-from tests.test_the_pages_moves_as_the_canon_has_them import (ME, a_part, edit_acts, edit_opened, mine, packet, read,
-                                                             refused, register_items, send)
+from tests.test_the_pages_moves_as_the_canon_has_them import (ME, a_part, a_split, call, done, edit_acts, edit_opened, mine,
+                                                             packet, read, refused, register_items, run, send)
 
 
 def a_part_split_by_its_executor(e):
@@ -65,7 +65,6 @@ def test_one_who_holds_both_edits_each_by_its_own_list(tmp_path, register):
     risks[register] = risks[register][1:] if register == "split" else risks[register] + ["one more factor"]
     form = {"criteria": [], "risks": risks, "assignee": opened["assignee"], "maxIt": str(opened["maxIt"] or ""),
             "deadline": opened["deadline"]}
-    from tests.test_the_pages_moves_as_the_canon_has_them import call
     acts = call(tmp_path, "author.js", "editActs", {**opened, "crits": []}, form)
     assert [(t, b["register"]) for t, b in acts] == [("edit_accepted_risks", register)]
     assert not any(map(refused, send(e, "r", acts))), acts
@@ -103,7 +102,6 @@ def test_a_revision_of_a_node_not_blocked_carries_no_block_answer(tmp_path):
 
 
 def test_the_panel_hands_the_form_the_registers_its_signer_holds(tmp_path):
-    from tests.test_the_pages_moves_as_the_canon_has_them import run
     said = run(tmp_path, """const {S} = await import(page('state.js'));
 const {myRegisters} = await import(page('panel.js'));
 const {regsOf} = await import(page('author.js'));
@@ -140,7 +138,6 @@ def test_every_packet_change_of_a_blocked_node_carries_the_blocks_answer(tmp_pat
 
 
 def test_a_revision_re_attributes_a_block_to_the_node_it_really_waited_on(tmp_path):
-    from tests.test_the_pages_moves_as_the_canon_has_them import a_split, done
     e = a_split(_engine(), crits=("a", "b", "c"), kids=(("k1", ("a",)), ("k2", ("b",)), ("k3", ("c",))))
     T.signal(e, "k1", "ACCEPT", "exec-1")
     assert T.signal(e, "k1", "BLOCK", "exec-1", reason="waits on the parser", blocker_task_ids=["k2"]).get("accepted")
@@ -175,7 +172,6 @@ def test_a_prefill_change_of_a_blocked_node_carries_its_checks_as_recorded(tmp_p
 
 
 def test_the_block_question_is_read_by_the_ids_it_is_drawn_with(tmp_path):
-    from tests.test_the_pages_moves_as_the_canon_has_them import run
     said = run(tmp_path, """const {blockRows, blockRead} = await import(page('author.js'));
 const html = blockRows(['k2', 'k3'], w => w.toUpperCase());
 const box = {}; for (const m of html.matchAll(/<input ([^>]*)>/g)) { const id = m[1].match(/id="([^"]+)"/)[1];
@@ -188,7 +184,6 @@ say([Object.keys(box), blockRead(['k2', 'k3'], id => box[id], [{id: 'k4', name: 
 def drawn_and_read(tmp_path, crits, typed):
     """The page's own `readCrits` over the rows `critRow` drew from `crits`, each <input> holding its value as a browser does
     (CR and LF stripped), `typed` = {criterion: {field: value}} typed over them."""
-    from tests.test_the_pages_moves_as_the_canon_has_them import run
     return run(tmp_path, r"""const {readCrits} = await import(page('forms.js'));
 const crits = %s, typed = %s, PROBE = ['behaviour', 'command', 'expect', 'procedure'];
 const inp = v => ({value: String(v ?? '').replace(/[\r\n]/g, '')});

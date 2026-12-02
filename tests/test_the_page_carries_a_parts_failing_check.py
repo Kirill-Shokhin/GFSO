@@ -2,12 +2,16 @@
 say so (`failing` beside `ran`); his PASS stands and carries the split's denial to its decomposer (§11.2 PASS, §11.4), and
 the whole's panel says which parts his PASS passed over (`split_denied`). Decided on the record: the engine's own seam
 (tests/test_a_persons_pass_over_a_failing_part_stands.py), the page's functions under node, the verdict read back."""
+import json
+
 import pytest
 
 import gfso.tools as T
 from gfso.core.types import TaskId
+from gfso.signin import PAGE
 from tests.test_a_persons_pass_over_a_failing_part_stands import PART, SEAM, _delivered, _home, _pid  # noqa: F401
-from tests.test_the_pages_moves_as_the_canon_has_them import HERE, call
+from tests.test_a_seam_he_issues_is_checked_by_the_validator import _as
+from tests.test_the_pages_moves_as_the_canon_has_them import HERE, call, run
 
 
 def checks_of(e, own):
@@ -90,8 +94,6 @@ def test_a_pass_needs_a_line_on_every_criterion_and_a_check_taken_back_claims_no
     out = call(tmp_path, "acts.js", "verdictOf", CRITS, CHECKS, said, True)
     assert out["observed"]["d"] == {"note": "x broke", "ran": ["x"]}             # …«not run» after a stray click: not sent
 def run_panel(tmp_path, vr):
-    import json
-    from tests.test_the_pages_moves_as_the_canon_has_them import run
     return run(tmp_path, f"""const {{S}} = await import(page('state.js'));
 const {{verdict}} = await import(page('panel.js'));
 S.tasks = [{{id: {json.dumps(PART)}, name: 'the stub'}}]; S.graph = {{nodes: [], parties: []}}; S.me = {{signs_as: []}};
@@ -116,8 +118,6 @@ def test_what_the_form_sends_by_the_engines_my_record_is_what_the_engine_takes(t
     """End to end: the node read as the page reads it gives `my_record`; the form's own verdictOf over «own check held, the
     part's did not hold» sends what that says — at a seam he checks himself a PASS carrying the split's denial, which the
     engine records; where the validator checks it, the part's divergence fails the criterion, a FAIL the engine takes."""
-    from tests.test_a_seam_he_issues_is_checked_by_the_validator import _as
-    from gfso.signin import PAGE
     e = _delivered(tmp_path, checker=checker)
     own = T.get_task(e, SEAM)["criteria"][0]["probe_ids"][0]
     with _as(PAGE):
@@ -137,8 +137,6 @@ def test_what_the_form_sends_by_the_engines_my_record_is_what_the_engine_takes(t
 def test_a_part_seen_holding_under_a_failed_criterion_is_credited(tmp_path):
     """Own check did not hold, the part's held: the form sends the part as `held`, and the engine records it holding —
     sent as `ran` alone it read «not shown holding» under the FAIL (engine f17de271)."""
-    from tests.test_a_seam_he_issues_is_checked_by_the_validator import _as
-    from gfso.signin import PAGE
     e = _delivered(tmp_path)
     own = T.get_task(e, SEAM)["criteria"][0]["probe_ids"][0]
     out = call(tmp_path, "acts.js", "verdictOf", ["d"], checks_of(e, own),
