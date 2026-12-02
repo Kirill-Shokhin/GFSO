@@ -35,7 +35,7 @@ from gfso.core.protocol.fsm import available_signals, not_admissible_here, trans
 from gfso.core.protocol.validation import required_role, Role
 from gfso.core.protocol.invariants import (decided_verdict, spoken_verdict, probes_of, probes_that_expected_nothing,
                                            verdict_report_defects, unrun_probes, SYSTEM_UNDECIDED)
-from gfso.core.protocol.procedure import (admission_defects, criterionless, probe_id,
+from gfso.core.protocol.procedure import (admission_defects, criterionless, probe_id, same_probe,
                                           claim_digest, decision_digest, procedure_digest)
 from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read as _parts_read, no_ask_changes,
                                            unaccounted_for, bottom_recorded, refused_why)
@@ -1552,12 +1552,13 @@ class Engine:
         return None
 
     def record_reviewer_verdict(self, task_id: TaskId, verdict: str, failed_criteria: list,
-                                reviewer: str, observed: Optional[dict] = None) -> None:
+                                reviewer: str, observed: Optional[dict] = None) -> list[str]:
         """The HUMAN counterpart of validate_result's record: an independent reviewer's verdict on
         the node's CURRENT delivery (feeds the same self-pass gate). The engine REFUSES a reviewer
         who IS the node's executor — recording a verdict on your own work would open the
         verifier≠executor gate from the inside (§16.13 IC; visibility ≠ enforcement: the refusal is
-        here, not in a prompt). FAIL requires failed_criteria (Inv-3)."""
+        here, not in a prompt). FAIL requires failed_criteria (Inv-3). Returns the pinned probe ids said both `held`
+        and `failing` — read not holding."""
         task = self._graph.get_task(task_id)
         if task is None:
             raise ValueError(f"unknown task {task_id}")
@@ -1637,19 +1638,28 @@ class Engine:
         # product keeps finding were measured (2026-08-20, 2026-09-02, wave 23).
         _crit = {c.name: c for c in (task.spec.criteria if task is not None else ())}
         _parts = self.parts_procedure(task_id)      # a part's pinned probe is cited under the criterion it rests on
+        _said: dict[tuple, dict[bool, set]] = {}    # one observation (`same_probe`) → {held: the ids it was written under}
 
         def _entry(k, v):
             note = v.get("note", v.get("observed", "")) if isinstance(v, dict) else v
-            # …and which of them he ran and saw NOT holding (`failing`): run, and shown failing (`held: false`)
-            ran, failing = ([str(x) for x in (v.get(key) or ())] if isinstance(v, dict) else []
-                            for key in ("ran", "failing"))
+            # …and which of them he ran and saw NOT holding (`failing`, `held: false`) or HOLDING (`held`, `held: true`
+            # — the instrument's own field, §12.16): under a FAILED criterion nothing else vouches for a part's probe
+            ran, failing, held = ([str(x) for x in (v.get(key) or ())] if isinstance(v, dict) else []
+                                  for key in ("ran", "failing", "held"))
             pinned = {probe_id(c.name, p): p for c in ([_crit[k]] if k in _crit else []) + list(_parts.get(k, ()))
                       for p in (c.check or ())}
 
             def _cites(pid, p, said) -> bool:
                 return pid in said or any(str(p.command).strip() and str(p.command).strip() in r for r in said)
-            named = [dict(p.to_dict(), id=pid, **({"held": False} if _cites(pid, p, failing) else {}))
-                     for pid, p in pinned.items() if _cites(pid, p, ran + failing)]
+
+            def _held(pid, p) -> dict:
+                said = {h: _cites(pid, p, s) for h, s in ((True, held), (False, failing))}
+                for h in (h for h, yes in said.items() if yes):
+                    _said.setdefault(same_probe(p), {True: set(), False: set()})[h].add(pid)
+                # failing wins within an entry: a probe said both reads not holding, as the accounting reads it anywhere
+                return {"held": False} if said[False] else {"held": True} if said[True] else {}
+            named = [dict(p.to_dict(), id=pid, **_held(pid, p))
+                     for pid, p in pinned.items() if _cites(pid, p, ran + failing + held)]
             # …AND WHAT THE PERSON SAW THAT DIFFERS FROM WHAT THE CRITERION STATES. Same field the
             # instrument's report carries, and for the same reason: a divergence IS the criterion's
             # value (Inv-2, §12.8), so it must be recordable at the hand door too — otherwise the
@@ -1664,6 +1674,8 @@ class Engine:
             task_id, verdict, list(failed_criteria or ()), str(reviewer),
             per_criterion=[_entry(k, v) for k, v in (observed or {}).items()] or None,
             by_hand=True)
+        # the probes said both holding and not (one observation, `same_probe`): recorded as not holding, named back
+        return sorted(set().union(*(s[True] | s[False] for s in _said.values() if s[True] and s[False])))
 
     def record_refused_move(self, task_id: TaskId, signal: Signal, source: str, why: str) -> None:
         """A move refused before it reached the signal — its sender's answer the system's own rule turned back — on the

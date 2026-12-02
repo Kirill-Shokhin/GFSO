@@ -3221,9 +3221,11 @@ def record_verdict(engine: Engine, task_id: str, verdict: str,
     name no criterion of the node are kept out of the verdict and named back to you, not refused.
     An entry may carry `divergences: [...]` — what you saw that differs from what the criterion
     states. A criterion carrying one cannot be recorded `pass`: the divergence IS its value, and no
-    register entry empties the list (Inv-2, §12.8). An entry names the pinned checks it ran (`ran`: ids or commands) and
-    those it ran and saw NOT holding (`failing`); where you check a node you issue yourself, your PASS over a part's
-    check `failing` on the whole stands, and the split's denial goes on the record to its decomposer (§11.2)."""
+    register entry empties the list (Inv-2, §12.8). An entry names the pinned checks it ran (`ran`: ids or commands),
+    those it ran and saw HOLD (`held`) and those it ran and saw NOT holding (`failing`) — under a FAILED criterion a
+    part's check is credited as holding only by `held`; one said both (anywhere) is recorded not holding and named back
+    (`contradictory`). Where you check a node you issue yourself, your PASS over a part's check `failing` on the whole
+    stands, and the split's denial goes on the record to its decomposer (§11.2)."""
     # SAY WHAT YOU OBSERVED — the same demand the machine door makes, at the grade a person can meet.
     # A validator's report is refused unless every criterion carries a re-runnable probe ("assessment
     # with no re-runnable observation is not evidence"); this door asked for nothing at all, and a
@@ -3310,7 +3312,7 @@ def record_verdict(engine: Engine, task_id: str, verdict: str,
     _known = {c.name for c in _t.spec.criteria} if _t is not None else set()
     _extra = {k: v for k, v in (observed or {}).items() if k not in _known}
     try:
-        engine.record_reviewer_verdict(TaskId(task_id), verdict,
+        _both = engine.record_reviewer_verdict(TaskId(task_id), verdict,
                                        list(failed_criteria or []), reviewer,
                                        observed={k: v for k, v in (observed or {}).items()
                                                  if k in _known} or None)
@@ -3355,6 +3357,9 @@ def record_verdict(engine: Engine, task_id: str, verdict: str,
                 "kept_out_note": (f"{len(_extra)} observation(s) name no criterion of this node, so they "
                                   f"are not part of the verdict (§2: the criteria ARE the "
                                   f"obligation) — the verdict itself was recorded.")} if _extra else {}),
+            **({"contradictory": _both,
+                "contradictory_note": "each was said both `held` and `failing` — one probe is one observation "
+                                      "wherever it is cited, so it is recorded as NOT holding."} if _both else {}),
             "next": (f"this is the RECORD, not the move: the node is still "
                      f"{_t.state.name if _t is not None else 'where it was'}. Signal it — "
                      f"`signal {task_id} {_sig} <issuer>` — and read the record back any time with "
