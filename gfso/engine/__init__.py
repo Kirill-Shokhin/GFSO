@@ -316,12 +316,12 @@ class Engine:
         self._queue.put(self._refuse_before_the_queue(signal_data))
 
     def _refuse_before_the_queue(self, sd: SignalData) -> SignalData:
-        """What a signal is refused before the queue, in its sender's thread — and the signal as it enters: an ASSIGN on
-        a settled node — R′'s edge, whatever door sent it — while the place cannot work it (`reopen_place_refusal`, a
-        probe the loop never runs); an ACCEPT_CHALLENGE's new contract read in as a revision's is (`_answers_packet`)."""
+        """What a signal is refused before the queue, in its sender's thread — and the signal as it enters: an
+        ACCEPT_CHALLENGE's new contract read in as a revision's is (`_answers_packet`). A reopen while the place its project
+        runs in does not answer is not refused: lifting it is no move of the issuer's (§12.16 (ii)); the place down stops
+        the project and holds its clocks (`stop_for_the_place`), and the reopened node waits there until the place answers
+        — a volume gone never does, and the stop's own words say where the landed work is."""
         t = self._graph.get_task(sd.task_id) if sd.signal in (Signal.ASSIGN, Signal.ACCEPT_CHALLENGE) else None
-        if t is not None and sd.signal == Signal.ASSIGN and (why := self.stops.reopen_place_refusal(t)):
-            raise ValueError(why)
         if t is not None and sd.signal == Signal.ACCEPT_CHALLENGE and sd.new_spec is not None:
             sd = dataclasses.replace(sd, new_spec=self._answers_packet(t, sd.new_spec))
         # …and a root's criteria changed only on the person's words, by every act that installs a packet: a re-ASSIGN
@@ -2404,8 +2404,8 @@ class Engine:
         (ASSIGN is an issuer signal → FSM-validated). Returns the revised node (back in OFFERED —
         the executor must re-ACCEPT)."""
         old = self._graph.get_task(task_id)
-        if why := f"task {task_id} not found" if old is None else self.stops.reopen_place_refusal(old):
-            raise ValueError(why)
+        if old is None:
+            raise ValueError(f"task {task_id} not found")
         # …its cause typed at the call: a string from a door dropped the re-ASSIGN in the loop, unrefused (edit_scope)
         reason = _typed_cause(reason)
         # …A ROOT HANDED ON KEEPS ITS ISSUER: a self-assigned root's issuer is its holder (§10.1), read off its Del
@@ -3241,8 +3241,6 @@ class Engine:
                 return Refusal(kind="rule", why=str(ex))
         if why := rule_refusal(sd, self._graph, self._audit):
             return Refusal(kind="rule", why=why)
-        if terminal and signal == Signal.ASSIGN and (why := self.stops.reopen_place_refusal(t)):
-            return Refusal(kind="rule", why=why)
         if transition(t.state, sd, _guard_context(self._graph, self._audit, task_id, t.state)) is None:
             return Refusal(kind="guard", why=(self.reopen_refusal(task_id) if terminal and signal == Signal.ASSIGN
                                               else None) or not_admissible_here(signal, t.state))
@@ -3267,7 +3265,7 @@ class Engine:
         if why := no_live_deadline(self._graph, t):
             return (f"reopening {task_id} under its standing contract: {why} — `reopen` carries none; "
                     f"`revise('{task_id}', …, deadline=…)` reopens it with one")
-        return self.stops.reopen_place_refusal(t)          # …last: the one gate that asks Docker
+        return None
 
     def available_actions(self, task_id: TaskId, agent_id: Optional[AgentId] = None) -> list[Signal]:
         """Signals valid in this task's current state, filtered by the agent's role.

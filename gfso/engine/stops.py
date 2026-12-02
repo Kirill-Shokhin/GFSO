@@ -16,16 +16,13 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from gfso.config import LIMIT_RETRY_S, caller_via
-from gfso.core.types import TERMINAL_STATES, Task, VOLUME
 from gfso.core.graph.model import DEADLINE_MOVES, PAUSE_KEY, clock_off_s, keep_the_beat, on_the_wall
-from .validation import issuing_condition, pause_record
+from .validation import pause_record
 
 #: How long after the account's limit says it lifts the system starts the project it stopped: a clock or two apart.
 LIFT_MARGIN_S = 30
 #: what of a stop's record the system lifts it by: a time, an execution place, a credential store's stamp
 LIFTS = ("until", "place", "account")
-#: How long what the place probe said stands for R′'s gate (`place_down`): each asking is a container of its own.
-PLACE_SEEN_S = 60
 
 
 def _via() -> dict:
@@ -47,7 +44,6 @@ class Stops:
         self._records, self._appended = records, appended   # the engine's lists kept in one setting each
         self._stop_lock = threading.Lock()  # a person's stop and the system's start of its own stop never cross
         self._place_probe = None            # where the project runs, asked while it is down (`probe_the_place_with`)
-        self._place_seen = None             # when the place probe last said it answers (`place_down`)
         self._account_probe = None          # the credential store's stamp, asked under an account's stop
 
     def paused(self) -> Optional[dict]:
@@ -193,34 +189,6 @@ class Stops:
         answer a call, or None — the execution's (`ExecutionPort.unavailable`), or a model server's address
         (`chat.answers`) — from the layer that knows the places, as `joins.set_join_owed` is handed."""
         self._place_probe = probe
-
-    def reopen_place_refusal(self, t: Task) -> Optional[str]:
-        """Why a settled node may not cross R′'s edge now: the place its project runs in does not answer, so the
-        reopened node could not be worked and the reopen would be spent for nothing — or None. §12.16 (ii): it names
-        the requirement and the person's lift. Read by R′'s gate (`reopen_refusal`), which every door that reopens asks
-        — `reopen`, a re-admission re-issuing a settled child, `refusal_for` — and by `_revise`, the FSM's own door."""
-        # …and not where the edge is shut for good: a place brought back would not lift that, its own gate says why
-        if t.state not in TERMINAL_STATES or issuing_condition(self._graph.get_parent(t.id), t.id) \
-                or self._graph.is_consumed(t) or t.reopens >= t.max_reopens or not (down := self.place_down()):
-            return None
-        return (f"{t.id} stays {t.state.name}: the place its project runs in does not answer ({down}), so a reopened "
-                f"node could not be worked and the reopen would be spent for nothing. Bring the place back and reopen; "
-                f"where its volume is gone, what of the work landed is on the branch `gfso/<project>/accepted` of your "
-                f"repository, and the goal is taken up again as a new goal from there (§12.14).")
-
-    def place_down(self) -> Optional[str]:
-        """Why the volumes this project's places are recorded in cannot answer a call now (its daemon, its storage, a
-        volume gone), or None — None too where none is recorded (a host's place is never down: its probe answers whether
-        unattended work may run there, which a person's own work does not ask) or no layer handed a probe."""
-        if self._place_probe is None or not self._graph.setting(VOLUME + "places"):
-            return None
-        # …one answer a minute: the R′ gate reads it on every surface that lists a reopen, each a probe container
-        # …"answers" kept; "down" asked again each time, so the person's fix is read at once
-        if self._place_seen is not None and time.monotonic() - self._place_seen <= PLACE_SEEN_S:
-            return None
-        if (down := self._probe_says("")) is None:
-            self._place_seen = time.monotonic()
-        return down
 
     def _probe_says(self, place: str) -> Optional[str]:
         """The place probe's answer; one that raises did not answer — raised here, it killed the monitor's thread, and

@@ -2527,7 +2527,7 @@ def reopen(engine: Engine, task_id: str, agent: str) -> Optional[dict]:
     # possible reasons, and — over HTTP — arrived as JSON quoted inside JSON. Measured live: a person
     # could not tell "this node is locked forever" from "you sent it wrong". Each branch here says
     # what is true of THIS node and what the recovery actually is.
-    if (shut := _reopen_gate(engine, t)) is not None:   # …a place that cannot work it among them (`reopen_place_refusal`)
+    if (shut := _reopen_gate(engine, t)) is not None:
         return shut
     was = t.state.name, (t.done_reason.name if t.done_reason else None)
     out = task_out(engine.reopen(TaskId(task_id), AgentId(agent)), engine) or {}

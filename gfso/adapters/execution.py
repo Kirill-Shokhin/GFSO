@@ -1880,7 +1880,9 @@ class Volume:
             if (labels := self._labels(v)) is None:
                 if named:
                     raise PlaceUnavailable(self.execution, f"its volume {v} is gone: the project's record holds its "
-                                                           f"{role} there")
+                                                           f"{role} there. What of the work landed is on the branch "
+                                                           f"`gfso/{self.project}/accepted` of your repository; the goal "
+                                                           f"is taken up again from there as a new goal (§12.14)")
                 raise LookupError(f"its volume {v} is not made yet")
             if not labels and not named and _empty_gone(v):
                 raise LookupError(f"its volume {v} is not made yet")

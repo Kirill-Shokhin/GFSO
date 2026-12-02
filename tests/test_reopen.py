@@ -124,9 +124,11 @@ def test_next_steps_offers_a_reopen_only_where_its_gate_admits_it(engine, monkey
     _cancel(engine, "root", "boss")
     open_ = T.next_steps(engine)["directive"]
     assert "`reopen('root')` (1 of 1 reopens left)" in open_ and "is refused" not in open_, open_
-    monkeypatch.setattr(engine.stops, "place_down", lambda: "its daemon does not answer")
+    t = engine.graph.get_task(TaskId("root"))
+    t.reopens = t.max_reopens
+    engine.graph.save_task(t)
     shut = T.next_steps(engine)["directive"]
-    assert "a reopen of 'root' is refused: root stays ABANDONED" in shut and "To take the goal up again" not in shut, shut
+    assert "`reopen('root')`" not in shut and "reopens are spent" in shut, shut
 
 
 def test_a_finished_goal_offers_no_reopen_its_spent_counter_shuts(engine):
