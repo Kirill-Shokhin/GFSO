@@ -421,6 +421,12 @@ class Task:
         """The node as a reader names it: its name, else the head of its description."""
         return self.spec.name or self.spec.description[:chars]
 
+    def __copy__(self) -> "Task":
+        # …its fields as they are (each value immutable): `copy.copy`'s generic path cost a graph read a fifth of its time
+        new = object.__new__(type(self))
+        new.__dict__.update(self.__dict__)
+        return new
+
 
 @dataclass(frozen=True)
 class GuardContext:

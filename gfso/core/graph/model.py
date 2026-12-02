@@ -514,6 +514,15 @@ def project_max_iterations(graph: Optional["Graph"]) -> int:
     return int(v) if v else DEFAULT_MAX_ITERATIONS
 
 
+def _by_consumer(edges) -> dict:
+    """{consumer: its declared edges standing}: one pass over the records, not one per node a read shapes."""
+    by: dict = {}
+    for e in edges:
+        if not e.discovered and not e.removed:
+            by.setdefault(str(e.to_id), []).append(e)
+    return by
+
+
 class Graph:
     def __init__(self, storage: StoragePort):
         self._storage = storage
@@ -618,8 +627,7 @@ class Graph:
 
     def declared_edges(self, to_id) -> list:
         """The declared edges standing into `to_id` — the producers its versions read along Dep (§2.7)."""
-        return [e for e in self._storage.get_dep_edges()
-                if not e.discovered and not e.removed and str(e.to_id) == str(to_id)]
+        return list(self.kept("declared_by_consumer", lambda: _by_consumer(self._storage.get_dep_edges())).get(str(to_id), ()))
 
     def _dep_records(self, ever: bool = False) -> tuple[list, list]:
         """(declared, discovered-only). DECLARED edges are records of their own, written by the act that declares

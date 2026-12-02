@@ -51,7 +51,7 @@ from gfso.adapters.llm import credentials as _credentials, registry as _provider
 from gfso.config import LOOPBACK as _LOOPBACK, DEFAULT_PROJECT
 from gfso.engine import Engine
 from gfso import tools_llm as _tools
-from gfso.tools import task_out
+from gfso.tools import task_out, tasks_read
 from gfso.inflight import in_flight, LISTENERS as INFLIGHT_LISTENERS  # the COMPLETE action surface (structural + LLM) — the HTTP mutation surface is generated from it
 
 from .models import (
@@ -560,10 +560,11 @@ def _mount_reads(app, _e, _req_project, _scope_name) -> None:
     """
 
     @app.get("/api/tasks")
-    def list_tasks(state: Optional[str] = None, assignee: Optional[str] = None):
+    def list_tasks(state: Optional[str] = None, assignee: Optional[str] = None, summary: bool = False):
         """The project's nodes, flat: all of them, or those in one `state` (a State name, e.g.
         `EXECUTING`) or held by one `assignee`. `state` wins when both are given. Summary shape —
-        criteria, checks, audit and children come from the per-node read."""
+        criteria, checks, audit and children come from the per-node read. `summary`: what a page draws the graph by
+        (`task_summary`), the rest of a node from its own read."""
         e: Engine = _e()
         if state:
             if state not in State.__members__:
@@ -577,8 +578,7 @@ def _mount_reads(app, _e, _req_project, _scope_name) -> None:
             tasks = e.tasks_by_assignee(AgentId(assignee))
         else:
             tasks = e.all_tasks()
-        # the one shaping of a node, without the plan reads a polled list does not owe (`task_out`, D-F16)
-        return [task_out(t, e, plan=False) for t in tasks]
+        return tasks_read(e, tasks, summary)
 
     @app.get("/api/tasks/{task_id}")
     def get_task(task_id: str):
@@ -647,7 +647,17 @@ def _mount_reads(app, _e, _req_project, _scope_name) -> None:
     def get_graph(next: bool = True):
         """The whole project as the `get_graph` verb answers it — the page draws what every door reads (one shaping;
         a second one here drifted: `label` for the verb's `name`, no `awaiting`, no mode — ortho audit, D-F16)."""
-        return _tools.TOOLS["get_graph"](_e()) if next else _graph_read(_e())   # `?next=0`: the page reads the frontier by `next_steps`; this read's own was 280 of its 300 ms
+        return _tools.TOOLS["get_graph"](_e()) if next else _drawn(_graph_read(_e()))   # `?next=0`: the page reads the frontier by `next_steps`; this read's own was 280 of its 300 ms
+
+
+def _drawn(graph: dict) -> dict:
+    """The graph as the page draws it: a node's closure only where it is drawn — signed by hand, or contested (refuted,
+    overruled); the rest was 374 KB of the 871 a read of 932 nodes sent, read by nothing on the page."""
+    for n in graph["nodes"]:
+        if not ((c := n.get("closure")) and (c["by_hand"] or c["refuted"] or c["overruled"])):
+            n.pop("closure", None)
+    return graph
+
 
 def _mount_pages(app) -> None:
     """The page and its assets — the human door's own surface.

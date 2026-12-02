@@ -1840,6 +1840,10 @@ def in_chat_names(graph: Graph) -> dict:
     """{name: {since}} of the names that perform in a chat in this project — each recorded by its own connection taking
     it (`act_as`), the executor's own fact (§10.4: autonomy per task and role), never set for it by another; with the
     holders of the seams under a scope an earlier build recorded, which said as much of them."""
+    return dict(graph.kept("in_chat_names", lambda: _in_chat_names(graph)))   # …asked at every node a read walks
+
+
+def _in_chat_names(graph: Graph) -> dict:
     names = json.loads(graph._storage.get_setting(IN_CHAT) or "{}")
     for y, rec in json.loads(graph._storage.get_setting(MODE_SCOPES) or "{}").items():
         todo = list(graph.get_children(TaskId(y)))
@@ -1867,10 +1871,41 @@ def scope_at(graph: Graph, task) -> Optional[tuple]:
     is set. A top under another is impossible: below a top every node is issued by its holder (`del_by_mode`)."""
     if task is None or project_mode(graph) is not None or not (names := in_chat_names(graph)):
         return None
+    # …the names read again inside the kept read, after its memo is taken: read before it, a write between the two
+    # left a memo of the new generation built from the old names, served until the next write
+    at = _kept_at(graph, "scope_at", task, lambda: (t := _seam_above(graph, task)) is not None
+                  and str(t.assignee) in (n := in_chat_names(graph)) and (_scope_of(graph, t, n), str(t.id)) or None)
+    return at and (dict(at[0]), _node(graph, task, at[1]))
+
+
+def _seam_above(graph: Graph, task):
+    """`task`, or the first node above it, that the person issues to another (`his_seam`) — None under none."""
     t = task
     while t is not None and not his_seam(graph.issuer_of(t.id), t.assignee):
         t = graph.get_parent(t.id)
-    return (_scope_of(graph, t, names), t) if t is not None and str(t.assignee) in names else None
+    return t
+
+
+def _root_above(graph: Graph, task):
+    """The root `task` lies under — itself, at one."""
+    while (p := graph.get_parent(task.id)) is not None:
+        task = p
+    return task
+
+
+def _kept_at(graph: Graph, key: str, task, read):
+    """`read()` of `task`, kept by its id and holder until the store's next write (`Graph.kept`): its walk up the graph
+    asked anew at each node a graph read shapes, a dozen times a node, cost one read of 932 nodes 50k node reads. The
+    holder is in the key: a caller may ask of a version not stored (a node as an act would leave it)."""
+    memo = graph.kept(key, dict)
+    if (k := (str(task.id), str(task.assignee))) not in memo:
+        memo[k] = read()
+    return memo[k]
+
+
+def _node(graph: Graph, task, node_id: str):
+    """`task` where it is the node named, else the stored one."""
+    return task if node_id == str(task.id) else graph.get_task(TaskId(node_id))
 
 
 def would_be_a_top(graph: Graph, parent, held) -> Optional[dict]:
@@ -1898,10 +1933,8 @@ def mode_at(graph: Graph, task) -> Optional[tuple]:
         return scoped
     if (rec := project_mode(graph)) is None:
         return None
-    top = task
-    while top is not None and (p := graph.get_parent(top.id)) is not None:
-        top = p
-    return rec, top
+    return rec, task and _node(graph, task, _kept_at(graph, "root_above", task,
+                                                     lambda: str(_root_above(graph, task).id)))
 
 
 def outside_the_scopes(graph: Graph, task) -> bool:

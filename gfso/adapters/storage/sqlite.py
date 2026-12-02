@@ -148,6 +148,11 @@ def holds_a_live_node(db_path: str, name: str) -> Optional[bool]:
         return None
 
 
+class _ReadAt(threading.local):
+    """The file's version a reading on this thread is made at (`KeptReads.one_read`); None outside one."""
+    version = None
+
+
 class KeptReads:
     """Whole-table reads kept until the next write (`SqliteStorage._write` marks them stale): one question about the
     frontier read the whole task table 690 times and its edges 176 — 24 s on a 400-node graph, the page's and every
@@ -155,16 +160,31 @@ class KeptReads:
 
     def __init__(self, lock, version):
         self._gen, self._kept, self._lock, self._version = 0, {}, lock, version
+        self._at = _ReadAt()
 
     def stale(self) -> None:
         """Every read kept so far is out of date."""
         self._gen += 1
 
+    @contextmanager
+    def one_read(self):
+        """A reading made at one version of the file: asked before each kept answer, `PRAGMA data_version` was a statement
+        per kept read — 106k for one graph read of 932 nodes. A write of this process still moves `_gen` inside it."""
+        if self._at.version is not None:
+            yield
+            return
+        with self._lock:
+            self._at.version = self._version()
+        try:
+            yield
+        finally:
+            self._at.version = None
+
     def get(self, key: str, read):
         """`read()`'s answer as kept since the last write, read anew after one."""
         with self._lock:
             # …and the file's own version: a write by another connection (a second process on the file) moves it
-            now = (self._gen, self._version())
+            now = (self._gen, v if (v := self._at.version) is not None else self._version())
             if (hit := self._kept.get(key)) is None or hit[0] != now:
                 self._kept[key] = hit = (now, read())
             return hit[1]
@@ -235,6 +255,19 @@ def peek_project(db_path: str) -> Optional[dict]:
     return out
 
 
+class _KeptReading:
+    """The store's doors onto its kept reads (`KeptReads`, at `_kept`): a reading derived from the whole graph, and a
+    reading of the whole of it made at one version of the file."""
+
+    def kept(self, key, read):
+        """`StoragePort.kept`."""
+        return self._kept.get(("derived", key), read)
+
+    def one_read(self):
+        """`StoragePort.one_read`."""
+        return self._kept.one_read()
+
+
 class _ProjectSettings:
     """The project's own settings (the mode) — one small table, its own concern beside the graph's."""
 
@@ -243,9 +276,11 @@ class _ProjectSettings:
             c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value))
 
     def get_setting(self, key: str) -> Optional[str]:
-        with self._read() as c:
-            row = c.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
-        return row["value"] if row else None
+        # …kept until the next write, key by key (the table holds megabytes no read asks for): a mode read at every
+        # node a graph read walks was 24k queries
+        return self._kept.get(("setting", key), lambda: (
+            row["value"] if (row := self._conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone())
+            else None))
 
     def swap_settings(self, change) -> None:
         """`StoragePort.swap_settings` under the file's own write lock (`BEGIN IMMEDIATE`): a second process over the
@@ -268,9 +303,11 @@ class _Critiques:
             )
 
     def get_critique(self, task_id: TaskId) -> Optional[str]:
-        with self._read() as c:
-            row = c.execute("SELECT critique_json FROM critiques WHERE task_id = ?", (task_id,)).fetchone()
-        return row["critique_json"] if row else None
+        # …kept until the next write, key by key, as the settings are: a checker's choice read at every gate a node's
+        # checker is asked through was three queries a node
+        return self._kept.get(("critique", str(task_id)), lambda: (
+            row["critique_json"] if (row := self._conn.execute(
+                "SELECT critique_json FROM critiques WHERE task_id = ?", (task_id,)).fetchone()) else None))
 
     def critiques_under(self, prefix: str) -> dict:
         with self._read() as c:
@@ -357,7 +394,7 @@ def _risk_nodes_to_the_split(conn, spec_of, spec_json) -> None:
     conn.commit()
 
 
-class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
+class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
     def __init__(self, db_path: str = "data/gfso.db"):
         self._db_path = db_path
         if db_path != ":memory:":
@@ -842,9 +879,6 @@ class SqliteStorage(_ProjectSettings, _Critiques, StoragePort):
         return [copy.copy(t) for t in self._tasks().values()]
 
     task_view = _tasks                          # …read-only: the store's own nodes (`StoragePort.task_view`)
-
-    def kept(self, key, read):
-        return self._kept.get(("derived", key), read)
 
     def get_children(self, task_id: TaskId) -> list[Task]:
         return [copy.copy(t) for t in self._kept.get("children", lambda: by_parent(self._tasks())).get(str(task_id), ())]

@@ -169,16 +169,17 @@ def _spec_from(d: dict) -> Spec:
                 name=d.get("name", ""))
 
 
-def task_out(t, engine: Engine, plan: bool = True) -> Optional[dict]:
+def task_out(t, engine: Engine, plan: bool = True, off: Optional[float] = None) -> Optional[dict]:
     """The node as a reader sees it — THE one shaping of a node, every door's (the HTTP door kept a second one, and the
     two drifted: a criterion's `depends_on` on one side only, the rework count and deadline on the other — D-F16). `plan_verified` is about the node's DECOMPOSITION (its Level-2
     review is current), never about the work — it used to be called `verified`, and on a leaf that
     passed its validation it read `verified: false`, which a person correctly took as an alarm about
     the RESULT. A leaf has no plan to verify, so with an engine to ask, the field is simply absent
-    there rather than false."""
+    there rather than false. `off`: the doors' off time (`door_off_s`), read once by a caller shaping every node."""
     if t is None:
         return None
-    wall = lambda at: on_the_wall(engine.graph, at).isoformat() if at else None   # outside, every time is the wall's
+    wall = lambda at: _on_the_wall(engine, at, off)   # outside, every time is the wall's
+    parts_of = engine.parts_procedure(t.id) if engine is not None and t.spec.criteria else {}   # …once a node, not a criterion
     out = {
         "id": t.id, "name": t.spec.name, "description": t.spec.description, "state": t.state.name,
         "assignee": t.assignee, "parent_id": t.parent_id,
@@ -203,7 +204,7 @@ def task_out(t, engine: Engine, plan: bool = True) -> Optional[dict]:
                       # them, and the page could not name them (ui critic, 2026-11-14)
                       **({"part_probes": [{"id": probe_id(pc.name, p), "criterion": pc.name, "check": p.behaviour or p.command}
                                           for pc in parts for p in (pc.check or ())]}
-                         if engine is not None and (parts := engine.parts_procedure(t.id).get(c.name)) else {}),
+                         if (parts := parts_of.get(c.name)) else {}),
                       # …AND THE COMPOSITION FUNCTION IT DECLARES (§2.4), for the same
                       # read-modify-write reason one line up: a field this door does not serve is a
                       # field the next `edit_criteria` silently drops.
@@ -259,6 +260,29 @@ def task_out(t, engine: Engine, plan: bool = True) -> Optional[dict]:
             if _open := engine.open_l2_findings(t.id):
                 out["l2_open"] = _open
     return out
+
+
+def _on_the_wall(engine: Engine, at, off: Optional[float]) -> Optional[str]:
+    """`at` as the doors write it (`on_the_wall`), by an off time read once for a whole read where one is given: read at
+    every stamp, a stale beat asked who carries the work at each — every live node walked, per stamp (36 s for one list
+    of 932 nodes)."""
+    if not at:
+        return None
+    return (on_the_wall(engine.graph, at) if off is None else at + timedelta(seconds=off)).isoformat()
+
+
+def task_summary(t, engine: Engine, off: Optional[float] = None) -> dict:
+    """The node as a page draws its graph — `task_out`'s values of the fields drawn, the rest from the node's own read:
+    the whole shaping of every node came to 2.8 MB for 932 nodes, nine tenths of it never drawn. Its criteria by name,
+    a bare Dep declaration left out as the page counts them (`conjunct`); a root also its goal's words and the parts
+    its criteria map to (the coverage)."""
+    return {"id": t.id, "name": t.spec.name, "state": t.state.name, "assignee": t.assignee, "parent_id": t.parent_id,
+            "done_reason": t.done_reason.name if t.done_reason else None,
+            "state_entered_at": _on_the_wall(engine, t.state_entered_at, off),
+            "criteria": [c.name for c in t.spec.criteria if not c.depends_on or c.check],
+            **({"description": t.spec.description,
+                "criterion_mappings": [{"criterion_name": m.criterion_name, "child_id": str(m.child_id)}
+                                       for m in t.criterion_mappings]} if t.parent_id is None else {})}
 
 
 # ── READS ────────────────────────────────────────────────────────────────────
@@ -1433,6 +1457,26 @@ def _parties(engine: Engine, tasks) -> list[dict]:
     return [{"name": n, "kind": _party_kind(engine.graph, n, engine.workforce.roster())} for n in sorted(names)]
 
 
+def one_read(read):
+    """`read(engine, …)` made at one version of the engine's store (`Engine.one_read`): a whole-graph read asked the
+    file whether another writer had moved it before every kept answer."""
+    @functools.wraps(read)
+    def at_one_version(engine, *a, **kw):
+        """`read`'s answer, its store's kept reads made at the version it opened at."""
+        with engine.one_read():
+            return read(engine, *a, **kw)
+    return at_one_version
+
+
+@one_read
+def tasks_read(engine: Engine, tasks, summary: bool = False) -> list:
+    """`tasks` as a list of them reads: each whole without the plan reads a polled list does not owe (`task_out`, D-F16),
+    or as a page draws it (`task_summary`)."""
+    off = door_off_s(engine.graph)      # …once a read: a stale beat's answer walks the live nodes (`time_holds`)
+    return [task_summary(t, engine, off) if summary else task_out(t, engine, plan=False, off=off) for t in tasks]
+
+
+@one_read
 def graph_read(engine: Engine) -> dict:
     """The graph with no word on what comes next: what `get_graph` answers, less the frontier the page reads by `next_steps`."""
     tasks, staffed = engine.all_tasks(), engine.validator_staffed()      # …read once for every node's checker
@@ -1476,6 +1520,7 @@ def graph_read(engine: Engine) -> dict:
             }
 
 
+@one_read
 def get_graph(engine: Engine) -> dict:
     """The whole graph: nodes (id, name, state, parent) + edges (parent-child and dependency). The bird's-eye
     view — use it to see overall progress / where the frontier is."""

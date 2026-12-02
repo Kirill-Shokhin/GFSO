@@ -1536,6 +1536,10 @@ class Engine:
         gen = generation_of_task(task) if task is not None else (0, 0, 0)
         return rec if stamped_with(rec, gen) else None
 
+    def one_read(self):
+        """A reading of its graph made at one version of the store (`StoragePort.one_read`)."""
+        return self._storage.one_read()
+
     def closing_verdict(self, task_id: TaskId) -> Optional[dict]:
         """The verdict this node actually CLOSED on, when a later record has landed on top of it.
 

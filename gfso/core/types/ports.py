@@ -95,6 +95,12 @@ class StoragePort(ABC):
         graph's square (measured 2026-11-18). A store that cannot tell a write reads anew — the answer is the same."""
         return read()
 
+    def one_read(self):
+        """One reading of the store, the whole of it made at one version: a store that asks whether another writer moved
+        the file before each kept answer asks it once here (`SqliteStorage`). A store with no other writer has nothing
+        to ask."""
+        return contextlib.nullcontext()
+
     @abstractmethod
     def get_children(self, task_id: TaskId) -> list[Task]:
         """The nodes this one was decomposed into (D), in no guaranteed order. Empty for a leaf."""
