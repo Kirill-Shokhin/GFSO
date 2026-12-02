@@ -16,7 +16,7 @@ import * as author from './author.js';
 import * as goal from './goal.js';
 import {mountDeck, paint as paintDeck, onPipeline, onInflight, foldDeck} from './deck.js';
 import {connectWS} from './live.js';
-import {askProjectName, clearNotice, act} from './overlays.js';
+import {askProjectName, clearNotice, act, askInPage} from './overlays.js';
 import {mountHints, LEAVING, PANEL} from './hints.js';
 import {untip, TOUCH} from './tip.js';
 import {drawPlanning, togglePlan, leavePlan} from './planning.js';
@@ -178,7 +178,9 @@ const ACT = {
     // …who checks a part, its issuer's choice: redrawn from the server's answer either way — the browser ticks the box first,
     // and a refusal left it ticked over an engine holding it off (critic)
     // …from the panel's list: one the engine names, or anyone by name; a name not given leaves the standing one
-    'set-checker': async (d, b) => { const checker = appointed(b.value, d.was, () => prompt(PANEL.askName));
+    // …a name asked in the page, never a native prompt(), which blocks it (acts.js, wave 26)
+    'set-checker': async (d, b) => { const named = b.value ? '' : await askInPage(esc(PANEL.askName), {yes: 'Appoint', field: 'their name'});
+        const checker = appointed(b.value, d.was, () => named);
         if (checker) await act(post('/api/run/set_checker', {task_id: d.id, checker}), {what: 'Who checks this part', ok: null});
         await S.reload(); point('select', d.id); },
     close: () => point('select', null), select: d => (leavePlan(), point('select', d.id)), view: d => goTo(d.id), read: (d, b) => openReader(d.facet, b.classList.contains('fchip'), d.to),

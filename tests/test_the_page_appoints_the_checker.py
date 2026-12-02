@@ -122,6 +122,45 @@ def test_the_choice_is_sent_as_the_engines_set_checker():
     assert "document.addEventListener('change', e => { const b = e.target.closest('[data-change]'); " \
            "if (b) ACT[b.dataset.change](b.dataset, b); });" in main
     move = main[main.index("'set-checker':"):][:400]
-    assert "appointed(b.value, d.was, () => prompt(PANEL.askName))" in move
+    # …the name asked in the page, never a native prompt() that blocks it (acts.js, wave 26)
+    assert "await askInPage(esc(PANEL.askName), {yes: 'Appoint', field: 'their name'})" in move and "prompt(" not in move
+    assert "appointed(b.value, d.was, () => named)" in move
     assert "if (checker) await act(post('/api/run/set_checker', {task_id: d.id, checker})" in move
     assert "await S.reload(); point('select', d.id);" in move    # re-read either way: a refusal leaves the engine's
+
+
+def test_the_choice_is_the_checker_rows_own_value_beside_del(tmp_path):
+    """One place says who checks and lets its issuer change it (the author, 12-02: «выбор валидатора в ui вообще не имеет
+    дизайна»): the Checker row's value is the list where he may appoint, its plain words where he may not."""
+    node = {"id": "n", "parent_id": "top", "assignee": "ex", "state": "EXECUTING", "checker": "validator",
+            "checker_choices": ["validator", "self"]}
+    row = lambda moves: run(tmp_path, f"""const {{S}} = await import(page('state.js'));
+const {{checkRow}} = await import(page('panel.js'));
+const node = {json.dumps(node)};
+S.tasks = [{{id: 'top', assignee: 'user'}}, node]; S.graph = {{nodes: [], parties: []}};
+S.me = {{signs_as: ['user']}}; S.validatorModel = {{model: 'claude-haiku-5-5'}};
+say(checkRow(node, null, {{moves: {json.dumps(moves)}}}));""")
+    k, html = row({"set_checker": "user"})
+    assert k == "Checker" and html.startswith('<select class="pn-pick"') and 'aria-label="Checked by"' in html
+    assert row({}) == ["Checker", "the validator, haiku 5.5"]
+    panel_js = (WEB / "panel.js").read_text(encoding="utf-8")
+    assert "checkSetting, modeScope" not in panel_js and "prop(...checkRow(d, vr, acts))" in panel_js
+
+
+def test_the_row_and_its_list_say_who_checks_in_the_same_words(tmp_path):
+    """The list's label is the row's wording, whatever the standing choice (critic, 12-02: «independent» bare in the list)."""
+    out = run(tmp_path, """const {S} = await import(page('state.js'));
+const {checkRow} = await import(page('panel.js'));
+S.graph = {nodes: [], parties: []}; S.me = {signs_as: ['user']}; S.validatorModel = {model: 'claude-haiku-5-5'};
+const row = (checker, executor, moves) => { const node = {id: 'n', parent_id: 'top', assignee: executor, state: 'EXECUTING',
+    checker, checker_choices: ['validator', 'self']}; S.tasks = [{id: 'top', assignee: 'user'}, node];
+    return checkRow(node, null, {moves}); };
+const shown = html => (html.match(/<option value="[^"]*" selected>([^<]*)</) || [, html])[1];
+say(['independent', 'self'].flatMap(c => ['ex', 'user'].map(x => [shown(row(c, x, {set_checker: 'user'})[1]), row(c, x, {})[1]])));""")
+    assert all(a == b for a, b in out), out
+    assert out[0][1] == "anyone but the executor" and out[3][1] == "you, the executor itself"
+
+
+def test_a_typed_ask_goes_on_enter():
+    overlays = (WEB / "overlays.js").read_text(encoding="utf-8")
+    assert "if (e.key === 'Enter' && field && document.activeElement === $('ask-text'))" in overlays

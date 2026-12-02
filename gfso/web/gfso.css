@@ -1613,6 +1613,19 @@ button.rs-switch { cursor: pointer; min-height: 32px; }   /* a finger's target, 
 .pn-v code.overdue, .pn-v.overdue code { color: var(--acc); }
 .pn-v b { font-weight: 600; }
 .pn-v .pn-fig { font-family: var(--font-display); font-weight: 650; font-size: 14px; }
+/* the Checker row's value where its issuer may appoint: read as the value it is, a choice on hover and focus */
+.pn-v .pn-pick { appearance: none; -webkit-appearance: none; max-width: 100%; margin: -2px 0 -2px -5px; padding: 1px 20px 1px 5px;
+    font: inherit; color: var(--ink); background-color: transparent; border: 1px solid transparent; border-radius: var(--radius);
+    text-overflow: ellipsis; cursor: pointer; outline: none;
+    background-image: linear-gradient(45deg, transparent 50%, var(--ink-soft) 50%), linear-gradient(135deg, var(--ink-soft) 50%, transparent 50%);
+    background-position: calc(100% - 10px) 52%, calc(100% - 6px) 52%; background-size: 4px 4px; background-repeat: no-repeat; }
+.pn-v .pn-pick:hover { border-color: var(--hair); background-color: var(--hair-soft); }
+.pn-v .pn-pick:focus-visible { border-color: var(--acc); }
+/* …its cell lets the frame show whole: the cell's own overflow (for the ellipsis) cut its left, top and bottom edges (critic) */
+.pn-v:has(> .pn-pick) { overflow: visible; }
+/* …a finger's target, as the page's other touch controls, and its edge drawn where no hover shows it is a choice */
+@media (pointer: coarse) { .pn-v .pn-pick { min-height: 32px; border-bottom-color: var(--hair); } }
+.pn-v .pn-pick option { color: var(--ink); background: var(--bg); }
 .pn-v sup { font-size: 9.5px; margin-left: 2px; color: var(--ink-soft); }
 .pn-v .wk-none { color: var(--ink-soft); }
 #pn-by { display: contents; }

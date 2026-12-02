@@ -41,7 +41,7 @@ const pill = (d, v) => `<span class="pn-pill k-${bucketOf(d.state)}${v === 'fail
 // a property is a label and its value, one row of the grid; an absent one is no row
 const prop = (k, html, attrs = '') => html ? `<div class="pn-k">${k}</div><div class="pn-v"${attrs}>${html}</div>` : '';
 
-function head({d, vr, rounds}) {
+function head({d, vr, rounds, acts}) {
     const v = vNow(d, d.audit), name = nameOf(d), note = closureNote(d.closure), bad = contested(d.closure), live = !terminal(d.state);
     // the round is an ordinal, its figure the eye looks for; «in work» where the page's one reading has it, whoever holds it
     // (audit D8: a parent waiting on its parts is not; JOINT in-work rework 11-18), no round 0 (D9)
@@ -69,7 +69,7 @@ function head({d, vr, rounds}) {
         + prop('Replaces', (d.replaces || []).map(x => esc(nameOf(taskOf(x)) || x)).join(', '))
         + prop('Moved to', (d.replaced_by || []).map(x => esc(nameOf(taskOf(x)) || x)).join(', '))
         + prop('Del', `<code>${esc(d.assignee ? agentName(d.assignee) : '—')}</code>`)
-        + prop(...checkRow(d, vr))
+        + prop(...checkRow(d, vr, acts))
         + prop('Round', n ? `<b class="pn-fig">${n}</b>${inWork ? ' in work' : ''}` : '')
         + prop('Result', !d.parent_id && delivered(d) && S.graph.landed ? `<code${H.landed(S.graph.landed)}>${esc(S.graph.landed.branch || S.graph.landed.path)}</code>` : '')
         // a deadline only where it still binds (audit D18)
@@ -296,15 +296,16 @@ const whoName = who => owns(who) ? 'you' : agentName(who);
 // the model of the verdict that CLOSED the node: `closed_on` where a later record landed on top of it, else the record itself
 // (engineering, 11-24); a self-report or a hand carries none (critic: a later FAIL's Sonnet named over a self-reported PASS)
 const closingModel = vr => { const m = (vr?.closed_on || vr)?.validator_model; return m ? modelName(m) : ''; };
-export function checkRow(d, vr) {
+// …where its issuer may appoint, the row IS the choice (`checkSetting`): one place says who checks and lets him change it,
+// beside Del — a «Checked by» box under the facts repeated the row in a bare native list (the author, 12-02: «выбор
+// валидатора в ui вообще не имеет дизайна»)
+export function checkRow(d, vr, acts) {
     if (!d.parent_id || d.state === 'ABANDONED') return ['', ''];
     if (terminal(d.state)) { const cl = d.closure || {};
         // …the executor checking its own work said so, by hand or not: «X, by hand» under «Del: X» hid it (critic, 190 of them)
         return ['Checker', cl.validator ? esc(cl.provenance === 'instrument' ? PANEL.byValidator(closingModel(vr))
             : cl.validator === d.assignee ? PANEL.bySelf(whoName(cl.validator)) : PANEL.byHand(whoName(cl.validator))) : '']; }
-    const who = checkerOf(d), issuer = taskOf(d.parent_id).assignee || '';
-    return ['Checker', esc(who === 'validator' ? PANEL.byValidator(S.validatorModel?.model && modelName(S.validatorModel.model), S.validatorModel?.byDefault) : who === 'independent' ? PANEL.byApart
-        : who === 'self' && issuer === d.assignee ? PANEL.bySelf(whoName(issuer)) : whoName(who === 'self' ? issuer : who))];
+    return ['Checker', checkSetting({d, acts}) || esc(checkerWord(d, checkerOf(d)))];
 }
 // …and its issuer's choice of it where one exists, the box
 // …WHOM HE MAY APPOINT, the engine's list for the caller now (get_task `checker_choices`: never its executor), the one
@@ -312,14 +313,18 @@ export function checkRow(d, vr) {
 // «надо понимать кто проверяющий еще до проверки … назначать через интерфейс — для общего случая»)
 export const checkerChoices = (d, owned) => !d.parent_id || !owned || !(d.checker_choices || []).length ? []
     : [...new Set([...d.checker_choices, checkerOf(d)])];
-export const checkerWord = (d, c) => c === 'validator' ? PANEL.byValidator(S.validatorModel?.model && modelName(S.validatorModel.model), S.validatorModel?.byDefault)
-    : c === 'self' ? PANEL.byIssuer(whoName(taskOf(d.parent_id).assignee || '')) : whoName(c);
+// …ONE wording for who checks, the row's and its list's: two of them drifted — «independent» bare in the list, «its issuer»
+// where the issuer is the executor itself (critic, 12-02)
+export const checkerWord = (d, c) => { const issuer = taskOf(d.parent_id).assignee || '';
+    return c === 'validator' ? PANEL.byValidator(S.validatorModel?.model && modelName(S.validatorModel.model), S.validatorModel?.byDefault)
+        : c === 'independent' ? PANEL.byApart
+        : c === 'self' ? (issuer === d.assignee ? PANEL.bySelf(whoName(issuer)) : PANEL.byIssuer(whoName(issuer))) : whoName(c); };
 export function checkSetting({d, acts}) {
     const choices = checkerChoices(d, owns(acts?.moves?.set_checker)), now = checkerOf(d);
     if (!choices.length) return '';
     const opt = c => `<option value="${esc(c)}"${c === now ? ' selected' : ''}>${esc(checkerWord(d, c))}</option>`;
-    return `<div class="pn-note"><label class="act-check">${esc(PANEL.appoint)} <select${data({change: 'set-checker', id: d.id, was: now})}>`
-        + `${choices.map(opt).join('')}<option value="">${esc(PANEL.someoneElse)}</option></select></label></div>`;
+    return `<select class="pn-pick" aria-label="${esc(PANEL.appoint)}"${data({change: 'set-checker', id: d.id, was: now})}>`
+        + `${choices.map(opt).join('')}<option value="">${esc(PANEL.someoneElse)}</option></select>`;
 }
 // …what a choice in it sends: the one chosen, or the name asked for «someone else»; nothing for the standing one, an empty
 // name or a cancelled ask
@@ -335,7 +340,7 @@ function modeScope({d}) {
     const n = nodeOf(d.id);
     return n.mode_top === d.id && n.scope ? `<div class="pn-note check-skip">${esc(PANEL.scopeTop(agentName(d.assignee || ''), nameOf(taskOf(n.scope)) || n.scope))}</div>` : '';
 }
-const PARTS = [head, dispute, verdict, facets, criteria, checkSetting, modeScope, actions];   // the prose chips above the list, always on screen
+const PARTS = [head, dispute, verdict, facets, criteria, modeScope, actions];   // the prose chips above the list, always on screen
 
 let panelRead = 0, opening = Promise.resolve();
 export const panelOpened = () => opening;

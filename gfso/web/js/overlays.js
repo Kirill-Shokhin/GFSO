@@ -51,6 +51,8 @@ export const askInPage = (question, {yes = 'Run it', field} = {}) => new Promise
         + `<div class="actions"><button class="btn btn-sm" id="ask-yes">${yes}</button><button class="btn btn-sm btn-muted" id="ask-no">Cancel</button></div>`;
     const esc = e => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return done(false); }
+        // …a typed answer goes on Enter, as the prompt() it replaced did (critic, 12-02)
+        if (e.key === 'Enter' && field && document.activeElement === $('ask-text')) { e.preventDefault(); return done($('ask-text').value.trim()); }
         if (e.key !== 'Tab') return;
         const f = [...b.querySelectorAll('input, button')], i = f.indexOf(document.activeElement);
         e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
