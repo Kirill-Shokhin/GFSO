@@ -49,6 +49,9 @@ _COMMON = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-c
                          cwd=_ROOT).stdout.strip() if shutil.which("git") else ""
 _TMP = (Path(_COMMON).parent if _COMMON else _ROOT) / ".tmp"
 _TMP.mkdir(exist_ok=True)
+#: …but this system's own temp, short at whatever depth the tree is judged: for a test whose path a host limit counts the
+#: components of (Docker Desktop makes no link in a bind mount from ~17 deep, 2026-12-02), each removing what it made
+SHORT_TMP = Path(tempfile.gettempdir())
 tempfile.tempdir = str(_TMP)
 os.environ.update(TMP=str(_TMP), TEMP=str(_TMP), TMPDIR=str(_TMP), GIT_CEILING_DIRECTORIES=str(_TMP))
 #: …and short below it: a copy of this tree judged at a validator's round stands ~110 characters deep on this host, and

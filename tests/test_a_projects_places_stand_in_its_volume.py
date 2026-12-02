@@ -8,15 +8,18 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import tarfile
+import tempfile
 import time
 import tracemalloc
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from tests.conftest import SHORT_TMP, _writable_then
 from tests.support import a_repository
 
 import gfso.adapters.door as D
@@ -224,12 +227,16 @@ def test_live_a_flood_of_refusals_and_a_full_disk_never_cut_a_keyed_request(proj
 
 
 @live
-def test_live_an_agents_links_in_a_left_place_arrive_as_links_and_its_conversations_with_them(tmp_path, monkeypatch):
+def test_live_an_agents_links_in_a_left_place_arrive_as_links_and_its_conversations_with_them(tmp_path, monkeypatch, request):
     """Copied in by Linux, a link reads as a link — Docker Desktop's `docker cp` skipped all three kinds and exited 0
-    (critic over 71b49ad); and each place's CLI state of before the volume comes to its new name."""
+    (critic over 71b49ad); and each place's CLI state of before the volume comes to its new name. The place left in
+    the system's short temp: Docker Desktop makes no link in a bind mount from ~17 path components, and under a judged
+    copy's `.tmp` it stood 19 deep (`ln: Input/output error`, 2026-12-02)."""
     monkeypatch.setattr(E, "_SESSIONS", {})
-    a_repository(base := tmp_path / "w" / "ws")
-    (left := tmp_path / "w" / ".gfso-nodes-ws" / "p" / "a").mkdir(parents=True)
+    short = Path(tempfile.mkdtemp(prefix="gfso-l", dir=SHORT_TMP))
+    request.addfinalizer(lambda: shutil.rmtree(short, onerror=_writable_then))
+    a_repository(base := short / "w" / "ws")
+    (left := short / "w" / ".gfso-nodes-ws" / "p" / "a").mkdir(parents=True)
     (left / "f.txt").write_bytes(b"x\n")
     subprocess.run(["docker", "run", "--rm", "--mount", f"type=bind,src={left},dst=/l", IMAGE, "sh", "-c",
                     "cd /l && ln -s /etc/hostname abs-file && ln -s /etc abs-dir && ln -s f.txt rel"], check=True)
