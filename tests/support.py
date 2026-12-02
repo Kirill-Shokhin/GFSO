@@ -361,6 +361,58 @@ class FakeSpec(SimpleNamespace):
     """A spec stand-in for tests that build nodes by hand."""
 
 
+class CriticLLM:
+    """A one-shot model port answering the critic (`critique`) with `findings`, keeping every prompt it was given."""
+
+    _model = "fake-critic"
+
+    def __init__(self, findings=()):
+        self.findings, self.prompts, self.calls, self.agents = list(findings), [], [], []
+
+    def complete(self, prompt: str, context: str = "") -> str:
+        self.prompts.append(prompt)
+        return "```json\n" + json.dumps({"findings": self.findings}) + "\n```"
+
+
+class CriticAgent(CriticLLM):
+    """…that runs agents: for each, its tools, its directory and the files it found there."""
+
+    def run_agent(self, system: str, user: str, allowed_tools=(), cwd=None, timeout=None, **kw) -> str:
+        self.agents.append({"tools": tuple(allowed_tools), "cwd": cwd,
+                            "files": sorted(p.name for p in Path(cwd).iterdir()) if cwd else []})
+        return self.complete(user, system)
+
+
+def a_solo_part(delivered: bool = False, said: str = "", result: str = "a.txt", place=None) -> Engine:
+    """His solo root split into a part he holds himself — an internal node, its issuer its holder — taken into work and,
+    `delivered`, handed in with `result` (and, with a `place`, its commit); `said`: his words heard over the root at its
+    go. `place`: the directory his roster entry names — the node's place."""
+    from gfso.core.types import AgentId, Mode
+    from gfso.roster import default_agents
+    if place is not None:
+        default_agents().register("user", "external", workdir=str(place))
+    e = make_engine(validate_signals=True, state_timeout=0)
+    e.start()
+    e.project_name = "p"
+    e.set_mode(Mode.SOLO, None, AgentId("user"), hands=None)
+    T.create_task(e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e.wait_idle()
+    if said:
+        e.hear("root", "go", said)
+    T.signal(e, "root", "ACCEPT", "user")
+    T.decompose(e, "root", [{"task_id": "root.a", "covers": ["g"], "spec": {"description": "a part",
+                                                                         "criteria": [criterion("a", "A holds")]}}],
+                accepted_risks=REGISTER, agent="user")
+    e.wait_idle()
+    made = {"_recorded": committed(place)} if delivered and place is not None else {}
+    moves = [("ACCEPT", {})] + ([("DELIVER", {"result": result, "self_validation": "PASS", **made})] if delivered
+                                else [])
+    for sig, kw in moves:
+        assert T.signal(e, "root.a", sig, "user", **kw).get("accepted")
+        e.wait_idle()
+    return e
+
+
 def _installed_here() -> bool:
     """Is this checkout's `gfso` console script installed into the interpreter running the suite? A test of the
     installation runs only where it is: in a host copy's own interpreter or a container none is, and the test

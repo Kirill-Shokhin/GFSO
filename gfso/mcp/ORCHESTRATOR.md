@@ -166,6 +166,14 @@ stops with that cause.
    Then `signal(task, "DELIVER", result=<paths + for EACH criterion, the check you ran and what it
    printed>)` — the result text is the validator's input; write it so an independent checker needs
    nothing else.
+   **A critic, when you want one** (OFFERED, EXECUTING, REWORKING; §17.4): `critique(task, angle?)` reads your node
+   off the graph — the goals above it to the root, the person's recorded words, its criteria, register, Dep producers
+   and split, never your report —, opens and runs the work read-only in a copy of your committed tree (your place's
+   HEAD while the node is yours to work, rework included; the delivered commit from VALIDATING on), and answers
+   findings, each with its channel. A finding is a suspicion; confirmed, it is YOUR move by that channel: `challenge` → CHALLENGE with its drafted reason; `block` → BLOCK naming the producer;
+   `not-holding` → rework before DELIVER; `split` → re-admit your split (CHALLENGE where the defect came in the
+   packet); `none` → nothing. Every run stays on the node's record (`get_task` → `critiques`), where its issuer sees
+   what was found beside what you sent. It moves nothing and is no check: it does not stand for `validate_result`.
 4. **Validate — self-pass is structurally impossible AT THE SEAM.** Validation fires on PUBLIC
    nodes (§10.3): the ROOT and every node whose executor differs from its parent's (a delegation
    seam). There, a PASS by the node's own executor is REJECTED by the FSM unless a FRESH

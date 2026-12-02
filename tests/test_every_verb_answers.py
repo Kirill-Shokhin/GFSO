@@ -27,7 +27,7 @@ import gfso.validate as VAL
 
 # Verbs whose whole job is to spawn a model run. They are still called (their argument guards are
 # the point), with an id that exists and a state that stops them before any transport is touched.
-_LLM_VERBS = {"auto_decompose", "review_decomposition", "validate_result"}
+_LLM_VERBS = {"auto_decompose", "review_decomposition", "validate_result", "critique"}
 
 _GOOD_SPEC = {"name": "leaf", "description": "a leaf",
               "criteria": [criterion("c", "C")]}
@@ -105,6 +105,7 @@ _GOOD: dict[str, dict] = {
     "auto_decompose": {"request": "do the thing", "root_id": "root"},
     "plan": {"request": "do the thing"}, "refine_plan": {"plan": "no such file", "note": "add -l"},
     "review_decomposition": {"task_id": "root"},
+    "critique": {"task_id": "kid", "angle": "meaning"},
     "validate_result": {"task_id": "kid"},
     "set_checker": {"task_id": "kid", "checker": "validator", "user_said": "check it every time"},
     "stop_project": {"why": "look"}, "start_project": {},
@@ -152,6 +153,7 @@ _BAD: dict[str, dict] = {
     "auto_decompose": {"request": "", "root_id": "no-such-node"},
     "plan": {"request": ["not", "a", "goal"]}, "refine_plan": {"plan": {"not": "text"}, "note": 3},
     "review_decomposition": {"task_id": "no-such-node"},
+    "critique": {"task_id": "no-such-node", "angle": ["not", "an", "angle"]},
     "validate_result": {"task_id": "no-such-node"},
     "set_checker": {"task_id": "no-such-node", "checker": ["not", "a", "name"]},
     "stop_project": {"why": ["not", "a", "reason"]}, "start_project": {"by": ["not", "an", "id"]},

@@ -69,7 +69,7 @@ SIGNERS = {"signal": ("source",), "record_verdict": ("reviewer",), "stop_project
            **{v: (SIGNER,) for v in ("revise", "edit_accepted_risks", "edit_criteria", "set_mode", "reopen",
                                      "decompose", "reassign", "map_criterion",
                                      "add_dependency", "remove_dependency", "dispute_finding", "create_task",
-                                     "edit_scope", "set_checker")}}
+                                     "edit_scope", "set_checker", "critique")}}
 
 #: the verbs that change nothing a party answers for — the rest are moves, refused to a call no credential signs
 #: verbs that write nothing and make no project — what a call no credential names may still call. `probe_inputs` is

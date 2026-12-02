@@ -122,6 +122,13 @@ def checker_choices_key(task_id) -> str:
     return f"checker_choices:{task_id}"
 
 
+def critiques_key(task_id) -> str:
+    """Where the runs of the critic at a node's executor point are recorded (§17.4: OFFERED, EXECUTING, REWORKING) —
+    each with who asked, the node's state and tree, the angle, its findings with their channels, its time and place in
+    the signal log. Apart from the bare id, where the node's Level-2 review stands and is read as the plan's."""
+    return f"critiques:{task_id}"
+
+
 def chosen_checker(storage, task_id) -> Optional[str]:
     """The checker its issuer's latest recorded choice names for `task_id`, or None where none is recorded — the record is
     the decision (Thm 11); the older chosen-set setting stands only for nodes chosen before records were kept."""

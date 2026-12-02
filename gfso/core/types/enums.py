@@ -192,6 +192,8 @@ class Stage(StrEnum):
     # is a statement about the plan, and it is unreadable if the adjudication hides inside the
     # executor's or the validator's spend.
     ISSUER = "issuer"
+    # The critic a party mounts on its own node at the executor's point (§17.4) — findings, no check.
+    CRITIQUE = "critique"
 
 
 class RevisionReason(Enum):

@@ -37,7 +37,7 @@ from gfso.adapters.hostrepo import committed, left_out
 from gfso.core.types import (HOST, TERMINAL_STATES, VOLUME, AgentId, Mode, Signal, State, TaskId, Stage,
                              Verdict, passed)
 from gfso.places import cheap_to_ask
-from gfso.critic import runner as _critic_runner
+from gfso.critic import critique as _critic_critique, runner as _critic_runner
 import gfso.decompose as _decompose
 from gfso.adapters.execution import network_of, node_key
 from gfso.decompose import NoPlan, decompose_into, artifact as _artifact, planning as _planning, kept as _kept
@@ -62,7 +62,7 @@ from gfso.config import (DEFAULT_EXECUTION, DEFAULT_PROJECT, ROOT_ID, MODEL_DEFA
                          WAIT_MAX_SECONDS, WAIT_POLL_SECONDS,
                          ANSWER_WITHIN_SECONDS)
 from gfso.inflight import flight, in_flight
-from gfso.validate import validate_result
+from gfso.validate import validate_result, validation_execution
 from gfso.tools import answering
 from gfso.in_chat import (a_chats_delivery, back_to_their_branch, chat_place, not_its_repository, on_their_branch,
                           switches_branches, work_branch)
@@ -257,6 +257,28 @@ def review_decomposition(engine: Engine, task_id: str, model: Optional[str] = No
     _cb(f"{task_id}: {verdict}" + (f" · checker {stat_line(llm)}" if out.get("gate_passed")
                                    else " · the Level-2 checker did not run"))
     return out
+
+
+def critique(engine: Engine, task_id: str, angle: str = "", agent: Optional[str] = None) -> dict:
+    """A critic over your node before you deliver it (§17.4: OFFERED, EXECUTING, REWORKING — «help understand the spec;
+    suggest a CHALLENGE»). It reads the node off the graph — the goals above it to the root, the person's recorded
+    words, its criteria with their pins, its register, its Dep producers and split; never your report —, opens and runs
+    the work read-only in a copy of its tree (its place's HEAD while at work, the delivered commit from VALIDATING on),
+    from `angle` if given, and answers findings, each with its channel: `challenge` (CHALLENGE, its reason drafted), `block` (BLOCK naming the
+    producer), `not-holding` (rework before DELIVER), `split` (re-admit your split), `none`. A finding is a suspicion:
+    confirmed, it is YOUR move by that channel. Every run is on the node's record (`get_task` → `critiques`). It moves
+    nothing, signs nothing and is no check: it does not stand for `validate_result`."""
+    if engine.graph.get_task(TaskId(task_id)) is None:
+        return {"error": f"unknown task {task_id} — `get_graph` lists what this graph holds"}
+    llm = llm_factory(engine.system_model(), execution=validation_execution(engine))
+    llm.stage_hint = f"{task_id} critique"
+    try:
+        run = _critic_critique.critique(engine, TaskId(task_id), llm, angle=angle, by=agent or caller_id())
+    finally:
+        engine.record_llm_usage(Stage.CRITIQUE, getattr(llm, "calls", ()), TaskId(task_id))
+    return {"task_id": task_id, **run,
+            "say": "each finding is a suspicion until you check it; confirmed, it goes by its channel as your own move. "
+                   f"This run is on {task_id}'s record (`get_task` → `critiques`)"}
 
 
 _DOC_MAX = 256_000   # bytes of one named document carried into the goal's contract
@@ -1547,6 +1569,7 @@ OFF_THE_CALL = {
     "validate_result": _validation_runs,
     "review_decomposition": lambda engine, node: {
         "lands": f"its verdict lands on the record, `get_review('{node}')` reads it, and the plan's gate opens on it"},
+    "critique": lambda engine, node: {"lands": f"its findings land on the node's record, `get_task('{node}')` → `critiques`"},
 }
 
 
@@ -2502,6 +2525,7 @@ _RAW_TOOLS = {
     "reassign": _with_the_persons_words(_tools.TOOLS["reassign"], REASSIGN),
     "plan": plan, "refine_plan": refine_plan,         # a plan with no project, written in its own thread (`_once`)
     "review_decomposition": _tracked("review_decomposition", review_decomposition),   # L2, §9.1
+    "critique": _tracked("critique", critique),                                       # the executor's point, §17.4
     "validate_result": _tracked("validate_result", validate_result),                  # §10.1
     "set_checker": set_checker,                                                       # §10.2, the issuer's
     "register_agent": register_agent, "unregister_agent": unregister_agent, "list_agents": list_agents,                     # the roster

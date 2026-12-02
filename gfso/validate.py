@@ -474,7 +474,7 @@ def _ready_to_validate(engine, task_id, deliverable, workdir, validator, model, 
         return _stop, None
     _cb = emit_cb(engine, "validate_result", _progress)
     llm = _llm or llm_factory(model, execution=ex)
-    if not (llm.runs_agents if isinstance(llm, LLMProviderPort) else hasattr(llm, "run_agent")):
+    if not runs_agents(llm):
         return {"error": f"validate_result needs a provider that runs agents (tool calling): {model!r} answers "
                          f"one-shots only — `gfso provider-check {model}` names the roles it can hold"}, None
     # the claim names the delivery THIS run reads — the node's generation (§10.3 gate) — and where the log stood
@@ -508,6 +508,58 @@ def _ready_to_validate(engine, task_id, deliverable, workdir, validator, model, 
     return None, (task, deliverable, llm, _cb, inflight_key, workdir, ex)
 
 
+def runs_agents(llm) -> bool:
+    """Does `llm` run agents (tool calling), not one-shots only?"""
+    return llm.runs_agents if isinstance(llm, LLMProviderPort) else hasattr(llm, "run_agent")
+
+
+def committed_head(place) -> Optional[tuple]:
+    """(tree, commit) of `place`'s HEAD where it is the top of a git repository with a commit, else None."""
+    head = W.git(place, "rev-parse", "--verify", "-q", "HEAD^{commit}").stdout.strip() if place and W.is_repo_top(place) \
+        else ""
+    return (W.git(place, "rev-parse", f"{head}^{{tree}}").stdout.strip(), head) if head else None
+
+
+def read_only_run(engine: Engine, task_id: str, llm, system: str, prompt_of) -> tuple:
+    """(text, seen) of a read-only agent over the node's tree, judging nothing — the critic's (`critic.critique`): while
+    the node is its executor's (OFFERED, EXECUTING, REWORKING) its place's HEAD, the work as it now stands — in rework the
+    last DELIVER is the tree that failed —, from VALIDATING on the commit its last DELIVER recorded; checked out as a
+    validator's copy is (`snapshot` into a round of its own beside the place, `_validation_place`), stood in where the
+    place stands in it (`judged_at`), and run in with the validator's tools.
+    `prompt_of(seen)` writes the run's prompt; `seen`: {place, tree, commit} of what the run was given, or {unseen: why}
+    where no copy stood — the prompt then a one-shot over what it says, the tree read by no one."""
+    t = engine.graph.get_task(TaskId(task_id))
+    ex = validation_execution(engine)
+    place = validator_workdir(engine, default_agents(), t.id)
+    at_work = t.state in (State.OFFERED, State.EXECUTING, State.REWORKING)
+    of = ((*h, None) if (h := committed_head(place)) else None) if at_work else engine.delivered(t.id)
+    why = ("its provider runs no agents" if not runs_agents(llm) else
+           "it has no place" if not place else
+           f"{place} is not the top of a git repository with a commit" if of is None and at_work else
+           "no delivered commit is on record" if of is None else "")
+    scratch = None if why else _validation_place(task_id, place, ex, engine.graph, engine.project_name)
+    room = str(Path(scratch) / f"{BATCH}1") if scratch else None
+    with ExitStack() as held:
+        copy = None
+        if room:
+            held.callback(_LIVE_ROUNDS.discard, scratch)
+            held.callback(ex.release, room)
+            ex.files.mkdir(room)
+            try:
+                copy = held.enter_context(snapshot(_read_by_id(engine, of, place, ex), Path(room) / "delivery", ex,
+                                                   delivered=of, built=[], unbuilt_ok=True))
+            except (Uncopied, NotTheDelivery, PlaceUnavailable) as e:
+                why = f"no copy of it: {e}"
+        elif not why:
+            why = f"no scratch beside {place} to copy it into"
+        if copy is None:
+            seen = {"unseen": why}
+            return llm.complete(prompt=prompt_of(seen), context=system), seen
+        seen, here = {"place": str(place), "tree": of[0], "commit": of[1]}, judged_at(copy, place, ex)
+        return swap(llm.run_agent(system, prompt_of({**seen, "copy": here}), allowed_tools=_VALIDATOR_TOOLS,
+                                  cwd=here), here, place), seen
+
+
 def _before_its_delivery(engine: Engine, task_id: str, workdir, validator) -> Optional[dict]:
     """{tree, commit, workdir, deliverable} of a check before the delivery — a seam the person issued, at work, its
     holder's place a repository's top with a commit —, the refusal naming what is missing, or None: no such check here,
@@ -519,14 +571,12 @@ def _before_its_delivery(engine: Engine, task_id: str, workdir, validator) -> Op
         return None
     place = (workdir or validator_workdir(engine, default_agents(), t.id)
              or _registered_workdir(engine, task_id, validator))
-    head = W.git(place, "rev-parse", "--verify", "-q", "HEAD^{commit}").stdout.strip() if place and W.is_repo_top(place) \
-        else ""
-    if not head:
+    if not (head := committed_head(place)):
         return {"task_id": task_id, "state": t.state.name, "verdict": None,
                 "error": f"nothing to check before {task_id}'s delivery: {place or 'no place'} is not the top of a git "
                          f"repository with a commit — the check judges the committed tree you will deliver; commit "
                          f"your work there, or pass `workdir=` naming that repository"}
-    tree = W.git(place, "rev-parse", f"{head}^{{tree}}").stdout.strip()
+    tree, head = head
     return {"tree": tree, "commit": head, "workdir": str(place),
             "deliverable": f"the committed tree of {task_id} at {place} (commit {head[:12]}), checked before its "
                            f"delivery: what the holder will hand in"}
