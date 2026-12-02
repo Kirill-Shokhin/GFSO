@@ -99,6 +99,14 @@ async function firstLoad() {
 const readRoster = () => S.roster = Promise.all([getJSON('/api/runtime'), getJSON('/api/agents')])
     .then(([r, a]) => takeRoster(a.agents, r.system_model)).catch(() => { /* the rows say «the validator» bare */ });
 S.reload = async () => { await Promise.all([refreshAll(), readRoster()]); if (focus().select) await selectTask(focus().select); };
+// AFTER A MOVE THIS PAGE SENT: its node's panel at once; the rest is the transition's to read (settle, one read) — the whole
+// reload beside it read the graph and the list twice per move, 1–3 s each on a large graph (measured). A move that moves no
+// state, or a feed that is down, hears no transition: the whole is read after a moment then.
+// …`sent` taken before the request: the transition is heard before the signal's own answer comes back (1.6 s against 5.2 s)
+S.afterMove = async (id, sent = Date.now()) => {
+    if (id && id === focus().select) await openFirst();
+    await new Promise(go => setTimeout(go, 1500));
+    if (!(movedAt.get(id) >= sent)) await S.reload(); };
 const projects = () => refreshProjects().then(onInflight);
 // NEWS ON THE NARRATION re-reads, once a burst of it has settled, as much as its widest line asked: the run always; the
 // header; the open node's panel when a line names it (a dispute, a verdict, a validation change it with no transition);
@@ -122,14 +130,22 @@ const later = (o = {}) => {
 };
 // what reads the run once the deck has rebuilt it
 const afterDeck = () => { annotate(); refreshHeader(); drawPlanning(); if (focus().select) resign(focus().select); };
+// the open node's panel read alone, now
+const openFirst = () => selectTask(focus().select).then(() => { paneled = Date.now(); });
+// …and the transitions heard, by node: a move the page sent itself waits for its own (`S.afterMove`)
+const movedAt = new Map();
 // A MOVE IS READ AT ONCE; moves arriving meanwhile share one more read: five at once read 21 times, a move every second never caught up (measured)
 let settling = false, again = null;
 // a read that hangs on a dead link holds no later move past this: the next read goes on without it
 const within = read => Promise.race([read, new Promise(go => setTimeout(go, 5e3))]);
 const settle = async o => {
-    if (settling) { again = {graph: again?.graph || o.graph}; return; }
+    if (settling) { again = {graph: again?.graph || o.graph}; if (o.id && o.id === focus().select) openFirst(); return; }
     settling = true;
     try { for (let cur = o; cur; cur = again) { again = null;
+        // …THE OPEN NODE'S OWN MOVE IS SHOWN FIRST, from its own reads (hundredths of a second): behind the whole graph,
+        // the whole list and the frontier it showed at 12 s on a 933-node graph (measured, a copy of gfso-dev-draft) — the
+        // author: «после нажатия сигнала как будто секунда задержки … ui не рефрешится пока не нажмешь»
+        if (cur.id && cur.id === focus().select) await within(openFirst());
         if (cur.graph) await within(refreshGraph());
         await within(refreshQuality()); await within(refreshHeader());
         // …AND THE OPEN PANEL IS RE-READ ON ANY TRANSITION: its checks are computed from the CHILDREN.
@@ -318,10 +334,13 @@ const LIVE = {
         // …and so do Events' word and the panel's wait, off the graph read: with no process moving they stayed stale (critic)
         const drawn = S.graph.nodes.find(x => x.id === d.task_id); if (drawn) drawn.state = d.new_state;
         hear(d.task_id, d.new_state);                  // …and a graph read already out does not undo it
+        movedAt.set(d.task_id, Date.now());
         rebuildRun();                                  // …and what runs now is read again over the new state
         // A node that SETTLES changes more than its colour — how it closed is drawn on it — so terminal
         // transitions take the long way round, which is one read.
-        settle({graph: !restyle(d.task_id, d.new_state) || terminal(d.new_state) || d.new_state === 'ESCALATED'});
+        // …and a move made here is read with its graph, once and after its panel: what it changes beside the state (who owes the
+        // verdict, the round) stayed as before the move (critic)
+        settle({id: d.task_id, graph: !restyle(d.task_id, d.new_state) || d.task_id === S.ownMove || terminal(d.new_state) || d.new_state === 'ESCALATED'});
     },
 };
 
