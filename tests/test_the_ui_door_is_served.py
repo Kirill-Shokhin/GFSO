@@ -243,11 +243,9 @@ def test_the_pages_javascript_parses(client):
 def test_the_page_says_so_when_its_graph_library_does_not_load(client):
     """A blank page is the worst failure this product can have on a first look.
 
-    The graph library is a remote script and `init()`'s first statement calls it: with the CDN
-    unreachable — an offline laptop, a proxy, unpkg down — that throws and NOTHING after it runs,
-    including the "connection lost" banner wired further down. The user gets a toolbar over an empty
-    page and no error at all (read as a user, 2026-09-02). Vendoring is a separate, parked decision;
-    saying so is not.
+    `init()`'s first statement calls the graph library: with it unloaded — its file missing from the installation, or
+    refused by its pinned hash — that throws and NOTHING after it runs, including the "connection lost" banner wired
+    further down. The user gets a toolbar over an empty page and no error at all (read as a user, 2026-09-02).
     """
     page = _ui(client)
     assert "!window.cytoscape" in page, "the page does not check whether its library arrived"
@@ -1228,11 +1226,10 @@ def test_one_edit_is_one_revision(client):
 
 
 def test_the_graph_libraries_do_not_block_the_page(client):
-    """Three parser-blocking tags in <head> held the whole interface behind unpkg answering."""
+    """Three parser-blocking tags in <head> held the whole interface behind unpkg answering; served from here now
+    (test_the_page_needs_no_internet), they still must not block the first paint."""
     page = client.get("/").text
-    assert page.count("<script defer src=\"https://unpkg.com") == 3, (
-        "the remote scripts must not block the first paint — vendoring them is a separate, parked "
-        "decision")
+    assert page.count("<script defer src=\"/js/vendor/") == 3, "the graph's libraries must not block the first paint"
     assert "DOMContentLoaded" in _ui(client), "…and init has to wait for them, or it reports them missing"
 
 

@@ -6,6 +6,7 @@ import contextvars
 import inspect
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -692,14 +693,20 @@ def _mount_pages(app) -> None:
         external host."""
         return _page_file(WEB_DIR / "icon.svg", "image/svg+xml")
 
-    @app.get("/js/{name}")
+    @app.get("/js/{name:path}")
     async def page_module(name: str):
         """The page's script modules, one file per unit of the page — served like the stylesheet,
-        from disk on every request, so a change shows on reload without a restart."""
+        from disk on every request, so a change shows on reload without a restart; and under js/vendor the third-party
+        files it runs on — the graph's libraries, the type faces — so the page draws with no outside host (vendor/
+        LICENSES.md; the author, 12-02: «лол что значит без интернета граф не нарисуется»). One door for the page's
+        files: «Ендпоинт должны быть чёткие и минимальные по количеству»."""
+        # …the name judged as text before the disk is touched: joined and resolved first, `//host/share/x.js` made Windows
+        # open a network share — the account's credentials offered, the server frozen ~21 s a request (critic, 12-02)
+        m = _PAGE_FILE.fullmatch(name)
         path = WEB_DIR / "js" / name
-        if not name.endswith(".js") or path.name != name or not path.is_file():
+        if not m or not path.is_file():
             raise HTTPException(404, f"no page module {name!r}")
-        return _page_file(path, "text/javascript")
+        return _page_file(path, _VENDOR_TYPES[path.suffix] if m["vendor"] else "text/javascript")
 
 
 # EVERY PAGE FILE IS REVALIDATED: sent with no Cache-Control, a browser keeps a module by its own heuristic and reloads
@@ -1232,12 +1239,16 @@ def _door_origins() -> tuple:
     return tuple(f"http://{h if ':' not in h else f'[{h}]'}:{_serverctl.PORT}" for h in sorted(_door_hosts()))
 
 
+#: the page's files by name alone: a module flat under web/js, or a third-party file under web/js/vendor (its fonts/ beside)
+_PAGE_FILE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*\.js|(?P<vendor>vendor/(?:fonts/)?[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:js|css|woff2))")
+_VENDOR_TYPES = {".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2"}
+
 #: What the page may load and do, a second layer under its escaping: what the agents write is shown on it, and a script of
 #: theirs running there would hold every verb of a server with no login. `style-src` keeps 'unsafe-inline': the page and its
 #: graph library set styles inline, and a style runs nothing.
 _PAGE_POLICY = [
-    (b"content-security-policy", b"default-src 'self'; script-src 'self' https://unpkg.com; "
-                                 b"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; "
+    (b"content-security-policy", b"default-src 'self'; script-src 'self'; "
+                                 b"style-src 'self' 'unsafe-inline'; font-src 'self'; "
                                  b"img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; "
                                  b"form-action 'self'; frame-ancestors 'none'"),
     (b"x-content-type-options", b"nosniff"),

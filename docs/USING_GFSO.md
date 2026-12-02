@@ -590,6 +590,5 @@ over, stop the server and delete that directory. To remove the agent door, `clau
 a Claude Desktop entry comes out of `claude_desktop_config.json` by hand, and the backup
 `gfso setup --desktop` left beside it is the file to restore.
 
-**One thing the UI needs the network for.** The graph view loads its rendering libraries from a CDN,
-so on a machine with no internet — or one where that host is blocked — the page comes up without the
-graph. Everything else, including the engine, the API and every verb, is local and works offline.
+**The UI needs no network.** The page's graph libraries and type faces are served by the local server itself, so it
+draws offline like everything else — the engine, the API and every verb.

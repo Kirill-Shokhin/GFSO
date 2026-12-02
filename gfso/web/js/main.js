@@ -328,14 +328,15 @@ const LIVE = {
 async function init() {
     mountHints();
     if (!PROJECT) { await whoAmI(); return S.me?.refused || listOnly(); }   // the list too: who it is, read by the one owner
-    // THE PAGE MUST FAIL LOUDLY, NOT BLANKLY: the graph library is a remote script, and with the CDN
-    // unreachable a first-time user saw a toolbar over an empty page and no error (2026-09-02).
+    // THE PAGE MUST FAIL LOUDLY, NOT BLANKLY: with the graph library missing a first-time user saw a toolbar over an
+    // empty page and no error (2026-09-02). It is served from here now (js/vendor), so missing it means this installation
+    // lacks the file or it changed and its pinned hash refused it.
     if (!window.cytoscape || !window.dagre) {
         $('cy').innerHTML = '<div class="cy-failed">'
-            + '<b>The graph library did not load.</b><br><br>This page fetches cytoscape and dagre from '
-            + 'unpkg.com, so it needs the network the first time. Everything else works: the API is '
-            + 'local (<code>/api/tasks</code>, <code>/api/graph</code>), and <code>gfso status</code> '
-            + 'prints the same graph in a terminal with no browser at all.</div>';
+            + '<b>The graph library did not load.</b><br><br>This page runs cytoscape and dagre from its own server '
+            + '(<code>/js/vendor/</code>); this installation is missing them, or a file changed and its pinned hash '
+            + 'refused it. Everything else works: the API is local (<code>/api/tasks</code>, <code>/api/graph</code>), '
+            + 'and <code>gfso status</code> prints the same graph in a terminal with no browser at all.</div>';
         return refreshHeader();                        // …and the header still comes: it is a local read
     }
     // WHO THIS PAGE IS comes before anything it offers: every panel and the header draw its moves by it

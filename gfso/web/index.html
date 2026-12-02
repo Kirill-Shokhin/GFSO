@@ -7,19 +7,16 @@
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="gfso.css">
-<!-- DEFERRED, so the page paints before a remote script answers: these three tags sat in <head>
-     parser-blocking, and a slow or unreachable unpkg held the whole interface — including the
-     banner that would have explained it — behind them (wave 26, 2026-09-06). `defer` keeps their
-     order and runs them before DOMContentLoaded, which is what `init()` now waits for. Vendoring
-     them is a separate decision, parked with a reason in the internal plan; not blocking on them
-     is not. Each carries its hash: the page drives the tool surface, so a script the CDN serves changed
-     must not run in it (security, 2026-10-27). -->
-<script defer src="https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js"
-        integrity="sha384-J7Q85oZE4GJ/e7+n2aOQsLXfDwwfnA8S2nZAL5BpFsfpCF84zQD7LroZ/dMnLgex" crossorigin="anonymous"></script>
-<script defer src="https://unpkg.com/dagre@0.8.5/dist/dagre.min.js"
-        integrity="sha384-2IH3T69EIKYC4c+RXZifZRvaH5SRUdacJW7j6HtE5rQbvLhKKdawxq6vpIzJ7j9M" crossorigin="anonymous"></script>
-<script defer src="https://unpkg.com/cytoscape-dagre@2.5.0/cytoscape-dagre.js"
-        integrity="sha384-u69h9ebXeSjlg6q/rb1zKTRAGu/h8deCl0409xpS/QJctMKnc4M9Fzkm01VOQdeF" crossorigin="anonymous"></script>
+<!-- DEFERRED, so the page paints before the graph's libraries run (wave 26: in <head> they held the whole interface).
+     SERVED FROM THIS SERVER (js/vendor/, MIT, their notices in js/vendor/LICENSES.md): a page on localhost that drew no graph
+     without the internet — the author, 12-02: «лол что значит без интернета граф не нарисуется. надо убирать
+     зависимость». Each keeps the hash it was pinned by on the CDN, so a file changed in the tree does not run. -->
+<script defer src="/js/vendor/cytoscape.min.js"
+        integrity="sha384-J7Q85oZE4GJ/e7+n2aOQsLXfDwwfnA8S2nZAL5BpFsfpCF84zQD7LroZ/dMnLgex"></script>
+<script defer src="/js/vendor/dagre.min.js"
+        integrity="sha384-2IH3T69EIKYC4c+RXZifZRvaH5SRUdacJW7j6HtE5rQbvLhKKdawxq6vpIzJ7j9M"></script>
+<script defer src="/js/vendor/cytoscape-dagre.js"
+        integrity="sha384-u69h9ebXeSjlg6q/rb1zKTRAGu/h8deCl0409xpS/QJctMKnc4M9Fzkm01VOQdeF"></script>
 </head>
 <body>
 <div class="header">

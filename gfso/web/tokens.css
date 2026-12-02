@@ -8,7 +8,7 @@
    Typography: Bricolage / Hanken / JetBrains Mono.
    ============================================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..800&family=Hanken+Grotesk:wght@100..900&family=JetBrains+Mono:wght@300..600&display=swap');
+@import url('js/vendor/fonts.css');   /* the three faces served from here (OFL, js/vendor/LICENSES.md), no outside host */
 
 :root {
   /* ---- Typography families ---- */

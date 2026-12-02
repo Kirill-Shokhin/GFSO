@@ -38,7 +38,7 @@ def test_what_the_door_answers_holds_the_page_s_policy(client):
     browser a planted handler and script ran with no policy and neither runs with this one."""
     h = client.get("/", headers={"host": "127.0.0.1:8000"}).headers
     policy = h["content-security-policy"]
-    assert "script-src 'self' https://unpkg.com;" in policy and "object-src 'none'" in policy and "'unsafe-eval'" not in policy
+    assert "script-src 'self';" in policy and "object-src 'none'" in policy and "'unsafe-eval'" not in policy
     assert "frame-ancestors 'none'" in policy and h["x-content-type-options"] == "nosniff"
 
 
@@ -64,11 +64,13 @@ def test_a_socket_from_its_own_page_or_no_page_opens(client, origin):
         pass
 
 
-def test_every_script_the_page_fetches_from_elsewhere_carries_its_hash():
-    """The page can drive every verb, so code a CDN serves in place of the pinned file must not run in it."""
+def test_every_script_the_page_fetches_carries_its_hash_and_none_comes_from_elsewhere():
+    """The page can drive every verb, so code changed in place of the pinned file must not run in it: its vendored
+    libraries keep their hashes, and no script comes from another host (test_the_page_needs_no_internet)."""
     page = (Path(__file__).resolve().parents[1] / "gfso" / "web" / "index.html").read_text(encoding="utf-8")
-    remote = re.findall(r"<script[^>]*\bsrc=\"https?://[^>]*>", page)
-    assert remote and all('integrity="sha384-' in t and 'crossorigin="anonymous"' in t for t in remote)
+    assert not re.findall(r"<script[^>]*\bsrc=\"https?://[^>]*>", page)
+    vendored = re.findall(r"<script[^>]*\bsrc=\"/js/vendor/[^>]*>", page)
+    assert len(vendored) == 3 and all('integrity="sha384-' in t for t in vendored)
 
 
 def test_a_foreign_page_writes_nothing_even_with_a_body_no_preflight_stops(client):

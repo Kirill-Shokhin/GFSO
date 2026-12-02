@@ -492,11 +492,11 @@ stays out. A declaration that does not read shuts the way out.
 The SQLite database and the agent registry are plain local files with no encryption. They record
 every signal, including whatever text your specs, results and verdicts carry.
 
-**The UI page fetches three scripts from a CDN.** The graph view loads its rendering libraries
-(cytoscape, dagre, cytoscape-dagre) from `unpkg.com`, each pinned by a subresource-integrity hash: a file the CDN serves
-changed does not run, in a tab that can drive the local tool surface. Everything else is local, the page's web font and that library's host aside:
-the engine, the API and every verb work with no network at all, and on a machine that cannot reach
-that host the page comes up without the graph.
+**The UI page loads nothing from outside.** Its graph libraries (cytoscape, dagre, cytoscape-dagre) and its type
+faces are served by the server itself from `gfso/web/js/vendor/` (licenses in `js/vendor/LICENSES.md`); each script keeps its
+subresource-integrity hash, so a file changed in the installation does not run in a tab that can drive the local tool
+surface, and the page's policy allows scripts, styles and fonts from its own origin only. The engine, the API, every verb
+and the page all work with no network at all.
 
 ## Supported versions
 
