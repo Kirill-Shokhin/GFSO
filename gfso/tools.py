@@ -32,7 +32,7 @@ from gfso.config import (DEFAULT_PROJECT, data_dir as _data_dir, for_the_hands, 
                          VERDICT_FIELD_CHARS, VERDICT_RESPONSE_MULTIPLE, unsigned,
                          caller_id)
 from gfso.engine import Engine, second_root_refusal
-from gfso.engine.frontier import OBSERVE, WITHHOLDS, recovery_said, refuted_reading, step_role
+from gfso.engine.frontier import OBSERVE, WITHHOLDS, recovery_said, refuted_reading, said, step_role
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, door_holder, register_lift, register_meant,
                                registers, role_holder, signal_role, signer_due)
 from gfso.engine.validation import hands_of, holder_boundary, mode_kind, mode_scopes, party_kind as _party_kind
@@ -3091,8 +3091,7 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
             continue
         if held and not s["mine"] and (owner == me or not owner):
             s["parallel_ok"] = False
-            s["directive"] = (f"NOT YOURS — the project's mode gives this move to {held}, and the door refuses it "
-                              f"from anyone else; it is made without you. | contract was: " + s.get("directive", ""))
+            s["directive"] = said("HELD_BY_MODE", held=held) + s.get("directive", "")
             continue
         if role == "issuer":
             continue
@@ -3127,13 +3126,8 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
             # THIS engine's roster, published downward by the dispatcher (`engine.workforce.roster()`) —
             # never imported from it: this module is the layer below, and `test_layering` holds it.
             _kind = engine.workforce.kind_of(a)
-            _who = ("a registered " + _kind + " — the dispatcher starts it by itself, so this node "
-                    "is in hand, not stuck" if _kind else
-                    "a human via the UI, or an external system by its own signals")
-            s["directive"] = (f"NOT YOURS (Del={a}) — do NOT execute or signal for it; the graph WAITS "
-                              f"for that executor ({_who}). Work your `mine` steps; surface this one "
-                              f"to the user if the wait blocks you. | contract was: "
-                              + s.get("directive", ""))
+            s["directive"] = (said("NOT_YOURS_MACHINE", holder=a, kind=_kind) if _kind else
+                              said("NOT_YOURS_HUMAN", holder=a)) + s.get("directive", "")
     return out
 
 
@@ -3373,7 +3367,9 @@ def next_steps(engine: Engine, root_id: Optional[str] = None, actor: Optional[st
     parallel_ok=true are independent execute-leaves (their Dep producers PASSED). With no mode set, delegate each to
     its own executor subagent CONCURRENTLY and do the non-parallel steps (accept/validate/rework/resolve/deliver)
     yourself in the returned order; `mine=false` steps are another party's (`performed_by`) — visible
-    but hands-off. complete=True only at the root's DONE/PASS. Returns {complete, steps, waiting}.
+    but hands-off. complete=True only at the root's DONE/PASS. Returns {complete, steps, waiting} — to an agent's MCP
+    client as a text digest of the same frontier: a legend, a line per step, offers counted per direction and waits per
+    what they wait on, each with the call that lists them.
     `actor=<name>` asks as someone else — for a person driving their own graph from the CLI. Answers at once: the one
     wait on a run is the server's (`POST /api/wait`), never a verb's, for a call held for minutes holds its client's
     turn. An offer (an OFFERED node awaiting ACCEPT) is named with its holder, not spelled out: `get_task` holds its
@@ -3382,9 +3378,12 @@ def next_steps(engine: Engine, root_id: Optional[str] = None, actor: Optional[st
     steps = out.get("steps") or []
     if any(is_offer(s) for s in steps):
         out["steps"] = [_named_offer(engine, s) if is_offer(s) else s for s in steps]
-        out["offers"] = ("an `accept` step is an offer: named with its holder (`performed_by`), not spelled out — "
-                         "`get_task(<task_id>)` holds its contract")
+        out["offers"] = OFFERS_SAID
     return out
+
+
+OFFERS_SAID = ("an `accept` step is an offer: named with its holder (`performed_by`), not spelled out — "
+               "`get_task(<task_id>)` holds its contract")
 
 
 def is_offer(s: dict) -> bool:

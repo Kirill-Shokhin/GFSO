@@ -1,0 +1,252 @@
+"""The frontier as an agent reads it: a text digest rendered from the steps' fields, at the agent's door only.
+
+`next_steps` answered an agent with its JSON: 66 KB for the development graph's opening read, where the handoff that
+read replaces was 12 KB (2026-12-02). The page and every programmatic client keep the JSON. This is a projection
+computed at the read, never a second record (§15.1), and it narrows nothing (§16.1–16.2): each step stands on its own
+line with its action, id, name and criteria; a directive part the engine said by one of its templates (`frontier.SAYS`,
+read off the variables it was said with, never off its text) is stated once and marked on the step, only where every
+variable it takes stands in the line; any other text verbatim; what is counted rather than listed — offers, waits, a
+flag repeated over steps — is named with the one call that lists it, and the move it leaves with whose it is. Its size
+follows the steps: waits on producers are counted per party whose move their retraction is, a flag is said once over
+the ids it stands on, and a structure it does not know is named with its size and the door that answers it whole."""
+from __future__ import annotations
+
+import json
+from collections import Counter, defaultdict
+
+from gfso import tools as T
+from gfso.config import ROOT_ID
+from gfso.engine import frontier as F
+
+#: the templates a step is marked by, and the step's field each variable the line already carries stands in
+MARKS = {"EXECUTE_LEAF": "X", "CARRY_ON": "C", "TAKE_SPLIT": "T", "TAKE_LEAF": "L", "NOT_YOURS_HUMAN": "N",
+         "NOT_YOURS_MACHINE": "M", "HELD_BY_MODE": "H"}
+_NODE = {"id": "task_id", "name": "name", "criteria": "criteria"}
+STANDS = {"EXECUTE_LEAF": _NODE, "CARRY_ON": _NODE, "TAKE_SPLIT": _NODE, "TAKE_LEAF": _NODE,
+          "NOT_YOURS_HUMAN": {"holder": "assignee"}, "NOT_YOURS_MACHINE": {"holder": "assignee"},
+          "HELD_BY_MODE": {"held": "performed_by"}}
+#: a step's fields the line says (or the legend, or `get_task`); any other field is printed as it stands
+STEP_SAID = {"complete", "task_id", "name", "state", "action", "assignee", "unmet_checks", "flags", "signed_by", "role",
+             "criteria", "directive", "parallel_ok", "performed_by", "mine"}
+#: the answer's keys the sections below render; any other is printed as it stands
+ANSWER_SAID = {"complete", "steps", "waiting", "refuted_passes", "refuted_passes_note", "say"}
+#: what an unknown structure is printed within; past it, named with the door that answers it whole
+SHOWN = 240
+WHOLE = "POST /api/run/next_steps answers it whole"
+CALLS = ("one call away: a node's contract, state, assignee, deadline — get_task(<id>); a flag's text — "
+         "get_checks(<id>); a verdict — get_verdict(<id>); every Dep edge, producer → consumer, passed or not — "
+         "get_dependencies; every plan hole — list_holes; the offers and the waits of a direction — "
+         "next_steps(root_id=<its id>)")
+#: how long a party's waiting nodes are listed by id; past it, counted per direction, each listed by its own read
+LISTED = 1024
+
+
+def _js(v) -> str:
+    return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
+
+
+def _shown(k, v, sep=": ") -> str:
+    """A key the digest does not render, as it stands — or, past `SHOWN`, its shape and the door that answers it."""
+    said = _js(v)
+    if len(said) <= SHOWN:
+        return f"{k}{sep}{said}"
+    n = f"{len(v)} entries, " if isinstance(v, (dict, list, tuple)) else ""
+    return f"{k}{sep}<{type(v).__name__}, {n}{len(said.encode())} B: {WHOLE}>"
+
+
+def _opens(w):
+    """The variables a wait on producers was opened with, where its words are no more than the engine's own — else None."""
+    parts = o.parts if isinstance(o := w.get("opens_with"), F.Said) else ()
+    return parts[0][1] if parts and parts[0][0] == "DEP_WAIT_OPENS" and parts[0][1]["_plain"] else None
+
+
+def _siblings(ids) -> str:
+    """`ids` with what they share said once, at every level: `p.{a, q.{b, c}}`."""
+    tree: dict = {}
+    for i in ids:
+        node = tree
+        for seg in i.split("."):
+            node = node.setdefault(seg, {})
+        node[None] = {}                     # …an id ends here, whatever goes on below it
+
+    def said(node) -> list[str]:
+        """The ids under `node`, each level's shared part once."""
+        out = []
+        for seg, sub in node.items():
+            if seg is None:
+                continue
+            out += [seg] if None in sub else []
+            if below := said(sub):
+                out.append(f"{seg}.{below[0]}" if len(below) == 1 else f"{seg}.{{{', '.join(below)}}}")
+        return out
+    return ", ".join(said(tree))
+
+
+class _Digest:
+    """One answer of `next_steps` rendered: ids relative to `base`, each section from its own fields."""
+
+    def __init__(self, out: dict, root_id, reader):
+        self.out, self.used, self.base, self.reader = out, {}, str(root_id or ROOT_ID), reader
+        self.flagged = defaultdict(list)    # …the steps a flag stands on, by its kinds
+        self.offers = [s for s in out.get("steps") or () if T.is_offer(s)]
+        self.steps = [s for s in out.get("steps") or () if not T.is_offer(s)]
+        # …one holder of every step, none the reader's: said once over them
+        whose = {(s.get("mine"), s.get("performed_by")) for s in self.steps}
+        self.theirs = next(iter(whose))[1] if len(whose) == 1 and not next(iter(whose))[0] else None
+
+    def rel(self, i, under=None) -> str:
+        """`i` under `under` (the base by default) without it; any other id whole."""
+        i, b = str(i), under or self.base
+        return "." if i == b else i[len(b) + 1:] if i.startswith(b + ".") else i
+
+    def said(self, s, name, v) -> tuple[str, list[str]]:
+        """One part of a step's directive, from the variables it was said with: a mark's own variables, a flag's
+        kinds, or — where a variable does not stand in the line — its words as they are; and the mark it gives."""
+        if name == "DEADLINE_FLAG" and v["flags"] == s.get("flags"):
+            self.flagged[", ".join(k + (f"×{n}" if n > 1 else "") for k, n in Counter(v["_kinds"]).items())].append(
+                self.rel(s["task_id"]))
+            return "", []
+        stands = STANDS.get(name)
+        if stands is not None and all(v[k] == s.get(f) for k, f in stands.items() if k in v):
+            self.used[name] = MARKS[name]
+            shown = {k: x for k, x in v.items() if k not in stands and not k.startswith("_")}
+            if name == "CARRY_ON":
+                shown["parts"] = ", ".join(self.rel(p, v["id"]) for p in v["_parts"]) + (" …" if v["_more"] else "")
+            if name == "TAKE_SPLIT" and v["parts"] == F.PARTS_TAKEN:
+                del shown["parts"]
+            return MARKS[name], [f"{k} {_js(x).strip()}" for k, x in shown.items()]
+        return "", [F.SAYS[name].format(**v).strip().removeprefix("| ")]
+
+    def step(self, s) -> str:
+        """A step's line: its action, the templates its directive was said by, id, name, criteria, whose, and what
+        its directive adds."""
+        d = s.get("directive") or ""
+        mark, tail, verbatim = "", [], ""
+        for name, v in (d.parts if isinstance(d, F.Said) else ()) or ((None, d),):
+            if name is None:
+                verbatim += v
+                tail += [v.strip().removeprefix("| ")] if v.strip() else []
+            else:
+                m, lines = self.said(s, name, v)
+                mark, tail = mark + m, tail + lines
+        if (unmet := s.get("unmet_checks")) and not all(u in verbatim for u in unmet):
+            tail.append(f"unmet {_js(unmet)}")
+        tail += [_shown(k, v, "=") for k, v in s.items() if k not in STEP_SAID]
+        who = "" if s.get("mine") or s.get("performed_by") == self.theirs else f" [{s.get('performed_by')}'s]"
+        if s.get("signed_by") and s.get("signed_by") != s.get("performed_by"):
+            who += f" signs as {s['signed_by']}"
+        return (f"{s.get('action')}{f'[{mark}]' if mark else ''}{' ∥' if s.get('parallel_ok') else ''} "
+                f"{self.rel(s['task_id'])}  {s.get('name')}  {{{', '.join(s.get('criteria') or ())}}}{who}"
+                + (" — " + " | ".join(tail) if tail else ""))
+
+    def offered(self) -> list[str]:
+        """Offers under what each is told (its holder, its directive — the same words for every offer of one holder),
+        counted by direction; a direction with one offer names it."""
+        by = defaultdict(lambda: defaultdict(list))
+        for s in self.offers:
+            r = self.rel(s["task_id"])
+            by[(s.get("performed_by"), s.get("directive"), bool(s.get("optional")))][r.split(".")[0]].append(
+                (r, s.get("name")))
+        out = []
+        for (holder, directive, optional), dirs in by.items():
+            out.append(f"\n# offers ({sum(map(len, dirs.values()))}), {holder}'s{', optional' if optional else ''}: "
+                       f"{directive}")
+            out += [f"{rows[0][0]}  {rows[0][1]}" if len(rows) == 1 else f"{d} ({len(rows)})" for d, rows in dirs.items()]
+        return out
+
+    def waited(self) -> list[str]:
+        """Waits on producers counted per party whose move their retraction is, with that move named: the section
+        grows with those parties, not with the waits or their producers; any other wait whole."""
+        waits = self.out.get("waiting") or []
+        if not waits:
+            return []
+        dep = [w for w in waits if w.get("kind") == "dependency" and w.get("why") == F.DEP_WAIT_WHY and _opens(w)]
+        # …per issuer: waits, producers, edges, edges of their own, the waiting nodes (↑: on a whole's edge)
+        by = defaultdict(lambda: [0, set(), 0, 0, []])
+        for w in dep:
+            v, on = _opens(w), [str(p) for p in w.get("waits_on") or ()]
+            c = by[v["_issuer"]]
+            own = sum(p in v["_free"] for p in on)
+            c[0], c[2], c[3] = c[0] + 1, c[2] + len(on), c[3] + own
+            c[1].update(on)
+            c[4].append(str(w["task_id"]) + ("↑" if own < len(on) else ""))
+        other = [w for w in waits if w not in dep]
+        out = [f"\n# waiting ({len(waits)})" + ("; a wait's own parts written under its id" if other else "")]
+        if dep:
+            drop = F.SAYS["DEP_WAIT_DROP"].format(p="<producer>", t="<consumer>")
+            out += [f"{len(dep)} on producers not passed, because {F.DEP_WAIT_WHY}; each opens as they pass, or as {drop} "
+                    "— on an edge of the consumer's own; an edge it takes from its whole is retracted on the whole's. "
+                    "<n> wait on <producers> over <edges>, <own> their own — whose retraction; under it the waiting "
+                    f"nodes, ↑ where one waits on its whole's edge — past {LISTED} B counted per direction, a "
+                    "direction's listed by next_steps(root_id=<its id>)"]
+            for who, (n, ps, e, own, ids) in sorted(by.items()):
+                out += [f"{n} wait on {len(ps)} over {e}, {own} their own — {who}'s"
+                        + (" (yours)" if who == self.reader else "")] + self._listed(ids)
+        # …any other wait as it stands: a whole on children that may never pass, a plan, a check running — each its
+        # own why and its own way out
+        return out + [f"{self.rel(w['task_id'])} [{w.get('kind')}] ← "
+                      f"{', '.join(self.rel(p, self._under(p, w['task_id'])) for p in w.get('waits_on') or ())}"
+                      f": {w.get('why')} — opens with: {w.get('opens_with')}" for w in other]
+
+    def _listed(self, ids) -> list[str]:
+        """Waiting nodes by id, what they share said once — those under the base and those outside it apart, each past
+        `LISTED` counted per direction: under the base by the base's child a node is under, outside by its ancestor as
+        deep as the base; a direction of one named. The frontier's waits are the whole graph's, so a direction's read
+        lists the waits under it within its own bound, whatever waits outside it."""
+        inner = [i for i in ids if (i.rstrip("↑") + ".").startswith(self.base + ".")]
+        return ["  " + self._within(part) for part in (inner, [i for i in ids if i not in inner]) if part]
+
+    def _within(self, ids) -> str:
+        if len((said := _siblings([self.rel(i) for i in ids])).encode()) <= LISTED:
+            return said
+        depth, dirs = self.base.count(".") + 1, defaultdict(list)
+        for i in ids:
+            node = i.rstrip("↑")
+            d = (self.base + "." + node[len(self.base) + 1:].split(".")[0] if node.startswith(self.base + ".")
+                 else ".".join(node.split(".")[:depth]))
+            dirs[d].append(i)
+        return "by direction, each listed by next_steps(root_id=<its id>): " + ", ".join(
+            f"{self.rel(d)} ({len(rs)})" if len(rs) > 1 else self.rel(rs[0]) for d, rs in dirs.items())
+
+    def flags(self) -> list[str]:
+        """A flag said once over the steps it stands on, by its kinds."""
+        if not self.flagged:
+            return []
+        return [f"\n# flags ({sum(map(len, self.flagged.values()))} steps; their text: get_checks(<id>)): each such "
+                f"step's directive ends with{F.SAYS['DEADLINE_FLAG']}"] + [
+            f"{k}: {_siblings(ids)}" for k, ids in self.flagged.items()]
+
+    def _under(self, i, waiter) -> str:
+        """What a wait's subject is written under: the waiting node where it is its own part, else the base."""
+        return waiter if str(i).startswith(str(waiter) + ".") else self.base
+
+    def render(self) -> str:
+        """The digest: the head, the legend of the templates used, the calls one step away, then each section."""
+        o = self.out
+        head = ([f"say: {o['say']}"] if "say" in o else []) + [
+            f"next_steps complete={_js(o.get('complete'))} · ids under {self.base}. are written without it, "
+            f"'.' is {self.base}, any other id whole"]
+        head += [_shown(k, v) for k, v in o.items() if k not in ANSWER_SAID and not (k == "offers" and v == T.OFFERS_SAID)]
+        body = []
+        if self.steps:
+            body = [f"\n# steps ({len(self.steps)}): <action>[its directive's templates, in order] ∥=parallel_ok <id>  "
+                    f"<name>  {{criteria}} "
+                    + (f"— every one {self.theirs}'s, none yours" if self.theirs else "[whose, when not yours]")
+                    + " — what its directive adds"] + [
+                self.step(s) for s in self.steps]
+        if o.get("refuted_passes"):
+            body += [f"\n# refuted PASS ({len(o['refuted_passes'])}): "
+                     + ", ".join(self.rel(r) for r in o["refuted_passes"]), o.get("refuted_passes_note") or ""]
+        body += self.flags() + self.offered() + self.waited()
+        legend = [f"[{mark}] says: {F.SAYS[m]}"
+                  + (" ({parts} written under the step's id)" if m == "CARRY_ON" else "")
+                  for m, mark in self.used.items()]
+        return "\n".join(head + legend + [CALLS] + body) + "\n"
+
+
+def frontier_digest(out, root_id=None, reader=None):
+    """`next_steps`'s answer as the digest `reader` (the party it was read as, `mine`'s) reads; anything not a frontier
+    (a refusal) as it is."""
+    if not isinstance(out, dict) or T.is_refusal(out):
+        return out
+    return _Digest(out, root_id, reader).render()

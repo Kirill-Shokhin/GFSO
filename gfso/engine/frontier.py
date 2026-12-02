@@ -57,6 +57,74 @@ def step_role(engine, task: Optional[Task], action) -> str:
     return "executor"
 
 
+#: The words of the frontier's commonest moves, one text each by its name. The engine says them filled (`said`), and
+#: the agent's digest (`gfso.mcp.digest`) states each once and marks the steps said by it — read off the variables
+#: the directive was said with, never off its text.
+SAYS = {
+    "CARRY_ON": "CARRY ON '{id}' ({name}): taken, and a part of it is yours to start now: {parts} — ACCEPT the one whose "
+                "work starts (split it first where its take asks a split; issue one not yet issued). The whole's own "
+                "moves stay yours: DELIVER it when it holds, BLOCK on what stops it, CHALLENGE its contract.",
+    "EXECUTE_LEAF": "EXECUTE leaf '{id}' ({name}): do the actual work so criteria {criteria} hold. Then BEFORE you "
+                    "DELIVER, self-check by RUNNING: for each criterion write a tiny check, run it, read the ACTUAL "
+                    "output, and signal from what you OBSERVED — not from 'I implemented it' (an optimistic self-pass "
+                    "the root later fails drops q_D). DELIVER with, per criterion, the check you ran and what it printed.",
+    "TAKE_SPLIT": "TAKE '{id}' ({name}) when you start its work: signal ACCEPT (or CHALLENGE if its spec is wrong). Its "
+                  "split stands{parts}",
+    "TAKE_LEAF": "TAKE '{id}' ({name}): signal ACCEPT (or CHALLENGE if its spec is wrong). Then decide by the criteria "
+                 "{criteria}: DECOMPOSE it into subtasks if that fits the goal (their number is YOUR call — then "
+                 "review_decomposition checks the split for causal gaps), or execute it directly as a leaf.",
+    "DEADLINE_FLAG": " | DEADLINE FLAG (§12.10): {flags} — the issuer of the node due too late re-ASSIGNs it with a "
+                     "deadline before its consumer's or its parent's, or lets it run on its own; nothing is refused",
+    # …and a step the reader does not hold, said over its own words (`tools._mark_mine`)
+    "NOT_YOURS_HUMAN": "NOT YOURS (Del={holder}) — do NOT execute or signal for it; the graph WAITS for that executor "
+                       "(a human via the UI, or an external system by its own signals). Work your `mine` steps; "
+                       "surface this one to the user if the wait blocks you. | contract was: ",
+    "NOT_YOURS_MACHINE": "NOT YOURS (Del={holder}) — do NOT execute or signal for it; the graph WAITS for that executor "
+                         "(a registered {kind} — the dispatcher starts it by itself, so this node is in hand, not "
+                         "stuck). Work your `mine` steps; surface this one to the user if the wait blocks you. | "
+                         "contract was: ",
+    "HELD_BY_MODE": "NOT YOURS — the project's mode gives this move to {held}, and the door refuses it from anyone "
+                    "else; it is made without you. | contract was: ",
+    # …and what opens a consumer's wait on its producers
+    "DEP_WAIT_OPENS": "finish {producers} — or, if this node's contract does not really need what they produce, ",
+    "DEP_WAIT_DROP": "its ISSUER can `remove_dependency('{p}', '{t}')` and revise it",
+}
+PARTS_TAKEN = "; its parts are taken as their work starts."
+#: why a consumer waits on a producer that has not passed — the wait that is no move of its reader's
+DEP_WAIT_WHY = ("it consumes what those nodes produce (§2.7: a Dep is criteria content — this node's criteria name their "
+                "result), and they have not passed")
+
+
+class Said(str):
+    """A directive with what it was said by: `parts`, in order, each (a `SAYS` name and the variables it was filled
+    with) or (None, text said by no template). Serialised it is the string itself, byte for byte; a rewrite of it is a
+    plain `str` again, said by nothing."""
+    parts: tuple = ()
+
+    def __add__(self, more):
+        out = Said(str.__add__(self, more))
+        out.parts = self.parts + (more.parts if isinstance(more, Said) else ((None, str(more)),))
+        return out
+
+
+def said(template: str, /, **v) -> Said:
+    """`SAYS[template]` filled with `v`; a variable named with a leading `_` is the field's own value, kept, not said."""
+    out = Said(SAYS[template].format(**v))
+    out.parts = ((template, v),)
+    return out
+
+
+def _dep_wait_opens(engine, t, own: list, open_prod) -> "Said":
+    """What opens a consumer's wait on its producers: their PASS, or its issuer's retraction of an edge of its own (the
+    producers `own`) — said with whose move that is (`_issuer`) and the producers whose edge the door offers him freely
+    (`_free`), where the offer is no more than those (`_plain`)."""
+    moves = [Move("remove_dependency", str(t.id), SAYS["DEP_WAIT_DROP"].format(p=p, t=t.id)) for p in own]
+    free = [p for p, m in zip(own, moves) if engine.offer(m) == m.say]
+    offered = engine.offer(*moves)
+    return said("DEP_WAIT_OPENS", producers=", ".join(open_prod), _issuer=str(engine.graph.issuer_of(t.id)),
+                _free=free, _plain=offered == ", or ".join(m.say for p, m in zip(own, moves) if p in free)) + offered
+
+
 def _carry_on(engine, t, kids, nm, _deps_ready, gated: bool):
     """THE MOVE A TAKEN WHOLE'S EXECUTOR CAN MAKE NOW (Inv-8: EXECUTING's owner is the executor) — or None. The
     frontier read every taken node with unfinished parts as "its frontier is elsewhere": nine of his seams taken by a
@@ -71,11 +139,8 @@ def _carry_on(engine, t, kids, nm, _deps_ready, gated: bool):
         and not (gated and engine.execution_blocked_by(k.id) is not None))]
     if not takeable:
         return None
-    return (6, t, Action.EXECUTE,
-            f"CARRY ON '{t.id}' ({nm}): taken, and a part of it is yours to start now: "
-            f"{', '.join(takeable[:5])}{' …' if len(takeable) > 5 else ''} — ACCEPT the one whose work starts "
-            f"(split it first where its take asks a split; issue one not yet issued). The whole's own moves stay yours: DELIVER it when it holds, BLOCK on what "
-            f"stops it, CHALLENGE its contract.")
+    return (6, t, Action.EXECUTE, said("CARRY_ON", id=str(t.id), name=nm, _parts=takeable[:5], _more=len(takeable) > 5,
+                                       parts=f"{', '.join(takeable[:5])}{' …' if len(takeable) > 5 else ''}"))
 
 
 class NodeSteps:
@@ -377,11 +442,7 @@ class NodeSteps:
             if not _deps_ready(t.id):
                 return None  # a consumer waits until its producers PASS — do them first (dep order)
             cand = (3, t, Action.EXECUTE,
-                    f"EXECUTE leaf '{t.id}' ({nm}): do the actual work so criteria {crits} hold. Then "
-                    f"BEFORE you DELIVER, self-check by RUNNING: for each criterion write a tiny check, "
-                    f"run it, read the ACTUAL output, and signal from what you OBSERVED — not from "
-                    f"'I implemented it' (an optimistic self-pass the root later fails drops q_D). "
-                    f"DELIVER with, per criterion, the check you ran and what it printed." + self._checked_first(t))
+                    said("EXECUTE_LEAF", id=str(t.id), name=nm, criteria=crits) + self._checked_first(t))
         elif t.state == State.OFFERED and kids and work_beneath:
             # a re-authored parent dropped back to OFFERED while work goes on beneath it — re-ACCEPT it BEFORE driving
             # its subtree, so the graph doesn't finish all children while the parent still shows 'accept' (obs: odd
@@ -410,14 +471,8 @@ class NodeSteps:
                                  why=_shut["why"], opens_with=_shut["opens_with"]).as_dict())
                 return None
             cand = (4, t, Action.ACCEPT,
-                    f"TAKE '{t.id}' ({nm}) when you start its work: signal ACCEPT (or CHALLENGE if its spec is "
-                    f"wrong). Its split stands"
-                    + parts_said(self.engine, kids, _passed)
-                    if kids else
-                    f"TAKE '{t.id}' ({nm}): signal ACCEPT (or CHALLENGE if its spec is wrong). Then "
-                    f"decide by the criteria {crits}: DECOMPOSE it into subtasks if that fits the goal "
-                    f"(their number is YOUR call — then review_decomposition checks the split for "
-                    f"causal gaps), or execute it directly as a leaf.")
+                    said("TAKE_SPLIT", id=str(t.id), name=nm, parts=parts_said(self.engine, kids, _passed)) if kids else
+                    said("TAKE_LEAF", id=str(t.id), name=nm, criteria=crits))
         elif t.state == State.BLOCKED:
             # …AND THE MOVES NAMED HERE ARE THE OWNER'S OWN. BLOCKED's owner is the ISSUER (Inv-8),
             # and this line said only "clear the blocker" — an act of another executor and another
@@ -653,6 +708,7 @@ class NodeSteps:
         # set the deadlines is a FLAG for the consumer's issuer (§12.10) — this node's holder, the issuer of the
         # children its checks read — and says so with his two moves. What stays advisory is what the canon puts on
         # no level: the anti-mock CHECK-1c, an engineering addition with no canon row (see the gate's own note).
+        directive = Said() + directive      # …each suffix below kept apart from the head it is said after
         allc = [c for c in self.engine.get_checks(t.id) if not c.passed and not c.skipped]
         unmet, flags, advisory = ([f"{c.check_name}: {c.details}" for c in allc if hole_kind(c.check_name) == k]
                                   for k in ("gate", "flag", "advisory"))
@@ -705,9 +761,8 @@ class NodeSteps:
                           + ("; until then no Level-2 review runs, and children the decomposer executes himself "
                              "wait for one" if l2_gate_on(self.engine.graph, t) else ""))
         if flags:
-            directive += (f" | DEADLINE FLAG (§12.10): {flags} — the issuer of the node due too late re-ASSIGNs it with "
-                          f"a deadline before its consumer's or its parent's, or lets it run on its own; nothing is "
-                          f"refused")
+            directive += said("DEADLINE_FLAG", flags=flags,
+                              _kinds=[c.check_name for c in allc if hole_kind(c.check_name) == "flag"])
         if advisory:
             directive += f" | advisory (optional): {advisory}"
         # …AND AN AUTHORING WRITING OVER IT, said, not hidden: the move is its owner's and lands now (Inv-8), and the
@@ -979,7 +1034,7 @@ def over_refuted_passes(engine, cands: list, tasks, held: list) -> list:
 def parts_said(engine, kids, _passed) -> str:
     """How a taken whole's split stands, for its TAKE: a part whose pass its own later FAIL refutes is not passed."""
     if not all(_passed(k) for k in kids):
-        return "; its parts are taken as their work starts."
+        return PARTS_TAKEN
     if bad := [str(k.id) for k in kids if (closure_of(engine, k.id) or {}).get("refuted")]:
         return (f", but {', '.join(bad)} stand(s) at PASS over a later FAIL: take it to recover "
                 f"{'that part' if len(bad) == 1 else 'those parts'} before the whole is handed in.")
@@ -1622,20 +1677,13 @@ class Frontier:
                 # with only one of them explaining itself (measured on the human door 2026-08-21).
                 out.append(Wait(task_id=str(t.id), state=t.state.name, assignee=t.assignee,
                                 kind="dependency", waits_on=tuple(open_prod),
-                                why=("it consumes what those nodes produce (§2.7: a Dep is criteria "
-                                     "content — this node's criteria name their result), and they "
-                                     "have not passed"),
+                                why=DEP_WAIT_WHY,
                                 # …AND THE NODE'S OWN ISSUER HAS MOVES BESIDES WAITING. "finish X"
                                 # is another party's act; where the consumer's contract no longer
                                 # needs that input, its issuer retracts the edge and revises rather
                                 # than waiting on work nobody is doing (§12.16(ii): a lift held only
                                 # by the counterparty is not a lift).
-                                opens_with=(
-                                    f"finish {', '.join(open_prod)} — or, if this node's contract "
-                                    f"does not really need what they produce, "
-                                    + self.engine.offer(*self._edges_into(
-                                        t, "its ISSUER can `remove_dependency('{p}', '{t}')` and revise it")))
-                                ).as_dict())
+                                opens_with=_dep_wait_opens(self.engine, t, self._own_open(t), open_prod)).as_dict())
         # …AND THE WAIT NOT TAKEN, said where waits are: a node starting before a producer its whole reads
         for (tid, p), cycle in sorted(self.engine.waits_not_taken().items()):
             if (t := self.engine.graph.get_task(TaskId(tid))) is not None:
@@ -1658,9 +1706,13 @@ class Frontier:
                                                 "in error") -> list:
         """Dropping each edge of its own `t` waits on: a move of the consumer's issuer (`remove_dependency`, keyed on
         `to_id`). A wait taken from its whole is lifted on the whole's edge, not here."""
-        return [Move("remove_dependency", str(t.id), say.format(p=p, t=t.id))
-                for p in self._open_producers(t.id, {str(t.id): {str(e.from_id) for e in self.engine.adopted_dependencies()
-                                                                 if str(e.to_id) == str(t.id)}})]
+        return [Move("remove_dependency", str(t.id), say.format(p=p, t=t.id)) for p in self._own_open(t)]
+
+    def _own_open(self, t) -> list[str]:
+        """The open producers of `t`'s own Dep edges — the edges its issuer may drop."""
+        return self._open_producers(t.id, {str(t.id): {str(e.from_id) for e in self.engine.adopted_dependencies()
+                                                       if str(e.to_id) == str(t.id)}})
+
 
     def _around(self, t) -> str:
         """The way out of a node settled for good: its parent's split re-admitted around it — the split's own act

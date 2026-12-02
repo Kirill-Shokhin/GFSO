@@ -134,7 +134,9 @@ def _replies(monkeypatch, tmp_path, name, *verbs):
             await c.call_tool("act_as", {"name": "user"})      # …the person's agent, logged in as him
             await c.call_tool("use_project", {"project": "p1"})
             reg.engine("p1").stops.pause("user", "held")
-            return [json.loads((await c.call_tool(v, {})).content[0].text) for v in verbs]
+            # …`next_steps` answers an agent its digest, text (`gfso.mcp.digest`); every other verb its JSON
+            said = [(await c.call_tool(v, {})).content[0].text for v in verbs]
+            return [t if v == "next_steps" else json.loads(t) for v, t in zip(verbs, said)]
     try:
         return anyio.run(go)
     finally:

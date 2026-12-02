@@ -6,6 +6,7 @@ his move (Inv-8: the offer is named, with its holder), and its contract is one `
 The bound: an offer costs its id and name plus a fixed frame, whatever its contract holds."""
 import asyncio
 import json
+import re
 
 from gfso import tools as T, tools_llm as TL
 from gfso.core.types import AgentId, CriterionMapping, Spec, TaskId
@@ -54,34 +55,40 @@ def test_the_work_in_hand_keeps_its_contract_and_its_holder_is_told_how_to_take_
     e.stop()
 
 
-def _at_the_agents_door(e) -> dict:
-    """`next_steps` as an agent's MCP client receives it."""
+def _at_the_agents_door(e) -> str:
+    """`next_steps` as an agent's MCP client receives it: the frontier's digest (`gfso.mcp.digest`)."""
     return asyncio.run(_bind(e, TL.TOOLS["next_steps"])())
 
 
 def test_at_the_agents_door_an_offer_costs_its_id_and_name_and_a_few_bytes():
-    """Through the MCP door an offer is its id and name under its holder: the answer grows by no more than that and 40
-    bytes per offer, and no offer is left out (Inv-8)."""
+    """Through the MCP door an offer is its id and name, or counted under its direction: the answer grows by no more
+    than that and 40 bytes per offer, and no offer is left out (Inv-8)."""
     sizes, outs = {}, {}
     for k in (2, 200):
         e = _offers(k)
         outs[k] = _at_the_agents_door(e)
-        sizes[k] = len(json.dumps(outs[k], default=str))
+        sizes[k] = len(outs[k].encode())
         e.stop()
     per = (sizes[200] - sizes[2]) / 198
     assert per <= len("root.p100") * 2 + 40, per
-    assert outs[200]["offers"]["w"] == {f"root.p{i}": f"root.p{i}" for i in range(1, 200)}
-    assert [s["task_id"] for s in outs[200]["steps"]] == ["root.p0"]
+    lines = outs[200].splitlines()
+    assert all(f"p{i}  root.p{i}" in lines for i in range(1, 200)), outs[200]
+    assert "# offers (199), w's: NOT YOURS — w's to take." in lines, "the offers' holder and what each is told, once"
+    steps = lines[lines.index(next(ln for ln in lines if ln.startswith("# steps"))) + 1:]
+    assert [ln.split()[1] for ln in steps[:steps.index("")]] == ["p0"], steps
 
 
-def test_at_the_agents_door_a_reason_every_wait_shares_is_said_once():
+def test_at_the_agents_door_waits_on_one_producer_are_said_once():
+    """Three waits on one producer are one line, counted under whose move their retraction is: the reason they share
+    said once, the waiting nodes listed under it once each, the producer not repeated per wait."""
     e = _offers(4)
     for i in (1, 2, 3):
         declare(e, "root.p0", f"root.p{i}")
     e.wait_idle()
     out = _at_the_agents_door(e)
-    waits = [w for w in out["waiting"] if w["kind"] == "dependency"]
-    assert len(waits) == 3 and len({w["why"] for w in waits}) == 1, out["waiting"]
-    key = waits[0]["why"]
-    assert out["why"][key].startswith("it consumes what those nodes produce") and json.dumps(out).count("it consumes") == 1
+    assert re.search(r"^3 wait on 1 over 3, 3 their own — \S+'s", out, re.M), out
+    assert "\n3 on producers not passed, because " in out and "remove_dependency" in out, out
+    assert out.count("it consumes what those nodes produce") == 1
+    waits = out.split("# waiting")[1]
+    assert re.search(r"^  .*\bp1\b.*\bp2\b.*\bp3\b", waits, re.M) and not re.search(r"\bp0\b", waits), waits
     e.stop()
