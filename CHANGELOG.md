@@ -239,8 +239,12 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
 - A name a console took (`act_as`) is the console's, not one bridge's: the holding is kept under the console (its
   process by pid and start time), so every live gfso connection of it signs as the name — a new bridge Claude Code
   gives it on `/mcp` or after a crash, where before the name stayed on the gone bridge's lease and the Stop hook said
-  «seam not held: this console signs as no one», and either of two live bridges alike. Not covered: a resumed
-  conversation or a restarted Claude Code runs as a new process and still takes the name again.
+  «seam not held: this console signs as no one», and either of two live bridges alike. A conversation resumed in a
+  new Claude Code (`claude --resume`) is the same party: its console carries the name with no new `act_as`, where its
+  conversation is one the name was taken in, or joined by a `/clear` its Stop hook saw, the old console's process is
+  gone and no live console holds the name; the carrying is recorded once in the sign-in state with the conversation and both
+  consoles, and `act_as()` names it. Another
+  conversation, a live old console, or a name taken since signs as no one, as before.
   A bridge's lease stays the credential, a console's only while its bridge is alive and recorded under it; the taking
   is recorded once with the connection that took it, whose digest its moves carry (`as:`); one live console holds a
   name. A sign-in state from before opens under its write lock, each holding read under the console its connection's

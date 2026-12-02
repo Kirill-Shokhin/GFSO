@@ -281,6 +281,12 @@ def closed_launch_name() -> str | None:
     return os.environ.get("GFSO_AGENT_ID") or None
 
 
+def launch_conversation() -> str | None:
+    """The conversation the Claude Code that launched this process is in (`CLAUDE_CODE_SESSION_ID`), kept by a
+    `--resume` and frozen at this process's launch; None outside one."""
+    return os.environ.get("CLAUDE_CODE_SESSION_ID") or None
+
+
 class Principal(typing.NamedTuple):
     """Who a call comes from, as its door resolved it (`signin.principal_of`): `name` signs where a move names no one,
     `signs_as` every name it may sign as (none: every move is refused, `lift` says how to sign in), `via` the credential

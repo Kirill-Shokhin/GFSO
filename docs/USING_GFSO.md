@@ -358,8 +358,9 @@ move names no one, `signs_as` every name it may sign as.
   then on that console signs as that name alone, until the console ends or logs out or in under another
   (`act_as('')`, `act_as('<other>')`): the name is the console's, so every gfso connection of it signs as it —
   `/clear` keeps it, a new connection (`/mcp`, a bridge that crashed) and a second one keep it, a server restart
-  keeps it — and its moves carry the connection that took it. A resumed conversation (`claude --resume`) or a
-  restarted Claude Code runs as a new process and today takes the name again; whether it is the same console is open. One live console holds a name at a time: a second
+  keeps it — and its moves carry the connection that took it. A resumed conversation (`claude --resume`) keeps
+  it too, once its old Claude Code is gone: the conversation is the party, the process only shows it alive; a new
+  conversation takes a name of its own. One live console holds a name at a time: a second
   console asking for it is refused, naming since when it is held; once the first console has no live connection the
   name passes, and the first, should it come back, signs as no one. `act_as()` with no name says who the connection signs as. Under `gfso up --protected` the claim is not enough:
   pass `token=`, the one `gfso agent <name>` prints at your shell. Launching with that token (`GFSO_TOKEN=<token>

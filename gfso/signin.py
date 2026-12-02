@@ -16,13 +16,14 @@ from pathlib import Path
 import secrets
 import sqlite3
 import re
+import sys
 import time
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from urllib.parse import urlparse
 
 from gfso.config import (AGENT, CALLER, LEASE_HEADER, LOCAL_PERSON, LOOPBACK_NAMES, PERSON, PERSONS_NAMES, SYSTEM,
                          PRINCIPAL_RE, STANDING, Principal, agent_id, bound_beyond_loopback, caller_id, closed_launch_name,
-                         data_dir, launch_token, page_auth, protected, reserved_refusal)
+                         data_dir, launch_conversation, launch_token, page_auth, protected, reserved_refusal)
 import psutil
 
 from gfso.adapters.storage import person as _person
@@ -106,7 +107,7 @@ def _held(query: str, *args) -> list:
 
 
 #: the columns later builds added to the state: (table, column)
-_ADDED = (("sessions", "host"), ("holds", "console"))
+_ADDED = (("sessions", "host"), ("holds", "console"), ("holds", "conversations"))
 
 
 def _missing(db) -> set:
@@ -116,7 +117,7 @@ def _missing(db) -> set:
 
 def _made(db, fresh: bool):
     # …a holding is its console's (`_console`): `lease` the digest of the connection that took it, `console` what it is
-    # kept under, one holding a console
+    # kept under, one holding a console, `conversations` the console's lineage (`carry_resumed`), a JSON list
     db.executescript("""
         CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY, person TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, person TEXT NOT NULL, made REAL NOT NULL,
@@ -126,7 +127,10 @@ def _made(db, fresh: bool):
         CREATE TABLE IF NOT EXISTS codes (hash TEXT PRIMARY KEY, person TEXT NOT NULL, until REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS marks (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS holds (lease TEXT PRIMARY KEY, name TEXT NOT NULL, person TEXT NOT NULL,
-                                          via TEXT NOT NULL, since REAL NOT NULL, lost REAL, console TEXT);
+                                          via TEXT NOT NULL, since REAL NOT NULL, lost REAL, console TEXT,
+                                          conversations TEXT);
+        CREATE TABLE IF NOT EXISTS carries (at REAL NOT NULL, name TEXT NOT NULL, conversation TEXT NOT NULL,
+                                            source TEXT NOT NULL, dest TEXT NOT NULL);
     """)
     if _missing(db):
         _migrate(db)
@@ -159,6 +163,8 @@ def _migrate(db) -> None:
                 else:
                     kept.add(key)
                     db.execute("UPDATE holds SET console = ? WHERE lease = ?", (key, h))
+        if ("holds", "conversations") in missing:
+            db.execute("ALTER TABLE holds ADD COLUMN conversations TEXT")
         db.execute("COMMIT")
     except BaseException:
         db.execute("ROLLBACK")
@@ -467,7 +473,11 @@ def held(lease: str | None) -> Principal | None:
         what = f"now the system's ({kind})" if kind else "no longer issued: its token was revoked"
         return _refused(f"`{name}` is {what}: this connection signs as nothing. Log it in under a name of yours "
                         f"(`act_as('user')`, `act_as('<name>')`), or out (`act_as('')`)")
-    return Principal(name, (name,), f"as:{took[:12]}", f"acting as {name} since {_when(since)}", person)
+    carried = _held("SELECT at, conversation FROM carries WHERE dest = ? AND name = ? AND at >= ? ORDER BY at DESC "
+                    "LIMIT 1", _console(lease), name, since)
+    how = f"acting as {name} since {_when(since)}" + "".join(
+        f", carried here at {_when(at)} with conversation {sid} (`claude --resume`)" for at, sid in carried)
+    return Principal(name, (name,), f"as:{took[:12]}", how, person)
 
 
 def holds(lease: str | None) -> str | None:
@@ -485,11 +495,11 @@ def take(lease: str | None, name: str, token: str = "", issued: bool = False) ->
     """The connection of lease `lease` logs its console in as `name` — the person's own (`PERSON`) or a stream's — from
     now until the console ends or logs out (`let_go`): the holding is the console's (`_console`), kept in the sign-in
     state, so every live connection of it signs as the name — a `/clear`, a new bridge, a pair of bridges, a server
-    restart alike —, and the taking is recorded once with its person, its credential, the connection that took it and
-    its time (Thm 11). Locally by default the person's own connection may take his name, or a name he owns or issued
-    (`issued`: a node he assigned to it): his OS user is him already. Under `--protected` the name's own token is
-    required. Taking another name re-logs the console in under it; one name is held by one live console (§2.6).
-    ValueError says why not."""
+    restart, a resume (`carry_resumed`) alike —, and the taking is recorded once with its person, its credential, the
+    connection that took it and its time (Thm 11). Locally by default the person's own connection may take his name,
+    or a name he owns or issued (`issued`: a node he assigned to it): his OS user is him already. Under `--protected`
+    the name's own token is required. Taking another name re-logs the console in under it; one name is held by one
+    live console (§2.6). ValueError says why not."""
     if not lease:
         raise ValueError("this connection names no bridge lease: a console takes a name through `gfso connect`")
     if bound_beyond_loopback():
@@ -530,8 +540,8 @@ def take(lease: str | None, name: str, token: str = "", issued: bool = False) ->
         db.execute("DELETE FROM holds WHERE lease = ? AND console != ?", (h, key))
         took = mine is None or mine[0] != name or mine[1] is not None
         if mine is None:
-            db.execute("INSERT INTO holds (lease, name, person, via, since, lost, console) VALUES (?, ?, ?, ?, ?, NULL, "
-                       "?)", (h, name, LOCAL_PERSON, via, now, key))
+            db.execute("INSERT INTO holds (lease, name, person, via, since, lost, console, conversations) VALUES "
+                       "(?, ?, ?, ?, ?, NULL, ?, ?)", (h, name, LOCAL_PERSON, via, now, key, _launched_in(h)))
         elif took:                      # …a re-log-in under another name, or into one lost: a taking of its own
             db.execute("UPDATE holds SET lease = ?, name = ?, via = ?, since = ?, lost = NULL WHERE console = ?",
                        (h, name, via, now, key))
@@ -557,6 +567,59 @@ def end_connection(lease: str) -> None:
     if _console(lease) == _hash(lease):
         let_go(lease)
     forget_console(lease)
+
+
+def _launched_in(hashed: str) -> str:
+    """The lineage a holding starts with: the conversation the taking connection's bridge was launched in."""
+    return json.dumps([sid] if (sid := (_record(hashed) or {}).get("conversation")) else [])
+
+
+def _join(db, key: str, sid: str) -> bool:
+    """Conversation `sid` joins the lineage of the holding kept under `key`; whether there is one."""
+    if (row := db.execute("SELECT conversations FROM holds WHERE console = ?", (key,)).fetchone()) is None:
+        return False
+    if sid not in (line := json.loads(row[0] or "[]")):
+        db.execute("UPDATE holds SET conversations = ? WHERE console = ?", (json.dumps([*line, sid]), key))
+    return True
+
+
+def note_conversation(lease: str | None, sid: str | None) -> None:
+    """The conversation `sid` a console is in now (its Stop hook's `session_id`) joins its holding's lineage: after a
+    `/clear` the console's bridges still carry the id they were launched in, and a resume of the new one is the same
+    party (`carry_resumed`)."""
+    if lease and sid and _state().exists():
+        with _db() as db:
+            _join(db, _console(lease), sid)
+
+
+def carry_resumed(lease: str) -> None:
+    """A console resumed on a conversation of a holding's lineage carries that holding, with no new log-in: the party
+    is the conversation, its process only the witness that it lives (§10.4) — so only where the holding's console
+    process is dead (two live processes of one conversation are two parties, Del unique, §2.6) and this console holds
+    none of its own — one it holds, the conversation joins (a bridge launched after a `/clear`). A holding lost since is
+    carried as lost: it signs nothing and says the name was taken. The carrying is one act, said with the conversation
+    and both consoles, on a row of `carries` no later act rewrites; moves keep the taking connection's `as:` (Thm
+    11)."""
+    r = _record(_hash(lease))
+    if not (r and (sid := r.get("conversation")) and _state().exists()):
+        return
+    key = json.dumps(r["console"])
+    with _db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            if not _join(db, key, sid):
+                for was, name, line in db.execute("SELECT console, name, conversations FROM holds WHERE console != ? "
+                                                  "ORDER BY lost IS NOT NULL, since DESC", (key,)).fetchall():
+                    if sid in json.loads(line or "[]") and was.startswith("[") and not _alive(json.loads(was)):
+                        db.execute("UPDATE holds SET console = ? WHERE console = ?", (key, was))
+                        db.execute("INSERT INTO carries VALUES (?, ?, ?, ?, ?)", (time.time(), name, sid, was, key))
+                        print(f"[gfso] conversation {sid} resumed: console {key} carries `{name}` from console {was}",
+                              file=sys.stderr, flush=True)
+                        break
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
 
 
 def local_principal(mcp: bool = False) -> Principal:
@@ -619,19 +682,25 @@ def _alive(stamp) -> bool:
         return False
 
 
-def record_console(lease: str, bridge: psutil.Process | None = None, console: psutil.Process | None = None) -> None:
-    """This bridge's lease written under its console's process and its own: the name a connection of the console took
-    is the console's (`_console`), so this connection signs as it, and a `gfso` call from that console's shell finds it
-    (`console_lease`) and signs alike — one console is one Del (§2.6), its shell and every MCP connection of it."""
+def record_console(lease: str, bridge: psutil.Process | None = None, console: psutil.Process | None = None,
+                   conversation: str | None = None) -> None:
+    """This bridge's lease written under its console's process and its own, with the conversation it was launched in
+    (`CLAUDE_CODE_SESSION_ID`): the name a connection of the console took is the console's (`_console`), so this
+    connection signs as it, and a `gfso` call from that console's shell finds it (`console_lease`) and signs alike —
+    one console is one Del (§2.6), its shell and every MCP connection of it; a console resumed on a conversation that
+    took a name carries it (`carry_resumed`)."""
     try:
         bridge = bridge or psutil.Process()
         if (console := console or _console_of(bridge)) is None:
             return
         _consoles().mkdir(parents=True, exist_ok=True)
-        (_consoles() / f"{_hash(lease)[:16]}.json").write_text(
-            json.dumps({"console": _stamp(console), "bridge": _stamp(bridge), "lease": lease}), encoding="utf-8")
+        (_consoles() / f"{_hash(lease)[:16]}.json").write_text(json.dumps({
+            "console": _stamp(console), "bridge": _stamp(bridge), "lease": lease,
+            "conversation": conversation or launch_conversation()}), encoding="utf-8")
     except (psutil.Error, OSError):
-        pass                      # …no console found: its shell signs as it did, by its own credential
+        return                    # …no console found: its shell signs as it did, by its own credential
+    with suppress(sqlite3.Error):
+        carry_resumed(lease)      # …a state locked past its timeout: the bridge starts, and the console logs in itself
 
 
 def _record(hashed: str) -> dict | None:

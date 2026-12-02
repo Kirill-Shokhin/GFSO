@@ -98,6 +98,8 @@ def decide(event: dict, project: str, ask=_ask, ceiling: float = CEILING, window
     naming the console's own moves."""
     if event.get("agent_id") or driven_cli():
         return {}
+    if (sid := event.get("session_id")):        # …a `/clear`ed conversation joins its console's line (`carry_resumed`)
+        signin.note_conversation(signin.console_lease(), sid)
     if ceiling and (pct := measured(event, window)) is not None and pct >= ceiling:
         return {}
     try:
