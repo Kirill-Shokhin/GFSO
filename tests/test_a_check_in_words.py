@@ -197,7 +197,7 @@ def test_the_page_s_forms_keep_a_check_in_words(tmp_path):
                                  f"say({json.dumps(rows)}.map(keptProbe));"]), encoding="utf-8")
     out = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert out.returncode == 0, out.stderr
-    assert json.loads(out.stdout.strip().splitlines()[-1]) == [True, True, False, False]
+    assert json.loads(out.stdout.strip().splitlines()[-1]) == [True, True, True, False]  # a bare command: by its exit
 
 
 def test_the_plan_door_teaches_the_check_in_words_beside_the_command():

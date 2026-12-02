@@ -35,7 +35,7 @@ from gfso.core.protocol.invariants import quoted_in
 from gfso.core.protocol.procedure import admission_defects, criterionless
 from gfso.adapters.llm.stats import calls_of, fan, refused_by_limit
 from gfso.llm import llm_factory
-from gfso.observe import cannot_run, missing_program, on_the_base, parsed, printed, ran
+from gfso.observe import cannot_run, holds, missing_program, on_the_base, parsed, ran
 
 from .seams import deferral_problems, refused_deferrals, seam_problems, with_deferrals
 from gfso.inflight import staged
@@ -244,11 +244,15 @@ class PinsOnTheBase:
             return {"not_run": [f"pins not run before the go: {self.not_run}"]}
         flags = self._flagged(rows := self._rows(spec))
         missing = [{"pin": f"{node} / {c.name}", "program": m} for node, c, _, row in rows if (m := missing_program(row))]
-        # …an exact check that already prints what it expects over no work decides nothing about the work: said, for the
-        # person reading their own plan with no reviewer between (critic over f5b1f88: `seq 2 | wc -l` passed the go)
-        held = [f"{node} / {c.name}: `{p.command[:200]}` already prints what it expects before any work — it decides "
-                f"nothing about the work" for node, c, p, row in rows
-                if p.exact and row.get("rc") == 0 and "stdout" in row and printed(row, p.expect, True)]
+        # …a check the system decides alone — exact, or by its exit — that already holds over no work: said, for the
+        # person reading their own plan with no reviewer between (critic over f5b1f88: `seq 2 | wc -l` passed the go).
+        # Not refused: one that exits 0 there may be a suite that must stay green, which guards the work against breaking
+        held = [f"{node} / {c.name}: `{p.command[:200]}` already "
+                + ("exits 0 before any work — it guards the work against breaking what holds, and decides nothing the "
+                   "new work adds" if p.by_exit else
+                   "prints what it expects before any work — it decides nothing about the work")
+                for node, c, p, row in rows
+                if (p.exact or p.by_exit) and row.get("rc") == 0 and "stdout" in row and holds(row, p)]
         keys = {(p.command, p.inputs) for _, _, p, _ in rows}
         left = [f"`{k[0][:200]}`: {self.skipped[k]['note']}" for k in keys if k not in self.seen and k in self.skipped]
         not_run = [f"pins not run before the go: {x}" for x in ([HERE] if self.here else []) + left]

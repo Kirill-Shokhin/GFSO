@@ -204,9 +204,11 @@ PAST_ITS_BOUND = ("its check ran past all it could be given on this delivered tr
                   "finish inside its bound, or cancel")
 WRITTEN_AS = ("its words are decidable on no delivery — a defect of the criterion's text (§9.7, §11.2), not of the work: "
               "rewrite it so the delivery can decide it")
-SYSTEM_COULD_NOT = ("the system's own run of its pinned check decided nothing on this delivery, twice, for a cause of "
-                    "the system's (said beside it), not of the work: repair where the system runs it, or re-pin it to a "
-                    "check the system can run there")
+SYSTEM_COULD_NOT = ("the system's own run of its pinned check decided nothing on this delivery, twice, for the cause said "
+                    "beside it: one of where it ran — repair where the system runs it, or re-pin it to a check the "
+                    "system can run there —, or a program not found, which the place or the delivery may lack, "
+                    "undecided which — put it where the system runs it, have the delivery provide it and name it by "
+                    "its path there, or re-pin the check")
 
 
 UNREACHED = ("nothing observed decides it on this delivery — the instrument could not reach it: say so; rewrite it "
@@ -282,19 +284,27 @@ DECIDED, PRINTED = "decided", "printed"
 
 def the_systems_run(p: Probe, o: Mapping | None) -> str | None:
     """How the system's run `o` of pin `p` on the delivery stands — THE one reading, for the record and the packet:
-    DECIDED (it matched; or it printed otherwise where that is the delivery's FAIL — an exact pin, a program the
-    delivery lacks), PRINTED (not exact, printed some text with no part of its `expect`: the proxy missed, and the
-    output is the observation the validator decides from, §10.2), or None (no run, past its bound, printed nothing, a
-    program the shell did not find: nothing a reader decides from)."""
+    DECIDED (it matched; or it did not where that is the delivery's FAIL — an exact pin, one decided by its exit code
+    (`Probe.by_exit`), a program the delivery lacks), PRINTED (not exact, printed some text with no part of its
+    `expect`: the proxy missed, and the output is the observation the validator decides from, §10.2), or None (no run,
+    past its bound, printed nothing, a program not found — exact, by its exit or not: nothing a reader decides from)."""
     if not o or o.get("matched") not in (True, False):
         return None
     if o["matched"] is True:
         return DECIDED
-    if runner_absent(p.command, o):     # …its program never started, exact or not: nothing it printed is the delivery's
+    if runner_absent(p.command, o):     # …its program never started: nothing it printed is the delivery's
         return None
-    if p.exact or delivery_lacks(o):
+    if delivery_lacks(o):
         return DECIDED
-    return PRINTED if o.get("rc") not in NOT_RUN_RC and str(o.get("printed") or "").strip() else None
+    # …a program not found (126/127) by no path of the delivery's: the place it runs in or the delivery may lack it —
+    # `timeout 5 x`, `env x`, a script of the delivery calling `x` all say so alike —, and which is undecided (§2.3): no
+    # FAIL on the work and no PASS. Read as the delivery's, an exact pin over a program the place lacks failed its
+    # executor for the place; read off the shell's line, wrappers escaped the reading (critics)
+    if o.get("rc") in NOT_RUN_RC:
+        return None
+    if p.exact or p.by_exit:
+        return DECIDED
+    return PRINTED if str(o.get("printed") or "").strip() else None
 
 
 def undecided_why(o: Mapping, command: str = "") -> str:
@@ -306,8 +316,12 @@ def undecided_why(o: Mapping, command: str = "") -> str:
         return (f"not run: the interpreter it ran under, one this installation never declared, has no module {m!r}, "
                 f"the program it runs — a cause of where it ran, not of the work; `gfso setup` declares the judges' "
                 f"interpreter ({JUDGE_PYTHON} in data/serve.json)")
-    return (f"exited {o.get('rc')}: the shell could not run the program it names" if o.get("rc") in NOT_RUN_RC
-            else "printed nothing")
+    if o.get("rc") not in NOT_RUN_RC:
+        return "printed nothing"
+    named = [a or b for a, b in _NOT_FOUND.findall(_printed(o))]
+    return (f"exited {o.get('rc')}: the shell could not run the program"
+            f"{f' `{named[-1]}`' if named else ''} it names — not found, or not runnable; whether the place it runs in "
+            f"or the delivery lacks it is undecided")
 
 
 def _resting_on(criteria: Sequence[Criteria], parts: Mapping | None) -> dict[str, list[str]]:
@@ -325,9 +339,9 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
     """The report with the system's own run of its pinned probes (`observed`: {probe id: {matched, out, note}},
     `validate._observe_pins`) laid over it by the engine — the validator cites none. Every entry of a criterion resting
     on a pin, or on a copy of it (`same_probe`), the node's own or through a part, carries the system's row of it: a
-    probe with its id, `SYSTEM_RAN`, and `held` where the run decided it. A pin it saw print other than its `expect`
-    (`the_systems_run` DECIDED, unmatched) did NOT hold: the entry is a `fail` on it with what it printed (Inv-2,
-    §12.8: an observed divergence is that criterion's fail; Inv-3). One whose run decided nothing (`the_systems_run`
+    probe with its id, `SYSTEM_RAN`, and `held` where the run decided it. A pin it saw print other than its `expect`, or
+    exit other than 0 where it pins no text (`the_systems_run` DECIDED, unmatched), did NOT hold: the entry is a `fail`
+    on it with what it printed (Inv-2, §12.8: an observed divergence is that criterion's fail; Inv-3). One whose run decided nothing (`the_systems_run`
     None over its row: not run, past its bound, printed nothing, a program the shell did not find) leaves the criterion
     ⊥ with the system's reason (`PAST_BOUND` past its bound, else `ON_NO_DELIVERY`): a run the system could not make
     decides nothing (A1 (i)), and the role's own run of it is another instrument (N7). Only a FAIL the validator showed
@@ -378,14 +392,17 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
         probes += [_pin_row(pid, pinned[pid], pid in held, unshown.get(pid)) for pid in on
                    if pid in held | set(unshown) and pid not in have]
         if hit := [pid for pid in on if pid in off]:
-            why = [f"the system ran pinned check {pid} itself and it printed {off[pid].get('out', '')!r}, not "
-                   f"{'the whole output' if pinned[pid].exact else 'what'} it pins, {pinned[pid].expect!r}"
+            why = [f"the system ran pinned check {pid} itself and it "
+                   + (f"exited {off[pid].get('rc')}, not 0, printing {off[pid].get('out', '')!r}" if pinned[pid].by_exit
+                      else f"printed {off[pid].get('out', '')!r}, not "
+                           f"{'the whole output' if pinned[pid].exact else 'what'} it pins, {pinned[pid].expect!r}")
                    for pid in hit]
             e = {**e, **({OVER_A_PASS: True} if spoken_verdict(e.get("verdict")) != "fail" else {}), "verdict": "fail",
                  "evidence": " | ".join(why + [str(e["evidence"])] if e.get("evidence") else why),
                  "divergences": [*why, *(e.get("divergences") or ())],
                  "probe": probes + [{"id": pid, "behaviour": pinned[pid].behaviour, "command": pinned[pid].command,
-                                     "expect": pinned[pid].expect, "held": False, SYSTEM_SAW: True} for pid in hit]}
+                                     "expect": pinned[pid].outcome, "decided": pinned[pid].decided,
+                                     "held": False, SYSTEM_SAW: True} for pid in hit]}
         elif (blind := [pid for pid in on if pid in unseen]) and not (
                 spoken_verdict(e.get("verdict")) == "fail" and str(e.get("evidence", "")).strip()
                 and not _on_the_same_lack(e, [(pinned[pid].command, unseen[pid]) for pid in blind])):
@@ -429,9 +446,10 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
 
 def _pin_row(pid: str, p: Probe, held: bool, o: Mapping | None) -> dict:
     """The system's row of a pin it ran, as a probe of the entry resting on it: `held` where its run matched, else what
-    it printed, for the validator to read."""
-    return {"id": pid, "behaviour": p.behaviour, "command": p.command, SYSTEM_RAN: True,
-            **({"expect": p.expect, "held": True} if held else {"expect": str((o or {}).get("out") or _printed(o or {}))})}
+    it printed, for the validator to read; and what decided it (`Probe.decided`)."""
+    return {"id": pid, "behaviour": p.behaviour, "command": p.command, SYSTEM_RAN: True, "decided": p.decided,
+            **({"expect": p.outcome, "held": True} if held
+               else {"expect": str((o or {}).get("out") or _printed(o or {}))})}
 
 
 def _lowered(e: dict, unquoted: Sequence[tuple]) -> dict:
@@ -495,6 +513,11 @@ def _on_the_same_lack(e: Mapping, rows: Sequence[tuple[str, Mapping]]) -> bool:
     the incident's judge, its FAIL standing over the ⊥ (critic, measured)."""
     said = re.findall(r"No module named '?([\w.]+)", " ".join(map(str, [e.get("evidence"), *(e.get("divergences") or ())])))
     return any(n == m or m.startswith(n + ".") for m in (runner_absent(c, o) for c, o in rows) if m for n in said)
+
+
+#: the program a not-found line names, best-effort — bash's (`bash: line 1: x: command not found`, `exec: x: not found`),
+#: a wrapper's (`timeout: failed to run command 'x': No such file or directory`)
+_NOT_FOUND = re.compile(r"([^\s:]+): (?:command )?not found\r?$|failed to run command ['‘`]([^'’`]+)", re.M)
 
 
 def delivery_lacks(o: Mapping) -> bool:

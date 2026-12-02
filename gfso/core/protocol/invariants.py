@@ -69,6 +69,55 @@ def emits_a_constant(command: str) -> bool:
     return bool(_DEGENERATE.match(str(command or "")))
 
 
+#: a command's last step, after `;`, `||` or a new line, that exits 0 whatever ran before it
+_ENDS_0 = re.compile(r"(?:^|;|\|\||\n)\s*(?:true|/bin/true|:|exit\s+0|(?:echo|printf)\b[^|;&\n]*)\s*;?\s*$", re.I)
+#: …unless an earlier step can end the shell first
+_ENDS_EARLIER = re.compile(r"\bexit\b(?!\s+0\b)|\breturn\b|\bset\s+-\w*e|errexit|\bexec\b")
+
+
+def exits_0_always(command: str) -> bool:
+    """Can a check decided by its exit code (`Probe.by_exit`) come out false at all? Not where its last step exits 0
+    whatever ran before it — `:`, `exit 0`, `true`, `cmd; true`, `cmd || true`, `cmd; echo "exit=$?"` — and nothing
+    earlier can end the shell: the exit code's form of `emits_a_constant`, the same literal floor (§9.6)."""
+    c = str(command or "")
+    return bool(_ENDS_0.search(c)) and not _ENDS_EARLIER.search(_ENDS_0.sub("", c))
+
+
+#: a command's own word that its pipes exit with their failing stage
+_PIPEFAIL = re.compile(r"\bset\s+[-+\w\s]*\bpipefail\b")
+
+
+def pipes_its_exit(command: str) -> bool:
+    """Does a check decided by its exit code (`Probe.by_exit`) end in a pipe's last stage? — a `|` (or `|&`) of the
+    command's own shell, outside quotes and substitutions (`$( … )`, backticks), `||` not one, where the command does not
+    set `pipefail` itself. Its exit is then the last stage's: `pytest -q | tail -3` exits tail's 0 over a red suite. A
+    subshell `( … )` is no shelter: it exits with its own last pipeline (`(false | tail -1)`, 0). Nor can the system set
+    `pipefail` for it: a stage a closed pipe ends (`yes | head -1`, 141) would fail correct work — which stage's exit
+    decides is the command's meaning, its issuer's to write. A shell the command starts (`bash -c '…'`) is not read."""
+    c, opened, q, i = str(command or ""), [], "", 0       # …each open `(`: a substitution's (True) or a subshell's
+    while i < len(c):
+        ch = c[i]
+        if q:
+            if ch == "\\" and q == '"':
+                i += 1
+            elif ch == q:
+                q = ""
+        elif ch == "\\":
+            i += 1
+        elif ch in "'\"`":
+            q = ch
+        elif ch == "(":
+            opened.append(c[i - 1:i] == "$")
+        elif ch == ")":
+            opened = opened[:-1]
+        elif ch == "|" and not any(opened):
+            if c[i + 1:i + 2] != "|":
+                return not _PIPEFAIL.search(c)
+            i += 1
+        i += 1
+    return False
+
+
 def validate_fail_has_criteria(signal_data: SignalData) -> bool:
     """Invariant 3, the arity half: FAIL must specify failed criteria.
 

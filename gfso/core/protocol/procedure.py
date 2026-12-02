@@ -31,7 +31,7 @@ from gfso.core.graph.model import MAX_BOUND_S, bound_seconds
 from gfso.core.types import INPUTS_TOKEN, Criteria, Probe, files_at
 from gfso.core.protocol.probe_runs import (OFF_THE_WORKDIR, UNITTEST_UNIMPORTABLE, probes_off_the_workdir,
                                            probes_unittest_cannot_import)
-from gfso.core.protocol.invariants import emits_a_constant
+from gfso.core.protocol.invariants import emits_a_constant, exits_0_always, pipes_its_exit
 
 
 def probe_key(command) -> str:
@@ -459,6 +459,11 @@ def admission_defects(criteria: Iterable[Criteria]) -> list[str]:
     out += [f"{k}: every probe it pins emits a constant ({', '.join(v)}) and cannot come out false, so the criterion "
             f"forbids nothing (§1.3, §9.6) and a PASS on it observes no work; pin a command that runs the delivery"
             for k, v in sorted(hollow_procedures(crit).items())]
+    out += [f"{k}: its check decided by its exit code ends in a pipe ({', '.join(v)}) — a pipe exits with its last "
+            f"stage, not the program before it, so a failing run would hold; make the program whose exit decides the "
+            f"last stage, or write `set -o pipefail;` before it yourself (a stage a closed pipe ends, as `| head`, then "
+            f"fails the run too), or give the check an `expect`"
+            for k, v in sorted(piped_exits(crit).items())]
     out += [f"{k}: {UNBOUNDED_CHECK} — {', '.join(v)}" for k, v in sorted(unrunnable_bounds(crit).items())]
     out += [f"{', '.join(v)}: two checks in words state one behaviour «{b}» — a check in words is performed by the "
             f"observation keyed by its behaviour, so two keyed alike leave no word on which was performed and neither "
@@ -530,11 +535,26 @@ def hollow_procedures(criteria: Iterable[Criteria]) -> dict[str, list[str]]:
     `echo 'Complex SELECT test'` on each of four criteria, passed, and read 0.09 held-out (GB_sql_database_tmu9cb784)."""
     out: dict[str, list[str]] = {}
     for c in criteria or ():
-        cmds = [p.command for p in (c.check or ()) if _norm(p.command)]
+        cmds = [p for p in (c.check or ()) if _norm(p.command)]
         # …a reader's check beside them can come out false: the criterion forbids something
-        if cmds and all(emits_a_constant(x) for x in cmds) and not any(p.in_words for p in c.check):
-            out[c.name] = cmds
+        if cmds and all(map(cannot_fail, cmds)) and not any(p.in_words for p in c.check):
+            out[c.name] = [p.command for p in cmds]
     return out
+
+
+def piped_exits(criteria: Iterable[Criteria]) -> dict[str, list[str]]:
+    """{criterion: its exit-decided commands whose exit is a pipe's last stage (`pipes_its_exit`)}."""
+    out: dict[str, list[str]] = {}
+    for c in criteria or ():
+        if bad := [p.command for p in (c.check or ()) if p.by_exit and pipes_its_exit(p.command)]:
+            out[c.name] = bad
+    return out
+
+
+def cannot_fail(p: Probe) -> bool:
+    """Can this command check come out false at all? Not where it emits a constant, nor — decided by its exit code
+    (`Probe.by_exit`) — where its exit is one (`exits_0_always`)."""
+    return emits_a_constant(p.command) or p.by_exit and exits_0_always(p.command)
 
 
 def materialize_inputs(criteria: Iterable[Criteria], base: str | Path, files) -> dict[str, Path]:
@@ -616,8 +636,7 @@ def degenerate_procedures(criteria: Iterable[Criteria]) -> dict[str, list[str]]:
     """
     out: dict[str, list[str]] = {}
     for c in criteria or ():
-        bad = [p.command for p in (c.check or ())
-               if _norm(p.command) and emits_a_constant(p.command)]
+        bad = [p.command for p in (c.check or ()) if _norm(p.command) and cannot_fail(p)]
         if bad:
             out[c.name] = bad
     return out
@@ -699,6 +718,11 @@ EXACT_TEXT = ("true when `expect` is the COMPLETE output the command prints on c
 
 
 #: What an author is told a check's `procedure` is — one text for every schema that pins a probe (`Probe.procedure`).
+EXPECT_TEXT = ("what the command's output must show; left empty (and not `exact`), the check is decided by the "
+               "exit code of the command's LAST step alone — it holds exactly when the run exits 0, whatever it prints: make "
+               "the program whose exit decides the last step (`pytest -q > log 2>&1; cat log` is decided by `cat`); a pipe "
+               "exits with its last stage, so one ending the command is refused unless it writes `set -o pipefail;`")
+
 PROCEDURE_TEXT = ("a procedure in words for the checker to perform — never run by the system; use it where no command "
                   "decides the behaviour, and leave `command`, `expect`, `inputs`, `exact` and `bound_s` empty")
 
@@ -767,6 +791,8 @@ def same_probe(p: Probe) -> tuple:
     # merged, a report citing one passed the other (outside critic over a71c876d)
     if p.in_words:
         return p.procedure.strip(), _norm(p.behaviour).lower(), tuple(p.inputs or ())
-    return p.command.strip(), (p.expect or "").strip(), tuple(p.inputs or ())
+    # …but BY ITS EXIT, which says what the run is decided by: an exact empty `expect` and none at all over one command
+    # decide one run oppositely (`grep TODO *.c`: exit 1, nothing printed), and merged, a sound delivery failed both
+    return p.command.strip(), (p.expect or "").strip(), tuple(p.inputs or ()), p.by_exit
 
 

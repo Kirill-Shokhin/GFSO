@@ -97,7 +97,7 @@ def run_checks(ex, probes, place: str, tree: Optional[str], budget: float, touch
     """[(key, {criterion, behaviour, command, expect, exact, bound_s, bound_supplied, rc, out, printed, matched, note})] —
     each `(key, criterion, probe)` of `probes` run in `tree`, a copy of `place`, with its inputs laid from the contract:
     each distinct command once, its own bound at most (`bound_of`; `bound_supplied` where that is the default, as a
-    supplied deadline is logged, §2.5) and `budget` in all — what bounds the caller's state —, matched by `printed`. []
+    supplied deadline is logged, §2.5) and `budget` in all — what bounds the caller's state —, decided by `holds`. []
     where nothing can run: no copy, no shell, inputs that cannot be laid as pinned (refused at admission). The one runner of the system's own checks: before a
     session (`observe_place`) and over a fresh copy of a delivery at its validation (`validate._observe_pins`).
     `touched`: gets the delivered files each check changed in its own copy — what a judge running it changes too."""
@@ -119,7 +119,8 @@ def run_checks(ex, probes, place: str, tree: Optional[str], budget: float, touch
     t0 = time.monotonic()
     for key, c, p in probes:
         row = {"criterion": c.name, "behaviour": p.behaviour, "command": p.command, "expect": p.expect,
-               "exact": p.exact, "bound_s": (bound := bound_of(p)), "bound_supplied": p.bound_s is None}
+               "exact": p.exact, "decided": p.decided, "bound_s": (bound := bound_of(p)),
+               "bound_supplied": p.bound_s is None}
         # …one run per command OVER ITS INPUTS: keyed by the command alone, a second criterion pinning it over other
         # inputs read the first one's output — a false FAIL on correct work, a lost one on wrong work (critic B8); and
         # under its bound, or one stated longer would read a run cut at another's
@@ -144,7 +145,7 @@ def run_checks(ex, probes, place: str, tree: Optional[str], budget: float, touch
         # once, and the second inherited the first's match (critic over 27de5f8)
         got = ran[once]
         out.append((key, {**row, **{k: v for k, v in got.items() if k not in ("stdout", "stderr")},
-                          **({"printed": _both(got), "matched": printed(got, p.expect, p.exact)}
+                          **({"printed": _both(got), "matched": holds(got, p)}
                              if "stdout" in got else {})}))
     return out
 
@@ -369,6 +370,12 @@ def missing_program(row: dict) -> Optional[str]:
     if row.get("rc") in (126, 127):
         return next((m["program"].strip() for m in _NOT_FOUND.finditer(err) if "/" not in m["program"]), None)
     return None
+
+
+def holds(got: dict, p) -> bool:
+    """THE one decision of a run `got` (with its streams) of command check `p`: its exit 0 where it pins no text
+    (`Probe.by_exit`), else its text shown (`printed`). Every reader takes the run's `matched` from here."""
+    return got.get("rc") == 0 if p.by_exit else printed(got, p.expect, p.exact)
 
 
 def printed(got: dict, expect: str, exact: bool = True) -> bool:

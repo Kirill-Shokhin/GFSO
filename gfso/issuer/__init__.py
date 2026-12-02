@@ -49,7 +49,7 @@ from gfso.core.graph.model import on_the_wall, project_max_iterations, project_n
 from gfso.core.graph.mutations import Schedule, producers_of
 from gfso.core.graph.review import UNDECIDED, finding_reasons, is_undecided
 from gfso.core.handlers.structural import risks_naming_own_criteria
-from gfso.core.protocol.procedure import (BOUND_TEXT, EXACT_TEXT, PROCEDURE_TEXT, as_read, inputs_token,
+from gfso.core.protocol.procedure import (BOUND_TEXT, EXACT_TEXT, EXPECT_TEXT, PROCEDURE_TEXT, as_read, inputs_token,
                                           materialize_inputs, same_probe, shows, PROBE_S, pinned_files, probe_id, probe_key,
                                           probes_from as _checks_of, with_named_files, criterionless)
 from gfso.core.protocol.accounting import not_decidable_as_written, refused_why
@@ -623,7 +623,8 @@ QUESTIONS = {
 _CRITERIA = {"type": "array", "items": {"type": "object", "properties": {
     "name": {"type": "string"}, "description": {"type": "string"},
     "check": {"type": "array", "items": {"type": "object", "properties": {
-        "behaviour": {"type": "string"}, "command": {"type": "string"}, "expect": {"type": "string"},
+        "behaviour": {"type": "string"}, "command": {"type": "string"},
+        "expect": {"type": "string", "description": EXPECT_TEXT},
         "procedure": {"type": "string", "description": PROCEDURE_TEXT},
         "exact": {"type": "boolean", "description": EXACT_TEXT},
         "bound_s": {"type": "number", "description": BOUND_TEXT},
@@ -892,7 +893,8 @@ def underived_at_the_root(engine, task, new_spec: Spec, answer: dict, where: Opt
              for d in answer.get("derivations") or () if isinstance(d, dict)}
     # …a command pin by its command and expectation, as before checks in words: a re-pin of its inputs alone is no re-pin
     # (read by `same_probe`, the replaced probe was derived over the new inputs and every such answer refused)
-    pair = lambda p: (p.command, p.expect)
+    # …and by what decides it: an empty `expect` switched to `exact` (or back) re-pins its check, exit code ↔ empty output
+    pair = lambda p: (p.command, p.expect, p.by_exit)
     wrong = []
 
     def derive(c, p, owed: str) -> Optional[str]:
@@ -917,14 +919,15 @@ def underived_at_the_root(engine, task, new_spec: Spec, answer: dict, where: Opt
         return kept
     for c in new_spec.criteria:
         now, was = {pair(p) for p in c.check or ()}, (old[c.name].check or ()) if c.name in old else ()
-        # …a check in words pins no expectation to derive (`Probe.in_words`); the person's stays (`_words_kept`)
-        for p in (p for p in c.check or () if not p.in_words and pair(p) not in {pair(q) for q in was}):
+        # …a check in words, or one decided by its exit code, pins no expectation to derive (`Probe.in_words`,
+        # `Probe.by_exit`); the person's stays (`_words_kept`)
+        for p in (p for p in c.check or () if not (p.in_words or p.by_exit) and pair(p) not in {pair(q) for q in was}):
             if (out := derive(c, p, "the expectation it pins")) is not None and not shows(out, p.expect):
                 wrong.append(f"«{c.name}» `{p.command[:80]}`: its derivation prints {out.strip()[:200]!r}, not the "
                              f"expectation {p.expect[:200]!r}")
         # …AND THE PROBE IT REPLACES WAS WRONG: a new command can be honestly derived and still check a narrower thing
         # (critic's live replay: `WHERE salary > 55000.0` after a raise, Bob only, the Alice row out of the check)
-        for q in (q for q in was if not q.in_words and pair(q) not in now):
+        for q in (q for q in was if not (q.in_words or q.by_exit) and pair(q) not in now):
             if (out := derive(c, q, "the user's probe it replaces must be shown wrong")) is not None \
                     and shows(out, q.expect):
                 wrong.append(f"«{c.name}» `{q.command[:80]}`: the probe it replaces was right — its derivation "
@@ -1242,7 +1245,7 @@ def _split_of(engine, task) -> list:
 
 def _observation(p) -> tuple:
     """What running a pinned probe observes, as a check reads its output — one key for every copy of one probe."""
-    cmd, _, inputs = same_probe(p)
+    cmd, _, inputs, _ = same_probe(p)
     return cmd, as_read(p.expect), inputs, bool(p.exact)   # who decides the output is part of the probe carried
 
 

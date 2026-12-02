@@ -44,7 +44,7 @@ class Probe:
     """
     behaviour: str          # the conjunct of the criterion this observes
     command: str = ""       # how to observe it — runnable as written by someone who was not the executor
-    expect: str = ""        # what the observation must show for this conjunct to count as passed
+    expect: str = ""        # what the observation must show for this conjunct to count as passed; none: exit 0 (`by_exit`)
     # The files the command reads, as ((relative path, content), …), materialized by the SYSTEM at
     # validation into a directory the validator owns; the command names that directory `{inputs}`.
     # A probe over a corpus the executor writes is a fixed command whose object moves under it:
@@ -76,6 +76,24 @@ class Probe:
         return bool(self.procedure.strip()) and not self.command.strip()
 
     @property
+    def by_exit(self) -> bool:
+        """A command check with no expected text: its run holds exactly when it exits 0, whatever it prints. Its issuer
+        need not write down how some program words its success — a suite pinned by `pytest exit=0` it had to echo
+        itself, and a summary line pinned as text breaks on the program's next version. An `exact` empty `expect`
+        stays text: it pins an empty output."""
+        return bool(self.command.strip()) and not self.expect.strip() and not self.exact
+
+    @property
+    def decided(self) -> str:
+        """What a run of this command check is decided by, as its record says it: `exit` or `text`."""
+        return "exit" if self.by_exit else "text"
+
+    @property
+    def outcome(self) -> str:
+        """What a run must show, in one line for every reader: its expected text, or `exit 0`."""
+        return "exit 0" if self.by_exit else self.expect
+
+    @property
     def pins(self) -> bool:
         """Does it pin a decision procedure at all — a command, or a procedure in words?"""
         return bool(self.command.strip() or self.procedure.strip())
@@ -104,6 +122,8 @@ class Probe:
         when set: every probe stored before them reads back, and digests, unchanged — and a bound absent is the default,
         told apart from one its issuer stated."""
         d = {"behaviour": self.behaviour, "command": self.command, "expect": self.expect}
+        if self.by_exit:        # …its empty `expect` said for what it is to every door's reader, as a run's record says it
+            d["decided"] = self.decided
         if self.inputs:
             d["inputs"] = dict(self.inputs)
         if self.exact:

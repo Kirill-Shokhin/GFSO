@@ -184,7 +184,8 @@ def observed_lines(rows: list) -> str:
         head = f"- **{r['criterion']}** `{r['command']}` → "
         if r.get("note"):
             return head + r["note"]
-        return head + ("printed what it must show" if r.get("matched") else
+        return head + (("exited 0 as it must" if r.get("decided") == "exit" else "printed what it must show")
+                       if r.get("matched") else
                        f"exit {r.get('rc')}, printed «{_flat(r.get('out'))}»"
                        + (" — the system's own run of this EXACT check does not match its pin" if r.get("exact") else ""))
     return "".join(_one(r) + "\n" for r in rows)
@@ -202,10 +203,17 @@ def must_show(p, seen: Optional[dict] = None) -> str:
     check is judged by two rules. Shown only "must show", a validator read an exact pin as a substring and failed what the
     system had matched (gf-cc pp-rest, six rounds), and its executor, told no comparator either, disputed the FAIL eight
     times against an issuer who ruled by it (same node, the next build)."""
-    return f"must show: {as_shown(p.expect)}" + _judged_as(p, seen)
+    # …a run that did not hold says so only where it decided (`the_systems_run`): a program the place lacks is undecided
+    failed = bool(seen) and seen.get("matched") is False and the_systems_run(p, seen) == DECIDED
+    if p.by_exit:
+        return "must exit 0 (decided by the exit code of its last step alone, whatever it prints)" + (
+            "\n      (The system ran it on this delivery: it exited 0 — decided, it holds)" if (seen or {}).get("matched")
+            else f"\n      (The system ran it on this delivery: it exited {seen.get('rc')}, printing "
+                 f"«{_flat(seen.get('out'))}» — it does not hold)" if failed else "")
+    return f"must show: {as_shown(p.expect)}" + _judged_as(p, seen, failed)
 
 
-def _judged_as(p, seen: Optional[dict]) -> str:
+def _judged_as(p, seen: Optional[dict], failed: bool) -> str:
     """Of an EXACT pinned check: that it is one, how its output is compared (`EXACT_READ`); of any — to its validator —
     what the system's own run of it on this delivery observed (`validate._observe_pins`)."""
     if not p.exact:
@@ -218,7 +226,7 @@ def _judged_as(p, seen: Optional[dict]) -> str:
     ran = ("" if not seen else " The system ran it on this delivery: it MATCHED — decided, it holds"
            if seen.get("matched") is True else
            f" The system ran it on this delivery: it printed «{_flat(seen.get('out'))}», not that — it does not hold"
-           if seen.get("matched") is False else "")
+           if failed else "")
     return f"\n      (EXACT: the whole output, compared with {EXACT_READ}.{ran})"
 
 

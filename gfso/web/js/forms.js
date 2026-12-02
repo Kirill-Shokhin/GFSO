@@ -38,8 +38,9 @@ function probeRow(box, p = {}) {
     row._was = p;
     box.append(row);
 }
-// a row is a check where it states its behaviour and one form whole — dropped, a reader's check left the contract narrower
-export const keptProbe = p => Boolean(p.behaviour && ((p.command && p.expect) || p.procedure));
+// a row is a check where it states its behaviour and one form whole — dropped, a reader's check left the contract narrower;
+// a command alone is whole: with no `expect` its exit code decides it (Probe.by_exit)
+export const keptProbe = p => Boolean(p.behaviour && (p.command || p.procedure));
 // …and a STORED check left as it was rides back whenever the engine pins it (Probe.pins: a command or a procedure): kept
 // only by the typed rule, an Edit of one criterion dropped a neighbour's stored check whose `expect` is empty and the
 // whole contract was refused (critic, 12-01). A single-line <input> strips CR and LF, so «as it was» reads that way.
