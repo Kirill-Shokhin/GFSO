@@ -42,8 +42,8 @@ from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read a
 
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSONS_NAMES, SYSTEM, CALLER, MODEL_DEFAULT, VERDICT_FIELD_CHARS,
                          agent_id as _config_agent_id, state_timeout as _config_state_timeout)
-from .audit import (AuditLog, AuditEntry, VERSION_INSTALLING, failed_on_current_version,
-                    resolved_on_current_version, on_current_version)
+from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, block_answers_heard, failed_on_current_version,
+                    standing_block, resolved_on_current_version, on_current_version)
 from .verdicts import (store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
                        OVERRULED, REJECTED_REPORT, FAILED_THROUGH_PARTS, ever_pinned, released)
 from .frontier import CHECKS_RUNNING, Frontier, uncovered
@@ -100,6 +100,8 @@ SETTINGS = ("system_model", "planner_model", "l2_gate", "network", "deadline_s",
 #: words, recorded on the feed for the person to see — a solo agent rewrote an agreed check after the go into one that
 #: held on an empty repository, and nothing said so (critic over f5b1f88). Set by the doors, read before the queue (`_the_persons_packet`).
 PERSONS_WORDS: ContextVar[str] = ContextVar("persons_words", default="")
+#: the machine issuer's justification of the move it makes now (`issuer.apply_move`): never taken for a person's word
+ISSUERS_WORDS: ContextVar[str] = ContextVar("issuers_words", default="")
 #: the acts whose recorded words are the person's own (`Engine.hear`) — the plan agreed at the go is the agent's text
 PERSONS_ACTS = ("request", "go", "revise", "verdict", "answer")
 #: set once the roots an earlier build created under AUTO read their issuer as the system party
@@ -331,7 +333,16 @@ class Engine:
         # and an ACCEPT_CHALLENGE alike (§11.3: it "installs a packet exactly as an ASSIGN does"; §12.16)
         if t is not None:
             self._the_persons_packet(t, sd.new_spec if sd.signal == Signal.ACCEPT_CHALLENGE else sd.spec, sd.deadline)
-        return sd
+        return self._answered_in_words(sd)
+
+    def _answered_in_words(self, sd: SignalData) -> SignalData:
+        """A move that ends a BLOCK, by whichever road, with its party's words logged as its reason (§11.3), beside a
+        re-ASSIGN's typed cause. On no other move: what nobody was waiting for is kept off the log that shows it."""
+        words = PERSONS_WORDS.get().strip() or ISSUERS_WORDS.get().strip()
+        if not words or sd.signal not in (Signal.ASSIGN, Signal.RESOLVE_BLOCK) or standing_block(
+                self._audit.get_entries(sd.task_id)) is None:
+            return sd
+        return dataclasses.replace(sd, reason="\n".join(dict.fromkeys(filter(None, (sd.reason, words)))))
 
     def _answers_packet(self, old: Task, new_spec: Spec) -> Spec:
         """A dispute's corrected contract read in as a revision's is, at every door that sends one (§11.3: it "installs
@@ -1990,6 +2001,17 @@ class Engine:
         """The append-only signal log — the whole graph's, or one node's. This is the record Thm 11
         and Inv-7 rest on: the node's attributes are a projection of it, never the other way round."""
         return self._audit.get_entries(task_id)
+
+    def block_answers(self, task_id: TaskId) -> list[BlockAnswer]:
+        """The answers in words that reached this node while it stood blocked, its own and those above it, nearest
+        first (`block_answers_heard`) — the words its work resumes on, and its holder passes on."""
+        if not any(e.signal == Signal.BLOCK and not e.rejected for e in self._audit.get_entries(task_id)):
+            return []                            # …never blocked, so nothing reached it: the log is not scanned
+        chain, t = [str(task_id)], self._graph.get_parent(task_id)
+        while t is not None:
+            chain.append(str(t.id))
+            t = self._graph.get_parent(t.id)
+        return block_answers_heard(self._audit.get_entries(), chain)
 
     def log_position(self, task_id: TaskId, *, signal: Optional[Signal] = None,
                      new_state: Optional[State] = None) -> int:

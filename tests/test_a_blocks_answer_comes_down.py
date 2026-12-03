@@ -1,0 +1,466 @@
+"""The words that answer a BLOCK reach each party that stood blocked when they were said, and nobody else.
+
+They are read off the log (Inv-7): a RESOLVE_BLOCK's action, the reason of a re-ASSIGN that ended the block (§11.3). They
+were logged, or dropped, and no prompt showed them, so the work resumed without what it had asked for.
+
+CONTROLS, each red here: the packet, the scope's, the issuer's two prompts or `get_task` without `answered_blocks` /
+`block_answers`; an answer above heard by whoever is below; by the node alone; the lapse into ESCALATED ending a block; a
+later block not marked; a CANCEL, or a refused answer, read as one; the bare `confirm` dropped always, or never; `_answered_in_words`
+without the person's, or the issuer's, words, over the sender's own reason, or on any re-ASSIGN; `decompose` without
+`user_said`."""
+import contextlib
+
+import pytest
+
+import gfso.config as C
+import gfso.issuer as I
+import gfso.tools as T
+import gfso.tools_llm as TL
+from gfso.adapters.storage.sqlite import SqliteStorage
+from gfso.core.types import Mode, Signal, SignalData, State, TaskId
+from gfso.delegate import Dispatcher
+from gfso.issuer import issuer_context
+from gfso.packets import executor_packet, scope_packet
+from gfso.roster import AgentRegistry
+from tests.support import REGISTER, criterion, make_engine, reviewer_passes
+from tests.test_a_cycle_closed_by_checks_keeps_the_work import _BLOCKED, _cycle, _move
+from tests.test_the_issuer_confirms_what_a_block_named import _Answers
+from tests.test_the_mode_decides_who_holds_what import _auto_goal, _engine, _goal
+
+W = "worker"
+ASKED = "which database does the service write to?"
+ANSWER = "Postgres 15, the schema `orders`; the key is in the vault.\nNever the replica."
+
+
+@pytest.fixture(autouse=True)
+def _no_l2(monkeypatch):
+    monkeypatch.setenv("GFSO_L2_GATE", "0")
+
+
+@contextlib.contextmanager
+def _door():
+    """A call served by a door, its credential the one that signs as W."""
+    token = C.CALLER.set(C.Principal(W, (W,), "tok", "token"))
+    try:
+        yield
+    finally:
+        C.CALLER.reset(token)
+
+
+def _by_hand(e, verb, *a, **kw):
+    with _door():
+        out = TL.TOOLS[verb](e, *a, **kw)
+    e.wait_idle()
+    assert "error" not in out and (verb != "signal" or out["accepted"]), out
+    return out
+
+
+def _part(tid, cov, crit):
+    return {"task_id": tid, "covers": [cov], "assignee": W,
+            "spec": {"description": tid, "criteria": [criterion(crit, crit.upper())]}}
+
+
+def _grown(e):
+    """root → mid → {leaf, side}, every node in work."""
+    _by_hand(e, "create_task", "root", {"description": "a goal", "criteria": [criterion("c", "C")],
+                                        "accepted_risks": REGISTER}, assignee=W)
+    for tid, kids in (("root", [_part("mid", "c", "m")]), ("mid", [_part("leaf", "m", "l"), _part("side", "m", "s")]),
+                      ("leaf", []), ("side", [])):
+        _by_hand(e, "signal", tid, "ACCEPT", W)
+        if kids:
+            _by_hand(e, "decompose", tid, kids, accepted_risks=REGISTER, agent=W)
+    assert {str(t.id): t.state for t in e.all_tasks()} == dict.fromkeys(("root", "mid", "leaf", "side"), State.EXECUTING)
+
+
+@pytest.fixture
+def e():
+    eng = make_engine()
+    eng.start()
+    _grown(eng)
+    yield eng
+    eng.stop()
+
+
+def _task(e, tid):
+    return e.graph.get_task(TaskId(tid))
+
+
+def _block(e, tid, asked=ASKED):
+    _by_hand(e, "signal", tid, "BLOCK", W, reason=asked)
+
+
+def _lift(e, tid, said=None, **kw):
+    _by_hand(e, "signal", tid, "RESOLVE_BLOCK", W, **({"action": said} if said else {}), **kw)
+
+
+def _lapse(e, tid):
+    t = _task(e, tid)
+    e.send_signal_sync(SignalData(signal=Signal.TIMEOUT, task_id=t.id, visit=(t.state, t.state_entered_at)))
+    e.wait_idle()
+    assert e.graph.get_state(t.id) == State.ESCALATED
+
+
+def _entries(e, tid, sig):
+    return [a for a in e.audit_log(TaskId(tid)) if a.signal == sig and not a.rejected]
+
+
+def _heard(e, tid):
+    return [(a["task_id"], a["answer"]) for a in TL.TOOLS["get_task"](e, tid).get("blocks_answered", [])]
+
+
+def _read_by(e, tid):
+    """Everything that reads the node: its packet, its scope's, its issuer's prompts, the hand read."""
+    t = _task(e, tid)
+    return {"packet": executor_packet(e, t, None), "scope": scope_packet(e, t, [t], None),
+            **{q: issuer_context(e, t.id, q) for q in ("external", "escalation", "dispute", "repair", "parked", "plan")},
+            "get_task": str(TL.TOOLS["get_task"](e, tid).get("blocks_answered", ""))}
+
+
+def _told(e, tid, words=ANSWER):
+    words = words.splitlines()[0]
+    got = {k: words in v for k, v in _read_by(e, tid).items()}
+    assert len(set(got.values())) == 1, got
+    return got["packet"]
+
+
+@pytest.mark.parametrize("tid", ["root", "mid", "leaf"])
+def test_whoever_asked_reads_his_answer_wherever_he_looks(e, tid):
+    _block(e, tid)
+    assert not _told(e, tid)
+    _lift(e, tid, ANSWER)
+    assert _told(e, tid) and _heard(e, tid) == [(tid, ANSWER)]
+    packet = executor_packet(e, _task(e, tid), None)
+    assert packet.count(ANSWER) == 1 and packet.count(ASKED) == 1 and "blocked again" not in packet
+
+
+@pytest.mark.parametrize("state", ["BLOCKED", "ESCALATED", "OFFERED", "EXECUTING", "CHALLENGED", "VALIDATING"])
+def test_one_below_who_stood_blocked_reads_it_in_every_state(e, state):
+    _block(e, "leaf", "no table")
+    if state == "ESCALATED":
+        _lapse(e, "leaf")
+    _block(e, "root")
+    _lift(e, "root", ANSWER)
+    if state == "OFFERED":
+        _by_hand(e, "revise", "leaf", max_iterations=30)
+    elif state not in ("BLOCKED", "ESCALATED"):
+        _lift(e, "leaf", "as the goal's issuer says")
+        for sig, kw in {"CHALLENGED": [("CHALLENGE", {"reason": "two meanings"})],
+                        "VALIDATING": [("DELIVER", {"result": "done"})]}.get(state, []):
+            _by_hand(e, "signal", "leaf", sig, W, **kw)
+    assert e.graph.get_state(TaskId("leaf")).name == state
+    assert _told(e, "leaf") and ("root", ANSWER) in _heard(e, "leaf")
+
+
+def test_the_nearest_answer_comes_first(e):
+    for tid in ("leaf", "mid", "root"):
+        _block(e, tid)
+    for tid in ("root", "mid", "leaf"):
+        _lift(e, tid, f"from {tid}")
+    assert _heard(e, "leaf") == [("leaf", "from leaf"), ("mid", "from mid"), ("root", "from root")]
+    assert _heard(e, "mid") == [("mid", "from mid"), ("root", "from root")] and _heard(e, "root") == [("root", "from root")]
+
+
+# ── nobody else ──
+def test_a_part_never_blocked_there_reads_nothing(e):
+    _block(e, "leaf")
+    _block(e, "mid")
+    _lift(e, "mid", ANSWER)
+    assert _told(e, "leaf") and not _told(e, "side")
+    _block(e, "side")                               # …nor once it blocks, after the answer
+    assert not _told(e, "side")
+
+
+def test_a_part_added_later_reads_nothing(e):
+    _block(e, "mid")
+    _lift(e, "mid", ANSWER)
+    _by_hand(e, "decompose", "mid", [_part("late", "m", "t")], accepted_risks=REGISTER, agent=W)
+    _by_hand(e, "signal", "late", "ACCEPT", W)
+    _block(e, "late")
+    assert not _told(e, "late")
+
+
+def test_a_part_whose_own_block_had_ended_reads_nothing(e):
+    _block(e, "leaf")
+    _block(e, "mid")
+    _lift(e, "leaf", "its own answer")
+    _lift(e, "mid", ANSWER)
+    assert not _told(e, "leaf") and _heard(e, "leaf") == [("leaf", "its own answer")]
+
+
+def test_an_answer_below_is_not_its_wholes(e):
+    _block(e, "mid")
+    _block(e, "leaf")
+    _lift(e, "leaf", ANSWER)
+    assert not _told(e, "mid")
+
+
+def test_the_words_of_an_act_are_logged_only_where_they_end_a_block(e):
+    """A person's words on a re-ASSIGN of a node nobody blocked stay off the log its issuer's prompt shows."""
+    _by_hand(e, "revise", "side", max_iterations=30, user_said=ANSWER)
+    assert _entries(e, "side", Signal.ASSIGN)[-1].reason is None and not _told(e, "side")
+
+
+def test_a_cancel_and_a_refused_answer_are_no_answer(e):
+    _block(e, "leaf")
+    _by_hand(e, "signal", "leaf", "CANCEL", W, reason=ANSWER)
+    assert not _heard(e, "leaf")
+    _by_hand(e, "signal", "mid", "BLOCK", W, reason="side is late", blocker_task_ids=["side"])
+    with _door():
+        assert not TL.TOOLS["signal"](e, "mid", "RESOLVE_BLOCK", W, action=ANSWER).get("accepted")
+    e.wait_idle()
+    assert e.graph.get_state(TaskId("mid")) == State.BLOCKED and not _heard(e, "mid")
+
+
+# ── one answer, one block ──
+def test_the_latest_answer_is_the_one_shown(e):
+    for said in ("the old answer", "the new answer"):
+        _block(e, "leaf")
+        _lift(e, "leaf", said)
+    assert _heard(e, "leaf") == [("leaf", "the new answer")]
+
+
+@pytest.mark.parametrize("ended", ["standing", "lifted", "re-issued"])
+def test_an_answer_to_an_earlier_block_is_never_the_later_ones(e, ended):
+    _block(e, "leaf")
+    _lift(e, "leaf", ANSWER)
+    _block(e, "leaf", "the producer is late")
+    if ended == "lifted":
+        _lift(e, "leaf", external=True)
+    elif ended == "re-issued":
+        _by_hand(e, "revise", "leaf", max_iterations=30)
+    (got,) = TL.TOOLS["get_task"](e, "leaf")["blocks_answered"]
+    assert (got["blocked"], got["blocked_again_since"], got["reissued_since"]) == (ASKED, True, ended == "re-issued")
+    packet = executor_packet(e, _task(e, "leaf"), None)
+    assert "blocked again since, and this is no answer to the later one" in packet and "the producer is late" not in packet
+
+
+def test_one_below_keeps_the_answer_it_heard_marked_once_a_later_one_passed_it_by(e):
+    _block(e, "leaf")
+    _block(e, "mid")
+    _lift(e, "mid", "the first answer")
+    _lift(e, "leaf")
+    _block(e, "mid", "a second question")
+    _lift(e, "mid", ANSWER)
+    (got,) = TL.TOOLS["get_task"](e, "leaf")["blocks_answered"]
+    assert (got["answer"], got["blocked_again_since"]) == ("the first answer", True) and not _told(e, "leaf")
+
+
+def test_a_later_version_of_the_contract_is_said(e):
+    _block(e, "leaf")
+    _lift(e, "leaf", ANSWER)
+    _by_hand(e, "revise", "leaf", max_iterations=30)
+    assert TL.TOOLS["get_task"](e, "leaf")["blocks_answered"][0]["reissued_since"]
+    assert "its contract was re-issued since" in executor_packet(e, _task(e, "leaf"), None)
+
+
+def test_a_scopes_session_reads_each_answer_once(e):
+    for tid in ("leaf", "mid"):
+        _block(e, tid)
+    _lift(e, "mid", ANSWER)
+    packet = scope_packet(e, _task(e, "mid"), [_task(e, "leaf"), _task(e, "mid")], None)
+    assert packet.count(ANSWER) == 1
+
+
+# ── whose words ──
+@pytest.mark.parametrize("lapsed", [False, True], ids=["BLOCKED", "ESCALATED"])
+@pytest.mark.parametrize("verb, kw", [
+    ("revise", {"max_iterations": 30, "reason": "other"}), ("reassign", {"assignee": "other", "reason": "other"}),
+    ("edit_criteria", {"criteria": [criterion("m", "M, on Postgres")], "reason": "other"})])
+def test_the_persons_words_on_a_reassign_come_down(e, verb, kw, lapsed):
+    for tid in ("mid", "leaf"):
+        _block(e, tid)
+        if lapsed:
+            _lapse(e, tid)
+    _by_hand(e, verb, "mid", user_said=ANSWER, **kw)
+    entry = _entries(e, "mid", Signal.ASSIGN)[-1]
+    assert (entry.revision_reason, entry.reason) == ("OTHER", ANSWER), "the cause stays typed, the words beside it"
+    assert _told(e, "mid") and _told(e, "leaf") and not _told(e, "side")
+
+
+def test_a_reassign_without_words_answers_nothing(e):
+    _block(e, "mid")
+    _by_hand(e, "revise", "mid", max_iterations=30, reason="other")
+    assert _entries(e, "mid", Signal.ASSIGN)[-1].reason is None and _heard(e, "mid") == []
+
+
+def test_the_persons_words_on_a_re_admission_come_down(e):
+    """`decompose` re-issuing a blocked child, and no word of it in a child that was not blocked or is made by it."""
+    _block(e, "leaf")
+    _by_hand(e, "decompose", "mid", [_part("leaf", "m", "l2"), _part("side", "m", "s2"), _part("late", "m", "t")],
+             accepted_risks=REGISTER, agent=W, user_said=ANSWER)
+    assert _told(e, "leaf") and _heard(e, "leaf") == [("leaf", ANSWER)]
+    assert not _told(e, "side") and not _told(e, "late")
+
+
+@pytest.mark.parametrize("kw, shown", [
+    ({}, ANSWER), ({"action": "confirm"}, f"confirm\n{ANSWER}"), ({"action": ANSWER}, ANSWER),
+    ({"reason": "the agent's note"}, f"the agent's note\n{ANSWER}")])
+def test_the_persons_words_on_a_lift_come_down(e, kw, shown):
+    _block(e, "leaf")
+    _lift(e, "leaf", user_said=ANSWER, **kw)
+    assert _heard(e, "leaf") == [("leaf", shown)]
+
+
+def test_a_partys_own_confirm_is_his_answer_and_the_dispatchers_is_none(tmp_path):
+    """The dispatcher lifts with the bare `confirm` once the producers passed; the same word through a door is a party's."""
+    e = make_engine()
+    e.start()
+    try:
+        _grown(e)
+        _block(e, "leaf", "may the old table be dropped?")
+        _lift(e, "leaf", "confirm")
+        assert _heard(e, "leaf") == [("leaf", "confirm")]
+        _by_hand(e, "signal", "leaf", "BLOCK", W, reason="side is late", blocker_task_ids=["side"])
+        _by_hand(e, "signal", "side", "DELIVER", W, result="done")
+        reviewer_passes(e, TaskId("side"))
+        _by_hand(e, "signal", "side", "PASS", W)
+        agents = AgentRegistry(path=str(tmp_path / "agents.json"))
+        agents.register(W, "llm-executor", workdir=str(tmp_path))
+        Dispatcher(e, agents, poll=30, runner=lambda *a, **k: None, validator_runner=lambda *a, **k: None,
+                   consent_runner=lambda *a, **k: None)._resolve_ready_blocks()
+        e.wait_idle()
+        last = _entries(e, "leaf", Signal.RESOLVE_BLOCK)[-1]
+        assert (last.action, last.via, e.graph.get_state(TaskId("leaf"))) == ("confirm", None, State.EXECUTING)
+        (got,) = TL.TOOLS["get_task"](e, "leaf")["blocks_answered"]
+        assert got["blocked"] == "may the old table be dropped?" and got["blocked_again_since"]
+    finally:
+        e.stop()
+
+
+def test_the_machine_issuers_confirm_carries_its_words(tmp_path):
+    e, _ = _auto_goal(tmp_path)
+    try:
+        _machine_blocked(e)
+        llm = _Answers({"move": "resolve_block", "action": "confirm", "justification": ANSWER})
+        out = I.issuer_turn(e, TaskId("kid"), "external", str(e.graph.issuer_of(TaskId("kid"))), _llm=llm)
+        e.wait_idle()
+        assert out["status"] == "applied", out
+        assert _told(e, "kid")
+    finally:
+        e.stop()
+
+
+def _machine_blocked(e):
+    """AUTO's part, in work and then blocked by the executor the system gave it."""
+    for sig, kw in (("ACCEPT", {}), ("BLOCK", {"reason": ASKED})):
+        assert T.signal(e, "kid", sig, str(_task(e, "kid").assignee), **kw)["accepted"]
+    e.wait_idle()
+
+
+@pytest.mark.parametrize("lapsed", [False, True], ids=["BLOCKED", "ESCALATED"])
+def test_the_machine_issuers_own_turn_sends_its_words_down(tmp_path, lapsed):
+    """The whole turn: asked, its answer checked and carried out — the `justification` is the re-ASSIGN's reason."""
+    e, _ = _auto_goal(tmp_path)
+    try:
+        _machine_blocked(e)
+        if lapsed:
+            _lapse(e, "kid")
+        llm = _Answers({"move": "reassign", "justification": ANSWER, "extend_hours": 1})
+        out = I.issuer_turn(e, TaskId("kid"), "escalation" if lapsed else "external",
+                            str(e.graph.issuer_of(TaskId("kid"))), _llm=llm)
+        e.wait_idle()
+        assert out["status"] == "applied", out
+        assert _entries(e, "kid", Signal.ASSIGN)[-1].revision_reason == "OTHER"
+        assert _heard(e, "kid") == [("kid", ANSWER)]
+    finally:
+        e.stop()
+
+
+def test_the_machines_revision_of_a_blocked_part_sends_its_words_down(tmp_path):
+    e, _ = _auto_goal(tmp_path)
+    try:
+        _machine_blocked(e)
+        llm = _Answers({"move": "revise_child", "child_id": "kid", "justification": ANSWER,
+                        "criteria": [criterion("k", "K holds"), criterion("k2", "K2 holds")], "covers": ["h"]})
+        out = I.issuer_turn(e, TaskId("root"), "plan", str(e.graph.issuer_of(TaskId("kid"))), _llm=llm)
+        e.wait_idle()
+        assert out["status"] == "applied", out
+        assert _heard(e, "kid") == [("kid", ANSWER)]
+    finally:
+        e.stop()
+
+
+def test_the_machines_promotion_for_a_block_sends_its_words_down():
+    e = _engine(Mode.AUTO)
+    _goal(e)
+    try:
+        _machine_blocked(e)
+        llm = _Answers({"move": "promote", "justification": ANSWER, "child": {
+            "name": "db", "description": "the database", "criteria": [criterion("d", "D holds")]}})
+        out = I.issuer_turn(e, TaskId("kid"), "external", str(e.graph.issuer_of(TaskId("kid"))), _llm=llm)
+        e.wait_idle()
+        assert out["status"] == "applied", out
+        # …read off the answer itself: the packet also shows the words as the promoted edge's glue
+        assert T.get_task(e, "kid")["blocks_answered"][0]["answer"] == ANSWER
+    finally:
+        e.stop()
+
+
+def test_the_machines_added_criterion_on_a_blocked_node_sends_its_words_down(tmp_path):
+    e, _ = _auto_goal(tmp_path)
+    try:
+        for sig, kw in (("ACCEPT", {}), ("BLOCK", {"reason": ASKED})):
+            assert T.signal(e, "root", sig, str(_task(e, "root").assignee), **kw)["accepted"]
+        _add = {"criterion": "n", "probe": "check n", "derived_by": "echo it holds"}
+        ok, why = I.apply_move(e, TaskId("root"), "plan", str(e.graph.issuer_of(TaskId("root"))), {
+            "move": "add_criterion", "justification": ANSWER, "criteria": [criterion("n", "N holds")],
+            "derivations": [_add]})
+        e.wait_idle()
+        assert ok, why
+        assert _heard(e, "root") == [("root", ANSWER)]
+    finally:
+        e.stop()
+
+
+def test_the_machines_split_off_from_a_blocked_part_sends_its_words_down():
+    e, root = _cycle()
+    try:
+        for sig, kw in (("ACCEPT", {}), ("BLOCK", {"reason": _BLOCKED})):
+            assert T.signal(e, "root.a", sig, str(_task(e, "root.a").assignee), **kw)["accepted"]
+        out = I.issuer_turn(e, root.id, "repair", str(root.assignee), _llm=_Answers(_move(justification=ANSWER)))
+        e.wait_idle()
+        assert out["status"] == "applied", out
+        assert _heard(e, "root.a") == [("root.a", ANSWER)]
+    finally:
+        e.stop()
+
+
+def test_the_machines_reshape_re_issuing_a_blocked_consumer_sends_its_words_down(tmp_path):
+    """A re-admission replacing the producer hands its blocked consumer on in the same act: that re-ASSIGN ends the block."""
+    e = _engine(Mode.AUTO)
+    try:
+        T.TOOLS["create_task"](e, "root", {"description": "g", "criteria": [criterion("g", "G"), criterion("h", "H")]})
+        T.TOOLS["decompose"](e, "root", [
+            {"task_id": "root.part", "covers": ["g"], "spec": {"description": "p", "criteria": [criterion("k", "K")]}},
+            {"task_id": "root.other", "covers": ["h"], "spec": {"description": "o", "criteria": [
+                criterion("o", "O"), {**criterion("d", "reads its table"), "depends_on": "root.part"}]}}], accepted_risks=REGISTER)
+        e.wait_idle()
+        for sig, kw in (("ACCEPT", {}), ("BLOCK", {"reason": ASKED})):
+            assert T.signal(e, "root.other", sig, str(_task(e, "root.other").assignee), **kw)["accepted"]
+        _lapse(e, "root.part")
+        out = I.issuer_turn(e, TaskId("root.part"), "escalation", str(e.graph.issuer_of(TaskId("root.part"))), _llm=_Answers(
+            {"move": "redecompose", "justification": ANSWER, "children": [
+                {"name": "lexer", "covers": ["g"], "replaces": ["root.part"], "criteria": [criterion("kl", "it lexes")]}]}))
+        e.wait_idle()
+        assert out["status"] == "applied", out
+        assert _heard(e, "root.other") == [("root.other", ANSWER)] and not _heard(e, "root.lexer")
+        assert _entries(e, "root.lexer", Signal.ASSIGN)[-1].reason is None
+    finally:
+        e.stop()
+
+
+def test_it_is_read_from_the_log_after_a_restart(tmp_path):
+    path = str(tmp_path / "p.db")
+    first = make_engine(storage=SqliteStorage(path))
+    first.start()
+    _grown(first)
+    _block(first, "leaf")
+    _block(first, "root")
+    _by_hand(first, "revise", "root", max_iterations=30, user_said=ANSWER)
+    first.stop()
+    again = make_engine(storage=SqliteStorage(path))
+    again.start()
+    try:
+        assert _told(again, "leaf") and _told(again, "root") and not _told(again, "side")
+    finally:
+        again.stop()

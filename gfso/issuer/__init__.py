@@ -58,7 +58,7 @@ from gfso.core.types import (AgentId, CONTACT_ROUND, Criteria, IN_THE_WORKS_PATH
                              system_decides)
 from gfso.decompose.extract import extract_spec
 from gfso.decompose.seams import RUNS, SeamFinding, seam_problems
-from gfso.engine import loose_finding_key
+from gfso.engine import ISSUERS_WORDS, loose_finding_key
 from gfso.engine.audit import on_current_version
 from gfso.adapters.execution import on_host
 from gfso.adapters.hostpython import Unlent, lend_interpreter
@@ -66,7 +66,7 @@ from gfso.engine.frontier import refuted_reading, withheld_over
 from gfso.engine.parking import USERS_WAY
 from gfso.engine.validation import (is_auto_root, party_kind, users_criteria,
                                     users_plan)
-from gfso.packets import must_show, answered_challenges, answers_given, as_shown
+from gfso.packets import must_show, answered_challenges, answered_blocks, answers_given, as_shown
 from gfso.engine.events import emit_cb
 from gfso.packets import TECH_REPORT, checkout_note, file_tech_reports
 from gfso.engine.closures import refuted_passes
@@ -312,6 +312,8 @@ def _what_happened(engine, task) -> list[str]:
              + (f" · {a.reason}" if a.reason else "") + (f" · {a.justification}" if a.justification else "")
              for a in engine.audit_log(task.id) if not a.rejected]
     out = ["# What happened to it\n" + ("\n".join(trail[-TRAIL:]) or "- nothing yet")]
+    if told := answered_blocks(engine, [task]):
+        out.append(told.strip())
     if rec := engine.get_exec_verdict(task.id):
         said = {str(p.get("criterion")): p.get("evidence") for p in rec.get("per_criterion") or []}
         gone = {c for c, ev, cmds in engine.rework_findings(task.id) if said.get(c) and not (ev or cmds)}  # all released
@@ -489,8 +491,7 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
         out.append(f"## What the plan gate holds open\n{_gate_findings(engine, task_id)}")
         # …and the issuer's answers to this node's challenges on the version in force: unseen, a rejected challenge was
         # raised again unchanged, the findings being the same (critic, 2026-10-07) — the executor's packet reads the same
-        if said := answered_challenges(engine, task):
-            out.append(said.strip())
+        out += [s.strip() for s in (answered_challenges(engine, task), answered_blocks(engine, [task])) if s]
     if question == "repair":
         out.append("## What contact refuted\n" + (what_contact_refuted(engine, task_id)
                                                    or "- a child consumes a producer that was cancelled (see the split above)"))
@@ -1840,12 +1841,14 @@ def apply_move(engine, task_id: TaskId, question: str, actor: str, answer: dict,
     move, task = str(answer.get("move") or ""), engine.graph.get_task(task_id)
     if move not in (admissible := moves_for(engine, task, question)) or move not in MOVES:
         return False, f"`{move}` is not a move for this question; admissible: {admissible}"
-    fn = MOVES[move]
+    fn, why = MOVES[move], str(answer.get("justification") or "").strip()
+    token = ISSUERS_WORDS.set(why)
     try:
-        return fn(engine, task, actor, answer, str(answer.get("justification") or "").strip(), verbs,
-                  **({"where": where} if fn in _OWN_CONTRACT else {}))
+        return fn(engine, task, actor, answer, why, verbs, **({"where": where} if fn in _OWN_CONTRACT else {}))
     except Exception as e:                              # noqa: BLE001 — a malformed answer is refused, not raised
         return False, f"the answer could not be carried out ({type(e).__name__}: {e})"
+    finally:
+        ISSUERS_WORDS.reset(token)
 
 
 # === Asking ===

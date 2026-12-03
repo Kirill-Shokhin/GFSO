@@ -1,7 +1,7 @@
 """Audit trail — signal log for Thm 11 (structural transparency)."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Optional
 
@@ -196,6 +196,62 @@ def rejected_on_current_version(entries: list[AuditEntry]) -> list[tuple[str, st
             out.append((asked or "", e.justification or ""))
             asked = None
     return out
+
+
+def standing_block(entries: list[AuditEntry]) -> Optional[AuditEntry]:
+    """The BLOCK one node's log leaves unanswered — it stands BLOCKED, or ESCALATED by that wait's lapse (§12.4) —, or
+    None. Oldest first."""
+    block = None
+    for e in entries:
+        block = block if e.rejected else _block_after(e, block)
+    return block
+
+
+def _block_after(e: AuditEntry, block: Optional[AuditEntry]) -> Optional[AuditEntry]:
+    """The block that stands once the accepted `e` is logged over the one standing before it."""
+    if e.signal == Signal.BLOCK:
+        return e
+    return block if e.signal == Signal.TIMEOUT and e.new_state == State.ESCALATED else None
+
+
+@dataclass(frozen=True)
+class BlockAnswer:
+    """The words that ended one BLOCK of `task_id`, as logged."""
+    task_id: str
+    asked: str
+    answer: str
+    by: str
+    earlier: bool = False       # the node blocked again after it: no answer to that later block
+    reissued: bool = False      # a version of its packet was installed after it
+
+
+def _words_of(e: AuditEntry) -> str:
+    """The answering party's words on an entry that ended a block (a RESOLVE_BLOCK's action, the reason of either move,
+    §11.3); "" where it said none. The dispatcher's own lift is told by its whole row — the bare `confirm`, no
+    credential, no reason —: a party's `confirm` came through a door (`via`), a machine issuer's carries its reason."""
+    if e.signal not in (Signal.RESOLVE_BLOCK, Signal.ASSIGN):
+        return ""
+    rest = [w for w in (e.reason, e.justification) if w]
+    lift = e.action == "confirm" and e.via is None and not rest
+    return "\n".join(dict.fromkeys(w for w in (None if lift else e.action, *rest) if w))
+
+
+def block_answers_heard(entries: list[AuditEntry], chain: list[str]) -> list[BlockAnswer]:
+    """For `chain[0]`, a node with the nodes above it nearest first: the last answer in words of each that reached it —
+    one given while it stood blocked itself (its own, or an answer above). Read in the log's one order (Inv-7): a node
+    not yet there, or not blocked then, heard nothing."""
+    me, standing, out = chain[0], {}, {}
+    for e in entries:
+        if e.rejected or (tid := str(e.task_id)) not in chain:
+            continue
+        was, heard = standing.get(tid), standing.get(me) is not None
+        standing[tid] = _block_after(e, was)
+        if tid in out:
+            out[tid] = replace(out[tid], earlier=out[tid].earlier or e.signal == Signal.BLOCK,
+                               reissued=out[tid].reissued or e.signal in VERSION_INSTALLING)
+        if was is not None and heard and (said := _words_of(e)):
+            out[tid] = BlockAnswer(tid, was.reason or "", said, str(e.source or ""))
+    return [out[t] for t in chain if t in out]
 
 
 def resolved_on_current_version(entries: list[AuditEntry]) -> bool:

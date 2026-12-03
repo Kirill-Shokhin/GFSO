@@ -2519,7 +2519,7 @@ _RAW_TOOLS = {
     "signal": _with_the_persons_words(_reminded_before_a_self_pass(signal)),                                                                 # a chat's delivery recorded
     "metrics": metrics,                                                               # work past the system counted
     "create_task": _with_his_seams(create_task),
-    "decompose": _with_his_seams(_tools.TOOLS["decompose"]),
+    "decompose": _with_the_persons_words(_with_his_seams(_tools.TOOLS["decompose"])),
     "auto_decompose": _with_the_persons_words(_tracked("auto_decompose", auto_decompose)),
     **{n: _with_the_persons_words(_tools.TOOLS[n]) for n in ("revise", "edit_criteria", "edit_scope", "edit_accepted_risks")},
     "reassign": _with_the_persons_words(_tools.TOOLS["reassign"], REASSIGN),

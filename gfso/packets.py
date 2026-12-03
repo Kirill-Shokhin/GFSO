@@ -271,7 +271,7 @@ def executor_packet(engine, task, workdir: str | None, unjoined: list = (), seen
             f"They are here for one reason: if you cannot proceed because something one of them owns "
             f"does not exist yet, report `status: \"blocked\"` and NAME it in `blocker_task_ids`. That "
             f"is a real dependency the plan did not declare, and naming it is what records it.\n"
-            f"{chr(10).join(sibs) or '- none'}\n{CHALLENGE_WHEN}{rework}{answered_challenges(engine, task)}{open_dispute(engine, task)}"
+            f"{chr(10).join(sibs) or '- none'}\n{CHALLENGE_WHEN}{rework}{answered_challenges(engine, task)}{answered_blocks(engine, [task])}{open_dispute(engine, task)}"
             f"{_observed_section((seen or {}).get(tid, []))}{_unjoined_text(unjoined)}{_not_there_text(lost)}{_last_delivery_text(engine, [task])}\n"
             + _working_directory(workdir))
 
@@ -492,7 +492,7 @@ def scope_packet(engine, top, order: list, workdir: str | None, unjoined: list =
             + "\n".join(_scope_node_block(engine, i, t, top, inside, seen) for i, t in enumerate(order, 1))
             + f"\n## The other nodes of this plan — NOT your work, and you must not do it\n"
             f"If you cannot proceed because something one of them owns does not exist yet, report that node "
-            f"`status: \"blocked\"` and NAME it in `blocker_task_ids`.\n{others}\n{CHALLENGE_WHEN}{_unjoined_text(unjoined)}{_not_there_text(lost)}{_last_delivery_text(engine, order)}\n"
+            f"`status: \"blocked\"` and NAME it in `blocker_task_ids`.\n{others}\n{CHALLENGE_WHEN}{answered_blocks(engine, order)}{_unjoined_text(unjoined)}{_not_there_text(lost)}{_last_delivery_text(engine, order)}\n"
             + _working_directory(workdir))
 
 
@@ -731,6 +731,19 @@ def answered_challenges(engine: Engine, task) -> str:
             "written and deliver.\n"
             + "".join(f"- you said{f' ({n} times)' if n > 1 else ''}: «{a or '(no reason recorded)'}»\n"
                       f"  your issuer answered: «{j or '(no justification)'}»\n" for a, j, n in got))
+
+
+def answered_blocks(engine: Engine, tasks: list) -> str:
+    """For one who stood blocked on `tasks`, executor and issuer alike: the answers that reached them, whole, each once —
+    the words the work resumes on (§11.3), and what a holder passes on below."""
+    got = dict.fromkeys(a for t in tasks for a in engine.block_answers(t.id))
+    if not got:
+        return ""
+    return ("\n## Blocks that were answered\n"
+            + "".join(f"- `{a.task_id}` blocked: «{a.asked or '(no reason recorded)'}»\n"
+                      f"  its issuer{f' {a.by}' if a.by else ''} answered"
+                      f"{' THAT block — it has blocked again since, and this is no answer to the later one' if a.earlier else ''}"
+                      f"{' (its contract was re-issued since)' if a.reissued else ''}: «{a.answer}»\n" for a in got))
 
 
 def open_dispute(engine: Engine, task) -> str:

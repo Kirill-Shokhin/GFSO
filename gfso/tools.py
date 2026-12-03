@@ -343,6 +343,10 @@ def get_task(engine: Engine, task_id: str) -> Optional[dict]:
         out["my_record"] = _my_record(engine, t, caller_id())
     if (blocked := _blocked_by(engine, t)):
         out["blocked_by"] = blocked
+    # …and the answers that reached it while it stood blocked, whatever state it stands in now
+    if heard := engine.block_answers(t.id):
+        out["blocks_answered"] = [{"task_id": a.task_id, "blocked": a.asked, "by": a.by, "answer": a.answer,
+                                   "blocked_again_since": a.earlier, "reissued_since": a.reissued} for a in heard]
     if runs := engine.critiques(t.id):       # …and what its critic found, each run (`critique`)
         now = (engine.delivered(t.id) or (None, None))[1]           # …each saying if the commit it judged is the delivery
         out["critiques"] = [{**r, "current": bool(now) and (r.get("tree") or {}).get("commit") == now} for r in runs]
@@ -2023,6 +2027,8 @@ def decompose(engine: Engine, parent_id: str, children: list[dict],
     its decomposer re-decomposes around a settled part whose check resolves on no delivery. Each such unmap is recorded,
     signed by you, read with the part's last re-run on this node's deliveries, and every PASS over the node carries it
     (`get_verdict`'s `checks_no_longer_run`).
+
+    `user_said`: the person's own words, where a child re-issued here stood blocked and this is their answer to it.
     """
     if not children and not (drops or mappings or unmap or accepted_risks is not None or risk_components is not None):
         # AN EMPTY DECOMPOSITION IS NOT A MAPPING VERB. Called with `children=[]` and a `mappings=`
