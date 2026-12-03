@@ -1,5 +1,5 @@
 """`/api/metrics` costs what the graph and its log hold: on the development graph (940 nodes, 3903 log entries) it took
-6–16 s by the machine's load, because every span and every delivery of the log asked git anew which repository its path stands in — 227 git
+6–16 s by the machine's load, because every span and every delivery of the log asked git anew which repository its path stands in — over 200 git
 processes for one directory — and each metric read and folded the whole log again. Read here over a generated graph of
 that one's shape, its work in two repositories, one named by nearly every leaf and one by a few: what is counted is git processes and
 SQL statements at two sizes; the wall time has the contract's bound of a second."""
