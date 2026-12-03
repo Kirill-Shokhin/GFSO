@@ -384,10 +384,11 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
         e = {k: v for k, v in e.items() if k not in (PAST_BOUND, PAST_WHOLE, UNDER_THE_DEFAULT, OVER_A_PASS,
                                                      ON_NO_DELIVERY, SYSTEM_UNDECIDED)}
         on = list(dict.fromkeys(rests.get(_norm(e.get("criterion")), ())))
-        # …a command of the validator's that is a pin the system ran, quoted from its row: that run, no shell of its own
+        # …a command of the validator's that is a pin the system ran and recorded held, or quoted from its row: that run,
+        # no shell of its own
         theirs = [{k: v for k, v in q.items() if k not in (SYSTEM_SAW, SYSTEM_RAN)} for q in probes_of(e)]
-        probes = [{**q, **({SYSTEM_RAN: True} if contains(ran.get(_norm(q.get("command")), ""), str(q.get("expect") or ""))
-                           else {})} for q in theirs]
+        probes = _as_the_systems(theirs, ran, _held_commands(pinned, held, {*off, *unshown, *unseen})
+                                 if spoken_verdict(e.get("verdict")) == "pass" else {})
         have = {str(q.get("id", "")).strip() for q in probes}
         probes += [_pin_row(pid, pinned[pid], pid in held, unshown.get(pid)) for pid in on
                    if pid in held | set(unshown) and pid not in have]
@@ -442,6 +443,22 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
                                     f"executor's — undecided"])
         out.append(e)
     return out
+
+
+def _held_commands(pinned: Mapping[str, Probe], held: set, other: set) -> dict[str, str]:
+    """{command the system ran on this delivery, every run of it recorded held: the outcome recorded}. A command pinned
+    under two expectations, one of them not held, did not hold."""
+    not_held = {_norm(pinned[pid].command) for pid in other - held}
+    return {cmd: pinned[pid].outcome for pid in held if (cmd := _norm(pinned[pid].command)) not in not_held}
+
+
+def _as_the_systems(probes: Sequence[Mapping], ran: Mapping[str, str], by_record: Mapping[str, str]) -> list:
+    """The validator's `probes`, each that is the system's run marked so (`SYSTEM_RAN`): it quotes what that run of its
+    command printed (`ran`), or — under a PASS — its command is one recorded held (`by_record`), whatever words it quotes,
+    and the recorded outcome stands as what it printed: the packet shows no output of a run decided by its exit or whole,
+    so a validator told «never run it again» quoted none and was refused for running nothing (measured twice)."""
+    return [{**q, SYSTEM_RAN: True} if contains(ran.get(cmd := _norm(q.get("command")), ""), str(q.get("expect") or ""))
+            else {**q, SYSTEM_RAN: True, "expect": by_record[cmd]} if cmd in by_record else q for q in probes]
 
 
 def _pin_row(pid: str, p: Probe, held: bool, o: Mapping | None) -> dict:
