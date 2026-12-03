@@ -131,11 +131,13 @@ def _instrument_of(llm, model: str) -> tuple:
     return getattr(llm, "last_tool_calls", None), getattr(llm, "_model", None) or model
 
 
-def _keep_a_report_that_decided_nothing(engine, task_id: str, defects: str, text: str) -> dict:
+def _keep_a_report_that_decided_nothing(engine, task_id: str, defects: str, text: str, claim=None) -> dict:
     """Keep a report that produced no verdict on the node — the one store `get_verdict` reads and the one ⊥ rule
     counts (`after_no_verdict`) — and say so to the caller: under delegation the caller is the dispatcher, which reads
     a verdict and nothing else, and an ordinary user polled `get_verdict` for four minutes on a validation already
-    dead."""
+    dead. One of a run the node was delivered again under (`claim`) counts nothing against the new delivery."""
+    if claim is not None and engine.delivered_since(TaskId(task_id), claim.log_at):
+        return {"verdict": None, "stale": _of_an_earlier_delivery(task_id)}
     try:
         engine.record_rejected_report(TaskId(task_id), defects, None)
     except Exception:
@@ -254,6 +256,16 @@ def _refuse_validation(engine: Engine, task_id: str, deliverable, workdir, _llm,
                         "self-verify by running its check yourself, put the evidence in the DELIVER "
                         "self_validation, and PASS it directly — the scope's validation at its top covers "
                         "it (GFSO_VALIDATE_INTERNAL=1 observes every delivery)."}, None, None
+    # …NOR OVER A DELIVERY ALREADY JUDGED: in rework the last DELIVER is the one that failed, and the next is not made —
+    # a run bought there read the failed commit, and its verdict landed on the delivery made meanwhile (2026-12-03)
+    if not engine.awaits_its_verdict(task.id):
+        tree, commit = (engine.delivered(task.id) or (None, None))[:2]
+        return {"task_id": task_id, "state": task.state.name, "verdict": None, "stale": f"{task_id} awaits its DELIVER",
+                "would_judge": {"tree": tree, "commit": commit, "report": last_deliver_result(engine, task.id)}, "missing": "DELIVER",
+                "error": f"not validating {task_id}: no delivery of it awaits a verdict ({task.state.name}). "
+                         f"A run now would judge {f'commit {commit[:12]} and ' if commit else ''}the report of its "
+                         f"earlier delivery, already answered or voided — what is missing is {task.assignee}'s DELIVER of the work as it now stands; its "
+                           f"validation reads that commit and that report."}, None, None
     # AN EMPTY TREE IS NOT A FAILING ONE. A validator opened where the work is not reports what it
     # honestly sees — "no implementation exists" — and that lands as a FAIL over every criterion, on
     # code that may be perfect. Measured 2026-08-21: a stale roster entry pointed the instrument at
@@ -749,6 +761,11 @@ def _shaped(parsed: Optional[dict]) -> Optional[dict]:
     return parsed if ok else None
 
 
+def _of_an_earlier_delivery(task_id) -> str:
+    """What a run that began before `task_id`'s standing DELIVER is said to be: no answer to it."""
+    return f"{task_id} was delivered again while this run read its earlier delivery: it answers nothing about this one"
+
+
 def _record_node(engine: Engine, task, entries: list, validator, llm, claim, model, workdir, scratch,
                  unjudged: bool = False) -> dict:
     """Record ONE node's own verdict over its entries — by `record_exec_verdict` over that node alone, so every gate a
@@ -769,19 +786,24 @@ def _record_node(engine: Engine, task, entries: list, validator, llm, claim, mod
         # WHOSE INSTRUMENT SPOKE: the registered role's id when one drives this, else the verb's name
         rec = engine.record_exec_verdict(task.id, verdict, failed,
                                          validator or "validate_result", per_criterion=entries,
-                                         tools_used=tools, require_probe=True, generation=claim.key[1:],
+                                         tools_used=tools, require_probe=True, generation=claim.generation,
                                          log_at=claim.log_at, tree=claim.tree, parts=claim.parts, model=_model,
                                          workdir=workdir, unjudged=unjudged,
                                          inputs_dirs=laid_down_dirs(procedure_with(task, claim.parts), scratch)) or {}
     except StaleRun as e:       # …a run of an earlier round decides nothing now, nor counts against the round at work
         return {"verdict": None, "failed_criteria": [], "error": str(e), "stale": True}
     except ValueError as e:
+        if engine.delivered_since(task.id, claim.log_at):   # …no ⊥ of the delivery made while it ran
+            return {"verdict": None, "failed_criteria": [], "error": _of_an_earlier_delivery(task.id), "stale": True}
         try:
             engine.record_rejected_report(task.id, str(e), entries)
         except Exception:
             log.warning(f"could not keep the refused report on {task.id}", exc_info=True)
         return {"verdict": None, "failed_criteria": [], "error": str(e),
                 "refusals": engine.refusals_on_this_delivery(task.id)}
+    if rec.get("superseded"):
+        return {"verdict": None, "failed_criteria": [], "stale": True, "error": _of_an_earlier_delivery(task.id)
+                + f" — its {rec['verdict']} is on the record as that delivery's"}
     return {"verdict": rec.get("verdict") or verdict,
             "failed_criteria": list(rec.get("failed_criteria") or failed),
             "validator": rec.get("validator")}
@@ -1053,7 +1075,7 @@ def _validation_pass(engine: Engine, top_id: str, nodes: list, claims: dict, wor
              + (f" ({_said[:120]!r})" if _said else " (nothing)")
              + ". That is a run that stopped, not a validation"
              if the_call_was_cut(llm, _said) else
-             "the validator's report did not parse — no verdict could be read from it"), text))
+             "the validator's report did not parse — no verdict could be read from it"), text, claims.get(top_id)))
         return out, text
     entries, said = read
     # …over the entries what the system itself saw its pinned checks print (`_observe_pins`), laid by the engine, so the
@@ -1098,9 +1120,13 @@ def validate_scope(engine: Engine, top_id: str, workdir: Optional[str], validato
                                   {str(t.id): k for t, k in zip(nodes, keys)}, workdir, validator, model, llm, _cb,
                                   inside=frozenset(str(m.id) for m in members), ex=ex)
         out.pop("reports", None)
+        got = out.get("verdicts") or {}
+        # …a member delivered again while it ran has no verdict of this run: it is validated on that delivery
+        if stale := [str(v["error"]) for v in got.values() if v.get("stale")]:
+            out["stale"] = "; ".join(stale)
         out["verdicts"] = {tid: {"verdict": v["verdict"], "failed_criteria": v["failed_criteria"],
                                  **({"error": v["error"]} if v.get("error") else {})}
-                           for tid, v in (out.get("verdicts") or {}).items()}
+                           for tid, v in got.items()}
         if out["verdicts"]:
             _cb(f"{top_id}: scope validated — " + ", ".join(f"{k} {v['verdict']}" for k, v in out["verdicts"].items()))
         return out
@@ -1242,8 +1268,9 @@ def auto_validate_scope(engine, top_id: TaskId, agents: AgentRegistry, _llm=None
         if out.get("inflight"):
             return "rejected"
         verdicts = {**verdicts, **(out.get("verdicts") or {})}
-    if verdicts:
-        return _sign_scope(engine, top, verdicts, str(validator_id), sign)
+    if verdicts or out.get("stale"):
+        signed = _sign_scope(engine, top, verdicts, str(validator_id), sign)
+        return "rejected" if out.get("stale") and signed in (ASK_AGAIN, BOTTOM) else signed
     if missing and out.get(STRUCTURAL):
         return [_refused_at_the_door(engine, TaskId(m), str(out.get("error"))) for m in sorted(missing)][0]
     return after_no_verdict(engine, top_id, "verdict_defects" in out) if missing else BOTTOM

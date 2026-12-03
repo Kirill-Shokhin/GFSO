@@ -11,7 +11,7 @@ from typing import NamedTuple, Optional
 
 from gfso.config import VALIDATION_CLAIM_TTL
 from gfso.core.graph.model import Graph
-from gfso.core.types import TaskId
+from gfso.core.types import Signal, TaskId
 from gfso.engine.validation import parts_procedure
 
 log = logging.getLogger(__name__)
@@ -24,6 +24,8 @@ class ValidationClaim(NamedTuple):
     and the slow run's PASS then stood over a part fixed after it had read (critic, 2026-09-28)."""
     key: tuple
     log_at: int
+    #: the node's generation when it began — its record's stamp
+    generation: tuple
     #: the tree of the delivery it reads, named when it began — its record names it, whatever the place holds when the
     #: run lands (`Engine.delivered` follows a check before the next delivery)
     tree: Optional[str] = None
@@ -40,8 +42,7 @@ class Claims:
     def __init__(self, graph: Graph, clock, audit):
         self._graph, self._clock, self._audit = graph, clock, audit
         self._lock = threading.Lock()
-        #: in-flight validator runs — {(node, *generation): when it was claimed}, where the
-        #: generation is (iteration, reopens, revisions), so the key is a 4-tuple. The
+        #: in-flight validator runs — {delivery (`_delivery`): when it was claimed}. The
         #: TIME is what makes an abandoned claim recoverable: a run that dies without
         #: unwinding cannot release it, and a claim nobody is behind must not park a node.
         self._val_inflight: dict = {}
@@ -60,14 +61,23 @@ class Claims:
         #: replaced it after a TTL reclaim (a key alone cannot: the generation does not move).
         self._review_claims = 0
 
+    def _delivery(self, task_id: TaskId) -> tuple:
+        """What a validation's slot is keyed by: the node, its generation and its last DELIVER's place in the log. The
+        generation moves at the FAIL, not at the DELIVER after it: keyed by it alone, a run begun in rework held the
+        slot of the delivery made while it ran."""
+        return (str(task_id), *self._graph.generation_of(task_id),
+                self._audit.last_at(TaskId(str(task_id)), signal=Signal.DELIVER))
+
     def validation_in_flight(self, task_id: TaskId) -> bool:
-        """Is an instrument validating THIS generation right now — asked without claiming the slot.
+        """Is an instrument validating THIS delivery right now — asked without claiming the slot.
 
         `begin_validation` answers the same question by taking the slot, which a read must not do.
         Same TTL rule, so a leaked claim does not make a node permanently "being validated": a claim
         older than any run this product waits for is not a run.
         """
-        key = (str(task_id), *self._graph.generation_of(task_id))
+        if not (self._val_inflight or self._val_queued):      # …asked of every node: the log is read only where one runs
+            return False
+        key = self._delivery(task_id)
         with self._lock:
             if key in self._val_queued:   # a live round always stands behind it, and its end always releases it
                 return True
@@ -78,7 +88,7 @@ class Claims:
         """The system has taken this delivery's validation on and will run it when a slot frees: it is in flight for
         every reader — a validation queued behind other sessions read as "nobody validating", and a holder was told
         the observation was its own move (critic, 2026-10-09). Returns the key `dequeue_validation` releases."""
-        key = (str(task_id), *self._graph.generation_of(task_id))
+        key = self._delivery(task_id)
         with self._lock:
             self._val_queued[key] = self._clock.now()
         return key
@@ -89,12 +99,11 @@ class Claims:
             self._val_queued.pop(key, None)
 
     def begin_validation(self, task_id: TaskId, tree: Optional[str] = None):
-        """Claim the in-flight validator slot for the node's CURRENT generation (node, iteration,
-        reopens). Returns the claimed key, or None if a run is already in flight — concurrent
+        """Claim the in-flight validator slot for the node's CURRENT delivery (`_delivery`). Returns the claimed key, or None if a run is already in flight — concurrent
         spawns (manual validate_result × the dispatcher's auto-validation, observed live: three
         parallel validators on one VALIDATING node) duplicate minutes of agent work whose losing
         verdict the FSM rejects anyway. Release with end_validation(key)."""
-        key = (str(task_id), *self._graph.generation_of(task_id))
+        key = self._delivery(task_id)
         with self._lock:
             if (since := self._val_inflight.get(key)) is not None:
                 # …UNLESS NOBODY IS BEHIND IT ANY MORE. The claim is released in a `finally`, so an
@@ -110,7 +119,7 @@ class Claims:
                             f"{VALIDATION_CLAIM_TTL:.0f}s with nothing behind it — reclaiming")
             self._val_inflight[key] = self._clock.now()
             t = self._graph.get_task(TaskId(str(task_id)))
-            return ValidationClaim(key, len(self._audit), tree,
+            return ValidationClaim(key, len(self._audit), self._graph.generation_of(task_id), tree,
                                    parts_procedure(self._graph, t, self._audit) if t is not None else {})
 
     def end_validation(self, key) -> None:

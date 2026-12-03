@@ -419,11 +419,35 @@ def procedure_with(task, parts: dict) -> tuple:
     return tuple(task.spec.criteria) + tuple(c for cs in parts.values() for c in cs)
 
 
+def delivered_since(audit, task, log_at) -> bool:
+    """Was `task` delivered at or after the log's place `log_at` — where a run began, or a record was made?"""
+    return (audit is not None and task is not None and isinstance(log_at, int)
+            and audit.last_at(task.id, signal=Signal.DELIVER) >= log_at)
+
+
+def of_this_delivery(audit, task, rec: Optional[dict]) -> bool:
+    """Is `rec` about the delivery of `task` that stands now: of its generation, and placed in the log after its DELIVER
+    — or, before it, a check of the very tree it handed in (`Engine.judging_before_delivery`)? The generation moves at
+    the FAIL: read off it alone, a run begun in rework answered the delivery made while it ran (2026-12-03)."""
+    return stamped_with(rec, generation_of_task(task)) and (
+        not delivered_since(audit, task, rec.get("log_at"))
+        or bool(rec.get("tree")) and rec.get("tree") == delivered_tree(audit, task))
+
+
+def awaits_its_verdict(audit, task) -> bool:
+    """Has `task`'s version in force a delivery no FAIL has answered — awaiting its verdict, or accepted, where a check is
+    post-hoc? Else its next DELIVER is what a validation would read. A log holding no DELIVER at all answers nothing: the
+    delivery is then the caller's to name (`validate_result`'s `deliverable`)."""
+    last = next((e.signal for e in reversed(on_current_version(audit.get_entries(task.id)))
+                 if e.signal in (Signal.DELIVER, Signal.FAIL)), None)
+    return last == Signal.DELIVER or last_delivery(audit, task) is None
+
+
 def record_stands(graph: Graph, audit, task, rec: Optional[dict]) -> bool:
     """Does this verdict record stand for the delivery that stands now — THE one question every reader of a
     record asks before deciding on it: the PASS gate, the observation a signature reads, the frontier, reuse.
 
-    Two conditions. It was made on this delivery (its generation). And nothing in the node's footing was
+    Two conditions. It was made on this delivery (`of_this_delivery`). And nothing in the node's footing was
     delivered again or FAILed since it was made: then it is a verdict on a result that no longer stands. Read
     at the surfaces and not at the gate, a SEMI holder's hand PASS on a whole signed over a part's rework that
     broke it (critic, 2026-09-28). "Since" is the log's order (`log_at`, the log's length when the record was
@@ -431,7 +455,7 @@ def record_stands(graph: Graph, audit, task, rec: Optional[dict]) -> bool:
     it, a tie counting as after. With neither, or no log to read, it cannot be dated, and it is read the way that
     cannot turn into a false acceptance: a FAIL stands — it refuses, and an appointed observer's refutation kept on a
     ledger older than the dating must still bind — and a PASS does not, costing only a validation."""
-    if not rec or task is None or not stamped_with(rec, generation_of_task(task)):
+    if not rec or task is None or not of_this_delivery(audit, task, rec):
         return False
     under = footing(graph, task)
     if not under:
@@ -690,10 +714,10 @@ def standing_check(graph: Graph, audit, task, tree: Optional[str], decided: bool
     a FAIL signal over a tree whose every FAIL record is such."""
     if task is None:
         return None
-    issuer, gen = graph.issuer_of(task.id), generation_of_task(task)
+    issuer = graph.issuer_of(task.id)
     mine = [r for r in observations(graph._storage, task.id)
             if r.get("tree") == tree and (r.get("reopens", 0), r.get("revisions", 0)) == (task.reopens, task.revisions)
-            and recorded_by_an_appointed_observer(r, task, issuer) and (tree is not None or stamped_with(r, gen))]
+            and recorded_by_an_appointed_observer(r, task, issuer) and (tree is not None or of_this_delivery(audit, task, r))]
     fails = [r for r in mine if str(r.get("verdict")) == Verdict.FAIL]
     signed = [f for f in fails_on_this_version(audit, task) if tree is not None and f["tree"] == tree]
     # …nor one whose run held a criterion to a part the split maps there no more (`parts_run`): unmapped while it ran, the
@@ -1461,13 +1485,12 @@ def _pass_rules(signal_data: SignalData, graph: Graph, audit) -> None:
         # with his words from a connection, or from his page — carries both (§10.2); a FAIL of his stays a FAIL (Inv-3)
         if (task is not None and graph.is_public(task) and not checks_it_himself(graph, task, signal_data.source)):
             rec = graph.exec_verdict_record(signal_data.task_id)
-            it, ro, rev = generation_of_task(task)
             # The question "does a CURRENT pass stand here" has one owner (`record_stands`); what stays
             # here is only the WHY, which this refusal has to say in the caller's own terms.
             current = stands_as_pass(graph, audit, task, rec)
-            # Generation stamp = (iteration, reopens): a rework stales the verdict, and so does a
+            # A DELIVER since stales it (`of_this_delivery`), and so do a rework and a
             # REOPEN (§12.14 anti-fake — the pre-reopen PASS must not re-open this gate from the past).
-            stale = bool(rec) and not stamped_with(rec, (it, ro, rev))
+            stale = bool(rec) and not of_this_delivery(audit, task, rec)
             # …and so does a REVISION, which moves neither counter: §12.4 admits a re-ASSIGN from
             # VALIDATING and §12.10 voids the pending delivery with it, but a validator still running on
             # that delivery can land its verdict AFTER the revision — and it would carry the same

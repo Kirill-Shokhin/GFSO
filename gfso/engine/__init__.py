@@ -74,7 +74,8 @@ from .validation import (AdmissionRefused, _l0_holes, _l2_undischarged, l2_gate_
                          split_after as _split_after, checks_no_longer_run as _checks_no_longer_run,
                          parts_procedure as _parts_procedure,
                          settled_procedure as _settled_procedure, observation_binds as _observation_binds,
-                         observation_standing, record_stands as _record_stands, redelivery_refusal, refailed_tree,
+                         observation_standing, record_stands as _record_stands, delivered_since as _delivered_since,
+                         of_this_delivery as _of_this_delivery, awaits_its_verdict as _awaits_its_verdict, redelivery_refusal, refailed_tree,
                          contested_parts as _contested_parts,
                          execution_admitted as _execution_admitted, hole_kind, project_mode as _project_mode,
                          depth_of as _depth_of, holder_boundary as _holder_boundary, held_plan_node_refusal,
@@ -1267,6 +1268,7 @@ class Engine:
         verdict, tree = decided_verdict(verdict), self._the_runs_tree(task_id, generation, tree)
         parts = self.parts_procedure(task_id) if parts is None else parts
         task = self._graph.get_task(task_id)
+        superseded = self.delivered_since(task_id, log_at)     # …its verdict is the earlier delivery's, kept as that
         # A NODE WITH NO CRITERIA HAS NOTHING A VERDICT COULD BE ABOUT, whichever door produced it.
         # V is the conjunction over the node's criteria (§2), and over the empty set that is
         # vacuously TRUE — which is not a verdict. `record_verdict` refused this by name from
@@ -1409,7 +1411,7 @@ class Engine:
         # some other self-named party, which stays a report.
         # …SAVE THE ONE LIFT §12.16 (ii) REQUIRES: at a seam the issuer's own observation stands past it, as a
         # logged disagreement (`displaces_a_refutation`); another instrument run does not.
-        if (verdict == Verdict.PASS and task is not None
+        if (verdict == Verdict.PASS and task is not None and not superseded
                 and not displaces_a_refutation(self._graph, task, validator_id, by_hand)
                 and tuple(generation or self._graph.generation_of(task_id)) == generation_of_task(task)
                 and (fails := observation_standing(self._graph, task, self._audit,
@@ -1431,8 +1433,8 @@ class Engine:
         # and the record that actually closed it was reachable from nowhere. The two surfaces this
         # product offers as its guarantee are "the record" and "in writing"; that was both of them.
         # …the one carrier deciding whether this record takes the verdict's place (`of_record`)
-        seat = _of_record_by(self._graph, self._audit, task, {"validator": validator_id, "by_hand": by_hand,
-                                                              "verdict": verdict, "log_at": log_at})
+        seat = not superseded and _of_record_by(self._graph, self._audit, task, {
+            "validator": validator_id, "by_hand": by_hand, "verdict": verdict, "log_at": log_at})
         if task is not None and task.state in TERMINAL_STATES:
             if not ledger_read(self._storage, task_id, CLOSING) and (prior := self.get_exec_verdict(task_id)):
                 ledger_write(self._storage, task_id, CLOSING, prior)
@@ -1479,7 +1481,17 @@ class Engine:
                            + "; ".join(f"{c}: {', '.join(ks)}" for c, ks in denied.items())
                            + f" shown failing on this delivery — the split's denial met at its check, to its "
                              f"decomposer {task.assignee} (§11.2): the part's criterion does not hold on the whole")
-        return {"verdict": verdict, "failed_criteria": list(failed_criteria or ())}
+        return {"verdict": verdict, "failed_criteria": list(failed_criteria or ()),
+                **({"superseded": True} if superseded else {})}
+
+    def delivered_since(self, task_id: TaskId, log_at: Optional[int]) -> bool:
+        """Was the node delivered again since a run began at the log's place `log_at` (`validation.delivered_since`)?"""
+        return _delivered_since(self._audit, self._graph.get_task(task_id), log_at)
+
+    def awaits_its_verdict(self, task_id: TaskId) -> bool:
+        """Has the node a delivery a validation would read (`validation.awaits_its_verdict`), or a check of its committed
+        tree before it (`judging_before_delivery`)?"""
+        return self.judges_before_delivery(task_id) or _awaits_its_verdict(self._audit, self._graph.get_task(task_id))
 
     def _note_a_later_fail(self, task, verdict, failed_criteria, validator_id, log_at: Optional[int]) -> None:
         """A FAIL OVER A NODE STANDING DONE ON A PASS IS q_V's DISCOVERY EVENT (§15.4: «the fail of a post-hoc run, an
@@ -1533,8 +1545,7 @@ class Engine:
         # Only while it is still ABOUT the standing delivery: a rework moves the generation and the
         # old disagreement is then history, not a contradiction anyone has to weigh.
         task = self._graph.get_task(task_id)
-        gen = generation_of_task(task) if task is not None else (0, 0, 0)
-        return rec if stamped_with(rec, gen) else None
+        return rec if task is not None and _of_this_delivery(self._audit, task, rec) else None
 
     def one_read(self):
         """A reading of its graph made at one version of the store (`StoragePort.one_read`)."""
