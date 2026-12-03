@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -105,7 +106,14 @@ def _removed(repo, wt, e):
         if not any(e.claims.validation_in_flight(t.id) for t in e.all_tasks()):
             break
         time.sleep(0.01)
-    _git(repo, "worktree", "remove", str(wt))
+    r = subprocess.run(["git", "-C", str(repo), "worktree", "remove", str(wt)], capture_output=True, text=True)
+    assert r.returncode == 0 or "Permission denied" in r.stderr, r.stderr
+    for _ in range(300):                # …and whatever still stands in it lets go: git forgets the worktree all the same
+        if not wt.exists():
+            return
+        shutil.rmtree(wt, ignore_errors=True)
+        time.sleep(0.1)
+    raise AssertionError(f"{wt} is still held: {os.listdir(wt)}")
 
 
 def test_a_chats_accept_records_where_and_from_which_head_its_node_is_at_work(repo):
