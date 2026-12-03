@@ -8,6 +8,7 @@ the exit the server itself takes, `os._exit` after `reap`.
 """
 from __future__ import annotations
 
+import ctypes
 import os
 import subprocess
 import sys
@@ -36,10 +37,6 @@ time.sleep(60)
 
 
 def _alive(pid: int) -> bool:
-    if os.name == "nt":
-        out = subprocess.run(["tasklist", "/fi", f"PID eq {pid}", "/nh"],
-                             capture_output=True).stdout      # bytes: the console codepage varies
-        return str(pid).encode() in out
     try:
         os.kill(pid, 0)
     except OSError:
@@ -49,6 +46,35 @@ def _alive(pid: int) -> bool:
             return f.read().split(")")[-1].split()[0] != "Z"
     except OSError:          # with /proc, the zombie was reaped between the two looks; without it, the kill decides
         return not os.path.isdir("/proc")
+
+
+class _Process:
+    """One process watched from while it lived. On Windows by its handle, never by its number: of 3000 processes started
+    here 1517 got a number used before, some within a second (measured 2026-12-03), so a number still listed is no sign
+    that this process lives."""
+
+    def __init__(self, pid: int):
+        self.pid, self._handle = pid, None
+        if os.name == "nt":
+            k = self._k = ctypes.WinDLL("kernel32", use_last_error=True)
+            k.OpenProcess.restype = ctypes.c_void_p
+            k.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+            k.CloseHandle.argtypes = [ctypes.c_void_p]
+            self._handle = k.OpenProcess(0x00100000, False, pid)                # SYNCHRONIZE
+            assert self._handle, f"process {pid} is not there to watch: error {ctypes.get_last_error()}"
+
+    def alive(self) -> bool:
+        return _alive(self.pid) if self._handle is None else self._k.WaitForSingleObject(self._handle, 0) == 0x102
+
+    def ends(self, within: float = 10) -> bool:
+        deadline = time.time() + within
+        while time.time() < deadline and self.alive():
+            time.sleep(0.2)
+        return not self.alive()
+
+    def close(self):
+        if self._handle:
+            self._k.CloseHandle(self._handle)
 
 
 @pytest.mark.skipif(not os.path.isdir("/proc"), reason="the race is between the kill and the /proc read")
@@ -63,16 +89,14 @@ def test_a_child_reaped_between_the_two_looks_is_not_alive(monkeypatch):
 def test_the_servers_children_and_theirs_die_with_it():
     parent = subprocess.Popen([sys.executable, "-c", PARENT], stdout=subprocess.PIPE, text=True,
                               cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    child, grand = (int(x) for x in parent.stdout.readline().split())
+    child, grand = (_Process(int(x)) for x in parent.stdout.readline().split())
     if os.name == "nt":
-        assert _alive(child) and _alive(grand)
+        assert child.alive() and grand.alive()
         parent.kill()                                        # hard: nothing of the parent runs
     parent.wait()
-    deadline = time.time() + 10
-    while time.time() < deadline and (_alive(child) or _alive(grand)):
-        time.sleep(0.2)
-    assert not _alive(child), "the child outlived the process that spawned it"
-    assert not _alive(grand), "the child's own child outlived it"
+    assert child.ends(), "the child outlived the process that spawned it"
+    assert grand.ends(), "the child's own child outlived it"
+    child.close(), grand.close()
 
 
 def test_ending_a_call_ends_what_the_call_started():
@@ -80,16 +104,14 @@ def test_ending_a_call_ends_what_the_call_started():
     left them running (on POSIX they sat in a group nobody remembered once the leader was gone)."""
     leader = children.adopt(subprocess.Popen([sys.executable, "-c", GRAND], stdout=subprocess.PIPE,
                                              text=True, **children.spawn_kw()))
-    grand = int(leader.stdout.readline())
+    grand = _Process(int(leader.stdout.readline()))
     if os.name != "nt":                   # the leader dies first; its group must still be taken
         os.kill(leader.pid, 9)
         leader.wait()
     children.kill_tree(leader)
     children.release(leader)
-    deadline = time.time() + 10
-    while time.time() < deadline and _alive(grand):
-        time.sleep(0.2)
-    assert not _alive(grand), "the call's own child outlived the call"
+    assert grand.ends(), "the call's own child outlived the call"
+    grand.close()
 
 
 LATE = r"""
