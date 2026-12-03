@@ -414,13 +414,16 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
     # === The only two ways to reach the connection ===
 
     @contextmanager
-    def _write(self):
+    def _write(self, log_line: bool = False):
         """A whole mutation — every statement of it and its commit — under one lock.
 
         Without this, `sqlite3` in serialized mode still let a neighbouring thread's `commit()`
         publish THIS thread's half-finished write: `store_check_results` is DELETE + INSERT, and a
         commit landing between them stored a task's checks as an empty set. An exception now rolls
-        the partial write back instead of leaving it for whoever commits next."""
+        the partial write back instead of leaving it for whoever commits next.
+
+        A `log_line` leaves the kept reads standing: none is read off `pipeline_log`, which `get_pipeline` asks for anew;
+        273 lines of a dispatcher's first pass read the whole task table 273 times (7.7 s against 0.6 s)."""
         with self._lock:
             try:
                 yield self._conn
@@ -429,7 +432,8 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
                 self._conn.rollback()
                 raise
             finally:
-                self._kept.stale()              # …after its commit or rollback: a read kept inside it is stale
+                if not log_line:
+                    self._kept.stale()          # …after its commit or rollback: a read kept inside it is stale
 
     @contextmanager
     def _read(self):
@@ -972,7 +976,7 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
         return row["verdict_json"] if row else None
 
     def log_pipeline(self, ts: str, source: str, message: str) -> None:
-        with self._write() as c:
+        with self._write(log_line=True) as c:
             c.execute(
                 "INSERT INTO pipeline_log (ts, source, message) VALUES (?, ?, ?)", (ts, source, message))
             # pragmatic cap (designs §6): keep the last 10k rows — one indexed delete, cheap per insert — save a
