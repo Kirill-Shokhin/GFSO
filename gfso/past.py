@@ -249,7 +249,7 @@ def _works(engine) -> list[dict]:
 
 class _Repositories(dict):
     """{path: the repository it stands in (`repository`)}, each path asked of git once in a reading: asked at every span
-    and every delivery the log holds, the metrics of a project of 940 nodes ran git 230 times — 10 s."""
+    and every delivery the log holds, the metrics of a project of 940 nodes ran git 236 times — 6 s unloaded."""
 
     def __missing__(self, path):
         self[path] = k = repository(path)
