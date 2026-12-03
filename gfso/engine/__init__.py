@@ -1268,7 +1268,7 @@ class Engine:
         verdict, tree = decided_verdict(verdict), self._the_runs_tree(task_id, generation, tree)
         parts = self.parts_procedure(task_id) if parts is None else parts
         task = self._graph.get_task(task_id)
-        superseded = self.delivered_since(task_id, log_at)     # …its verdict is the earlier delivery's, kept as that
+        superseded = self.read_an_earlier(task_id, generation, log_at)     # …its verdict is the earlier delivery's, kept as that
         # A NODE WITH NO CRITERIA HAS NOTHING A VERDICT COULD BE ABOUT, whichever door produced it.
         # V is the conjunction over the node's criteria (§2), and over the empty set that is
         # vacuously TRUE — which is not a verdict. `record_verdict` refused this by name from
@@ -1484,6 +1484,17 @@ class Engine:
         return {"verdict": verdict, "failed_criteria": list(failed_criteria or ()),
                 **({"superseded": True} if superseded else {})}
 
+    def _an_earlier_round_of_his(self, task_id: TaskId, generation: Optional[tuple]) -> bool:
+        """Is `generation` an earlier round's of a seam the person issues?"""
+        return (generation is not None and _persons_seam(self._graph, self._graph.get_task(task_id))
+                and tuple(generation) != tuple(self._graph.generation_of(task_id)))
+
+    def read_an_earlier(self, task_id: TaskId, generation: Optional[tuple], log_at: Optional[int]) -> bool:
+        """Did a run of `generation`, begun at the log's place `log_at`, read a delivery that stands no more: the node was
+        delivered since, or, at a seam the person issues, its round moved? Its verdict is kept as that delivery's and
+        takes nothing's place."""
+        return self.delivered_since(task_id, log_at) or self._an_earlier_round_of_his(task_id, generation)
+
     def delivered_since(self, task_id: TaskId, log_at: Optional[int]) -> bool:
         """Was the node delivered again since a run began at the log's place `log_at` (`validation.delivered_since`)?"""
         return _delivered_since(self._audit, self._graph.get_task(task_id), log_at)
@@ -1510,9 +1521,9 @@ class Engine:
 
     def _the_runs_tree(self, task_id: TaskId, generation: Optional[tuple], tree) -> Optional[str]:
         """The tree a record names (`record_exec_verdict`): the run's own (`ValidationClaim.tree`), else the delivery
-        standing now — refused with `StaleRun` for a run of an earlier round at a seam the person issues."""
-        if (generation is not None and _persons_seam(self._graph, self._graph.get_task(task_id))
-                and tuple(generation) != tuple(self._graph.generation_of(task_id))):
+        standing now — refused with `StaleRun` for a run of an earlier round at a seam the person issues that names no
+        tree: one that does is kept as that delivery's (`read_an_earlier`)."""
+        if tree is ... and self._an_earlier_round_of_his(task_id, generation):
             raise StaleRun(f"not recorded on {task_id}: this run validated an earlier round of it "
                            f"(generation {tuple(generation)}, now {tuple(self._graph.generation_of(task_id))}), and at a "
                            f"seam the person issued a check stands only for the round it read")

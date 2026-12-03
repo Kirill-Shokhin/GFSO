@@ -35,6 +35,10 @@ class ValidationClaim(NamedTuple):
     #: 2026-10-04 escape), and a run begun after the unmap is not held to the part (§11.5, Thm 11)
     parts: Optional[dict] = None
 
+    def over(self, tree: Optional[str]) -> "ValidationClaim":
+        """The claim naming the tree it reads — read once the claim is held, so none is named from before it."""
+        return self._replace(tree=tree)
+
 
 class Claims:
     """The in-flight claims of one engine's model runs — validation of a delivery, Level-2 review of a plan."""
@@ -42,7 +46,7 @@ class Claims:
     def __init__(self, graph: Graph, clock, audit):
         self._graph, self._clock, self._audit = graph, clock, audit
         self._lock = threading.Lock()
-        #: in-flight validator runs — {delivery (`_delivery`): when it was claimed}. The
+        #: in-flight validator runs — {delivery (`delivery`): when it was claimed}. The
         #: TIME is what makes an abandoned claim recoverable: a run that dies without
         #: unwinding cannot release it, and a claim nobody is behind must not park a node.
         self._val_inflight: dict = {}
@@ -61,7 +65,7 @@ class Claims:
         #: replaced it after a TTL reclaim (a key alone cannot: the generation does not move).
         self._review_claims = 0
 
-    def _delivery(self, task_id: TaskId) -> tuple:
+    def delivery(self, task_id: TaskId) -> tuple:
         """What a validation's slot is keyed by: the node, its generation and its last DELIVER's place in the log. The
         generation moves at the FAIL, not at the DELIVER after it: keyed by it alone, a run begun in rework held the
         slot of the delivery made while it ran."""
@@ -77,7 +81,7 @@ class Claims:
         """
         if not (self._val_inflight or self._val_queued):      # …asked of every node: the log is read only where one runs
             return False
-        key = self._delivery(task_id)
+        key = self.delivery(task_id)
         with self._lock:
             if key in self._val_queued:   # a live round always stands behind it, and its end always releases it
                 return True
@@ -88,7 +92,7 @@ class Claims:
         """The system has taken this delivery's validation on and will run it when a slot frees: it is in flight for
         every reader — a validation queued behind other sessions read as "nobody validating", and a holder was told
         the observation was its own move (critic, 2026-10-09). Returns the key `dequeue_validation` releases."""
-        key = self._delivery(task_id)
+        key = self.delivery(task_id)
         with self._lock:
             self._val_queued[key] = self._clock.now()
         return key
@@ -99,11 +103,11 @@ class Claims:
             self._val_queued.pop(key, None)
 
     def begin_validation(self, task_id: TaskId, tree: Optional[str] = None):
-        """Claim the in-flight validator slot for the node's CURRENT delivery (`_delivery`). Returns the claimed key, or None if a run is already in flight — concurrent
+        """Claim the in-flight validator slot for the node's CURRENT delivery (`delivery`). Returns the claimed key, or None if a run is already in flight — concurrent
         spawns (manual validate_result × the dispatcher's auto-validation, observed live: three
         parallel validators on one VALIDATING node) duplicate minutes of agent work whose losing
         verdict the FSM rejects anyway. Release with end_validation(key)."""
-        key = self._delivery(task_id)
+        key = self.delivery(task_id)
         with self._lock:
             if (since := self._val_inflight.get(key)) is not None:
                 # …UNLESS NOBODY IS BEHIND IT ANY MORE. The claim is released in a `finally`, so an

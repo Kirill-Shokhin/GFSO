@@ -4,13 +4,15 @@ Measured 2026-12-03: `validate_result` called on a node in REWORKING judged the 
 DELIVER came while it ran, and its FAIL was recorded as current for that delivery, the frontier telling the issuer to
 sign it. A node's generation moves at the FAIL, not at the DELIVER after it, so the run and the new delivery shared one.
 
-CONTROLS: `delivered_since` → False (`engine/validation.py`) — the late-verdict tests go red; `_delivery` without the
+CONTROLS: `delivered_since` → False (`engine/validation.py`) — the late-verdict tests go red; `delivery` without the
 DELIVER's place (`engine/claims.py`) — the slot test; drop the `awaits_its_verdict` refusal (`validate.py`) — the
 rework tests; drop the tree clause of `of_this_delivery` — the before-delivery test; drop `not superseded and` before
 `_of_record_by` — the kept-verdict test; drop the `delivered_since` check before `record_rejected_report`, or the one in
 `_keep_a_report_that_decided_nothing` — the ⊥ tests; drop the `stale` arm of `auto_validate_scope`, or of `_record_node` — the scope tests; read the
 generation alone in `standing_check` — the seam that records no tree; drop `not superseded` before
-`displaces_a_refutation` — the kept PASS."""
+`displaces_a_refutation` — the kept PASS; drop the `claim.key != read` refusal — the race; drop the refusal of another
+report — the typed one; `_an_earlier_round_of_his` → False in `read_an_earlier`, or `StaleRun` for a run naming its tree
+— the late check at his seam; DELIVER named in ESCALATED — the rework used up."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -241,6 +243,95 @@ def test_a_run_begun_before_any_delivery_answers_none_made_while_it_ran():
     out = VAL.validate_result(e, "n1", deliverable="see out.txt", _llm=_Validator(meanwhile=lambda: _again(e)))
     assert out["verdict"] is None and out["stale"] and "missing" not in out, out
     assert e.current_exec_verdict(N) is None
+    e.stop()
+
+
+def test_a_delivery_made_while_the_run_is_prepared_is_not_answered_over_the_earlier_report(monkeypatch):
+    """What was read is what is claimed: FAIL and DELIVER between them left a claim on the new delivery and a run over
+    the old report."""
+    e = _eng()
+    _delivered_node(e)
+    real, once = VAL.runs_agents, []
+
+    def _moves(llm):
+        if not once:
+            once.append(1)
+            _fails(e)
+            _again(e)
+        return real(llm)
+    monkeypatch.setattr(VAL, "runs_agents", _moves)
+    out = VAL.validate_result(e, "n1", _llm=_Validator(_entries("fail")))
+    assert out["verdict"] is None and out["stale"] and e.current_exec_verdict(N) is None, out
+    assert not e.claims.validation_in_flight(N), "the refused run holds the new delivery's slot"
+    e.stop()
+
+
+def test_a_refused_validation_holds_no_slot():
+    e = _reworked()
+    assert VAL.validate_result(e, "n1", _llm=_Validator())["missing"] == "DELIVER"
+    assert not e.claims.validation_in_flight(N)
+    _again(e)
+    assert "agents" in VAL.validate_result(e, "n1", _llm=object())["error"]
+    assert not e.claims.validation_in_flight(N)
+    e.stop()
+
+
+@pytest.mark.parametrize("accepted", [False, True])
+def test_a_report_typed_in_beside_a_recorded_delivery_is_refused(accepted):
+    e = _eng()
+    _delivered_node(e)
+    if accepted:
+        VAL.validate_result(e, "n1", _llm=_Validator())
+        assert T.signal(e, "n1", "PASS", "alice")["accepted"]
+    llm, before = _Validator(), e.get_exec_verdict(N)
+    out = VAL.validate_result(e, "n1", deliverable="SOMETHING ELSE", _llm=llm)
+    assert out["verdict"] is None and not llm.calls and "wall.md:3" in out["error"], out
+    assert e.get_exec_verdict(N) == before
+    assert VAL.validate_result(e, "n1", deliverable=out["recorded_report"], _llm=llm)["verdict"] == "PASS"
+    e.stop()
+
+
+@pytest.mark.parametrize("word", ["FAIL", "PASS"])
+@pytest.mark.parametrize("again", [False, True])
+def test_at_his_seam_a_run_landing_after_his_fail_is_kept_as_the_earlier_deliverys(tmp_path, word, again):
+    e, _ = _issued(tmp_path)
+    tid = TaskId(SEAM)
+    _checked(e, "tree-1")
+    _delivers(e, "tree-1")
+    claim = VAL._claimed(e, SEAM)
+    assert T.signal(e, SEAM, "FAIL", "user", failed_criteria=["d"], reason="no")["accepted"]
+    e.wait_idle()
+    if again:
+        _checked(e, "tree-2")
+        assert _delivers(e, "tree-2")["accepted"]
+    before, n = e.get_exec_verdict(tid), len(observations(e._storage, tid))
+    entries = [{"criterion": c.name, "verdict": word.lower(), "evidence": "ran it", "behaviours": [p.behaviour for p in c.check],
+                "probe": [{"behaviour": p.behaviour, "command": p.command, "expect": p.expect} for p in c.check]}
+               for c in e.graph.get_task(tid).spec.criteria]
+    out = VAL._record_node(e, e.graph.get_task(tid), entries, "p-val", SimpleNamespace(
+        last_tool_calls={"Bash": 1}, _model="m"), claim, None, str(tmp_path), None)
+    assert out["verdict"] is None and out["stale"], out
+    assert e.get_exec_verdict(tid) == before, "it took another record's place"
+    *_, kept = observations(e._storage, tid)
+    assert len(observations(e._storage, tid)) == n + 1 and kept["verdict"] == word and kept["tree"] == "tree-1", kept
+    if again:
+        t = e.graph.get_task(tid)
+        assert V.observation_standing(e.graph, t, e._audit) == {"pass": True, "fails": []}
+    else:
+        assert not _delivers(e, "tree-1")["accepted"]
+        assert "has not checked this tree" in _delivers(e, "tree-2")["error"]
+    e.stop()
+
+
+def test_with_rework_used_up_what_is_missing_is_the_issuers_re_assign():
+    e = _reworked()
+    for _ in range(30):
+        if e.graph.get_state(N).name != "ESCALATED":
+            _again(e)
+            _fails(e)
+    assert e.graph.get_state(N).name == "ESCALATED"
+    out = VAL.validate_result(e, "n1", _llm=(llm := _Validator()))
+    assert not llm.calls and out["missing"] == "ASSIGN" and "alice's re-ASSIGN" in out["error"], out
     e.stop()
 
 

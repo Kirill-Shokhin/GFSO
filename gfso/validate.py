@@ -261,11 +261,18 @@ def _refuse_validation(engine: Engine, task_id: str, deliverable, workdir, _llm,
     if not engine.awaits_its_verdict(task.id):
         tree, commit = (engine.delivered(task.id) or (None, None))[:2]
         return {"task_id": task_id, "state": task.state.name, "verdict": None, "stale": f"{task_id} awaits its DELIVER",
-                "would_judge": {"tree": tree, "commit": commit, "report": last_deliver_result(engine, task.id)}, "missing": "DELIVER",
+                "would_judge": {"tree": tree, "commit": commit, "report": last_deliver_result(engine, task.id)},
+                "missing": "ASSIGN" if task.state == State.ESCALATED else "DELIVER",
                 "error": f"not validating {task_id}: no delivery of it awaits a verdict ({task.state.name}). "
                          f"A run now would judge {f'commit {commit[:12]} and ' if commit else ''}the report of its "
-                         f"earlier delivery, already answered or voided — what is missing is {task.assignee}'s DELIVER of the work as it now stands; its "
-                           f"validation reads that commit and that report."}, None, None
+                         f"earlier delivery, already answered or voided — {_what_is_missing(engine, task)}"}, None, None
+    # …NOR OVER A REPORT NOBODY DELIVERED: a text typed in was judged, and its verdict stood on the recorded DELIVER
+    recorded = None if engine.judges_before_delivery(task.id) else last_deliver_result(engine, task.id)
+    if deliverable and recorded and deliverable.strip() != recorded.strip():
+        return {"task_id": task_id, "state": task.state.name, "verdict": None, "recorded_report": recorded,
+                "error": f"not validating {task_id} over the `deliverable` given: its DELIVER is on the record with "
+                         f"another report, and a verdict stands on the delivery it read. Call it without "
+                         f"`deliverable` to judge the recorded one: {recorded}"}, None, None
     # AN EMPTY TREE IS NOT A FAILING ONE. A validator opened where the work is not reports what it
     # honestly sees — "no implementation exists" — and that lands as a FAIL over every criterion, on
     # code that may be perfect. Measured 2026-08-21: a stale roster entry pointed the instrument at
@@ -481,6 +488,7 @@ def _ready_to_validate(engine, task_id, deliverable, workdir, validator, model, 
     """
     workdir = workdir or _registered_workdir(engine, task_id, validator)
     ex = validation_execution(engine)
+    read = engine.claims.delivery(task_id)     # …the delivery everything below is read of
     _stop, task, deliverable = _refuse_validation(engine, task_id, deliverable, workdir, _llm, ex)
     if _stop is not None:
         return _stop, None
@@ -489,9 +497,14 @@ def _ready_to_validate(engine, task_id, deliverable, workdir, validator, model, 
     if not runs_agents(llm):
         return {"error": f"validate_result needs a provider that runs agents (tool calling): {model!r} answers "
                          f"one-shots only — `gfso provider-check {model}` names the roles it can hold"}, None
-    # the claim names the delivery THIS run reads — the node's generation (§10.3 gate) — and where the log stood
-    inflight_key = engine.claims.begin_validation(TaskId(task_id), (engine.delivered(TaskId(task_id)) or (None,))[0])
-    if inflight_key is None:
+    # the claim names the delivery THIS run reads — the node's generation (§10.3 gate) — and where the log stood. Not
+    # taken before the reading: a call about to be refused then read as a run in flight, and held off one that would run
+    claim = _claimed(engine, task_id)
+    if claim is not None and claim.key != read:      # …FAILed or delivered again between: what was read is not claimed
+        engine.claims.end_validation(claim)
+        why = _of_an_earlier_delivery(task_id)
+        return {"task_id": task_id, "state": task.state.name, "verdict": None, "stale": why, "error": why}, None
+    if claim is None:
         # `verdict: None` EXPLICITLY, and said. The reply had no `verdict` key at all, so a caller
         # doing the obvious `.get("verdict")` got exactly the value this verb's own help says must
         # never be read as a pass — indistinguishable from "the report did not parse" (CLI door,
@@ -517,7 +530,7 @@ def _ready_to_validate(engine, task_id, deliverable, workdir, validator, model, 
                         "as it frees, so a hand run cannot win the race; after its one re-ask on this "
                         "delivery the ⊥ is recorded and said. Validating it yourself — `record_verdict` "
                         "with what you observed — is the door that does not queue behind it."}, None
-    return None, (task, deliverable, llm, _cb, inflight_key, workdir, ex)
+    return None, (task, deliverable, llm, _cb, claim, workdir, ex)
 
 
 def runs_agents(llm) -> bool:
@@ -761,9 +774,27 @@ def _shaped(parsed: Optional[dict]) -> Optional[dict]:
     return parsed if ok else None
 
 
+def _what_is_missing(engine: Engine, task) -> str:
+    """The move that brings `task` a delivery to validate, and whose it is, read off its state."""
+    deliver = f"{task.assignee}'s DELIVER of the work as it now stands; its validation reads that commit and that report"
+    issuer = engine.graph.issuer_of(task.id)
+    return (f"it stands at its issuer's decision: {issuer}'s re-ASSIGN (`revise('{task.id}', …)`) comes first, then "
+            f"{deliver}" if task.state == State.ESCALATED else
+            f"{issuer}'s answer comes first, then {deliver}" if task.state in (State.CHALLENGED, State.BLOCKED) else
+            f"it is closed, and no DELIVER follows" if task.state in (State.CANCELLING, State.ABANDONED) else
+            f"what is missing is {deliver}")
+
+
 def _of_an_earlier_delivery(task_id) -> str:
-    """What a run that began before `task_id`'s standing DELIVER is said to be: no answer to it."""
-    return f"{task_id} was delivered again while this run read its earlier delivery: it answers nothing about this one"
+    """What a run whose delivery of `task_id` stands no more is said to be: no answer to the one that does."""
+    return f"{task_id} moved on while this run read its earlier delivery: it answers nothing about what stands now"
+
+
+def _claimed(engine: Engine, task_id):
+    """The claim on the node's delivery, None where one is held: the log's place first, then what it names — read
+    before it, a delivery made in between was answered by a run over the earlier one's report."""
+    claim = engine.claims.begin_validation(TaskId(task_id))
+    return claim and claim.over((engine.delivered(TaskId(task_id)) or (None,))[0])
 
 
 def _record_node(engine: Engine, task, entries: list, validator, llm, claim, model, workdir, scratch,
@@ -793,7 +824,7 @@ def _record_node(engine: Engine, task, entries: list, validator, llm, claim, mod
     except StaleRun as e:       # …a run of an earlier round decides nothing now, nor counts against the round at work
         return {"verdict": None, "failed_criteria": [], "error": str(e), "stale": True}
     except ValueError as e:
-        if engine.delivered_since(task.id, claim.log_at):   # …no ⊥ of the delivery made while it ran
+        if engine.read_an_earlier(task.id, claim.generation, claim.log_at):   # …no ⊥ of the delivery made while it ran
             return {"verdict": None, "failed_criteria": [], "error": _of_an_earlier_delivery(task.id), "stale": True}
         try:
             engine.record_rejected_report(task.id, str(e), entries)
@@ -1104,7 +1135,7 @@ def validate_scope(engine: Engine, top_id: str, workdir: Optional[str], validato
     members = engine.scope_members(TaskId(top_id))
     nodes = [t for t in members if t.state.name == "VALIDATING" and (only is None or str(t.id) in only)]
     ex = validation_execution(engine) if nodes else None    # …before a claim: refused past them, they stood held until a restart
-    keys = [engine.claims.begin_validation(t.id, (engine.delivered(t.id) or (None,))[0]) for t in nodes]
+    keys = [_claimed(engine, t.id) for t in nodes]
     if not nodes or None in keys:
         for k in keys:
             if k is not None:
