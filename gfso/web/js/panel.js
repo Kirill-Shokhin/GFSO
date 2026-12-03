@@ -152,23 +152,33 @@ function verdictLine(vr) {
 // dot; a FAIL that did not name it, a delivery still unanswered, or a criterion the current verdict left undecided →
 // ⊥: the log of past rounds keeps only what a FAIL named, so an unnamed one is ⊥, not pass — drawn as the current line
 // beside it draws it; a hollow ring said «at work» on the graph (critic). The last 12.
-const strip = (rounds, name, now) => { const rs = rounds.slice(-12), open = x => `<path class="mk-none" d="M${x - 2.5},3h5M${x},3v-6"/>`;
+// A round nobody has signed is no mark of it while a report on it stands (`standing`), its own mark by the criterion's name (the author,
+// 12-02: «написано 3/3 pass на критерия но значки стоят перпендикуляры»); a value the record did not keep is a dash, never ⊥.
+// WHETHER THE STANDING REPORT IS THE SIGNATURE'S WORD, one reading for the count, the line under it and the marks: `pending` while its
+// issuer may sign it, `earlier` where a delivery came after it, `report` where what is signed is another; '' where the two say one thing. No more is
+// claimed: why they part is the verdict line's and the history's (said here, it was false right after a FAIL — critic)
+const standing = (d, vr, rounds) => !vr?.verdict || terminal(d.state) || !rounds.length || rounds.at(-1).verdict === vr.verdict ? ''
+    : d.state !== 'VALIDATING' || rounds.at(-1).verdict ? 'report' : vr.current === false ? 'earlier' : 'pending';
+export const strip = (rounds, name, now, pending) => { const open = x => `<path class="mk-none" d="M${x - 2.5},0h5"/>`,
+    rs = (pending ? rounds.filter(r => r.verdict) : rounds).slice(-12);
     // a history of one round says what the mark beside the name says: drawn, it was a lone dot beside a dot (the author)
     // each mark says its own round on hover (a hover on the whole strip said the same line over every mark — critic)
     // the round's value by the run's one rule (`critAt`); the last round reads the current verdict beside it, which may
     // leave the criterion undecided or keep as passing what an old FAIL's record did not name
-    const one = (r, i) => { const last = i === rs.length - 1, [v, why] = critAt(r, name);
+    const one = (r, i) => { const last = r === rounds.at(-1), [v, why] = critAt(r, name);
         return r.verdict && last && now && now !== 'pass' && now !== 'fail' ? [null, 'current']
             : why === 'unkept' && last && now === 'pass' ? ['PASS'] : v === '⊥' ? [null, last && why === 'unanswered' ? 'unchecked' : why] : [v.toUpperCase()]; };
-    return rs.length < 2 ? '' : `<span class="cr-strip">` + rs.map((r, i) => { const [v, why] = one(r, i);
+    return rounds.length < 2 || !rs.length ? '' : `<span class="cr-strip">${pending ? `<i>${PANEL.signedRounds(rs.length)}</i>` : ''}` + rs.map((r, i) => { const [v, why] = one(r, i);
         return `<svg width="8" height="10" viewBox="${i * 8} -5 8 10"${PANEL.round(r.n, v, why, r.per?.find(x => x.criterion === name)?.evidence)}>${v ? mark(v, i * 8 + 4, 0, 2.5) : open(i * 8 + 4)}</svg>`; }).join('') + '</span>'; };
 
 // A criterion is one line at the current verdict; unfolded (one at a time) it reads what it asks, what the
 // verdict found, and its pinned check.
-function criteria({d, vr, rounds}) {
+export function criteria({d, vr, rounds}) {
     // a Dep edge's bare declaration is the edge the head's «waits on» already names, not a criterion with a verdict
     const cs = d.criteria.filter(conjunct);
     if (!cs.length) return '';
+    // …the count and the marks are the report's until its issuer signs it, and say so
+    const now = standing(d, vr, rounds), pending = now === 'pending';
     const pc = perCrit(vr), k = cs.filter(c => pc[c.name]?.verdict === 'pass').length;
     // ONE SCREEN at any count: what is not passing first, and past SHOWN the rest folded behind one line — 31 criteria
     // made a 1168 px panel whose prose chips sat below the fold (critic, root.integrate)
@@ -177,13 +187,14 @@ function criteria({d, vr, rounds}) {
         const v = pc[c.name]?.verdict, ev = pc[c.name]?.evidence, key = `${d.id}|${c.name}`;
         return `<details class="cr-row" name="crit" data-key="${esc(key)}"><summary>`
             + `<span class="cr-g">${v === 'pass' ? glyph('PASS', 3.5) : v === 'fail' ? glyph('FAIL', 3.5) : '⊥'}</span>`
-            + `<span class="cr-name"${PANEL.full(c.name)}>${esc(c.name)}</span>${strip(rounds, c.name, vr?.current !== false && v)}</summary>`
+            + `<span class="cr-name"${PANEL.full(c.name)}>${esc(c.name)}</span>${strip(rounds, c.name, vr?.current !== false && rounds.at(-1)?.verdict === vr?.verdict && v, pending || now === 'earlier')}</summary>`
             + `<div class="cr-more"><div class="crit-desc">${esc(c.description)}</div>`
             + (ev ? `<div class="verdict-evidence">${esc(ev)}</div>${link('verdict', 'full in reader')}` : '')
             + pinned(c, key + '|check') + `</div></details>`;
     };
     const SHOWN = 8, head_ = sorted.slice(0, SHOWN).map(row).join(''), rest = sorted.slice(SHOWN);
-    return section(`Criteria${vr?.verdict ? tally(`${k}/${cs.length}`, 'pass') : ''}`, head_
+    return section(`Criteria${vr?.verdict ? tally(`${k}/${cs.length}`, PANEL.passed[now] || 'pass') : ''}`,
+        (now ? `<div class="act-faint below">${esc(PANEL.reportIs[now](PANEL.reportOf(vr), agentName(S.graph?.nodes?.find(n => n.id === d.parent_id)?.assignee || ''), rounds.some(r => r.verdict)))}</div>` : '') + head_
         + (rest.length ? `<details class="cr-rest"><summary>${rest.length} more${rest.every(c => pc[c.name]?.verdict === 'pass') ? ', all passing' : ''}</summary>${rest.map(row).join('')}</details>` : ''));
 }
 
