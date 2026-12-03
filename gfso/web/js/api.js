@@ -82,11 +82,12 @@ export const post = (url, body, opts) => api(url, {method: 'POST', headers: {'Co
 // is a 422 carrying `detail` or the verb's dict, an `accepted: false` / `recorded: false` / `error` a 200 saying so,
 // and an `undecided` move (neither accepted nor refused, its `why` said) the same: nothing to close a form on.
 // Read once here: five call sites read it five ways, two of them took a 422 with no `error` for success.
+export const NOT_KNOWN = 'Not known yet: ';          // …the start of what an undecided move is said with, no refusal
 export async function refusal(r) {
     const out = await r.json().catch(() => ({}));
     const no = !r.ok || out.refused || out.error || out.accepted === false || out.recorded === false || out.undecided;
     const said = out.error || out.reason || (out.undecided && out.why) || (typeof out.detail === 'string' ? out.detail : out.detail ?? (Object.keys(out).length ? out : null));
-    return !no ? '' : String(said == null ? `the server answered ${r.status}` : typeof said === 'string' ? said : JSON.stringify(said));
+    return !no ? '' : (out.undecided ? NOT_KNOWN : '') + String(said == null ? `the server answered ${r.status}` : typeof said === 'string' ? said : JSON.stringify(said));
 }
 
 // SERIALISED: a WebSocket transition and an ordinary refresh interleaving cleared the canvas under each

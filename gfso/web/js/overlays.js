@@ -3,7 +3,7 @@
 // got past its first refusal (wave 26, 2026-09-06). One floating box, styled in gfso.css (.overlay).
 import {$, el} from './dom.js';
 import {frameText} from './hints.js';
-import {refusal, openProject} from './api.js';
+import {NOT_KNOWN, refusal, openProject} from './api.js';
 import {S} from './state.js';
 
 const box = (id, kind = '', parent = document.body) => {
@@ -31,7 +31,7 @@ export const NO_ANSWER = 'The server did not answer — the act may have landed;
 export async function act(req, {what = '', note = '', ok = () => S.reload(), to = no => notice(no, 'bad')} = {}) {
     let no;
     try { no = await refusal(await req); } catch (e) { no = NO_ANSWER; }
-    if (no) to(no === NO_ANSWER ? no : `${what ? what + ': ' : ''}${no}${note}`); else await ok?.();
+    if (no) to(no === NO_ANSWER ? no : `${what && !no.startsWith(NOT_KNOWN) ? what + ': ' : ''}${no}${note}`); else await ok?.();
     return no;
 }
 
