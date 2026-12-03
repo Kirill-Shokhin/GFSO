@@ -35,6 +35,8 @@ SYSTEMS_WORD = (OVER_A_PASS, PAST_BOUND, ON_NO_DELIVERY, SYSTEM_UNDECIDED)
 #: on a probe citing a pinned check the system's own run on the delivery matched: the system's observation, no command
 #: the role had to run (`unrun_probes`); written only by `accounting.with_engine_observations`
 SYSTEM_RAN = "system_ran"
+#: …on one whose command is a run the system recorded held: that record's outcome, beside the validator's own words
+SYSTEM_HELD = "system_held"
 
 def word_normal(text: str) -> str:
     """`text` as words alone — case, ё/е, punctuation, quote and dash forms and spacing dropped — framed by spaces."""
@@ -437,7 +439,7 @@ def unrun_probes(per_criterion: Sequence[Mapping], tools_used: Mapping | None) -
             continue
         # …a citation of a pinned check the system's run matched is that run, not a command of the role's: told not to
         # run it again, a validator that cited it was refused for running nothing (ui stream, 2026-11-29)
-        if any(str(p.get("command", "")).strip() and not p.get(SYSTEM_RAN) for p in probes_of(e)):
+        if any(str(p.get("command", "")).strip() and not (p.get(SYSTEM_RAN) or p.get(SYSTEM_HELD)) for p in probes_of(e)):
             out.append(str(e.get("criterion")))
     return out
 

@@ -15,7 +15,7 @@ from typing import Iterable, Mapping, Optional, Sequence
 from gfso.config import JUDGE_PYTHON
 from gfso.core.types import INPUTS_TOKEN, Criteria, Probe
 from gfso.core.graph.model import is_its_executor
-from gfso.core.protocol.invariants import (ON_NO_DELIVERY, OVER_A_PASS, PAST_BOUND, SYSTEM_RAN, SYSTEM_UNDECIDED,
+from gfso.core.protocol.invariants import (ON_NO_DELIVERY, OVER_A_PASS, PAST_BOUND, SYSTEM_HELD, SYSTEM_RAN, SYSTEM_UNDECIDED,
                                           UNDER_THE_DEFAULT,
                                           emits_a_constant,
                                           good_probes, probe_held, probes_of, spoken_verdict, underprobed)
@@ -366,7 +366,7 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
                    and the_systems_run(pinned[pid], o) == DECIDED})
     unshown = {pid: o for pid, o in _copies({pid: o for pid, o in seen.items()
                                               if the_systems_run(pinned[pid], o) == PRINTED}).items() if pid not in off}
-    held = {pid for pid, o in _copies(seen).items() if o.get("matched") is True}
+    held = _held(pinned, seen)
     unseen = {pid: o for pid, o in _copies({pid: o for pid, o in seen.items()
                                             if the_systems_run(pinned[pid], o) is None}).items()
               if pid not in off and pid not in unshown and pid not in held
@@ -377,7 +377,11 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
     # …what each run the validator may read printed, by its command: a validator's observation is that run only where
     # what it says printed is a part of what the run printed — stamped by the command alone, an invented `printed: ok`
     # over a run that printed `Traceback: 3 failed` read as the system's (critic over B3)
-    ran = {_norm(pinned[pid].command): _printed(o) for pid, o in _copies(seen).items() if pid in held | set(unshown)}
+    # …and never by a command some pin of it was not run under: other inputs are another check, its run no run of it
+    rowless = {_as_run(pinned[pid]) for pid in pinned.keys() - _copies(seen).keys()}
+    ran = {cmd: _printed(seen.get(pid, o)) for pid, o in _copies(seen).items() if pid in held | set(unshown)
+           and (cmd := _as_run(pinned[pid])) not in rowless}
+    by_record = _held_commands(pinned, seen, rowless)
     out = []
     for e in per_criterion or ():
         # …the system's marks are the engine's alone: a report cannot ⊥ its own FAIL nor speak as the system
@@ -386,9 +390,8 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
         on = list(dict.fromkeys(rests.get(_norm(e.get("criterion")), ())))
         # …a command of the validator's that is a pin the system ran and recorded held, or quoted from its row: that run,
         # no shell of its own
-        theirs = [{k: v for k, v in q.items() if k not in (SYSTEM_SAW, SYSTEM_RAN)} for q in probes_of(e)]
-        probes = _as_the_systems(theirs, ran, _held_commands(pinned, held, {*off, *unshown, *unseen})
-                                 if spoken_verdict(e.get("verdict")) == "pass" else {})
+        theirs = [{k: v for k, v in q.items() if k not in (SYSTEM_SAW, SYSTEM_RAN, SYSTEM_HELD)} for q in probes_of(e)]
+        probes = _as_the_systems(theirs, ran, by_record if spoken_verdict(e.get("verdict")) == "pass" else {})
         have = {str(q.get("id", "")).strip() for q in probes}
         probes += [_pin_row(pid, pinned[pid], pid in held, unshown.get(pid)) for pid in on
                    if pid in held | set(unshown) and pid not in have]
@@ -445,20 +448,38 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
     return out
 
 
-def _held_commands(pinned: Mapping[str, Probe], held: set, other: set) -> dict[str, str]:
-    """{command the system ran on this delivery, every run of it recorded held: the outcome recorded}. A command pinned
-    under two expectations, one of them not held, did not hold."""
-    not_held = {_norm(pinned[pid].command) for pid in other - held}
-    return {cmd: pinned[pid].outcome for pid in held if (cmd := _norm(pinned[pid].command)) not in not_held}
+def _as_run(p: Probe | Mapping) -> str:
+    """A command as its shell reads it: runs of spaces kept, a quoted one is another command."""
+    return str((p.command if isinstance(p, Probe) else p.get("command")) or "").strip()
+
+
+def _held(pinned: Mapping[str, Probe], seen: Mapping[str, Mapping]) -> set[str]:
+    """The pins the system's run held: by a pin's own row where it has one, else by every row of its copies
+    (`same_probe`). Grouped first, the last of two rows spoke for both, and a run past its bound read as held by its copy
+    pinned with a longer one."""
+    rows: dict = {}
+    for pid, o in seen.items():
+        rows.setdefault(same_probe(pinned[pid]), []).append(o.get("matched") is True)
+    return {pid for pid, p in pinned.items()
+            if (seen[pid].get("matched") is True if pid in seen else all(rows.get(same_probe(p), [False])))}
+
+
+def _held_commands(pinned: Mapping[str, Probe], seen: Mapping[str, Mapping], rowless: set) -> dict[str, str]:
+    """{command the system ran on this delivery, every row of it held and no pin of it without one: the outcome recorded}
+    — pinned under two expectations, bounds or inputs, one of them not held or not run, it did not hold."""
+    not_held = rowless | {_as_run(pinned[pid]) for pid, o in seen.items() if o.get("matched") is not True}
+    return {cmd: pinned[pid].outcome for pid in seen if (cmd := _as_run(pinned[pid])) not in not_held}
 
 
 def _as_the_systems(probes: Sequence[Mapping], ran: Mapping[str, str], by_record: Mapping[str, str]) -> list:
-    """The validator's `probes`, each that is the system's run marked so (`SYSTEM_RAN`): it quotes what that run of its
-    command printed (`ran`), or — under a PASS — its command is one recorded held (`by_record`), whatever words it quotes,
-    and the recorded outcome stands as what it printed: the packet shows no output of a run decided by its exit or whole,
-    so a validator told «never run it again» quoted none and was refused for running nothing (measured twice)."""
-    return [{**q, SYSTEM_RAN: True} if contains(ran.get(cmd := _norm(q.get("command")), ""), str(q.get("expect") or ""))
-            else {**q, SYSTEM_RAN: True, "expect": by_record[cmd]} if cmd in by_record else q for q in probes]
+    """The validator's `probes`, each that is the system's run marked so: it quotes what that run of its command printed
+    (`ran`: `SYSTEM_RAN`), or — under a PASS — its command is one recorded held (`by_record`), whatever words it quotes:
+    the recorded outcome stands beside them (`SYSTEM_HELD`), and in their place only where there are none. The packet
+    shows no output of a run decided by its exit or whole, so a validator told «never run it again» quoted none and was
+    refused for running nothing (measured twice); its own words stay — with a shell of its own they are what it saw."""
+    return [{**q, SYSTEM_RAN: True} if contains(ran.get(cmd := _as_run(q), ""), str(q.get("expect") or ""))
+            else {**q, SYSTEM_HELD: by_record[cmd], "expect": str(q.get("expect") or "").strip() or by_record[cmd]}
+            if cmd in by_record else q for q in probes]
 
 
 def _pin_row(pid: str, p: Probe, held: bool, o: Mapping | None) -> dict:
