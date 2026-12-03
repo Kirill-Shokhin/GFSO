@@ -38,7 +38,7 @@ from gfso.core.protocol.invariants import (decided_verdict, spoken_verdict, prob
 from gfso.core.protocol.procedure import (admission_defects, criterionless, probe_id, same_probe,
                                           claim_digest, decision_digest, procedure_digest)
 from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read as _parts_read, no_ask_changes,
-                                           unaccounted_for, bottom_recorded, refused_why)
+                                           unaccounted_for, bottom_recorded, near_pins, refused_why)
 
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSONS_NAMES, SYSTEM, CALLER, MODEL_DEFAULT, VERDICT_FIELD_CHARS,
                          agent_id as _config_agent_id, state_timeout as _config_state_timeout)
@@ -1329,7 +1329,7 @@ class Engine:
             for _c in unrun_probes(per_criterion, tools_used):
                 gaps.setdefault(_c, []).append(
                     "its probe names a command, and this validation run's tool ledger records no shell "
-                    "at all — the command was not run here")
+                    "at all — the command was not run here" + near_pins(_c, per_criterion, task.spec.criteria, parts))
             # …EXCEPT WHERE THE REPORT REFUTED SOMETHING. Under-probing means an unobserved conjunct
             # cannot carry a PASS — that is the whole of §2.3's asymmetry — and it says nothing
             # against a criterion the report FAILED with evidence: a refutation is a decision, and

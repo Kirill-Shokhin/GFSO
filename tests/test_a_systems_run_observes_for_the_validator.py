@@ -11,7 +11,7 @@ The rule it narrows (`unrun_probes`): a PASS on a command nobody ran is no PASS.
 the `by_record` arm of `_as_the_systems` — the citation tests; drop `not_held` or `rowless` of `_held_commands`, or let a
 group's last row speak in `_held` — the failing run, the two bounds, the other inputs; read `_as_run` with its spaces
 merged — the other spaces; match a part of the command — the other command's; write over the report's words, or over a
-FAIL's — the words'."""
+FAIL's — the words'; `near_pins` → "" — the near citation."""
 from __future__ import annotations
 
 import pytest
@@ -154,6 +154,27 @@ def test_a_refutation_keeps_its_own_words():
     whole = _laid(PINS["text"], HELD, printed="IndexError", verdict="fail")
     assert [e["probe"][0]["expect"] for e in whole] == ["IndexError", "IndexError"], whole
     assert _laid(PINS["text"], HELD, printed="", verdict="fail")[1]["probe"][0]["expect"] == ""
+
+
+@pytest.mark.parametrize("pin, said, near", [
+    ("make -s prog\n./prog --all", "make -s prog ./prog --all", True), ("grep  -c x f", "grep -c x f", True),
+    (CMD, "ls", False)])
+def test_the_refusal_of_a_near_citation_names_the_pin_as_recorded(pin, said, near):
+    e = _eng()
+    T.create_task(e, "n", {"description": "x", "criteria": [
+        {"name": "one", "description": "it checks", "check": [{"behaviour": "it checks", "command": pin}]}]}, "alice")
+    T.signal(e, "n", "ACCEPT", "alice")
+    T.signal(e, "n", "DELIVER", "alice", result="check.py checks all three")
+    t = e.graph.get_task("n")
+    whole = with_engine_observations([as_recorded({
+        "criterion": "one", "verdict": "pass", "evidence": "the system's run held", "divergences": [],
+        "observations": [{"behaviour": "it checks", "command": said, "printed": "exited 0"}]})],
+        t.spec.criteria, {}, {probe_id("one", t.spec.criteria[0].check[0]): QUIET})
+    with pytest.raises(ValueError) as refused:
+        e.record_exec_verdict("n", "PASS", [], "val-1", per_criterion=whole, tools_used=NO_SHELL, require_probe=True)
+    assert "no shell" in str(refused.value)
+    assert (repr(t.spec.criteria[0].check[0].command) in str(refused.value)) == near, refused.value
+    e.stop()
 
 
 def test_a_shell_less_verdict_over_the_systems_runs_is_recorded():

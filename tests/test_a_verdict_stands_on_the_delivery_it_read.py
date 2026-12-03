@@ -12,7 +12,8 @@ rework tests; drop the tree clause of `of_this_delivery` — the before-delivery
 generation alone in `standing_check` — the seam that records no tree; drop `not superseded` before
 `displaces_a_refutation` — the kept PASS; drop the `claim.key != read` refusal — the race; drop the refusal of another
 report — the typed one; `_an_earlier_round_of_his` → False in `read_an_earlier`, or `StaleRun` for a run naming its tree
-— the late check at his seam; DELIVER named in ESCALATED — the rework used up."""
+— the late check at his seam; DELIVER named in ESCALATED — the rework used up; drop the states of
+`awaits_its_verdict` — the delivery that waits no more; read `delivery` before the log's place — the claim."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -21,7 +22,7 @@ import pytest
 
 import gfso.tools as T
 import gfso.validate as VAL
-from gfso.core.types import TaskId
+from gfso.core.types import Signal, SignalData, TaskId
 from gfso.engine import validation as V
 from gfso.engine.verdicts import observations
 from tests.support import criterion
@@ -332,6 +333,44 @@ def test_with_rework_used_up_what_is_missing_is_the_issuers_re_assign():
     assert e.graph.get_state(N).name == "ESCALATED"
     out = VAL.validate_result(e, "n1", _llm=(llm := _Validator()))
     assert not llm.calls and out["missing"] == "ASSIGN" and "alice's re-ASSIGN" in out["error"], out
+    e.stop()
+
+
+@pytest.mark.parametrize("how, state, missing, said", [
+    ("lapsed", "ESCALATED", "ASSIGN", "alice's re-ASSIGN"), ("cancelled", "CANCELLING", None, "it is closed"),
+    ("closed", "ABANDONED", None, "it is closed")])
+def test_a_delivery_whose_node_awaits_no_verdict_buys_no_run(how, state, missing, said):
+    e = _eng()
+    _delivered_node(e)
+    if how == "lapsed":
+        e.send_signal_sync(SignalData(signal=Signal.TIMEOUT, task_id=N))
+    else:
+        assert T.signal(e, "n1", "CANCEL", "alice", reason="no")["accepted"]
+        if how == "closed":
+            T.signal(e, "n1", "CONFIRM_CANCEL", "alice", in_flight="none")
+    e.wait_idle()
+    assert e.graph.get_state(N).name == state
+    out = VAL.validate_result(e, "n1", _llm=(llm := _Validator()))
+    assert not llm.calls and out["verdict"] is None and out["missing"] == missing and said in out["error"], out
+    e.stop()
+
+
+def test_a_claim_taken_while_the_node_is_delivered_again_is_no_claim_on_the_new_delivery(monkeypatch):
+    """The log's place is read first: read after the key, a FAIL and a DELIVER between left it past the DELIVER."""
+    e = _eng()
+    _delivered_node(e)
+    real = e.claims.delivery
+
+    def _moves(task_id):
+        key = real(task_id)
+        monkeypatch.setattr(e.claims, "delivery", real)
+        _fails(e)
+        _again(e)
+        return key
+    monkeypatch.setattr(e.claims, "delivery", _moves)
+    claim = e.claims.begin_validation(N)
+    assert claim.generation == claim.key[1:4] and e.delivered_since(N, claim.log_at), claim
+    assert _lands(e, claim)["stale"] and e.current_exec_verdict(N) is None
     e.stop()
 
 

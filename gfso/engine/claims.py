@@ -107,7 +107,8 @@ class Claims:
         spawns (manual validate_result × the dispatcher's auto-validation, observed live: three
         parallel validators on one VALIDATING node) duplicate minutes of agent work whose losing
         verdict the FSM rejects anyway. Release with end_validation(key)."""
-        key = self.delivery(task_id)
+        # …the log's place first, then the key: a DELIVER between the two leaves the claim before it
+        log_at, key = len(self._audit), self.delivery(task_id)
         with self._lock:
             if (since := self._val_inflight.get(key)) is not None:
                 # …UNLESS NOBODY IS BEHIND IT ANY MORE. The claim is released in a `finally`, so an
@@ -123,7 +124,7 @@ class Claims:
                             f"{VALIDATION_CLAIM_TTL:.0f}s with nothing behind it — reclaiming")
             self._val_inflight[key] = self._clock.now()
             t = self._graph.get_task(TaskId(str(task_id)))
-            return ValidationClaim(key, len(self._audit), self._graph.generation_of(task_id), tree,
+            return ValidationClaim(key, log_at, key[1:4], tree,
                                    parts_procedure(self._graph, t, self._audit) if t is not None else {})
 
     def end_validation(self, key) -> None:

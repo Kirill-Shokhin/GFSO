@@ -262,10 +262,10 @@ def _refuse_validation(engine: Engine, task_id: str, deliverable, workdir, _llm,
         tree, commit = (engine.delivered(task.id) or (None, None))[:2]
         return {"task_id": task_id, "state": task.state.name, "verdict": None, "stale": f"{task_id} awaits its DELIVER",
                 "would_judge": {"tree": tree, "commit": commit, "report": last_deliver_result(engine, task.id)},
-                "missing": "ASSIGN" if task.state == State.ESCALATED else "DELIVER",
+                "missing": {State.ESCALATED: "ASSIGN", State.CANCELLING: None, State.ABANDONED: None}.get(task.state, "DELIVER"),
                 "error": f"not validating {task_id}: no delivery of it awaits a verdict ({task.state.name}). "
                          f"A run now would judge {f'commit {commit[:12]} and ' if commit else ''}the report of its "
-                         f"earlier delivery, already answered or voided — {_what_is_missing(engine, task)}"}, None, None
+                         f"earlier delivery, already answered, voided or lapsed — {_what_is_missing(engine, task)}"}, None, None
     # …NOR OVER A REPORT NOBODY DELIVERED: a text typed in was judged, and its verdict stood on the recorded DELIVER
     recorded = None if engine.judges_before_delivery(task.id) else last_deliver_result(engine, task.id)
     if deliverable and recorded and deliverable.strip() != recorded.strip():

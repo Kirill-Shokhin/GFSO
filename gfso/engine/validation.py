@@ -436,8 +436,11 @@ def of_this_delivery(audit, task, rec: Optional[dict]) -> bool:
 
 def awaits_its_verdict(audit, task) -> bool:
     """Has `task`'s version in force a delivery no FAIL has answered — awaiting its verdict, or accepted, where a check is
-    post-hoc? Else its next DELIVER is what a validation would read. A log holding no DELIVER at all answers nothing: the
+    post-hoc? Else its next DELIVER is what a validation would read. None where the node's wait for a verdict is over with
+    none given: its issuer's decision (ESCALATED), its closing (CANCELLING) or closed (ABANDONED). A log holding no DELIVER at all answers nothing: the
     delivery is then the caller's to name (`validate_result`'s `deliverable`)."""
+    if task.state in (State.ESCALATED, State.CANCELLING, State.ABANDONED):
+        return False
     last = next((e.signal for e in reversed(on_current_version(audit.get_entries(task.id)))
                  if e.signal in (Signal.DELIVER, Signal.FAIL)), None)
     return last == Signal.DELIVER or last_delivery(audit, task) is None

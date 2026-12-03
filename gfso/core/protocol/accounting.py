@@ -453,6 +453,17 @@ def _as_run(p: Probe | Mapping) -> str:
     return str((p.command if isinstance(p, Probe) else p.get("command")) or "").strip()
 
 
+def near_pins(criterion: str, per_criterion: Sequence[Mapping], criteria: Sequence[Criteria],
+              parts: Mapping[str, Sequence[Criteria]] | None) -> str:
+    """What a refusal says of the commands reported under `criterion` that are a pinned command but for its spaces or
+    line ends (`_as_run`): the pin as recorded, which a citation spells exactly — or ""."""
+    pins = {_as_run(p) for _, p in _every_check(criteria, parts) if _as_run(p)}
+    near = sorted({pin for e in per_criterion if str(e.get("criterion")) == criterion for q in probes_of(e)
+                   if (cmd := _as_run(q)) not in pins for pin in pins if _norm(pin) == _norm(cmd)})
+    return "".join(f"; it is the pinned command but for its spaces or line ends, a run of which is cited as recorded: "
+                   f"{pin!r}" for pin in near)
+
+
 def _held(pinned: Mapping[str, Probe], seen: Mapping[str, Mapping]) -> set[str]:
     """The pins the system's run held: by a pin's own row where it has one, else by every row of its copies
     (`same_probe`). Grouped first, the last of two rows spoke for both, and a run past its bound read as held by its copy
