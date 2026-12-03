@@ -205,3 +205,17 @@ def test_the_reply_says_the_check_starts_by_itself_and_who_makes_it(tmp_path):
     assert "by itself" in say and "validate_result" not in say and "none being registered" in say, say
     assert not TL.register_agent(e, "p-val", "llm-validator", workdir=str(a_repository(tmp_path / "v"))).get("refused")
     assert "p-val" in _choose(e, ASK, HOLDER)["say"]
+
+
+@pytest.mark.parametrize("holder", [False, True], ids=["no mode", "the issuer a holder under a mode"])
+def test_only_the_issuer_is_told_he_signs(tmp_path, monkeypatch, holder):
+    """A part held by another than its issuer: its executor was told «YOU sign it» and his PASS then refused."""
+    e, repo = _outside(tmp_path, scoped=False)
+    out = T.decompose(e, "root.ui", [{"task_id": KID, "assignee": "bob", "spec": {"description": KID, "criteria": [
+        criterion("k")]}}], agent="ui")
+    assert "error" not in str(out)[:40], out
+    e.wait_idle()
+    _choose(e, KID, "ui")
+    monkeypatch.setattr(e, "holder_signs", lambda tid: holder)
+    said = _delivers(e, KID, "bob", repo)["awaiting_verdict"]
+    assert "YOU sign" not in said and "its issuer ui signs it" in said, said

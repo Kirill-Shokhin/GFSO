@@ -175,11 +175,11 @@ def _execution(engine, verbs: "Verbs | None"):
 
 @system_decides()
 def signal_ok(engine, task_id: TaskId, sig: Signal, source: str, _why: "list | None" = None,
-              **kw) -> bool:
+              _late=None, **kw) -> bool:
     """Send one signal for the system; a party's own comes by the door (`tools.signal`). True when the FSM took it. `_why`
     collects why it did not land, when a caller intends to SAY it rather than only log it — the reason existed and reached the
     log alone. A PASS over a refuted part whose reopen is open is refused here, by the rule the frontier withholds it by
-    (`frontier.withheld_over`): it settles the whole the part would be reopened under (§12.8, §12.14); a FAIL is not."""
+    (`frontier.withheld_over`): it settles the whole the part would be reopened under (§12.8, §12.14); a FAIL is not. `_late`: `send_signal_sync`'s."""
     if sig == Signal.PASS and (over := withheld_over(refuted_reading(engine, refuted_passes(engine)), task_id)):
         why = (f"no PASS on {task_id}: {', '.join(r.node for r in over)} below it stand(s) at PASS while the current "
                f"recorded verdict for it is FAIL, and can still be reopened — a PASS here settles the whole it would be "
@@ -189,7 +189,7 @@ def signal_ok(engine, task_id: TaskId, sig: Signal, source: str, _why: "list | N
             _why.append(why)
         return False
     entry = engine.send_signal_sync(SignalData(signal=sig, task_id=task_id,
-                                               source=AgentId(source), **kw))
+                                               source=AgentId(source), **kw), late=_late)
     ok = bool(entry and not entry.rejected)
     if not ok:
         said = NO_ROW_YET if entry is None else entry.error or "no reason given"

@@ -2917,6 +2917,8 @@ def _what_an_ACCEPTED_signal_owes_its_sender(engine: Engine, task_id: str, sig, 
              else f"no validator is registered in this project, so `validate_result {task_id}` observes it (pass "
                   f"`workdir=` if it asks where the work is)")
             + (f"; then {theirs}" if (theirs := engine.persons_verdict(TaskId(task_id))) else
+               f"; then its issuer {issuer} signs it: you cannot sign your own (§10.3)"
+               if not signs_as(issuer := engine.graph.issuer_of(TaskId(task_id)), source) else
                f"; then YOU sign it as its issuer: read `get_verdict {task_id}` and signal PASS or FAIL")
             + ". A PASS over a divergence the observer recorded is refused (Inv-2); if it is held wrong, FAIL "
               "saying why, and where its pinned probe is what is wrong, revise the criterion"

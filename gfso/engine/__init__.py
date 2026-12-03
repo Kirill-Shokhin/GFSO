@@ -3820,14 +3820,18 @@ class Engine:
 
     # === Sync Signal API ===
 
-    def send_signal_sync(self, signal_data: SignalData, timeout: float = SYSTEM_ANSWER_S) -> AuditEntry | None:
+    def send_signal_sync(self, signal_data: SignalData, timeout: float = SYSTEM_ANSWER_S,
+                         late: Optional[Callable[[], None]] = None) -> AuditEntry | None:
         """Send a signal and wait for its outcome: its own entry. None — no row of it is on the log within `timeout`: its
         step failed, it named no node, or the engine has not taken it, and lands it when it does. A system's move is never
-        taken back: no one sends it again, and one withdrawn was lost for good."""
+        taken back: no one sends it again, and one withdrawn was lost for good. `late`: what follows it where it lands after
+        this wait, its sender gone — in a thread of its own, for the engine's step waits on nothing."""
         act = self._own(signal_data, timeout, kept=True)
         if act.taken:
             act.known.wait()                    # …its outcome is coming
-        return act.outcome.entry
+        if not (got := act.outcome).known and late is not None:
+            act.then(lambda ok: ok and self._runner.spawn(late, name="gfso-landed-late"))
+        return got.entry
 
     def _own(self, signal_data: SignalData, timeout: float, kept: bool = False) -> Act:
         """The system's own move, sent beside whatever of its node is undecided; `kept`: left in the queue past `timeout`."""

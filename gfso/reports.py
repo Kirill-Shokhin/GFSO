@@ -5,6 +5,8 @@ undecided report sends no delivery."""
 from __future__ import annotations
 
 import logging
+from functools import partial
+
 from gfso import store
 from gfso.adapters import worktrees as W
 from gfso.adapters.llm.stats import stat_line
@@ -227,15 +229,21 @@ def report_into_signals(engine, task_id, executor_id, task, report: dict, status
             _cb(f"{task_id}: NOT delivered — {why} · {stat_line(llm)}")
             engine.emit_info("delegate", f"{task_id}: {HELD}{why}")
             return
-        if not _signal(engine, task_id, Signal.DELIVER, executor_id, why := [], result=report["summary"],
+        landed = partial(_delivered, engine, task_id, carried, workspace, _self, llm, _cb, observed)
+        if not _signal(engine, task_id, Signal.DELIVER, executor_id, why := [], _late=landed, result=report["summary"],
                        self_validation=_self, artifact=artifact, commit=carried,
                        build=build if isinstance(build := report.get("build"), str) else None):
             _cb(f"{task_id}: NOT delivered — {why[0]} · {stat_line(llm)}")
             return
-        if carried:
-            store.keep(engine, ex := execution_of(engine), carried, workspace[1], workspace[1], ex)
-        _cb(f"{task_id}: {DELIVERED} · {stat_line(llm)}")
-        _settle_internal(engine, task_id, _self, _cb, observed)
+        landed()
+
+
+def _delivered(engine, task_id, carried, workspace, self_check, llm, _cb, observed) -> None:
+    """What an accepted delivery sets moving, in its sender's own time or late."""
+    if carried:
+        store.keep(engine, ex := execution_of(engine), carried, workspace[1], workspace[1], ex)
+    _cb(f"{task_id}: {DELIVERED} · {stat_line(llm)}")
+    _settle_internal(engine, task_id, self_check, _cb, observed)
 
 
 def committed_place(engine, executor_id, workspace: tuple | None, message: str) -> tuple:
