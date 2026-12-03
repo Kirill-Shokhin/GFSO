@@ -221,8 +221,14 @@ class BlockAnswer:
     asked: str
     answer: str
     by: str
-    earlier: bool = False       # the node blocked again after it: no answer to that later block
+    reissue: bool = False       # …of a re-ASSIGN, which adjudicates the block only as far as they state it (§11.3)
+    later: tuple[str, ...] = () # who blocked after it, from its hearer up to `task_id`: no answer to those blocks
     reissued: bool = False      # a version of its packet was installed after it
+
+    @property
+    def how(self) -> str:
+        """What its issuer did with the words."""
+        return "re-issued it with the words" if self.reissue else "answered"
 
 
 def _words_of(e: AuditEntry) -> str:
@@ -239,18 +245,21 @@ def _words_of(e: AuditEntry) -> str:
 def block_answers_heard(entries: list[AuditEntry], chain: list[str]) -> list[BlockAnswer]:
     """For `chain[0]`, a node with the nodes above it nearest first: the last answer in words of each that reached it —
     one given while it stood blocked itself (its own, or an answer above). Read in the log's one order (Inv-7): a node
-    not yet there, or not blocked then, heard nothing."""
+    not yet there, or not blocked then, heard nothing. A later block by any node it came down through, `chain[0]` and the
+    answered one included, is one it does not answer, whoever lifted that block wordless; a block above is not in its way."""
     me, standing, out = chain[0], {}, {}
     for e in entries:
         if e.rejected or (tid := str(e.task_id)) not in chain:
             continue
         was, heard = standing.get(tid), standing.get(me) is not None
         standing[tid] = _block_after(e, was)
-        if tid in out:
-            out[tid] = replace(out[tid], earlier=out[tid].earlier or e.signal == Signal.BLOCK,
-                               reissued=out[tid].reissued or e.signal in VERSION_INSTALLING)
+        if e.signal == Signal.BLOCK:
+            for t in (t for t in chain[chain.index(tid):] if t in out):
+                out[t] = replace(out[t], later=tuple(dict.fromkeys((*out[t].later, tid))))
+        if tid in out and e.signal in VERSION_INSTALLING:
+            out[tid] = replace(out[tid], reissued=True)
         if was is not None and heard and (said := _words_of(e)):
-            out[tid] = BlockAnswer(tid, was.reason or "", said, str(e.source or ""))
+            out[tid] = BlockAnswer(tid, was.reason or "", said, str(e.source or ""), e.signal == Signal.ASSIGN)
     return [out[t] for t in chain if t in out]
 
 

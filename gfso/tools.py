@@ -345,8 +345,8 @@ def get_task(engine: Engine, task_id: str) -> Optional[dict]:
         out["blocked_by"] = blocked
     # …and the answers that reached it while it stood blocked, whatever state it stands in now
     if heard := engine.block_answers(t.id):
-        out["blocks_answered"] = [{"task_id": a.task_id, "blocked": a.asked, "by": a.by, "answer": a.answer,
-                                   "blocked_again_since": a.earlier, "reissued_since": a.reissued} for a in heard]
+        out["blocks_answered"] = [{"task_id": a.task_id, "blocked": a.asked, "by": a.by, "how": a.how, "answer": a.answer,
+                                   "blocked_since": list(a.later), "reissued_since": a.reissued} for a in heard]
     if runs := engine.critiques(t.id):       # …and what its critic found, each run (`critique`)
         now = (engine.delivered(t.id) or (None, None))[1]           # …each saying if the commit it judged is the delivery
         out["critiques"] = [{**r, "current": bool(now) and (r.get("tree") or {}).get("commit") == now} for r in runs]

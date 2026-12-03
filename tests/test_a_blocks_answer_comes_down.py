@@ -5,8 +5,9 @@ were logged, or dropped, and no prompt showed them, so the work resumed without 
 
 CONTROLS, each red here: the packet, the scope's, the issuer's two prompts or `get_task` without `answered_blocks` /
 `block_answers`; an answer above heard by whoever is below; by the node alone; the lapse into ESCALATED ending a block; a
-later block not marked; a CANCEL, or a refused answer, read as one; the bare `confirm` dropped always, or never; `_answered_in_words`
-without the person's, or the issuer's, words, over the sender's own reason, or on any re-ASSIGN; `decompose` without
+later block not marked, whether the reader's, the answered node's or one's between; a later one above or beside marked; a
+re-ASSIGN's words said as an answer; a CANCEL, or a refused answer, read as one; the bare `confirm` dropped always, or
+never; `_answered_in_words` without the person's, or the issuer's, words, over the sender's own reason, or on any re-ASSIGN; `decompose` without
 `user_said`."""
 import contextlib
 
@@ -229,9 +230,9 @@ def test_an_answer_to_an_earlier_block_is_never_the_later_ones(e, ended):
     elif ended == "re-issued":
         _by_hand(e, "revise", "leaf", max_iterations=30)
     (got,) = TL.TOOLS["get_task"](e, "leaf")["blocks_answered"]
-    assert (got["blocked"], got["blocked_again_since"], got["reissued_since"]) == (ASKED, True, ended == "re-issued")
+    assert (got["blocked"], got["blocked_since"], got["reissued_since"]) == (ASKED, ["leaf"], ended == "re-issued")
     packet = executor_packet(e, _task(e, "leaf"), None)
-    assert "blocked again since, and this is no answer to the later one" in packet and "the producer is late" not in packet
+    assert "before a later block of `leaf`, and it is no answer to that one" in packet and "the producer is late" not in packet
 
 
 def test_one_below_keeps_the_answer_it_heard_marked_once_a_later_one_passed_it_by(e):
@@ -242,7 +243,57 @@ def test_one_below_keeps_the_answer_it_heard_marked_once_a_later_one_passed_it_b
     _block(e, "mid", "a second question")
     _lift(e, "mid", ANSWER)
     (got,) = TL.TOOLS["get_task"](e, "leaf")["blocks_answered"]
-    assert (got["answer"], got["blocked_again_since"]) == ("the first answer", True) and not _told(e, "leaf")
+    assert (got["answer"], got["blocked_since"]) == ("the first answer", ["mid"]) and not _told(e, "leaf")
+
+
+@pytest.mark.parametrize("wordless", [False, True], ids=["standing", "lifted"])
+@pytest.mark.parametrize("again", ["leaf", "mid", "root"])
+def test_an_answer_above_is_never_a_later_blocks_whose_ever(e, again, wordless):
+    """The reader's later block, one between it and the answered node, and the answered node's own: each is named."""
+    _block(e, "leaf")
+    _block(e, "root")
+    _lift(e, "root", ANSWER)
+    _lift(e, "leaf")
+    assert TL.TOOLS["get_task"](e, "leaf")["blocks_answered"][0]["blocked_since"] == []
+    _block(e, again, "another question")
+    if wordless:
+        _lift(e, again)
+    (got,) = TL.TOOLS["get_task"](e, "leaf")["blocks_answered"]
+    assert (got["task_id"], got["blocked_since"]) == ("root", [again])
+    assert all(f"before a later block of `{again}`" in v for k, v in _read_by(e, "leaf").items() if k != "get_task")
+
+
+@pytest.mark.parametrize("other", ["root", "side"])
+def test_a_later_block_above_or_beside_leaves_an_answer_current(e, other):
+    _block(e, "mid")
+    _block(e, "leaf")
+    _lift(e, "mid", ANSWER)
+    _block(e, other)
+    assert TL.TOOLS["get_task"](e, "leaf")["blocks_answered"][0]["blocked_since"] == []
+
+
+def test_a_scope_names_every_later_block_once(e):
+    """The same answer heard by two nodes of a scope, one of which blocked again, is one line that says so."""
+    for tid in ("leaf", "side", "root"):
+        _block(e, tid)
+    _lift(e, "root", ANSWER)
+    _lift(e, "side")
+    _block(e, "side", "another question")
+    packet = scope_packet(e, _task(e, "mid"), [_task(e, "leaf"), _task(e, "side")], None)
+    assert packet.count(ANSWER) == 1 and packet.count("before a later block of `side`") == 1
+
+
+@pytest.mark.parametrize("lifted", [True, False], ids=["RESOLVE_BLOCK", "re-ASSIGN"])
+def test_a_re_issue_is_said_as_one_and_only_a_lift_as_an_answer(e, lifted):
+    """A re-ASSIGN adjudicates a BLOCK only as far as its reason states it (§11.3)."""
+    for tid in ("leaf", "mid"):
+        _block(e, tid)
+    _lift(e, "mid", ANSWER) if lifted else _by_hand(e, "revise", "mid", max_iterations=30, user_said=ANSWER)
+    how, other = ("answered", "re-issued it with the words")[::1 if lifted else -1]
+    for tid in ("mid", "leaf"):
+        assert TL.TOOLS["get_task"](e, tid)["blocks_answered"][0]["how"] == how
+        for k, v in _read_by(e, tid).items():
+            assert k == "get_task" or f"its issuer {W} {how}" in v and f"its issuer {W} {other}" not in v, k
 
 
 def test_a_later_version_of_the_contract_is_said(e):
@@ -322,7 +373,7 @@ def test_a_partys_own_confirm_is_his_answer_and_the_dispatchers_is_none(tmp_path
         last = _entries(e, "leaf", Signal.RESOLVE_BLOCK)[-1]
         assert (last.action, last.via, e.graph.get_state(TaskId("leaf"))) == ("confirm", None, State.EXECUTING)
         (got,) = TL.TOOLS["get_task"](e, "leaf")["blocks_answered"]
-        assert got["blocked"] == "may the old table be dropped?" and got["blocked_again_since"]
+        assert got["blocked"] == "may the old table be dropped?" and got["blocked_since"] == ["leaf"]
     finally:
         e.stop()
 

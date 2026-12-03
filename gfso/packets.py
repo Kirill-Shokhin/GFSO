@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Optional
 
@@ -734,16 +735,20 @@ def answered_challenges(engine: Engine, task) -> str:
 
 
 def answered_blocks(engine: Engine, tasks: list) -> str:
-    """For one who stood blocked on `tasks`, executor and issuer alike: the answers that reached them, whole, each once —
-    the words the work resumes on (§11.3), and what a holder passes on below."""
-    got = dict.fromkeys(a for t in tasks for a in engine.block_answers(t.id))
+    """For one who stood blocked on `tasks`, executor and issuer alike: the words that reached them, whole, each once —
+    what the work resumes on (§11.3), and what a holder passes on below."""
+    got: dict = {}
+    for a in (a for t in tasks for a in engine.block_answers(t.id)):
+        got.setdefault(replace(a, later=()), {}).update(dict.fromkeys(a.later))
     if not got:
         return ""
-    return ("\n## Blocks that were answered\n"
+    return ("\n## Blocks that were ended with words\n"
             + "".join(f"- `{a.task_id}` blocked: «{a.asked or '(no reason recorded)'}»\n"
-                      f"  its issuer{f' {a.by}' if a.by else ''} answered"
-                      f"{' THAT block — it has blocked again since, and this is no answer to the later one' if a.earlier else ''}"
-                      f"{' (its contract was re-issued since)' if a.reissued else ''}: «{a.answer}»\n" for a in got))
+                      f"  its issuer{f' {a.by}' if a.by else ''} {a.how}"
+                      + (f" before a later block of {', '.join(f'`{t}`' for t in later)}, and it is no answer to that one"
+                         if later else "")
+                      + f"{' (its contract was re-issued since)' if a.reissued else ''}: «{a.answer}»\n"
+                      for a, later in got.items()))
 
 
 def open_dispute(engine: Engine, task) -> str:
