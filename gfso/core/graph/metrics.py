@@ -131,7 +131,7 @@ def q_T(graph: Graph) -> Optional[float]:
 def q_T_numerator(graph: Graph) -> tuple[list[str], list[str]]:
     """q_T's numerator, split by where the spec defect was met: (challenged — a CHALLENGE no REJECT_CHALLENGE refuted,
     repaired — criteria changed for a spec defect, unchallenged). The one owner the metric and its explanation read."""
-    refuted = _every_challenge_refuted(_fail_events(graph)[1])
+    refuted = _every_challenge_refuted(_timeline(graph))
     tasks = graph._storage.get_all_tasks()
     challenged = [str(t.id) for t in tasks if t.was_challenged and str(t.id) not in refuted]
     return challenged, [str(t.id) for t in tasks if t.spec_defect_criteria_change and str(t.id) not in challenged]
@@ -157,23 +157,19 @@ def _every_challenge_refuted(timeline: dict) -> set:
     return out
 
 
-def _fail_events(graph: Graph) -> tuple[dict, dict]:
-    """({task: [ts of its own FAILs]}, {task: [(ts, signal, new_state) …]}) — the log, folded once.
+def _timeline(graph: Graph) -> dict:
+    """{task: [(ts, signal, new_state) …]} — the log, folded once for every metric that reads it (kept until the next
+    write): the whole trail, oldest first, by node. Never changed by its readers."""
+    return graph.kept("metrics_timeline", lambda: _fold(graph._storage.load_audit()))
 
-    Folded here rather than per node because q_D asks the same question of every parent and the log
-    is one read: the whole trail, oldest first, by node.
-    """
-    fails: dict = {}
+
+def _fold(log) -> dict:
     timeline: dict = {}
-    for row in graph._storage.load_audit():
-        if row.get("rejected"):
-            continue                               # a refused signal moved nothing
-        tid = str(row.get("task_id"))
-        timeline.setdefault(tid, []).append(
-            (str(row.get("ts") or ""), row.get("signal"), row.get("new_state")))
-        if row.get("signal") == Signal.FAIL.name:
-            fails.setdefault(tid, []).append(str(row.get("ts") or ""))
-    return fails, timeline
+    for row in log:
+        if not row.get("rejected"):                # a refused signal moved nothing
+            timeline.setdefault(str(row.get("task_id")), []).append(
+                (str(row.get("ts") or ""), row.get("signal"), row.get("new_state")))
+    return timeline
 
 
 def _active(children) -> list:
@@ -182,13 +178,12 @@ def _active(children) -> list:
     return [c for c in children if c.state != State.ABANDONED]
 
 
-def _verdict_while_children_passed(log: tuple[dict, dict], t, children, signal: Signal) -> bool:
+def _verdict_while_children_passed(timeline: dict, t, children, signal: Signal) -> bool:
     """Did this parent's OWN validation say `signal` (PASS or FAIL) at a moment when every child active THEN was
     passing? Both arms read the moment off the log (§15.4: a node is in a set iff the log records its event,
     "whatever state it reaches later") — the PASS arm read the current state, and a REOPEN of a whole that had
     passed took it out of q_D (critic B1). `children` are all of them, tombstones included: a child CANCELLING at
     the verdict and ABANDONED since was active and not passing then."""
-    _, timeline = log
     own = [r[0] for r in timeline.get(str(t.id), ()) if r[1] == signal.name]
     if not own:   # no trail — the current-state proxy, and only here
         now = (passed(t) if signal == Signal.PASS else
@@ -232,7 +227,7 @@ def q_D(graph: Graph) -> Optional[float]:
     formula always used stands in, and it is the only place the approximation still lives.
     """
     all_tasks = graph._storage.get_all_tasks()
-    log = _fail_events(graph)
+    timeline = _timeline(graph)
     denom = 0
     defects = 0
     for t in all_tasks:
@@ -240,8 +235,8 @@ def q_D(graph: Graph) -> Optional[float]:
         children = _active(everyone)
         if not children:
             continue  # atomic, or nothing left of its decomposition — no claim to score
-        failed_own = _verdict_while_children_passed(log, t, everyone, Signal.FAIL)
-        passed_own = _verdict_while_children_passed(log, t, everyone, Signal.PASS)
+        failed_own = _verdict_while_children_passed(timeline, t, everyone, Signal.FAIL)
+        passed_own = _verdict_while_children_passed(timeline, t, everyone, Signal.PASS)
         if not (failed_own or passed_own):
             continue  # parent has not reached its own verdict with its children green → out of scope
         denom += 1
@@ -256,8 +251,7 @@ def pass_recorded(graph: Graph) -> list:
     """q_V's population, «a PASS recorded» (§15.4): the nodes the log records an admitted PASS for, whatever state they
     reach later — a reopen erases V = pass, not the record of it. A node settled positive by anything else (an older
     build's auto_pass row) is in neither of q_V's sets: the log records no PASS for it."""
-    logged = {str(r.get("task_id")) for r in graph._storage.load_audit()
-              if r.get("signal") == Signal.PASS.name and not r.get("rejected")}
+    logged = {i for i, rows in _timeline(graph).items() if any(sig == Signal.PASS.name for _ts, sig, _new in rows)}
     return [t for t in graph._storage.get_all_tasks() if str(t.id) in logged]
 
 

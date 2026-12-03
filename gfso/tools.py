@@ -1617,6 +1617,7 @@ def _where_the_money_went(out: dict) -> dict:
                  f" (${stages[top]:.2f} of ${total:.2f}). The rest is in `by_stage`."}}
 
 
+@one_read
 def metrics(engine: Engine) -> dict:
     """Self-measuring quality vector Q = (q_T, q_D, q_V, q_Dep, q_Del), each with what it MEANS.
 

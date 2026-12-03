@@ -247,7 +247,16 @@ def _works(engine) -> list[dict]:
     return [_work_of(x) for x in (engine, *(x for x in OPEN() if x is not engine))]
 
 
-def _works_in(w, agents, named: dict) -> dict:
+class _Repositories(dict):
+    """{path: the repository it stands in (`repository`)}, each path asked of git once in a reading: asked at every span
+    and every delivery the log holds, the metrics of a project of 940 nodes ran git 230 times — 10 s."""
+
+    def __missing__(self, path):
+        self[path] = k = repository(path)
+        return k
+
+
+def _works_in(w, agents, named: _Repositories) -> dict:
     """{repository: its main worktree} one project's work `w` works in: what its log names (a chat's ACCEPT and
     DELIVER), its roles' workdirs — where a place of the system's is cut from and a container's result lands —, where
     the person installed its witness, and where its readings were taken — a linked worktree removed leaves them its
@@ -256,26 +265,31 @@ def _works_in(w, agents, named: dict) -> dict:
         c["workdir"] for c in agents.list().values() if c.get("project") == w["name"] and c.get("workdir")]
     out = {}
     for p in dict.fromkeys(paths):
-        if (k := named.setdefault(p, repository(p))) and W.is_repo_top(p):
+        if (k := named[p]) and W.is_repo_top(p):
             out.setdefault(k, W.main_worktree(p))
     for k, top in w["read_in"].items():
-        if named.setdefault(top, repository(top)) == k:
+        if named[top] == k:
             out.setdefault(k, top)
     return out
 
 
 def spans(engine, agents) -> list[Span]:
+    """Every node taken, over every project held here (`_spans`)."""
+    return _spans(_works(engine), agents, _Repositories())
+
+
+def _spans(works, agents, named: _Repositories) -> list[Span]:
     """Every node taken (`taken`), over every project held here, with each repository it is attached to (the module
     says which): from the move that took it to the move that ended it, read from its project's log; still taken, held
     by whom its project says now — every boundary a logged move, none read from a clock."""
-    out, named = [], {}
-    for w in _works(engine):
+    out = []
+    for w in works:
         where = list(_works_in(w, agents, named))
         opened, accepted, consented = {}, {}, {}
 
         def _attached(node, since, taken_by, until, holder):
             r, signer = taken_by
-            k = r and named.setdefault(r, repository(r))
+            k = r and named[r]
             keys = [k] if k else [] if signer and agents.get(signer) else where
             return [Span(k, node, since, until, holder) for k in keys if k]
         for node, s, old, new, _, r, signer, at in w["log"]:
@@ -318,7 +332,7 @@ def delivered(engine, place, node: str, commit: str):
         {**json.loads(engine.graph.setting(DELIVERED) or "{}"), commit: got}))
 
 
-def _deliveries(works, key: str, named: dict) -> tuple:
+def _deliveries(works, key: str, named: _Repositories) -> tuple:
     """(the commits of the chat deliveries into the repository `key` their DELIVER recorded, over every project held
     here; their content; [(delivered commit, where its node's work started by its ACCEPTs (`started`) or None)] of
     those delivered before that record — in `key`, or in a place that no longer stands —; [the commits the deliveries
@@ -337,7 +351,7 @@ def _deliveries(works, key: str, named: dict) -> tuple:
                 if d["repository"] == key:
                     held |= d["changes"].keys()
                     content.update(_loaded(d["changes"]))
-            elif s == "DELIVER" and named.setdefault(r, repository(r)) in (key, None):
+            elif s == "DELIVER" and named[r] in (key, None):
                 live.append((c, started(heads.get(node, ())) or None))
     return held, content, live, places
 
@@ -354,7 +368,8 @@ def past_the_system(engine, agents) -> list[dict]:
     # …by whole seconds, as the reflog keeps its clock: a commit in the second the project began or ended is in it
     window = (math.floor(log[0].timestamp.timestamp()),
               math.ceil(log[-1].timestamp.timestamp()) if root is not None and root.state in TERMINAL_STATES else None)
-    named, taken, works = {}, spans(engine, agents), _works(engine)
+    named, works = _Repositories(), _works(engine)
+    taken = _spans(works, agents, named)
     if (repos := _works_in(works[0], agents, named)).items() - works[0]["read_in"].items():
         engine.graph.store_setting(READ_IN, json.dumps({**works[0]["read_in"], **repos}))
     out = []
