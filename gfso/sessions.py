@@ -353,12 +353,14 @@ def run_consent(engine, task_id: TaskId, executor_id: str, agents: "AgentRegistr
         _cb(f"{task_id}: {executor_id}'s consent named no decision it may make ({decision!r}) — nothing signalled")
         return {"task_id": str(task_id), "status": "unparsed"}
     if decision == "challenge":
-        ok = _signal(engine, task_id, Signal.CHALLENGE, executor_id,
+        ok = _signal(engine, task_id, Signal.CHALLENGE, executor_id, why := [],
                      reason=str(answer.get("reason") or "the contract is defective"))
-        _cb(f"{task_id}: {executor_id} CHALLENGED its contract" if ok else f"{task_id}: CHALLENGE refused")
+        _cb(f"{task_id}: {executor_id} CHALLENGED its contract" if ok else
+            f"{task_id}: CHALLENGE did not land — {why[0]}")
         return {"task_id": str(task_id), "status": "challenged" if ok else "refused"}
-    ok = _signal(engine, task_id, Signal.ACCEPT, executor_id, **start)
-    _cb(f"{task_id}: {executor_id} ACCEPTED its contract" if ok else f"{task_id}: ACCEPT refused")
+    ok = _signal(engine, task_id, Signal.ACCEPT, executor_id, why := [], **start)
+    _cb(f"{task_id}: {executor_id} ACCEPTED its contract" if ok else
+        f"{task_id}: ACCEPT did not land — {why[0]}")
     return {"task_id": str(task_id), "status": "accepted" if ok else "refused"}
 
 

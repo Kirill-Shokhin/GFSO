@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import threading
 import time
 import contextvars
@@ -41,6 +42,7 @@ from gfso.critic import critique as _critic_critique, runner as _critic_runner
 import gfso.decompose as _decompose
 from gfso.adapters.execution import network_of, node_key
 from gfso.decompose import NoPlan, decompose_into, artifact as _artifact, planning as _planning, kept as _kept
+from gfso.engine.acts import Act
 from gfso.engine.events import emit_cb
 from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
                                signer_due)
@@ -2394,15 +2396,68 @@ def _holders_start(engine: Engine, tid, source: str) -> dict:
     return {}
 
 
+_IN_WORK = (State.EXECUTING, State.REWORKING)
+
+
+def _read_for_a_deliver(engine: Engine, tid, source, named, commit) -> tuple[Optional[dict], dict]:
+    """(why a chat's DELIVER can hand nothing in — the answer's fields — or None; what it hands in, read in its git:
+    `a_chats_delivery`). A place that cannot be read — none there, no git, gone since — holds back a new delivery and
+    nothing else: the call may still repeat one that stands or is undecided (`Act.barred`). Out of the work the state's
+    own refusal is the answer, and nothing is sent that was not read: the move that opens the work, landing meanwhile — an
+    ACCEPT, a FAIL, a block's or a dispute's answer —, made it a delivery of no commit."""
+    st = engine.graph.get_state(tid)
+    if st is None or not (place := chat_place(engine, source, tid, named)):
+        return None, {}
+    taken = st in _IN_WORK
+    if not (taken or st in (State.VALIDATING, State.DONE)):      # …nothing is read before the work starts, or while it is held
+        return engine.refusal_of(tid, Signal.DELIVER).as_dict(), {}
+    try:
+        no, got = _handed_in(engine, tid, place, named, commit)
+    except (OSError, subprocess.SubprocessError) as ex:
+        no, got = {"refused": True, "error": f"NOT delivered — {place} could not be read ({ex}): name the work tree or "
+                                             f"the commit of your work (`place=`)"}, {}
+    return no if taken or not no else engine.refusal_of(tid, Signal.DELIVER).as_dict(), got
+
+
+def _handed_in(engine: Engine, tid, place, named, commit) -> tuple[Optional[dict], dict]:
+    """`a_chats_delivery` of what its sender names, or why `place` is none to deliver from."""
+    if named and (no := not_its_repository(engine, named)):
+        return {"refused": True, "error": f"NOT delivered — {no}"}, {}
+    # …a directory inside a work tree delivers that tree's commit: no directory is judged as it stands
+    top = W.git(place, "rev-parse", "--show-toplevel").stdout.strip() if not W.is_repo_top(place) else place
+    if top and W.is_repo_top(top):
+        return a_chats_delivery(engine, tid, top, commit or ("HEAD" if named else None))
+    # …refused, nothing written: accepted, no judge could read it and no verdict could ever come. Only a
+    # project with no directory at all — a goal acted out in the world — delivers its report alone
+    return {"refused": True,
+            "error": f"NOT delivered — {place}, where this node's judge stands, is in no git work tree with a commit, "
+                     f"and no judge reads a directory as it stands: commit your work in a repository and DELIVER again, "
+                     f"or name the work tree it is committed in (`place=`)"}, {}
+
+
 @functools.wraps(_tools.signal)
 def signal(engine: Engine, task_id: str, signal: str, source: str, **kw) -> dict:
-    """`tools.signal`, where a DELIVER whose sender performs the node in its own chat carries a commit of the project's
+    """`_signal_once`; a DELIVER held back for the state it met, where an earlier move has since opened the work, is read
+    and sent anew. One held back for good is on the log as refused, as any sender's is."""
+    tid, sig = TaskId(task_id), str(signal).strip().upper()
+    while True:
+        met = engine.graph.get_state(tid)
+        out, barred = _signal_once(engine, task_id, signal, source, **kw)
+        if sig != "DELIVER" or barred is None or "refused_by" not in barred:
+            return out
+        if met in _IN_WORK or engine.graph.get_state(tid) not in _IN_WORK:
+            engine.record_refused_move(tid, Signal.DELIVER, source, barred["error"])
+            return out
+
+
+def _signal_once(engine: Engine, task_id: str, signal: str, source: str, **kw) -> tuple[dict, Optional[dict]]:
+    """(the answer, why its door held the move back). `tools.signal`, where a DELIVER whose sender performs the node in its own chat carries a commit of the project's
     repository — what its sender names (`place`: a work tree's or clone's HEAD, or a commit id), else the tip of the
     work's branch past where the work started (`_work_tip`), else refused, its lifts named (`_unnamed`): never a HEAD
     by inference, the person's main tree's or the judge's directory's. Admitted only
     once every refusal its sender lifts has passed and the commit is taken whole into the project's store
-    (`store.admit`, read only) — nothing written before —, and kept there by its id once accepted
-    (`store.keep`); what is not committed is no part of it, and the answer names it (`not_delivered`). Without it the
+    (`store.admit`, read only) — nothing written before —, and kept there by its id once it lands, however
+    late its sender heard (`store.keep`); what is not committed is no part of it, and the answer names it (`not_delivered`). Without it the
     judge copied that directory as it stood when it came, so what was written there after DELIVER was judged as
     delivered (§11.3: the result as it stands at DELIVER). A party whose session the system runs records its own
     place's commit (`reports.committed_place`); a directory inside a work tree delivers that tree's commit, and one in
@@ -2410,8 +2465,9 @@ def signal(engine: Engine, task_id: str, signal: str, source: str, **kw) -> dict
     on when the work was taken, and the repository: where and from when a node is taken in it, as the system's own record
     (`past.spans`). Either records the repository by its main worktree (`W.main_worktree`): a linked worktree is
     removed once its work is merged, and the record must outlive it."""
-    said, tid, sig, after, unaccepted = {}, TaskId(task_id), str(signal).strip().upper(), [], []
+    said, tid, sig = {}, TaskId(task_id), str(signal).strip().upper()
     named = kw.pop("place", "") or None
+    act = Act(str(named or ""))
     # …a commit id named, read in the git the chat's place stands in
     commit = named if named and re.fullmatch(r"[0-9a-fA-F]{7,40}", named) else None
     named = None if commit else named
@@ -2427,46 +2483,28 @@ def signal(engine: Engine, task_id: str, signal: str, source: str, **kw) -> dict
         if switches_branches(engine, tid) and (theirs := on_their_branch(engine, place)):
             said["say"] = theirs
     kw.update(_holders_start(engine, tid, source) if sig == "ACCEPT" and "_recorded" not in kw else {})
-    deliver = sig == "DELIVER" and (st := engine.graph.get_state(tid)) in (State.EXECUTING, State.REWORKING)
-    if deliver and (place := chat_place(engine, source, tid, named)):
-        if named and (no := not_its_repository(engine, named)):
-            return {"accepted": False, "refused": True, "state": st.name, "error": f"NOT delivered — {no}"}
-        # …a directory inside a work tree delivers that tree's commit: no directory is judged as it stands
-        top = W.git(place, "rev-parse", "--show-toplevel").stdout.strip() if not W.is_repo_top(place) else place
-        if top and W.is_repo_top(top):
-            no, got = a_chats_delivery(engine, tid, top, commit or ("HEAD" if named else None))
-            if no:
-                return {"accepted": False, "state": st.name, **no}
-            kw["_recorded"], keep = got.pop("_recorded"), got.pop("keep")
-            unaccepted.append(got.pop("drop"))
-            said.update(got)
-            after.append(keep)
-        else:
-            # …refused, nothing written: accepted, no judge could read it and no verdict could ever come. Only a
-            # project with no directory at all — a goal acted out in the world — delivers its report alone
-            return {"accepted": False, "refused": True, "state": st.name,
-                    "error": f"NOT delivered — {place}, where this node's judge stands, is in no git work tree with a "
-                             f"commit, and no judge reads a directory as it stands: commit your work in a repository "
-                             f"and DELIVER again, or name the work tree it is committed in (`place=`)"}
-
+    act.barred, of_it = _read_for_a_deliver(engine, tid, source, named, commit) if sig == "DELIVER" else (None, {})
+    if of_it:
+        kw["_recorded"], keep, drop = (of_it.pop(k) for k in ("_recorded", "keep", "drop"))
+        # …once this very move's outcome is known, however late: kept, or what its admission verified gone
+        act.then(lambda ok: keep() if ok else drop())
     if sig == "DELIVER" and (rec := kw.get("_recorded")):
         try:
-            after.append(past.delivered(engine, rec[2], task_id, rec[1]))  # …its range read while git still holds it
+            ranged = past.delivered(engine, rec[2], task_id, rec[1])        # …its range read while git still holds it
+            act.then(lambda ok: ok and ranged())
         except OSError:
             pass                                                        # …a measure's record, never the delivery's refusal
     try:
-        out = _tools.signal(engine, task_id, signal, source, **kw)
-    except BaseException:
-        for act in unaccepted:
-            act()
-        raise
+        out = _tools.signal(engine, task_id, signal, source, _act=act, **kw)
+    finally:
+        act.withdraw()                        # …refused before it was sent; nothing where the engine took it
+    if (mine := act.outcome).accepted and not mine.repeated:     # …another call's delivery is told by its own commit (`delivered`)
+        said.update(of_it)
     if out.get("accepted") and sig == Verdict.PASS.value and (back := back_to_their_branch(engine, tid)):
         said["say"] = back
         # …and on the feed: signed from the person's page, the PASS's answer goes to the page, and the chat hears it there
         engine.emit_info("verdict", f"{tid}: {back}")
-    for act in after if out.get("accepted") else unaccepted:   # …the keep, or what an admission verified, gone
-        act()
-    return {**out, **said} if said and out.get("accepted") else out
+    return ({**out, **said} if said and out.get("accepted") else out), act.outcome.barred
 
 
 #: …and `confirm`, the holder's answer to the reminder before a self-signed PASS (`unchecked_self_pass`); and `place`,

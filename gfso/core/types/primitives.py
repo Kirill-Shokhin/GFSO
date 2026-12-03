@@ -547,6 +547,8 @@ class SignalData:
     by_system: bool = field(default_factory=_SYSTEM_DECIDES.get)   # `system_decides`, read where the signal is built
     # …and the credential the signer came through (`session`, a token's id, `default`), read where it is built too
     via: Optional[str] = field(default_factory=caller_via)
+    # …and what its sender reads its own outcome from (`engine.acts.Act`): no part of what it says
+    act: Optional[object] = field(default=None, compare=False, repr=False)
 
     @property
     def blockers(self) -> tuple[TaskId, ...]:

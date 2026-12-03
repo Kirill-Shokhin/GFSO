@@ -543,7 +543,8 @@ def run(argv: list[str]) -> int:
     # refused, and the person only noticed because they happened to be printing bodies (measured on
     # the human door 2026-08-21). The verbs answer rather than raise — that is deliberate, and it is
     # about the SHAPE of the answer, not about pretending the act happened.
-    return 1 if T.is_refusal(out) else 0
+    # …and an undecided move is neither: not yet on the log, the same call again hears of it (EX_TEMPFAIL)
+    return 1 if T.is_refusal(out) else 75 if isinstance(out, dict) and out.get("undecided") else 0
 
 
 def _emit(out) -> None:

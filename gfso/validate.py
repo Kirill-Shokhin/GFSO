@@ -26,6 +26,7 @@ from gfso.adapters.snapshots import BuildFailed, NotTheDelivery, Uncopied, copy_
 from gfso.adapters.execution import NODES as _NODES, scratch_of
 from gfso.adapters.llm.stats import stat_line, calls_of, the_call_was_cut, what_stopped
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
+from gfso.engine.acts import NO_ROW_YET
 from gfso.issuer import CONTACT_ROUND as _CONTACT, signal_ok as _signal, system_issues
 from gfso.core.types import (BATCH, HOST, LAID, OWNER, AgentId, LLMProviderPort, PlaceUnavailable, STRUCTURAL, AgentsRefused, Signal, Stage, State,
                              TaskId, Verdict, system_decides)
@@ -1397,14 +1398,14 @@ def _replay_a_standing_verdict(engine, agents, task_id: TaskId, rec: Optional[di
         engine.emit_info("delegate", f"{task_id}: fresh recorded verdict {rec['verdict']} reused — "
                                      f"no duplicate validator run")
         sig = Signal.PASS if rec["verdict"] == Verdict.PASS else Signal.FAIL
-        if _signal(engine, task_id, sig, validator_id,
+        if _signal(engine, task_id, sig, validator_id, why := [],
                    **({"failed_criteria": tuple(rec.get("failed_criteria") or ())}
                       if sig == Signal.FAIL else {})):
             return "pass" if sig == Signal.PASS else "fail"
         if sig == Signal.PASS and pass_held_by_parts_outside(engine, agents, task_id, judged):
             return "rejected"
-        engine.emit_info("delegate", f"{task_id}: reused verdict {rec['verdict']} REJECTED by the "
-                                     f"FSM — the node revalidates on the graph's next change")
+        engine.emit_info("delegate", f"{task_id}: reused verdict {rec['verdict']} did not land — "
+                                     f"{why[0]} — the node revalidates on the graph's next change")
         return "rejected"
     return None
 
@@ -1529,9 +1530,10 @@ def auto_validate(engine, task_id: TaskId, agents: AgentRegistry, _llm=None, sig
     # change) and some are standing (the node's plan no longer passes the Syntactic level — nothing
     # will change it but a person). Told apart only by the reason, which existed and went to the log
     # alone, so an unattended run waited out its whole ceiling on a refusal nobody could read.
-    engine.emit_info("delegate", f"{task_id}: validator verdict {verdict} REJECTED by the FSM"
+    engine.emit_info("delegate", f"{task_id}: validator verdict {verdict} "
+                     + ("did not land" if _why == [NO_ROW_YET] else "REJECTED by the FSM")
                      + (f" — {_why[0]}" if _why else "")
-                     + ". The node revalidates on the graph's next change; if that refusal is about "
+                     + ". The node revalidates on the graph's next change; if that is about "
                        "the node's own plan rather than about its children, nothing will change it "
                        "on its own — `list_holes` names what to repair.")
     return "rejected"

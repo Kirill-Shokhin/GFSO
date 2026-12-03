@@ -32,6 +32,7 @@ from gfso.config import (DEFAULT_PROJECT, data_dir as _data_dir, for_the_hands, 
                          VERDICT_FIELD_CHARS, VERDICT_RESPONSE_MULTIPLE, unsigned,
                          caller_id)
 from gfso.engine import Engine, second_root_refusal
+from gfso.engine.acts import Act, Outcome
 from gfso.engine.frontier import OBSERVE, WITHHOLDS, recovery_said, refuted_reading, said, step_role
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, door_holder, register_lift, register_meant,
                                registers, role_holder, signal_role, signer_due)
@@ -2757,7 +2758,7 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
            blocker_task_ids: Optional[list] = None,
            external: bool = False, failed_criteria: Optional[list] = None,
            build: Optional[str] = None, new_spec: Optional[dict] = None,
-           _recorded: Optional[tuple] = None) -> dict:
+           _recorded: Optional[tuple] = None, _act: Optional[Act] = None) -> dict:
     """The protocol's signals at their one door (the lifecycle transaction): ACCEPT / DELIVER / PASS / FAIL / BLOCK /
     RESOLVE_BLOCK / CHALLENGE / ACCEPT_CHALLENGE / REJECT_CHALLENGE / CANCEL / CONFIRM_CANCEL — the move a step names
     is made here. A signal is signed by the call's credential. The
@@ -2782,7 +2783,12 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
     trigger (Inv-5), "not a P2P signal (no agent sends it)" — §12.2 — so this door refuses it by name.
 
     `_recorded`: (tree, commit, repository) the system recorded for a DELIVER, or (None, the HEAD it was taken at, its
-    repository) for an ACCEPT — of a chat's work (`tools_llm.signal`), never a caller's."""
+    repository) for an ACCEPT — of a chat's work (`tools_llm.signal`), never a caller's. `_act`: the move itself, where its sender has something to do once its outcome
+    is known.
+
+    The answer is this very move's outcome on the log (`Engine.signalled`): `accepted` true or false — or null with
+    `undecided`, while the log does not say: `sent` true = the engine holds it and the same call waits for it, false =
+    it is not on the log and will not be."""
     sig = _p2p_signal(signal)
     artifact, commit, repository = _recorded if sig in (Signal.DELIVER, Signal.ACCEPT) and _recorded else (None, None, None)
     spec = None
@@ -2800,7 +2806,7 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
         except (KeyError, TypeError, ValueError) as ex:
             return {"refused": True, "error": f"`new_spec` is not a contract: {ex}"}
     try:
-        entry = engine.send_signal_sync(SignalData(
+        act = engine.signalled(SignalData(
             signal=sig, task_id=TaskId(task_id), source=AgentId(source),
             reason=reason, result=result, artifact=artifact, commit=commit, repository=repository,
             # DELIVER's own field (§11.2). It is what an INTERNAL node's completion rests on — §10.3:
@@ -2813,16 +2819,25 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
             blocker_task_id=TaskId(blocker_task_id) if blocker_task_id else None,
             blocker_task_ids=tuple(TaskId(b) for b in (blocker_task_ids or []) if b),
             external=bool(external), new_spec=spec,
-            failed_criteria=tuple(failed_criteria or ())))
+            failed_criteria=tuple(failed_criteria or ())), _act)
     except ValueError as ex:                      # …refused before the queue (`Engine._refuse_before_the_queue`)
         return {"accepted": False, "state": (st := engine.graph.get_state(TaskId(task_id))) and st.name, "error": str(ex)}
+    got = act.outcome                             # …one reading, and the whole answer from it
     st = engine.graph.get_state(TaskId(task_id))
-    ok = bool(entry and not entry.rejected)
-    out = {"accepted": ok, "state": st.name if st else None}
-    if ok:
+    out = {"accepted": None if got.undecided else got.accepted, "state": st.name if st else None}
+    if got.barred is not None:
+        out.update(got.barred)
+    elif got.undecided:
+        _what_an_UNDECIDED_signal_owes_its_sender(engine, task_id, sig, source, act, got, out)
+    elif got.accepted:
+        if got.repeated:
+            out["already"] = f"{sig.name} stands on the log since {got.entry.timestamp:%Y-%m-%d %H:%M:%S}: nothing was written again"
+        if sig == Signal.DELIVER and got.entry.commit and (got.repeated or _act not in (None, act)):
+            out["delivered"] = (f"commit {got.entry.commit[:12]}, and it alone: what was committed after it is no part of "
+                                f"this delivery")
         _what_an_ACCEPTED_signal_owes_its_sender(engine, task_id, sig, st, source, out)
     else:
-        _what_a_REFUSED_signal_owes_its_sender(engine, task_id, sig, entry, out)
+        _what_a_REFUSED_signal_owes_its_sender(engine, task_id, sig, got.entry, out)
     return out
 
 
@@ -3013,6 +3028,43 @@ def next_for(engine: Engine, me: Optional[str], about: Optional[str] = None, ent
     return out
 
 
+def _off_the_log(engine: Engine, task_id: str) -> str:
+    """Where a node's state stands on no row of the log — a step moved it and failed before its row —, what the log does
+    hold: the state alone would be read as the move that never reached it. Else ""."""
+    last = next((a for a in reversed(engine.audit_log(TaskId(task_id))) if not a.rejected), None)
+    st = engine.graph.get_state(TaskId(task_id))
+    if last is None or last.new_state == st:
+        return ""
+    return (f"The log's last accepted move on {task_id} is {last.signal.name} (→ {last.new_state.name}); the state it "
+            f"shows, {st.name}, stands on no row and is no record of a move. Its issuer re-issues it")
+
+
+def _waits_for(earlier: SignalData, source) -> str:
+    """Whose undecided move a sender waits for, and how: his own he asks for again; another's, or the system's, he does not."""
+    said = f"{earlier.signal.name} on this node is still undecided"
+    if not earlier.by_system and earlier.signal in P2P_SIGNALS and str(earlier.source) == str(source):
+        if earlier.signal == Signal.ASSIGN:      # …its verb joins no earlier call (`Engine._own`)
+            return (f"your {said}. Do not call it again: a repeat does not wait for it, and may make a second version. "
+                    f"Read `get_task` until the contract it shows is yours or the move is gone")
+        return f"your {said}. Ask for that one again (the same call waits for it)"
+    whose = "the system's" + (f" (signed as {earlier.source})" if earlier.source else "") if earlier.by_system or not earlier.source \
+        else f"{earlier.source}'s"
+    return f"{whose} {said}, and it is not yours to send. Wait for its outcome (`get_task` shows the state)"
+
+
+def _what_an_UNDECIDED_signal_owes_its_sender(engine: Engine, task_id: str, sig, source, act: Act, got: Outcome,
+                                              out: dict) -> None:
+    """The log does not say what became of the move: neither a refusal nor an acceptance, and what to do is named."""
+    out.update(undecided=True, sent=not (got.withdrawn or got.earlier), why=(
+        f"{sig.name} was not sent: {_waits_for(got.earlier, source)}, then send this one" if got.earlier is not None else
+        f"{sig.name} was not taken by the engine in time and is withdrawn: it is not on the log and will not be. Nothing "
+        f"refused it — send it again" if got.withdrawn else
+        f"{sig.name} is not on the log: the system's step failed and left no row" + (" (a tech report is filed)" if act.reported else "")
+        + f". Nothing refused it and nothing accepted it. " + (_off_the_log(engine, task_id) or "Send it again") if got.failed else
+        f"{sig.name} is with the engine and its outcome is not on the log yet. The same call again waits for this very "
+        f"move — it makes no second one"))
+
+
 def _what_a_REFUSED_signal_owes_its_sender(engine: Engine, task_id: str, sig, entry, out: dict) -> None:
     """The one shape for "the system answered no", plus the structural gate the sender cannot see."""
     # ONE SHAPE FOR "THE SYSTEM ANSWERED NO". Four places used to author that answer — the FSM's
@@ -3022,6 +3074,8 @@ def _what_a_REFUSED_signal_owes_its_sender(engine: Engine, task_id: str, sig, en
     # `as_dict` is the wire form every door already speaks (`accepted` / `state` / `error`).
     _outcome = engine.refusal_of(TaskId(task_id), sig, entry)
     out.update(_outcome.as_dict())
+    if off := _off_the_log(engine, task_id):
+        out["error"] = f"{out.get('error') or ''} {off}".strip()
     # …and the structural gate the executor cannot see from its own side: which CHECK is unmet.
     fails = [f"{c.check_name}: {c.details}" for c in engine.get_checks(TaskId(task_id))
              if not c.passed and not c.skipped]

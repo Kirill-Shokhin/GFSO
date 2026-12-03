@@ -168,10 +168,10 @@ def report_into_signals(engine, task_id, executor_id, task, report: dict, status
         # dispute it again, a paid loop. Measured 2026-08-21, before the post-consent edge existed —
         # a run's leaf challenged during rework at 01:27, the signal was refused, and the graph
         # never moved again; the run ended `graph_stalled` twenty-five minutes later.
-        if not _signal(engine, task_id, Signal.CHALLENGE, executor_id,
+        if not _signal(engine, task_id, Signal.CHALLENGE, executor_id, why := [],
                        reason=report.get("reason", "")):
-            _cb(f"{task_id}: the executor disputes the contract, and a CHALLENGE is not admissible "
-                f"in {task.state.name} (§12.4 admits it from {CHALLENGE_FROM_SAID}) — its reason is "
+            _cb(f"{task_id}: the executor disputes the contract, and its CHALLENGE did not land from "
+                f"{task.state.name} — {why[0]} (§12.4 admits it from {CHALLENGE_FROM_SAID}) — its reason is "
                 f"on the record for the ISSUER: {report.get('reason', '')[:400]}. The node is its "
                 f"issuer's to answer; to renegotiate, `revise` it (which returns it to OFFERED) — a node "
                 f"whose executor has stopped believing in its contract will keep failing it.")
@@ -184,10 +184,11 @@ def report_into_signals(engine, task_id, executor_id, task, report: dict, status
             _signal(engine, task_id, Signal.ACCEPT, executor_id, **(start or {}))
         blocker = report.get("blocker_task_id")
         blockers = tuple(TaskId(b) for b in (report.get("blocker_task_ids") or []) if b)
-        _signal(engine, task_id, Signal.BLOCK, executor_id, reason=report.get("reason", ""),
-                blocker_task_id=TaskId(blocker) if blocker else None,
-                blocker_task_ids=blockers)
-        _cb(f"{task_id}: executor BLOCKED ({report.get('reason', '')[:80]}) · {stat_line(llm)}")
+        ok = _signal(engine, task_id, Signal.BLOCK, executor_id, why := [], reason=report.get("reason", ""),
+                     blocker_task_id=TaskId(blocker) if blocker else None,
+                     blocker_task_ids=blockers)
+        _cb(f"{task_id}: " + ("executor BLOCKED" if ok else f"the executor's BLOCK did not land — {why[0]}")
+            + f" ({report.get('reason', '')[:80]}) · {stat_line(llm)}")
     elif status != "delivered":
         # THE GUARD SITS WITH THE DISPATCH IT GUARDS. This was `else:` — every word that is neither
         # `challenge` nor `blocked` was read as a delivery — and the first repair put the check in
@@ -226,9 +227,12 @@ def report_into_signals(engine, task_id, executor_id, task, report: dict, status
             _cb(f"{task_id}: NOT delivered — {why} · {stat_line(llm)}")
             engine.emit_info("delegate", f"{task_id}: {HELD}{why}")
             return
-        if _signal(engine, task_id, Signal.DELIVER, executor_id, result=report["summary"],
-                   self_validation=_self, artifact=artifact, commit=carried,
-                   build=build if isinstance(build := report.get("build"), str) else None) and carried:
+        if not _signal(engine, task_id, Signal.DELIVER, executor_id, why := [], result=report["summary"],
+                       self_validation=_self, artifact=artifact, commit=carried,
+                       build=build if isinstance(build := report.get("build"), str) else None):
+            _cb(f"{task_id}: NOT delivered — {why[0]} · {stat_line(llm)}")
+            return
+        if carried:
             store.keep(engine, ex := execution_of(engine), carried, workspace[1], workspace[1], ex)
         _cb(f"{task_id}: {DELIVERED} · {stat_line(llm)}")
         _settle_internal(engine, task_id, _self, _cb, observed)

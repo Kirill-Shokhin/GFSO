@@ -27,6 +27,7 @@ from gfso.core.graph.model import (dep_scope, keep_the_beat, non_leaf_ids, proje
 from gfso.core.graph.mutations import apply as apply_mutation, InvariantViolation, refuse_criteria_change, retire_if_moved
 from gfso.core.handlers import run_all_checks, recommend
 
+from .acts import move_of
 from .audit import AuditLog, AuditEntry, VERSION_INSTALLING, consented_on_current_version
 from .verdicts import store_verdict
 from .events import EventBus
@@ -45,7 +46,7 @@ def _payload_fields(sd: SignalData, installed=None) -> dict:
         revision_reason=sd.revision_reason.name if sd.revision_reason is not None else None,
         artifact=sd.artifact, commit=sd.commit,
         repository=sd.repository, build=sd.build, by_system=(system := sd.by_system and required_role(sd.signal) == Role.ISSUER),
-        via=None if system else sd.via, bound=sd.bound,
+        via=None if system else sd.via, bound=sd.bound, move=move_of(sd),
     )
 
 
@@ -104,22 +105,36 @@ def event_loop(
         signal_data = signal_queue.get()
         if signal_data is None:
             break  # poison pill
-        try:
-            with act or contextlib.nullcontext():
-                if before is not None:
-                    before()
-                process_signal(signal_data, graph, agents, get_llm(), signal_queue, audit, events, validate)
-        except Exception:
-            # ONE BAD STEP IS NOT THE END OF THE ENGINE. A malformed value that reached the graph
-            # made the DAG check raise, the exception left this pump, and the thread ended — after
-            # which every verb on that engine answered about a rule nobody had consulted ("the FSM
-            # refused ASSIGN in OFFERED") while the real cause sat in a traceback on a stream nobody
-            # was reading (agent door, 2026-09-02: the tester spent the rest of the run working
-            # around a wall that was not there). The step is lost and said so; the protocol keeps
-            # serving, which is what lets the next call report the truth.
-            log.error(f"the step for {signal_data.task_id} raised and was dropped; the engine is "
-                      f"still serving", exc_info=True)
+        with act or contextlib.nullcontext():
+            step(signal_data, graph, agents, get_llm(), signal_queue, audit, events, validate, before)
         signal_queue.task_done()
+
+
+def step(signal_data: SignalData, graph: Graph, agents: AgentPort, llm, signal_queue, audit: AuditLog,
+         events: EventBus, validate: bool = True, before=None) -> None:
+    """`process_signal` as the pump runs it: its sender's `Act` taken and ended, a withdrawn one passed by."""
+    act = signal_data.act
+    if act is not None and not act.take():
+        return
+    failed = False
+    try:
+        if before is not None:
+            before()
+        process_signal(signal_data, graph, agents, llm, signal_queue, audit, events, validate)
+    except Exception:
+        # ONE BAD STEP IS NOT THE END OF THE ENGINE. A malformed value that reached the graph
+        # made the DAG check raise, the exception left this pump, and the thread ended — after
+        # which every verb on that engine answered about a rule nobody had consulted ("the FSM
+        # refused ASSIGN in OFFERED") while the real cause sat in a traceback on a stream nobody
+        # was reading (agent door, 2026-09-02: the tester spent the rest of the run working
+        # around a wall that was not there). The step is lost and said so; the protocol keeps
+        # serving, which is what lets the next call report the truth.
+        log.error(f"the step for {signal_data.task_id} raised and was dropped; the engine is "
+                  f"still serving", exc_info=True)
+        failed = True
+    finally:
+        if act is not None:
+            act.end(failed)
 
 
 def record_refusal(signal_data: SignalData, state: State, why: str, audit: AuditLog,
@@ -130,12 +145,19 @@ def record_refusal(signal_data: SignalData, state: State, why: str, audit: Audit
     one that did not carry `error` logged that something had been refused without a word about what
     would be admissible instead — measured on a live run, five rework rounds spent against a silent
     no."""
-    audit.record(AuditEntry(
+    _recorded(signal_data, audit, AuditEntry(
         timestamp=datetime.now(), task_id=signal_data.task_id, signal=signal_data.signal,
         old_state=state, new_state=None, effects=(), rejected=True, error=why,
         **_payload_fields(signal_data),
     ))
     events.emit_reject(signal_data.task_id, signal_data.signal, state)
+
+
+def _recorded(signal_data: SignalData, audit: AuditLog, entry: AuditEntry) -> None:
+    """`entry` on the log, and its sender told it: his own move's row, before any listener hears of it."""
+    audit.record(entry)
+    if signal_data.act is not None:
+        signal_data.act.land(entry)
 
 
 def _keep_the_moves_facts(signal_data: SignalData, graph: Graph, task_id: TaskId) -> None:
@@ -342,7 +364,7 @@ def process_signal(
         _validate_effects(effects, graph)
     except InvariantViolation as e:
         log.error(f"invariant violation (pre-check): {e}")
-        audit.record(AuditEntry(
+        _recorded(signal_data, audit, AuditEntry(
             timestamp=datetime.now(), task_id=task_id,
             signal=signal_data.signal, old_state=state,
             # REFUSED, and said so in the flag every reader keys on — written without it, an invariant
@@ -359,7 +381,7 @@ def process_signal(
 
     # Success
     log.info(f"{task_id}: {state.name} + {signal_data.signal.name} -> {new_state.name}")
-    audit.record(AuditEntry(
+    _recorded(signal_data, audit, AuditEntry(
         timestamp=datetime.now(), task_id=task_id,
         signal=signal_data.signal, old_state=state,
         new_state=new_state, effects=effect_names,

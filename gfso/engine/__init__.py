@@ -42,6 +42,7 @@ from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read a
 
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSONS_NAMES, SYSTEM, CALLER, MODEL_DEFAULT, VERDICT_FIELD_CHARS,
                          agent_id as _config_agent_id, state_timeout as _config_state_timeout)
+from .acts import ANSWER_S, NOT_ON_THE_LOG, Act, Acts, Outcome, SYSTEM_ANSWER_S, WITH_THE_ENGINE, move_of, standing
 from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, block_answers_heard, failed_on_current_version,
                     standing_block, resolved_on_current_version, on_current_version)
 from .verdicts import (store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
@@ -86,7 +87,7 @@ from .validation import (AdmissionRefused, _l0_holes, _l2_undischarged, l2_gate_
                          persons_seam as _persons_seam, persons_goal as _persons_goal, his_check as _his_check,
                          executed_by_a_human as _executed_by_a_human, STAFF_HIS_SEAMS, fails_on_this_version, StaleRun)
 from .events import EventBus, PlanWatch, TransitionCallback, ErrorCallback, RejectCallback
-from .loop import _guard_context, event_loop, process_signal, record_refusal, refresh_checks, timeout_monitor
+from .loop import _guard_context, event_loop, record_refusal, refresh_checks, step, timeout_monitor
 
 log = logging.getLogger(__name__)
 
@@ -244,6 +245,7 @@ class Engine:
         #: admission at a time —, this thread's depth in one, and [acts begun, one running now] for a sender's wait
         self._act, self._splits, self._acting, self._acts = threading.RLock(), threading.RLock(), _Acting(), [0, False]
         self.authorings = Authorings(self._graph, self._audit, storage, self.one_act)   # …and who writes a subtree now
+        self._undecided = Acts(self._graph)      # the moves whose outcome is not known yet
         self.joins = Joins(self._graph)          # where each passed result stands (`mark_joining`)
         self.workforce = Workforce(self._graph, lambda: self.project_name,   # who works here (published)
                                    lambda by: self.stops.before_the_frame_turns(by))
@@ -436,12 +438,12 @@ class Engine:
         source = (parent.assignee if parent and parent.assignee
                   else self._graph.issuer_of(task_id) if self._graph.get_task(task_id) is not None
                   else AgentId(self._storage.get_setting(root_issuer_key(task_id)) or assignee))
-        a = self.send_signal_sync(SignalData(
+        a = self._landed(SignalData(
             signal=Signal.ASSIGN, task_id=task_id, spec=spec, source=source,
             assignee=assignee, parent_id=parent_id, deadline=deadline, max_iterations=max_iterations,
             covers=tuple(covers),
         ))
-        if a is not None and a.rejected:
+        if a.rejected:
             # a refused ASSIGN creates nothing — said in the rule's own sentence, not as a node that is not there
             raise ValueError(self.refusal_of(task_id, Signal.ASSIGN, a).refusal.why)
         if seams:
@@ -2281,7 +2283,7 @@ class Engine:
         time, none while an authoring lands (`one_act`)."""
         with self._splits:
             return _admit(self._graph, self._storage, lambda: len(self._audit), parent_id, children, covers,
-                          send=self.send_signal_sync, reopen_refusal=self.reopen_refusal,
+                          send=self._landed, reopen_refusal=self.reopen_refusal,
                           check=act.pop("check", self._validate),
                           revise=lambda c: self._revise(TaskId(str(parent_id)), c,
                                                         self._graph.issuer_of(TaskId(str(parent_id)))), **act)
@@ -2516,7 +2518,7 @@ class Engine:
         _before = (old.spec.description, old.spec.criteria, old.spec.accepted_risks,
                    old.spec.scope, old.spec.name)
         _old_parent = old.parent_id
-        a = self.send_signal_sync(SignalData(
+        a = self._landed(SignalData(
             signal=Signal.ASSIGN, task_id=task_id, spec=new_spec, source=agent,
             assignee=new_assignee or old.assignee, covers=tuple(covers),
             deadline=deadline,               # None = keep the one the node has (Inv-1)
@@ -2526,7 +2528,7 @@ class Engine:
             max_iterations=max_iterations,
             blocker_task_ids=tuple(TaskId(str(b)) for b in block_sources), external=block_refuted,
             revision_reason=reason))
-        if a is None or a.rejected:
+        if a.rejected:
             # WHICH of the three, said by name. The refusal printed the node's state and then a
             # disjunction asserting it was in states it demonstrably was not — measured 2026-08-20:
             # `state=State.OFFERED` followed by "the node is in OVERDUE/CANCELLING/ESCALATED … or
@@ -2535,8 +2537,8 @@ class Engine:
             st = self._graph.get_state(task_id)
             cur = self._graph.get_task(task_id)
             issuer = self._graph.issuer_of(task_id)
-            _rejected = next((a for a in reversed(self.audit_log(task_id)[-4:]) if a.rejected), None)
-            _said = self.refusal_of(task_id, Signal.ASSIGN, _rejected).refusal if _rejected else None
+            # …this ASSIGN's own row, never an earlier refusal's
+            _said = self.refusal_of(task_id, Signal.ASSIGN, a).refusal
             if st == State.CANCELLING:
                 why = ("a node in CANCELLING takes no revision (§12.3). "
                        "Let it settle first — the cancellation handshake decides.")
@@ -2544,7 +2546,7 @@ class Engine:
                 why = (f"'{agent}' is not the issuer of {task_id} — its issuer is '{issuer}' (the "
                        f"parent's Del, or the node's own for a root), and a contract is revised by "
                        f"the side that set it (§11.2).")
-            elif _said is not None and _said.kind == "rule":
+            elif _said.kind == "rule":
                 why = _said.why       # a rule above the FSM refused, in its own words — not a guess from the state
             elif st is not None and st.name in ("DONE", "ABANDONED"):
                 why = (f"{task_id} is {st.name} and the R′ finality-gate refused it: it is either "
@@ -2553,18 +2555,7 @@ class Engine:
                        f"({cur.reopens}/{cur.max_reopens} spent). "
                        f"`reopen` names which.")
             else:
-                # …AND ONLY IF IT REALLY DID. This sentence was printed whenever the node had not
-                # moved, whatever the reason — including a step that RAISED and was dropped, which
-                # is a fact about a malformed value and not about the FSM. A tester read it as the
-                # plan-repair verbs being closed in the states nodes actually occupy and worked
-                # around a wall that was not there (agent door, 2026-09-02). §12.4 admits ASSIGN
-                # from every reassignable state, so "the FSM refused" is a claim that has to be
-                # checked against the record before it is made.
-                why = (_said.why if _said is not None else
-                       (f"the revision did not take, and the FSM recorded no refusal — the step was "
-                        f"dropped before it reached {task_id} (the server log carries the reason). "
-                        f"§12.4 admits ASSIGN from {st.name if st else 'this state'}, so this is not "
-                        f"a rule refusing you: read the log, or re-read the node and try again."))
+                why = _said.why
             raise ValueError(f"revise refused on {task_id}: {why}")
         # Did the CONTRACT change, or only who holds it? A delegation carries the same spec and a
         # new Del; the parent's Level-2 claim is about the children's criteria, not their owners.
@@ -3817,53 +3808,103 @@ class Engine:
 
     # === Sync Signal API ===
 
-    def send_signal_sync(self, signal_data: SignalData, timeout: float = 5.0) -> AuditEntry | None:
-        """Send signal and wait for processing. Returns the audit entry."""
-        done_event = threading.Event()
-        result: list[AuditEntry] = []
+    def send_signal_sync(self, signal_data: SignalData, timeout: float = SYSTEM_ANSWER_S) -> AuditEntry | None:
+        """Send a signal and wait for its outcome: its own entry. None — no row of it is on the log within `timeout`: its
+        step failed, it named no node, or the engine has not taken it, and lands it when it does. A system's move is never
+        taken back: no one sends it again, and one withdrawn was lost for good."""
+        act = self._own(signal_data, timeout, kept=True)
+        if act.taken:
+            act.known.wait()                    # …its outcome is coming
+        return act.outcome.entry
 
-        def _take(tid, signal):
-            """The signal's own entry, landed or refused — whichever of the two callbacks heard it."""
-            if tid == signal_data.task_id and signal == signal_data.signal:
-                if entries := self._audit.get_entries(tid):
-                    result.append(entries[-1])
-                done_event.set()
+    def _own(self, signal_data: SignalData, timeout: float, kept: bool = False) -> Act:
+        """The system's own move, sent beside whatever of its node is undecided; `kept`: left in the queue past `timeout`."""
+        sd = dataclasses.replace(self._refuse_before_the_queue(signal_data), act=Act())
+        if not self._acting.depth:
+            self._undecided.beside(sd)
+        return self._sent(sd, timeout, kept)
 
-        def _refused_by_an_invariant(tid, signal, _exc):
-            """…and a refusal the loop's invariants made (`emit_error`): its own rejected entry, which names the
-            invariant — unheard, the sender waited out `timeout` and was told only that a guard said no."""
-            if tid == signal_data.task_id and signal == signal_data.signal:
-                if (entries := self._audit.get_entries(tid)) and entries[-1].signal == signal and entries[-1].rejected:
-                    result.append(entries[-1])
-                done_event.set()
+    def _landed(self, signal_data: SignalData) -> AuditEntry:
+        """The move of an authoring verb (`assign_task`, a split, a revision), whose next write rests on it, waited on
+        for as long as a door's call is (`ANSWER_S`): no row on the log by then ends the verb, said — neither made nor
+        refused."""
+        act = self._own(signal_data, ANSWER_S)
+        if (got := act.outcome).entry is None:
+            raise ValueError(f"{signal_data.signal.name} of {signal_data.task_id}: "
+                             + (NOT_ON_THE_LOG if got.known else WITH_THE_ENGINE))
+        return got.entry
 
-        _capture = lambda tid, _old, _new, signal: _take(tid, signal)
-        _capture_reject = lambda tid, signal, _state: _take(tid, signal)
+    def signalled(self, signal_data: SignalData, act: Optional[Act] = None) -> Act:
+        """A party's move from a door (§11.1), answered by its own outcome on the log alone, or undecided. The same move
+        called again while undecided joins the first; standing on the log, it is answered from there and nothing is
+        written (§12.11). Another move while one of its node is undecided is not sent, and its `Act` says so; nor is one
+        its door holds back (`Act.barred`). One that sends nothing is joined by no one (`Acts.enter`)."""
+        sd = dataclasses.replace(self._refuse_before_the_queue(signal_data), act=act or Act())
+        while True:
+            first, same, why = ((None, False, self._sends_nothing(sd)) if self._acting.depth else
+                                self._undecided.enter(sd, self._sends_nothing))
+            if why is not None:
+                return sd.act.answered(why)
+            if first is None:
+                return self._sent(sd, ANSWER_S)
+            answered = self._answered(first.act, ANSWER_S)
+            if same:
+                return first.act
+            if not answered and not first.act.known.is_set():
+                return sd.act.answered(Outcome(earlier=first))
 
-        signal_data = self._refuse_before_the_queue(signal_data)
+    def _sends_nothing(self, sd: SignalData) -> Optional[Outcome]:
+        """What a door's move is answered without being sent: it stands on the log already, or its door holds it back."""
+        if (entry := standing(self._audit, sd)) is not None:
+            return Outcome(entry=entry, repeated=True)
+        return Outcome(barred=sd.act.barred) if sd.act.barred is not None else None
+
+    def _sent(self, sd: SignalData, timeout: float, kept: bool = False) -> Act:
+        """`sd` sent and waited on for `timeout`; what the engine has not taken by then is withdrawn, unless `kept`."""
+        act = sd.act
         if self._acting.depth:
-            entry = self._applied_in_the_act(signal_data)
+            self._applied_in_the_act(sd)
         else:
-            self._events.on_transition(_capture)
-            self._events.on_reject(_capture_reject)
-            self._events.on_error(_refused_by_an_invariant)
-            acts = tuple(self._acts)
-            self._queue.put(signal_data)
-            # …AN ACT IS THE LOG'S ONE STEP, NOT A REFUSAL: a signal sent while one runs lands right after it, in log
-            # order (§12.14), so the sender's own `timeout` is counted past it, whole after its end — told "no entry",
-            # he read a move that lands as refused. Bounded: each further wait is an act's, and an act runs no model
-            # and waits on no one
-            while not done_event.wait(timeout=timeout):
-                was, acts = acts, tuple(self._acts)
-                if not (was[1] or acts[1] or acts[0] != was[0]):
+            self._queue.put(sd)
+            # …in slices: a stopped engine takes nothing more
+            while not self._answered(act, min(timeout, ANSWER_S)) and not act.known.is_set():
+                if (timeout := timeout - ANSWER_S) <= 0 or self._stop.is_set():
+                    if not kept:
+                        act.withdraw()
                     break
-            # Clean up one-shot callbacks
-            self._events.off(_capture, _capture_reject, _refused_by_an_invariant)
-            entry = result[0] if result else None
-        # …a dispute's answer that TOOK settles what a revision that took settles, from whichever door it came
-        if entry is not None and not entry.rejected and signal_data.signal == Signal.ACCEPT_CHALLENGE:
-            self._settled_revision(signal_data.task_id)
-        return entry
+        # …a dispute's answer that TOOK settles what a revision that took settles, from whichever door it came — in a
+        # thread of its own where it lands late: it may write, and the engine's step waits on nothing
+        if sd.signal == Signal.ACCEPT_CHALLENGE:
+            if act.known.is_set():
+                if act.outcome.accepted:
+                    self._settled_revision(sd.task_id)
+            else:
+                act.then(lambda ok: ok and self._runner.spawn(lambda: self._settled_revision(sd.task_id),
+                                                              name="gfso-settled-revision"))
+        # …and the system's own failure is reported once known, its sender still here or not; a move in hand is none
+        act.then(lambda _ok: self._report_no_row(sd))
+        return act
+
+    def _report_no_row(self, sd: SignalData) -> None:
+        """A tech report of a move that is not on the log for the system's own reason — marked on it once filed."""
+        got = sd.act.outcome
+        if (got.withdrawn or got.failed) and self.say_once(f"undecided:{move_of(sd)}:{len(self._audit)}"):
+            self.tech_report(f"{sd.signal.name} by {sd.source}: " + (
+                "the engine did not take it in time, so it is withdrawn — not refused, not on the log" if got.withdrawn
+                else "its step failed and left no row of the log"), "system", SYSTEM, sd.task_id)
+            sd.act.reported = True
+
+    def _answered(self, act: Act, timeout: float) -> bool:
+        """Did the act's step end within `timeout`? AN ACT OF SEVERAL WRITES IS THE LOG'S ONE STEP, NOT A REFUSAL: a
+        signal sent while one runs lands right after it, in log order (§12.14), so its sender's `timeout` is counted
+        past it, whole after its end. Bounded: each further wait is an act's, and an act runs no model and waits on no
+        one."""
+        running = tuple(self._acts)
+        while not act.ended.wait(timeout=timeout):
+            was, running = running, tuple(self._acts)
+            if not (was[1] or running[1] or running[0] != was[0]):
+                return False
+        return True
 
     # === Internal ===
 
@@ -3901,17 +3942,11 @@ class Engine:
                 self._acting.depth -= 1
                 self._acts[1] = bool(self._acting.depth)
 
-    def _applied_in_the_act(self, sd: SignalData) -> AuditEntry | None:
-        """`sd` applied in this act's thread, as the loop would (`process_signal`), with what it sets off — a cascade's
-        CANCELs — so the act lands whole: its own entry, or None."""
+    def _applied_in_the_act(self, sd: SignalData) -> None:
+        """`sd` applied in this act's thread, as the loop would (`loop.step`), with what it sets off — a cascade's
+        CANCELs — so the act lands whole."""
         self.stops.before_the_frame_turns("a signal")
-        n, todo = len(self._audit), queue.SimpleQueue()
+        todo = queue.SimpleQueue()
         todo.put(sd)
         while not todo.empty():
-            try:
-                process_signal(todo.get(), self._graph, self._agents, self._llm, todo, self._audit, self._events,
-                               self._validate)
-            except Exception:
-                log.error(f"a step in the act on {sd.task_id} raised and was dropped", exc_info=True)
-        return next((e for e in self._audit.get_entries()[n:] if e.task_id == sd.task_id and e.signal == sd.signal),
-                    None)
+            step(todo.get(), self._graph, self._agents, self._llm, todo, self._audit, self._events, self._validate)

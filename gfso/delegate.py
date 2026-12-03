@@ -301,12 +301,14 @@ class Dispatcher:
                 prov_real = [x for x in prov
                              if self._engine.graph.get_task(TaskId(x)) is not None]
                 if len(prov_real) == len(prov):
-                    _signal(self._engine, t.id, Signal.RESOLVE_BLOCK, issuer, action="confirm")
+                    how = {"action": "confirm"}
                 elif prov_real:
-                    _signal(self._engine, t.id, Signal.RESOLVE_BLOCK, issuer,
-                            blocker_task_ids=tuple(TaskId(x) for x in prov_real))
+                    how = {"blocker_task_ids": tuple(TaskId(x) for x in prov_real)}
                 else:
-                    _signal(self._engine, t.id, Signal.RESOLVE_BLOCK, issuer, external=True)
+                    how = {"external": True}
+                if not _signal(self._engine, t.id, Signal.RESOLVE_BLOCK, issuer, why := [], **how):
+                    self._engine.emit_info("delegate", f"{t.id}: RESOLVE_BLOCK (auto) did not land — {why[0]}")
+                    continue
                 self._seen.discard(self._round_key(t))
                 self._engine.emit_info("delegate",
                                        f"{t.id}: producers DONE — RESOLVE_BLOCK (auto), executor re-queued")

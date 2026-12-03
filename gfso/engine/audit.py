@@ -47,6 +47,7 @@ class AuditEntry:
     # person's, so this, not the name, tells his click on the page from his console's move. None: no door's call.
     via: Optional[str] = None
     bound: Optional[str] = None    # a TIMEOUT's bound that fired (§12.2); a row written before this column says nothing
+    move: Optional[str] = None     # which move it is (`acts.move_of`): a repeat of it is known by this
 
 
 class AuditLog:
@@ -72,10 +73,11 @@ class AuditLog:
 
     def record(self, entry: AuditEntry) -> None:
         """Append one entry — the only way this log grows. History is never rewritten (Inv-7); a
-        correction is a new entry, which is what makes `state = fold(log)` checkable."""
-        self._keep(entry)
+        correction is a new entry, which is what makes `state = fold(log)` checkable. Stored first: a row the storage
+        did not take is on no log, here neither."""
         if self._storage is not None:
             self._storage.append_audit(self._to_row(entry))
+        self._keep(entry)
 
     def get_entries(self, task_id: TaskId | None = None) -> list[AuditEntry]:
         """The log, whole or for one node, oldest first."""
@@ -126,7 +128,7 @@ class AuditLog:
             "in_flight": e.in_flight, "spec": e.spec, "revision_reason": e.revision_reason,
             "artifact": e.artifact, "commit": e.commit,
             "repository": e.repository, "build": e.build, "by_system": e.by_system, "via": e.via,
-            "bound": e.bound,
+            "bound": e.bound, "move": e.move,
         }
 
     @staticmethod
@@ -144,7 +146,7 @@ class AuditLog:
             in_flight=r.get("in_flight"), spec=r.get("spec"), revision_reason=r.get("revision_reason"),
             artifact=r.get("artifact"),
             commit=r.get("commit"), repository=r.get("repository"), build=r.get("build"), by_system=bool(r.get("by_system")),
-            via=r.get("via"), bound=r.get("bound"),
+            via=r.get("via"), bound=r.get("bound"), move=r.get("move"),
         )
 
 

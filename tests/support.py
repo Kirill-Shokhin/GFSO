@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Optional
 
 import gfso.adapters.execution as E
+import gfso.engine.loop as loop
 import gfso.adapters.hostrepo as H
 from gfso import issuer
 from gfso.adapters.agents.human import HumanAgent
@@ -422,3 +423,32 @@ def _installed_here() -> bool:
 #: a test of this installation itself (`_installed_here`)
 of_this_installation = pytest.mark.skipif(
     not _installed_here(), reason="this checkout's console script is not installed into the running interpreter")
+
+class HeldStep:
+    """One engine step held still, and every sender of `e` giving up its wait once it is — by the condition, never by a
+    clock. `which(sd)` is the signal held, before its step; `then="listener"`, right after it landed instead."""
+
+    def __init__(self, e, which, monkeypatch, then=""):
+        self.e, self.reached, self.gate = e, threading.Event(), threading.Event()
+        real = loop.process_signal
+
+        def _held(*_):
+            self.reached.set()
+            assert self.gate.wait(60)
+
+        def _process(sd, *a):
+            if which(sd) and not self.reached.is_set():
+                if then == "listener":
+                    e.on_transition(lambda *_: _held() if not self.reached.is_set() else None)
+                else:
+                    _held()
+            return real(sd, *a)
+        monkeypatch.setattr(loop, "process_signal", _process)
+        monkeypatch.setattr(e, "_answered",
+                            lambda act, timeout: self.reached.wait(60) and not self.gate.is_set() and act.ended.is_set()
+                            or self.gate.is_set() and act.ended.wait(60))
+
+    def release(self):
+        """The step goes on, and everything queued lands."""
+        self.gate.set()
+        self.e.wait_idle()
