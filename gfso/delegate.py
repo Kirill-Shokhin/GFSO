@@ -43,7 +43,8 @@ from gfso.workspaces import (performer, _place_of, _where_it_joins, _workspace, 
                              land_accepted, left_to_merge, node_workspace, place_start, results_a_split_waits_on,
                              root_created, session_scope, stands, validator_workdir)
 from gfso.sessions import unattended_here, run_consent, run_executor, run_scope_executor, stale
-from gfso.validate import ASK_AGAIN, NOT_STARTED, auto_validate, auto_validate_scope, pass_held_by_parts_outside
+from gfso.validate import (ASK_AGAIN, NOT_STARTED, STANDALONE, auto_validate, auto_validate_scope, chosen_instrument,
+                           pass_held_by_parts_outside)
 from gfso.engine.closures import open_nodes, refuted_passes
 
 log = logging.getLogger(__name__)
@@ -500,14 +501,16 @@ class Dispatcher:
         _proj = self._engine.project_name
         # …none outside every mode scope of a project with none (`Engine.observes_by_itself`): the scope's validator is no
         # other stream's, so their deliveries are dispatched as in a project with no validator — nothing starts, nothing
-        # is published bound, nothing is said
-        _validator = (None if self._engine.outside_the_scopes(TaskId(s["task_id"]))
-                      else self._agents.validator_for(s.get("assignee"), project=_proj))
+        # is published bound, nothing is said. Save where this node's issuer chose it: his choice starts it here alone,
+        # a fresh one where none is registered
+        _chosen = chosen_instrument(self._engine, s["task_id"])
+        _validator = (None if _chosen is None and self._engine.outside_the_scopes(TaskId(s["task_id"]))
+                      else self._agents.validator_for(s.get("assignee"), project=_proj) or _chosen)
         # PUBLISHED FOR THE DOORS, the way the roster already is. The doors announce "an independent
         # validator is bound to this node" and could not say WHICH — the layer gate forbids them the
         # registry, and rightly — so five strangers went to the log to discover that the validator
         # belonged to another project and stood in a directory holding none of their work.
-        if _validator:
+        if _validator and _validator != STANDALONE:
             _cfg = self._agents.get(str(_validator)) or {}
             self._engine.workforce.publish_bound_validator(
                 TaskId(s["task_id"]),
@@ -520,7 +523,7 @@ class Dispatcher:
             # doors, while `register_agent` promised it fires "on EVERY delivery" (measured
             # 2026-08-21). Registering an instrument IS asking for the validation; §10.2 keeps only
             # the signature theirs. So it runs and RECORDS, and the person signs.
-            _sign = (self._issuer_is_automated(TaskId(s["task_id"]))
+            _sign = (_validator != STANDALONE and self._issuer_is_automated(TaskId(s["task_id"]))
                      and not self._engine.holder_signs(TaskId(s["task_id"])))
             # AN APPOINTED OBSERVER'S FAIL ALREADY STANDS on this delivery (Inv-2): the system's issuer
             # signs it, rather than paying for a validation whose PASS the record door would refuse. The

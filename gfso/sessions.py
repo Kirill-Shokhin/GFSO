@@ -298,7 +298,8 @@ def run_executor(engine, task_id: TaskId, executor_id: str, agents: AgentRegistr
     report_into_signals(engine, task_id, executor_id, task, report,
                          status or str(report.get("status")), llm, _cb,
                          observed=engine.observed_here(task_id)
-                         and agents.validator_for(hands or executor_id, project=engine.project_name) is not None,
+                         and (engine.validator_chosen(task_id)
+                              or agents.validator_for(hands or executor_id, project=engine.project_name) is not None),
                          workspace=ws, started_on=started_on, unjoined=unjoined, start=start)
     return {"task_id": str(task_id), "status": status or "undecided",
             "reported_status": None if status else report.get("status"), "stats": stats}

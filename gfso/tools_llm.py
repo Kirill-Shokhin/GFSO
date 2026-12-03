@@ -2330,11 +2330,12 @@ def set_checker(engine: Engine, task_id: str, checker: str = "validator", user_s
                                   on_his_page=(p := CALLER.get()) is not None and p.a_page)
     except ValueError as e:
         return {"refused": True, "error": str(e)}
-    by_itself = engine.observes_by_itself(TaskId(task_id)) and engine.validator_staffed()
+    registered = default_agents().validator_for(engine.graph.get_task(TaskId(task_id)).assignee,
+                                               project=engine.project_name)
     return {"task_id": task_id, "checker": checker, "checked_by_the_validator": held,
-            "say": ((f"the validator now checks each delivery of {task_id} by itself" if by_itself else
-                     f"no validator here observes {task_id} by itself: after each delivery call "
-                     f"validate_result('{task_id}')") + ", and its PASS stands on that record; you sign it"
+            "say": (f"the validator now checks each delivery of {task_id} by itself — "
+                    + (registered or f"a fresh one on {MODEL_DEFAULT}, none being registered here")
+                    + ", over the commit its DELIVER records; no call starts it. Its PASS stands on that record; you sign it"
                     if checker == "validator" else
                     f"{task_id} is checked by you, its issuer, and you sign it; `validate_result` checks it when called"
                     if checker == "self" else

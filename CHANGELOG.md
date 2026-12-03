@@ -13,6 +13,9 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
 ## [Unreleased]
 
 ### Changed
+- Where a node's issuer chose the validator (`set_checker`), each delivery of that node is validated with no further
+  call, under a mode or none, by the registered validator or, with none registered, a fresh one over the commit its
+  DELIVER records; the choice starts it at no other node. With no mode the choice is now taken, and the PASS waits for it.
 - An internal node self-verifies (§10.3), no validator imposed: where its own holder signs its PASS with no external
   check on the current delivery, the first call writes nothing and returns a reminder with `confirm_needed` — "no
   external check was made of <id> — sign anyway?" —; repeated with `confirm=true` it signs as before, or

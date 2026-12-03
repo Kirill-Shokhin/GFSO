@@ -65,7 +65,7 @@ from .validation import (AdmissionRefused, _l0_holes, _l2_undischarged, l2_gate_
                          whole_waits_for_its_parts, parts_outside_the_delivery as _parts_outside_the_delivery,
                          mode_kind, party_kind, displaces_a_refutation, observation_blocker, observation_refusal,
                          checked_by_contact as _checked_by_contact,
-                         observed_here as _observed_here, held_in_chat as _held_in_chat,
+                         observed_here as _observed_here, validator_chosen as _validator_chosen, held_in_chat as _held_in_chat,
                          owed_observer as _owed_observer, VALIDATOR_CHOSEN, named_checker as _named_checker,
                          checker_refused as _checker_refused, checker_choices as _checker_choices,
                          others_records as _others_records, of_record as _of_record_by,
@@ -2962,10 +2962,10 @@ class Engine:
                              f"his own act; his name on a connection is his agent's too, and may be the executor's (§10.3)")
         at = _mode_at(self._graph, t)
         if _his_check(self._graph, t) is None:
-            if at is None:
-                raise ValueError(f"who checks {task_id} is chosen under a mode: with none set, no PASS waits for a "
-                                 f"validator's record (`set_mode`)")
-            if (why := _owed_observer(self._graph, t)) is not None:
+            # …with no mode a validator starts at an owed node only where one is staffed and reaches it; elsewhere only a
+            # choice starts it, so the choice is the issuer's
+            if (why := _owed_observer(self._graph, t)) is not None and (
+                    at is not None or checker != "validator" and self._observed_unchosen(t)):
                 raise ValueError(f"the validator checks every delivery of {task_id}, not its issuer's to choose: {why}")
         # …and no checker appointed past a FAIL binding this delivery — whoever recorded it, an appointee or the observer
         # the mode owes where none was appointed: the PASS gate reads it as that criterion's value (Inv-2), and a new
@@ -3007,6 +3007,17 @@ class Engine:
         """[{log_at, by, checker, said, at}] its issuer's choices of who checks `task_id`, oldest first (`set_checker`)."""
         return json.loads(self._storage.get_critique(checker_choices_key(task_id)) or "[]")
 
+    def _observed_unchosen(self, t: Task) -> bool:
+        """With no choice made, does a staffed validator observe this node's deliveries by itself?"""
+        return (self.validator_staffed() and not outside_the_scopes(self._graph, t)
+                and _owed_observer(self._graph, t) is not None)
+
+    def validator_chosen(self, task_id) -> bool:
+        """Did its issuer choose the validator to check this node (`validation.validator_chosen`)? The choice alone
+        starts it on each delivery, with none registered too (`validate.STANDALONE`)."""
+        t = self._graph.get_task(TaskId(str(task_id)))
+        return t is not None and _validator_chosen(self._graph, t)
+
     def validator_staffed(self) -> bool:
         """Is there a validator to observe this project's deliveries — a mode staffs one, or one is registered?"""
         return self.mode() is not None or self.workforce.has_an_instrument()
@@ -3022,16 +3033,17 @@ class Engine:
     def staffs_his_seam(self, task_id) -> Optional[str]:
         """The lift where `task_id` is a seam the person issues and no validator is staffed to observe it — None
         elsewhere: said at its issue and its delivery, so the check his word owes it is not found missing at his PASS."""
-        return None if not self.persons_seam(task_id) or self.validator_staffed() else STAFF_HIS_SEAMS.replace(
+        return None if not self.persons_seam(task_id) or self.validator_staffed() or self.validator_chosen(
+            task_id) else STAFF_HIS_SEAMS.replace(
             "<project>", self.project_name or "project")
 
     def checker_choosable(self, task_id: TaskId) -> bool:
-        """Is who checks this node its issuer's to choose — a mode over it, so a chosen validator's record gates the PASS
-        (`validation.observation_blocker`), and nothing owing the instrument there — or a node the person issues, whose
-        check is his appointment at a seam too (`set_checker`)?"""
+        """Is who checks this node its issuer's to choose — nothing owing the instrument there under its mode, or, with
+        none, no staffed validator observing it unchosen — or a node the person issues, whose check is his appointment
+        at a seam too (`set_checker`)?"""
         t = self._graph.get_task(task_id)
-        return t is not None and (_his_check(self._graph, t) is not None or _mode_at(self._graph, t) is not None
-                                  and _owed_observer(self._graph, t) is None)
+        return t is not None and (_his_check(self._graph, t) is not None or not (
+            self._observed_unchosen(t) if _mode_at(self._graph, t) is None else _owed_observer(self._graph, t)))
 
     def checker_choices_now(self, task_id: TaskId) -> list:
         """Who its issuer may appoint to check this node now (`validation.checker_choices`)."""
@@ -3080,7 +3092,7 @@ class Engine:
         # verdict read (`appointee`): a page reading «independent» where he checks it himself showed the wrong decider
         if (who := self.appointee(task_id)) is not None:
             return who
-        return ("validator" if _persons_seam(self._graph, t) or (
+        return ("validator" if _persons_seam(self._graph, t) or _validator_chosen(self._graph, t) or (
             self.validator_staffed() if staffed is None else staffed) and self.observes_by_itself(task_id)
                 else "independent" if self._graph.is_public(t) else "self")
 

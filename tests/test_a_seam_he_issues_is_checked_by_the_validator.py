@@ -355,7 +355,8 @@ def test_on_the_validators_pass_his_page_signs(tmp_path):
 # ── 4. staffing ──────────────────────────────────────────────────────────────
 
 def test_a_seam_issued_with_no_validator_names_its_registration_at_the_delivery_and_his_pass(tmp_path):
-    e, _ = _issued(tmp_path, staffed=False)
+    """Owed by the default, chosen by no one: a choice starts a fresh validator with none registered, the default none."""
+    e, _ = _issued(tmp_path, staffed=False, checker=None, in_chat=True)
     assert "llm-validator" in str(_delivers(e).get("staff"))
     refused = _call(PAGE, "signal", e, SEAM, "PASS", "user")
     assert not refused.get("accepted") and "llm-validator" in str(refused), refused
@@ -519,18 +520,18 @@ def test_a_check_of_an_earlier_round_does_not_stand_for_the_tree_in_this_one(tmp
 
 def test_a_seam_is_its_parents_holders_and_moves_with_him(tmp_path):
     """One reading of the issuer: Del(parent), the role moving at its change (§10.1). His root handed to bob, the seam
-    under it is bob's: no longer the person's, nor his to appoint its checker — and nobody's under no mode, where no PASS
-    waits for a chosen validator."""
+    under it is bob's: no longer the person's, nor his to appoint its checker. The registered validator observes the seam
+    with no choice made, so «self» is not bob's to choose; naming the validator is."""
     e, _ = _issued(tmp_path, checker=None)
     e._storage.update_task(TaskId("root"), assignee="bob")
     t = e.graph.get_task(TaskId(SEAM))
     assert not e.persons_seam(SEAM) and V.his_check(e.graph, t) is None
     mine = _call(PAGE, "set_checker", e, SEAM, "validator", agent="user")
     assert mine.get("refused") and "'bob'" in mine["error"], mine
-    for checker in ("self", "validator"):
-        bobs = TL.set_checker(e, SEAM, checker, user_said="так", agent="bob")
-        assert bobs.get("refused") and "under a mode" in bobs["error"], bobs
+    bobs = TL.set_checker(e, SEAM, "self", user_said="так", agent="bob")
+    assert bobs.get("refused") and "not its issuer's to choose" in bobs["error"], bobs
     assert not e.checker_choices(TaskId(SEAM))
+    assert TL.set_checker(e, SEAM, "validator", user_said="так", agent="bob").get("checker") == "validator"
 
 
 def test_under_semi_his_agent_lifts_no_validator_and_signs_no_bare_pass(tmp_path):

@@ -561,15 +561,16 @@ def observed_here(graph: Graph, task) -> bool:
     every criterion inside it, and a validation per piece bought only a wait for each (a 2.6-minute task
     took 39 to 70). `GFSO_VALIDATE_INTERNAL=1` observes every delivery, for measurement. Elsewhere its issuer
     may have chosen the validator (`validator_chosen`). Outside every mode scope it reads as with no scope: what the
-    stream asks is taken there, though nothing starts by itself (`observes_by_itself`)."""
+    stream asks is taken there, and only a choice starts by itself (`observes_by_itself`)."""
     return owed_observer(graph, task) is not None or validator_chosen(graph, task)
 
 
 def observes_by_itself(graph: Graph, task) -> bool:
     """Does the instrument observe this delivery without being asked — the dispatcher's validation, the checker read
-    "validator"? Where `observed_here`, except outside every mode scope of a project with no mode of its own
-    (`outside_the_scopes`): what can be asked there stays askable, and nothing of the scope's starts."""
-    return not outside_the_scopes(graph, task) and observed_here(graph, task)
+    "validator"? Where its issuer chose the validator (`validator_chosen`), under a mode or none: the choice is the
+    asking, and it is this node's alone. Else where `observed_here`, except outside every mode scope of a project with
+    no mode of its own (`outside_the_scopes`): what can be asked there stays askable, and nothing of the scope's starts."""
+    return validator_chosen(graph, task) or not outside_the_scopes(graph, task) and observed_here(graph, task)
 
 
 #: why the validator checks a seam the person issues where it is his checker, in his words
@@ -834,10 +835,14 @@ def appointee(graph: Graph, task) -> Optional[str]:
 
 def by_his_choice(graph: Graph, task) -> bool:
     """Does the PASS gate wait for the validator at a node the person does not issue only because its issuer chose it
-    (`observation_blocker`'s third reason): under a mode, chosen, and owed nowhere else (`owed_observer`)?"""
-    return (not (chat_seam(graph, task) or his_seam(graph.issuer_of(task.id), task.assignee))
-            and mode_at(graph, task) is not None and owed_observer(graph, task) is None
-            and validator_chosen(graph, task))
+    (`observation_blocker`): chosen, and under a mode owed nowhere else (`owed_observer`)? With no mode nothing else
+    makes a PASS wait, and the choice does where it was recorded (`set_checker`); a chosen-set setting from before the
+    records gates only under a mode, as it did."""
+    if chat_seam(graph, task) or his_seam(graph.issuer_of(task.id), task.assignee):
+        return False
+    if mode_at(graph, task) is None:
+        return chosen_checker(graph._storage, task.id) == "validator"
+    return owed_observer(graph, task) is None and validator_chosen(graph, task)
 
 
 def by_the_appointee(graph: Graph, task, rec: dict) -> bool:
@@ -1090,19 +1095,22 @@ def observation_blocker(graph: Graph, task, audit) -> Optional[dict]:
                                f"observation (`record_verdict('{task.id}', 'PASS', …)`) — it stands beside the "
                                f"earlier one as a logged disagreement — then sign. Another run of the instrument "
                                f"does not undo a refutation")}
-    must = his or mode_at(graph, task) is not None and observed_here(graph, task)
+    chosen = by_his_choice(graph, task)
+    must = his or chosen or mode_at(graph, task) is not None and observed_here(graph, task)
     if must and not st["pass"]:
         return {"kind": "unobserved", "fails": [],
                 "why": ("no appointed observer has observed this delivery — "
-                        + ("it is a root its own executor issued: nothing above carries its verdict, so the "
+                        + ("its issuer chose the validator to check it (§10.2, `set_checker`)" if chosen else
+                           "it is a root its own executor issued: nothing above carries its verdict, so the "
                            "product's own check stands behind it (§10.2, §10.3)"
                            if task.parent_id is None and signs_as(graph.issuer_of(task.id), task.assignee) else
-                           why if (why := owed_observer(graph, task)) is not None else
-                           "its issuer chose the validator to check it (§10.2, `set_checker`)")
+                           owed_observer(graph, task))
                         + "; the executor's own self-check is evidence, not the observation, and a hand "
                           "record binds only from the node's issuer where he is not its executor"),
                 # …the validator first: told "observes it now", a client whose validator was already running paid twice
-                "opens_with": (f"where the project has a validator it observes this delivery by itself — wait for "
+                "opens_with": (f"the validator checks this delivery by itself — wait for its verdict (`gfso wait`), no call starts "
+                               f"it; where none came, `validate_result('{task.id}')` asks it" if validator_chosen(graph, task) else
+                               f"where the project has a validator it observes this delivery by itself — wait for "
                                f"its verdict (`gfso wait`), no call starts it; with none, `validate_result('{task.id}')` "
                                f"observes it now" + (f", and {STAFF_HIS_SEAMS}" if his else ""))}
     return None
@@ -1965,7 +1973,7 @@ def mode_at(graph: Graph, task) -> Optional[tuple]:
 
 def outside_the_scopes(graph: Graph, task) -> bool:
     """Does `task` lie in a project with no mode where a name works in a chat (`in_chat_names`), under no top of one?
-    There the system starts and binds nothing, as in a project with no mode: a validator a top's issuer chose is the
+    There the system starts and binds nothing unasked, as in a project with no mode: a validator a top's issuer chose is the
     project's, and read project-wide it reached every other stream — validating their deliveries unasked, binding
     their verdicts, stopping their graph at a restart. A seam the person issues is no other stream's: the validator is
     owed there (`persons_seam`)."""

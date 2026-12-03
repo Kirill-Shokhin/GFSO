@@ -521,14 +521,15 @@ def test_inside_a_top_the_checker_is_the_holders_choice_and_its_pass_needs_no_wo
     assert _call(CONSOLE, "signal", e, TASK, "PASS", HOLDER)["state"] == "DONE"
 
 
-def test_the_holders_appointment_says_what_runs(tmp_path, monkeypatch):
-    """Appointing the validator promises a check that runs: by itself where one is staffed, else the call that makes
-    it — never «checks each delivery» with nothing to run."""
+def test_the_holders_appointment_says_what_runs(tmp_path):
+    """Appointing the validator promises a check that runs, and names who makes it: the registered validator, else a
+    fresh one — the choice alone starts either (`test_a_chosen_validator_starts_by_itself`)."""
     e = _stream(tmp_path)
-    assert "by itself" in _call(CONSOLE, "set_checker", e, TASK, agent=HOLDER)["say"]
-    monkeypatch.setattr(type(e), "validator_staffed", lambda self: False)
     say = _call(CONSOLE, "set_checker", e, TASK, agent=HOLDER)["say"]
-    assert "now checks" not in say and f"validate_result('{TASK}')" in say, say
+    assert "by itself — p-val" in say, say
+    assert not TL.unregister_agent(e, "p-val", str(tmp_path)).get("refused")
+    say = _call(CONSOLE, "set_checker", e, TASK, agent=HOLDER)["say"]
+    assert "by itself — a fresh one" in say and "validate_result" not in say, say
 
 
 def test_a_direction_he_adds_later_is_a_top_carrying_the_criteria_he_wrote(tmp_path):

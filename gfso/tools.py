@@ -2920,7 +2920,8 @@ def _what_an_ACCEPTED_signal_owes_its_sender(engine: Engine, task_id: str, sig, 
                f"; then YOU sign it as its issuer: read `get_verdict {task_id}` and signal PASS or FAIL")
             + ". A PASS over a divergence the observer recorded is refused (Inv-2); if it is held wrong, FAIL "
               "saying why, and where its pinned probe is what is wrong, revise the criterion"
-            if engine.holder_signs(TaskId(task_id)) else
+            if engine.holder_signs(TaskId(task_id)) or observed_by_itself(
+                engine, engine.graph.get_task(TaskId(task_id))) else
             "an INDEPENDENT validation of this delivery is already running — its verdict arrives by "
             "itself; do not start a second one"
             if "delivery" in engine.checks_running(TaskId(task_id)) else
@@ -2972,13 +2973,13 @@ def _what_an_ACCEPTED_signal_owes_its_sender(engine: Engine, task_id: str, sig, 
 
 
 def observed_by_itself(engine: Engine, t) -> bool:
-    """Does the project's instrument observe this holder's delivery with nobody asking? Its appointed observation is
-    owed (`pass_blocked_by`: a root, a seam, a scope's top — §10.2, §10.3) and none is on the record, the project
-    has an instrument, and it has not given up on the node (`parking`): the dispatcher takes such a delivery from its
+    """Does the instrument observe this delivery with nobody asking — a holder's, the project having one, or one whose
+    issuer chose the validator (`Engine.validator_chosen`), registered or not? Its appointed observation is
+    owed (`pass_blocked_by`: a root, a seam, a scope's top — §10.2, §10.3) and none is on the record, and it has not given up on the node (`parking`): the dispatcher takes such a delivery from its
     transition and records its verdict for the holder to sign (`Dispatcher._dispatch_validation`)."""
-    return (t is not None and t.state == State.VALIDATING and engine.holder_signs(t.id)
-            and engine.instrument_checks(t.id)
-            and engine.workforce.has_an_instrument() and engine.current_exec_verdict(t.id) is None
+    return (t is not None and t.state == State.VALIDATING and engine.instrument_checks(t.id)
+            and (engine.validator_chosen(t.id) or engine.holder_signs(t.id) and engine.workforce.has_an_instrument())
+            and engine.current_exec_verdict(t.id) is None
             and str(t.id) not in engine.parking.parked_validations()
             and (engine.pass_blocked_by(t.id) or {}).get("kind") == "unobserved")
 

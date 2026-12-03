@@ -817,7 +817,7 @@ def _record_node(engine: Engine, task, entries: list, validator, llm, claim, mod
     try:
         # WHOSE INSTRUMENT SPOKE: the registered role's id when one drives this, else the verb's name
         rec = engine.record_exec_verdict(task.id, verdict, failed,
-                                         validator or "validate_result", per_criterion=entries,
+                                         validator or STANDALONE, per_criterion=entries,
                                          tools_used=tools, require_probe=True, generation=claim.generation,
                                          log_at=claim.log_at, tree=claim.tree, parts=claim.parts, model=_model,
                                          workdir=workdir, unjudged=unjudged,
@@ -1324,6 +1324,17 @@ def _validate_with(engine, agents, task_id, validator_id, vcfg, _llm) -> dict:
                                           workdir=_wd, validator=str(validator_id), _llm=_llm)
 
 
+#: the instrument's name where no role is registered: a fresh validator of the system's, recorded as the verb's own run
+STANDALONE = "validate_result"
+
+
+def chosen_instrument(engine, task_id) -> Optional[str]:
+    """`STANDALONE` where the node's issuer chose the validator (`Engine.validator_chosen`), else None: his choice is
+    enough with no role registered — a fresh validator checks that node alone, and no role is made that would observe
+    others'."""
+    return STANDALONE if engine.validator_chosen(task_id) else None
+
+
 def _which_instrument_validates(engine, task, task_id: TaskId, agents: AgentRegistry,
                              project: str | None) -> str | None:
     """Which registered validator validates this node — and a sentence when it is nobody's.
@@ -1362,7 +1373,7 @@ def _which_instrument_validates(engine, task, task_id: TaskId, agents: AgentRegi
                     + (f" works in {_vcfg['workdir']}" if _vcfg.get("workdir") else " has no workdir")
                     + f". Register your own (`register_agent('<id>', 'llm-validator', workdir=…)`) to "
                       f"be validated by an instrument standing in YOUR work.")
-    return validator_id
+    return validator_id or chosen_instrument(engine, task_id)
 
 
 def pass_held_by_parts_outside(engine, agents, task_id: TaskId, judged: tuple) -> bool:

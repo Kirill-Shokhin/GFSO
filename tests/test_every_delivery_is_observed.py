@@ -422,12 +422,9 @@ def test_at_a_seam_he_issues_who_checks_is_his_appointment():
 def test_with_no_mode_the_validator_checks_where_one_is_registered(tmp_path):
     """No mode: with no validator staffed the holder's self-check closes a node; once a validator is registered it
     observes every delivery by itself and its FAIL holds the PASS, so the node says the validator checks it (critic over
-    the chooser: it said "self" there). The choice is made under a mode only: with none no PASS waits for a chosen
-    validator's record, and the reply said it would (second critic)."""
+    the chooser: it said "self" there). There «self» is refused: the validator observes it whatever is chosen."""
     e = _solo_delivered_kid(mode=None, required=False, at=tmp_path)
     assert T.get_task(e, "kid")["checker"] == "self"
-    r = TL.set_checker(e, "kid", user_said="проверяй", agent="user")
-    assert r.get("refused") and "under a mode" in r["error"], r
     agents = _agents(tmp_path, ("p-val", "llm-validator"))
     agents._agents["p-val"]["project"] = "p"
     _dispatch_validate(e, agents, {"verdict": "FAIL", "failed_criteria": ["k"], "per_criterion": [
@@ -437,7 +434,7 @@ def test_with_no_mode_the_validator_checks_where_one_is_registered(tmp_path):
     assert T.get_task(e, "kid")["checker"] == "validator"
     assert not T.signal(e, "kid", "PASS", "user").get("accepted")
     r = TL.set_checker(e, "kid", "self", user_said="сам", agent="user")
-    assert r.get("refused") and "under a mode" in r["error"], "a choice no PASS would wait on"
+    assert r.get("refused") and "not its issuer's to choose" in r["error"], "a choice that stops nothing"
     e.stop()
 
 
