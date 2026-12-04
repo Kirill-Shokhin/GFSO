@@ -518,8 +518,9 @@ project's own setting on `set_mode`.
   the WORK states (EXECUTING, REWORKING); the deadline and the state's own bound, whichever comes
   first, in the ANSWER states (OFFERED, CHALLENGED, BLOCKED); **T_validate alone**, counted from
   DELIVER, in VALIDATING; the state's own bound only in the PROTOCOL states (CANCELLING,
-  ESCALATED). The per-state bounds are protocol parameters — defaults in `config._STATE_BOUND_DEFAULTS`,
-  each overridable by `GFSO_BOUND_<STATE>`, `0` removing one. Every entry into OFFERED carries a live deadline: `GFSO_DEFAULT_DEADLINE_S` (24 h)
+  ESCALATED). The per-state bounds are protocol parameters — CHALLENGED, BLOCKED and ESCALATED read
+  `config.PERSON_BOUNDS` at every node (`CLIMBING_STATES`), the others `config._STATE_BOUND_DEFAULTS` where the system
+  answers, each of these overridable by `GFSO_BOUND_<STATE>`, `0` removing one. Every entry into OFFERED carries a live deadline: `GFSO_DEFAULT_DEADLINE_S` (24 h)
   is written into a packet the issuer left undated, inside the parent's own deadline and marked
   `deadline_supplied` (`0` or below reads as unset, and a project's `deadline_s` must be above 0: a plan file types no
   deadline, so writing none refused every part of it, §12.16), so CHECK-3 does not read the engine's default as the issuer's ordering claim.

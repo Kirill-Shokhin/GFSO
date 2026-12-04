@@ -1,7 +1,7 @@
 """A part whose validation's bound passed with no verdict reaches its issuer with its delivery standing unvalidated
 (§12.4): that says nothing against the work, so the system's issuer is offered the re-presentation, not `cancel` — a
 machine issuer cancelled such a delivery "contract fully satisfied" and re-issued it (tn7a14284, 2026-10-20), and on a
-plan the user handed in a cancel stops the whole run. Re-presented, the same result is re-delivered and validated."""
+plan the user handed in closing is the user's. Re-presented, the same result is re-delivered and validated."""
 import pytest
 
 from gfso import issuer as I, tools as T

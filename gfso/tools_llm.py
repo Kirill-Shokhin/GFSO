@@ -45,6 +45,7 @@ from gfso.engine import unread
 from gfso.engine.acts import Act
 from gfso.decompose.build import build_graph_live
 from gfso.core.graph.review import NO_VERDICT, open_findings, undecided_key, undecided_line
+from gfso.core.protocol.procedure import probes_from
 from gfso.engine.events import emit_cb
 from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
                                signer_due)
@@ -520,7 +521,8 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     `spec` builds a plan already authored — the shape `extract_spec` reads off a graph — as it
     stands, with no search: the way to execute ONE plan twice and compare the executions. A plan handed in is the
     user's (its criteria append-only, its cut never re-made, each part its holder's to split; refuted at contact, the
-    run stops for the user); `open_plan=true` hands it in
+    goal is BLOCKED for the user, and a corrected `spec` on the standing goal re-issues the parts it changes; the goal's
+    own criteria are its issuer's `revise`, never the plan's); `open_plan=true` hands it in
     as a DRAFT the system may repair and re-split like its own — the run that polishes a plan, whose final graph
     `export_plan` then reads back as the plan to hand in closed.
 
@@ -575,6 +577,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     if executor:
         _cb(f"{root_id}: the children are delegated to {executor}; the root stays with "
             f"{assignee or caller_id()}, who issues them.")
+    his = replans_his_goal(engine, "auto_decompose", {"root_id": root_id, "spec": spec, "author": author})
     assignee, executor, author = _held_as_the_mode_says(engine, root_id, assignee, executor,
                                                         _split_author(engine, root_id, spec, author))
     if fresh := engine.graph.get_task(TaskId(root_id)) is None:
@@ -654,6 +657,11 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     # as a clean, confident, "verified" empty decomposition — which reads as a statement about the
     # GOAL ("nothing to split") rather than about the installation. It is what a fresh install
     # without credentials hits, on the one verb it is told to start with.
+    if his and (kept := _criteria_kept(engine, str(res.root_id), spec)):
+        out["goal_criteria_kept"] = kept
+        out["note"] = " ".join(filter(None, (out.get("note"), (
+            f"the plan writes the goal's own criteria otherwise ({', '.join(kept)}) and none of that was taken: they are "
+            f"changed by the goal's re-ASSIGN, `edit_criteria('{res.root_id}', …)`, the person's own move."))))
     out.update(_no_provider_answer(out["subtasks"], res.stats, spec))
     out.update(_built_from_a_file(engine, plan, res.root_id, user_said))
     return {**out, **({_planning.PINS: pinned} if pinned else {}), **(recorded_at_the_go(engine, given, user_said, res.root_id) if fresh else {})}
@@ -2764,6 +2772,17 @@ def replans_his_goal(engine: Engine, name: str, args: dict) -> bool:
     t = engine.graph.get_task(TaskId(str(args.get("root_id") or ROOT_ID))) if name == "auto_decompose" else None
     return (args.get("spec") is not None and t is not None and is_auto_root(engine.graph, t)
             and signs_as(engine.graph.issuer_of(t.id), args.get("author") or caller_id()))
+
+
+def _criteria_kept(engine: Engine, root_id: str, spec: dict) -> list[str]:
+    """The goal's criteria a corrected plan writes otherwise than they stand — other words, another check, one dropped or
+    one more."""
+    read = lambda d: {c["name"]: (c.get("description") or "", tuple(probes_from(c)))
+                      for c in d.get("root_criteria") or ()}
+    stands = read(_decompose.extract_spec(engine, root_id))
+    said = read(spec)
+    return [n for n in {**stands, **said} if n not in said or n not in stands or said[n][0] != stands[n][0]
+            or said[n][1] and said[n][1] != stands[n][1]]
 
 
 def _split_author(engine: Engine, root_id: str, spec: Optional[dict], author: Optional[str]) -> Optional[str]:

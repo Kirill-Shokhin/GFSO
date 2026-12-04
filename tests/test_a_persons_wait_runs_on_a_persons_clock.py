@@ -18,7 +18,7 @@ import pytest
 
 import gfso.tools as T
 import gfso.tools_llm as TL
-from gfso.config import PERSON_BOUNDS, PERSON_DEADLINE_S, default_deadline_s, state_bound
+from gfso.config import CLIMBING_STATES, PERSON_BOUNDS, PERSON_DEADLINE_S, default_deadline_s, state_bound
 from gfso.sessions import _session_cap
 from gfso.engine.loop import state_bound_left
 from gfso.core.types import AgentId, Mode, Signal, SignalData, State, TaskId
@@ -136,10 +136,9 @@ def test_the_systems_waits_keep_the_servers_and_the_holders_go_to_a_persons(mode
         g = e.graph
         root, kid = g.get_task(TaskId("root")), g.get_task(TaskId("kid"))
         person = mode == Mode.SEMI
-        want = lambda state, p: PERSON_BOUNDS[state] if p else state_bound(state)
+        want = lambda state, p: PERSON_BOUNDS[state] if p or state in CLIMBING_STATES else state_bound(state)
         assert _bound(g, "OFFERED", root) == want("OFFERED", person)
-        assert _bound(g, "ESCALATED", root) == want("ESCALATED", person), \
-            "the root's issuer is the customer: the holder under SEMI, one who never intervenes under AUTO"
+        assert _bound(g, "ESCALATED", root) == want("ESCALATED", person), "it may reach a person in any mode"
         assert _bound(g, "OFFERED", kid) == want("OFFERED", False), "the child's executor is the system's"
         assert _bound(g, "CANCELLING", kid) == want("CANCELLING", False)
         for state in ("VALIDATING", "ESCALATED", "CHALLENGED", "BLOCKED"):

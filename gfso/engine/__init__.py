@@ -48,7 +48,7 @@ from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read a
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSONS_NAMES, SYSTEM, CALLER, MODEL_DEFAULT, VERDICT_FIELD_CHARS,
                          agent_id as _config_agent_id, caller_id, state_timeout as _config_state_timeout)
 from .acts import ANSWER_S, Act, Acts, Outcome, SYSTEM_ANSWER_S, move_of, of_another_version, standing
-from .repeats import CAN_BLOCK, STANDING, Waits, contract_of
+from .turns import CANNOT, CAN_BLOCK, FREE_ANSWERS, STANDING, TURN, at, counted, names, progress
 from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, begun_afresh, block_answers_heard, failed_on_current_version,
                     standing_block, resolved_on_current_version, on_current_version)
 from .verdicts import (store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
@@ -98,7 +98,7 @@ from .validation import (AdmissionRefused, DraftUnreviewed, _l0_holes, _l2_undis
                          persons_seam as _persons_seam, persons_goal as _persons_goal, his_check as _his_check,
                          executed_by_a_human as _executed_by_a_human, STAFF_HIS_SEAMS, fails_on_this_version, StaleRun)
 from .events import EventBus, PlanWatch, TransitionCallback, ErrorCallback, RejectCallback, whole
-from .loop import _guard_context, spec_json, event_loop, record_refusal, refresh_checks, step, timeout_monitor
+from .loop import _guard_context, event_loop, record_refusal, refresh_checks, step, timeout_monitor
 
 log = logging.getLogger(__name__)
 
@@ -293,7 +293,6 @@ class Engine:
         self.joins = Joins(self._graph)          # where each passed result stands (`mark_joining`)
         self.workforce = Workforce(self._graph, lambda: self.project_name,   # who works here (published)
                                    lambda by: self.stops.before_the_frame_turns(by))
-        self.asked_once: set = set()    # the questions a machine issuer was put and did not decide (`held_above`)
         self.parking = Parking(self._graph, self.accepted_moves)   # what waits on an undecided park
         # …its lines through `emit_info` as it stands when said: a reader wrapping the engine's event line hears them
         self.stops = Stops(self._graph, storage, self._audit, lambda *a, **k: self.emit_info(*a, **k), self._records,
@@ -2261,55 +2260,80 @@ class Engine:
         return [str(t.id) for t in self.all_tasks() if str(t.id) != str(task_id)
                 and (up := self.climbs_to(t.id)) is not None and str(up.id) == str(task_id)]
 
-    def _waits(self) -> Waits:
-        """The log read for the waits of its nodes."""
-        return Waits(self._audit.get_entries(),
-                     parts_of=lambda n: [t.id for t in self.all_tasks() if str(t.parent_id or "") == str(n)],
-                     producers_of=lambda n: [e.from_id for e in self._graph.dep_edges() if str(e.to_id) == str(n)],
-                     holds=self.carried_to)
-
     def carried_up(self, t: Task) -> bool:
-        """Does the standing BLOCK of the node above already carry this one's question?"""
+        """Does the standing BLOCK of the node above already carry this one's question — raised after it, its words naming
+        it (a machine's say every part that stands, `issuer.block_up`)? A block about something else carries nobody's."""
         up = self.climbs_to(t.id)
-        return (up is not None and (up.state == State.BLOCKED or self.lapsed_from(up.id) == State.BLOCKED)
-                and self._wait_began(t) < self._wait_began(up))
+        return (up is not None and (block := standing_block(self.audit_log(up.id))) is not None
+                and self._wait_began(t) < self._wait_began(up) and names(block.reason, str(t.id)))
 
-    def held_above(self, task_id) -> bool:
-        """Does this node's question wait on someone above its machine issuer, who was asked and cannot answer it: the
-        node he executes stands where no BLOCK of his is admitted, carrying this question or he was asked once there; at
-        the goal, the system's issuer was asked of this visit, or the visit repeats an answered one, and it is the
-        person's? The answer above opens it again."""
+    def held_above(self, task_id, split: bool = False) -> bool:
+        """Does this question about `task_id` (its own split's, or its issuer's) wait on who is above the machine it is
+        asked of? He said he cannot answer it, his turns are spent (`spent`), or his standing BLOCK carries it; and no BLOCK
+        of his is admitted now. At the goal it is then the person's. A move of the node above, or progress, opens it."""
         t = self._graph.get_task(TaskId(str(task_id)))
-        if t is None:
+        up = t if split else self.climbs_to(task_id) if t is not None else None
+        if t is None or up is not None and up.state in CAN_BLOCK:
             return False
-        up = self.climbs_to(t.id)
-        if up is None:
-            return self._systems_over(t.id) and (self._asked_key(t) in self.asked_once or self.wait_repeats(t.id))
-        return up.state not in CAN_BLOCK and (self._asked_key(t) in self.asked_once
-                                              or t.state in STANDING and self.carried_up(t))
+        return (self.spent(t.id, split) or self._said_he_cannot(t, up, split)
+                or not split and up is not None and self.carried_up(t))
 
-    def asked_once_of(self, t: Task) -> None:
-        """This visit's question was put to its machine issuer and not decided (`held_above`)."""
-        self.asked_once.add(self._asked_key(t))
+    def _split_of(self, task_id, split: bool) -> tuple[str, bool]:
+        """(the node whose split a question about `task_id` is on, whether it is the goal's issuer's: nothing above)."""
+        up = self._graph.get_task(TaskId(str(task_id))) if split else self.climbs_to(task_id)
+        return (str(up.id), False) if up is not None else (str(root_of(self.all_tasks()).id), True)
 
-    def _asked_key(self, t: Task) -> tuple:
-        up = self.climbs_to(t.id)
-        return (str(t.id), self._wait_began(t), self._wait_began(up) if up is not None else -1)
+    def turn_taken(self, task_id, split: bool, question: str) -> None:
+        """A machine's answer was paid for: a line of the log, which `turns` counts."""
+        node, goal = self._split_of(task_id, split)
+        self.emit_info("issuer", f"{node}: {'the goal: ' if goal else ''}{TURN} at signal {len(self._audit.get_entries())}, "
+                                 f"on the {question} of {task_id}")
+
+    def turns(self, task_id, split: bool = False) -> int:
+        """How many turns were made, of the last `FREE_ANSWERS`, on the split this question is on since its last progress
+        (`turns.progress`), whoever made them."""
+        node, goal = self._split_of(task_id, split)
+        kids: dict = {}
+        for t in self.all_tasks():
+            kids.setdefault(str(t.parent_id or ""), []).append(str(t.id))
+        inside, ahead = set(), [node]
+        while ahead:
+            ahead = [k for n in ahead for k in kids.get(n, ())]
+            inside.update(ahead)
+        # …the free first questions of the parts beside the counted turns
+        lines = self.pipeline_log(FREE_ANSWERS + len(inside), f"{node}: {'the goal: ' if goal else ''}{TURN}")
+        if not lines:
+            return 0
+        machine = lambda e: (e.by_system or e.source is None or str(e.source) == SYSTEM
+                             or party_kind(self._graph, str(e.source), self._graph.roster) == "machine")
+        log = self._audit.get_entries()
+        made = {}
+        for i, e in enumerate(log):
+            if str(e.task_id) in inside and e.signal == Signal.ASSIGN and not e.rejected and str(e.task_id) not in made:
+                made[str(e.task_id)] = i if machine(e) else -1
+        return counted(lines, progress(log, node, inside, self.above(node), machine, goal), node, made)
+
+    def spent(self, task_id, split: bool = False) -> bool:
+        """Have the turns on the split this question is on run out with no progress?"""
+        return self.turns(task_id, split) >= FREE_ANSWERS
+
+    def he_cannot(self, task_id, split: bool, why: str) -> None:
+        """The machine asked cannot answer, where it may not say BLOCK: told, and the question waits (`held_above`)."""
+        self.emit_info("issuer", f"{self._cannot_line(task_id, split)} at signal {len(self._audit.get_entries())}: {why}")
+
+    @staticmethod
+    def _cannot_line(task_id, split: bool) -> str:
+        return f"{task_id}: {CANNOT.format('holder' if split else 'issuer')}"
+
+    def _said_he_cannot(self, t: Task, up: Optional[Task], split: bool) -> bool:
+        said = self.pipeline_log(1, self._cannot_line(t.id, split))
+        return bool(said) and at(said[-1]) > max(self._wait_began(t), self._wait_began(up) if up is not None else -1)
 
     def _wait_began(self, t: Task) -> int:
         """Where in the log the wait `t` stands in began — the wait that lapsed into its issuer's decision and that
         decision being one."""
         was = self.lapsed_from(t.id)
         return self.log_position(t.id, new_state=was if was in STANDING else t.state)
-
-    def had(self, t: Task, spec: Spec, assignee) -> bool:
-        """Has `t` had both this contract and this executor already — a re-issue that changes nothing (`repeats`)? Where it
-        repeats over a rewording of the system's own, another rewording is none either."""
-        contracts, hands = (w := self._waits()).seen(t.id)
-        if w.reworded(t.id, t.state):
-            return str(assignee) in hands
-        packet = spec_json(SignalData(signal=Signal.ASSIGN, task_id=t.id, spec=spec))
-        return contract_of(json.loads(packet)) in contracts and str(assignee) in hands
 
     def up_said(self, t: Task) -> str:
         """Where an issuer who cannot answer `t` takes its question, for the step that asks him; "" where nowhere."""
@@ -2324,18 +2348,6 @@ class Engine:
         while t is not None:
             out, t = [*out, str(t.id)], self._graph.get_parent(t.id)
         return out
-
-    def wait_repeats(self, task_id) -> bool:
-        """Does this node stand BLOCKED or ESCALATED again with nothing changed since it was answered (`repeats`)? An
-        offer that lapsed while a live producer works is a wait, not a dead end (§12.9)."""
-        t = self._graph.get_task(TaskId(str(task_id)))
-        if t is None or t.state not in (State.BLOCKED, State.ESCALATED):
-            return False
-        if t.state == State.ESCALATED and self.lapsed_from(t.id) == State.OFFERED and any(
-                str(e.to_id) == str(t.id) and (p := self._graph.get_task(TaskId(str(e.from_id)))) is not None
-                and p.state not in TERMINAL_STATES for e in self._graph.dep_edges()):
-            return False
-        return self._waits().repeated(t.id, t.state, self.above(t.id))
 
     def log_position(self, task_id: TaskId, *, signal: Optional[Signal] = None,
                      new_state: Optional[State] = None) -> int:

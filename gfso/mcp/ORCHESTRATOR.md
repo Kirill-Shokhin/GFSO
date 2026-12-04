@@ -235,6 +235,11 @@ Assign to a HUMAN's name work that is theirs in reality; the graph then waits fo
 llm-validator every delivery is auto-validated regardless of who executed; the verdict is signed by the system only
 where a registered role issued the node — on a node you issued it is recorded and waits for your signature.
 
+**A question you cannot answer goes up**: you issue the node, so you execute the one above it — BLOCK that one with the
+words of what stands below (the step names it). Under `auto` a question that comes up to the root and that the system did
+not decide wakes you: it is the person's, answered by their move on the root (`RESOLVE_BLOCK`, `revise`, a ruling on the
+dispute, `CANCEL`) or by a corrected plan (`auto_decompose(spec=…)`, then the root's block lifted).
+
 ## The workforce (what `semi` and `auto` run on, and delegation with no mode set)
 
 To run nodes on PARALLEL workers instead of executing them yourself, register the roles once:

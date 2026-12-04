@@ -44,7 +44,7 @@ def _payload_fields(sd: SignalData, installed=None) -> dict:
     return dict(
         source=sd.source, reason=sd.reason, justification=sd.justification,
         result=sd.result, failed_criteria=sd.failed_criteria, action=sd.action,
-        in_flight=sd.in_flight, spec=spec_json(sd, installed),
+        in_flight=sd.in_flight, spec=_spec_json(sd, installed),
         revision_reason=sd.revision_reason.name if sd.revision_reason is not None else None,
         artifact=sd.artifact, commit=sd.commit,
         repository=sd.repository, build=sd.build, by_system=(system := sd.by_system and required_role(sd.signal) == Role.ISSUER),
@@ -53,7 +53,7 @@ def _payload_fields(sd: SignalData, installed=None) -> dict:
     )
 
 
-def spec_json(sd: SignalData, installed=None) -> Optional[str]:
+def _spec_json(sd: SignalData, installed=None) -> Optional[str]:
     """The contract a version-installing signal puts in force, serialized onto its log row (Inv-1/Inv-7) —
     an ASSIGN's, and an ACCEPT_CHALLENGE's new spec, the one act that rewrites criteria in place: its
     version reached the node and never the log, so what a dispute replaced could not be read back.

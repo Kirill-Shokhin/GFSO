@@ -482,16 +482,26 @@ max_iterations=…)`) if the forecast was short rather than the plan wrong; chan
 criteria (`revise`) if the plan is what is wrong; or close it (`signal(id, "CANCEL")`, which cascades
 the live subtree). Silence closes it too, by the state's own timeout — it never drifts to a pass.
 
+**A question its issuer cannot answer goes up.** The issuer of a stuck node executes the node above it, so he sends
+`BLOCK` there with the question's words, and so on, one issuer at a time, up to the goal's issuer: you. The answer comes
+down by the same moves. A machine holding a node answers about its parts at most 24 times with nothing coming of it — no
+part passed, no new delivery, no word from a person or from above — and then blocks on that node itself. Under `auto` the
+system at the goal has the same 24; after them, or once it says it cannot answer, your agent is woken and the question is
+yours. Nothing is stopped meanwhile:
+the other parts go on. You may answer at any time, before the system too.
+
 **Every state has a clock.** The packet carries a deadline — you give one or the engine writes a
-default inside the parent's — and each waiting state has its own bound as well. Who owns the wait
-sets its default. Where the system's own sessions answer (`auto`, the part of `semi` the system
-holds), an answer owed (`OFFERED`, `CHALLENGED`, `BLOCKED`) and the issuer's decision in `ESCALATED`
-are each a day, a verdict in `VALIDATING` an hour, counted from the delivery, a cancel's handshake two
+default inside the parent's — and each waiting state has its own bound as well. A dispute or a block
+may reach a person whoever holds the node, so its answer (`CHALLENGED`, `BLOCKED`) has 180 days and the
+issuer's decision in `ESCALATED` 30, at every node and for the whole wait; the deadline still ends the
+first two if it comes first. For the other states, who owns the wait sets its default. Where the
+system's own sessions answer (`auto`, the part of `semi` the system holds), consent (`OFFERED`) has a
+day, a verdict in `VALIDATING` an hour, counted from the delivery, a cancel's handshake two
 minutes, and the deadline a day; `GFSO_BOUND_<STATE>` (seconds, `0` = no bound for that state) and
 `GFSO_DEFAULT_DEADLINE_S` set these for the server; the last also cuts every executor session the
 system starts, a dispatched one working in your name included. Where you answer — `solo`, the part of `semi` you hold, a graph with no mode, a
 person no registered role stands for — your agent moves only when you write, so the waits are yours:
-an answer 180 days, `VALIDATING` 14, `ESCALATED` 30, `CANCELLING` 7, the deadline 180, so a week away
+consent 180 days, `VALIDATING` 14, `CANCELLING` 7, the deadline 180, so a week away
 loses nothing. A deadline already written stays: `set_mode` names the nodes left on a short one, and
 their issuer extends each with `revise(id, deadline=…)`. When `VALIDATING` runs out the node is handed back to its issuer, never accepted:
 the clock does not sign a verdict for anyone. A project sets its own over both, `set_mode(bounds=,
@@ -539,7 +549,7 @@ Set once per project, before the plan, with `set_mode`; your agent recommends `a
 |---|---|---|
 | `solo` | your session holds every node | performs each one; the root is the seam |
 | `semi` | your session holds the top (the root, or depths 0…k−1 with `boundary=k`), registered executors the rest | authors the plan and makes the issuer's moves over what it holds |
-| `auto` | the system holds every node, the root included | states the goal (`auto_decompose` on an empty project) and reads the status |
+| `auto` | the system holds every node, the root included | states the goal (`auto_decompose` on an empty project) and reads the status; the goal's issuer moves are yours too, at any time |
 
 Every mode needs a validator registered for the project; `semi` and `auto` need executors too — `set_mode`
 says what is missing. A node your session holds is performed by `perform="dispatch"` (the default: your

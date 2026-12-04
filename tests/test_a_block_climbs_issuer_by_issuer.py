@@ -1,20 +1,23 @@
 """A question its issuer cannot answer goes up as his own BLOCK on the node he executes, one issuer at a time, to the goal's
-(§10.1, §11.2): whoever executes and whatever the mode. Where his own node admits no BLOCK he is asked once and the
-question waits; at the goal the system is asked once, and then it is the person's, whose door was open all along.
+(§10.1, §11.2): whoever executes and whatever the mode. Where his own node admits no BLOCK, a machine that says it
+cannot answer is not asked again until that node moves; at the goal the system is asked as any holder is, and then it is
+the person's, whose door was open all along.
 
-CONTROL (run): let `climbs_to` return the root — the level cases go red; drop `_left_undecided`'s mark — the asked-once
+CONTROL (run): let `climbs_to` return the root — the level cases go red; drop `he_cannot`'s line — the asked-once
 cases; return False from `carried_up` — the carried question is paid for again; from `_waits_on_itself` — the circle
-cases; drop the parts' words from `block_up` — the verbatim case; `held_above` from `mover` — the wake-up case."""
+cases; drop the parts' words from `block_up` — the verbatim case; `held_above` from `mover` — the wake-up case;
+`names` out of `carried_up` — the block about something else."""
 from __future__ import annotations
 
 
 import pytest
 
 from gfso import config as C, issuer as I, tools as T, tools_llm as TL
-from gfso.core.types import Signal, State, TaskId
+from gfso.core.types import Mode, Signal, State, TaskId
 from tests.support import REGISTER, criterion, make_engine
 from tests.test_nothing_is_paid_while_a_node_stands_blocked import a_run, chain, lift, move as by_hand
-from tests.test_the_mode_decides_who_holds_what import _admit, _kid
+from tests import test_nothing_is_paid_while_a_node_stands_blocked as W
+from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
 
 ASKED = "which vault key?\nthe old one is gone"
 
@@ -176,6 +179,18 @@ def test_a_block_whose_wait_leads_back_to_it_is_asked_of_its_issuer(run):
         str(t) for t in ("mid",) if run.e.block_is_the_splits(TaskId(t))}
 
 
+def test_two_blocked_on_each_other_are_each_asked_of_their_issuer(run):
+    _admit(run.e, "root", _kid("mid", ["g"], criterion("k", "K")), _kid("p", ["g"], criterion("kp", "KP")))
+    run.move("p", Signal.ACCEPT)
+    _waits_on(run, "mid", "p")
+    assert run.e.block_clears_itself(run.task("mid"))
+    _waits_on(run, "p", "mid")
+    assert not run.e.block_clears_itself(run.task("mid")) and not run.e.block_clears_itself(run.task("p"))
+    run.sweep(3)
+    assert run.task("root").state == State.BLOCKED and run.sweep(50) == [], "it goes up and is the person's"
+    assert "mid" in run.said("root") and "p (" in run.said("root"), run.said("root")
+
+
 def test_blocked_on_its_own_part_that_stands_on_it(run):
     _waits_on(run, "mid", "n")
     run.move("n", Signal.BLOCK, reason=ASKED)
@@ -206,9 +221,73 @@ def test_a_transport_that_failed_asked_nobody(run, monkeypatch):
     assert not run.e.held_above("root")
 
 
-def test_a_repeat_at_the_goal_is_never_put_to_the_system(run):
-    run.move("root", Signal.BLOCK, reason=ASKED)
-    run.move("root", Signal.RESOLVE_BLOCK, "system", external=True, action="go on")
-    run.move("root", Signal.BLOCK, reason=ASKED)
-    assert run.e.held_above("root") and run.sweep(50) == []
+def test_the_system_at_the_goal_has_the_turns_any_holder_has(run):
+    run.model.says["root"] = {"move": "resolve_block", "justification": "go on", "prerequisites": []}
+    for _ in range(60):
+        if run.task("root").state == State.EXECUTING:
+            run.move("root", Signal.BLOCK, reason=ASKED)
+        run.sweep()
+    assert run.model.asked.count("root") == I.FREE_ANSWERS and run.e.held_above("root")
     assert run.e.mover("root", "issuer") is None
+
+
+def test_a_block_about_something_else_carries_nobodys_question(run):
+    """mid's holder blocks on his own matter, or on one of his parts: the other's question is still asked of him, once."""
+    run.move("n", Signal.BLOCK, reason=ASKED)
+    run.move("m", Signal.BLOCK, reason="no schema")
+    run.move("mid", Signal.BLOCK, reason="m: no schema; nothing about the other, n.x or an-n")
+    assert run.e.carried_up(run.task("m")) and not run.e.carried_up(run.task("n"))
+    asked = run.sweep(50)
+    assert (asked.count("n"), asked.count("m")) == (1, 0), asked
+
+
+def test_a_dispute_at_the_goal_the_system_cannot_answer_is_the_persons(run):
+    run.move("root", Signal.CHALLENGE, reason="g cannot be decided")
+    assert TL.needs_its_customer(TL.TOOLS["next_steps"](run.e, actor="user")) is None
+    run.model.says["root"] = "not JSON"
+    assert run.sweep(50) == ["root"] * I.FREE_ANSWERS
+    token = C.CALLER.set(C.Principal("user", ("user",), "tok", "token"))
+    try:
+        assert "yours" in str(TL.needs_its_customer(TL.TOOLS["next_steps"](run.e, actor="user")))
+        assert TL.TOOLS["signal"](run.e, "root", "REJECT_CHALLENGE", "user", justification="it stands")["accepted"]
+    finally:
+        C.CALLER.reset(token)
+
+
+# --- the other modes
+
+def _moded(run_factory, tmp_path, monkeypatch, mode):
+    monkeypatch.setattr(W, "_engine", lambda m: _engine(mode))
+    yield from run_factory(tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def semi(tmp_path, monkeypatch):
+    yield from _moded(a_run, tmp_path, monkeypatch, Mode.SEMI)
+
+
+@pytest.fixture
+def solo(tmp_path, monkeypatch):
+    yield from _moded(a_run, tmp_path, monkeypatch, Mode.SOLO)
+
+
+def test_under_semi_the_machines_question_goes_up_to_the_holder_and_waits_for_him(semi):
+    assert str(semi.task("root").assignee) == "user" and str(semi.task("mid").assignee).startswith("exec")
+    semi.move("n", Signal.BLOCK, reason=ASKED)
+    assert semi.sweep() == ["n"] and semi.task("mid").state == State.BLOCKED and ASKED in semi.said("mid")
+    assert semi.sweep(50) == [] and semi.task("root").state == State.EXECUTING
+    step = next(s for s in TL.TOOLS["next_steps"](semi.e, actor="user")["steps"] if s["task_id"] == "mid")
+    assert step["mine"], step
+    semi.move("mid", Signal.RESOLVE_BLOCK, "user", external=True, action="key K2")
+    semi.sweep()
+    assert "key K2" in semi.model.prompts[-1], "the machine below reads his answer"
+
+
+def test_under_solo_there_is_no_one_above_the_holder_and_nothing_is_paid(solo):
+    assert {str(solo.task(t).assignee) for t in solo.states()} == {"user"}
+    solo.move("n", Signal.BLOCK, reason=ASKED)
+    assert solo.e.climbs_to("n") is None and solo.sweep(50) == [] and solo.task("mid").state == State.EXECUTING
+    step = next(s for s in TL.TOOLS["next_steps"](solo.e, actor="user")["steps"] if s["task_id"] == "n")
+    assert step["mine"] and "BLOCK 'mid'" not in step["directive"], step
+    solo.move("n", Signal.RESOLVE_BLOCK, "user", external=True, action="key K2")
+    assert solo.task("n").state == State.EXECUTING

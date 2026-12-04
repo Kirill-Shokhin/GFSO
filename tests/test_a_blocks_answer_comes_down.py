@@ -8,7 +8,7 @@ CONTROLS, each red here: the packet, the scope's, the issuer's two prompts or `g
 later block not marked, whether the reader's, the answered node's or one's between; a later one above or beside marked; a
 re-ASSIGN's words said as an answer; a CANCEL, or a refused answer, read as one; the bare `confirm` dropped always, or
 never; `_answered_in_words` without the person's, or the issuer's, words, over the sender's own reason, or on any re-ASSIGN; `decompose` without
-`user_said`."""
+`user_said`; a machine's `CLIMBING_STATES` bound to a day; `_criteria_kept` unsaid."""
 import contextlib
 
 import pytest
@@ -18,7 +18,8 @@ import gfso.issuer as I
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.adapters.storage.sqlite import SqliteStorage
-from gfso.core.types import Mode, Signal, SignalData, State, TaskId
+from gfso.core.graph.model import project_now
+from gfso.core.types import AgentId, Mode, Signal, SignalData, State, TaskId
 from gfso.delegate import Dispatcher
 from gfso.issuer import issuer_context
 from gfso.packets import executor_packet, scope_packet
@@ -27,6 +28,8 @@ from gfso.engine.validation import users_criteria
 from tests.support import DENIAL_ENTRY, REGISTER, UNMODELLED_FAULT, criterion, make_engine, reviewer_passes
 from tests.test_a_cycle_closed_by_checks_keeps_the_work import _BLOCKED, _cycle, _move
 from tests.test_the_issuer_confirms_what_a_block_named import _Answers
+from tests import test_nothing_is_paid_while_a_node_stands_blocked as CHAIN
+from tests.test_the_clock_holds_only_where_every_wait_is_a_machines import _Gate, _shift, tick
 from tests.test_the_mode_decides_who_holds_what import _auto_goal, _engine, _goal
 
 W = "worker"
@@ -686,6 +689,18 @@ def test_the_goals_own_criteria_are_his_re_assign_not_the_plans(planned):
     assert _task(planned, "root").spec == was
 
 
+@pytest.mark.parametrize("root,kept", [([_crit("g", "holds, weaker")], ["g"]), ([_crit("g"), _crit("g2")], ["g2"]),
+                                       ([_crit("g2")], ["g", "g2"]), ([_crit("g")], None)])
+def test_the_reply_says_which_of_the_goals_criteria_were_not_taken(planned, root, kept):
+    corrected = {**_spec_of(("p", _crit("cp", "holds, by the key")), ("q", _crit("cq"))), "root_criteria": root}
+    with _as_the_person(page=True):
+        out = TL.TOOLS["auto_decompose"](planned, spec=corrected)
+    planned.wait_idle()
+    assert "error" not in out and out.get("goal_criteria_kept") == kept, out
+    assert ("edit_criteria('root'" in str(out.get("note"))) is (kept is not None)
+    assert _task(planned, "root.p").spec.criteria[0].description == "cp holds, by the key", "the part is re-issued"
+
+
 def test_a_changed_part_is_carried_further_down_by_its_holder(planned):
     """R → M → n: the plan holds M alone; M's holder sees the hole it leaves and may re-issue n (§10.1)."""
     e = planned
@@ -708,3 +723,44 @@ def test_only_the_goals_person_hands_it_in(planned):
     finally:
         C.CALLER.reset(token)
     assert TL.is_refusal(out) and _task(planned, "root.p").spec.criteria[0].name == "cp", out
+
+
+# --- an answer later than the deadline
+
+def test_an_answer_after_a_day_finds_the_node_alive(tmp_path, monkeypatch):
+    """AUTO, the deadlines a day: the waits lapse into the issuer's decision, and that waits 30 days for the person."""
+    gate = _Gate()
+    monkeypatch.setattr(CHAIN, "_engine", lambda m: _on_a_gate(gate, m))
+    for run in CHAIN.a_run(tmp_path, monkeypatch):
+        run.e.gate = gate
+        run.move("n", Signal.BLOCK, reason=ASKED)
+        run.sweep(5)
+        assert run.task("root").state == State.BLOCKED
+        for days in (2, 20):
+            _shift(run.e, days * 86_400)
+            tick(run.e)
+            run.sweep(5)
+            assert {run.task(t).state for t in ("root", "mid", "n")} == {State.ESCALATED}, run.states()
+        paid = len(run.model.asked)
+        with _as_the_person(page=True):
+            out = TL.TOOLS["revise"](run.e, "root", agent="user", deadline="2099-01-01T00:00:00", user_said=ANSWER)
+        run.e.wait_idle()
+        assert not TL.is_refusal(out), out
+        run.model.says = dict.fromkeys(("mid", "n"), {"move": "reassign", "justification": ANSWER, "extend_hours": 48})
+        run.move("root", Signal.ACCEPT)
+        for _ in range(5):
+            run.sweep()
+            for t in ("mid", "n"):
+                if run.task(t).state == State.OFFERED:
+                    run.move(t, Signal.ACCEPT)
+        assert run.states()["n"] == State.EXECUTING and run.task("n").deadline > project_now(run.e.graph), run.states()
+        assert ANSWER in "".join(run.model.prompts[paid:]), "his words reach the issuer who re-issues it"
+
+
+def _on_a_gate(gate, mode):
+    e = make_engine(validate_signals=True, state_timeout=0, clock=gate)
+    e.start()
+    e.project_name = "p"
+    e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
+    e.set_mode(mode, None, AgentId("user"))
+    return e

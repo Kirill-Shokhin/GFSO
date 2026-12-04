@@ -124,7 +124,7 @@ def test_a_dispute_a_closed_plan_cannot_answer_waits_for_the_user_and_says_why(m
     monkeypatch.setattr(I, "users_plan", lambda graph: True)
     monkeypatch.setattr(I, "users_criteria", lambda graph, task: True)
     monkeypatch.setattr(e, "challenge_reason", lambda t: "the check contradicts the spec")
-    monkeypatch.setattr(e, "wait_repeats", lambda t: False)
+    monkeypatch.setattr(e, "spent", lambda *a: False)
     monkeypatch.setattr(e, "climbs_to", lambda t: None)
     monkeypatch.setattr(e.graph, "get_task", lambda t: SimpleNamespace(id="t", state=None, parent_id=None))
     out = I.settle(e, {}, "t", "dispute", "a", None)

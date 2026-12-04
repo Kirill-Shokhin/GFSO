@@ -193,7 +193,7 @@ def test_an_accepted_dispute_does_not_re_pin_a_check_of_the_users_part():
 
 def test_a_part_whose_offer_lapsed_is_continued_never_cancelled():
     """GB_c_compiler_tnj930660: parts' offers lapsed while their producer worked and the issuer cancelled one — on the
-    user's plan the run's stop. A lapse is an abstention recorded without its reason (§12.9) and shows nothing
+    user's plan a close that is theirs. A lapse is an abstention recorded without its reason (§12.9) and shows nothing
     infeasible: the engine reads the route off the log, offers no `cancel` there, and the packet says why."""
     e = _engine(Mode.AUTO)
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})

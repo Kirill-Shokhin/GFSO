@@ -486,18 +486,15 @@ def state_timeout() -> float:
 #: a disclosed residue (§12.13) — a bound shorter than an answer takes satisfies the invariant and
 #: puts every report into §16's issuer-response exception.
 _STATE_BOUND_DEFAULTS = {
-    # the answer states: generous, because what they wait for is a party's decision
-    "OFFERED": 86_400.0, "CHALLENGED": 86_400.0, "BLOCKED": 86_400.0,
+    # consent: generous, because it waits for a party's decision
+    "OFFERED": 86_400.0,
     # T_validate. A validation of a rich contract has been measured at 312 s at the top tier
     # (§9.9 / the batch note), so an hour is the wait before the issuer is asked again rather
     # than the time a verdict takes.
     "VALIDATING": 3_600.0,
-    # the protocol states. CANCELLING waits for a handshake reply; ESCALATED waits for the issuer's
-    # own decision.
-    "CANCELLING": 120.0, "ESCALATED": 86_400.0,
+    # CANCELLING waits for a handshake reply
+    "CANCELLING": 120.0,
 }
-#: the states that carry a bound of their own; a project may set any of them (`project_state_bound`)
-BOUNDED_STATES = tuple(_STATE_BOUND_DEFAULTS)
 #: THE SAME WAITS WHEN A PERSON OWNS THEM — the party a state waits on is a person, or a user-agent that moves only when
 #: its person writes (`model.waits_on_a_person`). The numbers above are tuned for the system's own sessions; under them a
 #: person away one night lost the node and its subtree. These are the project's, not the server's (no variable): the
@@ -514,10 +511,16 @@ PERSON_BOUNDS = {
 }
 #: the deadline written into a packet a person performs (§2.5): as long as the offer it rides on may wait
 PERSON_DEADLINE_S = 180 * 86_400.0
+#: the states that carry a bound of their own; a project may set any of them (`project_state_bound`)
+BOUNDED_STATES = tuple(PERSON_BOUNDS)
+#: the questions that may climb to a person whoever holds the node: one bound for the whole visit, a person's, at every
+#: node — never switched by who holds it; only a project's own setting moves it
+CLIMBING_STATES = ("CHALLENGED", "BLOCKED", "ESCALATED")
 
 
 def state_bound(state_name: str) -> float:
-    """The per-state bound in seconds — `GFSO_BOUND_<STATE>`, 0 = none for that state."""
+    """The server's bound in seconds for a state the system's sessions answer in — `GFSO_BOUND_<STATE>`, 0 = none for
+    that state. `CLIMBING_STATES` have none of the server's: every node reads them off `PERSON_BOUNDS`."""
     try:
         return float(os.environ.get(f"GFSO_BOUND_{state_name}",
                                     _STATE_BOUND_DEFAULTS.get(state_name, 0.0)))

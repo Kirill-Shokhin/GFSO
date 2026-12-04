@@ -28,12 +28,14 @@ def _a_roster_of_its_own(tmp_path, monkeypatch):
 
 
 def engine(storage=None, state_timeout=0):
-    """An engine whose monitor ticks only when the test says (`tick`), two machine executors on its roster."""
+    """An engine whose monitor ticks only when the test says (`tick`), two machine executors on its roster; its project's
+    decision waits a day, so a gap of two would end it were it counted."""
     gate = _Gate()
     e = make_engine(storage=storage, validate_signals=True, state_timeout=state_timeout, clock=gate)
     e.gate, e.born = gate, time.time()
     e.start()
     e.project_name = "p"
+    e.graph.store_setting("bounds", f'{{"ESCALATED": {DAY}}}')
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
     e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor"})
     return e
@@ -166,7 +168,6 @@ def test_where_a_person_shares_the_clock_nothing_holds_his_waits_bound(frame, st
     """The root's ESCALATED is his decision (§12.13: the issuer owns it): «для человека время машинное не имеет смысла»."""
     e = engine()
     try:
-        e.graph.store_setting("bounds", '{"ESCALATED": 86400}')
         a_tree(e)
         framed(e, frame)
         lapse(e, "r")

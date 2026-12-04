@@ -68,7 +68,7 @@ from gfso.engine.audit import RE_ISSUED, on_current_version
 from gfso.adapters.execution import on_host
 from gfso.adapters.hostpython import Unlent, lend_interpreter
 from gfso.engine.audit import standing_block
-from gfso.engine.repeats import CAN_BLOCK, STANDING
+from gfso.engine.turns import CAN_BLOCK, FREE_ANSWERS, STANDING, names
 from gfso.engine.frontier import refuted_reading, withheld_over
 from gfso.engine.parking import USERS_WAY
 from gfso.engine.undecided import Undecided, amid
@@ -572,14 +572,17 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
                   if "cancel" in q["moves"] and "cancel" not in moves else
                   "\n\nThis node is part of the plan the user handed in: closing it is theirs, not yours."
                   if "cancel" in q["moves"] and "cancel" not in moves else "")
-               + ("" if question not in ISSUERS_QUESTIONS else
+               + ("\n\nIf this split cannot be made to stand — what it needs is not yours to give — `block`: you execute this "
+                  "node, and its issuer is asked then with your words; the answer comes back to you."
+                  if question in SPLIT_QUESTIONS and "block" in moves else
+                  "" if question not in ISSUERS_QUESTIONS else
                   "\n\nIf you cannot answer it — what it needs is not yours to give — `block`: "
                   + (f"you execute `{engine.climbs_to(task.id).id}`, and its issuer is asked then, with the words of every "
                      f"part of yours that stands; the answer comes back to you." if "block" in moves else
                      "it then waits for who is above you, and you are asked again once he has answered."))
-               + ("\n\nIt was answered before and stands here again with nothing it had not had: an answer that only "
-                  "lets it go on, or only moves a deadline, is no answer. Change its contract, its executor or its "
-                  "split" + (", or `block`." if "block" in moves else ".") if engine.wait_repeats(task.id) else "")
+               + (f"\n\n{made} answer(s) were given on this split with nothing passed, delivered or heard from a person "
+                  f"since; after {FREE_ANSWERS} it goes up without you. An answer that brings the same question back is none."
+                  if (made := engine.turns(task.id, question in SPLIT_QUESTIONS)) else "")
                + "\n\nAdmissible moves: " + ", ".join(f"`{m}`" for m in moves)
                + f"\n\nWrite every text you return in the same language as this sentence the user wrote: "
                  f"«{_users_sentence(engine, task)}» — even where other text in this packet is in another "
@@ -596,7 +599,7 @@ QUESTIONS = {
                     "one no procedure can decide, or a requirement of its goal no criterion writes), which no "
                     "split repairs, challenge the contract to its issuer.",
              "moves": ("revise_child", "add_child", "drop_child", "reshape", "add_criterion", "drop_risk",
-                       "dispute", "refine", "challenge")},
+                       "dispute", "refine", "challenge", "block")},
     "dispute": {"ask": "the executor CHALLENGED this contract. Can the contract be met as written? A report that the "
                        "work is more than one session names no defect: its sessions continue one another (each hands "
                        "over to the next) until the criteria hold or the deadline; reject it "
@@ -626,11 +629,11 @@ QUESTIONS = {
                       "stands and the node's executor repairs the work; if the part's criterion does not hold on the "
                       "whole, `reshape` with `unmap` takes that part's check off the node, the part staying DONE, and "
                       "gives the criterion the child that carries it.",
-               "moves": ("revise_child", "split_off", "add_child", "drop_child", "reshape", "drop_dependency")},
+               "moves": ("revise_child", "split_off", "add_child", "drop_child", "reshape", "drop_dependency", "block")},
     "split": {"ask": "this childless node was judged larger than one session of its executor, so it is not a "
                      "leaf and its split is owed (§3.7, §11.5 deferred decomposition): its DELIVER as a leaf "
                      "is refused. Split it.",
-              "moves": ("refine",)},
+              "moves": ("refine", "block")},
     "parked": {"ask": "the executor's rounds on this node twice ended without any signal. Decide what "
                       "happens to the node.",
                "moves": ("reassign", "cancel", "block")},
@@ -1017,8 +1020,8 @@ def _signalled(engine, task_id, sig, actor, **kw) -> tuple[bool, str]:
 def _offer_lapsed(engine, task) -> bool:
     """Did this node of the user's plan reach the issuer's decision by its offer lapsing (§12.4: OFFERED's timeout)? A
     lapse is the executor's abstention, recorded without its reason (§12.9): it shows nothing infeasible — an executor
-    that finds the contract so says it by CHALLENGE — so the honest move is a new contract, and `cancel`, the run's stop
-    on this plan, would stop it on a clock: parts' offers lapsed while their producer worked and one was cancelled
+    that finds the contract so says it by CHALLENGE — so the honest move is a new contract, and `cancel` would
+    close it on a clock: parts' offers lapsed while their producer worked and one was cancelled
     (GB_c_compiler_tnj930660). Read off how the node ENTERED its decision, not off its producers now: one that passed
     while the issuer's turn waited turned the same lapse into "cannot be carried" (critic over 2d7a0e5)."""
     return (users_plan(engine.graph) and users_criteria(engine.graph, task)
@@ -1073,8 +1076,9 @@ def _up(engine, task, why: str) -> dict:
     engine.emit_info("issuer", f"{task.id}: {why}")
     up = engine.climbs_to(task.id)
     if up is None or up.state not in CAN_BLOCK:
+        engine.he_cannot(task.id, False, why)
         return {"status": "users", "why": why}
-    ok, no = block_up(engine, up, why)
+    ok, no = block_up(engine, up, why if names(why, str(task.id)) else f"{task.id}: {why}")
     return {"status": "applied" if ok else "refused", "move": "block", "why": no or why}
 
 
@@ -1082,6 +1086,7 @@ def _blocked_itself(engine, task, why: str) -> dict:
     """`task`'s machine executor cannot go on and says so: BLOCK on it, or — where none is admitted there — its wait."""
     engine.emit_info("issuer", f"{task.id}: {why}")
     if task.state not in CAN_BLOCK:
+        engine.he_cannot(task.id, True, why)
         return {"status": "users", "why": why}
     ok, no = block_up(engine, task, why)
     return {"status": "applied" if ok else "refused", "move": "block", "why": no or why}
@@ -1133,10 +1138,6 @@ def _reassign(engine, task, actor, answer, why, verbs, where=None):
     if bad := _turned_off_the_goal(engine, task, spec, actor, answer, verbs, where):
         return False, bad
     to = seam_keeping_executor(engine, task, bool(answer.get("another_executor")))
-    if to is not None and engine.wait_repeats(task.id) and engine.had(task, spec, to):
-        return False, (f"{task.id} was re-issued or answered before under this contract and this executor, and stands here "
-                       f"again: a new deadline or bound alone changes nothing — change its contract or its executor"
-                       + (", or `block`" if "block" in moves_for(engine, task, "escalation") else ""))
     # …never below the node's own bound: an answer that asks no budget change changes none (critic)
     budget = min(max(1, int(answer.get("max_iterations") or task.max_iterations)),
                  max(REWORK_EXTENSION * project_max_iterations(engine.graph), task.max_iterations))
@@ -1758,8 +1759,8 @@ def moves_for(engine, task, question: str) -> tuple:
     No `cancel` at an AUTO root, nor on a part of the plan the user handed in: CANCEL is the refusal of the task (§11.2),
     and both are the user's — the system moving for them continues it by a re-ASSIGN, and silence closes it by its bound
     (§12.5). A machine issuer cancelled one "all 22 criteria pass" over the standing FAIL that escalated it
-    (GB_sql_database_tncfrm404). `block` where the issuer's own node admits it: what he cannot answer goes up. No
-    RESOLVE_BLOCK on a wait that repeats (`Engine.wait_repeats`): it changes nothing."""
+    (GB_sql_database_tncfrm404). `block` where the issuer's own node admits it: what he cannot answer goes up. A
+    split's holder BLOCKs on the node itself, which he executes."""
     moves = QUESTIONS[question]["moves"]
     if question == "parked" and task is not None and engine.parking.execution_park_reason(task):
         # …a session in its place, by any move, is ended again (`execution_park_said`); none where only the user lifts it
@@ -1784,10 +1785,9 @@ def moves_for(engine, task, question: str) -> tuple:
     if users_split(engine.graph, task if question in SPLIT_QUESTIONS else
                    engine.graph.get_parent(task.id) if task is not None else None):
         moves = tuple(m for m in moves if m not in ("promote", "drop_dependency", "redecompose", "split_off"))
-    if "block" in moves and ((up := engine.climbs_to(task.id)) is None or up.state not in CAN_BLOCK):
+    up = None if task is None else task if question in SPLIT_QUESTIONS else engine.climbs_to(task.id)
+    if "block" in moves and (up is None or up.state not in CAN_BLOCK):
         moves = tuple(m for m in moves if m != "block")
-    if "resolve_block" in moves and engine.wait_repeats(task.id):
-        moves = tuple(m for m in moves if m != "resolve_block")
     return moves
 
 
@@ -2042,10 +2042,11 @@ def _ask(engine, task_id, question, actor, schema, refusal, verbs, _llm, where=N
         engine.record_llm_usage(Stage.ISSUER, llm, task_id)
     if failed := unanswered(llm.calls[-1:]):
         raise failed
-    if not str(text or "").strip():
+    if not str(text or "").strip() and not any(c.get("output_tokens") for c in llm.calls[-1:] if isinstance(c, dict)):
         raise Unavailable("the model call returned nothing")
     if where and the_call_was_cut(llm, str(text)):   # an agent run of minutes is where calls are severed (critic 8)
         raise Unavailable("the contact run was cut before it answered")
+    engine.turn_taken(task_id, question in SPLIT_QUESTIONS, question)
     file_tech_reports(engine, answer := parse_structured(text, schema), "issuer", actor, task_id)
     own = {probe_id(c.name, p) for c in engine.graph.get_task(task_id).spec.criteria for p in c.check or ()}
     answer = _unlaid(answer, {d.as_posix(): INPUTS_TOKEN if i in own else inputs_token(i) for i, d in laid.items()})
@@ -2192,6 +2193,9 @@ def issuer_turn(engine, task_id: TaskId, question: str, actor: str, verbs: "Verb
     # …he cannot answer it: up, or — where no BLOCK of his is admitted — it waits, and asking him again changes nothing
     if answer.get("move") == "block" and question in ISSUERS_QUESTIONS:
         return _up(engine, engine.graph.get_task(task_id), str(answer.get("justification") or "it cannot be answered here"))
+    if answer.get("move") == "block":
+        return _blocked_itself(engine, engine.graph.get_task(task_id),
+                               f"{task_id}'s {question}: {answer.get('justification') or 'it cannot be answered here'}")
     before = _contract_checks(engine, task_id)
     tail = TAILS.get(str(answer.get("move")))
     done, why = land_the_machines_move(
@@ -2228,11 +2232,6 @@ UNANSWERED = ("unavailable", "error")
 #: per such settle up to this — a transport that keeps failing is retried rarely, never muted (a cap that
 #: muted a node's every question left a short outage to cancel the goal by its bounds).
 MAX_BACKOFF_S = 2 * 3600
-
-
-#: Applied answers in a row that leave their question open, taken at the pace they come before each further one waits
-#: (`backoff`) — a rate, never a close: the count at which a plan episode used to be CLOSED (MAX_PLAN_ANSWERS).
-FREE_ANSWERS = 24
 
 
 def backoff(waits: int) -> float:
@@ -2377,7 +2376,8 @@ def answer_owed_first(engine, agents, ended: set, task) -> Optional[str]:
 def open_questions(engine) -> list[tuple[TaskId, str]]:
     """Every node the graph waits on an issuer for, with its most pressing question — a read only. None is asked on a
     move nothing is settled on yet (`unread.blocker`); once its session is over unread, the move is re-issued (`settle`).
-    Not one whose issuer was asked and whose question waits on who is above (`Engine.held_above`)."""
+    Not one that waits on who is above the machine it is asked of (`Engine.held_above`): another of the same node is
+    asked."""
     found: dict = {}
     parked, drafting = engine.parking.parked_executions(), bool(engine.graph.setting(DRAFTING))
     by_state = {State.CHALLENGED: "dispute", State.ESCALATED: "escalation"}
@@ -2414,7 +2414,9 @@ def open_questions(engine) -> list[tuple[TaskId, str]]:
                 # plan question, whatever made the draft — read off the children's hold alone, a split nothing holds
                 # after admission asked nothing, and its findings were explored, never repaired
                 qs.append("plan")
-        if qs and not engine.held_above(t.id):
+        # …the plan's review is its reader's, not a turn of its holder's: a last fix is read whatever he has left
+        qs = [q for q in qs if q == "plan" and review_due(engine, t.id) or not engine.held_above(t.id, q in SPLIT_QUESTIONS)]
+        if qs:
             found[t.id] = min(qs, key=PRIORITY.index)
     for node in filter(engine.lands_kept, engine.authorings.kept):     # …a root's kept authoring too: not in the graph yet
         found.setdefault(TaskId(node), "plan")
@@ -2728,7 +2730,11 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
         return _blocked_itself(engine, task, f"{engine.parking.execution_park_said(task)}; {USERS_WAY}")
     if question in ISSUERS_QUESTIONS and not [m for m in moves_for(engine, task, question) if m != "block"]:
         return _up(engine, task, f"{task_id}: nothing the system may do answers it")
+    if engine.spent(task_id, own := question in SPLIT_QUESTIONS):
+        why = f"{FREE_ANSWERS} answers on this split, nothing passed, delivered or heard from a person since"
+        return (_blocked_itself if own else _up)(engine, task, f"{task_id} ({question}): {why}")
     if question == "split":
+        engine.turn_taken(task_id, True, question)
         # ONE admissible move, and it is not a judgement: the refine round authors the split (SEARCH + the
         # form audit), the same verb a plan question may call; a model turn would only choose it
         done, why = _refine(engine, engine.graph.get_task(task_id), actor, {"move": "refine"}, "", verbs)
@@ -2737,8 +2743,8 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
         split = done and engine.split_owed(task_id) is None
         if not done:   # …SAID, where it was not: a refused split left root.tr OFFERED 2 h 35 min with no line (tn73sy660)
             engine.emit_info("issuer", f"{task_id}: the split owed here was REFUSED — {why}")
-        return {"status": "applied" if split else "refused" if not done else "unproductive", "move": "refine",
-                "why": why or ("" if split else "the refine round built no split")}
+        why = why or ("" if split else "the refine round built no split")
+        return {"status": "applied" if split else "refused" if not done else "unproductive", "move": "refine", "why": why}
     if question == "repair" and (out := _cycle_in_hand(engine, engine.graph.get_task(task_id))):
         return out
     # an issuer's question is about the contract against the world — what failed, what blocks — and is answered from
@@ -2749,14 +2755,10 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
         "Its place is past its disk bound, so no next contract runs there: `cancel` with the reason."
         if question == "parked" and engine.parking.execution_park_reason(engine.graph.get_task(task_id)) else
         "" if question in SPLIT_QUESTIONS else refused_on_this_version(engine, task_id, actor)))
-    if out["status"] not in ("applied", "users") and _still_open(engine, task_id, question, ep):
+    if (out["status"] not in ("applied", "users") and not engine.spent(task_id, own)
+            and _still_open(engine, task_id, question, ep)):
         out = issuer_turn(engine, task_id, question, actor, verbs, where=where, focus=focus,
                           refusal=str(out.get("why") or out["status"]))
-    # …a wait that repeats is not paid for again: an answer that changed nothing sends it up
-    if (question in ISSUERS_QUESTIONS and out["status"] in ("refused", "unparsed") and engine.wait_repeats(task_id)
-            and _still_open(engine, task_id, question, ep)):
-        return _up(engine, engine.graph.get_task(task_id), f"{task_id} stands again with nothing changed, and its issuer "
-                                                           f"has no change to make: {out.get('why') or out['status']}")
     # …A DISPUTE A CLOSED PLAN CANNOT ANSWER IS THE USER'S: asked of a model again it was thrown away again, no line said,
     # 29 calls in 27 min (tracker, 2026-11-03)
     if question == "dispute" and out["status"] == "unparsed" and users_plan(engine.graph) and users_criteria(engine.graph, task):
@@ -2792,25 +2794,6 @@ def _ended_by(engine, t, q, e: Exception) -> dict:
     engine.emit_info("issuer", f"{t}: the issuer's move on {q} is not known yet — {e}" if unknown else
                                f"{t}: the issuer turn on {q} FAILED — {type(e).__name__}: {e}")
     return {"status": "undecided", "why": str(e)} if unknown else {"status": "error"}
-
-
-def _turn_ended(engine, t, q, st, g, ended: Optional[set]) -> None:
-    """A settle's end, kept: the turn that ended (`ended`), and the question it left undecided."""
-    _left_undecided(engine, t, q, st)
-    if st not in ("gone", "inflight", "undecided") and ended is not None:
-        (ended.add if (t, q) in open_questions(engine) else ended.discard)(g)
-
-
-def _left_undecided(engine, task_id: TaskId, question: str, status: str) -> None:
-    """A settle that read an answer and left its question standing, put on the record of who was asked where it is asked
-    once (`Engine.held_above`): at the goal of its block and its decision, below it where the issuer's own node admits no
-    BLOCK. A transport's failure asked nobody."""
-    if status in (*UNANSWERED, "gone", "inflight", "undecided") or not (status == "users" or question in ISSUERS_QUESTIONS):
-        return
-    up = engine.climbs_to(task_id)
-    once = status == "users" or (up.state not in CAN_BLOCK if up is not None else question in ("external", "escalation"))
-    if once and (task_id, question) in open_questions(engine):
-        engine.asked_once_of(engine.graph.get_task(task_id))
 
 
 def answer_open_questions(engine, agents, claim, release, cap, verbs: Verbs, ledger: dict,
@@ -2850,7 +2833,8 @@ def answer_open_questions(engine, agents, claim, release, cap, verbs: Verbs, led
                     out = _ended_by(engine, t, q, e)
                 finally:
                     st, now_ = out.get("status"), time.monotonic()
-                    _turn_ended(engine, t, q, st, g, ended)
+                    if st not in ("gone", "inflight", "undecided") and ended is not None:
+                        (ended.add if (t, q) in open_questions(engine) else ended.discard)(g)
                     # `w` counts the settles in a row no model answered — a transport's failures; any answer ends the
                     # run (an account's limit window left it raised for the rest of a version, every later wait doubled)
                     review = out.get("kind") == "review"

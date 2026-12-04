@@ -1663,7 +1663,7 @@ def is_auto_root(graph: Graph, task) -> bool:
 
 def users_plan(graph: Graph) -> bool:
     """Is this project's plan the user's — handed in whole (`auto_decompose` with `spec`) and run under AUTO? Then it is
-    theirs as the root's criteria are: the system does not re-split it, nor rewrite any of its nodes' criteria — a weak
+    theirs as the root's criteria are: the system does not re-make its cut, nor rewrite the criteria of its parts — a weak
     model re-splitting a given plan turned the "plan given" condition into its own plan (2, 9 and 16 nodes added on the
     sql × haiku 4.5 rows of Amendment 2; none on coreutils), and an accepted dispute re-pinned a part's expected output
     to what the build printed (GB_sql_database_tne9fg736, 09:30)."""

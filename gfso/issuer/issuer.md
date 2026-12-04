@@ -98,7 +98,8 @@ it, what contract comes next, or is the node to be closed.
   `cancel`.
 - **`block`**, where it is listed, is for a question that is not yours to answer: what it needs, you cannot give, find or
   decide. You execute the node above, so you are blocked there; your justification and the words of every part of yours
-  that stands go up to its issuer, and his answer comes back to you. Guessing it, or letting the node go on unchanged,
+  that stands go up to its issuer, and his answer comes back to you. On your own split (`plan`, `repair`, `split`) you are
+  blocked on the node itself, and its issuer is asked. Guessing it, or letting the node go on unchanged,
   only brings the same question back.
 
 - **Say why the contract or its executor changes** (`cause`, on `reassign`, `revise_child`, `add_criterion`):

@@ -179,8 +179,11 @@ holds that.
 
 From then on the plan is open to contact, for the system wrote it: a check of its own that contact refutes is repaired, on
 the record with its reason. A plan handed in whole (`auto_decompose` with `spec`) is recorded as the user's
-(`Engine.give_users_plan`): in a project run in AUTO the system does not re-split it or rewrite any node's criteria, it may
-only add (`validation.users_plan`, `users_criteria`), and where contact refutes it the run stops saying why.
+(`Engine.give_users_plan`): in a project run in AUTO the system does not re-make its cut or rewrite the criteria of the goal and its parts, it may
+only add to them (`validation.users_plan`, `users_criteria`); a part is its holder's to split. Where contact refutes the
+plan, the goal's holder BLOCKs on the goal saying why, and only you answer it: hand a corrected plan with the same
+`auto_decompose(spec=…)`, which re-issues the parts you changed, then lift the block (`RESOLVE_BLOCK`). The goal's own
+criteria are not the plan's to change (`edit_criteria` on the goal is): the reply names those it left as they stood.
 
 ## Changing the format
 

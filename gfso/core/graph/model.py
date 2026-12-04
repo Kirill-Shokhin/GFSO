@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Callable, Optional
 
-from gfso.config import (BOUNDED_STATES, PERSON_BOUNDS, PERSON_DEADLINE_S, PERSONS_NAMES, SYSTEM, agent_id,
+from gfso.config import (BOUNDED_STATES, CLIMBING_STATES, PERSON_BOUNDS, PERSON_DEADLINE_S, PERSONS_NAMES, SYSTEM, agent_id,
                          default_deadline_s, state_bound)
 
 from gfso.core.types import (
@@ -186,7 +186,7 @@ def witnessed_count(seen: list[dict]) -> int:
 #: its sha is a commit the system made, as its deliveries' are (`past`).
 LANDED = "landed"
 #: The root whose plan the user handed in whole (`auto_decompose` with `spec`): under AUTO it is the user's, as the root's
-#: criteria are, and the system does not re-split it (`validation.users_plan`).
+#: criteria are, and the system does not re-make its cut (`validation.users_plan`).
 USERS_PLAN_KEY = "users_plan"
 
 
@@ -480,11 +480,12 @@ MAX_ITERATIONS_CEILING = 1_000
 
 
 def project_state_bound(graph: Optional["Graph"], state_name: str, task: Optional[Task] = None) -> float:
-    """One state's own bound (§12.2) in this project: its setting, else — on `task` — a person's scale where the party
-    the state waits on is a person (`a_persons_wait`), else the server's (`state_bound`)."""
+    """One state's own bound (§12.2) in this project: its setting, else a person's scale where the question may reach a
+    person whoever holds the node (`CLIMBING_STATES`) or — on `task` — the party the state waits on is one
+    (`a_persons_wait`), else the server's (`state_bound`)."""
     if own := project_bounds(graph).get(state_name):
         return own
-    person = a_persons_wait(graph, state_name, task)
+    person = state_name in CLIMBING_STATES or a_persons_wait(graph, state_name, task)
     return PERSON_BOUNDS[state_name] if state_name in PERSON_BOUNDS and person else state_bound(state_name)
 
 

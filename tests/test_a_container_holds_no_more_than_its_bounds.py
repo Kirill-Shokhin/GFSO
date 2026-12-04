@@ -872,7 +872,7 @@ def test_under_auto_a_node_its_disk_bound_ended_is_asked_with_its_cause_and_neve
     assert I.moves_for(e, root, "parked") == ()
     out = I.settle(e, None, root.id, "parked", str(e.graph.issuer_of(root.id)), None)
     said = standing_block(e.audit_log(root.id)).reason
-    assert out["move"] == "block" and why in said and "start_project" in said and not e.stops.paused(), out
+    assert out["move"] == "block" and why in said and "server restart" in said and not e.stops.paused(), out
 
 
 def test_laying_a_checks_inputs_spends_none_of_the_observations_time(monkeypatch, tmp_path):
@@ -952,7 +952,7 @@ def test_under_auto_the_users_lift_reaches_them_as_the_goals_block():
     e.parking.park_execution(TaskId("root"), "the directories of its place hold 21000 MiB, past its bound")
     assert I.settle(e, None, TaskId("root"), "parked", str(e.graph.issuer_of(TaskId("root"))), None)["move"] == "block"
     e.wait_idle()
-    e.asked_once_of(e.graph.get_task(TaskId("root")))
+    e.he_cannot("root", False, "no answer")
     out = TL.wait_for_the_customer(e, seconds=120)
     assert out["waited_seconds"] < 120 and "yours" in out["needs_you"] and not e.stops.paused(), out
     assert USERS_WAY in standing_block(e.audit_log(TaskId("root"))).reason

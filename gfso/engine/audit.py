@@ -251,11 +251,11 @@ def standing_block(entries: list[AuditEntry]) -> Optional[AuditEntry]:
     None. Oldest first."""
     block = None
     for e in entries:
-        block = block if e.rejected else block_after(e, block)
+        block = block if e.rejected else _block_after(e, block)
     return block
 
 
-def block_after(e: AuditEntry, block: Optional[AuditEntry]) -> Optional[AuditEntry]:
+def _block_after(e: AuditEntry, block: Optional[AuditEntry]) -> Optional[AuditEntry]:
     """The block that stands once the accepted `e` is logged over the one standing before it."""
     if e.signal == Signal.BLOCK:
         return e
@@ -279,7 +279,7 @@ class BlockAnswer:
         return "re-issued it with the words" if self.reissue else "answered"
 
 
-def words_of(e: AuditEntry) -> str:
+def _words_of(e: AuditEntry) -> str:
     """The answering party's words on an entry that ended a block (a RESOLVE_BLOCK's action, the reason of either move,
     §11.3); "" where it said none. The dispatcher's own lift is told by its whole row — the bare `confirm`, no
     credential, no reason —: a party's `confirm` came through a door (`via`), a machine issuer's carries its reason. The
@@ -301,13 +301,13 @@ def block_answers_heard(entries: list[AuditEntry], chain: list[str]) -> list[Blo
         if e.rejected or (tid := str(e.task_id)) not in chain:
             continue
         was, heard = standing.get(tid), standing.get(me) is not None
-        standing[tid] = block_after(e, was)
+        standing[tid] = _block_after(e, was)
         if e.signal == Signal.BLOCK:
             for t in (t for t in chain[chain.index(tid):] if t in out):
                 out[t] = replace(out[t], later=tuple(dict.fromkeys((*out[t].later, tid))))
         if tid in out and e.signal in VERSION_INSTALLING:
             out[tid] = replace(out[tid], reissued=True)
-        if was is not None and heard and (said := words_of(e)):
+        if was is not None and heard and (said := _words_of(e)):
             out[tid] = BlockAnswer(tid, was.reason or "", said, str(e.source or ""), e.signal == Signal.ASSIGN)
     return [out[t] for t in chain if t in out]
 
