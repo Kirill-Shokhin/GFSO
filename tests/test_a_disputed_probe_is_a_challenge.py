@@ -6,7 +6,7 @@ do not state it (§11.2, §11.3: a signal is a report) — never a «spec defect
 
 CONTROLS: restore any of the old texts (executor.md step 4's «it is a spec defect», packets' «is a spec defect you raise»,
 the refusal's «where a criterion asks for what it should not») and the text test goes red; drop `refailed_tree` from
-`validation._deliver_rules` and the refusal test goes red.
+`validation._deliver_rules` and the refusal test goes red. The refusal is its call's answer: no packet repeats it.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ _NAMES = ("the reading the FAIL applied",)
 
 def _texts() -> dict:
     step4 = _PROMPT.read_text(encoding="utf-8").split("4. **Blocked?**")[1].split("5. **Deliver.**")[0]
-    return {"executor.md step 4": step4, "the re-handed refusal (packets)": packets._REHANDED,
+    return {"executor.md step 4": step4,
             "the rework's probe note (packets)": inspect.getsource(packets._why_it_failed),
             "the refusal (validation)": inspect.getsource(validation.refailed_tree)}
 
@@ -40,11 +40,11 @@ def test_every_text_names_the_two_moves_and_claims_no_spec_defect():
         assert "do not state it" in flat or "does not" in flat or "those words" in flat, where
 
 
-def test_the_re_handed_refusal_sends_no_scope_probe_to_blocked():
-    """The packet after a refused re-hand is where a disputed probe is likeliest: `blocked` there is only for an output
-    the criterion as written needs, never for a probe asking for another node's scope (it invents a Dep edge)."""
-    flat = " ".join(packets._REHANDED.split())
-    blocked = flat.split('status: \\"blocked\\"')[0] if '\\"blocked\\"' in flat else flat.split("blocked")[0]
-    assert "criterion as written needs another node's output" in flat
-    assert "a probe asking for another node's scope is no block" in flat
-    assert "another node's to make" not in blocked
+def test_a_disputed_probe_is_sent_to_no_block():
+    """After a refused re-hand a disputed probe is likeliest: BLOCK is only for an output the criterion as written needs,
+    never for a probe asking for another node's scope (it invents a Dep edge) — said by the prompt every session reads,
+    and the refusal its call answers names no BLOCK."""
+    step4 = " ".join(_texts()["executor.md step 4"].split())
+    assert "the ids of EVERY node you actually need" in step4
+    assert "(a sibling's scope, a requirement no criterion of yours states) is NOT a block" in step4
+    assert "BLOCK" not in inspect.getsource(validation.refailed_tree)

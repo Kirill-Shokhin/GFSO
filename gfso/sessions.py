@@ -304,7 +304,7 @@ def _by_the_log(engine, agents, serves: SessionCalls, llm, cwd, stats, _cb, obse
     out = {"task_id": str(tid), "stats": stats}
     for n, why in serves.held_back.items():
         if n not in moved:
-            engine.emit_info("delegate", f"{n}: {HELD}{why}")      # …its next session's packet says it
+            engine.emit_info("delegate", f"{n}: {HELD}{why}")      # …its issuer's to read; the session read it in its call
     if moved:
         words = {n: next(w for w, sig in serves.moves.items() if sig == e.signal.name) for n, e in moved.items()}
         out["status"] = words[max(moved, key=lambda n: moved[n].timestamp)]

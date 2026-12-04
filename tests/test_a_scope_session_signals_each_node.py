@@ -19,7 +19,7 @@ import gfso.tools as T
 import gfso.validate as VAL
 from gfso.core.types import State, TaskId
 from gfso.engine import unread as U
-from gfso.packets import _last_delivery_text
+from gfso.packets import HELD, scope_packet
 from tests.cli_stand import git, moves, ran, recorded, stand  # noqa: F401 — a fixture
 from tests.test_a_move_waits_for_its_sessions_end import COMMANDS, _late
 from tests.test_one_session_carries_a_scope import _NODES, _entries, _fenced, _project, _states, _Validator
@@ -217,16 +217,22 @@ def test_a_fault_of_the_systems_leaves_every_move_of_it_held(tmp_path, stand, mo
     e.stop()
 
 
-def test_a_refused_delivery_is_told_to_the_next_session(tmp_path, stand):
+def test_a_refused_delivery_is_its_calls_answer_and_its_issuers_record_not_the_next_packets(tmp_path, stand):
+    read = []
+
     def script(cli):
         yield from cli.call(_deliver("root.a"))
-        yield from cli.call(_deliver("root"))
+        read.append((yield from cli.call(_deliver("root"))))
         yield from cli.result("enough")
     e, agents = _taken(tmp_path)
     (tmp_path / "x").write_text("x")
     _session(e, agents, stand, script)
 
-    assert "NOT handed in" in (said := _last_delivery_text(e, e.scope_members(ROOT))) and "root.b" in said, said
+    assert read[0]["accepted"] is False and "root.b" in read[0]["error"], read
+    assert any(str(r.get("message")).startswith(f"root: {HELD}") and "root.b" in str(r.get("message"))
+               for r in e.pipeline_log()), "the refusal is on the record, for its issuer"
+    packet = scope_packet(e, e.graph.get_task(ROOT), S.scope_order(e, e.scope_members(ROOT)), None)
+    assert "NOT handed in" not in packet and read[0]["error"] not in packet, packet
     e.stop()
 
 

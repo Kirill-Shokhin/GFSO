@@ -161,13 +161,13 @@ _OBSERVED = ("Before this session the system ran each check pinned to your crite
 #: a pin missing `-lm` travelled 24 min as BLOCK + 4 tech reports, 0 CHALLENGE in the row (GB_sql_database_tnkid4876,
 #: docs/notes/OWN_PLAN_REPLANNING_MOVES.md; §11.3)
 CHALLENGE_WHEN = ("\n## When the contract itself is wrong — CHALLENGE\n"
-                  "Report `status: \"challenge\"`, naming the criterion and the defect, the moment contact shows THIS "
+                  "Call `signal` with CHALLENGE, its `reason` naming the criterion and the defect, the moment contact shows THIS "
                   "contract cannot be met as written: a pinned check that cannot pass on correct work (it does not "
                   "build or link as written, reads an input that is empty or absent, demands what the contract "
                   "contradicts), a criterion no procedure can decide. Its size is none of these: work larger than one session is worked, "
                   "the next session continuing from your tree and your note. An accepted "
                   "challenge installs a corrected contract and you work to that; a rejected one returns the work "
-                  "unchanged. `blocked` leaves the pin as it is, and a tech report goes to the system's maker, not to "
+                  "unchanged. A BLOCK leaves the pin as it is, and a `tech_report` goes to the system's maker, not to "
                   "your issuer: neither repairs this contract.\n")
 
 
@@ -270,7 +270,7 @@ def executor_packet(engine, task, workdir: str | None, unjoined: list = (), seen
             f"{negl or '- none'}\n\n"
             f"## The other nodes of this plan — NOT your work, and you must not do it\n"
             f"They are here for one reason: if you cannot proceed because something one of them owns "
-            f"does not exist yet, report `status: \"blocked\"` and NAME it in `blocker_task_ids`. That "
+            f"does not exist yet, call `signal` with BLOCK and NAME it in `blocker_task_ids`. That "
             f"is a real dependency the plan did not declare, and naming it is what records it.\n"
             f"{chr(10).join(sibs) or '- none'}\n{CHALLENGE_WHEN}{rework}{answered_challenges(engine, task)}{answered_blocks(engine, [task])}{open_dispute(engine, task)}"
             f"{_observed_section((seen or {}).get(tid, []))}{_unjoined_text(unjoined)}{_not_there_text(lost)}{_last_delivery_text(engine, [task])}\n"
@@ -305,13 +305,12 @@ def _rework_section(engine, task) -> str:
                   + (" — the validator FAILED these criteria; fix exactly them.\n" + _why_it_failed(engine, task, own)
                      if own else "\n")
                   + (_through_parts_text(through) if through else "") + _issuers_fails(engine, task, False)
-                  + _handover(engine, task)
-                  + (_REHANDED if own and engine.rehanded(task.id) else ""))
+                  + _handover(engine, task))
         # …and, where the same criteria failed every round, the other route (§12.4): the frontier says it at the agent
         # door; a system executor saw only "fix exactly them", and its node was split before it could challenge
         if stuck := engine.stuck_on(task.id):
             rework += (f"\n{', '.join(stuck)} failed in each of the last {engine.CONTRACT_SUSPECT_ROUNDS} rounds. If "
-                       f"it cannot be met AS WRITTEN, report `status: \"challenge\"` naming it and why, instead of "
+                       f"it cannot be met AS WRITTEN, call `signal` with CHALLENGE naming it and why, instead of "
                        f"delivering against it again.")
     elif (last := next((a for a in reversed(engine.audit_log(task.id))
                         if a.signal == Signal.FAIL and not a.rejected and a.failed_criteria), None)):
@@ -326,17 +325,6 @@ def _rework_section(engine, task) -> str:
                       "still carries — the delivery must meet them (observed on that version):\n"
                       + _why_it_failed(engine, task, still))
     return rework
-
-
-#: Said to the executor whose last delivery re-handed files a FAIL stands on and was refused (`Engine.rehanded`): the
-#: move that decides something is his. Re-handing one tree three times while its report said the fix lay in another
-#: node's file, a leaf was split over rounds that tried nothing (GB_sql_database_tngo2o700 root.joins).
-_REHANDED = ("\nYour last delivery handed in the very files the FAIL judged, unchanged, and was refused: the FAIL "
-             "stands on exactly them, and handing them in again decides nothing new. Change the result; or, where your "
-             "criterion as written needs another node's output you lack, report `status: \"blocked\"` naming that node "
-             "(a probe asking for another node's scope is no block); or, where what failed asks for "
-             "what your criterion as written does not, report `status: \"challenge\"` naming the criterion, the "
-             "reading the FAIL applied and the words of the criterion that do not state it.\n")
 
 
 def _failed_through_parts(engine, task, failed: list) -> dict:
@@ -364,10 +352,9 @@ def _why_it_failed(engine, task, failed: list) -> str:
             "them before you deliver; what it observed says which still fail. Each is ONE instance: the criterion is "
             "what must hold, and the next validation decides it afresh on the new delivery. A probe that asks for "
             "what the criterion as written does not — another node's scope, a requirement no criterion of yours "
-            "states — is a dispute over what that criterion asks: change the result, or report `status: "
-            "\"challenge\"` naming the criterion, the reading the FAIL applied and the words of the criterion that do "
-            "not state it (rejected, you rework); "
-            "`blocked` is for another node's output you really need.")]
+            "states — is a dispute over what that criterion asks: change the result, or call `signal` with CHALLENGE "
+            "naming the criterion, the reading the FAIL applied and the words of the criterion that do not state it "
+            "(rejected, you rework); BLOCK is for another node's output you really need.")]
     settled = engine.rework_settled(task.id)
     for f in failed:
         ev, cmds = why.get(f, ("", []))
@@ -449,27 +436,28 @@ def _scope_node_block(engine, i: int, t, top, inside: frozenset, seen: dict | No
 
 
 #: what is said of a node's last delivery — `reports` held it, or handed it in; its validation built it
-#: (`validate._validation_pass`) — the latest per node deciding
+#: (`validate._validation_pass`) — the latest per node deciding. A hold is the record's, for its issuer
+#: (`issuer._what_happened`): the executor read it as its call's answer, and no packet says it again
 HELD, DELIVERED, BUILT, UNCOPIED = ("delivery held — ", "executor DELIVERED", "the validation's build — ",
                                     "the validation's copy — ")
 #: …and of a session that ended by itself with nothing on the log, for the issuer (`issuer._what_happened`)
 UNMOVED = "the session ended with nothing moved — "
 #: the heading each is said to the executor under; a hand-in is said under none
-_HEADS = {HELD: "Your last delivery was NOT handed in — lift this before you deliver again",
-          BUILT: "How the validation built your last delivery before any check ran — DELIVER's `build` when given (\"\" = "
+_HEADS = {BUILT: "How the validation built your last delivery before any check ran — DELIVER's `build` when given (\"\" = "
                  "nothing to build), else `make` where the tree has a Makefile at its root, else nothing",
           UNCOPIED: "Your last delivery FAILED unvalidated: no copy of the tree DELIVER recorded could be made for its "
                     "validation, so no check ran — lift this before you deliver again"}
 
 
 def _last_delivery_text(engine, nodes: list) -> str:
-    """The last word on the record about the last delivery of each of `nodes`: why it was held (`reports`) — the
-    executor's to lift by its own moves (§12.16 ii) —, or how its validation built it and, where that failed, its output; said
-    to the executor — the issuer reads the same line."""
+    """The validation's word on the last delivery of each of `nodes` — how it built it and, where that failed, its output
+    —, said to the executor: a verdict on a delivery, not an answer to one. Whether a DELIVER was handed in is its own
+    call's answer, read in its turn; a second channel saying it is what the author refused («любой исполнитель должен сам
+    уметь понимать сдал он в систему или нет»)."""
     last: dict = {}
     for r in engine.pipeline_log():
         tid, _, said = str(r.get("message", "")).partition(": ")
-        if said.startswith((HELD, DELIVERED, BUILT, UNCOPIED)):
+        if said.startswith((DELIVERED, BUILT, UNCOPIED)):
             last[tid] = said
     out = ""
     for p, head in _HEADS.items():
@@ -760,7 +748,7 @@ def open_dispute(engine: Engine, task) -> str:
         return ""
     return (f"\n## Your dispute of this contract is still open — raise it now as a CHALLENGE\n"
             f"You disputed it where CHALLENGE is not admitted, and it was refused; your reason is on the record: "
-            f"«{why}». {task.state.name} admits CHALLENGE: if it still holds, report `status: \"challenge\"` with it, "
+            f"«{why}». {task.state.name} admits CHALLENGE: if it still holds, call `signal` with CHALLENGE and it as `reason`, "
             f"and your issuer answers it; if it no longer does, meet the criteria as written — a delivery or a block "
             f"withdraws it.\n")
 

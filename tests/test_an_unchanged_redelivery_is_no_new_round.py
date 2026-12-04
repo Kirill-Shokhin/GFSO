@@ -2,7 +2,7 @@
 and the rework packet says so. V is a function of the delivered result (§2.3, §8.6), and DELIVER presents the result as
 it stands (§11.3): a second validator over the same files, saying pass, would be a verdict on nothing new — and the
 engine recorded it, PASS → DONE (critic on 6ba1476b). The lifts are the executor's own: change the work, or CHALLENGE
-the criterion (§12.16 (ii)). Measured 2026-10-25 on two AUTO projects whose plan the user gave whole: root.joins
+the criterion (§12.16 (ii)) — said in the refusal its call reads, and by no packet after it. Measured 2026-10-25 on two AUTO projects whose plan the user gave whole: root.joins
 (GB_sql_database_tngo2o700) and root.scaffold (tngn3j412) were each FAILed four times over ONE git tree, the executor
 re-handing it while its report said the fix lay in another node's file. No count of FAILs owes a split: no count
 measures κ (`test_equal_fails_do_not_measure_kappa`).
@@ -82,7 +82,7 @@ def test_the_tree_a_fail_judged_is_refused_re_delivery_at_every_door(tmp_path, m
     monkeypatch.setattr("gfso.reports._settle_internal", lambda *a, **k: None)
     handed_in(e, "root.a", ex, {"status": "delivered", "summary": "s"}, workspace=("b", "p", "gfso/x/a"))
     _refused(e, None)                                                             # the executor's report
-    assert e.rehanded(TaskId("root.a")) and packets._REHANDED in packets._rework_section(e, _leaf(e))
+    assert e.rehanded(TaskId("root.a")) and "handed in the very files" not in packets._rework_section(e, _leaf(e))
     # …a changed tree is validated afresh, as ever
     assert D._signal(e, TaskId("root.a"), Signal.DELIVER, ex, result="r", self_validation="PASS", artifact="tree-2")
     e.wait_idle()
@@ -141,11 +141,10 @@ def test_equal_fails_over_changed_trees_owe_no_split_and_the_refusal_is_said(tmp
     assert not d._split_owed_said(_leaf(e)) and e.split_owed(TaskId("root.a")) is None
     packet = packets._rework_section(e, _leaf(e))
     # the contract stays the suspect — an unchanged re-delivery only sharpens that — and the packet says what moves it
-    assert "a_ok failed in each of the last 3 rounds" in packet and packets._REHANDED in packet, packet
+    assert "a_ok failed in each of the last 3 rounds" in packet and "handed in the very files" not in packet, packet
     assert "the node is split" not in packet, packet
     _fail_over(e, "root.a", "a_ok", "tree-4")             # four attempts: the work is not there yet, κ is not shown
     assert not d._split_owed_said(_leaf(e)) and e.split_owed(TaskId("root.a")) is None
-    assert packets._REHANDED not in packets._rework_section(e, _leaf(e))
     e.stop()
 
 

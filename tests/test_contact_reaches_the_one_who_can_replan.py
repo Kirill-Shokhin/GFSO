@@ -41,10 +41,10 @@ def test_the_first_round_packet_offers_challenge_and_says_what_it_buys():
     packet = executor_packet(e, e.graph.get_task(TaskId("n")), None)
     e.stop()
     assert "REWORKING" not in packet
-    assert 'Report `status: "challenge"`, naming the criterion' in packet
+    assert "Call `signal` with CHALLENGE, its `reason` naming the criterion" in packet
     assert "does not build or link as written" in packet and "reads an input that is empty or absent" in packet
     assert "installs a corrected contract" in packet and "returns the work unchanged" in packet
-    assert "`blocked` leaves the pin as it is" in packet
+    assert "A BLOCK leaves the pin as it is" in packet
 
 
 def test_a_defect_of_the_tasks_contract_is_a_challenge_not_a_tech_report():
