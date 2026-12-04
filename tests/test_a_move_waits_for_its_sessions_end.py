@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 
 import pytest
 
@@ -35,7 +34,7 @@ from gfso.engine import unread as U
 from gfso.engine.audit import block_answers_heard
 from gfso.validate import validate_result
 from tests.cli_stand import DELIVER, moves, project, ran, recorded, stand  # noqa: F401 — a fixture
-from tests.support import LIMIT, REGISTER, criterion, dispatch_and_wait, instrument_passes, make_engine
+from tests.support import LIMIT, REGISTER, criterion, dispatch_and_wait, instrument_passes, make_engine, quiet, until
 from tests.test_a_contained_session_signs_only_its_own_moves import _late
 from tests.test_one_session_carries_a_scope import _project as _scope
 
@@ -239,20 +238,17 @@ def test_under_a_live_dispatcher(tmp_path, stand, monkeypatch, trusted):
         yield from ran(cli)
         yield from cli.call(DELIVER)
         e.wait_idle()
-        d._dirty.set()
-        time.sleep(0.5)
-        seen.append(list(validated))
+        # …the loop's own decision, taken here while the stream is unread: nothing started, no validation claimed
+        seen.append((d.dispatch_once(), list(validated), e.claims.validation_in_flight(ROOT)))
         yield from cli.result("done")
     state["script"] = model
     d = Dispatcher(e, agents, poll=0.1, runner=lambda en, t, ex, ag: S.run_executor(en, t, ex, ag, _llm=llm),
                    validator_runner=lambda en, t, *a, **k: validated.append(str(t)) or "recorded")
     d.start()
-    end = time.monotonic() + LIMIT
-    while not (validated if trusted else e.stops.paused()) and time.monotonic() < end:
-        time.sleep(0.05)
-    time.sleep(0.5)
+    assert until(lambda: validated if trusted else e.stops.paused(), within=LIMIT)
     d.stop()
-    assert seen == [[]] and validated == (["root"] if trusted else []) and bool(e.stops.paused()) is not trusted
+    assert until(lambda: quiet(d), within=LIMIT)
+    assert seen == [([], [], False)] and validated == (["root"] if trusted else []) and bool(e.stops.paused()) is not trusted
     assert len(started) == 1
     e.stop()
 
@@ -546,9 +542,7 @@ def test_a_machine_issuer_re_issues_it_itself_and_the_redelivery_is_judged(tmp_p
     assert U.marks(e.graph) and e.stops.paused(), "nothing under the stop"
     TL.start_project(e, by="user")
     assert dict(I.open_questions(e))[tid] == "unread" and str(tid) in sweep()
-    end = time.monotonic() + LIMIT
-    while U.marks(e.graph) and time.monotonic() < end:
-        time.sleep(0.05)
+    assert until(lambda: not U.marks(e.graph), within=LIMIT)
     e.wait_idle()
     assert e.graph.get_state(tid) == State.OFFERED and not asked and e.graph.get_task(tid).spec == spec
     assert not U.marks(e.graph) and dict(I.open_questions(e)).get(tid) != "unread"
@@ -565,7 +559,7 @@ def test_a_persons_issuer_moves_are_not_made_for_him(tmp_path, stand, monkeypatc
     e, agents = _held(tmp_path, stand, monkeypatch, issuer="user")
     d = Dispatcher(e, agents, poll=30, runner=lambda *a: {}, validator_runner=lambda *a, **k: "recorded")
     d.dispatch_once()
-    time.sleep(0.3)
+    assert until(lambda: quiet(d), within=LIMIT)
     assert e.graph.get_state(ROOT) == State.VALIDATING and U.marks(e.graph)
     d.stop()
     e.stop()
@@ -591,12 +585,10 @@ def _live(e, agents, llm):
     return d
 
 
-def _until_stopped(e, started, n):
-    """The sessions so far once the project stops, and that none starts under the stop — or once there are more than `n`."""
-    end = time.monotonic() + LIMIT
-    while not e.stops.paused() and len(started) <= n and time.monotonic() < end:
-        time.sleep(0.05)
-    time.sleep(1)
+def _until_stopped(e, d, started, n):
+    """The sessions so far once the project stops and all `d` began has run out — or once there are more than `n`."""
+    assert until(lambda: e.stops.paused() or len(started) > n, within=LIMIT)
+    assert until(lambda: quiet(d), within=LIMIT)
     return len(started)
 
 
@@ -608,10 +600,10 @@ def test_a_fault_that_repeats_stops_for_a_person_and_each_start_buys_one_round(t
     tid = "root" if mode else "root.a"
     _unreadable(monkeypatch, state, call)
     d = _live(e, agents, llm)
-    assert _until_stopped(e, started, 2) == 2 and e.stops.held_for_a_person(), len(started)
+    assert _until_stopped(e, d, started, 2) == 2 and e.stops.held_for_a_person(), len(started)
     assert f"{tid}: {call['signal']}" in e.stops.paused()["why"] and "the system failed" in e.stops.paused()["why"]
     TL.start_project(e, by="user")
-    assert _until_stopped(e, started, 3) == 3 and e.stops.held_for_a_person(), len(started)
+    assert _until_stopped(e, d, started, 3) == 3 and e.stops.held_for_a_person(), len(started)
     d.stop()
     e.stop()
 
@@ -628,9 +620,7 @@ def test_a_restart_between_the_faults_is_no_first_one_again(tmp_path, stand, mon
     assert e.stops.paused() is None and len(started) == 1
     d = Dispatcher(e, agents, poll=30, runner=lambda *a: {"status": "stale"})
     I.answer_open_questions(e, agents, d._claim, d._release_after_answer, d._cap.closing, None, {})
-    end = time.monotonic() + LIMIT
-    while e.graph.get_state(tid) != State.OFFERED and time.monotonic() < end:
-        time.sleep(0.05)
+    assert until(lambda: e.graph.get_state(tid) == State.OFFERED, within=LIMIT)
     e.wait_idle()
     d.stop()
     e.stop()
@@ -640,7 +630,7 @@ def test_a_restart_between_the_faults_is_no_first_one_again(tmp_path, stand, mon
     row = e.audit_log(tid)[-1]
     assert row.signal == Signal.ASSIGN and "the system failed" in row.reason and row.by_system
     d = _live(e, agents, llm)
-    assert _until_stopped(e, started, 2) == 2 and e.stops.held_for_a_person(), len(started)
+    assert _until_stopped(e, d, started, 2) == 2 and e.stops.held_for_a_person(), len(started)
     d.stop()
     e.stop()
 
@@ -684,14 +674,17 @@ def test_no_sweep_re_issues_between_the_fault_and_its_stop(tmp_path, stand, monk
     llm, started, state = stand
     recorded(monkeypatch, _late(COMMANDS))
     e, agents, _ = project(tmp_path)
-    real, met, threads = U.note, [], []
+    real, met, threads, asking = U.note, [], [], threading.Event()
+    stopped = e.stops.paused_with_its_moves
+    monkeypatch.setattr(e.stops, "paused_with_its_moves", lambda: (asking.set(), stopped())[1])
 
     def note(*a, **k):
         out = real(*a, **k)
         t = threading.Thread(target=lambda: met.append(I.settle(e, agents, ROOT, "unread", _issuer(e), None)))
         t.start()
         threads.append(t)
-        t.join(0.5)
+        # …the sweep has met the move held and asks whether the stop is written: its answer waits on the stop's lock
+        assert until(lambda: asking.is_set() or not t.is_alive(), within=LIMIT)
         return out
     monkeypatch.setattr(U, "note", note)
     _run(e, agents, stand, DELIVER)

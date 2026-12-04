@@ -10,7 +10,6 @@ from __future__ import annotations
 import types
 import contextlib
 import io
-import time
 
 import pytest
 
@@ -19,7 +18,7 @@ from gfso.adapters import children as CH
 from gfso.adapters import execution as E
 from gfso.adapters.llm import headless as H
 from gfso.workspaces import session_key
-from tests.support import hold_a_credential
+from tests.support import LIMIT, hold_a_credential, until
 
 
 class _Proc:
@@ -52,9 +51,7 @@ def cli(tmp_path, monkeypatch):
     def read_stream(self, proc, t0, cap):
         args, ends = seen[-1], state["ends"]
         if ends == "timeout":   # …killed at its cap: the stream ends as the cap fires, no sooner — a sleep beside the
-            end = time.monotonic() + cap + 10   # timer raced it under load and read the round as unended by its cap
-            while not self._mine.cap.fired and time.monotonic() < end:
-                time.sleep(0.01)
+            until(lambda: self._mine.cap.fired, within=LIMIT)   # timer raced it under load: the round read unended
             return None, [], 0
         if ends == "cap":
             return {"is_error": True, "subtype": "error_max_turns", "terminal_reason": "max_turns", "result": ""}, [], 0

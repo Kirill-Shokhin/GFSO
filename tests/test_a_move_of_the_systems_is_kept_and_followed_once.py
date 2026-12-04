@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 
 
 import gfso.delegate as D
@@ -20,7 +19,7 @@ from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from gfso.engine.acts import NO_ROW_YET, Act
 from gfso.packets import HELD
 from tests.cli_stand import moves, project, revise
-from tests.support import signalled, LIMIT, HeldStep, round_over
+from tests.support import signalled, LIMIT, HeldStep, round_over, until
 
 ROOT = TaskId("root")
 
@@ -32,13 +31,6 @@ def _stalled(e, monkeypatch):
     assert held.reached.wait(60)
     monkeypatch.setattr("gfso.engine.SYSTEM_ANSWER_S", 0)
     return held
-
-
-def _until(done):
-    end = time.monotonic() + LIMIT
-    while not done() and time.monotonic() < end:
-        time.sleep(0.05)
-    assert done()
 
 
 def _said(e):
@@ -70,7 +62,7 @@ def test_a_dispatchers_accept_is_kept_and_its_session_starts_once_it_lands(tmp_p
     assert not llm.ran and not any("was not taken" in m or "call was CUT" in m for m in _said(e)), _said(e)
     held.release()
     d.dispatch_once()
-    _until(lambda: e.graph.get_state(ROOT) == State.VALIDATING)
+    assert until(lambda: e.graph.get_state(ROOT) == State.VALIDATING, within=LIMIT)
     assert llm.ran == 1 and len(moves(e, signal="ACCEPT")) == 2
     d.stop()
     e.stop()
@@ -89,7 +81,7 @@ def test_a_stopped_engine_ends_the_wait_for_a_move_it_never_took(tmp_path, monke
         t = threading.Thread(daemon=True, target=lambda: got.append(
             R.move(e, "root", Signal.CHALLENGE, "exec-1", R.SessionPlace(e, "root", "exec-1"), reason=said)))
         t.start()
-        t.join(20)
+        t.join(LIMIT)
         assert not t.is_alive(), "it waits for ever"
     assert [(g["accepted"], g["undecided"], NO_ROW_YET in g["why"]) for g in got] == [(None, True, True)] * 2, got
 
@@ -104,7 +96,7 @@ def test_a_stopped_engine_ends_a_system_senders_wait_for_a_step_it_holds(tmp_pat
     t.start()
     assert held.reached.wait(60)
     e._stop.set()
-    t.join(20)
+    t.join(LIMIT)
     ended = not t.is_alive()
     held.release()
     assert ended and got == [None]

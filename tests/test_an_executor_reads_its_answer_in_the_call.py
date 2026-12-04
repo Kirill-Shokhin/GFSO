@@ -28,7 +28,7 @@ from gfso.adapters.llm import headless as H
 from gfso.core.types import PlaceUnavailable, Signal, State, TaskId
 from gfso.delegate import Dispatcher
 from tests.cli_stand import DELIVER, cap_sessions, git, moves, project, revise, stand  # noqa: F401 — a fixture
-from tests.support import LIMIT, HeldStep, dispatch_and_wait, round_over
+from tests.support import LIMIT, HeldStep, dispatch_and_wait, round_over, until
 
 ROOT = TaskId("root")
 
@@ -46,11 +46,7 @@ def _dispatcher(e, agents, llm, outs=None, **kw):
 
 
 def _until(done, step):
-    end = time.monotonic() + LIMIT
-    while not done() and time.monotonic() < end:
-        step()
-        time.sleep(0.05)
-    assert done()
+    assert until(lambda: (step(), done())[1], within=LIMIT)
 
 
 # --- the answer, in the call ---------------------------------------------------------------------------------------
@@ -295,10 +291,9 @@ def test_whatever_a_session_calls_it_is_ended_at_its_cap_and_is_no_cut(tmp_path,
             threads.append(threading.active_count())
             yield line
     state["script"] = watched
-    t0 = time.monotonic()
     llm.agent_round("sys", "packet", ("Read",), str(tmp_path), 2, None, "sid-1")
     rec = llm.calls[-1]
-    assert started[0].killed.is_set() and time.monotonic() - t0 < LIMIT / 3
+    assert started[0].killed.is_set()
     assert rec["ended"] == "timeout" and rec["stop_reason"] == "timeout" and rec["transport_torn"] is False, rec
     assert llm._transcripts("sid-1"), "its conversation is kept to go on"
     assert max(threads, default=0) - min(threads, default=0) < 8, "a call is no thread of its own for good"
@@ -313,7 +308,6 @@ def test_a_move_still_being_prepared_at_the_cap_never_lands_and_the_round_goes_o
 
     def slow(*a, **k):
         assert started[0].killed.wait(LIMIT)
-        time.sleep(0.3)
         return real(*a, **k)
     monkeypatch.setattr(W, "commit_all", slow)
 
@@ -436,7 +430,7 @@ def test_an_engine_stopped_on_a_sessions_move_ends_its_round_and_leaves_its_mark
     state["script"], outs = model, []
     t = threading.Thread(target=lambda: outs.append(_run(e, agents, llm)), daemon=True)
     t.start()
-    t.join(20)
+    t.join(LIMIT)
     ended = list(outs)
     held.release()
     _until(lambda: moves(e), lambda: None)

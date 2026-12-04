@@ -13,7 +13,6 @@ import json
 import queue
 import subprocess
 import threading
-import time
 import uuid
 from pathlib import Path
 
@@ -27,7 +26,7 @@ from gfso.adapters.llm import headless as H
 from gfso.core.types import AgentId, Mode, TaskId
 from gfso.decompose.build import build_graph_live
 from gfso.roster import AgentRegistry, publish_the_workforce
-from tests.support import LIMIT, REGISTER, criterion, hold_a_credential, make_engine
+from tests.support import LIMIT, REGISTER, criterion, hold_a_credential, make_engine, until
 
 
 class _In(io.StringIO):
@@ -70,7 +69,6 @@ class CLI:
         self.said: list = []            # (args, ok, text) of each call, as the model read them
         self.prompt = None
         self.failed = None              # what the script's own assertion found
-        self.background: list = []      # …its `later` commands, to join
         self.stdout = self._stream()
         self._n = 0
 
@@ -116,17 +114,10 @@ class CLI:
         """One call of a verb: its control request, then the system's answer as the model reads it — a dict."""
         rid, line = self.asks(args, rid, verb)
         yield line
-        end = time.monotonic() + LIMIT
-        while True:
-            if self.killed.is_set():
-                return {"interrupted": True}
-            assert time.monotonic() < end, "the call was never answered, nor the process ended"
-            try:
-                got = self.answers.get(timeout=0.05)
-            except queue.Empty:
-                continue
-            if got.get("request_id") == rid:
-                break
+        got = until(lambda: self.killed.is_set() or self._answer(rid), within=LIMIT, every=0)
+        assert got, "the call was never answered, nor the process ended"
+        if got is True:
+            return {"interrupted": True}
         res = got["response"]["mcp_response"]
         text = res["result"]["content"][0]["text"] if "result" in res else json.dumps({"error": res["error"]["message"]})
         self.said.append((args, out := json.loads(text)))
@@ -148,22 +139,13 @@ class CLI:
         for ev in evs:
             yield self._line(ev)
 
-    def until_closed_or(self, seconds: float) -> bool:
-        """Wait, as the CLI with nothing to do: True where the host closed stdin (or ended it) first."""
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            if self.stdin.closed or self.killed.is_set():
-                return True
-            time.sleep(0.02)
-        return False
-
-    def later(self, seconds: float, path: str, text: str = "late") -> None:
-        """A background command: writes `path` after `seconds` — unless its process was ended first."""
-        def run():
-            if not self.killed.wait(seconds):
-                (self.cwd / path).write_text(text)
-        self.background.append(t := threading.Thread(target=run, daemon=True))
-        t.start()
+    def _answer(self, rid: str):
+        """The system's answer to `rid` if one arrived meanwhile — another's is dropped, as the CLI drops it."""
+        try:
+            got = self.answers.get(timeout=0.05)
+        except queue.Empty:
+            return None
+        return got if got.get("request_id") == rid else None
 
 
 @pytest.fixture

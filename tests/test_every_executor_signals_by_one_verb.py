@@ -9,7 +9,6 @@ from __future__ import annotations
 import inspect
 import json
 import threading
-import time
 
 import pytest
 
@@ -23,7 +22,7 @@ from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.delegate import Dispatcher
 from gfso.engine import loop
 from tests.cli_stand import DELIVER, git, moves, project, recorded, revise, stand  # noqa: F401 — a fixture
-from tests.support import signalled, REGISTER, criterion, dispatch_and_wait, make_engine
+from tests.support import signalled, LIMIT, REGISTER, criterion, dispatch_and_wait, make_engine, until
 from tests.test_a_chat_delivery_is_the_tree_it_handed_in import _commit, _in_chat, _repo, _take
 
 ROOT = TaskId("root")
@@ -214,18 +213,22 @@ def test_a_state_and_its_row_are_saved_together_or_neither(tmp_path, monkeypatch
 def test_a_paid_text_hand_in_outlasts_a_stalled_engine(tmp_path, monkeypatch):
     """Its sender waits as every sender of the system's own does, not as a client does."""
     e, agents, _ = project(tmp_path)
-    monkeypatch.setattr("gfso.engine.ANSWER_S", 0.2)
-    real, at = loop.process_signal, threading.Event()
+    real, at, gate, outs = loop.process_signal, threading.Event(), threading.Event(), []
 
     def stalls(sd, *a):
         if not at.is_set() and str(sd.task_id) == "elsewhere":
             at.set()
-            time.sleep(1.5)
+            assert gate.wait(LIMIT)
         return real(sd, *a)
     monkeypatch.setattr(loop, "process_signal", stalls)
     threading.Thread(target=T.signal, args=(e, "elsewhere", "ACCEPT", "x"), daemon=True).start()
-    assert at.wait(10)
-    out = R.move(e, "root", R.Signal.DELIVER, "exec-1", R.SessionPlace(e, "root", "exec-1"), result="r",
-                 self_validation="PASS")
-    assert out["accepted"] is True and len(moves(e)) == 1, out
+    assert at.wait(LIMIT)
+    monkeypatch.setattr("gfso.engine.ANSWER_S", 0)       # …a client's window is over the moment it sends
+    t = threading.Thread(target=lambda: outs.append(R.move(e, "root", R.Signal.DELIVER, "exec-1", R.SessionPlace(
+        e, "root", "exec-1"), result="r", self_validation="PASS")), daemon=True)
+    t.start()
+    assert until(lambda: e._queue.qsize(), within=LIMIT)    # …its move queued behind the stalled step
+    gate.set()
+    t.join(LIMIT)
+    assert outs and outs[0]["accepted"] is True and len(moves(e)) == 1, outs
     e.stop()

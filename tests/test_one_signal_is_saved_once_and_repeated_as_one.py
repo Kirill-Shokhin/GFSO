@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -25,7 +24,7 @@ from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from gfso.engine.acts import SUPERSEDED, Act, Acts
 from tests.cli_stand import git, moves, project, revise
-from tests.support import signalled, LIMIT, HeldStep, REGISTER, criterion, make_engine
+from tests.support import signalled, LIMIT, HeldStep, REGISTER, criterion, make_engine, until
 from tests.test_a_chat_delivery_is_the_tree_it_handed_in import _commit, _in_chat, _repo, _take
 
 ROOT = TaskId("root")
@@ -121,6 +120,13 @@ def test_where_state_and_row_are_one_write_no_node_moves_off_the_log(sq, monkeyp
     assert T.signal(sq, "root", "ACCEPT", "exec-1")["accepted"]
 
 
+def _waiting_out(e, monkeypatch, name: str) -> threading.Event:
+    """Set once the thread `name` waits another's move out (`waited_out`): its waiting read on state, not on a pause."""
+    at, real = threading.Event(), e.waited_out
+    monkeypatch.setattr(e, "waited_out", lambda *a: (threading.current_thread().name == name and at.set(), real(*a))[1])
+    return at
+
+
 def test_a_system_senders_and_a_sessions_undecided_moves_are_one_list(worked, monkeypatch):
     e, place = worked
     held, got = HeldStep(e, lambda sd: sd.signal == Signal.CHALLENGE, monkeypatch), []
@@ -132,29 +138,31 @@ def test_a_system_senders_and_a_sessions_undecided_moves_are_one_list(worked, mo
     same = calls("signal", {"signal": "CHALLENGE", "reason": "defect"})
     other = calls("signal", {"signal": "BLOCK", "reason": "x"})
     assert same["undecided"] and same["sent"] is True and other["sent"] is False, (same, other)
+    waits = _waiting_out(e, monkeypatch, "patient")
     patient = threading.Thread(target=lambda: got.append(
-        R.move(e, "root", Signal.CHALLENGE, "exec-1", place, reason="defect")))
+        R.move(e, "root", Signal.CHALLENGE, "exec-1", place, reason="defect")), name="patient")
     patient.start()
-    patient.join(0.3)
-    assert patient.is_alive(), "a sender no client waits on waits the first one's outcome out"
+    assert until(lambda: waits.is_set() or not patient.is_alive(), within=LIMIT)
+    assert waits.is_set() and patient.is_alive(), "a sender no client waits on waits the first one's outcome out"
     held.release()
-    sender.join(60), patient.join(60)
+    sender.join(LIMIT), patient.join(LIMIT)
     assert len(got) == 2 and len(moves(e, signal="CHALLENGE")) == 1
     assert next(g for g in got if isinstance(g, dict))["accepted"] is True
     assert len([a for a in e.audit_log(ROOT) if a.signal == Signal.CHALLENGE]) == 1
 
 
-def test_a_system_sender_whose_earlier_twin_is_withdrawn_sends_its_own(worked):
+def test_a_system_sender_whose_earlier_twin_is_withdrawn_sends_its_own(worked, monkeypatch):
     e, place = worked
     twin = SignalData(signal=Signal.CHALLENGE, task_id=ROOT, source=AgentId("exec-1"), reason="defect", act=Act())
     e._undecided.beside(twin)
-    got = []
-    t = threading.Thread(target=lambda: got.append(R.move(e, "root", Signal.CHALLENGE, "exec-1", place, reason="defect")))
+    got, waits = [], _waiting_out(e, monkeypatch, "patient")
+    t = threading.Thread(target=lambda: got.append(R.move(e, "root", Signal.CHALLENGE, "exec-1", place, reason="defect")),
+                         name="patient")
     t.start()
-    t.join(0.3)
-    assert t.is_alive()
+    assert until(lambda: waits.is_set() or not t.is_alive(), within=LIMIT)
+    assert waits.is_set() and t.is_alive()
     twin.act.withdraw()
-    t.join(60)
+    t.join(LIMIT)
     assert got[0]["accepted"] is True and "already" not in got[0] and len(moves(e, signal="CHALLENGE")) == 1
 
 
@@ -312,10 +320,7 @@ def test_a_round_whose_accept_was_lost_starts_no_session_and_is_made_again(tmp_p
     _lost(e, monkeypatch, losing)
     d = D.Dispatcher(e, agents, poll=30, runner=lambda en, t, ex, ag: S.run_executor(en, t, ex, ag, _llm=Text()),
                      validator_runner=lambda *a, **k: None)
-    end = time.monotonic() + LIMIT
-    while not moves(e) and time.monotonic() < end:
-        d.dispatch_once()
-        time.sleep(0.05)
+    until(lambda: (d.dispatch_once(), moves(e))[1], within=LIMIT)
     assert len(moves(e)) == 1 and not losing and ran == ["EXECUTING"], ran
     assert not e.parking.is_execution_parked(e.graph.get_task(ROOT))
     d.stop()

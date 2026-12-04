@@ -383,6 +383,15 @@ def dispatch_and_wait(dispatcher, engine, runs) -> None:
     engine.wait_idle()
 
 
+def quiet(dispatcher) -> bool:
+    """Nothing `dispatcher` began still runs — no round, no issuer's question claimed, no thread of its own: what it
+    started has had its effect, so "nothing more happened" is read on state, not after a sleep (its loop is not counted)."""
+    with dispatcher._claim_lock:
+        asked = any(k.startswith("q:") for k in dispatcher._seen)
+    return not (asked or dispatcher._running or any(
+        getattr(getattr(th, "_target", None), "__self__", None) is dispatcher for th in threading.enumerate()))
+
+
 def workdir(base, *parts) -> str:
     """A registrable working directory, created — a repository with a commit, as every directory a role is named in.
 
