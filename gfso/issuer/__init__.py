@@ -1659,7 +1659,7 @@ def _dispute(engine, task, actor, answer, why, verbs):
     # the engine resolves the key — one rule for every caller: exact, else one unambiguous near-match; a finding
     # already disputed is refused there and backs off like any answer that moved nothing
     try:
-        engine.dispute_review_finding(task.id, key, why, AgentId(actor))
+        engine.dispute_review_finding(task.id, key, why, AgentId(actor), answer.get("rests_on"))
     except ValueError as e:
         return False, str(e)
     return True, ""
@@ -2470,11 +2470,18 @@ def machine_answers(verbs: "Verbs | None"):
                     if (now := extract_spec(s, node)) != before:
                         return now
             finally:                                  # …a turn the model layer cuts short loses none made before it
-                for key, d in ((s.get_critique(tid) or {}).get("disputes") or {}).items():
-                    if key in (engine.open_l2_findings(tid) or ()):
-                        engine.dispute_review_finding(tid, key, d.get("why", ""), AgentId((d.get("carried_from") or d).get("by")))
+                carry_back(s, engine, tid)
         return spec
     return answer
+
+
+def carry_back(s, engine, tid) -> None:
+    """The answers given on the scratch engine `s` carried onto `engine`'s draft of `tid`, each still open there: by its
+    author — the one it was carried from, where the system carried it — and resting on what it rested on."""
+    for key, d in ((s.get_critique(tid) or {}).get("disputes") or {}).items():
+        if key in (engine.open_l2_findings(tid) or ()):
+            engine.dispute_review_finding(tid, key, d.get("why", ""), AgentId((d.get("carried_from") or d).get("by")),
+                                          d.get("rests_on"))
 
 
 def land_the_machines_move(engine, task_id: TaskId, verbs: "Verbs | None", move, tail=None) -> tuple[bool, str]:

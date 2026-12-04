@@ -1012,7 +1012,8 @@ def get_verdict(engine: Engine, task_id: str, criterion: str = "", _trim: bool =
                       and (theirs := engine.persons_verdict(TaskId(task_id), lines=False)) else {})}
 
 
-def dispute_finding(engine: Engine, task_id: str, criterion: Union[str, list], why: str, agent: str = "") -> dict:
+def dispute_finding(engine: Engine, task_id: str, criterion: Union[str, list], why: str, agent: str = "",
+                    rests_on: Optional[list] = None) -> dict:
     """Record why ONE Level-2 finding is wrong — the alternative to fixing the plan (which does not
     discharge a finding: `review_decomposition` must speak again). Execution is
     gated on every finding of the CURRENT review being discharged: either the plan changes (and
@@ -1032,7 +1033,11 @@ def dispute_finding(engine: Engine, task_id: str, criterion: Union[str, list], w
 
     A review that could not be had — the checker refused, raised or unreadable — names no finding: it is run again, or
     answered under the key "no verdict", your reason beside its cause: EXPLORE, contact decides (§9.9). Nothing stands in
-    for a review that can be had. Only whoever decomposes the node, or issues the goal, answers — or his person (§9.7)."""
+    for a review that can be had. Only whoever decomposes the node, or issues the goal, answers — or his person (§9.7).
+
+    An answer to an obligation of the node's goal rests on every criterion its finding was decided over: a rewrite of any
+    reopens it. `rests_on` narrows it to the children your reason rests on — each by its id or the last segment of it,
+    naming one child —, and it then stands while those children do with their criteria unchanged."""
     # A DISPUTE THAT SAYS NOTHING DISCHARGES NOTHING. The Level-2 gate is the product's headline
     # feature and it cost one word per finding to defeat: BOTH stranger doors, independently, opened
     # it with "nah" and "nah, its fine" — eight substantive findings on one, three on the other — and
@@ -1072,14 +1077,14 @@ def dispute_finding(engine: Engine, task_id: str, criterion: Union[str, list], w
     _keys = [str(c) for c in criterion] if isinstance(criterion, (list, tuple)) else [str(criterion)]
     _how = lambda k: "BY EXPLORE (contact decides)" if k == NO_VERDICT else "BY ARGUMENT"
     if len(_keys) == 1:      # the single-key contract is unchanged: it raises, and the door wraps it
-        _out = engine.dispute_review_finding(TaskId(task_id), _keys[0], why, AgentId(agent or caller_id()))
+        _out = engine.dispute_review_finding(TaskId(task_id), _keys[0], why, AgentId(agent or caller_id()), rests_on)
         engine.emit_info("dispute", f"{task_id}: Level-2 finding {_keys[0]!r} DISCHARGED {_how(_keys[0])} "
                                     f"by {caller_id()} — the plan did not change. Reason: {why}")
         return _out
     out: dict = {}
     for _k in _keys:
         try:
-            out = engine.dispute_review_finding(TaskId(task_id), _k, why, AgentId(agent or caller_id()))
+            out = engine.dispute_review_finding(TaskId(task_id), _k, why, AgentId(agent or caller_id()), rests_on)
             engine.emit_info("dispute", f"{task_id}: Level-2 finding {_k!r} DISCHARGED {_how(_k)} "
                                         f"by {caller_id()} — the plan did not change. "
                                         f"Reason: {why}")

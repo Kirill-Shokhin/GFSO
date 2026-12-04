@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 
 from gfso.config import SYSTEM
 from gfso.core.graph.projection import probe_view
@@ -239,9 +238,12 @@ def carried_disputes(before: dict, rec: dict) -> dict:
     for k, d in disputes.items():
         what, about, unit = ((d["what"], d["about"], d.get("unit")) if d.get("what") and isinstance(d.get("about"), dict)
                              else old.get(k, (None, None, None)))
+        unit = unit or old.get(k, (0, 0, None))[2]
         if what is not None and about is not None:
-            pool.append((k, d, what, about, unit or old.get(k, (0, 0, None))[2]))
-    out, found = {}, _findings(rec)
+            # …an answer recorded before its children were: those of the review it stood over
+            pool.append((k, {**d, "children": sorted((before.get("read") or {}).get("children") or ())}
+                         if unit == "goal" and "children" not in d else d, what, about, unit))
+    out, found, kids = {}, _findings(rec), set((rec.get("read") or {}).get("children") or ())
     # …every finding's own key first, then what is about the same thing: in one greedy pass two conflicts between the
     # same sides traded disputes by the order the checker listed them in (critic over bf9efb4)
     for same_key in (True, False):
@@ -249,7 +251,7 @@ def carried_disputes(before: dict, rec: dict) -> dict:
             if k in out:
                 continue
             hit = next((x for x in pool if (x[0] == k or not same_key) and x[2] == what
-                        and _stands(x[3], about, unit, x[1].get("why"))), None)
+                        and _stands(x[3], about, unit, x[1], kids)), None)
             if hit is not None:
                 pool.remove(hit)
                 was, d = hit[0], hit[1]
@@ -259,33 +261,60 @@ def carried_disputes(before: dict, rec: dict) -> dict:
     named = {k for k, *_ in found}
     for k, d, what, about, unit in pool:
         if (unit and not unit.startswith("conflict: ") and k not in named
-                and _stands(about, _about(rec.get("read"), unit), unit, d.get("why"))):
+                and _stands(about, _about(rec.get("read"), unit), unit, d, kids)):
             out[k] = {**d, "what": what, "about": about, "unit": unit}
     return out
 
 
 def finding_about(rec: dict, key: str) -> dict:
     """The finding `key` of a stored review as a dispute records it: {what: its kind and the thing it names, about: what
-    its question read, unit: the text it is about} (`carried_disputes`)."""
-    return next(({"what": what, "about": about, "unit": unit} for k, what, about, unit in _findings(rec) if k == key), {})
+    its question read, unit: the text it is about}, and for an obligation of the node's goal the children it was argued
+    over (`carried_disputes`)."""
+    return next(({"what": what, "about": about, "unit": unit,
+                  **({"children": sorted((rec.get("read") or {}).get("children") or ())} if unit == "goal" else {})}
+                 for k, what, about, unit in _findings(rec) if k == key), {})
 
 
-def _stands(then, now, unit="", why=None) -> bool:
+def rests_on(read: "dict | None", names) -> list[str]:
+    """The children of the split `read` an answer to an obligation of its node's goal is narrowed to, each named by its
+    id or by the last segment of it that names exactly one child; the node is none of them. Raises on a name that
+    resolves to no child or to several, and on no name at all: an answer resting on nothing would stand over anything."""
+    kids, node = sorted((read or {}).get("children") or ()), (read or {}).get("node")
+    if not names:
+        raise ValueError("rests_on names the children an answer rests on: it names none — leave it out, and the answer "
+                         "rests on every criterion its finding was decided over")
+    out = set()
+    for n in map(str, names):
+        hit = [k for k in kids if k == n] or [k for k in kids if k.rsplit(".", 1)[-1] == n]
+        if len(hit) != 1:
+            raise ValueError(f"rests_on names a child of {node} by its id or the last segment of it: {n!r} names "
+                             + (f"two children or more ({', '.join(hit)})" if hit else
+                                f"no child (they are: {', '.join(kids) or 'none'})"))
+        out.add(hit[0])
+    return sorted(out)
+
+
+def _stands(then, now, unit="", d=None, kids=()) -> bool:
     """Does what a finding's question read (`then`) stand in what it reads now? A criterion's with the node's whole
     context — a register entry may answer a criterion's gap (§9.7), never a conflict or an obligation, which read the goal
     alone —; its deciders read monotonically: every one it was read over stands unchanged, and one added since moves
-    nothing. An answer to an obligation of the node's goal (`why`) rests on the deciders it names, not on every criterion
-    of the split: a repair elsewhere is no change to it, a rewrite of one it names is."""
+    nothing. An answer `d` to an obligation of the node's goal rests on what its record says, never on its prose: the
+    children its author narrowed it to (`rests_on`), while each is among the split's `kids` with its criteria unchanged;
+    else every decider; with none, a child it was argued over (`children`) still in the split."""
     own = lambda a: a if str(unit).startswith("criterion: ") else {**a, "context": (a.get("context") or {}).get("goal")}
     if then is None or now is None:
         return False
     then, now = own(then), own(now)
     if {k: v for k, v in then.items() if k != "deciders"} != {k: v for k, v in now.items() if k != "deciders"}:
         return False
-    words = set(re.findall(r"[\w.\-]+", str(why))) if unit == "goal" and why is not None else None
-    rests = {d: v for d, v in (then.get("deciders") or {}).items()
-             if words is None or {*d.rsplit("/", 1)} & words}
-    return all(now.get("deciders", {}).get(d) == v for d, v in rests.items())
+    deciders, d = then.get("deciders") or {}, d if unit == "goal" and d else {}
+    if d.get("rests_on") is not None:
+        if not set(d["rests_on"]) <= set(kids):
+            return False
+        deciders = {k: v for k, v in deciders.items() if any(k.startswith(c + "/") for c in d["rests_on"])}
+    elif not deciders and d.get("children"):
+        return bool(set(d["children"]) & set(kids))
+    return all(now.get("deciders", {}).get(k) == v for k, v in deciders.items())
 
 
 def _about(read, unit: str) -> "dict | None":
@@ -315,7 +344,7 @@ def _about(read, unit: str) -> "dict | None":
 
 def _findings(rec: dict) -> list[tuple[str, str, "dict | None", str]]:
     """(key, what, about, unit) for every finding of a stored review: its key, its kind and the thing it names (a
-    criterion by name, a conflict by its sides' ids, an obligation by its text), what its question reads of the review's
+    criterion by name, a conflict by its sides' ids and its text, an obligation by its text), what its question reads of the review's
     read (`_about`), and the text it is about — the criterion, the conflict's sides, the part, or the node's goal."""
     read = rec.get("read")
     out = [(str(v.get("criterion")), f"criterion: {v.get('criterion')}", f"criterion: {v.get('criterion')}")
@@ -326,13 +355,22 @@ def _findings(rec: dict) -> list[tuple[str, str, "dict | None", str]]:
     # 2026-09-05: open findings went 13 → 10 on a single call). What distinguishes them is the
     # REASON, so the reason distinguishes the key; the first words of it are enough to be readable
     # and are handed back verbatim under `dispute_keys`, so nothing has to be typed from memory.
-    _seen: dict = {}
+    _seen, conflicts = {}, []
     for c in rec.get("conflicts") or ():
         _base = "conflict: " + ", ".join(c.get("between") or ())
         _n = _seen[_base] = _seen.get(_base, 0) + 1
         _why = " ".join(str(c.get("why") or "").split())[:60]
         sides = "conflict: " + ", ".join(sorted({side_id(x) for x in c.get("between") or ()}))
-        out.append((_base if _n == 1 and not _why else f"{_base} — {_why or _n}", sides, sides))
+        # …and what it is, its sides and its text: another conflict between the same sides is another finding
+        text = " ".join(str(c.get("why") or "").split()).lower()
+        conflicts.append((_base if _n == 1 and not _why else f"{_base} — {_why or _n}",
+                          f"{sides} — {text}" if text else sides, sides))
+    # …and its key tells apart what its identity does: two that share the readable first words get their text's digest,
+    # or an answer to one settled the other by its key (critic over 789fc9bf)
+    texts: dict = {}
+    for k, what, _ in conflicts:
+        texts.setdefault(k, set()).add(what)
+    out += [(f"{k} #{digest(what)[:6]}" if len(texts[k]) > 1 else k, what, sides) for k, what, sides in conflicts]
     out += [(undecided_key(g), undecided_key(g), f"part: {g['part']}" if g.get("part") else "goal")
             for g in rec.get("undecided_obligations") or ()]
     return [(k, what, _about(read, unit), unit) for k, what, unit in out]

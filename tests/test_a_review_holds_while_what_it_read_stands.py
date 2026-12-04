@@ -111,10 +111,10 @@ def test_a_dispute_stands_while_its_finding_recurs(e):
     for k in ("c1", conflict, undecided):
         e.dispute_review_finding(TaskId("root"), k, "answered: why it is wrong", AgentId("user"))
     assert finding_keys(e.get_critique(TaskId("root"))) == []
-    e._llm.conflicts = [{"between": ["kid2", "kid"], "why": "the same clash, worded anew this round"}]
+    e._llm.conflicts = [{"between": ["kid2", "kid"], "why": "  Clash "}]     # …its sides turned, its text re-spaced
     rec = _review(e)
     assert finding_keys(rec) == [], "the same criterion, conflict and obligation: each dispute stands"
-    carried = rec["disputes"]["conflict: kid2, kid — the same clash, worded anew this round"]
+    carried = rec["disputes"]["conflict: kid2, kid — Clash"]
     assert carried["why"] == "answered: why it is wrong" and carried["was"] == conflict
 
 
@@ -122,7 +122,7 @@ def test_a_dispute_answers_one_finding_and_leaves_with_it(e):
     rec = _review(e)
     conflict = next(k for k in finding_keys(rec) if k.startswith("conflict:"))
     e.dispute_review_finding(TaskId("root"), conflict, "answered", AgentId("user"))
-    e._llm.conflicts = [{"between": ["kid", "kid2"], "why": "one"}, {"between": ["kid", "kid2"], "why": "another"}]
+    e._llm.conflicts = [{"between": ["kid", "kid2"], "why": "clash"}, {"between": ["kid", "kid2"], "why": "another"}]
     rec = _review(e)
     assert [k for k in finding_keys(rec) if k.startswith("conflict:")] == ["conflict: kid, kid2 — another"], \
         "one dispute to one finding: a second conflict between the same children is open"

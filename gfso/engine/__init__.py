@@ -32,7 +32,7 @@ from gfso.core.graph.review import digest
 from gfso.core.handlers.structural import run_structural
 from gfso.core.graph import q_T, q_D, q_V, q_Dep, q_Del, false_fail_share
 from gfso.core.graph.metrics import LATER_FAIL
-from gfso.core.graph.review import (NO_VERDICT, SESSION_FIT, draft_record_key, finding_about, finding_keys, open_findings,
+from gfso.core.graph.review import (NO_VERDICT, SESSION_FIT, draft_record_key, finding_about, finding_keys, open_findings, rests_on as _rests_on,
                                     progress_baseline)
 from gfso.core.graph.projection import build as build_projection, render as render_projection
 from gfso.core.protocol.fsm import available_signals, not_admissible_here, transition
@@ -1147,7 +1147,7 @@ class Engine:
         return run
 
     def dispute_review_finding(self, node_id: TaskId, criterion: str, why: str,
-                               agent: AgentId) -> dict:
+                               agent: AgentId, rests_on: Optional[list] = None) -> dict:
         """Record the issuer's justified refusal of ONE Level-2 finding — the one way to discharge
         it where it stands (fixing the plan discharges none, and needs a fresh review). The checker is an approximation over the faithfulness
         axis (§9.9) and can be wrong; what the system refuses is a SILENT skip, so the dispute is
@@ -1155,7 +1155,10 @@ class Engine:
         instead of an unstated one). It stands while the text it is about does — the criterion with its children, the
         conflict's sides, the part, the node's goal (`core.graph.review.carried_disputes`): the next `review_decomposition`
         carries it onto the finding about the same thing, one dispute to one finding, keeps it where none is named (a
-        conflict's excepted), and drops it with a change of the text — for the node's goal, of a decider it names.
+        conflict's excepted), and drops it with a change of the text. An answer to an obligation of the node's goal rests
+        on every criterion its finding was decided over, or on the children `rests_on` narrows it to — each by its id or
+        the last segment of it naming one child (`core.graph.review.rests_on`): what it rests on is recorded, never read
+        out of its words.
 
         A review that could not be had names no finding: it is run again, or answered EXPLORE under `NO_VERDICT` by a person,
         never a machine — contact decides, its reason and the review's cause on the record (§9.9). A kept draft's review (`draft`) is answered as one
@@ -1169,7 +1172,7 @@ class Engine:
             raise ValueError(f"unknown task {node_id}")
         if (other := self._named_by_another(node_id, criterion, kept)) is not None:
             with self.drafts.at(other):
-                return self.dispute_review_finding(node_id, criterion, why, agent)
+                return self.dispute_review_finding(node_id, criterion, why, agent, rests_on)
         party = self.drafts.record(node_id)["party"] if kept else node.assignee
         if not self.answers_for(party, agent):
             raise ValueError(f"the findings on {node_id} are {party}'s to answer, or his person's (§9.7): '{agent}' is neither")
@@ -1224,9 +1227,14 @@ class Engine:
         if criterion in (rec.get("disputes") or {}):
             raise ValueError(f"{criterion!r} is already disputed on {node_id} — open: "
                              f"{', '.join(sorted(flagged - set(rec['disputes']))) or '(none)'}")
+        about = {"explore": True, "cause": rec.get("cause")} if criterion == NO_VERDICT else finding_about(rec, criterion)
+        if rests_on is not None:
+            if about.get("unit") != "goal":
+                raise ValueError(f"rests_on narrows an answer to an obligation of {node_id}'s own goal: {criterion!r} is "
+                                 f"none — an answer to it stands while the text it is about does")
+            about["rests_on"] = _rests_on(rec.get("read"), rests_on)
         rec.setdefault("disputes", {})[criterion] = {
-            "why": why, "by": str(agent), **({"explore": True, "cause": rec.get("cause")} if criterion == NO_VERDICT
-                                             else finding_about(rec, criterion)),
+            "why": why, "by": str(agent), **about,
             "ts": datetime.now().isoformat(sep=" ", timespec="seconds")}
         self._storage.store_critique(where, json.dumps(rec))
         return {"task_id": str(node_id), "disputed": criterion,
