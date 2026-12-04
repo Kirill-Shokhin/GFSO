@@ -2714,9 +2714,15 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
         # …"refuted" only where contact refuted it: a part closed without a verdict (its bound, a person) leaves the
         # plan unable to go on, which is not the same news (critic over f96e6f8, E)
         said = ("is refuted" if engine.decomposition_refuted(task_id) or engine.dep_order_refuted(task_id) else "cannot go on")
-        return _blocked_itself(engine, task, f"the plan the user gave {said} at {task_id} ({question}: "
-                               f"{what_contact_refuted(engine, task_id) or QUESTIONS[question]['ask'][:200]}) — only the "
-                               f"user re-plans it: {REPLAN}")
+        why = (f"the plan the user gave {said} at {task_id} ({question}: "
+               f"{what_contact_refuted(engine, task_id) or QUESTIONS[question]['ask'][:200]}) — only the user re-plans it: "
+               f"{REPLAN}")
+        out = _blocked_itself(engine, task, why)
+        if out.get("status") == "applied" and engine.climbs_to(task_id) is None:
+            # …and the goal's issuer, the system for the person, has no move on it either: the person's at once, no model
+            # asked (a resolve_block answered it back into the same block, turn after paid turn)
+            engine.he_cannot(task_id, False, why)
+        return out
     # …A CRITERION OF THE USER'S THEIR VALIDATOR CANNOT DECIDE AS WRITTEN is theirs to rewrite: the system only adds to
     # their criteria (`users_criteria`), and re-presented as written it is refused again
     if (question == "escalation" and users_criteria(engine.graph, task)

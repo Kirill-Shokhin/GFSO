@@ -65,6 +65,11 @@ def test_a_refuted_split_of_the_users_plan_is_the_goals_block_instead_of_being_r
     # …"refuted" only where contact refuted it on the log; this question was opened by hand (critic over f96e6f8, E)
     said = lambda: standing_block(e.audit_log(TaskId("root"))).reason
     assert not e.stops.paused() and "the plan the user gave cannot go on at root" in said()
+    # …and no model is asked about it above: the goal's issuer, the system for the person, has no move on his plan either
+    # — asked, a resolve_block answered it back into the same block, paid turn after turn (critic over b47eedf2)
+    monkeypatch.setattr(I, "review_due", lambda *a: False)
+    assert e.held_above(TaskId("root")) and e.mover("root", "issuer") is None
+    assert not [q for t, q in I.open_questions(e) if str(t) == "root"] and not asked, I.open_questions(e)
     e.send_signal_sync(SignalData(signal=Signal.RESOLVE_BLOCK, task_id=TaskId("root"), source=AgentId("user"), external=True, action="go on"))
     e.wait_idle()
     monkeypatch.setattr(e, "decomposition_refuted", lambda tid: "root FAILED g while root.part passed")
