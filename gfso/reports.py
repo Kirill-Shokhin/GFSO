@@ -278,7 +278,7 @@ class SessionCalls:
 
     def __call__(self, verb: str, args: dict, running: tuple = (), untrusted=lambda: None) -> dict:
         """The answer to one call — `accepted` true only where the log holds the move. `untrusted()`: why the stream the
-        call came in is not the session's own word, read before anything is signed."""
+        call came in is not the session's own word, read before anything is signed or filed."""
         with self._deciding:
             if self._closed:
                 return {"accepted": False, "error": "this session's round is over: nothing it asks is served any more"}
@@ -305,6 +305,9 @@ class SessionCalls:
         if foreign := sorted(k for k in args if k not in mine):
             return {"accepted": False, "error": f"this session says only {', '.join(mine)}; not {quoted(', '.join(foreign), 200)}: "
                                                 f"its node, its name and its place are the system's"}
+        if why := untrusted():
+            self.distrust = why
+            return {"accepted": False, "error": f"nothing is signed or filed over this session's stream: {why}"}
         if verb == "tech_report":
             if not (said := (args.get("text") or "").strip()):
                 return {"accepted": False, "error": "`text` must say what the report is"}
@@ -313,9 +316,6 @@ class SessionCalls:
         sig = str(args.get("signal") or "").strip().upper()
         if sig not in self.moves.values():
             return {"accepted": False, "error": f"this session's moves are {', '.join(self.moves.values())} (§11.2)"}
-        if why := untrusted():
-            self.distrust = why
-            return {"accepted": False, "error": f"nothing is signed over this session's stream: {why}"}
         tid = str(args.get("task_id")) if self.inside else str(self.task_id)
         out = {"accepted": False, "error": why} if (why := self._not_so(tid, sig, args)) else self._sent(tid, sig, args,
                                                                                                          running)

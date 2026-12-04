@@ -148,3 +148,15 @@ def test_what_is_derived_of_the_graph_goes_with_any_write(tmp_path):
                                lambda: s.store_check_results(TaskId("a"), [])), 2):
         write()
         assert read() == k
+
+
+def test_a_read_inside_a_write_not_saved_is_kept_by_no_one(tmp_path):
+    """A row read inside an open write and kept would be served with no lock to a reading, and after a rollback, to all."""
+    s = SqliteStorage(str(tmp_path / "s.db"))
+    s.save_task(_task("a"))
+    with pytest.raises(RuntimeError), s.saved_together():
+        s.save_task(_task("b"))
+        assert sorted(str(t.id) for t in s.get_all_tasks()) == ["a", "b"]
+        raise RuntimeError("undone")
+    with s.one_read():
+        assert [str(t.id) for t in s.get_all_tasks()] == ["a"]

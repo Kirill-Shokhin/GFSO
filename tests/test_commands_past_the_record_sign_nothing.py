@@ -2,7 +2,8 @@
 that cause — read at the signal and again at the session's end: a command past the record could forge the stream the
 move is read from.
 
-CONTROLS: take the call without asking `untrusted` (`SessionCalls._answer`) → the move lands; do not end the process →
+CONTROLS: take the call without asking `untrusted` (`SessionCalls._answer`) → the move lands; ask it after a report →
+the report is filed; do not end the process →
 the model goes on calling; ask only at the signal → the later command stops nothing."""
 from __future__ import annotations
 
@@ -44,6 +45,23 @@ def test_its_move_is_not_accepted_the_session_ends_and_the_project_stops(tmp_pat
     d.dispatch_once()
     assert len(started) == 1 and not e.parking.is_execution_parked(e.graph.get_task(ROOT)), "the round waits for the stop"
     d.stop()
+    e.stop()
+
+
+def test_a_report_over_a_stream_past_the_record_is_not_filed(tmp_path, stand, monkeypatch):
+    llm, started, state = stand
+    recorded(monkeypatch, [])
+    e, agents, _ = project(tmp_path)
+    read = []
+
+    def model(cli):
+        yield from ran(cli)
+        read.append((yield from cli.call({"text": "the disk is full"}, verb="tech_report")))
+        yield from cli.result("done")
+    state["script"] = model
+    S.run_executor(e, ROOT, "exec-1", agents, _llm=llm)
+    assert all(r.get("interrupted") or r["accepted"] is False and CAUSE in r["error"] for r in read), read
+    assert not e.tech_reports(), e.tech_reports()
     e.stop()
 
 
