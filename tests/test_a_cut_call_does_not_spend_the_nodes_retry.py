@@ -49,10 +49,14 @@ def test_an_executors_cut_call_is_redialled_after_its_spacing_not_parked(tmp_pat
         said = []
         e.emit_info = lambda src, msg, _s=said: _s.append(msg)
         d = Dispatcher(e, agents, runner=lambda *a, _c=cut: {"status": "unparsed", "cut": _c})
-        for _ in range(3):
+        # each pass runs the executor on a thread; passes go on until one of the two outcomes is recorded, so the
+        # outcome is read when it happened, not after a fixed sleep a loaded machine can outlast
+        is_parked = lambda: "kid" in {str(x) for x in e.parking.parked_executions()}
+        end = time.monotonic() + 30
+        while not (is_parked() or any("redialled in" in m for m in said)) and time.monotonic() < end:
             d.dispatch_once()
-            time.sleep(1.0)
-        parked = "kid" in {str(x) for x in e.parking.parked_executions()}
+            time.sleep(0.05)
+        parked = is_parked()
         e.stop()
         assert parked == want_parked, (cut, said)
         assert cut == any(f"redialled in {D.TORN_DELAY_S}s" in m for m in said), said
