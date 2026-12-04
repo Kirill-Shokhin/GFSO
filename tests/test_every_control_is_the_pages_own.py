@@ -31,5 +31,5 @@ def test_a_control_has_the_pages_base_style(selector, says):
 
 def test_every_btn_names_its_tone():
     bare = [(f.name, cls) for f in SOURCES for cls in re.findall(r'class="(btn(?: [^"]*)?)"', f.read_text(encoding="utf-8"))
-            if not re.search(r"btn-(green|orange|blue|red|purple|muted|primary|goal)\b|\$\{", cls)]
+            if not re.search(r"btn-(green|orange|blue|red|purple|muted|primary|goal|send)\b|\$\{", cls)]
     assert not bare, bare

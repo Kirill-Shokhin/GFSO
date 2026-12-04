@@ -617,7 +617,7 @@ body.deck-drag .deck { position: absolute; left: 0; right: 0; bottom: 0; z-index
 /* glued to its node at any zoom: its width, a type that fits; what asks by its colour, the counts in its tip (the author, 11-04) */
 .cy-fold:not(.kf) { padding: 3px 0 4px; overflow: hidden; font-size: 10px; border-color: var(--ink-soft); }
 .cy-fold .tally { font-size: inherit; }
-.cy-fold.asks, .cy-fold.asks .tally, .cy-fold.asks .tally b { color: var(--acc); border-color: var(--acc); }
+.cy-fold.asks, .cy-fold.asks .tally, .cy-fold.asks .tally b { color: var(--acc); }   /* the frame is the node's own part, one colour (the author, 12-04) */
 @media (pointer: coarse) { .cy-fold { pointer-events: none; } }
 .cy-fold .tally { margin-right: 7px; } .cy-fold > .tally:last-child, .cy-fold > :last-child .tally { margin-right: 0; }
 /* …on the tag's corner, taking none of its line: inline, it pushed a narrow tag's ↓ out (a critic) */
@@ -688,6 +688,8 @@ body.deck-drag .deck { position: absolute; left: 0; right: 0; bottom: 0; z-index
 .btn-blue   { background: var(--st-executing);  color: var(--bg); }
 .btn-red    { background: var(--acc);           color: var(--bg); }
 .btn-purple { background: var(--st-validating); color: var(--ink); }
+.btn-send   { background: var(--ui-card); color: var(--ink); border-color: var(--ink); }   /* a form's own act: no signal's colour */
+.btn-send:hover { background: var(--ink); color: var(--bg); }
 .btn-muted  { background: transparent; color: var(--ui-on-chrome); border-color: var(--hair-on-chrome); opacity: 0.85; }
 .btn-green:hover, .btn-orange:hover, .btn-blue:hover, .btn-red:hover { filter: brightness(1.10); }
 .btn-purple:hover { border-color: var(--ui-text-soft); }   /* lightened, the beige face was the page's own */
@@ -1682,8 +1684,8 @@ button.rs-switch { cursor: pointer; min-height: 32px; }   /* a finger's target, 
 .header .queue-toggle { white-space: nowrap; flex: none; }
 .hd-goal > .hd-left, .hd-goal > .hd-warn { order: 3; }
 /* a part's way down, under its name in the panel: a full-width button, the one move that changes the view */
-.pn-down { display: block; width: 100%; margin: 10px 0 4px; padding: 8px 12px; font: inherit; font-size: 13px; text-align: left; color: var(--ink); background: transparent; border: 1px solid var(--ink); border-radius: var(--radius); cursor: pointer; }
-.pn-down:hover { background: var(--ink); color: var(--bg); }
+.pn-down { display: block; width: 100%; margin: 10px 0; padding: 6px 14px; font-family: var(--font-body); font-size: 12px; font-weight: 500; text-align: left; color: var(--ui-text-soft); background: transparent; border: 1px solid var(--hair); border-radius: var(--radius); cursor: pointer; }
+.pn-down:hover { color: var(--ui-text); border-color: var(--ui-text-soft); }
 /* a report's row: its date never broken a letter a line, its node's link cut, not the row (the author's phone, 2026-11-17) */
 .hq-head .hq-when { white-space: nowrap; flex: none; }
 .hq-head .pn-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

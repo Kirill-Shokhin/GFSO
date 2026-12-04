@@ -169,6 +169,9 @@ def test_a_box_shows_its_tick_and_a_field_its_focus_and_the_act_stands_apart(tmp
         assert box.is_checked() and box.evaluate(face) != before
         act, cancel = page.locator("#inline-form [data-action='send-signal']"), page.locator("#inline-form [data-action='form-cancel']")
         assert act.evaluate(face) != cancel.evaluate(face)
+        # …the form's act wears no signal's colour: the button that opened the form does (the author, 12-04)
+        opener = page.locator("#sidebar button:text-is('Fail')").first
+        assert act.evaluate(face) != opener.evaluate(face)
         above = page.locator("#inline-form .act-check").last.bounding_box()
         assert act.bounding_box()["y"] - (above["y"] + above["height"]) >= 8
         page.locator("#sidebar .pn-foot button:text-is('Edit')").first.click()

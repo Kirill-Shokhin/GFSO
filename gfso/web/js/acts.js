@@ -4,7 +4,7 @@
 import {$, esc, data} from './dom.js';
 import {task, post} from './api.js';
 import {S, taskOf, hasKids, signsAs} from './state.js';
-import {mark, PLAN_COST, criteriaOf, look} from './vocab.js';
+import {mark, PLAN_COST, criteriaOf} from './vocab.js';
 import {notice, clearNotice, askInPage, act} from './overlays.js';
 import {openEdit} from './author.js';
 
@@ -16,12 +16,10 @@ const form = html => {
     if (f) f.innerHTML = `<div class="section act-form">${html}</div>`;
 };
 export const closeForm = () => { const f = $('inline-form'); if (f) f.innerHTML = ''; };
-// …the form's own act in its signal's tone, as the panel's button that opened it (the author, 12-02: «кнопки send cancel и send
-// fail имеют неверный дизайн»: a bare `btn` drew the browser's grey); a quiet signal's act is filled, so it never reads as
-// the Cancel beside it
-const SEND = (sig, tone = look(sig)?.cls) => !tone || tone === 'btn-muted' ? 'btn-green' : tone;
+// …the form's own act in one tone of its own, whatever its signal: the signal's button that opened it wears the colour (the
+// author, 12-04: «цвет send продублирован цветом самого сигнала»)
 const buttons = (attrs, label) => `<div class="actions act-buttons">`
-    + `<button class="btn btn-sm ${SEND(attrs.sig)}"${data(attrs)}>${label}</button>`
+    + `<button class="btn btn-sm btn-send"${data(attrs)}>${label}</button>`
     + `<button class="btn btn-sm btn-muted" data-action="form-cancel">Cancel</button></div>`;
 const faint = (text, cls = '', tag = 'div') => `<${tag} class="act-faint${cls}">${text}</${tag}>`;
 
