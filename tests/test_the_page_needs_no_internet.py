@@ -2,7 +2,9 @@
 нарисуется. надо убирать зависимость»): the graph's libraries and the type faces are served from `web/js/vendor/` through the page's one door for its files, each script
 byte-identical to the CDN file it replaced (its pinned sha384 checked here), and the page's policy names no outside host."""
 import base64
+import builtins
 import hashlib
+import io
 import os
 import re
 from urllib.parse import unquote
@@ -64,7 +66,8 @@ def test_a_name_is_judged_as_text_before_the_disk_is_touched(client, path, monke
     offered, the server frozen ~21 s a request (critic, 12-02); a name that is no page file's is refused before the disk
     is asked anything — what is counted is the asking, not the time it took."""
     asked = []
-    for owner, name in ((Path, "is_file"), (Path, "resolve"), (Path, "stat"), (os, "stat"), (os.path, "realpath")):
+    for owner, name in ((Path, "is_file"), (Path, "resolve"), (Path, "stat"), (os, "stat"), (os.path, "realpath"),
+                        (builtins, "open"), (io, "open")):
         real = getattr(owner, name)
         monkeypatch.setattr(owner, name, lambda *a, _r=real, _n=name, **k: asked.append((_n, str(a[0]))) or _r(*a, **k))
     assert client.get(f"/js/{path}").status_code == 404

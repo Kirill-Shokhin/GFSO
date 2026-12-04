@@ -155,13 +155,19 @@ def until(pred, within: float = 60.0, every: float = 0.02):
     return got
 
 
-def held_monotonic(monkeypatch, module) -> float:
-    """`module`'s `time.monotonic()` held at one reading, its other `time` names the real ones: a wait it sets is read
-    back as the very seconds it set, not those less whatever a loaded machine spent before the read."""
-    at = time.monotonic()
-    monkeypatch.setattr(module, "time", type("Held", (), {"monotonic": staticmethod(lambda: at),
+def held_clock(monkeypatch, module) -> list:
+    """`module`'s `time.monotonic()` reading `at[0]`, held there until the test moves it; its other `time` names the real
+    ones. A wait the module measures passes only when the test says its seconds passed, never by a loaded machine's."""
+    at = [time.monotonic()]
+    monkeypatch.setattr(module, "time", type("Held", (), {"monotonic": staticmethod(lambda: at[0]),
                                                           "__getattr__": lambda _s, n: getattr(time, n)})())
     return at
+
+
+def held_monotonic(monkeypatch, module) -> float:
+    """`module`'s `time.monotonic()` held at one reading: a wait it sets is read back as the very seconds it set, not
+    those less whatever a loaded machine spent before the read."""
+    return held_clock(monkeypatch, module)[0]
 
 
 def reached(e, tid: str, state: str, within: float = 60.0) -> bool:

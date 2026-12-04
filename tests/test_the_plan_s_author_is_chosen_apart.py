@@ -77,7 +77,7 @@ def test_a_plan_asked_again_is_the_one_under_way_and_reads_the_one_written(monke
 
     def write():
         calls.append(1)
-        release.wait(5)
+        release.wait(60)            # …held until the test lets it go: the second call reads it under way
         return {"path": "p"}
     once = lambda: TL._once(("plan", "p"), write)
     assert once()["started"] and not once()["started"]

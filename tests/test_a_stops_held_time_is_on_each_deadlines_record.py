@@ -19,7 +19,19 @@ from tests.support import criterion, make_engine, until
 from tests.test_the_run_stops_and_starts import _Gate
 
 
+def _held(x: float, seconds: float, since: float) -> bool:
+    """`x` holds `seconds`, and past them at most the wall seconds the test ran since `since`: the bracket is what the
+    wall did, measured, never a tolerance a loaded machine outlasts — the second the stamps are written in aside."""
+    return seconds - 1 <= x <= seconds + 1 + time.time() - since
+
+
+def _ticked(e, past: float = 0.0) -> bool:
+    """A tick of a monitor over `e`'s store kept the beat at or past `past` on its own wall — waited on, never slept."""
+    return until(lambda: float(e.graph.setting(CLOCK_BEAT_KEY) or 0) >= past, every=0.02)
+
+
 def test_a_stop_lifted_on_a_system_carried_project_records_each_live_deadlines_shift():
+    since = time.time()
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     T.create_task(e, "n", {"description": "x", "criteria": [criterion("a", "A")]}, "w")
@@ -33,11 +45,11 @@ def test_a_stop_lifted_on_a_system_carried_project_records_each_live_deadlines_s
     e.stops.resume("the-user")
     got = T.get_task(e, "n")
     held = (datetime.fromisoformat(got["deadline"]) - datetime.fromisoformat(was)).total_seconds()
-    assert abs(held - 3600) < 5, held
+    assert _held(held, 3600, since), held
     moves = got.get("deadline_moves") or []
     assert len(moves) == 1, f"the deadline read {held:.0f} s later on the wall and no record says so: {got}"
     m = moves[0]
-    assert (m["was"], m["now"]) == (was, got["deadline"]) and abs(m["held_s"] - 3600) < 5, m
+    assert (m["was"], m["now"]) == (was, got["deadline"]) and _held(m["held_s"], 3600, since), m
     assert m["stopped_by"] == "the-user" and m["started_by"] == "the-user", m
     assert any(x["message"].startswith("n: ") and "deadline" in x["message"] for x in e.pipeline_log(about="n: ")), \
         "the feed says it on the node"
@@ -46,6 +58,7 @@ def test_a_stop_lifted_on_a_system_carried_project_records_each_live_deadlines_s
 
 
 def test_the_systems_own_stop_lifting_by_itself_records_it_too_and_a_stop_that_held_nothing_records_nothing():
+    since = time.time()
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     T.create_task(e, "n", {"description": "x", "criteria": [criterion("a", "A")]}, "w")
@@ -59,7 +72,7 @@ def test_the_systems_own_stop_lifting_by_itself_records_it_too_and_a_stop_that_h
     e.stops.lift_the_system_stop(time.time())
     assert not e.stops.paused()
     [m] = e.stops.deadline_moves("n")
-    assert m["stopped_by"] == m["started_by"] == "system" and "limit" in m["why"] and abs(m["held_s"] - 600) < 5, m
+    assert m["stopped_by"] == m["started_by"] == "system" and "limit" in m["why"] and _held(m["held_s"], 600, since), m
     e.stop()
 
 
@@ -77,7 +90,7 @@ def test_a_server_down_left_off_at_the_engines_start_is_on_each_deadlines_record
     """Case 2: the gap since the last beat is left off at the start; the record names the cause. With a stop standing
     across it, the stop's lift records it (case 3: one carrier) and the start records nothing."""
     for stopped in (False, True):
-        kept = MemoryStorage()
+        since, kept = time.time(), MemoryStorage()
         e = _consented(kept)
         if stopped:
             e.stops.pause("the-user", "")
@@ -89,7 +102,7 @@ def test_a_server_down_left_off_at_the_engines_start_is_on_each_deadlines_record
             assert again.stops.deadline_moves("n") == [], "the gap under a stop is the stop's, recorded at its lift"
             again.stops.resume("the-user")
         [m] = again.stops.deadline_moves("n")
-        assert abs(m["held_s"] - 3600) < 5, m
+        assert _held(m["held_s"], 3600, since), m
         assert m["stopped_by"] == ("the-user" if stopped else "the server was down"), m
         assert stopped or any("the server was down" in x["message"] for x in again.pipeline_log(about="n: "))
         again.stop()
@@ -113,9 +126,9 @@ def test_a_graph_people_hold_runs_on_absolute_time_through_a_server_down_and_a_s
     was = T.get_task(again, "n")["deadline"]
     again.stops.pause("the-user", "")
     shift["s"] = 1800.0                                  # half an hour under the stop, between two of its ticks
-    time.sleep(0.3)
+    assert _ticked(again, time.time() + 1800), "no tick read the half hour under the stop"
     again.stops.resume("the-user")
-    time.sleep(0.2)
+    assert _ticked(again, float(again.graph.setting(CLOCK_BEAT_KEY)) + 1e-3), "no tick after the start"
     got = T.get_task(again, "n")
     again.stop()
     assert clock_off_s(again.graph) < 1 and got["deadline"] == was, (clock_off_s(again.graph), was, got["deadline"])
@@ -125,24 +138,23 @@ def test_a_graph_people_hold_runs_on_absolute_time_through_a_server_down_and_a_s
 def test_two_engines_on_one_store_leave_each_held_second_off_once_and_record_it_once(tmp_path, monkeypatch):
     """A server and a stdio MCP process open one .db: each monitor measured its tick from its own last, so a 1800 s stop
     left 3600 s off and a host asleep was recorded twice (critic's probe). The gap is decided over the STORED beat."""
-    shift = {"s": 0.0}
+    since, shift = time.time(), {"s": 0.0}
     monkeypatch.setattr(L, "time", type("T", (), {"time": staticmethod(lambda: time.time() + shift["s"])}))
     db = str(tmp_path / "one.db")
     a = _consented(SqliteStorage(db), check_interval=0.05)
     b = make_engine(storage=SqliteStorage(db), validate_signals=True, state_timeout=0, check_interval=0.05)
     b.start()
-    time.sleep(0.2)
+    assert _ticked(a, time.time()), "no tick before the stop"
     a.stops.pause("the-user", "")
     shift["s"] = 1800.0                                  # half an hour under the stop, between two ticks of each
-    time.sleep(0.4)
+    assert _ticked(a, time.time() + 1800), "no tick read the half hour under the stop"
     a.stops.resume("the-user")
-    time.sleep(0.2)
     shift["s"] = 1800.0 + 3600.0                         # …then the host sleeps an hour
     until(lambda: len(a.stops.deadline_moves("n")) >= 2, every=0.05)   # …and a tick of either finds it
     moves = a.stops.deadline_moves("n")
     a.stop(), b.stop()
     assert [m["stopped_by"] for m in moves] == ["the-user", "the host slept"], moves
-    assert abs(moves[0]["held_s"] - 1800) < 5 and abs(moves[1]["held_s"] - 3600) < 5, moves
+    assert _held(moves[0]["held_s"], 1800, since) and _held(moves[1]["held_s"], 3600, since), moves
 
 
 def test_the_cli_path_keeps_the_server_down_gap_of_a_project_a_registered_executor_holds(tmp_path, monkeypatch):
@@ -155,6 +167,7 @@ def test_the_cli_path_keeps_the_server_down_gap_of_a_project_a_registered_execut
         monkeypatch.setenv(k, str(v))
     monkeypatch.delenv("GFSO_PROJECT", raising=False)
     AgentRegistry().register("x-exec", "llm-executor", workdir=str(tmp_path))
+    since = time.time()
     e = make_engine(storage=SqliteStorage(str(tmp_path / "data" / "gfso.db")), validate_signals=True, state_timeout=0)
     e.start()
     T.create_task(e, "n", {"description": "x", "criteria": [criterion("a", "A")]}, "x-exec")
@@ -168,7 +181,7 @@ def test_the_cli_path_keeps_the_server_down_gap_of_a_project_a_registered_execut
     moves, (off, unrun) = cli.stops.deadline_moves("n"), project_clock(cli.graph)
     held = off + unrun
     cli.stop()
-    assert cli.system_carries_work() and off < 1 and abs(held - 3600) < 5, (off, held)
+    assert cli.system_carries_work() and off < 1 and _held(held, 3600, since), (off, held)
     assert moves == [], moves
 
 
@@ -192,7 +205,7 @@ def test_a_start_or_a_stop_right_after_a_wake_records_the_sleep_once():
     """Before the next tick: a Start counted the sleep in the stop's held time and again as the host's; a Stop left it
     off and recorded it nowhere. Both keep the beat before they act (`keep_the_beat`)."""
     for stopped in (True, False):
-        gate = _Gate()
+        since, gate = time.time(), _Gate()
         e = _consented(clock=gate)
         if stopped:
             e.stops.pause("the-user", "")
@@ -206,7 +219,7 @@ def test_a_start_or_a_stop_right_after_a_wake_records_the_sleep_once():
         off = clock_off_s(e.graph)
         e.stop()
         gate.ev.release()
-        assert len(moves) == 1 and abs(moves[0]["held_s"] - 3600) < 5 and abs(off - 3600) < 5, (stopped, off, moves)
+        assert len(moves) == 1 and _held(moves[0]["held_s"], 3600, since) and _held(off, 3600, since), (stopped, off, moves)
         assert moves[0]["stopped_by"] == ("the-user" if stopped else "the host slept"), moves
 
 
@@ -229,7 +242,7 @@ def test_a_store_locked_at_a_tick_leaves_the_monitor_ticking():
     kept = _LockedOnce()
     e = _consented(kept, check_interval=0.05)
     kept.armed = True
-    time.sleep(0.3)
+    assert until(lambda: not kept.armed, every=0.02), "no tick met the lock"
     e.graph.store_setting(CLOCK_BEAT_KEY, str(time.time() - 3600))
     until(lambda: e.stops.deadline_moves("n"), every=0.05)
     moves = e.stops.deadline_moves("n")
@@ -239,12 +252,12 @@ def test_a_store_locked_at_a_tick_leaves_the_monitor_ticking():
 
 def test_a_host_asleep_between_two_ticks_is_on_each_deadlines_record(monkeypatch):
     """Case 4: a gap between two of the monitor's ticks over NO_TICK_S is left off at the next tick, and recorded."""
-    e = _consented(check_interval=0.05)
+    since, e = time.time(), _consented(check_interval=0.05)
     shift = {"s": 0.0}
     monkeypatch.setattr(L, "time", type("T", (), {"time": staticmethod(lambda: time.time() + shift["s"])}))
-    time.sleep(0.2)
+    assert _ticked(e, time.time()), "no tick on the real wall first"
     shift["s"] = 3600.0                                  # the wall jumps an hour between two ticks
     until(lambda: e.stops.deadline_moves("n"), every=0.05)
     moves = e.stops.deadline_moves("n")
     e.stop()
-    assert len(moves) == 1 and moves[0]["stopped_by"] == "the host slept" and abs(moves[0]["held_s"] - 3600) < 5, moves
+    assert len(moves) == 1 and moves[0]["stopped_by"] == "the host slept" and _held(moves[0]["held_s"], 3600, since), moves

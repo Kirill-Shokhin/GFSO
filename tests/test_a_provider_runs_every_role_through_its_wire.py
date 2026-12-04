@@ -9,6 +9,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from subprocess import CompletedProcess
 
 import pytest
 
@@ -23,7 +24,7 @@ from gfso.adapters.llm import toolloop as TLOOP
 from gfso.adapters.llm.toolloop import transcript_path
 from gfso.core.types import PlaceUnavailable
 from gfso.llm import llm_factory
-from tests.support import make_engine
+from tests.support import held_monotonic, make_engine
 
 
 class _Script(list):
@@ -374,17 +375,18 @@ def test_a_node_place_reads_its_base(wire_server, tmp_path):
 
 def test_a_command_gets_only_the_time_the_run_has_left(wire_server, tmp_path, monkeypatch):
     url, script, _ = wire_server
-    # …a command far longer than the run's time: the time it is given is read, never how long it took here
+    # …a command far longer than the run's time: the time it is given is read, never how long it took here — the
+    # loop's clock held, the run has all its 60 s at the command, and the command records them without running
     script += [{"tools": [("Bash", {"command": "python -c \"import time; time.sleep(120)\""})]}, {"content": "ok"}]
+    held_monotonic(monkeypatch, TLOOP)
     given, made = [], TLOOP.Place.__init__
 
     def place(self, *a, **k):
         made(self, *a, **k)
-        run = self.exec.command
-        self.exec.command = lambda command, **kw: given.append(kw["timeout"]) or run(command, **kw)
+        self.exec.command = lambda command, **kw: given.append(kw["timeout"]) or CompletedProcess(command, 0, "", "")
     monkeypatch.setattr(TLOOP.Place, "__init__", place)
-    provider(url).run_agent("s", "u", ("Bash",), cwd=str(tmp_path), timeout=3)
-    assert given and max(given) <= 3, f"the command was given {given} s of a run of 3"
+    provider(url).run_agent("s", "u", ("Bash",), cwd=str(tmp_path), timeout=60)
+    assert given == [60], f"the command was given {given} s of a run of 60"
 
 
 class _Down(LocalExecution):

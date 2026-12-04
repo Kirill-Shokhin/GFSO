@@ -1511,10 +1511,11 @@ def test_a_report_whose_signal_the_fsm_refused_is_parked_not_left_in_flight(tmp_
     _node(e, "n1", assignee="exec-1")
     for want in (1, 2):
         d.dispatch_once()
-        round_over(d, "n1", lambda: len(tries) >= want)
+        round_over(d, "n1", lambda: len(tries) >= want)      # …a round still running skips the next dispatch
     assert "n1" not in d.dispatch_once()
-    assert tries == ["n1", "n1"] and "n1" in e.parking.parked_executions()
-    assert "n1" not in {n["task_id"] for n in e.in_flight_nodes()}
+    assert until(lambda: "n1" in e.parking.parked_executions()), "the spent round was not parked"
+    assert tries == ["n1", "n1"]
+    assert until(lambda: "n1" not in {n["task_id"] for n in e.in_flight_nodes()}), "left in flight"
     e.stop()
 
 

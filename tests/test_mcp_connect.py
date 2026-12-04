@@ -2,6 +2,7 @@
 import socket
 import threading
 import time
+from types import SimpleNamespace
 
 import anyio
 import pytest
@@ -11,6 +12,7 @@ from mcp.server.fastmcp import FastMCP
 
 from gfso.mcp import protocol as P
 from gfso.mcp import connect as C
+from tests.support import held_clock, until
 
 
 
@@ -89,26 +91,44 @@ def test_a_verb_longer_than_the_watch_is_answered_once_through_the_real_bridge(m
     """A live session keeps its long call: the verb runs ONCE, its answer arrives, and the bridge's own question never
     reaches the client. Broken on silence, a `plan` over 180 s came back "not answered", was sent again and paid again,
     each 204 s (rehearsal, 2026-11-03); the progress said to clear it carries no id and cleared nothing."""
-    _quick_bridge(monkeypatch)
-    # …the live session given seconds to answer the bridge's question, however loaded; the verb outlasts the question
-    # and its wait both, so a watch that read the call's age past the session's answer breaks the leg under it
-    monkeypatch.setattr(C, "_ALIVE_WAIT_S", 5)
+    # …the bridge's clock held: the call's age passes the session's question and its wait only when moved here
+    clock, seen, watch, release = held_clock(monkeypatch, C), {"ticks": 0}, C._watch_unanswered, threading.Event()
+    monkeypatch.setattr(C, "_WATCH_EVERY_S", 0.05)
+
+    async def watching(pending, anyio_, ask, alive, late):       # …its `alive` read, its ticks counted
+        async def sleep(s):
+            seen["ticks"] += 1
+            await anyio_.sleep(s)
+        seen["alive"] = alive
+        await watch(pending, SimpleNamespace(sleep=sleep), ask, alive, late)
+    monkeypatch.setattr(C, "_watch_unanswered", watching)
     ran = []
     server = FastMCP("slow", host="127.0.0.1", port=0)
 
     @server.tool()
     async def slow() -> str:      # off the server's loop, as a verb of the product is (`_bind`)
         ran.append(1)
-        await anyio.to_thread.run_sync(time.sleep, C._CALL_TIMEOUT_S + C._ALIVE_WAIT_S + 2)
+        await anyio.to_thread.run_sync(release.wait, 60)
         return "done"
+
+    def drive():
+        """The call outlives the question: the session asked and answering, then the question's own wait passed — a
+        watch that read the call's age past the session's answer breaks the leg two ticks later."""
+        until(lambda: ran)
+        clock[0] += C._CALL_TIMEOUT_S + 1
+        until(lambda: "at" in seen.get("alive", {}))
+        clock[0] += C._ALIVE_WAIT_S + 1
+        t = seen["ticks"]
+        until(lambda: seen["ticks"] >= t + 2)
+        release.set()
 
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     web = uvicorn.Server(uvicorn.Config(server.streamable_http_app(), port=port, log_level="error"))
     threading.Thread(target=web.run, daemon=True).start()
-    while not web.started:
-        time.sleep(0.02)
+    until(lambda: web.started)
+    threading.Thread(target=drive, daemon=True).start()
 
     async def go():
         to_bridge, from_client = anyio.create_memory_object_stream(16)

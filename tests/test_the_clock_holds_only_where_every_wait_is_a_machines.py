@@ -31,12 +31,18 @@ def engine(storage=None, state_timeout=0):
     """An engine whose monitor ticks only when the test says (`tick`), two machine executors on its roster."""
     gate = _Gate()
     e = make_engine(storage=storage, validate_signals=True, state_timeout=state_timeout, clock=gate)
-    e.gate = gate
+    e.gate, e.born = gate, time.time()
     e.start()
     e.project_name = "p"
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
     e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor"})
     return e
+
+
+def held(e, seconds: float) -> bool:
+    """The project's clocks hold `seconds`, and past them at most the wall seconds the test itself ran: the bracket is
+    what the wall did, measured, never a tolerance a loaded machine can outlast."""
+    return seconds <= clock_off_s(e.graph) <= seconds + time.time() - e.born
 
 
 def done(e):
@@ -132,7 +138,7 @@ def test_under_auto_a_stop_and_a_host_asleep_hold_every_clock():
         lapse(e, "r")
         nobody_ran(e, 2 * DAY, stopped=True)
         nobody_ran(e, 2 * DAY)
-        assert abs(clock_off_s(e.graph) - 4 * DAY) < 60, clock_off_s(e.graph)
+        assert held(e, 4 * DAY), clock_off_s(e.graph)
         assert (state(e, "r"), state(e, "gk")) == ("ESCALATED", "OFFERED"), "a wait timed out on time nobody ran"
     finally:
         done(e)
@@ -148,7 +154,7 @@ def test_where_a_person_shares_the_clock_nothing_holds_a_packet_deadline(frame, 
         a_tree(e, deadline_s=DAY)
         framed(e, frame)
         nobody_ran(e, 2 * DAY, stopped)
-        assert clock_off_s(e.graph) < 60, f"{frame}: a gap was held where a person shares the clock"
+        assert held(e, 0), f"{frame}: a gap was held where a person shares the clock"
         assert state(e, "gk") == "ESCALATED", f"{frame}: a packet deadline was held"
     finally:
         done(e)
@@ -197,7 +203,7 @@ def test_a_sleep_belongs_to_the_frame_it_was_slept_in_whatever_turns_it_before_t
     The sleep is the frame's it was slept in, as when the tick comes first (critic over 2e566f8f: AUTO handed over
     after a wake read off 0 and `gk` ESCALATED, off 2 days and `gk` OFFERED where the tick came first).
     CONTROL: no beat kept before the act (`Stops.before_the_frame_turns` a no-op) → each sleep goes to the new frame."""
-    before, act, held = TURNS[turn]
+    before, act, slept = TURNS[turn]
     e = engine()
     try:
         a_tree(e, deadline_s=DAY)
@@ -206,8 +212,8 @@ def test_a_sleep_belongs_to_the_frame_it_was_slept_in_whatever_turns_it_before_t
         e.graph.store_setting(CLOCK_BEAT_KEY, str(time.time() - 2 * DAY))   # …slept: no tick since
         act(e)
         tick(e)
-        assert abs(clock_off_s(e.graph) - held) < 60, f"{turn}: {clock_off_s(e.graph):.0f} s held, {held:.0f} slept"
-        assert not held or state(e, "gk") == "OFFERED", f"{turn}: a packet deadline lapsed on time nobody ran"
+        assert held(e, slept), f"{turn}: {clock_off_s(e.graph):.0f} s held, {slept:.0f} slept"
+        assert not slept or state(e, "gk") == "OFFERED", f"{turn}: a packet deadline lapsed on time nobody ran"
     finally:
         done(e)
 
@@ -218,12 +224,13 @@ def test_a_switch_of_frame_takes_no_held_time_back():
         a_tree(e)
         framed(e, "auto")
         nobody_ran(e, 3600, stopped=True)
-        assert abs(clock_off_s(e.graph) - 3600) < 30
-        e.set_mode(Mode.SEMI, None, AgentId("user"))           # …the root's issuer is the person again: the wall
-        assert abs(clock_off_s(e.graph) - 3600) < 30, "the switch took held time back"
-        nobody_ran(e, 3600, stopped=True)
+        assert held(e, 3600)
         off = clock_off_s(e.graph)
-        assert abs(off - 3600) < 30, f"the wall frame held {off - 3600:.0f} s more"
-        assert abs((datetime.now() - project_now(e.graph)).total_seconds() - off) < 5
+        e.set_mode(Mode.SEMI, None, AgentId("user"))           # …the root's issuer is the person again: the wall
+        assert clock_off_s(e.graph) == off, "the switch took held time back"
+        nobody_ran(e, 3600, stopped=True)
+        assert clock_off_s(e.graph) == off, f"the wall frame held {clock_off_s(e.graph) - off:.0f} s more"
+        before, now, after = datetime.now(), project_now(e.graph), datetime.now()
+        assert before - timedelta(seconds=off) <= now <= after - timedelta(seconds=off), (before, now, after, off)
     finally:
         done(e)

@@ -22,12 +22,12 @@ import gfso.core.graph.model as M
 import gfso.tools as T
 from gfso.adapters.storage.memory import MemoryStorage
 from gfso.adapters.storage.sqlite import SqliteStorage
-from gfso.core.graph.model import CLOCK_BEAT_KEY, clock_off_s, unrun_s
+from gfso.core.graph.model import CLOCK_BEAT_KEY, unrun_s
 from gfso.engine import loop
 from gfso.core.types import AgentId, Mode, Signal, SignalData, TaskId
 from tests.support import REGISTER
 from tests.test_the_clock_holds_only_where_every_wait_is_a_machines import (
-    DAY, _shift, a_tree, done, engine, framed, lapse, nobody_ran, ran, spec, state, tick)
+    DAY, _shift, a_tree, done, engine, framed, held, lapse, nobody_ran, ran, spec, state, tick)
 
 
 @pytest.fixture(autouse=True)
@@ -61,7 +61,7 @@ def test_a_machine_issuers_escalated_outlives_a_stop_a_server_down_and_a_sleep_a
         e.stops.resume("the-user")
         tick(e)
         assert state(e, "gk") == "ESCALATED", "closed at the lift"
-        assert clock_off_s(e.graph) < 60, "the premise: the project runs on the wall"
+        assert held(e, 0), "the premise: the project runs on the wall"
     finally:
         done(e)
     _shift(e, 2 * DAY)                                  # …a server down two days
@@ -211,7 +211,7 @@ def test_the_stamp_survives_a_restart_and_a_row_from_before_it_reads_the_d_a_pro
         nobody_ran(e, 3600)
         a_tree(e)
         d = e.graph.get_task(TaskId("gk")).entered_unrun_s
-        assert abs(d - 3600) < 30, d
+        assert 3600 <= d <= 3600 + time.time() - e.born, d
     finally:
         done(e)
     assert SqliteStorage(db).get_task(TaskId("gk")).entered_unrun_s == d
@@ -222,6 +222,6 @@ def test_the_stamp_survives_a_restart_and_a_row_from_before_it_reads_the_d_a_pro
     assert old.get_task(TaskId("gk")).entered_unrun_s == 0.0
     g = engine(old)
     try:
-        assert abs(unrun_s(g.graph)) < 5, "a project from before H starts at D = 0, so its old visits age from here"
+        assert 0 <= unrun_s(g.graph) <= time.time() - e.born, "a project from before H starts at D = 0, so its old visits age from here"
     finally:
         done(g)

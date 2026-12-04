@@ -9,13 +9,12 @@ import sys
 import time
 
 from gfso.adapters.llm.headless import ClaudeCodeProvider
+from tests.support import until
 
 
 def test_a_child_that_writes_nothing_is_killed_at_the_cap():
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdout=subprocess.PIPE, text=True)
-    llm = ClaudeCodeProvider()
-    t0 = time.monotonic()
-    envelope, text, _ = llm._read_stream(proc, t0, 2)
-    assert time.monotonic() - t0 < 20, "the read ended near its cap, not when the child chose to"
+    envelope, text, _ = ClaudeCodeProvider()._read_stream(proc, time.monotonic(), 2)
+    # …what ended the read is read off the child: ended by the cap, not exited when it chose to (its own exit is 0)
+    assert until(lambda: proc.poll() is not None) and proc.returncode != 0, "the read ended when the child chose to"
     assert envelope is None and text == []
-    assert proc.wait(timeout=10) is not None

@@ -25,7 +25,7 @@ from gfso.core.graph.model import CLOCK_BEAT_KEY, clock_off_s, keep_off, project
 from tests.support import criterion, make_engine, until
 from tests.test_a_cut_call_does_not_spend_the_nodes_retry import _an_offer
 from tests.test_delegate import _agents
-from tests.test_ports_runtime import _await_state, _mk
+from tests.test_ports_runtime import _mk
 
 
 def _carried(e):
@@ -52,25 +52,35 @@ def test_a_stopped_project_starts_no_session_and_a_running_one_still_lands(tmp_p
     e.stop()
 
 
-def test_a_stop_leaves_its_time_off_the_clocks_so_no_bound_runs_out_in_it():
+def test_a_stop_leaves_its_time_off_the_clocks_so_no_bound_runs_out_in_it(monkeypatch):
     """Measured: a row stopped 6.5 h woke with every work node ESCALATED, an extension spent on each — on time nobody
     could work in. The bound counts the time the project runs: past it on the wall, inside the stop, it has not run out;
     running again, it does."""
-    # …the bound is far past what a loaded machine spends running around the stop, and the stop far past the bound
-    e = make_engine(llm=None, validate_signals=True, check_interval=0.1, state_timeout=6)
+    # …the clock held: the monitor ticks when the test says, an hour passes as every stamp moves back by it, and only
+    # the stop holds it (no host-asleep rule over an hour); the bound, half the hour, is far past any load around it
+    from tests.test_the_clock_holds_only_where_every_wait_is_a_machines import _shift, tick
+    import gfso.core.graph.model as M
+    monkeypatch.setattr(M, "NO_TICK_S", 86_400.0)
+    e = make_engine(llm=None, validate_signals=True, state_timeout=1800, clock=(gate := _Gate()))
+    e.gate = gate
     e.start()
-    _mk(e)
-    _carried(e)
-    e.stops.pause("the-user", "")
-    time.sleep(8)
-    e.stops.resume("the-user")
-    for _ in range(2):         # …a whole tick over the time resumed: the beat is stored before its timeouts are queued
-        beat = e.graph.setting(CLOCK_BEAT_KEY)
-        until(lambda: e.graph.setting(CLOCK_BEAT_KEY) != beat)
-    e.wait_idle()
-    assert e.graph.get_state(TaskId("n")).name == "OFFERED", "the stop's time ran the bound out"
-    assert _await_state(e, "n", {"ESCALATED", "CANCELLING", "ABANDONED"}) != "OFFERED", "running, it ends"
-    e.stop()
+    try:
+        _mk(e)
+        _carried(e)
+        e.stops.pause("the-user", "")
+        _shift(e, 3600)
+        e.graph.store_setting(CLOCK_BEAT_KEY, str(time.time() - 3600))    # …the last tick, an hour ago: all of it stopped
+        tick(e)
+        e.stops.resume("the-user")
+        tick(e)
+        assert e.graph.get_state(TaskId("n")).name == "OFFERED", "the stop's time ran the bound out"
+        _shift(e, 3600)                                                  # …an hour running, ticked all along
+        e.graph.store_setting(CLOCK_BEAT_KEY, str(time.time()))
+        tick(e)
+        assert e.graph.get_state(TaskId("n")).name != "OFFERED", "running, it ends"
+    finally:
+        e.stop()
+        gate.ev.release()
 
 
 def test_time_no_engine_ticked_over_a_project_is_left_off_its_clocks_once():

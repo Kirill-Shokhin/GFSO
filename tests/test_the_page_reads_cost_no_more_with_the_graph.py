@@ -119,21 +119,30 @@ def test_a_read_runs_statements_in_the_graphs_size_not_its_square(tmp_path, mode
 #: graph's size measures ~1.0 (0.9–1.04); a walk over every pair of nodes, one step a pair, is ~1.4 here
 LINEAR = 1.2
 PRODUCT = os.path.dirname(gfso.__file__)
+#: the product's calls a node of a read costs on this tree, over `_per_node`'s ~900-node graph, by mode and route:
+#: measured 2026-12-04 by `_work` under this suite (Python 3.11; fresh and stale beats alike, runs alike to 0.1%). Calls,
+#: not steps: 3.11's comprehension frames uncounted, 3.12+ counts the same. A node costing more is a cost the size never
+#: shows: each node's walk to its scope's top read anew is 1.4–1.9× here, the chat names read anew 1.06–1.09×
+CALLS = {None: {"/api/graph?next=0": 491, "/api/tasks": 102}, "semi": {"/api/graph?next=0": 634, "/api/tasks": 102}}
+CEILING = 1.03
+_INLINED = {"<listcomp>", "<dictcomp>", "<setcomp>"}
 
 
-def _work(e, route) -> int:
-    """The steps the product's own code takes in one read of `route` right after a write — its lines, calls and returns
-    in every thread of the read, the serving library's not counted. A count, not a time: the load beside a read changes
-    how long it takes, never what it does (the processor time a sixteen-wide suite read was every thread's in the
-    worker, leftovers of earlier tests too)."""
-    steps = [0]
+def _work(e, route) -> tuple:
+    """(steps, calls) the product's own code takes in one read of `route` right after a write — its lines, calls and
+    returns in every thread of the read, the serving library's not counted. A count, not a time: the load beside a read
+    changes how long it takes, never what it does (the processor time a sixteen-wide suite read was every thread's in
+    the worker, leftovers of earlier tests too)."""
+    n = [0, 0]
 
     def step(*_):
-        steps[0] += 1
+        n[0] += 1
         return step
 
     def enter(frame, *_):
-        return step if frame.f_code.co_filename.startswith(PRODUCT) else None
+        if frame.f_code.co_filename.startswith(PRODUCT):
+            n[1] += frame.f_code.co_name not in _INLINED
+            return step
     e.graph.store_setting("a-write", str(time.time()))
     client = TestClient(create_app(e))                 # …its portal and workers are new threads: `threading.settrace`
     threading.settrace(enter), sys.settrace(enter)
@@ -142,21 +151,23 @@ def _work(e, route) -> int:
     finally:
         sys.settrace(None), threading.settrace(None)
     assert r.status_code == 200, r.text
-    return steps[0]
+    return tuple(n)
 
 
 def _per_node(tmp_path, route, mode=None, beat="fresh") -> tuple:
-    """The steps a node of the read cost, on the small graph and the large one."""
-    return tuple(_work(e, route) / n for e, n in (_sqlite(tmp_path / str(dirs), dirs, mode, beat) for dirs in (4, 17)))
+    """((steps, calls) a node of the read cost) on the small graph and the large one."""
+    return tuple(tuple(c / n for c in _work(e, route))
+                 for e, n in (_sqlite(tmp_path / str(dirs), dirs, mode, beat) for dirs in (4, 17)))
 
 
 @SHAPES
 def test_a_read_costs_each_node_of_a_graph_of_900_what_it_costs_one_of_200(tmp_path, mode, beat):
     """It cost 1.15–2.96 s on the development graph before the store kept its reads; the same reads, linear, cost each
-    node the same on a graph four times larger."""
+    node the same on a graph four times larger, and no more than they cost it here."""
     for route in READS:
-        small, large = _per_node(tmp_path, route, mode, beat)
+        (small, _), (large, calls) = _per_node(tmp_path, route, mode, beat)
         assert large <= LINEAR * small, f"{route}: {large:.0f} steps a node over ~900 nodes, {small:.0f} over ~200"
+        assert calls <= CEILING * CALLS[mode][route], f"{route}: {calls:.1f} calls a node, {CALLS[mode][route]} measured"
 
 
 def test_a_read_that_walks_every_pair_of_nodes_is_over_the_bound(tmp_path, monkeypatch):
@@ -164,7 +175,7 @@ def test_a_read_that_walks_every_pair_of_nodes_is_over_the_bound(tmp_path, monke
     every = Engine.all_tasks
     monkeypatch.setattr(Engine, "all_tasks", lambda self, *a: [t for t in every(self, *a) if every(self, *a)])
     for route in READS:
-        small, large = _per_node(tmp_path, route)
+        (small, _), (large, _) = _per_node(tmp_path, route)
         assert large > LINEAR * small, (route, small, large)
 
 

@@ -3,12 +3,11 @@ and its wait doubled to 7 200 s, the TIMEOUT into ESCALATED — the same version
 other part waited on was never asked its decision before the row's ceiling (series 2 REF 2, GB_c_compiler_ctx2ref_10291339,
 root.layout 14:33→16:40)."""
 import threading
-import time
 
 import gfso.issuer as I
 from gfso.core.types import TaskId
 from tests.test_the_mode_decides_who_holds_what import _auto_goal
-from tests.support import issuer_sweep
+from tests.support import held_monotonic, issuer_sweep
 
 
 def test_an_escalation_is_asked_at_once_after_the_dispute_backed_off(tmp_path, monkeypatch):
@@ -22,7 +21,7 @@ def test_an_escalation_is_asked_at_once_after_the_dispute_backed_off(tmp_path, m
         asked.append(question)
         return {"status": "unavailable", "why": "the place changed after DELIVER"}
     monkeypatch.setattr(I, "settle", settle)
-    ledger, cap = {}, threading.Semaphore(1)
+    ledger, cap, now = {}, threading.Semaphore(1), held_monotonic(monkeypatch, I)
 
     def sweep():
         issuer_sweep(e, agents, lambda k: True, lambda *a, **k: None, cap, None, ledger)
@@ -32,7 +31,7 @@ def test_an_escalation_is_asked_at_once_after_the_dispute_backed_off(tmp_path, m
         ledger.update({g: (w, 0.0, n) for g, (w, _, n) in ledger.items()})
     sweep()              # …the fifth leaves its doubled wait standing
     assert asked == ["dispute"] * 5
-    assert max(nb for _, nb, _ in ledger.values()) - time.monotonic() > 60
+    assert max(nb for _, nb, _ in ledger.values()) - now > 60
     q["now"] = "escalation"   # the version's clock lapsed: the issuer now owes the decision
     sweep()
     assert asked[-1] == "escalation", "the decision waited out the dispute's backoff"

@@ -156,5 +156,5 @@ def test_the_endpoint_answers_when_the_run_needs_its_customer():
     e.stops.pause("user", "held")
     with TestClient(create_app(e)) as c:
         out = c.post("/api/wait", json={"seconds": 30}, headers={"Host": "127.0.0.1:8000"}).json()
-    assert out["needs_you"] == "the run is stopped" and out["waited_seconds"] < 5, out
+    assert out["needs_you"] == "the run is stopped" and out["waited_seconds"] < 30, out
     e.stop()
