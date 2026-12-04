@@ -64,8 +64,10 @@ def test_a_stop_leaves_its_time_off_the_clocks_so_no_bound_runs_out_in_it():
     e.stops.pause("the-user", "")
     time.sleep(8)
     e.stops.resume("the-user")
-    beat = e.graph.setting(CLOCK_BEAT_KEY)
-    until(lambda: e.graph.setting(CLOCK_BEAT_KEY) != beat)          # …a tick of the monitor over the time resumed
+    for _ in range(2):         # …a whole tick over the time resumed: the beat is stored before its timeouts are queued
+        beat = e.graph.setting(CLOCK_BEAT_KEY)
+        until(lambda: e.graph.setting(CLOCK_BEAT_KEY) != beat)
+    e.wait_idle()
     assert e.graph.get_state(TaskId("n")).name == "OFFERED", "the stop's time ran the bound out"
     assert _await_state(e, "n", {"ESCALATED", "CANCELLING", "ABANDONED"}) != "OFFERED", "running, it ends"
     e.stop()

@@ -139,12 +139,21 @@ def test_validate_result_answers_before_its_validator_ends(monkeypatch):
     """The call answers in its bound with what it started; the node is in flight on the frontier, a second call starts
     no other, and the verdict lands on the record when the validator ends, the claim let go."""
     monkeypatch.setattr(TL, "ANSWER_WITHIN_SECONDS", 2.0)    # …past the thread reaching its validator, under a loaded suite too
+    waits = []
+
+    class _Counted(Future):
+        """The call's wait on its run: what bound it was given is read, not how long it took on this machine."""
+        def result(self, timeout=None):
+            waits.append(timeout)
+            return super().result(timeout)
+    monkeypatch.setattr(TL, "Future", _Counted)
     e = _eng()
     _delivered_node(e)
     slow = _SlowValidator()
     try:
         out = TL.TOOLS["validate_result"](e, "n1", _llm=slow)
-        assert not slow.go.is_set() and slow.started.wait(60), "answered while its validator runs, which it started"
+        assert waits == [TL.ANSWER_WITHIN_SECONDS], f"the call waited on its run by {waits}, not its answer's bound"
+        assert slow.started.wait(60), "it started its validator"
         assert out["running"] == "validate_result" and out["task_id"] == "n1" and "verdict" not in out, out
         assert "get_verdict('n1')" in out["say"] and "checks" in out, out
         assert e.claims.validation_in_flight(TaskId("n1"))

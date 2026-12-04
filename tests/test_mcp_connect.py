@@ -90,14 +90,16 @@ def test_a_verb_longer_than_the_watch_is_answered_once_through_the_real_bridge(m
     reaches the client. Broken on silence, a `plan` over 180 s came back "not answered", was sent again and paid again,
     each 204 s (rehearsal, 2026-11-03); the progress said to clear it carries no id and cleared nothing."""
     _quick_bridge(monkeypatch)
-    monkeypatch.setattr(C, "_ALIVE_WAIT_S", 30)    # …the live session's answer to the bridge's question, however loaded
+    # …the live session given seconds to answer the bridge's question, however loaded; the verb outlasts the question
+    # and its wait both, so a watch that read the call's age past the session's answer breaks the leg under it
+    monkeypatch.setattr(C, "_ALIVE_WAIT_S", 5)
     ran = []
     server = FastMCP("slow", host="127.0.0.1", port=0)
 
     @server.tool()
     async def slow() -> str:      # off the server's loop, as a verb of the product is (`_bind`)
         ran.append(1)
-        await anyio.to_thread.run_sync(time.sleep, 1.5)
+        await anyio.to_thread.run_sync(time.sleep, C._CALL_TIMEOUT_S + C._ALIVE_WAIT_S + 2)
         return "done"
 
     with socket.socket() as s:

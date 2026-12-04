@@ -3,7 +3,9 @@
 byte-identical to the CDN file it replaced (its pinned sha384 checked here), and the page's policy names no outside host."""
 import base64
 import hashlib
+import os
 import re
+from urllib.parse import unquote
 from pathlib import Path
 
 import pytest
@@ -61,10 +63,13 @@ def test_a_name_is_judged_as_text_before_the_disk_is_touched(client, path, monke
     """Joined and resolved first, `//host/share/x.js` had Windows open a network share — the account's credentials
     offered, the server frozen ~21 s a request (critic, 12-02); a name that is no page file's is refused before the disk
     is asked anything — what is counted is the asking, not the time it took."""
-    asked, is_file = [], Path.is_file
-    monkeypatch.setattr(Path, "is_file", lambda p: asked.append(str(p)) or is_file(p))
+    asked = []
+    for owner, name in ((Path, "is_file"), (Path, "resolve"), (Path, "stat"), (os, "stat"), (os.path, "realpath")):
+        real = getattr(owner, name)
+        monkeypatch.setattr(owner, name, lambda *a, _r=real, _n=name, **k: asked.append((_n, str(a[0]))) or _r(*a, **k))
     assert client.get(f"/js/{path}").status_code == 404
-    assert not asked, asked
+    name = re.split(r"[\\/]", unquote(path))[-1]          # …the server reads its own home on a request; never this name
+    assert not [a for a in asked if name in a[1] or str(WEB) in a[1]], asked
 
 
 def test_no_page_file_names_the_old_hosts_even_bare():
