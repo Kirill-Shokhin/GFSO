@@ -213,6 +213,9 @@ def test_a_fold_out_row_and_a_text_area_are_the_pages_own(tmp_path):
         left = page.evaluate("""() => [...document.querySelectorAll('details > summary')].filter(el => {
             const c = getComputedStyle(el); return c.display === 'list-item' && c.listStyleType !== 'none'; }).map(el => el.parentElement.className)""")
         assert page.locator("details > summary").count() and not left, left
+        marks = page.evaluate("""() => [...document.querySelectorAll('.crit-check > summary, .cr-rest > summary, .ev details > summary, .audit-list details > summary')]
+            .map(el => getComputedStyle(el, '::before').content)""")
+        assert marks and all(m.startswith('"▸') or m.startswith('"▾') for m in marks), marks
 
 
 def test_a_folded_parts_frame_is_its_nodes_line_and_the_way_to_a_view_is_a_button(tmp_path, monkeypatch):
