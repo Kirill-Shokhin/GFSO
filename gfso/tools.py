@@ -418,7 +418,10 @@ def get_review(engine: Engine, task_id: str) -> dict:
     # asked for this line, in the same words, after one of them dismissed eight substantive findings
     # and watched every surface stay green. The disputes were faithfully stored the whole time; they
     # were simply nested where a reader had to already know to look.
-    if _disputes := ((_rec or {}).get("disputes") or {}):
+    _all = (_rec or {}).get("disputes") or {}
+    if _carried := sorted(k for k, d in _all.items() if d.get("carried_from")):
+        out["carried_answers"] = _carried      # …an answer to an earlier key the system carried onto this one
+    if _disputes := {k: d for k, d in _all.items() if not d.get("carried_from")}:
         out["discharged_by_dispute"] = sorted(_disputes)
         out["discharged_by_dispute_note"] = (
             f"{len(_disputes)} finding(s) of THIS review were closed by argument rather than by "

@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
+from gfso.config import SYSTEM
 from gfso.core.graph.projection import probe_view
 from gfso.core.types import CriticVerdict, register_of
 
@@ -221,14 +223,14 @@ def finding_keys(rec: dict, exclude_disputed: bool = True) -> list[str]:
 
 
 def carried_disputes(before: dict, rec: dict) -> dict:
-    """The answers of the last review that stand over this one: an answer stands while the text it is about does (`_text`:
-    §9.7, §11.5 — a re-admission does not re-check what is settled) — carried onto a finding of the same kind on the same
-    thing whose question reads that text unchanged, one dispute to one finding, so a dispute of one conflict between two
-    children answers no second one; kept as it stood where no finding of this round names it. One whose text moved goes:
-    it answered the old text. A finding this round raises on a text whose every finding the last review named was
-    answered, and stands answered, is settled: kept as a note (`settled`, the answers it rests on), never open — a model
-    re-reading what did not change is no new finding. A round that measured nothing names no finding, and carries every
-    dispute as it stood."""
+    """The answers of the last review that stand over this one: an answer stands while the text it is about does
+    (`_stands`: §9.7, §11.5 — a re-admission does not re-check what is settled) — carried onto a finding of the same kind
+    on the same thing whose question reads that text unchanged, one dispute to one finding, so a dispute of one conflict
+    between two children answers no second one, nor one obligation's answer another. An answer to a criterion or an
+    obligation that no finding of this round names is kept while its text stands: a round silent on it is no change to
+    it; a conflict's goes with its finding — two contradictions may share their sides. One whose text moved goes: it
+    answered the old text. One carried onto a finding keyed otherwise is the system's carrying (`carried_from`), not its
+    author's answer to that key. A round that measured nothing names no finding, and carries every dispute as it stood."""
     disputes = (before or {}).get("disputes") or {}
     if not measured(rec):
         return {k: d for k, d in disputes.items() if k != NO_VERDICT}     # …the silence answered was that round's
@@ -246,24 +248,19 @@ def carried_disputes(before: dict, rec: dict) -> dict:
         for k, what, about, unit in found:
             if k in out:
                 continue
-            hit = next((x for x in pool if (x[0] == k or not same_key) and x[2] == what and _stands(x[3], about, unit)), None)
+            hit = next((x for x in pool if (x[0] == k or not same_key) and x[2] == what
+                        and _stands(x[3], about, unit, x[1].get("why"))), None)
             if hit is not None:
                 pool.remove(hit)
                 was, d = hit[0], hit[1]
-                out[k] = {**d, "what": what, "about": hit[3], "unit": unit, **({} if was == k else {"was": was})}
+                out[k] = {**d, "what": what, "about": hit[3], "unit": unit, **({} if was == k else {
+                    "was": was, "by": SYSTEM, "carried_from": d.get("carried_from") or {
+                        "key": was, "by": d.get("by"), "ts": d.get("ts")}})}
     named = {k for k, *_ in found}
     for k, d, what, about, unit in pool:
-        if unit and k not in named and _stands(about, _about(rec.get("read"), unit), unit):
+        if (unit and not unit.startswith("conflict: ") and k not in named
+                and _stands(about, _about(rec.get("read"), unit), unit, d.get("why"))):
             out[k] = {**d, "what": what, "about": about, "unit": unit}
-    open_then = {u for k, *_, u in _findings(before) if k not in disputes}
-    answered: dict = {}
-    for k, d in out.items():
-        answered.setdefault(d.get("unit"), []).append(k)
-    for k, what, about, unit in found:
-        if k not in out and unit in answered and unit not in open_then:
-            out[k] = {"why": "settled: what it reads is unchanged since " + "; ".join(answered[unit]) + " was answered",
-                      "by": out[answered[unit][0]].get("by"), "settled": answered[unit], "what": what, "about": about,
-                      "unit": unit, "ts": out[answered[unit][0]].get("ts")}
     return out
 
 
@@ -273,26 +270,22 @@ def finding_about(rec: dict, key: str) -> dict:
     return next(({"what": what, "about": about, "unit": unit} for k, what, about, unit in _findings(rec) if k == key), {})
 
 
-def _text(about, unit) -> "dict | None":
-    """The text a finding on `unit` is about, out of what its question read (`_about`): a criterion's with the node's
-    whole context — a register entry may answer a criterion's gap (§9.7), never a conflict or an obligation, which read
-    the goal alone —; an obligation of the node's goal, the goal alone: the criteria are what may decide it, not what it
-    is about, and a repair of one child is no change to it."""
-    if about is None:
-        return None
-    a = {k: v for k, v in about.items() if not (k == "deciders" and unit == "goal")}
-    return a if str(unit).startswith("criterion: ") else {**a, "context": (a.get("context") or {}).get("goal")}
-
-
-def _stands(then, now, unit="") -> bool:
-    """Does the text a dispute was argued over (`_text`) stand in what the finding's question reads now? Unchanged, save
-    its deciders, read monotonically: every one it was argued over stands unchanged, and one added since moves nothing."""
-    then, now = _text(then, unit), _text(now, unit)
+def _stands(then, now, unit="", why=None) -> bool:
+    """Does what a finding's question read (`then`) stand in what it reads now? A criterion's with the node's whole
+    context — a register entry may answer a criterion's gap (§9.7), never a conflict or an obligation, which read the goal
+    alone —; its deciders read monotonically: every one it was read over stands unchanged, and one added since moves
+    nothing. An answer to an obligation of the node's goal (`why`) rests on the deciders it names, not on every criterion
+    of the split: a repair elsewhere is no change to it, a rewrite of one it names is."""
+    own = lambda a: a if str(unit).startswith("criterion: ") else {**a, "context": (a.get("context") or {}).get("goal")}
     if then is None or now is None:
         return False
+    then, now = own(then), own(now)
     if {k: v for k, v in then.items() if k != "deciders"} != {k: v for k, v in now.items() if k != "deciders"}:
         return False
-    return all(now.get("deciders", {}).get(d) == v for d, v in (then.get("deciders") or {}).items())
+    words = set(re.findall(r"[\w.\-]+", str(why))) if unit == "goal" and why is not None else None
+    rests = {d: v for d, v in (then.get("deciders") or {}).items()
+             if words is None or {*d.rsplit("/", 1)} & words}
+    return all(now.get("deciders", {}).get(d) == v for d, v in rests.items())
 
 
 def _about(read, unit: str) -> "dict | None":

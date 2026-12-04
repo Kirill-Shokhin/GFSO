@@ -1,5 +1,5 @@
 """A Level-2 review answers what it READ (§9.1): the goal's obligations, read once per text of the goal and kept (§11.5: a
-re-check does not re-read what is settled); the answers to its findings, which stand while the text they are about does (§9.7);
+re-check does not re-read what is settled); the disputes of its findings, which stand while the finding recurs (§9.7);
 and its verdict, current until the split it read is re-admitted — a child added, dropped or re-mapped, its register, Dep or
 a deferral changed — or the node's own contract revised: a child's revision re-admits nothing (§12.10).
 
@@ -118,23 +118,19 @@ def test_a_dispute_stands_while_its_finding_recurs(e):
     assert carried["why"] == "answered: why it is wrong" and carried["was"] == conflict
 
 
-def test_a_dispute_answers_one_finding_and_leaves_with_its_text(e):
-    """One dispute answers one finding; a fresh one the checker raises over the same sides unchanged is a re-reading of
-    what is settled — a note, never open (§11.5) —; the answer stands while its text does, named this round or not, and
-    goes with a change of it."""
+def test_a_dispute_answers_one_finding_and_leaves_with_it(e):
     rec = _review(e)
     conflict = next(k for k in finding_keys(rec) if k.startswith("conflict:"))
     e.dispute_review_finding(TaskId("root"), conflict, "answered", AgentId("user"))
     e._llm.conflicts = [{"between": ["kid", "kid2"], "why": "one"}, {"between": ["kid", "kid2"], "why": "another"}]
     rec = _review(e)
-    assert not [k for k in finding_keys(rec) if k.startswith("conflict:")]
-    assert rec["disputes"]["conflict: kid, kid2 — another"]["settled"] == ["conflict: kid, kid2 — one"],         "one dispute to one finding: the second is settled by it, not answered by it"
+    assert [k for k in finding_keys(rec) if k.startswith("conflict:")] == ["conflict: kid, kid2 — another"], \
+        "one dispute to one finding: a second conflict between the same children is open"
     e._llm.conflicts = []
-    assert any(k.startswith("conflict:") for k in _review(e).get("disputes") or {}), "no conflict recurs: its answer stays"
-    e.revise(TaskId("kid2"), spec("part2", "k2b"), AgentId("user"))
-    e.wait_idle()
+    rec = _review(e)
+    assert not any(k.startswith("conflict:") for k in rec.get("disputes") or {}), "no conflict recurs: its dispute goes"
     e._llm.conflicts = [{"between": ["kid", "kid2"], "why": "back"}]
-    assert "conflict: kid, kid2 — back" in finding_keys(_review(e)), "a side changed: the answer to the old one goes"
+    assert "conflict: kid, kid2 — back" in finding_keys(_review(e)), "a dispute gone does not come back"
 
 
 def test_a_dispute_stays_on_its_own_finding_whatever_order_they_come_in(e):

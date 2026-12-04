@@ -2472,7 +2472,7 @@ def machine_answers(verbs: "Verbs | None"):
             finally:                                  # …a turn the model layer cuts short loses none made before it
                 for key, d in ((s.get_critique(tid) or {}).get("disputes") or {}).items():
                     if key in (engine.open_l2_findings(tid) or ()):
-                        engine.dispute_review_finding(tid, key, d.get("why", ""), AgentId(d.get("by")))
+                        engine.dispute_review_finding(tid, key, d.get("why", ""), AgentId((d.get("carried_from") or d).get("by")))
         return spec
     return answer
 
