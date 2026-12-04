@@ -403,14 +403,18 @@ function criteria(audit, tasks, verdicts) {
     return {track, status, names};
 }
 
-// A verdict of the node's history (`/api/tasks/{id}/verdicts`) answers the first PASS/FAIL row of that node at or after
-// its `log_at` — the length of the project's log when the validator read the node (engineering, 2026-10-27); a verdict
-// that never became a signal (a refused report) has no row, and none is forced on it.
+// A SIGNAL'S RECORD is the newest record of the node's history (`/api/tasks/{id}/verdicts`) made since the node's previous
+// signal — `log_at`, the length of the project's log when the validator read the node (engineering, 2026-10-27), after that
+// signal and not after this one — when it is the same verdict. A record a new delivery replaced is older than its round's own;
+// one read before its DELIVER reached the log is still its round's (gfso-dev-draft, op_batch_1203_reads: a record of 17:14
+// was drawn as the 18:02 FAIL's, the first record at or after a position being taken; a rule by DELIVER positions dropped
+// eleven right ones — critic, measured over every project's log). A round with no record of its own gets none.
 function joinHistory(rows, verdicts) {
-    const out = new Map(), used = new Set();
-    for (const [id, v] of Object.entries(verdicts)) for (const h of v?.history || []) {
-        const a = rows.find(a => a.task_id === id && a.pos >= h.log_at && !used.has(a));
-        if (a && a.signal === h.verdict) { used.add(a); if (h.per_criterion?.length) out.set(a, h.per_criterion); }
+    const out = new Map(), prev = new Map();
+    for (const a of [...rows].sort((x, y) => x.pos - y.pos)) {
+        const from = prev.get(a.task_id) ?? -1; prev.set(a.task_id, a.pos);
+        const h = (verdicts[a.task_id]?.history || []).filter(h => h.log_at > from && h.log_at <= a.pos).at(-1);
+        if (h && h.verdict === a.signal && h.per_criterion?.length) out.set(a, h.per_criterion);
     }
     return out;
 }
