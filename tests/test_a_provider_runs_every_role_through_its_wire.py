@@ -19,6 +19,7 @@ from gfso.adapters.llm.chat import ChatProvider, OpenAIWire, answers
 from gfso.adapters.llm.conformance import assess
 from gfso.adapters.llm.headless import ClaudeCodeProvider
 from gfso.adapters.llm.stats import refused_by_limit
+from gfso.adapters.llm import toolloop as TLOOP
 from gfso.adapters.llm.toolloop import transcript_path
 from gfso.core.types import PlaceUnavailable
 from gfso.llm import llm_factory
@@ -371,13 +372,19 @@ def test_a_node_place_reads_its_base(wire_server, tmp_path):
     assert "a,b" in said[0] and "writes only there" in said[1] and not (base / "x.txt").exists()
 
 
-def test_a_command_gets_only_the_time_the_run_has_left(wire_server, tmp_path):
+def test_a_command_gets_only_the_time_the_run_has_left(wire_server, tmp_path, monkeypatch):
     url, script, _ = wire_server
-    # …a command far longer than the run's time: cut at what is left, the run ends long before the command would
+    # …a command far longer than the run's time: the time it is given is read, never how long it took here
     script += [{"tools": [("Bash", {"command": "python -c \"import time; time.sleep(120)\""})]}, {"content": "ok"}]
-    t0 = time.monotonic()
+    given, made = [], TLOOP.Place.__init__
+
+    def place(self, *a, **k):
+        made(self, *a, **k)
+        run = self.exec.command
+        self.exec.command = lambda command, **kw: given.append(kw["timeout"]) or run(command, **kw)
+    monkeypatch.setattr(TLOOP.Place, "__init__", place)
     provider(url).run_agent("s", "u", ("Bash",), cwd=str(tmp_path), timeout=3)
-    assert time.monotonic() - t0 < 60
+    assert given and max(given) <= 3, f"the command was given {given} s of a run of 3"
 
 
 class _Down(LocalExecution):

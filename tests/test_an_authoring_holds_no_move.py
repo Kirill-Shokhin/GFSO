@@ -10,7 +10,6 @@ CONTROL: make `Authorings.landing` read nothing off the log and the landing drop
 from __future__ import annotations
 
 import threading
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -296,15 +295,14 @@ def test_a_slow_place_start_holds_no_signal_behind_the_landing(written, monkeypa
     node's move lands at once rather than waiting behind the act.
     CONTROL: make the place inside the act (2e52aa70) and the move waits out the place start."""
     e, h, gate = written
-    placing, done = threading.Event(), threading.Event()
-    # …the place start held far past a loaded machine's move: a move landed before it ends did not wait behind it
-    monkeypatch.setattr(B, "consent_start", lambda *a, **k: placing.set() or done.wait(60) and {} or {})
+    placing, done, ended = threading.Event(), threading.Event(), threading.Event()
+    # …the place start held until the move is in: a move that waited behind it lands only once it has ended
+    monkeypatch.setattr(B, "consent_start", lambda *a, **k: (placing.set(), done.wait(60), ended.set(), {})[-1])
     gate.set()
     assert placing.wait(60)
     try:
-        t0 = time.monotonic()
         _moves(e, "root.c", "ACCEPT")
-        assert time.monotonic() - t0 < 60, "the move waited behind the place start"
+        assert not ended.is_set(), "the move waited behind the place start"
     finally:
         done.set()
     _settled(lambda: not e.authorings.held())

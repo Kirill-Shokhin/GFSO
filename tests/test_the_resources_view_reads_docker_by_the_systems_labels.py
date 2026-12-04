@@ -192,10 +192,11 @@ def test_a_read_docker_did_not_answer_is_said_and_the_one_before_it_serves(docke
     said["ps"] = [_ps("a", "executor.n-1", h, "p", "executor", "n")]
     said["stats"] = []
     said["system"] = [json.dumps({"Volumes": []})]
+    before = time.time()
     first = _held(set())
     assert first["read"] == {"containers": True, "stats": True, "disk": True}
     taken = first["read_at"]
-    assert all(isinstance(t, float) and abs(t - time.time()) < 60 for t in taken.values()), taken
+    assert all(isinstance(t, float) and before <= t <= time.time() for t in taken.values()), taken
     monkeypatch.setattr(R, "_docker", lambda *a: None)                # …the daemon gone
     monkeypatch.setattr(R, "FRESH", -1.0)
     monkeypatch.setattr(R, "DISK_FRESH", -1.0)

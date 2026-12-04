@@ -463,7 +463,7 @@ def test_a_writing_ending_between_the_waits_two_reads_is_not_said_writing(monkey
         if not first:
             first.append(1)
             gates["root.a"].set()
-            deadline = time.time() + 20
+            deadline = time.time() + 60
             while _state_of(project, ha) != "failed" and time.time() < deadline:
                 time.sleep(0.02)
         return ends(project, handles)
@@ -489,7 +489,7 @@ def test_a_writing_ending_as_a_wait_runs_out_still_wakes_the_next_wait(monkeypat
         got = ends(project, handles)
         if not gates["root.a"].is_set():
             gates["root.a"].set()
-            deadline = time.time() + 20
+            deadline = time.time() + 60
             while _state_of(project, ha) != "failed" and time.time() < deadline:
                 time.sleep(0.02)
         return got

@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -18,6 +19,7 @@ from gfso.adapters.storage.memory import MemoryStorage
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.api.server import create_app
 from gfso.core.graph.model import CLOCK_BEAT_KEY, root_issuer_key
+import gfso
 from gfso import tools as T
 from gfso.engine import Engine, closures as CL
 from gfso.core.types import (AgentId, CriterionMapping, Criteria, DepEdge, DoneReason, Probe, Signal, Spec, State, Task,
@@ -113,45 +115,57 @@ def test_a_read_runs_statements_in_the_graphs_size_not_its_square(tmp_path, mode
             assert ran <= 10 * n, f"{route} over {n} nodes ran {ran} statements"
 
 
-#: the processor time a read of the ~900-node graph may spend: it spent 1.15–2.96 s before the store kept its reads
-CPU = 0.3
+#: what a node of the ~900-node graph may cost a read past what one of the ~200-node graph cost: the work in the
+#: graph's size measures ~1.0 (0.9–1.04); a walk over every pair of nodes, one step a pair, is ~1.4 here
+LINEAR = 1.2
+PRODUCT = os.path.dirname(gfso.__file__)
 
 
-def _cpu(e, route) -> float:
-    """The least processor time of three reads of `route`, each right after a write. Processor, not wall-clock: a
-    sixteen-wide suite stretches the wall time of a read by the load beside it, never the work the read itself does —
-    and the whole read (the handler's thread, the serving loop, the client's parse) runs in this worker's process."""
-    client, best = TestClient(create_app(e)), 9.0
-    for i in range(3):
-        e.graph.store_setting("a-write", str(i))
-        t = time.process_time()
-        assert client.get(route).status_code == 200
-        if (best := min(best, time.process_time() - t)) > 3:
-            break                                         # …a read of seconds says enough once
-    return best
+def _work(e, route) -> int:
+    """The steps the product's own code takes in one read of `route` right after a write — its lines, calls and returns
+    in every thread of the read, the serving library's not counted. A count, not a time: the load beside a read changes
+    how long it takes, never what it does (the processor time a sixteen-wide suite read was every thread's in the
+    worker, leftovers of earlier tests too)."""
+    steps = [0]
+
+    def step(*_):
+        steps[0] += 1
+        return step
+
+    def enter(frame, *_):
+        return step if frame.f_code.co_filename.startswith(PRODUCT) else None
+    e.graph.store_setting("a-write", str(time.time()))
+    client = TestClient(create_app(e))                 # …its portal and workers are new threads: `threading.settrace`
+    threading.settrace(enter), sys.settrace(enter)
+    try:
+        r = client.get(route)
+    finally:
+        sys.settrace(None), threading.settrace(None)
+    assert r.status_code == 200, r.text
+    return steps[0]
+
+
+def _per_node(tmp_path, route, mode=None, beat="fresh") -> tuple:
+    """The steps a node of the read cost, on the small graph and the large one."""
+    return tuple(_work(e, route) / n for e, n in (_sqlite(tmp_path / str(dirs), dirs, mode, beat) for dirs in (4, 17)))
 
 
 @SHAPES
-def test_each_read_of_a_graph_of_900_nodes_spends_under_0_3_s_of_processor(tmp_path, mode, beat):
-    e, n = _sqlite(tmp_path, 17, mode, beat)
+def test_a_read_costs_each_node_of_a_graph_of_900_what_it_costs_one_of_200(tmp_path, mode, beat):
+    """It cost 1.15–2.96 s on the development graph before the store kept its reads; the same reads, linear, cost each
+    node the same on a graph four times larger."""
     for route in READS:
-        assert (spent := _cpu(e, route)) < CPU, f"{route} over {n} nodes: {spent:.3f} s of processor"
+        small, large = _per_node(tmp_path, route, mode, beat)
+        assert large <= LINEAR * small, f"{route}: {large:.0f} steps a node over ~900 nodes, {small:.0f} over ~200"
 
 
-def test_a_read_made_slower_by_processor_work_is_over_the_bound(tmp_path, monkeypatch):
-    """The bound bites: a read that burns processor time on the way is over it, whatever the load around it."""
-    e, _ = _sqlite(tmp_path, 17)
+def test_a_read_that_walks_every_pair_of_nodes_is_over_the_bound(tmp_path, monkeypatch):
+    """The bound bites: a read whose list of the nodes walks the whole list again for each node is over it."""
     every = Engine.all_tasks
-
-    def burning(self, *a):
-        t = time.thread_time()
-        while time.thread_time() - t < CPU:
-            pass
-        return every(self, *a)
-
-    monkeypatch.setattr(Engine, "all_tasks", burning)
+    monkeypatch.setattr(Engine, "all_tasks", lambda self, *a: [t for t in every(self, *a) if every(self, *a)])
     for route in READS:
-        assert _cpu(e, route) >= CPU, route
+        small, large = _per_node(tmp_path, route)
+        assert large > LINEAR * small, (route, small, large)
 
 
 def test_what_is_kept_reads_as_a_store_that_keeps_nothing(tmp_path):
