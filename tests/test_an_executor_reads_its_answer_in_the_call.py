@@ -407,20 +407,38 @@ def test_what_a_session_named_its_fields_stands_quoted_and_bounded_in_its_issuer
     e.stop()
 
 
-def test_a_session_that_never_answers_is_started_six_times_then_its_issuers(tmp_path, stand, monkeypatch):
-    """Continued at once and for nothing, it was started 21 times in 25 s: the bound is a cut call's — four redials, the
-    node's one retry — and its conversation goes on through them."""
+def test_a_session_that_never_answers_is_continued_a_bounded_number_of_times_then_its_issuers(tmp_path, stand,
+                                                                                               monkeypatch):
+    """Continued with no bound, it was started 21 times in 25 s: its time cap's continuations are counted
+    (`CAP_CONTINUATIONS`), its conversation going on through them, none of them waiting out a dropped connection's
+    spacing (the dispatcher's `TORN_DELAY_S` stands)."""
     llm, started, state = stand
     e, agents, _ = project(tmp_path)
     cap_sessions(monkeypatch, 1)
-    monkeypatch.setattr(D, "TORN_DELAY_S", 0)
     state["script"] = _silent
     d = _dispatcher(e, agents, llm)
-    _until(lambda: e.parking.is_execution_parked(e.graph.get_task(ROOT)) or len(started) > 7,
+    _until(lambda: e.parking.is_execution_parked(e.graph.get_task(ROOT)) or len(started) > 1 + D.CAP_CONTINUATIONS,
            lambda: dispatch_and_wait(d, e, lambda: len(started)))
     d.dispatch_once()
-    assert len(started) == 2 + D.TORN_REDIALS and "--resume" in started[-1].argv
+    assert len(started) == 1 + D.CAP_CONTINUATIONS and "--resume" in started[-1].argv
     assert "time cap" in I.ask_of(e, e.graph.get_task(ROOT), "parked")
+    d.stop()
+    e.stop()
+
+
+def test_a_session_its_time_cap_ended_is_continued_at_once_and_never_redialled(tmp_path, stand, monkeypatch):
+    """§2.5: a cap is the system's own bound, no outage to wait out; a dropped connection's redials are not spent on it."""
+    llm, started, state = stand
+    e, agents, _ = project(tmp_path)
+    cap_sessions(monkeypatch, 1)
+    state["script"] = [_silent, _capped]
+    d = _dispatcher(e, agents, llm)
+    dispatch_and_wait(d, e, lambda: len(started))
+    assert len(started) == 1 and d._round_key(e.graph.get_task(ROOT)) not in d._seen and not d._torn, d._torn
+    assert not [r for r in e.pipeline_log() if "redialled" in str(r.get("message"))]
+    cap_sessions(monkeypatch, LIMIT)
+    dispatch_and_wait(d, e, lambda: len(started))
+    assert len(started) == 2 and "--resume" in started[1].argv and len(moves(e)) == 1
     d.stop()
     e.stop()
 
@@ -448,7 +466,9 @@ def test_an_engine_stopped_on_a_sessions_move_ends_its_round_and_leaves_its_mark
     e.stop()
 
 
-def test_a_session_that_called_nothing_gets_one_more_round_then_its_issuer(tmp_path, stand):
+def test_a_session_that_called_nothing_is_parked_at_once_with_that_cause(tmp_path, stand):
+    """K1: a session that ended by itself with no move accepted gets no second session — its text moves nothing, and the
+    one who decides what happens to the node reads why."""
     llm, started, state = stand
     e, agents, _ = project(tmp_path)
 
@@ -456,8 +476,12 @@ def test_a_session_that_called_nothing_gets_one_more_round_then_its_issuer(tmp_p
         yield from cli.result('```json\n{"status": "delivered", "summary": "s"}\n```')   # …its text moves nothing
     state["script"] = model
     d = _dispatcher(e, agents, llm)
-    _until(lambda: e.parking.is_execution_parked(e.graph.get_task(ROOT)), lambda: dispatch_and_wait(d, e, lambda: len(started)))
-    assert len(started) == 2 and not moves(e)
+    dispatch_and_wait(d, e, lambda: len(started))
+    for _ in range(3):
+        d.dispatch_once()
+    t = e.graph.get_task(ROOT)
+    assert len(started) == 1 and not moves(e) and e.parking.is_execution_parked(t)
+    assert "called nothing" in I.ask_of(e, t, "parked") and I.moves_for(e, t, "parked") == ("reassign", "cancel")
     d.stop()
     e.stop()
 

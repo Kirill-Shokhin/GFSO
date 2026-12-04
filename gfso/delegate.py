@@ -66,6 +66,10 @@ log = logging.getLogger(__name__)
 #: outage had passed by then. Four spaced redials wait out 7.5 min of it.
 TORN_REDIALS = 4
 TORN_DELAY_S = 30
+#: How many times a session its time cap ended with nothing moved is continued (`--resume`) — at once, on the next
+#: dispatch, never on the redials above: a cap is the system's own bound, no outage to wait out (§2.5 of B4). Bounded by
+#: the node's deadline (`sessions._too_late`) and, finite against a session that never answers (Inv-5), by this count.
+CAP_CONTINUATIONS = TORN_REDIALS + 1
 
 
 #: The ISSUER's answer to a dispute (§12.4's two exits of CHALLENGED). `accept` carries the
@@ -248,6 +252,7 @@ class Dispatcher:
         #: redials after a CUT session, counted apart from the retry above and per the same key:
         #: a transport that never delivered a report must not consume the budget meant for a second one.
         self._torn: dict[str, int] = {}
+        self._capped: dict[str, int] = {}   # continuations of a session its time cap ended (`_continued`)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None   # the loop `start` runs, joined by `stop`
         self._timers: list = []   # rounds given back later: cancelled by `stop`
@@ -1234,33 +1239,52 @@ class Dispatcher:
         return bool(took.get("accepted"))
 
     def _after_unmoved(self, task_id: TaskId, out: dict, claim: str | None = None, tag: str = "u:") -> None:
-        """A session that reads its answers ended with nothing moved. What stops the project, a place past its disk bound
-        and a cut transport go as for any round (`_one_retry_then_park`), and its time cap as a cut does, its conversation
-        kept (`--resume`): one that never answers, continued at once and for nothing, ran on to its deadline. Its turn cap,
-        and a session that called nothing, get the one more round any unread report gets; and one that ended by itself
-        past a refusal is PARKED for its issuer with it: it was told in its turn, where it could lift it (§12.16 ii),
-        another session over the same contract is the restart the author refused («перезапуск … сливать токены вместо
-        решения»), and what may change is its issuer's: re-ASSIGN or CANCEL (§12.13)."""
-        bound, said = out.get("bound"), out.get("refused")
-        if said and not bound and not any(out.get(k) for k in ("past_disk", "limit", "cut")):
-            how = f"its session ended with nothing moved, its last call refused in these words: {quoted(said)}"
-            self._engine.emit_info("delegate", f"{task_id}: {how} — PARKED for its issuer; no second session")
-            return self._engine.parking.park_execution(task_id, note=how)
-        capped = bound == TIMED_OUT and "its session was ended by its time cap with nothing moved, its conversation kept"
+        """A session that reads its answers ended with nothing moved. What stops the project, a place past its disk bound,
+        a cut transport and a move the engine stopped on go as for any round (`_one_retry_then_park`). Ended by a bound of
+        the system's, its round goes on where it stood (`--resume`): its time cap at once (`_continued`), its turn cap with
+        the one more round any unread end gets. Ended BY ITSELF — past a refusal, or having called nothing — it is PARKED
+        for its issuer with that cause: a refusal it read in its turn, where it could lift it (§12.16 ii), and nothing it
+        wrote is a move; another session over the same contract is the restart the author refused («перезапуск … сливать
+        токены вместо решения»), and what may change is its issuer's: re-ASSIGN or CANCEL (§12.13)."""
+        bound, said, unheard = out.get("bound"), out.get("refused"), out.get("status") == "unheard"
+        if not (unheard or any(out.get(k) for k in ("past_disk", "limit", "cut"))):
+            if bound == TIMED_OUT:
+                return self._continued(task_id, claim)
+            if not bound:
+                how = (f"its session ended with nothing moved, its last call refused in these words: {quoted(said)}" if said
+                       else "its session ended by itself having called nothing: nothing it wrote is a move")
+                self._engine.emit_info("delegate", f"{task_id}: {how} — PARKED for its issuer; no second session")
+                return self._engine.parking.park_execution(task_id, note=how)
         self._one_retry_then_park(
-            task_id, tag, capped or ("the engine stopped on its move" if out.get("status") == "unheard" else
-                                     "the session reached its turn cap with nothing moved" if bound else
-                                     "the session ended with nothing moved" if said else "the session called nothing"),
-            claim=claim, cut=capped or out.get("status") == "unheard" or bool(out.get("cut")), limit=bool(out.get("limit")), ended=out.get("past_disk"),
+            task_id, tag, "the engine stopped on its move" if unheard else
+            "the session was ended by its time cap with nothing moved" if bound == TIMED_OUT else
+            "the session reached its turn cap with nothing moved" if bound else
+            "the session ended with nothing moved" if said else "the session called nothing",
+            claim=claim, cut=unheard or bool(out.get("cut")), limit=bool(out.get("limit")), ended=out.get("past_disk"),
             note=out.get("disk_ended"))
+
+    def _continued(self, task_id: TaskId, claim: str | None) -> None:
+        """A session its time cap ended, nothing moved: its round given back at once, its conversation going on
+        (`conversation_of`) — up to `CAP_CONTINUATIONS` times, then PARKED for its issuer with that cause."""
+        if (t := self._engine.graph.get_task(task_id)) is None:
+            return
+        key = claim or self._round_key(t)
+        if (n := self._capped.get(key, 0)) >= CAP_CONTINUATIONS:
+            how = f"its session was ended by its time cap with nothing moved, {n + 1} times"
+            self._engine.emit_info("delegate", f"{task_id}: {how} — the node is PARKED where it stands and needs its issuer")
+            return self._engine.parking.park_execution(task_id, note=how)
+        self._capped[key] = n + 1
+        self._engine.emit_info("delegate", f"{task_id}: its session was ended by its time cap with nothing moved — "
+                                           f"continued at once, its conversation kept ({n + 1} of {CAP_CONTINUATIONS})")
+        self._give_back(key, 0)
 
     def _with_the_engine(self, *nodes) -> str:
         """Why no round of these nodes is made anew — a move of the system's on one is still to land —, or ''."""
         return next((f"a move on {n.id}: {NO_ROW_YET}" for n in nodes if self._engine.undecided_on(n.id)), "")
 
     def _redial(self, task_id: TaskId, key: str, what: str) -> bool:
-        """Make a round that nothing answered again — `what`: a call cut, a session its cap ended, a move with the
-        engine — within its own small budget and after its spacing (TORN_DELAY_S, doubling). True = handled here.
+        """Make a round that nothing answered again — `what`: a call cut, a move with the engine — within its own small
+        budget and after its spacing (TORN_DELAY_S, doubling). True = handled here.
 
         The budget is separate from the one retry on purpose: that retry exists to buy a second
         answer — an executor's report — and a severed transport produced no

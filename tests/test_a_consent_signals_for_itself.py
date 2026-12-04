@@ -174,9 +174,8 @@ def test_one_that_moves_nothing_ends_as_any_session_does(tmp_path, stand, refuse
     key = d._round_key(e.graph.get_task(ROOT), "consent")
     d._claim(key)
     d._consent_guarded(ROOT, "exec-1")
-    parked = e.parking.is_execution_parked(e.graph.get_task(ROOT))
-    assert parked is refused and (key in d._seen) is refused
-    d._consent_guarded(ROOT, "exec-1")
-    assert e.parking.is_execution_parked(e.graph.get_task(ROOT)) and e.graph.get_state(ROOT) == State.OFFERED
+    # …past a refusal or having called nothing, it ended by itself: parked at once, its round spent, no second session
+    assert e.parking.is_execution_parked(e.graph.get_task(ROOT)) and key in d._seen and len(started) == 1
+    assert e.graph.get_state(ROOT) == State.OFFERED
     d.stop()
     e.stop()
