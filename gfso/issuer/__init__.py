@@ -2689,6 +2689,20 @@ def _re_issued(engine, task_id: TaskId, actor: str) -> dict:
     return {"status": "applied", "move": "reassign"}
 
 
+def _split_round(engine, task_id: TaskId, actor: str, verbs: Verbs) -> dict:
+    """The split owed on `task_id`: ONE admissible move, and it is not a judgement — the refine round authors the split
+    (SEARCH + the form audit), the same verb a plan question may call; a model turn would only choose it."""
+    engine.turn_taken(task_id, True, "split")
+    done, why = _refine(engine, engine.graph.get_task(task_id), actor, {"move": "refine"}, "", verbs)
+    # …and a round that split nothing moved nothing: backed off, never read as progress (a refine
+    # that built no child "applied" twelve times in three seconds, then the node was closed)
+    split = done and engine.split_owed(task_id) is None
+    if not done:   # …SAID, where it was not: a refused split left root.tr OFFERED 2 h 35 min with no line (tn73sy660)
+        engine.emit_info("issuer", f"{task_id}: the split owed here was REFUSED — {why}")
+    why = why or ("" if split else "the refine round built no split")
+    return {"status": "applied" if split else "refused" if not done else "unproductive", "move": "refine", "why": why}
+
+
 @system_decides()
 def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Verbs, focus: str = "") -> dict:
     """Answer one question: the review first where the plan has none current, else the issuer's answer,
@@ -2740,17 +2754,7 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
         why = f"{FREE_ANSWERS} answers on this split, nothing passed, delivered or heard from a person since"
         return (_blocked_itself if own else _up)(engine, task, f"{task_id} ({question}): {why}")
     if question == "split":
-        engine.turn_taken(task_id, True, question)
-        # ONE admissible move, and it is not a judgement: the refine round authors the split (SEARCH + the
-        # form audit), the same verb a plan question may call; a model turn would only choose it
-        done, why = _refine(engine, engine.graph.get_task(task_id), actor, {"move": "refine"}, "", verbs)
-        # …and a round that split nothing moved nothing: backed off, never read as progress (a refine
-        # that built no child "applied" twelve times in three seconds, then the node was closed)
-        split = done and engine.split_owed(task_id) is None
-        if not done:   # …SAID, where it was not: a refused split left root.tr OFFERED 2 h 35 min with no line (tn73sy660)
-            engine.emit_info("issuer", f"{task_id}: the split owed here was REFUSED — {why}")
-        why = why or ("" if split else "the refine round built no split")
-        return {"status": "applied" if split else "refused" if not done else "unproductive", "move": "refine", "why": why}
+        return _split_round(engine, task_id, actor, verbs)
     if question == "repair" and (out := _cycle_in_hand(engine, engine.graph.get_task(task_id))):
         return out
     # an issuer's question is about the contract against the world — what failed, what blocks — and is answered from
