@@ -98,7 +98,8 @@ def reviewed_in_file(graph: "Graph", node) -> bool:
         if str(t.id) in roots:
             return True
         t = graph.get_parent(t.id)
-    return rec["splits"].get(str(node.id)) == split_as_built(graph, node)
+    built = rec["splits"].get(str(node.id))
+    return built is not None and built == split_as_built(graph, node)
 
 
 def reviewed_record(graph) -> dict:

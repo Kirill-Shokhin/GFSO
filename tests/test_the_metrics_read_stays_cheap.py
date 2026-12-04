@@ -5,9 +5,12 @@ that one's shape, its work in two repositories, one named by nearly every leaf a
 SQL statements at two sizes; the computing time has the contract's bound of a second."""
 import json
 import math
+import os
 import subprocess
+import threading
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -129,7 +132,7 @@ def test_the_git_processes_and_the_reads_of_the_log_do_not_grow_with_the_graph(t
         _answer, ran, calls = _read(e, monkeypatch)
         asked[kids], gits[kids] = sum("--git-common-dir" in c for c in calls), len(calls)
         logs[kids] = sum("FROM audit_log" in s for s in ran)
-    assert asked == {90: 2, 810: 2}                                 # …which repository a path is in: once a path
+    assert asked == {90: 0, 810: 0}                                 # …which repository a path is in: its own files say
     assert gits[810] <= gits[90], gits
     assert logs[90] == logs[810] <= 2, logs                         # …the metrics' fold, the edges' declarations
 
@@ -197,3 +200,75 @@ def test_the_read_of_900_nodes_answers_in_under_a_second(tmp_path, places, monke
         if (best := min(best, time.process_time() - t)) > 5:
             break                                                    # …a read of seconds says enough once
     assert best < 1, f"{best:.2f} s"
+
+
+def _gits(monkeypatch):
+    """The git calls made from here on, as they are made."""
+    ran, run = [], G.run
+    monkeypatch.setattr(G, "run", lambda *a, **k: ran.append(a[1:]) or run(*a, **k))
+    return ran
+
+
+def test_a_node_taken_or_delivered_asks_git_for_its_refs_alone(tmp_path, places, monkeypatch):
+    """A move of the graph changes no repository: a read of it after the move asks each repository for its refs, once,
+    and answers what a server that kept nothing answers. CONTROL: what git says kept under the spans — six processes
+    a repository after every ACCEPT."""
+    e, _ = _engine(tmp_path, places, 90)
+    client = TestClient(create_app(e))
+    client.get("/api/metrics")
+    client.get("/api/metrics")                  # …the second writes nothing, its record of the places being the first's
+    for i, (was, sig, new) in enumerate([("OFFERED", "ACCEPT", "EXECUTING"), ("EXECUTING", "DELIVER", "VALIDATING")]):
+        e._audit.record(e._audit._from_row({
+            "ts": (datetime.now() + timedelta(seconds=i)).isoformat(), "task_id": "n5", "signal": sig, "old_state": was,
+            "new_state": new, "source": PERSON, "repository": places[0]}))
+        with monkeypatch.context() as m:
+            ran = _gits(m)
+            got = client.get("/api/metrics").json()
+        assert [a[0] for a in ran] == ["rev-parse"] * 2 and all("--all" in a for a in ran), ran
+        P._READ.clear()
+        assert client.get("/api/metrics").json()["past_the_system"] == got["past_the_system"]
+
+
+def test_a_commit_is_read_without_walking_the_history_again(tmp_path, places, monkeypatch):
+    """A commit made by hand past the system is in the next read, and one dated before the project, brought in by a
+    reset, is carried: the walk over every reflog runs once a server."""
+    e, _ = _engine(tmp_path, places, 90)
+    client = TestClient(create_app(e))
+    git = lambda *a, **env: subprocess.run(["git", "-C", places[0], "-c", "user.name=u", "-c", "user.email=u@x", *a],
+                                           check=True, capture_output=True, text=True, env={**os.environ, **env}).stdout.strip()
+    client.get("/api/metrics")
+    with monkeypatch.context() as m:
+        ran = _gits(m)
+        for name, when in (("new", None), ("old", "2020-01-01T00:00:00")):
+            (Path(places[0]) / name).write_text(name)
+            git("add", name)
+            git("commit", "-q", "-m", name, **({"GIT_COMMITTER_DATE": when, "GIT_AUTHOR_DATE": when} if when else {}))
+            client.get("/api/metrics")
+        walked = [a for a in ran if a[0] == "rev-list"]
+        kept = client.get("/api/metrics").json()["past_the_system"]
+        P._READ.clear()                              # …and the server after this one goes on from its record
+        (Path(places[0]) / "newer").write_text("newer")
+        git("add", "newer")
+        git("commit", "-q", "-m", "newer")
+        kept = client.get("/api/metrics").json()["past_the_system"]
+        walked += [a for a in ran if a[0] == "rev-list"]
+    P._READ.clear()
+    for k in json.loads(e.graph.setting(P.READ_IN)):
+        e.graph.store_setting(P.WALKED + k, "null")
+    assert client.get("/api/metrics").json()["past_the_system"] == kept
+    assert walked and not any("--reflog" in a for a in walked), walked
+
+
+def test_readers_at_once_read_git_once(tmp_path, places, monkeypatch):
+    """CONTROL: no lock over a reading — every reader that came before the first's answer asked git the whole of it."""
+    e, _ = _engine(tmp_path, places, 90)
+    alone = _gits(monkeypatch)
+    past = lambda: P.past_the_system(e, P.AgentRegistry(P.agents_path()))
+    past()
+    once = len([a for a in alone if a[:2] == ("log", "-g")])
+    P._READ.clear()
+    del alone[:]
+    threads = [threading.Thread(target=past) for _ in range(4)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len([a for a in alone if a[:2] == ("log", "-g")]) == once

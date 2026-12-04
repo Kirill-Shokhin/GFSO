@@ -701,12 +701,67 @@ def move_result(base, ref: str, sha: str) -> str | None:
     return kept
 
 
+#: the lines of a repository's config whose values no git refuses (`layout`): any other line is git's to judge
+_PLAIN_CONFIG = re.compile(
+    r"""\s*(?:[#;].*)?|\[(?:core|user|extensions|remote\ "[\w./-]+"|branch\ "[\w./-]+")\]
+    |\s*repositoryformatversion\s=\s0
+    |\s*(?:filemode|bare|logallrefupdates|symlinks|ignorecase|longpaths|worktreeConfig|autocrlf)\s=\s(?:true|false)
+    |\s*(?:hooksPath|url|fetch|remote|merge|name|email|vscode-merge-base)\s=\s[\w+][\w .:/@+*-]*(?:\\\\[\w .:/@+*-]+)*""", re.X)
+_HEAD = re.compile(r"(?:ref: refs/[^\s\x00]+|[0-9a-f]{40})\n?")
+
+
+def layout(top) -> tuple | None:
+    """(the git directory of the work tree whose top is `top`, the one its repository keeps for all its worktrees), read
+    off git's own files through this host's port where they stand whole and plain; None wherever git might read them
+    otherwise, for it to say."""
+    files = _fs(None).files
+    try:
+        own = g = Path(top, ".git")
+        if not files.is_dir(str(g)):
+            own = _said(files, g, "gitdir: ")
+        shared = _said(files, own / "commondir") if files.exists(str(own / "commondir")) else own
+        configs = [shared / "config", *(f for f in (own / "config.worktree", shared / "config.worktree")
+                                        if files.exists(str(f)))]
+        whole = (_HEAD.fullmatch(_text(files, own / "HEAD")) and files.is_dir(str(shared / "objects"))
+                 and files.is_dir(str(shared / "refs"))
+                 and all(_PLAIN_CONFIG.fullmatch(ln) for f in configs for ln in _text(files, f).split("\n")))
+        return (str(own), str(shared)) if whole else None
+    except (OSError, ValueError):
+        return None
+
+
+def _text(files, f: Path) -> str:
+    """`f` as git reads it, its line ends too; ValueError where there is no such file."""
+    if (b := files.read_bytes(str(f))) is None:
+        raise ValueError(f"no file {f}")
+    return b.decode("utf-8").replace("\r\n", "\n")
+
+
+def _said(files, f: Path, prefix: str = "") -> Path:
+    """The directory the one line of `f` names after `prefix`, from where `f` stands; ValueError where it is no such line."""
+    m = re.fullmatch(re.escape(prefix) + r"([^\s\x00\ufeff](?:[^\n\x00]*[^\s\x00])?)\n?", _text(files, f))
+    if m is None or Path(m[1]).root and not Path(m[1]).is_absolute():
+        raise ValueError(f"{f} names no one directory")
+    return Path(f.parent, m[1])
+
+
+#: (a place, its layout) → its main worktree: asked of git once, the worktree it was cut from is its to keep
+_MAINS: dict = {}
+
+
 def main_worktree(place) -> str:
     """The repository the worktree `place` belongs to, named by its main worktree — which outlives every linked one,
     as a linked worktree is removed when its work is merged; `place` itself where there is none (a bare repository's)."""
+    own = layout(place)
+    if own and (known := _MAINS.get((str(place), own))) and _fs(None).files.is_dir(known):
+        return known
     out = git(place, "worktree", "list", "--porcelain").stdout.splitlines()
     top = out[0].removeprefix("worktree ") if out[:1] and out[0].startswith("worktree ") and "bare" not in out[1:2] else ""
-    return str(Path(top)) if top and is_repo_top(top) else str(place)
+    if not (top and is_repo_top(top)):
+        return str(place)
+    if own:
+        _MAINS[str(place), own] = str(Path(top))
+    return str(Path(top))
 
 
 def checked_out(base, ref: str, execution=None) -> bool:

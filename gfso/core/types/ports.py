@@ -96,7 +96,7 @@ class StoragePort(ABC):
         return read()
 
     def one_read(self):
-        """One reading of the store, the whole of it made at one version: a store that asks whether another writer moved
+        """One reading of the store: a store that asks whether another writer moved
         the file before each kept answer asks it once here (`SqliteStorage`). A store with no other writer has nothing
         to ask."""
         return contextlib.nullcontext()

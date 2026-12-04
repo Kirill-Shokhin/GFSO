@@ -179,6 +179,11 @@ def closure_of(engine, task_id: TaskId) -> Optional[dict]:
     }
 
 
+def closures(engine) -> dict:
+    """{id: `closure_of`} of every node, read once between two writes for every question over the whole graph."""
+    return engine.graph.kept("closures", lambda: {str(t.id): closure_of(engine, t.id) for t in engine.all_tasks()})
+
+
 def closures_by_hand(engine, root_id: Optional[TaskId] = None) -> list[str]:
     """Settled nodes whose standing verdict was ASSERTED BY HAND, not produced by an instrument.
 
@@ -196,7 +201,7 @@ def closures_by_hand(engine, root_id: Optional[TaskId] = None) -> list[str]:
     displaced an instrument that said the opposite.
     """
     return [str(t.id) for t in _within(engine, root_id)
-            if (closure_of(engine, t.id) or {}).get("by_hand")]
+            if (closures(engine).get(str(t.id)) or {}).get("by_hand")]
 
 
 def passes_over_open_parts(engine, root_id: Optional[TaskId] = None) -> list[str]:
@@ -218,7 +223,7 @@ def auto_accepted_closures(engine, root_id: Optional[TaskId] = None) -> list[str
     accepting it silently would be the same lock's mirror image, a green nobody can weigh.
     """
     return [str(t.id) for t in _within(engine, root_id)
-            if (closure_of(engine, t.id) or {}).get("auto_accepted")]
+            if (closures(engine).get(str(t.id)) or {}).get("auto_accepted")]
 
 
 def hand_overruled_closures(engine, root_id: Optional[TaskId] = None) -> list[str]:
@@ -237,7 +242,7 @@ def hand_overruled_closures(engine, root_id: Optional[TaskId] = None) -> list[st
     the surfaces carry it beside the answer instead of instead of it.
     """
     return [str(t.id) for t in _within(engine, root_id)
-            if (closure_of(engine, t.id) or {}).get("overruled")]
+            if (closures(engine).get(str(t.id)) or {}).get("overruled")]
 
 
 def open_nodes(engine, root_id: Optional[TaskId] = None) -> list[str]:
@@ -259,7 +264,7 @@ def refuted_passes(engine, root_id: Optional[TaskId] = None) -> list[str]:
     One predicate, and the surfaces read it rather than each deciding for themselves.
     """
     return [str(t.id) for t in _within(engine, root_id)
-            if (closure_of(engine, t.id) or {}).get("refuted")]
+            if (closures(engine).get(str(t.id)) or {}).get("refuted")]
 
 
 def verdict_provenance(engine, task_id: TaskId) -> str:

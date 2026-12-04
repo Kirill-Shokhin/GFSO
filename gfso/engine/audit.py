@@ -62,12 +62,14 @@ class AuditLog:
         # …and each node's entries beside them: one node's history read by scanning the whole log, at every node a
         # question walks, was the quadratic of a large graph's every answer (measured 2026-11-18)
         self._by_task: dict[str, list[AuditEntry]] = {}
+        self._places: dict[str, list[int]] = {}         # …and where each of them stands in the log
         self._storage = storage if (storage is not None and hasattr(storage, "append_audit")) else None
         if self._storage is not None:
             for e in map(self._from_row, self._storage.load_audit()):
                 self._keep(e)
 
     def _keep(self, entry: AuditEntry) -> None:
+        self._places.setdefault(str(entry.task_id), []).append(len(self._entries))
         self._entries.append(entry)
         self._by_task.setdefault(str(entry.task_id), []).append(entry)
 
@@ -75,9 +77,11 @@ class AuditLog:
         """Append one entry — the only way this log grows. History is never rewritten (Inv-7); a
         correction is a new entry, which is what makes `state = fold(log)` checkable. Stored first: a row the storage
         did not take is on no log, here neither."""
-        if self._storage is not None:
+        if self._storage is None:
+            return self._keep(entry)
+        with self._storage.one_write:       # …one step for what is kept till a write: kept over the log before it, it stood
             self._storage.append_audit(self._to_row(entry))
-        self._keep(entry)
+            self._keep(entry)
 
     def get_entries(self, task_id: TaskId | None = None) -> list[AuditEntry]:
         """The log, whole or for one node, oldest first."""
@@ -92,9 +96,10 @@ class AuditLog:
         "Did this happen after that" is a question about the LOG's order, which is the protocol's
         (Inv-7) — never about the clock: two stamps inside one coarse Windows tick tie, and the rework
         gate called a child that PASSED after its parent's FAIL "untouched since the FAIL"."""
-        for i in range(len(self._entries) - 1, -1, -1):
-            e = self._entries[i]
-            if (e.task_id == task_id and not e.rejected and (signal is None or e.signal == signal)
+        for i in reversed(self._places.get(str(task_id), ())):
+            # …a place is named a moment before its entry stands there
+            e = self._entries[i] if i < len(self._entries) else None
+            if (e is not None and not e.rejected and (signal is None or e.signal == signal)
                     and (new_state is None or e.new_state == new_state)):
                 return i
         return -1

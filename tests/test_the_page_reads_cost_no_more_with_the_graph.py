@@ -4,8 +4,12 @@ version (`PRAGMA data_version`, 106k statements for one graph read), every node 
 times, and every node filtered every Dep record for its own. Read here over a generated graph of that one's shape: a
 person's root and streams, seams he issues to the names working in a chat, their ops and leaves, Dep along the leaves."""
 import json
+import os
+import subprocess
+import sys
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,7 +18,9 @@ from gfso.adapters.storage.memory import MemoryStorage
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.api.server import create_app
 from gfso.core.graph.model import CLOCK_BEAT_KEY, root_issuer_key
-from gfso.core.types import (AgentId, CriterionMapping, Criteria, DepEdge, DoneReason, Probe, Spec, State, Task,
+from gfso import tools as T
+from gfso.engine import Engine, closures as CL
+from gfso.core.types import (AgentId, CriterionMapping, Criteria, DepEdge, DoneReason, Probe, Signal, Spec, State, Task,
                              TaskId)
 from tests.support import make_engine
 
@@ -185,3 +191,54 @@ def test_the_page_reads_a_closure_only_where_it_draws_one(tmp_path):
     assert {k: v for k, v in page[plain].items()} == {k: v for k, v in agents[plain].items() if k != "closure"}
     assert all("closure" not in x or x["closure"]["by_hand"] or x["closure"]["refuted"] or x["closure"]["overruled"]
                for x in page.values())
+
+
+def test_a_second_reader_of_the_graph_recomputes_no_nodes_closure_or_checker(tmp_path, monkeypatch):
+    """Two readers between two writes: the second asks no node again who checks it or how it closed — and the first
+    after a write does."""
+    e, n = _sqlite(tmp_path, 3)
+    asked, closed, checker, closure = [], [], Engine.checker, CL.closure_of
+    monkeypatch.setattr(Engine, "checker", lambda self, *a: asked.append(a) or checker(self, *a))
+    monkeypatch.setattr(CL, "closure_of", lambda *a: closed.append(a) or closure(*a))
+    client = TestClient(create_app(e))
+    first = client.get("/api/graph?next=0").json()
+    assert (len(asked), len(closed)) == (n, n)
+    assert client.get("/api/graph?next=0").json() == first and (len(asked), len(closed)) == (n, n)
+    e.graph.store_setting("a-write", "1")
+    assert client.get("/api/graph?next=0").json() == first and (len(asked), len(closed)) == (2 * n, 2 * n)
+
+
+def test_a_signals_reply_asks_the_files_version_no_more_with_the_graph(tmp_path):
+    """The reply to a move reads the graph once, at one version: it asked the file's version before each kept answer,
+    38,000 times for one ACCEPT on 965 nodes."""
+    ran = {}
+    for dirs in (3, 12):
+        e, _ = _sqlite(tmp_path, dirs)
+        T.get_task(e, "root.s0.d1")
+        asked = []
+        e.graph._storage._conn.set_trace_callback(lambda s: asked.append(s) if "data_version" in s else None)
+        out: dict = {}
+        T._what_an_ACCEPTED_signal_owes_its_sender(e, "root.s0.d1.o0", Signal.ACCEPT, State.EXECUTING, CHATS[0], out)
+        ran[dirs] = len(asked)
+    assert ran[12] <= ran[3] + 5 and ran[3] < 50, ran
+
+
+@pytest.mark.parametrize("roster", [None, {}, {"exec": "llm-executor"}])
+def test_the_graph_is_read_whatever_the_roster_holds(tmp_path, roster):
+    """A fresh install's roster is empty: its graph reads as one with a role."""
+    e, n = _sqlite(tmp_path, 3)
+    e.graph.roster = roster
+    client = TestClient(create_app(e))
+    for url in ("/api/graph?next=0", "/api/graph"):
+        r = client.get(url)
+        assert r.status_code == 200 and len(r.json()["nodes"]) == n, r.text[:300]
+    assert len(T.get_graph(e)["nodes"]) == n
+
+
+def test_the_script_that_measures_the_page_reads_a_project_of_an_empty_roster(tmp_path):
+    e, n = _sqlite(tmp_path, 3)
+    e.graph._storage.close()
+    root = Path(__file__).resolve().parents[1]
+    got = subprocess.run([sys.executable, str(root / "scripts" / "measure_page_reads.py"), str(tmp_path / "g3Nonefresh.db")],
+                         cwd=root, env={**os.environ, "PYTHONPATH": str(root)}, capture_output=True, text=True, timeout=280)
+    assert got.returncode == 0 and f"[{n}, " in got.stdout, got.stdout + got.stderr[-1500:]

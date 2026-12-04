@@ -1581,7 +1581,7 @@ class Engine:
         return rec if task is not None and _of_this_delivery(self._audit, task, rec) else None
 
     def one_read(self):
-        """A reading of its graph made at one version of the store (`StoragePort.one_read`)."""
+        """A reading of its graph that asks the store's version once (`StoragePort.one_read`)."""
         return self._storage.one_read()
 
     def closing_verdict(self, task_id: TaskId) -> Optional[dict]:

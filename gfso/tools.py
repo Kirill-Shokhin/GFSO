@@ -30,7 +30,7 @@ from gfso.core.protocol.procedure import (EXIT_DECIDES, admission_defects, mater
 from gfso.core.protocol.validation import P2P_SIGNALS, Role
 from gfso.config import (DEFAULT_PROJECT, data_dir as _data_dir, for_the_hands, how_it_is_waited,
                          VERDICT_FIELD_CHARS, VERDICT_RESPONSE_MULTIPLE, unsigned,
-                         caller_id)
+                         caller_id, validate_internal)
 from gfso.engine import Engine, second_root_refusal
 from gfso.engine.acts import Act, Outcome
 from gfso.engine.undecided import Undecided, amid, what_is_known
@@ -39,7 +39,7 @@ from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, do
                                registers, role_holder, signal_role, signer_due)
 from gfso.engine.validation import (checks_it_himself as _checks_it_himself, hands_of, holder_boundary, mode_kind,
                                     mode_scopes, party_kind as _party_kind)
-from gfso.engine.closures import closure_of, verdict_provenance
+from gfso.engine.closures import closure_of, closures, verdict_provenance
 import functools
 import inspect
 import logging
@@ -264,6 +264,17 @@ def task_out(t, engine: Engine, plan: bool = True, off: Optional[float] = None) 
     return out
 
 
+def one_read(read):
+    """`read(engine, …)` asking the store's file its version once (`Engine.one_read`): a whole-graph read asked the file
+    whether another writer had moved it before every kept answer. A write of this process lands in it as it happens."""
+    @functools.wraps(read)
+    def at_one_version(engine, *a, **kw):
+        """`read`'s answer, the file's version asked as it opened."""
+        with engine.one_read():
+            return read(engine, *a, **kw)
+    return at_one_version
+
+
 def _on_the_wall(engine: Engine, at, off: Optional[float]) -> Optional[str]:
     """`at` as the doors write it (`on_the_wall`), by an off time read once for a whole read where one is given: read at
     every stamp, a stale beat asked who carries the work at each — every live node walked, per stamp (36 s for one list
@@ -328,6 +339,7 @@ def _my_record(engine: Engine, t, who: str) -> dict:
             "checks_it_himself": _checks_it_himself(engine.graph, t, who), "decided_by": by}
 
 
+@one_read
 def get_task(engine: Engine, task_id: str) -> Optional[dict]:
     """Read a task node (spec, state, assignee, criteria, ACCEPTED_RISKS)."""
     t = engine.graph.get_task(TaskId(task_id))
@@ -790,6 +802,7 @@ def _beside_the_record(engine: Engine, task_id: str) -> dict:
         f"stand for it")} if others else {})}
 
 
+@one_read
 def get_verdict(engine: Engine, task_id: str, criterion: str = "", _trim: bool = True) -> dict:
     """The stored EXECUTION verdict on a node — the validator's LAST report, read back in full:
     PASS/FAIL, `failed_criteria`, and per criterion the probe that was run, what it printed and the
@@ -1281,6 +1294,7 @@ def _gated_out(engine: Engine, t, task_id: str, who: str, acts: list) -> tuple[l
     return acts, ("  ·  ".join(notes + asides) or None), withheld
 
 
+@one_read
 def available_actions(engine: Engine, task_id: str, agent: Optional[str] = None) -> dict:
     """(Rarely needed — next_steps' directive already names the required action.) The protocol signals
     valid in this node's state for the ASKER's role: {actions, state, role, why_none, gate}.
@@ -1466,17 +1480,6 @@ def _parties(engine: Engine, tasks) -> list[dict]:
     return [{"name": n, "kind": _party_kind(engine.graph, n, engine.workforce.roster())} for n in sorted(names)]
 
 
-def one_read(read):
-    """`read(engine, …)` made at one version of the engine's store (`Engine.one_read`): a whole-graph read asked the
-    file whether another writer had moved it before every kept answer."""
-    @functools.wraps(read)
-    def at_one_version(engine, *a, **kw):
-        """`read`'s answer, its store's kept reads made at the version it opened at."""
-        with engine.one_read():
-            return read(engine, *a, **kw)
-    return at_one_version
-
-
 @one_read
 def tasks_read(engine: Engine, tasks, summary: bool = False) -> list:
     """`tasks` as a list of them reads: each whole without the plan reads a polled list does not owe (`task_out`, D-F16),
@@ -1485,10 +1488,21 @@ def tasks_read(engine: Engine, tasks, summary: bool = False) -> list:
     return [task_summary(t, engine, off) if summary else task_out(t, engine, plan=False, off=off) for t in tasks]
 
 
+def _placed(engine: Engine, tasks) -> dict:
+    """{id: (who checks it, the mode scope it lies in)} of `tasks`, read once between two writes for every reader: what
+    neither the store nor its clock decides — the published roster, the installation's own choice — is in the key."""
+    staffed, roster = engine.validator_staffed(), engine.graph.roster
+    return engine.graph.kept(("placed", staffed, tuple(sorted((roster or {}).items())), roster is None,
+                              validate_internal()), lambda: {
+        t.id: (engine.checker(t.id, staffed), engine.scope_at(t.id)) for t in tasks})
+
+
 @one_read
 def graph_read(engine: Engine) -> dict:
     """The graph with no word on what comes next: what `get_graph` answers, less the frontier the page reads by `next_steps`."""
-    tasks, staffed = engine.all_tasks(), engine.validator_staffed()      # …read once for every node's checker
+    tasks = engine.all_tasks()
+    placed, closed = _placed(engine, tasks), closures(engine)
+    of = lambda t: placed.get(t.id) or (engine.checker(t.id), engine.scope_at(t.id))   # …a node written since `tasks`
     nodes = [{"id": str(t.id), "name": t.label(), "state": t.state.name,
               "assignee": t.assignee,        # who holds this node — the graph read answered `null` for
                                              # every node while `get_task` named the executor (2026-08-21)
@@ -1504,12 +1518,12 @@ def graph_read(engine: Engine) -> dict:
               # said which were the completion answer's lists — reported when a graph is COMPLETE,
               # i.e. never while there is still work in it (wave 26, 2026-09-06). `null` until the
               # node settles positive: there is nothing to weigh about a node still in flight.
-              "closure": closure_of(engine, t.id),
+              "closure": closed.get(str(t.id)),
               # …and who checks its deliveries where the validator does (a seam, or its issuer's choice), as the page
               # draws its box; absent, its holder self-verifies
-              **({"checker": c} if (c := engine.checker(t.id, staffed)) != "self" else {}),
+              **({"checker": c} if (c := of(t)[0]) != "self" else {}),
               # …and the mode scope it lies in, by the node he set it at, with the top it lies under (§10.4)
-              **({"scope": s["node"], "mode_top": s["top"]} if (s := engine.scope_at(t.id)) else {}),
+              **({"scope": s["node"], "mode_top": s["top"]} if (s := of(t)[1]) else {}),
               "parent_id": str(t.parent_id) if t.parent_id else None} for t in tasks]
     edges = [{"source": str(t.parent_id), "target": str(t.id), "type": "parent-child"}
              for t in tasks if t.parent_id]
@@ -2871,6 +2885,7 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
 _EXECUTOR_ACTIONS = EXECUTOR_ACTIONS
 
 
+@one_read
 def _what_an_ACCEPTED_signal_owes_its_sender(engine: Engine, task_id: str, sig, st, source, out: dict) -> None:
     """Everything the reply to a landed signal must carry besides the new state name.
 
@@ -3011,6 +3026,7 @@ def observed_by_itself(engine: Engine, t) -> bool:
             and (engine.pass_blocked_by(t.id) or {}).get("kind") == "unobserved")
 
 
+@one_read
 def next_for(engine: Engine, me: Optional[str], about: Optional[str] = None, entering: bool = False) -> dict:
     """{next[, next_is_mine]}: the move the graph waits on, said to `me` — carried in the reply to what the caller just
     did (a signal on `about`, or entering a project), where it always reads, not only in `next_steps` it may never
@@ -3511,6 +3527,7 @@ def next_step(engine: Engine, root_id: Optional[str] = None, actor: Optional[str
     return _mark_mine(engine, engine.next_step(TaskId(root_id) if root_id else None), actor)
 
 
+@one_read
 def next_steps(engine: Engine, root_id: Optional[str] = None, actor: Optional[str] = None) -> dict:
     """The PARALLEL frontier: EVERY currently actionable node at once, priority-ordered. Steps with
     parallel_ok=true are independent execute-leaves (their Dep producers PASSED). With no mode set, delegate each to

@@ -159,16 +159,24 @@ class KeptReads:
     verb's answer waiting on it (measured 2026-11-13). Read under the store's own lock, so no read lands inside a write."""
 
     def __init__(self, lock, version):
-        self._gen, self._kept, self._lock, self._version = 0, {}, lock, version
+        self._gen, self._whole, self._of, self._kept, self._lock, self._version = 0, 0, {}, {}, lock, version
         self._at = _ReadAt()
 
-    def stale(self) -> None:
-        """Every read kept so far is out of date."""
+    def stale(self, table: str | None = None) -> None:
+        """Every read kept so far is out of date — of the tables read whole, only `table`'s where a write names it."""
         self._gen += 1
+        if table is None:
+            self._whole = self._gen
+        else:
+            self._of[table] = self._gen
+
+    def _since(self, table: str | None) -> int:
+        """The last write that moved what a read rests on: `table` alone, or (None) anything."""
+        return self._gen if table is None else max(self._whole, self._of.get(table, 0))
 
     @contextmanager
     def one_read(self):
-        """A reading made at one version of the file: asked before each kept answer, `PRAGMA data_version` was a statement
+        """A reading that asks the file's version once: asked before each kept answer, `PRAGMA data_version` was a statement
         per kept read — 106k for one graph read of 932 nodes. A write of this process still moves `_gen` inside it."""
         if self._at.version is not None:
             yield
@@ -180,11 +188,17 @@ class KeptReads:
         finally:
             self._at.version = None
 
-    def get(self, key: str, read):
-        """`read()`'s answer as kept since the last write, read anew after one."""
+    def get(self, key, read, table: str | None = None):
+        """`read()`'s answer as kept since the last write (to `table`, where it reads that one alone), read anew after
+        one — a clock's beat read 965 nodes and 1300 records again. In a reading (`one_read`)
+        an answer kept is returned with no lock: taken at each of the ten thousands a graph read asks, the lock was handed
+        from reader to reader, and eight reads of 0.3 s each took 22 (measured on 965 nodes)."""
+        if (at := self._at.version) is not None and (hit := self._kept.get(key)) is not None and (
+                hit[0] == (self._since(table), at)):
+            return hit[1]
         with self._lock:
             # …and the file's own version: a write by another connection (a second process on the file) moves it
-            now = (self._gen, v if (v := self._at.version) is not None else self._version())
+            now = (self._since(table), v if (v := self._at.version) is not None else self._version())
             if (hit := self._kept.get(key)) is None or hit[0] != now:
                 self._kept[key] = hit = (now, read())
             return hit[1]
@@ -197,6 +211,36 @@ def by_parent(tasks: dict) -> dict:
         if t.parent_id is not None:
             by.setdefault(str(t.parent_id), []).append(t)
     return by
+
+
+def _by_task(rows) -> dict:
+    """{task id: its rows} of a table's rows, in their order."""
+    by: dict = {}
+    for r in rows:
+        by.setdefault(r["task_id"], []).append(r)
+    return by
+
+
+def _audit_row(r) -> dict:
+    """One entry of the log as `load_audit` answers it."""
+    return {
+        "ts": r["ts"], "task_id": r["task_id"], "signal": r["signal"],
+        "old_state": r["old_state"], "new_state": r["new_state"],
+        "effects": json.loads(r["effects_json"] or "[]"), "rejected": bool(r["rejected"]),
+        "error": r["error"], "source": r["source"], "reason": r["reason"],
+        "justification": r["justification"], "result": r["result"],
+        "failed_criteria": json.loads(r["failed_criteria_json"] or "[]"),
+        "action": r["action"], "in_flight": r["in_flight"],
+        "spec": (r["spec_json"] if "spec_json" in r.keys() else None),
+        "revision_reason": r["revision_reason"],
+        "artifact": r["artifact"] if "artifact" in r.keys() else None,
+        "commit": r["delivered_commit"] if "delivered_commit" in r.keys() else None,
+        "repository": r["delivered_repository"] if "delivered_repository" in r.keys() else None,
+        "build": r["delivered_build"] if "delivered_build" in r.keys() else None,
+        "by_system": bool(r["by_system"]),
+        "via": r["via"] if "via" in r.keys() else None,
+        "bound": r["bound"] if "bound" in r.keys() else None,
+        "move": r["move"] if "move" in r.keys() else None}
 
 
 def peek_project(db_path: str) -> Optional[dict]:
@@ -257,7 +301,7 @@ def peek_project(db_path: str) -> Optional[dict]:
 
 class _KeptReading:
     """The store's doors onto its kept reads (`KeptReads`, at `_kept`): a reading derived from the whole graph, and a
-    reading of the whole of it made at one version of the file."""
+    reading of the whole of it that asks the file's version once."""
 
     def kept(self, key, read):
         """`StoragePort.kept`."""
@@ -267,25 +311,28 @@ class _KeptReading:
         """`StoragePort.one_read`."""
         return self._kept.one_read()
 
+    def _table(self, table: str, value: str, key: str = "task_id") -> dict:
+        """{`key`: `value`} of a table, kept whole until its next write."""
+        return self._kept.get(table, lambda: {r[key]: r[value] for r in self._conn.execute(
+            f"SELECT {key}, {value} FROM {table}")}, table)
+
 
 class _ProjectSettings:
     """The project's own settings (the mode) — one small table, its own concern beside the graph's."""
 
     def store_setting(self, key: str, value: str) -> None:
-        with self._write() as c:
+        with self._write("settings") as c:
             c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value))
 
     def get_setting(self, key: str) -> Optional[str]:
-        # …kept until the next write, key by key (the table holds megabytes no read asks for): a mode read at every
-        # node a graph read walks was 24k queries
-        return self._kept.get(("setting", key), lambda: (
-            row["value"] if (row := self._conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone())
-            else None))
+        # …the table whole, kept until its next write (3 ms of 3 MB): read key by key, a beat of the clock every ten
+        # seconds cost each reader a thousand queries, each one waiting for the store's lock
+        return self._table("settings", "value", "key").get(str(key))
 
     def swap_settings(self, change) -> None:
         """`StoragePort.swap_settings` under the file's own write lock (`BEGIN IMMEDIATE`): a second process over the
         same .db — a stdio MCP beside the server — waits for it, so neither reads what the other is about to write."""
-        with self._write() as c:
+        with self._write("settings") as c:
             c.execute("BEGIN IMMEDIATE")
             get = lambda k: (r := c.execute("SELECT value FROM settings WHERE key = ?", (k,)).fetchone()) and r["value"]
             c.executemany("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", change(get).items())
@@ -296,18 +343,15 @@ class _Critiques:
     its own concern: read whole, by key, or every key under a prefix."""
 
     def store_critique(self, task_id: TaskId, critique_json: str) -> None:
-        with self._write() as c:
+        with self._write("critiques") as c:
             c.execute(
                 "INSERT OR REPLACE INTO critiques (task_id, critique_json) VALUES (?, ?)",
                 (task_id, critique_json),
             )
 
     def get_critique(self, task_id: TaskId) -> Optional[str]:
-        # …kept until the next write, key by key, as the settings are: a checker's choice read at every gate a node's
-        # checker is asked through was three queries a node
-        return self._kept.get(("critique", str(task_id)), lambda: (
-            row["critique_json"] if (row := self._conn.execute(
-                "SELECT critique_json FROM critiques WHERE task_id = ?", (task_id,)).fetchone()) else None))
+        # …the table whole, kept until its next write: a graph read asked it key by key, 2500 queries
+        return self._table("critiques", "critique_json").get(str(task_id))
 
     def critiques_under(self, prefix: str) -> dict:
         with self._read() as c:
@@ -414,7 +458,7 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
     # === The only two ways to reach the connection ===
 
     @contextmanager
-    def _write(self, log_line: bool = False):
+    def _write(self, table: str | None = None, log_line: bool = False):
         """A whole mutation — every statement of it and its commit — under one lock.
 
         Without this, `sqlite3` in serialized mode still let a neighbouring thread's `commit()`
@@ -433,7 +477,7 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
                 raise
             finally:
                 if not log_line:
-                    self._kept.stale()          # …after its commit or rollback: a read kept inside it is stale
+                    self._kept.stale(table)     # …after its commit or rollback: a read kept inside it is stale
 
     @contextmanager
     def _read(self):
@@ -832,7 +876,7 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
         return copy.copy(t) if (t := self._tasks().get(str(task_id))) is not None else None
 
     def save_task(self, task: Task) -> None:
-        with self._write() as c:
+        with self._write("tasks") as c:
             c.execute(
                 """INSERT OR REPLACE INTO tasks
                (id, spec_json, state, parent_id, assignee, iteration, max_iterations,
@@ -878,7 +922,7 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
     def _tasks(self) -> dict:
         """{id: Task} parsed once a write, handed out as copies (a Task's values are immutable, so shallow is whole)."""
         return self._kept.get("tasks", lambda: {r["id"]: self._row_to_task(r)
-                                                for r in self._conn.execute("SELECT * FROM tasks").fetchall()})
+                                                for r in self._conn.execute("SELECT * FROM tasks").fetchall()}, "tasks")
 
     def get_all_tasks(self) -> list[Task]:
         return [copy.copy(t) for t in self._tasks().values()]
@@ -886,7 +930,7 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
     task_view = _tasks                          # …read-only: the store's own nodes (`StoragePort.task_view`)
 
     def get_children(self, task_id: TaskId) -> list[Task]:
-        return [copy.copy(t) for t in self._kept.get("children", lambda: by_parent(self._tasks())).get(str(task_id), ())]
+        return [copy.copy(t) for t in self._kept.get("children", lambda: by_parent(self._tasks()), "tasks").get(str(task_id), ())]
 
     def get_parent(self, task_id: TaskId) -> Optional[Task]:
         # …off the nodes kept since the last write: a query per call, at every node a question walks up from
@@ -902,10 +946,8 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
         return [self._row_to_task(r) for r in rows]
 
     def get_check_results(self, task_id: TaskId) -> list[CheckResult]:
-        with self._read() as c:
-            rows = c.execute(
-                "SELECT * FROM check_results WHERE task_id = ?", (task_id,)
-            ).fetchall()
+        rows = self._kept.get("checks", lambda: _by_task(
+            self._conn.execute("SELECT * FROM check_results ORDER BY id")), "check_results").get(str(task_id), ())
         # `vacuous` rides the round trip: dropping it here would have made the distinction true in
         # memory and false a moment later, which is the "one field, two doors" defect in miniature.
         return [CheckResult(r["check_name"], bool(r["passed"]), r["details"], bool(r["skipped"]),
@@ -915,7 +957,7 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
         # DELETE + INSERT is ONE mutation: a reader landing between them sees a node whose checks
         # are an empty set, and a neighbouring thread's commit between them used to PUBLISH exactly
         # that. `_write` is what makes the pair atomic.
-        with self._write() as c:
+        with self._write("check_results") as c:
             c.execute("DELETE FROM check_results WHERE task_id = ?", (task_id,))
             c.executemany(
                 "INSERT INTO check_results (task_id, check_name, passed, details, skipped, vacuous) "
@@ -939,21 +981,21 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
             )
 
     def add_dep_edge(self, edge: DepEdge) -> None:
-        with self._write() as c:
+        with self._write("dep_edges") as c:
             c.execute(_INSERT_EDGE, _edge_row(edge))
 
     def remove_dep_edge(self, edge: DepEdge) -> None:
-        with self._write() as c:
+        with self._write("dep_edges") as c:
             c.execute(f"DELETE FROM dep_edges WHERE id = (SELECT id FROM dep_edges WHERE "
                       f"{' AND '.join(f'{k} = ?' for k in _EDGE_FIELDS)} LIMIT 1)", _edge_row(edge))
 
     def get_dep_edges(self) -> list[DepEdge]:
-        rows = self._kept.get("edges", lambda: self._conn.execute("SELECT * FROM dep_edges ORDER BY id").fetchall())
+        rows = self._kept.get("edges", lambda: self._conn.execute("SELECT * FROM dep_edges ORDER BY id").fetchall(), "dep_edges")
         return [DepEdge(TaskId(r["from_id"]), TaskId(r["to_id"]), bool(r["discovered"]), r["glue"] or "",
                         *(bool(r[k]) for k in _EDGE_FIELDS[4:])) for r in rows]
 
     def store_deliver_result(self, task_id: TaskId, result: str) -> None:
-        with self._write() as c:
+        with self._write("deliver_results") as c:
             c.execute(
                 "INSERT OR REPLACE INTO deliver_results (task_id, result) VALUES (?, ?)",
                 (task_id, result))
@@ -965,16 +1007,13 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
         return row["result"] if row else None
 
     def store_exec_verdict(self, task_id: TaskId, verdict_json: str) -> None:
-        with self._write() as c:
+        with self._write("exec_verdicts") as c:
             c.execute(
                 "INSERT OR REPLACE INTO exec_verdicts (task_id, verdict_json) VALUES (?, ?)",
                 (task_id, verdict_json))
 
     def get_exec_verdict(self, task_id: TaskId) -> Optional[str]:
-        with self._read() as c:
-            row = c.execute(
-                "SELECT verdict_json FROM exec_verdicts WHERE task_id = ?", (task_id,)).fetchone()
-        return row["verdict_json"] if row else None
+        return self._table("exec_verdicts", "verdict_json").get(str(task_id))
 
     def log_pipeline(self, ts: str, source: str, message: str) -> None:
         with self._write(log_line=True) as c:
@@ -1003,7 +1042,7 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
                         "handover", "credential", "context_budget")
 
     def log_usage(self, row: dict) -> None:
-        with self._write() as conn:
+        with self._write("llm_usage") as conn:
             conn.execute(
                 f"INSERT INTO llm_usage ({', '.join(self._USAGE_COLS)}) "
                 f"VALUES ({', '.join('?' * len(self._USAGE_COLS))})",
@@ -1020,7 +1059,7 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
     # === Audit log (Thm 11/Inv-7): APPEND-ONLY — insert + full ordered read, no update/delete path ===
 
     def append_audit(self, row: dict) -> None:
-        with self._write() as c:
+        with self._write("audit_log") as c:
             c.execute(
                 "INSERT INTO audit_log (ts, task_id, signal, old_state, new_state, effects_json, "
                 "rejected, error, source, reason, justification, result, failed_criteria_json, "
@@ -1035,24 +1074,6 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
                  row.get("via"), row.get("bound"), row.get("move")))
 
     def load_audit(self) -> list[dict]:
-        with self._read() as c:
-            rows = c.execute("SELECT * FROM audit_log ORDER BY id ASC").fetchall()
-        return [{
-            "ts": r["ts"], "task_id": r["task_id"], "signal": r["signal"],
-            "old_state": r["old_state"], "new_state": r["new_state"],
-            "effects": json.loads(r["effects_json"] or "[]"), "rejected": bool(r["rejected"]),
-            "error": r["error"], "source": r["source"], "reason": r["reason"],
-            "justification": r["justification"], "result": r["result"],
-            "failed_criteria": json.loads(r["failed_criteria_json"] or "[]"),
-            "action": r["action"], "in_flight": r["in_flight"],
-            "spec": (r["spec_json"] if "spec_json" in r.keys() else None),
-            "revision_reason": r["revision_reason"],
-            "artifact": r["artifact"] if "artifact" in r.keys() else None,
-            "commit": r["delivered_commit"] if "delivered_commit" in r.keys() else None,
-            "repository": r["delivered_repository"] if "delivered_repository" in r.keys() else None,
-            "build": r["delivered_build"] if "delivered_build" in r.keys() else None,
-            "by_system": bool(r["by_system"]),
-            "via": r["via"] if "via" in r.keys() else None,
-            "bound": r["bound"] if "bound" in r.keys() else None,
-            "move": r["move"] if "move" in r.keys() else None,
-        } for r in rows]
+        # …kept until the next entry: each reading of the log a move sets off read it whole again
+        return list(self._kept.get("audit", lambda: [_audit_row(r) for r in self._conn.execute(
+            "SELECT * FROM audit_log ORDER BY id")], "audit_log"))

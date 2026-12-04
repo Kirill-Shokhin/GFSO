@@ -587,22 +587,8 @@ def _mount_reads(app, _e, _req_project, _scope_name) -> None:
         recommendation, its full audit trail, its direct children. The read the UI's detail panel
         is built from; an unknown id is a 404, never an empty body."""
         e: Engine = _e()
-        t = e.graph.get_task(TaskId(task_id))
-        if t is None:
-            raise HTTPException(404, f"task {task_id} not found")
-        checks = e.get_checks(TaskId(task_id))
-        rec = e.graph._storage.get_recommendation(TaskId(task_id))
-        audit = e.audit_log(TaskId(task_id))
-        children = e.graph.get_children(TaskId(task_id))
-        # the node as the tool door reads it (what blocks it, the findings a ruling names), so the panel and an agent
-        # read one node
-        return {**_get_task_tool(e, task_id),
-                "split_after": _split_after(e, TaskId(task_id)),
-                "closure": closure_of(e, TaskId(task_id)),
-                "checks": [CheckResultOut.of(c).model_dump() for c in checks],
-                "recommendation": {"suggestions": list(rec.suggestions)} if rec else None,
-                "audit": [audit_to_out(a).model_dump() for a in audit],
-                "children": [task_out(c, e, plan=False) for c in children]}
+        with e.one_read():
+            return _panel_read(e, task_id)
 
     @app.get("/api/tasks/{task_id}/verdicts")
     def get_verdicts(task_id: str):
@@ -649,6 +635,26 @@ def _mount_reads(app, _e, _req_project, _scope_name) -> None:
         """The whole project as the `get_graph` verb answers it — the page draws what every door reads (one shaping;
         a second one here drifted: `label` for the verb's `name`, no `awaiting`, no mode — ortho audit, D-F16)."""
         return _tools.TOOLS["get_graph"](_e()) if next else _drawn(_graph_read(_e()))   # `?next=0`: the page reads the frontier by `next_steps`; this read's own was 280 of its 300 ms
+
+
+def _panel_read(e: Engine, task_id: str) -> dict:
+    """One node as the panel draws it."""
+    t = e.graph.get_task(TaskId(task_id))
+    if t is None:
+        raise HTTPException(404, f"task {task_id} not found")
+    checks = e.get_checks(TaskId(task_id))
+    rec = e.graph._storage.get_recommendation(TaskId(task_id))
+    audit = e.audit_log(TaskId(task_id))
+    children = e.graph.get_children(TaskId(task_id))
+    # the node as the tool door reads it (what blocks it, the findings a ruling names), so the panel and an agent
+    # read one node
+    return {**_get_task_tool(e, task_id),
+            "split_after": _split_after(e, TaskId(task_id)),
+            "closure": closure_of(e, TaskId(task_id)),
+            "checks": [CheckResultOut.of(c).model_dump() for c in checks],
+            "recommendation": {"suggestions": list(rec.suggestions)} if rec else None,
+            "audit": [audit_to_out(a).model_dump() for a in audit],
+            "children": [task_out(c, e, plan=False) for c in children]}
 
 
 def _drawn(graph: dict) -> dict:
@@ -988,8 +994,9 @@ def _mount_runtime(app, _e, _live_leases, _scope_name) -> None:
         page reads them at every load, two requests a node. A POST because a plan's ids outgrow a request line. A node the
         graph does not hold is left out."""
         e: Engine = _e()
-        return {i: {**_whole_verdict(e, i), "history": observations(e.graph._storage, TaskId(i))}
-                for i in ids if e.graph.get_task(TaskId(i)) is not None}
+        with e.one_read():
+            return {i: {**_whole_verdict(e, i), "history": observations(e.graph._storage, TaskId(i))}
+                    for i in ids if e.graph.get_task(TaskId(i)) is not None}
 
     def _hash_registry_file() -> str:
         # the stamp `up` compares it with, by the one function that makes it (D-F18: two hand copies)
