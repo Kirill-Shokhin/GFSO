@@ -216,8 +216,7 @@ class NodeSteps:
                     f"SIGN THE VERDICT on '{t.id}' ({nm}) — FAIL on {', '.join(through)}: its part(s) "
                     f"{', '.join(_parts)} failed their own criteria, and a whole is not attained while a part fails "
                     f"(Thm 1). `signal('{t.id}', 'FAIL', failed_criteria={list(through)})`"
-                    # …with the person's words where the verdict is theirs: told without, a client's FAIL was refused
-                    + (" — the verdict is the person's: tell them, and their words go with it (`user_said=`)"
+                    + (" — the verdict is the person's: show them, and sign what they decide"
                        if self.engine.persons_verdict(t.id) else "")
                     + "; it is re-delivered once those parts have passed.")
         if (_repair := self._plan_repair_before_signing(t, nm)) is not None:
@@ -990,7 +989,7 @@ def _no_pass_over(engine, a, over: list) -> tuple:
             f"PASS while the current recorded verdict for it is FAIL (`get_verdict`), and can still be reopened — a "
             f"PASS here signs over it and settles the whole it would be reopened under. Its FAIL signs over nothing: "
             f"`signal('{a.id}', 'FAIL', failed_criteria={crits})`"
-            + (" — the verdict is the person's: tell them, and their words go with it (`user_said=`)"
+            + (" — the verdict is the person's: show them, and sign what they decide"
                if engine.persons_verdict(a.id) else "")
             + "; or let the part be recovered first: " + "; ".join(recovery_said(engine, r) for r in over) + ".")
 

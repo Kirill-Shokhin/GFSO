@@ -72,7 +72,7 @@ stall makes another mode look better, tell the person.
 |---|---|---|
 | `solo` | you hold every node (you perform it as `perform` says, below) | the loop below, whole; the root is a seam, and the system's validator also validates the top of every part of the plan larger than one session |
 | `semi` | you hold the top of the tree (by default the upper half of its depth, the root alone on a one-level plan; `boundary=k` holds depths 0…k−1), registered executors hold everything below | you author the plan and make the issuer's moves over what you hold; the system executes, validates and makes the issuer's moves below; a goal with no split has nothing below it, so split the root before any work (a root with no split cannot be delivered in semi) |
-| `auto` | the system holds every node, the root included | you are the customer: order the plan, give the go (`plan`, then `auto_decompose(plan=path)` on the empty project) and read its status (`next_steps`, `get_graph`, `get_verdict`); the root's issuer moves are the person's too, at any time, on their page or signed in as them; a PASS carries their words (`user_said`) |
+| `auto` | the system holds every node, the root included | you are the customer: order the plan, give the go (`plan`, then `auto_decompose(plan=path)` on the empty project) and read its status (`next_steps`, `get_graph`, `get_verdict`); the root's issuer moves are the person's too, at any time, on their page or signed in as them |
 
 Every mode needs a validator in this project (`set_mode(..., workdir=W)` registers `<project>-val` where it has none), and
 `semi` and `auto` need registered executors too: the system validates at every seam and at the top of every part of
@@ -210,7 +210,7 @@ stops with that cause.
    Under a mode the PASS stands on the OBSERVER's record, not on your own word — and the verdict is
    YOURS: the project's validator observes by itself from your DELIVER, no call of yours, and the
    step its verdict opens names each criterion's line (`gfso wait` ends on it); then you, the issuer,
-   signal PASS or FAIL — a root under `solo` or `semi` with the person's own words (`user_said`). A divergence the observer recorded is that criterion's value, FAIL
+   signal PASS or FAIL — a root under `solo` or `semi` as the person decides it by the criteria. A divergence the observer recorded is that criterion's value, FAIL
    (Inv-2) — no later record of yours turns it into a pass. If you hold the observation wrong, FAIL
    the node saying why (your dissent rides in the FAIL), and where the observer's own pinned probe is
    what is wrong, REVISE the criterion to correct it (`edit_criteria`, re-consented) — re-delivering

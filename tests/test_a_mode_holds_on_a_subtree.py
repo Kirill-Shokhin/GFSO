@@ -268,8 +268,8 @@ def test_the_persons_words_on_the_tops_packet_are_heard(tmp_path):
 
 
 def test_the_top_is_observed_and_closes_on_the_persons_verdict(tmp_path):
-    """The verdict is the issuer's (§10.2), and its issuer is the person: signed by an agent's connection it carries his
-    words, on the validator's record — never on the holder's own check."""
+    """The verdict is the issuer's (§10.2), and its issuer is the person: signed by an agent's connection, his words sent
+    beside it heard, on the validator's record — never on the holder's own check."""
     e = _shared(tmp_path)
     _delivered(e, X, HOLDER)
     early = _call(ISSUER, "signal", e, X, "PASS", "user", user_said=ACCEPTED)
@@ -277,7 +277,6 @@ def test_the_top_is_observed_and_closes_on_the_persons_verdict(tmp_path):
     instrument_passes(e, TaskId(X), validator="p-val")
     with _as(ISSUER):
         assert "is the person's" in e.persons_verdict(X)
-    assert _call(ISSUER, "signal", e, X, "PASS", "user").get("refused"), "the top signed without his words"
     assert _call(ISSUER, "signal", e, X, "PASS", "user", user_said=ACCEPTED)["state"] == "DONE"
     assert [h["said"] for h in heard_on(e.graph, X) if h["act"] == "verdict"] == [ACCEPTED]
 
@@ -484,16 +483,15 @@ def test_the_name_taken_in_a_chat_changes_no_packet(tmp_path):
     assert [_top(e, d) for d in DIRS] == list(DIRS)
 
 
-def test_his_pass_at_a_direction_is_his_page_or_his_words(tmp_path):
-    """The verdict at a top is its issuer's (§10.2), and its issuer is him: a connection signing as his name with no
-    words of his is refused; his page signs as itself."""
+@pytest.mark.parametrize("door", ["agent", "page"])
+def test_his_pass_at_a_direction_is_his_logins(tmp_path, door):
+    """The verdict at a top is its issuer's (§10.2), and its issuer is him: a connection signing as his name signs it
+    as his page does, no words of his asked."""
     e = _stream(tmp_path)
     d = DIRS[2]
     _delivered(e, d, HOLDER)
     instrument_passes(e, TaskId(d), validator="p-val")
-    refused = _call(ISSUER, "signal", e, d, "PASS", "user")
-    assert refused.get("refused") and "user_said" in refused["error"], refused
-    assert _call(PAGE, "signal", e, d, "PASS", "user")["state"] == "DONE"
+    assert _call(ISSUER if door == "agent" else PAGE, "signal", e, d, "PASS", "user")["state"] == "DONE"
 
 
 def test_an_issuer_move_at_a_top_is_the_logins(tmp_path):

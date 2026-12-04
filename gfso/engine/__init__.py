@@ -1054,8 +1054,8 @@ class Engine:
         return _persons_node(self._graph, self._graph.get_task(TaskId(str(task_id))))
 
     def guards_his_word(self, task_id) -> bool:
-        """Is `task_id` where the person's own word is asked for a verdict (the door's `_the_persons_move`) and heard on a
-        changed packet (`_the_persons_packet`)? Every other issuer move is decided by the login alone. Where his word stands (`issued_by_the_person`), or over the system party that issues it for
+        """Is `task_id` where the person's own word is heard beside a move (the door's `_the_persons_move`) and on a
+        changed packet (`_the_persons_packet`)? Asked for none: every issuer move is decided by the login alone. Where his word stands (`issued_by_the_person`), or over the system party that issues it for
         him, and the call came through a door — an agent's connection signing as his name is his agent, not him; under
         solo or semi at his root whoever moves. A call no door served (the system's own, in process) carries no
         connection to be his agent's."""
@@ -1082,7 +1082,7 @@ class Engine:
     def persons_verdict(self, task_id, lines: bool = True) -> str:
         """Where signing `task_id` is the person's — a root under `solo` or `semi`, its issuer being them (§10.1) — what
         their agent is told wherever it reads the sign-off owed: show them the validator's verdict on each criterion with
-        its notes, ask, and sign with their words. "" elsewhere. One owner: a client read "you sign" on every text but
+        its notes, ask, and sign what they decide by the criteria. "" elsewhere. One owner: a client read "you sign" on every text but
         the feed, signed the root itself, and was stopped as self-approval (s22). Said where the guard holds for the
         caller reading it (`guards_his_word`)."""
         if not self.his_to_make(task_id):
@@ -1110,8 +1110,7 @@ class Engine:
                 f"verdict on each criterion"
                 + (f" — {'; '.join(seen[:12])}{more(len(seen), 12)}" if seen else
                    " (`per_criterion` here)" if not lines else " (the step that asks for it names each)")
-                + f" — ask them, and sign with their own words: `signal {t.id} PASS|FAIL user_said=<their words>`, or "
-                  f"they sign on their page")
+                + f" — ask them, and sign what they decide: `signal {t.id} PASS|FAIL`, or they sign on their page")
 
     def give_users_plan(self, root_id) -> None:
         """Record that the plan just built under `root_id` was the user's, handed in whole."""

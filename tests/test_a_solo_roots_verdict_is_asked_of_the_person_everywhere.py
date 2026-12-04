@@ -1,7 +1,8 @@
 """Under `solo` and `semi` the root's verdict is the person's (§10.1: its issuer is them). The line saying so stood on the
 feed alone, while the DELIVER's `awaiting_verdict`, `next_steps` and `get_verdict` all told the client "you sign" — it
 signed the root itself and was stopped as self-approval (fresh client s22). Every text the client reads says: show the
-person the validator's verdict on each criterion, with what it observed, ask, sign with their words."""
+person the validator's verdict on each criterion, with what it observed, ask, sign what they decide — no quote of theirs
+asked (their word, 2026-12-04)."""
 from __future__ import annotations
 
 from gfso import tools_llm as TL
@@ -26,7 +27,7 @@ def _validating():
 
 
 def _asks_the_person(said: str) -> None:
-    assert "the person's" in said and "user_said" in said and "YOU sign" not in said, said
+    assert "the person's" in said and "user_said" not in said and "YOU sign" not in said, said
 
 
 def test_the_deliver_answer_asks_the_person(no_model):

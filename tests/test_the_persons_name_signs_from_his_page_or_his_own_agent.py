@@ -148,12 +148,11 @@ def _his_seam(e):
     instrument_passes(e, TaskId("root.eng"))
 
 
-def test_an_agent_signing_as_him_passes_a_seam_he_issued_only_on_his_words(door):
+def test_an_agent_signing_as_him_passes_a_seam_he_issued_by_his_login(door):
+    """The issuer accepts by the criteria, who signs is the login: no quote of his is asked (his word, 2026-12-04)."""
     e, _ = door
     _his_seam(e)
     out = _call(AGENT, "signal", e, "root.eng", "PASS")
-    assert out.get("refused") and "user_said" in out["error"], out
-    out = _call(AGENT, "signal", e, "root.eng", "PASS", user_said=WORDS)
     assert not out.get("refused"), out
     e.wait_idle()
     assert str(e.graph.get_state(TaskId("root.eng"))).endswith("DONE")

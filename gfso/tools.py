@@ -3258,7 +3258,7 @@ _STEP_SIGNAL = {Action.VALIDATE: Verdict.PASS.value, Action.RESOLVE: Signal.RESO
 def persons_move(engine: Engine, tid, sig: str) -> bool:
     """Is `sig` on `tid` the person's own move — an issuer's move (`PERSONS_MOVES`) where his word stands
     (`Engine.guards_his_word`), a re-ASSIGN once the node is ESCALATED? The frontier marks its step `persons`; the door
-    asks his words for the verdict alone (`tools_llm._the_persons_move`)."""
+    asks his words for none, and hears those sent (`tools_llm._the_persons_move`)."""
     return sig in PERSONS_MOVES and engine.guards_his_word(tid) and not (
         sig == Signal.ASSIGN.name and engine.graph.get_state(TaskId(str(tid))) != State.ESCALATED)
 

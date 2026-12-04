@@ -561,22 +561,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
         return held
     given, model, pinned = request, model or engine.planner_model(), {}
     _cb = emit_cb(engine, "decompose", _progress)
-    # …and SAY it, once, at the moment it happens: naming someone else here makes them the issuer of
-    # every child, which is the opposite of what "delegate the work" usually means to the caller.
-    if assignee and assignee != caller_id() and not executor:
-        # …and ONLY when they have not already done the other thing. The remedy also interpolated
-        # the CALLER's own id ("pass executor=<you>"), which is not the delegation anyone means, and
-        # it printed one line before the message saying the children HAD been delegated (measured on
-        # the human door 2026-08-22: "the remedy interpolates the wrong variable, and it contradicts
-        # the very next line").
-        _cb(f"{root_id}: Del={assignee} — that makes {assignee} the ISSUER of every child (§10.1: "
-            f"the issuer is the parent's Del), so `edit_criteria` / `map_criterion` / PASS on them "
-            f"belong to {assignee} and not to you. To delegate the WORK instead, leave the root with "
-            f"you and pass `executor=<the executor's id>`: the children go to them, and the root — "
-            f"with the issuer rights over the plan — stays yours.")
-    if executor:
-        _cb(f"{root_id}: the children are delegated to {executor}; the root stays with "
-            f"{assignee or caller_id()}, who issues them.")
+    _say_who_issues(_cb, root_id, assignee, executor)
     his = replans_his_goal(engine, "auto_decompose", {"root_id": root_id, "spec": spec, "author": author})
     assignee, executor, author = _held_as_the_mode_says(engine, root_id, assignee, executor,
                                                         _split_author(engine, root_id, spec, author))
@@ -657,14 +642,29 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     # as a clean, confident, "verified" empty decomposition — which reads as a statement about the
     # GOAL ("nothing to split") rather than about the installation. It is what a fresh install
     # without credentials hits, on the one verb it is told to start with.
-    if his and (kept := _criteria_kept(engine, str(res.root_id), spec)):
-        out["goal_criteria_kept"] = kept
-        out["note"] = " ".join(filter(None, (out.get("note"), (
-            f"the plan writes the goal's own criteria otherwise ({', '.join(kept)}) and none of that was taken: they are "
-            f"changed by the goal's re-ASSIGN, `edit_criteria('{res.root_id}', …)`, the person's own move."))))
+    out.update(_said_of_the_criteria_kept(engine, str(res.root_id), spec, out.get("note")) if his else {})
     out.update(_no_provider_answer(out["subtasks"], res.stats, spec))
     out.update(_built_from_a_file(engine, plan, res.root_id, user_said))
     return {**out, **({_planning.PINS: pinned} if pinned else {}), **(recorded_at_the_go(engine, given, user_said, res.root_id) if fresh else {})}
+
+
+def _say_who_issues(say, root_id: str, assignee: Optional[str], executor: Optional[str]) -> None:
+    """SAID once, at the moment it happens: naming someone else as the root's Del makes them the issuer of every child,
+    the opposite of what "delegate the work" usually means to the caller."""
+    if assignee and assignee != caller_id() and not executor:
+        # …and ONLY when they have not already done the other thing. The remedy also interpolated
+        # the CALLER's own id ("pass executor=<you>"), which is not the delegation anyone means, and
+        # it printed one line before the message saying the children HAD been delegated (measured on
+        # the human door 2026-08-22: "the remedy interpolates the wrong variable, and it contradicts
+        # the very next line").
+        say(f"{root_id}: Del={assignee} — that makes {assignee} the ISSUER of every child (§10.1: "
+            f"the issuer is the parent's Del), so `edit_criteria` / `map_criterion` / PASS on them "
+            f"belong to {assignee} and not to you. To delegate the WORK instead, leave the root with "
+            f"you and pass `executor=<the executor's id>`: the children go to them, and the root — "
+            f"with the issuer rights over the plan — stays yours.")
+    if executor:
+        say(f"{root_id}: the children are delegated to {executor}; the root stays with "
+            f"{assignee or caller_id()}, who issues them.")
 
 
 def _held_as_the_mode_says(engine: Engine, root_id: str, assignee: Optional[str], executor: Optional[str],
@@ -1023,28 +1023,18 @@ def _a_new_roots_go(engine: Engine, root_id: str, request: str, plan, spec, mode
 REASSIGN, persons_move = _tools.REASSIGN, _tools.persons_move
 
 
-def _the_persons_move(engine: Engine, tid, sig: str) -> Optional[dict]:
-    """A verdict on a node whose issuer is the person (`Engine.issued_by_the_person`) is theirs (§10.2), so from
-    an agent's connection it carries their words, recorded on the feed; refused without them, nothing written (§12.16
-    (ii)): a client signing the root itself was stopped as self-approval (s21). Any other issuer move is whoever's is
-    signed in as them, its content the signal's own (§11.3), the same from every sender; words sent beside it go on the
-    feed. None: the move goes on."""
-    if not persons_move(engine, tid, sig):
-        return None
-    if (p := CALLER.get()) is not None and p.a_page:
-        return None                     # …the person's own page making it: the move itself is their word
-    verdict = sig in (Verdict.PASS.value, Verdict.FAIL.value)
-    said = PERSONS_WORDS.get().strip()
-    if verdict and not said:
-        return {"accepted": False, "refused": True,
-                "error": f"{tid}'s {sig} is the person's: show them the validator's verdict on each criterion "
-                         f"(`get_verdict('{tid}')`), ask them, and sign with their own words as `user_said`"}
-    if not said:
-        return None
-    act = "verdict" if verdict else "answer"
+def _the_persons_move(engine: Engine, tid, sig: str) -> None:
+    """An issuer move on a node whose issuer is the person (`Engine.issued_by_the_person`), a verdict included, is
+    whoever's is signed in as them, its content the signal's own (§11.3): the issuer accepts by the criteria, and no
+    quote of the person is a step of the canon (his decision of 2026-12-04). Words sent beside it go on the feed. Never
+    refuses."""
+    if not persons_move(engine, tid, sig) or ((p := CALLER.get()) is not None and p.a_page):
+        return                          # …the person's own page making it: the move itself is their word
+    if not (said := PERSONS_WORDS.get().strip()):
+        return
+    act = "verdict" if sig in (Verdict.PASS.value, Verdict.FAIL.value) else "answer"
     engine.emit_info(act, f"{tid}: {sig} on the person's words: «{said[:300]}»")
     engine.hear(tid, act, said)
-    return None
 
 
 def _heard_at_the_go(engine: Engine, user_said: str, root_id) -> int:
@@ -2724,8 +2714,8 @@ def metrics(engine: Engine) -> dict:
 def _with_the_persons_words(fn, move: str = Signal.ASSIGN.name):
     """`fn` taking `user_said` — the person's own words on this act — carried to the engine's one door every act that
     installs a packet passes — a re-ASSIGN, an ACCEPT_CHALLENGE (`engine.PERSONS_WORDS`, read by
-    `Engine._the_persons_packet`), recorded on the feed for the person to see. A verdict that is the person's is asked
-    for them (`_the_persons_move`): a signal by its name, any other act as `move`."""
+    `Engine._the_persons_packet`), recorded on the feed for the person to see; never asked. Words beside a move of the
+    person's go on the feed too (`_the_persons_move`): a signal by its name, any other act as `move`."""
     sig = inspect.signature(fn)
     own = "user_said" in sig.parameters
 
@@ -2733,9 +2723,8 @@ def _with_the_persons_words(fn, move: str = Signal.ASSIGN.name):
     def _call(*a, user_said: str = "", **kw):
         token = PERSONS_WORDS.set(str(user_said or ""))
         try:
-            if "task_id" in (got := sig.bind_partial(*a, **kw).arguments) and (no := _the_persons_move(
-                    got["engine"], TaskId(str(got["task_id"])), str(got.get("signal", move)).strip().upper())):
-                return no
+            if "task_id" in (got := sig.bind_partial(*a, **kw).arguments):
+                _the_persons_move(got["engine"], TaskId(str(got["task_id"])), str(got.get("signal", move)).strip().upper())
             return fn(*a, **({"user_said": user_said} if own else {}), **kw)
         finally:
             PERSONS_WORDS.reset(token)
@@ -2772,6 +2761,16 @@ def replans_his_goal(engine: Engine, name: str, args: dict) -> bool:
     t = engine.graph.get_task(TaskId(str(args.get("root_id") or ROOT_ID))) if name == "auto_decompose" else None
     return (args.get("spec") is not None and t is not None and is_auto_root(engine.graph, t)
             and signs_as(engine.graph.issuer_of(t.id), args.get("author") or caller_id()))
+
+
+def _said_of_the_criteria_kept(engine: Engine, root_id: str, spec: dict, note: Optional[str]) -> dict:
+    """What a corrected plan on a standing goal is told of the goal's criteria it writes otherwise (`_criteria_kept`):
+    none of it taken, and the move that changes them. {} where it writes them as they stand."""
+    if not (kept := _criteria_kept(engine, root_id, spec)):
+        return {}
+    return {"goal_criteria_kept": kept, "note": " ".join(filter(None, (note, (
+        f"the plan writes the goal's own criteria otherwise ({', '.join(kept)}) and none of that was taken: they are "
+        f"changed by the goal's re-ASSIGN, `edit_criteria('{root_id}', …)`, the person's own move."))))}
 
 
 def _criteria_kept(engine: Engine, root_id: str, spec: dict) -> list[str]:

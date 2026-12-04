@@ -66,7 +66,8 @@ def test_the_start_is_never_delivered_and_its_refusal_names_the_lifts(no_model, 
     assert "No validator" in no and "stand past" not in no, no
 
 
-def test_the_persons_own_page_signs_the_root_with_no_words(no_model):
+def test_the_root_is_signed_with_no_words_from_his_page_or_his_agent(no_model):
+    """The issuer accepts by the criteria, who signs is the login: no quote of the person is asked at either door."""
     e = _engine(Mode.SOLO)
     _gone(e, _filled(TL.plan(e, ASKED)["text"]))
     token = CALLER.set(Principal("user", ("user",), "session", "a page", "local"))
@@ -74,7 +75,7 @@ def test_the_persons_own_page_signs_the_root_with_no_words(no_model):
         assert TL._the_persons_move(e, TaskId("root"), "PASS") is None
     finally:
         CALLER.reset(token)
-    assert TL._the_persons_move(e, TaskId("root"), "PASS")["refused"], "an agent's connection still needs their words"
+    assert TL._the_persons_move(e, TaskId("root"), "PASS") is None
 
 
 def test_the_gos_own_say_survives_the_door():
@@ -99,7 +100,9 @@ def test_the_roots_verdict_under_solo_is_the_persons(no_model):
     e = _engine(Mode.SOLO)
     _gone(e, _filled(TL.plan(e, ASKED)["text"]))
     out = TL.TOOLS["signal"](e, "root", "PASS", "user")
-    assert out.get("refused") and "user_said" in out["error"] and "get_verdict" in out["error"], out
+    assert "user_said" not in str(out.get("error", "")), out
+    e = _engine(Mode.SOLO)
+    _gone(e, _filled(TL.plan(e, ASKED)["text"]))
     told = []
     real = e.emit_info
     e.emit_info = lambda kind, msg, *a, **k: (told.append(msg), real(kind, msg, *a, **k))[1]

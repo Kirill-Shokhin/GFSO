@@ -87,11 +87,12 @@ def test_a_connection_signed_in_as_another_makes_none_of_them(no_model):
     assert not out.get("accepted") and e.graph.get_state(ROOT) == State.BLOCKED, out
 
 
-def test_the_verdict_alone_asks_his_words(no_model):
+def test_the_verdict_asks_his_words_no_more_than_any_move(no_model):
+    """A PASS out of its state is refused by the state alone: no quote of his is asked (his word, 2026-12-04)."""
     e = _root_in(Mode.SOLO, State.EXECUTING)
     with _agent():
         out = TL.TOOLS["signal"](e, "root", "PASS", "user")
-    assert TL.is_refusal(out) and "user_said" in out["error"], out
+    assert TL.is_refusal(out) and "user_said" not in out["error"], out
 
 
 def test_a_reassign_of_the_root_at_work_with_the_persons_words_is_taken(no_model):

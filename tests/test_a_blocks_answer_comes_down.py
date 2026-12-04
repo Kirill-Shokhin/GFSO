@@ -8,7 +8,7 @@ CONTROLS, each red here: the packet, the scope's, the issuer's two prompts or `g
 later block not marked, whether the reader's, the answered node's or one's between; a later one above or beside marked; a
 re-ASSIGN's words said as an answer; a CANCEL, or a refused answer, read as one; the bare `confirm` dropped always, or
 never; `_answered_in_words` without the person's, or the issuer's, words, over the sender's own reason, or on any re-ASSIGN; `decompose` without
-`user_said`; a machine's `CLIMBING_STATES` bound to a day; `_criteria_kept` unsaid."""
+`user_said`; a PASS asking it; a machine's `CLIMBING_STATES` bound to a day; `_criteria_kept` unsaid."""
 import contextlib
 
 import pytest
@@ -583,11 +583,12 @@ def test_who_may_move_is_said_beside_who_moves_unasked():
 
 
 @pytest.mark.parametrize("page", [True, False], ids=["page", "agent"])
-def test_the_goals_pass_under_auto_asks_his_words_as_everywhere(page):
+def test_the_goals_pass_under_auto_asks_nobodys_words(page):
+    """The issuer accepts by the criteria, who signs is the login: his page and his agent alike answer by the state."""
     e = _auto_in(State.EXECUTING)
     with _as_the_person(page):
         out = TL.TOOLS["signal"](e, "root", "PASS", "user")
-    assert ("user_said" in str(out.get("error"))) is not page, out
+    assert out.get("refused_by") == "state" and "user_said" not in str(out.get("error")), out
     e.stop()
 
 

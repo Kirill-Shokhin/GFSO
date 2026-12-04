@@ -547,14 +547,12 @@ def test_under_semi_his_agent_lifts_no_validator_and_signs_no_bare_pass(tmp_path
     assert _state(e) == "VALIDATING"
 
 
-def test_his_own_check_is_his_act_and_a_bare_pass_by_his_name_is_not(tmp_path):
-    """Where he keeps the check himself his PASS counts only as his act: his page, or his words."""
+def test_his_own_check_is_his_act_signed_by_his_login(tmp_path):
+    """Where he keeps the check himself his PASS is his login's act: no quote of his is asked (his word, 2026-12-04)."""
     e, _ = _issued(tmp_path, checker=None, holder=HUMAN)
     assert V.his_check(e.graph, e.graph.get_task(TaskId(SEAM))) == "self"
     _delivers(e, holder=HUMAN)
-    bare = _call(STANDING, "signal", e, SEAM, "PASS", "user")
-    assert not bare.get("accepted") and "user_said" in bare["error"], bare
-    assert _call(STANDING, "signal", e, SEAM, "PASS", "user", user_said="принимаю")["state"] == "DONE"
+    assert _call(STANDING, "signal", e, SEAM, "PASS", "user")["state"] == "DONE"
 
 
 def test_a_runs_record_names_the_tree_its_claim_named_when_it_began(tmp_path):
