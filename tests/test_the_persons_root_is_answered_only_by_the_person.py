@@ -1,11 +1,14 @@
 """Under `solo` and `semi` the root's issuer is the goal's issuer, the person, outside the graph (§10.1), and the moves
-§11.2 gives an issuer are signed by him (§10.2): ACCEPT_CHALLENGE, REJECT_CHALLENGE, RESOLVE_BLOCK, CANCEL, the re-ASSIGN
-of an ESCALATED root, as PASS and FAIL already were. Their agent both executes the root and holds the connection, so it
-asked the person "which line ending?" by a CHALLENGE, read "This is YOURS … REJECT_CHALLENGE", and answered its own
-question in his name — accepted, nothing of his said (critic, in-process). Each is now taken from an agent's connection
-only with his words, heard on the feed, or from his page; refused otherwise, nothing written (§12.16 (ii)). PASS and
-FAIL taken with his words: `test_a_small_task_takes_the_canons_acts`, `test_the_mode_decides_who_holds_what`."""
+§11.2 gives an issuer are his. Who makes one is decided by the login alone (the author, 2026-11-22: «действовать от меня
+может только агент залогиненный как user»): every issuer move is taken from a connection signed in as him with no
+word beside the signal's own content, the step saying it is his to decide; words sent with it go on the feed. The
+verdict alone asks them: `test_a_small_task_takes_the_canons_acts`, `test_the_mode_decides_who_holds_what`.
+
+CONTROL: make `_the_persons_move` ask words for any issuer move again — the login case goes red; drop its verdict
+refusal — the verdict case."""
 from __future__ import annotations
+
+import contextlib
 
 import pytest
 
@@ -60,25 +63,35 @@ IDS = ["reject_challenge", "accept_challenge", "resolve_block", "cancel", "reass
 
 @pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI])
 @pytest.mark.parametrize("state,move", MOVES, ids=IDS)
-def test_an_issuer_move_on_the_root_without_the_persons_words_is_refused_and_writes_nothing(no_model, mode, state, move):
+def test_an_issuer_move_on_the_root_is_the_logins_to_make(no_model, mode, state, move):
     e = _root_in(mode, state)
-    before, log = e.graph.get_state(ROOT), len(e.audit_log(ROOT))
-    out = move(e)
+    with _agent():
+        out = move(e)
     e.wait_idle()
-    assert TL.is_refusal(out) and "person" in out["error"] and "user_said" in out["error"], out
-    assert e.graph.get_state(ROOT) == before and len(e.audit_log(ROOT)) == log, "a refused move writes nothing"
+    assert not TL.is_refusal(out) and e.graph.get_state(ROOT) != state, out
 
 
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI])
-def test_a_reassign_of_the_root_at_work_without_the_persons_words_is_refused_and_writes_nothing(no_model, mode):
-    """A reassign is a re-ASSIGN of the root, an issuer's move (§11.2, §11.3) and so the person's in every state, not only
-    once ESCALATED: unasked, the agent re-issued his goal at work, voiding the consent it stood on (EXECUTING to OFFERED)."""
-    e = _root_in(mode, State.EXECUTING)
-    log = len(e.audit_log(ROOT))
-    out = TL.TOOLS["reassign"](e, "root", "user", reason="other")
-    e.wait_idle()
-    assert TL.is_refusal(out) and "person" in out["error"] and "user_said" in out["error"], out
-    assert e.graph.get_state(ROOT) == State.EXECUTING and len(e.audit_log(ROOT)) == log, "a refused move writes nothing"
+@contextlib.contextmanager
+def _agent(name="user"):
+    token = CALLER.set(Principal(name, (name,), "tok", "token"))
+    try:
+        yield
+    finally:
+        CALLER.reset(token)
+
+
+def test_a_connection_signed_in_as_another_makes_none_of_them(no_model):
+    e = _root_in(Mode.SOLO, State.BLOCKED)
+    with _agent("exec-1"):
+        out = TL.TOOLS["signal"](e, "root", "RESOLVE_BLOCK", "exec-1", external=True)
+    assert not out.get("accepted") and e.graph.get_state(ROOT) == State.BLOCKED, out
+
+
+def test_the_verdict_alone_asks_his_words(no_model):
+    e = _root_in(Mode.SOLO, State.EXECUTING)
+    with _agent():
+        out = TL.TOOLS["signal"](e, "root", "PASS", "user")
+    assert TL.is_refusal(out) and "user_said" in out["error"], out
 
 
 def test_a_reassign_of_the_root_at_work_with_the_persons_words_is_taken(no_model):
@@ -121,4 +134,4 @@ def test_the_step_on_the_roots_issuer_move_says_it_is_the_persons(no_model, stat
     e = _root_in(Mode.SOLO, state)
     step = next(s for s in TL.TOOLS["next_steps"](e)["steps"] if s["task_id"] == "root")
     assert "This is YOURS" not in step["directive"] and "It is YOURS" not in step["directive"], step
-    assert "the person's to answer" in step["directive"] and "user_said" in step["directive"], step
+    assert "the person's to answer" in step["directive"] and "user_said" not in step["directive"], step

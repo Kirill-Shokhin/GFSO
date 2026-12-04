@@ -246,11 +246,23 @@ def test_below_a_part_of_the_users_plan_the_contracts_and_the_split_are_its_hold
     e, t = _below_a_part(monkeypatch)
     g = e.graph
     assert {i: users_criteria(g, n) for i, n in t.items()} == {"root": True, "part": True, "whole": True, "leaf": False}
-    assert {i: users_split(g, n) for i, n in t.items()} == {"root": True, "part": False, "whole": True, "leaf": False}
+    assert {i: users_split(g, n) for i, n in t.items()} == {"root": True, "part": False, "whole": False, "leaf": False}
     assert "promote" in I.moves_for(e, t["leaf"], "external") and "cancel" in I.moves_for(e, t["leaf"], "escalation")
     assert "promote" not in I.moves_for(e, t["part"], "external"), "that producer would stand in the user's own split"
     assert "redecompose" in I.moves_for(e, t["leaf"], "escalation")
     assert "redecompose" not in I.moves_for(e, t["part"], "escalation")
+    e.stop()
+
+
+def test_a_part_left_whole_and_too_large_is_split_by_its_holder(monkeypatch):
+    """§10.1: the split of a part is its holder's; its criteria stay as the user wrote them, and nothing stops."""
+    e, t = _below_a_part(monkeypatch)
+    asked, was = [], t["whole"].spec
+    monkeypatch.setattr(I, "_still_open", lambda *a: True)
+    monkeypatch.setattr(e, "split_owed", lambda tid: None)
+    monkeypatch.setattr(I, "_refine", lambda eng, task, *a: asked.append(str(task.id)) or (True, ""))
+    assert I.settle(e, None, TaskId("whole"), "split", "exec-1", verbs=None)["status"] == "applied"
+    assert asked == ["whole"] and not e.stops.paused() and e.graph.get_task(TaskId("whole")).spec == was
     e.stop()
 
 
@@ -263,7 +275,7 @@ def test_a_cancel_below_a_part_closes_the_node_and_stops_nothing(monkeypatch):
 
 
 def test_a_holders_own_split_is_re_made_by_him_and_the_users_stops_the_run(monkeypatch):
-    for node, stops in (("part", False), ("root", True), ("whole", True)):
+    for node, stops in (("part", False), ("root", True), ("whole", False)):
         e, _ = _below_a_part(monkeypatch)
         monkeypatch.setattr(I, "_still_open", lambda *a: True)
         asked = []

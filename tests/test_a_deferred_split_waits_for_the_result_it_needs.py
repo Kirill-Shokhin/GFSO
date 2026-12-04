@@ -23,7 +23,6 @@ from gfso import delegate as DG
 from gfso import issuer as I
 from gfso import tools as T
 from gfso import workspaces as WS
-from gfso.tools_llm import _no_deferral_nobody_makes, auto_decompose
 from gfso.core.types import AgentId, Mode, Signal, SignalData, TaskId
 from gfso.decompose import artifact
 from gfso.decompose.build import _record_the_session_fit
@@ -160,21 +159,6 @@ def test_a_repair_adding_a_second_producer_keeps_the_deferral_and_the_first_is_c
     _pass(e, "root.docs")
     assert _asked(e, "root.checker") == "split"
     assert e.split_waits_on(TaskId("root.checker"), standing=True) == ["root.parser", "root.docs"]
-
-
-def test_a_plan_handed_in_whole_under_auto_cannot_defer_a_split_the_system_never_makes():
-    """Under AUTO only: there a plan handed in whole is the user's (`users_plan`); elsewhere it is still split."""
-    e = make_engine(validate_signals=True, state_timeout=0)
-    e.start()
-    spec = {"name": "c", "root_criteria": [criterion("g", "G")], "subtasks": [
-        {"id": "a", "name": "a", "description": "a", "criteria": [criterion("a_ok", "a")],
-         "split_after": {"after": ["b"], "why": WHY}}], "mappings": [{"criterion": "g", "child_id": "a"}], "deps": []}
-    assert _no_deferral_nobody_makes(spec, splittable=True) is spec
-    e.workforce.publish_executor_pool({"exec-1": None, "exec-2": None})
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
-    with pytest.raises(ValueError, match="never split by the system"):
-        auto_decompose(e, request="c", spec=spec)
-    assert e.graph.get_task(TaskId("root")) is None                     # refused before anything is built
 
 
 def test_a_fold_keeps_a_deferral_it_does_not_mention_and_reads_its_ids_as_the_plan_names_them():

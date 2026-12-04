@@ -40,12 +40,13 @@ def test_a_plan_with_parts_the_person_read_is_admitted_by_his_go(no_model, monke
     assert e.graph.get_state(TaskId(kids[0])).name == "EXECUTING", "a part held on a review nobody asked for"
 
 
+@pytest.mark.parametrize("words", [{"user_said": "да, меняй"}, {}], ids=["words", "login"])
 @pytest.mark.parametrize("verb,args", [
     ("revise", {"spec": None}),
     ("edit_scope", {"scope": ["no options — not asked"]}),
     ("edit_accepted_risks", {"accepted_risks": [UNMODELLED_FAULT.to_dict()]}),
 ])
-def test_every_field_of_the_roots_packet_is_the_persons(no_model, verb, args):
+def test_every_change_of_the_roots_packet_is_on_the_feed_with_his_words_or_without(no_model, verb, args, words):
     e = _engine(Mode.SOLO)
     root, _ = _gone(e, _filled(TL.plan(e, ASKED)["text"]))
     if verb == "revise":
@@ -54,13 +55,12 @@ def test_every_field_of_the_roots_packet_is_the_persons(no_model, verb, args):
             for c in root.spec.criteria]}
         args = {"spec": spec}
     before = e.graph.get_task(root.id).spec
-    out = TL.TOOLS[verb](e, "root", **args)
-    assert "user_said" in str(out) and e.graph.get_task(root.id).spec == before, out
     said = []
     real = e.emit_info
     e.emit_info = lambda kind, msg, *a, **k: (said.append(msg), real(kind, msg, *a, **k))[1]
-    TL.TOOLS[verb](e, "root", **args, user_said="да, меняй")
-    assert e.graph.get_task(root.id).spec != before and any("да, меняй" in m for m in said), said
+    TL.TOOLS[verb](e, "root", **args, **words)
+    assert e.graph.get_task(root.id).spec != before, said
+    assert any(("да, меняй" if words else "signed in as him") in m for m in said), said
 
 
 def test_a_delivery_off_the_works_branch_is_said(tmp_path):

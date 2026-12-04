@@ -1366,6 +1366,9 @@ def available_actions(engine: Engine, task_id: str, agent: Optional[str] = None)
     out = {"task_id": task_id, "state": t.state.name, "actions": acts,
            "performed_by": {a: (engine.mover(task_id, signal_role(a))
                                 or str(engine.owner_of(task_id, signal_role(a)) or "")) for a in acts},
+           # …and who MAY make it: at an AUTO root the system makes the issuer's moves and the person may (§10.4)
+           "may": {a: (door_holder(engine, "signal", task_id, a)
+                       or str(engine.owner_of(task_id, signal_role(a)) or "")) for a in acts},
            # …and the structural moves on it with who signs each, as the door checks them (`signer_due`): a page
            # kept its own copy of that rule (ui critic, 2026-11-14). A settled node takes only its way back
            # (an ACCEPTED_RISKS edit naming no register: the one the asker means, `moves.register_meant`)
@@ -3254,8 +3257,8 @@ _STEP_SIGNAL = {Action.VALIDATE: Verdict.PASS.value, Action.RESOLVE: Signal.RESO
 
 def persons_move(engine: Engine, tid, sig: str) -> bool:
     """Is `sig` on `tid` the person's own move — an issuer's move (`PERSONS_MOVES`) where his word stands
-    (`Engine.guards_his_word`), a re-ASSIGN once the node is ESCALATED? The door asks his words for it
-    (`tools_llm._the_persons_move`), the frontier marks its step `persons`: one rule."""
+    (`Engine.guards_his_word`), a re-ASSIGN once the node is ESCALATED? The frontier marks its step `persons`; the door
+    asks his words for the verdict alone (`tools_llm._the_persons_move`)."""
     return sig in PERSONS_MOVES and engine.guards_his_word(tid) and not (
         sig == Signal.ASSIGN.name and engine.graph.get_state(TaskId(str(tid))) != State.ESCALATED)
 
@@ -3321,7 +3324,7 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
         held = engine.mover(s.get("task_id"), role)
         s["performed_by"] = by = held or str(owner or "")
         s["mine"] = by == me or not by
-        # …AND A MOVE THAT IS THE PERSON'S, where the door would ask his words for it (`persons_move`): a wait on him,
+        # …AND A MOVE THAT IS THE PERSON'S, where his word stands (`persons_move`): a wait on him,
         # never a console's own move — the hold lets the console stop on it (`gfso.hold`)
         if _t is not None and not held and persons_move(engine, _t.id, _STEP_SIGNAL.get(s.get("action"))):
             s["persons"] = True

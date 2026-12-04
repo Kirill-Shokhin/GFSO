@@ -1053,8 +1053,8 @@ class Engine:
         return _persons_node(self._graph, self._graph.get_task(TaskId(str(task_id))))
 
     def guards_his_word(self, task_id) -> bool:
-        """Does an issuer move on `task_id` need the person's words or his page (`_the_persons_packet`, the door's
-        `_the_persons_move`)? Where his word stands (`issued_by_the_person`), or over the system party that issues it for
+        """Is `task_id` where the person's own word is asked for a verdict (the door's `_the_persons_move`) and heard on a
+        changed packet (`_the_persons_packet`)? Every other issuer move is decided by the login alone. Where his word stands (`issued_by_the_person`), or over the system party that issues it for
         him, and the call came through a door — an agent's connection signing as his name is his agent, not him; under
         solo or semi at his root whoever moves. A call no door served (the system's own, in process) carries no
         connection to be his agent's."""
@@ -1076,8 +1076,7 @@ class Engine:
         told "This is YOURS … REJECT_CHALLENGE", their agent answered the question it had put to them, in their name
         (critic, in-process). "" elsewhere."""
         return (f"This is the person's to answer, not yours — the issuer of '{task_id}' is them (§10.1): show them the "
-                f"question, and send the move they choose with their own words as `user_said`, or they make it on their "
-                f"page" if self.his_to_make(task_id) else "")
+                f"question, and send the move they choose, or they make it on their page" if self.his_to_make(task_id) else "")
 
     def persons_verdict(self, task_id, lines: bool = True) -> str:
         """Where signing `task_id` is the person's — a root under `solo` or `semi`, its issuer being them (§10.1) — what
@@ -2839,8 +2838,8 @@ class Engine:
 
     def _the_persons_packet(self, old: Task, new_spec: Optional[Spec], deadline) -> None:
         """A root's packet changed under `solo` or `semi` — its goal's words, criteria, scope, register or deadline: every
-        field is the contract (Inv-1) — only on the person's own words (`PERSONS_WORDS`), which go on the feed; refused
-        without them. Asked before the queue of every act that installs a packet. At the node a mode scope stands at,
+        field is the contract (Inv-1) — goes on the feed, with the person's own words (`PERSONS_WORDS`) where they came.
+        Nothing is refused: who revises is the login's to say. Read before the queue of every act that installs a packet. At the node a mode scope stands at,
         his redirections of the stream (his decision of 11-12) are heard there, his words or, from his page, the
         criteria he wrote, what the top's Level-2 reading reads (`persons_words`); none is asked.
         His signed-in page is his act wherever his word stands — what he typed there is his words, heard as the
@@ -2860,14 +2859,11 @@ class Engine:
         if not persons:
             self.hear(old.id, "revise", said)
             return
-        if not (words or page):
-            raise ValueError(f"{old.id}'s {', '.join(moved)} are what the person agreed: "
-                             f"{f'under {m}' if (m := (self.mode() or {}).get('mode')) else 'at a seam he issued'} "
-                             f"they change only on the person's own words — show them the change, and pass their words "
-                             f"agreeing as `user_said`, recorded on the project's feed")
-        self.emit_info("revise", f"{old.id}'s {', '.join(moved)} changed on the person's words: «{words[:300]}»" if words
-                       else f"{old.id}'s {', '.join(moved)} changed from the person's page")
-        self.hear(old.id, "revise", said)
+        self.emit_info("revise", f"{old.id}'s {', '.join(moved)} changed "
+                                 + (f"on the person's words: «{words[:300]}»" if words else
+                                    "from the person's page" if page else "by his agent, signed in as him"))
+        if said:
+            self.hear(old.id, "revise", said)
 
     def _declared_alone(self, old: Task, new_spec: Spec, seams: tuple, agent: AgentId, to, deadline, packet_moves: bool):
         """A revision's bare `depends_on` entries, asked by the consumer's issuer alone (else refused, nothing written);
@@ -3243,9 +3239,9 @@ class Engine:
             return None
         if who is not None and AgentId(who) in self.workforce.executor_pool():
             return str(who)
-        # …before a roster is published nobody is taken for a person by absence from it (`waits_on_a_person`)
-        return (SYSTEM if auto and (who is None or self._graph.roster is None
-                                    or party_kind(self._graph, str(who), self._graph.roster) == "machine") else None)
+        # …a name no roster reads as a machine is a person's, the roster unpublished or not: his door is never shut on a guess
+        return (SYSTEM if auto and (who is None or party_kind(self._graph, str(who), self._graph.roster) == "machine")
+                else None)
 
     def mover(self, node, role: Optional[str]) -> Optional[str]:
         """Who makes a move on `node` without being asked — the party it is locked to (`mode_holder`), or the system party

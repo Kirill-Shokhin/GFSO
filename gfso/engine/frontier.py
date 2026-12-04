@@ -87,7 +87,7 @@ SAYS = {
     "HELD_BY_MODE": "NOT YOURS — the project's mode gives this move to {held}, and the door refuses it from anyone "
                     "else; it is made without you. | contract was: ",
     "MADE_FOR_HIM": "NOT YOURS — {held} makes this move for the person, without you; he may make it himself, on his page "
-                    "or by his own words (`user_said`). | contract was: ",
+                    "or through an agent signed in as him. | contract was: ",
     # …and what opens a consumer's wait on its producers
     "DEP_WAIT_OPENS": "finish {producers} — or, if this node's contract does not really need what they produce, ",
     "DEP_WAIT_DROP": "its ISSUER can `remove_dependency('{p}', '{t}')` and revise it",

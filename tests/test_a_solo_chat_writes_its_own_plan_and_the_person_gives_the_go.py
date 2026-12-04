@@ -8,7 +8,6 @@ Measured (s20g1, 2026-11-19): bare agent 0.5 min; solo in_chat 17.8 min, 10.25 o
 criteria grew from 3 asked."""
 from __future__ import annotations
 
-import dataclasses
 import json
 import subprocess
 import time
@@ -17,9 +16,8 @@ import pytest
 
 from gfso import decompose as DEC, tools_llm as TL
 from gfso.adapters import execution as E
-from gfso.core.types import AgentId, Mode, Signal, SignalData, TaskId
+from gfso.core.types import Mode, TaskId
 from gfso.decompose import artifact as A
-from gfso.engine import PERSONS_WORDS
 from tests.test_the_mode_decides_who_holds_what import _engine
 import gfso.in_chat as IC
 from tests.support import until
@@ -98,20 +96,19 @@ def _gone(e, text):
     return e.graph.get_task(TaskId(out["root_id"])), out
 
 
-def test_the_agreed_checks_change_only_on_the_persons_words(no_model):
-    """After the go the agent rewrote the root's exact check into one an empty repository passes, the root went back to
-    OFFERED, and nothing asked the person (critic over f5b1f88). One door: the revision of the packet."""
+def test_a_change_of_the_agreed_checks_is_the_logins_and_on_the_feed(no_model):
+    """Who may revise is decided by the login; a change made with no words of his is said on the feed as that."""
     e = _engine(Mode.SOLO)
     root, _ = _gone(e, _filled(TL.plan(e, ASKED)["text"]))
     weaker = [{"name": "counts", "description": "prints the line count",
                "check": [{"behaviour": "two", "command": "seq 2 | wc -l", "expect": "2", "exact": True}]}]
-    out = TL.TOOLS["edit_criteria"](e, "root", weaker)
-    assert "user_said" in str(out) and e.graph.get_task(root.id).spec.criteria[0].check[0].command == "seq 2 | ./wc2", out
     said = []
     real = e.emit_info
     e.emit_info = lambda kind, msg, *a, **k: (said.append(msg), real(kind, msg, *a, **k))[1]
-    TL.TOOLS["edit_criteria"](e, "root", weaker, user_said="да, так проще")
+    TL.TOOLS["edit_criteria"](e, "root", weaker)
     assert e.graph.get_task(root.id).spec.criteria[0].check[0].command == "seq 2 | wc -l"
+    assert any("signed in as him" in m for m in said), said
+    TL.TOOLS["edit_criteria"](e, "root", [{**weaker[0], "description": "the count"}], user_said="да, так проще")
     assert any("да, так проще" in m for m in said), said
 
 
@@ -144,30 +141,6 @@ def test_the_accepted_branch_is_not_the_works(tmp_path):
     git("init", "-q", "-b", "gfso/p/accepted")
     git("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "start")
     assert "switch it back" in IC.on_their_branch(_engine(Mode.SOLO), str(tmp_path))
-
-
-def test_an_accepted_challenge_on_the_root_is_the_persons_too(no_model):
-    """§11.3: ACCEPT_CHALLENGE installs a packet exactly as an ASSIGN does — so it passes the same door: the agent that
-    both executes and issues a solo root could otherwise replace the agreed check by answering its own dispute."""
-    e = _engine(Mode.SOLO)
-    root, _ = _gone(e, _filled(TL.plan(e, ASKED)["text"]))
-    e.send_signal_sync(SignalData(signal=Signal.CHALLENGE, task_id=root.id, source=AgentId("user"),
-                                  justification="the check is too strict"))
-    e.wait_idle()
-    c = root.spec.criteria[0]
-    weaker = dataclasses.replace(root.spec, criteria=(dataclasses.replace(c, check=(dataclasses.replace(
-        c.check[0], command="seq 2 | wc -l"),)),))
-    answer = SignalData(signal=Signal.ACCEPT_CHALLENGE, task_id=root.id, source=AgentId("user"), new_spec=weaker)
-    with pytest.raises(ValueError, match="user_said"):
-        e.send_signal_sync(answer)
-    assert e.graph.get_task(root.id).spec.criteria[0].check[0].command == "seq 2 | ./wc2"
-    token = PERSONS_WORDS.set("согласен, ослабь")
-    try:
-        e.send_signal_sync(answer)
-    finally:
-        PERSONS_WORDS.reset(token)
-    e.wait_idle()
-    assert e.graph.get_task(root.id).spec.criteria[0].check[0].command == "seq 2 | wc -l"
 
 
 def test_the_filled_file_is_on_the_page_before_the_go(no_model):

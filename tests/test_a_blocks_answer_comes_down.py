@@ -519,9 +519,6 @@ def test_it_is_read_from_the_log_after_a_restart(tmp_path):
 
 # --- the person's door at the goal, in every mode (§10.4, §12.16 (ii))
 
-WORDS = "take the vault's key, as on the old server"
-
-
 @contextlib.contextmanager
 def _as_the_person(page: bool):
     """His page, or his agent's connection signing as his name."""
@@ -563,23 +560,30 @@ HIS = [(State.EXECUTING, "signal", ("root", "CANCEL", "user"), {"reason": "not w
 @pytest.mark.parametrize("state,verb,a,kw,then", HIS, ids=lambda x: str(x)[:30])
 def test_under_auto_the_goals_every_issuer_move_is_the_persons_at_his_own_door(state, verb, a, kw, then, page):
     e = _auto_in(state)
-    log = len(e.audit_log(TaskId("root")))
     with _as_the_person(page):
-        if not page:                                   # …his agent without his words: refused, nothing written
-            out = TL.TOOLS[verb](e, *a, **kw)
-            assert TL.is_refusal(out) and "user_said" in out["error"], out
-            assert len(e.audit_log(TaskId("root"))) == log
-        out = TL.TOOLS[verb](e, *a, **kw, **({} if page else {"user_said": WORDS}))
+        out = TL.TOOLS[verb](e, *a, **kw)
     e.wait_idle()
     assert not TL.is_refusal(out) and _task(e, "root").state == then, out
     e.stop()
 
 
-def test_his_agents_reopen_of_the_goal_carries_his_words():
+def test_who_may_move_is_said_beside_who_moves_unasked():
+    e = _auto_in(State.CHALLENGED)
+    acts = TL.TOOLS["available_actions"](e, "root", "*")
+    assert acts["performed_by"]["REJECT_CHALLENGE"] == "system" and acts["may"]["REJECT_CHALLENGE"] == "user", acts
+    e.stop()
     e = _auto_in(State.EXECUTING)
-    with _as_the_person(page=False):
-        out = TL.TOOLS["reopen"](e, "root", "user")
-    assert TL.is_refusal(out) and "user_said" in out["error"], out
+    acts = TL.TOOLS["available_actions"](e, "root", "*")
+    assert acts["may"]["CANCEL"] == "user" and set(acts["may"]) == set(acts["actions"]), acts
+    e.stop()
+
+
+@pytest.mark.parametrize("page", [True, False], ids=["page", "agent"])
+def test_the_goals_pass_under_auto_asks_his_words_as_everywhere(page):
+    e = _auto_in(State.EXECUTING)
+    with _as_the_person(page):
+        out = TL.TOOLS["signal"](e, "root", "PASS", "user")
+    assert ("user_said" in str(out.get("error"))) is not page, out
     e.stop()
 
 
@@ -597,17 +601,19 @@ def test_the_door_taking_his_move_does_not_make_it_owed_by_him():
         out = TL.TOOLS["next_steps"](e, actor="user")
     step = next(s for s in out["steps"] if s["task_id"] == "root")
     assert not step["mine"] and step["performed_by"] == "system" and not step.get("persons"), step
-    assert "user_said" in step["directive"] and "refuses" not in step["directive"].split("contract was")[0], step
+    assert "signed in as him" in step["directive"] and "refuses" not in step["directive"].split("contract was")[0], step
     assert TL.needs_its_customer(out) is None, out
     e.stop()
 
 
+@pytest.mark.parametrize("roster", [True, False], ids=["roster", "no-roster"])
 @pytest.mark.parametrize("who,open_", [("ann", True), ("exec-1", False)])
-def test_a_role_is_locked_only_where_the_system_makes_its_moves(who, open_):
+def test_a_role_is_locked_only_where_the_system_makes_its_moves(who, open_, roster):
     """A person in the middle of the chain under AUTO keeps his door: the system makes no move of his (Inv-8)."""
     e = _engine(Mode.AUTO)
     _goal(e)
-    e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor"})
+    if roster:
+        e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor"})
     kid = next(t for t in e.all_tasks() if t.parent_id)
     root = _task(e, "root")
     root.assignee = who

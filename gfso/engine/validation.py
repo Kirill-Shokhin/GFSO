@@ -1684,11 +1684,9 @@ def users_criteria(graph: Graph, task) -> bool:
 
 
 def users_split(graph: Graph, task) -> bool:
-    """Is this node's split the user's, which the system does not re-make — their goal's, and that of a part they left
-    whole? A split a part's holder made is his."""
-    return task is not None and users_plan(graph) and (
-        str(task.id) == graph._storage.get_setting(USERS_PLAN_KEY)
-        or _users_part(graph, task) and not graph.get_active_children(task.id))
+    """Is this node's split the user's, which the system does not re-make — their goal's? A part is its holder's to
+    split (§10.1), under the part's criteria as the user wrote them."""
+    return task is not None and users_plan(graph) and str(task.id) == graph._storage.get_setting(USERS_PLAN_KEY)
 
 
 def _adjudication_rules(signal_data: SignalData, graph: Graph, state) -> None:

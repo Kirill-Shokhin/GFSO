@@ -433,20 +433,6 @@ def _no_plan(no, verb: str = "auto_decompose") -> str:
             if stopped else str(no).replace("auto_decompose", verb))
 
 
-def _no_deferral_nobody_makes(spec: Optional[dict], splittable: bool) -> Optional[dict]:
-    """`spec` as handed in — refused where it becomes the user's plan (handed in whole under AUTO, not `splittable`) with
-    a deferred split: such a plan is never re-split by the system (`users_plan`), so the split would wait for a round
-    that never comes, and the run would stop on "refuted" when its producer passed (critic). Under SOLO or SEMI the
-    system or the holder still splits it. The lift is the user's own: split those parts in the plan, or hand it in open."""
-    if spec is None or splittable:
-        return spec
-    if later := [str(s.get("id")) for s in spec.get("subtasks") or () if s.get("split_after")]:
-        raise ValueError(f"the plan handed in defers the split of {', '.join(later)} (`split_after`), and a plan handed in "
-                         f"whole is never split by the system: split them in the plan, or hand it in open "
-                         f"(`open_plan=true`) for the system to split them once their producers deliver")
-    return spec
-
-
 def _childrens_executor(engine: Engine, root_id: str, assignee: str, executor: Optional[str], kid) -> str:
     """Who the mode hands `root_id`'s children to (`kid`), or the `executor` the caller named where the mode lets it —
     one rule for the plan and the go, so a plan is never placed for a session its parts will not run in."""
@@ -533,7 +519,8 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
 
     `spec` builds a plan already authored — the shape `extract_spec` reads off a graph — as it
     stands, with no search: the way to execute ONE plan twice and compare the executions. A plan handed in is the
-    user's (append-only, never re-split; refuted at contact, the run stops for the user); `open_plan=true` hands it in
+    user's (its criteria append-only, its cut never re-made, each part its holder's to split; refuted at contact, the
+    run stops for the user); `open_plan=true` hands it in
     as a DRAFT the system may repair and re-split like its own — the run that polishes a plan, whose final graph
     `export_plan` then reads back as the plan to hand in closed.
 
@@ -564,7 +551,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
             or _no_place_at_the_go(engine)) is not None:
         return refused
     request, spec = (_the_go(engine, plan, request, spec, root_id) if plan is not None
-                     else (request, _no_deferral_nobody_makes(spec, open_plan or mode_kind(engine.graph) != Mode.AUTO)))
+                     else (request, spec))
     review, answer, held, whole = _the_landings_readers(engine, plan, request, spec, root_id, user_said, dispute,
                                                         assignee, not reviewed(plan) if plan is not None
                                                         else spec is not None and not open_plan)
@@ -1028,25 +1015,23 @@ REASSIGN, persons_move = _tools.REASSIGN, _tools.persons_move
 
 
 def _the_persons_move(engine: Engine, tid, sig: str) -> Optional[dict]:
-    """An issuer's move on a node whose issuer is the person (`Engine.issued_by_the_person`) is theirs (§10.2), so from
+    """A verdict on a node whose issuer is the person (`Engine.issued_by_the_person`) is theirs (§10.2), so from
     an agent's connection it carries their words, recorded on the feed; refused without them, nothing written (§12.16
-    (ii)). A client signing the root itself was stopped as self-approval (s21); one that put "which line ending?" to
-    them by a CHALLENGE answered it with REJECT_CHALLENGE in their name (critic, in-process). A re-ASSIGN is theirs once
-    the root is ESCALATED, their decision (§12.5); elsewhere its packet is asked by the engine (`_the_persons_packet`).
-    A reassign is theirs in every state: it re-issues the root with its packet unchanged, which that gate never sees.
-    None: the move goes on."""
+    (ii)): a client signing the root itself was stopped as self-approval (s21). Any other issuer move is whoever's is
+    signed in as them, its content the signal's own (§11.3), the same from every sender; words sent beside it go on the
+    feed. None: the move goes on."""
     if not persons_move(engine, tid, sig):
         return None
     if (p := CALLER.get()) is not None and p.a_page:
         return None                     # …the person's own page making it: the move itself is their word
     verdict = sig in (Verdict.PASS.value, Verdict.FAIL.value)
-    if not (said := PERSONS_WORDS.get().strip()):
+    said = PERSONS_WORDS.get().strip()
+    if verdict and not said:
         return {"accepted": False, "refused": True,
                 "error": f"{tid}'s {sig} is the person's: show them the validator's verdict on each criterion "
-                         f"(`get_verdict('{tid}')`), ask them, and sign with their own words as `user_said`" if verdict
-                         else f"{tid}'s {sig} is the person's — its issuer is them (§10.1), and you would be answering "
-                              f"for them: show them the question, ask them, and send their own words as `user_said`, "
-                              f"or they make it on their page. Nothing was written"}
+                         f"(`get_verdict('{tid}')`), ask them, and sign with their own words as `user_said`"}
+    if not said:
+        return None
     act = "verdict" if verdict else "answer"
     engine.emit_info(act, f"{tid}: {sig} on the person's words: «{said[:300]}»")
     engine.hear(tid, act, said)
@@ -2241,7 +2226,7 @@ def set_mode(engine: Engine, mode: Optional[str] = None, boundary: Optional[int]
       over what you hold, the system makes them below.
     - `auto` — the system holds every node, the root included; the person is the customer. You state the goal and
       read its status: the system makes every move. The root's issuer moves are the person's too, at any time, on his
-      words or his page; the project refuses a move on the nodes below.
+      page or signed in as him; the project refuses a move on the nodes below.
 
     The choice is the USER's: recommend `auto` and go on, unless they ask for another. It governs nodes
     issued AFTER it (an issued node keeps its Del). A mode that needs executors is refused until this
@@ -2730,9 +2715,8 @@ def metrics(engine: Engine) -> dict:
 def _with_the_persons_words(fn, move: str = Signal.ASSIGN.name):
     """`fn` taking `user_said` — the person's own words on this act — carried to the engine's one door every act that
     installs a packet passes — a re-ASSIGN, an ACCEPT_CHALLENGE (`engine.PERSONS_WORDS`, read by
-    `Engine._the_persons_packet`): under `solo` and `semi` a root's criteria change only on them, recorded on the
-    feed for the person to see. The same door asks for them where the move on its node is the person's
-    (`_the_persons_move`): a signal by its name, any other act as `move`."""
+    `Engine._the_persons_packet`), recorded on the feed for the person to see. A verdict that is the person's is asked
+    for them (`_the_persons_move`): a signal by its name, any other act as `move`."""
     sig = inspect.signature(fn)
     own = "user_said" in sig.parameters
 
@@ -2813,8 +2797,7 @@ def _mode_lock(name: str, fn):
             raise ValueError(
                 f"this project runs in AUTO (set by {mode.get('by')}) and `{name}` here is a machine's role's "
                 f"move (§10.4), whatever name it is signed with. Yours are the goal, its status (`next_steps`, "
-                f"`get_graph`, `get_verdict`) and the moves of the root's issuer, each on the person's own words "
-                f"(`user_said`). "
+                f"`get_graph`, `get_verdict`) and the moves of the root's issuer, signed in as the person. "
                 + ("Nothing is stated yet: `plan(request)` with the user's request writes the plan you read, and `auto_decompose(plan=path)` is the go. "
                    if not engine.all_tasks() else "") +
                 f"The mode is the USER's choice, not yours: if the work seems to need another holder, "

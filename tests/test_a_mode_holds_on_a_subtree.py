@@ -259,13 +259,10 @@ def test_his_issue_of_a_seam_installs_the_criteria_he_wrote_whoever_holds_it(tmp
         assert [c.name for c in e.graph.get_task(TaskId(X)).spec.criteria] == ["engineering"]
 
 
-def test_the_tops_packet_changes_only_on_the_persons_words(tmp_path):
+def test_the_persons_words_on_the_tops_packet_are_heard(tmp_path):
     """His asks of the stream are revisions of its top's criteria — the contract his words agreed is the one that
     stands, as on his own root under solo."""
     e = _shared(tmp_path)
-    refused = _call(ISSUER, "edit_criteria", e, X, [criterion("asked")])
-    assert refused.get("refused") and "user_said" in refused["error"], refused
-    assert [c.name for c in e.graph.get_task(TaskId(X)).spec.criteria] == ["engineering"]
     assert not _call(ISSUER, "edit_criteria", e, X, [criterion("asked")], user_said=WORDS).get("refused")
     assert [h["said"] for h in heard_on(e.graph, X) if h["act"] == "revise"][-1] == WORDS
 
@@ -499,12 +496,11 @@ def test_his_pass_at_a_direction_is_his_page_or_his_words(tmp_path):
     assert _call(PAGE, "signal", e, d, "PASS", "user")["state"] == "DONE"
 
 
-def test_an_issuer_move_at_a_top_needs_his_words(tmp_path):
-    """Every issuer move at a top is his (b03ce19's guard, keyed on the tops): its packet and its re-issue too."""
+def test_an_issuer_move_at_a_top_is_the_logins(tmp_path):
     e = _stream(tmp_path)
-    no = _call(ISSUER, "edit_criteria", e, DIRS[2], [criterion("asked")])
-    assert no.get("refused") and "user_said" in no["error"], no
-    assert _call(ISSUER, "reassign", e, DIRS[2], "ui").get("refused")
+    assert not _call(ISSUER, "edit_criteria", e, DIRS[2], [criterion("asked")]).get("refused")
+    assert not _call(ISSUER, "reassign", e, DIRS[2], "ui").get("refused")
+    assert _call(CONSOLE, "edit_criteria", e, DIRS[2], [criterion("k")]).get("refused"), "not its issuer"
 
 
 def test_inside_a_top_the_checker_is_the_holders_choice_and_its_pass_needs_no_words_of_his(tmp_path):
