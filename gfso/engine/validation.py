@@ -1670,11 +1670,25 @@ def users_plan(graph: Graph) -> bool:
     return mode_kind(graph) == Mode.AUTO and bool(graph._storage.get_setting(USERS_PLAN_KEY))
 
 
+def _users_part(graph: Graph, task) -> bool:
+    """Is this node a part as the user's plan cut it — that plan is one level, and what stands below a part is its
+    holder's, who must be able to carry an answer further down (§10.1)?"""
+    return users_plan(graph) and str(task.parent_id or "") == graph._storage.get_setting(USERS_PLAN_KEY)
+
+
 def users_criteria(graph: Graph, task) -> bool:
     """Are this node's criteria the user's, so that the system moving for them may only ADD to them — an AUTO root's
-    goal, and every node of a plan the user handed in (`users_plan`)? The one predicate every door that rewrites a
+    goal, and each part of a plan the user handed in (`users_plan`)? The one predicate every door that rewrites a
     contract on the system's side reads."""
-    return is_auto_root(graph, task) or (task is not None and users_plan(graph))
+    return is_auto_root(graph, task) or (task is not None and _users_part(graph, task))
+
+
+def users_split(graph: Graph, task) -> bool:
+    """Is this node's split the user's, which the system does not re-make — their goal's, and that of a part they left
+    whole? A split a part's holder made is his."""
+    return task is not None and users_plan(graph) and (
+        str(task.id) == graph._storage.get_setting(USERS_PLAN_KEY)
+        or _users_part(graph, task) and not graph.get_active_children(task.id))
 
 
 def _adjudication_rules(signal_data: SignalData, graph: Graph, state) -> None:

@@ -1,4 +1,4 @@
-"""A plan the user handed in is theirs at every node, and a stop starts nothing — at every door (critic over f622997).
+"""A plan the user handed in is theirs at its goal and at each part, and a stop starts nothing — at every door (critic over f622997).
 
 Under AUTO a node of the user's plan takes additions only, as the root's goal does: a re-issued contract keeps its
 criteria, an accepted dispute below the root re-pins nothing (a part's expected output re-pinned to what the build
@@ -16,7 +16,7 @@ import gfso.delegate as D
 from gfso import issuer as I, tools as T, tools_llm as TL
 from gfso.core.types import Mode, Signal, SignalData, State, TaskId
 from gfso.delegate import Dispatcher
-from gfso.engine.validation import users_criteria, users_plan
+from gfso.engine.validation import users_criteria, users_plan, users_split
 from gfso.inflight import in_flight
 from tests.support import criterion
 from tests.test_delegate import _agents
@@ -50,7 +50,7 @@ def test_a_reissued_contract_of_the_users_part_keeps_its_criteria():
         {"behaviour": "b", "command": "test -d . && echo 0", "expect": "0"}]}]
     assert I.spec_with(part, loose, additions_only=False).criteria[0].description == "K, loosened"
     e.give_users_plan("root")
-    assert users_criteria(e.graph, part), "every node of the user's plan is the user's"
+    assert users_criteria(e.graph, part), "a part of the user's plan is the user's"
     spec = I.spec_with(part, loose, additions_only=users_criteria(e.graph, part))
     assert spec.criteria[0].description == "K holds", "the system adds to the user's part, never rewrites it"
     e.stop()
@@ -225,4 +225,68 @@ def test_a_part_whose_offer_lapsed_is_continued_never_cancelled():
     # lapse (critic over 2d7a0e5)
     e.graph.get_task(TaskId("root.a")).state = State.DONE
     assert "cancel" not in I.moves_for(e, b, "escalation")
+    e.stop()
+
+
+def _below_a_part(monkeypatch):
+    """The user's goal and its two parts, one split further by its own holder: root → {part → leaf, whole}."""
+    monkeypatch.setenv("GFSO_L2_GATE", "0")
+    e = _engine(Mode.AUTO)
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    _admit(e, "root", _kid("part", ["g"], criterion("k", "K holds")), _kid("whole", ["g"], criterion("w", "W holds")))
+    e.give_users_plan("root")
+    assert T.signal(e, "part", "ACCEPT", str(e.graph.get_task(TaskId("part")).assignee))["accepted"]
+    _admit(e, "part", _kid("leaf", ["k"], criterion("l", "L holds")))
+    return e, {str(t.id): t for t in e.all_tasks()}
+
+
+def test_below_a_part_of_the_users_plan_the_contracts_and_the_split_are_its_holders(monkeypatch):
+    """Closed at every depth, an answer that re-issued a part stopped one level under the goal: the part's holder could
+    re-issue nothing of the split it had made itself."""
+    e, t = _below_a_part(monkeypatch)
+    g = e.graph
+    assert {i: users_criteria(g, n) for i, n in t.items()} == {"root": True, "part": True, "whole": True, "leaf": False}
+    assert {i: users_split(g, n) for i, n in t.items()} == {"root": True, "part": False, "whole": True, "leaf": False}
+    assert "promote" in I.moves_for(e, t["leaf"], "external") and "cancel" in I.moves_for(e, t["leaf"], "escalation")
+    assert "promote" not in I.moves_for(e, t["part"], "external"), "that producer would stand in the user's own split"
+    assert "redecompose" in I.moves_for(e, t["leaf"], "escalation")
+    assert "redecompose" not in I.moves_for(e, t["part"], "escalation")
+    e.stop()
+
+
+def test_a_cancel_below_a_part_closes_the_node_and_stops_nothing(monkeypatch):
+    e, t = _below_a_part(monkeypatch)
+    ok, why = I._cancel(e, t["leaf"], str(e.graph.issuer_of(TaskId("leaf"))), {}, "not needed", None)
+    e.wait_idle()
+    assert ok and not e.stops.paused() and e.graph.get_state(TaskId("leaf")) == State.CANCELLING, why
+    e.stop()
+
+
+def test_a_holders_own_split_is_re_made_by_him_and_the_users_stops_the_run(monkeypatch):
+    for node, stops in (("part", False), ("root", True), ("whole", True)):
+        e, _ = _below_a_part(monkeypatch)
+        monkeypatch.setattr(I, "_still_open", lambda *a: True)
+        asked = []
+        monkeypatch.setattr(I, "issuer_turn", lambda *a, **k: asked.append(a[1]) or {"status": "applied"})
+        I.settle(e, None, TaskId(node), "repair", "exec-1", verbs=None)
+        assert bool(e.stops.paused()) is stops and bool(asked) is not stops, node
+        e.stop()
+
+
+def test_a_part_refuted_below_the_users_split_is_asked_of_its_holder(monkeypatch):
+    e, _ = _below_a_part(monkeypatch)
+    monkeypatch.setattr(e, "contested_parts", lambda tid: f"{tid} is contested")
+    asked = dict(I.open_questions(e))
+    assert asked.get(TaskId("part")) == "repair" and asked.get(TaskId("root")) != "repair", asked
+    e.stop()
+
+
+def test_a_dispute_below_a_part_stops_nothing_when_unread(monkeypatch):
+    e, _ = _below_a_part(monkeypatch)
+    monkeypatch.setattr(I, "_still_open", lambda *a: True)
+    monkeypatch.setattr(I, "issuer_turn", lambda *a, **k: {"status": "unparsed", "why": "no"})
+    I.settle(e, None, TaskId("leaf"), "dispute", "exec-1", verbs=None)
+    assert not e.stops.paused()
+    I.settle(e, None, TaskId("whole"), "dispute", "exec-1", verbs=None)
+    assert e.stops.paused()
     e.stop()

@@ -71,7 +71,7 @@ from gfso.engine.frontier import refuted_reading, withheld_over
 from gfso.engine.parking import USERS_WAY
 from gfso.engine.undecided import Undecided, amid
 from gfso.engine.validation import (is_auto_root, party_kind, users_criteria,
-                                    users_plan)
+                                    users_plan, users_split)
 from gfso.roster import default_agents
 from gfso.packets import must_show, answered_challenges, answered_blocks, answers_given, as_shown
 from gfso.engine.events import emit_cb
@@ -1008,7 +1008,8 @@ def _offer_lapsed(engine, task) -> bool:
     on this plan, would stop it on a clock: parts' offers lapsed while their producer worked and one was cancelled
     (GB_c_compiler_tnj930660). Read off how the node ENTERED its decision, not off its producers now: one that passed
     while the issuer's turn waited turned the same lapse into "cannot be carried" (critic over 2d7a0e5)."""
-    return users_plan(engine.graph) and _lapsed_from(engine, task) == State.OFFERED
+    return (users_plan(engine.graph) and users_criteria(engine.graph, task)
+            and _lapsed_from(engine, task) == State.OFFERED)
 
 
 def _validation_lapsed(engine, task) -> bool:
@@ -1736,7 +1737,8 @@ def moves_for(engine, task, question: str) -> tuple:
         moves = tuple(m for m in moves if m != "redecompose")
     # …nor `promote` into, nor a Dep dropped from, nor a re-made split of, a plan the user handed in: each a split the
     # user did not make
-    if users_plan(engine.graph):
+    if users_split(engine.graph, task if question in SPLIT_QUESTIONS else
+                   engine.graph.get_parent(task.id) if task is not None else None):
         moves = tuple(m for m in moves if m not in ("promote", "drop_dependency", "redecompose", "split_off"))
     return moves
 
@@ -2348,7 +2350,7 @@ def open_questions(engine) -> list[tuple[TaskId, str]]:
             # user handed in: there the question stops the run (`settle`), and the re-delivery with it
             if (refuted and not awaits_the_plans_review(refuted) or engine.dep_order_refuted(t.id)
                     or any(_starved(engine, k) for k in kids)
-                    or not users_plan(engine.graph) and engine.contested_parts(t.id)):
+                    or not users_split(engine.graph, t) and engine.contested_parts(t.id)):
                 qs.append("repair")
             elif refuted or engine.split_holes(t.id) or any(
                     k.state in (State.OFFERED, State.CHALLENGED) and engine.execution_blocked_by(k.id) for k in kids):
@@ -2612,7 +2614,7 @@ def _named_by_blocks(engine, task_id: TaskId) -> list[str]:
     `split_off` takes, which the refutation's line alone never showed (the BLOCK's reason lives on the edge). None on a
     plan the user handed in, where no such move is the system's."""
     task = engine.graph.get_task(task_id)
-    if task is None or users_plan(engine.graph):
+    if task is None or users_split(engine.graph, task):
         return []
     return [f"{k.id}'s BLOCK from {', '.join(sorted({p for p, _ in waits}))} names these of its criteria as unable to "
             f"pass before them: {', '.join(sorted(set().union(*waits.values())))} — `split_off` moves them (every "
@@ -2657,7 +2659,7 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
         return _review(engine, task_id, verbs)
     # …A SPLIT OF THE USER'S PLAN IS NOT THE SYSTEM'S TO REMAKE: owed where contact refuted it or a leaf proved larger
     # than a session, and only its author re-plans it — the run stops, its sessions finishing, its record whole
-    if question in SPLIT_QUESTIONS and users_plan(engine.graph):
+    if question in SPLIT_QUESTIONS and users_split(engine.graph, engine.graph.get_task(task_id)):
         # …"refuted" only where contact refuted it: a part closed without a verdict (its bound, a person) leaves the
         # plan unable to go on, which is not the same news (critic over f96e6f8, E)
         said = ("is refuted" if engine.decomposition_refuted(task_id) or engine.dep_order_refuted(task_id)
@@ -2707,7 +2709,8 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
                           refusal=str(out.get("why") or out["status"]))
     # …A DISPUTE A CLOSED PLAN CANNOT ANSWER IS THE USER'S: asked of a model again it was thrown away again, no line said,
     # 29 calls in 27 min (tracker, 2026-11-03)
-    if question == "dispute" and out["status"] == "unparsed" and users_plan(engine.graph):
+    if (question == "dispute" and out["status"] == "unparsed" and users_plan(engine.graph)
+            and users_criteria(engine.graph, engine.graph.get_task(task_id))):
         why = (f"the plan the user gave cannot go on at {task_id}: its executor disputes a check, and only the user "
                f"changes a check of that plan, by handing a corrected plan as a new goal (`auto_decompose` with `spec`): "
                f"{str(engine.challenge_reason(task_id) or '')[:300]}")
