@@ -3619,7 +3619,7 @@ def with_the_kept(engine: Engine, out: dict, root_id: Optional[str], me: str) ->
                 continue
             bound = datetime.fromisoformat(rec["until"]) if "until" in rec else t and t.deadline
             steps.append(_held_step(engine, node, persons_over(SYSTEM) if machine else rec["by"], me, f"{rec['kind'].upper()} ON "
-                                    f"'{node}' IS HELD FOR ITS REVIEW", "makes it as it was sent", bound, held=rec["kind"]))
+                                    f"'{node}' IS HELD until its review is answered", "makes it as it was sent", bound, held=rec["kind"]))
     if steps:
         out = {**out, "steps": [*steps, *(out.get("steps") or ())], "stuck": False, "directive": steps[0]["directive"]}
     if working:

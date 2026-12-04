@@ -249,7 +249,7 @@ def _apply_spec(graph: Graph, task: Optional[Task], effect: MutateGraph) -> list
     # issuer's accepting version's to grant (Φ3), the dispute loop bounded by the deadline (Φ2). Reset only where a
     # field moved, the engine closed a loop the canon leaves to the issuer and to the clock (critic B1, F2).
     task.iteration = 0
-    # A NEW CONTRACT STALES THIS NODE'S OWN REVIEW, whichever signal installs it (ASSIGN, ACCEPT_CHALLENGE, §11.3); its
+    # A new contract stales this node's own review, whichever signal installs it (ASSIGN, ACCEPT_CHALLENGE, §11.3); its
     # parent's only where the version re-maps it (`covers`): a revision re-admits no split (§12.10, `split_moved`).
     new_contract = effect.spec is not None and effect.spec != task.spec
     if effect.spec is not None:

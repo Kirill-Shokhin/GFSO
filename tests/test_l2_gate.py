@@ -865,7 +865,7 @@ def test_a_checker_that_keys_its_verdicts_by_the_whole_criterion_line_still_give
 def test_an_estimate_alone_opens_no_gate(engine):
     """A count that one session carries the split is no answer to its review: the exemption it gave was silent, and one
     flag in the caller's text turned the gate off. Its decomposer says EXPLORE with a reason, at the admission
-    (`review.NO_REVIEW`). CONTROL: exempt a fitting split in `execution_blocked_by` → red."""
+    (a `no verdict` answered EXPLORE). CONTROL: exempt a fitting split in `execution_blocked_by` → red."""
     e = engine
     _plan(e)
     e.record_session_fit(TaskId("root"), "small", True)
