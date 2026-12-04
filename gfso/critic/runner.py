@@ -195,8 +195,8 @@ def review_decomposition(engine, node_id: TaskId, llm=None, read=None, draft: bo
         rec.update(_not_measured(_before, critique, used, n0))
     if draft:
         carried_findings(_before, rec)
-    # …AND A DISPUTE STANDS WHILE ITS FINDING RECURS: the argument answered a finding, not a round, and re-stated each
-    # round it cost twenty runs to assemble one graph (tr-4, rdl)
+    # …AND AN ANSWER STANDS WHILE ITS TEXT DOES: the argument answered a finding, not a round, and re-stated each round
+    # it cost twenty runs to assemble one graph (tr-4, rdl) and ~125 repairs of the dev graph that never landed
     if _carried := carried_disputes(_before, rec):
         rec["disputes"] = _carried
     # …and a round the account's limit refused read nothing: stored, it erased the verdicts carried on an unchanged plan

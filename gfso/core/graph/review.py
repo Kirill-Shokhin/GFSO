@@ -198,11 +198,9 @@ def carried_findings(before: dict, rec: dict) -> None:
         return
     raw = [(k, x) for k in _NAMED for x in before.get(k) or ()
            if k != "criteria_verdicts" or x.get("verdict") != CriticVerdict.SUFFICIENT]
-    # …a register entry may answer a criterion's gap (§9.7), never a conflict or an obligation: those read the goal alone
-    own = lambda what, a: a and (a if what.startswith("criterion: ") else {**a, "context": a["context"]["goal"]})
-    named = {what for _, what, _ in _findings(rec)}
-    for (k, x), (_, what, was), (_, _, now) in zip(raw, _findings(before), _findings({**before, "read": rec["read"]})):
-        if what in named or own(what, was) != own(what, now):
+    named = {what for _, what, _, _ in _findings(rec)}
+    for (k, x), (_, what, was, unit), (*_, now, _) in zip(raw, _findings(before), _findings({**before, "read": rec["read"]})):
+        if what in named or not _stands(was, now, unit):
             continue
         if k != "criteria_verdicts":
             rec[k] = [*(rec.get(k) or ()), x]
@@ -219,48 +217,77 @@ def finding_keys(rec: dict, exclude_disputed: bool = True) -> list[str]:
     `exclude_disputed` drops the ones already answered in writing (what the GATE asks); pass False
     for "what did this review say at all" (what a delta baseline asks)."""
     disputed = set((rec.get("disputes") or {}).keys()) if exclude_disputed else set()
-    return [k for k, _, _ in _findings(rec) if k not in disputed]
+    return [k for k, *_ in _findings(rec) if k not in disputed]
 
 
 def carried_disputes(before: dict, rec: dict) -> dict:
-    """The disputes of the last review that stand over this one: each carried onto a finding of the same kind on the same
-    thing (`_findings`) whose question reads what the dispute argued over, unchanged (`_stands`) — one dispute to one
-    finding, so a dispute of one conflict between two children answers no second one. A finding that does not recur, or
-    one whose read moved, takes its dispute with it. A round that measured nothing names no finding, and carries every
-    dispute as it stood. The dispute keeps what it was argued over: a decider added since is no part of its argument."""
+    """The answers of the last review that stand over this one: an answer stands while the text it is about does (`_text`:
+    §9.7, §11.5 — a re-admission does not re-check what is settled) — carried onto a finding of the same kind on the same
+    thing whose question reads that text unchanged, one dispute to one finding, so a dispute of one conflict between two
+    children answers no second one; kept as it stood where no finding of this round names it. One whose text moved goes:
+    it answered the old text. A finding this round raises on a text whose every finding the last review named was
+    answered, and stands answered, is settled: kept as a note (`settled`, the answers it rests on), never open — a model
+    re-reading what did not change is no new finding. A round that measured nothing names no finding, and carries every
+    dispute as it stood."""
     disputes = (before or {}).get("disputes") or {}
     if not measured(rec):
         return {k: d for k, d in disputes.items() if k != NO_VERDICT}     # …the silence answered was that round's
-    old = {k: (what, about) for k, what, about in _findings(before)}
+    old = {k: (what, about, unit) for k, what, about, unit in _findings(before)}
     pool: list = []
     for k, d in disputes.items():
-        what, about = (d["what"], d["about"]) if d.get("what") and isinstance(d.get("about"), dict) else old.get(k, (None, None))
+        what, about, unit = ((d["what"], d["about"], d.get("unit")) if d.get("what") and isinstance(d.get("about"), dict)
+                             else old.get(k, (None, None, None)))
         if what is not None and about is not None:
-            pool.append((k, d, what, about))
+            pool.append((k, d, what, about, unit or old.get(k, (0, 0, None))[2]))
     out, found = {}, _findings(rec)
     # …every finding's own key first, then what is about the same thing: in one greedy pass two conflicts between the
     # same sides traded disputes by the order the checker listed them in (critic over bf9efb4)
     for same_key in (True, False):
-        for k, what, about in found:
+        for k, what, about, unit in found:
             if k in out:
                 continue
-            hit = next((x for x in pool if (x[0] == k or not same_key) and x[2] == what and _stands(x[3], about)), None)
+            hit = next((x for x in pool if (x[0] == k or not same_key) and x[2] == what and _stands(x[3], about, unit)), None)
             if hit is not None:
                 pool.remove(hit)
                 was, d = hit[0], hit[1]
-                out[k] = {**d, "what": what, "about": hit[3], **({} if was == k else {"was": was})}
+                out[k] = {**d, "what": what, "about": hit[3], "unit": unit, **({} if was == k else {"was": was})}
+    named = {k for k, *_ in found}
+    for k, d, what, about, unit in pool:
+        if unit and k not in named and _stands(about, _about(rec.get("read"), unit), unit):
+            out[k] = {**d, "what": what, "about": about, "unit": unit}
+    open_then = {u for k, *_, u in _findings(before) if k not in disputes}
+    answered: dict = {}
+    for k, d in out.items():
+        answered.setdefault(d.get("unit"), []).append(k)
+    for k, what, about, unit in found:
+        if k not in out and unit in answered and unit not in open_then:
+            out[k] = {"why": "settled: what it reads is unchanged since " + "; ".join(answered[unit]) + " was answered",
+                      "by": out[answered[unit][0]].get("by"), "settled": answered[unit], "what": what, "about": about,
+                      "unit": unit, "ts": out[answered[unit][0]].get("ts")}
     return out
 
 
 def finding_about(rec: dict, key: str) -> dict:
     """The finding `key` of a stored review as a dispute records it: {what: its kind and the thing it names, about: what
-    its question read} (`carried_disputes`)."""
-    return next(({"what": what, "about": about} for k, what, about in _findings(rec) if k == key), {})
+    its question read, unit: the text it is about} (`carried_disputes`)."""
+    return next(({"what": what, "about": about, "unit": unit} for k, what, about, unit in _findings(rec) if k == key), {})
 
 
-def _stands(then, now) -> bool:
-    """Does what a dispute was argued over stand in what the finding's question reads now? Unchanged, save its deciders,
-    read monotonically: every one it was argued over stands unchanged, and one added since moves nothing."""
+def _text(about, unit) -> "dict | None":
+    """The text a finding on `unit` is about, out of what its question read (`_about`): a criterion's with the node's
+    whole context — a register entry may answer a criterion's gap (§9.7), never a conflict or an obligation, which read
+    the goal alone —; an obligation of the node's goal, the goal alone: the criteria are what may decide it, not what it
+    is about, and a repair of one child is no change to it."""
+    if about is None:
+        return None
+    a = {k: v for k, v in about.items() if not (k == "deciders" and unit == "goal")}
+    return a if str(unit).startswith("criterion: ") else {**a, "context": (a.get("context") or {}).get("goal")}
+
+
+def _stands(then, now, unit="") -> bool:
+    """Does the text a dispute was argued over (`_text`) stand in what the finding's question reads now? Unchanged, save
+    its deciders, read monotonically: every one it was argued over stands unchanged, and one added since moves nothing."""
+    then, now = _text(then, unit), _text(now, unit)
     if then is None or now is None:
         return False
     if {k: v for k, v in then.items() if k != "deciders"} != {k: v for k, v in now.items() if k != "deciders"}:
@@ -268,26 +295,37 @@ def _stands(then, now) -> bool:
     return all(now.get("deciders", {}).get(d) == v for d, v in (then.get("deciders") or {}).items())
 
 
-def _findings(rec: dict) -> list[tuple[str, str, "dict | None"]]:
-    """(key, what, about) for every finding of a stored review: its key, its kind and the thing it names (a criterion by
-    name, a conflict by its sides' ids, an obligation by its text), and the part of the review's read (`review_read`) its
-    question reads — the node's context with each; for a criterion, its text and pins and each child mapped to it, that
-    child's criteria and pre-fill; for a conflict, each side's criteria — the node's own where the side is the node; for
-    an obligation, the criteria that can decide it, the node's own and its mapped children's. None where the record holds
-    no read (written before it was kept)."""
+def _about(read, unit: str) -> "dict | None":
+    """What a finding on `unit` — `criterion: <name>`, `conflict: <side ids>`, `part: <child id>`, `goal` — reads of a
+    review's `read` (`review_read`): the node's context with, for a criterion, its text and pins and each child mapped
+    to it, that child's criteria and pre-fill; for a conflict, each side's criteria — the node's own where the side is
+    the node; for a part's obligation, its goal and its own criteria; for one of the node's goal, the criteria that can
+    decide it, the node's own and its mapped children's. None with no read on record."""
+    if read is None:
+        return None
+    kids = read.get("children") or {}
+    mapped = lambda name: sorted({c for n, c in read.get("covers") or () if name is None or n == name})
+    criteria_of = lambda i: read["criteria"] if i == read["node"] else (kids.get(i) or {}).get("criteria")
+    kind, _, thing = unit.partition(": ")
+    if kind == "criterion":
+        return {"context": read["context"], "criterion": read["criteria"].get(thing),
+                "children": {i: [criteria_of(i), (kids.get(i) or {}).get("prefill")] for i in mapped(thing)}}
+    if kind == "conflict":
+        return {"context": read["context"], "sides": {i: criteria_of(i) for i in thing.split(", ") if i}}
+    # …a part's obligation is its own goal's, decided by its own criteria alone (`critic.runner._parts_undecided`)
+    if kind == "part":
+        return {"context": read["context"], "part": (kids.get(thing) or {}).get("goal"),
+                "deciders": {f"{thing}/{n}": v for n, v in (criteria_of(thing) or {}).items()}}
+    return {"context": read["context"],
+            "deciders": {f"{i}/{n}": v for i in [read["node"], *mapped(None)] for n, v in (criteria_of(i) or {}).items()}}
+
+
+def _findings(rec: dict) -> list[tuple[str, str, "dict | None", str]]:
+    """(key, what, about, unit) for every finding of a stored review: its key, its kind and the thing it names (a
+    criterion by name, a conflict by its sides' ids, an obligation by its text), what its question reads of the review's
+    read (`_about`), and the text it is about — the criterion, the conflict's sides, the part, or the node's goal."""
     read = rec.get("read")
-    kids = (read or {}).get("children") or {}
-    mapped = lambda name: sorted({c for n, c in (read or {}).get("covers") or () if name is None or n == name})
-    def about(**parts):
-        """The node's context with the parts this finding's question reads; None with no read on record."""
-        return None if read is None else {"context": read["context"], **parts}
-    def criteria_of(i):
-        """The criteria the review read of `i`: the node's own, or its child's."""
-        return read["criteria"] if i == read["node"] else (kids.get(i) or {}).get("criteria")
-    out = [(str(v.get("criterion")), f"criterion: {v.get('criterion')}",
-            about(criterion=(read["criteria"].get(str(v.get("criterion"))) if read else None),
-                  children={i: [criteria_of(i), (kids.get(i) or {}).get("prefill")] for i in mapped(str(v.get("criterion")))}
-                  if read else None))
+    out = [(str(v.get("criterion")), f"criterion: {v.get('criterion')}", f"criterion: {v.get('criterion')}")
            for v in rec.get("criteria_verdicts") or () if v.get("verdict") != CriticVerdict.SUFFICIENT]
     # A KEY NAMES ONE FINDING. Keyed on the participants alone, three separately reasoned conflicts
     # between the same two children were one key — and one four-word dispute closed all three at
@@ -300,14 +338,8 @@ def _findings(rec: dict) -> list[tuple[str, str, "dict | None"]]:
         _base = "conflict: " + ", ".join(c.get("between") or ())
         _n = _seen[_base] = _seen.get(_base, 0) + 1
         _why = " ".join(str(c.get("why") or "").split())[:60]
-        sides = sorted({side_id(x) for x in c.get("between") or ()})
-        out.append((_base if _n == 1 and not _why else f"{_base} — {_why or _n}", "conflict: " + ", ".join(sides),
-                    about(sides={i: criteria_of(i) for i in sides} if read else None)))
-    deciders = ({f"{i}/{n}": v for i in [read["node"], *mapped(None)] for n, v in (criteria_of(i) or {}).items()}
-                if read else None)
-    # …a part's obligation is its own goal's, decided by its own criteria alone (`critic.runner._parts_undecided`)
-    out += [(undecided_key(g), undecided_key(g),
-             about(part=(kids.get(g["part"]) or {}).get("goal"),
-                   deciders={f"{g['part']}/{n}": v for n, v in (criteria_of(g["part"]) or {}).items()}) if read else None)
-            if g.get("part") else (undecided_key(g), undecided_key(g), about(deciders=deciders)) for g in rec.get("undecided_obligations") or ()]
-    return out
+        sides = "conflict: " + ", ".join(sorted({side_id(x) for x in c.get("between") or ()}))
+        out.append((_base if _n == 1 and not _why else f"{_base} — {_why or _n}", sides, sides))
+    out += [(undecided_key(g), undecided_key(g), f"part: {g['part']}" if g.get("part") else "goal")
+            for g in rec.get("undecided_obligations") or ()]
+    return [(k, what, _about(read, unit), unit) for k, what, unit in out]

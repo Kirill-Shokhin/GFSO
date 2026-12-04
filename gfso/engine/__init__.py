@@ -1152,10 +1152,10 @@ class Engine:
         it where it stands (fixing the plan discharges none, and needs a fresh review). The checker is an approximation over the faithfulness
         axis (§9.9) and can be wrong; what the system refuses is a SILENT skip, so the dispute is
         written into the review record with its author and time (§19.3: an explicit falsifiable claim
-        instead of an unstated one). It stands while its finding recurs: the next `review_decomposition`
-        carries it onto the finding about the same thing — criterion, children in conflict, obligation
-        (`core.graph.review.carried_disputes`), one dispute to one finding — and drops it with a finding
-        that does not recur.
+        instead of an unstated one). It stands while the text it is about does — the criterion with its children, the
+        conflict's sides, the part, the node's goal (`core.graph.review.carried_disputes`): the next `review_decomposition`
+        carries it onto the finding about the same thing, one dispute to one finding, keeps it where none is named, settles
+        a finding re-raised on that text, and drops it with a change of the text.
 
         A review that could not be had names no finding: it is run again, or answered EXPLORE under `NO_VERDICT` by a person,
         never a machine — contact decides, its reason and the review's cause on the record (§9.9). A kept draft's review (`draft`) is answered as one
