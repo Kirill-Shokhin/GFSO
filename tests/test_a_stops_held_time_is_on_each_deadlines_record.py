@@ -16,7 +16,7 @@ from gfso.roster import AgentRegistry
 from gfso.core.types import AgentId, Mode, TaskId
 from gfso.core.graph.model import CLOCK_BEAT_KEY, clock_off_s, keep_off, project_clock
 from tests.support import criterion, make_engine, until
-from tests.test_the_run_stops_and_starts import _Gate
+from tests.support import TickedClock as _Gate
 
 
 def _held(x: float, seconds: float, since: float) -> bool:

@@ -550,3 +550,17 @@ def handed_in(e, tid, who, said: dict, workspace=None, observed: bool = False) -
     RUNNING.discard(llm.serves.session["session"])
     e.wait_idle()
     return llm.answers[0]
+
+
+class TickedClock:
+    """A clock port the test ticks by hand: `wait` blocks until the test releases one tick (`ev.release()`), `waits`
+    counts the monitor's arrivals at its wait."""
+    def __init__(self):
+        self.ev, self.waits = threading.Semaphore(0), 0
+
+    def now(self):
+        return time.time()
+
+    def wait(self, _s):
+        self.waits += 1
+        self.ev.acquire()

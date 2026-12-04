@@ -17,7 +17,7 @@ import gfso.tools as T
 from gfso.core.graph.model import CLOCK_BEAT_KEY, clock_off_s, project_now
 from gfso.core.types import AgentId, Mode, Signal, SignalData, TaskId
 from tests.support import REGISTER, criterion, make_engine, until
-from tests.test_the_run_stops_and_starts import _Gate
+from tests.support import TickedClock as _Gate
 
 DAY = 86_400.0
 

@@ -11,6 +11,7 @@ import queue
 import threading
 import time
 
+import gfso.core.graph.model as M
 import gfso.engine.loop as L
 import gfso.tools as T
 import gfso.tools_llm as TL
@@ -22,10 +23,11 @@ from datetime import datetime, timedelta
 
 from gfso.adapters.storage.memory import MemoryStorage
 from gfso.core.graph.model import CLOCK_BEAT_KEY, clock_off_s, keep_off, project_now
-from tests.support import criterion, make_engine, until
+from tests.support import TickedClock as _Gate, criterion, make_engine, until
 from tests.test_a_cut_call_does_not_spend_the_nodes_retry import _an_offer
 from tests.test_delegate import _agents
 from tests.test_ports_runtime import _mk
+from tests.test_the_clock_holds_only_where_every_wait_is_a_machines import _shift, tick
 
 
 def _carried(e):
@@ -58,8 +60,6 @@ def test_a_stop_leaves_its_time_off_the_clocks_so_no_bound_runs_out_in_it(monkey
     running again, it does."""
     # …the clock held: the monitor ticks when the test says, an hour passes as every stamp moves back by it, and only
     # the stop holds it (no host-asleep rule over an hour); the bound, half the hour, is far past any load around it
-    from tests.test_the_clock_holds_only_where_every_wait_is_a_machines import _shift, tick
-    import gfso.core.graph.model as M
     monkeypatch.setattr(M, "NO_TICK_S", 86_400.0)
     e = make_engine(llm=None, validate_signals=True, state_timeout=1800, clock=(gate := _Gate()))
     e.gate = gate
@@ -103,19 +103,6 @@ def test_time_no_engine_ticked_over_a_project_is_left_off_its_clocks_once():
         again.start()
         assert abs(clock_off_s(again.graph) - 3600) < 30, "a gap was counted twice"
         again.stop()
-
-
-class _Gate:
-    """A clock port the test ticks by hand."""
-    def __init__(self):
-        self.ev, self.waits = threading.Semaphore(0), 0
-
-    def now(self):
-        return time.time()
-
-    def wait(self, _s):
-        self.waits += 1
-        self.ev.acquire()
 
 
 def test_a_host_asleep_around_a_stop_or_a_start_is_off_once():
