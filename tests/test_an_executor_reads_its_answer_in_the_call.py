@@ -280,6 +280,12 @@ def _waiting(cli):
     yield from cli.result("WAITING for the background command")
 
 
+def _providers_threads() -> int:
+    """The provider's own threads alive — its feed, its writer, a call being decided: the process's count is every
+    test's, and a loaded worker's leftovers moved it by ten."""
+    return sum(getattr(getattr(th, "_target", None), "__module__", "") == H.__name__ for th in threading.enumerate())
+
+
 @pytest.mark.parametrize("script", [_overlapping, _in_turn, _unknown, _silent, _waiting])
 def test_whatever_a_session_calls_it_is_ended_at_its_cap_and_is_no_cut(tmp_path, stand, script):
     llm, started, state = stand
@@ -288,7 +294,7 @@ def test_whatever_a_session_calls_it_is_ended_at_its_cap_and_is_no_cut(tmp_path,
 
     def watched(cli):
         for line in script(cli):
-            threads.append(threading.active_count())
+            threads.append(_providers_threads())
             yield line
     state["script"] = watched
     llm.agent_round("sys", "packet", ("Read",), str(tmp_path), 2, None, "sid-1")
@@ -296,7 +302,7 @@ def test_whatever_a_session_calls_it_is_ended_at_its_cap_and_is_no_cut(tmp_path,
     assert started[0].killed.is_set()
     assert rec["ended"] == "timeout" and rec["stop_reason"] == "timeout" and rec["transport_torn"] is False, rec
     assert llm._transcripts("sid-1"), "its conversation is kept to go on"
-    assert max(threads, default=0) - min(threads, default=0) < 8, "a call is no thread of its own for good"
+    assert max(threads, default=0) <= 3, "a call is no thread of its own for good"
 
 
 def test_a_move_still_being_prepared_at_the_cap_never_lands_and_the_round_goes_on(tmp_path, stand, monkeypatch):
@@ -329,13 +335,16 @@ def test_a_move_still_being_prepared_at_the_cap_never_lands_and_the_round_goes_o
 def test_a_move_the_engine_took_at_the_cap_is_the_rounds_outcome(tmp_path, stand, monkeypatch):
     llm, started, state = stand
     e, agents, _ = project(tmp_path)
-    cap_sessions(monkeypatch, 2)
+    cap_sessions(monkeypatch, LIMIT)
     held = HeldStep(e, lambda sd: sd.signal == Signal.DELIVER, monkeypatch)
+    caps, cap, waits, real = [], H._Cap, threading.Event(), e.waited_out
+    monkeypatch.setattr(H, "_Cap", lambda *a: caps.append(c := cap(*a)) or c)
+    monkeypatch.setattr(e, "waited_out", lambda *a: (waits.set(), real(*a))[1])
 
     def model(cli):
         yield from cli.call(DELIVER)
-        cli.killed.wait(LIMIT)
-        threading.Timer(0.3, held.release).start()
+        caps[-1].fire()                         # …the cap reached with the move in the engine's step, not by a clock
+        threading.Thread(target=lambda: (until(waits.is_set, within=LIMIT), held.release()), daemon=True).start()
     state["script"] = model
     assert _run(e, agents, llm)["status"] == "delivered" and len(started) == 1 and len(moves(e)) == 1
     e.stop()
