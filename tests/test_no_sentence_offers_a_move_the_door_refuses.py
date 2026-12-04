@@ -169,7 +169,7 @@ def test_every_move_a_surface_names_is_one_the_door_takes(mode, scene):
             n = str(t.id)
             aa = T.TOOLS["available_actions"](e, n, ME)
             if "waiting_on" in aa:
-                assert aa["waiting_on"] == (e.mode_holder(n, "issuer") or "issuer"), (n, aa)
+                assert aa["waiting_on"] == (e.mover(n, "issuer") or "issuer"), (n, aa)
             # …and the reverse: what the machine and the door both take from the asker is offered, or withheld for a
             # reason that is not the mode
             fsm = [s.name for s in e.available_actions(TaskId(n), AgentId(ME))]

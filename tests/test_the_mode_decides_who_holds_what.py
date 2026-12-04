@@ -99,7 +99,7 @@ def test_auto_hands_every_node_to_the_system_and_keeps_the_customer_as_the_roots
     assert "elsewhere" not in {str(a) for a in e.workforce.executor_pool()}, "another project's executor"
 
 
-def test_auto_refuses_the_customers_moves_on_the_work():
+def test_auto_refuses_the_customers_moves_below_the_goal():
     e = _engine(Mode.AUTO)
     _goal(e)
     out = TL.TOOLS["edit_criteria"](e, "kid", [criterion("k", "K, easier")])
@@ -107,7 +107,7 @@ def test_auto_refuses_the_customers_moves_on_the_work():
     # the refusal must not hand the customer the mode as ITS way out: measured live, the AUTO customer
     # read "To take control back, set_mode(...)", switched the mode itself and held the project
     assert "set_mode" not in out["error"] and "ask" in out["error"], out
-    out = TL.TOOLS["signal"](e, "root", "CANCEL", "user", reason="I changed my mind")
+    out = TL.TOOLS["signal"](e, "kid", "CANCEL", "user", reason="I changed my mind")
     assert out.get("error") and "AUTO" in out["error"], "the customer's own signal is a move on the work"
 
 

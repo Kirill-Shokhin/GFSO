@@ -1364,7 +1364,7 @@ def available_actions(engine: Engine, task_id: str, agent: Optional[str] = None)
     asker = None if who == "*" else who
     # …and WHO performs each: the party the engine takes it from, not one a client infers from `perform` and the act
     out = {"task_id": task_id, "state": t.state.name, "actions": acts,
-           "performed_by": {a: (door_holder(engine, "signal", task_id, a)
+           "performed_by": {a: (engine.mover(task_id, signal_role(a))
                                 or str(engine.owner_of(task_id, signal_role(a)) or "")) for a in acts},
            # …and the structural moves on it with who signs each, as the door checks them (`signer_due`): a page
            # kept its own copy of that rule (ui critic, 2026-11-14). A settled node takes only its way back
@@ -1386,7 +1386,7 @@ def available_actions(engine: Engine, task_id: str, agent: Optional[str] = None)
     # admits CANCEL and ASSIGN — both the ISSUER's — and a list of two signals does not say so; a
     # reader who does not know they are his reads "the node admits things" and keeps polling.
     if t.state == State.ESCALATED:
-        out["waiting_on"] = engine.mode_holder(task_id, "issuer") or "issuer"
+        out["waiting_on"] = engine.mover(task_id, "issuer") or "issuer"
         out["recovery"] = engine.issuer_moves_on(TaskId(task_id))
     if gate_note:
         out["gate"] = gate_note
@@ -3318,12 +3318,12 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
         owner = engine.owner_of(s.get("task_id"), role)
         # …AND THE MODE'S LOCK, the one the door refuses by: under AUTO the root's dispute, the system's to answer, was
         # `mine` to the customer the root names its issuer, and the door then refused his ruling (UI stream 2026-10-26)
-        held = engine.mode_holder(s.get("task_id"), role)
+        held = engine.mover(s.get("task_id"), role)
         s["performed_by"] = by = held or str(owner or "")
         s["mine"] = by == me or not by
         # …AND A MOVE THAT IS THE PERSON'S, where the door would ask his words for it (`persons_move`): a wait on him,
         # never a console's own move — the hold lets the console stop on it (`gfso.hold`)
-        if _t is not None and persons_move(engine, _t.id, _STEP_SIGNAL.get(s.get("action"))):
+        if _t is not None and not held and persons_move(engine, _t.id, _STEP_SIGNAL.get(s.get("action"))):
             s["persons"] = True
         # …AND A BLOCK ON ANOTHER'S OPEN WORK IS A WAIT, not the holder's move: the engine refuses RESOLVE_BLOCK while a
         # blocker stands, and the state's bound hands the decision back at ESCALATED (§12.5) — named the holder's own, it
@@ -3345,7 +3345,8 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
             continue
         if held and not s["mine"] and (owner == me or not owner):
             s["parallel_ok"] = False
-            s["directive"] = said("HELD_BY_MODE", held=held) + s.get("directive", "")
+            s["directive"] = said("HELD_BY_MODE" if engine.mode_holder(s["task_id"], role) else "MADE_FOR_HIM",
+                                  held=held) + s.get("directive", "")
             continue
         if role == "issuer":
             continue

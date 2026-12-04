@@ -1054,10 +1054,22 @@ class Engine:
 
     def guards_his_word(self, task_id) -> bool:
         """Does an issuer move on `task_id` need the person's words or his page (`_the_persons_packet`, the door's
-        `_the_persons_move`)? Where his word stands (`issued_by_the_person`) and the call came through a door — an agent's
-        connection signing as his name is his agent, not him; under solo or semi at his root whoever moves. A call no door
-        served (the system's own, in process) carries no connection to be his agent's."""
-        return self.issued_by_the_person(task_id) and (self.mode() is not None or CALLER.get() is not None)
+        `_the_persons_move`)? Where his word stands (`issued_by_the_person`), or over the system party that issues it for
+        him, and the call came through a door — an agent's connection signing as his name is his agent, not him; under
+        solo or semi at his root whoever moves. A call no door served (the system's own, in process) carries no
+        connection to be his agent's."""
+        door = CALLER.get() is not None
+        return (door if self._systems_over(task_id) else
+                self.issued_by_the_person(task_id) and (self.mode() is not None or door))
+
+    def _systems_over(self, task_id) -> bool:
+        """Is `task_id`'s issuer the system party — the person over it, whose moves there the system makes for him?"""
+        return str(self._graph.issuer_of(TaskId(str(task_id)))) == SYSTEM
+
+    def his_to_make(self, task_id) -> bool:
+        """Is an issuer move on `task_id` the person's to make, asked of him — his word stands there (`guards_his_word`)
+        and the system does not make it for him? The door takes it from him either way."""
+        return self.guards_his_word(task_id) and not self._systems_over(task_id)
 
     def persons_answer(self, task_id) -> str:
         """Where `task_id`'s issuer moves are the person's (`issued_by_the_person`), what a step offering one says first:
@@ -1065,7 +1077,7 @@ class Engine:
         (critic, in-process). "" elsewhere."""
         return (f"This is the person's to answer, not yours — the issuer of '{task_id}' is them (§10.1): show them the "
                 f"question, and send the move they choose with their own words as `user_said`, or they make it on their "
-                f"page" if self.guards_his_word(task_id) else "")
+                f"page" if self.his_to_make(task_id) else "")
 
     def persons_verdict(self, task_id, lines: bool = True) -> str:
         """Where signing `task_id` is the person's — a root under `solo` or `semi`, its issuer being them (§10.1) — what
@@ -1073,7 +1085,7 @@ class Engine:
         its notes, ask, and sign with their words. "" elsewhere. One owner: a client read "you sign" on every text but
         the feed, signed the root itself, and was stopped as self-approval (s22). Said where the guard holds for the
         caller reading it (`guards_his_word`)."""
-        if not self.guards_his_word(task_id):
+        if not self.his_to_make(task_id):
             return ""
         t = self._graph.get_task(TaskId(str(task_id)))
         rec = self.current_exec_verdict(t.id) or {}
@@ -3214,17 +3226,32 @@ class Engine:
                           self.workforce.roster() if registered is None else registered)
 
     def mode_holder(self, node, role: Optional[str]) -> Optional[str]:
-        """Who the project's mode gives a move on `node` to when no door may take it — the machine holding `role` there
+        """Who a move on `node` is locked to when no door may take it — the machine holding `role` there
         ("issuer": the node's issuer; "split": its Del), "system" for one the mode hands to no named machine — or None:
-        the door admits it. THE MODE LOCK: the doors refuse by it (`tools_llm._mode_lock`), and every surface that offers
-        a move reads it, so none offers what the door then refuses (UI stream 2026-10-26: under AUTO the customer was
-        offered the system's dispute). A role the person holds himself is his door's under any mode: the
-        system makes no move of his (`party_kind`'s holder), so a lock there leaves its owner no move (Inv-8)."""
-        if self.mode() is None or self._his_role(node, role):
+        the door admits it. THE LOCK: the doors refuse by it (`tools_llm._mode_lock`), and every surface that offers
+        a move reads it, so none offers what the door then refuses. Locked only where the system does make that role's
+        moves (`party_kind`): a role a person holds, or the system party holds for one, is at his own door (§10.4:
+        «oversight at the level above») — a lock there leaves its owner no move (Inv-8)."""
+        if self.mode() is None:
             return None
-        owner = self.owner_of(node, role)
-        machine = str(owner) if owner is not None and AgentId(owner) in self.workforce.executor_pool() else None
-        return machine or (SYSTEM if mode_kind(self._graph) == Mode.AUTO else None)
+        auto = mode_kind(self._graph) == Mode.AUTO
+        t = self._graph.get_task(TaskId(node)) if node and role else None
+        if t is None:
+            return SYSTEM if auto else None
+        who = self._holder(t, role)
+        if str(who) in {*PERSONS_NAMES, SYSTEM}:
+            return None
+        if who is not None and AgentId(who) in self.workforce.executor_pool():
+            return str(who)
+        # …before a roster is published nobody is taken for a person by absence from it (`waits_on_a_person`)
+        return (SYSTEM if auto and (who is None or self._graph.roster is None
+                                    or party_kind(self._graph, str(who), self._graph.roster) == "machine") else None)
+
+    def mover(self, node, role: Optional[str]) -> Optional[str]:
+        """Who makes a move on `node` without being asked — the party it is locked to (`mode_holder`), or the system party
+        where it issues for the person, his door open beside it — or None: it waits on its owner."""
+        issues = node and role == "issuer" and self.mode() is not None and self._systems_over(node)
+        return SYSTEM if issues else self.mode_holder(node, role)
 
     def owner_of(self, node, role: Optional[str]) -> Optional[str]:
         """The party a door takes a move on `node` from: its issuer for the issuer's — the person over the system party
@@ -3235,11 +3262,6 @@ class Engine:
     def _holder(self, t: Task, role: str) -> Optional[AgentId]:
         """Who holds `role` on `t` as recorded — its issuer for the issuer's, its Del for the split's."""
         return self._graph.issuer_of(t.id) if role == "issuer" else t.assignee
-
-    def _his_role(self, node, role: Optional[str]) -> bool:
-        """Does the person hold `role` on `node` himself — not the system party acting for him?"""
-        t = self._graph.get_task(TaskId(node)) if node and role else None
-        return t is not None and str(self._holder(t, role)) in PERSONS_NAMES
 
     def offer(self, *moves: Move, sep: str = ", or ", lead: str = "") -> str:
         """THE ONE WAY A SENTENCE OFFERS A MOVE: the words of each move the door takes (after `lead`), and for those the

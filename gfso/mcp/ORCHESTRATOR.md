@@ -72,7 +72,7 @@ stall makes another mode look better, tell the person.
 |---|---|---|
 | `solo` | you hold every node (you perform it as `perform` says, below) | the loop below, whole; the root is a seam, and the system's validator also validates the top of every part of the plan larger than one session |
 | `semi` | you hold the top of the tree (by default the upper half of its depth, the root alone on a one-level plan; `boundary=k` holds depths 0…k−1), registered executors hold everything below | you author the plan and make the issuer's moves over what you hold; the system executes, validates and makes the issuer's moves below; a goal with no split has nothing below it, so split the root before any work (a root with no split cannot be delivered in semi) |
-| `auto` | the system holds every node, the root included | you are the customer: order the plan, give the go (`plan`, then `auto_decompose(plan=path)` on the empty project) and read its status (`next_steps`, `get_graph`, `get_verdict`); you do not intervene |
+| `auto` | the system holds every node, the root included | you are the customer: order the plan, give the go (`plan`, then `auto_decompose(plan=path)` on the empty project) and read its status (`next_steps`, `get_graph`, `get_verdict`); the root's issuer moves are the person's too, at any time, on their words (`user_said`) or their page |
 
 Every mode needs a validator in this project (`set_mode(..., workdir=W)` registers `<project>-val` where it has none), and
 `semi` and `auto` need registered executors too: the system validates at every seam and at the top of every part of

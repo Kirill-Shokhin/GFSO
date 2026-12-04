@@ -1,5 +1,5 @@
 """Under AUTO the system answers a root's dispute — the root's criteria are the user's goal, and the system moves on it on
-the user's behalf: it rejects a dispute the goal answers, the customer's door to it stays locked, and while the run runs
+the user's behalf: it rejects a dispute the goal answers, his agent answers it only with his words, and while the run runs
 the customer is told to keep waiting; stopped, nothing moves but by the person.
 
 What a FAIL observed is no ledger the dispute could rule on (§12.8): the CHALLENGE names a criterion, and its answer is
@@ -14,7 +14,7 @@ import pytest
 
 import gfso.tools as T
 from gfso import issuer as I
-from gfso.config import SYSTEM
+from gfso.config import CALLER, SYSTEM, Principal
 from gfso.core.types import Mode, TaskId
 from gfso.tools_llm import TOOLS as LOCKED
 from tests.support import a_place, criterion
@@ -55,12 +55,16 @@ def test_the_system_rejects_an_auto_roots_dispute_the_goal_answers(tmp_path):
     e.stop()
 
 
-def test_the_customer_does_not_intervene_in_the_systems_dispute():
+def test_the_persons_agent_does_not_answer_the_systems_dispute_without_his_words():
     e = _engine(Mode.AUTO)
     _auto_root(e)
     _challenged(e, "root", reason="g cannot be decided as written")
-    out = LOCKED["signal"](e, "root", "REJECT_CHALLENGE", "user", justification="it can")
-    assert not out.get("accepted"), "the customer intervened in a dispute the system answers"
+    token = CALLER.set(Principal("user", ("user",), "tok", "token"))
+    try:
+        out = LOCKED["signal"](e, "root", "REJECT_CHALLENGE", "user", justification="it can")
+    finally:
+        CALLER.reset(token)
+    assert not out.get("accepted"), "his agent answered for him a dispute the system answers"
     e.stop()
 
 

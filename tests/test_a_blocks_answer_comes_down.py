@@ -515,3 +515,102 @@ def test_it_is_read_from_the_log_after_a_restart(tmp_path):
         assert _told(again, "leaf") and _told(again, "root") and not _told(again, "side")
     finally:
         again.stop()
+
+
+# --- the person's door at the goal, in every mode (§10.4, §12.16 (ii))
+
+WORDS = "take the vault's key, as on the old server"
+
+
+@contextlib.contextmanager
+def _as_the_person(page: bool):
+    """His page, or his agent's connection signing as his name."""
+    token = C.CALLER.set(C.Principal("user", ("user",), *(("session", "a page") if page else ("tok", "token")), "local"))
+    try:
+        yield
+    finally:
+        C.CALLER.reset(token)
+
+
+def _auto_in(state):
+    """An AUTO root held by the system's executor, its issuer the system party, in `state`."""
+    e = _engine(Mode.AUTO)
+    _goal(e)
+    e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor"})
+    move = lambda s, **k: (e.send_signal_sync(SignalData(signal=s, task_id=TaskId("root"),
+                                                         source=_task(e, "root").assignee, **k)), e.wait_idle())
+    if state != State.OFFERED:
+        move(Signal.ACCEPT)
+    if state in (State.BLOCKED, State.ESCALATED):
+        move(Signal.BLOCK, reason=ASKED, external=True)
+    if state == State.CHALLENGED:
+        move(Signal.CHALLENGE, justification="g is undecidable")
+    if state == State.ESCALATED:
+        _lapse(e, "root")
+    assert _task(e, "root").state == state, _task(e, "root").state
+    return e
+
+
+HIS = [(State.EXECUTING, "signal", ("root", "CANCEL", "user"), {"reason": "not wanted"}, State.CANCELLING),
+       (State.OFFERED, "signal", ("root", "CANCEL", "user"), {"reason": "not wanted"}, State.CANCELLING),
+       (State.BLOCKED, "signal", ("root", "RESOLVE_BLOCK", "user"), {"external": True, "action": ANSWER}, State.EXECUTING),
+       (State.CHALLENGED, "signal", ("root", "REJECT_CHALLENGE", "user"), {"justification": "it stands"}, State.EXECUTING),
+       (State.ESCALATED, "revise", ("root",), {"agent": "user", "deadline": "2099-01-01T00:00:00"}, State.OFFERED),
+       (State.ESCALATED, "reassign", ("root", "exec-1"), {"agent": "user"}, State.OFFERED)]
+
+
+@pytest.mark.parametrize("page", [True, False], ids=["page", "agent"])
+@pytest.mark.parametrize("state,verb,a,kw,then", HIS, ids=lambda x: str(x)[:30])
+def test_under_auto_the_goals_every_issuer_move_is_the_persons_at_his_own_door(state, verb, a, kw, then, page):
+    e = _auto_in(state)
+    log = len(e.audit_log(TaskId("root")))
+    with _as_the_person(page):
+        if not page:                                   # …his agent without his words: refused, nothing written
+            out = TL.TOOLS[verb](e, *a, **kw)
+            assert TL.is_refusal(out) and "user_said" in out["error"], out
+            assert len(e.audit_log(TaskId("root"))) == log
+        out = TL.TOOLS[verb](e, *a, **kw, **({} if page else {"user_said": WORDS}))
+    e.wait_idle()
+    assert not TL.is_refusal(out) and _task(e, "root").state == then, out
+    e.stop()
+
+
+def test_his_agents_reopen_of_the_goal_carries_his_words():
+    e = _auto_in(State.EXECUTING)
+    with _as_the_person(page=False):
+        out = TL.TOOLS["reopen"](e, "root", "user")
+    assert TL.is_refusal(out) and "user_said" in out["error"], out
+    e.stop()
+
+
+def test_the_systems_own_move_there_asks_nobodys_words():
+    """A move no door served is the system's, in process."""
+    e = _auto_in(State.BLOCKED)
+    assert TL._the_persons_move(e, TaskId("root"), "RESOLVE_BLOCK") is None
+    e.stop()
+
+
+def test_the_door_taking_his_move_does_not_make_it_owed_by_him():
+    """`gfso wait` is not woken by a move the system makes: the door open is one reading, whose move it is another."""
+    e = _auto_in(State.CHALLENGED)
+    with _as_the_person(page=False):
+        out = TL.TOOLS["next_steps"](e, actor="user")
+    step = next(s for s in out["steps"] if s["task_id"] == "root")
+    assert not step["mine"] and step["performed_by"] == "system" and not step.get("persons"), step
+    assert "user_said" in step["directive"] and "refuses" not in step["directive"].split("contract was")[0], step
+    assert TL.needs_its_customer(out) is None, out
+    e.stop()
+
+
+@pytest.mark.parametrize("who,open_", [("ann", True), ("exec-1", False)])
+def test_a_role_is_locked_only_where_the_system_makes_its_moves(who, open_):
+    """A person in the middle of the chain under AUTO keeps his door: the system makes no move of his (Inv-8)."""
+    e = _engine(Mode.AUTO)
+    _goal(e)
+    e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor"})
+    kid = next(t for t in e.all_tasks() if t.parent_id)
+    root = _task(e, "root")
+    root.assignee = who
+    e._graph.save_task(root)
+    assert (e.mode_holder(str(kid.id), "issuer") is None) is open_
+    e.stop()

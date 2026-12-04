@@ -2239,9 +2239,9 @@ def set_mode(engine: Engine, mode: Optional[str] = None, boundary: Optional[int]
     - `semi` — you hold the top of the tree (by default the upper half of its depth, the root alone on a one-level plan; `boundary=k` holds depths 0…k−1)
       and registered executors of this project hold everything below it; you make the issuer's moves
       over what you hold, the system makes them below.
-    - `auto` — the system holds every node, the root included; you stay the root's issuer — the
-      customer — state the goal, and read its status. You do not intervene: the system makes every
-      issuer move, and the project refuses your structuring and validation verbs on its nodes.
+    - `auto` — the system holds every node, the root included; the person is the customer. You state the goal and
+      read its status: the system makes every move. The root's issuer moves are the person's too, at any time, on his
+      words or his page; the project refuses a move on the nodes below.
 
     The choice is the USER's: recommend `auto` and go on, unless they ask for another. It governs nodes
     issued AFTER it (an issued node keeps its Del). A mode that needs executors is refused until this
@@ -2760,7 +2760,7 @@ _RAW_TOOLS = {
     "decompose": _with_the_persons_words(_with_his_seams(_its_checks_first(_tools.TOOLS["decompose"]))),
     "auto_decompose": _with_the_persons_words(_tracked("auto_decompose", auto_decompose)),
     **{n: _with_the_persons_words(_tools.TOOLS[n]) for n in ("revise", "edit_criteria", "edit_scope", "edit_accepted_risks")},
-    "reassign": _with_the_persons_words(_tools.TOOLS["reassign"], REASSIGN),
+    **{n: _with_the_persons_words(_tools.TOOLS[n], REASSIGN) for n in ("reassign", "reopen")},
     "plan": plan, "refine_plan": refine_plan,         # a plan with no project, written in its own thread (`_once`)
     "review_decomposition": _tracked("review_decomposition", review_decomposition),   # L2, §9.1
     "critique": _tracked("critique", critique),                                       # the executor's point, §17.4
@@ -2779,9 +2779,8 @@ def _mode_lock(name: str, fn):
     outside and never the system it hands the work to. The key and the holder are `engine.moves`' (`DOOR_KEYS`,
     `door_holder`), the ones every offering sentence is built from.
 
-    Under AUTO the user-agent is the customer and does not intervene: every move but stating the goal
-    (`auto_decompose` on a project with no root yet) is refused. Under any mode, a move whose owner the
-    mode made a system executor is refused. With no mode set nothing changes."""
+    Under any mode, a move whose role the system moves for is refused. The root's issuer moves are the person's under
+    AUTO too, over the system party that makes them for him (§10.4). With no mode set nothing changes."""
     if name not in DOOR_KEYS:
         return fn
     sig = inspect.signature(fn)
@@ -2812,10 +2811,10 @@ def _mode_lock(name: str, fn):
         mode = engine.mode()
         if mode_kind(engine.graph) == Mode.AUTO:
             raise ValueError(
-                f"this project runs in AUTO (set by {mode.get('by')}): every role on its nodes is held "
-                f"by a machine — the autonomous level of §10.4 — and you are the goal's customer: you "
-                f"state the goal and read its status (`next_steps`, `get_graph`, `get_verdict`), you "
-                f"do not intervene. `{name}` is a move on the work, whatever name it is signed with. "
+                f"this project runs in AUTO (set by {mode.get('by')}) and `{name}` here is a machine's role's "
+                f"move (§10.4), whatever name it is signed with. Yours are the goal, its status (`next_steps`, "
+                f"`get_graph`, `get_verdict`) and the moves of the root's issuer, each on the person's own words "
+                f"(`user_said`). "
                 + ("Nothing is stated yet: `plan(request)` with the user's request writes the plan you read, and `auto_decompose(plan=path)` is the go. "
                    if not engine.all_tasks() else "") +
                 f"The mode is the USER's choice, not yours: if the work seems to need another holder, "

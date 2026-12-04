@@ -47,7 +47,7 @@ def _validated(tmp_path, handed: bool = False):
     if handed:
         e._storage.store_setting(f"handed:{ROOT}", json.dumps({
             "generation": list(generation_of_task(e.graph.get_task(ROOT))), "rows": ["a find"], "why": "old"}))
-        assert e.mode_holder("root", "issuer") is not None, "the old record still unlocks the person's door"
+        assert e.mover("root", "issuer") == SYSTEM, "the old record still takes the move from the system"
     out = auto_validate(e, ROOT, _agents(tmp_path, *ROLES))
     e.wait_idle()
     return e, out
@@ -57,5 +57,5 @@ def _validated(tmp_path, handed: bool = False):
 def test_the_system_signs_its_auto_root_over_the_written_criteria(tmp_path, handed):
     e, out = _validated(tmp_path, handed)
     assert out == "pass" and e.graph.get_state(ROOT) == State.DONE, out
-    assert e.mode_holder("other", "issuer") is not None and e.stops.paused() is None
+    assert e.mover("other", "issuer") == SYSTEM and e.stops.paused() is None
     e.stop()

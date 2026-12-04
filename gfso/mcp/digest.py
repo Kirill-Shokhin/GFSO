@@ -20,11 +20,11 @@ from gfso.engine import frontier as F
 
 #: the templates a step is marked by, and the step's field each variable the line already carries stands in
 MARKS = {"EXECUTE_LEAF": "X", "CARRY_ON": "C", "TAKE_SPLIT": "T", "TAKE_LEAF": "L", "NOT_YOURS_HUMAN": "N",
-         "NOT_YOURS_MACHINE": "M", "HELD_BY_MODE": "H"}
+         "NOT_YOURS_MACHINE": "M", "HELD_BY_MODE": "H", "MADE_FOR_HIM": "P"}
 _NODE = {"id": "task_id", "name": "name", "criteria": "criteria"}
 STANDS = {"EXECUTE_LEAF": _NODE, "CARRY_ON": _NODE, "TAKE_SPLIT": _NODE, "TAKE_LEAF": _NODE,
           "NOT_YOURS_HUMAN": {"holder": "assignee"}, "NOT_YOURS_MACHINE": {"holder": "assignee"},
-          "HELD_BY_MODE": {"held": "performed_by"}}
+          "HELD_BY_MODE": {"held": "performed_by"}, "MADE_FOR_HIM": {"held": "performed_by"}}
 #: a step's fields the line says (or the legend, or `get_task`); any other field is printed as it stands
 STEP_SAID = {"complete", "task_id", "name", "state", "action", "assignee", "unmet_checks", "flags", "signed_by", "role",
              "criteria", "directive", "parallel_ok", "performed_by", "mine"}
