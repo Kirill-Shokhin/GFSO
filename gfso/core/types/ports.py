@@ -213,6 +213,15 @@ class StoragePort(ABC):
         """A stored project-level setting, or `None` if it was never set."""
         return None
 
+    def saved_together(self):
+        """What is written inside is saved whole, or none of it: a move's state and its row (§12.11). Default: nothing to
+        undo, for a medium whose writes cannot fail one by one."""
+        return contextlib.nullcontext()
+
+    def once_saved(self, follow) -> None:
+        """`follow()` once what was written so far is saved: after `saved_together`'s end, or now where none is open."""
+        follow()
+
     def swap_settings(self, change) -> None:
         """Read and write settings as ONE act no other writer of the store lands inside: `change(get)` reads what it
         needs by `get(key)` and returns the `{key: value}` to store. The clock's beat is decided so (`keep_the_beat`):
@@ -379,6 +388,10 @@ class ExecutionPort(ABC):
     #: a delivery it could not copy is not judged (§10.3); this host holds no place apart, and a judge without a copy
     #: works in the place, alone
     apart = False
+
+    def to_inside(self, text: str) -> str:
+        """`text` with every path spelled as the host does respelled as this execution sees it."""
+        return text
 
     def to_outside(self, text: str) -> str:
         """`text` with every path spelled as this execution sees it respelled as the host does — a container's mount

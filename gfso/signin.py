@@ -435,7 +435,7 @@ def _console(lease: str) -> str:
     console is one Del, §2.6); recorded under none, the connection is its own console, kept under its lease's digest.
     The lease stays the credential: unguessable, and a console's only through a live connection recorded under it."""
     h = _hash(lease)
-    return json.dumps(r["console"]) if (r := _record(h)) and _alive(r["bridge"]) else h
+    return json.dumps(r["console"]) if (r := _record(h)) and alive(r["bridge"]) else h
 
 
 def _holding(lease: str | None, what: str, where: str = "") -> tuple | None:
@@ -610,7 +610,7 @@ def carry_resumed(lease: str) -> None:
             if not _join(db, key, sid):
                 for was, name, line in db.execute("SELECT console, name, conversations FROM holds WHERE console != ? "
                                                   "ORDER BY lost IS NOT NULL, since DESC", (key,)).fetchall():
-                    if sid in json.loads(line or "[]") and was.startswith("[") and not _alive(json.loads(was)):
+                    if sid in json.loads(line or "[]") and was.startswith("[") and not alive(json.loads(was)):
                         db.execute("UPDATE holds SET console = ? WHERE console = ?", (key, was))
                         db.execute("INSERT INTO carries VALUES (?, ?, ?, ?, ?)", (time.time(), name, sid, was, key))
                         print(f"[gfso] conversation {sid} resumed: console {key} carries `{name}` from console {was}",
@@ -670,14 +670,15 @@ def _console_of(proc: psutil.Process) -> psutil.Process | None:
     return next((a for a in proc.parents() if a.name().lower().removesuffix(".exe") not in _LAUNCHERS), None)
 
 
-def _stamp(proc: psutil.Process) -> list:
+def stamp(proc: psutil.Process) -> list:
     """A process as a record names it: its pid and start time, so a reused pid is not it."""
     return [proc.pid, round(proc.create_time(), 3)]
 
 
-def _alive(stamp) -> bool:
+def alive(stamped) -> bool:
+    """Does the process `stamp` named still live?"""
     try:
-        return _stamp(psutil.Process(stamp[0])) == list(stamp)
+        return stamp(psutil.Process(stamped[0])) == list(stamped)
     except psutil.Error:
         return False
 
@@ -695,7 +696,7 @@ def record_console(lease: str, bridge: psutil.Process | None = None, console: ps
             return
         _consoles().mkdir(parents=True, exist_ok=True)
         (_consoles() / f"{_hash(lease)[:16]}.json").write_text(json.dumps({
-            "console": _stamp(console), "bridge": _stamp(bridge), "lease": lease,
+            "console": stamp(console), "bridge": stamp(bridge), "lease": lease,
             "conversation": conversation or launch_conversation()}), encoding="utf-8")
     except (psutil.Error, OSError):
         return                    # …no console found: its shell signs as it did, by its own credential
@@ -715,7 +716,7 @@ def _record(hashed: str) -> dict | None:
 def _recorded_alive(hashed: str) -> bool | None:
     """Is the connection whose lease hashes to `hashed` alive by its own process — its console record's bridge
     (`record_console`)? None where it is recorded under no console."""
-    return None if (r := _record(hashed)) is None else _alive(r["bridge"])
+    return None if (r := _record(hashed)) is None else alive(r["bridge"])
 
 
 def _records():
@@ -725,7 +726,7 @@ def _records():
     for f in _consoles().glob("*.json"):
         try:
             r = json.loads(f.read_text(encoding="utf-8"))
-            if not _alive(r["bridge"]):
+            if not alive(r["bridge"]):
                 f.unlink(missing_ok=True)
             elif r["console"] and r["lease"]:
                 yield r
@@ -744,7 +745,7 @@ def console_lease() -> str | None:
     every console, or detached from it (a chain that no longer reaches the console)."""
     by_console = {tuple(r["console"]): r["lease"] for r in _records()}
     try:
-        return next((by_console[s] for a in psutil.Process().parents() if (s := tuple(_stamp(a))) in by_console), None)
+        return next((by_console[s] for a in psutil.Process().parents() if (s := tuple(stamp(a))) in by_console), None)
     except psutil.Error:
         return None
 

@@ -87,7 +87,7 @@ it, what contract comes next, or is the node to be closed.
   it: each becomes a Dep (Ch. 2), so it runs after them. A child that checks the joined whole with no Dep
   can only BLOCK on its siblings, and its BLOCK is how dependency cycles are closed.
   `revise_child` only adds to a child; it never takes anything out — `split_off` moves criteria, on a refuted cycle.
-- **parked** — the executor's rounds ended twice with no signal: `reassign` (perhaps to another
+- **parked** — the executor's rounds ended with no signal: `reassign` (perhaps to another
   executor) or `cancel`.
 - **external** — blocked, and no producer still to finish will clear it. `resolve_block` answers what the block
   named: in `prerequisites`, the producers it named that the node really needs — they have passed, so those enter

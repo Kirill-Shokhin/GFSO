@@ -42,14 +42,16 @@ _QUIET = re.compile(r"^\s*(?:cat|ls|head|tail|sed\s+-n|grep|rg|find|wc|echo|prin
 _REDIRECTS = re.compile(r"(?:(?<![0-9&>=-])>>?(?![=>])|\btee(?: -a)?)\s*" + _SRC
                         + r"|sed -i\S* +(?:'[^']*'|\"[^\"]*\"|\S+) +" + _SRC)
 _OPENS = re.compile(r"open\(['\"]" + _SRC + r"['\"],\s*['\"][wa]")
-_EXIT = re.compile(r"Exit code (\d+)")
+#: how a shell result says its command ran and failed
+EXITED = re.compile(r"Exit code (\d+)")
 #: the CLI's answer to a Read of a file read before and unchanged since: no new range was read
 _UNCHANGED = "Wasted call"
 EDITS = ("Edit", "MultiEdit", "Write", "NotebookEdit")
 SHOWN_READ, SHOWN_RUN, COMMAND_CHARS = 30, 3, 600
 
 
-def _text(result: dict) -> str:
+def text_of(result: dict) -> str:
+    """A tool result's text, whichever shape the stream carries it in."""
     c = result.get("content")
     if isinstance(c, list):
         return " ".join(x.get("text", "") for x in c if isinstance(x, dict) and isinstance(x.get("text"), str))
@@ -99,7 +101,7 @@ class SessionRecord:
         change or a command that ran goes into the record; a failed or refused one did nothing to the place."""
         tid = result.get("tool_use_id")
         name, inp = self._asked.pop(tid, (None, None)) if isinstance(tid, str) else (None, None)
-        failed, text = bool(result.get("is_error")), _text(result)
+        failed, text = bool(result.get("is_error")), text_of(result)
         if name is None or (failed and name != "Bash"):
             return
         if name == "Read" and not text.startswith(_UNCHANGED):
@@ -115,7 +117,7 @@ class SessionRecord:
             self._ran(cmd, failed, text)
 
     def _ran(self, cmd: str, failed: bool, text: str) -> None:
-        m = _EXIT.match(text.strip())
+        m = EXITED.match(text.strip())
         if failed and not m:
             return                                       # refused before it ran: a deny rule, a permission
         head = _without_bodies(cmd)

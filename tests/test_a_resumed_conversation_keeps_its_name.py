@@ -41,7 +41,7 @@ def test_a_resumed_conversation_in_a_new_console_signs_as_its_name_and_its_hook_
     old, new = _lease(), _lease()
     with _procs(3) as (old_console, old_bridge, new_console):
         _took(go, old, old_console, old_bridge, "X", "engR")
-        was, now = (json.dumps(signin._stamp(p)) for p in (old_console, new_console))
+        was, now = (json.dumps(signin.stamp(p)) for p in (old_console, new_console))
         _end(old_bridge)
         _end(old_console)                                             # …the console is gone (a reboot, `/exit`)
         _resumed(new, new_console, "X")

@@ -73,6 +73,8 @@ def what_stopped(calls) -> "str | None":
     or None where nothing of the kind ended these calls. One sentence for every door: three of them said "the account's
     usage limit" of a Docker daemon that was down (critic over b5f7350), and the user would wait a window out."""
     for c in calls or ():
+        if isinstance(c, dict) and c.get("unrecorded"):
+            return str(c.get("error"))      # …no place is down: what only a person lifts
         if isinstance(c, dict) and c.get("ended") == "unavailable":
             return f"the execution place {c.get('place') or ''} is unavailable".replace("  ", " ")
         if isinstance(c, dict) and c.get("ended") == "unauthorized":

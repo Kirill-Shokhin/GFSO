@@ -89,7 +89,7 @@ def test_a_step_that_fails_with_no_row_is_undecided_and_reported(e, monkeypatch)
 @pytest.mark.parametrize("when", ["storage", "record"])
 def test_a_step_that_moved_the_node_and_left_no_row_is_told_by_the_log(e, monkeypatch, when):
     with monkeypatch.context() as m:
-        m.setattr(*((e._audit._storage, "append_audit") if when == "storage" else (loop, "_recorded")), lambda *a: 1 / 0)
+        m.setattr(*((e._audit._storage, "append_audit") if when == "storage" else (e._audit, "record")), lambda *a: 1 / 0)
         out = _deliver(e)
     _undecided(out, sent=True)
     assert out["state"] == "VALIDATING" and _delivers(e) == []
@@ -270,7 +270,7 @@ def test_an_automatic_executors_late_delivery_is_settled_as_one_in_time(e, monke
     assert held.reached.wait(60)
     report_into_signals(e, k, "me", e.graph.get_task(k), {"status": "delivered", "summary": "s", "self_validation": "PASS"},
                         "delivered", type("L", (), {"calls": []})(), said.append)
-    assert "NOT delivered" in said[0]
+    assert "not a refusal" in said[0] and "NOT delivered" not in said[0], said
     held.release()
     end = time.monotonic() + 60
     while e.graph.get_state(k) != State.DONE and time.monotonic() < end:

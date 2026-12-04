@@ -17,6 +17,8 @@ import logging
 import subprocess
 import threading
 import time
+import traceback
+from pathlib import Path
 
 from gfso import tools_llm as T
 from gfso.engine.frontier import refuted_reading, reopen_is_the_systems, uncovered
@@ -34,6 +36,9 @@ from gfso.core.types import (TaskId, AgentId, Criteria, Signal, SignalData, Spec
 from gfso.issuer import (LIMIT_RETRY_S, Verbs, answer_open_questions, answer_owed_first, signal_ok as _signal, system_issues,
                           split_has_a_mover)
 from gfso.adapters.llm import credentials
+from gfso.adapters.llm.stats import TIMED_OUT
+from gfso.engine.acts import NO_ROW_YET
+from gfso.engine.events import quoted
 from gfso.adapters.llm.chat import answers, is_address
 from gfso.roster import (AgentRegistry, _resolution_note, default_agents, missing_workdir, on_staffed,
                          publish_the_instruments, publish_the_workforce)
@@ -43,7 +48,9 @@ from gfso.made import made
 from gfso.workspaces import (performer, _place_of, _where_it_joins, _workspace, clear_workspaces, join_whole,
                              land_accepted, left_to_merge, node_workspace, place_start, results_a_split_waits_on,
                              root_created, session_scope, stands, validator_workdir)
-from gfso.sessions import unattended_here, run_consent, run_executor, run_scope_executor, stale
+from gfso.reports import SessionPlace, move
+from gfso.engine import unread
+from gfso.sessions import unattended_here, unread_streams, run_consent, run_executor, run_scope_executor, stale
 from gfso.validate import (ASK_AGAIN, NOT_STARTED, STANDALONE, auto_validate, auto_validate_scope, chosen_instrument,
                            pass_held_by_parts_outside)
 from gfso.engine.closures import open_nodes, refuted_passes
@@ -126,8 +133,8 @@ def confirm_system_cancellations(engine, agents: "AgentRegistry", in_flight=lamb
     for t in engine.tasks_by_state(State.CANCELLING):
         cfg = agents.get(str(t.assignee or "")) or {}
         if cfg.get("kind") == "llm-executor" and not in_flight(t):
-            _signal(engine, t.id, Signal.CONFIRM_CANCEL, str(t.assignee),
-                    in_flight="cancelled by its issuer; the workspace stands as the last round left it")
+            move(engine, t.id, Signal.CONFIRM_CANCEL, str(t.assignee), SessionPlace(engine, t.id, str(t.assignee)),
+                 in_flight="cancelled by its issuer; the workspace stands as the last round left it")
 
 
 @system_decides()
@@ -219,6 +226,8 @@ class Dispatcher:
         self._scope_validate = scope_validator or auto_validate_scope
         self._consent = consent_runner or run_consent
         self._running: set[str] = set()   # nodes whose executor round is running right now
+        self._held_back: dict[str, list] = {}   # what waits for a running round's end (`_when_out`)
+        self._clearing = 0                # the project's places being cleared now (`_clear_places`): no round starts
         self._signing: set[str] = set()   # scope tops whose one validation is queued, running or signing
         self._issuer_attempts: dict = {}   # (node generation, question) → (unproductive settles, not before)
         self._issuer_turns_ended: set = set()   # …the same keys, where a turn ended and left its question standing
@@ -234,6 +243,7 @@ class Dispatcher:
         # timing change in the roster read was enough to open the window every time), which is what a
         # latent race does — it waits for the schedule to shift.
         self._claim_lock = threading.Lock()
+        self._cleared = threading.Condition(self._claim_lock)   # …the places' clearing over (`_clearing`)
         self._retried: set[str] = set()   # a session's one retry (one per node×iteration)
         #: redials after a CUT session, counted apart from the retry above and per the same key:
         #: a transport that never delivered a report must not consume the budget meant for a second one.
@@ -289,7 +299,7 @@ class Dispatcher:
         phantom → external=True. External blocks stay for a human. The unblocked node's spawn-dedup
         key is dropped so a FRESH executor run picks it up."""
         for t in self._engine.tasks_by_state(State.BLOCKED):
-            if not self._resolves_blocks_for(t.id):
+            if not self._resolves_blocks_for(t.id) or str(t.id) in self._running:
                 continue
             deps_in = [e for e in self._engine.get_dependencies() if str(e.to_id) == str(t.id)]
             if not deps_in:
@@ -432,6 +442,57 @@ class Dispatcher:
             if stopped := self._engine.stops.paused() is not None:
                 self._seen.discard(key)
             yield not stopped
+
+    def _door(self, task_id: TaskId, key: str, body) -> None:
+        """THE ONE DOOR A ROUND ENDS THROUGH — an executor's, a consent's, a scope's — whatever it raised: the execution
+        place down is the project's stop, and the round comes back once it lifts (`_wait_out_limit`); anything else is
+        the system's fault, never the node's: a tech report on the node, with its class and place, and the node PARKED
+        for its issuer — no second session (the author: «перезапуск … сливать токены вместо решения»). Raised before a
+        round's own `try`, the thread died with the key spent and nothing on the record: a graph which simply stops."""
+        try:
+            body()
+        except Exception as e:                          # noqa: BLE001 — every end of a round is on the record
+            if _the_place_is_down(self._engine, e):
+                return self._wait_out_limit(task_id, key, "the round's")
+            log.exception(f"delegate: the round of {task_id} failed in the system: {e}")
+            at = next(iter(traceback.extract_tb(e.__traceback__)[-1:]), None)
+            what = f"{type(e).__name__}" + (f" at {Path(at.filename).name}:{at.lineno}" if at else "")
+            try:
+                self._engine.tech_report(f"the round of {task_id} failed in the system: {what}: {e}", "dispatcher",
+                                         "system", task_id)
+                self._engine.emit_info("delegate", f"{task_id}: its round failed in the system ({what}) — a tech "
+                                                   f"report is on the record; the node is PARKED where it stands for "
+                                                   f"its issuer, nothing signalled on its behalf")
+                self._engine.parking.park_execution(task_id, note=f"its round failed in the system ({what})")
+            except Exception:                           # noqa: BLE001 — the record failed too: the round is given back
+                log.exception(f"delegate: the failed round of {task_id} could not be put on the record")
+                self._seen.discard(key)
+
+    def _into(self, ids) -> None:
+        """The rounds of `ids` begin — never while the project's places are being cleared (`_clear_places`)."""
+        with self._claim_lock:
+            while self._clearing:
+                self._cleared.wait()
+            self._running.update(ids)
+
+    def _out(self, ids) -> None:
+        """The rounds of `ids` ended: what waited for their sessions' processes to be gone runs now (`_when_out`), and
+        the loop is woken — a delivery's validation, held back while its process lived, waited for the next poll."""
+        with self._claim_lock:
+            self._running.difference_update(ids)
+            held = [(tid, fn) for tid in ids for fn in self._held_back.pop(str(tid), ())]
+        for tid, fn in held:
+            threading.Thread(target=fn, args=(tid,), daemon=True).start()
+        self._dirty.set()
+
+    def _when_out(self, tid, fn) -> bool:
+        """Held back while a session runs in the node's place — `fn(tid)` once its round ends (`_out`): a join or a
+        release beside a living process took its place from under it. True = held."""
+        with self._claim_lock:
+            if str(tid) in self._running:
+                self._held_back.setdefault(str(tid), []).append(fn)
+                return True
+        return False
 
     def _claim(self, key: str) -> bool:
         """Claim a round for a node ONCE: True to the first caller, False to everyone after.
@@ -605,9 +666,11 @@ class Dispatcher:
             # and the staleness guard has to ask the same question the dedup key answers.
             it = generation_of_task(task)
             # …and ONE SESSION AT A TIME IN A NODE'S PLACE: a revised node gets a new round while the session of the
-            # superseded version is still writing there, and a second one beside it would deliver what both wrote
-            if (self._carried_by_a_scope(task) or self._dispatch_validation(s, task, it, started)
-                    or s["task_id"] in self._running):
+            # superseded version is still writing there, and a second one beside it would deliver what both wrote —
+            # nor a validation beside it: asked first, a delivery's validation started while the process that handed
+            # it in still ran, and read a place its commands still wrote
+            if (self._carried_by_a_scope(task) or s["task_id"] in self._running
+                    or self._dispatch_validation(s, task, it, started)):
                 continue
             if s.get("action") not in SPAWNABLE_ACTIONS or (task is not None and self._split_owed_said(task)):
                 continue
@@ -759,6 +822,8 @@ class Dispatcher:
             # a good delivery lapsed to ESCALATED behind a sibling's hour-long dispute (critic, 2026-09-28)
             if (any(m.state == State.VALIDATING for m in members) and (not ready or all(
                     m.state in (State.VALIDATING, State.DONE) for m in members))):
+                if any(unread.blocker(self._engine.graph, m.id) for m in members):
+                    continue                    # …one validation over them all: it would rest on that member's move
                 sign = self._issuer_is_automated(top.id) and not self._engine.holder_signs(top.id)
                 if sign and self._issuer_speaks_first(top):
                     continue
@@ -808,13 +873,16 @@ class Dispatcher:
     def _scope_guarded(self, top_id: TaskId, executor_id: str, key: str) -> None:
         """A scope session under the concurrency cap, every node of the scope in flight while it runs."""
         ids = [str(m.id) for m in self._engine.scope_members(top_id)]
-        self._running.update(ids)
+        self._into(ids)
         try:
-            with self._slot(self._cap.opening, key) as go:
-                if go:
-                    self._scope_body(top_id, executor_id, key)
+            self._door(top_id, key, lambda: self._scope_slot(top_id, executor_id, key))
         finally:
-            self._running.difference_update(ids)
+            self._out(ids)
+
+    def _scope_slot(self, top_id: TaskId, executor_id: str, key: str) -> None:
+        with self._slot(self._cap.opening, key) as go:
+            if go:
+                self._scope_body(top_id, executor_id, key)
 
     def _scope_body(self, top_id: TaskId, executor_id: str, key: str) -> None:
         """Accept every open node top-down when the session starts — its executor's consent fixes the start
@@ -832,28 +900,29 @@ class Dispatcher:
         if self._refused_here():
             self._seen.discard(key)
             return
+        if waits := self._with_the_engine(*members):
+            return self._one_retry_then_park(top_id, "a:", waits, claim=key, cut=waits)
         self._engine.parking.unpark_execution(top_id)
-        try:
-            # …the scope's one place made first, the commit it stands at each ACCEPT's: where their work starts
-            start = None
-            for m in members:
-                if m.state == State.OFFERED and self._agents.get(executor_id) is not None:
-                    if start is None:
-                        start = place_start(self._engine, self._agents, self._engine.graph.get_task(top_id))
-                    _signal(self._engine, m.id, Signal.ACCEPT, executor_id, **start)
-            mark = session_mark(self._engine, members)
-            out = self._scope_runner(self._engine, top_id, executor_id, self._agents)
-            if isinstance(out, dict) and out.get("status") in ("not_consented", "too_late", "stale"):
-                return                    # a member re-offered or moved before the session began: not this round's
-            if session_moved_nothing(self._engine, mark):
-                self._one_retry_then_park(top_id, "u:", f"the scope session reported "
-                                          f"{(out or {}).get('status')!r} and no signal took effect", claim=key,
-                                          cut=bool((out or {}).get("cut")), limit=bool((out or {}).get("limit")),
-                                          ended=(out or {}).get("past_disk"), note=(out or {}).get("disk_ended"))
-        except Exception as e:                          # noqa: BLE001 — a failed round is not a signal
-            log.warning(f"delegate: scope session of {top_id} failed: {e}")
-            self._one_retry_then_park(top_id, "x:", f"scope session failed — {e}", claim=key,
-                                      limit=_the_place_is_down(self._engine, e))
+        # …the scope's one place made first, the commit it stands at each ACCEPT's: where their work starts
+        start = None
+        for m in members:
+            if m.state == State.OFFERED and self._agents.get(executor_id) is not None:
+                if start is None:
+                    start = place_start(self._engine, self._agents, self._engine.graph.get_task(top_id))
+                took = move(self._engine, m.id, Signal.ACCEPT, executor_id,
+                            SessionPlace(self._engine, m.id, executor_id, start=start))
+                if took.get("undecided"):      # …no session beside a consent that is still to land
+                    return self._one_retry_then_park(top_id, "a:", why := str(took["why"]), claim=key, cut=why)
+        mark = session_mark(self._engine, members)
+        out = self._scope_runner(self._engine, top_id, executor_id, self._agents)
+        if isinstance(out, dict) and out.get("status") in ("not_consented", "too_late", "stale"):
+            return                    # a member re-offered or moved before the session began: not this round's
+        if session_moved_nothing(self._engine, mark):
+            self._one_retry_then_park(top_id, "u:", f"the scope session reported "
+                                      f"{(out or {}).get('status')!r} and no signal took effect", claim=key,
+                                      cut=self._with_the_engine(*members) or bool((out or {}).get("cut")),
+                                      limit=bool((out or {}).get("limit")),
+                                      ended=(out or {}).get("past_disk"), note=(out or {}).get("disk_ended"))
 
     def _validate_scope_guarded(self, top_id: TaskId, key: str, sign: bool = True) -> None:
         """The scope's one validation under the concurrency cap. A run that yields no verdict gets one more;
@@ -926,7 +995,7 @@ class Dispatcher:
             return []      # a wholesale build/rebuild is mid-burst — dispatch on the settled graph only
         self._publish_the_roster()
         self._clear_what_waited()
-        if self._engine.stops.paused() or self._over():
+        if unread_streams(self._engine) or self._engine.stops.paused() or self._over():
             self._rest()
             return []      # the user's STOP: nothing new starts; running sessions finish and their signals land
         if self._landing_left():
@@ -953,7 +1022,7 @@ class Dispatcher:
             # `opens_with`, on the assumption that dep-order waits carry none — they do, so a
             # dependency wait was narrated as a plan-gate hold, with a list repr and the wrong
             # canon citation (register 2026-08-22, finding 1).
-            if w.get("kind") == "dependency" or not (_opens := w.get("opens_with")):
+            if w.get("kind") in ("dependency", "unread") or not (_opens := w.get("opens_with")):
                 continue                       # dep-order waits are read from `waits_on` instead
             self._say_once(
                 f"gate:{w['task_id']}",
@@ -1007,7 +1076,7 @@ class Dispatcher:
             self._seen.discard(self._round_key(t))
 
     def _one_retry_then_park(self, task_id: TaskId, tag: str, what: str, claim: str | None = None,
-                             cut: bool = False, limit: bool = False, ended: str | None = None,
+                             cut: "bool | str" = False, limit: bool = False, ended: str | None = None,
                              note: str | None = None) -> None:
         """A round that ended with NOTHING SIGNALLED: give it exactly one more, then park it and say so.
 
@@ -1016,7 +1085,8 @@ class Dispatcher:
         already spent, i.e. one the dispatcher will never pick up again while the frontier goes on
         advertising the step. ACCEPT was already sent, so the node sits in EXECUTING, where only its
         deadline moves it — so the park is recorded for the issuer's frontier (`parked_executions`).
-        Written ONCE because a rule kept in three places moves in one of them — which is how the
+        `cut`: nothing was answered — a call cut, or what it says —, so the round is made again on its own budget first
+        (`_redial`). Written ONCE because a rule kept in three places moves in one of them — which is how the
         unreadable-report case came to be handled and the other two did not.
         """
         t = self._engine.graph.get_task(task_id)
@@ -1029,7 +1099,9 @@ class Dispatcher:
             return
         if limit and t is not None:
             return self._wait_out_limit(task_id, claim or self._round_key(t), "the session's")
-        if cut and t is not None and self._redial(task_id, claim or self._round_key(t), "the session's"):
+        if cut and t is not None and self._redial(
+                task_id, claim or self._round_key(t), cut if isinstance(cut, str) else
+                "the session's call was CUT before it answered"):
             return
         key = self._round_key(t, tag) if t is not None else None
         if key and key not in self._retried:
@@ -1043,23 +1115,28 @@ class Dispatcher:
                             f"needs its issuer; nothing was signalled on its behalf")
             # …and said where the ISSUER reads, not only in the log (the frontier's step for the node) — with what the
             # disk's watch said of its last end, where it was that (critic: a place just under its bound lost its cause)
-            self._engine.parking.park_execution(task_id, note=note and f"ended by the disk's watch: {note}")
+            self._engine.parking.park_execution(task_id, note=f"{what} twice" + (
+                f"; its last was ended by the disk's watch: {note}" if note else ""))
 
     def _consent_guarded(self, task_id: TaskId, executor_id: str) -> None:
-        """A consent round under the concurrency cap; one that signals nothing is retried once and then
-        parked for the issuer, like any executor round that leaves the node where it stood."""
-        with self._slot(self._cap.opening, self._key_of(task_id, "consent")) as go:
+        """A consent round under the concurrency cap, through the one door every round ends by (`_door`)."""
+        key = self._key_of(task_id, "consent")
+        self._door(task_id, key, lambda: self._consent_body(task_id, executor_id, key))
+
+    def _consent_body(self, task_id: TaskId, executor_id: str, key: str) -> None:
+        """One that signals nothing is retried once and then parked for the issuer (its move comes by its text until
+        it hands it in by a call of its own)."""
+        with self._slot(self._cap.opening, key) as go:
             if not go:
                 return
-            try:
-                out = self._consent(self._engine, task_id, executor_id, self._agents)
-            except Exception as e:                      # noqa: BLE001 — a failed round is not a signal
-                log.warning(f"delegate: consent of {task_id} failed: {e}")
-                # …its place made first now: a place down there waits it out, as an executor's round does
-                out = {"status": "error", "limit": _the_place_is_down(self._engine, e)}
+            t = self._engine.graph.get_task(task_id)
+            waits = t is not None and self._with_the_engine(t)
+            out = {} if waits else self._consent(self._engine, task_id, executor_id, self._agents)
             if out.get("status") in ("accepted", "challenged", "not_offered"):
                 return
             t = self._engine.graph.get_task(task_id)
+            if t is not None and (waits := self._with_the_engine(t)) and self._redial(task_id, key, waits):
+                return
             if out.get("limit") and t is not None:
                 return self._wait_out_limit(task_id, self._round_key(t, "consent"), f"{executor_id}'s consent")
             if past := out.get("past_disk"):          # …its place past its bound: a retry is ended again (`_one_retry…`)
@@ -1075,14 +1152,16 @@ class Dispatcher:
             else:
                 self._engine.emit_info("delegate", f"{task_id}: {executor_id}'s consent signalled nothing twice — "
                                                    f"PARKED for its issuer")
-                self._engine.parking.park_execution(task_id)
+                self._engine.parking.park_execution(task_id, note="its consent signalled nothing twice")
 
     def _run_guarded(self, task_id: TaskId, executor_id: str, expect_gen: tuple = (0, 0, 0)) -> None:
-        self._running.add(str(task_id))
+        """An executor round in flight from its claim to its process's end, ended through the one door (`_door`)."""
+        key = self._key_of(task_id)
+        self._into([str(task_id)])
         try:
-            self._run_guarded_body(task_id, executor_id, expect_gen)
+            self._door(task_id, key, lambda: self._run_guarded_body(task_id, executor_id, expect_gen))
         finally:
-            self._running.discard(str(task_id))
+            self._out([str(task_id)])
 
     def _run_guarded_body(self, task_id: TaskId, executor_id: str, expect_gen: tuple) -> None:
         with self._slot(self._cap.opening, self._key_of(task_id)) as go:
@@ -1127,66 +1206,91 @@ class Dispatcher:
             # back in silence the second time — the same shape as the owner-departure notice, which
             # discards its own key when the owner returns.
             self._lapsed_said.discard(f"nowd:{task_id}:{executor_id}")
+            if (_t := self._engine.graph.get_task(task_id)) is not None and (waits := self._with_the_engine(_t)):
+                return self._one_retry_then_park(task_id, "a:", waits, cut=waits)
             self._engine.parking.unpark_execution(task_id)                     # a fresh run un-parks it
             _t = self._engine.graph.get_task(task_id)
             if _t is not None and _t.state.name == "OFFERED" and self._agents.get(executor_id) is None:
                 self._seen.discard(self._round_key(_t))   # a holder's node re-offered while queued: its
                 return                                    # consent, not ours; the round waits for it
-            try:
-                # …its place made first, the commit it stands at the ACCEPT's: where its work starts (`place_start`)
-                if _t is not None and _t.state.name == "OFFERED":
-                    _signal(self._engine, task_id, Signal.ACCEPT, executor_id,
-                            **place_start(self._engine, self._agents, _t))
-                # WHETHER ANYTHING TOOK EFFECT, by the node's ACCEPTED log entries: a BLOCK and its resolution
-                # during the run move no generation, and on this clock can re-enter EXECUTING within the same
-                # tick, so neither the generation nor the entry time tells a new visit from the old one. Every
-                # accepted transition is an entry (Thm 11); a refused one is not counted.
-                _before = self._engine.accepted_moves(task_id)
-                out = self._runner(self._engine, task_id, executor_id, self._agents)
-                if isinstance(out, dict) and out.get("status") in ("not_consented", "too_late"):
-                    return                # re-offered before its session began: the round waits for the holder
-                if isinstance(out, dict) and out.get("status") == "stale":
-                    return self._free_if_moved(task_id, executor_id)   # moved by another party in its preamble
-                # DID THE NODE LEAVE THE EXECUTOR'S HANDS? Asked of the GRAPH, not of the report's
-                # status word: an unparsed report, an undefined status and a signal the FSM refused
-                # (a DELIVER with an empty summary, a BLOCK, the ACCEPT) all end the round with the
-                # node where it was and its key spent — the status-word checks caught the first two
-                # and returned "delivered" for the third, and the node sat to its deadline while its
-                # issuer read "being worked on". One retry, then parked and handed to the issuer.
-                _now = self._engine.graph.get_task(task_id)
-                if (_now is not None and _now.state.name in EXECUTOR_STATES
-                        and self._engine.accepted_moves(task_id) == _before):
-                    _st = out.get("status") if isinstance(out, dict) else None
-                    _what = ("unreadable executor report" if _st == "unparsed" else
-                             f"executor reported status {out.get('reported_status')!r}, which is none of "
-                             f"delivered / blocked / challenge" if _st == "undecided" else
-                             f"executor reported {_st!r} but no signal took effect (see the log for the "
-                             f"refusal)")
-                    self._one_retry_then_park(task_id, "u:", _what,
-                                              cut=bool(isinstance(out, dict) and out.get("cut")),
-                                              limit=bool(isinstance(out, dict) and out.get("limit")),
-                                              ended=out.get("past_disk") if isinstance(out, dict) else None,
-                                              note=out.get("disk_ended") if isinstance(out, dict) else None)
-            except Exception as e:
-                # Into the OBSERVATION FIELD, not only a log record. This handler catches the whole
-                # spawn path, and a node whose dispatch raised is never retried — its key stays in
-                # `_seen` until a re-ASSIGN. Logged alone, that is a graph which simply stops.
-                log.exception(f"delegate run failed on {task_id}: {e}")   # …with where: str(e) alone named no line
-                try:
-                    # …AND THE ROUND IS GIVEN BACK. This handler catches the whole spawn path — the
-                    # transport, the model factory, the usage record, reading the prompt file — and
-                    # it used to log the failure and leave the key spent, which the comment here
-                    # described in as many words and did not fix: "a graph which simply stops".
-                    self._one_retry_then_park(task_id, "x:", f"dispatch failed — {e}",
-                                              limit=_the_place_is_down(self._engine, e))
-                # the log line above already carries the failure; the observation strip must not be
-                # able to mask the dispatch error it is reporting
-                except Exception:
-                    pass
+            if _t is not None and _t.state.name == "OFFERED" and not self._accepted(_t, executor_id):
+                return
+            # WHETHER ANYTHING TOOK EFFECT, by the node's ACCEPTED log entries: a BLOCK and its resolution
+            # during the run move no generation, and on this clock can re-enter EXECUTING within the same
+            # tick, so neither the generation nor the entry time tells a new visit from the old one. Every
+            # accepted transition is an entry (Thm 11); a refused one is not counted.
+            _before = self._engine.accepted_moves(task_id)
+            out = self._runner(self._engine, task_id, executor_id, self._agents)
+            out = out if isinstance(out, dict) else {}
+            if out.get("status") == "not_consented":
+                # …the holder's consent, not ours: the round freed, and it waits for that (once ACCEPTed, it runs)
+                return self._seen.discard(self._key_of(task_id))
+            if out.get("status") == "too_late":
+                return                    # the clock hands it to its issuer (§12.2)
+            if out.get("status") == "stale":
+                return self._free_if_moved(task_id, executor_id)   # moved by another party in its preamble
+            if out.get("status") == "unmoved":
+                return self._after_unmoved(task_id, out)
+            # DID THE NODE LEAVE THE EXECUTOR'S HANDS? Asked of the GRAPH, not of the report's
+            # status word: an unparsed report, an undefined status and a signal the FSM refused
+            # (a DELIVER with an empty summary, a BLOCK, the ACCEPT) all end the round with the
+            # node where it was and its key spent — the status-word checks caught the first two
+            # and returned "delivered" for the third, and the node sat to its deadline while its
+            # issuer read "being worked on". One retry, then parked and handed to the issuer — a session that read
+            # no answer to its report (a transport with no channel back); one that hands in is answered in its turn.
+            _now = self._engine.graph.get_task(task_id)
+            if (_now is not None and _now.state.name in EXECUTOR_STATES
+                    and self._engine.accepted_moves(task_id) == _before):
+                _st = out.get("status")
+                _what = ("unreadable executor report" if _st == "unparsed" else
+                         "the engine stopped on its move" if _st == "unheard" else
+                         f"executor reported status {quoted(out.get('reported_status'), 80)}, which is none of "
+                         f"delivered / blocked / challenge" if _st == "undecided" else
+                         f"executor reported {_st!r} but no signal took effect (see the log for the "
+                         f"refusal)")
+                self._one_retry_then_park(task_id, "u:", _what, cut=self._with_the_engine(_now) or (
+                                              _what if _st == "unheard" else bool(out.get("cut"))),
+                                          limit=bool(out.get("limit")), ended=out.get("past_disk"),
+                                          note=out.get("disk_ended"))
 
-    def _redial(self, task_id: TaskId, key: str, whose: str) -> bool:
-        """Dial a CUT call again, within its own small budget and after its spacing (TORN_DELAY_S, doubling). True =
-        handled here.
+    def _accepted(self, t, executor_id: str) -> bool:
+        """The round's ACCEPT, its place made first: the commit it stands at is where the work starts (`place_start`).
+        Not taken, no session: one spawned on a node still OFFERED is refused every move but a challenge — and one no one
+        refused is asked after again, on its own budget (`_redial`)."""
+        took = move(self._engine, t.id, Signal.ACCEPT, executor_id, SessionPlace(
+            self._engine, t.id, executor_id, start=place_start(self._engine, self._agents, t)))
+        if not took.get("accepted"):
+            what = str(took["why"]) if took.get("undecided") else f"its ACCEPT was not taken ({took.get('error')})"
+            self._one_retry_then_park(t.id, "a:", what, cut=bool(took.get("undecided")) and what)
+        return bool(took.get("accepted"))
+
+    def _after_unmoved(self, task_id: TaskId, out: dict) -> None:
+        """A session that reads its answers ended with nothing moved. What stops the project, a place past its disk bound
+        and a cut transport go as for any round (`_one_retry_then_park`), and its time cap as a cut does, its conversation
+        kept (`--resume`): one that never answers, continued at once and for nothing, ran on to its deadline. Its turn cap,
+        and a session that called nothing, get the one more round any unread report gets; and one that ended by itself
+        past a refusal is PARKED for its issuer with it: it was told in its turn, where it could lift it (§12.16 ii),
+        another session over the same contract is the restart the author refused («перезапуск … сливать токены вместо
+        решения»), and what may change is its issuer's: re-ASSIGN or CANCEL (§12.13)."""
+        bound, said = out.get("bound"), out.get("refused")
+        if said and not bound and not any(out.get(k) for k in ("past_disk", "limit", "cut")):
+            how = f"its session ended with nothing moved, its last call refused in these words: {quoted(said)}"
+            self._engine.emit_info("delegate", f"{task_id}: {how} — PARKED for its issuer; no second session")
+            return self._engine.parking.park_execution(task_id, note=how)
+        capped = bound == TIMED_OUT and "its session was ended by its time cap with nothing moved, its conversation kept"
+        self._one_retry_then_park(
+            task_id, "u:", capped or ("the session reached its turn cap with nothing moved" if bound else
+                                      "the session ended with nothing moved" if said else "the session called nothing"),
+            cut=capped or bool(out.get("cut")), limit=bool(out.get("limit")), ended=out.get("past_disk"),
+            note=out.get("disk_ended"))
+
+    def _with_the_engine(self, *nodes) -> str:
+        """Why no round of these nodes is made anew — a move of the system's on one is still to land —, or ''."""
+        return next((f"a move on {n.id}: {NO_ROW_YET}" for n in nodes if self._engine.undecided_on(n.id)), "")
+
+    def _redial(self, task_id: TaskId, key: str, what: str) -> bool:
+        """Make a round that nothing answered again — `what`: a call cut, a session its cap ended, a move with the
+        engine — within its own small budget and after its spacing (TORN_DELAY_S, doubling). True = handled here.
 
         The budget is separate from the one retry on purpose: that retry exists to buy a second
         answer — an executor's report — and a severed transport produced no
@@ -1199,9 +1303,8 @@ class Dispatcher:
         self._torn[key], delay = n + 1, TORN_DELAY_S * 2 ** n
         self._give_back(key, delay)
         self._engine.emit_info(
-            "delegate", f"{task_id}: {whose} call was CUT before it answered (attempt {n + 1} of "
-                        f"{TORN_REDIALS}) — redialled in {delay}s on its own tier; nothing was answered, so this "
-                        f"does not spend the node's retry")
+            "delegate", f"{task_id}: {what} (attempt {n + 1} of {TORN_REDIALS}) — redialled in {delay}s on its "
+                        f"own tier; nothing was answered, so this does not spend the node's retry")
         return True
 
     def _give_back(self, key: str, delay: float) -> None:
@@ -1233,8 +1336,11 @@ class Dispatcher:
         parked a node for the 2.5 h of the window and after it (GB_c_compiler_tncfs1160, 2026-10-23). An execution place
         down is the same stop (`Engine.stop_for_the_place`): read as a cut call and then an unreadable report, a dead
         Docker daemon parked the first leaf in 8 min (GB_sql_database_tnij0m952)."""
-        self._give_back(key, wait := self._engine.stops.stop_wait_s() or LIMIT_RETRY_S)
-        why = f": {stop['why']}" if (stop := self._engine.stops.paused() or {}).get("place") else " by the account's usage limit"
+        stop = self._engine.stops.paused() or {}
+        # …a stop only a person lifts holds the dispatcher itself: no clock of the round's beside it
+        wait = self._engine.stops.stop_wait_s() or (0 if stop else LIMIT_RETRY_S)
+        self._give_back(key, wait)
+        why = f": {stop['why']}" if stop.get("place") or stop and not stop.get("until") else " by the account's usage limit"
         self._engine.emit_info("delegate", f"{task_id}: {whose} call was refused{why} — asked again in {wait:.0f}s; "
                                            f"nothing was answered, so this spends none of the node's retries")
 
@@ -1363,7 +1469,10 @@ class Dispatcher:
                 and _where_it_joins(self._engine, self._agents, t, w) is not None)
 
     def _join(self, tid) -> None:
-        """A part PASSed: it joins the whole (`join_whole`); at the root's PASS the joined places go."""
+        """A part PASSed: it joins the whole (`join_whole`); at the root's PASS the joined places go. Not while a session
+        still runs in its place: what the join takes must be what was handed in (`_when_out`)."""
+        if self._when_out(tid, self._join):
+            return
         # …IN FLIGHT while it runs: a root's join is what puts the delivered result in the base, and a reader taking
         # the root's DONE for "the base holds it" reads ahead of the merge (`/api/runtime` lists it as busy)
         why = None
@@ -1404,12 +1513,23 @@ class Dispatcher:
                 or any(self._engine.claims.validation_in_flight(t.id) for t in self._engine.all_tasks())):
             self._to_clear.add(str(root.id))
             return
+        # …AND NOT UNDER A ROUND: a root reopened as its places went started its session in a place half removed — met
+        # once by "one retry" of a failed round, which hid it; while they go, no round starts (`_run_guarded`)
+        with self._claim_lock:
+            if self._running:
+                self._to_clear.add(str(root.id))
+                return
+            self._clearing += 1
         self._to_clear.discard(str(root.id))
         try:                                            # the places go once the root landed; a refusal here is
             with flight("clear_workspaces", self._engine, root.id):      # …still its work: no rest under it (`_rest`)
                 clear_workspaces(self._engine, self._agents, root)   # tidying, never "did not land" (critic r4, J4)
         except Exception as e:                          # noqa: BLE001
             log.warning(f"delegate: {root.id} landed; its places were not cleared: {e}")
+        finally:
+            with self._claim_lock:
+                self._clearing -= 1
+                self._cleared.notify_all()
 
     def _clear_what_waited(self) -> None:
         """Each pass, a stop or a goal's end included: clear what `_clear_places` held, if the root still stands landed. A
@@ -1425,7 +1545,9 @@ class Dispatcher:
         """A node that ended — passed and joined, or cancelled — holds no container any more: its place's, its client's
         and its commands' end, its directories and CLI state kept, and a node reopened later starts them again on its
         next session. Standing until the project stopped, a done node's processes and memory counted against every
-        other's (SECURITY.md)."""
+        other's (SECURITY.md). Not while a session still runs in it: held back to its round's end (`_when_out`)."""
+        if self._when_out(tid, self._released):
+            return
         t = self._engine.graph.get_task(TaskId(tid))
         if t is None or t.state not in (State.DONE, State.ABANDONED) or str(tid) in self._engine.joins.joining_nodes():
             return

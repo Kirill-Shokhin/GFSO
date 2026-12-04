@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 
 from gfso.adapters.snapshots import Uncopied
 from gfso.core.types import Criteria, PlaceUnavailable, Probe, Signal, Stage, TaskId
-from gfso.engine import Engine
+from gfso.engine import Engine, unread
 from gfso.core.graph.model import root_of, signs_as
 from gfso.core.protocol.invariants import quoted_in
 from gfso.core.protocol.procedure import admission_defects, criterionless
@@ -746,7 +746,7 @@ def _refine_round(engine: Engine, request: str, root_id: str, assignee: str, llm
     # blocked child with its recorded BLOCK reason so the auditor can restructure against it.
     blocked = [(c, next((a.reason for a in reversed(engine.audit_log(c.id))
                          if a.signal == Signal.BLOCK and not a.rejected and a.reason), ""))
-               for c in kids if c.state.name == "BLOCKED"]
+               for c in kids if c.state.name == "BLOCKED" and not unread.blocker(engine.graph, c.id)]
     contradictions = _dep_contradictions(engine)
     # …AND WHAT THE LEVEL-2 CHECK SAID, which the fold never saw. A refine run straight after a
     # review that left eleven findings open returned a projection byte-identical to the one

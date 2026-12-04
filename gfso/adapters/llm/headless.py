@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 import logging
 import math
+import queue
+import re
 import subprocess
 import sys
 import threading
@@ -24,11 +26,11 @@ from urllib.parse import urlparse
 
 from gfso.core.types import ExecutionPort, PlaceUnavailable
 from . import credentials
-from .base import RecordingProvider
+from .base import RecordingProvider, RoundOver
 from .stats import TIMED_OUT, is_limit, is_unauthorized, refused_by_limit
 from .structured import holds_an_object
 from gfso.config import MODEL_DEFAULT, agent_trace_dir, subprocess_env
-from gfso.adapters.execution import LocalExecution, on_host, path_sep, scrubs
+from gfso.adapters.execution import LocalExecution, in_strings, on_host, path_sep, put, scrubs
 
 log = logging.getLogger(__name__)
 
@@ -69,10 +71,13 @@ def _summed(turns) -> dict:
     return {k: sum(_count(t.get(k)) for t in turns) or None for k in keys}
 
 
-def _ended(envelope: dict, torn: bool) -> str:
-    """How a session ended: `answered`; `cut` (its stream stopped before a result); `limit` (the account's);
+def _ended(envelope: dict, torn: bool, capped: bool = False) -> str:
+    """How a session ended: `answered`; `timeout` (its process ended by its cap — a result it streamed before is no
+    answer of the session's); `cut` (its stream stopped before a result, not by the cap); `limit` (the account's);
     `unauthorized` (the account signed out or refused);
     else the CLI's own terminal reason (`prompt_too_long` …), or `error`."""
+    if capped:
+        return TIMED_OUT
     if torn:
         return "cut"
     if not envelope.get("is_error"):
@@ -131,19 +136,34 @@ def _tool_results(ev: dict) -> list:
     return [b for b in (content if isinstance(content, list) else []) if _obj(b).get("type") == "tool_result"]
 
 
+#: how long the record may lag a command the stream already says ran: the system reads it through docker's own log
+RECORD_LAG_S = 3.0
+
+
 def _refusal(sess: ExecutionPort, proc, ran: int) -> dict:
     """WHY A SESSION WHOSE COMMANDS RUN APART IS REFUSED (`ExecutionPort.commands_env`), as its call's record says it —
-    the place's stop, as every call of the place would meet it — or {}: its CLI ran a bash beside itself — it takes no
-    shell it finds wrong, and says nothing (CLI 2.1.310) — which the system's guard there refused and put on the record;
-    or its commands ran (`ran`, the Bash results that were no error) and the record of `proc`'s holds none. A command
-    beside the CLI could forge the stream the call is read from. {} where no record is kept."""
-    if (record := sess.commands_of(proc)) is None:
-        return {}
-    why = ("the agent CLI did not take the system's shell (CLAUDE_CODE_SHELL): it ran its commands' shell beside "
-           "itself, where they are refused" if any(r.get("beside") for r in record) else
-           f"the agent CLI's commands did not come through the system's shell: {ran} ran, its record holds none"
-           if ran and not any("argv" in r for r in record) else None)
-    return {"ended": "unavailable", "place": sess.name, "error": why} if why else {}
+    a stop only a person lifts — or {}: its commands ran (`ran`, those that failed too) and the record of `proc`'s holds not
+    one, so they ran where a command can forge the stream the call is read from. A record that holds any command refuses
+    nothing: commands are not matched to it one by one. Read at its signal and again at its end. A bash the CLI starts beside itself runs nothing: the system's
+    guard there refuses it, and a refused attempt stops nothing. {} where no record is kept."""
+    end = time.monotonic() + RECORD_LAG_S
+    while ran and (record := sess.commands_of(proc)) is not None and not any("argv" in r for r in record):
+        if time.monotonic() >= end:
+            return {"ended": "unavailable", "unrecorded": True, "place": sess.name, "error":
+                    f"the agent CLI's commands did not come through the system's shell: {ran} ran, its record holds none"}
+        time.sleep(0.2)
+    return {}
+
+
+def _at_the_end(sess: ExecutionPort, proc, ran: int, serves) -> dict:
+    """`_refusal` as the session's process ended — or as it stood at the signal that was refused for it; what serves its
+    calls is told, so its round settles nothing on a move made in that stream."""
+    refused = _refusal(sess, proc, ran)
+    if serves is not None:
+        if serves.distrust and not refused:
+            refused = {"ended": "unavailable", "unrecorded": True, "place": sess.name, "error": serves.distrust}
+        serves.distrust, serves.checked = serves.distrust or refused.get("error"), True
+    return refused
 
 
 def _cannot_resume(out: dict) -> bool:
@@ -165,6 +185,260 @@ def _traced(trace, line: str):
     except OSError as e:
         log.warning(f"agent trace stopped ({e})")
         return None
+
+
+def _merged(results: list) -> dict | None:
+    """ONE SESSION'S ENVELOPE over the results it streamed: a turn the CLI runs on a background command's notification
+    ends in a result of its own (probe R4). Each result's `usage` and `num_turns` are its turn's own, its
+    `total_cost_usd` and `modelUsage` the session's so far (probe R7): the last result, its usage and turns summed."""
+    if len(results) < 2:
+        return results[0] if results else None
+    keys = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+    last = results[-1]
+    return {**last, "usage": {**_obj(last.get("usage")),
+                              **{k: sum(_count(_obj(r.get("usage")).get(k)) for r in results) for k in keys}},
+            "num_turns": sum(_count(r.get("num_turns")) for r in results)}
+
+
+class _Cap:
+    """A SESSION'S CAP, fired whether or not the child speaks and whatever it calls — and remembered: a process the cap
+    ended is no cut transport, whatever it streamed before. Read as `envelope is None`, a session killed at its cap was
+    redialled from zero up to four times, each killed by the same cap; and a session whose first result ("waiting for a
+    background command") came before the cap read as answered."""
+
+    def __init__(self, execution, proc, t0: float, cap: float):
+        self.fired, self._end, self._at, self._timer = False, lambda: execution.end(proc), t0 + cap, None
+        # …checked only as a line arrived, a silent child held the read past any cap (a root validation stood 340
+        # minutes across a sleep of the machine, AUTO json_parser, 2026-09-28); and no cap, no timer: one over an
+        # unbounded wait overflowed in its own thread (OverflowError, time_t)
+        if math.isfinite(cap):
+            self._timer = threading.Timer(max(0.0, self._at - time.monotonic()), self.fire)
+            self._timer.daemon = True
+            self._timer.start()
+
+    @property
+    def reached(self) -> bool:
+        """Has the session spent its time?"""
+        return time.monotonic() >= self._at
+
+    def fire(self) -> None:
+        """The cap reached: the process ended, and that it was the cap that ended it remembered."""
+        self.fired = True
+        self._end()
+
+    def cancel(self) -> None:
+        """The call is over before its cap: the timer goes (None, for the slot that held it)."""
+        if self._timer is not None:
+            self._timer.cancel()
+
+
+def _fed(proc, user: str) -> None:
+    """The prompt written whole and stdin closed — the one-way stream's — on a writer thread: a large prompt would
+    deadlock a same-thread pipe write."""
+    try:
+        proc.stdin.write(user)
+        proc.stdin.close()
+    except Exception as e:
+        log.warning(f"headless claude call: the prompt was never written to the child ({e})")
+
+
+def _opened(execution, sess, args: list, env: dict, cwd: str, user: str, serves, t0: float, cap: float, untrusted
+            ) -> tuple:
+    """(process, its cap, its pipe or None): the call's process started in its session (`sess`), its cap running
+    (`_Cap`, ended by `execution`) and its prompt on its way — over the two-way stream where its session may call the
+    system (`_Pipe`; `untrusted`: why this process's stream is not its own word), else written whole. THE ONE PLACE A
+    PROCESS OF A ROUND STARTS, so none starts for a round the log has ended: a credential moved, a conversation lost, a
+    budget's note or the next round after an accepted move."""
+    if serves is not None:
+        if serves.over():
+            raise RoundOver
+        serves.checked = False
+        env = {k: v for k, v in env.items() if k not in NO_CALL_BOUND}
+    proc = sess.popen(args, env=env, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                      stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+    clock = _Cap(execution, proc, t0, cap)
+    if serves is None:
+        threading.Thread(target=_fed, args=(proc, user), daemon=True).start()
+        return proc, clock, None
+    return proc, clock, _Pipe(sess, proc, serves, user, lambda: untrusted(proc), lambda: execution.end(proc))
+
+
+def _call_over(cap, pipe) -> None:
+    """The call is over: its cap's timer and its pipe's writer end with it."""
+    if cap is not None:
+        cap.cancel()
+    if pipe is not None:
+        pipe.send(None)
+
+
+class _Progress:
+    """A call's progress as its stream tells it: its text, its output tokens so far, and the live tick a caller sees
+    (`on_tick`) — real output tokens, a character estimate only while usage is absent."""
+
+    def __init__(self, text: list, tokens: int, last: float, t0: float, on_tick, hint: str, every: float):
+        self.text, self.tokens, self.last, self.t0, self.chars = text, tokens, last, t0, 0
+        self.on_tick, self.hint, self.every = on_tick, hint, every
+
+    def step(self, ev: dict, inner: dict) -> None:
+        """One event of the stream that is no result."""
+        usage = _obj(inner.get("usage")) or _obj(ev.get("usage"))
+        if isinstance(usage.get("output_tokens"), int):
+            self.tokens = usage["output_tokens"]
+        delta = _obj(inner.get("delta"))
+        if isinstance(delta.get("text"), str):
+            self.text.append(delta["text"])
+        chunk = delta.get("text") or delta.get("thinking")  # thinking streams tokens too
+        if isinstance(chunk, str):
+            self.chars += len(chunk)
+        now = time.monotonic()
+        if self.on_tick is not None and now - self.last >= self.every:
+            self.last = now
+            try:
+                self.on_tick(f"{self.hint or 'generating'}: {self.tokens or self.chars // 4} tokens · {now - self.t0:.0f}s")
+            except Exception:
+                pass  # a token tick is presentation — never break the generation it is reporting on
+
+
+#: the one MCP server of a session with a pipe to the system — the system's own, answered by this process (`_Pipe`)
+SDK_SERVER = json.dumps({"mcpServers": {"gfso": {"type": "sdk", "name": "gfso"}}})
+#: the CLI's own bounds on an MCP call, never set for it: one that fires after the system wrote the move cancels a call
+#: the log already holds (probe R3); what bounds the session is its cap
+NO_CALL_BOUND = ("MCP_TOOL_TIMEOUT", "CLAUDE_CODE_SDK_MCP_TOOL_IDLE_TIMEOUT")
+
+
+#: how deep a session's request may nest; a verb's own arguments nest twice
+NESTS = 32
+#: …and the head of a line carrying one, as the CLI writes it
+_REQUEST = re.compile(r'\{"type":\s*"control_request",\s*"request_id":\s*"([^"]+)"')
+TOO_DEEP = f"a request nests at most {NESTS} deep: nothing was sent"
+
+
+def _too_deep(v, left: int = NESTS) -> bool:
+    return isinstance(v, (dict, list)) and (
+        not left or any(_too_deep(x, left - 1) for x in (v.values() if isinstance(v, dict) else v)))
+
+
+class _Pipe:
+    """THE SYSTEM'S END OF A SESSION'S OWN STREAM: a wire, which carries the verbs the session calls to what serves them
+    (`reports.SessionCalls`) and their answers back, and decides nothing. Its stdin is held open and written by one thread;
+    one call is decided at a time, on a thread of its own — a DELIVER commits the place, and the reader must not stop under
+    it —, and one made meanwhile is told so; every other control request is refused, and each id the CLI asks is
+    answered once. Its stdin may close by the CLI's own word: the background commands still running, and a notification
+    no model request has carried yet (`owed`)."""
+
+    def __init__(self, sess: ExecutionPort, proc, serves, prompt: str, untrusted, end):
+        self.sess, self.proc, self.serves, self.untrusted, self.end = sess, proc, serves, untrusted, end
+        self.asked: set = set()        # request ids the CLI asked: each answered once, an echo of one never
+        self.deciding = False          # a call is being decided
+        self.tasks: list = []          # the background commands still running (`background_tasks_changed`)
+        # A NOTIFICATION NO MODEL REQUEST HAS CARRIED YET: the CLI runs a turn on it after the result. Probed on the real
+        # CLI (b4_probe/race): one followed by a tool result inside the turn rode the next request — a command past a
+        # few seconds notifies DURING the turn, then nothing comes after the result (4/4); one after the turn's last
+        # tool result got a turn of its own, its `init` within 16 ms of the result (6/6). Held past every notification,
+        # nearly every turn that ran a build waited out its cap; dropped at the result, the turn that delivers on it
+        # went unanswered. Its `background_tasks_changed` comes in the same millisecond (20/20): no grace is needed.
+        self.owed = False
+        self.results: list = []        # every result the session streamed (`_merged`)
+        self._out: queue.SimpleQueue = queue.SimpleQueue()
+        self.send({"type": "user", "message": {"role": "user", "content": prompt}, "parent_tool_use_id": None,
+                   "session_id": ""})
+        threading.Thread(target=self._written, daemon=True).start()
+
+    def send(self, obj: dict | None) -> None:
+        """One line for the CLI's stdin; None closes it: the session ends once its turn does."""
+        self._out.put(obj)
+
+    def _written(self) -> None:
+        try:
+            while (obj := self._out.get()) is not None:
+                put(self.sess, self.proc, obj)
+            self.proc.stdin.close()
+        except (OSError, ValueError) as e:              # …a process already ended: nothing reads the answer
+            log.warning(f"headless claude call: nothing more is written to the child ({e})")
+
+    def took(self, result: dict) -> tuple[dict, bool]:
+        """(the session's envelope with this result, is the round over by the log); its stdin closed where nothing more
+        can come: nothing it started still runs, and no notification is owed a turn."""
+        self.results.append(result)
+        if over := self.serves.over():
+            return _merged(self.results), over
+        if not self.tasks and not self.owed:
+            self.send(None)
+        return _merged(self.results), False
+
+    def reads(self, ev: dict) -> bool:
+        """Is `ev` the pipe's own — a control message, answered or dropped here? The session's events it watches are
+        read and passed on."""
+        kind, sub = ev.get("type"), ev.get("subtype")
+        if kind == "system":
+            if sub == "background_tasks_changed":
+                tasks = ev.get("tasks")
+                self.tasks = [_obj(x).get("description") or _obj(x).get("task_id") or "?"
+                              for x in (tasks if isinstance(tasks, list) else [])]
+            self.owed = True if sub == "task_notification" else False if sub == "init" else self.owed
+            return False
+        if kind == "user":              # …a tool result: the next model request carries what was notified
+            self.owed = False
+            return False
+        if kind == "control_request":
+            rid = ev.get("request_id")
+            if isinstance(rid, str) and rid not in self.asked:
+                self.asked.add(rid)
+                self._asked(rid, _obj(ev.get("request")))
+            return True
+        # …the host asks the CLI nothing: a response or a cancel in its stream answers nothing of the host's
+        return kind in ("control_response", "control_cancel_request")
+
+    def unparsed(self, line: str) -> None:
+        """A line nested past what the parser reads: a request in it is refused — unanswered, it held its session to its cap."""
+        if (m := _REQUEST.match(line)) and m[1] not in self.asked:
+            self.asked.add(m[1])
+            self._refused(m[1], TOO_DEEP)
+
+    def _refused(self, rid: str, why: str) -> None:
+        self.send({"type": "control_response", "response": {"subtype": "error", "request_id": rid, "error": why}})
+
+    def _asked(self, rid: str, rq: dict) -> None:
+        def answer(mcp: dict) -> None:
+            """The CLI's request answered."""
+            self.send({"type": "control_response", "response": {"subtype": "success", "request_id": rid,
+                                                                "response": {"mcp_response": mcp}}})
+        if _too_deep(rq):
+            return self._refused(rid, TOO_DEEP)
+        msg = _obj(rq.get("message"))
+        method, i, params = msg.get("method"), msg.get("id"), _obj(msg.get("params"))
+        verb, done = params.get("name"), lambda out: answer({"jsonrpc": "2.0", "id": i, "result": out})
+        if rq.get("subtype") != "mcp_message" or rq.get("server_name") != "gfso":
+            self._refused(rid, f"not served: {rq.get('subtype')}")
+        elif i is None:                 # a notification: acknowledged, nothing answers it
+            answer({"jsonrpc": "2.0", "result": {}})
+        elif method == "initialize":
+            done({"protocolVersion": params.get("protocolVersion") or "2025-06-18", "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "gfso", "version": "1"}})
+        elif method == "tools/list":
+            done({"tools": list(self.serves.tools)})
+        elif method != "tools/call" or verb not in [t["name"] for t in self.serves.tools]:
+            answer({"jsonrpc": "2.0", "id": i, "error": {"code": -32601, "message": f"not served: {method}"}})
+        elif self.deciding:
+            done(_said({"accepted": False, "error": "a call of yours is still being decided: wait for its answer"}))
+        else:
+            self.deciding = True
+            threading.Thread(target=self._decided, daemon=True,
+                             args=(done, verb, params.get("arguments"), tuple(self.tasks))).start()
+
+    def _decided(self, done, verb: str, args, running: tuple) -> None:
+        out = self.serves(verb, args, running, self.untrusted)
+        self.deciding = False
+        # …respelled before it is text: an answer is JSON inside the line's JSON, where the line's own respelling sees no path
+        done(_said(in_strings(self.sess.to_inside, out)))
+        if self.serves.distrust:        # …a stream that is not the session's word ends here, with nothing signed
+            self.end()
+
+
+def _said(out: dict) -> dict:
+    """A verb's answer as the model reads it."""
+    return {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False, default=str)}],
+            "isError": bool(out.get("error"))}
 
 
 def _is_the_answer(result: dict, live: bool) -> bool:
@@ -319,6 +593,11 @@ _REFUSED = {"token": f"{PROVIDER}'s token was refused: {_SET_TOKEN} (`claude log
             "api": f"{PROVIDER}'s API key was refused: set a working one with `gfso credential {PROVIDER} --kind api`"}
 
 
+class _Mine(threading.local):
+    """What one thread's call holds while it runs: its two-way stream (`_Pipe`) and its cap (`_Cap`), None between."""
+    pipe = cap = None
+
+
 class _Credentials:
     """WHICH CREDENTIAL A CALL RUNS ON, apart from how it runs: the one given, or its provider's in force at the call's
     start (`credentials.current`); refused by that one's limit or sign-in, it is marked spent, the pointer moves to the
@@ -328,7 +607,7 @@ class _Credentials:
 
     credential_kinds = tuple(AUTH)
     #: the credential each thread's call runs on, and its last record — a thread runs one call at a time
-    _mine = threading.local()
+    _mine = _Mine()
 
     def _on_credentials(self, run) -> str:
         """`run(credential)` — one attempt of the call — until it is not refused or nothing is left to move to."""
@@ -399,6 +678,8 @@ class ClaudeCodeProvider(_Credentials, RecordingProvider):
     runs_agents = True
     #: the CLI runs a hook after each tool call, so a session's context is read and handed over inside its one process
     handover_hook = True
+    #: its stream runs both ways: a session's call is answered in the turn that made it (`_Pipe`)
+    two_way = True
 
     def __init__(self, model: str = MODEL_DEFAULT, timeout: int = 900, claude_cmd: str = "claude",
                  max_thinking_tokens: int | None = None, execution: ExecutionPort | None = None,
@@ -483,7 +764,8 @@ class ClaudeCodeProvider(_Credentials, RecordingProvider):
         return ""
 
     def _after_the_round(self, sid: str | None, out: dict, mine: list) -> None:
-        """ONLY A ROUND CUT AT ITS TURN CAP IS CONTINUED: the next round of any other starts with a clean context, each
+        """ONLY A ROUND CUT BY A BOUND OF THE SYSTEM'S — its turn cap, its time cap — IS CONTINUED: the next round of any
+        other starts with a clean context, each
         agent's own (the author, 2026-09-27: «агенты … с чистым контекстом дешево»). Measured continuing every round
         (GB_sql_database_tn9nii608): a disputing executor repeated its challenge out of the conversation every 24 s, 40
         calls, each one's input 16k tokens longer."""
@@ -494,7 +776,11 @@ class ClaudeCodeProvider(_Credentials, RecordingProvider):
         hook = self.hooks.state(sid) if sid in self.hooks.armed else None
         if hook is not None and mine:
             mine[-1]["hook"] = hook
-        if sid and out.get("subtype") != "error_max_turns" and not (hook or {}).get("stopped"):
+        # …nor one its cap ended: a session cut by the system's bound, not by its own end, goes on where it stood
+        capped = bool(mine) and mine[-1].get("stop_reason") == TIMED_OUT
+        # …and never one the log has ended, however its last turn did: its next round is a rework, clean
+        goes_on = out.get("subtype") == "error_max_turns" or capped or (hook or {}).get("stopped")
+        if sid and not (goes_on and not (self.serves and self.serves.over())):
             self.forget(sid)
         elif sid and isinstance(out.get("total_cost_usd"), (int, float)):
             (ex := self.hooks.where(sid)).files.write_bytes(str(kept(ex, sid, "spent")),
@@ -530,10 +816,14 @@ class ClaudeCodeProvider(_Credentials, RecordingProvider):
         loaded = ",".join(dict.fromkeys(t.split("(", 1)[0].strip() for t in allowed_tools))
         if session:                                      # a named conversation's CLI state is its place's from here on
             self.hooks.place(session, cwd, self.agent)
+        # …A SESSION WITH A PIPE TO THE SYSTEM (`serves`): its one server the system's own, answered in this process over
+        # its stream (`_Pipe`) — no door of the server's, no key in its place
+        tools = [f"mcp__gfso__{t['name']}" for t in self.serves.tools] if self.serves is not None else []
+        pipe = ["--mcp-config", SDK_SERVER, "--input-format", "stream-json"] if tools else []
         return self._call(system, user, cwd=cwd, timeout=timeout, session=session,
                           tools_args=["--tools", loaded,
-                                      "--allowedTools", " ".join(allowed_tools),
-                                      "--dangerously-skip-permissions"]
+                                      "--allowedTools", " ".join([*allowed_tools, *tools]),
+                                      "--dangerously-skip-permissions", *pipe]
                                      + (["--max-turns", str(max_turns)] if max_turns else []))
 
     def _read_stream(self, proc, t0: float, cap: float):
@@ -558,17 +848,15 @@ class ClaudeCodeProvider(_Credentials, RecordingProvider):
                              "w", encoding="utf-8", buffering=1)   # line by line: a killed server keeps the tail
             except OSError as e:
                 log.warning(f"agent trace not kept ({e})")
-        # THE CAP FIRES WHETHER OR NOT THE CHILD SPEAKS. It was checked only as a line arrived, so a child that
-        # goes silent holds the read past any cap, and only the node's state bound ends the wait around it (a root
-        # validation stood 340 minutes with no answer across a sleep of the machine, AUTO json_parser, 2026-09-28).
-        timer = threading.Timer(max(0.0, cap - (time.monotonic() - t0)), self._exec.end, args=(proc,))
-        timer.daemon = True
-        # …and no cap, none: a timer over an unbounded wait overflowed in its own thread (OverflowError, time_t)
-        timer.start() if math.isfinite(cap) else None
+        # THE CAP FIRES WHETHER OR NOT THE CHILD SPEAKS — the call's own (`_attempt`), else one of the read's
+        own = self._mine.cap is None
+        if own:
+            self._mine.cap = _Cap(self._exec, proc, t0, cap)
         try:
-            return self._read_lines(proc, t0, cap, envelope, text_acc, out_tokens, last_tick, trace)
+            return self._read_lines(proc, t0, envelope, text_acc, out_tokens, last_tick, trace)
         finally:
-            timer.cancel()
+            if own:
+                self._mine.cap = self._mine.cap.cancel()
             if trace is not None:
                 try:
                     trace.close()
@@ -600,12 +888,14 @@ class ClaudeCodeProvider(_Credentials, RecordingProvider):
             t = self.last_turns[self._turn_id]
             t["output_tokens"] = max(_count(t.get("output_tokens")), _count(_obj(inner.get("usage")).get("output_tokens")))
 
-    def _read_lines(self, proc, t0, cap, envelope, text_acc, out_tokens, last_tick, trace):
+    def _read_lines(self, proc, t0, envelope, text_acc, out_tokens, last_tick, trace):
         live = False      # a background task of the session is still running (`background_tasks_changed`)
+        pipe, said = self._mine.pipe, _Progress(text_acc, out_tokens, last_tick, t0, self.on_tick, self.stage_hint,
+                                                self._tick_every)
         for line in proc.stdout:
             trace = _traced(trace, line)
-            if time.monotonic() - t0 > cap:
-                self._exec.end(proc)
+            if self._mine.cap.reached:
+                self._mine.cap.fire()
                 log.warning("headless claude call timed out mid-stream")
                 break
             line = line.strip()
@@ -613,9 +903,24 @@ class ClaudeCodeProvider(_Credentials, RecordingProvider):
                 continue
             try:
                 ev = _obj(json.loads(line))
+            except RecursionError:
+                if pipe is not None:
+                    pipe.unparsed(line)
+                continue
             except Exception:
                 continue
+            if pipe is not None and pipe.reads(ev):
+                continue
             live = bool(ev.get("tasks")) if ev.get("subtype") == "background_tasks_changed" else live
+            if ev.get("type") == "result" and pipe is not None:
+                envelope, over = pipe.took(ev)
+                # THE ROUND ENDS WITH THE TURN ITS MOVE LANDED IN: ended here with its commands, never left to its
+                # cap — a background command it started after its move wrote on into a delivered place, and the
+                # node stood "in flight" through its validation's bound (critic, R6)
+                if over:
+                    self._exec.end(proc)
+                    break
+                continue
             if ev.get("type") == "result":
                 envelope = ev
                 if _is_the_answer(ev, live):
@@ -623,26 +928,8 @@ class ClaudeCodeProvider(_Credentials, RecordingProvider):
                 continue
             inner = _obj(ev.get("event"))
             self._observe(ev, inner)
-            usage = _obj(inner.get("usage")) or _obj(ev.get("usage"))
-            if isinstance(usage.get("output_tokens"), int):
-                out_tokens = usage["output_tokens"]
-            delta = _obj(inner.get("delta"))
-            if isinstance(delta.get("text"), str):
-                text_acc.append(delta["text"])
-            chunk = delta.get("text") or delta.get("thinking")  # thinking streams tokens too
-            if isinstance(chunk, str):
-                est_chars = getattr(self, "_est_chars", 0) + len(chunk)
-                self._est_chars = est_chars
-            now = time.monotonic()
-            if self.on_tick is not None and now - last_tick >= self._tick_every:
-                last_tick = now
-                tok = out_tokens or (getattr(self, "_est_chars", 0) // 4)
-                try:
-                    self.on_tick(f"{self.stage_hint or 'generating'}: {tok} tokens · {now - t0:.0f}s")
-                except Exception:
-                    pass  # a token tick is presentation — never break the generation it is reporting on
-
-        return envelope, text_acc, out_tokens
+            said.step(ev, inner)
+        return envelope, said.text, said.tokens
 
     def _call(self, system: str, user: str, tools_args: list[str] | None = None,
               cwd: str | None = None, timeout: int | None = None, session: str | None = None) -> str:
@@ -705,8 +992,8 @@ class ClaudeCodeProvider(_Credentials, RecordingProvider):
                 *(tools_args if tools_args is not None else ["--disallowedTools", "*"])]
         t0 = time.monotonic()
         cap = timeout or self._timeout
-        self._est_chars = 0  # per-call char-estimate (fallback token counter while usage is absent)
         proc, out, n0 = None, {}, len(self.calls)
+        serves = self.serves if tools_args is not None else None
         try:
             # …its door first, where the execution keeps one: a place down there is the call's own ending (critic 3)
             door = sess.door(credential, UPSTREAM) if credential else None
@@ -715,19 +1002,12 @@ class ClaudeCodeProvider(_Credentials, RecordingProvider):
                                   host=on_host(self._exec)),
                    **({"MAX_THINKING_TOKENS": str(self._max_thinking)} if self._max_thinking is not None else {}),
                    **sess.commands_env()}
-            proc = sess.popen(args, env=env, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
-
-            def _feed():  # a writer thread — a large prompt would deadlock a same-thread pipe write
-                try:
-                    proc.stdin.write(user)
-                    proc.stdin.close()
-                except Exception as e:
-                    log.warning(f"headless claude call: the prompt was never written to the child ({e})")
-            threading.Thread(target=_feed, daemon=True).start()
-
+            proc, self._mine.cap, self._mine.pipe = _opened(
+                self._exec, sess, args, env, cwd, user, serves, t0, cap,
+                lambda p: _refusal(sess, p, self.last_shell_ran).get("error"))
             envelope, text_acc, out_tokens = self._read_stream(proc, t0, cap)
-            if envelope is None:               # answered: whatever still runs is ended below (`kill_tree`)
+            capped = self._mine.cap.cancel() or self._mine.cap.fired
+            if envelope is None and not capped:       # answered: whatever still runs is ended below (`kill_tree`)
                 proc.wait(timeout=30)
 
             out = envelope or {}
@@ -759,20 +1039,21 @@ class ClaudeCodeProvider(_Credentials, RecordingProvider):
                 # and does nothing at all for a severed pipe. Measured 2026-09-06: one such call ran
                 # 15 minutes, produced 232 tokens and $0.00, was read as a weak report, escalated to
                 # a tier three times the price, and spent the node's last attempt; the run
-                # (`database_engine`) ended on it.
-                "transport_torn": envelope is None,
+                # (`database_engine`) ended on it. …NOT BY ITS CAP: a process the system's bound ended is no severed
+                # pipe, and redialled as one it was killed again by the same cap, from zero, up to four times
+                "transport_torn": envelope is None and not capped,
                 # WHY A SESSION GAVE NO ANSWER, kept with it: a context grown past the window and an account
                 # limit both come back as zero tokens at zero cost, and only this layer can tell them apart
-                "ended": _ended(out, envelope is None),
+                "ended": _ended(out, envelope is None, capped),
                 # …and when the limit that refused it lifts: the system stops the project until then (`Stops.pause`)
                 "limit_resets_at": _lifts_at(out) or self.last_lift,
                 # whether it CONTINUED a conversation (`--resume`, a round cut at its turn cap) rather than opening
                 # a context of its own: real contexts are the calls that did not
                 "resumed": "--resume" in args,
                 # a round cut at its turn cap, in the record's one word for it (`budget.cut_at_turn_cap`)
-                # …and one its own timeout killed, no result streamed (`TIMED_OUT`)
+                # …and one its cap ended (`TIMED_OUT`), whatever result it streamed before
                 "stop_reason": "max_turns" if out.get("subtype") == "error_max_turns" else TIMED_OUT
-                               if envelope is None and time.monotonic() - t0 >= cap else out.get("stop_reason"),
+                               if capped else out.get("stop_reason"),
                 # …and WHY a call that errored ended: read as "did not parse", 38 re-issues of a root whose packet no
                 # longer fit the model's window answered a bug no executor could fix (GB_sql_database_tmxu0n436)
                 # …with the envelope's own `api_error`: an account's limit came back as "api_error: You've hit your
@@ -782,9 +1063,9 @@ class ClaudeCodeProvider(_Credentials, RecordingProvider):
                           + (f"{out['api_error']}: " if out.get("api_error") else "")
                           + str(out.get("result") or "")[:160]
                           if out.get("is_error") else None),
-                # …and its commands as the system ran them: a CLI that ran them beside itself is refused, its answer
-                # unread (`_refusal`)
-                **(refused := _refusal(sess, proc, self.last_shell_ran)),
+                # …and its commands as the system ran them: a CLI whose record holds none of its commands is refused, its
+                # answer unread (`_refusal`) — read again here, and as it stood at the signal it was refused
+                **(refused := _at_the_end(sess, proc, self.last_shell_ran, serves)),
             })
             if refused or out.get("is_error"):
                 log.warning(f"headless claude call {'refused' if refused else 'errored'}: "
@@ -795,10 +1076,13 @@ class ClaudeCodeProvider(_Credentials, RecordingProvider):
                 return (out.get("result") if isinstance(out.get("result"), str) else "") or "".join(text_acc)
         except PlaceUnavailable as e:
             return self._never_started(e, "--resume" in args)
+        except RoundOver:                  # …its conversation dropped below, no process of it begun
+            raise
         except Exception as e:
             log.warning(f"headless claude call failed: {e}", exc_info=True)   # the cause was once only inferred
             return ""
         finally:
+            self._mine.pipe = self._mine.cap = _call_over(self._mine.cap, self._mine.pipe)
             # A call that ended in an exception — `wait` timing out after the stream closed was one —
             # used to leave its child running until the server itself died.
             if proc is not None:           # the child's own shells too, on every path

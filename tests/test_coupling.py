@@ -72,7 +72,6 @@ ALLOWED_DUCK_PRIVATE: set[tuple[str, str]] = {
     ("gfso.roster", "_owner_live"), ("gfso.runtime", "_on_create"),
     ("gfso.critic.runner", "_model"), ("gfso.critic.runner", "_critique_log_path"),
     ("gfso.validate", "_model"),
-    ("gfso.adapters.llm.headless", "_est_chars"),
 }
 
 # ── Kind IV bis: a private attribute WRITTEN onto a foreign object ──────────────────────────────
@@ -153,7 +152,7 @@ BASE_COUNT = {"private_reach": 1,   # ← `issuer_of` published (2026-08-22); �
               # 28: the SDK's `initialize` answer, the one carrier of a client kind's instructions (2026-11-15)
               # 27: the tool door reads a plan's open findings and split holes off the engine's facade (2026-11-25)
               "allowed_private": 24,
-              "allowed_duck": 9,    # ← the quiesce has one owner, `build.quiesced` (2026-12-02)
+              "allowed_duck": 8,    # ← the quiesce has one owner, `build.quiesced` (2026-12-02); the headless reader's `_est_chars`, its progress's own
               "allowed_path": 3,
               "allowed_patch": 3}
 

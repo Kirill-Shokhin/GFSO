@@ -375,9 +375,10 @@ def stage(git):
 
 
 @_writes_into("place")
-def commit_all(base, place, message: str, who: str, execution=None, branch: str | None = None) -> str:
-    """Everything in the place but caches as one commit — empty or not, so every delivery has a name. Its TREE: the
-    same files are the same id whatever commit carries them, so a re-delivery of an unchanged result reads as one
+def commit_all(base, place, message: str, who: str, execution=None, branch: str | None = None) -> tuple[str, str]:
+    """Everything in the place but caches as one commit — empty or not, so every delivery has a name. (Its tree, its id):
+    the id read once, and the tree and what is carried read from it — HEAD is the agent's to move, and read again it paired one
+    commit's tree with another. The tree: the same files are the same id whatever commit carries them, so a re-delivery of an unchanged result reads as one
     (four FAILs over one tree read as four attempts and split a leaf, GB_sql_database_tngo2o700 root.joins). Taken
     where the work was made: host git cannot index a symlink made inside a container (probe P5) — in the place's own
     container, whose agent's filters and fsmonitor ran over every place from the project's; and taken back into the
@@ -388,13 +389,20 @@ def commit_all(base, place, message: str, who: str, execution=None, branch: str 
         r = git(place, "commit", "--allow-empty", "--no-verify", "-q", "-m", message, who=who, execution=execution)
         if r.returncode != 0:
             raise OSError(f"the delivery could not be committed in {place}: {r.stderr.strip()}")
+        if not (commit := git(place, "rev-parse", "HEAD", execution=execution).stdout.strip()):
+            raise OSError(f"the delivery's commit could not be read in {place}")
         # …taken back into the base under the node's own name, never the place's word
         if branch and is_clone(place, execution):
             try:
-                _name(base, branch, carry(base, place, base, "HEAD", execution), execution)
-            except OSError as e:
+                _name(base, branch, carry(base, place, base, commit, execution), execution)
+            except TooLarge as e:          # …any other cause is the system's fault, no refusal of the executor's work
                 raise NotCarried(f"the delivery could not be taken back into the project: {e}") from e
-        return git(place, "rev-parse", "HEAD^{tree}", execution=execution).stdout.strip()
+        return tree_of(place, commit, execution), commit
+
+
+def tree_of(place, commit: str, execution=None) -> str:
+    """The tree of `commit` in the repository at `place`; '' where it names none."""
+    return git(place, "rev-parse", "--verify", "-q", f"{commit}^{{tree}}", execution=execution).stdout.strip()
 
 
 def read_head(place, rev: str = "HEAD") -> tuple[str, str, list]:
@@ -409,7 +417,11 @@ def read_head(place, rev: str = "HEAD") -> tuple[str, str, list]:
     # …read by their own git: under the system's flags (`G.APART`) their CRLF checkout read as changed (README, live)
     seen = G.run(place, "status", "--porcelain", "-z", plain=True).stdout
     left = [line[3:] for line in seen.split("\0") if line[3:]]
-    return git(place, "rev-parse", f"{commit}^{{tree}}").stdout.strip(), commit, left
+    return tree_of(place, commit), commit, left
+
+
+class TooLarge(OSError):
+    """A commit past what a carry holds (`BUNDLE_CAP`)."""
 
 
 class NotCarried(OSError):
@@ -660,7 +672,7 @@ def _bundled(src, rev: str, nots: list, execution) -> bytes:
             if got.returncode or (data := ex.files.read_bytes(str(a), BUNDLE_CAP + 1)) is None:
                 raise OSError(f"{src} could not bundle {rev}: {got.stderr.strip()[-300:]}")
             if len(data) > BUNDLE_CAP:
-                raise OSError(f"{src}'s bundle of {rev} passes {BUNDLE_CAP >> 20} MiB: not carried")
+                raise TooLarge(f"{src}'s bundle of {rev} passes {BUNDLE_CAP >> 20} MiB: not carried")
             return data
         finally:
             ex.files.remove_matching(str(a.parent), [name])
@@ -907,10 +919,10 @@ def merging(base, place, execution=None) -> bool:
                 or bool(git(place, "ls-files", "-u", execution=execution).stdout.strip()))
 
 
-def contains(base, into, branch: str, execution=None) -> bool:
-    """Is every commit of `branch` already in the tree at `into`?"""
+def contains(base, into, branch: str, execution=None, at: str = "HEAD") -> bool:
+    """Is every commit of `branch` already in `at` of the repository at `into`?"""
     with _lock(base):
-        return git(into, "merge-base", "--is-ancestor", _commit_in(base, branch, execution), "HEAD",
+        return git(into, "merge-base", "--is-ancestor", _commit_in(base, branch, execution), at,
                    execution=execution).returncode == 0
 
 

@@ -50,7 +50,7 @@ def _delivered(tmp_path):
     base, place = _repo(tmp_path / "ws"), tmp_path / "place"
     W.ensure(base, place, "gfso/p/a", base)
     (place / "a.txt").write_text("accepted\n")
-    tree = W.commit_all(base, place, "gfso: root.a delivery", "exec-1", branch="gfso/p/a")
+    tree, _ = W.commit_all(base, place, "gfso: root.a delivery", "exec-1", branch="gfso/p/a")
     return base, place, tree, (base, place, "gfso/p/a")
 
 

@@ -122,7 +122,7 @@ BASE = {
     # empty OpenAPI description, and a person driving this port with curl recovered the verbs and
     # their parameters from error strings instead (2026-09-02)
     "A4_public_function_without_contract": 0,
-    "B1_attribute_born_outside_init": 3,   # ← headless declares `last_tool_calls` (S5, 2026-08-22)
+    "B1_attribute_born_outside_init": 1,   # ← headless declares `last_tool_calls` (S5, 2026-08-22); its progress a call's own
     # 52 (2026-09-03): S7 removed the defensive reads of DECLARED fields, and B3 fell with it —
     # the two rules were counting the same habit from two angles. What remains is the legitimate
     # duck-typing of PORTS, which is why this number's floor was never zero.
@@ -132,7 +132,7 @@ BASE = {
     # 50: every spawned session's "tag the call, hand back its records" and every validation's "which
     # tools, which model" have one owner each (`tools_llm.session_calls`, `_instrument_of`) — four
     # runners were each asking the provider the same two questions in their own words (2026-09-28)
-    "B3_declared_field_read_defensively": 34,   # ← the frontier asks `parked_validations` (2026-10-04); the quiesce has one owner, `build.quiesced` (2026-12-02)
+    "B3_declared_field_read_defensively": 32,   # ← headless reads its progress and its thread's call declared; the frontier asks `parked_validations` (2026-10-04); the quiesce has one owner, `build.quiesced` (2026-12-02)
     "C2_chain_dispatch_over_constants": 1,
     "D1_swallowed_failure": 1,   # only the UNEXPLAINED ones: every other swallow now says what
                                  # it gives up, or logs instead of losing it (2026-09-02)

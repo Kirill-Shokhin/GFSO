@@ -36,6 +36,8 @@ HOME = "/gfso-shell"
 CLIENT, BESIDE = f"{HOME}/bash", f"{HOME}/beside"
 #: what `BESIDE` says: the client's CLI ran a shell of its own, the command refused (`BASH_ENV`)
 REFUSED = "refused: the agent CLI ran this command beside itself, not through the system's shell"
+#: what `CLIENT` says where it reached no listener of the system's: nothing ran
+UNREACHED = "the system's shell is not reachable"
 #: `BESIDE`, the `BASH_ENV` of the client's CLI: a bash it starts there — its own fallback where it did not take
 #: `CLIENT`, which it does silently — tells the listener so and runs nothing
 GUARD = f'{CLIENT} --beside; echo "{REFUSED}" >&2; exit 126\n'
@@ -110,7 +112,7 @@ def client(argv: list) -> int:
         if _peer(s)[1] != 0:
             raise OSError("its listener is not the system's")
     except OSError as e:
-        print(f"the system's shell is not reachable ({e}): nothing ran", file=sys.stderr)
+        print(f"{UNREACHED} ({e}): nothing ran", file=sys.stderr)
         return 126
     # …its own path is no shell where the command runs, and its guard is the client's container's alone
     env = {**{k: v for k, v in os.environ.items() if k != "BASH_ENV"}, "SHELL": "/bin/bash"}

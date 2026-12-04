@@ -6,6 +6,7 @@ The verb registry reads it at the door's `signal` and at a plan handed in as a f
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Optional
@@ -14,11 +15,12 @@ from gfso import past, store
 from gfso.adapters import worktrees as W
 from gfso.adapters.execution import component
 from gfso.config import DEFAULT_PROJECT
+from gfso.core.types import Signal, State
 from gfso.engine import Engine
 from gfso.places import cheap_to_ask
 from gfso.roster import default_agents
 from gfso.executions import execution_of
-from gfso.workspaces import accepted_branch, performer, repository, validator_workdir
+from gfso.workspaces import accepted_branch, consent_start, performer, repository, validator_workdir
 
 
 def work_branch(engine: Engine) -> str:
@@ -190,6 +192,73 @@ def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str]) -> tuple[Opti
         got["not_delivered"] = (f"delivered: commit {commit[:12]}; not committed, so no part of it: "
                                 f"{', '.join(left[:10])}{', …' if len(left) > 10 else ''}")
     return None, got
+
+
+def at_a_chats_place(engine: Engine, source, tid, sig: str, named: Optional[str]) -> tuple[Optional[dict], dict]:
+    """What `signal` asks the place of a chat's move (`reports.SessionPlace` answers it for a session the system runs):
+    (why it is refused — the answer's fields — or None; what is recorded, the acts that keep or drop it, what the answer
+    says besides). `named`: the work tree, clone or commit id its sender names. An ACCEPT records where the work starts,
+    a DELIVER the commit it hands in; any other move asks the place nothing."""
+    commit = named if named and re.fullmatch(r"[0-9a-fA-F]{7,40}", named) else None   # …read in the git the place stands in
+    named, got = None if commit else named, {}
+    if sig == "ACCEPT":
+        if (place := chat_place(engine, source, tid, named)) and W.is_repo_top(place) and (
+                head := W.git(place, "rev-parse", "--verify", "-q", "HEAD^{commit}").stdout.strip()):
+            # …where the work goes on the system's branch, it starts from that branch's tip once it exists: the person's
+            # own commit between two takes was the start, and honest work on the branch could descend from it no way
+            # (critic over 1d84a75: a part after his commit, a REOPEN after a PASS)
+            if switches_branches(engine, tid) and (wb := W.git(
+                    place, "rev-parse", "--verify", "-q", f"refs/heads/{work_branch(engine)}^{{commit}}").stdout.strip()):
+                head = wb
+            got["_recorded"] = (None, head, W.main_worktree(place))
+            if switches_branches(engine, tid) and (theirs := on_their_branch(engine, place)):
+                got["say"] = theirs
+        # …a holder whose hands perform its node: the commit its place, made now, stands at, as the system's own ACCEPT
+        elif ((t := engine.graph.get_task(tid)) is not None and t.state == State.OFFERED and str(t.assignee) == str(source)
+              and (start := consent_start(engine, default_agents(), t))):
+            got["_recorded"] = (None, start["commit"], None)
+        return None, got
+    return _read_for_a_deliver(engine, tid, source, named, commit) if sig == "DELIVER" else (None, {})
+
+
+#: the states a node is worked in
+IN_WORK = (State.EXECUTING, State.REWORKING)
+
+
+def _read_for_a_deliver(engine: Engine, tid, source, named, commit) -> tuple[Optional[dict], dict]:
+    """(why a chat's DELIVER can hand nothing in — the answer's fields — or None; what it hands in, read in its git:
+    `a_chats_delivery`). A place that cannot be read — none there, no git, gone since — holds back a new delivery and
+    nothing else: the call may still repeat one that stands or is undecided (`Act.barred`). Out of the work the state's
+    own refusal is the answer, and nothing is sent that was not read: the move that opens the work, landing meanwhile — an
+    ACCEPT, a FAIL, a block's or a dispute's answer —, made it a delivery of no commit."""
+    st = engine.graph.get_state(tid)
+    if st is None or not (place := chat_place(engine, source, tid, named)):
+        return None, {}
+    taken = st in IN_WORK
+    if not (taken or st in (State.VALIDATING, State.DONE)):      # …nothing is read before the work starts, or while it is held
+        return engine.refusal_of(tid, Signal.DELIVER).as_dict(), {}
+    try:
+        no, got = _handed_in(engine, tid, place, named, commit)
+    except (OSError, subprocess.SubprocessError) as ex:
+        no, got = {"refused": True, "error": f"NOT delivered — {place} could not be read ({ex}): name the work tree or "
+                                             f"the commit of your work (`place=`)"}, {}
+    return no if taken or not no else engine.refusal_of(tid, Signal.DELIVER).as_dict(), got
+
+
+def _handed_in(engine: Engine, tid, place, named, commit) -> tuple[Optional[dict], dict]:
+    """`a_chats_delivery` of what its sender names, or why `place` is none to deliver from."""
+    if named and (no := not_its_repository(engine, named)):
+        return {"refused": True, "error": f"NOT delivered — {no}"}, {}
+    # …a directory inside a work tree delivers that tree's commit: no directory is judged as it stands
+    top = W.git(place, "rev-parse", "--show-toplevel").stdout.strip() if not W.is_repo_top(place) else place
+    if top and W.is_repo_top(top):
+        return a_chats_delivery(engine, tid, top, commit or ("HEAD" if named else None))
+    # …refused, nothing written: accepted, no judge could read it and no verdict could ever come. Only a
+    # project with no directory at all — a goal acted out in the world — delivers its report alone
+    return {"refused": True,
+            "error": f"NOT delivered — {place}, where this node's judge stands, is in no git work tree with a commit, "
+                     f"and no judge reads a directory as it stands: commit your work in a repository and DELIVER again, "
+                     f"or name the work tree it is committed in (`place=`)"}, {}
 
 
 def back_to_their_branch(engine: Engine, tid) -> str:

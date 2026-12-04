@@ -11,6 +11,7 @@ import json
 import logging
 import queue
 import threading
+import time
 from datetime import datetime, timedelta
 from typing import Callable, Optional
 
@@ -46,7 +47,7 @@ from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read a
 
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSONS_NAMES, SYSTEM, CALLER, MODEL_DEFAULT, VERDICT_FIELD_CHARS,
                          agent_id as _config_agent_id, caller_id, state_timeout as _config_state_timeout)
-from .acts import ANSWER_S, Act, Acts, Outcome, SYSTEM_ANSWER_S, move_of, standing
+from .acts import ANSWER_S, Act, Acts, Outcome, SYSTEM_ANSWER_S, move_of, of_another_version, standing
 from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, block_answers_heard, failed_on_current_version,
                     standing_block, resolved_on_current_version, on_current_version)
 from .verdicts import (store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
@@ -57,6 +58,7 @@ from .claims import Claims
 from .joins import Joins
 from .moves import Move, door_holder
 from .parking import Parking
+from .unread import blocker as unread_blocker, said as unread_said
 from .stops import Stops
 from .closures import open_nodes
 from .drafts import Drafts
@@ -94,7 +96,7 @@ from .validation import (AdmissionRefused, DraftUnreviewed, _l0_holes, _l2_undis
                          observes_by_itself as _observes_by_itself, would_be_a_top as _would_be_a_top, checks_it_himself,
                          persons_seam as _persons_seam, persons_goal as _persons_goal, his_check as _his_check,
                          executed_by_a_human as _executed_by_a_human, STAFF_HIS_SEAMS, fails_on_this_version, StaleRun)
-from .events import EventBus, PlanWatch, TransitionCallback, ErrorCallback, RejectCallback
+from .events import EventBus, PlanWatch, TransitionCallback, ErrorCallback, RejectCallback, whole
 from .loop import _guard_context, event_loop, record_refusal, refresh_checks, step, timeout_monitor
 
 log = logging.getLogger(__name__)
@@ -616,7 +618,7 @@ class Engine:
 
     def revise(self, task_id: TaskId, new_spec: Spec, agent: AgentId, reason=None,
                deadline=None, max_iterations: Optional[int] = None,
-               block_sources: tuple = (), block_refuted: bool = False) -> Task:
+               block_sources: tuple = (), block_refuted: bool = False, words: Optional[str] = None) -> Task:
         """Revise a node's spec — canon v3.7 §12.3 Inv-1: a packet change on a live node = **re-ASSIGN under
         the SAME id → OFFERED** (NOT the CANCEL signal). The executor re-ACCEPTs/CHALLENGEs the new contract;
         each version is appended to the log (Inv-7: the immutable record is the LOG, not the node).
@@ -630,6 +632,7 @@ class Engine:
         `reason` (optional RevisionReason, §15.4): the causal type of the revision — SPEC_DEFECT
         (criteria were wrong → counts in q_T) / SCOPE_EXPANSION (sanctioned §15.4 — never counts) /
         CAPABILITY_MISMATCH (Del change → counts in q_Del) / OTHER. Untyped counts in neither numerator.
+        `words`: its reason in words, logged with the ASSIGN (§11.3).
 
         `block_sources` / `block_refuted`: a revision of a BLOCKED node may answer its block's records as RESOLVE_BLOCK
         does — the confirmed source set, or refuted (§15.5: a re-ASSIGN's reason adjudicates); unanswered, they close.
@@ -640,7 +643,8 @@ class Engine:
         if (t := self._graph.get_task(task_id)) is not None:
             new_spec = _keeps_asked(t.spec, new_spec)
         return self._revise(task_id, new_spec, agent, reason=reason, deadline=deadline,
-                            max_iterations=max_iterations, block_sources=block_sources, block_refuted=block_refuted)
+                            max_iterations=max_iterations, block_sources=block_sources, block_refuted=block_refuted,
+                            words=words)
 
     def edit_accepted_risks(self, task_id: TaskId, accepted_risks: tuple, agent: AgentId,
                             risk_components: Optional[tuple] = None) -> Task:
@@ -1007,7 +1011,7 @@ class Engine:
             rec = {"id": report_id(len(seen)), "at": datetime.now().isoformat(timespec="seconds"), "node": node,
                    "role": str(role), "actor": str(actor),
                    "addressee": report_addressee(self._graph, node, self.workforce.roster()),
-                   "text": str(text).strip()[:4000]}
+                   "text": whole(str(text).strip()[:4000])}
             self._storage.store_setting(TECH_KEY, json.dumps(seen + [rec]))
         self.emit_info("tech_report", f"TECH REPORT from {role} {actor}" + (f" on {task_id}" if task_id else "")
                                       + f": {rec['text'][:300]}")
@@ -1288,6 +1292,7 @@ class Engine:
         """Broadcast a pipeline-progress line to live observers (UI window via /ws/events) AND persist it
         (SQLite pipeline_log) so the observation history survives refresh/restart. Live token TICKS are
         broadcast-only: they update in place and would be stored-every-2s noise."""
+        message = whole(message)
         self._events.emit_info(source, message)
         if not _TICK_RE.search(message):
             try:
@@ -1360,7 +1365,9 @@ class Engine:
             # …THE ONE PLACE EVERY ROLE'S CALL PASSES: a call the account's limit refused, or one its execution place
             # could not start, stops the project — on the provider's own reading of how it ended (`headless._ended`,
             # `PlaceUnavailable`): the engine reads no transport's words
-            if c.get("ended") in ("limit", "unavailable", "unauthorized") and not self.system_carries_work():
+            if c.get("unrecorded"):      # …commands past the system's record: no probe says it is over, a person does
+                self.stops.pause(SYSTEM, str(c.get("error")))
+            elif c.get("ended") in ("limit", "unavailable", "unauthorized") and not self.system_carries_work():
                 # …only where the system's roles carry its work: the stop keeps their calls from burning the clocks
                 # while nobody can answer. A graph people hold spends nothing by itself, so a stop there froze the
                 # people's clocks for one person's AI review (ui's human-door probe, 2026-11-14); the asker has the
@@ -2838,7 +2845,7 @@ class Engine:
     def _revise(self, task_id: TaskId, new_spec: Spec, agent: AgentId,
                 new_assignee: Optional[AgentId] = None, reason=None, deadline=None,
                 max_iterations: Optional[int] = None,
-                block_sources: tuple = (), block_refuted: bool = False) -> Task:
+                block_sources: tuple = (), block_refuted: bool = False, words: Optional[str] = None) -> Task:
         """Canon v3.7 Inv-1 (§12.3): a spec/Del change = REVISION — ONE re-ASSIGN under the SAME id → OFFERED,
         never an in-place mutation and never the CANCEL signal (revision ≠ abandonment; no CANCELLING pass,
         no cascade). The id persists (Inv-7) so references (the parent's mapping, dependents' depends_on)
@@ -2890,7 +2897,7 @@ class Engine:
                 # raising it. None = keep.
                 max_iterations=max_iterations,
                 blocker_task_ids=tuple(TaskId(str(b)) for b in block_sources), external=block_refuted,
-                revision_reason=reason))
+                revision_reason=reason, reason=words))
         if a.rejected:
             # WHICH of the three, said by name. The refusal printed the node's state and then a
             # disjunction asserting it was in states it demonstrably was not — measured 2026-08-20:
@@ -3040,7 +3047,10 @@ class Engine:
         where it names live producers, none of which waits on it (that is the split's order refuted,
         `order_refuted_by`), and one of them is still to finish, or finished after the block, or the block is
         the first on this contract. A repeat block on producers already passed was confirmed again and again,
-        each time a paid executor run that blocked once more (critic, 2026-09-27): that block is its issuer's."""
+        each time a paid executor run that blocked once more (critic, 2026-09-27): that block is its issuer's — as one
+        whose session's stream is not read clean is (`unread`)."""
+        if unread_blocker(self._graph, t.id):
+            return False
         ins = [e for e in self._graph.dep_edges() if str(e.to_id) == str(t.id)]
         prods = [p for e in ins if (p := self._graph.get_task(TaskId(str(e.from_id)))) is not None]
         if (not prods or any(p.state in (State.CANCELLING, State.ABANDONED) for p in prods)
@@ -4093,8 +4103,9 @@ class Engine:
         if t is None:
             return "the ISSUER decides — the node is gone from this graph."
         spent, n = t.done_reason == DoneReason.FAIL, str(task_id)
-        lead = (f"{theirs}; the moves: " if (theirs := self.persons_answer(n))
-                else "the ISSUER decides, and has these moves: ")
+        unread = unread_said(self._graph, n)
+        lead = unread + (f"{theirs}; the moves: " if (theirs := self.persons_answer(n))
+                         else "the ISSUER decides, and has these moves: ")
         # …a delivery its validation could not decide is no clock that ran out: told per criterion why, and the moves
         # that change the outcome (`undecided_moves`)
         if self.undecided_at_the_lapse(task_id):
@@ -4126,8 +4137,8 @@ class Engine:
                                              f"is wrong"),
                            Move("signal", n, f"or close it (`signal('{n}', 'CANCEL')`, which cascades the live "
                                              f"subtree)", Signal.CANCEL.name),
-                           sep="; ", lead=(f"{theirs}; the three moves: " if (theirs := self.persons_answer(n))
-                                           else "the ISSUER decides, and has three moves: "))
+                           sep="; ", lead=unread + (f"{theirs}; the three moves: " if (theirs := self.persons_answer(n))
+                                                    else "the ISSUER decides, and has three moves: "))
                 + ". Silence closes it too, by the state's own timeout — it never drifts to PASS.")
 
     def why_escalated(self, task_id) -> str:
@@ -4184,28 +4195,29 @@ class Engine:
 
     # === Sync Signal API ===
 
-    def send_signal_sync(self, signal_data: SignalData, timeout: float = SYSTEM_ANSWER_S,
-                         late: Optional[Callable[[], None]] = None) -> AuditEntry | None:
+    def send_signal_sync(self, signal_data: SignalData, timeout: float = SYSTEM_ANSWER_S) -> AuditEntry | None:
         """Send a signal and wait for its outcome: its own entry. None — no row of it is on the log within `timeout`: its
         step failed, it named no node, or the engine has not taken it, and lands it when it does. A system's move is never
-        taken back: no one sends it again, and one withdrawn was lost for good. `late`: what follows it where it lands after
-        this wait, its sender gone — in a thread of its own, for the engine's step waits on nothing."""
-        sd = dataclasses.replace(self._refuse_before_the_queue(signal_data), act=Act())
+        taken back: no one sends it again, and one withdrawn was lost for good."""
+        act = self._own(signal_data, timeout, Act(patient=True))
+        if act.taken:
+            self.waited_out(act, signal_data.task_id, signal_data.source)     # …its outcome is coming
+        return act.outcome.entry
+
+    def _own(self, signal_data: SignalData, timeout: float, act: Act) -> Act:
+        """A move of the system's, sent beside whatever of its node is undecided."""
+        sd = dataclasses.replace(self._refuse_before_the_queue(signal_data), act=act)
         if not self._acting.depth:
             self._undecided.beside(sd)
-        act = self._sent(sd, timeout, True)
-        if act.taken:
-            act.known.wait()                    # …its outcome is coming
-        if not (got := act.outcome).known and late is not None:
-            act.then(lambda ok: ok and self._runner.spawn(late, name="gfso-landed-late"))
-        return got.entry
+        return self._sent(sd, timeout)
 
     def _landed(self, signal_data: SignalData) -> AuditEntry:
         """The move of an authoring verb (`assign_task`, a split, a revision), whose next write rests on it, waited on
         for as long as a door's call is (`ANSWER_S`): no row on the log by then ends the verb, `Undecided`. The same
         packet sent again while the first is undecided waits for that one and makes no second. A dropped child's CANCEL,
         which nothing rests on, stays in the queue past the wait and lands at its own pace (§12.6)."""
-        sd = dataclasses.replace(self._refuse_before_the_queue(signal_data), act=Act())
+        sd = dataclasses.replace(self._refuse_before_the_queue(signal_data),
+                                 act=Act(patient=signal_data.signal == Signal.CANCEL))
         first, same, _ = (None, False, None) if self._acting.depth else self._undecided.enter(sd, lambda _sd: None)
         if same:
             self._answered(first.act, ANSWER_S)
@@ -4213,7 +4225,7 @@ class Engine:
         else:
             if first is not None:
                 self._undecided.beside(sd)
-            act = self._sent(sd, ANSWER_S, kept=sd.signal == Signal.CANCEL)
+            act = self._sent(sd, ANSWER_S)
         if (got := act.outcome).undecided:
             raise Undecided.of(sd, got, act.reported, self._stop.is_set() and not act.taken)
         return got.entry
@@ -4222,15 +4234,27 @@ class Engine:
         """A party's move from a door (§11.1), answered by its own outcome on the log alone, or undecided. The same move
         called again while undecided joins the first; standing on the log, it is answered from there and nothing is
         written (§12.11). Another move while one of its node is undecided is not sent, and its `Act` says so; nor is one
-        its door holds back (`Act.barred`). One that sends nothing is joined by no one (`Acts.enter`)."""
+        its door holds back (`Act.barred`). One that sends nothing is joined by no one (`Acts.enter`); one made under
+        another version (`Act.under`) repeats and joins nothing of this one's, nor is it joined. One of the system's own
+        (`Act.patient`) waits another out, and goes in behind it where the engine does not come to it in time."""
         sd = dataclasses.replace(self._refuse_before_the_queue(signal_data), act=act or Act())
+        patient, beside = sd.act.patient, False
         while True:
-            first, same, why = ((None, False, self._sends_nothing(sd)) if self._acting.depth else
-                                self._undecided.enter(sd, self._sends_nothing))
+            first, same, why = ((None, False, self._sends_nothing(sd))
+                                if self._acting.depth or of_another_version(sd, self._graph) else
+                                self._undecided.enter(sd, self._sends_nothing, beside))
             if why is not None:
                 return sd.act.answered(why)
             if first is None:
-                return self._sent(sd, ANSWER_S)
+                self._sent(sd, SYSTEM_ANSWER_S if patient else ANSWER_S)
+                if patient and sd.act.taken:
+                    self.waited_out(sd.act, sd.task_id, sd.source)
+                return sd.act
+            if patient:                       # …one withdrawn leaves this one to send
+                beside = not self.waited_out(first.act, sd.task_id, sd.source)
+                if same and not first.act.outcome.withdrawn:
+                    return first.act
+                continue
             answered = self._answered(first.act, ANSWER_S)
             if same:
                 return first.act
@@ -4239,13 +4263,37 @@ class Engine:
 
     def _sends_nothing(self, sd: SignalData) -> Optional[Outcome]:
         """What a door's move is answered without being sent: it stands on the log already, or its door holds it back."""
-        if (entry := standing(self._audit, sd)) is not None:
+        # …read before the version is: a row of another version is no repeat of what this one's session said
+        if (entry := standing(self._audit, sd)) is not None and not of_another_version(sd, self._graph):
             return Outcome(entry=entry, repeated=True)
         return Outcome(barred=sd.act.barred) if sd.act.barred is not None else None
 
-    def _sent(self, sd: SignalData, timeout: float, kept: bool = False) -> Act:
-        """`sd` sent and waited on for `timeout`; what the engine has not taken by then is withdrawn, unless `kept`."""
+    def undecided_on(self, task_id) -> bool:
+        """Is a move of the system's own on this node still with the engine? Nothing is made anew on it meanwhile."""
+        return self._undecided.of_the_systems(TaskId(str(task_id)))
+
+    def waited_out(self, act: Act, task_id, source) -> bool:
+        """Wait a move out; is its outcome known? One the engine took, whatever it takes: a round stands on its outcome,
+        and an engine that does not finish the step in `SYSTEM_ANSWER_S` more is on the record — a move in hand is no
+        failure, a round held by one is. One it did not take by then is not waited for. A stopped engine, which finishes
+        nothing more, ends every wait."""
+        end, said = time.monotonic() + SYSTEM_ANSWER_S, False
+        while not act.known.wait(ANSWER_S if said else min(ANSWER_S, max(0.0, end - time.monotonic()))):
+            if self._stop.is_set():
+                return False
+            if not said and time.monotonic() >= end:
+                if not act.taken:
+                    return False
+                said = True
+                self.tech_report(f"{task_id}: the engine has not finished the step of a move by {source}; its outcome is "
+                                 f"still to come, and the round waits for it", "system", SYSTEM, TaskId(str(task_id)))
+        return True
+
+    def _sent(self, sd: SignalData, timeout: float) -> Act:
+        """`sd` sent and waited on for `timeout`; what the engine has not taken by then is withdrawn, but for the system's
+        own (`Act.patient`)."""
         act = sd.act
+        act.sent = True
         if self._acting.depth:
             self._applied_in_the_act(sd)
         else:
@@ -4253,8 +4301,7 @@ class Engine:
             # …in slices: a stopped engine takes nothing more
             while not self._answered(act, min(timeout, ANSWER_S)) and not act.known.is_set():
                 if (timeout := timeout - ANSWER_S) <= 0 or self._stop.is_set():
-                    if not kept:
-                        act.withdraw()
+                    act.withdraw()
                     break
         # …a dispute's answer that TOOK settles what a revision that took settles, from whichever door it came — in a
         # thread of its own where it lands late, as an ASSIGN whose verb is gone: it may write, and the engine's step

@@ -1,4 +1,5 @@
-"""A round of a node's work cut at its turn cap is continued by the next round; every other round starts clean.
+"""A round of a node's work cut at its turn cap or its time cap is continued by the next round; every other round starts
+clean.
 
 Measured on three sql_database rows (haiku 4.5, 2026-10-21): 9 of 56 executor sessions ended at the turn cap mid-work
 and the next round started from zero. Continuing EVERY round was measured too (GB_sql_database_tn9nii608): a disputing
@@ -49,8 +50,10 @@ def cli(tmp_path, monkeypatch):
 
     def read_stream(self, proc, t0, cap):
         args, ends = seen[-1], state["ends"]
-        if ends == "timeout":                           # …killed at its cap: the stream ends with no result
-            time.sleep(cap)
+        if ends == "timeout":   # …killed at its cap: the stream ends as the cap fires, no sooner — a sleep beside the
+            end = time.monotonic() + cap + 10   # timer raced it under load and read the round as unended by its cap
+            while not self._mine.cap.fired and time.monotonic() < end:
+                time.sleep(0.01)
             return None, [], 0
         if ends == "cap":
             return {"is_error": True, "subtype": "error_max_turns", "terminal_reason": "max_turns", "result": ""}, [], 0
@@ -91,6 +94,20 @@ def test_a_round_cut_at_its_turn_cap_is_continued(cli):
     state["ends"] = "answer"
     assert _run(llm, tmp, _SID) == "REPORT"
     assert seen[1][seen[1].index("--resume") + 1] == _SID and not llm._transcripts(_SID)
+
+
+@pytest.mark.parametrize("ends", ["cap", "timeout"])
+def test_a_round_whose_move_landed_keeps_no_conversation_however_its_last_turn_ended(cli, ends):
+    """Its move landed in the turn the cap cut: its next round is a rework after a verdict, and it starts clean — not
+    the delivering conversation resumed."""
+    llm, seen, state, tmp = cli
+    llm.serves = type("Landed", (), {"over": lambda s: len(seen) > 0, "tools": ()})()
+    state["ends"] = ends
+    try:
+        _run(llm, tmp, _SID, timeout=1)
+    finally:
+        llm.serves = None
+    assert not llm._transcripts(_SID)
 
 
 def test_a_continued_round_cut_again_stays_continued(cli):
@@ -145,9 +162,13 @@ def test_the_executor_round_names_its_nodes_conversation(monkeypatch):
     assert got == [_SID, None]
 
 
-def test_an_executors_round_cut_at_its_timeout_starts_the_next_clean(cli):
-    """The author's clean-context rule holds for a round of work that ran out of time: only a turn cap continues."""
+def test_an_executors_round_cut_at_its_timeout_is_continued(cli):
+    """A round its time cap ended was cut by a bound of the system's, as one at its turn cap is — not by its own end:
+    the next round goes on in its conversation. Started clean, it was a restart of the work from zero (the author:
+    «перезапуск … сливать токены вместо решения»); this test held the opposite before the executor's hand-in."""
     llm, seen, state, tmp = cli
     state["ends"] = "timeout"
     assert _run(llm, tmp, _SID, timeout=1) == "" and llm.calls[-1]["stop_reason"] == "timeout"
-    assert not llm._transcripts(_SID)
+    assert llm._transcripts(_SID) and not llm.calls[-1]["transport_torn"]
+    state["ends"] = "answer"
+    assert _run(llm, tmp, _SID) == "REPORT" and seen[1][seen[1].index("--resume") + 1] == _SID

@@ -3,18 +3,21 @@
 schema and work tools, its session bounded (`_session_cap`), its report handed to `reports`."""
 from __future__ import annotations
 
-import json
+import contextlib
 from datetime import datetime
 from pathlib import Path
+
+import psutil
+
 from gfso.config import MODEL_DEFAULT, default_deadline_s
 from gfso.inflight import flight
 from gfso.llm import session_calls
-from gfso.adapters.llm.stats import stat_line, calls_of, refused_by_limit, the_call_was_cut
+from gfso.adapters.llm.base import RecordingProvider, RoundOver
+from gfso.adapters.llm.stats import TIMED_OUT, stat_line, calls_of, refused_by_limit, the_call_was_cut
 from gfso.adapters.llm.structured import schema_instruction, parse_structured, why_unread
 from gfso.core.graph.model import generation_of_task, project_now
 from gfso.core.types import EXECUTOR_STATES, THIS_HOST, PlaceUnavailable, TaskId, Signal, Stage, State, Verdict
-from gfso.engine.events import emit_cb
-from gfso.issuer import signal_ok as _signal
+from gfso.engine.events import emit_cb, quoted
 from gfso.roster import AgentRegistry, _resolution_note, missing_workdir
 from gfso.executions import execution_of, where_it_runs
 from gfso.workspaces import _enter_workspace, conversation_of, parts_not_there, performer, place_start, project_llm
@@ -23,7 +26,10 @@ from gfso.adapters import worktrees as W
 from gfso.adapters.execution import ended_past_disk, place_past_disk
 from gfso.packets import (TECH_REPORT, executor_packet, observed_lines, scope_order, scope_packet,
                           file_tech_reports)
-from gfso.reports import decided_status, report_into_signals, scope_report_into_signals
+from gfso.engine import unread
+from gfso.reports import (MOVES, SessionCalls, SessionPlace, decided_status, move, report_into_signals,
+                          running_still, scope_report_into_signals)
+from gfso.signin import stamp
 
 
 _PROMPTS = Path(__file__).parent / "mcp" / "prompts"
@@ -179,33 +185,54 @@ def _machine_state(engine, tasks, cwd) -> str:
             + (f"\n\n`git diff --stat HEAD`:\n{diff}" if diff else ""))
 
 
+#: what a session with a pipe to the system is told of its moves in place of a report format (`schema_instruction`)
+BY_CALL = ("\n\n# YOUR MOVE (mechanical requirement, not content guidance)\n"
+           "Make it by calling the tool `signal`: DELIVER is `delivered` (`result` is the `summary`; `self_validation` is "
+           "the one word PASS or FAIL), BLOCK is `blocked`, CHALLENGE is `challenge`. The answer says at once whether it is "
+           "on the record. `accepted` true: it is, and this session ends with this turn. Else `error` names what "
+           "stands in the way: lift it and call again. Nothing you write is read as your move. A `tech_report` is the tool "
+           "of that name.")
+
+
 def _spawn(engine, node_id, executor_id: str, cfg: dict, _llm, role: str, prompt: str, packet: str, schema: dict,
-           verb: str, cwd, cap=None, work: bool = True, tasks: tuple = ()):
+           verb: str, cwd, cap=None, work: bool = True, tasks: tuple = (), serves: "SessionCalls | None" = None):
     """THE ONE FRAME every role session runs in — spawn · parse: the role's model, its prompt and packet with the
     report schema, under the in-flight registry (`busy`), its spend booked to the node; `work` = the work tools
     under the session cap, its context handed over at its ceiling and the role's budget (`budget.run`) with `tasks`'
-    machine state, else read-only (a consent reads, it does not build). Returns (report or None, text, stats, llm, the
-    observation callback) — what the report MEANS is the caller's, never the frame's."""
+    machine state, else read-only (a consent reads, it does not build). `serves`: what the session may call over its own
+    pipe — then no text is read as a report, and it is None. Returns (report or None, text, stats, llm, the observation
+    callback) — what the report MEANS is the caller's, never the frame's."""
     _cb = emit_cb(engine, "delegate")
     llm = _llm or project_llm(engine, cfg.get("model", MODEL_DEFAULT))
     if work:
         llm.on_tick = _cb
         llm.budgeted, llm.context_budget = True, cfg.get("context_budget")   # the resource's, declared with its role
         llm.machine_state = lambda: _machine_state(engine, tasks, cwd)
-        llm.reads_as_report = lambda text: parse_structured(text, schema) is not None
+        # …a session that calls writes no report: whatever it ends a round with is its note (`budget._as_note`)
+        llm.reads_as_report = lambda text: serves is None and parse_structured(text, schema) is not None
+        llm.serves = serves
     llm.stage_hint = f"{node_id} {role}({executor_id})"
-    system, user = (_PROMPTS / prompt).read_text(encoding="utf-8"), packet + schema_instruction(schema)
+    system, text = (_PROMPTS / prompt).read_text(encoding="utf-8"), ""
+    user = packet + (BY_CALL if serves else schema_instruction(schema))
     stage = Stage.CONSENT if role == "consent" else Stage.EXECUTOR      # a consent reads; it is not the work
     with flight(verb, engine, node_id):
         try:
             text = (_run_session(llm, system, user, cfg, cap, cwd, conversation_of(engine, node_id, executor_id, role))
                     if work else
                     llm.run_agent(system, user, allowed_tools=("Read", "Glob", "Grep"), cwd=cwd))
+        except RoundOver:
+            pass                            # …the log ended the round: no further process of it was started
         finally:
+            if work:
+                llm.serves = None
+            if serves:
+                serves.close()
             # …booked once to its node, whatever the run raised after its sessions: a raise between two sessions of a
             # handover chain left eight paid sessions off the ledger (GB_c_compiler_ctx3b1285_10301332)
             stats = session_calls(llm, stage)
             engine.record_llm_usage(stage, llm, node_id)
+    if serves:
+        return None, text, stats, llm, _cb
     file_tech_reports(engine, report := parse_structured(text, schema), role, executor_id, node_id)
     return report, text, stats, llm, _cb
 
@@ -218,13 +245,28 @@ def unattended_here(engine, agents) -> None:
         raise PlaceUnavailable(THIS_HOST, why)
 
 
+def _no_workdir(engine, task_id, executor_id: str, cfg: dict, _cb) -> dict | None:
+    """THE PLACE, ASKED BEFORE ANYTHING IS SPENT — the same question `missing_workdir` answers for the dispatcher, through
+    the same function rather than a second spelling of the rule. This arm is for whoever calls `run_executor` DIRECTLY;
+    under the dispatcher the question was already asked one step earlier, before ACCEPT, because by here the obligation
+    has been fixed. ASCII, deliberately: this sentence reaches the observation strip and consoles that are cp1251."""
+    if not (wd := missing_workdir(cfg)):
+        return None
+    _cb(f"{task_id}: executor {executor_id} NOT spawned - its registered workdir '{wd}' is not "
+        f"a directory{_resolution_note(wd)}. No signal sent; re-register the role against the "
+        f"directory the work is really in.")
+    engine.emit_info("delegate", f"{task_id}: executor {executor_id} has no working directory ('{wd}') - not spawned")
+    return {"task_id": str(task_id), "status": "no_workdir", "workdir": wd,
+            "error": f"the registered workdir of {executor_id!r} is not an existing directory"}
+
+
 def run_executor(engine, task_id: TaskId, executor_id: str, agents: AgentRegistry,
                  _llm=None) -> dict:
-    """ONE delegated execution round: spawn the headless executor with the packet, translate its report
-    into FSM signals (its consent = its own report, Inv-1), then auto-validate + auto-verdict if a
-    validator instrument is registered. Returns a summary dict (also emitted to the observation field). The session
-    is the PERFORMER's (`performer`: the executor itself, or the hands of a holder that dispatches); every signal is
-    `executor_id`'s, the node's Del."""
+    """ONE delegated execution round: the headless executor spawned with its packet. A session with a pipe makes its
+    moves itself, by the verb a chat makes them by, and the round is read off the log (`_by_the_log`); one with none says
+    its move in its final text, read into that verb's arguments (`report_into_signals`). Returns a summary dict. The
+    session is the PERFORMER's (`performer`: the executor itself, or the hands of a holder that dispatches); every signal
+    is `executor_id`'s, the node's Del."""
     hands, cfg = performer(engine, agents, executor_id)
     cfg = cfg or {}
     task = engine.graph.get_task(task_id)
@@ -235,23 +277,13 @@ def run_executor(engine, task_id: TaskId, executor_id: str, agents: AgentRegistr
     # here on is a version the report does not answer (`started_on`)
     started_on = generation_of_task(task)
     if task.state.name == "OFFERED" and agents.get(executor_id) is None:
+        engine.emit_info("delegate", f"{task_id}: no session spawned — {executor_id} has not consented to this version "
+                                     f"(Inv-1); its round waits for that")
         return {"task_id": str(task_id), "status": "not_consented"}
 
     _cb = emit_cb(engine, "delegate")
-    # THE PLACE, ASKED BEFORE ANYTHING IS SPENT — the same question `missing_workdir` answers for
-    # the dispatcher, through the same function rather than a second spelling of the rule. This arm
-    # is for whoever calls this verb DIRECTLY; under the dispatcher the question was already asked
-    # one step earlier, before ACCEPT, because by here the obligation has been fixed.
-    # ASCII, deliberately: this sentence reaches the observation strip and consoles that are cp1251.
-    _wd = missing_workdir(cfg)
-    if _wd:
-        _cb(f"{task_id}: executor {executor_id} NOT spawned - its registered workdir '{_wd}' is not "
-            f"a directory{_resolution_note(_wd)}. No signal sent; re-register the role against the "
-            f"directory the work is really in.")
-        engine.emit_info("delegate", f"{task_id}: executor {executor_id} has no working directory "
-                                     f"('{_wd}') - not spawned")
-        return {"task_id": str(task_id), "status": "no_workdir", "workdir": _wd,
-                "error": f"the registered workdir of {executor_id!r} is not an existing directory"}
+    if no := _no_workdir(engine, task_id, executor_id, cfg, _cb):
+        return no
     unattended_here(engine, agents)
     cap = _session_cap(engine, [task])
     if late := _too_late(engine, task_id, cap):
@@ -263,46 +295,119 @@ def run_executor(engine, task_id: TaskId, executor_id: str, agents: AgentRegistr
     seen, cap = _observed(engine, task_id, [task], cwd, cap, _cb)
     if late := _too_late(engine, task_id, cap):
         return late
-    if why := stale(engine, task_id, started_on, task.assignee):   # …the last moment before the session is paid for
+    llm = _llm or project_llm(engine, cfg.get("model", MODEL_DEFAULT))
+    piped = isinstance(llm, RecordingProvider) and llm.two_way
+    # …the last moment before the session is paid for — one with a pipe on a consented node only: it signs no ACCEPT
+    # (the dispatcher did, as the round began), and from OFFERED §12.4 admits no move of its but a challenge
+    if why := stale(engine, task_id, started_on, task.assignee, CONSENTED if piped else EXECUTOR_STATES):
         engine.emit_info("delegate", f"{task_id}: run is stale ({why}) — no session spawned")
         return {"task_id": str(task_id), "status": "stale", "why": why}
     _fresh_disk(engine, agents, cwd)
     _cb(f"{task_id}: executor {executor_id} spawned (workdir={cwd or 'cwd'}"
         + (f", cap {cap}s" if cap else "") + ")…")
+    serves = SessionCalls(SessionPlace(engine, task_id, executor_id, ws, started_on, unjoined), cap) if piped else None
+    observed = lambda: _has_an_observer(engine, agents, task_id, hands or executor_id)
     # The dispatcher's own spawn is the LONGEST thing this server does — up to a fifteen-minute
     # `claude -p` — and it was the one path that never appeared in `busy`, so a reconcile arriving
     # from another session read the server as idle and restarted it mid-run.
-    report, text, stats, llm, _cb = _spawn(engine, task_id, executor_id, cfg, _llm, "executor", "executor.md",
-                                           executor_packet(engine, task, cwd, unjoined, seen, lost), EXECUTOR_SCHEMA,
-                                           "delegated_execution", cwd, cap, tasks=(task,))
+    with serves.round(_cb) if serves is not None else contextlib.nullcontext():
+        report, text, stats, llm, _cb = _spawn(engine, task_id, executor_id, cfg, llm, "executor", "executor.md",
+                                               executor_packet(engine, task, cwd, unjoined, seen, lost), EXECUTOR_SCHEMA,
+                                               "delegated_execution", cwd, cap, tasks=(task,), serves=serves)
+        if serves is not None:
+            return _by_the_log(engine, agents, serves, llm, cwd, stats, _cb, observed)
     if report is None:
-        # No signal is forged on a broken report: the node stays where it is; the FSM's own timeout
-        # monitor escalates a stuck node (no second clock). Visible in the observation field.
-        past, ended = _past_disk(engine, agents, cwd)
-        # …WITH WHAT IT SAID: the text went back to the dispatcher only, so a stranger's run (s17b) lost two minutes to
-        # a report nobody could read afterwards (Thm 11: the decision to retry has its record, the text it read included)
-        # …quoted as JSON quotes it: quoted by `repr`, an apostrophe read as the `\'` the model wrote (s17c)
-        _cb(f"{task_id}: " + _unread(llm, "executor report DID NOT PARSE — no signals sent; issuer attention needed",
-                                     text, EXECUTOR_SCHEMA)
-            + f" · executor {stat_line(llm)}" + (f" · ended by the disk's watch: {ended}" if ended else "")
-            + (f" · its text ends: {json.dumps(text[-400:], ensure_ascii=False)}" if (text or "").strip()
-               else " · it wrote no text"))
-        return {"task_id": str(task_id), "status": "unparsed", "report_text": text, "stats": stats,
-                "cut": the_call_was_cut(llm, text or ""), "limit": refused_by_limit(calls_of(llm)), "past_disk": past,
-                "disk_ended": ended}
-
+        return _unparsed(engine, agents, task_id, text, stats, llm, cwd, _cb)
     # `decided_status` is the owner of "which of the three was this"; the dispatch enforces it and
     # this line only reports what the round amounted to. An unrecognised word is `undecided`, and
     # the caller can tell that from a delivery.
     status = decided_status(report.get("status"))
-    report_into_signals(engine, task_id, executor_id, task, report,
-                         status or str(report.get("status")), llm, _cb,
-                         observed=engine.observed_here(task_id)
-                         and (engine.validator_chosen(task_id)
-                              or agents.validator_for(hands or executor_id, project=engine.project_name) is not None),
-                         workspace=ws, started_on=started_on, unjoined=unjoined, start=start)
+    report_into_signals(engine, task_id, executor_id, task, report, status or str(report.get("status")), llm, _cb,
+                        observed=observed(), workspace=ws, started_on=started_on, unjoined=unjoined, start=start)
     return {"task_id": str(task_id), "status": status or "undecided",
             "reported_status": None if status else report.get("status"), "stats": stats}
+
+
+def _has_an_observer(engine, agents, task_id, executor_id) -> bool:
+    """Does the system's instrument observe this executor's deliveries on this node?"""
+    return (engine.observed_here(task_id)
+            and (engine.validator_chosen(task_id)
+                 or agents.validator_for(executor_id, project=engine.project_name) is not None))
+
+
+def unread_streams(engine) -> bool:
+    """Asked before each dispatch, a stop standing or none: a move whose session is gone with its stream unread stops the
+    project for a person (True), and a stop made meanwhile names each such move. A move the system's own fault
+    left unread (`SessionCalls.round`) holds its node alone, the first time."""
+    here, lost = stamp(psutil.Process()), False
+    for tid, rec in unread.marks(engine.graph).items():
+        if not (rec.get("ended") or running_still(rec)):
+            what = "its round" if rec["process"] == here else "the server that ran it"
+            lost |= unread.note(engine.graph, tid, rec["session"],
+                                ended=f"{what} ended before that session's stream was read to its end")
+    if lost or engine.stops.held_for_a_person():
+        engine.stops.stop_for_the_moves()
+    return lost
+
+
+def _unparsed(engine, agents, task_id, text: str, stats, llm, cwd, _cb) -> dict:
+    """The end of a round whose session left no readable report."""
+    # No signal is forged on a broken report: the node stays where it is; the FSM's own timeout
+    # monitor escalates a stuck node (no second clock). Visible in the observation field.
+    past, ended = _past_disk(engine, agents, cwd)
+    # …WITH WHAT IT SAID: the text went back to the dispatcher only, so a stranger's run (s17b) lost two minutes to
+    # a report nobody could read afterwards (Thm 11: the decision to retry has its record, the text it read included)
+    # …quoted as JSON quotes it: quoted by `repr`, an apostrophe read as the `\'` the model wrote (s17c)
+    _cb(f"{task_id}: " + _unread(llm, "executor report DID NOT PARSE — no signals sent; issuer attention needed",
+                                 text, EXECUTOR_SCHEMA)
+        + f" · executor {stat_line(llm)}" + (f" · ended by the disk's watch: {ended}" if ended else "")
+        + (f" · its text ends: {quoted(text[-400:])}" if (text or "").strip()
+           else " · it wrote no text"))
+    return {"task_id": str(task_id), "status": "unparsed", "report_text": text, "stats": stats,
+            "cut": the_call_was_cut(llm, text or ""), "limit": refused_by_limit(calls_of(llm)), "past_disk": past,
+            "disk_ended": ended}
+
+
+#: the states a session with a pipe is spawned in
+CONSENTED = ("EXECUTING", "REWORKING")
+#: how a session that moved nothing ended by a bound of the system's — its turn cap, its time cap: its round goes on where
+#: it stood (`--resume`), its deadline the bound; the clock has a node whose deadline is past (`_too_late`)
+CONTINUED_AT = ("max_turns", TIMED_OUT)
+
+
+def _by_the_log(engine, agents, serves: SessionCalls, llm, cwd, stats, _cb, observed) -> dict:
+    """What a round whose session called the system amounts to, its processes gone: read off the LOG. A move made in a
+    stream found not to be the session's own stops the project for a person — it stands on the record, settles nothing
+    and no validation of it starts (§10.3: the log only grows). A fault of the system's met answering it goes to the
+    round's outer door, where nothing of the round landed."""
+    tid = serves.task_id
+    over, moved, calls = serves.over(), serves.moved, calls_of(llm)
+    out = {"task_id": str(tid), "stats": stats}
+    if moved is not None:
+        status = next(w for w, sig in MOVES.items() if sig == moved.signal.name)
+        if why := serves.distrust or (None if serves.checked else "the record of its commands was not read at its end"):
+            serves.held(f"the stream of that session is not to be trusted: {why}", stop=True)
+            return {**out, "status": status, "untrusted": why}
+        _cb(f"{tid}: executor signalled {moved.signal.name} · {stat_line(llm)}")
+        serves.settle(_cb, observed())
+        return {**out, "status": status}
+    if serves.unheard:
+        return {**out, "status": "unheard"}
+    if over:
+        if serves.place.superseded:
+            serves.place.put_by(_cb)
+        return {**out, "status": "superseded"}
+    past, ended = _past_disk(engine, agents, cwd)
+    stopped = (engine.stops.paused() or {}).get("place")
+    if serves.failed and not stopped and not refused_by_limit(calls):
+        raise RuntimeError(serves.failed)
+    last = calls[-1] if calls else {}
+    bound = last.get("stop_reason") if last.get("stop_reason") in CONTINUED_AT else None
+    _cb(f"{tid}: the session ended with nothing moved — " + (f"its last call was refused: {quoted(serves.refused)}"
+                                                              if serves.refused else "it called nothing")
+        + f" · executor {stat_line(llm)}" + (f" · ended by the disk's watch: {ended}" if ended else ""))
+    return {**out, "status": "unmoved", "bound": bound, "refused": serves.refused, "cut": bool(last.get("transport_torn")),
+            "limit": refused_by_limit(calls) or bool(stopped), "past_disk": past, "disk_ended": ended}
 
 
 CONSENT_SCHEMA = {
@@ -329,6 +434,7 @@ def run_consent(engine, task_id: TaskId, executor_id: str, agents: "AgentRegistr
     if task is None or task.state != State.OFFERED:
         return {"task_id": str(task_id), "status": "not_offered"}
     unattended_here(engine, agents)
+    read_on = generation_of_task(task)
     kids = "\n".join(f"- `{k.id}` ({k.label()}) — {k.state.name}; "
                      f"Del={k.assignee}" for k in engine.graph.get_active_children(task_id)) or "- none"
     # …IN ITS OWN PLACE, made now as its first session would make it (`_enter_workspace`): asked in the base, before
@@ -353,16 +459,16 @@ def run_consent(engine, task_id: TaskId, executor_id: str, agents: "AgentRegistr
     if decision not in ("accept", "challenge"):
         _cb(f"{task_id}: {executor_id}'s consent named no decision it may make ({decision!r}) — nothing signalled")
         return {"task_id": str(task_id), "status": "unparsed"}
+    place = SessionPlace(engine, task_id, executor_id, start=start, started_on=read_on)     # …on the version it read alone
     if decision == "challenge":
-        ok = _signal(engine, task_id, Signal.CHALLENGE, executor_id, why := [],
-                     reason=str(answer.get("reason") or "the contract is defective"))
-        _cb(f"{task_id}: {executor_id} CHALLENGED its contract" if ok else
-            f"{task_id}: CHALLENGE did not land — {why[0]}")
-        return {"task_id": str(task_id), "status": "challenged" if ok else "refused"}
-    ok = _signal(engine, task_id, Signal.ACCEPT, executor_id, why := [], **start)
-    _cb(f"{task_id}: {executor_id} ACCEPTED its contract" if ok else
-        f"{task_id}: ACCEPT did not land — {why[0]}")
-    return {"task_id": str(task_id), "status": "accepted" if ok else "refused"}
+        done, out = "challenged", move(engine, task_id, Signal.CHALLENGE, executor_id, place,
+                                       reason=str(answer.get("reason") or "the contract is defective"))
+    else:
+        done, out = "accepted", move(engine, task_id, Signal.ACCEPT, executor_id, place)
+    _cb(f"{task_id}: " + (f"{executor_id} {done.upper()} its contract" if out.get("accepted") else
+                          str(out["why"]) if out.get("undecided") else f"{decision.upper()} refused — {out.get('error')}"))
+    return {"task_id": str(task_id), "status": done if out.get("accepted") else
+            "undecided" if out.get("undecided") else "refused"}
 
 
 #: What a scope session reports: the executor's own report, once per node it was handed, naming the node.

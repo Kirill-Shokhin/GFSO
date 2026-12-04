@@ -11,8 +11,10 @@ import logging
 import re
 import time
 
+from gfso.adapters.shell import REFUSED, UNREACHED
 from gfso.core.types import LLMProviderPort
 from . import budget
+from .session_record import EXITED, text_of
 from .stats import refused_by_limit
 from .structured import parse_structured, retry_suffix, schema_instruction, RETRY_SHORTER
 
@@ -35,6 +37,20 @@ def record(**fields) -> dict:
     return {k: fields.get(k) for k in RECORD} | {"at": fields.get("at") or time.time()}         | {k: v for k, v in fields.items() if k not in RECORD}
 
 
+def _ran_there(result: dict) -> bool:
+    """Is a shell call's `result` that of a command that ran? One that exited with an error did. One the CLI refused before
+    it started did not, nor one the system refused beside the agent, or whose shell it could not reach."""
+    if not result.get("is_error"):
+        return True
+    said = text_of(result).strip()
+    ran = EXITED.match(said) is not None or said.startswith("Command timed out")
+    return ran and REFUSED not in said and UNREACHED not in said
+
+
+class RoundOver(Exception):
+    """No process is started for a round the log has already ended (`reports.SessionCalls.over`)."""
+
+
 class RecordingProvider(LLMProviderPort):
     """A provider that records its calls. Subclasses implement `_call` and, to hold agent roles, `agent_round`."""
     #: the resource's context budget in tokens (`budget.run`), None = its sessions hand over at the ceiling alone
@@ -49,6 +65,11 @@ class RecordingProvider(LLMProviderPort):
     handover_hook = False
     #: the work session's own record of its files and commands while a budget runs (`budget._opened`), else None
     session_record = None
+    #: what its session may call over its own pipe (`reports.SessionCalls`), set by the frame where the transport has one
+    #: (`two_way`); else None, and the session's final text is its report
+    serves = None
+    #: does the transport carry a session's call to the system and the answer back (`claude -p` over its stream)?
+    two_way = False
 
     def _book(self, rec: dict) -> None:
         """A call's record onto the ledger, with the budget its session ran under: the roster's setting changes later, and
@@ -61,7 +82,7 @@ class RecordingProvider(LLMProviderPort):
         self.calls: list[dict] = []       # one `record` per call, in completion order
         self.last_tool_calls: dict[str, int] = {}   # the tools the LAST agent run reached for, by name
         self.last_peak_context = 0
-        self.last_shell_ran, self._shell = 0, set()   # how many of its shell calls came back no error, and their ids
+        self.last_shell_ran, self._shell = 0, set()   # how many of its shell calls ran, and their ids
         self.on_tick = None               # optional: live progress lines (`on_tick(msg)`)
         self.stage_hint = ""
         self.resume_fallback = None       # what a lost conversation reopens on, set while a budget runs (`budget.run`)
@@ -87,13 +108,13 @@ class RecordingProvider(LLMProviderPort):
 
     def note_tools(self, use: dict | None, results: list, uses: list = (), detail: dict | None = None) -> None:
         """What one event of the run says of its tools: a call it makes (`use`, counted by name), and the results it
-        gets back — a shell call's that is no error is a command that ran (`last_shell_ran`); with the message's every
+        gets back — a shell call's whose command ran is counted (`last_shell_ran`, `_ran_there`); with the message's every
         whole call (`uses`) and the CLI's structured account of a result (`detail`), the session's record (`note_session`)."""
         self.note_session(uses, results, detail)
         if use:
             self.note_tool(str(use["name"]))
             self._shell |= {use.get("id")} if use["name"] == "Bash" else set()
-        self.last_shell_ran += sum(1 for r in results if r.get("tool_use_id") in self._shell and not r.get("is_error"))
+        self.last_shell_ran += sum(1 for r in results if r.get("tool_use_id") in self._shell and _ran_there(r))
 
     def note_session(self, uses: list, results: list, detail: dict | None = None) -> None:
         """What one event says of the work session's own record (`session_record`), where a budget keeps one."""

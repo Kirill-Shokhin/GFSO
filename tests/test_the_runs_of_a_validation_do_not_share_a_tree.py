@@ -297,7 +297,7 @@ def test_a_link_made_in_a_container_survives_its_copy_there(tmp_path):
     sh = lambda cmd, cwd: ex.run(["sh", "-c", cmd], cwd=str(cwd), timeout=60)
     try:
         sh("ln -s a.sh run.sh && echo built > out.bin", place)
-        tree = W.commit_all(base, place, "delivery", "user", ex)
+        tree, _ = W.commit_all(base, place, "delivery", "user", ex)
         head = sh("git rev-parse HEAD", place).stdout.strip()
         at = ex.own / ".gfso-scratch-root" / "r" / "batch1" / "delivery"
         ex.files.mkdir(str(at.parent.parent))

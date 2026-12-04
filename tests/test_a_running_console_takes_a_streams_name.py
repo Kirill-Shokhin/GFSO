@@ -575,7 +575,7 @@ def test_the_taking_is_recorded_once_with_the_connection_that_took_it(go):
             e.wait_idle()
             assert taking() == first, "a second taking written"
             assert signin._held("SELECT console FROM holds WHERE name = 'engD'") == \
-                [(json.dumps(signin._stamp(psutil.Process())),)], "kept under no console"
+                [(json.dumps(signin.stamp(psutil.Process())),)], "kept under no console"
             assert _accepted_via(e, "engD-root") == [("engD", _as_taken_by(one))]
         finally:
             signin.forget_console(one)

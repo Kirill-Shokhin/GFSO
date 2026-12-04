@@ -2,6 +2,7 @@
 commands' end, its directories and CLI state kept; reopened, its next session starts them again. Standing until the
 project stopped, a done node's containers counted against every other's (SECURITY.md)."""
 import os
+import threading
 from types import SimpleNamespace
 
 import gfso.adapters.execution as E
@@ -22,6 +23,7 @@ def _dispatcher(monkeypatch, state, joining=(), scope=None, validating=False):
     monkeypatch.setattr(DL, "release_rounds", lambda ex, p: released.append(f"rounds of {p}"))
     d = DL.Dispatcher.__new__(DL.Dispatcher)
     d._engine, d._agents = engine, None
+    d._running, d._held_back, d._claim_lock = set(), {}, threading.Lock()   # …no round runs in its place
     return d, released
 
 

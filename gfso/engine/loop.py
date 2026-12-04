@@ -9,7 +9,7 @@ import threading
 import time
 from dataclasses import replace
 from datetime import datetime
-from typing import Optional
+from typing import Callable, Optional
 
 from gfso.core.types import (
     Signal, State, SignalData, TaskId, MutationType, Verdict,
@@ -24,13 +24,15 @@ from gfso.core.protocol.validation import required_role, Role
 from gfso.core.graph import Graph
 from gfso.core.graph.model import (dep_scope, keep_the_beat, non_leaf_ids, project_clock, project_now, time_holds,
                                    project_state_bound, standing_split, visit_age)
-from gfso.core.graph.mutations import apply as apply_mutation, InvariantViolation, refuse_criteria_change, retire_if_moved
+from gfso.core.graph.mutations import (apply as apply_mutation, close_unanswered_records, InvariantViolation,
+                                       refuse_criteria_change, retire_if_moved)
 from gfso.core.handlers import run_all_checks, recommend
 
-from .acts import move_of
+from .acts import SUPERSEDED, move_of, of_another_version
 from .audit import AuditLog, AuditEntry, VERSION_INSTALLING, consented_on_current_version
 from .verdicts import store_verdict
 from .events import EventBus
+from .unread import drop as drop_unread, keep as keep_unread
 from .validation import classify_executor, left_its_review, of_record, pause_record, validate_signal, ValidationError
 
 log = logging.getLogger(__name__)
@@ -47,6 +49,7 @@ def _payload_fields(sd: SignalData, installed=None) -> dict:
         artifact=sd.artifact, commit=sd.commit,
         repository=sd.repository, build=sd.build, by_system=(system := sd.by_system and required_role(sd.signal) == Role.ISSUER),
         via=None if system else sd.via, bound=sd.bound, move=move_of(sd),
+        self_validation=str(sd.self_validation) if sd.self_validation else None,
     )
 
 
@@ -154,8 +157,13 @@ def record_refusal(signal_data: SignalData, state: State, why: str, audit: Audit
 
 
 def _recorded(signal_data: SignalData, audit: AuditLog, entry: AuditEntry) -> None:
-    """`entry` on the log, and its sender told it: his own move's row, before any listener hears of it."""
+    """`entry` on the log, and its sender told it."""
     audit.record(entry)
+    _told(signal_data, entry)
+
+
+def _told(signal_data: SignalData, entry: AuditEntry) -> None:
+    """A move's sender told its own row, saved, before any listener hears of it."""
     if signal_data.act is not None:
         signal_data.act.land(entry)
 
@@ -303,6 +311,58 @@ def _guard_context(graph: Graph, audit: AuditLog, task_id: TaskId, state: State)
     return ctx
 
 
+def _names(effects) -> tuple:
+    return tuple(type(e).__name__ for e in effects)
+
+
+def _saved(signal_data: SignalData, state: State, new_state: State, effects, graph: Graph, agents: AgentPort, llm,
+           audit: AuditLog) -> tuple[AuditEntry, list]:
+    """THE STATE AND ITS ROW SAVED TOGETHER OR NEITHER (§12.11: a state is what stands on the log): (the row, the cascade
+    the move sends on)."""
+    cascade: list[SignalData] = []
+    with graph._storage.saved_together():
+        _execute_effects([x for x in effects if not isinstance(x, _SENT_ON) and not _waits_to_be_read(signal_data, x)],
+                         graph, agents, llm, cascade.append)
+        entry = AuditEntry(
+            timestamp=datetime.now(), task_id=signal_data.task_id,
+            signal=signal_data.signal, old_state=state,
+            new_state=new_state, effects=_names(effects),
+            **_payload_fields(signal_data, graph.get_task(signal_data.task_id)
+                              if signal_data.signal in VERSION_INSTALLING else None),
+        )
+        audit.record(entry)
+        keep_unread(graph, signal_data)
+    return entry, cascade
+
+
+def _waits_to_be_read(sd: SignalData, effect) -> bool:
+    """A session's move changes its own node alone until its stream is read clean: the records its BLOCK makes, every
+    other node's too, are kept in its mark (`unread`) and made then (`read_clean`)."""
+    return (sd.act is not None and sd.act.session is not None
+            and isinstance(effect, MutateGraph) and effect.mutation == MutationType.RECORD_DEP)
+
+
+def read_clean(graph: Graph, task_id: TaskId, session: str) -> bool:
+    """The stream of `session` was read to its end as its own word: the mark of its move is taken off and what that move
+    held back is made, in one write — its BLOCK's records, closed where the block has lapsed meanwhile (§15.5). False where
+    its issuer ended the move first."""
+    with graph._storage.saved_together():
+        if (rec := drop_unread(graph, task_id, session)) is None:
+            return False
+        _execute_effects([MutateGraph(task_id, MutationType.RECORD_DEP, dep_from=TaskId(b), glue=rec["glue"])
+                          for b in rec["blockers"]], graph, None, None, None)
+        if graph.get_state(task_id) != State.BLOCKED:
+            close_unanswered_records(graph, task_id)
+    return True
+
+
+def _sent_on(effects, cascade: list, graph: Graph, agents: AgentPort, llm, signal_queue) -> None:
+    """What a saved move sends on: its cascade, an agent's dispatch, a model's recommendation — under no lock of the store."""
+    for sd in cascade:
+        signal_queue.put(sd)
+    _execute_effects([x for x in effects if isinstance(x, _SENT_ON)], graph, agents, llm, signal_queue.put)
+
+
 def process_signal(
     signal_data: SignalData,
     graph: Graph,
@@ -327,6 +387,10 @@ def process_signal(
         else:
             log.warning(f"signal {signal_data.signal.name} for unknown task {task_id}")
             return
+
+    if of_another_version(signal_data, graph):
+        record_refusal(signal_data, state, SUPERSEDED, audit, events)
+        return
 
     if _the_clock_speaks_first(signal_data, graph, state, signal_queue, audit, events, validate):
         return
@@ -356,8 +420,6 @@ def process_signal(
         return
 
     new_state, effects = result
-    effect_names = tuple(type(e).__name__ for e in effects)
-
     # Pre-validate: check all MutateGraph effects for invariant violations
     # BEFORE executing any, to prevent partial application
     try:
@@ -369,7 +431,7 @@ def process_signal(
             signal=signal_data.signal, old_state=state,
             # REFUSED, and said so in the flag every reader keys on — written without it, an invariant
             # break read as an accepted move (`accepted_moves`, the challenge and authoring readers)
-            new_state=None, effects=effect_names, rejected=True, error=str(e),
+            new_state=None, effects=_names(effects), rejected=True, error=str(e),
             **_payload_fields(signal_data),
         ))
         events.emit_error(task_id, signal_data.signal, e)
@@ -377,16 +439,10 @@ def process_signal(
 
     # Execute effects (invariants already validated). Revision (re-ASSIGN, §12.3 Inv-1) never returns
     # cascade children — only entering CANCELLING does (§12.6: CANCEL cascades the subtree).
-    _execute_effects(effects, graph, agents, llm, signal_queue)
-
-    # Success
+    entry, cascade = _saved(signal_data, state, new_state, effects, graph, agents, llm, audit)
     log.info(f"{task_id}: {state.name} + {signal_data.signal.name} -> {new_state.name}")
-    _recorded(signal_data, audit, AuditEntry(
-        timestamp=datetime.now(), task_id=task_id,
-        signal=signal_data.signal, old_state=state,
-        new_state=new_state, effects=effect_names,
-        **_payload_fields(signal_data, graph.get_task(task_id) if signal_data.signal in VERSION_INSTALLING else None),
-    ))
+    _told(signal_data, entry)
+    _sent_on(effects, cascade, graph, agents, llm, signal_queue)
     # THE OBSERVATION PANEL MUST SHOW THE HUMAN'S OWN WORK. `gfso log` and the UI panel read the
     # pipeline log, which only ever carried AI-side progress (decomposer, L2 checker, validator), so
     # a person who drove a whole graph by hand saw two lines about a model and not one of their own
@@ -396,6 +452,10 @@ def process_signal(
     _keep_the_moves_facts(signal_data, graph, task_id)
     _keep_the_self_check(signal_data, graph, task_id, audit)
     events.emit_transition(task_id, state, new_state, signal_data.signal)
+
+
+#: the effects that leave the engine: done once the move is saved
+_SENT_ON = (Recommend, Dispatch)
 
 
 def _validate_effects(effects: list, graph: Graph) -> None:
@@ -459,7 +519,7 @@ def _execute_effects(
     graph: Graph,
     agents: AgentPort,
     llm: Optional[LLMProviderPort],
-    signal_queue: queue.Queue[SignalData],
+    send: Callable[[SignalData], None],
 ) -> None:
     for effect in effects:
         match effect:
@@ -510,7 +570,7 @@ def _execute_effects(
                     # ones, whose issuer is that child's Del — signed as the cancelled node's, a grandchild under a
                     # DONE child was refused and kept working for a goal that no longer exists.
                     for child_id in affected:
-                        signal_queue.put(SignalData(
+                        send(SignalData(
                             signal=Signal.CANCEL, task_id=child_id, source=graph.issuer_of(child_id),
                             reason="cascade from parent cancel", by_system=True,
                         ))
@@ -530,7 +590,7 @@ def _execute_effects(
                 if assignee:
                     response = agents.dispatch(assignee, payload)
                     if response is not None:
-                        signal_queue.put(response)
+                        send(response)
 
 
 

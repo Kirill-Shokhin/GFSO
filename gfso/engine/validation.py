@@ -26,6 +26,7 @@ from gfso.core.graph.mutations import producers_of, review_current, version_dead
 from gfso.core.graph.review import HEARD_ON, SESSION_FIT, open_findings
 from gfso.core.graph.model import (chosen_checker, PAUSE_KEY, hands_of, is_its_executor, party_kind, signs_as, USERS_PLAN_KEY, admission_key, on_the_wall, project_now, coverage_at, coverage_history, standing_split, dep_scope, generation_of_task, non_leaf_ids, stamped_with,
                                    recorded_by_an_appointed_observer, logged_criteria, parent_waits, unmaps_key, GENERATION)
+from gfso.engine.unread import blocker as unread_blocker
 from gfso.engine.audit import VERSION_INSTALLING, on_current_version
 
 
@@ -2354,6 +2355,9 @@ def _rules(signal_data: SignalData, graph: Graph, audit=None) -> None:
     if why := packet_refusal(signal_data, graph, _st):
         raise ValidationError(why)
     _adjudication_rules(signal_data, graph, _st)
+    # …of the moves that end these waits, the two that act on the executor's word: the rest are their sender's own
+    if signal_data.signal in (Signal.PASS, Signal.ACCEPT_CHALLENGE) and (ob := unread_blocker(graph, signal_data.task_id)):
+        raise ValidationError(f"cannot {signal_data.signal.name} {signal_data.task_id}: {ob['why']}. {ob['opens_with']}.")
 
     # Invariant 3: FAIL must specify failed criteria
     if not validate_fail_has_criteria(signal_data):

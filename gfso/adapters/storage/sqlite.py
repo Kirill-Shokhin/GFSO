@@ -158,8 +158,9 @@ class KeptReads:
     frontier read the whole task table 690 times and its edges 176 — 24 s on a 400-node graph, the page's and every
     verb's answer waiting on it (measured 2026-11-13). Read under the store's own lock, so no read lands inside a write."""
 
-    def __init__(self, lock, version):
+    def __init__(self, lock, version, writing):
         self._gen, self._whole, self._of, self._kept, self._lock, self._version = 0, 0, {}, {}, lock, version
+        self._writing = writing
         self._at = _ReadAt()
 
     def stale(self, table: str | None = None) -> None:
@@ -197,6 +198,8 @@ class KeptReads:
                 hit[0] == (self._since(table), at)):
             return hit[1]
         with self._lock:
+            if self._writing():                 # …inside a write not yet saved: its rows kept would be served with no lock
+                return read()
             # …and the file's own version: a write by another connection (a second process on the file) moves it
             now = (self._since(table), v if (v := self._at.version) is not None else self._version())
             if (hit := self._kept.get(key)) is None or hit[0] != now:
@@ -240,7 +243,8 @@ def _audit_row(r) -> dict:
         "by_system": bool(r["by_system"]),
         "via": r["via"] if "via" in r.keys() else None,
         "bound": r["bound"] if "bound" in r.keys() else None,
-        "move": r["move"] if "move" in r.keys() else None}
+        "move": r["move"] if "move" in r.keys() else None,
+        "self_validation": r["self_validation"] if "self_validation" in r.keys() else None}
 
 
 def peek_project(db_path: str) -> Optional[dict]:
@@ -333,7 +337,8 @@ class _ProjectSettings:
         """`StoragePort.swap_settings` under the file's own write lock (`BEGIN IMMEDIATE`): a second process over the
         same .db — a stdio MCP beside the server — waits for it, so neither reads what the other is about to write."""
         with self._write("settings") as c:
-            c.execute("BEGIN IMMEDIATE")
+            if not c.in_transaction:
+                c.execute("BEGIN IMMEDIATE")
             get = lambda k: (r := c.execute("SELECT value FROM settings WHERE key = ?", (k,)).fetchone()) and r["value"]
             c.executemany("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", change(get).items())
 
@@ -438,24 +443,40 @@ def _risk_nodes_to_the_split(conn, spec_of, spec_json) -> None:
     conn.commit()
 
 
-class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
-    def __init__(self, db_path: str = "data/gfso.db"):
-        self._db_path = db_path
-        if db_path != ":memory:":
-            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
-        # One connection is shared by every dispatcher thread (`check_same_thread=False`), so the
-        # lock below — not the connection — is what makes a multi-statement write atomic. Reentrant
-        # because a reader may call another reader (`get_parent` → `get_task`).
-        self._lock = self._one_write = threading.RLock()
-        self._kept = KeptReads(self._lock, lambda: self._conn.execute("PRAGMA data_version").fetchone()[0])
-        with self._write() as c:
-            c.executescript("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;")
-        self._check_schema_version()
-        self._init_tables()
+class _Writing:
+    """The store's one way to write: under its lock, a whole mutation or several of one move, committed or undone at once."""
 
-    # === The only two ways to reach the connection ===
+    def __init__(self):
+        self._inside = False    # a write of several is open (`saved_together`), under the lock
+        self._once: list = []   # …and what follows its commit (`once_saved`)
+
+    @contextmanager
+    def saved_together(self):
+        """`StoragePort.saved_together`: one transaction, the lock held throughout; a write inside commits with it."""
+        with self._lock:
+            if self._inside:
+                yield
+                return
+            with self._write(log_line=True):   # …each write inside marked its own table stale
+                self._inside = True
+                self._once = []
+                try:
+                    yield
+                finally:
+                    self._inside = False
+            for follow in self._once:           # …the lock still held: no reader between the commit and what follows it
+                try:
+                    follow()
+                except Exception:               # …saved already: one that raises takes nothing from the next
+                    log.exception("what follows a saved write raised")
+
+    def once_saved(self, follow) -> None:
+        """`StoragePort.once_saved`: after the open write's commit, never after its rollback."""
+        with self._lock:
+            if self._inside:
+                self._once.append(follow)
+                return
+        follow()
 
     @contextmanager
     def _write(self, table: str | None = None, log_line: bool = False):
@@ -469,6 +490,13 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
         A `log_line` leaves the kept reads standing: none is read off `pipeline_log`, which `get_pipeline` asks for anew;
         273 lines of a dispatcher's first pass read the whole task table 273 times (7.7 s against 0.6 s)."""
         with self._lock:
+            if self._inside:                    # …part of a larger write: saved or undone with it
+                try:
+                    yield self._conn
+                finally:
+                    if not log_line:
+                        self._kept.stale(table)
+                return
             try:
                 yield self._conn
                 self._conn.commit()
@@ -478,6 +506,28 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
             finally:
                 if not log_line:
                     self._kept.stale(table)     # …after its commit or rollback: a read kept inside it is stale
+
+
+class SqliteStorage(_Writing, _KeptReading, _ProjectSettings, _Critiques, StoragePort):
+    def __init__(self, db_path: str = "data/gfso.db"):
+        super().__init__()
+        self._db_path = db_path
+        if db_path != ":memory:":
+            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        # One connection is shared by every dispatcher thread (`check_same_thread=False`), so the
+        # lock below — not the connection — is what makes a multi-statement write atomic. Reentrant
+        # because a reader may call another reader (`get_parent` → `get_task`).
+        self._lock = self._one_write = threading.RLock()
+        self._kept = KeptReads(self._lock, lambda: self._conn.execute("PRAGMA data_version").fetchone()[0],
+                               lambda: self._inside)
+        with self._write() as c:
+            c.executescript("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;")
+        self._check_schema_version()
+        self._init_tables()
+
+    # === The only two ways to reach the connection ===
 
     @contextmanager
     def _read(self):
@@ -576,6 +626,7 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
         ("audit_log", "by_system", "INTEGER DEFAULT 0"),     # §11.6: the system made this issuer move
         ("audit_log", "via", "TEXT"),                        # the credential the signer came through
         ("audit_log", "bound", "TEXT"),                      # §12.2: the bound a TIMEOUT fired on
+        ("audit_log", "self_validation", "TEXT"),            # §11.2: what a DELIVER's sender says of it
         ("audit_log", "move", "TEXT"),                       # which move it is: its repeat is known by it
     )
 
@@ -1064,14 +1115,14 @@ class SqliteStorage(_KeptReading, _ProjectSettings, _Critiques, StoragePort):
                 "INSERT INTO audit_log (ts, task_id, signal, old_state, new_state, effects_json, "
                 "rejected, error, source, reason, justification, result, failed_criteria_json, "
                 "action, in_flight, spec_json, revision_reason, artifact, delivered_commit, "
-                "delivered_repository, delivered_build, by_system, via, bound, move) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "delivered_repository, delivered_build, by_system, via, bound, move, self_validation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (row["ts"], row["task_id"], row["signal"], row.get("old_state"), row.get("new_state"),
                  json.dumps(row.get("effects") or []), int(bool(row.get("rejected"))), row.get("error"),
                  row.get("source"), row.get("reason"), row.get("justification"), row.get("result"),
                  json.dumps(row.get("failed_criteria") or []), row.get("action"), row.get("in_flight"),
                  row.get("spec"), row.get("revision_reason"),
                  row.get("artifact"), row.get("commit"), row.get("repository"), row.get("build"), int(bool(row.get("by_system"))),
-                 row.get("via"), row.get("bound"), row.get("move")))
+                 row.get("via"), row.get("bound"), row.get("move"), row.get("self_validation")))
 
     def load_audit(self) -> list[dict]:
         # …kept until the next entry: each reading of the log a move sets off read it whole again

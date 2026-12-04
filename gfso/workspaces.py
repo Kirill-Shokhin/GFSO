@@ -299,10 +299,12 @@ def standing(engine, task_id, place) -> tuple:
             # …only where something stands uncommitted: an empty commit each session moved the node's branch for nothing
             # …in the place alone, carried nowhere: what is read is kept by its id (`store.held`), not by a branch
             if W.git(place, "status", "--porcelain", execution=ex).stdout.strip():
-                W.commit_all(W.base_of(str(place)) or str(place), place, f"gfso: {task_id} as it stood when read",
-                             "gfso", execution=ex)
-            tree, commit, left = (W.git(place, "rev-parse", "HEAD^{tree}", execution=ex).stdout.strip(),
-                                  W.head(place, execution=ex), [])
+                tree, commit = W.commit_all(W.base_of(str(place)) or str(place), place,
+                                            f"gfso: {task_id} as it stood when read", "gfso", execution=ex)
+            else:
+                commit = W.head(place, execution=ex)
+                tree = commit and W.tree_of(place, commit, ex)
+            left = []
         else:
             tree, commit, left = W.read_head(place)
     except (OSError, W.NotStaged) as e:
@@ -572,14 +574,14 @@ def parts_of(engine, members: list) -> tuple[dict, dict]:
     return parts, kept
 
 
-def still_unjoined(engine, workspace: tuple | None, task_id, unjoined: list) -> list[str]:
-    """The parts of `task_id` listed unjoined when its session began whose branch its tree still does not contain."""
+def still_unjoined(engine, workspace: tuple | None, task_id, unjoined: list, commit: str) -> list[str]:
+    """The parts of `task_id` listed unjoined when its session began whose branch `commit` of its place does not contain."""
     if workspace is None or not unjoined:
         return []
     mine, kept = parts_of(engine, [engine.graph.get_task(TaskId(task_id))])
     # …the parts that PASSed: a replaced node's unfinished work is offered to the whole, not owed by it
     return [x for x, _, _, ref in unjoined if x in mine and (x not in kept or mine[x].state == State.DONE)
-            and not W.contains(workspace[0], workspace[1], ref, execution=execution_of(engine))]
+            and not W.contains(workspace[0], workspace[1], ref, execution=execution_of(engine), at=commit)]
 
 
 def _unjoined_text(unjoined: list) -> str:

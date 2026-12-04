@@ -357,13 +357,28 @@ def assert_the_graph_can_still_move(engine, root="root"):
     return step
 
 
+#: how long a wait on a condition may take before the condition is said not to come: a machine's bound, no measure of
+#: anything — git calls a slow machine takes seconds each outran 10 and 30 s of it
+LIMIT = 180
+
+
 def round_over(dispatcher, task_id: str, ran) -> None:
     """Wait until the dispatcher's round on `task_id` has RUN and ENDED — `ran()` says the runner was called.
 
     A round still running is skipped by design, so a test that asks for the next round must first let this one end.
     Waiting on `_running` alone is not that: the spawn thread enters it only once scheduled, so on a loaded runner the
     set is empty before the round has begun and the wait passes straight into the race (ubuntu 3.11, 2026-10-18)."""
-    assert until(lambda: ran() and task_id not in dispatcher._running), f"the round on {task_id} did not run and end"
+    assert until(lambda: ran() and task_id not in dispatcher._running, within=LIMIT), \
+        f"the round on {task_id} did not run and end"
+
+
+def dispatch_and_wait(dispatcher, engine, runs) -> None:
+    """One `dispatch_once`, each round it started RUN and ENDED (`round_over`) — `runs()` counts the runner's calls.
+    A fixed sleep after a dispatch raced the round's thread: under load it ended after the test had counted (judge)."""
+    n = runs()
+    for tid in dispatcher.dispatch_once():
+        round_over(dispatcher, tid, lambda: runs() > n)
+    engine.wait_idle()
 
 
 def workdir(base, *parts) -> str:

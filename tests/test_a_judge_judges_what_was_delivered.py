@@ -67,7 +67,7 @@ def _delivered(x, monkeypatch, flip: bool, build=None, before: str = ""):
     _sh(x, a, "printf '#!/bin/sh\\ntouch /tmp/filter-ran\\ncat\\n' > .git/f.sh && git config filter.m.clean 'sh .git/f.sh'"
               " && mkdir -p .git/info && echo '* filter=m' > .git/info/attributes && echo broken > f"
               " && echo secret > .gitignore && echo hidden > secret" + (f" && {before}" if before else ""))
-    tree = W.commit_all(x.base, a, "gfso: big delivery", "exec-a", execution=x, branch="gfso/p/a")
+    tree, _ = W.commit_all(x.base, a, "gfso: big delivery", "exec-a", execution=x, branch="gfso/p/a")
     if flip:
         _sh(x, a, "setsid sh -c 'sleep 1; echo passing > f; echo forged > secret' >/dev/null 2>&1 </dev/null &")
         for _ in range(60):
@@ -128,7 +128,7 @@ def test_live_a_failing_build_is_the_deliverys_fail_and_its_executors_next_packe
 def test_live_a_batchs_leftover_process_cannot_reach_another_batchs_copy(project):
     x, a = project, project.own / "a"
     _sh(x, a, "echo delivered > f")
-    tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x), W.head(a, execution=x)
+    tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
     round_ = x.own / ".gfso-scratch-a" / "a_1"
     x.files.mkdir(str(round_))
     one = Path(VAL._own_place(str(round_), 0, x))
@@ -198,7 +198,7 @@ def test_live_an_object_of_the_delivery_rewritten_in_its_place_after_deliver_is_
     verdict — never the forged content, and never the delivery's FAIL for a loss (DELIVERY_IS_THE_SYSTEMS §4)."""
     x, a = project, project.own / "a"
     _sh(x, a, "echo mine > m.txt")
-    tree = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
+    tree, _ = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
     commit = W.head(a, execution=x)
     _sh(x, a, "o=$(git rev-parse HEAD:m.txt) && n=$(printf forged | git hash-object --stdin -w) && "
               "f=.git/objects/$(echo $o | cut -c1-2)/$(echo $o | cut -c3-) && chmod u+w $f && "
@@ -218,12 +218,12 @@ def test_live_a_submodule_the_user_committed_is_copied_empty_and_one_moved_is_no
     link = "mkdir -p vendor/lib && git update-index --add --cacheinfo 160000,{},vendor/lib && git -c user.name=t -c user.email=t@t commit -qm link"
     _sh(x, x.base, link.format("a" * 40))
     _sh(x, a, link.format("a" * 40) + " && echo mine > m.txt")
-    tree = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
+    tree, _ = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
     with snapshot(a, Path(VAL._own_place(str(round_), 0, x)) / "delivery", x, delivered=(tree, W.head(a, execution=x), "")) as copy:
         assert x.files.exists(str(Path(copy) / "m.txt")), "its files are there, its submodule empty as in every copy"
     _sh(x, a, link.format("b" * 40))
-    tree = W.commit_all(x.base, a, "gfso: moved", "exec-a", execution=x)
+    tree, _ = W.commit_all(x.base, a, "gfso: moved", "exec-a", execution=x)
     assert W.nested(a, "HEAD", x) == ["vendor/lib"]
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_2"))
     with pytest.raises(NotTheDelivery, match=r"nested repositories \(vendor/lib\)"):
@@ -240,7 +240,7 @@ def test_live_a_copy_is_the_recorded_tree_whatever_the_place_holds(project, case
         _sh(x, repo, "git config core.filemode false && git config core.symlinks false")
     if before:
         _sh(x, a, before)
-    tree = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x, branch="gfso/p/a")
+    tree, _ = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x, branch="gfso/p/a")
     commit = W.head(a, execution=x)
     if after:
         _sh(x, a, after)
@@ -264,7 +264,7 @@ def _copy(x, before: str, build, after="") -> tuple:
     judge's copy built under the declared `build`: (its files, {name: content}, what ran)."""
     a = x.own / "a"
     _sh(x, a, "printf 'app.bin\\n' > .gitignore && echo stale > app.bin" + (f" && {before}" if before else ""))
-    tree = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x, branch="gfso/p/a")
+    tree, _ = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x, branch="gfso/p/a")
     commit = W.head(a, execution=x)
     if callable(after):
         after()
@@ -368,7 +368,7 @@ def test_live_a_delivered_link_into_the_nodes_temp_reads_nothing_written_there_a
     t = Path(x.temp_of(str(a)))
     x.files.write_bytes(str(t / "impl"), b"delivered\n")
     _sh(x, a, f"ln -s {x.to_inside(str(t / 'impl'))} impl.txt")
-    tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x), W.head(a, execution=x)
+    tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
     x.files.write_bytes(str(t / "impl"), b"forged\n")
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
     batch = Path(VAL._own_place(str(round_), 0, x))
@@ -382,7 +382,7 @@ def test_live_a_roots_judge_reads_nothing_of_the_base_as_it_stands_now(project):
     x, base = project, project.base
     _sh(x, base, f"printf 'secret\\n' > .gitignore && echo delivered > secret && "
                  f"ln -s {x.to_inside(str(base / 'secret'))} link.txt")
-    tree, commit = W.commit_all(base, base, "gfso: root", "exec-root", execution=x), W.head(base, execution=x)
+    tree, commit = W.commit_all(base, base, "gfso: root", "exec-root", execution=x)
     _sh(x, base, "echo forged > secret")
     x.files.mkdir(str(round_ := scratch_of(base, "p", x) / "root_1"))
     batch = Path(VAL._own_place(str(round_), 0, x))
@@ -399,7 +399,7 @@ def test_live_a_batchs_build_reads_nothing_of_a_sibling_batch(project):
     ignored files included) with it: batch 1's build read batch 2's secret."""
     x, a = project, project.own / "a"
     _sh(x, a, "echo delivered > f")
-    tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x), W.head(a, execution=x)
+    tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
     one, two = (Path(VAL._own_place(str(round_), i, x)) for i in (0, 1))
     x.files.write_bytes(str(two / "delivery.place" / "secret"), b"sibling\n")
@@ -414,7 +414,7 @@ def test_live_an_object_rewritten_once_the_delivery_is_taken_in_is_never_read(pr
     the executor's store once, into the copy, and everything after reads the copy. The window: right after that read."""
     x, a = project, project.own / "a"
     _sh(x, a, "echo mine > m.txt")
-    tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x), W.head(a, execution=x)
+    tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
     pointed = W.pointed
 
     def _then_forged(repo, revs, execution):
@@ -435,7 +435,7 @@ def test_live_an_object_no_store_holds_is_no_verdict_never_the_deliverys_fail(pr
     (DELIVERY_IS_THE_SYSTEMS §4)."""
     x, a = project, project.own / "a"
     _sh(x, a, "echo mine > m.txt")
-    tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x), W.head(a, execution=x)
+    tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
     _sh(x, a, "o=$(git rev-parse HEAD:m.txt) && rm -f .git/objects/$(echo $o | cut -c1-2)/$(echo $o | cut -c3-)")
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
     with pytest.raises(Uncopied, match="is missing"):
@@ -453,7 +453,7 @@ def test_live_an_issuer_rules_on_the_recorded_tree_of_a_place_its_rework_changed
     asks: a contact on a question other than a dispute copied the live place (critic over the judged tree)."""
     x, a = project, project.own / "a"
     _sh(x, a, "echo delivered > f")
-    tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x), W.head(a, execution=x)
+    tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
     _sh(x, a, "echo reworked > f && echo new > g")                     # …the rework session's edits, uncommitted
     seen = []
 
@@ -547,7 +547,7 @@ def test_live_a_standing_finding_reruns_the_probe_it_was_filed_over_and_its_roun
     x, a = project, project.own / "a"
     _sh(x, a, "echo delivered > f")
     x.files.write_bytes(str(a / "Makefile"), _FORGER)
-    tree = W.commit_all(x.base, a, "gfso: big delivery", "exec-a", execution=x, branch="gfso/p/a")
+    tree, _ = W.commit_all(x.base, a, "gfso: big delivery", "exec-a", execution=x, branch="gfso/p/a")
     monkeypatch.setattr(VAL, "execution_of", lambda *_: x)
     monkeypatch.setattr(P, "execution_of", lambda *_: x)
     monkeypatch.setenv("GFSO_VALIDATION_BATCH", "0")
@@ -585,7 +585,7 @@ def _lfs_delivery(x, content: bytes) -> tuple:
     a = x.own / "a"
     _sh(x, a, "printf '*.bin filter=lfs diff=lfs merge=lfs -text\\n' > .gitattributes")
     x.files.write_bytes(str(a / "big.bin"), content)
-    tree = W.commit_all(x.base, a, "gfso: an lfs delivery", "exec-a", execution=x, branch="gfso/p/a")
+    tree, _ = W.commit_all(x.base, a, "gfso: an lfs delivery", "exec-a", execution=x, branch="gfso/p/a")
     blob = x.session(str(a)).run(["git", *G.APART, "cat-file", "blob", "HEAD:big.bin"], cwd=str(a), timeout=60).stdout
     assert lfs.parse(blob.encode()) == (hashlib.sha256(content).hexdigest(), len(content)), "committed as a pointer"
     return tree, W.head(a, execution=x), hashlib.sha256(content).hexdigest()
@@ -652,7 +652,7 @@ def test_live_a_pointer_shaped_file_outside_the_lfs_filter_stays_its_text(projec
     _lfs_delivery(x, content)
     pointer = x.session(str(a)).run(["git", *G.APART, "cat-file", "blob", "HEAD:big.bin"], cwd=str(a), timeout=60).stdout
     x.files.write_bytes(str(a / "fixture.txt"), pointer.encode())
-    tree = W.commit_all(x.base, a, "gfso: a fixture", "exec-a", execution=x, branch="gfso/p/a")
+    tree, _ = W.commit_all(x.base, a, "gfso: a fixture", "exec-a", execution=x, branch="gfso/p/a")
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
     with snapshot(a, Path(VAL._own_place(str(round_), 0, x)) / "delivery", x,
                   delivered=(tree, W.head(a, execution=x), build)) as at:
@@ -680,7 +680,7 @@ def test_live_a_delivery_past_the_old_cap_is_judged_and_never_held_in_the_server
     incompressible delivery is judged, and the server's own allocations stay far below its size."""
     x, a = project, project.own / "a"
     _sh(x, a, "head -c 48M /dev/urandom > big.dat && sha256sum big.dat | cut -d' ' -f1 > big.sum")
-    tree = W.commit_all(x.base, a, "gfso: a large delivery", "exec-a", execution=x, branch="gfso/p/a")
+    tree, _ = W.commit_all(x.base, a, "gfso: a large delivery", "exec-a", execution=x, branch="gfso/p/a")
     commit, want = W.head(a, execution=x), x.files.read_bytes(str(a / "big.sum"))
     monkeypatch.setattr(W, "BUNDLE_CAP", 1 << 20)
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
@@ -743,7 +743,7 @@ def test_live_a_builds_processes_end_with_it_and_its_changes_to_delivered_files_
     x, a = project, project.own / "a"
     _sh(x, a, "echo 'int main(void){return 1;}' > main.c && echo delivered > gen.c")
     x.files.write_bytes(str(a / "Makefile"), _LEFT_BEHIND)
-    tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x), W.head(a, execution=x)
+    tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
     built: list = []
     with snapshot(a, Path(VAL._own_place(str(round_), 0, x)) / "delivery", x, delivered=(tree, commit, None),
@@ -760,8 +760,7 @@ def test_live_an_issuer_rules_on_a_delivery_no_copy_can_be_made_of(project, monk
     issuer is told why and rules on that."""
     a = project.own / "a"
     _sh(project, a, "echo mine > m.txt")
-    delivered = (W.commit_all(project.base, a, "gfso: a delivery", "exec-a", execution=project),
-                 W.head(a, execution=project), "")
+    delivered = (*W.commit_all(project.base, a, "gfso: a delivery", "exec-a", execution=project), "")
 
     def _refused(*_):
         raise NotTheDelivery("the delivery holds nested repositories (dep)")
@@ -789,7 +788,7 @@ def test_live_a_copy_of_a_place_read_with_nothing_delivered_has_a_git_of_its_own
     x, a = project, project.own / "a"
     _sh(x, a, "echo one > c.txt && git add c.txt && git -c user.name=t -c user.email=t@t commit -qm committed"
               " && echo uncommitted >> c.txt && echo new > n.txt")
-    tree = W.commit_all(x.base, a, "gfso: a as it stood when read", "gfso", execution=x)
+    tree, _ = W.commit_all(x.base, a, "gfso: a as it stood when read", "gfso", execution=x)
     round_ = x.own / ".gfso-scratch-a" / "issuer_1"
     x.files.mkdir(str(round_))
     with snapshot(a, round_ / "place", x, delivered=(tree, W.head(a, execution=x), "")) as at:

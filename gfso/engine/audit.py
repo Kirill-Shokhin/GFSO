@@ -39,6 +39,7 @@ class AuditEntry:
     artifact: Optional[str] = None
     commit: Optional[str] = None                   # …and the commit that carried it
     repository: Optional[str] = None               # …and the repository a chat's DELIVER recorded it in
+    self_validation: Optional[str] = None          # …and its sender's own verdict on it (§11.2)
     build: Optional[str] = None                    # …and how it is built: what its judge runs before any check
     # …AND WHO DECIDED, where that is not the signer: the system made this issuer move, whoever it signed as (§10.1; a
     # verdict's signature is an issuer move, §10.2). A row written before this column says nothing, and reads False.
@@ -76,12 +77,12 @@ class AuditLog:
     def record(self, entry: AuditEntry) -> None:
         """Append one entry — the only way this log grows. History is never rewritten (Inv-7); a
         correction is a new entry, which is what makes `state = fold(log)` checkable. Stored first: a row the storage
-        did not take is on no log, here neither."""
+        did not take, or did not commit, is on no log, here neither."""
         if self._storage is None:
             return self._keep(entry)
         with self._storage.one_write:       # …one step for what is kept till a write: kept over the log before it, it stood
             self._storage.append_audit(self._to_row(entry))
-            self._keep(entry)
+            self._storage.once_saved(lambda: self._keep(entry))
 
     def get_entries(self, task_id: TaskId | None = None) -> list[AuditEntry]:
         """The log, whole or for one node, oldest first."""
@@ -133,7 +134,7 @@ class AuditLog:
             "in_flight": e.in_flight, "spec": e.spec, "revision_reason": e.revision_reason,
             "artifact": e.artifact, "commit": e.commit,
             "repository": e.repository, "build": e.build, "by_system": e.by_system, "via": e.via,
-            "bound": e.bound, "move": e.move,
+            "bound": e.bound, "move": e.move, "self_validation": e.self_validation,
         }
 
     @staticmethod
@@ -152,6 +153,7 @@ class AuditLog:
             artifact=r.get("artifact"),
             commit=r.get("commit"), repository=r.get("repository"), build=r.get("build"), by_system=bool(r.get("by_system")),
             via=r.get("via"), bound=r.get("bound"), move=r.get("move"),
+            self_validation=r.get("self_validation"),
         )
 
 
@@ -182,6 +184,22 @@ def consented_on_current_version(entries: list[AuditEntry]) -> bool:
     """Has the executor ACCEPTed the packet version that stands? Read from the log, where consent
     is recorded (Inv-7); the node carries no attribute for it that could drift from the record."""
     return _on_current_version(entries, Signal.ACCEPT)
+
+
+#: how the system's own re-ASSIGN of a node as it stands, its session's move not read clean, begins its reason (§11.3)
+RE_ISSUED = "re-issued as it stands: "
+
+
+def re_issued(e: AuditEntry) -> bool:
+    """Is this row such a re-ASSIGN, the system's?"""
+    return e.signal == Signal.ASSIGN and e.by_system and (e.reason or "").startswith(RE_ISSUED)
+
+
+def stands_re_issued(entries: list[AuditEntry]) -> bool:
+    """Did such a re-ASSIGN install the version that stands? A contract or an executor changed since, or anyone else's
+    re-issue, is a version of its own."""
+    return (last := next((e for e in reversed(entries) if not e.rejected and e.signal in VERSION_INSTALLING), None)) \
+        is not None and re_issued(last)
 
 
 def failed_on_current_version(entries: list[AuditEntry]) -> bool:
@@ -241,8 +259,9 @@ class BlockAnswer:
 def _words_of(e: AuditEntry) -> str:
     """The answering party's words on an entry that ended a block (a RESOLVE_BLOCK's action, the reason of either move,
     §11.3); "" where it said none. The dispatcher's own lift is told by its whole row — the bare `confirm`, no
-    credential, no reason —: a party's `confirm` came through a door (`via`), a machine issuer's carries its reason."""
-    if e.signal not in (Signal.RESOLVE_BLOCK, Signal.ASSIGN):
+    credential, no reason —: a party's `confirm` came through a door (`via`), a machine issuer's carries its reason. The
+    system's re-issue of an unread move (`re_issued`) answers no block."""
+    if e.signal not in (Signal.RESOLVE_BLOCK, Signal.ASSIGN) or re_issued(e):
         return ""
     rest = [w for w in (e.reason, e.justification) if w]
     lift = e.action == "confirm" and e.via is None and not rest

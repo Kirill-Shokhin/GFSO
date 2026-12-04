@@ -77,7 +77,7 @@ def test_the_tree_a_fail_judged_is_refused_re_delivery_at_every_door(tmp_path, m
     _refused(e, D._signal(e, TaskId("root.a"), Signal.DELIVER, ex, result="r", self_validation="PASS",
                           artifact="tree-1"))                                     # the dispatcher's signal
     _refused(e, T.signal(e, "root.a", "DELIVER", ex, result="r", _recorded=("tree-1", "c0ffee01", None)))  # MCP, page
-    for name, value in (("commit_all", lambda *a, **k: "tree-1"), ("head", lambda *a, **k: "c0ffee01"),
+    for name, value in (("commit_all", lambda *a, **k: ("tree-1", "c0ffee01")),
                         ("merging", lambda *a, **k: False), ("nested", lambda *a, **k: [])):
         monkeypatch.setattr(W, name, value)
     monkeypatch.setattr("gfso.reports.still_unjoined", lambda *a, **k: [])
@@ -159,10 +159,10 @@ def test_a_delivery_is_named_by_its_files_not_by_its_commit(tmp_path):
     place = tmp_path / "place"
     W.ensure(base, place, "gfso/p/a", base)
     (place / "a.py").write_text("x = 1\n")
-    first = W.commit_all(base, place, "gfso: a delivery", "exec-1")
-    assert W.commit_all(base, place, "gfso: a delivery", "exec-1") == first     # a new commit, the same files
+    first, _ = W.commit_all(base, place, "gfso: a delivery", "exec-1")
+    assert W.commit_all(base, place, "gfso: a delivery", "exec-1")[0] == first     # a new commit, the same files
     (place / "a.py").write_text("x = 2\n")
-    assert W.commit_all(base, place, "gfso: a delivery", "exec-1") not in (first, "")
+    assert W.commit_all(base, place, "gfso: a delivery", "exec-1")[0] not in (first, "")
 
 
 def test_what_a_deliver_handed_over_is_on_its_row_after_a_restart(tmp_path, monkeypatch):
@@ -178,8 +178,7 @@ def test_what_a_deliver_handed_over_is_on_its_row_after_a_restart(tmp_path, monk
     T.create_task(e, "n", {"description": "the work", "accepted_risks": REGISTER, "criteria": [criterion("g", "G")]},
                   assignee="worker")
     T.signal(e, "n", "ACCEPT", "worker")
-    monkeypatch.setattr(W, "commit_all", lambda *a, **k: "2c3e0b54")
-    monkeypatch.setattr(W, "head", lambda *a, **k: "c0ffee01")
+    monkeypatch.setattr(W, "commit_all", lambda *a, **k: ("2c3e0b54", "c0ffee01"))
     monkeypatch.setattr(W, "merging", lambda *a, **k: False)
     monkeypatch.setattr(W, "nested", lambda *a, **k: [])
     monkeypatch.setattr("gfso.reports.still_unjoined", lambda *a, **k: [])

@@ -1245,6 +1245,24 @@ def _env_names(env_file: str) -> list[str]:
         return []
 
 
+def in_strings(mapping, v):
+    """`v`, a value JSON holds, with every string of it through `mapping`, its keys too; what JSON does not hold, as its
+    text."""
+    if isinstance(v, dict):
+        return {in_strings(mapping, k): in_strings(mapping, x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [in_strings(mapping, x) for x in v]
+    return v if v is None or isinstance(v, (bool, int, float)) else mapping(str(v))
+
+
+def put(execution: ExecutionPort, proc, obj) -> None:
+    """`obj` as one line of JSON on the stdin of `proc`, a process started in `execution`, the paths in its strings as that
+    place sees them — read in each string before it is JSON: in the line, the escape that follows a path reads as its part."""
+    write = proc.stdin.as_it_is if isinstance(proc.stdin, _Mapped) else proc.stdin.write
+    write(json.dumps(in_strings(execution.to_inside, obj)) + "\n")
+    proc.stdin.flush()
+
+
 def on_host(execution: ExecutionPort) -> bool:
     """Do the place's commands run on this host, its interpreter the person's (`config.work_env`)?"""
     return execution.files is HOST
@@ -2489,8 +2507,8 @@ class ContainerExecution(_SystemWrites, ExecutionPort):
             return self
         with _START:
             s = _SESSIONS.setdefault((self.container, os.path.normcase(rw)), PlaceContainer(self, rw, agent))
-            for c in (s, s.paired or s):     # …the record's word, whoever started the container first (a system's git)
-                c.agent = agent or c.agent
+            for c in (s, s.paired or s):     # …never relabel a running one: `start` would restart it, CLI and all
+                c.agent = c.agent if c.container in _STARTED else (agent or c.agent)
             return s
 
     def start(self) -> None:
@@ -3165,9 +3183,17 @@ class _Mapped:
     def __init__(self, stream, mapping):
         self._s, self._map = stream, mapping
 
+    def as_it_is(self, text: str):
+        """Write `text` unmapped: its paths are respelled already (`put`)."""
+        return self._s.write(text)
+
     def write(self, text: str):
         """Write `text` mapped."""
         return self._s.write(self._map(text))
+
+    def flush(self):
+        """Flush the stream underneath."""
+        return self._s.flush()
 
     def close(self):
         """Close the stream underneath."""

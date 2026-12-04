@@ -18,6 +18,7 @@ from typing import Optional
 from gfso.config import LIMIT_RETRY_S, caller_via
 from gfso.core.graph.model import (DEADLINE_MOVES, PAUSE_KEY, clock_off_s, keep_the_beat, on_the_wall,
                                    unrun_since_the_beat)
+from .unread import STOPPED, stop_said
 from .validation import pause_record
 
 #: How long after the account's limit says it lifts the system starts the project it stopped: a clock or two apart.
@@ -68,7 +69,9 @@ class Stops:
             lifts = {**held, **({"until": max(until, held.get("until", 0))} if until else {}),
                      **({"place": place} if place else {}),
                      **({"account": account} if account is not None else {})} if until or place else {}
-            if was and (not held or lifts == held):
+            # …and a person-only stop of the system's says more of its own cause, never less
+            more = was and by == was.get("by") == "system" and was.get("why") and was["why"] in why != was["why"]
+            if was and not more and (not held or lifts == held):
                 return was
             rec = {**{k: v for k, v in (was or {"at": datetime.now().isoformat(timespec="seconds"),
                                                 "off_s": clock_off_s(self._graph)}).items() if k not in held},
@@ -155,6 +158,35 @@ class Stops:
     def deadline_moves(self, task_id) -> list[dict]:
         """How the node's deadline moved on the wall, oldest first (`_record_the_held_time`)."""
         return self._records(f"{DEADLINE_MOVES}{task_id}")
+
+    def held_for_a_person(self) -> bool:
+        """Is the project stopped, by a stop only a person lifts?"""
+        return (was := self.paused()) is not None and not any(was.get(k) for k in LIFTS)
+
+    def paused_with_its_moves(self) -> Optional[dict]:
+        """`paused`, for who has read a move as not its session's own word: the stop made with that (`stop_for_the_moves`)
+        is seen with it."""
+        with self._stop_lock:
+            return self.paused()
+
+    def stop_for_the_moves(self, noted=lambda: True) -> bool:
+        """Stopped for a person on every move standing that is not its session's own word (`stop_said`), each named
+        in the one stop their Start lifts: added to a stop that stands, in place of one the system would lift itself.
+        `noted()` puts that on the move first, in the same act; False where it found none, and nothing stops."""
+        self.keep_the_beat("the host slept", "the stop")
+        with self._stop_lock:
+            if not noted():
+                return False
+            was, said = self.paused() or {}, stop_said(self._graph)
+            own = "" if any(was.get(k) for k in LIFTS) else str(was.get("why") or "").partition(STOPPED)[0].rstrip("· ")
+            why = f"{own} · {said}" if own else said
+            if not said or was.get("why") == why:
+                return True
+            rec = {"at": datetime.now().isoformat(timespec="seconds"), "off_s": clock_off_s(self._graph), **was,
+                   "by": was["by"] if own else "system", "why": why}
+            self._storage.store_setting(PAUSE_KEY, json.dumps({k: v for k, v in rec.items() if k not in LIFTS}))
+        self._emit("pause", f"STOPPED: {said} — nothing new starts")
+        return True
 
     def stop_for_the_limit(self, role: str, lifts_at: Optional[float]) -> dict:
         """THE ACCOUNT'S LIMIT IS A STOP IN SUBSTANCE: while it refuses every call nobody can move, so no bound may run

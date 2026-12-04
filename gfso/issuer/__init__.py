@@ -12,7 +12,7 @@ and only the canon's moves as answers, each checked by code before anything is s
 - escalation ESCALATED: re-ASSIGN (deadline, budget, criteria, executor), re-decompose the split above it, or CANCEL
 - repair     contact refuted the decomposition: revise the covering child, or add one
 - split      a childless node judged larger than one session of its executor: its split is owed (§3.7)
-- parked     an executor round left the node in its hands twice: re-ASSIGN or CANCEL
+- parked     its executor's rounds ended with the node still in its hands: re-ASSIGN or CANCEL
 - external   BLOCKED and no producer still to finish clears it: resolve (confirming the named producers it needs),
              promote, re-ASSIGN, or CANCEL
 
@@ -60,11 +60,11 @@ from gfso.critic.runner import drafting
 from gfso.decompose.build import authoring, build_graph_live, land
 from gfso.decompose.extract import extract_spec
 from gfso.decompose.seams import RUNS, SeamFinding, seam_problems
-from gfso.engine import DraftUnreviewed, ISSUERS_WORDS, loose_finding_key
+from gfso.engine import DraftUnreviewed, ISSUERS_WORDS, loose_finding_key, unread
 from gfso.engine.acts import NO_ROW_YET
 from gfso.engine.validation import Unread
 from gfso.engine.admission import DRAFTING, SPLIT_DRAFT
-from gfso.engine.audit import on_current_version
+from gfso.engine.audit import RE_ISSUED, on_current_version
 from gfso.adapters.execution import on_host
 from gfso.adapters.hostpython import Unlent, lend_interpreter
 from gfso.engine.frontier import refuted_reading, withheld_over
@@ -181,11 +181,11 @@ def _execution(engine, verbs: "Verbs | None"):
 
 @system_decides()
 def signal_ok(engine, task_id: TaskId, sig: Signal, source: str, _why: "list | None" = None,
-              _late=None, **kw) -> bool:
+              **kw) -> bool:
     """Send one signal for the system; a party's own comes by the door (`tools.signal`). True when the FSM took it. `_why`
     collects why it did not land, when a caller intends to SAY it rather than only log it — the reason existed and reached the
     log alone. A PASS over a refuted part whose reopen is open is refused here, by the rule the frontier withholds it by
-    (`frontier.withheld_over`): it settles the whole the part would be reopened under (§12.8, §12.14); a FAIL is not. `_late`: `send_signal_sync`'s."""
+    (`frontier.withheld_over`): it settles the whole the part would be reopened under (§12.8, §12.14); a FAIL is not."""
     if sig == Signal.PASS and (over := withheld_over(refuted_reading(engine, refuted_passes(engine)), task_id)):
         why = (f"no PASS on {task_id}: {', '.join(r.node for r in over)} below it stand(s) at PASS while the current "
                f"recorded verdict for it is FAIL, and can still be reopened — a PASS here settles the whole it would be "
@@ -195,7 +195,7 @@ def signal_ok(engine, task_id: TaskId, sig: Signal, source: str, _why: "list | N
             _why.append(why)
         return False
     entry = engine.send_signal_sync(SignalData(signal=sig, task_id=task_id,
-                                               source=AgentId(source), **kw), late=_late)
+                                               source=AgentId(source), **kw))
     ok = bool(entry and not entry.rejected)
     if not ok:
         said = NO_ROW_YET if entry is None else entry.error or "no reason given"
@@ -495,6 +495,8 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
         out.append(f"## Its own split\n{_own_split(engine, task) if split else _split_lines(engine, task)}")
     if not plan:   # a repair needs what was observed failing: the verdict and the delivery ride here
         out += _what_happened(engine, task)
+    if why := unread.said(engine.graph, task_id):
+        out.append(f"## What stands here is not read clean\n{why}")
     if why := refused_why(lapsed_report(engine, task), task.spec.criteria, spent=engine.input_spent(task.id)):
         out.append("## Why its validation decided nothing — the refused report, per criterion not passed\n"
                    + "\n".join(f"- {w}" for w in why))
@@ -1694,11 +1696,12 @@ def _refine(engine, task, actor, answer, why, verbs):
 
 
 def ask_of(engine, task, question: str) -> str:
-    """The question as THIS node poses it: a park with a cause asks with it (`execution_park_said`)."""
+    """The question as THIS node poses it: a park says what it is (`execution_park_said`, else how its rounds
+    ended)."""
     if question == "parked" and task is not None and (said := engine.parking.execution_park_said(task)):
         return f"{said}. Decide what happens to the node."
     if question == "parked" and task is not None and (note := engine.parking.execution_park_note(task)):
-        return f"{QUESTIONS[question]['ask']} Its last: {note}."
+        return f"the executor's rounds on this node ended without any signal: {note}. Decide what happens to the node."
     return QUESTIONS[question]["ask"]
 
 
@@ -1842,7 +1845,10 @@ def cycle_waits(engine, task, child) -> Optional[tuple[dict, dict]]:
     # …AS THE CONTRACT IN FORCE'S BLOCKS SAY IT: a repeated BLOCK reopens its record with the FIRST reason as glue, so a
     # later one naming the criteria, or one after a split_off re-authored the child, was read as naming none and only a
     # reshape was left (critic over 01ac2c7). The log keeps no producer per BLOCK: every wait is read as all of them say
-    now = " ".join(a.reason or "" for a in on_current_version(engine.audit_log(child.id)) if a.signal == Signal.BLOCK)
+    blocks = [a for a in on_current_version(engine.audit_log(child.id)) if a.signal == Signal.BLOCK and not a.rejected]
+    if (rec := unread.marks(engine.graph).get(str(child.id))) and rec["move"] == Signal.BLOCK.name:   # …the last not read clean
+        blocks.pop()
+    now = " ".join(a.reason or "" for a in blocks)
     return others, {(str(e.from_id), str(e.to_id)): said(now if now.strip() else e.glue) for e in engine.graph.dep_edges()
                     if e.discovered and str(e.to_id) == str(child.id)
                     and any(str(e.from_id) in s for s in others.values())
@@ -2148,7 +2154,7 @@ def issuer_turn(engine, task_id: TaskId, question: str, actor: str, verbs: "Verb
 
 #: The order in which one node's questions are asked — ONE at a time per node, so an escalation's
 #: CANCEL and a plan repair never race on the same subtree.
-PRIORITY = ("dispute", "escalation", "external", "parked", "repair", "split", "plan")
+PRIORITY = ("unread", "dispute", "escalation", "external", "parked", "repair", "split", "plan")
 
 #: Seconds a node's question waits after a settle no model answered (unavailable, a failed turn) before it is asked
 #: again, per such settle already spent — a transport failure gets time to pass, and nothing spins.
@@ -2314,13 +2320,16 @@ def answer_owed_first(engine, agents, ended: set, task) -> Optional[str]:
 
 
 def open_questions(engine) -> list[tuple[TaskId, str]]:
-    """Every node the graph waits on an issuer for, with its most pressing question — a read only."""
+    """Every node the graph waits on an issuer for, with its most pressing question — a read only. None is asked on a
+    move nothing is settled on yet (`unread.blocker`); once its session is over unread, the move is re-issued (`settle`)."""
     found: dict = {}
     parked, drafting = engine.parking.parked_executions(), bool(engine.graph.setting(DRAFTING))
     by_state = {State.CHALLENGED: "dispute", State.ESCALATED: "escalation"}
     for t in engine.all_tasks():
         qs = []
-        if t.state in by_state:
+        if ob := unread.blocker(engine.graph, t.id):
+            qs += ["unread"] * ob["ended"]
+        elif t.state in by_state:
             qs.append(by_state[t.state])
         elif (t.state == State.BLOCKED and not engine.block_clears_itself(t) and not _starved(engine, t)
               and not engine.block_is_the_splits(t.id)):
@@ -2404,7 +2413,7 @@ def system_mover(engine, agents, task_id: TaskId, question: str) -> Optional[str
         return None
     if engine.mode() is None:
         # …a registered machine issuing to itself included: it has no other live mover
-        return _machine_issuer(engine, agents, task_id) if question == "dispute" else None
+        return _machine_issuer(engine, agents, task_id) if question in ("dispute", "unread") else None
     if question in SPLIT_QUESTIONS:
         return str(task.assignee) if agents.get(str(task.assignee)) is not None else None
     return _machine_issuer(engine, agents, task_id)
@@ -2612,6 +2621,16 @@ def _named_by_blocks(engine, task_id: TaskId) -> list[str]:
             if (cycle := cycle_waits(engine, task, k)) and (waits := {w: ns for w, ns in cycle[1].items() if ns})]
 
 
+def _re_issued(engine, task_id: TaskId, actor: str) -> dict:
+    """A node whose move was not read clean offered again as it stands, its work delivered anew (§12.16 ii): no model's to
+    judge, its cause on the log; nothing under the stop made with that move."""
+    if (ob := unread.blocker(engine.graph, task_id)) is None or engine.stops.paused_with_its_moves():
+        return {"status": "gone"}
+    engine.revise(task_id, engine.graph.get_task(task_id).spec, AgentId(actor), words=RE_ISSUED + ob["why"])
+    engine.emit_info("issuer", f"{task_id}: re-issued by {actor} as it stands — its move's session was not read clean")
+    return {"status": "applied", "move": "reassign"}
+
+
 @system_decides()
 def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Verbs, focus: str = "") -> dict:
     """Answer one question: the review first where the plan has none current, else the issuer's answer,
@@ -2626,6 +2645,8 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
     ep = episode(engine.graph.get_task(task_id))
     if not _still_open(engine, task_id, question, ep):
         return {"status": "gone"}
+    if question == "unread":
+        return _re_issued(engine, task_id, actor)
     if question == "plan" and review_due(engine, task_id):
         return _review(engine, task_id, verbs)
     # …A SPLIT OF THE USER'S PLAN IS NOT THE SYSTEM'S TO REMAKE: owed where contact refuted it or a leaf proved larger

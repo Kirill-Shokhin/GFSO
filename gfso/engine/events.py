@@ -1,6 +1,7 @@
 """Event/callback system for engine observers."""
 from __future__ import annotations
 
+import json
 import logging
 from typing import Callable
 
@@ -28,6 +29,17 @@ def emit_cb(engine, source: str, progress: Callable[[str], None] | None = None) 
         if progress is not None:
             progress(msg)
     return _cb
+
+
+def whole(text) -> str:
+    """`text` as every store, file and answer can hold it: half of a surrogate pair as its escape."""
+    return str(text).encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def quoted(text, most: int = 400) -> str:
+    """What a session wrote, or a text that holds it, as it stands inside a sentence of the system's: quoted, its length
+    bounded."""
+    return whole(json.dumps(str(text)[:most], ensure_ascii=False))
 
 
 class EventBus:
@@ -114,7 +126,8 @@ class PlanWatch:
     """The storage the engine writes through, telling open pages when the PLAN's record moved — the one place every
     change to it passes, whichever verb or loop step made it: a node's plan fields differ from what was last written,
     or a Dep edge was written or dropped. A state change alone says nothing here (its transition does), and a write
-    that leaves the plan as it was says nothing either. The line is broadcast, not logged: it is a cue to re-read."""
+    that leaves the plan as it was says nothing either. The line is broadcast, not logged: it is a cue to re-read, said
+    once the write is saved — one undone says nothing, and the same write sent again is told."""
 
     def __init__(self, storage, bus: EventBus):
         self._s, self._bus, self._seen = storage, bus, {}
@@ -127,25 +140,27 @@ class PlanWatch:
         if key not in self._seen:          # first write this process sees: what the store held is the baseline
             self._seen[key] = _plan_of(self._s.get_task(task.id))
         self._s.save_task(task)
-        now = _plan_of(task)
-        if self._seen[key] != now:
-            self._seen[key] = now
-            self._bus.emit_info("graph", f"{key}: the plan changed")
+        self._written(key, _plan_of(task))
 
     def update_task(self, task_id, **fields):
         """`StoragePort.update_task`, told like any write of the plan."""
         key = str(task_id)
         self._seen.setdefault(key, _plan_of(self._s.get_task(task_id)))
         task = self._s.update_task(task_id, **fields)
-        if self._seen[key] != (now := _plan_of(task)):
-            self._seen[key] = now
-            self._bus.emit_info("graph", f"{key}: the plan changed")
+        self._written(key, _plan_of(task))
         return task
+
+    def _written(self, key: str, now) -> None:
+        def _told():
+            if self._seen[key] != now:
+                self._seen[key] = now
+                self._bus.emit_info("graph", f"{key}: the plan changed")
+        self._s.once_saved(_told)
 
     def add_dep_edge(self, edge) -> None:
         self._s.add_dep_edge(edge)
-        self._bus.emit_info("graph", f"{edge.to_id}: a dependency record changed")
+        self._s.once_saved(lambda: self._bus.emit_info("graph", f"{edge.to_id}: a dependency record changed"))
 
     def remove_dep_edge(self, edge) -> None:
         self._s.remove_dep_edge(edge)
-        self._bus.emit_info("graph", f"{edge.to_id}: a dependency record changed")
+        self._s.once_saved(lambda: self._bus.emit_info("graph", f"{edge.to_id}: a dependency record changed"))

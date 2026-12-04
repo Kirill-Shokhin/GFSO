@@ -58,7 +58,7 @@ def _apply(graph: Graph, effect: MutateGraph) -> list[TaskId]:
     match effect.mutation:
         case MutationType.SET_STATE:
             if task is not None and task.state == State.BLOCKED and effect.new_state != State.BLOCKED:
-                _close_unanswered_records(graph, task.id)
+                close_unanswered_records(graph, task.id)
             return _set_state(graph, task, effect)
         case MutationType.INCREMENT_ITERATION:
             return _increment_iteration(graph, task)
@@ -446,7 +446,7 @@ def _declare_references(graph: Graph, task: Task) -> None:
     declare(graph, [DepEdge(TaskId(p), task.id, glue=g) for p, g in refs.items()])
 
 
-def _close_unanswered_records(graph: Graph, task_id: TaskId) -> None:
+def close_unanswered_records(graph: Graph, task_id: TaskId) -> None:
     """The node left BLOCKED, and what its BLOCK recorded that nobody answered no longer asks (§15.5: closed
     without adjudication — still counted). RESOLVE_BLOCK adjudicates before the node moves, so only records
     left by a re-ASSIGN, a CANCEL or the block's bound reach here. Read as standing, such a record came back

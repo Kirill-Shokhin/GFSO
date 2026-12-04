@@ -17,6 +17,7 @@ from gfso.core.types import (Action, DoneReason, Mode, Signal, State, TERMINAL_S
                              Verdict, Wait, settled_positive)
 from .moves import Move, door_holder
 from .parking import USERS_WAY
+from .unread import blocker as unread_blocker
 from .validation import depth_of, is_auto_root, mode_kind, users_criteria, hole_kind, l2_gate_on, observation_blocker
 from .closures import (auto_accepted_closures, closed_over_an_open_plan_review, closure_of, closures_by_hand,
                        hand_overruled_closures, nodes_with_a_refused_report, open_nodes, passes_over_open_parts,
@@ -335,7 +336,7 @@ class NodeSteps:
 
     def _parked_step(self, t, nm):
         """The issuer's step on a node whose executor is parked — its place past its disk bound, the user's alone
-        to lift or its issuer's to cancel; or stopped twice without a signal — else None."""
+        to lift or its issuer's to cancel; or stopped without a signal — else None."""
         if (past := self.engine.parking.execution_park_said(t)) and users_criteria(self.engine.graph, t):
             # …the user's (`users_criteria`: an AUTO root, a part of their plan): no system move lifts it, none offered
             # (critic: CANCEL offered as the system's, while the machine issuer stopped the run telling the user to restart)
@@ -356,10 +357,10 @@ class NodeSteps:
             # ITS EXECUTOR STOPPED — the step is the ISSUER's, not a wait on the executor: the door
             # otherwise showed "NOT YOURS … in hand, not stuck" and a waiting issuer never returned.
             return (2, t, Action.REVISE,
-                    f"ITS EXECUTOR STOPPED WITHOUT A SIGNAL on '{t.id}' ({nm}), twice: each run ended "
-                    f"with no readable report (a run cut at its turn cap, a crash, a malformed answer), "
-                    f"so nothing was signalled and nothing will be — only the deadline would move it. "
-                    + (f"Its last: {note}. " if (note := self.engine.parking.execution_park_note(t)) else "") +
+                    f"ITS EXECUTOR STOPPED WITHOUT A SIGNAL on '{t.id}' ({nm})"
+                    + (f": {note}. " if (note := self.engine.parking.execution_park_note(t)) else
+                       ", twice: each run ended with no readable report (a run cut at its turn cap, a crash, a malformed "
+                       "answer). ") + "Nothing was signalled and nothing will be — only the deadline would move it. "
                     f"Its work so far is on disk. " + self.engine.offer(
                         Move("revise", str(t.id), f"`revise('{t.id}', …)` (a new packet version starts a fresh run "
                                                   f"over what is already there — narrow or split the contract if one "
@@ -1069,6 +1070,18 @@ def _held_by_check(t, check: str, held: list) -> bool:
     return True
 
 
+def _waits_for_its_session(engine, t, nm, held, cands) -> bool:
+    """Is nothing settled on this node's move yet (`unread`)? A wait while its session runs; after it, its issuer's step."""
+    ob = unread_blocker(engine.graph, t.id)
+    if ob and ob["ended"]:
+        cands.append((1, t, Action.RESOLVE,
+                      f"NOTHING IS SETTLED on '{t.id}' ({nm}): {ob['why']}. {ob['opens_with']}."))
+    elif ob:
+        held.append(Wait(task_id=str(t.id), state=t.state.name, assignee=t.assignee, kind="unread",
+                         waits_on=(f"the session of '{t.id}'",), why=ob["why"], opens_with=ob["opens_with"]).as_dict())
+    return bool(ob)
+
+
 def _at_work(engine, running: list, held: list) -> dict:
     """Nothing to take: the graph is working on `running` (`Engine.in_flight_nodes`), `held` waiting."""
     return {"complete": False, "stuck": False, "steps": [], "in_flight": running,
@@ -1504,7 +1517,8 @@ class Frontier:
             # 2026-08-22, two round-trips). Following the instruction has to be enough.
             crits = [c.name for c in t.spec.criteria]
             nm = t.spec.name or str(t.id)
-            if self.steps.plan_gate_step(t, kids, crits, nm, cands, held, _passed):
+            unread = _waits_for_its_session(self.engine, t, nm, held, cands)
+            if self.steps.plan_gate_step(t, kids, crits, nm, cands, held, _passed) or unread:
                 continue
             if self._waits_on_work_in_progress(t, kids, held, _passed):
                 continue

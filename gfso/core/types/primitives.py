@@ -512,7 +512,7 @@ class SignalData:
     # a packet field only the issuer's act changes; defaulted, every ACCEPT_CHALLENGE reset it to 12, A-F5)
     max_iterations: Optional[int] = None
     covers: tuple[str, ...] = ()                   # ASSIGN: parent criteria this child is mapped to (§2)
-    reason: Optional[str] = None                   # CHALLENGE, BLOCK, CANCEL
+    reason: Optional[str] = None                   # CHALLENGE, BLOCK, CANCEL, re-ASSIGN (in words)
     in_flight: Optional[str] = None                # CONFIRM_CANCEL: executor's in-flight state at cancellation (Thm 11, §12.6)
     blocker_task_id: Optional[TaskId] = None       # BLOCK: the undeclared prerequisite NODE (→ provisional discovered-Dep,
                                                    # §11.3); RESOLVE_BLOCK: the corrected source on mis-attribution
@@ -585,7 +585,7 @@ class Wait:
     why: str
     opens_with: str
     assignee: Optional[str] = None
-    kind: str = "dependency"      # dependency | children | validator | plan | stranded | blocker
+    kind: str = "dependency"      # dependency | children | validator | plan | stranded | blocker | unread
 
     def as_dict(self) -> dict:
         """The wire form the frontier already speaks — `waits_on` always a list, `kind` always present."""

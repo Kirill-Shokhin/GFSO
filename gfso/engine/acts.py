@@ -23,6 +23,9 @@ ANSWER_S = 5.0
 #: …and a move of the system's own, whose sender no client waits on
 SYSTEM_ANSWER_S = 60.0
 
+#: why a move made under a version no longer in force is refused
+SUPERSEDED = "the contract was revised while this session worked: its version is superseded, and nothing of it is handed in"
+
 #: what a system's sender says of a move with no row on the log yet: it stays in the queue, and no one sends it twice
 NO_ROW_YET = ("its outcome is not on the log: the engine has not taken it yet and lands it when it does, or its step "
               "failed (the server log says which) — not a refusal")
@@ -53,6 +56,12 @@ def repeats(sd: SignalData, move: Optional[str], commit: Optional[str]) -> bool:
     names it as it did there, or by another name of that commit."""
     (words, _, named), (were, _, was) = move_of(sd).partition(":"), (move or "").partition(":")
     return words == were and (named in ("", was) or sd.commit is not None and sd.commit == commit)
+
+
+def of_another_version(sd: SignalData, graph: Graph) -> bool:
+    """Was the move made under a version no longer in force? Decided in its step, where no revision slips in between."""
+    return (sd.act is not None and sd.act.under is not None
+            and tuple(graph.generation_of(sd.task_id)) != sd.act.under)
 
 
 def standing(audit: AuditLog, sd: SignalData) -> Optional[AuditEntry]:
@@ -98,11 +107,18 @@ _PENDING = Outcome(known=False)
 
 class Act:
     """One move on its way: taken by the engine's step, or withdrawn by its sender, never both — a withdrawn move never
-    lands. Its outcome is set once and whole, under one lock, and only then are its waiters woken (`_end`)."""
+    lands. Its outcome is set once and whole, under one lock, and only then are its waiters woken (`_end`). `patient`: the
+    system's own, whose sender no client waits on (`SYSTEM_ANSWER_S`) — once sent it is never taken back; `under`: the
+    node's generation the move was made under — on any other it is refused; `session`: the record of the session that made
+    it, whose stream is not read to its end (`unread`)."""
 
-    def __init__(self, named: str = ""):
+    def __init__(self, named: str = "", patient: bool = False, under: Optional[tuple] = None,
+                 session: Optional[dict] = None):
         self.named = named                        # the place or commit its sender names for a DELIVER
         self.barred: Optional[dict] = None        # why it cannot be sent, the answer's fields: it may only repeat another
+        self.patient, self.under = patient, tuple(under) if under is not None else None
+        self.session = session
+        self.sent = False                         # it is in the engine's queue
         self.reported = False                     # a tech report of its having left no row is filed
         self.known, self.ended = threading.Event(), threading.Event()
         self._outcome, self._taken, self._lock, self._then = _PENDING, False, threading.Lock(), []
@@ -113,9 +129,10 @@ class Act:
         return self._outcome
 
     def _end(self, outcome: Outcome, sender: bool = False) -> None:
-        """Its outcome, once: the first stands. `sender`: nothing where the engine took the move."""
+        """Its outcome, once: the first stands. `sender`: nothing where the engine took the move, or it is the system's own
+        and sent: no one sends that one again, and taken back it was lost for good."""
         with self._lock:
-            if self._outcome.known or sender and self._taken:
+            if self._outcome.known or sender and (self._taken or self.patient and self.sent):
                 return
             self._outcome, todo, self._then = outcome, self._then, []
             self.known.set()
@@ -152,7 +169,7 @@ class Act:
         self.ended.set()
 
     def withdraw(self) -> None:
-        """The sender's: it will not land. Nothing where the engine took it already."""
+        """The sender's: it will not land. Nothing where the engine took it already, or it stays (`patient`)."""
         self._end(Outcome(withdrawn=True), sender=True)
 
     def answered(self, outcome: Outcome) -> "Act":
@@ -182,17 +199,22 @@ class Acts:
         with self._lock:
             self._enter(sd, self._held(sd), self._version(sd))
 
-    def enter(self, sd: SignalData, sends_nothing: Callable[[SignalData], Optional[Outcome]]):
-        """(the move its node is undecided on, is it the same move under the same version, None) — or, with none,
-        (None, False, why `sd` sends nothing), or `sd` entered and (None, False, None)."""
+    def enter(self, sd: SignalData, sends_nothing: Callable[[SignalData], Optional[Outcome]], beside: bool = False):
+        """(the move its node is undecided on, is it the same move under the same version, None) — or, with none, or
+        `beside` another, (None, False, why `sd` sends nothing), or `sd` entered and (None, False, None)."""
         with self._lock:
             held, version = self._held(sd), self._version(sd)
-            if held:
-                return next(((m, True, None) for m, v in held if v == version and repeats(sd, move_of(m), m.commit)),
-                            (held[0][0], False, None))
+            same = next((m for m, v in held if v == version and repeats(sd, move_of(m), m.commit)), None)
+            if same is not None or held and not beside:
+                return same or held[0][0], same is not None, None
             if (why := sends_nothing(sd)) is None:
                 self._enter(sd, held, version)
             return None, False, why
+
+    def of_the_systems(self, task_id) -> bool:
+        """Is a move of the system's own on this node with the engine, its outcome not known yet?"""
+        with self._lock:
+            return any(m.act.patient and not m.act.known.is_set() for m, _ in self._open.get(task_id, ()))
 
     def _held(self, sd: SignalData) -> list:
         return [(m, v) for m, v in self._open.get(sd.task_id, ()) if not m.act.known.is_set()]
@@ -201,5 +223,4 @@ class Acts:
         self._open[sd.task_id] = [*held, (sd, version)]
 
     def _version(self, sd: SignalData):
-        task = self._graph.get_task(sd.task_id)
-        return task.revisions if task is not None else None
+        return self._graph.generation_of(sd.task_id)[-1] if sd.act.under is None else sd.act.under[-1]

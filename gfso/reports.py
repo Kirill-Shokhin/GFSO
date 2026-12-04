@@ -1,22 +1,38 @@
-"""An LLM role's structured report turned into the protocol's signals: what its self-check and status decided
-(`_decided_self_check`, `decided_status`), the internal node it may settle itself (`_settle_internal`), and the
-signals one node's report or one scope's report sends (`report_into_signals`, `scope_report_into_signals`). An
-undecided report sends no delivery."""
+"""How an executor the system runs makes its moves: by the chat's own verb (`tools_llm.SYSTEM_TOOLS["signal"]`), the
+system adding the name, the node and the place. `SessionPlace` is the place's half of that verb; `SessionCalls` what a
+session may call over its own pipe; a session with no pipe back says its move in its final text, which is read into the
+same verb's arguments (`report_into_signals`, `scope_report_into_signals`). `_settle_internal` closes an internal node
+on its own self-check. An undecided report sends no delivery."""
 from __future__ import annotations
 
+import contextlib
+import inspect
+import json
 import logging
-from functools import partial
+import threading
+import typing
+import uuid
+
+import psutil
 
 from gfso import store
 from gfso.adapters import worktrees as W
 from gfso.adapters.llm.stats import stat_line
 from gfso.core.protocol.invariants import verdict_word
 from gfso.core.graph.model import generation_of_task
-from gfso.core.types import EXECUTOR_STATES, TaskId, Signal, Verdict
-from gfso.core.protocol.fsm import CHALLENGE_FROM_SAID
+from gfso.core.types import EXECUTOR_STATES, State, TaskId, Signal, Verdict
 from gfso.issuer import signal_ok as _signal
-from gfso.packets import DELIVERED, HELD
+from gfso.packets import DELIVERED, HELD, TECH_REPORT
+from gfso.engine import unread
+from gfso.engine.acts import SUPERSEDED, Act
+from gfso.engine.audit import stands_re_issued
+from gfso.engine.events import quoted
+from gfso.engine.loop import read_clean
 from gfso.executions import execution_of
+from gfso.in_chat import IN_WORK
+from gfso.signin import alive, stamp
+from gfso.tools import ill_typed
+from gfso.tools_llm import SYSTEM_TOOLS
 from gfso.workspaces import still_unjoined
 
 log = logging.getLogger(__name__)
@@ -134,142 +150,340 @@ def _settle_internal(engine, task_id: TaskId, self_check, _cb, observed: bool = 
             f"carried by the validation of the public result above it)")
 
 
-def report_into_signals(engine, task_id, executor_id, task, report: dict, status: str,
-                         llm, _cb, observed: bool = False, workspace: tuple | None = None,
-                         started_on: tuple | None = None, unjoined: list = (), start: dict | None = None) -> None:
-    """The executor's report, wrapped into the protocol: challenge · block · deliver.
+#: an executor's moves in its work (§11.2), and what of the common verb's arguments its session may say: the name, the
+#: node, the place and everything else are the system's (`SessionCalls`)
+MOVES = {"delivered": "DELIVER", "blocked": "BLOCK", "challenge": "CHALLENGE"}
+FIELDS = ("signal", "result", "self_validation", "reason", "blocker_task_id", "blocker_task_ids", "build")
+#: …and what of the common answer is its own: never the graph's next move nor another node's commands
+ANSWER = ("accepted", "already", "delivered", "state", "error", "undecided", "sent", "why", "not_delivered", "failing_checks")
+#: what a session is told of a fault of the system's: the fault itself is on the system's record alone
+FAULT = ("the system failed while it answered this call; nothing of yours is refused, and what failed is on its record. "
+         "Call once more; if it fails again, end your turn")
+#: the sessions of this process whose round still runs: each reads its own stream to its end
+RUNNING: set = set()
 
-    `start`: what an ACCEPT sent here carries — the commit the node's place was made at before the session
-    (`workspaces.place_start`), where its work starts.
 
-    `unjoined`: the parts whose branch did not merge into the session's tree as it began (`_enter_workspace`); a
-    delivery of a whole whose tree still lacks one is not handed in — its result is their integration (§4.3, §8.7).
+def running_still(rec: dict) -> bool:
+    """Is the session of an unread move (`unread`) still running — here, or in a process that lives?"""
+    return rec["session"] in RUNNING if rec["process"] == stamp(psutil.Process()) else alive(rec["process"])
 
-    `started_on`: the node's generation when the session began. A contract revised while it worked (Inv-1: a new
-    version, binding only by its executor's ACCEPT) is not the one the report answers: nothing is signalled — an ACCEPT
-    sent here would consent for its executor to a contract no session saw, and a delivery would answer the old one.
 
-    A delegated round is two jobs — spawn the agent with its packet and account for what it
-    cost, then turn what it says into signals the FSM admits. The second is where the
-    protocol is actually enforced on a machine executor, and it read as a tail of the first."""
-    if started_on is not None and (now := engine.graph.get_task(task_id)) is not None             and tuple(generation_of_task(now)) != tuple(started_on):
-        _cb(f"{task_id}: the report answers a contract revised while the session worked - nothing signalled; the "
-            f"node waits under its new version · {stat_line(llm)}")
-        # …what it wrote is the old version's, on the record as such — never in a later delivery
-        if why := committed_place(engine, executor_id, workspace, f"gfso: {task_id} work under a superseded version")[1]:
-            _cb(f"{task_id}: its work under the superseded version is not on the record — {why}")
-        return
-    if status == "challenge":
-        # The dispute travels as the signal wherever the state admits it — OFFERED, and, since
-        # v4.1, EXECUTING and REWORKING, where most spec defects are actually met (§12.4): the
-        # issuer then owes ACCEPT_CHALLENGE or REJECT_CHALLENGE, which are the dispute's own two
-        # closures. Where it is NOT admissible (a delivery already with its issuer, a block), the
-        # reason is still not lost: the refused CHALLENGE is on the log with it, which the frontier
-        # hands to the ISSUER as a step of their own (`Parking.contested_reason`), and the node stays
-        # with its executor — not re-spawned: the same executor under the same contract would
-        # dispute it again, a paid loop. Measured 2026-08-21, before the post-consent edge existed —
-        # a run's leaf challenged during rework at 01:27, the signal was refused, and the graph
-        # never moved again; the run ended `graph_stalled` twenty-five minutes later.
-        if not _signal(engine, task_id, Signal.CHALLENGE, executor_id, why := [],
-                       reason=report.get("reason", "")):
-            _cb(f"{task_id}: the executor disputes the contract, and its CHALLENGE did not land from "
-                f"{task.state.name} — {why[0]} (§12.4 admits it from {CHALLENGE_FROM_SAID}) — its reason is "
-                f"on the record for the ISSUER: {report.get('reason', '')[:400]}. The node is its "
-                f"issuer's to answer; to renegotiate, `revise` it (which returns it to OFFERED) — a node "
-                f"whose executor has stopped believing in its contract will keep failing it.")
-            engine.emit_info("delegate", f"{task_id}: contested during {task.state.name} — "
-                                         f"{report.get('reason', '')[:200]}")
-        else:
-            _cb(f"{task_id}: executor CHALLENGED the spec — issuer resolves · {stat_line(llm)}")
-    elif status == "blocked":
-        if task.state.name == "OFFERED":  # consent happened (it worked far enough to find the block)
-            _signal(engine, task_id, Signal.ACCEPT, executor_id, **(start or {}))
-        blocker = report.get("blocker_task_id")
-        blockers = tuple(TaskId(b) for b in (report.get("blocker_task_ids") or []) if b)
-        ok = _signal(engine, task_id, Signal.BLOCK, executor_id, why := [], reason=report.get("reason", ""),
-                     blocker_task_id=TaskId(blocker) if blocker else None,
-                     blocker_task_ids=blockers)
-        _cb(f"{task_id}: " + ("executor BLOCKED" if ok else f"the executor's BLOCK did not land — {why[0]}")
-            + f" ({report.get('reason', '')[:80]}) · {stat_line(llm)}")
-    elif status != "delivered":
-        # THE GUARD SITS WITH THE DISPATCH IT GUARDS. This was `else:` — every word that is neither
-        # `challenge` nor `blocked` was read as a delivery — and the first repair put the check in
-        # the CALLER, where a probe calling this function directly walked straight past it. A guard
-        # a caller can step around is the shape this repository has already paid for twice.
-        _cb(f"{task_id}: executor reported status {status!r}, which is none of delivered / blocked "
-            f"/ challenge (§11.2) — no signal sent, the node stays where it is; issuer attention "
-            f"needed · {stat_line(llm)}")
-        engine.emit_info("delegate", f"{task_id}: undecided status {status!r} — no signal forged")
-    else:  # delivered — the DISPATCHER picks the VALIDATING node up and auto-validates (one path
-        # for every delivery, delegated or self-executed; natural node×iteration dedup)
-        if task.state.name == "OFFERED":
-            _signal(engine, task_id, Signal.ACCEPT, executor_id, **(start or {}))
-        # THE SELF-CHECK RIDES THE DELIVERY, as §11.2 writes the packet: DELIVER carries
-        # `self_validation`. The field was asked for in the report schema, typed in `SignalData`,
-        # and then dropped on the floor here — so the one thing §10.3 makes an internal node's
-        # completion rest on never reached the graph at all.
-        # WHAT IT SAID, not whether it said anything. This read the field for EMPTINESS and mapped
-        # every non-empty string to PASS — so an executor reporting "FAIL" on its own work closed the
-        # node DONE with a recorded verdict of PASS. Probed directly 2026-09-05: `FAIL`, `the tests
-        # do not pass` and `checked` all reached DONE/PASS; only the empty string was refused. A
-        # gate that accepts the good news and cannot hear the bad one is not a gate.
-        _self = _decided_self_check(report.get("self_validation"))
-        # THE RESULT AS IT STANDS AT DELIVER (§11.3), fixed before the signal: a PASS can land the node DONE and
-        # its branch joins the whole at once, and a join ahead of this commit would carry the tree without it
+def last_move(engine, task_id):
+    """The node's last accepted entry of the log, or None."""
+    return next((e for e in reversed(engine.audit_log(TaskId(str(task_id)))) if not e.rejected), None)
+
+
+def move(engine, task_id, sig: Signal, executor_id: str, place: "SessionPlace", then=None, **said) -> dict:
+    """One move of an executor the system runs, by the one verb every executor signals with — its place the system's. Its
+    outcome is the log's, waited for as any sender of the system's own does (`Act.patient`); `then`: what follows its
+    landing where that is past the wait."""
+    act = Act(patient=True, under=place.started_on)
+    out = SYSTEM_TOOLS["signal"](engine, str(task_id), sig.name, str(executor_id), _place=place, _act=act, **said)
+    if then is not None and out.get("undecided"):     # …in a thread of its own: the engine's step waits on nothing
+        act.then(lambda ok: ok and threading.Thread(target=then, daemon=True).start())
+    return out
+
+
+class SessionPlace:
+    """THE PLACE OF A NODE THE SYSTEM WORKS, as `signal` asks it (`in_chat.at_a_chats_place` answers for a chat): what an
+    ACCEPT starts from (`start`, the commit the place stood at: `workspaces.place_start`), and for a DELIVER either why
+    it is refused — a cause its executor lifts by its own moves (§12.16 ii), read in that call — or the place committed
+    whole: the result as it stands at DELIVER (§11.3), fixed before the signal, since a PASS may join it at once.
+
+    `workspace`: (base, place, branch), None where the node has none. `started_on`: the node's version as the session
+    began; any other standing now, no session of it answers (Inv-1). `unjoined`: the parts whose branch did not merge
+    into the place as it began; a whole still lacking one is no delivery (§4.3, §8.7). `running`: the session's own
+    background commands, where its stream tells them."""
+
+    def __init__(self, engine, task_id, executor_id, workspace: tuple | None = None, started_on: tuple | None = None,
+                 unjoined: list = (), start: dict | None = None):
+        self.engine, self.task_id, self.executor_id = engine, TaskId(str(task_id)), str(executor_id)
+        self.workspace, self.started_on, self.unjoined = workspace, started_on, unjoined
+        self.start, self.running, self.act = start or {}, (), None      # …`act`: the move being prepared, a session's
+
+    @property
+    def superseded(self) -> bool:
+        """Was the contract revised since the session began?"""
+        now = self.engine.graph.get_task(self.task_id)
+        return (self.started_on is not None and now is not None
+                and tuple(generation_of_task(now)) != tuple(self.started_on))
+
+    def __call__(self, sig: str) -> tuple:
+        """What `signal` asks of a place. No rule of a session's is said here by raising: whatever raises is a fault of the
+        system's, and none of the kinds its door reads as a refusal."""
+        try:
+            return self._asked(sig)
+        except (ValueError, KeyError, TypeError) as e:
+            raise RuntimeError(f"{type(e).__name__}: {e}") from e
+
+    def _asked(self, sig: str) -> tuple:
+        if self.superseded:
+            return {"refused": True, "error": SUPERSEDED}, {}
+        if sig == "ACCEPT" and self.start.get("commit"):
+            return None, {"_recorded": (None, self.start["commit"], None)}
+        if sig != "DELIVER" or self.workspace is None:
+            return None, {}
+        # …nothing committed for a move §12.4 does not admit: it moved the branch a validation of the last delivery reads.
+        # A repeat of the delivery that stands is known by its words, and answered with that one's commit (`acts.repeats`);
+        # any other is the state's own refusal and is not sent: the work back in hand meanwhile, it landed with no commit
+        # …but for the state its own ACCEPT, still with the engine, opens before this one
+        if ((st := self.engine.graph.get_state(self.task_id)) not in IN_WORK
+                and not (st == State.OFFERED and self.engine.undecided_on(self.task_id))):
+            return self.engine.refusal_of(self.task_id, Signal.DELIVER).as_dict(), {}
+        # …A FILE STILL BEING WRITTEN IS NO RESULT. Its lift is named as its tools make it: told only "stop it", a session
+        # wrote «I cannot stop the dev server» and gave up
+        if self.running:
+            return self._no(f"a background command of yours is still running ({'; '.join(map(str, self.running))[:300]}): "
+                            f"wait for its notification or stop it — through Bash, kill its process (`pkill -f "
+                            f"'<its command line>'`, or `kill <its pid>`) — then call again")
+        ex = execution_of(self.engine)
         # …A MERGE LEFT HALF-DONE IS NO RESULT: committed, it concluded with the conflict markers in the files, and the
         # tree then contained the part's branch, so the hold below let it through (finder over 190f4db)
-        if workspace is not None and W.merging(workspace[0], workspace[1], execution=execution_of(engine)):
-            _cb(f"{task_id}: NOT delivered — a merge is left unfinished in its tree (conflicts unresolved): resolve "
-                f"each conflicted file and commit the merge · {stat_line(llm)}")
-            engine.emit_info("delegate", f"{task_id}: {HELD}a merge left unfinished in its tree")
-            return
-        artifact, unstaged = committed_place(engine, executor_id, workspace, f"gfso: {task_id} delivery")
-        carried = W.head(workspace[1], execution=execution_of(engine)) if artifact else None
-        if why := unstaged or _not_handed_in(engine, task_id, workspace, artifact, unjoined):
-            _cb(f"{task_id}: NOT delivered — {why} · {stat_line(llm)}")
-            engine.emit_info("delegate", f"{task_id}: {HELD}{why}")
-            return
-        landed = partial(_delivered, engine, task_id, carried, workspace, _self, llm, _cb, observed)
-        if not _signal(engine, task_id, Signal.DELIVER, executor_id, why := [], _late=landed, result=report["summary"],
-                       self_validation=_self, artifact=artifact, commit=carried,
-                       build=build if isinstance(build := report.get("build"), str) else None):
-            _cb(f"{task_id}: NOT delivered — {why[0]} · {stat_line(llm)}")
-            return
-        landed()
+        if W.merging(self.workspace[0], self.workspace[1], execution=ex):
+            return self._no("a merge left unfinished in its tree (conflicts unresolved): resolve each conflicted file "
+                            "and commit the merge")
+        (artifact, carried), unstaged = committed_place(self.engine, self.executor_id, self.workspace,
+                                                        f"gfso: {self.task_id} delivery")
+        if why := unstaged or _not_handed_in(self.engine, self.task_id, self.workspace, carried, self.unjoined):
+            return self._no(why)
+        if self.act is not None and self.act.outcome.withdrawn:
+            return self._no("its session ended while it was prepared; the work stands in its place")
+        return None, {"_recorded": (artifact, carried, None),
+                      **({"keep": lambda: store.keep(self.engine, ex, carried, self.workspace[1], self.workspace[1], ex),
+                          "drop": lambda: None} if carried else {})}
+
+    @staticmethod
+    def _no(why: str) -> tuple:
+        return {"refused": True, "error": f"NOT delivered — {why}"}, {}
+
+    def put_by(self, _cb) -> None:
+        """What a session of a superseded version wrote goes on the record as that version's, never into a later
+        delivery."""
+        _cb(f"{self.task_id}: its session's contract was revised while it worked — nothing signalled; the node waits "
+            f"under its new version")
+        if why := committed_place(self.engine, self.executor_id, self.workspace,
+                                  f"gfso: {self.task_id} work under a superseded version")[1]:
+            _cb(f"{self.task_id}: its work under the superseded version is not on the record — {why}")
 
 
-def _delivered(engine, task_id, carried, workspace, self_check, llm, _cb, observed) -> None:
-    """What an accepted delivery sets moving, in its sender's own time or late."""
-    if carried:
-        store.keep(engine, ex := execution_of(engine), carried, workspace[1], workspace[1], ex)
-    _cb(f"{task_id}: {DELIVERED} · {stat_line(llm)}")
-    _settle_internal(engine, task_id, self_check, _cb, observed)
+def _cut(verb: str, fields: tuple, required: tuple, said: str, words: dict) -> dict:
+    """A verb of the one registry as a session's tool: its own arguments, cut to `fields` (`words`: the ones that take
+    only certain words)."""
+    hints = typing.get_type_hints(inspect.unwrap(SYSTEM_TOOLS[verb]))
+    kinds = {f: {"type": "array", "items": {"type": "string"}} if list in typing.get_args(hints[f]) else {"type": "string"}
+             for f in fields}
+    return {"name": verb, "description": said, "inputSchema": {
+        "type": "object", "required": list(required), "additionalProperties": False,
+        "properties": {f: {**kinds[f], **({"enum": list(words[f])} if f in words else {})} for f in fields}}}
+
+
+class SessionCalls:
+    """WHAT A SESSION MAY CALL OVER ITS OWN PIPE (`headless._Pipe`): the verbs a chat calls, by the same names, answered in
+    the turn that called them — so an executor reads there whether its move is on the log (§12.11) and what a refusal asks
+    it to lift (§12.16 ii). The name, the node, the version and the place are the system's, fixed as the session was
+    spawned; whatever else it passes is refused, and the answer carries only what is its own. No move of it counts by a
+    flag kept here: the round is over where the LOG holds its node moved, or revised, since the session began."""
+
+    tools = (_cut("signal", FIELDS, ("signal",), "Make your move on your node: DELIVER with `result` and "
+                  "`self_validation`, BLOCK or CHALLENGE with `reason`. The answer says at once whether the move is "
+                  "on the record (`accepted`) and, if it is not, why (`error`): lift that and call again.",
+                  {"signal": MOVES.values(), "self_validation": (Verdict.PASS.value, Verdict.FAIL.value)}),
+             _cut("tech_report", ("text",), ("text",), TECH_REPORT["description"], {}))
+
+    def __init__(self, place: SessionPlace, cap: int | None = None):
+        self.place, self.engine, self.task_id, self.executor_id = place, place.engine, place.task_id, place.executor_id
+        self._mark = self.engine.accepted_moves(self.task_id)
+        self._deciding = threading.Lock()     # held while a call is decided: whoever ends the round waits its outcome
+        self._acts: list[Act] = []            # its moves whose outcome is not known yet
+        self._closed = False                  # the round is over: nothing it asks is served any more
+        self.unheard = False                  # the engine stopped on a move it took: what became of it is not known
+        self.refused: str | None = None       # why the last call moved nothing
+        self.failed: str | None = None        # the system's own fault answering a call, for the round's outer door
+        self.distrust: str | None = None      # why the session's stream is not its own word (`headless._refusal`)
+        self.checked = False                  # …and was that read again at its process's end? Durably: `unread`
+        self.session = {"executor": self.executor_id, "session": uuid.uuid4().hex, "cap": cap,
+                        "process": stamp(psutil.Process())}
+        RUNNING.add(self.session["session"])
+
+    def __call__(self, verb: str, args: dict, running: tuple = (), untrusted=lambda: None) -> dict:
+        """The answer to one call — `accepted` true only where the log holds the move. `untrusted()`: why the stream the
+        call came in is not the session's own word, read before anything is signed."""
+        with self._deciding:
+            if self._closed:
+                return {"accepted": False, "error": "this session's round is over: nothing it asks is served any more"}
+            try:
+                out = self._answer(verb, args if isinstance(args, dict) else {}, running, untrusted)
+            except Exception as e:                       # noqa: BLE001 — answered, then taken by the round's outer door
+                log.exception(f"{self.task_id}: a session's call failed in the system")
+                out = {"error": f"{type(e).__name__}: {e}", "unexpected": True}
+            if out.get("unexpected"):
+                self.failed = str(out["error"])
+            # …what no rule of the system's said is a fault's own text: it names the host's files, and is the record's alone
+            if not {"accepted", "filed", "refused"} & out.keys():
+                out = {"accepted": False, "error": FAULT}
+            if verb == "signal" and not out.get("accepted"):
+                self.refused = str(out.get("error") or "the system has not answered")
+            return out
+
+    def _answer(self, verb: str, args: dict, running: tuple, untrusted) -> dict:
+        tool = next((t for t in self.tools if t["name"] == verb), None)
+        mine = tuple(tool["inputSchema"]["properties"]) if tool else ()
+        if why := ill_typed(args):
+            return {"accepted": False, "error": f"{why}: nothing was sent"}
+        # …a field that is not its own is named, quoted, its value never said back
+        if foreign := sorted(k for k in args if k not in mine):
+            return {"accepted": False, "error": f"this session says only {', '.join(mine)}; not {quoted(', '.join(foreign), 200)}: "
+                                                f"its node, its name and its place are the system's"}
+        if verb == "tech_report":
+            if not (said := (args.get("text") or "").strip()):
+                return {"accepted": False, "error": "`text` must say what the report is"}
+            self.engine.tech_report(said, "executor", self.executor_id, self.task_id)
+            return {"filed": True}            # …its number, its addressee and the host's time are the project's
+        sig = str(args.get("signal") or "").strip().upper()
+        if sig not in MOVES.values():
+            return {"accepted": False, "error": f"this session's moves are {', '.join(MOVES.values())} (§11.2)"}
+        if why := untrusted():
+            self.distrust = why
+            return {"accepted": False, "error": f"nothing is signed over this session's stream: {why}"}
+        self.place.running, self.place.act = running, (act := Act(under=self.place.started_on, session=self.session))
+        self._acts = [a for a in self._acts if not a.known.is_set()] + [act]
+        try:
+            out = SYSTEM_TOOLS["signal"](self.engine, str(self.task_id), sig, self.executor_id, _place=self.place, _act=act,
+                                         **{k: v for k, v in args.items() if k != "signal"})
+        finally:
+            act.withdraw()                    # …however the verb ended: nothing where the engine took it
+        return {k: out[k] for k in (*ANSWER, "refused", "unexpected") if k in out}
+
+    @property
+    def moved(self):
+        """The session's own accepted move on the log, or None."""
+        log_ = [e for e in self.engine.audit_log(self.task_id) if not e.rejected][self._mark:]
+        return next((e for e in reversed(log_) if e.signal.name in MOVES.values()
+                     and str(e.source) == self.executor_id), None)
+
+    def settle(self, _cb, observed: bool) -> None:
+        """What its accepted move sets moving once its process is gone and its stream was read to its end."""
+        if read_clean(self.engine.graph, TaskId(str(self.task_id)), self.session["session"]) and (
+                m := last_move(self.engine, self.task_id)).signal == Signal.DELIVER:
+            _settle_internal(self.engine, self.task_id, _decided_self_check(m.self_validation), _cb, observed)
+
+    def held(self, why: str, stop: bool) -> bool:
+        """Its move, where it still stands, left to its issuer: `why` its stream is not taken as its own word; `stop`: the
+        project stopped on it for a person, in the same act."""
+        note = lambda: unread.note(self.engine.graph, self.task_id, self.session["session"], ended=why)
+        return self.engine.stops.stop_for_the_moves(note) if stop else note()
+
+    @contextlib.contextmanager
+    def round(self, _cb):
+        """The round it serves: a fault of the system's raised in it leaves its move, where one stands, held on its node;
+        one met again on a version the system re-issued after such a move stops the project: each Start buys one round."""
+        try:
+            yield
+        except Exception as e:
+            self.over()
+            why = f"the system failed ({type(e).__name__}) before that session's stream was read to its end"
+            if self.held(why, stop=stands_re_issued(self.engine.audit_log(self.task_id))):
+                _cb(f"{self.task_id}: its move stands on the record and nothing is settled on it: {why}")
+            raise
+        finally:
+            RUNNING.discard(self.session["session"])
+
+    def close(self) -> None:
+        """The round is over: a call being decided is taken back unless the engine took it, and none is served after."""
+        for act in self._acts:
+            act.withdraw()
+        with self._deciding:
+            self._closed = True
+
+    def over(self) -> bool:
+        """Is the round over by the log — its node moved or was revised since the session began? Asked before every
+        process of the round starts, at each end of its turns and once its process is gone — where nobody reads the answer
+        of a call still being decided: its move is withdrawn, unless the engine took it, and then its outcome is the
+        round's (`Engine.waited_out`): not known where the engine stopped on it, and no process starts over that."""
+        for act in self._acts:
+            act.withdraw()
+        with self._deciding:
+            for act in self._acts:
+                act.withdraw()
+                self.unheard |= not self.engine.waited_out(act, self.task_id, self.executor_id)
+            self._closed |= (over := self.unheard or self.place.superseded
+                             or self.engine.accepted_moves(self.task_id) != self._mark)
+        return over
+
+
+def report_into_signals(engine, task_id, executor_id, task, report: dict, status: str, llm, _cb, observed: bool = False,
+                        workspace: tuple | None = None, started_on: tuple | None = None, unjoined: list = (),
+                        start: dict | None = None) -> None:
+    """A session's final text as the arguments of the one verb (`move`) — a session with no pipe back to the system: a
+    scope's, a tool loop's. Its consent to a node still OFFERED is its report (Inv-1)."""
+    place = SessionPlace(engine, task_id, executor_id, workspace, started_on, unjoined, start)
+    if place.superseded:
+        return place.put_by(_cb)
+    if (sig := MOVES.get(status)) is None:
+        # THE GUARD SITS WITH THE DISPATCH IT GUARDS: every word that is neither `challenge` nor `blocked` was once read
+        # as a delivery (§11.2; probed 2026-09-08)
+        _cb(f"{task_id}: executor reported status {quoted(status, 80)}, which is none of delivered / blocked "
+            f"/ challenge (§11.2) — no signal sent, the node stays where it is; issuer attention "
+            f"needed · {stat_line(llm)}")
+        engine.emit_info("delegate", f"{task_id}: undecided status {quoted(status, 80)} — no signal forged")
+        return
+    if task.state.name == "OFFERED" and sig != "CHALLENGE":
+        move(engine, task_id, Signal.ACCEPT, executor_id, place)
+    # WHAT IT SAID, not whether it said anything: an executor reporting "FAIL" on its own work once closed its node DONE
+    # with a recorded verdict of PASS (2026-09-05). Prose that decides nothing is no word (§2.3)
+    self_check = _decided_self_check(report.get("self_validation"))
+    said = ({"result": report.get("summary"), "self_validation": self_check and str(self_check.value),
+             "build": build if isinstance(build := report.get("build"), str) else None} if sig == "DELIVER" else
+            {"reason": report.get("reason", "")})
+    if sig == "BLOCK":
+        # …a list of none named as null: it names no blocker
+        said |= {"blocker_task_id": report.get("blocker_task_id") or None, "blocker_task_ids": (
+            [b for b in ids if b] if isinstance(ids := report.get("blocker_task_ids"), list) else ids)}
+    spent = stat_line(llm)
+
+    def landed() -> None:
+        """What its accepted move says and sets moving, however late it lands."""
+        _cb(f"{task_id}: {DELIVERED if sig == 'DELIVER' else f'executor signalled {sig}'}"
+            + (f" ({quoted(report.get('reason') or '', 80)})" if sig != "DELIVER" else "") + f" · {spent}")
+        if sig == "DELIVER":
+            _settle_internal(engine, TaskId(str(task_id)), self_check, _cb, observed)
+    out = move(engine, task_id, Signal[sig], executor_id, place, then=landed, **said)
+    if out.get("accepted"):
+        return landed()
+    if out.get("undecided"):              # …neither refused nor handed in: no next session is told of a refusal
+        return _cb(f"{task_id}: {out['why']} · {spent}")
+    why = str(out.get("error") or "the system has not answered")
+    _cb(f"{task_id}: its {sig} was not taken — {why} · {spent}")
+    # …the next session's packet says a refused delivery's cause; a refused dispute is the issuer's step, on the log
+    # (`Parking.contested_reason`)
+    engine.emit_info("delegate", f"{task_id}: {HELD}{why}" if sig == "DELIVER" else
+                     f"{task_id}: {sig} refused during {task.state.name} — {quoted(report.get('reason') or '', 200)}")
 
 
 def committed_place(engine, executor_id, workspace: tuple | None, message: str) -> tuple:
-    """(tree, None) of the node's place committed whole (`W.commit_all`) — (None, None) with no place — or (None, why)
+    """((tree, commit), None) of the node's place committed whole (`W.commit_all`) — of Nones with no place —, or with why
     where its files could not be staged: nothing is then committed, nor handed in as though it were."""
     if workspace is None:
-        return None, None
+        return (None, None), None
     try:
         return W.commit_all(workspace[0], workspace[1], message, executor_id, execution=execution_of(engine),
-                            branch=workspace[2]) or None, None
+                            branch=workspace[2]), None
     except (W.NotStaged, W.NotCarried) as e:
-        return None, str(e)
+        return (None, None), str(e)
 
 
-def _not_handed_in(engine, task_id, workspace: tuple | None, artifact: str | None, unjoined: list) -> str | None:
-    """Why the committed tree `artifact` of the node's place is no delivery its executor may hand in — the cause it
+def _not_handed_in(engine, task_id, workspace: tuple | None, commit: str | None, unjoined: list) -> str | None:
+    """Why `commit` of the node's place is no delivery its executor may hand in — the cause it
     reads and lifts by its own moves (§12.16 ii) — or None."""
     # …ITS FILES IN ITS TREE: a nested repository is recorded as a commit, its files no part of the delivery, so no
     # judge's copy could be held to it — refused here, where its executor can still lift it, not at the copy, where the
     # node was re-asked blind until it escalated
-    if artifact and (inner := W.nested(workspace[1], artifact, execution=execution_of(engine))):
+    if commit and (inner := W.nested(workspace[1], commit, execution=execution_of(engine))):
         return W.nested_cause(inner)
     # …AND IT CARRIES ITS PARTS' WORK. Told in its packet to merge four parts that conflicted, a root's executor
     # rewrote their files instead, never merged, and delivered a tree without the JOINs a part had passed on; its
     # deliveries failed until the run's ceiling (GB_sql_database_tn03ao788, 2026-10-16). Merging is its own move.
-    if left := still_unjoined(engine, workspace, task_id, unjoined):
+    if left := still_unjoined(engine, workspace, task_id, unjoined, commit):
         return (f"its tree does not contain the work of part(s) {', '.join(left)}, whose branch did not merge here: a "
                 f"whole is handed in as the integration of its parts (`git merge` each, resolve)")
     return None

@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+import gfso.in_chat as IC
 import gfso.past as P
 import gfso.tools as T
 import gfso.tools_llm as TL
@@ -604,7 +605,7 @@ def test_a_node_whose_rows_name_a_worktree_since_removed_still_holds_its_work(re
     reading saw held stays held. CONTROL: no `READ_IN` — no reading at all."""
     _git(repo, "worktree", "add", "-q", "-b", "tmp", str(wt := tmp_path / "wt"))
     with monkeypatch.context() as old:                         # …the rows as they were recorded before
-        old.setattr(TL, "W", type("Before", (), {"__getattr__": lambda _, n: getattr(W, n), "main_worktree": str})())
+        old.setattr(IC, "W", type("Before", (), {"__getattr__": lambda _, n: getattr(W, n), "main_worktree": str})())
         old.setattr(P, "delivered", lambda *a: lambda: None, raising=False)
         e = _in_chat(wt)
         assert Path(next(x for x in e.audit_log() if x.signal.name == "ACCEPT").repository).resolve() == wt.resolve()
@@ -720,7 +721,7 @@ def test_a_node_whose_place_no_longer_stands_is_at_work_where_its_project_works(
     unresolved place attached nowhere — the commit made under the node counts."""
     _git(repo, "worktree", "add", "-q", "-b", "tmp", str(wt := tmp_path / "wt"))
     with monkeypatch.context() as old:                         # …the row as it was recorded before
-        old.setattr(TL, "W", type("Before", (), {"__getattr__": lambda _, n: getattr(W, n), "main_worktree": str})())
+        old.setattr(IC, "W", type("Before", (), {"__getattr__": lambda _, n: getattr(W, n), "main_worktree": str})())
         e = _in_chat(wt)
     assert not TL.TOOLS["register_agent"](e, "p-exec-1", "llm-executor", workdir=str(repo)).get("refused")
     _git(repo, "worktree", "remove", str(wt))

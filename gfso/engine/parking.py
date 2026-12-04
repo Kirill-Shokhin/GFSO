@@ -1,5 +1,5 @@
 """What waits on a decision nobody has made yet: a node whose automatic validation gave up, one whose executor stopped
-twice without a signal, one whose executor disputes its contract from a state where CHALLENGE is not admissible.
+without a signal, one whose executor disputes its contract from a state where CHALLENGE is not admissible.
 
 The two parks are in memory on purpose — each is exactly as durable as the decision behind it, and a restart re-tries.
 The dispute is not a park: it is the executor's word, on the log as its refused CHALLENGE, and read from there. It was
@@ -31,8 +31,8 @@ class Parking:
         # `validate_result` moved them. In-memory on purpose: a restarted dispatcher re-tries the
         # validation from scratch, so the parking is exactly as durable as the decision behind it.
         self._validation_parked: set = set()
-        # …and nodes whose EXECUTOR's run ended twice with nothing signalled (a run cut at its turn
-        # cap, an unreadable report, a crash). The node stays in EXECUTING, where only the deadline
+        # …and nodes whose EXECUTOR's rounds ended with nothing signalled (a run cut at its turn
+        # cap, an unreadable report, a crash, a session that gave up past a refusal). The node stays in EXECUTING, where only the deadline
         # moves it; measured on the delegated coreutils run, a leaf sat there to the run's ceiling
         # while its issuer read "executor's move". In memory for the same reason as above.
         # Keyed to the node's Del, generation, state and count of accepted transitions at the park: a
@@ -92,25 +92,25 @@ class Parking:
         answer and only one of them is true."""
         return frozenset(self._validation_parked)
 
-    def park_execution(self, task_id: TaskId, why: Optional[str] = None, note: Optional[str] = None) -> None:
-        """The dispatcher's record: this node's executor stopped twice without a signal — or once, ended by what no
-        retry lifts, `why` (its place past its disk bound); `note`, what its last end was, said beside the plain park."""
+    def park_execution(self, task_id: TaskId, past_disk: Optional[str] = None, note: Optional[str] = None) -> None:
+        """The dispatcher's record: this node's executor stopped without a signal, `note` how. The executor's state is
+        its issuer's to end by any of the catch-alls (§12.13) — but where `past_disk` says why its place is past its disk
+        bound, which no session there lifts."""
         t = self._graph.get_task(task_id)
         if t is not None:
-            self._execution_parked[str(task_id)] = self._park_key(t) + (why, note)
+            self._execution_parked[str(task_id)] = self._park_key(t) + (past_disk, note)
 
     def execution_park_reason(self, t: Task) -> Optional[str]:
-        """Why the node's executor was parked at once rather than after two stops, while that park stands."""
+        """Why the parked node's place is past its disk bound, or None where that is not what parked it."""
         return self._execution_parked[str(t.id)][-2] if self.is_execution_parked(t) else None
 
     def execution_park_note(self, t: Task) -> Optional[str]:
-        """What ended the parked node's last session, where it was the disk's watch and the place is not past its bound
-        alone: a session there has only what its place leaves of the bound."""
+        """How the parked node's rounds ended with nothing signalled, or None where its park does not say."""
         return self._execution_parked[str(t.id)][-1] if self.is_execution_parked(t) else None
 
     def execution_park_said(self, t: Task) -> Optional[str]:
-        """What a park with a cause means, said once for every reader — the frontier's step and the machine issuer's
-        question: its place's directories hold more than its bound, so no session in that place lifts it."""
+        """What a park past the disk bound means, said once for every reader — the frontier's step and the machine
+        issuer's question: its place's directories hold more than its bound, so no session in that place lifts it."""
         if (why := self.execution_park_reason(t)) is None:
             return None
         return (f"{why}, so every session started in that place — a new packet version's included — is ended again; "
@@ -131,7 +131,7 @@ class Parking:
                 and key[:-2] == self._park_key(t))
 
     def parked_executions(self) -> frozenset:
-        """Nodes whose delegated executor stopped twice without a signal — the issuer's to decide."""
+        """Nodes whose delegated executor stopped without a signal — the issuer's to decide."""
         return frozenset(str(t.id) for t in self._graph.subtree(None) if self.is_execution_parked(t))
 
 

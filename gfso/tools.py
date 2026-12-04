@@ -31,8 +31,8 @@ from gfso.core.protocol.validation import P2P_SIGNALS, Role
 from gfso.config import (DEFAULT_PROJECT, SYSTEM, data_dir as _data_dir, for_the_hands, how_it_is_waited,
                          VERDICT_FIELD_CHARS, VERDICT_RESPONSE_MULTIPLE, unsigned,
                          caller_id, validate_internal)
-from gfso.engine import DraftUnreviewed, Engine, second_root_refusal
-from gfso.engine.acts import Act, Outcome
+from gfso.engine import DraftUnreviewed, Engine, second_root_refusal, unread
+from gfso.engine.acts import NO_ROW_YET, Act, Outcome
 from gfso.engine.validation import l2_gate_on
 from gfso.engine.undecided import Undecided, amid, what_is_known
 from gfso.core.graph.mutations import review_current
@@ -316,6 +316,9 @@ def _blocked_by(engine: Engine, t) -> Optional[dict]:
                    if a.signal == Signal.BLOCK and not a.rejected and a.reason), "")
     on = sorted({str(e.from_id) for e in engine.get_dependencies() if str(e.to_id) == str(t.id)
                  and e.discovered})
+    if ob := unread.blocker(engine.graph, t.id):
+        return {"reason": reason, "waits_on": unread.marks(engine.graph)[str(t.id)]["blockers"],
+                "what_now": f"{ob['why']}. {ob['opens_with']}."}
     # …AND "CLEARS BY ITSELF" ONLY WHERE IT DOES (`Engine.block_lifts_itself`): a block naming what cannot
     # finish before it, or held to after an answer, was told to wait for producers that never pass; a person's, to
     # wait for a lift the system never makes of his
@@ -2848,6 +2851,33 @@ def _p2p_signal(signal: str) -> Signal:
     return sig
 
 
+#: what each argument of `signal` holds: a string, or a list of them
+_WORDS = ("task_id", "signal", "source", "self_validation", "reason", "result", "justification", "action", "in_flight",
+          "blocker_task_id", "build", "place", "text")
+_LISTS = ("blocker_task_ids", "failed_criteria")
+
+
+def _storable(v) -> bool:
+    try:
+        return isinstance(v, str) and v.encode("utf-8") is not None
+    except UnicodeEncodeError:            # …half of a surrogate pair: no store and no file holds it
+        return False
+
+
+def ill_typed(said: dict) -> Optional[str]:
+    """Why what a call says cannot be put on the record — a field that is no text, or no list of texts, or whose own name
+    is none — or None, the bad text never said back. Taken unread, a reason that was a dict was accepted, and every read of
+    the graph raised from then on."""
+    if not all(map(_storable, said)):
+        return "every field's name must be text with no half of a surrogate pair"
+    for k, v in said.items():
+        if k in _WORDS and not (v is None or _storable(v)):
+            return f"`{k}` must be text"
+        if k in _LISTS and not (v is None or isinstance(v, (list, tuple)) and all(map(_storable, v))):
+            return f"`{k}` must be a list of texts"
+    return None
+
+
 def signal(engine: Engine, task_id: str, signal: str, source: str,
            self_validation: Optional[str] = None,
            reason: Optional[str] = None, result: Optional[str] = None,
@@ -2887,6 +2917,8 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
     The answer is this very move's outcome on the log (`Engine.signalled`): `accepted` true or false — or null with
     `undecided`, while the log does not say: `sent` true = the engine holds it and the same call waits for it, false =
     it is not on the log and will not be."""
+    if why := ill_typed(locals()):
+        return {"accepted": False, "refused": True, "error": f"{why}: nothing was sent"}
     sig = _p2p_signal(signal)
     artifact, commit, repository = _recorded if sig in (Signal.DELIVER, Signal.ACCEPT) and _recorded else (None, None, None)
     spec = None
@@ -3161,6 +3193,7 @@ def _what_an_UNDECIDED_signal_owes_its_sender(engine: Engine, task_id: str, sig,
                                               out: dict) -> None:
     """The log does not say what became of the move: neither a refusal nor an acceptance, and what to do is named."""
     out.update(undecided=True, sent=not (got.withdrawn or got.earlier), why=(
+        f"{sig.name} by {source}: {NO_ROW_YET}" if act.patient and not got.known else
         f"{sig.name} was not sent: {_waits_for(got.earlier, source)}, then send this one" if got.earlier is not None else
         what_is_known(sig.name, got, act.reported, _off_the_log(engine, task_id) or "Send it again",
                       "The same call again waits for this very move — it makes no second one")))

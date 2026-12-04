@@ -24,7 +24,7 @@ from gfso.roster import AgentRegistry, publish_the_instruments
 from tests.support import (committed, make_engine, instrument_passes, criterion, pinned,
                            workdir as workdir_)
 from gfso.decompose.build import build_graph_live
-from tests.support import DENIAL_ENTRY, REGISTER, REGISTER_SPLIT, round_over, declare, until
+from tests.support import DENIAL_ENTRY, REGISTER, REGISTER_SPLIT, LIMIT, round_over, declare, until
 import gfso.validate as VAL
 
 
@@ -127,11 +127,11 @@ def _dispatch_validate(e, agents, verdict_payload):
     # after the fake returns, and waiting on the text alone raced that under load
     # …until the dispatcher's own threads have ended, not until the canned text is read: a validation the system's own
     # checks decide never asks the fake, and waiting on its text ran every such test to the 30 s cap (2026-11-27)
-    for _ in range(3000):                  # …a judge's copy is read by id from the store first: seconds, not ms
-        if (not any(getattr(getattr(th, "_target", None), "__self__", None) is d for th in threading.enumerate())
-                and not any(e.claims.validation_in_flight(t.id) for t in e.all_tasks())):
-            break
-        time.sleep(0.01)
+    # …a judge's copy is read by id from the store first: seconds, not ms
+    assert until(lambda: not any(getattr(getattr(th, "_target", None), "__self__", None) is d
+                                 for th in threading.enumerate())
+                 and not any(e.claims.validation_in_flight(t.id) for t in e.all_tasks()),
+                 within=LIMIT), "the validation did not end"
     e.wait_idle()
     return started, llm
 
@@ -883,9 +883,8 @@ def test_an_unreadable_executor_report_is_retried_once_then_parked_out_loud(tmp_
     round_over(d, "n1", lambda: len(tries) >= 2)
     assert tries == ["n1", "n1"]
 
-    d.dispatch_once()                                  # …and no third: parked, with a line saying so
-    time.sleep(0.2)
-    assert tries == ["n1", "n1"]
+    # …and no third: parked, with a line saying so
+    assert "n1" not in d.dispatch_once() and tries == ["n1", "n1"]
     said = " ".join(r["message"] for r in e.pipeline_log())
     assert "PARKED" in said and "issuer" in said
     e.stop()
@@ -1469,8 +1468,8 @@ def test_a_parked_executor_is_said_to_its_issuer_and_a_revision_restarts_it(tmp_
     assert "n1" in e.parking.parked_executions()
     # THROUGH THE DOOR THE ISSUER READS: the step is his (`mine`), not a wait on the executor, and a
     # waiting call returns on it instead of sitting out the run's ceiling.
-    out = TL.wait_for_the_customer(e, actor="user", seconds=120)
-    assert out["waited_seconds"] < 120, "a waiting issuer must be handed the parked node, not left to wait"
+    out = TL.wait_for_the_customer(e, actor="user", seconds=LIMIT)
+    assert out["waited_seconds"] < LIMIT, "a waiting issuer must be handed the parked node, not left to wait"
     step = next(s for s in out["steps"] if s["task_id"] == "n1")
     assert step["mine"] and step["signed_by"] == "user" and "STOPPED WITHOUT A SIGNAL" in step["directive"]
     assert "n1" not in {n["task_id"] for n in e.in_flight_nodes()}
@@ -1478,7 +1477,7 @@ def test_a_parked_executor_is_said_to_its_issuer_and_a_revision_restarts_it(tmp_
     T.revise(e, "n1", agent="user", max_iterations=5)
     # …read at the revision: the fresh run below fails as the first did and parks the node again once its own retry is in
     assert "n1" not in e.parking.parked_executions(), "the issuer's revision must lift the park"
-    until(lambda: (d.dispatch_once(), len(tries) >= 3)[1])
+    until(lambda: (d.dispatch_once(), len(tries) >= 3)[1], within=LIMIT)
     # …at least one: the fresh run may already have its own one retry by now (tries 3 and 4, as 1 and 2 were) — `== 3`
     # read that retry as a second fresh run and failed one CI leg in four (ubuntu 3.11, 2026-10-15); one run per round
     # is `test_one_node_is_never_dispatched_twice_for_the_same_round`'s
@@ -1505,9 +1504,8 @@ def test_a_report_whose_signal_the_fsm_refused_is_parked_not_left_in_flight(tmp_
     _node(e, "n1", assignee="exec-1")
     for want in (1, 2):
         d.dispatch_once()
-        until(lambda: len(tries) >= want)
-    d.dispatch_once()
-    time.sleep(0.2)
+        round_over(d, "n1", lambda: len(tries) >= want)
+    assert "n1" not in d.dispatch_once()
     assert tries == ["n1", "n1"] and "n1" in e.parking.parked_executions()
     assert "n1" not in {n["task_id"] for n in e.in_flight_nodes()}
     e.stop()
@@ -1572,8 +1570,7 @@ def test_a_round_during_which_the_node_moved_is_not_counted_as_empty(tmp_path):
 
     d = Dispatcher(e, agents, poll=30, runner=runner)
     d.dispatch_once()
-    until(lambda: tries)
-    time.sleep(0.2)
+    round_over(d, "n1", lambda: tries)                 # …its post-run question is asked before the round is out
     assert "n1" not in e.parking.parked_executions()
     assert not [r for r in e.pipeline_log() if "one retry" in r["message"] or "PARKED" in r["message"]]
     e.stop()

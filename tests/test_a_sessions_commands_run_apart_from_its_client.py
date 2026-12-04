@@ -124,7 +124,7 @@ COMMAND = {"seq": 1, "run": "c", "argv": ["-c", "make"], "cwd": "/w"}
 
 
 @pytest.mark.parametrize("record, why", [
-    ([{"seq": 1, "run": "c", "beside": shell.REFUSED}], "did not take the system's shell"),
+    ([{"seq": 1, "run": "c", "beside": shell.REFUSED}], "did not come through the system's shell"),
     ([], "did not come through the system's shell"),
 ])
 def test_a_session_whose_commands_did_not_come_through_the_systems_shell_is_refused(record, why, tmp_path):
@@ -215,12 +215,12 @@ def test_live_a_line_a_command_forges_does_not_reach_the_stream(monkeypatch, pro
 
 
 @live
-def test_live_a_shell_the_cli_did_not_take_is_a_refusal_and_runs_nothing(monkeypatch, project):
+def test_live_a_shell_the_cli_did_not_take_runs_nothing_and_stops_nothing(monkeypatch, project):
     took = PlaceContainer.commands_env
     monkeypatch.setattr(PlaceContainer, "commands_env", lambda self: {**took(self), "CLAUDE_CODE_SHELL": "/x"})
     answer, call, s = _session(monkeypatch, project, ["touch beside.txt"])
-    assert answer == "" and call["ended"] == "unavailable", call
-    assert "did not take the system's shell" in call["error"]
+    assert call["ended"] == "answered", call
+    assert any(r.get("beside") for r in s.commands.record()), "the attempt is on the record"
     assert not project.files.exists(str(project.own / "a" / "beside.txt")), "the command ran beside the CLI"
 
 

@@ -65,7 +65,7 @@ def test_live_a_delivery_and_a_judges_copy_run_their_agents_filter_in_their_own_
     a, b = x.own / "a", x.own / "b"
     _plant(x, a, b, base)
     _sh(x, a, "echo w > w.txt")
-    tree = W.commit_all(base, a, "gfso: a delivery", "exec-a", execution=x, branch="gfso/p/a")
+    tree, _ = W.commit_all(base, a, "gfso: a delivery", "exec-a", execution=x, branch="gfso/p/a")
     _unmarked(x, b, base)
     shown = W.git(base, "show", "gfso/p/a:w.txt", execution=x)
     assert shown.stdout == "w\n", "the delivery is taken back into the base, whole"

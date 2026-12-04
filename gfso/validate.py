@@ -37,7 +37,7 @@ from gfso.core.protocol.accounting import NOT_ASKED_AGAIN, as_recorded, bottom_r
 from gfso.core.graph.model import generation_of_task, project_now, project_state_bound
 from gfso.observe import FRESH_S, OBSERVE_S, run_checks
 from gfso.places import cheap_to_ask
-from gfso.engine import CheckRunning, Engine
+from gfso.engine import CheckRunning, Engine, unread
 from gfso.engine.events import emit_cb
 from gfso.engine.loop import state_bound_left
 from gfso.engine.validation import StaleRun, procedure_with, whole_waits_for_its_parts
@@ -222,6 +222,9 @@ def _refuse_validation(engine: Engine, task_id: str, deliverable, workdir, _llm,
     task = engine.graph.get_task(TaskId(task_id))
     if task is None:
         return {"error": f"unknown task {task_id}"}, None, None
+    if ob := unread.blocker(engine.graph, task_id):
+        return {"task_id": task_id, "state": task.state.name, "verdict": None,
+                "error": f"not validating {task_id} yet: {ob['why']}. {ob['opens_with']}."}, None, None
     # DON'T SPEND A MODEL ON A VERDICT THE GATE WILL REFUSE. A parent's result is the AND over its
     # children (Thm 1), so while one is still open there is nothing to validate — and the PASS gate
     # already knows it: the verdict would be rejected on arrival. The dispatcher checks this before
