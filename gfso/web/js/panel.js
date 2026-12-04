@@ -153,13 +153,13 @@ function verdictLine(vr) {
 // ⊥: the log of past rounds keeps only what a FAIL named, so an unnamed one is ⊥, not pass — drawn as the current line
 // beside it draws it; a hollow ring said «at work» on the graph (critic). The last 12.
 // A round nobody has signed is no mark of it while a report on it stands (`standing`), its own mark by the criterion's name (the author,
-// 12-02: «написано 3/3 pass на критерия но значки стоят перпендикуляры»); a value the record did not keep is a dash, never ⊥.
+// 12-02: «написано 3/3 pass на критерия но значки стоят перпендикуляры»); a round with no value is ⊥, the canon's sign.
 // WHETHER THE STANDING REPORT IS THE SIGNATURE'S WORD, one reading for the count, the line under it and the marks: `pending` while its
 // issuer may sign it, `earlier` where a delivery came after it, `report` where what is signed is another; '' where the two say one thing. No more is
 // claimed: why they part is the verdict line's and the history's (said here, it was false right after a FAIL — critic)
 const standing = (d, vr, rounds) => !vr?.verdict || terminal(d.state) || !rounds.length || rounds.at(-1).verdict === vr.verdict ? ''
     : d.state !== 'VALIDATING' || rounds.at(-1).verdict ? 'report' : vr.current === false ? 'earlier' : 'pending';
-export const strip = (rounds, name, now, pending) => { const open = x => `<path class="mk-none" d="M${x - 2.5},0h5"/>`,
+export const strip = (rounds, name, now, pending) => { const open = x => `<path class="mk-none" d="M${x - 2.5},3h5M${x},3v-6"/>`,
     rs = (pending ? rounds.filter(r => r.verdict) : rounds).slice(-12);
     // a history of one round says what the mark beside the name says: drawn, it was a lone dot beside a dot (the author)
     // each mark says its own round on hover (a hover on the whole strip said the same line over every mark — critic)

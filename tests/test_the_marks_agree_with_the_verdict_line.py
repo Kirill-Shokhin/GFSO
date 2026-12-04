@@ -57,7 +57,7 @@ def test_the_unsigned_round_is_no_mark_and_no_bottom(tmp_path):
 def test_an_old_signed_round_keeps_its_own_value(tmp_path):
     """The report's pass is never lent to a round whose FAIL did not name the criterion."""
     got = drawn(tmp_path, [{**FAILED, "failed": ["b"]}, OPEN])
-    assert got["strip"].count("mk-none") == 1 and "v-6" not in got["strip"]      # a dash, never the drawn ⊥
+    assert got["strip"].count("mk-none") == 1 and "v-6" in got["strip"]      # ⊥, the canon's sign (the author, 12-04)
 
 
 def test_with_no_report_the_open_round_stands(tmp_path):
@@ -69,7 +69,7 @@ def test_an_undecided_criterion_of_the_report_keeps_the_rows_alike(tmp_path):
 
 
 def test_the_reports_pass_is_not_lent_to_a_round_he_failed(tmp_path):
-    """The count's report says PASS, his FAIL named only `b`: `a` of that round is no pass (a dash, as `b` of the one before)."""
+    """The count's report says PASS, his FAIL named only `b`: `a` of that round is no pass (⊥, as `b` of the one before)."""
     html = drawn(tmp_path, [{**FAILED, "n": 0}, {**FAILED, "failed": ["b"]}], state="ESCALATED", pending=False)["html"]
     assert html.count("mk-none") == 2 and "PASS	Round 1" not in html
 
