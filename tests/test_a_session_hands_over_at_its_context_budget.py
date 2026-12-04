@@ -5,6 +5,7 @@ checked — and a fresh session continues on the packet, the session's own note 
 MECHANISM under test here; what a budget saves is measured by paired rows, not by this file."""
 from __future__ import annotations
 
+import types
 import io
 
 import pytest
@@ -166,13 +167,13 @@ def test_a_work_session_goes_through_the_handover_and_no_other_does(tmp_path):
             return '{"status": "delivered", "summary": "s"}'
     w = Probe(work=1)
     w.budgeted = False
-    S._spawn(e, "n", "exec-1", {"context_budget": 70_000}, w, "executor", "executor.md", "packet", S.EXECUTOR_SCHEMA,
+    S._spawn(e, "n", "exec-1", {"context_budget": 70_000}, w, "executor", "executor.md", "packet", types.SimpleNamespace(close=lambda: None),
              "delegated_execution", str(tmp_path), None, tasks=())
     assert seen["budgeted"] and seen["budget"] == 70_000 and callable(seen["state"]) and isinstance(seen["state"](), str)
-    assert seen["reads"]('{"status": "delivered", "summary": "s"}') and not seen["reads"]("1. Reading — none")
+    assert not seen["reads"]('{"status": "delivered", "summary": "s"}'), "its text is its note, never its move"
     w2 = Probe(work=1)
     w2.budgeted = False
-    S._spawn(e, "n", "exec-1", {}, w2, "consent", "consent.md", "packet", {}, "delegated_consent",
+    S._spawn(e, "n", "exec-1", {}, w2, "consent", "consent.md", "packet", types.SimpleNamespace(close=lambda: None), "delegated_consent",
              str(tmp_path), work=False)
     assert seen["budgeted"] is False
     e.stop()

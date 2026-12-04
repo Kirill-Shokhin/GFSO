@@ -12,10 +12,9 @@ from gfso.config import MODEL_DEFAULT, default_deadline_s
 from gfso.inflight import flight
 from gfso.llm import session_calls
 from gfso.adapters.llm.base import RoundOver
-from gfso.adapters.llm.stats import TIMED_OUT, stat_line, calls_of, refused_by_limit, the_call_was_cut
-from gfso.adapters.llm.structured import schema_instruction, parse_structured, why_unread
+from gfso.adapters.llm.stats import TIMED_OUT, stat_line, calls_of, refused_by_limit
 from gfso.core.graph.model import generation_of_task, project_now
-from gfso.core.types import EXECUTOR_STATES, THIS_HOST, PlaceUnavailable, TaskId, Signal, Stage, State, Verdict
+from gfso.core.types import EXECUTOR_STATES, THIS_HOST, PlaceUnavailable, TaskId, Signal, Stage, State
 from gfso.engine.events import emit_cb, quoted
 from gfso.roster import AgentRegistry, _resolution_note, missing_workdir
 from gfso.executions import execution_of, where_it_runs
@@ -23,11 +22,9 @@ from gfso.workspaces import _enter_workspace, conversation_of, parts_not_there, 
 from gfso.observe import observe_place
 from gfso.adapters import worktrees as W
 from gfso.adapters.execution import ended_past_disk, place_past_disk
-from gfso.packets import (TECH_REPORT, UNMOVED, executor_packet, observed_lines, scope_order, scope_packet,
-                          file_tech_reports)
+from gfso.packets import DELIVERED, HELD, UNMOVED, executor_packet, observed_lines, scope_order, scope_packet
 from gfso.engine import unread
-from gfso.reports import (CONSENT, SessionCalls, SessionPlace, decided_status, move, report_into_signals,
-                          running_still, scope_report_into_signals)
+from gfso.reports import CONSENT, SessionCalls, SessionPlace, running_still
 from gfso.signin import stamp
 
 
@@ -35,32 +32,6 @@ _PROMPTS = Path(__file__).parent / "mcp" / "prompts"
 
 
 EXECUTOR_TOOLS = ("Read", "Write", "Edit", "Bash", "Glob", "Grep")
-
-
-EXECUTOR_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "status": {"type": "string", "enum": ["delivered", "blocked", "challenge"]},
-        "summary": {"type": "string"},
-        # THE WORD, not a report. §11.2 puts the executor's OWN verdict in this field, and the
-        # human door has always refused anything else (`_self_check_verdict`). Here it was a
-        # free string, and §10.3 rests an internal node's completion on it — so the two
-        # doors held one field to two contracts, which is this codebase's most expensive class.
-        "self_validation": {"type": "string", "enum": [Verdict.PASS, Verdict.FAIL],
-                            "description": "your OWN verdict on this delivery (§11.2). The evidence goes in `summary`; this is what you conclude from it."},
-        # …and how the result is built: its judge checks a checkout of what DELIVER commits — nothing ignored or
-        # untracked — and runs this there before any check (`adapters.snapshots._build`)
-        "build": {"type": "string",
-                  "description": "with `delivered`: the shell command that builds your result from its committed files "
-                                 "alone (e.g. `make`, `pip install -e .`); \"\" when nothing needs building. Left out: "
-                                 "`make` where the tree has a Makefile at its root, else nothing"},
-        "reason": {"type": "string"},
-        "blocker_task_id": {"type": "string"},
-        "blocker_task_ids": {"type": "array", "items": {"type": "string"}},
-        "tech_report": TECH_REPORT,
-    },
-    "required": ["status", "summary"],
-}
 
 
 def _session_cap(engine, tasks) -> int | None:
@@ -133,15 +104,6 @@ def _observed(engine, node_id, tasks, cwd, cap, _cb) -> tuple[dict, int | None]:
     return seen, None if cap is None else cap - int((datetime.now() - t0).total_seconds())
 
 
-def _unread(llm, unparsed: str, text: str, schema: dict) -> str:
-    """The headline of a session that left no report: `unparsed`, with what the parser met in its `text` — unless what
-    stops the project (the account's limit, the execution place down) refused its call: then nothing came to be read
-    and no issuer's attention is owed."""
-    if refused_by_limit(calls_of(llm)):
-        return "no report — the call was refused by what stops the project, nothing was answered"
-    return unparsed + (f" · {why}" if (why := why_unread(text, schema)) else "")
-
-
 def _fresh_disk(engine, agents, cwd) -> None:
     """A session starts: an end of the disk's watch nobody read for its place — its idle container ended between
     sessions — is not this session's (critic: it named a later ordinary cut)."""
@@ -192,45 +154,39 @@ BY_CALL = ("\n\n# YOUR MOVE (mechanical requirement, not content guidance)\n"
            "of that name.")
 
 
-def _spawn(engine, node_id, executor_id: str, cfg: dict, _llm, role: str, prompt: str, packet: str, schema: dict,
-           verb: str, cwd, cap=None, work: bool = True, tasks: tuple = (), serves: "SessionCalls | None" = None):
-    """THE ONE FRAME every role session runs in — spawn · parse: the role's model, its prompt and packet with the
-    report schema, under the in-flight registry (`busy`), its spend booked to the node; `work` = the work tools
-    under the session cap, its context handed over at its ceiling and the role's budget (`budget.run`) with `tasks`'
-    machine state, else read-only (a consent reads, it does not build). `serves`: what the session may call over its own
-    pipe — then no text is read as a report, and it is None. Returns (report or None, text, stats, llm, the observation
-    callback) — what the report MEANS is the caller's, never the frame's."""
+def _spawn(engine, node_id, executor_id: str, cfg: dict, _llm, role: str, prompt: str, packet: str, serves: SessionCalls,
+           verb: str, cwd, cap=None, work: bool = True, tasks: tuple = ()):
+    """THE ONE FRAME every role session runs in: the role's model, its prompt and packet, under the in-flight registry
+    (`busy`), its spend booked to the node; `work` = the work tools under the session cap, its context handed over at its
+    ceiling and the role's budget (`budget.run`) with `tasks`' machine state, else read-only (a consent reads, it does not
+    build). `serves`: what the session may call of the system; no text of it is read as its move. Returns (stats, llm, the
+    observation callback) — what the round MEANS is the caller's, read off the log."""
     _cb = emit_cb(engine, "delegate")
     llm = _llm or project_llm(engine, cfg.get("model", MODEL_DEFAULT))
     if work:
         llm.on_tick = _cb
         llm.budgeted, llm.context_budget = True, cfg.get("context_budget")   # the resource's, declared with its role
         llm.machine_state = lambda: _machine_state(engine, tasks, cwd)
-        # …a session that calls writes no report: whatever it ends a round with is its note (`budget._as_note`)
-        llm.reads_as_report = lambda text: serves is None and parse_structured(text, schema) is not None
+        llm.reads_as_report = lambda text: False        # …whatever it ends a round with is its note (`budget._as_note`)
     llm.serves, llm.stage_hint = serves, f"{node_id} {role}({executor_id})"
-    system, text = (_PROMPTS / prompt).read_text(encoding="utf-8"), ""
-    user = packet + (BY_CALL if serves else schema_instruction(schema))
+    system, user = (_PROMPTS / prompt).read_text(encoding="utf-8"), packet + BY_CALL
     stage = Stage.CONSENT if role == "consent" else Stage.EXECUTOR      # a consent reads; it is not the work
     with flight(verb, engine, node_id):
         try:
-            text = (_run_session(llm, system, user, cfg, cap, cwd, conversation_of(engine, node_id, executor_id, role))
-                    if work else
-                    llm.run_agent(system, user, allowed_tools=("Read", "Glob", "Grep"), cwd=cwd))
+            if work:
+                _run_session(llm, system, user, cfg, cap, cwd, conversation_of(engine, node_id, executor_id, role))
+            else:
+                llm.run_agent(system, user, allowed_tools=("Read", "Glob", "Grep"), cwd=cwd)
         except RoundOver:
             pass                            # …the log ended the round: no further process of it was started
         finally:
             llm.serves = None
-            if serves:
-                serves.close()
+            serves.close()
             # …booked once to its node, whatever the run raised after its sessions: a raise between two sessions of a
             # handover chain left eight paid sessions off the ledger (GB_c_compiler_ctx3b1285_10301332)
             stats = session_calls(llm, stage)
             engine.record_llm_usage(stage, llm, node_id)
-    if serves:
-        return None, text, stats, llm, _cb
-    file_tech_reports(engine, report := parse_structured(text, schema), role, executor_id, node_id)
-    return report, text, stats, llm, _cb
+    return stats, llm, _cb
 
 
 def unattended_here(engine, agents) -> None:
@@ -297,15 +253,15 @@ def run_executor(engine, task_id: TaskId, executor_id: str, agents: AgentRegistr
     _fresh_disk(engine, agents, cwd)
     _cb(f"{task_id}: executor {executor_id} spawned (workdir={cwd or 'cwd'}"
         + (f", cap {cap}s" if cap else "") + ")…")
-    serves = SessionCalls(SessionPlace(engine, task_id, executor_id, ws, started_on, unjoined), cap)
+    serves = SessionCalls(SessionPlace(engine, task_id, executor_id, ws, started_on, unjoined), cap=cap)
     observed = lambda: _has_an_observer(engine, agents, task_id, hands or executor_id)
     # The dispatcher's own spawn is the LONGEST thing this server does — up to a fifteen-minute
     # `claude -p` — and it was the one path that never appeared in `busy`, so a reconcile arriving
     # from another session read the server as idle and restarted it mid-run.
     with serves.round(_cb):
-        _, _, stats, llm, _cb = _spawn(engine, task_id, executor_id, cfg, llm, "executor", "executor.md",
-                                       executor_packet(engine, task, cwd, unjoined, seen, lost), EXECUTOR_SCHEMA,
-                                       "delegated_execution", cwd, cap, tasks=(task,), serves=serves)
+        stats, llm, _cb = _spawn(engine, task_id, executor_id, cfg, llm, "executor", "executor.md",
+                                 executor_packet(engine, task, cwd, unjoined, seen, lost), serves,
+                                 "delegated_execution", cwd, cap, tasks=(task,))
         return _by_the_log(engine, agents, serves, llm, cwd, stats, _cb, observed)
 
 
@@ -339,26 +295,33 @@ CONTINUED_AT = ("max_turns", TIMED_OUT)
 
 
 def _by_the_log(engine, agents, serves: SessionCalls, llm, cwd, stats, _cb, observed) -> dict:
-    """What a round whose session called the system amounts to, its processes gone: read off the LOG. A move made in a
-    stream found not to be the session's own stops the project for a person — it stands on the record, settles nothing
-    and no validation of it starts (§10.3: the log only grows). A fault of the system's met answering it goes to the
+    """What a round whose session called the system amounts to, its processes gone: read off the LOG. Moves made in a
+    stream found not to be the session's own stop the project for a person — they stand on the record, settle nothing
+    and no validation of them starts (§10.3: the log only grows). A fault of the system's met answering it goes to the
     round's outer door, where nothing of the round landed."""
     tid = serves.task_id
     over, moved, calls = serves.over(), serves.moved, calls_of(llm)
     out = {"task_id": str(tid), "stats": stats}
-    if moved is not None:
-        status = next(w for w, sig in serves.moves.items() if sig == moved.signal.name)
+    for n, why in serves.held_back.items():
+        if n not in moved:
+            engine.emit_info("delegate", f"{n}: {HELD}{why}")      # …its next session's packet says it
+    if moved:
+        words = {n: next(w for w, sig in serves.moves.items() if sig == e.signal.name) for n, e in moved.items()}
+        out["status"] = words[max(moved, key=lambda n: moved[n].timestamp)]
         if why := serves.distrust or (None if serves.checked else "the record of its commands was not read at its end"):
             serves.held(f"the stream of that session is not to be trusted: {why}", stop=True)
-            return {**out, "status": status, "untrusted": why}
-        _cb(f"{tid}: executor signalled {moved.signal.name} · {stat_line(llm)}")
+            return {**out, "untrusted": why}
+        for n, e in moved.items():
+            _cb(f"{n}: " + (DELIVERED if e.signal == Signal.DELIVER else f"executor signalled {e.signal.name}")
+                + f" · {stat_line(llm)}")
         serves.settle(_cb, observed())
-        return {**out, "status": status}
+        return out
     if serves.unheard:
         return {**out, "status": "unheard"}
     if over:
-        if serves.place.superseded:
-            serves.place.put_by(_cb)
+        for p in serves.places.values():
+            if p.superseded:
+                p.put_by(_cb)
         return {**out, "status": "superseded"}
     past, ended = _past_disk(engine, agents, cwd)
     stopped = (engine.stops.paused() or {}).get("place")
@@ -404,28 +367,16 @@ def run_consent(engine, task_id: TaskId, executor_id: str, agents: "AgentRegistr
     # …on the version it read alone, its place's commit what the ACCEPT records as the work's start
     serves = SessionCalls(SessionPlace(engine, task_id, executor_id, started_on=read_on, start=start), moves=CONSENT)
     with serves.round(_cb := emit_cb(engine, "delegate")):
-        _, _, stats, llm, _cb = _spawn(engine, task_id, executor_id, cfg, _llm, "consent", "consent.md", packet, {},
-                                       "delegated_consent", here, work=False, serves=serves)
+        stats, llm, _cb = _spawn(engine, task_id, executor_id, cfg, _llm, "consent", "consent.md", packet, serves,
+                                 "delegated_consent", here, work=False)
         return _by_the_log(engine, agents, serves, llm, here, stats, _cb, lambda: False)
-
-
-#: What a scope session reports: the executor's own report, once per node it was handed, naming the node.
-SCOPE_SCHEMA = {
-    "type": "object",
-    "properties": {"nodes": {"type": "array", "items": {
-        "type": "object",
-        "properties": {"task_id": {"type": "string",
-                                   "description": "the node this entry reports on, exactly as its heading names it"},
-                       **EXECUTOR_SCHEMA["properties"]},
-        "required": ["task_id", *EXECUTOR_SCHEMA["required"]]}}},
-    "required": ["nodes"],
-}
 
 
 def run_scope_executor(engine, top_id: TaskId, executor_id: str, agents: AgentRegistry, _llm=None) -> dict:
     """ONE executor session for a whole scope: the nodes one session of the executor builds and checks (κ,
-    §3.7) are handed over together, in build order, and its one report is wrapped into each node's signals.
-    The scope's top presents one result outward; the nodes inside are its own detail (§10.3)."""
+    §3.7) are handed over together, in build order, and it signals on each, naming it. The scope's top presents one
+    result outward; the nodes inside are its own detail (§10.3): no delivery of theirs settles on its self-check, they wait
+    for the scope's validation."""
     cfg = performer(engine, agents, executor_id)[1] or {}
     order = scope_order(engine, engine.scope_members(top_id))
     started_on = {str(t.id): generation_of_task(t) for t in order}   # before the place is entered (see run_executor)
@@ -441,7 +392,6 @@ def run_scope_executor(engine, top_id: TaskId, executor_id: str, agents: AgentRe
     if late := _too_late(engine, top_id, cap):
         return late
     top = engine.graph.get_task(top_id)
-    start = place_start(engine, agents, top) if any(t.state == State.OFFERED for t in todo) else {}
     cwd, unjoined, ws = _enter_workspace(engine, agents, top, order)
     lost, cap = _not_there(engine, agents, top_id, order, cwd, cap, _cb)
     seen, cap = _observed(engine, top_id, todo, cwd, cap, _cb)
@@ -449,7 +399,7 @@ def run_scope_executor(engine, top_id: TaskId, executor_id: str, agents: AgentRe
         return late
     # …each node asked again at the last moment before the session is paid for (see run_executor): one moved by
     # another party meanwhile is not worked: out of the packet, whose blocks are this snapshot, and of the signals
-    moved = {k: why for t in todo if (why := stale(engine, t.id, started_on[k := str(t.id)], held[k]))}
+    moved = {k: why for t in todo if (why := stale(engine, t.id, started_on[k := str(t.id)], held[k], CONSENTED))}
     for k, why in moved.items():
         engine.emit_info("delegate", f"{k}: run is stale ({why}) — not worked by the scope session")
     todo, order = ([t for t in ts if str(t.id) not in moved] for ts in (todo, order))
@@ -458,16 +408,10 @@ def run_scope_executor(engine, top_id: TaskId, executor_id: str, agents: AgentRe
     _fresh_disk(engine, agents, cwd)
     _cb(f"{top_id}: one executor session ({executor_id}) for the scope's open node(s) "
         f"{', '.join(str(t.id) for t in todo)}" + (f", cap {cap}s" if cap else "") + "…")
-    report, text, stats, llm, _cb = _spawn(engine, top_id, executor_id, cfg, _llm, "scope-executor",
-                                           "executor_scope.md", scope_packet(engine, top, order, cwd, unjoined, seen, lost),
-                                           SCOPE_SCHEMA, "delegated_execution", cwd, cap, tasks=tuple(todo))
-    if report is None:
-        past, ended = _past_disk(engine, agents, cwd)
-        _cb(f"{top_id}: " + _unread(llm, "the scope session's report DID NOT PARSE — no signals sent", text, SCOPE_SCHEMA)
-            + f" · {stat_line(llm)}" + (f" · ended by the disk's watch: {ended}" if ended else ""))
-        return {"task_id": str(top_id), "status": "unparsed", "report_text": text, "stats": stats,
-                "cut": the_call_was_cut(llm, text or ""), "limit": refused_by_limit(calls_of(llm)), "past_disk": past,
-                "disk_ended": ended}
-    scope_report_into_signals(engine, order, executor_id, report, llm, _cb, workspace=ws, started_on=started_on,
-                               unjoined=unjoined, start=start)
-    return {"task_id": str(top_id), "status": "reported", "stats": stats}
+    serves = SessionCalls(*(SessionPlace(engine, t.id, executor_id, ws, started_on[str(t.id)], unjoined) for t in todo),
+                          cap=cap, node=top_id, inside=[m.id for m in engine.scope_members(top_id)])
+    with serves.round(_cb):
+        stats, llm, _cb = _spawn(engine, top_id, executor_id, cfg, _llm, "scope-executor", "executor_scope.md",
+                                 scope_packet(engine, top, order, cwd, unjoined, seen, lost), serves,
+                                 "delegated_execution", cwd, cap, tasks=tuple(todo))
+        return _by_the_log(engine, agents, serves, llm, cwd, stats, _cb, lambda: True)

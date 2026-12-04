@@ -135,7 +135,7 @@ def test_the_runners_say_which_session_the_limit_ended(monkeypatch, tmp_path):
     monkeypatch.setattr(S, "scope_packet", lambda *a, **k: "packet")
     for err, want in (("api_error: usage_limit_reached: You've hit your session limit", True), (None, False)):
         llm = types.SimpleNamespace(calls=[{"error": err}])
-        monkeypatch.setattr(S, "_spawn", lambda *a, _l=llm, **k: (None, "", [], _l, lambda m: None))
+        monkeypatch.setattr(S, "_spawn", lambda *a, _l=llm, **k: ([], _l, lambda m: None))
         assert S.run_executor(e, "kid", "exec-1", agents)["limit"] is want
         assert S.run_scope_executor(e, "kid", "exec-1", agents)["limit"] is want
     e.stop()

@@ -490,12 +490,12 @@ def scope_packet(engine, top, order: list, workdir: str | None, unjoined: list =
                        if str(k.id) not in inside) or "- none"
     return (f"# Your scope: {top.id} — {top.spec.name}\n\n"
             f"You hold the {len(order)} nodes below as ONE piece of work. Build them in the order listed — "
-            f"the parts before the whole they compose into, a producer before its consumer — and report on "
-            f"each node that is yours to do, one entry per node, `task_id` naming it.\n\n"
+            f"the parts before the whole they compose into, a producer before its consumer — and signal on "
+            f"each node that is yours to do, `task_id` naming it.\n\n"
             + "\n".join(_scope_node_block(engine, i, t, top, inside, seen) for i, t in enumerate(order, 1))
             + f"\n## The other nodes of this plan — NOT your work, and you must not do it\n"
-            f"If you cannot proceed because something one of them owns does not exist yet, report that node "
-            f"`status: \"blocked\"` and NAME it in `blocker_task_ids`.\n{others}\n{CHALLENGE_WHEN}{answered_blocks(engine, order)}{_unjoined_text(unjoined)}{_not_there_text(lost)}{_last_delivery_text(engine, order)}\n"
+            f"If you cannot proceed because something one of them owns does not exist yet, BLOCK the node "
+            f"that needs it and NAME it in `blocker_task_ids`.\n{others}\n{CHALLENGE_WHEN}{answered_blocks(engine, order)}{_unjoined_text(unjoined)}{_not_there_text(lost)}{_last_delivery_text(engine, order)}\n"
             + _working_directory(workdir))
 
 

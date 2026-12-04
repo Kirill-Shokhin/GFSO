@@ -14,7 +14,7 @@ def _booked(monkeypatch, role):
     monkeypatch.setattr(e, "record_llm_usage", lambda stage, llm, node: seen.append(stage))
     monkeypatch.setattr(S, "session_calls", lambda llm, stage: seen.append(stage) or [])
     llm = types.SimpleNamespace(calls=[], run_agent=lambda *a, **k: "{}")
-    S._spawn(e, "kid", "exec-1", {}, llm, role, "consent.md", "packet", {"type": "object"}, "consent", None, work=False)
+    S._spawn(e, "kid", "exec-1", {}, llm, role, "consent.md", "packet", types.SimpleNamespace(close=lambda: None), "consent", None, work=False)
     return set(seen)
 
 

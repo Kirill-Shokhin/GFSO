@@ -7,6 +7,7 @@ executor repeated its challenge out of the conversation every 24 s, 40 calls, ea
 clean context per round each agent works in is what makes the automatic mode cheap (the author, 2026-09-27)."""
 from __future__ import annotations
 
+import types
 import contextlib
 import io
 import time
@@ -157,8 +158,8 @@ def test_the_executor_round_names_its_nodes_conversation(monkeypatch):
     monkeypatch.setattr(S, "flight", lambda *a: contextlib.nullcontext())
     monkeypatch.setattr(S, "session_calls", lambda *a: {})
     monkeypatch.setattr(S, "emit_cb", lambda *a: (lambda m: None))
-    S._spawn(_E(), "root.dml", "exec-2", {}, _L(), "executor", "executor.md", "p", S.EXECUTOR_SCHEMA, "v", ".")
-    S._spawn(_E(), "root.dml", "exec-2", {}, _L(), "consent", "consent.md", "p", {}, "v", ".", work=False)
+    S._spawn(_E(), "root.dml", "exec-2", {}, _L(), "executor", "executor.md", "p", types.SimpleNamespace(close=lambda: None), "v", ".")
+    S._spawn(_E(), "root.dml", "exec-2", {}, _L(), "consent", "consent.md", "p", types.SimpleNamespace(close=lambda: None), "v", ".", work=False)
     assert got == [_SID, None]
 
 

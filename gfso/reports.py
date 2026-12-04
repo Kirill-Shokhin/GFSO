@@ -1,13 +1,11 @@
 """How an executor the system runs makes its moves: by the chat's own verb (`tools_llm.SYSTEM_TOOLS["signal"]`), the
 system adding the name, the node and the place. `SessionPlace` is the place's half of that verb; `SessionCalls` what a
-session may call of the system; a session that carries several nodes says its moves in its final text, which is read into
-the same verb's arguments (`report_into_signals`, `scope_report_into_signals`). `_settle_internal` closes an internal node
-on its own self-check. An undecided report sends no delivery."""
+session may call of the system. `_settle_internal` closes an internal node
+on its own self-check."""
 from __future__ import annotations
 
 import contextlib
 import inspect
-import json
 import logging
 import threading
 import typing
@@ -17,12 +15,11 @@ import psutil
 
 from gfso import store
 from gfso.adapters import worktrees as W
-from gfso.adapters.llm.stats import stat_line
 from gfso.core.protocol.invariants import verdict_word
 from gfso.core.graph.model import generation_of_task
-from gfso.core.types import EXECUTOR_STATES, State, TaskId, Signal, Verdict
+from gfso.core.types import State, TaskId, Signal, Verdict
 from gfso.issuer import signal_ok as _signal
-from gfso.packets import DELIVERED, HELD, TECH_REPORT
+from gfso.packets import TECH_REPORT
 from gfso.engine import unread
 from gfso.engine.acts import SUPERSEDED, Act
 from gfso.engine.audit import stands_re_issued
@@ -36,30 +33,6 @@ from gfso.tools_llm import SYSTEM_TOOLS
 from gfso.workspaces import still_unjoined
 
 log = logging.getLogger(__name__)
-
-
-def decided_status(raw) -> "str | None":
-    """Which of the three the executor reported — or nothing, when it reported something else.
-
-    §11.2 gives an executor three moves after it has worked: it delivered, it is blocked, or it
-    disputes the contract. The schema says so (`EXECUTOR_SCHEMA`'s `enum`) and the schema is not
-    enforced: `parse_structured` validates the presence of KEYS, never their types or their
-    enumerations — so the declaration reads as a guarantee and is a comment.
-
-    Six of the seven `enum`s in this package fail CLOSED when a model answers outside them (an
-    unknown word becomes not-SUFFICIENT, not-`atomic`, not-PASS). This one failed OPEN, because the
-    dispatch below is `if challenge / elif blocked / else`, and `else` is DELIVERED. Probed
-    2026-09-08: `{"status": "failed", "summary": "could not do it"}` parses, takes the else, and
-    sends DELIVER — an executor saying it could not do the work moves its node to VALIDATING as a
-    delivery, where a validator is then paid to validate an artifact its own author disclaimed.
-
-    A word the contract does not define decides nothing, and ⊥ is not a delivery (§2.3). The caller
-    routes `None` into the branch that already exists for a report that did not parse: no signal is
-    forged, the node stays where it is, and the issuer is told. `"DELIVERED"`, `" blocked "` and the
-    like are the same three words and are read as such — what is refused is a fourth meaning.
-    """
-    word = str(raw or "").strip().lower()
-    return word if word in ("delivered", "blocked", "challenge") else None
 
 
 def _settle_internal(engine, task_id: TaskId, self_check, _cb, observed: bool = False) -> None:
@@ -160,15 +133,12 @@ def last_move(engine, task_id):
     return next((e for e in reversed(engine.audit_log(TaskId(str(task_id)))) if not e.rejected), None)
 
 
-def move(engine, task_id, sig: Signal, executor_id: str, place: "SessionPlace", then=None, **said) -> dict:
-    """One move of an executor the system runs, by the one verb every executor signals with — its place the system's. Its
-    outcome is the log's, waited for as any sender of the system's own does (`Act.patient`); `then`: what follows its
-    landing where that is past the wait."""
+def move(engine, task_id, sig: Signal, executor_id: str, place: "SessionPlace", **said) -> dict:
+    """One move the system makes for an executor of its own (the dispatcher's ACCEPT), by the one verb every executor signals
+    with — its place the system's. Its outcome is the log's, waited for as any sender of the system's own does
+    (`Act.patient`)."""
     act = Act(patient=True, under=place.started_on)
-    out = SYSTEM_TOOLS["signal"](engine, str(task_id), sig.name, str(executor_id), _place=place, _act=act, **said)
-    if then is not None and out.get("undecided"):     # …in a thread of its own: the engine's step waits on nothing
-        act.then(lambda ok: ok and threading.Thread(target=then, daemon=True).start())
-    return out
+    return SYSTEM_TOOLS["signal"](engine, str(task_id), sig.name, str(executor_id), _place=place, _act=act, **said)
 
 
 class SessionPlace:
@@ -264,11 +234,12 @@ def _cut(verb: str, fields: tuple, required: tuple, said: str, words: dict) -> d
         "properties": {f: {**kinds[f], **({"enum": list(words[f])} if f in words else {})} for f in fields}}}
 
 
-def tools_of(moves: dict) -> tuple:
-    """What a session whose moves are `moves` may call, as its tools."""
+def tools_of(moves: dict, named: bool = False) -> tuple:
+    """What a session whose moves are `moves` may call, as its tools; `named`: each move names its node, one of several."""
+    own = ("signal", "task_id") if named else ("signal",)
     fields = tuple(dict.fromkeys(f for m in moves.values() for f in SAYS[m]))
     said = {m: " and ".join(f"`{f}`" for f in SAYS[m][:2 if m == "DELIVER" else 1]) for m in moves.values()}
-    return (_cut("signal", ("signal", *fields), ("signal",), "Make your move on your node: "
+    return (_cut("signal", (*own, *fields), own, ("Make your move on the node `task_id` names, yours: " if named else "Make your move on your node: ")
                  + ", or ".join(m + (f" with {w}" if w else "") for m, w in said.items())
                  + ". The answer says at once whether the move is on the record (`accepted`) and, if it is not, why "
                    "(`error`): lift that and call again.",
@@ -281,17 +252,23 @@ class SessionCalls:
     the turn that called them — so an executor reads there whether its move is on the log (§12.11) and what a refusal asks
     it to lift (§12.16 ii). The name, the node, the version and the place are the system's, fixed as the session was
     spawned; whatever else it passes is refused, and the answer carries only what is its own. No move of it counts by a
-    flag kept here: the round is over where the LOG holds its node moved, or revised, since the session began."""
+    flag kept here: the round is over where the LOG holds each of its nodes moved, or revised, since the session began.
 
-    def __init__(self, place: SessionPlace, cap: int | None = None, moves: dict = MOVES):
-        self.place, self.engine, self.task_id, self.executor_id = place, place.engine, place.task_id, place.executor_id
-        self.moves, self.tools = moves, tools_of(moves)
-        self._mark = self.engine.accepted_moves(self.task_id)
+    A session that carries several nodes (`inside`: every node of their scope; `node`: whose session it is) names the one
+    each move is on. A whole is handed in with its parts, and a node of the scope is no blocker: it is this session's own
+    work, and a block on it waits on the scope's one validation, which waits on the blocked node."""
+
+    def __init__(self, *places: SessionPlace, cap: int | None = None, moves: dict = MOVES, node=None, inside=()):
+        self.places, self.engine, self.executor_id = {str(p.task_id): p for p in places}, places[0].engine, places[0].executor_id
+        self.task_id = TaskId(str(node)) if node is not None else places[0].task_id
+        self.moves, self.inside, self.tools = moves, frozenset(map(str, inside)), tools_of(moves, bool(inside))
+        self._marks = {tid: self.engine.accepted_moves(TaskId(tid)) for tid in self.places}
         self._deciding = threading.Lock()     # held while a call is decided: whoever ends the round waits its outcome
-        self._acts: list[Act] = []            # its moves whose outcome is not known yet
+        self._acts: list[tuple] = []          # (its moves whose outcome is not known yet, the node of each)
         self._closed = False                  # the round is over: nothing it asks is served any more
         self.unheard = False                  # the engine stopped on a move it took: what became of it is not known
         self.refused: str | None = None       # why the last call moved nothing
+        self.held_back: dict = {}             # {node: why its last DELIVER was not taken}
         self.failed: str | None = None        # the system's own fault answering a call, for the round's outer door
         self.distrust: str | None = None      # why the session's stream is not its own word (`headless._refusal`)
         self.checked = False                  # …and was that read again at its process's end? Durably: `unread`
@@ -339,32 +316,63 @@ class SessionCalls:
         if why := untrusted():
             self.distrust = why
             return {"accepted": False, "error": f"nothing is signed over this session's stream: {why}"}
-        self.place.running, self.place.act = running, (act := Act(under=self.place.started_on, session=self.session))
-        self._acts = [a for a in self._acts if not a.known.is_set()] + [act]
-        try:
-            out = SYSTEM_TOOLS["signal"](self.engine, str(self.task_id), sig, self.executor_id, _place=self.place, _act=act,
-                                         **{k: v for k, v in args.items() if k != "signal"})
-        finally:
-            act.withdraw()                    # …however the verb ended: nothing where the engine took it
+        tid = str(args.get("task_id")) if self.inside else str(self.task_id)
+        out = {"accepted": False, "error": why} if (why := self._not_so(tid, sig, args)) else self._sent(tid, sig, args,
+                                                                                                         running)
+        if sig == "DELIVER" and tid in self.places:
+            self.held_back.pop(tid, None)
+            if out.get("error"):
+                self.held_back[tid] = str(out["error"])
         return {k: out[k] for k in (*ANSWER, "refused", "unexpected") if k in out}
 
+    def _sent(self, tid: str, sig: str, args: dict, running: tuple) -> dict:
+        """The verb's own answer to the move, made in its node's place."""
+        place = self.places[tid]
+        place.running, place.act = running, (act := Act(under=place.started_on, session=self.session))
+        self._acts = [(a, t) for a, t in self._acts if not a.known.is_set()] + [(act, place.task_id)]
+        try:
+            return SYSTEM_TOOLS["signal"](self.engine, tid, sig, self.executor_id, _place=place, _act=act,
+                                          **{k: v for k, v in args.items() if k not in ("signal", "task_id")})
+        finally:
+            act.withdraw()                    # …however the verb ended: nothing where the engine took it
+
+    def _not_so(self, tid: str, sig: str, args: dict) -> str | None:
+        """Why this move is none of this session's, whatever the engine would say of it, or None."""
+        if tid not in self.places:
+            return f"`task_id` names one of this session's nodes ({', '.join(self.places)}), not {quoted(tid, 80)}"
+        if sig == "DELIVER" and (short := [str(k.id) for k in self.engine.graph.get_active_children(TaskId(tid))
+                                           if str(k.id) in self.inside and k.state not in (State.VALIDATING, State.DONE)]):
+            return (f"NOT delivered — its part(s) {', '.join(short)} are not delivered: a whole is handed in with its parts, "
+                    f"after them. Where you disputed or blocked one, leave the whole: a later session hands it in")
+        if sig == "BLOCK" and (ours := self.inside & {str(b) for b in (args.get("blocker_task_id"),
+                                                                       *(args.get("blocker_task_ids") or ()))}):
+            return (f"{', '.join(sorted(ours))}: no blocker, a node of this session's own scope — build and deliver it "
+                    f"first; name only what stands outside: nothing was sent")
+        return None
+
     @property
-    def moved(self):
-        """The session's own accepted move on the log, or None."""
-        log_ = [e for e in self.engine.audit_log(self.task_id) if not e.rejected][self._mark:]
-        return next((e for e in reversed(log_) if e.signal.name in self.moves.values()
-                     and str(e.source) == self.executor_id), None)
+    def moved(self) -> dict:
+        """{node: the session's own accepted move on the log}."""
+        out = {}
+        for tid, mark in self._marks.items():
+            log_ = [e for e in self.engine.audit_log(TaskId(tid)) if not e.rejected][mark:]
+            if e := next((e for e in reversed(log_) if e.signal.name in self.moves.values()
+                          and str(e.source) == self.executor_id), None):
+                out[tid] = e
+        return out
 
     def settle(self, _cb, observed: bool) -> None:
-        """What its accepted move sets moving once its process is gone and its stream was read to its end."""
-        if read_clean(self.engine.graph, TaskId(str(self.task_id)), self.session["session"]) and (
-                m := last_move(self.engine, self.task_id)).signal == Signal.DELIVER:
-            _settle_internal(self.engine, self.task_id, verdict_word(m.self_validation), _cb, observed)
+        """What its accepted moves set moving once its process is gone and its stream was read to its end."""
+        for tid in self.moved:
+            if read_clean(self.engine.graph, TaskId(tid), self.session["session"]) and (
+                    m := last_move(self.engine, tid)).signal == Signal.DELIVER:
+                _settle_internal(self.engine, TaskId(tid), verdict_word(m.self_validation), _cb, observed)
 
     def held(self, why: str, stop: bool) -> bool:
-        """Its move, where it still stands, left to its issuer: `why` its stream is not taken as its own word; `stop`: the
-        project stopped on it for a person, in the same act."""
-        note = lambda: unread.note(self.engine.graph, self.task_id, self.session["session"], ended=why)
+        """Its moves, where they still stand, left to their issuers: `why` its stream is not taken as its own word; `stop`:
+        the project stopped on them for a person, in the same act."""
+        note = lambda: any([unread.note(self.engine.graph, TaskId(tid), self.session["session"], ended=why)
+                            for tid in self.places])
         return self.engine.stops.stop_for_the_moves(note) if stop else note()
 
     @contextlib.contextmanager
@@ -376,81 +384,33 @@ class SessionCalls:
         except Exception as e:
             self.over()
             why = f"the system failed ({type(e).__name__}) before that session's stream was read to its end"
-            if self.held(why, stop=stands_re_issued(self.engine.audit_log(self.task_id))):
-                _cb(f"{self.task_id}: its move stands on the record and nothing is settled on it: {why}")
+            if self.held(why, stop=any(stands_re_issued(self.engine.audit_log(TaskId(t))) for t in self.places)):
+                _cb(f"{', '.join(self.places)}: what it moved stands on the record and nothing is settled on it: {why}")
             raise
         finally:
             RUNNING.discard(self.session["session"])
 
     def close(self) -> None:
         """The round is over: a call being decided is taken back unless the engine took it, and none is served after."""
-        for act in self._acts:
+        for act, _ in self._acts:
             act.withdraw()
         with self._deciding:
             self._closed = True
 
     def over(self) -> bool:
-        """Is the round over by the log — its node moved or was revised since the session began? Asked before every
+        """Is the round over by the log — each of its nodes moved or revised since the session began? Asked before every
         process of the round starts, at each end of its turns and once its process is gone — where nobody reads the answer
         of a call still being decided: its move is withdrawn, unless the engine took it, and then its outcome is the
         round's (`Engine.waited_out`): not known where the engine stopped on it, and no process starts over that."""
-        for act in self._acts:
+        for act, _ in self._acts:
             act.withdraw()
         with self._deciding:
-            for act in self._acts:
+            for act, tid in self._acts:
                 act.withdraw()
-                self.unheard |= not self.engine.waited_out(act, self.task_id, self.executor_id)
-            self._closed |= (over := self.unheard or self.place.superseded
-                             or self.engine.accepted_moves(self.task_id) != self._mark)
+                self.unheard |= not self.engine.waited_out(act, tid, self.executor_id)
+            self._closed |= (over := self.unheard or all(
+                p.superseded or self.engine.accepted_moves(p.task_id) != self._marks[tid] for tid, p in self.places.items()))
         return over
-
-
-def report_into_signals(engine, task_id, executor_id, task, report: dict, status: str, llm, _cb, observed: bool = False,
-                        workspace: tuple | None = None, started_on: tuple | None = None, unjoined: list = (),
-                        start: dict | None = None) -> None:
-    """A session's final text as the arguments of the one verb (`move`) — a scope's. Its consent to a node still OFFERED is its report (Inv-1)."""
-    place = SessionPlace(engine, task_id, executor_id, workspace, started_on, unjoined, start)
-    if place.superseded:
-        return place.put_by(_cb)
-    if (sig := MOVES.get(status)) is None:
-        # THE GUARD SITS WITH THE DISPATCH IT GUARDS: every word that is neither `challenge` nor `blocked` was once read
-        # as a delivery (§11.2; probed 2026-09-08)
-        _cb(f"{task_id}: executor reported status {quoted(status, 80)}, which is none of delivered / blocked "
-            f"/ challenge (§11.2) — no signal sent, the node stays where it is; issuer attention "
-            f"needed · {stat_line(llm)}")
-        engine.emit_info("delegate", f"{task_id}: undecided status {quoted(status, 80)} — no signal forged")
-        return
-    if task.state.name == "OFFERED" and sig != "CHALLENGE":
-        move(engine, task_id, Signal.ACCEPT, executor_id, place)
-    # WHAT IT SAID, not whether it said anything: an executor reporting "FAIL" on its own work once closed its node DONE
-    # with a recorded verdict of PASS (2026-09-05). Prose that decides nothing is no word (§2.3)
-    self_check = verdict_word(report.get("self_validation"), lenient=True)
-    said = ({"result": report.get("summary"), "self_validation": self_check and str(self_check.value),
-             "build": build if isinstance(build := report.get("build"), str) else None} if sig == "DELIVER" else
-            {"reason": report.get("reason", "")})
-    if sig == "BLOCK":
-        # …a list of none named as null: it names no blocker
-        said |= {"blocker_task_id": report.get("blocker_task_id") or None, "blocker_task_ids": (
-            [b for b in ids if b] if isinstance(ids := report.get("blocker_task_ids"), list) else ids)}
-    spent = stat_line(llm)
-
-    def landed() -> None:
-        """What its accepted move says and sets moving, however late it lands."""
-        _cb(f"{task_id}: {DELIVERED if sig == 'DELIVER' else f'executor signalled {sig}'}"
-            + (f" ({quoted(report.get('reason') or '', 80)})" if sig != "DELIVER" else "") + f" · {spent}")
-        if sig == "DELIVER":
-            _settle_internal(engine, TaskId(str(task_id)), self_check, _cb, observed)
-    out = move(engine, task_id, Signal[sig], executor_id, place, then=landed, **said)
-    if out.get("accepted"):
-        return landed()
-    if out.get("undecided"):              # …neither refused nor handed in: no next session is told of a refusal
-        return _cb(f"{task_id}: {out['why']} · {spent}")
-    why = str(out.get("error") or "the system has not answered")
-    _cb(f"{task_id}: its {sig} was not taken — {why} · {spent}")
-    # …the next session's packet says a refused delivery's cause; a refused dispute is the issuer's step, on the log
-    # (`Parking.contested_reason`)
-    engine.emit_info("delegate", f"{task_id}: {HELD}{why}" if sig == "DELIVER" else
-                     f"{task_id}: {sig} refused during {task.state.name} — {quoted(report.get('reason') or '', 200)}")
 
 
 def committed_place(engine, executor_id, workspace: tuple | None, message: str) -> tuple:
@@ -480,52 +440,3 @@ def _not_handed_in(engine, task_id, workspace: tuple | None, commit: str | None,
         return (f"its tree does not contain the work of part(s) {', '.join(left)}, whose branch did not merge here: a "
                 f"whole is handed in as the integration of its parts (`git merge` each, resolve)")
     return None
-
-
-def scope_report_into_signals(engine, order: list, executor_id: str, report: dict, llm, _cb,
-                               workspace: tuple | None = None, started_on: dict | None = None,
-                               unjoined: list = (), start: dict | None = None) -> None:
-    """The scope session's report, wrapped into each node's own signals in build order, parts first. The
-    deliveries are not self-settled: they wait in VALIDATING for the scope's one validation. A whole is
-    delivered only over parts that are delivered or done — never over a part that blocked, disputed, or was
-    not reported on."""
-    by = {str(e.get("task_id")): e for e in report.get("nodes") or () if isinstance(e, dict)}
-    for t in order:
-        t = engine.graph.get_task(t.id)
-        if t is None or t.state.name not in EXECUTOR_STATES:
-            continue
-        entry = by.get(str(t.id))
-        # a whole is handed in with its parts — in rework too, in the same session that reworks them. Waiting for
-        # the parts to pass first cost one more session and one more validation per failed round than the same
-        # task posed as a leaf, and one task must cost the same wherever the seam falls (the author's honesty
-        # condition). A part that fails again fails the whole again and spends the whole's rounds: so does the
-        # leaf's every failing round — the whole's budget is its issuer's forecast of rounds, and a round of the
-        # whole is one session of the scope.
-        short = [str(k.id) for k in engine.graph.get_active_children(t.id) if k.state.name not in ("VALIDATING", "DONE")]
-        status = decided_status(entry.get("status")) if entry is not None else None
-        if entry is None or (short and status == "delivered"):
-            _cb(f"{t.id}: not signalled — " + (f"its part(s) {', '.join(short)} were not delivered, and a whole "
-                                                f"is handed in with its parts" if entry is not None else
-                                                "the scope session reported nothing on it"))
-            continue
-        if status == "blocked":
-            # A BLOCK ON A NODE OF THE SAME SCOPE IS NOT A BLOCK: that node is this session's own work, and a
-            # block resolves only when its blocker is DONE — which inside the scope waits on the scope's own
-            # validation, which waits on this node. Measured: the whole BLOCKED on its part, the part on its
-            # sibling, and the scope stood with nothing to run. Only blockers outside the scope are signalled;
-            # a node blocked on its own scope alone stays open for the scope's next session.
-            inside = {str(m.id) for m in order}
-            outside = [b for b in (entry.get("blocker_task_ids") or ()) if b and str(b) not in inside]
-            one = entry.get("blocker_task_id")
-            if one and str(one) in inside:
-                one = None
-            if not outside and not one and ((entry.get("blocker_task_ids") or ())
-                                            or entry.get("blocker_task_id")):
-                _cb(f"{t.id}: not signalled — it named only nodes of its own scope as blockers, which this "
-                    f"scope's sessions build; it stays open for the next one")
-                continue
-            entry = {**entry, "blocker_task_ids": outside, "blocker_task_id": one}
-        report_into_signals(engine, t.id, executor_id, t, {**entry, "summary": str(entry.get("summary") or "")},
-                             decided_status(entry.get("status")) or str(entry.get("status")), llm, _cb,
-                             observed=True, workspace=workspace,
-                             started_on=(started_on or {}).get(str(t.id)), unjoined=unjoined, start=start)

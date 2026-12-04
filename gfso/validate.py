@@ -1151,11 +1151,19 @@ def validate_scope(engine: Engine, top_id: str, workdir: Optional[str], validato
         llm.on_tick = _cb = emit_cb(engine, "validate_result")
         llm.stage_hint = f"{top_id} scope-validator({validator or 'standalone'})"
         _cb(f"{top_id}: one independent validator over the scope's {len(nodes)} deliveries…")
-        out, _ = _validation_pass(engine, str(top_id), [(t, last_deliver_result(engine, t.id) or "(none recorded)")
-                                                        for t in nodes],
-                                  {str(t.id): k for t, k in zip(nodes, keys)}, workdir, validator, model, llm, _cb,
-                                  inside=frozenset(str(m.id) for m in members), ex=ex)
-        out.pop("reports", None)
+        # …EACH DELIVERY JUDGED AS IT STOOD AT ITS DELIVER (§11.3): those of one recorded tree are one pass, one handed in
+        # from another tree is judged on its own
+        trees: dict = {}
+        for t, k in zip(nodes, keys):
+            trees.setdefault((engine.delivered(t.id) or (None,))[0], []).append((t, k))
+        out = {"task_id": str(top_id), "verdicts": {}}
+        for of in trees.values():
+            got, _ = _validation_pass(engine, str(top_id) if any(t.id == TaskId(top_id) for t, _ in of) else str(of[0][0].id),
+                                      [(t, last_deliver_result(engine, t.id) or "(none recorded)") for t, _ in of],
+                                      {str(t.id): k for t, k in of}, workdir, validator, model, llm, _cb,
+                                      inside=frozenset(str(m.id) for m in members), ex=ex)
+            got.pop("reports", None)
+            out |= {**got, "task_id": str(top_id), "verdicts": out["verdicts"] | (got.get("verdicts") or {})}
         got = out.get("verdicts") or {}
         # …a member delivered again while it ran has no verdict of this run: it is validated on that delivery
         if stale := [str(v["error"]) for v in got.values() if v.get("stale")]:
@@ -1207,7 +1215,7 @@ def _sign_scope(engine, top, verdicts: dict, validator_id: str, sign: bool) -> s
     whose footing is being redone — a consumer beside a failing producer, a node over a part reworked, disputed or
     re-presented — has no true verdict yet, so its issuer re-presents it (Inv-1: a re-ASSIGN keeping the criteria
     answers nothing), and it is re-delivered over the fix. A footing still awaiting its own verdict is waited for.
-    The whole is re-delivered with its parts' rework, in the same session (`scope_report_into_signals`)."""
+    The whole is re-delivered with its parts' rework, in the same session."""
     failing, undecided, again, outside, unknown = set(), set(), set(), {}, False
     members = {str(m.id) for m in engine.scope_members(top.id)}
     for t in [t for t in scope_order(engine, engine.scope_members(top.id)) if str(t.id) in verdicts]:

@@ -122,7 +122,7 @@ def test_a_call_that_moved_nothing_leaves_the_self_check_to_the_move(tmp_path, m
         with monkeypatch.context() as m:
             m.setattr(W, "commit_all", _raising("no"))
             assert not calls("signal", {**DELIVER, "self_validation": other})["accepted"]
-    assert all(a.known.is_set() for a in calls._acts), "a call that ended leaves its move unknown"
+    assert all(a.known.is_set() for a, _ in calls._acts), "a call that ended leaves its move unknown"
     assert calls("signal", {**DELIVER, "self_validation": word})["accepted"]
     assert moves(e, str(tid))[0].self_validation == word
     assert calls.over()

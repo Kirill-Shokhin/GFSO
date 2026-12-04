@@ -919,11 +919,7 @@ class Dispatcher:
         if isinstance(out, dict) and out.get("status") in ("not_consented", "too_late", "stale"):
             return                    # a member re-offered or moved before the session began: not this round's
         if session_moved_nothing(self._engine, mark):
-            self._one_retry_then_park(top_id, "u:", f"the scope session reported "
-                                      f"{(out or {}).get('status')!r} and no signal took effect", claim=key,
-                                      cut=self._with_the_engine(*members) or bool((out or {}).get("cut")),
-                                      limit=bool((out or {}).get("limit")),
-                                      ended=(out or {}).get("past_disk"), note=(out or {}).get("disk_ended"))
+            self._after_unmoved(top_id, out if isinstance(out, dict) else {}, key)
 
     def _validate_scope_guarded(self, top_id: TaskId, key: str, sign: bool = True) -> None:
         """The scope's one validation under the concurrency cap. A run that yields no verdict gets one more;

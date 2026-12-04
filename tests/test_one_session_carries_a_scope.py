@@ -392,7 +392,7 @@ def test_a_refuted_split_gets_no_session_and_its_repair_is_asked(tmp_path, monke
     e.stop()
 
 
-def test_a_block_on_a_node_of_the_same_scope_is_not_signalled(tmp_path):
+def test_a_block_on_a_node_of_the_same_scope_is_refused_in_the_call(tmp_path):
     """A node of the scope is the session's own work, and a block on it resolves only when it is DONE — which waits
     on the scope's validation, which waits on the blocked node. Measured: the scope stood with nothing to run."""
     e, agents = _project(tmp_path)
@@ -408,6 +408,8 @@ def test_a_block_on_a_node_of_the_same_scope_is_not_signalled(tmp_path):
     assert _states(e) == {t: "DONE" for t in _NODES}
     assert not any(a.signal == Signal.BLOCK for t in _NODES for a in e.audit_log(TaskId(t)))
     assert len(executor.calls) == 2
+    assert [x["accepted"] for x in executor.answers[:3]] == [True, False, False]
+    assert "no blocker" in executor.answers[1]["error"] and "root.a" in executor.answers[1]["error"], executor.answers
     e.stop()
 
 

@@ -17,7 +17,7 @@ NOTE = ("HANDOVER NOTE\n1. Reading of the task: none.\n4. Refuted\n"
 
 
 def test_a_quoted_phrase_before_a_colon_in_prose_is_no_misplaced_key():
-    assert parse_structured(NOTE, S.EXECUTOR_SCHEMA) is None
+    assert parse_structured(NOTE, {"type": "object", "required": ["status", "summary"]}) is None
 
 
 def test_a_session_whose_frame_fails_after_it_is_still_booked(monkeypatch):
@@ -31,6 +31,6 @@ def test_a_session_whose_frame_fails_after_it_is_still_booked(monkeypatch):
 
     llm = types.SimpleNamespace(calls=[], run_agent=run_agent)
     with pytest.raises(IndexError):
-        S._spawn(e, "kid", "exec-1", {}, llm, "executor", "executor.md", "packet", {"type": "object"},
+        S._spawn(e, "kid", "exec-1", {}, llm, "executor", "executor.md", "packet", types.SimpleNamespace(close=lambda: None),
                  "delegated_execution", None, work=False)
     assert booked == [ran]
