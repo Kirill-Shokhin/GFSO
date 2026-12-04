@@ -89,14 +89,20 @@ def test_the_dispatchers_accept_comes_by_the_verb_too(tmp_path, verb):
     e.stop()
 
 
-@pytest.mark.parametrize("decision, sig", [("accept", "ACCEPT"), ("challenge", "CHALLENGE")])
-def test_a_consent_comes_by_the_verb(tmp_path, verb, monkeypatch, decision, sig):
+@pytest.mark.parametrize("call", [{"signal": "ACCEPT"}, {"signal": "CHALLENGE", "reason": "why"}], ids=["ACCEPT", "CHALLENGE"])
+def test_a_consent_comes_by_the_verb(tmp_path, stand, verb, call):
+    llm, _, state = stand
     e, agents, _ = project(tmp_path)
     revise(e)
     verb.clear()
-    monkeypatch.setattr(S, "_spawn", lambda *a, **k: ({"decision": decision, "reason": "why"}, "", {}, None, lambda s: None))
-    S.run_consent(e, ROOT, "exec-1", agents)
-    assert verb == [("root", sig, "exec-1")] and moves(e, signal=sig)
+
+    def model(cli):
+        out = yield from cli.call(call)
+        assert out["accepted"] is True, out
+        yield from cli.result("done")
+    state["script"] = model
+    S.run_consent(e, ROOT, "exec-1", agents, _llm=llm)
+    assert verb == [("root", call["signal"], "exec-1")] and moves(e, signal=call["signal"])
     e.stop()
 
 
@@ -123,11 +129,11 @@ def test_a_chats_record_and_a_sessions_hold_the_same_fields(tmp_path, stand, ver
 
 
 def test_the_sessions_tool_is_the_verb_cut_to_its_own_words():
-    tool = next(t for t in R.SessionCalls.tools if t["name"] == "signal")
+    tool = next(t for t in R.tools_of(R.MOVES) if t["name"] == "signal")
     own = set(tool["inputSchema"]["properties"])
     chats = set(inspect.signature(TL.TOOLS["signal"]).parameters)
     assert own < chats and not own & {"task_id", "source", "place", "project"}
-    assert set(t["name"] for t in R.SessionCalls.tools) <= set(TL.TOOLS), "no verb but the chat's"
+    assert set(t["name"] for t in R.tools_of(R.MOVES)) <= set(TL.TOOLS), "no verb but the chat's"
 
 
 HELD = {"merge": lambda m: m.setattr(W, "merging", lambda *a, **k: True),

@@ -2355,8 +2355,9 @@ def _rules(signal_data: SignalData, graph: Graph, audit=None) -> None:
     if why := packet_refusal(signal_data, graph, _st):
         raise ValidationError(why)
     _adjudication_rules(signal_data, graph, _st)
-    # …of the moves that end these waits, the two that act on the executor's word: the rest are their sender's own
-    if signal_data.signal in (Signal.PASS, Signal.ACCEPT_CHALLENGE) and (ob := unread_blocker(graph, signal_data.task_id)):
+    # …of the moves that end these waits, those that act on the executor's word — a verdict, a new contract, and his own
+    # over a consent nobody read: the rest are their sender's own
+    if signal_data.signal in (Signal.PASS, Signal.ACCEPT_CHALLENGE, Signal.DELIVER, Signal.BLOCK, Signal.CHALLENGE) and (ob := unread_blocker(graph, signal_data.task_id)):
         raise ValidationError(f"cannot {signal_data.signal.name} {signal_data.task_id}: {ob['why']}. {ob['opens_with']}.")
 
     # Invariant 3: FAIL must specify failed criteria

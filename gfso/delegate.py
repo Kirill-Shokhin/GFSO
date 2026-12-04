@@ -855,6 +855,7 @@ class Dispatcher:
         if (not self._agents.owner_is_live(performer(self._engine, self._agents, top.assignee)[0])
                 or (own_consent and any(m.state == State.OFFERED for m in open_))
                 or self._engine.parking.is_execution_parked(top)
+                or any(unread.blocker(self._engine.graph, m.id) for m in open_)
                 or any(self._engine.decomposition_refuted(m.id) or self._engine.dep_order_refuted(m.id)
                        for m in open_ if self._engine.graph.get_active_children(m.id))
                 or any(self._split_owed_said(m) for m in open_)):
@@ -1124,35 +1125,16 @@ class Dispatcher:
         self._door(task_id, key, lambda: self._consent_body(task_id, executor_id, key))
 
     def _consent_body(self, task_id: TaskId, executor_id: str, key: str) -> None:
-        """One that signals nothing is retried once and then parked for the issuer (its move comes by its text until
-        it hands it in by a call of its own)."""
+        """One that moves nothing ends as any session does (`_after_unmoved`)."""
         with self._slot(self._cap.opening, key) as go:
             if not go:
                 return
             t = self._engine.graph.get_task(task_id)
-            waits = t is not None and self._with_the_engine(t)
-            out = {} if waits else self._consent(self._engine, task_id, executor_id, self._agents)
-            if out.get("status") in ("accepted", "challenged", "not_offered"):
-                return
-            t = self._engine.graph.get_task(task_id)
-            if t is not None and (waits := self._with_the_engine(t)) and self._redial(task_id, key, waits):
-                return
-            if out.get("limit") and t is not None:
-                return self._wait_out_limit(task_id, self._round_key(t, "consent"), f"{executor_id}'s consent")
-            if past := out.get("past_disk"):          # …its place past its bound: a retry is ended again (`_one_retry…`)
-                self._engine.emit_info("delegate", f"{task_id}: {executor_id}'s consent signalled nothing — {past}; "
-                                                   f"PARKED for its issuer")
-                return self._engine.parking.park_execution(task_id, past)
-            retry = self._round_key(t, "consent-retry") if t is not None else None
-            if retry and retry not in self._retried:
-                self._retried.add(retry)
-                self._seen.discard(self._round_key(t, "consent"))
-                self._dirty.set()
-                self._engine.emit_info("delegate", f"{task_id}: {executor_id}'s consent signalled nothing — one retry")
-            else:
-                self._engine.emit_info("delegate", f"{task_id}: {executor_id}'s consent signalled nothing twice — "
-                                                   f"PARKED for its issuer")
-                self._engine.parking.park_execution(task_id, note="its consent signalled nothing twice")
+            if t is not None and (waits := self._with_the_engine(t)):
+                return self._one_retry_then_park(task_id, "a:", waits, claim=key, cut=waits)
+            out = self._consent(self._engine, task_id, executor_id, self._agents)
+            if out.get("status") not in ("accepted", "challenged", "not_offered", "superseded"):
+                self._after_unmoved(task_id, out, key, "c:")
 
     def _run_guarded(self, task_id: TaskId, executor_id: str, expect_gen: tuple = (0, 0, 0)) -> None:
         """An executor round in flight from its claim to its process's end, ended through the one door (`_door`)."""
@@ -1255,7 +1237,7 @@ class Dispatcher:
             self._one_retry_then_park(t.id, "a:", what, cut=bool(took.get("undecided")) and what)
         return bool(took.get("accepted"))
 
-    def _after_unmoved(self, task_id: TaskId, out: dict) -> None:
+    def _after_unmoved(self, task_id: TaskId, out: dict, claim: str | None = None, tag: str = "u:") -> None:
         """A session that reads its answers ended with nothing moved. What stops the project, a place past its disk bound
         and a cut transport go as for any round (`_one_retry_then_park`), and its time cap as a cut does, its conversation
         kept (`--resume`): one that never answers, continued at once and for nothing, ran on to its deadline. Its turn cap,
@@ -1270,9 +1252,10 @@ class Dispatcher:
             return self._engine.parking.park_execution(task_id, note=how)
         capped = bound == TIMED_OUT and "its session was ended by its time cap with nothing moved, its conversation kept"
         self._one_retry_then_park(
-            task_id, "u:", capped or ("the session reached its turn cap with nothing moved" if bound else
-                                      "the session ended with nothing moved" if said else "the session called nothing"),
-            cut=capped or bool(out.get("cut")), limit=bool(out.get("limit")), ended=out.get("past_disk"),
+            task_id, tag, capped or ("the engine stopped on its move" if out.get("status") == "unheard" else
+                                     "the session reached its turn cap with nothing moved" if bound else
+                                     "the session ended with nothing moved" if said else "the session called nothing"),
+            claim=claim, cut=capped or out.get("status") == "unheard" or bool(out.get("cut")), limit=bool(out.get("limit")), ended=out.get("past_disk"),
             note=out.get("disk_ended"))
 
     def _with_the_engine(self, *nodes) -> str:

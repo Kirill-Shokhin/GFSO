@@ -31,7 +31,8 @@ from gfso.core.protocol.procedure import probe_id
 from gfso.engine.validation import depth_of, fits_one_session, holder_boundary
 from gfso.core.handlers.structural import risks_naming_own_criteria
 from gfso.core.types import register_of, AgentId, Criteria, Mode, Probe, Register, Signal, SignalData, State, TaskId
-from tests.support import issuer_sweep, DENIAL_ENTRY, criterion, instrument_passes, make_engine, REGISTER, held_monotonic
+from tests.support import (signalled, issuer_sweep, DENIAL_ENTRY, criterion, instrument_passes, make_engine, REGISTER,
+                           held_monotonic)
 
 _RISK = REGISTER
 
@@ -146,7 +147,7 @@ class _FakeLLM:
     def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
         self.packets.append(user)
         self.calls.append({"duration_ms": 1, "output_tokens": 1})
-        return self._text
+        return signalled(self, self._text)
 
     def complete(self, prompt, context=""):
         return self.run_agent(context, prompt, ())

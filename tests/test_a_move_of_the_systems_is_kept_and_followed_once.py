@@ -76,28 +76,6 @@ def test_a_dispatchers_accept_is_kept_and_its_session_starts_once_it_lands(tmp_p
     e.stop()
 
 
-def test_a_consent_with_the_engine_is_not_said_refused_and_is_asked_once(tmp_path, monkeypatch):
-    e, agents, _ = project(tmp_path)
-    revise(e)
-    monkeypatch.setattr(D, "TORN_DELAY_S", 0)
-    asked, held = [], []
-
-    def spawn(*a, **k):
-        asked.append(1)
-        held or held.append(_stalled(e, monkeypatch))
-        return {"decision": "accept", "reason": "why"}, "", {}, None, lambda m: e.emit_info("delegate", m)
-    monkeypatch.setattr(S, "_spawn", spawn)
-    d = D.Dispatcher(e, agents, poll=30, runner=lambda *a: {}, consent_runner=S.run_consent)
-    for _ in range(2):
-        d._consent_guarded(ROOT, "exec-1")
-    assert len(asked) == 1 and e.undecided_on("root") and not any("refused" in m for m in _said(e)), _said(e)
-    assert not e.parking.is_execution_parked(e.graph.get_task(ROOT))
-    held[0].release()
-    assert len(moves(e, signal="ACCEPT")) == 2 and e.graph.get_state(ROOT) == State.EXECUTING
-    d.stop()
-    e.stop()
-
-
 def test_a_stopped_engine_ends_the_wait_for_a_move_it_never_took(tmp_path, monkeypatch):
     e, agents, _ = project(tmp_path)
     monkeypatch.setattr("gfso.engine.ANSWER_S", 0.2)

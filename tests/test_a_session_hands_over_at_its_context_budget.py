@@ -172,7 +172,7 @@ def test_a_work_session_goes_through_the_handover_and_no_other_does(tmp_path):
     assert seen["reads"]('{"status": "delivered", "summary": "s"}') and not seen["reads"]("1. Reading — none")
     w2 = Probe(work=1)
     w2.budgeted = False
-    S._spawn(e, "n", "exec-1", {}, w2, "consent", "consent.md", "packet", S.CONSENT_SCHEMA, "delegated_consent",
+    S._spawn(e, "n", "exec-1", {}, w2, "consent", "consent.md", "packet", {}, "delegated_consent",
              str(tmp_path), work=False)
     assert seen["budgeted"] is False
     e.stop()

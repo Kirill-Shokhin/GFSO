@@ -75,7 +75,7 @@ from gfso.engine.validation import (is_auto_root, party_kind, users_criteria,
 from gfso.roster import default_agents
 from gfso.packets import must_show, answered_challenges, answered_blocks, answers_given, as_shown
 from gfso.engine.events import emit_cb
-from gfso.packets import TECH_REPORT, checkout_note, file_tech_reports
+from gfso.packets import HELD, TECH_REPORT, UNMOVED, checkout_note, file_tech_reports
 from gfso.engine.closures import refuted_passes
 
 log = logging.getLogger("gfso.issuer")
@@ -336,7 +336,7 @@ def _what_happened(engine, task) -> list[str]:
     # longer fit the executor's window, each session ending `prompt_too_long` (GB_sql_database_tmxu0n436)
     if stopped := [str(r.get("message")) for r in engine.pipeline_log()
                    if str(r.get("message", "")).startswith(f"{task.id}: ")
-                   and any(k in str(r.get("message")) for k in ("DID NOT PARSE", "delivery held"))
+                   and any(k in str(r.get("message")) for k in (UNMOVED, HELD))
                    and not is_limit(r.get("message"))]:     # a limit window's probes would evict the real stop reasons
         out.append("## Its sessions that stopped without a signal (latest)\n" + "\n".join(f"- {m}" for m in stopped[-3:]))
     return out

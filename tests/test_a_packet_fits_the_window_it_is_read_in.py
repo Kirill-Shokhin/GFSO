@@ -44,7 +44,7 @@ def test_a_call_that_ended_in_error_says_why():
 def test_the_issuer_reads_why_its_nodes_sessions_stopped():
     e = _engine(Mode.AUTO)
     _goal(e)
-    e.emit_info("delegate", "root: executor report DID NOT PARSE — no signals sent · ⚠ the call ended in error — "
+    e.emit_info("delegate", "root: the session ended with nothing moved — it called nothing · ⚠ the call ended in error — "
                             "prompt_too_long: Prompt is too long")
     e.wait_idle()
     assert "prompt_too_long" in I.issuer_context(e, TaskId("root"), "parked")

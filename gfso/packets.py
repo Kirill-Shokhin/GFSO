@@ -452,6 +452,8 @@ def _scope_node_block(engine, i: int, t, top, inside: frozenset, seen: dict | No
 #: (`validate._validation_pass`) — the latest per node deciding
 HELD, DELIVERED, BUILT, UNCOPIED = ("delivery held — ", "executor DELIVERED", "the validation's build — ",
                                     "the validation's copy — ")
+#: …and of a session that ended by itself with nothing on the log, for the issuer (`issuer._what_happened`)
+UNMOVED = "the session ended with nothing moved — "
 #: the heading each is said to the executor under; a hand-in is said under none
 _HEADS = {HELD: "Your last delivery was NOT handed in — lift this before you deliver again",
           BUILT: "How the validation built your last delivery before any check ran — DELIVER's `build` when given (\"\" = "

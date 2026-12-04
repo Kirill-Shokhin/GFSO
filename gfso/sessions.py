@@ -23,10 +23,10 @@ from gfso.workspaces import _enter_workspace, conversation_of, parts_not_there, 
 from gfso.observe import observe_place
 from gfso.adapters import worktrees as W
 from gfso.adapters.execution import ended_past_disk, place_past_disk
-from gfso.packets import (TECH_REPORT, executor_packet, observed_lines, scope_order, scope_packet,
+from gfso.packets import (TECH_REPORT, UNMOVED, executor_packet, observed_lines, scope_order, scope_packet,
                           file_tech_reports)
 from gfso.engine import unread
-from gfso.reports import (MOVES, SessionCalls, SessionPlace, decided_status, move, report_into_signals,
+from gfso.reports import (CONSENT, SessionCalls, SessionPlace, decided_status, move, report_into_signals,
                           running_still, scope_report_into_signals)
 from gfso.signin import stamp
 
@@ -184,10 +184,9 @@ def _machine_state(engine, tasks, cwd) -> str:
             + (f"\n\n`git diff --stat HEAD`:\n{diff}" if diff else ""))
 
 
-#: what a session that calls the system is told of its moves in place of a report format (`schema_instruction`)
+#: what a session that calls the system is told of its moves
 BY_CALL = ("\n\n# YOUR MOVE (mechanical requirement, not content guidance)\n"
-           "Make it by calling the tool `signal`: DELIVER is `delivered` (`result` is the `summary`; `self_validation` is "
-           "the one word PASS or FAIL), BLOCK is `blocked`, CHALLENGE is `challenge`. The answer says at once whether it is "
+           "Make it by calling the tool `signal`. The answer says at once whether it is "
            "on the record. `accepted` true: it is, and this session ends with this turn. Else `error` names what "
            "stands in the way: lift it and call again. Nothing you write is read as your move. A `tech_report` is the tool "
            "of that name.")
@@ -209,8 +208,7 @@ def _spawn(engine, node_id, executor_id: str, cfg: dict, _llm, role: str, prompt
         llm.machine_state = lambda: _machine_state(engine, tasks, cwd)
         # …a session that calls writes no report: whatever it ends a round with is its note (`budget._as_note`)
         llm.reads_as_report = lambda text: serves is None and parse_structured(text, schema) is not None
-        llm.serves = serves
-    llm.stage_hint = f"{node_id} {role}({executor_id})"
+    llm.serves, llm.stage_hint = serves, f"{node_id} {role}({executor_id})"
     system, text = (_PROMPTS / prompt).read_text(encoding="utf-8"), ""
     user = packet + (BY_CALL if serves else schema_instruction(schema))
     stage = Stage.CONSENT if role == "consent" else Stage.EXECUTOR      # a consent reads; it is not the work
@@ -222,8 +220,7 @@ def _spawn(engine, node_id, executor_id: str, cfg: dict, _llm, role: str, prompt
         except RoundOver:
             pass                            # …the log ended the round: no further process of it was started
         finally:
-            if work:
-                llm.serves = None
+            llm.serves = None
             if serves:
                 serves.close()
             # …booked once to its node, whatever the run raised after its sessions: a raise between two sessions of a
@@ -350,7 +347,7 @@ def _by_the_log(engine, agents, serves: SessionCalls, llm, cwd, stats, _cb, obse
     over, moved, calls = serves.over(), serves.moved, calls_of(llm)
     out = {"task_id": str(tid), "stats": stats}
     if moved is not None:
-        status = next(w for w, sig in MOVES.items() if sig == moved.signal.name)
+        status = next(w for w, sig in serves.moves.items() if sig == moved.signal.name)
         if why := serves.distrust or (None if serves.checked else "the record of its commands was not read at its end"):
             serves.held(f"the stream of that session is not to be trusted: {why}", stop=True)
             return {**out, "status": status, "untrusted": why}
@@ -369,21 +366,12 @@ def _by_the_log(engine, agents, serves: SessionCalls, llm, cwd, stats, _cb, obse
         raise RuntimeError(serves.failed)
     last = calls[-1] if calls else {}
     bound = last.get("stop_reason") if last.get("stop_reason") in CONTINUED_AT else None
-    _cb(f"{tid}: the session ended with nothing moved — " + (f"its last call was refused: {quoted(serves.refused)}"
-                                                              if serves.refused else "it called nothing")
-        + f" · executor {stat_line(llm)}" + (f" · ended by the disk's watch: {ended}" if ended else ""))
+    if not refused_by_limit(calls):         # …a call nothing answered is no session's own end
+        _cb(f"{tid}: {UNMOVED}" + (f"its last call was refused: {quoted(serves.refused)}" if serves.refused else
+                                   "it called nothing")
+            + f" · executor {stat_line(llm)}" + (f" · ended by the disk's watch: {ended}" if ended else ""))
     return {**out, "status": "unmoved", "bound": bound, "refused": serves.refused, "cut": bool(last.get("transport_torn")),
             "limit": refused_by_limit(calls) or bool(stopped), "past_disk": past, "disk_ended": ended}
-
-
-CONSENT_SCHEMA = {
-    "type": "object",
-    "properties": {"decision": {"type": "string", "enum": ["accept", "challenge"]},
-                   "reason": {"type": "string", "description": "on a challenge: which criteria are "
-                              "defective and why; on an accept: one line on why the contract holds"},
-                   "tech_report": TECH_REPORT},
-    "required": ["decision", "reason"],
-}
 
 
 def run_consent(engine, task_id: TaskId, executor_id: str, agents: "AgentRegistry",
@@ -413,28 +401,12 @@ def run_consent(engine, task_id: TaskId, executor_id: str, agents: "AgentRegistr
               + f"\n## The split under your node — built by its children, merged into your tree: what your criteria "
                 f"catch in it is yours to fix there, not a defect of your contract\n{kids}\n")
     _fresh_disk(engine, agents, here)
-    answer, _t, _s, _l, _cb = _spawn(engine, task_id, executor_id, cfg, _llm, "consent", "consent.md", packet,
-                                     CONSENT_SCHEMA, "delegated_consent", here, work=False)
-    if answer is None:
-        past, ended = _past_disk(engine, agents, here)    # …a revised parent's place still past its bound (critic)
-        _cb(f"{task_id}: " + _unread(_l, f"{executor_id}'s consent DID NOT PARSE — nothing signalled", _t, CONSENT_SCHEMA)
-            + f" · {stat_line(_l)}" + (f" · ended by the disk's watch: {ended}" if ended else ""))
-        return {"task_id": str(task_id), "status": "unparsed", "limit": refused_by_limit(calls_of(_l)),
-                "past_disk": past}
-    decision = str(answer.get("decision", "")).strip().lower()
-    if decision not in ("accept", "challenge"):
-        _cb(f"{task_id}: {executor_id}'s consent named no decision it may make ({decision!r}) — nothing signalled")
-        return {"task_id": str(task_id), "status": "unparsed"}
-    place = SessionPlace(engine, task_id, executor_id, start=start, started_on=read_on)     # …on the version it read alone
-    if decision == "challenge":
-        done, out = "challenged", move(engine, task_id, Signal.CHALLENGE, executor_id, place,
-                                       reason=str(answer.get("reason") or "the contract is defective"))
-    else:
-        done, out = "accepted", move(engine, task_id, Signal.ACCEPT, executor_id, place)
-    _cb(f"{task_id}: " + (f"{executor_id} {done.upper()} its contract" if out.get("accepted") else
-                          str(out["why"]) if out.get("undecided") else f"{decision.upper()} refused — {out.get('error')}"))
-    return {"task_id": str(task_id), "status": done if out.get("accepted") else
-            "undecided" if out.get("undecided") else "refused"}
+    # …on the version it read alone, its place's commit what the ACCEPT records as the work's start
+    serves = SessionCalls(SessionPlace(engine, task_id, executor_id, started_on=read_on, start=start), moves=CONSENT)
+    with serves.round(_cb := emit_cb(engine, "delegate")):
+        _, _, stats, llm, _cb = _spawn(engine, task_id, executor_id, cfg, _llm, "consent", "consent.md", packet, {},
+                                       "delegated_consent", here, work=False, serves=serves)
+        return _by_the_log(engine, agents, serves, llm, here, stats, _cb, lambda: False)
 
 
 #: What a scope session reports: the executor's own report, once per node it was handed, naming the node.

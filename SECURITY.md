@@ -269,8 +269,9 @@ container there, and writes those of this installation alone. A container is kno
   node's round that moved nothing, unless a person issued the node again or its contract changed in between. The session of a single node's executor makes its move over its own input and output,
   with no key and no way to the server: the system fixes its name, node and place, takes only its result, self-check,
   reason, blockers and build command, and answers only about its own node; a fault of the system's is told to it in one
-  fixed sentence, its detail on the system's record. A limit: a consent session and a session that carries several nodes
-  of a scope still answer by their final text, which the system reads once they end and signs as their move. How much such a session may write to the project's record by its
+  fixed sentence, its detail on the system's record. A consent session makes its ACCEPT or CHALLENGE the same way, with read-only
+  tools, and nothing starts on an ACCEPT whose stream is not read clean. A limit: a session that carries several nodes
+  of a scope still answers by its final text, which the system reads once it ends and signs as its moves. How much such a session may write to the project's record by its
   calls has no bound of its own but its sessions' time. In one round of a node a session that its time cap ends with nothing
   moved is started again at most five times (four times, 30, 60, 120 and 240 s later, then once more), and the node then
   waits for its issuer; a new contract version, a rework or a reopen is a new round, and a server restart begins the count

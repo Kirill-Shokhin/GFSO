@@ -326,9 +326,9 @@ gfso/
     workforce.py            # now (`Claims`), where a passed result stands (`Joins`), who works here as the
     parking.py              # dispatcher published it (`Workforce`), what waits on an undecided park (`Parking`)
     stops.py                # the project's stops, the person's and the system's own, and their lift (`engine.stops`)
-    unread.py               # the moves of single-node executor sessions (those over their own pipe) whose stream is not
-                            # read clean: nothing is settled on them, and what a BLOCK records of others waits; consent
-                            # sessions and several-node scope sessions answer by text, read once they end: no mark
+    unread.py               # the moves of single-node executor sessions, their consents too, whose stream is not read
+                            # clean: nothing is settled or started on them, and what a BLOCK records of others waits;
+                            # several-node scope sessions answer by text, read once they end: no mark
     closures.py             # how settled nodes closed: `closure_of`, `verdict_provenance` and the lists from them
     __init__.py             # Engine facade (takes clock=/runner= ports); audit.py; events.py; verdicts.py
                             # (one writer of the verdict record); validation.py — the gates, one rule

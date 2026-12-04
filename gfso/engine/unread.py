@@ -1,7 +1,7 @@
 """The moves of sessions whose stream is not read to its end as the session's own word: one record a node, {executor, move,
 session, process, cap, blockers, glue} — put by the step that lands the move, saved with it. It ends by that stream read
 clean (`loop.read_clean`) or by the node's next accepted move, its issuer's; a TIMEOUT that hands the node on keeps it.
-While the node stands where the move left it nothing is settled on it (`blocker`), and what a BLOCK records of other nodes
+While the node stands where the move left it nothing is settled or started on it (`blocker`), and what a BLOCK records of other nodes
 waits in it. `ended`: why that stream will not be read clean."""
 from __future__ import annotations
 
@@ -17,9 +17,9 @@ STOPPED = ("The moves below are to be looked at. Nothing is settled on them and 
            "project again (`start_project`, or Start on the page) lifts this stop and takes none of them: each ends by its "
            "node's issuer, whom `next_steps` tells the moves, or by the system where it makes that issuer's moves, "
            "re-issuing the node as it stands. ")
-#: where each move leaves its node, and its issuer's own answer there
-_LEFT = {"DELIVER": (State.VALIDATING, "FAIL it"), "CHALLENGE": (State.CHALLENGED, "REJECT_CHALLENGE"),
-         "BLOCK": (State.BLOCKED, "RESOLVE_BLOCK")}
+#: where each move leaves its node, how its executor makes it again, and its issuer's own answer there
+_LEFT = {"DELIVER": (State.VALIDATING, "hands it in", "FAIL it"), "CHALLENGE": (State.CHALLENGED, "disputes it", "REJECT_CHALLENGE"),
+         "BLOCK": (State.BLOCKED, "blocks", "RESOLVE_BLOCK"), "ACCEPT": (State.EXECUTING, "consents to it", None)}
 
 
 def marks(graph: Graph) -> dict:
@@ -91,8 +91,9 @@ def blocker(graph: Graph, task_id) -> Optional[dict]:
     rec = marks(graph).get(str(task_id))
     if not rec or graph.get_state(task_id) != _LEFT[rec["move"]][0]:
         return None
+    _, again, answer = _LEFT[rec["move"]]
     own = (f"re-ASSIGN it as it stands (`reassign` to its own executor: the packet and the work are kept, and the executor "
-           f"hands it in again in a clean session), or {_LEFT[rec['move']][1]}, or CANCEL it")
+           f"{again} again in a clean session), " + (f"or {answer}, " if answer else "") + "or CANCEL it")
     cap = f" (its time cap, {rec['cap']} s, bounds it)" if rec["cap"] else " (its time cap bounds it)"
     return {"ended": bool(rec.get("ended")), "why": said(graph, task_id).removesuffix(". "),
             "opens_with": f"Its issuer may {own}" if rec.get("ended") else

@@ -134,10 +134,13 @@ def _settle_internal(engine, task_id: TaskId, self_check, _cb, observed: bool = 
             f"carried by the validation of the public result above it)")
 
 
-#: an executor's moves in its work (§11.2), and what of the common verb's arguments its session may say: the name, the
-#: node, the place and everything else are the system's (`SessionCalls`)
+#: an executor's moves in its work (§11.2), and over an offer that asks his consent alone: {what a round ended as: its move}
 MOVES = {"delivered": "DELIVER", "blocked": "BLOCK", "challenge": "CHALLENGE"}
-FIELDS = ("signal", "result", "self_validation", "reason", "blocker_task_id", "blocker_task_ids", "build")
+CONSENT = {"accepted": "ACCEPT", "challenged": "CHALLENGE"}
+#: …and what of the common verb's arguments each move says: the name, the node, the place and everything else are the
+#: system's (`SessionCalls`)
+SAYS = {"DELIVER": ("result", "self_validation", "build"), "BLOCK": ("reason", "blocker_task_id", "blocker_task_ids"),
+        "CHALLENGE": ("reason",), "ACCEPT": ()}
 #: …and what of the common answer is its own: never the graph's next move nor another node's commands
 ANSWER = ("accepted", "already", "delivered", "state", "error", "undecided", "sent", "why", "not_delivered", "failing_checks")
 #: what a session is told of a fault of the system's: the fault itself is on the system's record alone
@@ -261,6 +264,18 @@ def _cut(verb: str, fields: tuple, required: tuple, said: str, words: dict) -> d
         "properties": {f: {**kinds[f], **({"enum": list(words[f])} if f in words else {})} for f in fields}}}
 
 
+def tools_of(moves: dict) -> tuple:
+    """What a session whose moves are `moves` may call, as its tools."""
+    fields = tuple(dict.fromkeys(f for m in moves.values() for f in SAYS[m]))
+    said = {m: " and ".join(f"`{f}`" for f in SAYS[m][:2 if m == "DELIVER" else 1]) for m in moves.values()}
+    return (_cut("signal", ("signal", *fields), ("signal",), "Make your move on your node: "
+                 + ", or ".join(m + (f" with {w}" if w else "") for m, w in said.items())
+                 + ". The answer says at once whether the move is on the record (`accepted`) and, if it is not, why "
+                   "(`error`): lift that and call again.",
+                 {"signal": moves.values(), "self_validation": (Verdict.PASS.value, Verdict.FAIL.value)}),
+            _cut("tech_report", ("text",), ("text",), TECH_REPORT["description"], {}))
+
+
 class SessionCalls:
     """WHAT A SESSION MAY CALL OF THE SYSTEM — over its own pipe (`headless._Pipe`), from the tool loop (`ToolLoop`): the verbs a chat calls, by the same names, answered in
     the turn that called them — so an executor reads there whether its move is on the log (§12.11) and what a refusal asks
@@ -268,14 +283,9 @@ class SessionCalls:
     spawned; whatever else it passes is refused, and the answer carries only what is its own. No move of it counts by a
     flag kept here: the round is over where the LOG holds its node moved, or revised, since the session began."""
 
-    tools = (_cut("signal", FIELDS, ("signal",), "Make your move on your node: DELIVER with `result` and "
-                  "`self_validation`, BLOCK or CHALLENGE with `reason`. The answer says at once whether the move is "
-                  "on the record (`accepted`) and, if it is not, why (`error`): lift that and call again.",
-                  {"signal": MOVES.values(), "self_validation": (Verdict.PASS.value, Verdict.FAIL.value)}),
-             _cut("tech_report", ("text",), ("text",), TECH_REPORT["description"], {}))
-
-    def __init__(self, place: SessionPlace, cap: int | None = None):
+    def __init__(self, place: SessionPlace, cap: int | None = None, moves: dict = MOVES):
         self.place, self.engine, self.task_id, self.executor_id = place, place.engine, place.task_id, place.executor_id
+        self.moves, self.tools = moves, tools_of(moves)
         self._mark = self.engine.accepted_moves(self.task_id)
         self._deciding = threading.Lock()     # held while a call is decided: whoever ends the round waits its outcome
         self._acts: list[Act] = []            # its moves whose outcome is not known yet
@@ -324,8 +334,8 @@ class SessionCalls:
             self.engine.tech_report(said, "executor", self.executor_id, self.task_id)
             return {"filed": True}            # …its number, its addressee and the host's time are the project's
         sig = str(args.get("signal") or "").strip().upper()
-        if sig not in MOVES.values():
-            return {"accepted": False, "error": f"this session's moves are {', '.join(MOVES.values())} (§11.2)"}
+        if sig not in self.moves.values():
+            return {"accepted": False, "error": f"this session's moves are {', '.join(self.moves.values())} (§11.2)"}
         if why := untrusted():
             self.distrust = why
             return {"accepted": False, "error": f"nothing is signed over this session's stream: {why}"}
@@ -342,7 +352,7 @@ class SessionCalls:
     def moved(self):
         """The session's own accepted move on the log, or None."""
         log_ = [e for e in self.engine.audit_log(self.task_id) if not e.rejected][self._mark:]
-        return next((e for e in reversed(log_) if e.signal.name in MOVES.values()
+        return next((e for e in reversed(log_) if e.signal.name in self.moves.values()
                      and str(e.source) == self.executor_id), None)
 
     def settle(self, _cb, observed: bool) -> None:

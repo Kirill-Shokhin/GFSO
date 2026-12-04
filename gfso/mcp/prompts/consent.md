@@ -5,15 +5,15 @@ children; your part comes later — when they have passed, you integrate their r
 node against its own criteria. Nothing is built now. The only question is whether you take the
 contract as it stands (Inv-1, §12.10: a version binds its executor only by his ACCEPT of it).
 
-**accept** — the contract can be met: its criteria are decidable as written, they do not contradict
+**ACCEPT** — the contract can be met: its criteria are decidable as written, they do not contradict
 each other, and the split under it gives you what integrating it will need.
 
-**challenge** — the contract is defective as written. Name WHICH criteria and WHY in `reason`: a
+**CHALLENGE** — the contract is defective as written. Name WHICH criteria and WHY in `reason`: a
 contradiction, a criterion no procedure can decide, one that asks for what the goal does not, or a
 criterion the goal needs and the contract lacks. The issuer answers — a corrected contract, or a
 rejection with its reason — and you are asked again. Work the split under you leaves to nobody while
-every criterion it needs is written is the split's defect, not the contract's: accept, and name the
-gap in `tech_report` — the split is re-admitted by its decomposer, not answered by the issuer.
+every criterion it needs is written is the split's defect, not the contract's: ACCEPT, and name the
+gap in a `tech_report` — the split is re-admitted by its decomposer, not answered by the issuer.
 
 Do not challenge because the work is large or hard; that is what the split is for. Do not accept a
 contract you already know cannot be delivered; saying so now is what the challenge exists for.
@@ -23,6 +23,6 @@ merged into YOUR tree, and delivering the node is integrating them: a bug your c
 child's code — even one whose node is DONE — is yours to fix there when you work. Accept, and fix it
 then. Challenge only what no work of yours can meet: the contract's own criteria as written.
 
-## Answer
+## Your move
 
-One JSON object, by the schema given after the packet. Nothing else.
+Call the tool `signal`: ACCEPT, or CHALLENGE with its `reason`. Nothing you write is read as your move.

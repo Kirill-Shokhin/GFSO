@@ -158,7 +158,7 @@ def test_the_executor_round_names_its_nodes_conversation(monkeypatch):
     monkeypatch.setattr(S, "session_calls", lambda *a: {})
     monkeypatch.setattr(S, "emit_cb", lambda *a: (lambda m: None))
     S._spawn(_E(), "root.dml", "exec-2", {}, _L(), "executor", "executor.md", "p", S.EXECUTOR_SCHEMA, "v", ".")
-    S._spawn(_E(), "root.dml", "exec-2", {}, _L(), "consent", "consent.md", "p", S.CONSENT_SCHEMA, "v", ".", work=False)
+    S._spawn(_E(), "root.dml", "exec-2", {}, _L(), "consent", "consent.md", "p", {}, "v", ".", work=False)
     assert got == [_SID, None]
 
 
