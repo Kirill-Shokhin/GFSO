@@ -533,9 +533,10 @@ def _as_the_person(page: bool):
         C.CALLER.reset(token)
 
 
-def _auto_in(state):
-    """An AUTO root held by the system's executor, its issuer the system party, in `state`."""
-    e = _engine(Mode.AUTO)
+def _goal_in(state, mode=Mode.AUTO):
+    """The goal in `state`: under AUTO held by the system's executor, its issuer the system party; under SEMI and
+    SOLO held by the person, who issues it."""
+    e = _engine(mode)
     _goal(e)
     e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor"})
     move = lambda s, **k: (e.send_signal_sync(SignalData(signal=s, task_id=TaskId("root"),
@@ -557,13 +558,19 @@ HIS = [(State.EXECUTING, "signal", ("root", "CANCEL", "user"), {"reason": "not w
        (State.BLOCKED, "signal", ("root", "RESOLVE_BLOCK", "user"), {"external": True, "action": ANSWER}, State.EXECUTING),
        (State.CHALLENGED, "signal", ("root", "REJECT_CHALLENGE", "user"), {"justification": "it stands"}, State.EXECUTING),
        (State.ESCALATED, "revise", ("root",), {"agent": "user", "deadline": "2099-01-01T00:00:00"}, State.OFFERED),
-       (State.ESCALATED, "reassign", ("root", "exec-1"), {"agent": "user"}, State.OFFERED)]
+       (State.ESCALATED, "reassign", ("root", None), {"agent": "user"}, State.OFFERED)]   # None: its holder
 
 
 @pytest.mark.parametrize("page", [True, False], ids=["page", "agent"])
 @pytest.mark.parametrize("state,verb,a,kw,then", HIS, ids=lambda x: str(x)[:30])
-def test_under_auto_the_goals_every_issuer_move_is_the_persons_at_his_own_door(state, verb, a, kw, then, page):
-    e = _auto_in(state)
+@pytest.mark.parametrize("mode", [Mode.AUTO, Mode.SEMI, Mode.SOLO], ids=str)
+def test_in_every_mode_the_goals_every_issuer_move_is_the_persons_at_his_own_door(mode, state, verb, a, kw, then, page):
+    """§12.4's issuer moves at the goal: offered him (`may`, or the structural `moves`) and admitted at his page and
+    his agent's door alike — the mode decides who holds the goal (a re-ASSIGN goes to its holder), never his door."""
+    e = _goal_in(state, mode)
+    a = tuple(str(_task(e, "root").assignee) if x is None else x for x in a)
+    offered = TL.TOOLS["available_actions"](e, "root", "*")
+    assert (offered["may"].get(a[1]) if verb == "signal" else offered["moves"].get(verb)) == "user", offered
     with _as_the_person(page):
         out = TL.TOOLS[verb](e, *a, **kw)
     e.wait_idle()
@@ -572,11 +579,11 @@ def test_under_auto_the_goals_every_issuer_move_is_the_persons_at_his_own_door(s
 
 
 def test_who_may_move_is_said_beside_who_moves_unasked():
-    e = _auto_in(State.CHALLENGED)
+    e = _goal_in(State.CHALLENGED)
     acts = TL.TOOLS["available_actions"](e, "root", "*")
     assert acts["performed_by"]["REJECT_CHALLENGE"] == "system" and acts["may"]["REJECT_CHALLENGE"] == "user", acts
     e.stop()
-    e = _auto_in(State.EXECUTING)
+    e = _goal_in(State.EXECUTING)
     acts = TL.TOOLS["available_actions"](e, "root", "*")
     assert acts["may"]["CANCEL"] == "user" and set(acts["may"]) == set(acts["actions"]), acts
     e.stop()
@@ -585,7 +592,7 @@ def test_who_may_move_is_said_beside_who_moves_unasked():
 @pytest.mark.parametrize("page", [True, False], ids=["page", "agent"])
 def test_the_goals_pass_under_auto_asks_nobodys_words(page):
     """The issuer accepts by the criteria, who signs is the login: his page and his agent alike answer by the state."""
-    e = _auto_in(State.EXECUTING)
+    e = _goal_in(State.EXECUTING)
     with _as_the_person(page):
         out = TL.TOOLS["signal"](e, "root", "PASS", "user")
     assert out.get("refused_by") == "state" and "user_said" not in str(out.get("error")), out
@@ -594,14 +601,14 @@ def test_the_goals_pass_under_auto_asks_nobodys_words(page):
 
 def test_the_systems_own_move_there_asks_nobodys_words():
     """A move no door served is the system's, in process."""
-    e = _auto_in(State.BLOCKED)
+    e = _goal_in(State.BLOCKED)
     assert TL._the_persons_move(e, TaskId("root"), "RESOLVE_BLOCK") is None
     e.stop()
 
 
 def test_the_door_taking_his_move_does_not_make_it_owed_by_him():
     """`gfso wait` is not woken by a move the system makes: the door open is one reading, whose move it is another."""
-    e = _auto_in(State.CHALLENGED)
+    e = _goal_in(State.CHALLENGED)
     with _as_the_person(page=False):
         out = TL.TOOLS["next_steps"](e, actor="user")
     step = next(s for s in out["steps"] if s["task_id"] == "root")
