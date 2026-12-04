@@ -7,6 +7,7 @@ the report is filed; do not end the process →
 the model goes on calling; ask only at the signal → the later command stops nothing."""
 from __future__ import annotations
 
+import subprocess
 import time
 from types import SimpleNamespace
 
@@ -17,6 +18,7 @@ import gfso.sessions as S
 from gfso.adapters import execution as E
 from gfso.adapters import shell
 from gfso.core.types import RecordUnread, TaskId
+from gfso.engine import unread as U
 from gfso.delegate import Dispatcher
 from tests.cli_stand import DELIVER, moves, project, ran, recorded, stand  # noqa: F401 — a fixture
 from tests.support import LIMIT, dispatch_and_wait
@@ -148,6 +150,48 @@ def test_a_container_record_read_as_it_stands_takes_no_copy_that_may_be_behind(t
     with pytest.raises(RecordUnread, match="cannot start a process"):
         E.PlaceContainer.commands_of(SimpleNamespace(commands=c), SimpleNamespace(call="c"))
     assert ran_[-1] == ["docker", "exec"], ran_
+
+
+def test_a_record_unread_at_the_end_holds_its_accepted_move_for_its_issuer_and_stops_nothing(tmp_path, stand,
+                                                                                               monkeypatch):
+    """Read clean at the signal, unreadable at the end: the move stands on the log (§10.3) and nothing is settled or
+    validated on it — its stream was not read to its end —, the fault is the system's: a tech report naming it and the
+    node held for its issuer, no stop laid on the project for the session's stream."""
+    def record(p, n=[]):
+        n.append(1)
+        if len(n) > 1:
+            raise RecordUnread("gfso-p-commands: its record could not be read as it stands (no pids left)")
+        return [COMMAND]
+    llm, started, state = stand
+    recorded(monkeypatch, record)
+    e, agents, _ = project(tmp_path)
+
+    def model(cli):
+        yield from ran(cli)
+        assert (yield from cli.call(DELIVER))["accepted"] is True
+        yield from cli.result("done")
+    state["script"] = model
+    d = Dispatcher(e, agents, poll=30, runner=lambda en, t, ex, ag: S.run_executor(en, t, ex, ag, _llm=llm))
+    dispatch_and_wait(d, e, lambda: len(started))
+    assert len(moves(e)) == 1 and e.stops.paused() is None, e.stops.paused()
+    assert any("could not be read as it stands" in r["text"] for r in e.tech_reports()), e.tech_reports()
+    held = U.marks(e.graph).get("root") or {}
+    assert "read to its end" in str(held.get("ended")), "held, nothing settled on a move whose stream was not read"
+    d.dispatch_once()
+    assert len(started) == 1 and e.graph.get_state(ROOT).name == "VALIDATING" and not e.stops.paused()
+    d.stop()
+    e.stop()
+
+
+def test_a_read_of_the_record_that_hangs_is_an_unread_record(tmp_path, monkeypatch):
+    """`docker exec` that does not come back within its bound says no more than one that failed."""
+    def run(argv, **kw):
+        raise subprocess.TimeoutExpired(argv, kw.get("timeout"))
+    monkeypatch.setattr(E, "run", run)
+    c = E.Commands(SimpleNamespace(container="gfso-p-s", way=SimpleNamespace(home=tmp_path, container="w")))
+    monkeypatch.setitem(E._STARTED, c.name, "gfso-p-s")
+    with pytest.raises(RecordUnread, match="timed out"):
+        E.PlaceContainer.commands_of(SimpleNamespace(commands=c), SimpleNamespace(call="c"))
 
 
 def test_no_record_is_kept_on_the_host_and_nothing_is_asked_of_it(tmp_path, stand):

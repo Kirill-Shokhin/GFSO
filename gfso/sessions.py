@@ -297,8 +297,8 @@ CONTINUED_AT = ("max_turns", TIMED_OUT)
 def _by_the_log(engine, agents, serves: SessionCalls, llm, cwd, stats, _cb, observed) -> dict:
     """What a round whose session called the system amounts to, its processes gone: read off the LOG. Moves made in a
     stream found not to be the session's own stop the project for a person — they stand on the record, settle nothing
-    and no validation of them starts (§10.3: the log only grows). A fault of the system's met answering it goes to the
-    round's outer door, where nothing of the round landed."""
+    and no validation of them starts (§10.3: the log only grows). A fault of the system's met answering it, or reading its
+    stream at its end, goes to the round's outer door: what landed stays on the log, held for its issuer, unsettled."""
     tid = serves.task_id
     over, moved, calls = serves.over(), serves.moved, calls_of(llm)
     out = {"task_id": str(tid), "stats": stats}
@@ -308,6 +308,10 @@ def _by_the_log(engine, agents, serves: SessionCalls, llm, cwd, stats, _cb, obse
     if moved:
         words = {n: next(w for w, sig in serves.moves.items() if sig == e.signal.name) for n, e in moved.items()}
         out["status"] = words[max(moved, key=lambda n: moved[n].timestamp)]
+        # …its end unread for a fault of the system's, nothing found against its stream: the move stands (§10.3) and is
+        # held unsettled for its issuer by the round's outer door (`SessionCalls.round`, `Dispatcher._door`), no stop
+        if serves.failed and not (serves.distrust or serves.checked):
+            raise RuntimeError(serves.failed)
         if why := serves.distrust or (None if serves.checked else "the record of its commands was not read at its end"):
             serves.held(f"the stream of that session is not to be trusted: {why}", stop=True)
             return {**out, "untrusted": why}

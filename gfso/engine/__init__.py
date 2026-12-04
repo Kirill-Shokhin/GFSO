@@ -86,7 +86,7 @@ from .validation import (AdmissionRefused, DraftUnreviewed, _l0_holes, _l2_undis
                          parts_procedure as _parts_procedure,
                          settled_procedure as _settled_procedure, observation_binds as _observation_binds,
                          observation_standing, record_stands as _record_stands, delivered_since as _delivered_since,
-                         of_this_delivery as _of_this_delivery, awaits_its_verdict as _awaits_its_verdict, redelivery_refusal, refailed_tree,
+                         of_this_delivery as _of_this_delivery, awaits_its_verdict as _awaits_its_verdict, redelivery_refusal,
                          contested_parts as _contested_parts,
                          execution_admitted as _execution_admitted, hole_kind, project_mode as _project_mode,
                          depth_of as _depth_of, holder_boundary as _holder_boundary, held_plan_node_refusal,
@@ -3989,12 +3989,6 @@ class Engine:
     def accepted_artifact(self, task_id: TaskId):
         """The tree of `accepted_delivery`."""
         return self.accepted_delivery(task_id)[0]
-
-    def rehanded(self, task_id: TaskId) -> bool:
-        """Was the node's last DELIVER refused for handing in a tree a FAIL stands on (`validation.refailed_tree`)?"""
-        last = next((e for e in reversed(self._audit.get_entries(task_id)) if e.signal == Signal.DELIVER), None)
-        return (last is not None and last.rejected
-                and refailed_tree(self._graph, self._graph.get_task(task_id), last.artifact, self._audit) is not None)
 
     def stuck_on(self, task_id: TaskId, rounds: int = CONTRACT_SUSPECT_ROUNDS) -> list[str]:
         """The criteria that failed in EVERY one of this node's last `rounds` FAILs, or [].

@@ -256,7 +256,7 @@ container there, and writes those of this installation alone. A container is kno
   ends, until the project is started again. It is read once each time, as it stands: the listener writes a command's line
   before it runs it and answers the client after, so a command the session's stream says ran is already there; where the
   listener's container can start no process, the record printed through Docker's log may be behind, decides no move,
-  and the call is answered as the system's fault, the node held for its issuer with a report naming it. That is all this check sees: a record that holds any one command passes,
+  and it is the system's fault: a call is answered so, a move already accepted stays on the log with nothing settled on it, and the node is held for its issuer with a report naming it, the project not stopped. That is all this check sees: a record that holds any one command passes,
   whatever else ran, since commands are not matched to it one by one; and a failed command that prints the system's own
   words for "nothing ran" is not counted. Found only at the end, after a move was accepted, the move stays on the log, nothing is settled or validated on
   it. From a move's landing until its session's stream is read clean, the engine refuses a PASS and an ACCEPT_CHALLENGE on it

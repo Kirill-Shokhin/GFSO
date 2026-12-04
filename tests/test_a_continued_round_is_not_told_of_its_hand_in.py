@@ -5,7 +5,7 @@ word on a delivery (how it built it) is a verdict, not an answer, and is still s
 сам уметь понимать сдал он в систему или нет. Вместо этого ты хочешь открыть второй канал от диспетчера который будет ему
 в этом подсказывать».
 
-CONTROLS: give `_HEADS` its HELD heading back, or `_rework_section` a line on `Engine.rehanded` → the line is found; scan
+CONTROLS: give `_HEADS` its HELD heading back, or `_rework_section` a line on a refused re-hand → the line is found; scan
 HELD among `_last_delivery_text`'s prefixes → the build is no longer said after a refused hand-in."""
 from __future__ import annotations
 
@@ -52,7 +52,6 @@ def test_the_rework_after_a_refused_re_hand_says_nothing_of_it(tmp_path, monkeyp
     ex = str(_leaf(e).assignee)
     _refused(e, D._signal(e, TaskId("root.a"), Signal.DELIVER, ex, result="r", self_validation="PASS",
                           artifact="tree-1"))
-    assert e.rehanded(TaskId("root.a")), "the refusal is on the record"
     packet = P.executor_packet(e, _leaf(e), None)
     assert "REWORKING" in packet and not [w for w in TOLD if w in packet], packet
     e.stop()

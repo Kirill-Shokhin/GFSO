@@ -82,12 +82,11 @@ def test_the_tree_a_fail_judged_is_refused_re_delivery_at_every_door(tmp_path, m
     monkeypatch.setattr("gfso.reports._settle_internal", lambda *a, **k: None)
     handed_in(e, "root.a", ex, {"status": "delivered", "summary": "s"}, workspace=("b", "p", "gfso/x/a"))
     _refused(e, None)                                                             # the executor's report
-    assert e.rehanded(TaskId("root.a")) and "handed in the very files" not in packets._rework_section(e, _leaf(e))
+    assert "handed in the very files" not in packets._rework_section(e, _leaf(e))
     # …a changed tree is validated afresh, as ever
     assert D._signal(e, TaskId("root.a"), Signal.DELIVER, ex, result="r", self_validation="PASS", artifact="tree-2")
     e.wait_idle()
     assert e.graph.get_state(TaskId("root.a")) == State.VALIDATING
-    assert not e.rehanded(TaskId("root.a"))
     e.stop()
 
 
@@ -118,7 +117,7 @@ def test_a_fail_that_decided_nothing_on_the_tree_does_not_refuse_it(tmp_path, mo
     assert D._signal(e, tid, Signal.DELIVER, ex, result="r", self_validation="PASS", artifact="tree-1",
                      commit="c0ffee01")
     e.wait_idle()
-    assert e.graph.get_state(tid) == State.VALIDATING and not e.rehanded(tid)
+    assert e.graph.get_state(tid) == State.VALIDATING
     # …a FAIL decided on the criteria over that tree locks it as ever
     key = _free_claim(e, "root.a")
     e.record_exec_verdict(tid, "FAIL", ["a_ok"], "val-1", per_criterion=[_entry("root.a", "a_ok", "fail")],

@@ -959,8 +959,13 @@ def _log_out(names, mirror: Path, now: bool = False) -> str:
     copy of what was printed may be behind the file, and a record behind is no evidence."""
     def out(n):
         """What `n` logged."""
-        got = run(["docker", "exec", *SYS, n, "/bin/sh", "-c", f"cat {OWN}/*.log 2>/dev/null; true"], timeout=60, text=True,
-                  encoding="utf-8", errors="replace")
+        try:
+            got = run(["docker", "exec", *SYS, n, "/bin/sh", "-c", f"cat {OWN}/*.log 2>/dev/null; true"], timeout=60,
+                      text=True, encoding="utf-8", errors="replace")
+        except (OSError, subprocess.SubprocessError) as e:
+            if now:
+                raise RecordUnread(f"{n}: its record could not be read as it stands ({e})") from e
+            raise
         if got.returncode and now:
             raise RecordUnread(f"{n}: its record could not be read as it stands ({(got.stderr or '').strip()[-200:]})")
         return (got if not got.returncode else run(["docker", "logs", n], timeout=60, text=True, encoding="utf-8", errors="replace")).stdout or ""
