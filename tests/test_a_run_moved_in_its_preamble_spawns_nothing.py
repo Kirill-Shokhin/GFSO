@@ -55,6 +55,8 @@ def test_a_scope_session_works_only_the_nodes_still_its_own(tmp_path, monkeypatc
     """The scope's side: each node it is about to work is asked again before the session — one another party revised
     in the preamble is not in its packet, and where none is left no session is spawned."""
     e, agents = _project(tmp_path)
+    for k in ("root", "root.a", "root.b"):     # …consented, as the dispatcher has them: the session signs no ACCEPT
+        assert T.signal(e, k, "ACCEPT", "exec-1")["accepted"]
     llm = _LLM(_delivered("root.a", "root.b", "root"))
     observed = S._observed
 

@@ -2631,6 +2631,12 @@ def _re_issued(engine, task_id: TaskId, actor: str) -> dict:
     return {"status": "applied", "move": "reassign"}
 
 
+def _the_users(engine, why: str) -> dict:
+    """A question only the user answers: the run stops for them, `why` the line it stops with."""
+    engine.stops.pause("system", why)
+    return {"status": "users", "why": why}
+
+
 @system_decides()
 def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Verbs, focus: str = "") -> dict:
     """Answer one question: the review first where the plan has none current, else the issuer's answer,
@@ -2660,8 +2666,7 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
                f"{what_contact_refuted(engine, task_id) or QUESTIONS[question]['ask'][:200]}) — only the user re-plans "
                f"it: hand a corrected plan as a new goal (`auto_decompose` with `spec`, closed as this one; or `refine_plan` on its file, then `auto_decompose(plan=path)` on a new project, which contact may then repair),or `set_mode` "
                f"(with `user_said`) to hold the plan yourself; `start_project` alone stops it here again")
-        engine.stops.pause("system", why)
-        return {"status": "users", "why": why}
+        return _the_users(engine, why)
     # …A CRITERION OF THE USER'S THEIR VALIDATOR CANNOT DECIDE AS WRITTEN is theirs to rewrite: the system only adds to
     # their criteria (`users_criteria`), and re-presented as written it is refused again
     if (question == "escalation" and users_criteria(engine.graph, (t := engine.graph.get_task(task_id)))
@@ -2671,13 +2676,11 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
             f"user rewrites a criterion of theirs: hand the goal with it rewritten as a new goal (`auto_decompose` with "
             f"`spec`; or `refine_plan` on its file, then `auto_decompose(plan=path)` on a new project), or `set_mode` "
             f"(with `user_said`) to hold it yourself; `start_project` alone stops it here again")
-        engine.stops.pause("system", why)
-        return {"status": "users", "why": why}
+        return _the_users(engine, why)
     if question == "parked" and not moves_for(engine, (t := engine.graph.get_task(task_id)), question):
         # …no move of the system's lifts it (an AUTO root past its disk bound: cancelling is the user's): the user told
         why = f"{task_id}: {engine.parking.execution_park_said(t)}; {USERS_WAY}"
-        engine.stops.pause("system", why)
-        return {"status": "users", "why": why}
+        return _the_users(engine, why)
     if question == "split":
         # ONE admissible move, and it is not a judgement: the refine round authors the split (SEARCH + the
         # form audit), the same verb a plan question may call; a model turn would only choose it
@@ -2708,8 +2711,7 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
         why = (f"the plan the user gave cannot go on at {task_id}: its executor disputes a check, and only the user "
                f"changes a check of that plan, by handing a corrected plan as a new goal (`auto_decompose` with `spec`): "
                f"{str(engine.challenge_reason(task_id) or '')[:300]}")
-        engine.stops.pause("system", why)
-        return {"status": "users", "why": why}
+        return _the_users(engine, why)
     return out
 
 
