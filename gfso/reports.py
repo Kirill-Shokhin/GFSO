@@ -288,7 +288,7 @@ class SessionCalls:
                 log.exception(f"{self.task_id}: a session's call failed in the system")
                 out = {"error": f"{type(e).__name__}: {e}", "unexpected": True}
             if out.get("unexpected"):
-                self.failed = str(out["error"])
+                self.failed = "; ".join(filter(None, (self.failed, str(out["error"]))))   # …every fault, in order
             # …what no rule of the system's said is a fault's own text: it names the host's files, and is the record's alone
             if not {"accepted", "filed", "refused"} & out.keys():
                 out = {"accepted": False, "error": FAULT}

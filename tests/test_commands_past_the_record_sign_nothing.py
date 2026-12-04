@@ -183,6 +183,36 @@ def test_a_record_unread_at_the_end_holds_its_accepted_move_for_its_issuer_and_s
     e.stop()
 
 
+def test_a_fault_met_at_a_call_the_session_retried_is_on_the_record_though_its_move_landed(tmp_path, stand,
+                                                                                          monkeypatch):
+    """The record unreadable at the first DELIVER, readable at the retry and at the end: the move lands and settles —
+    its stream was read clean —, and the fault the first call's answer said is on its record is: a tech report on the
+    node, counted by the same-again rule (`Engine.round_failed`)."""
+    def record(p, n=[]):
+        n.append(1)
+        if len(n) == 1:
+            raise RecordUnread("gfso-p-commands: its record could not be read as it stands (no pids left)")
+        return [COMMAND]
+    llm, started, state = stand
+    recorded(monkeypatch, record)
+    e, agents, _ = project(tmp_path)
+
+    def model(cli):
+        yield from ran(cli)
+        assert (yield from cli.call(DELIVER))["accepted"] is False
+        assert (yield from cli.call(DELIVER))["accepted"] is True
+        yield from cli.result("done")
+    state["script"] = model
+    d = Dispatcher(e, agents, poll=30, runner=lambda en, t, ex, ag: S.run_executor(en, t, ex, ag, _llm=llm))
+    dispatch_and_wait(d, e, lambda: len(started))
+    d.stop()                                            # …joins the round: what it filed is filed
+    assert any("could not be read as it stands" in r["text"] for r in e.tech_reports()), \
+        f"the fault the call said is on its record is not: {e.tech_reports()}"
+    assert len(moves(e)) == 1 and e.stops.paused() is None, e.stops.paused()
+    assert not (U.marks(e.graph).get("root") or {}).get("ended"), "read clean at its end: nothing held"
+    e.stop()
+
+
 def test_a_read_of_the_record_that_hangs_is_an_unread_record(tmp_path, monkeypatch):
     """`docker exec` that does not come back within its bound says no more than one that failed."""
     def run(argv, **kw):

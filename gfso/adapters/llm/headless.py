@@ -160,7 +160,7 @@ def _at_the_end(sess: ExecutionPort, proc, ran: int, serves) -> dict:
     except RecordUnread as e:
         why = f"the record of its commands could not be read: {e}"
         if serves is not None:
-            serves.failed = serves.failed or f"RecordUnread: {why}"
+            serves.failed = "; ".join(filter(None, (serves.failed, f"RecordUnread: {why}")))
         return {"error": why}
     if serves is not None:
         if serves.distrust and not refused:

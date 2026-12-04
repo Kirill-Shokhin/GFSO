@@ -315,6 +315,10 @@ def _by_the_log(engine, agents, serves: SessionCalls, llm, cwd, stats, _cb, obse
         if why := serves.distrust or (None if serves.checked else "the record of its commands was not read at its end"):
             serves.held(f"the stream of that session is not to be trusted: {why}", stop=True)
             return {**out, "untrusted": why}
+        # …a fault met at a call the session then retried: its stream read clean, the move settles, and the fault its
+        # call's answer said is on its record is — counted by the same-again rule (`Engine.round_failed`)
+        if serves.failed:
+            engine.round_failed(tid, serves.failed)
         for n, e in moved.items():
             _cb(f"{n}: " + (DELIVERED if e.signal == Signal.DELIVER else f"executor signalled {e.signal.name}")
                 + f" · {stat_line(llm)}")
