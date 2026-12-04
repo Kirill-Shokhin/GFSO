@@ -10,7 +10,7 @@ import pytest
 from gfso.adapters.llm.stub import StubLLM
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.core.types import AgentId, Criteria, Signal, SignalData, Spec, TaskId
-from tests.support import make_engine, pinned
+from tests.support import make_engine, pinned, reached
 
 SPEC = Spec("a wait", (Criteria("c", "C", check=pinned("c")),))
 
@@ -29,13 +29,8 @@ def e():
     eng.stop()
 
 
-def _escalated(e, tid, timeout=6.0):
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        if e.graph.get_state(TaskId(tid)).name == "ESCALATED":
-            return True
-        time.sleep(0.03)
-    return False
+def _escalated(e, tid):
+    return reached(e, tid, "ESCALATED")
 
 
 def _timeouts(e, tid):

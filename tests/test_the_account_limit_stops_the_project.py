@@ -18,7 +18,7 @@ from gfso.adapters.llm import headless as H
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.core.types import TaskId
 from gfso.issuer import LIMIT_RETRY_S
-from tests.support import carried_by_the_system, criterion, make_engine as _make
+from tests.support import carried_by_the_system, criterion, make_engine as _make, until
 
 
 def make_engine(*a, **kw):
@@ -106,9 +106,7 @@ def test_the_start_is_rearmed_from_the_stop_record_after_a_restart(tmp_path):
     assert e.stops.paused()
     e = make_engine(storage=SqliteStorage(db), llm=None, check_interval=0.1)
     e.start()
-    t0 = time.time()
-    while e.stops.paused() and time.time() - t0 < 5:
-        time.sleep(0.1)
+    until(lambda: e.stops.paused() is None, every=0.1)
     assert e.stops.paused() is None, "a restarted engine never started the project the limit had stopped"
     e.stop()
 
@@ -139,5 +137,5 @@ def test_a_round_the_limit_refused_comes_back_at_the_lift_not_on_its_own_timer()
     (critic, 2026-10-26: up to ~570 s); it waits exactly until the system's limit stop lifts."""
     e = make_engine(llm=None)
     assert e.stops.stop_wait_s() is None                            # no limit stop: each door keeps its own pace
-    e.record_llm_usage("executor", _refused(time.time() + 120), TaskId("n"))
+    e.record_llm_usage("executor", _refused(time.time() + 150), TaskId("n"))    # …the lift, however late read
     assert 120 < e.stops.stop_wait_s() < 200 < LIMIT_RETRY_S

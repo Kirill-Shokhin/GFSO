@@ -24,6 +24,10 @@ from gfso.mcp.server import create_server
 from tests.support import make_engine, written
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
 
+# …a writing held by the test and a wait's own end, far past any loaded machine: a wait ended before WAIT was woken,
+# a plan answered before HOLD was not waited on
+HOLD, WAIT = 60, 120
+
 
 def _authored(e, request, root_id, **_):
     """What the authoring model leaves on the scratch graph: the plan, built."""
@@ -119,7 +123,7 @@ def test_a_plan_answers_at_once_and_its_same_call_again_reads_it_written_once(ho
 
     def slow(*a, **k):
         calls.append(1)
-        release.wait(5)
+        release.wait(HOLD)
         return _authored(*a, **k)
     monkeypatch.setattr(planning._decompose, "decompose_into", slow)
     e = make_engine()
@@ -129,11 +133,11 @@ def test_a_plan_answers_at_once_and_its_same_call_again_reads_it_written_once(ho
         time.sleep(0.01)
     again = TL.plan(e, GOAL)
     h = first["writing"]
-    assert time.monotonic() - t0 < 4 and first["started"] and not again["started"] and h.startswith("plan-")
+    assert time.monotonic() - t0 < HOLD and first["started"] and not again["started"] and h.startswith("plan-")
     assert again["writing"] == h and f'plan(writing="{h}")' in first["say"]
     assert TL.next_steps(e)["plans"] == {"writing": [h]}
     release.set()
-    out = TL.wait_for_the_customer(e, seconds=10)
+    out = TL.wait_for_the_customer(e, seconds=WAIT)
     assert f'plan(writing="{h}")' in out["needs_you"] and out["plans"] == {"written": [h]}
     a = written(TL.plan, e, writing=h)
     assert "plans" not in TL.next_steps(e), "read, it is no longer news"
@@ -144,7 +148,7 @@ def test_a_written_plan_nobody_read_ends_one_wait_only(home):
     """An unread plan made every later wait end at once (critic's probe: 0.0 s): said once, it is not news again."""
     e = make_engine()
     h = TL.plan(e, GOAL)["writing"]
-    assert TL.wait_for_the_customer(e, seconds=10)["needs_you"].startswith("a plan asked for is written")
+    assert TL.wait_for_the_customer(e, seconds=WAIT)["needs_you"].startswith("a plan asked for is written")
     later = TL.wait_for_the_customer(e, seconds=0.5)
     assert "needs_you" not in later and later["waited_seconds"] >= 0.5, later
     assert TL.plan(e, writing=h)["path"], "…and it is still read by its handle"
@@ -206,8 +210,8 @@ def test_a_plan_whose_writing_failed_ends_the_wait_and_says_where_why_is(home, m
     e = make_engine()
     h = TL.plan(e, GOAL)["writing"]
     _done(e, h)
-    out = TL.wait_for_the_customer(e, seconds=5)
-    assert out["needs_you"].startswith("a plan asked for was not written") and out["waited_seconds"] < 5
+    out = TL.wait_for_the_customer(e, seconds=WAIT)
+    assert out["needs_you"].startswith("a plan asked for was not written") and out["waited_seconds"] < WAIT
     assert "error" in TL.plan(e, writing=h)
 
 
@@ -229,15 +233,15 @@ def test_a_plan_asked_again_after_its_failure_was_read_is_listed_and_ends_the_wa
     assert TL.plan(e, GOAL)["writing"] == h
     _done(e, h)
     assert TL.plans_of(e.project_name)["plans"] == {"written": [h]}
-    out = TL.wait_for_the_customer(e, seconds=5)
-    assert out.get("needs_you", "").startswith("a plan asked for is written") and out["waited_seconds"] < 5, out
+    out = TL.wait_for_the_customer(e, seconds=WAIT)
+    assert out.get("needs_you", "").startswith("a plan asked for is written") and out["waited_seconds"] < WAIT, out
 
 
 def test_a_wait_on_a_plan_being_written_does_not_end_on_what_already_stood(home, monkeypatch):
     """A move of the caller's already standing ended every wait at once while the plan was still written: a wait with
     no move that waits (critic)."""
     release = threading.Event()
-    monkeypatch.setattr(planning._decompose, "decompose_into", lambda *a, **k: release.wait(5) and _authored(*a, **k))
+    monkeypatch.setattr(planning._decompose, "decompose_into", lambda *a, **k: release.wait(HOLD) and _authored(*a, **k))
     monkeypatch.setattr(TL, "needs_its_customer",
                         lambda out, real=TL.needs_its_customer: real(out) or "1 move(s) are yours")
     e = make_engine()
@@ -250,7 +254,7 @@ def test_a_wait_on_a_plan_being_written_does_not_end_on_what_already_stood(home,
 def test_a_plan_written_during_a_wait_ends_it_whoever_else_was_told(home, monkeypatch):
     """Two consoles on one project: the other one's reply said the plan first, and this wait never ended on it (critic)."""
     release = threading.Event()
-    monkeypatch.setattr(planning._decompose, "decompose_into", lambda *a, **k: release.wait(5) and _authored(*a, **k))
+    monkeypatch.setattr(planning._decompose, "decompose_into", lambda *a, **k: release.wait(HOLD) and _authored(*a, **k))
     e = make_engine()
     h = TL.plan(e, GOAL)["writing"]
     real, once = TL.next_steps, []
@@ -264,27 +268,27 @@ def test_a_plan_written_during_a_wait_ends_it_whoever_else_was_told(home, monkey
             TL.said_a_plan(e.project_name, real(*a))                # …another console was told meanwhile
         return out
     monkeypatch.setattr(TL, "next_steps", steps)
-    out = TL.wait_for_the_customer(e, seconds=5)
-    assert out.get("needs_you", "").startswith("a plan asked for is written") and out["waited_seconds"] < 5, out
+    out = TL.wait_for_the_customer(e, seconds=WAIT)
+    assert out.get("needs_you", "").startswith("a plan asked for is written") and out["waited_seconds"] < WAIT, out
 
 
 def test_what_arises_during_a_writing_ends_the_wait(home, monkeypatch):
     """Only what stood when the wait began is set aside: a run stuck since does end it (critic)."""
     release = threading.Event()
-    monkeypatch.setattr(planning._decompose, "decompose_into", lambda *a, **k: release.wait(5) and _authored(*a, **k))
+    monkeypatch.setattr(planning._decompose, "decompose_into", lambda *a, **k: release.wait(HOLD) and _authored(*a, **k))
     e = make_engine()
     TL.plan(e, GOAL)
     seen = iter([None] + ["the run is stuck: x"] * 1000)
     monkeypatch.setattr(TL, "needs_its_customer", lambda out: next(seen))
-    out = TL.wait_for_the_customer(e, seconds=5)
+    out = TL.wait_for_the_customer(e, seconds=WAIT)
     release.set()
-    assert out.get("needs_you") == "the run is stuck: x" and out["waited_seconds"] < 5, out
+    assert out.get("needs_you") == "the run is stuck: x" and out["waited_seconds"] < WAIT, out
 
 
 def test_a_call_joining_a_writing_makes_it_the_one_its_project_waits_on(home, monkeypatch):
     """Asked again while still written, after another plan was asked or the project re-made: it is listed (critic)."""
     release = threading.Event()
-    monkeypatch.setattr(planning._decompose, "decompose_into", lambda *a, **k: release.wait(5) and _authored(*a, **k))
+    monkeypatch.setattr(planning._decompose, "decompose_into", lambda *a, **k: release.wait(HOLD) and _authored(*a, **k))
     e = make_engine()
     h = TL.plan(e, GOAL)["writing"]
     TL._kept.forget_project(e.project_name)                          # …deleted and re-made under its name
@@ -299,7 +303,7 @@ def test_a_plan_superseded_while_written_is_let_go_once_kept(home, monkeypatch):
     """Its file appeared after the release ran, and nothing ever removed it (critic)."""
     monkeypatch.setattr(TL._kept, "KEPT_S", 0)
     release = threading.Event()
-    slow = lambda *a, **k: release.wait(5) and _authored(*a, **k)
+    slow = lambda *a, **k: release.wait(HOLD) and _authored(*a, **k)
     monkeypatch.setattr(planning._decompose, "decompose_into", slow)
     e = make_engine()
     first = TL.plan(e, GOAL)["writing"]

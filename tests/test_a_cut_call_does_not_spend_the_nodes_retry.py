@@ -9,12 +9,11 @@ provider sees the stream end with no result event), not an inference from the te
 """
 from __future__ import annotations
 
-import time
 
 import gfso.tools as T
 from gfso import delegate as D
 from gfso.delegate import Dispatcher
-from tests.support import committed, criterion, make_engine, REGISTER
+from tests.support import committed, criterion, make_engine, until, REGISTER
 from tests.test_delegate import _agents
 
 _RISK = REGISTER
@@ -52,10 +51,7 @@ def test_an_executors_cut_call_is_redialled_after_its_spacing_not_parked(tmp_pat
         # each pass runs the executor on a thread; passes go on until one of the two outcomes is recorded, so the
         # outcome is read when it happened, not after a fixed sleep a loaded machine can outlast
         is_parked = lambda: "kid" in {str(x) for x in e.parking.parked_executions()}
-        end = time.monotonic() + 30
-        while not (is_parked() or any("redialled in" in m for m in said)) and time.monotonic() < end:
-            d.dispatch_once()
-            time.sleep(0.05)
+        until(lambda: (d.dispatch_once(), is_parked() or any("redialled in" in m for m in said))[1], every=0.05)
         parked = is_parked()
         e.stop()
         assert parked == want_parked, (cut, said)

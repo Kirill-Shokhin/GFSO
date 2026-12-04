@@ -6,7 +6,6 @@ MECHANISM under test here; what a budget saves is measured by paired rows, not b
 from __future__ import annotations
 
 import io
-import time
 
 import pytest
 
@@ -16,7 +15,7 @@ from gfso.adapters import execution as E
 from gfso.adapters.llm import budget as B
 from gfso.adapters.llm import headless as H
 from gfso.adapters.llm.base import RecordingProvider
-from tests.support import hold_a_credential, make_engine
+from tests.support import hold_a_credential, make_engine, until
 
 
 class Worker(RecordingProvider):
@@ -270,10 +269,7 @@ def cli(tmp_path, monkeypatch):
 
 def _said(proc):
     """What the call wrote to the child — written by the provider's feeder thread."""
-    for _ in range(200):
-        if proc.stdin.said is not None:
-            break
-        time.sleep(0.01)
+    until(lambda: proc.stdin.said is not None)
     return proc.stdin.said
 
 

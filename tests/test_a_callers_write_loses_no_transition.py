@@ -150,7 +150,7 @@ def test_the_pumps_read_and_write_of_a_transition_keep_a_callers_field(tmp_path)
     store.save_task = writing
     try:
         _deliver(e)
-        assert landed.wait(5), "the caller never wrote"
+        assert landed.wait(60), "the caller never wrote"
         e.wait_idle()
         t = e.graph.get_task(ROOT)
         assert not armed and t.state == State.VALIDATING and t.verified is True, (t.state, t.verified)

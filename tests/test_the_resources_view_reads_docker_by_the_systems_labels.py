@@ -243,15 +243,17 @@ def test_any_spelling_of_a_held_project_is_known_and_no_removal_takes_a_name(tmp
 def test_a_reader_never_waits_on_docker_while_the_server_reads_it(docker, monkeypatch):
     """The lock guards the store, not Docker's answer: a page waited 8.8 s behind a slow `system df` (critic)."""
 
-    gate = threading.Event()
-    monkeypatch.setattr(R, "_docker", lambda *a: gate.wait(10) and [])
+    gate, entered = threading.Event(), threading.Event()
+    monkeypatch.setattr(R, "_docker", lambda *a: entered.set() or gate.wait(60) and [])
     reading = threading.Thread(target=R.refresh, daemon=True)
     reading.start()
-    t0 = time.perf_counter()
-    R.held(set())
-    assert time.perf_counter() - t0 < 1.0, "a read of the reading waited on Docker"
+    assert entered.wait(60)                                      # …the server's reading is inside Docker's answer
+    read = threading.Thread(target=R.held, args=(set(),), daemon=True)
+    read.start()
+    read.join(30)                                                # …Docker still holds its answer all this while
+    assert not read.is_alive(), "a read of the reading waited on Docker"
     gate.set()
-    reading.join(10)
+    reading.join(60)
 
 
 def test_this_installations_volume_is_heard_by_its_name_and_no_one_elses_event_is(docker):

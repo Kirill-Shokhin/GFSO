@@ -88,7 +88,7 @@ class _Issuer:
         self.calls[-1]["stage"] = stage
 
 
-def _until(pred, why, timeout=20.0):
+def _until(pred, why, timeout=60.0):
     end = time.monotonic() + timeout
     while not pred():
         assert time.monotonic() < end, why

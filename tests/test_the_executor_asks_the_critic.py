@@ -13,7 +13,6 @@ after the delivery; the last delivery copied in rework; the agent stood at the c
 tree left off the record; `current` not read against the delivery."""
 from __future__ import annotations
 
-import time
 from pathlib import Path
 
 import pytest
@@ -22,7 +21,7 @@ import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.core.types import TaskId
 from tests.support import REGISTER, CriticAgent, CriticLLM, a_repository, a_solo_part, committed, criterion, \
-    make_engine
+    make_engine, until
 
 SAID = "keep every line of the log it reads, the person said"
 FOUND = [{"finding": "the log's lines are no criterion", "channel": "challenge", "probe": "a result dropping them passes",
@@ -183,10 +182,7 @@ def test_at_a_door_a_run_past_its_answer_lands_on_the_record(place, monkeypatch)
     head = committed(place)[1]          # …the place's HEAD as the critic will find it
     out = TL.TOOLS["critique"](e, "root.a", agent="user")
     assert out.get("running") == "critique" and "`get_task('root.a')` → `critiques`" in out["lands"], out
-    for _ in range(500):
-        if (runs := T.get_task(e, "root.a").get("critiques")):
-            break
-        time.sleep(0.02)
+    runs = until(lambda: T.get_task(e, "root.a").get("critiques"))
     assert runs and runs[0]["tree"]["commit"] == head, runs
     e.stop()
 

@@ -11,7 +11,7 @@ from tests.page_in_chromium import CY, browser, opened, served
 from tests.test_a_persons_pass_over_a_failing_part_stands import _delivered
 
 RECORD = Path(__file__).with_name("a_move_shows_at_once.json")
-HELD_S, BOUND_S = 4, 3.5          # each whole read held back; the bound lies under one of them
+HELD_S = 30          # each whole read held back, far past a loaded machine's own read: shown before it, it came without
 
 
 def test_the_panel_and_the_graph_show_a_move_with_no_further_click(tmp_path):
@@ -32,7 +32,7 @@ def test_the_panel_and_the_graph_show_a_move_with_no_further_click(tmp_path):
         page.locator("#inline-form input, #inline-form textarea").first.fill("no longer needed")
         page.locator("#inline-form button[data-action='send-signal']").first.click()
         pressed, panel, graph = time.monotonic(), None, None
-        while (panel is None or graph is None) and time.monotonic() - pressed < 30:
+        while (panel is None or graph is None) and time.monotonic() - pressed < 2 * HELD_S:
             if panel is None and page.locator("#sidebar .pn-status").first.inner_text() != before:
                 panel = time.monotonic() - pressed
             if graph is None and page.evaluate(state) not in (was, None):
@@ -42,4 +42,4 @@ def test_the_panel_and_the_graph_show_a_move_with_no_further_click(tmp_path):
         print(said)
         if os.environ.get("GFSO_RECORD"):
             RECORD.write_text(json.dumps(said) + "\n", encoding="utf-8")
-        assert panel is not None and graph is not None and max(panel, graph) < BOUND_S, said
+        assert panel is not None and graph is not None and max(panel, graph) < HELD_S, said

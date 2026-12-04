@@ -4,7 +4,6 @@ byte-identical to the CDN file it replaced (its pinned sha384 checked here), and
 import base64
 import hashlib
 import re
-import time
 from pathlib import Path
 
 import pytest
@@ -58,12 +57,14 @@ def test_the_policy_allows_its_own_origin_alone(client):
 
 @pytest.mark.parametrize("path", ["%2F%2F10.255.255.1%2Fshare%2Fx.js", "%5C%5C10.255.255.1%5Cshare%5Cx.js",
                                   "C:%2FWindows%2Fwin.ini.js", "vendor/fonts.css%00.js", "vendor%5Cdagre.min.js"])
-def test_a_name_is_judged_as_text_before_the_disk_is_touched(client, path):
+def test_a_name_is_judged_as_text_before_the_disk_is_touched(client, path, monkeypatch):
     """Joined and resolved first, `//host/share/x.js` had Windows open a network share — the account's credentials
-    offered, the server frozen ~21 s a request (critic, 12-02); a name that is no page file's is refused at once."""
-    t = time.monotonic()
+    offered, the server frozen ~21 s a request (critic, 12-02); a name that is no page file's is refused before the disk
+    is asked anything — what is counted is the asking, not the time it took."""
+    asked, is_file = [], Path.is_file
+    monkeypatch.setattr(Path, "is_file", lambda p: asked.append(str(p)) or is_file(p))
     assert client.get(f"/js/{path}").status_code == 404
-    assert time.monotonic() - t < 1.0
+    assert not asked, asked
 
 
 def test_no_page_file_names_the_old_hosts_even_bare():

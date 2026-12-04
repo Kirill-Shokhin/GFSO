@@ -16,7 +16,7 @@ import pytest
 import gfso.tools as T
 from gfso.core.graph.model import CLOCK_BEAT_KEY, clock_off_s, project_now
 from gfso.core.types import AgentId, Mode, Signal, SignalData, TaskId
-from tests.support import REGISTER, criterion, make_engine
+from tests.support import REGISTER, criterion, make_engine, until
 from tests.test_the_run_stops_and_starts import _Gate
 
 DAY = 86_400.0
@@ -45,9 +45,11 @@ def done(e):
 
 
 def tick(e):
-    """One tick of the engine's monitor, and the signals it put landed."""
+    """One tick of the engine's monitor — let go at its wait, back at the next —, and the signals it put landed."""
+    until(lambda: e.gate.waits)
+    n = e.gate.waits
     e.gate.ev.release()
-    time.sleep(0.3)
+    until(lambda: e.gate.waits > n)
     e.wait_idle()
 
 

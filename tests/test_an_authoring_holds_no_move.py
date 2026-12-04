@@ -250,7 +250,7 @@ def test_a_move_sent_during_a_landing_lands_right_after_it_and_its_sender_is_tol
         sender.start()
         sender.join(0.8)
         assert sender.is_alive() and _task(e, "root.c").state.name == "OFFERED"
-    sender.join(10)
+    sender.join(60)
     assert told["entry"] is not None and not told["entry"].rejected and _task(e, "root.c").state.name == "EXECUTING"
 
 
@@ -297,13 +297,14 @@ def test_a_slow_place_start_holds_no_signal_behind_the_landing(written, monkeypa
     CONTROL: make the place inside the act (2e52aa70) and the move waits out the place start."""
     e, h, gate = written
     placing, done = threading.Event(), threading.Event()
-    monkeypatch.setattr(B, "consent_start", lambda *a, **k: placing.set() or done.wait(5) and {} or {})
+    # …the place start held far past a loaded machine's move: a move landed before it ends did not wait behind it
+    monkeypatch.setattr(B, "consent_start", lambda *a, **k: placing.set() or done.wait(60) and {} or {})
     gate.set()
-    assert placing.wait(10)
+    assert placing.wait(60)
     try:
         t0 = time.monotonic()
         _moves(e, "root.c", "ACCEPT")
-        assert time.monotonic() - t0 < 2, "the move waited behind the place start"
+        assert time.monotonic() - t0 < 60, "the move waited behind the place start"
     finally:
         done.set()
     _settled(lambda: not e.authorings.held())
@@ -316,9 +317,9 @@ def test_a_root_re_issued_while_its_place_is_made_is_not_consented_to(written, m
     CONTROL: send the ACCEPT whatever moved meanwhile (40972745's `_consented`) and the root goes EXECUTING on it."""
     e, h, gate = written
     placing, go = threading.Event(), threading.Event()
-    monkeypatch.setattr(B, "consent_start", lambda *a, **k: placing.set() and False or go.wait(10) and {} or {})
+    monkeypatch.setattr(B, "consent_start", lambda *a, **k: placing.set() and False or go.wait(60) and {} or {})
     gate.set()
-    assert placing.wait(10)
+    assert placing.wait(60)
     out = TL.TOOLS["edit_criteria"](e, "root", [criterion("c1", "it"), criterion("c9", "his")], "user")
     assert not out.get("error"), out
     his = _task(e, "root").spec

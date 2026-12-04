@@ -87,7 +87,7 @@ def gateway(monkeypatch, tmp_path):
         if answer.startswith(b"HTTP/1.1 200"):
             here.sendall(hello)
         here.shutdown(socket.SHUT_WR)
-        t.join(5)
+        t.join(60)
         here.close()
         return answer.split(b"\r\n")[0].decode(), opened
 

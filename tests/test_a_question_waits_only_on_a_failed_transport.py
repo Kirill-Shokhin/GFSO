@@ -3,14 +3,13 @@ account's limit refused sixteen reviews, each read as an answer that moved nothi
 real answer after waited 32, 64, 120 min — no part started in 4.6 h (GB_sql_database_tnb3ow508, 2026-10-22)."""
 import contextlib
 import threading
-import time
 
 import pytest
 
 import gfso.issuer as I
 from gfso.core.types import TaskId
 from tests.test_the_mode_decides_who_holds_what import _auto_goal, _sweeps
-from tests.support import issuer_sweep
+from tests.support import issuer_sweep, held_monotonic
 
 LIMIT = "rate_limit: You've hit your org's monthly spend limit · resets 3:50pm (UTC)"
 
@@ -19,10 +18,10 @@ def _waits(e, agents, settles, monkeypatch, settle=None) -> list:
     """Sweep once per scripted settle, the clock moved past each wait; the wait each one left, in seconds."""
     script, out = iter(settles), []
     monkeypatch.setattr(I, "settle", settle or (lambda *a, **k: next(script)))
-    ledger, cap = {}, threading.Semaphore(1)
+    ledger, cap, now = {}, threading.Semaphore(1), held_monotonic(monkeypatch, I)
     for _ in settles:
         issuer_sweep(e, agents, lambda k: True, lambda *a, **k: None, cap, None, ledger)
-        out.append(round(max(nb for _, nb, _ in ledger.values()) - time.monotonic()))
+        out.append(round(max(nb for _, nb, _ in ledger.values()) - now))
         ledger.update({g: (w, 0.0, n) for g, (w, _, n) in ledger.items()})
     return out
 

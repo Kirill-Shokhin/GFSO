@@ -13,7 +13,7 @@ import threading
 import time
 
 import pytest
-from tests.support import a_repository, carry_nothing_in
+from tests.support import a_repository, carry_nothing_in, until
 from gfso import config as C
 
 import gfso.adapters.execution as E
@@ -157,7 +157,7 @@ def test_a_switch_turned_during_a_start_waits_for_it(tmp_path, monkeypatch):
     monkeypatch.setattr(E, "run", fake)
     monkeypatch.setattr(E, "_STARTED", {})
     x.start()
-    turned[0].join(5)
+    turned[0].join(60)
     assert E._STARTED[x.container][1] == ("open", ()) and x.way.network == ("off", ())
 
 
@@ -253,11 +253,11 @@ def test_live_no_session_reaches_what_runs_in_another_nodes_container(tmp_path, 
         judge = x.session(str(own / ".gfso-scratch-b/b_1/batch1/delivery"))
         judge.popen(["python3", "-m", "http.server", "8099"], env={}, cwd=str(own / ".gfso-scratch-b/b_1/batch1/delivery"),
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(3)
         ip = subprocess.run(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}",
                              judge.container], capture_output=True, text=True).stdout.split()[0]
-        here = judge.run(["sh", "-c", "curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8099/"],
-                         cwd=str(own / ".gfso-scratch-b/b_1/batch1/delivery"), timeout=60).stdout
+        here = until(lambda: judge.run(["sh", "-c", "curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8099/"],
+                                       cwd=str(own / ".gfso-scratch-b/b_1/batch1/delivery"), timeout=60).stdout == "200",
+                     every=0.5) and "200"            # …the judge's server answers once it is up, however long that took
         assert here == "200", f"the judge's own server does not answer it: {here!r}"
         for client in (x.session(str(own / "a")), x.session(str(own / "a")).client()):
             got = client.run(["sh", "-c", f"for h in {ip} {judge.container}; do curl -s -m 5 -o /dev/null "

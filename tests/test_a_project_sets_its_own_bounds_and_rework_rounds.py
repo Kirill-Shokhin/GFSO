@@ -8,7 +8,6 @@ escalated in an hour and was abandoned in a day on the same :8000 where runs nee
 Inv-5 stays: a project may lengthen or shorten a bound, never remove one.
 """
 import json
-import time
 
 import pytest
 
@@ -16,7 +15,7 @@ from gfso import tools_llm as TL
 from gfso.adapters.llm.stub import StubLLM
 from gfso.core.graph.model import project_max_iterations, project_state_bound
 from gfso.core.types import AgentId, Criteria, CriterionMapping, Signal, SignalData, Spec, TaskId, DEFAULT_MAX_ITERATIONS
-from tests.support import REGISTER_SPLIT, make_engine, pinned
+from tests.support import REGISTER_SPLIT, make_engine, pinned, reached
 import gfso.validate as VAL
 
 SPEC = Spec("a wait", (Criteria("c", "C", check=pinned("c")),))
@@ -39,13 +38,7 @@ def _route(e, tid):
             if a.signal == Signal.TIMEOUT and not a.rejected]
 
 
-def _wait(e, tid, name, timeout=6.0):
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        if e.graph.get_state(TaskId(tid)).name == name:
-            return True
-        time.sleep(0.03)
-    return False
+_wait = reached
 
 
 def test_unset_the_server_decides(e, monkeypatch):
@@ -66,7 +59,7 @@ def test_the_projects_long_bound_holds_where_the_servers_would_fire(e, monkeypat
     if own:
         _bounds(e, OFFERED=own)
     e.assign_task(TaskId("n"), SPEC, AgentId("human"))
-    fired = _wait(e, "n", "ESCALATED", timeout=1.5)
+    fired = _wait(e, "n", "ESCALATED", within=60 if own is None else 1.5)   # …a bound that holds is a short negative
     assert fired is (own is None), "the server's short bound fires only where the project sets none"
 
 

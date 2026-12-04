@@ -768,7 +768,7 @@ def test_live_a_real_session_is_admitted_before_its_first_command_and_its_flow_i
             ["python3", "-c", "import socket\ns=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)\ns.sendto(b'x',('192.0.2.11',4446))\n"],
             cwd=str(project.own / "a"), timeout=60)
         assert got.returncode == 0, got.stderr
-        deadline, rows = time.monotonic() + 20, []
+        deadline, rows = time.monotonic() + 60, []
         while time.monotonic() < deadline and not rows:
             time.sleep(1)
             path = N.record_path(project.project_name)
@@ -805,7 +805,7 @@ def test_live_a_session_s_every_way_out_is_on_the_record_from_its_first_packet_a
         want = {("dns", "192.0.2.6", 53), ("tcp", "192.0.2.7", 8443), ("udp", "192.0.2.8", 4444)}
         want |= {("icmp", "192.0.2.9", 0)} if "1," in said or "[1" in said else set()
         want |= {("udplite", "192.0.2.10", 4445)} if "136" in said else set()
-        deadline, got = time.monotonic() + 20, set()
+        deadline, got = time.monotonic() + 60, set()
         while time.monotonic() < deadline and not want <= got:
             time.sleep(1)
             got = {(x["kind"], x["to"], x["port"]) for x in _rows(data, project)} if N.record_path(project).exists() else set()
@@ -836,7 +836,7 @@ def _said(r):
     return lines
 
 
-def _wait_rows(data, project, enough, within=20):
+def _wait_rows(data, project, enough, within=60):
     end, rows = time.monotonic() + within, []
     while time.monotonic() < end:
         rows = _rows(data, project) if N.record_path(project).exists() else []
@@ -937,8 +937,8 @@ def test_live_one_container_s_flood_blinds_no_other(data, monkeypatch):
         subprocess.run(["docker", "exec", names[1], "python3", "-c",
                         "import socket\nfor i in range(20):\n s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)\n s.sendto(b'x',('192.0.2.21',5000+i))\n"], capture_output=True, timeout=30)
         flood.wait(timeout=30)
-        time.sleep(3)
-        quiet = {x.get("port") for x in _rows(data, f"qu{tag}")}
+        quiet = {x.get("port") for x in _wait_rows(data, f"qu{tag}",
+                                                   lambda got: {x.get("port") for x in got} >= set(range(5000, 5020)))}
         assert len(quiet & set(range(5000, 5020))) == 20, sorted(quiet)
         assert r.reader.is_alive()
     finally:

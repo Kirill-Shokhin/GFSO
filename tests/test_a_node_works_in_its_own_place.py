@@ -147,7 +147,7 @@ def _run(e, agents, sessions: dict, until, validated: dict | None = None):
     return d
 
 
-def _until(pred, timeout=20.0) -> None:
+def _until(pred, timeout=60.0) -> None:
     end = time.monotonic() + timeout
 
     def holds():
@@ -563,6 +563,7 @@ def test_a_held_whole_is_not_told_to_aggregate_over_parts_still_joining(tmp_path
 def test_a_refused_root_join_is_retried_less_often_each_time(tmp_path, monkeypatch):
     """Every try is a landing in the user's own repository, and a refusal waits on a person: the retry backs off
     instead of spinning with the dispatch loop (critic r4, 2026-10-04: about four tries a second)."""
+    monkeypatch.setattr(delegate, "JOIN_RETRY_S", 120)   # …a delay no loaded machine's twenty rounds reach
     e, agents, base = _plan(tmp_path, whole="exec-1")
     _accepted_checked_out(tmp_path, base)
     sessions = {"a": _Executor("a", {"a.c": "A\n"}), "b": _Executor("b", {"b.c": "B\n"}),

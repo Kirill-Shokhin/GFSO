@@ -9,14 +9,11 @@ import gfso.delegate as D
 from gfso.core.types import TaskId
 from gfso.delegate import Dispatcher, Slots
 from gfso.roster import AgentRegistry
-from tests.support import make_engine
+from tests.support import make_engine, until
 
 
-def _until(cond, timeout=5.0):
-    end = time.monotonic() + timeout
-    while not cond() and time.monotonic() < end:
-        time.sleep(0.005)
-    return cond()
+def _until(cond):
+    return until(cond, every=0.005)
 
 
 def _queue(s: Slots, lane, name: str, order: list) -> threading.Thread:
@@ -86,14 +83,14 @@ def test_the_cap_is_never_exceeded():
                     full.set()
             # …the first in stay until three are in, so the cap is REACHED by construction, not by a 10 ms overlap the
             # scheduler may not give (122 of 300 calls saw a peak of 2 on Windows); a cap that admits fewer times out
-            full.wait(2)
+            full.wait(30)
             with lock:
                 live[0] -= 1
     ths = [threading.Thread(target=run, args=(s.closing if i % 3 else s.opening,), daemon=True) for i in range(30)]
     for th in ths:
         th.start()
     for th in ths:
-        th.join(10)
+        th.join(60)
     assert peak[0] == 3 and live[0] == 0 and s._free == 3
 
 

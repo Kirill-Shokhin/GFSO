@@ -15,7 +15,7 @@ from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.roster import AgentRegistry
 from gfso.core.types import AgentId, Mode, TaskId
 from gfso.core.graph.model import CLOCK_BEAT_KEY, clock_off_s, keep_off, project_clock
-from tests.support import criterion, make_engine
+from tests.support import criterion, make_engine, until
 from tests.test_the_run_stops_and_starts import _Gate
 
 
@@ -138,7 +138,7 @@ def test_two_engines_on_one_store_leave_each_held_second_off_once_and_record_it_
     a.stops.resume("the-user")
     time.sleep(0.2)
     shift["s"] = 1800.0 + 3600.0                         # …then the host sleeps an hour
-    time.sleep(0.4)
+    until(lambda: len(a.stops.deadline_moves("n")) >= 2, every=0.05)   # …and a tick of either finds it
     moves = a.stops.deadline_moves("n")
     a.stop(), b.stop()
     assert [m["stopped_by"] for m in moves] == ["the-user", "the host slept"], moves
@@ -182,9 +182,7 @@ def test_a_persons_stop_on_a_graph_people_hold_does_not_suspend_a_deadline(monke
     e.wait_idle()
     assert not e.system_carries_work()
     e.stops.pause("the-user", "")
-    deadline = time.time() + 5
-    while e.graph.get_state(TaskId("n")).name == "OFFERED" and time.time() < deadline:
-        time.sleep(0.05)
+    until(lambda: e.graph.get_state(TaskId("n")).name != "OFFERED", every=0.05)
     st, stopped = e.graph.get_state(TaskId("n")).name, e.stops.paused()
     e.stop()
     assert stopped and st != "OFFERED", st
@@ -203,7 +201,7 @@ def test_a_start_or_a_stop_right_after_a_wake_records_the_sleep_once():
         if not stopped:
             e.stops.resume("the-user")
         gate.ev.release()                                                   # …the monitor's next tick
-        time.sleep(0.3)
+        until(lambda: e.stops.deadline_moves("n"))
         moves = e.stops.deadline_moves("n")
         off = clock_off_s(e.graph)
         e.stop()
@@ -233,9 +231,7 @@ def test_a_store_locked_at_a_tick_leaves_the_monitor_ticking():
     kept.armed = True
     time.sleep(0.3)
     e.graph.store_setting(CLOCK_BEAT_KEY, str(time.time() - 3600))
-    deadline = time.time() + 3
-    while not e.stops.deadline_moves("n") and time.time() < deadline:
-        time.sleep(0.05)
+    until(lambda: e.stops.deadline_moves("n"), every=0.05)
     moves = e.stops.deadline_moves("n")
     e.stop()
     assert not kept.armed and [m["stopped_by"] for m in moves] == ["the host slept"], "the monitor died at the lock"
@@ -248,9 +244,7 @@ def test_a_host_asleep_between_two_ticks_is_on_each_deadlines_record(monkeypatch
     monkeypatch.setattr(L, "time", type("T", (), {"time": staticmethod(lambda: time.time() + shift["s"])}))
     time.sleep(0.2)
     shift["s"] = 3600.0                                  # the wall jumps an hour between two ticks
-    deadline = time.time() + 3
-    while not e.stops.deadline_moves("n") and time.time() < deadline:
-        time.sleep(0.05)
+    until(lambda: e.stops.deadline_moves("n"), every=0.05)
     moves = e.stops.deadline_moves("n")
     e.stop()
     assert len(moves) == 1 and moves[0]["stopped_by"] == "the host slept" and abs(moves[0]["held_s"] - 3600) < 5, moves

@@ -10,7 +10,6 @@ dropped before any reader saw it."""
 from __future__ import annotations
 
 import io
-import time
 import types
 
 import json
@@ -31,7 +30,7 @@ from gfso.core.types import TaskId
 from gfso.critic.runner import _already_decided, _criterion_stamps
 from gfso.issuer import Unavailable, Verbs, _what_happened, settle, unanswered
 from tests.test_a_cut_call_does_not_spend_the_nodes_retry import _a_delivery, _an_offer
-from tests.support import hold_a_credential, make_engine
+from tests.support import hold_a_credential, make_engine, until
 from tests.test_equal_fails_do_not_measure_kappa import _leaf, _leaves
 from tests.test_one_session_carries_a_scope import _project
 from tests.test_delegate import _agents
@@ -84,10 +83,9 @@ def test_an_executor_session_the_limit_ended_is_asked_again_not_parked(tmp_path,
         said, runs = [], []
         e.emit_info = lambda src, msg, _s=said: _s.append(msg)
         d = Dispatcher(e, agents, runner=lambda *a, _l=limit: runs.append(1) or {"status": "unparsed", "limit": _l})
-        for _ in range(4):
-            d.dispatch_once()
-            time.sleep(0.6)
-        parked = "kid" in {str(x) for x in e.parking.parked_executions()}
+        is_parked = lambda: "kid" in {str(x) for x in e.parking.parked_executions()}
+        until(lambda: (d.dispatch_once(), is_parked() or len(runs) >= 3)[1], every=0.2)   # …either outcome, when it is
+        parked = is_parked()
         e.stop()
         assert parked == want_parked, (limit, said)
         assert limit == any("usage limit" in m for m in said), said
@@ -107,10 +105,9 @@ def test_a_validation_the_limit_refused_is_asked_again_and_parks_nothing(tmp_pat
         tiers = []
         d = Dispatcher(e, agents, runner=lambda *a: None,
                        validator_runner=lambda en, t, ag, sign=True, _r=ret: tiers.append(1) or _r)
-        for _ in range(4):
-            d.dispatch_once()
-            time.sleep(0.6)
-        parked = "kid" in {str(x) for x in e.parking.parked_validations()}
+        is_parked = lambda: "kid" in {str(x) for x in e.parking.parked_validations()}
+        until(lambda: (d.dispatch_once(), is_parked() or len(tiers) >= 3)[1], every=0.2)
+        parked = is_parked()
         e.stop()
         assert parked == want_parked, (ret, tiers)
         if ret == VAL.NOT_STARTED:

@@ -12,7 +12,6 @@ import contextlib
 import dataclasses as _dc
 import json
 import threading
-import time
 from datetime import timedelta
 
 import pytest
@@ -30,7 +29,7 @@ from gfso.core.protocol.procedure import probe_id
 from gfso.engine.validation import depth_of, fits_one_session, holder_boundary
 from gfso.core.handlers.structural import risks_naming_own_criteria
 from gfso.core.types import register_of, AgentId, Criteria, Mode, Probe, Register, Signal, SignalData, State, TaskId
-from tests.support import issuer_sweep, DENIAL_ENTRY, criterion, instrument_passes, make_engine, REGISTER
+from tests.support import issuer_sweep, DENIAL_ENTRY, criterion, instrument_passes, make_engine, REGISTER, held_monotonic
 
 _RISK = REGISTER
 
@@ -494,11 +493,12 @@ def _served(e, agents, settles, monkeypatch, closes_after=(), waits=None, settle
         return [] if reads["left"] == 0 else real(eng)      # the sweep's own read first, the answer's second
     monkeypatch.setattr(I, "open_questions", questions)
     ledger, cap, served = {}, threading.Semaphore(1), []
+    now = held_monotonic(monkeypatch, I) if waits is not None else None
     for k in range(len(settles)):
         reads["left"] = 2 if len(served) in closes_after else -1
         served += issuer_sweep(e, agents, lambda key: True, lambda *a, **kw: None, cap, None, ledger)
         if waits is not None:
-            waits.append(max(0, round(max(nb for _, nb, _ in ledger.values()) - time.monotonic())))
+            waits.append(max(0, round(max(nb for _, nb, _ in ledger.values()) - now)))
             ledger.update({g: (w, 0.0, n) for g, (w, _, n) in ledger.items()})
     return len(served)
 

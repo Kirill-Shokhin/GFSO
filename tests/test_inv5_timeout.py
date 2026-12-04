@@ -6,7 +6,7 @@ hands the delivery back to him and passes nothing (§12.4/§16.14)."""
 import time
 
 from gfso.core.types import TaskId, AgentId, Spec, Criteria, SignalData, Signal, Task, State
-from tests.support import make_engine, pinned
+from tests.support import make_engine, pinned, reached
 from gfso.adapters.storage.memory import MemoryStorage
 
 
@@ -17,13 +17,18 @@ def _eng(state_timeout):
     return e
 
 
-def _wait_state(e, tid, name, timeout=8.0):
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        if e.graph.get_state(TaskId(tid)).name == name:
-            return True
-        time.sleep(0.03)
-    return False
+_wait_state = reached
+
+
+def _timed_out(e, tid) -> list:
+    """The moves the state clock made on `tid`, in order."""
+    return [(a.old_state.name, a.new_state.name) for a in e.audit_log(TaskId(tid))
+            if a.signal == Signal.TIMEOUT and not a.rejected]
+
+
+# …a bound far past what a loaded machine spends between two signals of one test, so the clock fires where the test
+# waits for it and never between the moves it sends
+BOUND = 3.0
 
 
 def test_deadline_less_node_escalates_by_state_age():
@@ -32,8 +37,7 @@ def test_deadline_less_node_escalates_by_state_age():
         e.assign_task(TaskId("n"), Spec("no deadline anywhere", (Criteria("c", "C", check=pinned("c")),)),
                       AgentId("human"))
         assert _wait_state(e, "n", "ABANDONED")   # finiteness holds: the walk reaches a settlement
-        route = [(a.old_state.name, a.new_state.name) for a in e.audit_log(TaskId("n"))
-                 if a.signal == Signal.TIMEOUT and not a.rejected]
+        route = _timed_out(e, "n")
         # the state clock fired without any deadline, and the first fire handed over at once (E1)
         assert route == [("OFFERED", "ESCALATED"), ("ESCALATED", "CANCELLING"),
                          ("CANCELLING", "ABANDONED")], route
@@ -42,7 +46,7 @@ def test_deadline_less_node_escalates_by_state_age():
 
 
 def test_validating_hands_the_unvalidated_delivery_back_to_its_issuer():
-    e = _eng(state_timeout=0.6)
+    e = _eng(state_timeout=BOUND)
     try:
         e.assign_task(TaskId("v"), Spec("deliverable", (Criteria("c", "C", check=pinned("c")),)), AgentId("human"))
         e.send_signal_sync(SignalData(signal=Signal.ACCEPT, task_id=TaskId("v"),
@@ -50,7 +54,7 @@ def test_validating_hands_the_unvalidated_delivery_back_to_its_issuer():
         e.send_signal_sync(SignalData(signal=Signal.DELIVER, task_id=TaskId("v"),
                                       source=AgentId("human"), result="done; see files"))
         # §16.14: VALIDATING's bound ends the executor's wait; it does not accept for the issuer.
-        assert _wait_state(e, "v", "ESCALATED")
+        assert _wait_state(e, "v", "ESCALATED") and _timed_out(e, "v")[0] == ("VALIDATING", "ESCALATED")
         assert e.graph.get_task(TaskId("v")).done_reason is None
     finally:
         e.stop()
@@ -58,15 +62,14 @@ def test_validating_hands_the_unvalidated_delivery_back_to_its_issuer():
 
 def test_blocked_escalates_directly_on_state_age():
     """§12.5 spec-target: BLOCKED → ESCALATED directly (the block already signals a problem)."""
-    e = _eng(state_timeout=0.3)
+    e = _eng(state_timeout=BOUND)
     try:
         e.assign_task(TaskId("b"), Spec("will block", (Criteria("c", "C", check=pinned("c")),)), AgentId("human"))
         e.send_signal_sync(SignalData(signal=Signal.ACCEPT, task_id=TaskId("b"),
                                       source=AgentId("human")))
         e.send_signal_sync(SignalData(signal=Signal.BLOCK, task_id=TaskId("b"),
                                       source=AgentId("human"), reason="external outage"))
-        assert e.graph.get_state(TaskId("b")).name == "BLOCKED"
-        assert _wait_state(e, "b", "ESCALATED")
+        assert _wait_state(e, "b", "ESCALATED") and _timed_out(e, "b")[0] == ("BLOCKED", "ESCALATED")
     finally:
         e.stop()
 
@@ -74,13 +77,13 @@ def test_blocked_escalates_directly_on_state_age():
 def test_cancelling_settles_to_cancelled_on_state_age():
     """§12.6 spec-target: CANCELLING → ABANDONED on timeout (cancellation is authoritative — an
     unresponsive executor cannot hold the abandon handshake open)."""
-    e = _eng(state_timeout=0.3)
+    e = _eng(state_timeout=BOUND)
     try:
         e.assign_task(TaskId("x"), Spec("will cancel", (Criteria("c", "C", check=pinned("c")),)), AgentId("human"))
         e.send_signal_sync(SignalData(signal=Signal.CANCEL, task_id=TaskId("x"),
                                       source=AgentId("human"), reason="obsolete"))
-        assert e.graph.get_state(TaskId("x")).name == "CANCELLING"
         assert _wait_state(e, "x", "ABANDONED")            # settles without CONFIRM_CANCEL
+        assert _timed_out(e, "x") == [("CANCELLING", "ABANDONED")]
     finally:
         e.stop()
 
@@ -108,7 +111,7 @@ def test_idle_carries_no_clock_and_a_crash_orphan_is_recovered():
     storage.save_task(Task(id=TaskId("orphan"), spec=Spec("half-created", (Criteria("c", "C", check=pinned("c")),)),
                            state=State.IDLE, assignee=AgentId("human")))
     e = make_engine(storage, llm=None, validate_signals=True,
-                     check_interval=0.05, state_timeout=0.25)
+                     check_interval=0.05, state_timeout=BOUND)
     e.start()
     try:
         assert _wait_state(e, "orphan", "OFFERED")          # the interrupted ASSIGN landed

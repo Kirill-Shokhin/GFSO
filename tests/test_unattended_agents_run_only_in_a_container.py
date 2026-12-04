@@ -21,7 +21,7 @@ from gfso.adapters import execution as E, hostrepo as H
 from gfso.core.types import THIS_HOST, PlaceUnavailable
 import gfso.delegate as D
 from gfso.delegate import Dispatcher
-from tests.support import make_engine
+from tests.support import make_engine, until
 from tests.test_a_cut_call_does_not_spend_the_nodes_retry import _an_offer
 from tests.conftest import REAL_LOCAL_AGENTS
 from tests.test_delegate import _agents
@@ -78,10 +78,7 @@ def test_the_refusal_is_the_projects_stop_until_the_word_is_given(no_word, monke
     said = []
     e.emit_info = lambda src, msg, _s=said: _s.append(msg)
     d = Dispatcher(e, _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator")))
-    for _ in range(4):
-        d.dispatch_once()
-        time.sleep(0.3)
-    stop = e.stops.paused()
+    stop = until(lambda: (d.dispatch_once(), e.stops.paused())[1], every=0.2)
     assert stop and stop["by"] == "system" and stop["place"] == THIS_HOST and "unattended" in stop["why"], (stop, said)
     assert ran == [] and "kid" not in {str(x) for x in e.parking.parked_executions()}, (ran, said)
     assert e.graph.get_task(S.TaskId("kid")).state.name == "OFFERED", "consented in its executor's name, then refused"

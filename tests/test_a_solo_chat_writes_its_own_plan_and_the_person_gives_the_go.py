@@ -22,6 +22,7 @@ from gfso.decompose import artifact as A
 from gfso.engine import PERSONS_WORDS
 from tests.test_the_mode_decides_who_holds_what import _engine
 import gfso.in_chat as IC
+from tests.support import until
 
 ASKED = "Build ./wc2: it prints the number of lines it reads."
 FILLED = {'name = ""\n\n#': 'name = "wc2"\n\n#', 'name = ""\ndescription = ""': 'name = "counts"\ndescription = "prints the line count"',
@@ -77,10 +78,7 @@ def test_auto_keeps_the_systems_planner(monkeypatch):
     monkeypatch.setattr(TL._planning, "author", author)
     TL.plan(_engine(Mode.AUTO), ASKED)
     TL.plan(_engine(Mode.SOLO), ASKED, model="claude-haiku-5-5")      # …and a solo chat that names a model
-    for _ in range(200):
-        if len(asked) == 2:
-            break
-        time.sleep(0.01)
+    until(lambda: len(asked) == 2)
     assert len(asked) == 2, asked
 
 

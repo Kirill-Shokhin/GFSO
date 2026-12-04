@@ -142,6 +142,31 @@ def issuer_sweep(*args, **kw) -> list:
     return started
 
 
+def until(pred, within: float = 60.0, every: float = 0.02):
+    """`pred()` once it is truthy, or its last value at `within` seconds: the caller asserts what it waited on.
+
+    A test of a sixteen-wide suite waits on the state it asserts, never a fixed sleep: a loaded machine outlasts any
+    sleep, while the bound here only ends a wait that will never succeed."""
+    end = time.monotonic() + within
+    while not (got := pred()) and time.monotonic() < end:
+        time.sleep(every)
+    return got
+
+
+def held_monotonic(monkeypatch, module) -> float:
+    """`module`'s `time.monotonic()` held at one reading, its other `time` names the real ones: a wait it sets is read
+    back as the very seconds it set, not those less whatever a loaded machine spent before the read."""
+    at = time.monotonic()
+    monkeypatch.setattr(module, "time", type("Held", (), {"monotonic": staticmethod(lambda: at),
+                                                          "__getattr__": lambda _s, n: getattr(time, n)})())
+    return at
+
+
+def reached(e, tid: str, state: str, within: float = 60.0) -> bool:
+    """`tid` is in `state` within `within` seconds — a wait on the state asserted, never on a fixed sleep."""
+    return until(lambda: getattr(e.graph.get_state(TaskId(tid)), "name", None) == state, within)
+
+
 def written(verb, *a, **kw) -> dict:
     """A plan verb's written answer: it answers `{writing}` at once, and its same call again the plan once written."""
     while "writing" in (out := verb(*a, **kw)):
@@ -338,11 +363,7 @@ def round_over(dispatcher, task_id: str, ran) -> None:
     A round still running is skipped by design, so a test that asks for the next round must first let this one end.
     Waiting on `_running` alone is not that: the spawn thread enters it only once scheduled, so on a loaded runner the
     set is empty before the round has begun and the wait passes straight into the race (ubuntu 3.11, 2026-10-18)."""
-    for _ in range(1000):
-        if ran() and task_id not in dispatcher._running:
-            return
-        time.sleep(0.01)
-    raise AssertionError(f"the round on {task_id} did not run and end within 10 s")
+    assert until(lambda: ran() and task_id not in dispatcher._running), f"the round on {task_id} did not run and end"
 
 
 def workdir(base, *parts) -> str:

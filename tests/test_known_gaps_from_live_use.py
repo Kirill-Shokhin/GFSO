@@ -35,7 +35,7 @@ from gfso.roster import AgentRegistry
 from gfso.driver import _as_list, _wants_list, run, run as _cli_run
 from gfso.config import state_bound
 from gfso.runtime import ProjectRegistry
-from tests.support import REGISTER, criterion, make_engine, parts_held, round_over, workdir, DENIAL_ENTRY, instrument_passes
+from tests.support import REGISTER, criterion, make_engine, parts_held, round_over, workdir, DENIAL_ENTRY, instrument_passes, until
 from gfso.engine.verdicts import observations
 from tests.test_validate_result import _ValidatorLLM, _delivered_node, _eng, _fenced
 import gfso.validate as VAL
@@ -244,10 +244,7 @@ def test_a_delegated_node_is_visibly_executing_while_its_executor_works():
 
         d = Dispatcher(e, reg, runner=runner)
         d.dispatch_once()
-        for _ in range(50):
-            if seen:
-                break
-            time.sleep(0.1)
+        until(lambda: seen)
     e.stop()
     assert seen and seen[0] == "EXECUTING", (
         f"while the executor worked the graph showed {seen or ['nothing']}, not EXECUTING")

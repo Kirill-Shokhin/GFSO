@@ -151,9 +151,9 @@ def test_a_reconnect_whose_handshake_is_never_answered_breaks_the_leg(monkeypatc
     async def go():
         _to_bridge, client_read = anyio.create_memory_object_stream(5)
         client_write, _from_bridge = anyio.create_memory_object_stream(5)
-        with anyio.fail_after(10):
+        with anyio.fail_after(120):
             await C._relay("http://127.0.0.1:9/mcp", client_read, client_write)
     began = time.monotonic()
     with pytest.raises(TimeoutError):
         anyio.run(go)
-    assert time.monotonic() - began < 5, "broken by its own bound, not by the test's"
+    assert time.monotonic() - began < 60, "broken by its own bound, not by the test's"

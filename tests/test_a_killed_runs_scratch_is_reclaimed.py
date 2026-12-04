@@ -22,6 +22,7 @@ from gfso import cli
 from gfso.adapters import execution as E, leftovers as L
 from gfso.adapters.execution import LocalExecution
 from gfso.core.types import CONTACT_ROUND, HOST, LAID, OWNER, ROUNDS, SCRATCH
+from tests.support import until
 
 LEND = ("import sys, time\n"
         "sys.path.insert(0, sys.argv[2])\n"
@@ -58,10 +59,7 @@ def test_a_lender_killed_inside_its_scratch_leaves_it_to_the_next_reclaim(tmp_pa
     # …the interpreter itself: a venv's python.exe on Windows is a launcher, and killing it leaves the lender running
     lender = subprocess.Popen([getattr(sys, "_base_executable", sys.executable), "-c", LEND, str(said), str(Path(__file__).parents[1]), str(tmp_path)])
     try:
-        for _ in range(300):
-            if said.exists() and said.read_text():
-                break
-            time.sleep(0.05)
+        until(lambda: said.exists() and said.read_text())
         d = said.read_text()
         assert Path(d).is_dir() and Path(d + OWNER).exists(), "the lent directory carries no lender mark"
         kept = d not in L.reclaim(str(tmp_path), REMOVE)

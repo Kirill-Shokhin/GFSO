@@ -20,7 +20,7 @@ import gfso.tools as T
 from gfso.core.types import TaskId
 from gfso.delegate import Dispatcher
 from gfso.validate import ASK_AGAIN, BOTTOM, after_no_verdict
-from tests.support import criterion, make_engine
+from tests.support import criterion, make_engine, until
 from tests.test_a_validator_that_never_ran_is_not_a_model_problem import _a_delivery
 from tests.test_delegate import _agents
 
@@ -72,7 +72,7 @@ def test_a_labelling_gap_beside_it_stays_re_asked():
     e.stop()
 
 
-def _dispatch(tmp_path, rets, rounds=3):
+def _dispatch(tmp_path, rets):
     """The dispatcher over a validator answering `rets` in turn (the last one repeated)."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
@@ -81,11 +81,14 @@ def _dispatch(tmp_path, rets, rounds=3):
     runs = []
     d = Dispatcher(e, agents, runner=lambda *a: None,
                    validator_runner=lambda *a, **k: runs.append(1) or rets[min(len(runs), len(rets)) - 1])
-    for _ in range(rounds):
-        d.dispatch_once()
-        time.sleep(0.5)
-    log = " ".join(str(r.get("message")) for r in e.pipeline_log())
-    parked = "kid" in {str(x) for x in e.parking.parked_validations()}
+    log = lambda: " ".join(str(r.get("message")) for r in e.pipeline_log())
+    is_parked = lambda: "kid" in {str(x) for x in e.parking.parked_validations()}
+    # …dispatched until the last answer is settled — parked or recorded for the issuer —, then once more: a run that
+    # should not be asked again would be
+    until(lambda: (d.dispatch_once(), len(runs) >= len(rets) and (is_parked() or "is recorded" in log()))[1], every=0.2)
+    d.dispatch_once()
+    time.sleep(0.5)
+    log, parked = log(), is_parked()
     e.stop()
     return len(runs), log, parked
 

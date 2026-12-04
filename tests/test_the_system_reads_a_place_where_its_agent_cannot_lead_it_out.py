@@ -149,7 +149,7 @@ def test_an_io_error_stops_the_place_only_where_the_systems_own_probe_fails(proj
             project.run(["cat", "x"], cwd=where, timeout=10)
     else:
         assert project.files.read_bytes(where) is None                      # …the operation's own no
-        assert project.run(["cat", "x"], cwd=where, timeout=10).returncode == 1
+        assert project.run(["cat", "x"], cwd=where, timeout=60).returncode == 1
 
 
 def test_the_storage_probe_reads_the_base_through_the_mount_the_project_stands_on(project, monkeypatch):

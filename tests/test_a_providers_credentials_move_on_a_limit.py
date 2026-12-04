@@ -120,7 +120,7 @@ def test_parallel_calls_each_decide_on_their_own_record(seen):  # noqa: F811
     out = []
     ts = [threading.Thread(target=lambda: out.append(llm.complete("x", "SYS"))) for _ in range(2)]
     [t.start() for t in ts]
-    [t.join(10) for t in ts]
+    [t.join(60) for t in ts]
     assert out == ["OK", "OK"] and sorted(ran) == ["t-a", "t-a", "t-b", "t-b"]
     assert sorted((c["ended"], c["credential"]) for c in llm.calls) == [
         ("answered", "b"), ("answered", "b"), ("moved", "a"), ("moved", "a")]

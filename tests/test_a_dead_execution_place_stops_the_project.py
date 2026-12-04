@@ -20,7 +20,7 @@ from gfso.adapters.llm.headless import ClaudeCodeProvider
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.core.types import Mode, PlaceUnavailable, TaskId
 from gfso.delegate import Dispatcher
-from tests.support import carried_by_the_system, criterion, hold_a_credential, make_engine, carry_nothing_in
+from tests.support import carried_by_the_system, criterion, hold_a_credential, make_engine, carry_nothing_in, until
 from tests.test_a_cut_call_does_not_spend_the_nodes_retry import _an_offer
 from tests.test_delegate import _agents
 from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
@@ -96,10 +96,11 @@ def test_an_executor_round_on_a_dead_place_is_given_back_and_runs_again_once_the
     said = []
     e.emit_info = lambda src, msg, _s=said: _s.append(msg)
     d = Dispatcher(e, agents)
-    for _ in range(4):
-        d.dispatch_once()
-        time.sleep(0.4)
     spawned = lambda: sum("executor exec-1 spawned" in m for m in said)
+    place_stop = lambda: (e.stops.paused() or {}).get("place") == "e3-linux"
+    until(lambda: (d.dispatch_once(), spawned() and place_stop())[1], every=0.2)
+    d.dispatch_once()
+    time.sleep(0.4)                        # …a second spawn under the stop would show here
     assert spawned() == 1, said
     assert not any("CUT" in m or "DID NOT PARSE" in m or "PARKED" in m for m in said), said
     assert "kid" not in {str(x) for x in e.parking.parked_executions()}
@@ -110,9 +111,7 @@ def test_an_executor_round_on_a_dead_place_is_given_back_and_runs_again_once_the
     e.stops.lift_the_system_stop(time.time())
     assert e.stops.paused() is None and any("the execution place e3-linux answers" in m for m in said), said
     docker.up = False                      # down again: the round given back is run, and stops the project again
-    for _ in range(4):
-        d.dispatch_once()
-        time.sleep(0.4)
+    until(lambda: (d.dispatch_once(), spawned() == 2 and place_stop())[1], every=0.2)
     assert spawned() == 2 and (e.stops.paused() or {}).get("place") == "e3-linux", said
     e.stop()
 
@@ -133,9 +132,8 @@ def test_a_parked_node_s_machine_issuer_meets_the_dead_place_as_the_stop_and_is_
     # clones on this host's git moved the leaf's park behind its whole's in the rounds this order is read in
     monkeypatch.setattr(D, "place_start", lambda *a: {})
     d = Dispatcher(e, agents, runner=lambda *a: {"status": "unparsed"}, consent_runner=lambda *a: {"status": "unparsed"})
-    for _ in range(8):
-        d.dispatch_once()
-        time.sleep(0.5)
+    until(lambda: (d.dispatch_once(), "root.part" in {str(x) for x in e.parking.parked_executions()}
+                   and any("the issuer's turn on parked was not answered" in m for m in said))[1], every=0.2)
     assert "root.part" in {str(x) for x in e.parking.parked_executions()}     # parked by reports that came, unread
     assert (e.stops.paused() or {}).get("place") == "e3-linux", ("the issuer's dead place stopped nothing", said)
     assert any("the issuer's turn on parked was not answered" in m for m in said), said
@@ -145,9 +143,7 @@ def test_a_parked_node_s_machine_issuer_meets_the_dead_place_as_the_stop_and_is_
     monkeypatch.setattr(I, "settle", lambda en, ag, t, q, a, v: asked.append((str(t), q, a)) or {"status": "gone"})
     docker.up = True
     e.stops.lift_the_system_stop(time.time())
-    time.sleep(1.2)
-    d.dispatch_once()
-    time.sleep(0.3)
+    until(lambda: (d.dispatch_once(), ("root.part", "parked", "exec-1") in asked)[1], every=0.2)
     assert ("root.part", "parked", "exec-1") in asked, asked
     e.stop()
 
@@ -174,9 +170,7 @@ def test_only_the_system_s_stop_is_started_by_the_probe(tmp_path):
     e = make_engine(storage=SqliteStorage(db), llm=None, check_interval=0.1)
     e.stops.probe_the_place_with(lambda place: None)
     e.start()
-    t0 = time.time()
-    while e.stops.paused() and time.time() - t0 < 5:
-        time.sleep(0.1)
+    until(lambda: e.stops.paused() is None, every=0.1)
     assert e.stops.paused() is None, "a restarted engine never started the project its dead place had stopped"
     e.stop()
 
@@ -223,9 +217,7 @@ def test_a_probe_that_raises_is_a_place_that_does_not_answer_and_the_monitor_liv
     time.sleep(0.6)
     assert e.stops.paused() and any(x.name == "gfso-timeout-monitor" for x in threading.enumerate()), "the monitor died"
     answer["raise"] = False
-    t0 = time.time()
-    while e.stops.paused() and time.time() - t0 < 5:
-        time.sleep(0.1)
+    until(lambda: e.stops.paused() is None, every=0.1)
     assert e.stops.paused() is None, "the place answered and the monitor never started the project"
     e.stop()
 
@@ -284,8 +276,6 @@ def test_an_issuer_answer_that_moved_nothing_is_said(tmp_path, monkeypatch):
     e.emit_info = lambda src, msg, _s=said: _s.append(msg)
     monkeypatch.setattr(I, "settle", lambda *a: {"status": "refused", "why": "the ruling named no finding"})
     d = Dispatcher(e, agents, runner=lambda *a: {"status": "unparsed"}, consent_runner=lambda *a: {"status": "unparsed"})
-    for _ in range(8):
-        d.dispatch_once()
-        time.sleep(0.5)
+    until(lambda: (d.dispatch_once(), any("moved nothing" in m for m in said))[1], every=0.2)
     assert any("moved nothing" in m and "the ruling named no finding" in m for m in said), said
     e.stop()

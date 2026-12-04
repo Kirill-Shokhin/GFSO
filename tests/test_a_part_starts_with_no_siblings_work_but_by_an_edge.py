@@ -31,7 +31,7 @@ def _done(e, *tids):
 def _dispatched(e, agents, sessions, until, held=(), rounds=1200):
     """Sessions run as the dispatcher starts them, those `held` only once a part has joined the whole."""
     def runner(en, t, ex, ag):
-        end = time.monotonic() + 8
+        end = time.monotonic() + 60
         while str(t) in held and not en.graph.setting(grounds_key("par")) and time.monotonic() < end:
             time.sleep(0.02)
         return run_executor(en, t, ex, ag, _llm=sessions[str(t)])

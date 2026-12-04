@@ -143,9 +143,8 @@ def test_validate_result_answers_before_its_validator_ends(monkeypatch):
     _delivered_node(e)
     slow = _SlowValidator()
     try:
-        t0 = time.monotonic()
         out = TL.TOOLS["validate_result"](e, "n1", _llm=slow)
-        assert time.monotonic() - t0 < 5 and slow.started.is_set() and not slow.go.is_set()
+        assert not slow.go.is_set() and slow.started.wait(60), "answered while its validator runs, which it started"
         assert out["running"] == "validate_result" and out["task_id"] == "n1" and "verdict" not in out, out
         assert "get_verdict('n1')" in out["say"] and "checks" in out, out
         assert e.claims.validation_in_flight(TaskId("n1"))
@@ -277,7 +276,7 @@ def _asked(e, **args) -> dict:
     """`auto_decompose` at a door, its answer asserted within seconds: a call held by its authoring fails here."""
     got = Future()
     threading.Thread(target=lambda: got.set_result(TL.TOOLS["auto_decompose"](e, **args)), daemon=True).start()
-    return got.result(timeout=10)
+    return got.result(timeout=60)
 
 
 @pytest.fixture

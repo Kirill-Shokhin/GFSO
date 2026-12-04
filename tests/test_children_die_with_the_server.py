@@ -66,7 +66,7 @@ class _Process:
     def alive(self) -> bool:
         return _alive(self.pid) if self._handle is None else self._k.WaitForSingleObject(self._handle, 0) == 0x102
 
-    def ends(self, within: float = 10) -> bool:
+    def ends(self, within: float = 60) -> bool:
         deadline = time.time() + within
         while time.time() < deadline and self.alive():
             time.sleep(0.2)

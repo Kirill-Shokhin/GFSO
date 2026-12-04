@@ -204,7 +204,7 @@ def _ask(port, path, headers=None, **k):
     return json.loads(urllib.request.urlopen(urllib.request.Request(
         f"http://127.0.0.1:{port}{path}", headers={"Origin": f"http://127.0.0.1:{port}",
                                                  "Content-Type": "application/json", **(headers or {})}, **k),
-        timeout=10).read())
+        timeout=60).read())
 
 
 def test_a_real_loopback_call_of_this_user_is_the_person_with_nothing_to_sign_in(door, monkeypatch):

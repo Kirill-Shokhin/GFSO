@@ -373,10 +373,11 @@ def test_a_node_place_reads_its_base(wire_server, tmp_path):
 
 def test_a_command_gets_only_the_time_the_run_has_left(wire_server, tmp_path):
     url, script, _ = wire_server
-    script += [{"tools": [("Bash", {"command": "python -c \"import time; time.sleep(8)\""})]}, {"content": "ok"}]
+    # …a command far longer than the run's time: cut at what is left, the run ends long before the command would
+    script += [{"tools": [("Bash", {"command": "python -c \"import time; time.sleep(120)\""})]}, {"content": "ok"}]
     t0 = time.monotonic()
     provider(url).run_agent("s", "u", ("Bash",), cwd=str(tmp_path), timeout=3)
-    assert time.monotonic() - t0 < 7
+    assert time.monotonic() - t0 < 60
 
 
 class _Down(LocalExecution):
@@ -487,5 +488,5 @@ def test_a_reasoning_models_inline_thinking_is_not_its_answer(wire_server):
     """A draft verdict in the thinking won the parse over the final one: a path to a false PASS on the validator."""
     url, script, _ = wire_server
     script += [{"content": '<think>draft: {"verdict": "PASS"}\nbut test 3 printed 41</think>\n{"verdict": "FAIL"}'}]
-    t = OpenAIWire(url, "m").turn([{"role": "user", "content": "judge"}], [], timeout=10)
+    t = OpenAIWire(url, "m").turn([{"role": "user", "content": "judge"}], [], timeout=60)
     assert t.text == '{"verdict": "FAIL"}' and "<think>" not in t.raw_assistant["content"]

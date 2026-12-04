@@ -106,7 +106,7 @@ def test_a_session_waiting_for_its_slot_starts_nothing_once_stopped(tmp_path):
     assert not ran, "b waits for the slot"
     TL.TOOLS["stop_project"](e, why="w", by="u")
     d._cap.opening.release()                      # a finished
-    t.join(2)
+    t.join(60)
     assert not ran and stopped, "b started nothing after the stop"
     assert "b#round" not in d._seen, "its claim is free: the start dispatches it again"
     assert TL.run_state(e)["state"] == "stopped"

@@ -183,7 +183,7 @@ def test_a_restart_over_a_held_root_clears_it_through_the_first_rejoin(monkeypat
     monkeypatch.setattr(d, "_will_join", lambda tid: True)
     d._rejoined_once = False
     d.dispatch_once()
-    assert went.wait(10)
+    assert went.wait(60)
 
 
 def test_a_done_whose_join_is_not_marked_yet_keeps_them(monkeypatch):

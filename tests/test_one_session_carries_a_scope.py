@@ -23,7 +23,7 @@ from gfso.delegate import Dispatcher
 from gfso.roster import AgentRegistry
 from gfso.engine.validation import record_stands, session_fit, split_owed
 from gfso.issuer import Verbs, open_questions, settle
-from tests.support import REGISTER, a_repository, committed, criterion, instrument_passes, make_engine
+from tests.support import REGISTER, a_repository, committed, criterion, instrument_passes, make_engine, until
 from gfso.roster import publish_the_workforce
 import gfso.validate as VAL
 
@@ -520,10 +520,7 @@ def test_a_wholes_record_does_not_stand_once_a_part_below_it_is_delivered_again(
     assert D._signal(e, TaskId("root.a"), Signal.FAIL, "exec-1", failed_criteria=("a_ok",), reason="a does not hold",
                      _why=why), why
     e.wait_idle()
-    for _ in range(100):                               # the FAIL reaches the log a moment after it is admitted
-        if e.current_exec_verdict(TaskId("root")) is None:
-            break
-        time.sleep(0.02)
+    until(lambda: e.current_exec_verdict(TaskId("root")) is None)   # the FAIL reaches the log a moment after it is admitted
     assert e.current_exec_verdict(TaskId("root")) is None, "the part failed after the whole's record"
     assert e.current_exec_verdict(TaskId("root.b")) is None, "b consumes a, which failed after b's record"
     e.stop()

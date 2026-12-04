@@ -13,9 +13,10 @@ from datetime import datetime, timedelta
 import pytest
 
 import gfso.tools as T
+from gfso.core.graph.model import project_now
 from gfso.core.types import (AgentId, Criteria, CriterionMapping, Signal, SignalData,
                              Spec, State, TaskId)
-from tests.support import REGISTER_SPLIT, criterion, make_engine, pinned, REGISTER
+from tests.support import REGISTER_SPLIT, criterion, make_engine, pinned, REGISTER, reached
 
 _RISK = REGISTER
 
@@ -25,14 +26,15 @@ def _no_l2(monkeypatch):
     monkeypatch.setenv("GFSO_L2_GATE", "0")
 
 
-def _waits_for(e, tid, state, limit=4.0):
-    until = time.time() + limit
-    while time.time() < until:
-        st = e.graph.get_state(TaskId(tid))
-        if st is not None and st.name == state:
-            return True
-        time.sleep(0.02)
-    return False
+_waits_for = reached
+
+
+def _spent(e, tid="root"):
+    """The contract's time run out where the test stands — set on the record, not raced on the wall: a deadline a
+    second ahead was spent by a loaded machine before the work it was to outlast was even sent."""
+    t = e._graph.get_task(TaskId(tid))
+    t.deadline = project_now(e.graph) - timedelta(seconds=1)
+    e._graph.save_task(t)
 
 
 def _root(e, tid="root", max_iterations=None, **kw):
@@ -85,10 +87,10 @@ def test_a_state_entered_on_a_spent_deadline_admits_nothing():
     e = make_engine(check_interval=0.05)
     e.start()
     try:
-        _root(e, deadline=(datetime.now() + timedelta(seconds=1)).isoformat())
+        _root(e, deadline=(datetime.now() + timedelta(hours=1)).isoformat())
         T.signal(e, "root", "ACCEPT", "worker")
         T.signal(e, "root", "DELIVER", "worker", result="v1")
-        time.sleep(1.2)                                  # the contract's time runs out in VALIDATING
+        _spent(e)                                        # the contract's time runs out in VALIDATING
         T.signal(e, "root", "FAIL", "worker", failed_criteria=["c"])
         e.wait_idle()
         out = T.signal(e, "root", "DELIVER", "worker", result="v2")
@@ -110,10 +112,11 @@ def test_a_verdict_that_took_longer_than_the_bound_is_still_the_issuers_verdict(
         # …and the CONTRACT's own time is spent too, which is the half that makes this a property
         # rather than a spelling: VALIDATING runs on T_validate ALONE (§12.2), so neither clock
         # takes the verdict out of the issuer's hands once the delivery is on the table.
-        _root(e, deadline=(datetime.now() + timedelta(seconds=1)).isoformat())
+        _root(e, deadline=(datetime.now() + timedelta(hours=1)).isoformat())
         T.signal(e, "root", "ACCEPT", "worker")
         T.signal(e, "root", "DELIVER", "worker", result="v1")
         e.wait_idle()
+        _spent(e)
         time.sleep(1.3)                       # past T_validate AND past the packet deadline
         e.record_exec_verdict("root", "PASS", [], "validator", per_criterion=[
             {"criterion": "c", "verdict": "pass", "evidence": "ran the pinned probe",

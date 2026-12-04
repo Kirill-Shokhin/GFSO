@@ -27,7 +27,7 @@ from gfso.core.types import (
     TaskId, AgentId, Spec, Criteria, Signal, SignalData, ClockPort, ThreadRunner,
 )
 from gfso import tools as T
-from tests.support import criterion, make_engine, pinned
+from tests.support import criterion, make_engine, pinned, until
 from gfso import serverctl, config, doctor, tools_llm as TL
 from gfso.serverctl import drift, declared
 from gfso.inflight import in_flight
@@ -58,13 +58,8 @@ def _mk(e, tid="n"):
     e.wait_idle()
 
 
-def _await_state(e, tid, names, timeout=3.0):
-    dl = time.time() + timeout
-    while time.time() < dl:
-        st = e.graph.get_state(TaskId(tid))
-        if st and st.name in names:
-            return st.name
-        time.sleep(0.01)
+def _await_state(e, tid, names):
+    until(lambda: getattr(e.graph.get_state(TaskId(tid)), "name", None) in names)
     return e.graph.get_state(TaskId(tid)).name
 
 

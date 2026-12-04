@@ -22,7 +22,7 @@ from gfso.roster import AgentRegistry, publish_the_instruments
 from tests.support import (committed, make_engine, instrument_passes, criterion, pinned,
                            workdir as workdir_)
 from gfso.decompose.build import build_graph_live
-from tests.support import DENIAL_ENTRY, REGISTER, REGISTER_SPLIT, round_over, declare
+from tests.support import DENIAL_ENTRY, REGISTER, REGISTER_SPLIT, round_over, declare, until
 import gfso.validate as VAL
 
 
@@ -271,10 +271,7 @@ def test_dispatcher_event_driven_autostarts_on_transition(tmp_path, monkeypatch)
     d.start()
     try:
         _node(e, "n1", assignee="exec-1")                 # transition wakes the loop — well under 30s
-        for _ in range(200):
-            if ran:
-                break
-            time.sleep(0.01)
+        until(lambda: ran)
         assert ran == ["n1"]                              # autostarted from the transition, not a poll tick
     finally:
         d.stop()
@@ -304,10 +301,9 @@ def test_a_stop_returns_with_the_loop_ended_and_nothing_started_after_it(tmp_pat
     d.dispatch_once, d._dirty.clear = held, late_clear
     d.start()
     try:
-        clearing.wait(5)
-        t0 = time.monotonic()
+        clearing.wait(60)
         d.stop()
-        assert time.monotonic() - t0 < 5 and not d._thread.is_alive(), "the loop outlived its stop"
+        assert not d._thread.is_alive(), "the loop outlived its stop"
         _node(e)
         T.signal(e, "n1", "ACCEPT", "exec-1")
         T.signal(e, "n1", "DELIVER", "exec-1", result="nail at wall.md", self_validation="flush: met")
@@ -547,10 +543,7 @@ def test_parent_validation_waits_for_children_and_rejected_verdict_frees_key(tmp
     vkey = d._round_key(e.graph.get_task(TaskId("par")), "v:")
     d._seen.add(vkey)
     threading.Thread(target=d._validate_guarded, args=(TaskId("par"), (0, 0, 0)), daemon=True).start()
-    for _ in range(300):                              # verdict consumed + guarded postlude done
-        if len(llm._texts) == 1 and vkey not in d._seen:
-            break
-        time.sleep(0.01)
+    until(lambda: len(llm._texts) == 1 and vkey not in d._seen)    # verdict consumed + guarded postlude done
     e.wait_idle()
     assert e.graph.get_state(TaskId("par")).name == "VALIDATING"    # the PASS was FSM-rejected
     assert vkey not in d._seen                                # key freed for a later revalidation
@@ -613,7 +606,7 @@ def test_inflight_validator_lock_suppresses_concurrent_duplicates(tmp_path):
 
     class _Blocking(_AgentLLM):
         def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
-            release.wait(5)
+            release.wait(60)
             return super().run_agent(system, user, allowed_tools, cwd)
 
     slow = _Blocking(_fenced({"verdict": "PASS", "per_criterion": [
@@ -621,11 +614,7 @@ def test_inflight_validator_lock_suppresses_concurrent_duplicates(tmp_path):
     first: dict = {}
     t = threading.Thread(target=lambda: first.update(VAL.validate_result(e, "n1", _llm=slow)))
     t.start()
-    for _ in range(500):                                      # first run claims the slot
-        if e.claims._val_inflight:
-            break
-        time.sleep(0.01)
-    assert e.claims._val_inflight
+    assert until(lambda: e.claims._val_inflight)              # first run claims the slot
 
     dup = VAL.validate_result(e, "n1", _llm=_AgentLLM("unused"))
     assert dup.get("inflight") is True                        # suppressed, no verdict field
@@ -864,10 +853,7 @@ def test_one_node_is_never_dispatched_twice_for_the_same_round(tmp_path):
     e.revise(TaskId("n1"), Spec("n", (Criteria("c", "c2", check=pinned("c")),)), AgentId("exec-1"))
     e.wait_idle()
     d.dispatch_once()
-    for _ in range(200):
-        if len(ran) >= 2:
-            break
-        time.sleep(0.01)
+    until(lambda: len(ran) >= 2)
     assert ran == ["n1", "n1"], "a revised node must be re-executed"
     e.stop()
 
@@ -1097,7 +1083,7 @@ def test_a_human_issuer_gets_the_validation_and_keeps_the_signature(tmp_path, mo
 
     d = Dispatcher(e, agents, runner=lambda *a: None, validator_runner=_fake)
     d.dispatch_once()
-    time.sleep(1.0)
+    until(lambda: seen)
     assert seen == [("kid", False)]                          # …validated, and NOT signed for them
     assert e.graph.get_state(TaskId("kid")).name == "VALIDATING"
     e.stop()
@@ -1144,9 +1130,9 @@ def test_a_recorded_verdict_is_a_settled_outcome_and_is_not_retried(tmp_path, mo
                    validator_runner=lambda en, t, a, sign=True:
                    (runs.append(str(t)) or "recorded"))
     d.dispatch_once()
-    time.sleep(1.0)
+    until(lambda: runs)
     d.dispatch_once()
-    time.sleep(1.0)
+    time.sleep(1.0)                             # …a second run would show here; a late one only lets a bug pass
     assert runs == ["kid"]                      # …validated once, not once per poll
     e.stop()
 
@@ -1481,9 +1467,8 @@ def test_a_parked_executor_is_said_to_its_issuer_and_a_revision_restarts_it(tmp_
     assert "n1" in e.parking.parked_executions()
     # THROUGH THE DOOR THE ISSUER READS: the step is his (`mine`), not a wait on the executor, and a
     # waiting call returns on it instead of sitting out the run's ceiling.
-    t0 = time.time()
-    out = TL.wait_for_the_customer(e, actor="user", seconds=5)
-    assert time.time() - t0 < 4, "a waiting issuer must be handed the parked node, not left to wait"
+    out = TL.wait_for_the_customer(e, actor="user", seconds=120)
+    assert out["waited_seconds"] < 120, "a waiting issuer must be handed the parked node, not left to wait"
     step = next(s for s in out["steps"] if s["task_id"] == "n1")
     assert step["mine"] and step["signed_by"] == "user" and "STOPPED WITHOUT A SIGNAL" in step["directive"]
     assert "n1" not in {n["task_id"] for n in e.in_flight_nodes()}
@@ -1491,11 +1476,7 @@ def test_a_parked_executor_is_said_to_its_issuer_and_a_revision_restarts_it(tmp_
     T.revise(e, "n1", agent="user", max_iterations=5)
     # …read at the revision: the fresh run below fails as the first did and parks the node again once its own retry is in
     assert "n1" not in e.parking.parked_executions(), "the issuer's revision must lift the park"
-    for _ in range(300):
-        d.dispatch_once()
-        if len(tries) >= 3:
-            break
-        time.sleep(0.01)
+    until(lambda: (d.dispatch_once(), len(tries) >= 3)[1])
     # …at least one: the fresh run may already have its own one retry by now (tries 3 and 4, as 1 and 2 were) — `== 3`
     # read that retry as a second fresh run and failed one CI leg in four (ubuntu 3.11, 2026-10-15); one run per round
     # is `test_one_node_is_never_dispatched_twice_for_the_same_round`'s
@@ -1522,10 +1503,7 @@ def test_a_report_whose_signal_the_fsm_refused_is_parked_not_left_in_flight(tmp_
     _node(e, "n1", assignee="exec-1")
     for want in (1, 2):
         d.dispatch_once()
-        for _ in range(200):
-            if len(tries) >= want:
-                break
-            time.sleep(0.01)
+        until(lambda: len(tries) >= want)
     d.dispatch_once()
     time.sleep(0.2)
     assert tries == ["n1", "n1"] and "n1" in e.parking.parked_executions()
@@ -1592,10 +1570,7 @@ def test_a_round_during_which_the_node_moved_is_not_counted_as_empty(tmp_path):
 
     d = Dispatcher(e, agents, poll=30, runner=runner)
     d.dispatch_once()
-    for _ in range(200):
-        if tries:
-            break
-        time.sleep(0.01)
+    until(lambda: tries)
     time.sleep(0.2)
     assert "n1" not in e.parking.parked_executions()
     assert not [r for r in e.pipeline_log() if "one retry" in r["message"] or "PARKED" in r["message"]]

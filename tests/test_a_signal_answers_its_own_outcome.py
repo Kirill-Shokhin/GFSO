@@ -201,7 +201,7 @@ def test_an_authoring_verb_waits_as_long_as_a_doors_call(e, monkeypatch, node, v
             said.append(ex.sent)
     t = threading.Thread(target=made, daemon=True)
     t.start()
-    t.join(20)
+    t.join(60)
     over = not t.is_alive()
     held.release()
     t.join(60)

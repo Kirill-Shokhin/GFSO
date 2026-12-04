@@ -21,6 +21,7 @@ from gfso.adapters.execution import LocalExecution, PlaceContainer
 from gfso.adapters.llm import headless as H
 from gfso.adapters.records import NAMES, said_of
 from tests.test_a_session_holds_only_its_own_place import IMAGE, _docker, made, project  # noqa: F401 — a fixture
+from tests.support import until
 
 #: the stand-in for the model's messages API (`python3 -I -c FAKE <port> <commands json>`): each answer a Bash call of
 #: the next command, then a text, "done"
@@ -254,16 +255,16 @@ def test_live_the_shell_carries_large_output_parallel_calls_and_signals(project)
     big = _client(s, f"{shell.CLIENT} -c 'head -c 5000000 /dev/zero'")
     assert big.returncode == 0 and len(big.stdout) == 5000000
     t0 = time.monotonic()
-    many = _client(s, " ".join(f"{shell.CLIENT} -c 'sleep 2; echo {i}' > /tmp/o{i} &" for i in range(4))
+    # …four calls of 10 s: side by side they end long before the 40 s one after another would
+    many = _client(s, " ".join(f"{shell.CLIENT} -c 'sleep 10; echo {i}' > /tmp/o{i} &" for i in range(4))
                    + " wait; cat /tmp/o0 /tmp/o1 /tmp/o2 /tmp/o3", text=True)
-    assert many.stdout.split() == ["0", "1", "2", "3"] and time.monotonic() - t0 < 7, "calls run side by side"
+    assert many.stdout.split() == ["0", "1", "2", "3"] and time.monotonic() - t0 < 40, "calls run side by side"
     for sig, rc in (("TERM", 143), ("KILL", 137)):
         got = _client(s, f"{shell.CLIENT} -c 'sleep 300' & sleep 2; kill -{sig} $!; wait $!; echo $?", text=True)
         assert got.stdout.strip() == str(rc)
-        time.sleep(1)
-        left = subprocess.run(["docker", "exec", s.commands.name, "sh", "-c", "pgrep -c -f '^sleep 300' || true"],
-                              capture_output=True, text=True).stdout.strip()
-        assert left == "0", f"the client's {sig} left its command running"
+        left = lambda: subprocess.run(["docker", "exec", s.commands.name, "sh", "-c", "pgrep -c -f '^sleep 300' || true"],
+                                      capture_output=True, text=True).stdout.strip()
+        assert until(lambda: left() == "0", every=0.5), f"the client's {sig} left its command running"
     _client(s, f"{shell.CLIENT} -c 'setsid sleep 301 >/dev/null 2>&1 &'")
     s._end_inside("t")                                   # …the client's call ended: what it left running here too
     left = subprocess.run(["docker", "exec", s.commands.name, "sh", "-c", "pgrep -c -f '^sleep 301' || true"],

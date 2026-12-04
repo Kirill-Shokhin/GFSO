@@ -304,7 +304,7 @@ def test_a_superseded_session_neither_runs_beside_the_next_nor_writes_into_its_d
             live.append(n)
             if n == 0:                        # the first version's session outlives its version
                 entered.set()
-                revised.wait(10)
+                revised.wait(60)
                 Path(cwd, "stale_v1.txt").write_text("written after v1 was superseded")
             out = super().run_agent(system, user, allowed_tools, cwd, timeout)
             live.remove(n)

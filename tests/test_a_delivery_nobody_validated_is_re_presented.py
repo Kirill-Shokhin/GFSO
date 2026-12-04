@@ -11,22 +11,15 @@ This is the loop the removal of auto_pass creates, so it is the loop that has to
 """
 from __future__ import annotations
 
-import time
 
 import gfso.tools as T
 from gfso.core.types import State, TaskId
-from tests.support import criterion, make_engine, REGISTER
+from tests.support import criterion, make_engine, REGISTER, reached
 
 _RISK = REGISTER
 
 
-def _waits_for(e, tid, state, limit=4.0):
-    until = time.time() + limit
-    while time.time() < until:
-        if e.graph.get_state(TaskId(tid)) is not None and e.graph.get_state(TaskId(tid)).name == state:
-            return True
-        time.sleep(0.02)
-    return False
+_waits_for = reached
 
 
 def test_the_unvalidated_delivery_comes_back_and_is_validated(monkeypatch):

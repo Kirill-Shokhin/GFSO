@@ -83,7 +83,7 @@ def test_a_reader_between_the_delete_and_the_insert_sees_the_old_checks(tmp_path
     r = threading.Thread(target=_reader)
     r.start()
     s.store_check_results(TaskId("t1"), _checks(5))
-    r.join(timeout=5.0)
+    r.join(timeout=60)
     s._conn = real
     assert not r.is_alive()
 
@@ -139,7 +139,7 @@ def test_the_pending_half_of_a_failed_write_is_not_published_by_another_thread(t
 
     t = threading.Thread(target=_neighbour)
     t.start()
-    t.join(timeout=10.0)
+    t.join(timeout=60)
     assert done.is_set()
     assert len(s.get_check_results(TaskId("t1"))) == 3
 

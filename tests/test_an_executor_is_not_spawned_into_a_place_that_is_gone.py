@@ -20,7 +20,7 @@ from gfso.core.types import TaskId
 from gfso.delegate import Dispatcher
 from gfso.sessions import run_executor
 from gfso.roster import AgentRegistry
-from tests.support import make_engine, criterion, round_over
+from tests.support import make_engine, criterion, round_over, until
 
 
 class _LoudLLM:
@@ -175,10 +175,7 @@ def test_restoring_the_directory_lets_the_next_pass_dispatch_it(tmp_path, engine
 
     place.mkdir()                                    # the fact is fixed
     d.dispatch_once()
-    for _ in range(200):
-        if ran:
-            break
-        time.sleep(0.01)
+    until(lambda: ran)
     assert ran == ["n1"], "the node was never picked up again after the directory came back"
 
 
@@ -195,10 +192,7 @@ def test_the_dispatcher_says_which_place_is_missing(tmp_path, engine):
     d = _dispatcher(engine, agents)
     d._say_once = lambda key, msg: said.append(msg)
     d.dispatch_once()
-    for _ in range(200):
-        if said:
-            break
-        time.sleep(0.01)
+    until(lambda: said)
     engine.wait_idle()
     assert any("work" in s and "not a directory" in s for s in said), said
 
@@ -214,10 +208,7 @@ def test_the_dispatchers_refusal_is_ascii(tmp_path, engine):
     d = _dispatcher(engine, agents)
     d._say_once = lambda key, msg: said.append(msg)
     d.dispatch_once()
-    for _ in range(200):
-        if said:
-            break
-        time.sleep(0.01)
+    until(lambda: said)
     engine.wait_idle()
     assert said, "the dispatcher held the node back and said nothing"
     for s in said:
@@ -235,10 +226,7 @@ def test_a_live_directory_still_starts_the_node(tmp_path, engine):
     d = _dispatcher(engine, agents)
     d._runner = lambda en, tid, ex, ag: ran.append(str(tid))
     d.dispatch_once()
-    for _ in range(200):
-        if ran:
-            break
-        time.sleep(0.01)
+    until(lambda: ran)
     assert ran == ["n1"]
 
 
@@ -278,10 +266,7 @@ def test_the_same_fact_is_said_again_when_it_recurs(tmp_path, engine):
     d._seen.clear()
     place.rmdir()                      # ...and gone again
     d.dispatch_once()
-    for _ in range(200):
-        if len(said) > 1:
-            break
-        time.sleep(0.01)
+    until(lambda: len(said) > 1)
     assert len(said) == 2, "the second absence was held back in silence"
 
 

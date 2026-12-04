@@ -26,7 +26,7 @@ from gfso.delegate import _DISPATCHERS
 from gfso import tools as T, tools_llm as TL
 from gfso.config import CALLER, STANDING
 from gfso.adapters.llm.stub import StubLLM
-from tests.support import a_repository, criterion, make_engine
+from tests.support import a_repository, criterion, make_engine, until
 from gfso.mcp import server as S
 
 
@@ -283,28 +283,34 @@ def test_lease_lifecycle_and_reaper(monkeypatch, tmp_path):
     app = create_app(reg.engine(), registry=reg)
     exited = []
     app.state.exit_fn = lambda: exited.append(True)
-    _start_reaper(app, grace=0.5, interval=0.05)
+
+    class _Read(dict):
+        """The leases, counting the reaper's passes over them."""
+        passes = 0
+
+        def items(self):
+            if "_loop" in th.current_thread().name:
+                _Read.passes += 1
+            return super().items()
+    app.state.leases = _Read()
+    passed = lambda n: until(lambda: _Read.passes >= n)
+    # …a grace far past a loaded machine's gap between two heartbeats: a lease kept alive is never read as expired
+    _start_reaper(app, grace=30, interval=0.05)
     with TestClient(app) as c:
-        time.sleep(0.3)
+        passed(2)
         assert not exited                                      # no lease ever → never reaps (UI-only use)
         assert c.post("/api/lease", json={"id": "s1"}).json()["sessions"] == 1
-        time.sleep(0.15)
+        passed(_Read.passes + 2)                               # …a whole pass of the reaper over the live lease
         c.post("/api/lease", json={"id": "s1"})               # heartbeat keeps it alive
-        time.sleep(0.15)
+        passed(_Read.passes + 2)
         assert not exited
         c.delete("/api/lease/s1")                              # last session gone
-        for _ in range(60):
-            if exited:
-                break
-            time.sleep(0.05)
+        until(lambda: exited)
         assert exited                                          # server exits itself
         # manual shutdown endpoint (gfso down)
         exited.clear()
         assert c.post("/api/shutdown").json()["ok"] is True
-        for _ in range(60):
-            if exited:
-                break
-            time.sleep(0.05)
+        until(lambda: exited)
         assert exited
     for e in list(reg._engines.values()):
         e.stop()

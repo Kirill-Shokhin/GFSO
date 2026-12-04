@@ -18,6 +18,7 @@ import pytest
 from pathlib import Path
 
 from gfso.roster import AgentRegistry
+from tests.support import until
 
 
 def test_a_concurrent_reader_never_sees_a_partial_roster(tmp_path):
@@ -65,7 +66,7 @@ def test_a_concurrent_reader_never_sees_a_partial_roster(tmp_path):
                 assert "could not put the roster in place" in str(e), e
         else:
             pytest.fail("a registration was refused a hundred times running")
-    time.sleep(0.2)
+    until(lambda: reads[0] > 50, every=0.05)      # …the readers' looks counted, not their share of a loaded machine
     stop = True
     for t in threads:
         t.join(timeout=2)

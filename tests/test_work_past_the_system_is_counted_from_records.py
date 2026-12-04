@@ -24,7 +24,7 @@ import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.adapters import worktrees as W
 from gfso.core.types import AgentId, Mode, Signal, SignalData, TaskId
-from tests.support import REGISTER, criterion, make_engine
+from tests.support import REGISTER, criterion, make_engine, until
 from gfso.roster import default_agents
 from gfso.workspaces import validator_workdir
 
@@ -102,10 +102,7 @@ def _past(e) -> dict:
 def _removed(repo, wt, e):
     """The linked worktree removed once the validator's own run over its delivery is over: that run's copy reads the
     worktree, and Windows refuses to delete a directory a process stands in (under load it outlived `wait_idle`)."""
-    for _ in range(1000):
-        if not any(e.claims.validation_in_flight(t.id) for t in e.all_tasks()):
-            break
-        time.sleep(0.01)
+    until(lambda: not any(e.claims.validation_in_flight(t.id) for t in e.all_tasks()))
     r = subprocess.run(["git", "-C", str(repo), "worktree", "remove", str(wt)], capture_output=True, text=True)
     assert r.returncode == 0 or "Permission denied" in r.stderr, r.stderr
     for _ in range(300):                # …and whatever still stands in it lets go: git forgets the worktree all the same

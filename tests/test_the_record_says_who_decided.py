@@ -217,7 +217,7 @@ def test_the_mark_survives_the_threads_the_system_answers_on(tmp_path):
     e.wait_idle()
     th = threading.Thread(target=I.signal_ok, args=(e, TaskId("kid"), Signal.CANCEL, "exec-1"), kwargs={"reason": "r"})
     th.start()
-    th.join(10)
+    th.join(60)
     e.wait_idle()
     assert _one(e, "kid", Signal.CANCEL).by_system
 

@@ -15,7 +15,6 @@ leaves open is either a stall or an invention by an executor who cannot see the 
 from __future__ import annotations
 
 import json
-import time
 from datetime import datetime
 
 import pytest
@@ -27,7 +26,7 @@ from gfso.core.types import (
     AgentId, DoneReason, GuardContext, Signal, SignalData, State, TaskId,
     TERMINAL_STATES, NON_TERMINAL_STATES,
 )
-from tests.support import criterion, make_engine
+from tests.support import criterion, make_engine, until
 
 
 def _shorten_the_bounds(e, seconds: float) -> None:
@@ -206,10 +205,7 @@ def test_the_issuers_silence_has_a_bottom_on_a_default_install():
         t.state_entered_at = datetime.now()
         e._graph.save_task(t)
         e.wait_idle()
-        for _ in range(400):
-            if e.graph.get_state(TaskId("root")) == State.ABANDONED:
-                break
-            time.sleep(0.05)
+        until(lambda: e.graph.get_state(TaskId("root")) == State.ABANDONED, every=0.05)
         assert e.graph.get_state(TaskId("root")) == State.ABANDONED, "the issuer's silence must CLOSE it"
     finally:
         e.stop()
@@ -238,10 +234,7 @@ def test_the_silence_takes_the_subtree_with_it():
         t.state_entered_at = datetime.now()
         e._graph.save_task(t)
         e.wait_idle()
-        for _ in range(400):
-            if e.graph.get_state(TaskId("kid")) == State.ABANDONED:
-                break
-            time.sleep(0.05)
+        until(lambda: e.graph.get_state(TaskId("kid")) == State.ABANDONED, every=0.05)
         assert e.graph.get_state(TaskId("kid")) == State.ABANDONED, (
             "the child is still live under a goal that has been closed")
     finally:

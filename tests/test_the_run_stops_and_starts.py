@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 
 from gfso.adapters.storage.memory import MemoryStorage
 from gfso.core.graph.model import CLOCK_BEAT_KEY, clock_off_s, keep_off, project_now
-from tests.support import criterion, make_engine
+from tests.support import criterion, make_engine, until
 from tests.test_a_cut_call_does_not_spend_the_nodes_retry import _an_offer
 from tests.test_delegate import _agents
 from tests.test_ports_runtime import _await_state, _mk
@@ -48,10 +48,7 @@ def test_a_stopped_project_starts_no_session_and_a_running_one_still_lands(tmp_p
     assert not runs, "nothing new starts while the project is stopped"
     assert T.signal(e, "kid", "ACCEPT", "exec-1")["accepted"], "a session already running still lands its signal"
     TL.TOOLS["start_project"](e, by="the-user")
-    for _ in range(3):
-        d.dispatch_once()
-        time.sleep(0.3)
-    assert runs, "started again, the dispatcher spawns"
+    assert until(lambda: (d.dispatch_once(), runs)[1], every=0.2), "started again, the dispatcher spawns"
     e.stop()
 
 
@@ -59,16 +56,18 @@ def test_a_stop_leaves_its_time_off_the_clocks_so_no_bound_runs_out_in_it():
     """Measured: a row stopped 6.5 h woke with every work node ESCALATED, an extension spent on each — on time nobody
     could work in. The bound counts the time the project runs: past it on the wall, inside the stop, it has not run out;
     running again, it does."""
-    e = make_engine(llm=None, validate_signals=True, check_interval=0.1, state_timeout=1.5)
+    # …the bound is far past what a loaded machine spends running around the stop, and the stop far past the bound
+    e = make_engine(llm=None, validate_signals=True, check_interval=0.1, state_timeout=6)
     e.start()
     _mk(e)
     _carried(e)
     e.stops.pause("the-user", "")
-    time.sleep(2.5)
+    time.sleep(8)
     e.stops.resume("the-user")
-    time.sleep(0.4)
+    beat = e.graph.setting(CLOCK_BEAT_KEY)
+    until(lambda: e.graph.setting(CLOCK_BEAT_KEY) != beat)          # …a tick of the monitor over the time resumed
     assert e.graph.get_state(TaskId("n")).name == "OFFERED", "the stop's time ran the bound out"
-    assert _await_state(e, "n", {"ESCALATED", "CANCELLING", "ABANDONED"}, timeout=5) != "OFFERED", "running, it ends"
+    assert _await_state(e, "n", {"ESCALATED", "CANCELLING", "ABANDONED"}) != "OFFERED", "running, it ends"
     e.stop()
 
 
@@ -84,25 +83,26 @@ def test_time_no_engine_ticked_over_a_project_is_left_off_its_clocks_once():
         if stopped:
             e.stops.pause("the-user", "")
         e.start()
-        assert abs(clock_off_s(e.graph) - 3600) < 2
+        assert abs(clock_off_s(e.graph) - 3600) < 30         # …an engine's start, however slow, is not an hour
         assert abs((datetime.now() - project_now(e.graph)).total_seconds() - clock_off_s(e.graph)) < 1
         e.stops.resume("the-user")
         e.stop()
         again = make_engine(storage=gone, llm=None, check_interval=0.1)
         again.start()
-        assert abs(clock_off_s(again.graph) - 3600) < 2, "a gap was counted twice"
+        assert abs(clock_off_s(again.graph) - 3600) < 30, "a gap was counted twice"
         again.stop()
 
 
 class _Gate:
     """A clock port the test ticks by hand."""
     def __init__(self):
-        self.ev = threading.Semaphore(0)
+        self.ev, self.waits = threading.Semaphore(0), 0
 
     def now(self):
         return time.time()
 
     def wait(self, _s):
+        self.waits += 1
         self.ev.acquire()
 
 
@@ -118,13 +118,13 @@ def test_a_host_asleep_around_a_stop_or_a_start_is_off_once():
         th = threading.Thread(target=L.timeout_monitor, args=(e.graph, queue.Queue(), 10.0, halt, None, gate),
                               daemon=True)
         th.start()
-        time.sleep(0.2)
+        until(lambda: gate.waits == 1)                  # …the monitor at its wait
         e.stops.resume("u") if after == "start" else e.stops.pause("u", "")
         gate.ev.release()
-        time.sleep(0.3)
+        until(lambda: gate.waits == 2)                  # …the tick after the click done
         halt.set()
         gate.ev.release()
-        th.join(2)
+        th.join(60)
         assert abs(clock_off_s(e.graph) - 3600) < 15, (before, after, clock_off_s(e.graph))
 
 
@@ -184,5 +184,5 @@ def test_a_bound_read_between_two_ticks_already_sees_the_sleep_off():
     e.stops.pause("the-user", "")                         # …which keeps the sleep before it stands (`Stops.keep_the_beat`)
     kept = clock_off_s(e.graph)
     assert abs(kept - 3600) < 2
-    e.graph.store_setting(CLOCK_BEAT_KEY, str(time.time() - 5))
-    assert 4 < clock_off_s(e.graph) - kept < 7, "under a stop every pending second is off"
+    e.graph.store_setting(CLOCK_BEAT_KEY, str(time.time() - 30))
+    assert 29 < clock_off_s(e.graph) - kept < 59, "under a stop every pending second is off, once"

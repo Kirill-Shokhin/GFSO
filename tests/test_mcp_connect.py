@@ -90,6 +90,7 @@ def test_a_verb_longer_than_the_watch_is_answered_once_through_the_real_bridge(m
     reaches the client. Broken on silence, a `plan` over 180 s came back "not answered", was sent again and paid again,
     each 204 s (rehearsal, 2026-11-03); the progress said to clear it carries no id and cleared nothing."""
     _quick_bridge(monkeypatch)
+    monkeypatch.setattr(C, "_ALIVE_WAIT_S", 30)    # …the live session's answer to the bridge's question, however loaded
     ran = []
     server = FastMCP("slow", host="127.0.0.1", port=0)
 
@@ -131,7 +132,7 @@ def test_a_call_past_the_ceiling_is_answered_on_a_live_session(monkeypatch):
     the leg left standing for the rest (critic: unbounded after the question to the session was added)."""
     _quick_bridge(monkeypatch)
     monkeypatch.setattr(C, "_CALL_CEILING_S", 0.4)
-    pending, alive, late = {"call": time.monotonic()}, {}, []
+    pending, alive, late, box = {"call": time.monotonic()}, {}, [], {}
 
     async def ask():
         alive["at"] = time.monotonic()
@@ -139,9 +140,10 @@ def test_a_call_past_the_ceiling_is_answered_on_a_live_session(monkeypatch):
     async def past(rid):
         late.append(rid)
         pending.pop(rid)
+        box["scope"].cancel()
 
     async def go():
-        with anyio.move_on_after(1):
+        with anyio.move_on_after(60) as box["scope"]:
             await C._watch_unanswered(pending, anyio, ask, alive, past)
 
     anyio.run(go)
