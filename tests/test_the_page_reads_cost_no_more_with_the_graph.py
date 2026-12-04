@@ -21,7 +21,7 @@ from gfso.api.server import create_app
 from gfso.core.graph.model import CLOCK_BEAT_KEY, root_issuer_key
 import gfso
 from gfso import tools as T
-from gfso.engine import Engine, closures as CL
+from gfso.engine import Engine, closures as CL, validation as V
 from gfso.core.types import (AgentId, CriterionMapping, Criteria, DepEdge, DoneReason, Probe, Signal, Spec, State, Task,
                              TaskId)
 from tests.support import make_engine
@@ -120,11 +120,12 @@ def test_a_read_runs_statements_in_the_graphs_size_not_its_square(tmp_path, mode
 LINEAR = 1.2
 PRODUCT = os.path.dirname(gfso.__file__)
 #: the product's calls a node of a read costs on this tree, over `_per_node`'s ~900-node graph, by mode and route:
-#: measured 2026-12-04 by `_work` under this suite (Python 3.11; fresh and stale beats alike, runs alike to 0.1%). Calls,
-#: not steps: 3.11's comprehension frames uncounted, 3.12+ counts the same. A node costing more is a cost the size never
-#: shows: each node's walk to its scope's top read anew is 1.4–1.9× here, the chat names read anew 1.06–1.09×
+#: measured 2026-12-04 by `_work` under this suite (Python 3.11; fresh and stale beats alike, runs alike; the same counts
+#: on 3.12 Linux and 3.13 Windows). Calls, not steps: 3.11's comprehension frames uncounted, 3.12+ counts the same. The
+#: ceiling leaves room for a node to cost a field more and catches a cost the size never shows: each node's walk to its
+#: scope's top read anew is 1.4–1.9× here. A read a node repeats at a smaller cost has its own count (the chat names)
 CALLS = {None: {"/api/graph?next=0": 491, "/api/tasks": 102}, "semi": {"/api/graph?next=0": 634, "/api/tasks": 102}}
-CEILING = 1.03
+CEILING = 1.3
 _INLINED = {"<listcomp>", "<dictcomp>", "<setcomp>"}
 
 
@@ -168,6 +169,21 @@ def test_a_read_costs_each_node_of_a_graph_of_900_what_it_costs_one_of_200(tmp_p
         (small, _), (large, calls) = _per_node(tmp_path, route, mode, beat)
         assert large <= LINEAR * small, f"{route}: {large:.0f} steps a node over ~900 nodes, {small:.0f} over ~200"
         assert calls <= CEILING * CALLS[mode][route], f"{route}: {calls:.1f} calls a node, {CALLS[mode][route]} measured"
+
+
+@pytest.mark.parametrize("route", READS)
+def test_the_names_in_a_chat_are_read_as_often_on_a_graph_of_900_as_on_one_of_200(tmp_path, monkeypatch, route):
+    """Asked at every node a read walks, the names that work in a chat are read once a read, kept until the next write
+    (`in_chat_names`): read anew they cost each node a tenth more — under any ceiling of the whole read's cost."""
+    read, asked = V._in_chat_names, []
+    monkeypatch.setattr(V, "_in_chat_names", lambda g: asked.append(1) or read(g))
+    counts = []
+    for dirs in (4, 17):
+        e, _ = _sqlite(tmp_path, dirs)
+        asked.clear()
+        _read(e, route)
+        counts.append(len(asked))
+    assert counts[0] == counts[1] <= 2, f"{route}: the names read {counts[0]} times over ~200 nodes, {counts[1]} over ~900"
 
 
 def test_a_read_that_walks_every_pair_of_nodes_is_over_the_bound(tmp_path, monkeypatch):

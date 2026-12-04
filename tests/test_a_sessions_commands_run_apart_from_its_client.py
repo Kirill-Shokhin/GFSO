@@ -254,11 +254,14 @@ def test_live_the_shell_carries_large_output_parallel_calls_and_signals(project)
     s.commands_env()
     big = _client(s, f"{shell.CLIENT} -c 'head -c 5000000 /dev/zero'")
     assert big.returncode == 0 and len(big.stdout) == 5000000
-    t0 = time.monotonic()
-    # …four calls of 10 s: side by side they end long before the 40 s one after another would
-    many = _client(s, " ".join(f"{shell.CLIENT} -c 'sleep 10; echo {i}' > /tmp/o{i} &" for i in range(4))
-                   + " wait; cat /tmp/o0 /tmp/o1 /tmp/o2 /tmp/o3", text=True)
-    assert many.stdout.split() == ["0", "1", "2", "3"] and time.monotonic() - t0 < 40, "calls run side by side"
+    # …four calls in the place, each marking it started and answering only once all four have: side by side each sees the other
+    # three, one after another the first never does (its wait bounded, it says nothing) — read off the calls, no clock
+    barrier = ("touch .side/{i}; n=0; until [ $(ls .side | wc -l) -ge 4 ] || [ $n -ge 600 ]; do sleep 0.1; "
+               "n=$((n+1)); done; [ $(ls .side | wc -l) -ge 4 ] && echo {i}")
+    many = _client(s, "rm -rf .side; mkdir .side; " + " ".join(f"{shell.CLIENT} -c '{barrier.format(i=i)}' > /tmp/o{i} &"
+                                                    for i in range(4)) + " wait; cat /tmp/o0 /tmp/o1 /tmp/o2 /tmp/o3",
+                   text=True)
+    assert many.stdout.split() == ["0", "1", "2", "3"], f"calls run side by side: {many.stdout!r} {many.stderr!r}"
     for sig, rc in (("TERM", 143), ("KILL", 137)):
         got = _client(s, f"{shell.CLIENT} -c 'sleep 300' & sleep 2; kill -{sig} $!; wait $!; echo $?", text=True)
         assert got.stdout.strip() == str(rc)

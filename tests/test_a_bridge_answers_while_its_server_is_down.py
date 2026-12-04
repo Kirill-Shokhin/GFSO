@@ -141,7 +141,10 @@ def test_a_reconnect_whose_handshake_is_never_answered_breaks_the_leg(monkeypatc
         _never, from_server = anyio.create_memory_object_stream(10)
         yield from_server, to_server, None
 
-    async def forever(*_a):
+    bounds = []
+
+    async def forever(*_a):          # …the bound the relay gave its wait, read where it waits: no clock decides it
+        bounds.append(anyio.current_effective_deadline() - anyio.current_time())
         await anyio.sleep_forever()
     monkeypatch.setattr(C, "streamablehttp_client", mute_server)
     monkeypatch.setattr(C, "_replay_handshake", forever)
@@ -154,3 +157,4 @@ def test_a_reconnect_whose_handshake_is_never_answered_breaks_the_leg(monkeypatc
             await C._relay("http://127.0.0.1:9/mcp", client_read, client_write)
     with pytest.raises(TimeoutError):
         anyio.run(go)
+    assert bounds and max(bounds) <= C._ALIVE_WAIT_S, f"the handshake's wait was given {bounds} s"
