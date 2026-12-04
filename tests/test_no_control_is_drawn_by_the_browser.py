@@ -4,10 +4,14 @@ offers, nor in the modals (the author, 2026-12-02: «кнопки send cancel и
 act stands off what is above it and off its Cancel. `GFSO_RECORD=1` keeps a picture of each form in tests/forms/."""
 import os
 import threading
+from datetime import datetime
 from pathlib import Path
 
 from gfso.adapters import resources
-from tests.page_in_chromium import browser, opened, served
+from gfso.adapters.storage.memory import MemoryStorage
+from gfso.core.graph.model import root_issuer_key
+from gfso.core.types import AgentId, Criteria, DoneReason, Probe, Spec, State, Task, TaskId
+from tests.page_in_chromium import CY, browser, opened, served
 from tests.test_a_persons_pass_over_a_failing_part_stands import (PAGE, T, _call, _delivered, _home,  # noqa: F401
                                                                   a_repository, criterion, make_engine)
 
@@ -181,3 +185,47 @@ def test_a_box_shows_its_tick_and_a_field_its_focus_and_the_act_stands_apart(tmp
         field.focus()
         page.wait_for_timeout(300)
         assert field.evaluate(line) != before
+
+
+def _wide_plan():
+    store, at = MemoryStorage(), datetime(2026, 12, 2)
+
+    def node(i, parent, state):
+        store.save_task(Task(TaskId(i), Spec(i, (Criteria("c", "c", check=(Probe("c", "true"),)),), name=f"a part named {i}"),
+                             state=state, parent_id=TaskId(parent) if parent else None, assignee=AgentId("user"),
+                             done_reason=DoneReason.PASS if state is State.DONE else None, created_at=at, state_entered_at=at))
+    node("root", None, State.EXECUTING)
+    for k, state in enumerate((State.EXECUTING, State.OFFERED, State.EXECUTING, State.BLOCKED)):
+        node(f"root.{k}", "root", state)
+        for m in range(6):
+            node(f"root.{k}.{m}", f"root.{k}", State.OFFERED)
+    store.store_setting(root_issuer_key(TaskId("root")), "user")
+    return make_engine(storage=store)
+
+
+def test_a_fold_out_row_and_a_text_area_are_the_pages_own(tmp_path):
+    e = _delivered(tmp_path)
+    node = next(t for t in e.graph.all_tasks() if t.state.name == "VALIDATING")
+    with served(e) as url, browser() as b:
+        page = opened(b, f"{url}&task={node.id}")
+        page.locator("#sidebar button:text-is('Challenge'), #sidebar button:text-is('Cancel')").first.click(timeout=30_000)
+        assert page.locator("#inline-form textarea").first.evaluate("el => getComputedStyle(el).resize") == "none"
+        left = page.evaluate("""() => [...document.querySelectorAll('details > summary')].filter(el => {
+            const c = getComputedStyle(el); return c.display === 'list-item' && c.listStyleType !== 'none'; }).map(el => el.parentElement.className)""")
+        assert page.locator("details > summary").count() and not left, left
+
+
+def test_a_folded_parts_frame_is_its_nodes_line_and_the_way_to_a_view_is_a_button(tmp_path, monkeypatch):
+    monkeypatch.setenv("GFSO_AGENTS_PATH", str(tmp_path / "agents.json"))
+    e = _wide_plan()
+    with served(e) as url, browser() as b:
+        page = opened(b, f"{url}&task=root.1.0")
+        page.wait_for_timeout(3000)
+        seen = page.evaluate(f"""() => [...document.querySelectorAll('.cy-fold:not(.kf)')].map(t => {{
+            const bc = {CY}.getElementById(t.dataset.node).data('bc'), p = document.createElement('i');
+            p.style.color = bc; document.body.append(p); const want = getComputedStyle(p).color; p.remove();
+            return [getComputedStyle(t).borderBottomColor, want]; }})""")
+        assert len(seen) > 1 and all(got == want for got, want in seen), seen
+        show, edit = page.locator("#sidebar .pn-down").first, page.locator("#sidebar .pn-foot button").first
+        a, c = show.bounding_box(), edit.bounding_box()
+        assert abs(a["height"] - c["height"]) <= 2 and a["width"] < 220, (a, c)
