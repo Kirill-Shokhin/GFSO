@@ -379,7 +379,9 @@ def get_review(engine: Engine, task_id: str) -> dict:
     True while the split it read is not re-admitted — its children, mappings, register, Dep edges — and the node's own
     goal and criteria stand; a child's revision, re-ASSIGN or split does not stale it (§12.10). review=null ⇒ never reviewed. Reading is
     free (no LLM); re-run `review_decomposition` to refresh — or for a second opinion pass a
-    stronger model (review_decomposition(model="opus"))."""
+    stronger model (review_decomposition(model="opus")). An act held on the node for its review (a split, a criteria
+    edit) adds `draft_review`: that draft's own record — per-criterion verdicts with reasons, conflicts, its open
+    findings, `draft_key` — beside the live `review`, which reads the node as it stands."""
     t = engine.graph.get_task(TaskId(task_id))
     if t is None:
         return {"error": f"unknown task {task_id}"}
@@ -428,7 +430,23 @@ def get_review(engine: Engine, task_id: str) -> dict:
             f"the review below is STALE — the decomposition changed after it was made, so its "
             f"findings are about an earlier plan and nothing can be disputed against them. "
             f"`review_decomposition('{task_id}')` re-runs it; what is still true comes back.")
+    if held := held_drafts_review(engine, task_id):
+        out["draft_review"] = held
     return out
+
+
+def held_drafts_review(engine: Engine, task_id: str) -> Optional[dict]:
+    """The review of the act held on `task_id` for it (`Engine._over_its_review`) — the caller's own draft first, else
+    any —, beside the node's live one: a held act's findings and an `insufficient` verdict's reasons are read here, not
+    only in the refusal of the act sent again. `current`: the record reads the draft as it is kept; `open_findings`
+    the keys `dispute_finding` takes for it. None where nothing is held."""
+    if (at := engine.drafts.pick(task_id)) is None:
+        return None
+    held, rec, key = engine.drafts.record(task_id), engine.drafts_review(task_id, stale=True), engine.draft_key(task_id)
+    return {"draft": at, "kind": held.get("kind"), "by": held.get("by"), "party": held.get("party"),
+            "draft_key": key, "current": bool(rec) and rec.get("draft_key") == key,
+            "review": rec or None, "open_findings": engine.open_l2_findings(TaskId(task_id)),
+            "lift": engine.lift_of(task_id)}
 
 
 #: How much a standing verdict is WORTH, said in words, one entry per kind the engine distinguishes.

@@ -404,7 +404,8 @@ class Engine:
                 f"`dispute_finding('{node}', <key>, <your reason>)`, or the draft repaired and sent again, which keeps the "
                 f"answers and the findings its change does not touch; a review that could not be had is run again, or "
                 f"answered EXPLORE: `dispute_finding('{node}', '{NO_VERDICT}', <your reason>)`, contact deciding (§9.9); "
-                f"then `auto_decompose(root_id='{node}', land=true)` makes the act as it was sent, or the same call does")
+                f"then it lands as it was sent: send this same call again, unchanged, or call "
+                f"`auto_decompose(root_id='{node}', land=true)`")
 
     def answers_for(self, party, who) -> bool:
         """Does `who` answer what is `party`'s — the party itself, or its person: the one it works for where it is the
@@ -2563,11 +2564,12 @@ class Engine:
             self.drafts.ids(node_id)
         return d[0]
 
-    def drafts_review(self, node_id) -> dict:
-        """The record of the review of the draft kept on `node_id` where it reads that very draft, else {}."""
+    def drafts_review(self, node_id, stale: bool = False) -> dict:
+        """The record of the review of the draft kept on `node_id` where it reads that very draft — or, `stale`, one it
+        read before the draft changed —, else {}."""
         at = self.drafts.pick(node_id)
         rec = the_drafts_review(self._storage, at) if at is not None else {}
-        return rec if rec.get("draft_key") == self.draft_key(node_id) else {}
+        return rec if stale or rec.get("draft_key") == self.draft_key(node_id) else {}
 
     def asks_the_person(self, node_id) -> None:
         """The draft kept on `node_id` is one its machine could not answer: the question is its person's (`answers_for`)."""

@@ -53,6 +53,7 @@ from gfso.adapters.llm import credentials as _credentials, registry as _provider
 from gfso.config import LOOPBACK as _LOOPBACK, DEFAULT_PROJECT
 from gfso.engine import Engine
 from gfso import tools_llm as _tools
+from gfso.tools import held_drafts_review
 from gfso.tools import task_out, tasks_read
 from gfso.inflight import in_flight, LISTENERS as INFLIGHT_LISTENERS  # the COMPLETE action surface (structural + LLM) — the HTTP mutation surface is generated from it
 
@@ -446,12 +447,13 @@ def _mount_plan_reads(app, _e) -> None:
         """The Level-2 review of this node's plan as stored: `verified` is whether the plan
         currently carries the gate, `critique` the checker's findings. A null critique means no
         review has run — not a review that found nothing; the two are the same colour to anything
-        that reads only the findings."""
+        that reads only the findings. `draft_review`: the review of an act held on the node for it (`get_review`)."""
         e: Engine = _e()
         t = e.graph.get_task(TaskId(task_id))
         if t is None:
             raise HTTPException(404, f"task {task_id} not found")
-        return {"verified": review_current(e.graph, t), "critique": e.get_critique(TaskId(task_id))}
+        return {"verified": review_current(e.graph, t), "critique": e.get_critique(TaskId(task_id)),
+                "draft_review": held_drafts_review(e, task_id)}
 
     # === Solver (§17.2 — deterministic, separate from LLM) ===
 
