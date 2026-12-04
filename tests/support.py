@@ -38,6 +38,8 @@ from gfso.core.protocol.procedure import probe_id
 from gfso.core.types import TaskId, AgentId, Mode, Probe, AcceptedRiskItem, Criteria, Predictability, Register, Spec
 from gfso.engine import Engine
 from gfso.roster import default_agents
+from gfso.core.graph.model import generation_of_task
+from gfso.reports import RUNNING, SessionCalls, SessionPlace
 from types import SimpleNamespace
 
 #: What a decomposition declares it knowingly does not cover. Every split the engine admits carries a register
@@ -494,3 +496,42 @@ def splits_before_the_draft_gate(monkeypatch) -> None:
     """Splits admitted, and roots created, as before a draft's review gated them (`Engine._over_its_review`), whose
     children the ACCEPT-side reader holds: the subject of the tests that call it."""
     monkeypatch.setattr("gfso.engine.Engine._over_its_review", lambda *a, **k: {})
+
+
+#: what a stand-in session's answer is as arguments of `signal`
+_SIGNALS = {"delivered": "DELIVER", "blocked": "BLOCK", "challenge": "CHALLENGE", "accept": "ACCEPT"}
+_SAID = {"DELIVER": ("self_validation", "build"), "BLOCK": ("reason", "blocker_task_id", "blocker_task_ids"),
+         "CHALLENGE": ("reason",), "ACCEPT": ()}
+
+
+def signalled(llm, said) -> str:
+    """A stand-in session's answer — a report, or its text — made as its model makes it: one `signal` call a node over what
+    serves its session (`llm.serves`), each answer kept in `llm.answers`. A run nothing serves says it as it stands."""
+    if (serves := getattr(llm, "serves", None)) is None:
+        return said if isinstance(said, str) else json.dumps(said)
+    if isinstance(said, str):
+        said = json.loads(said[said.index("{"):said.rindex("}") + 1]) if "{" in said else {}
+    llm.answers = getattr(llm, "answers", [])
+    for r in said.get("nodes") or ([said] if said else []):
+        word = str(r.get("status") or r.get("decision") or "")
+        sig = _SIGNALS.get(word.strip().lower(), word)
+        args = {"signal": sig, **{k: r[k] for k in (*_SAID.get(sig, ()), "task_id") if r.get(k)}}
+        if sig == "DELIVER":
+            args["result"] = r.get("summary") or ""
+        llm.answers.append(serves("signal", args))
+    if said.get("tech_report"):
+        serves("tech_report", {"text": said["tech_report"]})
+    serves.over()
+    serves.checked = True
+    return "done"
+
+
+def handed_in(e, tid, who, said: dict, workspace=None, observed: bool = False) -> dict:
+    """The answer to one session's one move — `said`, as `signalled` takes it — its stream read to its end and settled."""
+    place = SessionPlace(e, tid, who, workspace, generation_of_task(e.graph.get_task(TaskId(str(tid)))))
+    llm = SimpleNamespace(serves=SessionCalls(place))
+    signalled(llm, said)
+    llm.serves.settle(lambda s: None, observed)
+    RUNNING.discard(llm.serves.session["session"])
+    e.wait_idle()
+    return llm.answers[0]

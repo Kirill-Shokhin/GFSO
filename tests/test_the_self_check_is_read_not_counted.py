@@ -17,9 +17,8 @@ import tempfile
 import pytest
 
 import gfso.tools as T
-from gfso import reports as D
 from gfso.core.types import Verdict
-from tests.support import criterion, make_engine, REGISTER
+from tests.support import handed_in, criterion, make_engine, REGISTER
 from tests.test_delegate import _agents
 
 _RISK = REGISTER
@@ -39,10 +38,7 @@ def _delivered(said):
     T.decompose(e, "par", [{"task_id": "kid", "spec": {"description": "w", "criteria": [criterion("k", "K")]},
                             "assignee": "exec-1", "covers": ["g"]}], accepted_risks=_RISK)
     T.signal(e, "kid", "ACCEPT", "exec-1")
-    D.report_into_signals(e, "kid", "exec-1", e.graph.get_task("kid"),
-                           {"status": "delivered", "summary": "did it", "self_validation": said},
-                           "delivered", type("L", (), {"calls": []})(), lambda *a, **k: None)
-    e.wait_idle()
+    handed_in(e, "kid", "exec-1", {"status": "delivered", "summary": "did it", "self_validation": said})
     out = (e.graph.get_state("kid").name, (e.get_exec_verdict("kid") or {}).get("verdict"))
     e.stop()
     return out
@@ -60,20 +56,9 @@ def test_a_self_reported_PASS_still_closes_it():
     assert _delivered("PASS") == ("DONE", Verdict.PASS)
 
 
-def test_a_verdict_word_with_a_reason_after_it_is_still_a_verdict():
-    assert _delivered("PASS - all green")[0] == "DONE"
-
-
-@pytest.mark.parametrize("said", ["the tests do not pass", "checked", "looks fine", ""])
+@pytest.mark.parametrize("said", ["PASS - all green", "the tests do not pass", "checked", "looks fine", ""])
 def test_prose_decides_nothing_and_nothing_is_guessed(said):
-    """⊥ is not a pass (§2.3), and it is not a fail either: the node waits for its issuer, which is
-    exactly what the empty field already did. Nothing here reads intent out of prose."""
+    """⊥ is not a pass (§2.3), and it is not a fail either: prose is refused in the call, where its session says the word
+    instead; with none the node waits for its issuer. Nothing here reads intent out of prose."""
     state, recorded = _delivered(said)
-    assert (state, recorded) == ("VALIDATING", None), (said, state, recorded)
-
-
-def test_the_word_is_read_the_way_the_other_door_reads_it():
-    assert D._decided_self_check("pass") == Verdict.PASS
-    assert D._decided_self_check("FAIL: two tests red") == Verdict.FAIL
-    assert D._decided_self_check("passed the tests") is None      # not the word, a claim about them
-    assert D._decided_self_check(None) is None
+    assert (state, recorded) == ("EXECUTING" if said else "VALIDATING", None), (said, state, recorded)

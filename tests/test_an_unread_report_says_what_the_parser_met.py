@@ -8,42 +8,23 @@ from __future__ import annotations
 import json
 import random
 
-import gfso.delegate as D
-import gfso.tools_llm as TL
 from gfso.adapters.llm.structured import kept_escapes, parse_structured, why_unread
-from gfso.core.types import TaskId
-from gfso.sessions import EXECUTOR_SCHEMA
-from tests.test_a_holder_dispatches_its_work import _LLM, _project
 
 #: the last 400 characters of the unread report, as s17c's pipeline log kept them (row 31)
 S17C_TAIL = (" what correct work prints for that DIR, because the planted os.py and argparse.py are regular .py files "
              "directly in DIR and are counted. This machine prints `2 py ⏎ 1 a ⏎ rc=0`, rc=0. The substance "
              "of that criterion holds (no planted module is imported, the count is correct, rc=0). The pin is the only "
              "mismatch, and it is left for the issuer's contract.\", \"self_validation\": \"PASS\", \"build\": \"\"}\n```")
+#: …and the schema it was read by
+SCHEMA = {"type": "object", "required": ["status", "summary"], "properties": {
+    k: {"type": "string"} for k in ("status", "summary", "self_validation", "build")}}
 HEAD = '```json\n{"status": "delivered", "summary": "The pinned check expects `1 a`, which is not'
-
-
-class _Says(_LLM):
-    def __init__(self, text):
-        super().__init__()
-        self.text = text
-
-    def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
-        super().run_agent(system, user, allowed_tools, cwd, timeout)
-        return self.text
-
-
-def _run(tmp_path, text):
-    e, agents = _project(tmp_path)
-    assert TL.TOOLS["signal"](e, "root", "ACCEPT", "user").get("accepted")
-    out = D.run_executor(e, TaskId("root"), "exec-1", agents, _llm=_Says(text))
-    return out, [r["message"] for r in e.pipeline_log() if "DID NOT PARSE" in str(r.get("message"))]
 
 
 def test_the_kept_tail_ends_a_valid_report():
     assert len(S17C_TAIL) == 400
-    assert parse_structured(HEAD + S17C_TAIL, EXECUTOR_SCHEMA)["self_validation"] == "PASS"
-    assert why_unread(HEAD + S17C_TAIL, EXECUTOR_SCHEMA) == ""
+    assert parse_structured(HEAD + S17C_TAIL, SCHEMA)["self_validation"] == "PASS"
+    assert why_unread(HEAD + S17C_TAIL, SCHEMA) == ""
 
 
 def test_an_escape_json_lacks_is_kept_as_written():
@@ -54,8 +35,8 @@ def test_an_escape_json_lacks_is_kept_as_written():
                           ("echo \\$HOME", "echo \\$HOME"),
                           ("printf 'it'\\''s'", "printf 'it'\\''s'")):
         raw = "{\"status\": \"delivered\", \"summary\": \"" + summary + "\"}"
-        assert parse_structured(raw, EXECUTOR_SCHEMA)["summary"] == said, raw
-    assert parse_structured("{\"status\": \"delivered\", \"summary\": \"ran (cd \"$T\" && x)\"}", EXECUTOR_SCHEMA) is None
+        assert parse_structured(raw, SCHEMA)["summary"] == said, raw
+    assert parse_structured("{\"status\": \"delivered\", \"summary\": \"ran (cd \"$T\" && x)\"}", SCHEMA) is None
 
 
 def test_the_reading_changes_no_valid_document():
@@ -67,19 +48,9 @@ def test_the_reading_changes_no_valid_document():
         assert kept_escapes(doc) == doc, doc
 
 
-def test_the_record_names_what_the_parser_met_and_quotes_the_tail_as_json(tmp_path):
-    """CONTROL: `_unread` returning `unparsed` alone — the line names no error and this goes red."""
-    broken = HEAD + ' ran (cd "$T" && python exts.py) and' + S17C_TAIL
-    out, said = _run(tmp_path, broken)
-    assert out["status"] == "unparsed" and said, out
-    assert "The JSON is invalid" in said[-1] and " at line 1 column " in said[-1], said
-    assert "its text ends: " + json.dumps(broken[-400:], ensure_ascii=False) in said[-1], said
-    assert "issuer\\'s" not in said[-1], "an apostrophe quoted as the escape a model writes misleads the next reader"
-
-
 def test_the_error_is_located_in_the_object_after_the_prose():
     """CONTROL: `why_unread` reading the whole text — the error is met at the prose's first letter and this goes red."""
-    why = why_unread('I checked it all.\n{"status": "delivered", "summary": "ran "x" twice"}', EXECUTOR_SCHEMA)
+    why = why_unread('I checked it all.\n{"status": "delivered", "summary": "ran "x" twice"}', SCHEMA)
     assert why.startswith("The JSON is invalid: Expecting ',' delimiter at line 1 column 42"), why
     assert "I checked" not in why, why
 

@@ -18,7 +18,6 @@ import gfso.tools as T
 from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from gfso.engine.acts import ANSWER_S, NO_ROW_YET, Act, Outcome
 from gfso.engine.undecided import Undecided
-from gfso.reports import report_into_signals
 from tests.support import HeldStep, REGISTER, criterion, make_engine
 
 ROOT = TaskId("root")
@@ -257,26 +256,6 @@ def test_a_systems_move_the_engine_had_not_taken_stays_and_lands_once(e, monkeyp
     while not _delivers(e) and time.monotonic() < end:
         time.sleep(0.05)
     assert len(_delivers(e)) == 1
-
-
-def test_an_automatic_executors_late_delivery_is_settled_as_one_in_time(e, monkeypatch):
-    """Its sender's wait is over when the delivery lands: a part that checks itself still closes, and once."""
-    T.decompose(e, "root", [KID], accepted_risks=REGISTER)
-    e.wait_idle()
-    k, said = TaskId("root.k"), []
-    assert T.signal(e, "root.k", "ACCEPT", "me")["accepted"]
-    held = HeldStep(e, lambda sd: sd.task_id == "another", monkeypatch)
-    e.send_signal(SignalData(signal=Signal.CANCEL, task_id=TaskId("another"), source=AgentId("me")))
-    assert held.reached.wait(60)
-    report_into_signals(e, k, "me", e.graph.get_task(k), {"status": "delivered", "summary": "s", "self_validation": "PASS"},
-                        "delivered", type("L", (), {"calls": []})(), said.append)
-    assert "not a refusal" in said[0] and "NOT delivered" not in said[0], said
-    held.release()
-    end = time.monotonic() + 60
-    while e.graph.get_state(k) != State.DONE and time.monotonic() < end:
-        time.sleep(0.05)
-    assert e.graph.get_state(k) == State.DONE, said
-    assert [a.signal for a in e.audit_log(k) if a.signal in (Signal.DELIVER, Signal.PASS)] == [Signal.DELIVER, Signal.PASS]
 
 
 def test_a_system_sender_whose_move_was_not_taken_is_told_so_not_refused(e, monkeypatch):

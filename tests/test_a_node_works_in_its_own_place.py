@@ -32,7 +32,7 @@ from gfso.sessions import run_consent, run_executor
 from gfso.workspaces import _ensure_place, _workspace, land_accepted, left_to_merge, node_workspace
 from gfso.roster import AgentRegistry
 from tests import test_one_session_carries_a_scope as S
-from tests.support import criterion, instrument_passes, make_engine, REGISTER
+from tests.support import signalled, criterion, instrument_passes, make_engine, REGISTER
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="the node workspaces are git worktrees")
 
@@ -74,7 +74,7 @@ class _Executor:
         if self.meet is not None:
             self.meet.wait(20)
         self.saw = {p.name for p in Path(cwd).iterdir()}
-        return _fenced({"status": "delivered", "summary": f"{self.tid}: written", "self_validation": "PASS"})
+        return signalled(self, {"status": "delivered", "summary": f"{self.tid}: written", "self_validation": "PASS"})
 
     def tag_last(self, stage):
         self.calls[-1]["stage"] = stage
@@ -316,8 +316,8 @@ def test_a_whole_that_leaves_a_merge_unresolved_is_not_delivered(tmp_path):
 
 
 class _Nester(_Executor):
-    """A part's session that delivers a nested repository — `inner_commit` or not — and, once its packet names the
-    refusal, does what it says: deletes the inner `.git`, untracks the gitlink where there is one, delivers again."""
+    """A part's session that delivers a nested repository — `inner_commit` or not — and, refused in the call, does what the
+    answer says: deletes the inner `.git`, untracks the gitlink where there is one, delivers again."""
 
     def __init__(self, tid, files, inner_commit=True):
         super().__init__(tid, files)
@@ -325,17 +325,18 @@ class _Nester(_Executor):
 
     def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
         dep = Path(cwd) / "dep"
-        if "git rm --cached <path>" in user:
+        dep.mkdir()
+        (dep / "d.c").write_text("D\n")
+        _git(dep, "init", "-q")
+        if self.inner_commit:
+            _git(dep, "add", "-A")
+            _git(dep, "commit", "-q", "-m", "inner")
+        out = super().run_agent(system, user, allowed_tools, cwd=cwd, timeout=timeout)
+        if "git rm --cached <path>" in str(self.answers[-1].get("error")):
             shutil.rmtree(dep / ".git", onerror=lambda f, p, _: (Path(p).chmod(0o700), f(p)))
             subprocess.run(["git", "rm", "-q", "--cached", "dep"], cwd=cwd, capture_output=True)
-        elif not dep.exists():
-            dep.mkdir()
-            (dep / "d.c").write_text("D\n")
-            _git(dep, "init", "-q")
-            if self.inner_commit:
-                _git(dep, "add", "-A")
-                _git(dep, "commit", "-q", "-m", "inner")
-        return super().run_agent(system, user, allowed_tools, cwd=cwd, timeout=timeout)
+            out = super().run_agent(system, user, allowed_tools, cwd=cwd, timeout=timeout)
+        return out
 
 
 @pytest.mark.parametrize("inner_commit, checked, cause", [
@@ -346,25 +347,19 @@ def test_a_delivery_holding_a_nested_repository_is_refused_with_its_cause_until_
                                                                                          inner_commit, checked, cause):
     """§12.16 (ii): refused only at the judge's copy, the node was re-asked blind until it escalated — its executor
     never told what to lift; with no commit inside, staging failed unread and the delivery went in without the files.
-    Held at DELIVER, named in its next packet, and lifted by the executor's own moves, it is then judged."""
+    Refused in the call, its cause in the answer, and lifted by the same session's own moves, it is then judged."""
     if not checked:
         monkeypatch.setattr("gfso.reports.W.nested", lambda *a, **k: [])
     e, agents, base = _plan(tmp_path)
-    said: list = []
-    e.on_info(lambda src, msg: said.append(msg))
     where: dict = {}
     sessions = {"a": _Nester("a", {"a.c": "A\n"}, inner_commit), "b": _Executor("b", {"b.c": "B\n"})}
-    d = _run(e, agents, sessions, lambda: any("delivery held" in m for m in said)
-             or any(x.signal.name == "DELIVER" for x in e.audit_log(TaskId("a"))), validated=where)
-    assert checked == any("NOT delivered" in m and cause in m and "(dep)" in m for m in said)
+    _run(e, agents, sessions, lambda: "a" in where if checked else
+         any(x.signal.name == "DELIVER" for x in e.audit_log(TaskId("a"))), validated=where)
+    first = sessions["a"].answers[0]
+    assert first["accepted"] is not checked
+    assert checked == all(x in str(first.get("error")) for x in ("NOT delivered", cause, "(dep)")), first
     if checked:
-        assert e.graph.get_state(TaskId("a")) in (State.EXECUTING, State.REWORKING)
-        assert not any(x.signal.name == "DELIVER" for x in e.audit_log(TaskId("a"))), "nothing recorded as delivered"
-        # …by the SAME dispatcher: the held round's retry may already be claimed by it (the hold lands while a round
-        # runs), and a second one on this engine claimed it again — two sessions of `a` in one place, the later one's
-        # packet, built over the lifted delivery, read here
-        _drive(e, d, lambda: "a" in where)
-        assert "NOT handed in" in sessions["a"].packet and cause in sessions["a"].packet
+        assert [x.signal.name for x in e.audit_log(TaskId("a"))].count("DELIVER") == 1, "the refused one is no delivery"
         assert _git(base, "show", "gfso/p/a:dep/d.c") == "D", "its files are in the delivered tree"
     e.stop()
 
@@ -381,7 +376,8 @@ def test_a_whole_that_does_not_merge_a_conflicting_part_is_not_delivered(tmp_pat
     """G13's shape (GB_sql_database_tn03ao788): the root's executor, told to merge parts that conflicted, rewrote
     their files instead and delivered a tree without a part's work."""
     e, agents, base, said, sessions = _conflicting(tmp_path, _Executor("par", {}))
-    _run(e, agents, sessions, lambda: any("delivery held" in m for m in said))
+    _run(e, agents, sessions, lambda: any("does not contain the work of part(s)" in str(x.get("error"))
+                                          for x in getattr(sessions["par"], "answers", ())))
     named = [b for b in ("gfso/p/a", "gfso/p/b") if f"on branch `{b}`" in sessions["par"].packet]
     assert len(named) == 1 and "Parts NOT joined into your workspace" in sessions["par"].packet
     assert e.graph.get_state(TaskId("par")) in (State.EXECUTING, State.REWORKING), "handed in without its part's work"
@@ -397,7 +393,7 @@ def test_a_whole_that_merges_its_conflicting_part_is_delivered_with_both(tmp_pat
     _run(e, agents, sessions, _in(e, "par", states=(State.DONE,)))
     _until(lambda: e.next_steps()["complete"] is True)
     assert "Parts NOT joined into your workspace" in sessions["par"].packet
-    assert not any("delivery held" in m for m in said)
+    assert all(x["accepted"] for x in sessions["par"].answers)
     named = [b for b in ("gfso/p/a", "gfso/p/b") if f"on branch `{b}`" in sessions["par"].packet]
     assert _git(base, "show", "gfso/p/accepted:shared.c") == ("A" if named == ["gfso/p/a"] else "B")
     e.stop()
@@ -958,7 +954,7 @@ def test_a_parents_consent_is_asked_in_its_own_place_not_the_base(tmp_path):
         def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
             asked.append(cwd)
             self.calls.append({"duration_ms": 1, "output_tokens": 1})
-            return _fenced({"decision": "accept", "reason": "ok"})
+            return signalled(self, {"decision": "accept", "reason": "ok"})
 
         def tag_last(self, stage):
             pass

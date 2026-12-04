@@ -22,11 +22,12 @@ import time
 import uuid
 from pathlib import Path
 
-from gfso.adapters.execution import on_host, path_sep
+from gfso.adapters.execution import in_strings, on_host, path_sep
 from gfso.config import agent_trace_dir, work_env
 from gfso.core.types import PlaceUnavailable
 from gfso.adapters.worktrees import base_of
 from gfso.places import cheap_to_ask, names_a_device
+from gfso.adapters.llm.base import RoundOver
 from gfso.adapters.llm.stats import TIMED_OUT
 
 #: what one tool result may carry into the context — the CLI's own cap on a command's output
@@ -279,8 +280,14 @@ class ToolLoop:
             m["_elided"] = True
 
     def run(self, system, user, allowed_tools, cwd, timeout, max_turns, session) -> str:
-        """The run's final answer, or "" where it gave none; its record booked on the provider either way."""
-        p, t0 = self.p, time.monotonic()
+        """The run's final answer, or "" where it gave none; its record booked on the provider either way. What its session
+        may call of the system (`serves`) stands beside the work tools, answered in its turn; the round the log has ended
+        goes no further, and its stream is this process's own: read to its end as the run ends."""
+        p, t0, serves = self.p, time.monotonic(), self.p.serves
+        if serves is not None:
+            if serves.over():
+                raise RoundOver
+            serves.checked = False
         names = [n for n in dict.fromkeys(t.split("(", 1)[0].strip() for t in allowed_tools) if n in TOOLS]
         kept = str(transcript_path(p.execution, session)) if session else None
         files = p.execution.files                 # …the system's, beside its sessions' CLI state: no session reaches it
@@ -304,8 +311,11 @@ class ToolLoop:
             if tools is not None:           # …what its commands left running goes with the run, as a client's does
                 tools.exec.commands_ended()
         p.book(turns, t0, ended=ended, resumed=resumed, stop_reason=stop, error=error, place=place)
-        if kept is not None:                # only a round cut at its cap is continued (the CLI's rule)
-            if stop == "max_turns" or ended in ("limit", "unavailable", "unauthorized"):
+        if serves is not None:
+            serves.checked = True
+        if kept is not None:                # only a round cut at a cap is continued (the CLI's rule)
+            if (stop in ("max_turns", TIMED_OUT) or ended in ("limit", "unavailable", "unauthorized")) and not (
+                    serves is not None and serves.over()):
                 # …and a round a stop refused mid-run is continued after the lift, as the CLI's is (`headless`)
                 files.write_bytes(kept, json.dumps(msgs).encode())
             else:
@@ -314,8 +324,10 @@ class ToolLoop:
 
     def _turns(self, msgs, names, place, turns, t0, timeout, max_turns, trace):
         """Turn after turn until an answer, a failure, the time cap or the turn cap: (answer, ended, stop, error)."""
-        specs = [{"name": n, **TOOLS[n]} for n in names]
-        shrunk = False
+        serves, shrunk = self.p.serves, False
+        calls = {t["name"]: t for t in (serves.tools if serves is not None else ())}
+        specs = ([{"name": n, **TOOLS[n]} for n in names]
+                 + [{"name": n, "description": t["description"], "parameters": t["inputSchema"]} for n, t in calls.items()])
         for n in (range(max_turns) if max_turns else itertools.count()):
             left = timeout - (time.monotonic() - t0)
             if left <= 0:
@@ -341,11 +353,19 @@ class ToolLoop:
             for c in t.tool_calls:
                 if c["name"] in names and "__unparsed__" not in c["arguments"]:
                     self.p.note_tool(c["name"])            # counted where it ran: a malformed call ran nothing
-                out = place.call(c["name"], c["arguments"]) if c["name"] in names else \
-                    f"Error: no tool {c['name']!r} in this run (offered: {', '.join(names)})"
+                if c["name"] in calls and "__unparsed__" not in c["arguments"]:
+                    out = json.dumps(in_strings(place.exec.to_inside, serves(c["name"], c["arguments"])),
+                                     ensure_ascii=False, default=str)
+                elif serves is not None and serves.over():
+                    break                                  # its move stands: nothing of the round runs past it
+                else:
+                    out = (place.call(c["name"], c["arguments"]) if c["name"] in (*names, *calls) else
+                           f"Error: no tool {c['name']!r} in this run (offered: {', '.join([*names, *calls])})")
                 msgs.append({"role": "tool", "tool_call_id": c["id"], "content": out})
                 results.append(out)
             _traced(trace, n, t, results)
+            if serves is not None and serves.over():
+                return "", "answered", t.stop_reason or "end_turn", None
         return "", "max_turns", "max_turns", "error_max_turns: the run reached its turn cap"
 
     def _tick(self, n, t, t0) -> None:

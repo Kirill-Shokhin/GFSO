@@ -678,8 +678,6 @@ class ClaudeCodeProvider(_Credentials, RecordingProvider):
     runs_agents = True
     #: the CLI runs a hook after each tool call, so a session's context is read and handed over inside its one process
     handover_hook = True
-    #: its stream runs both ways: a session's call is answered in the turn that made it (`_Pipe`)
-    two_way = True
 
     def __init__(self, model: str = MODEL_DEFAULT, timeout: int = 900, claude_cmd: str = "claude",
                  max_thinking_tokens: int | None = None, execution: ExecutionPort | None = None,

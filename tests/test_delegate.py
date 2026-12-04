@@ -19,9 +19,9 @@ from gfso import tools as T
 import gfso.delegate as D
 from gfso.delegate import Dispatcher
 from gfso.validate import auto_validate
-from gfso.sessions import run_executor, EXECUTOR_SCHEMA
+import gfso.sessions as S
 from gfso.roster import AgentRegistry, publish_the_instruments
-from tests.support import (committed, make_engine, instrument_passes, criterion, pinned,
+from tests.support import (signalled, committed, make_engine, instrument_passes, criterion, pinned,
                            workdir as workdir_)
 from gfso.decompose.build import build_graph_live
 from tests.support import DENIAL_ENTRY, REGISTER, REGISTER_SPLIT, LIMIT, round_over, declare, until
@@ -62,7 +62,7 @@ class _AgentLLM:
     def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
         self.packets.append({"system": system, "user": user, "tools": allowed_tools, "cwd": cwd})
         self.calls.append({"duration_ms": 900, "output_tokens": 70})
-        return self._texts.pop(0)
+        return signalled(self, self._texts.pop(0))
 
     def tag_last(self, stage):
         self.calls[-1]["stage"] = stage
@@ -106,6 +106,13 @@ def _node(e, tid="n1", assignee="exec-1", parent=None):
         T.create_task(e, tid, nail, assignee=assignee)
 
 
+def run_executor(e, tid, who, agents, _llm):
+    """One round of `who`, its ACCEPT sent as the dispatcher sends it before a round."""
+    if e.graph.get_state(tid).name == "OFFERED":
+        T.signal(e, str(tid), "ACCEPT", who)
+    return S.run_executor(e, tid, who, agents, _llm=_llm)
+
+
 def test_registry_roundtrip_and_kinds(tmp_path):
     a = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))
     assert a.get("exec-1")["kind"] == "llm-executor"
@@ -136,12 +143,12 @@ def _dispatch_validate(e, agents, verdict_payload):
     return started, llm
 
 
-def test_delivered_report_wraps_accept_deliver_then_dispatcher_autovalidates(tmp_path):
+def test_a_session_delivers_then_the_dispatcher_autovalidates(tmp_path):
     e = _eng()
     _node(e)
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))
     llm = _AgentLLM(_fenced({"status": "delivered", "summary": "nail at wall.md; flush verified",
-                             "self_validation": "flush: met"}))
+                             "self_validation": "PASS"}))
     out = run_executor(e, TaskId("n1"), "exec-1", agents, _llm=llm)
     e.wait_idle()
     assert out["status"] == "delivered"
@@ -163,14 +170,14 @@ def test_fail_verdict_drives_rework_loop_with_feedback(tmp_path):
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))
     run_executor(e, TaskId("n1"), "exec-1", agents,
                  _llm=_AgentLLM(_fenced({"status": "delivered", "summary": "done-ish",
-                                         "self_validation": "flush: met"})))
+                                         "self_validation": "PASS"})))
     e.wait_idle()
     _dispatch_validate(e, agents, {"verdict": "FAIL", "per_criterion": [
         {"criterion": "flush", "verdict": "fail", "evidence": "bent", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}]}], "failed_criteria": ["flush"]})
     assert e.graph.get_state(TaskId("n1")).name == "REWORKING"       # auto-FAIL → the FSM's own rework loop
     # the NEXT executor round carries the failed criteria as feedback — and changes the work: the tree the FAIL judged
     # is refused re-delivery
-    llm2 = _AgentLLM(_fenced({"status": "delivered", "summary": "fixed", "self_validation": "ok"}))
+    llm2 = _AgentLLM(_fenced({"status": "delivered", "summary": "fixed", "self_validation": "PASS"}))
     _run = llm2.run_agent
     llm2.run_agent = lambda system, user, allowed_tools, cwd=None, timeout=None: (
         (Path(cwd) / "fix.txt").write_text("fixed\n"), _run(system, user, allowed_tools, cwd, timeout))[1]
@@ -191,7 +198,7 @@ def test_a_new_version_tells_the_executor_what_failed_on_the_last_one(tmp_path):
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))
     run_executor(e, TaskId("n1"), "exec-1", agents,
                  _llm=_AgentLLM(_fenced({"status": "delivered", "summary": "done-ish",
-                                         "self_validation": "flush: met"})))
+                                         "self_validation": "PASS"})))
     e.wait_idle()
     _dispatch_validate(e, agents, {"verdict": "FAIL", "per_criterion": [
         {"criterion": "flush", "verdict": "fail", "evidence": "bent", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}]}], "failed_criteria": ["flush"]})
@@ -199,7 +206,7 @@ def test_a_new_version_tells_the_executor_what_failed_on_the_last_one(tmp_path):
     T.signal(e, "n1", "ACCEPT", "exec-1")
     e.wait_idle()
     assert not e.in_rework(e.graph.get_task(TaskId("n1")))
-    llm2 = _AgentLLM(_fenced({"status": "delivered", "summary": "fixed", "self_validation": "ok"}))
+    llm2 = _AgentLLM(_fenced({"status": "delivered", "summary": "fixed", "self_validation": "PASS"}))
     run_executor(e, TaskId("n1"), "exec-1", agents, _llm=llm2)
     assert "FAILED on these criteria" in llm2.packets[0]["user"] and "- flush" in llm2.packets[0]["user"]
 
@@ -219,7 +226,7 @@ def test_selfexecuted_delivery_also_autovalidated(tmp_path):
     assert e.graph.get_state(TaskId("s1")).name == "VALIDATING"    # observed, not signed for the person
 
 
-def test_challenge_and_unparsed_paths(tmp_path):
+def test_a_challenge_and_a_session_that_signals_nothing(tmp_path):
     e = _eng()
     agents = _agents(tmp_path, ("exec-1", "llm-executor"))
     _goal(e)
@@ -232,8 +239,8 @@ def test_challenge_and_unparsed_paths(tmp_path):
     _node(e, "u1", parent="goal")
     out = run_executor(e, TaskId("u1"), "exec-1", agents, _llm=_AgentLLM("no json here"))
     e.wait_idle()
-    assert out["status"] == "unparsed"
-    assert e.graph.get_state(TaskId("u1")).name == "OFFERED"       # NO signal forged on a broken report
+    assert out["status"] == "unmoved"
+    assert e.graph.get_state(TaskId("u1")).name == "EXECUTING"     # its text moves nothing
 
 
 def test_dispatcher_autostarts_only_registered_executors(tmp_path):
@@ -576,7 +583,7 @@ def test_auto_validate_reuses_fresh_recorded_verdict(tmp_path):
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))
     run_executor(e, TaskId("n1"), "exec-1", agents,
                  _llm=_AgentLLM(_fenced({"status": "delivered", "summary": "done",
-                                         "self_validation": "flush: met"})))
+                                         "self_validation": "PASS"})))
     e.wait_idle()
     assert e.graph.get_state(TaskId("n1")).name == "VALIDATING"
     instrument_passes(e, TaskId("n1"))                                   # fresh manual verdict
@@ -600,7 +607,7 @@ def test_inflight_validator_lock_suppresses_concurrent_duplicates(tmp_path):
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))
     run_executor(e, TaskId("n1"), "exec-1", agents,
                  _llm=_AgentLLM(_fenced({"status": "delivered", "summary": "done",
-                                         "self_validation": "flush: met"})))
+                                         "self_validation": "PASS"})))
     e.wait_idle()
     assert e.graph.get_state(TaskId("n1")).name == "VALIDATING"
 
@@ -775,7 +782,7 @@ def test_executor_turn_cap_is_declared_with_the_role(tmp_path):
 
         def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None, max_turns=None, session=None):
             seen["max_turns"] = max_turns
-            return '{"status": "delivered", "summary": "ok", "self_validation": "ran"}'
+            return signalled(self, {"status": "delivered", "summary": "ok", "self_validation": "PASS"})
 
     reg = AgentRegistry(path=str(tmp_path / "agents.json"))
     reg.register("exec-1", "llm-executor", workdir=str(tmp_path), max_turns=50)
@@ -1053,7 +1060,7 @@ def test_the_executor_can_name_the_sibling_it_is_blocked_on(tmp_path):
     e = _eng()
     _goal(e, "par", "user")
     _children(e, "core", "readme", crit="k")
-    packet = run_executor.__globals__["executor_packet"](e, e.graph.get_task(TaskId("readme")), str(tmp_path))
+    packet = S.executor_packet(e, e.graph.get_task(TaskId("readme")), str(tmp_path))
     assert "`core`" in packet and "blocker_task_ids" in packet
     assert "NOT your work" in packet          # …named so it can be waited on, not done
     e.stop()

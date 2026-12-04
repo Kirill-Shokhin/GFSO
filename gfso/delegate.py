@@ -1231,25 +1231,16 @@ class Dispatcher:
                 return self._free_if_moved(task_id, executor_id)   # moved by another party in its preamble
             if out.get("status") == "unmoved":
                 return self._after_unmoved(task_id, out)
-            # DID THE NODE LEAVE THE EXECUTOR'S HANDS? Asked of the GRAPH, not of the report's
-            # status word: an unparsed report, an undefined status and a signal the FSM refused
-            # (a DELIVER with an empty summary, a BLOCK, the ACCEPT) all end the round with the
-            # node where it was and its key spent — the status-word checks caught the first two
-            # and returned "delivered" for the third, and the node sat to its deadline while its
-            # issuer read "being worked on". One retry, then parked and handed to the issuer — a session that read
-            # no answer to its report (a transport with no channel back); one that hands in is answered in its turn.
+            # DID THE NODE LEAVE THE EXECUTOR'S HANDS? Asked of the GRAPH, not of the round's status word: a move the
+            # engine stopped on, or one taken back, ends the round with the node where it was and its key spent — and
+            # the node sat to its deadline while its issuer read "being worked on". One retry, then parked.
             _now = self._engine.graph.get_task(task_id)
             if (_now is not None and _now.state.name in EXECUTOR_STATES
                     and self._engine.accepted_moves(task_id) == _before):
-                _st = out.get("status")
-                _what = ("unreadable executor report" if _st == "unparsed" else
-                         "the engine stopped on its move" if _st == "unheard" else
-                         f"executor reported status {quoted(out.get('reported_status'), 80)}, which is none of "
-                         f"delivered / blocked / challenge" if _st == "undecided" else
-                         f"executor reported {_st!r} but no signal took effect (see the log for the "
-                         f"refusal)")
-                self._one_retry_then_park(task_id, "u:", _what, cut=self._with_the_engine(_now) or (
-                                              _what if _st == "unheard" else bool(out.get("cut"))),
+                _unheard = out.get("status") == "unheard" and "the engine stopped on its move"
+                self._one_retry_then_park(task_id, "u:", _unheard or f"its session ended {out.get('status')!r} and no signal "
+                                                                     f"took effect (see the log for the refusal)",
+                                          cut=self._with_the_engine(_now) or _unheard or bool(out.get("cut")),
                                           limit=bool(out.get("limit")), ended=out.get("past_disk"),
                                           note=out.get("disk_ended"))
 

@@ -28,10 +28,8 @@ from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.core.types import Signal, State, TaskId
 from gfso.engine.audit import AuditEntry, AuditLog
 from gfso.issuer import ISSUER_SCHEMA
-from gfso.reports import report_into_signals
-from gfso.sessions import EXECUTOR_SCHEMA
 from gfso.validate import _SCOPE_VALIDATOR_SCHEMA, _VALIDATOR_SCHEMA
-from tests.support import criterion, make_engine, REGISTER
+from tests.support import handed_in, criterion, make_engine, REGISTER
 from tests.test_equal_fails_do_not_measure_kappa import _leaf, _leaves
 from tests.test_a_node_works_in_its_own_place import _repo
 from tests.test_one_session_carries_a_scope import _entry, _free_claim
@@ -82,9 +80,7 @@ def test_the_tree_a_fail_judged_is_refused_re_delivery_at_every_door(tmp_path, m
         monkeypatch.setattr(W, name, value)
     monkeypatch.setattr("gfso.reports.still_unjoined", lambda *a, **k: [])
     monkeypatch.setattr("gfso.reports._settle_internal", lambda *a, **k: None)
-    report_into_signals(e, TaskId("root.a"), ex, _leaf(e), {"status": "delivered", "summary": "s"}, "delivered",
-                        type("L", (), {"calls": []})(), lambda s: None, workspace=("b", "p", "gfso/x/a"))
-    e.wait_idle()
+    handed_in(e, "root.a", ex, {"status": "delivered", "summary": "s"}, workspace=("b", "p", "gfso/x/a"))
     _refused(e, None)                                                             # the executor's report
     assert e.rehanded(TaskId("root.a")) and packets._REHANDED in packets._rework_section(e, _leaf(e))
     # …a changed tree is validated afresh, as ever
@@ -183,9 +179,7 @@ def test_what_a_deliver_handed_over_is_on_its_row_after_a_restart(tmp_path, monk
     monkeypatch.setattr(W, "nested", lambda *a, **k: [])
     monkeypatch.setattr("gfso.reports.still_unjoined", lambda *a, **k: [])
     monkeypatch.setattr("gfso.reports._settle_internal", lambda *a, **k: None)
-    report_into_signals(e, TaskId("n"), "worker", e.graph.get_task("n"), {"status": "delivered", "summary": "s"},
-                         "delivered", type("L", (), {"calls": []})(), lambda s: None, workspace=("b", "p", "gfso/x/n"))
-    e.wait_idle()
+    handed_in(e, "n", "worker", {"status": "delivered", "summary": "s"}, workspace=("b", "p", "gfso/x/n"))
     assert [(x.artifact, x.commit) for x in e.audit_log(TaskId("n")) if x.signal == Signal.DELIVER] ==         [("2c3e0b54", "c0ffee01")]
     e.stop()
 
@@ -205,5 +199,5 @@ def test_a_tech_report_names_the_cases_it_is_for_and_every_role_can_file_one():
     for case in ("unchanged result because the fix lies in another node's file", "\"no defect found\" is no report",
                  "moves nothing"):
         assert case in said, case
-    for schema in (EXECUTOR_SCHEMA, ISSUER_SCHEMA, _VALIDATOR_SCHEMA, _SCOPE_VALIDATOR_SCHEMA):
+    for schema in (ISSUER_SCHEMA, _VALIDATOR_SCHEMA, _SCOPE_VALIDATOR_SCHEMA):
         assert schema["properties"]["tech_report"] == packets.TECH_REPORT

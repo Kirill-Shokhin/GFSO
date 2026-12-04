@@ -278,7 +278,8 @@ def test_half_of_a_surrogate_pair_in_a_running_command_or_a_report_breaks_no_rea
     d._run_guarded(ROOT, "exec-1", tuple(S.generation_of_task(e.graph.get_task(ROOT))))
     e.tech_report(HALF, "validator", "val-1", "root")
     task = e.graph.get_task(ROOT)
-    R.report_into_signals(e, ROOT, "exec-1", task, {"reason": HALF}, "blocked", None, lambda m: e.emit_info("delegate", m))
+    assert not R.SessionCalls(R.SessionPlace(e, ROOT, "exec-1", None, S.generation_of_task(task)))(
+        "signal", {"signal": "BLOCK", "reason": HALF})["accepted"]
     assert e.parking.is_execution_parked(task) and e.tech_reports()
     _readable(e)
     d.stop()

@@ -25,7 +25,7 @@ from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from gfso.engine.acts import SUPERSEDED, Act, Acts
 from tests.cli_stand import git, moves, project, revise
-from tests.support import LIMIT, HeldStep, REGISTER, criterion, make_engine
+from tests.support import signalled, LIMIT, HeldStep, REGISTER, criterion, make_engine
 from tests.test_a_chat_delivery_is_the_tree_it_handed_in import _commit, _in_chat, _repo, _take
 
 ROOT = TaskId("root")
@@ -293,7 +293,7 @@ def _lost(e, monkeypatch, losing):
 
 
 def test_a_round_whose_accept_was_lost_starts_no_session_and_is_made_again(tmp_path, monkeypatch):
-    """Its ACCEPT lost twice, its next one landing, its DELIVER lost: the round is made again at each loss, and parked at none."""
+    """Its ACCEPT lost twice, its next one landing: the round is made again at each loss, and parked at none."""
     monkeypatch.setattr(D, "TORN_DELAY_S", 0)
     e, agents, _ = project(tmp_path)
     revise(e)
@@ -304,11 +304,11 @@ def test_a_round_whose_accept_was_lost_starts_no_session_and_is_made_again(tmp_p
 
         def run_agent(self, *a, cwd=None, **kw):
             ran.append(e.graph.get_state(ROOT).name)
-            return "```json\n" + json.dumps({"status": "delivered", "summary": "r", "self_validation": "PASS"}) + "\n```"
+            return signalled(self, {"status": "delivered", "summary": "r", "self_validation": "PASS"})
 
         def tag_last(self, stage):
             pass
-    losing = [Signal.ACCEPT, Signal.ACCEPT, Signal.DELIVER]      # …twice: no retry of the node is spent on either
+    losing = [Signal.ACCEPT, Signal.ACCEPT]      # …twice: no retry of the node is spent on either
     _lost(e, monkeypatch, losing)
     d = D.Dispatcher(e, agents, poll=30, runner=lambda en, t, ex, ag: S.run_executor(en, t, ex, ag, _llm=Text()),
                      validator_runner=lambda *a, **k: None)
@@ -316,7 +316,7 @@ def test_a_round_whose_accept_was_lost_starts_no_session_and_is_made_again(tmp_p
     while not moves(e) and time.monotonic() < end:
         d.dispatch_once()
         time.sleep(0.05)
-    assert len(moves(e)) == 1 and not losing and ran == ["EXECUTING", "EXECUTING"], ran
+    assert len(moves(e)) == 1 and not losing and ran == ["EXECUTING"], ran
     assert not e.parking.is_execution_parked(e.graph.get_task(ROOT))
     d.stop()
     e.stop()

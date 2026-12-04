@@ -65,11 +65,9 @@ class RecordingProvider(LLMProviderPort):
     handover_hook = False
     #: the work session's own record of its files and commands while a budget runs (`budget._opened`), else None
     session_record = None
-    #: what its session may call over its own pipe (`reports.SessionCalls`), set by the frame where the transport has one
-    #: (`two_way`); else None, and the session's final text is its report
+    #: what its session may call of the system (`reports.SessionCalls`), set by the frame that spawns it; None for a run
+    #: that makes no move
     serves = None
-    #: does the transport carry a session's call to the system and the answer back (`claude -p` over its stream)?
-    two_way = False
 
     def _book(self, rec: dict) -> None:
         """A call's record onto the ledger, with the budget its session ran under: the roster's setting changes later, and

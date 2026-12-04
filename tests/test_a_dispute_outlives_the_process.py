@@ -30,15 +30,10 @@ from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from gfso.delegate import session_mark, session_moved_nothing
 from gfso.engine.audit import AuditEntry
 from gfso.packets import executor_packet
-from gfso.reports import report_into_signals
-from tests.support import criterion, make_engine, REGISTER
+from tests.support import handed_in, criterion, make_engine, REGISTER
 
 WHY = "criterion g contradicts the goal's own scope"
 N, ISSUER = TaskId("n"), "boss"
-
-
-class _NoCalls:
-    calls: list = []
 
 
 def _engine(db):
@@ -70,9 +65,7 @@ def _to(db, where: str):
 def _disputed(db, where: str, said=lambda _s: None):
     """…whose executor then disputes its contract there, through the executor's report."""
     e = _to(db, where)
-    report_into_signals(e, N, "worker", e.graph.get_task(N), {"status": "challenge", "reason": WHY},
-                        "challenge", _NoCalls(), said)
-    e.wait_idle()
+    said(handed_in(e, N, "worker", {"status": "challenge", "reason": WHY})["error"])
     assert e.graph.get_state(N).name == where, "an inadmissible CHALLENGE moves nothing"
     return e
 
@@ -194,7 +187,7 @@ def test_a_challenge_refused_where_it_is_admitted_is_no_such_dispute(tmp_path):
 
 @pytest.mark.parametrize("where", ["VALIDATING", "BLOCKED"])
 def test_every_text_on_the_path_names_the_three_states(tmp_path, where):
-    """What the dispatcher says, what the issuer's step says, and the refusal an executor reads at the tool door."""
+    """What a session's call answers, what the issuer's step says, and the refusal an executor reads at the tool door."""
     said: list[str] = []
     e = _disputed(tmp_path / "g.db", where, said.append)
     try:

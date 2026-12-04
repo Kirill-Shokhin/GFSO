@@ -2,7 +2,7 @@
 runs, in solo, semi and auto, on the host and in a container (the author: «ендпоинты должны быть одинаковы в любом режиме
 и месте»; §10.4, §11.2).
 
-CONTROLS: sign a session's, a consent's or a text report's move by `issuer.signal_ok` → its move is not the verb's;
+CONTROLS: sign a session's, or a consent's move by `issuer.signal_ok` → its move is not the verb's;
 skip `SessionPlace`'s `_not_handed_in` → an unjoined whole is delivered; drop its `_recorded` → no commit on the record."""
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.delegate import Dispatcher
 from gfso.engine import loop
 from tests.cli_stand import DELIVER, git, moves, project, recorded, revise, stand  # noqa: F401 — a fixture
-from tests.support import REGISTER, criterion, dispatch_and_wait, make_engine
+from tests.support import signalled, REGISTER, criterion, dispatch_and_wait, make_engine
 from tests.test_a_chat_delivery_is_the_tree_it_handed_in import _commit, _in_chat, _repo, _take
 
 ROOT = TaskId("root")
@@ -67,21 +67,20 @@ def test_a_session_signals_by_the_verb_in_every_mode_and_place(tmp_path, stand, 
     e.stop()
 
 
-def test_the_dispatchers_accept_and_a_text_report_come_by_the_verb_too(tmp_path, verb):
-    """A transport with no pipe back: its text becomes the verb's arguments, its consent is the verb's ACCEPT."""
+def test_the_dispatchers_accept_comes_by_the_verb_too(tmp_path, verb):
     e, agents, _ = project(tmp_path)
     revise(e)
     verb.clear()
 
-    class Text:
+    class Session:
         calls = []
 
         def run_agent(self, *a, cwd=None, **kw):
-            return "```json\n" + json.dumps({"status": "delivered", "summary": "done", "self_validation": "PASS"}) + "\n```"
+            return signalled(self, {"status": "delivered", "summary": "done", "self_validation": "PASS"})
 
         def tag_last(self, stage):
             pass
-    d = Dispatcher(e, agents, poll=30, runner=lambda en, t, ex, ag: S.run_executor(en, t, ex, ag, _llm=Text()))
+    d = Dispatcher(e, agents, poll=30, runner=lambda en, t, ex, ag: S.run_executor(en, t, ex, ag, _llm=Session()))
     n = len(moves(e))
     dispatch_and_wait(d, e, lambda: len(verb))
     assert [(s, w) for _, s, w in verb] == [("ACCEPT", "exec-1"), ("DELIVER", "exec-1")]

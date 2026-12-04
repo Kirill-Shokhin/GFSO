@@ -23,7 +23,7 @@ from gfso.delegate import Dispatcher
 from gfso.roster import AgentRegistry
 from gfso.engine.validation import record_stands, session_fit, split_owed
 from gfso.issuer import Verbs, open_questions, settle
-from tests.support import REGISTER, a_repository, committed, criterion, instrument_passes, make_engine, until
+from tests.support import signalled, REGISTER, a_repository, committed, criterion, instrument_passes, make_engine, until
 from gfso.roster import publish_the_workforce
 import gfso.validate as VAL
 
@@ -44,7 +44,7 @@ class _LLM:
         if cwd and Path(cwd).is_dir() and "validator" not in system.lower()[:400]:
             # …each session's work a tree of its own: one delivered again unchanged over a FAIL is refused (§12.16)
             (Path(cwd) / "session.txt").write_text(f"{len(self.calls)}\n")
-        return self._texts.pop(0)
+        return signalled(self, self._texts.pop(0))
 
     def tag_last(self, stage):
         self.calls[-1]["stage"] = stage

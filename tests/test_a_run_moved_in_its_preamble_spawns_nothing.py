@@ -33,7 +33,7 @@ def test_a_node_moved_in_the_preamble_gets_no_session(tmp_path, monkeypatch, mov
     e = _eng()
     agents = _agents(tmp_path, ("exec-1", "llm-executor"))
     _node(e, "t1")
-    llm = _AgentLLM(_fenced({"status": "delivered", "summary": "done", "self_validation": "flush: met"}))
+    llm = _AgentLLM(_fenced({"status": "delivered", "summary": "done", "self_validation": "PASS"}))
     observed = S._observed
 
     def preamble(engine, node_id, *a):

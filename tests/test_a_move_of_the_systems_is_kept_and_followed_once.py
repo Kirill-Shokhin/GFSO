@@ -20,7 +20,7 @@ from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from gfso.engine.acts import NO_ROW_YET, Act
 from gfso.packets import HELD
 from tests.cli_stand import moves, project, revise
-from tests.support import LIMIT, HeldStep, round_over
+from tests.support import signalled, LIMIT, HeldStep, round_over
 
 ROOT = TaskId("root")
 
@@ -46,80 +46,16 @@ def _said(e):
 
 
 class Text:
-    """A session with no pipe back, its report its final text."""
+    """A session that delivers at once."""
     def __init__(self):
         self.calls, self.ran = [], 0
 
     def run_agent(self, *a, cwd=None, **kw):
         self.ran += 1
-        return "```json\n" + json.dumps({"status": "delivered", "summary": "done", "self_validation": "PASS"}) + "\n```"
+        return signalled(self, {"status": "delivered", "summary": "done", "self_validation": "PASS"})
 
     def tag_last(self, stage):
         pass
-
-
-def _entered(e, agents, tid=ROOT):
-    task = e.graph.get_task(tid)
-    cwd, unjoined, ws = S._enter_workspace(e, agents, task, [task])
-    return task, unjoined, ws
-
-
-def _reports(e, task, unjoined, ws):
-    R.report_into_signals(e, task.id, "exec-1", task, {"summary": "done", "self_validation": "PASS"}, "delivered", Text(),
-                          lambda m: e.emit_info("delegate", m), workspace=ws, started_on=S.generation_of_task(task),
-                          unjoined=unjoined)
-
-
-def test_a_text_reports_late_delivery_is_kept_and_settles_its_node_once(tmp_path, monkeypatch):
-    e, agents, _ = project(tmp_path, parent=True)
-    kept, keep = [], store.keep
-    monkeypatch.setattr(store, "keep", lambda *a, **k: kept.append(a[2]) or keep(*a, **k))
-    task, unjoined, ws = _entered(e, agents, TaskId("root.a"))
-    held = _stalled(e, monkeypatch)
-    _reports(e, task, unjoined, ws)
-    assert e.undecided_on("root.a") and not kept and not e.tech_reports()
-    assert any(NO_ROW_YET in m for m in _said(e)) and not any(HELD in m or "not taken —" in m for m in _said(e)), _said(e)
-    held.release()
-    _until(lambda: e.graph.get_state(TaskId("root.a")) == State.DONE)
-    (entry,) = moves(e, "root.a")
-    assert kept == [entry.commit] and len(moves(e, "root.a", "PASS")) == 1 and not e.undecided_on("root.a")
-    e.stop()
-
-
-def test_a_consent_and_a_delivery_behind_it_land_in_their_order(tmp_path, monkeypatch):
-    e, agents, _ = project(tmp_path)
-    revise(e)
-    task, unjoined, ws = _entered(e, agents)
-    held = _stalled(e, monkeypatch)
-    _reports(e, task, unjoined, ws)
-    assert e.graph.get_state(ROOT) == State.OFFERED, "both are sent while the engine is still on another step"
-    held.release()
-    _until(lambda: e.graph.get_state(ROOT) == State.VALIDATING)
-    assert len(moves(e)) == 1 and len(moves(e, signal="ACCEPT")) == 2 and moves(e)[0].commit
-    assert not [x for x in e.audit_log(ROOT) if x.rejected]
-    e.stop()
-
-
-def test_while_a_delivery_is_with_the_engine_no_second_session_is_started(tmp_path, monkeypatch):
-    e, agents, _ = project(tmp_path)
-    monkeypatch.setattr(D, "TORN_DELAY_S", 0)
-    llm, held = Text(), []
-    run = llm.run_agent
-    llm.run_agent = lambda *a, **k: (held or held.append(_stalled(e, monkeypatch)), run(*a, **k))[1]
-    d = D.Dispatcher(e, agents, poll=30, runner=lambda en, t, ex, ag: S.run_executor(en, t, ex, ag, _llm=llm),
-                     validator_runner=lambda *a, **k: None)
-    d.dispatch_once()
-    round_over(d, "root", lambda: llm.ran)
-    for _ in range(2):
-        d.dispatch_once()
-        time.sleep(0.5)
-    assert llm.ran == 1 and e.undecided_on("root") and not e.parking.is_execution_parked(e.graph.get_task(ROOT))
-    held[0].release()
-    _until(lambda: e.graph.get_state(ROOT) == State.VALIDATING)
-    d.dispatch_once()
-    assert llm.ran == 1 and len(moves(e)) == 1
-    d.stop()
-    e.stop()
 
 
 def test_a_dispatchers_accept_is_kept_and_its_session_starts_once_it_lands(tmp_path, monkeypatch):

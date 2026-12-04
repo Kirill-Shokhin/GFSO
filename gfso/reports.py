@@ -1,7 +1,7 @@
 """How an executor the system runs makes its moves: by the chat's own verb (`tools_llm.SYSTEM_TOOLS["signal"]`), the
 system adding the name, the node and the place. `SessionPlace` is the place's half of that verb; `SessionCalls` what a
-session may call over its own pipe; a session with no pipe back says its move in its final text, which is read into the
-same verb's arguments (`report_into_signals`, `scope_report_into_signals`). `_settle_internal` closes an internal node
+session may call of the system; a session that carries several nodes says its moves in its final text, which is read into
+the same verb's arguments (`report_into_signals`, `scope_report_into_signals`). `_settle_internal` closes an internal node
 on its own self-check. An undecided report sends no delivery."""
 from __future__ import annotations
 
@@ -36,22 +36,6 @@ from gfso.tools_llm import SYSTEM_TOOLS
 from gfso.workspaces import still_unjoined
 
 log = logging.getLogger(__name__)
-
-
-def _decided_self_check(raw) -> "Verdict | None":
-    """The executor's OWN verdict from its report — PASS, FAIL, or nothing decided.
-
-    §11.2 puts a WORD here and the human door has always insisted on it (`_self_check_verdict` in
-    `gfso/tools.py` raises on anything else). The delegated door took a free string and asked only
-    whether it was empty, which is not the same question and gave the opposite answer: probed
-    2026-09-05, an executor whose `self_validation` read `FAIL` reached DONE with a recorded verdict
-    of PASS, and so did `checked`.
-
-    Prose that decides nothing is ⊥, not a pass (§2.3): the node waits for its issuer, exactly as an
-    empty field already did. A leading verdict word with a reason after it (`PASS — all green`) is a
-    decision and is read as one; anything else is not guessed at.
-    """
-    return verdict_word(raw, lenient=True)
 
 
 def decided_status(raw) -> "str | None":
@@ -278,7 +262,7 @@ def _cut(verb: str, fields: tuple, required: tuple, said: str, words: dict) -> d
 
 
 class SessionCalls:
-    """WHAT A SESSION MAY CALL OVER ITS OWN PIPE (`headless._Pipe`): the verbs a chat calls, by the same names, answered in
+    """WHAT A SESSION MAY CALL OF THE SYSTEM — over its own pipe (`headless._Pipe`), from the tool loop (`ToolLoop`): the verbs a chat calls, by the same names, answered in
     the turn that called them — so an executor reads there whether its move is on the log (§12.11) and what a refusal asks
     it to lift (§12.16 ii). The name, the node, the version and the place are the system's, fixed as the session was
     spawned; whatever else it passes is refused, and the answer carries only what is its own. No move of it counts by a
@@ -365,7 +349,7 @@ class SessionCalls:
         """What its accepted move sets moving once its process is gone and its stream was read to its end."""
         if read_clean(self.engine.graph, TaskId(str(self.task_id)), self.session["session"]) and (
                 m := last_move(self.engine, self.task_id)).signal == Signal.DELIVER:
-            _settle_internal(self.engine, self.task_id, _decided_self_check(m.self_validation), _cb, observed)
+            _settle_internal(self.engine, self.task_id, verdict_word(m.self_validation), _cb, observed)
 
     def held(self, why: str, stop: bool) -> bool:
         """Its move, where it still stands, left to its issuer: `why` its stream is not taken as its own word; `stop`: the
@@ -414,8 +398,7 @@ class SessionCalls:
 def report_into_signals(engine, task_id, executor_id, task, report: dict, status: str, llm, _cb, observed: bool = False,
                         workspace: tuple | None = None, started_on: tuple | None = None, unjoined: list = (),
                         start: dict | None = None) -> None:
-    """A session's final text as the arguments of the one verb (`move`) — a session with no pipe back to the system: a
-    scope's, a tool loop's. Its consent to a node still OFFERED is its report (Inv-1)."""
+    """A session's final text as the arguments of the one verb (`move`) — a scope's. Its consent to a node still OFFERED is its report (Inv-1)."""
     place = SessionPlace(engine, task_id, executor_id, workspace, started_on, unjoined, start)
     if place.superseded:
         return place.put_by(_cb)
@@ -431,7 +414,7 @@ def report_into_signals(engine, task_id, executor_id, task, report: dict, status
         move(engine, task_id, Signal.ACCEPT, executor_id, place)
     # WHAT IT SAID, not whether it said anything: an executor reporting "FAIL" on its own work once closed its node DONE
     # with a recorded verdict of PASS (2026-09-05). Prose that decides nothing is no word (§2.3)
-    self_check = _decided_self_check(report.get("self_validation"))
+    self_check = verdict_word(report.get("self_validation"), lenient=True)
     said = ({"result": report.get("summary"), "self_validation": self_check and str(self_check.value),
              "build": build if isinstance(build := report.get("build"), str) else None} if sig == "DELIVER" else
             {"reason": report.get("reason", "")})

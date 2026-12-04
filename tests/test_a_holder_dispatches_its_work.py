@@ -29,7 +29,7 @@ from tests.test_one_session_carries_a_scope import _drive
 from gfso.roster import AgentRegistry
 from gfso.config import VALIDATION_CLAIM_TTL
 from gfso.core.types.ports import SystemClock
-from tests.support import REGISTER, a_repository, criterion, make_engine
+from tests.support import signalled, REGISTER, a_repository, criterion, make_engine
 from gfso.roster import publish_the_workforce
 
 
@@ -43,8 +43,8 @@ class _LLM:
         self.cwd.append(cwd)
         self.packets.append(user)
         self.calls.append({"duration_ms": 1, "output_tokens": 1})
-        return "```json\n" + json.dumps({"status": "delivered", "summary": "written and checked: it holds",
-                                         "self_validation": "PASS"}) + "\n```"
+        return signalled(self, {"status": "delivered", "summary": "written and checked: it holds",
+                                         "self_validation": "PASS"})
 
     def tag_last(self, stage):
         self.calls[-1]["stage"] = stage
@@ -216,24 +216,6 @@ def _signals(e, tid="root"):
     return [(x.signal.name, str(x.source)) for x in e._audit.get_entries() if x.task_id == TaskId(tid) and not x.rejected]
 
 
-class _Unreadable(_LLM):
-    """A session that ends without its report: prose where the JSON should stand."""
-
-    def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
-        super().run_agent(system, user, allowed_tools, cwd, timeout)
-        return "I wrote exts.py and checked it; all good, the work is done."
-
-
-def test_a_report_that_does_not_parse_leaves_its_text_on_the_record(tmp_path):
-    """Stranger run s17b lost two minutes to an executor report nobody could read afterwards: the text went back to the
-    dispatcher only (Thm 11). CONTROL: drop `its text ends` from `run_executor`'s line and this goes red."""
-    e, agents = _project(tmp_path)
-    assert TL.TOOLS["signal"](e, "root", "ACCEPT", "user").get("accepted")
-    assert D.run_executor(e, TaskId("root"), "exec-1", agents, _llm=_Unreadable())["status"] == "unparsed"
-    said = [r["message"] for r in e.pipeline_log() if "DID NOT PARSE" in str(r.get("message"))]
-    assert said and "all good, the work is done" in said[-1], said
-
-
 def test_a_session_asked_for_on_an_offered_holders_node_consents_to_nothing(tmp_path):
     e, agents = _project(tmp_path)
     assert D.run_executor(e, TaskId("root"), "user", agents, _llm=_LLM())["status"] == "not_consented"
@@ -275,9 +257,9 @@ def test_a_member_revised_while_the_scope_place_is_made_is_not_consented_for_the
     class _All(_LLM):
         def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
             self.calls.append({"duration_ms": 1, "output_tokens": 1})
-            return "```json\n" + json.dumps({"nodes": [{"task_id": t, "status": "delivered", "summary": "ok",
+            return signalled(self, {"nodes": [{"task_id": t, "status": "delivered", "summary": "ok",
                                                         "self_validation": "PASS"}
-                                                       for t in ("root.a", "root.b", "root")]}) + "\n```"
+                                                       for t in ("root.a", "root.b", "root")]})
     llm = _All()
     d = Dispatcher(e, agents, poll=30, runner=lambda *a, **k: None, validator_runner=lambda *a, **k: None,
                    consent_runner=lambda *a, **k: {"status": "x"},
@@ -377,8 +359,8 @@ def test_the_hands_work_again_after_the_holder_rejects_their_dispute(tmp_path):
         def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
             if not self.calls:
                 self.calls.append({"duration_ms": 1, "output_tokens": 1})
-                return "```json\n" + json.dumps({"status": "challenge", "summary": "the probe is defective",
-                                                 "reason": "criterion g cannot be met as written"}) + "\n```"
+                return signalled(self, {"status": "challenge", "summary": "the probe is defective",
+                                                 "reason": "criterion g cannot be met as written"})
             return super().run_agent(system, user, allowed_tools, cwd, timeout)
     e, agents = _project(tmp_path)
     llm = _DisputesFirst()
