@@ -2,6 +2,7 @@
 report's and says it is unsigned, and the round nobody signed is no ⊥ beside it (the author, 2026-12-02: «написано 3/3 pass
 на критерия но значки стоят перпендикуляры»). The panel's module runs under node (tests/page_in_node.mjs)."""
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -52,6 +53,16 @@ def test_the_unsigned_round_is_no_mark_and_no_bottom(tmp_path):
     got = drawn(tmp_path, [FAILED, OPEN])
     assert got["strip"].count("<svg") == 1 and "mk-none" not in got["strip"]
     assert "⊥" not in got["html"]
+
+
+@pytest.mark.parametrize("state", ["CANCELLING", "ABANDONED", "ESCALATED"])
+def test_a_closed_or_escalated_node_never_reads_an_unsigned_report_as_a_signature(tmp_path, state):
+    html = drawn(tmp_path, [FAILED, OPEN], state=state, pending=False)["html"]
+    assert "pass in the report" in html and "Not checked yet" not in html
+    # …one mark a criterion, round 1's: ✗ for `a`, ⊥ for `b`, which that FAIL did not name; none for the unsigned round
+    strips = re.findall(r'<span class="cr-strip">.*?</svg></span>', html, re.S)
+    assert [x.count("<svg") for x in strips] == [1, 1] and html.count("mk-none") == 1, strips
+    assert "earlier round, signed" in html
 
 
 def test_an_old_signed_round_keeps_its_own_value(tmp_path):

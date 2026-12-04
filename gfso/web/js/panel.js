@@ -157,7 +157,7 @@ function verdictLine(vr) {
 // WHETHER THE STANDING REPORT IS THE SIGNATURE'S WORD, one reading for the count, the line under it and the marks: `pending` while its
 // issuer may sign it, `earlier` where a delivery came after it, `report` where what is signed is another; '' where the two say one thing. No more is
 // claimed: why they part is the verdict line's and the history's (said here, it was false right after a FAIL — critic)
-const standing = (d, vr, rounds) => !vr?.verdict || terminal(d.state) || !rounds.length || rounds.at(-1).verdict === vr.verdict ? ''
+const standing = (d, vr, rounds) => !vr?.verdict || d.state === 'DONE' || !rounds.length || rounds.at(-1).verdict === vr.verdict ? ''
     : d.state !== 'VALIDATING' || rounds.at(-1).verdict ? 'report' : vr.current === false ? 'earlier' : 'pending';
 export const strip = (rounds, name, now, pending) => { const open = x => `<path class="mk-none" d="M${x - 2.5},3h5M${x},3v-6"/>`,
     rs = (pending ? rounds.filter(r => r.verdict) : rounds).slice(-12);
@@ -187,7 +187,7 @@ export function criteria({d, vr, rounds}) {
         const v = pc[c.name]?.verdict, ev = pc[c.name]?.evidence, key = `${d.id}|${c.name}`;
         return `<details class="cr-row" name="crit" data-key="${esc(key)}"><summary>`
             + `<span class="cr-g">${v === 'pass' ? glyph('PASS', 3.5) : v === 'fail' ? glyph('FAIL', 3.5) : '⊥'}</span>`
-            + `<span class="cr-name"${PANEL.full(c.name)}>${esc(c.name)}</span>${strip(rounds, c.name, vr?.current !== false && rounds.at(-1)?.verdict === vr?.verdict && v, pending || now === 'earlier')}</summary>`
+            + `<span class="cr-name"${PANEL.full(c.name)}>${esc(c.name)}</span>${strip(rounds, c.name, vr?.current !== false && rounds.at(-1)?.verdict === vr?.verdict && v, pending || now === 'earlier' || now === 'report' && !rounds.at(-1).verdict)}</summary>`
             + `<div class="cr-more"><div class="crit-desc">${esc(c.description)}</div>`
             + (ev ? `<div class="verdict-evidence">${esc(ev)}</div>${link('verdict', 'full in reader')}` : '')
             + pinned(c, key + '|check') + `</div></details>`;
