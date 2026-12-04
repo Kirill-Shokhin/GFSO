@@ -21,8 +21,10 @@ def test_a_refused_create_task_on_a_new_name_answers_its_refusal_not_a_closed_da
     async def go():
         async with create_connected_server_and_client_session(
                 create_server(reg)._mcp_server, client_info=types.Implementation(name=client, version="1")) as c:
+            await c.call_tool("act_as", {"name": "user"})      # …unsigned, it is refused before a project is made
             return await c.call_tool("create_task", {"project": "brand_new", "title": "t"})
     r = anyio.run(go)
     text = r.content[0].text
+    assert "no such project" not in text, "refused by the door, so no project was made to unmake: " + text
     assert "refused" in text or "error" in text, text
     assert "closed database" not in text and "Error executing" not in text, text
