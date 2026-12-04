@@ -48,7 +48,7 @@ from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read a
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSONS_NAMES, SYSTEM, CALLER, MODEL_DEFAULT, VERDICT_FIELD_CHARS,
                          agent_id as _config_agent_id, caller_id, state_timeout as _config_state_timeout)
 from .acts import ANSWER_S, Act, Acts, Outcome, SYSTEM_ANSWER_S, move_of, of_another_version, standing
-from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, block_answers_heard, failed_on_current_version,
+from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, begun_afresh, block_answers_heard, failed_on_current_version,
                     standing_block, resolved_on_current_version, on_current_version)
 from .verdicts import (store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
                        OVERRULED, REJECTED_REPORT, FAILED_THROUGH_PARTS, ever_pinned, released)
@@ -1010,12 +1010,29 @@ class Engine:
             seen = self._records(TECH_KEY)
             rec = {"id": report_id(len(seen)), "at": datetime.now().isoformat(timespec="seconds"), "node": node,
                    "role": str(role), "actor": str(actor),
+                   "log_at": len(self._audit.get_entries(TaskId(node))) if node else 0,   # …its place in the node's log
                    "addressee": report_addressee(self._graph, node, self.workforce.roster()),
                    "text": whole(str(text).strip()[:4000])}
             self._storage.store_setting(TECH_KEY, json.dumps(seen + [rec]))
         self.emit_info("tech_report", f"TECH REPORT from {role} {actor}" + (f" on {task_id}" if task_id else "")
                                       + f": {rec['text'][:300]}")
         return rec
+
+    def round_failed(self, task_id, what: str) -> bool:
+        """A round of this node failed in the system: a tech report on it — and is it the same again, one reported, open
+        and the node not begun afresh since (`audit.begun_afresh`)? Then the project is stopped for a person: the issuer's
+        decisions on the work are counted by nothing (§12.15), the system's own failures are not decisions on it."""
+        head = "its round failed in the system: "
+        was = [r for r in self.tech_reports() if r.get("node") == str(task_id) and r["role"] == "dispatcher"
+               and r["text"].startswith(head)]
+        again = bool(was) and not begun_afresh(self._audit.get_entries(TaskId(str(task_id))),
+                                               was[-1].get("log_at", 0))
+        self.tech_report(head + what, "dispatcher", "system", task_id)
+        if again:
+            self.stops.pause("system", f"{task_id}: its round failed in the system again ({what[:300]}) — the same would "
+                                       f"meet the next one; the tech reports on it say where. `start_project` (or Start on "
+                                       f"the page) buys one round more")
+        return again
 
     def issued_by_the_person(self, task_id) -> bool:
         """Is `task_id`'s issuer the person — a root under `solo` or `semi`, the goal's issuer outside the graph (§10.1)?

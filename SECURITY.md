@@ -265,7 +265,8 @@ container there, and writes those of this installation alone. A container is kno
   that one itself, no model asked. Anyone's Start lifts the stop and takes no move. A timeout ends no such wait: the
   issuer it hands the node to is told the move was not read clean. A session whose end the server did
   not live to read is held the same way after a restart; one the system's own fault left unread holds its node alone,
-  not the project, and the same again after the system's own re-ASSIGN of it stops the project. The session of a single node's executor makes its move over its own input and output,
+  not the project, and the same again after the system's own re-ASSIGN of it stops the project. So does a second failure of the system's in a
+  node's round that moved nothing, unless a person issued the node again or its contract changed in between. The session of a single node's executor makes its move over its own input and output,
   with no key and no way to the server: the system fixes its name, node and place, takes only its result, self-check,
   reason, blockers and build command, and answers only about its own node; a fault of the system's is told to it in one
   fixed sentence, its detail on the system's record. A limit: a consent session and a session that carries several nodes

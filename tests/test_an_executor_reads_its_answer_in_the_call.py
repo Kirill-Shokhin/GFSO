@@ -510,6 +510,7 @@ def test_every_fault_of_a_round_goes_out_by_one_door(tmp_path, monkeypatch, wher
         monkeypatch.setattr(D, "missing_workdir", boom)
     if where == "park":
         monkeypatch.setattr(e.parking, "park_execution", boom)
+        monkeypatch.setattr(D, "TORN_DELAY_S", 0)
     if where == "consent":
         d._consent_guarded(ROOT, "exec-1")
     elif where == "scope":

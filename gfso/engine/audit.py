@@ -1,6 +1,7 @@
 """Audit trail — signal log for Thm 11 (structural transparency)."""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Optional
@@ -200,6 +201,28 @@ def stands_re_issued(entries: list[AuditEntry]) -> bool:
     re-issue, is a version of its own."""
     return (last := next((e for e in reversed(entries) if not e.rejected and e.signal in VERSION_INSTALLING), None)) \
         is not None and re_issued(last)
+
+
+def contract_of(e: AuditEntry) -> Optional[dict]:
+    """The contract a version-installing row put in force, the packet's bounds and executor aside."""
+    said = json.loads(e.spec) if e.spec else None
+    return said and {k: v for k, v in said.items() if k not in _BOUNDS}
+
+
+_BOUNDS = ("assignee", "deadline", "deadline_supplied", "max_iterations")
+
+
+def begun_afresh(entries: list[AuditEntry], since: int) -> bool:
+    """Did anyone but the system install a version of this node past the log's place `since`, or the system one with
+    another contract?"""
+    was = None
+    for i, e in enumerate(entries):
+        if e.rejected or e.signal not in VERSION_INSTALLING:
+            continue
+        if i >= since and (not e.by_system or contract_of(e) != was):
+            return True
+        was = contract_of(e)
+    return False
 
 
 def failed_on_current_version(entries: list[AuditEntry]) -> bool:

@@ -446,8 +446,8 @@ class Dispatcher:
     def _door(self, task_id: TaskId, key: str, body) -> None:
         """THE ONE DOOR A ROUND ENDS THROUGH — an executor's, a consent's, a scope's — whatever it raised: the execution
         place down is the project's stop, and the round comes back once it lifts (`_wait_out_limit`); anything else is
-        the system's fault, never the node's: a tech report on the node, with its class and place, and the node PARKED
-        for its issuer — no second session (the author: «перезапуск … сливать токены вместо решения»). Raised before a
+        the system's fault, never the node's: a tech report on the node, with its class and place — a repeat of one stops
+        the project for a person (`Engine.round_failed`) —, and the node PARKED for its issuer, no second session (the author: «перезапуск … сливать токены вместо решения»). Raised before a
         round's own `try`, the thread died with the key spent and nothing on the record: a graph which simply stops."""
         try:
             body()
@@ -458,15 +458,15 @@ class Dispatcher:
             at = next(iter(traceback.extract_tb(e.__traceback__)[-1:]), None)
             what = f"{type(e).__name__}" + (f" at {Path(at.filename).name}:{at.lineno}" if at else "")
             try:
-                self._engine.tech_report(f"the round of {task_id} failed in the system: {what}: {e}", "dispatcher",
-                                         "system", task_id)
+                self._engine.round_failed(task_id, f"{what}: {e}")
                 self._engine.emit_info("delegate", f"{task_id}: its round failed in the system ({what}) — a tech "
                                                    f"report is on the record; the node is PARKED where it stands for "
                                                    f"its issuer, nothing signalled on its behalf")
                 self._engine.parking.park_execution(task_id, note=f"its round failed in the system ({what})")
-            except Exception:                           # noqa: BLE001 — the record failed too: the round is given back
+            except Exception:                           # noqa: BLE001 — the record failed too: a few more tries, spaced
                 log.exception(f"delegate: the failed round of {task_id} could not be put on the record")
-                self._seen.discard(key)
+                with contextlib.suppress(Exception):    # …its line on the feed may fail as the record did
+                    self._redial(task_id, key, "its round failed, and so did its record")
 
     def _into(self, ids) -> None:
         """The rounds of `ids` begin — never while the project's places are being cleared (`_clear_places`)."""
