@@ -78,15 +78,40 @@ _FOUND = {"by": "m", "gate_passed": True, "semantic_covered": False,
           "criteria_verdicts": [{"criterion": "counts", "verdict": "insufficient", "why": "no part pins the count"}]}
 
 
-@pytest.mark.parametrize("review", [{}, {"by": "me", "gate_passed": True}, _FOUND],
+#: the record of a file with no planner's `[review]`, and of one carrying it whose text the planner's review no longer reads
+_HIS, _CHANGED = "not written by the system's planner", "carries a planner's review that did not read this text"
+
+
+@pytest.mark.parametrize("review,whose", [({}, _HIS), ({"by": "me", "gate_passed": True}, _CHANGED), (_FOUND, _CHANGED)],
                          ids=["no-review", "a-review-line-is-no-review", "a-review-with-findings"])
-def test_a_handed_in_plan_file_lands_by_its_go(monkeypatch, review):
+def test_a_handed_in_plan_file_lands_by_its_go(monkeypatch, review, whose):
     """The go on a plan file the system's planner did not write admits it, whatever review the file carries or lacks: the
-    plan is its issuer's, given whole. What it admits is said on the record, his words with it."""
+    plan is its issuer's, given whole. What it admits is said on the record, his words with it — and a file carrying a
+    `[review]` that did not read its text is said to carry it, never to be or not to be the planner's: the line proves
+    no authorship. CONTROL: pass `changed=False` in `_the_landings_readers` → the two marked cases
+    are red."""
     e, g, root, kid, out = _go_under_the_kid(review, False, monkeypatch, said="go, contact will show it")
     assert _stands(e, "kid"), out
     said = e.get_critique(kid.id)["disputes"]["no verdict"]
-    assert "given whole by its issuer" in said["why"] and "go, contact will show it" in said["why"], said
+    assert "given whole by its issuer" in said["why"] and whose in said["why"], said
+    assert "go, contact will show it" in said["why"] and ((_HIS in said["why"]) is (whose == _HIS)), said
+
+
+def test_the_planners_file_its_issuer_edited_is_recorded_as_his_change(monkeypatch):
+    """The planner wrote and reviewed the file, then its issuer edited it: the review read another text, so his go
+    admits it as his, and the record says the review it carries did not read this text, claiming no authorship."""
+    e = _engine(None)
+    with monkeypatch.context() as m:
+        splits_before_the_draft_gate(m)
+        _goal(e)
+    text = A.render(GOAL, _plan(), {"by": "m", "gate_passed": True, "semantic_covered": True})
+    TL._planning.mark_reviewed(text)
+    edited = text.replace("opens files and stdin", "opens files, and stdin when none is named", 1)
+    assert edited != text and not TL.reviewed(edited)
+    out = TL.auto_decompose(e, plan=edited, root_id="kid")
+    assert _stands(e, "kid"), out
+    why = e.get_critique(TaskId("kid"))["disputes"]["no verdict"]["why"]
+    assert _CHANGED in why and _HIS not in why, why
 
 
 def test_the_planners_file_with_a_finding_waits_for_the_persons_answer(monkeypatch):

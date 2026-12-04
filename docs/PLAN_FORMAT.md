@@ -167,7 +167,7 @@ plan is good: that is the review's.
 
 ## After the go
 
-`auto_decompose(plan=file)` builds the project from the goal and plan the file holds, as they stand. A file the system's planner wrote (`plan`, `refine_plan`) lands over the Level-2 review it carries, run over exactly that file: each finding it leaves open is the person's to answer (`dispute_finding`), and `auto_decompose(root_id=…, land=true)` then lands it. A file the person's agent wrote is the person's plan, given whole: the go admits it (`tools_llm._admitted_by_its_go`), and no Level-2 review is run over it. A split made after the go is reviewed as any split. Everything in the file is then in
+`auto_decompose(plan=file)` builds the project from the goal and plan the file holds, as they stand. A file the system's planner wrote (`plan`, `refine_plan`) lands over the Level-2 review it carries, run over exactly that file: each finding it leaves open is the person's to answer (`dispute_finding`), and `auto_decompose(root_id=…, land=true)` then lands it. A file the person's agent wrote, or the planner's file once he changed it, is the person's plan, given whole: the go admits it (`tools_llm._admitted_by_its_go`), and no Level-2 review is run over it. A split made after the go is reviewed as any split. Everything in the file is then in
 the graph exactly: the criteria with their pinned checks, the mappings, the Dep edges with glue and reads, the register
 and the scope. What the build adds is what the file leaves out: each part's Del, from the mode, and the nodes' states. No
 model is called: a plan the admission would refuse (`procedure.admission_defects`, for instance two probes of one criterion

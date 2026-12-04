@@ -109,7 +109,7 @@ def test_the_go_on_a_plan_file_stands_on_the_review_in_the_file(monkeypatch):
     monkeypatch.setattr(TL._artifact, "parse", lambda text: {"goal": "the goal", "spec": {"subtasks": []}})
     monkeypatch.setattr(TL._planning, "text_of", lambda p: p)
     assert TL._the_go(e, "a file", "", None) == ("the goal", {"subtasks": []})
-    # …the review stands under its own plan alone (`reviewed_in_its_file`), never the project's switch for every goal
+    # …the file's own review lands its plan alone (`_the_files_review`), never the project's switch for every goal
     assert e.graph.setting("l2_gate") is None, "the go turned the project's own gate"
 
 

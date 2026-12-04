@@ -730,7 +730,8 @@ def _the_landings_readers(engine: Engine, plan, goal: str, spec, root_id, said: 
     if beyond and not dispute.strip():
         return None, None, _held_by_the_go(root_id, plan, beyond), given
     if given:
-        return _admitted_by_its_go(str(said).strip(), dispute.strip()), None, None, True
+        changed = plan is not None and _the_planners(plan)
+        return _admitted_by_its_go(str(said).strip(), dispute.strip(), changed), None, None, True
     if plan is not None:
         return (_the_files_review(plan, beyond, dispute.strip()),
                 _the_persons if _the_decomposers_answers(engine, root_id, assignee) else None, None, True)
@@ -824,13 +825,17 @@ def _the_doors_review(engine: Engine, node: str) -> None:
     review_decomposition(engine, node)
 
 
-def _admitted_by_its_go(said: str, dispute: str):
+def _admitted_by_its_go(said: str, dispute: str, changed: bool = False):
     """The landing of a plan its issuer gave whole, admitted by his go with no Level-2 review run — no model is called: the
-    review reads what the system's planner authors, and this plan is his, written by no planner of the system's (the
-    author, 2026-12-04: «планирование это продукт, гарантия - движок»). It is recorded as such on each draft it lands,
-    his words beside it, by him who gave the go: the record says that no review read it and who admitted it."""
-    why = ("the plan was given whole by its issuer, not written by the system's planner, and his go admits it: no "
-           "Level-2 review is run over it" + (f"; his words at the go: {said}" if said else "")
+    review reads what the system's planner authors, and this plan is his — written by no planner of the system's, or,
+    `changed`, carrying a planner's review that did not read this text: a `[review]` line proves no authorship
+    (`planning.was_reviewed`), so the record claims none (the author, 2026-12-04: «планирование это продукт, гарантия -
+    движок»). It is recorded as such on each draft it lands, his words beside it, by him who gave the go: the record says
+    that no review read it, whose the plan is, and who admitted it."""
+    whose = ("the plan was given whole by its issuer and carries a planner's review that did not read this text" if changed
+             else "the plan was given whole by its issuer, not written by the system's planner")
+    why = (whose + ", and his go admits it: no Level-2 review is run over it"
+           + (f"; his words at the go: {said}" if said else "")
            + (f"; his reason over what his words asked: {dispute}" if dispute else ""))
 
     def admit(engine: Engine, node: str) -> None:
@@ -1474,6 +1479,12 @@ def open_at_the_go(plan: str) -> list[str]:
     review = _artifact.parse(_planning.text_of(plan)).get("review") or {}
     lines = [x.strip() for x in str(review.get("semantic_findings") or "").splitlines()]
     return [x[:300] for x in lines if x.startswith(("[insufficient]", "[uncertain]"))]
+
+
+def _the_planners(plan: str) -> bool:
+    """Does the file carry a `[review]` such as the system's planner writes into its own (`artifact.render`)? Unmarked
+    (`reviewed`), that review did not read this text — which proves no one's authorship."""
+    return bool(_artifact.parse(_planning.text_of(plan)).get("review"))
 
 
 def reviewed(plan: str) -> bool:

@@ -154,7 +154,8 @@ enforces is that you *ran* it and dispositioned what it said — never that it w
 
 **If you have no checker.** The review needs a model on a credential its provider holds (`gfso credential`). With
 none, `review_decomposition` answers with no verdict and its cause, and no verdict is never read as clean. You may answer
-it: `dispute_finding(<node>, "no verdict", <your reason>)`. That is the only place contact stands in for a review. To run
+it: `dispute_finding(<node>, "no verdict", <your reason>)`. That, and the go on a plan its issuer hands in whole — recorded
+as the same no-verdict answer, his go its reason —, are the only places contact stands in for a review. To run
 a whole project without one, the
 canon's other branch (§9.9, EXPLORE) buys the plan's verification with *contact* instead of with a
 checker, and it is a deployment setting rather than a skipped step:

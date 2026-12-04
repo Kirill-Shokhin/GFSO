@@ -146,7 +146,7 @@ def test_an_obligation_of_the_request_no_criterion_asks_holds_the_go(no_model, m
     one = 'description = "prints the line count"'
     spec = A.parse(_filled(TL.plan(e, WIDER)["text"]).replace(
         one, f'{one}\nasked = "it prints the number of lines it reads"', 1))["spec"]
-    # …a plan given as a spec: no file's review stands for its split (`reviewed_in_file`), the Level-2 gate is its own;
+    # …a plan given as a closed spec: admitted by its go, no Level-2 review run over it (`_admitted_by_its_go`);
     # its goal narrowed to ASKED, the request heard as he asked it (`plan`)
     root = e.graph.get_task(TaskId(TL.auto_decompose(e, ASKED, spec=spec, user_said=SAID)["root_id"]))
     assert root.spec.criteria[0].asked == "it prints the number of lines it reads"
