@@ -113,19 +113,45 @@ def test_a_read_runs_statements_in_the_graphs_size_not_its_square(tmp_path, mode
             assert ran <= 10 * n, f"{route} over {n} nodes ran {ran} statements"
 
 
+#: the processor time a read of the ~900-node graph may spend: it spent 1.15–2.96 s before the store kept its reads
+CPU = 0.3
+
+
+def _cpu(e, route) -> float:
+    """The least processor time of three reads of `route`, each right after a write. Processor, not wall-clock: a
+    sixteen-wide suite stretches the wall time of a read by the load beside it, never the work the read itself does —
+    and the whole read (the handler's thread, the serving loop, the client's parse) runs in this worker's process."""
+    client, best = TestClient(create_app(e)), 9.0
+    for i in range(3):
+        e.graph.store_setting("a-write", str(i))
+        t = time.process_time()
+        assert client.get(route).status_code == 200
+        if (best := min(best, time.process_time() - t)) > 3:
+            break                                         # …a read of seconds says enough once
+    return best
+
+
 @SHAPES
-def test_each_read_answers_a_graph_of_900_nodes_in_under_0_3_s(tmp_path, mode, beat):
+def test_each_read_of_a_graph_of_900_nodes_spends_under_0_3_s_of_processor(tmp_path, mode, beat):
     e, n = _sqlite(tmp_path, 17, mode, beat)
-    client = TestClient(create_app(e))
     for route in READS:
-        best = 9.0
-        for i in range(3):
-            e.graph.store_setting("a-write", str(i))
-            t = time.perf_counter()
-            assert client.get(route).status_code == 200
-            if (best := min(best, time.perf_counter() - t)) > 3:
-                break                                     # …a read of seconds says enough once
-        assert best < 0.3, f"{route} over {n} nodes: {best:.3f} s"
+        assert (spent := _cpu(e, route)) < CPU, f"{route} over {n} nodes: {spent:.3f} s of processor"
+
+
+def test_a_read_made_slower_by_processor_work_is_over_the_bound(tmp_path, monkeypatch):
+    """The bound bites: a read that burns processor time on the way is over it, whatever the load around it."""
+    e, _ = _sqlite(tmp_path, 17)
+    every = Engine.all_tasks
+
+    def burning(self, *a):
+        t = time.thread_time()
+        while time.thread_time() - t < CPU:
+            pass
+        return every(self, *a)
+
+    monkeypatch.setattr(Engine, "all_tasks", burning)
+    for route in READS:
+        assert _cpu(e, route) >= CPU, route
 
 
 def test_what_is_kept_reads_as_a_store_that_keeps_nothing(tmp_path):
