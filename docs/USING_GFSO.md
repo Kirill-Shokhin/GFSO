@@ -408,8 +408,8 @@ each part against the executor's model), and under a mode a PASS there stands on
 not on the evidence the executor put in the delivery. Inside one session's scope the scope's validation at
 its top runs every criterion of its pieces; `GFSO_VALIDATE_INTERNAL=1` observes every delivery. Under solo and
 semi performed in your chat, the parts you hold are one scope whatever their size: they self-verify, the root's
-validation runs their pinned checks, `validate_result` checks one when you ask, and `set_checker(node, "validator",
-user_said=)` has the validator check every delivery of a part, on the person's words — you sign either way. A seam
+validation runs their pinned checks, `validate_result` checks one when you ask, and `set_checker(node, "validator")` has
+the validator check every delivery of a part, at the person's choice — you sign either way. A seam
 the person issues to another name is always the validator's, and its check comes before the result reaches him.
 Its holder runs `validate_result` on the node while at work to have its committed tree checked, and a DELIVER of a
 tree whose latest check failed, or that has not been checked, is refused with the failed criteria named. His PASS

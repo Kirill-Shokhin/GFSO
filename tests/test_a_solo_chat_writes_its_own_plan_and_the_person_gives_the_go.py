@@ -1,7 +1,8 @@
 """Under `solo` with `perform="in_chat"` the person's own agent holds the work, so the plan's criteria are its own,
 written with the person (§4.5, §11.5): `plan(request)` calls no model and hands the file to fill, and the go on it calls
-none either. The go under `solo` and `semi` carries the person's own words, recorded with it: told "write to the person
-now, before any other call", a fresh client summarized the plan in the go's own turn (s20g1). The work goes on the
+none either. The go under `solo` and `semi` is the person's, signed by his login — his page or his agent logged in as
+him —, refused to any other name; his words with it are recorded where given, never demanded (the author, 2026-12-04:
+«принимать по цитате — такого шага в каноне нет»). The work goes on the
 branch the system names, said where the repository stands on one of theirs. AUTO keeps the system's planner.
 
 Measured (s20g1, 2026-11-19): bare agent 0.5 min; solo in_chat 17.8 min, 10.25 of them the system writing a plan whose 9
@@ -14,13 +15,17 @@ import time
 
 import pytest
 
-from gfso import decompose as DEC, tools_llm as TL
+from gfso import config, decompose as DEC, tools_llm as TL
+from gfso.config import Principal
 from gfso.adapters import execution as E
 from gfso.core.types import Mode, TaskId
 from gfso.decompose import artifact as A
 from tests.test_the_mode_decides_who_holds_what import _engine
 import gfso.in_chat as IC
 from tests.support import until
+
+#: a stream's console signing by its own token: a name that is not the person's
+CONSOLE = Principal("engineering", ("engineering",), "tok-eng", "token")
 
 ASKED = "Build ./wc2: it prints the number of lines it reads."
 FILLED = {'name = ""\n\n#': 'name = "wc2"\n\n#', 'name = ""\ndescription = ""': 'name = "counts"\ndescription = "prints the line count"',
@@ -45,24 +50,34 @@ def _filled(text: str) -> str:
 
 def test_plan_in_a_solo_chat_hands_the_file_to_fill_and_calls_no_model(no_model):
     out = TL.plan(_engine(Mode.SOLO), ASKED)
-    assert out["yours"] and "user_said" in out["say"], out
+    assert out["yours"] and "auto_decompose(plan=" in out["say"] and "user_said" not in out["say"], out
     with pytest.raises(ValueError):
         A.parse(out["text"])                            # …unfilled, the go's own reading refuses it
     assert A.parse(_filled(out["text"]))["goal"] == ASKED, "the goal stays the person's words"
 
 
+def _signed(p, fn, *a, **kw):
+    token = config.CALLER.set(p)
+    try:
+        return fn(*a, **kw)
+    finally:
+        config.CALLER.reset(token)
+
+
 def test_the_go_on_the_filled_file_is_the_persons_and_calls_no_model(no_model):
+    """The go is signed by the person's login, no words of his demanded; another name's go is refused, nothing built.
+    CONTROL: return None first in `_a_new_roots_go` past its file route and the console's go builds the root."""
     e = _engine(Mode.SOLO)
     text = _filled(TL.plan(e, ASKED)["text"])
-    with pytest.raises(ValueError, match="user_said"):
-        TL.auto_decompose(e, plan=text)
-    assert not e.all_tasks(), "nothing is built on a go the person did not give"
-    out = TL.auto_decompose(e, plan=text, user_said="да, делай так")
+    with pytest.raises(ValueError, match="the go is the person's.*'engineering'"):
+        _signed(CONSOLE, TL.auto_decompose, e, plan=text, user_said="да, делай так")
+    assert not e.all_tasks(), "nothing is built on a go another name signed, whatever words it carried"
+    out = _signed(config.STANDING, TL.auto_decompose, e, plan=text)
     root = e.graph.get_task(TaskId(out["root_id"]))
     assert [c.name for c in root.spec.criteria] == ["counts"], "the plan's criteria, none of the system's"
     assert not e.graph.get_active_children(root.id)
     assert root.spec.criteria[0].check[0].command == "seq 2 | ./wc2", "the check the person agreed is fixed as written"
-    assert out["user_said"] == "да, делай так" and "gfso/p/work" in out["say"], out
+    assert "user_said" not in out and "gfso/p/work" in out["say"], out
 
 
 def test_auto_keeps_the_systems_planner(monkeypatch):
@@ -117,8 +132,8 @@ def test_every_route_of_a_new_roots_go_passes_one_gate(no_model):
     out = TL.auto_decompose(e, ASKED)
     assert out.get("yours") and not e.all_tasks(), "the request route in a solo chat asks no model either"
     spec = A.parse(_filled(out["text"]))["spec"]
-    with pytest.raises(ValueError, match="user_said"):
-        TL.auto_decompose(e, ASKED, spec=spec)
+    with pytest.raises(ValueError, match="the go is the person's"):
+        _signed(CONSOLE, TL.auto_decompose, e, ASKED, spec=spec)
     assert not e.all_tasks()
 
 

@@ -246,7 +246,7 @@ function actions({d, acts, vr}) {
     // under another of the person's names it read «NOT YOURS» beside the move offered (critic 3)
     const told = x => m.mode !== 'auto' && (!x.performed_by || x.performed_by === S.me?.name) ? spoken(x.directive || '') : '';
     // …a verdict the person signs over the validator's observation is said to the person, not in the words the engine
-    // gives their agent («show them … signal root PASS|FAIL user_said=…» stood on their own page): what the validator
+    // gives their agent («show them … sign PASS or FAIL» stood on their own page): what the validator
     // found is the Verdict above, the signature theirs
     // …only where the step IS that record on this delivery (frontier.py's on-the-record branch): a whole failing through
     // its part, or a record of an earlier delivery, keeps the engine's own sentence (critic: «PASS … sign it below» over

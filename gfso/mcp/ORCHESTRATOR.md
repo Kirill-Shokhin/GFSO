@@ -36,7 +36,7 @@ of a repository's top with a commit: only what is committed enters; say so if th
 3. **The scheme.** Say "`auto`, every role on `claude-haiku-5-5`: most tested, cheap" and go on; `solo`, `semi`
 or another model if the person asks. Network: `open` (default) if it installs or fetches; `off`
 only the model.
-4. **The calls.** First `act_as("user")`: until then a connection only reads. <!-- code -->**`solo`, `perform="in_chat"`** (you do the work), in place of the block and `use_project`: `set_mode("solo", perform="in_chat", workdir=W, project="<project>")`, then `plan(request)`, each `say` the next act: the file filled with them, their words the go, DELIVER, the verdict told them, their words the PASS.<!-- both -->
+4. **The calls.** First `act_as("user")`: until then a connection only reads. <!-- code -->**`solo`, `perform="in_chat"`** (you do the work), in place of the block and `use_project`: `set_mode("solo", perform="in_chat", workdir=W, project="<project>")`, then `plan(request)`, each `say` the next act: the file filled with them, the go once they agree, DELIVER, the verdict told them, their words the PASS.<!-- both -->
 ```
 use_project("<project>")
 for n in (1, 2): register_agent(f"<project>-exec-{n}", "llm-executor", model="claude-haiku-5-5", workdir=W)

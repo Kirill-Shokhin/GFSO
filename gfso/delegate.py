@@ -541,7 +541,7 @@ class Dispatcher:
                 f"result above it. Its issuer ({self._engine.graph.issuer_of(TaskId(s['task_id']))}) "
                 f"signs PASS/FAIL"
                 + ("; `validate_result` checks it first when asked" if self._engine.held_in_chat(task.id) else "")
-                + (f"; `set_checker('{s['task_id']}', 'validator')` on the person's words has the validator "
+                + (f"; `set_checker('{s['task_id']}', 'validator')` at the person's choice has the validator "
                    f"check every delivery" if self._engine.checker_choosable(task.id)
                    and signs_as(self._engine.graph.issuer_of(task.id), _config_agent_id()) else "") + ".")
 

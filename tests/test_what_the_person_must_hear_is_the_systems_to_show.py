@@ -125,6 +125,24 @@ def test_once_there_is_work_the_mode_is_the_persons_page_move_not_the_agents():
     assert "the person's own choice" not in str(out.get("error")), out
 
 
+def test_once_there_is_work_a_setting_is_signed_by_the_persons_login_not_by_his_words():
+    """Who signs is the login: a setting is the person's, his agent logged in as him sets it with no words of his, and a
+    console of another name is refused whatever words it carries (the author, 2026-12-04: «принимать по цитате — такого
+    шага в каноне нет»). CONTROL: return None first in `_not_the_persons` and the console's switch goes through."""
+    def setting(caller, **said):
+        e = _engine()
+        TL.TOOLS["create_task"](e, "root", {"description": "goal", "criteria": [criterion("a", "A")]}, assignee="user")
+        token = config.CALLER.set(caller)
+        try:
+            return TL.TOOLS["set_mode"](e, deadline_s=3600, **said)
+        finally:
+            config.CALLER.reset(token)
+    out = setting(config.Principal("engineering", ("engineering",), "tok-eng", "token"), user_said="the person wants it")
+    assert out.get("refused") and "settings are the person's" in out["error"] and "'engineering'" in out["error"], out
+    out = setting(config.STANDING)
+    assert not out.get("refused"), out
+
+
 def test_the_go_records_where_it_runs_what_is_left_out_and_the_goal_as_given(go):
     """Said only if the client read `list_agents` and named `not_imported`: the go's answer and the graph read now carry
     both, and the goal verbatim, by the same reading; the go's `say` leads with the host. CONTROL: publish no `on_host`

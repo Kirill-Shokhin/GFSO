@@ -528,7 +528,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
 
     `plan` is THE GO on a plan file (`plan` / `refine_plan`, a path or the text): the project is built from the goal
     and the plan the file holds, exactly or refused; from then on contact may repair it, for the system wrote it. Under
-    `solo` and `semi` the go is the person's: `user_said`, their own words agreeing to the plan they were shown.
+    `solo` and `semi` the go is the person's, signed by his name; his words with it (`user_said`) are recorded, if given.
     One authoring per node: while one writes a node's split, another of that node is refused (`being_rewritten`); one
     above or below it runs, and every other move in the subtree it writes lands — its landing keeps what each did
     (`Authorings.landing`).
@@ -980,7 +980,7 @@ def _built_from_a_file(engine: Engine, plan: Optional[str], root_id, user_said: 
                "yourself where you work, and commit there — the checkout is shared, so no branch is switched; ")
             + (f"take each part ({', '.join(parts)}) in turn — ACCEPT it, do it, DELIVER it with your self-check, and "
                f"PASS it yourself: below the root it is yours (`validate_result` has it checked when you want, "
-               f"`set_checker` gives it to the validator on the person's words, you signing either way) — and DELIVER `{root_id}` once every part "
+               f"`set_checker` gives it to the validator at the person's choice, you signing either way) — and DELIVER `{root_id}` once every part "
                f"has passed" if parts else f"DELIVER `{root_id}`")
             + f" (`signal`, your self-check in `result`)"
             + (f"; a validator other than you observes `{root_id}` against its checks and the parts' own, by itself."
@@ -1004,20 +1004,25 @@ def _no_place_at_the_go(engine: Engine) -> Optional[dict]:
 def _a_new_roots_go(engine: Engine, root_id: str, request: str, plan, spec, model, user_said: str) -> Optional[dict]:
     """The one gate every new root's go passes, by any route (a plan file, a spec, a request): where the person's own
     agent holds the work in its chat (`holds_its_work`), a request with no model named is answered with the plan file to
-    fill and no model called (`yours_to_write`); under `solo` and `semi` the go is refused without the person's words —
-    told "write to the person now, before any other call", a fresh client summarized the plan in the same turn as its
-    go, and the person never saw it before the work (s20g1). Their words are recorded on the feed, for the person to see;
-    whether they are theirs, nothing here can tell. None: the go goes on."""
+    fill and no model called (`yours_to_write`); under `solo` and `semi` the go is the person's, signed by his name —
+    his page, or his agent logged in as him — and refused to any other. Who signs is the login: his words with it
+    (`user_said`) are recorded on the feed where given, never demanded (the author, 2026-12-04: «принимать по цитате —
+    такого шага в каноне нет»). None: the go goes on."""
     if engine.graph.get_task(TaskId(root_id)) is not None:
         return None
     if plan is None and spec is None and model is None and holds_its_work(engine, root_id) and str(request or "").strip():
         engine.hear(root_id, "request", request)
         return yours_to_write(engine, request)
-    if mode_kind(engine.graph) in (Mode.SOLO, Mode.SEMI) and not str(user_said).strip():
-        raise ValueError("auto_decompose: under solo and semi the go is the person's — show them the plan's criteria "
-                         "and checks, end your turn, and give the go with their own words agreeing to it as "
-                         "`user_said`, recorded on the project's feed")
+    if mode_kind(engine.graph) in (Mode.SOLO, Mode.SEMI) and not signed_by_the_person():
+        raise ValueError(f"auto_decompose: under solo and semi the go is the person's, and this call signs as "
+                         f"{caller_id()!r} — it is given from his page or by his agent logged in as him (`act_as('user')`)")
     return None
+
+
+def signed_by_the_person() -> bool:
+    """Is the call under way signed by the person — his page, or a connection logged in as his name? A call no door
+    served is the standing agent's, his own. The login decides, never words typed with it."""
+    return (p := CALLER.get()) is not None and p.a_page or caller_id() in PERSONS_NAMES
 
 
 REASSIGN, persons_move = _tools.REASSIGN, _tools.persons_move
@@ -1285,8 +1290,8 @@ def handed_in(engine: Engine, plan: str, root_id: str = ROOT_ID) -> dict:
            "refused_by_the_go": refused,
            "say": ("The go refuses this file as it stands: repair the points of refused_by_the_go in it and hand it in "
                    "again." if refused else
-                   "It is on the person's page now. Show them its criteria and checks too; their own words agreeing "
-                   "give the go: `auto_decompose(plan=path, user_said=<their words>)`.")}
+                   "It is on the person's page now. Show them its criteria and checks too; once they agree, give the "
+                   "go: `auto_decompose(plan=path)`.")}
     return _shown(engine, out)
 
 
@@ -1396,8 +1401,8 @@ def yours_to_write(engine: Engine, request: str, node=ROOT_ID) -> dict:
             "say": "No model writes this plan: you hold the work, so its criteria are yours, written with the person. "
                    "Fill `text`: each thing they asked for as a criterion with its check, nothing they did not ask; a "
                    "piece one session carries has no parts. Hand it in, `plan(plan=<the filled text>)`: it goes on "
-                   "the person's page and says what the go would refuse. Show them the criteria and checks; their own "
-                   "words agreeing give the go: `auto_decompose(plan=<its path>, user_said=<their words>)`. "
+                   "the person's page and says what the go would refuse. Show them the criteria and checks; once they "
+                   "agree, give the go: `auto_decompose(plan=<its path>)`. "
                    "The system then fixes those checks in the graph before any work, and a validator other than you "
                    "signs the root against them. `plan(request, model=...)` has the system write it instead."}
 
@@ -2239,8 +2244,9 @@ def set_mode(engine: Engine, mode: Optional[str] = None, boundary: Optional[int]
     registered executor, started only after your ACCEPT, in the node's own place; `in_chat` — you do the work
     yourself, with your own tools, and nothing keeps it inside the contract but you.
 
-    Once the project has work in it, a change of mode is the person's own, from their page; a setting changed then needs
-    `user_said`, the user's own words asking for it, recorded with it.
+    Once the project has work in it, a change of mode is the person's own, from their page; a setting changed then is
+    signed by his name — his page, or his agent logged in as him; `user_said`, his words asking for it, is recorded
+    with it where given.
 
     What the project sets for itself, recorded with the mode (unset = the server's): `system_model` — the model the
     system's own roles run on here (its issuer, its plan's reviewer, and its author unless named apart); `planner_model`
@@ -2273,7 +2279,7 @@ ceiling), `declared` to follow that alone again; a turn ends the project's runni
         m = None if mode is None else Mode(str(mode).strip().lower())
     except ValueError:
         return {"refused": True, "error": f"mode must be one of solo | semi | auto, got {mode!r}"}
-    if no := (_NOTHING_AT_A_NODE if node is not None else _not_the_persons(engine, m, user_said)):
+    if no := (_NOTHING_AT_A_NODE if node is not None else _not_the_persons(engine, m)):
         return no
     if m is None and (boundary is not None or perform is not None or workdir is not None):
         return {"refused": True, "error": "boundary, perform and workdir belong to a mode: name the mode with them"}
@@ -2412,21 +2418,22 @@ def _short_supplied(engine: Engine) -> dict:
                     f"the node — so the system leaves them as they are.")}
 
 
-def _not_the_persons(engine: Engine, m: Optional[Mode], user_said: str) -> Optional[dict]:
+def _not_the_persons(engine: Engine, m: Optional[Mode]) -> Optional[dict]:
     """The refusal of a change to a project with work in it that is not the person's: a mode (`in_chat` with it) only
     from their page, signed by it, never the standing agent's connection — an AUTO customer that met a stall passed
-    `user_said="the person wants solo"` and took the nodes (measured live); a setting with their words. A call no door
-    served is the system's own."""
+    `user_said="the person wants solo"` and took the nodes (measured live); a setting signed by his name
+    (`signed_by_the_person`), his words with it recorded where given, never demanded. A call no door served is the
+    system's own."""
     if not engine.all_tasks() or (p := CALLER.get()) is not None and p.a_page:
         return None
     if m is not None and p is not None:
         return {"refused": True, "error": "who holds this project's work, once it has work, is the person's own choice, "
                                           "made from their page (`gfso ui` signs it in), not by an agent's connection: "
                                           "tell them what you would change and why"}
-    if not str(user_said).strip():
-        return {"refused": True, "error":
-                "this project already has work in it, and who holds it is the USER's choice: ask the "
-                "user, and pass their own words asking for the change as `user_said`."}
+    if not signed_by_the_person():
+        return {"refused": True, "error": f"this project already has work in it, and its settings are the person's: "
+                                          f"this call signs as {caller_id()!r} — they change from his page or by his "
+                                          f"agent logged in as him (`act_as('user')`)"}
     return None
 
 
@@ -2553,14 +2560,10 @@ def set_checker(engine: Engine, task_id: str, checker: str = "validator", user_s
     """WHO CHECKS a node — `"self"`, its issuer himself (`validate_result` still checks it whenever called),
     `"validator"`, the project's validator observing each delivery by itself, its PASS standing on that record, or a
     party BY NAME (`get_task`'s `checker_choices`: never its executor), its PASS waiting on that party's
-    `record_verdict`. Either way the signature is the issuer's (§10.2). The person's choice: pass their words asking for it as `user_said`. At a
-    node he issues it is his at a seam too, §10.3 asking there only that the check is not the executor's: by default
-    himself, and the validator between him and his own agent in his chat. Below a mode scope's top it is that top's
-    holder's own choice, the inner node's issuer (§10.3): no words of the person's."""
-    inside = (s := engine.scope_at(task_id)) is not None and s["top"] != str(task_id)
-    if not inside and not str(user_said).strip() and not ((p := CALLER.get()) is not None and p.a_page):
-        return {"refused": True, "error": "who checks a node is the person's to choose: ask them, and pass their words "
-                                          "asking for it as `user_said`"}
+    `record_verdict`. Either way the signature is the issuer's (§10.2): the choice is his, signed by his name, his words
+    asking for it (`user_said`) recorded where given. At a node he issues it is his at a seam too, §10.3 asking there
+    only that the check is not the executor's: by default himself, and the validator between him and his own agent in
+    his chat. Below a mode scope's top it is that top's holder's own choice, the inner node's issuer (§10.3)."""
     try:
         held = engine.set_checker(TaskId(task_id), str(checker), AgentId(agent or caller_id()), user_said,
                                   on_his_page=(p := CALLER.get()) is not None and p.a_page)

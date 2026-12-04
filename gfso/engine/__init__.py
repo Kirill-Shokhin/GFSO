@@ -3487,7 +3487,7 @@ class Engine:
         """Who checks `task_id`'s deliveries — "self", its issuer, or "validator", the instrument, its PASS then standing
         on that record: the issuer's appointment (§10.2) — at a node the person issues, a seam too (`his_check`): §10.3
         asks there only that the check is not the executor's, and no executor appoints it, the author being its issuer;
-        elsewhere where no seam owes the instrument. The signature his either way; on the person's words, heard over
+        elsewhere where no seam owes the instrument. The signature his either way; his words with it, where given, heard over
         the goal. At a node the person issues his agent signs as his name too, and may be its executor: his check moves
         away from the validator only `on_his_page`, his own act; to it from anywhere. Or a party by name
         (`checker_refused`: never its executor), whose record his PASS then waits on (`named_checker`). The ids whose

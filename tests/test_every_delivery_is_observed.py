@@ -366,13 +366,20 @@ def test_under_solo_a_part_its_issuer_left_to_himself_closes_on_its_holders_self
     e.stop()
 
 
-def test_who_checks_is_the_persons_words_and_the_issuers_act():
+def test_who_checks_is_the_issuers_act_signed_by_his_name_not_by_words():
+    """Who signs is the login (the author, 2026-12-04: «принимать по цитате — такого шага в каноне нет»): its issuer's
+    name appoints with no words of his, one not its issuer is refused whatever words it carries — at the door its
+    credential too. CONTROL: drop the issuer check in `Engine.set_checker` and the stranger's appointment is written."""
     e = _solo_delivered_kid(required=False)
-    assert TL.set_checker(e, "kid", agent="user").get("refused"), "the validator chosen with no word of the person's"
     assert TL.set_checker(e, "kid", user_said="проверяй", agent="someone").get("refused"), "by one not its issuer"
-    assert TL.set_checker(e, "kid", "nobody", user_said="проверяй", agent="user").get("refused"), "a checker not named"
+    token = CALLER.set(Principal("exec-1", ("exec-1",), "tok-1", "token"))      # …a console of another name, at a door
+    try:
+        assert TL.TOOLS["set_checker"](e, "kid", user_said="проверяй").get("refused"), "a credential not its issuer's"
+    finally:
+        CALLER.reset(token)
+    assert TL.set_checker(e, "kid", "nobody", agent="user").get("refused"), "a checker not named"
     assert not e.observed_here(TaskId("kid")), "a refused choice wrote it"
-    assert TL.set_checker(e, "kid", user_said="проверяй", agent="user")["checker"] == "validator"
+    assert TL.set_checker(e, "kid", agent="user")["checker"] == "validator", "its issuer's name, no words of his"
     assert e.observed_here(TaskId("kid"))
     assert not T.signal(e, "kid", "PASS", "user").get("accepted"), "the validator's check was skipped for the self-check"
     assert TL.set_checker(e, "kid", "self", user_said="хватит", agent="user") and not e.observed_here(TaskId("kid"))
