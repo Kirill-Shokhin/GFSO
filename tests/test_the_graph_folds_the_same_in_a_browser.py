@@ -19,7 +19,8 @@ A, E, O, D = State.ABANDONED, State.EXECUTING, State.OFFERED, State.DONE
 #: (parent's name, the states of its parts) — rdl's shape on 2026-12-03
 SHAPE = (("root", (A, A, E, E, E, E)), ("root.2", (O,) * 4 + (E,) * 4), ("root.3", (E, E, A, O, O, O, A, E, E)),
          ("root.4", (E, D, E, O)), ("root.5", (O,) * 3 + (E,) * 4), ("root.3.7", (A,) * 8 + (E,) * 2))
-SMALL = (*(x for x in SHAPE if x[0] in ("root", "root.3")), ("root.3.7", (E, E, E)))
+#: …and a small one, none of its nodes cancelled: a cancelled part is gathered into «N closed» on any plan
+SMALL = (("root", (E,) * 6), ("root.3", (E, E, E, O, O, O, E, E, E)), ("root.3.7", (E, E, E)))
 
 
 def _engine(shape):
