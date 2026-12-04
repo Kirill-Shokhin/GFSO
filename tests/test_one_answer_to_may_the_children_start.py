@@ -22,6 +22,8 @@ import json
 
 import pytest
 
+from tests.support import splits_before_the_draft_gate
+
 from gfso import tools as T
 from gfso import tools_llm as TL
 from gfso.core.types import TaskId
@@ -130,3 +132,9 @@ def test_with_the_gate_off_the_children_may_start_either_way(monkeypatch, record
     if record is _UNREADABLE:
         assert T.get_review(e, "root")["open_findings"] is None
     e.stop()
+
+
+@pytest.fixture(autouse=True)
+def _splits_before_the_draft_gate(monkeypatch):
+    """This file reads the hold over a split admitted before its draft's review gated the admission."""
+    splits_before_the_draft_gate(monkeypatch)

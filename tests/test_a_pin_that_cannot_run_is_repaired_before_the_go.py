@@ -231,10 +231,11 @@ def ran(monkeypatch):
     """Every pin the fake execution ran over the base, in order."""
     out = []
 
-    def on_the_base(ex, probes):
+    def on_the_base(ex, probes, *_):
         out.extend(p.command for _, p in probes)
         return {(p.command, p.inputs): ROWS[p.command] for _, p in probes}
     monkeypatch.setattr(D, "on_the_base", on_the_base)
+    monkeypatch.setattr(D, "parsed", on_the_base)       # …before the go the same pins are read, not run
     return out
 
 
@@ -242,7 +243,7 @@ APART = SimpleNamespace(files=object())       # an execution apart from this hos
 
 
 def test_a_pin_no_work_can_run_is_flagged_and_a_missing_program_is_said_never_flagged(ran):
-    pins = D.PinsOnTheBase(APART)
+    pins = D.PinsOnTheBase(APART, "/b")
     spec = _plan_of(_crit("a", S16B), _crit("b", "wordtop < x"), _crit("c", "jq . out.json"), _crit("d", "./wordtop x"),
                     *(_crit(f"p{n}", c) for n, c in enumerate(ON_PATH)))
     assert _names_of(pins.flags(spec)) == ["a"]
@@ -256,7 +257,7 @@ def test_the_repair_round_is_told_with_bashs_words_and_a_pin_run_once_is_not_run
     told = []
     patches = iter([{"root_criteria": [_crit("a", FIXED)]}])
     monkeypatch.setattr(D, "audit_fix", lambda llm, req, sp, problems, ex: told.append(problems) or next(patches, {}))
-    pins = D.PinsOnTheBase(APART)
+    pins = D.PinsOnTheBase(APART, "/b")
     e = make_engine()
     e.start()
     try:
@@ -272,14 +273,14 @@ def test_the_repair_round_is_told_with_bashs_words_and_a_pin_run_once_is_not_run
 
 
 def test_a_pin_that_hit_its_own_limit_ran_and_is_not_run_again(ran):
-    pins, spec = D.PinsOnTheBase(APART), _plan_of(_crit("a", "slow"))
+    pins, spec = D.PinsOnTheBase(APART, "/b"), _plan_of(_crit("a", "slow"))
     assert pins.flags(spec) == [] and pins.flags(spec) == []
     assert ran == ["slow"] and pins.review(spec)["run"] == 1
 
 
 def test_what_the_rounds_leave_is_in_the_review_never_a_gate(monkeypatch, ran):
     monkeypatch.setattr(D, "audit_fix", lambda *a, **k: {})
-    pins = D.PinsOnTheBase(APART)
+    pins = D.PinsOnTheBase(APART, "/b")
     e = make_engine()
     e.start()
     try:
@@ -293,7 +294,7 @@ def test_what_the_rounds_leave_is_in_the_review_never_a_gate(monkeypatch, ran):
 
 def test_a_closed_plan_is_not_refused_for_a_pin_its_flags_are_said(monkeypatch, ran):
     monkeypatch.setattr(D, "audit_fix", lambda *a, **k: pytest.fail("a closed plan was repaired"))
-    pins = D.PinsOnTheBase(APART)
+    pins = D.PinsOnTheBase(APART, "/b")
     agree = D._Agreement(None, make_engine(), "root", GOAL, False, False)
     spec = D._repaired_before_build(_plan_of(_crit("a", S16B)), GOAL, None, "", None, False, agree, closed=True, pins=pins)
     assert len(pins.review(spec)["cannot_run"]) == 1
@@ -324,20 +325,31 @@ def test_a_host_projects_pin_bash_refuses_is_flagged_before_the_go_and_nothing_o
     review = pins.review(spec)
     assert _names_of(review["cannot_run"]) == ["a"] and "syntax error" in review["cannot_run"][0], review
     assert review["parsed"] == len(IMAGE_PINS) + 1 and "run" not in review, review
-    assert review["not_run"] == [f"pins not run before the go: {D.HERE}"], review
+    assert review["not_run"] == [f"pins not run before the go: {D.BEFORE_THE_GO}"], review
 
 
 def test_a_host_bash_naming_itself_by_its_path_is_read_as_bash():
     said = "/usr/bin/bash: -c: line 1: syntax error near unexpected token `('\n/usr/bin/bash: -c: line 1: `x (y'\n"
-    host = SimpleNamespace(files=HOST, shell=lambda: "C:/Program Files/Git/bin/bash.exe", temp_root=lambda: ".",
+    host = SimpleNamespace(files=HOST, shell=lambda: "C:/Program Files/Git/bin/bash.exe",
+                           scratch=lambda *a, **k: contextlib.nullcontext("."),
                            run=lambda *a, **k: subprocess.CompletedProcess(a, 2, "", said))
     (row,) = O.parsed(host, [(None, SimpleNamespace(command="x (y", inputs=()))]).values()
     assert cannot_run(row).startswith("bash: -c: line 1: syntax error"), row
 
 
+def test_a_container_reads_the_text_alone_before_the_go_with_nothing_of_this_hosts_environment():
+    """One moment in every place: before the go a container, too, only reads a pin, and is handed no host variable."""
+    said = []
+    apart = SimpleNamespace(files=object(), shell=lambda: "bash", scratch=lambda *a, **k: contextlib.nullcontext("/t"),
+                            run=lambda argv, **k: said.append((argv, k)) or subprocess.CompletedProcess(argv, 0, "", ""))
+    review = D.PinsOnTheBase(apart).review(_plan_of(_crit("a", "./wordtop x")))
+    ((argv, k),) = said
+    assert "-n" in argv and "env" not in k and review["parsed"] == 1 and "run" not in review, review
+
+
 def test_a_base_that_cannot_be_copied_is_said_not_passed(monkeypatch):
     monkeypatch.setattr(D, "on_the_base", lambda *a: (_ for _ in ()).throw(OSError("cp -a failed")))
-    pins = D.PinsOnTheBase(APART)
+    pins = D.PinsOnTheBase(APART, "/b")
     assert pins.flags(_plan_of(_crit("a", S16B))) == []
     assert "cp -a failed" in pins.review(_plan_of(_crit("a", S16B)))["not_run"][0]
 
@@ -345,12 +357,12 @@ def test_a_base_that_cannot_be_copied_is_said_not_passed(monkeypatch):
 def test_a_later_rounds_copy_failure_keeps_what_earlier_rounds_ran_and_the_next_round_copies_again(monkeypatch):
     fails = iter([False, True, False])
 
-    def on_the_base(ex, probes):
+    def on_the_base(ex, probes, *_):
         if next(fails):
             raise OSError("cp -a failed")
         return {(p.command, p.inputs): ROWS[p.command] for _, p in probes}
     monkeypatch.setattr(D, "on_the_base", on_the_base)
-    pins = D.PinsOnTheBase(APART)
+    pins = D.PinsOnTheBase(APART, "/b")
     assert _names_of(pins.flags(_plan_of(_crit("a", S16B)))) == ["a"]
     both = _plan_of(_crit("a", S16B), _crit("c", "jq . out.json"))
     assert _names_of(pins.flags(both)) == ["a"], "the earlier round's result stands"
@@ -368,13 +380,13 @@ class _Place:
         self.system_writes = lambda root: contextlib.nullcontext()
 
     shell = staticmethod(lambda: "/bin/bash")
-    copy_tree = release = staticmethod(lambda *a: None)
+    copy_base = release = staticmethod(lambda *a: None)
 
 
 def test_a_place_that_cannot_lay_inputs_is_no_pins_fault_its_pins_are_said_not_run(tmp_path):
     def seal(base, files):
         raise PlaceUnavailable("p", "the daemon does not answer")
-    pins = D.PinsOnTheBase(_Place(seal, tmp_path))
+    pins = D.PinsOnTheBase(_Place(seal, tmp_path), "/b")
     spec = _plan_of(_crit("a", "./wordtop {inputs}/in.txt", inputs={"in.txt": "a\n"}))
     assert pins.flags(spec) == [] and pins.seen == {}
     review = pins.review(spec)
@@ -398,7 +410,7 @@ def test_only_the_places_word_on_a_pins_own_file_name_flags_it(monkeypatch, tmp_
         if any(LONG_ in k for k in files):
             raise OSError(raised)
     monkeypatch.setattr(O, "_run", lambda *a: {"rc": 1, "stdout": "", "stderr": "wordtop: no such file"})
-    pins = D.PinsOnTheBase(_Place(seal, tmp_path))
+    pins = D.PinsOnTheBase(_Place(seal, tmp_path), "/b")
     spec = _plan_of(_crit("ok", "./wordtop {inputs}/in.txt", inputs={"in.txt": "a\n"}),
                     _crit("long", "cat {inputs}/" + LONG_, inputs={LONG_: "x\n"}))
     assert _names_of(pins.flags(spec)) == (["long"] if flagged else []), pins.skipped
@@ -409,12 +421,12 @@ def test_only_the_places_word_on_a_pins_own_file_name_flags_it(monkeypatch, tmp_
 def test_a_pin_not_run_for_the_rounds_reasons_is_not_counted_run_and_a_later_round_runs_it(monkeypatch):
     calls = []
 
-    def on_the_base(ex, probes):
+    def on_the_base(ex, probes, *_):
         calls.append([p.command for _, p in probes])
         return {(p.command, p.inputs): {"note": "not run: the time for the plan's pins ran out"}
                 if len(calls) == 1 and p.command == S16B else ROWS[p.command] for _, p in probes}
     monkeypatch.setattr(D, "on_the_base", on_the_base)
-    pins, spec = D.PinsOnTheBase(APART), _plan_of(_crit("a", "./wordtop x"), _crit("c", S16B))
+    pins, spec = D.PinsOnTheBase(APART, "/b"), _plan_of(_crit("a", "./wordtop x"), _crit("c", S16B))
     assert pins.flags(spec) == []
     assert (S16B, ()) not in pins.seen
     review = pins.review(spec)     # …the review's own pass is the later round
@@ -423,10 +435,10 @@ def test_a_pin_not_run_for_the_rounds_reasons_is_not_counted_run_and_a_later_rou
 
 
 def test_a_pin_the_time_left_unrun_is_said_with_why(monkeypatch):
-    monkeypatch.setattr(D, "on_the_base", lambda ex, probes: {(p.command, p.inputs): {
+    monkeypatch.setattr(D, "on_the_base", lambda ex, probes, *_: {(p.command, p.inputs): {
         "note": "not run: the time for the plan's pins ran out"} if p.command == S16B else ROWS[p.command]
         for _, p in probes})
-    review = D.PinsOnTheBase(APART).review(_plan_of(_crit("a", "./wordtop x"), _crit("c", S16B)))
+    review = D.PinsOnTheBase(APART, "/b").review(_plan_of(_crit("a", "./wordtop x"), _crit("c", S16B)))
     assert review["run"] == 1 and review["cannot_run"] == [], review
     (line,) = review["not_run"]
     assert "y.(none)" in line and "time for the plan's pins ran out" in line
@@ -471,7 +483,7 @@ def test_the_customers_note_round_runs_the_pins_and_says_what_they_did(monkeypat
     pins = artifact.parse(planning.refine(text, "the check of a", "m", execution=APART))["review"][planning.PINS]
     assert told and "syntax error" in told[0][0], told
     assert len(rounds) == 1 and isinstance(rounds[0], D.PinsOnTheBase) and rounds[0].seen, "the note's round has them"
-    assert pins["run"] == 1 and pins["cannot_run"] == [], pins
+    assert pins["parsed"] == 1 and pins["cannot_run"] == [], pins
 
 
 def test_the_part_by_part_round_builds_with_the_pins(monkeypatch):
@@ -481,7 +493,7 @@ def test_the_part_by_part_round_builds_with_the_pins(monkeypatch):
     monkeypatch.setattr(D, "fan", lambda llm, items, each, stage: [each(x) for x in items])
     monkeypatch.setattr(D, "_build_verified", lambda *a, **k: built.append(k.get("pins")) or ("root", {}, []))
     llm = SimpleNamespace(complete_structured=lambda *a: {"add_criteria": [_crit("c2", "./a -n 2")]})
-    pins = D.PinsOnTheBase(APART)
+    pins = D.PinsOnTheBase(APART, "/b")
     D._pin_by_part(None, GOAL, "root", "user", llm, [{"obligation": "o", "admits": "x"}], None, "", None, pins)
     assert built == [pins]
 
@@ -494,7 +506,7 @@ def test_the_sufficiency_rounds_repair_with_the_pins(monkeypatch):
     monkeypatch.setattr(D, "_pin_by_part", lambda *a: got.append(("by part", a[-1])) or (True, {}, []))
     monkeypatch.setattr(D, "_refine_round", lambda *a, **k: got.append(("round", k.get("pins"))) or (True, {}, []))
     engine = SimpleNamespace(graph=SimpleNamespace(get_task=lambda rid: object(), get_active_children=lambda rid: [1]))
-    pins = D.PinsOnTheBase(APART)
+    pins = D.PinsOnTheBase(APART, "/b")
     D._close_the_goals_obligations(engine, GOAL, "root", "user", None, {}, [], None, "", None, pins)
     assert got == [("by part", pins), ("round", pins)], got
 
@@ -508,7 +520,7 @@ def test_a_pin_no_work_can_run_is_open_in_the_answer_never_nothing_undecided(not
 
 def test_once_the_note_round_is_spent_the_pins_stand_flagged_and_no_second_note_is_invited():
     said = TL._after_the_plan(0, [{"note": "n", "answer": "what changed"}], cannot=2)
-    assert "2 pinned check(s) still cannot run on any work" in said and "CHALLENGE" in said, said
+    assert "2 pinned check(s) still cannot run on any work" in said and "the go refuses them" in said, said
     assert "a note naming them" not in said and "refine_plan" not in said and "auto_decompose" in said, said
 
 
@@ -544,7 +556,7 @@ def test_live_a_plans_pins_run_on_the_base_in_its_container(a_project):
                     _crit("absent", "gfso-no-such-tool --version"), *sound, _crit("sound", "grep -c hello README.md"),
                     _crit("fixture", "cat {inputs}/" + "b" * 300, inputs={"b" * 300: "x\n"}))
     assert len(D.PinsOnTheBase._pins(spec)) == 6 + len(sound), "every pin is one the admission takes"
-    pins, t0 = D.PinsOnTheBase(a_project), time.monotonic()
+    pins, t0 = D.PinsOnTheBase(a_project, str(a_project.base)), time.monotonic()
     flags = pins.flags(spec)
     print(f"\n{len(pins.seen)} pins over the base: {time.monotonic() - t0:.1f} s (container start included)")
     assert pins.not_run is None and not pins.skipped, pins.skipped

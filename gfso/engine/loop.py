@@ -31,7 +31,7 @@ from .acts import move_of
 from .audit import AuditLog, AuditEntry, VERSION_INSTALLING, consented_on_current_version
 from .verdicts import store_verdict
 from .events import EventBus
-from .validation import classify_executor, of_record, pause_record, validate_signal, ValidationError
+from .validation import classify_executor, left_its_review, of_record, pause_record, validate_signal, ValidationError
 
 log = logging.getLogger(__name__)
 
@@ -489,18 +489,20 @@ def _execute_effects(
                 # planned subtasks were refused after the goal was revised, went ABANDONED, and
                 # CHECK-1b went on naming them as orphans out of the cache — the graph could never
                 # be executed again, and the protocol's own way to drop planned work was unusable.
-                # A child that LEAVES the plan changes it as a revision of its contract does, so the parent's
-                # Level-2 verdict, read over the split with it, stales the same way (`mutations` on a new contract):
-                # when its cancellation settles (CANCELLING keeps it active, §12.6) while the split still maps it to a
+                # A child that LEAVES the plan changes the split, so the parent's Level-2 verdict, read over it, stales: when its cancellation settles (CANCELLING keeps it active, §12.6) while the split still maps it to a
                 # criterion. A child a re-admission dropped left at the drop, its mappings with it, and that admission
                 # staled the verdict then — its settlement changes no plan the review read (critic r13).
                 if (mg.mutation == MutationType.SET_STATE
                         and mg.new_state in (State.CANCELLING, State.ABANDONED)):
                     t = graph.get_task(mg.task_id)
                     _parent = graph.get_task(t.parent_id) if t and t.parent_id else None
-                    refresh_checks(graph, _parent.id if _parent else None,
-                                   stale_review=_parent is not None and mg.new_state == State.ABANDONED and any(
-                                       str(m.child_id) == str(t.id) for m in _parent.criterion_mappings))
+                    left = _parent is not None and mg.new_state == State.ABANDONED and any(
+                        str(m.child_id) == str(t.id) for m in _parent.criterion_mappings)
+                    refresh_checks(graph, _parent.id if _parent else None, stale_review=left)
+                    # …and the split it leaves is no admission's its review covered: the issuer's CANCEL is admitted
+                    # from every state (§12.4), so it meets no bar, and its parts start only once the review runs again
+                    if left:
+                        left_its_review(graph._storage, _parent.id, t.id)
                 if affected:
                     # The subtree cascade (canon §12.6/§15.1: CANCEL cascades — the protocol sends CANCEL to
                     # every descendant; each runs its own handshake). An issuer action, signed by EACH descendant's

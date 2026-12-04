@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import pytest
 
+from tests.support import splits_before_the_draft_gate
+
 import gfso.tools as T
 import gfso.tools_llm as TL
 from tests.support import criterion, make_engine, REGISTER
@@ -100,3 +102,9 @@ def test_the_way_out_is_named_on_every_round_not_only_the_first():
     TL.TOOLS["review_decomposition"](e, "site")
     assert "GFSO_L2_GATE=0" in str(T.signal(e, "site.r", "ACCEPT", "me").get("error") or "")
     e.stop()
+
+
+@pytest.fixture(autouse=True)
+def _splits_before_the_draft_gate(monkeypatch):
+    """This file reads the hold over a split admitted before its draft's review gated the admission."""
+    splits_before_the_draft_gate(monkeypatch)

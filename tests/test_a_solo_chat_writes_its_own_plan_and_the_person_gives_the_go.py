@@ -125,17 +125,17 @@ def test_every_route_of_a_new_roots_go_passes_one_gate(no_model):
     assert not e.all_tasks()
 
 
-def test_the_go_says_the_checks_did_not_run_over_the_base_on_this_host(no_model):
+def test_the_go_says_its_checks_did_not_run_where_no_place_holds_the_work(no_model):
     e = _engine(Mode.SOLO)
     _, out = _gone(e, _filled(TL.plan(e, ASKED)["text"]))
-    assert "this host" in str(out[TL._planning.PINS]["not_run"]), out
+    assert "no directory is registered" in str(out[TL._planning.PINS]["not_run"]), out
 
 
 def test_a_check_that_already_holds_on_the_base_is_named(monkeypatch):
-    monkeypatch.setattr(DEC, "on_the_base", lambda ex, todo: {
+    monkeypatch.setattr(DEC, "on_the_base", lambda ex, todo, *_: {
         (p.command, p.inputs): {"rc": 0, "stdout": "2\n", "stderr": "", "out": "2\n"} for _, p in todo})
     spec = A.parse(_filled(TL.YOURS.format(goal='"x"')).replace("./wc2", "wc -l"))["spec"]
-    review = DEC.PinsOnTheBase(type("Place", (), {"files": "volume"})()).review(spec)
+    review = DEC.PinsOnTheBase(type("Place", (), {"files": "volume"})(), "/b").review(spec)
     assert review["holds_on_the_base"] and "decides nothing" in review["holds_on_the_base"][0], review
 
 
@@ -213,19 +213,59 @@ def test_a_record_made_before_roots_were_told_apart_is_its_one_roots(no_model):
     assert TL._tools.at_the_go(e)["by_root"] == {"root": {"goal_as_given": ASKED, "user_said": "старое", "not_imported": []}}
 
 
-@pytest.mark.skipif(not E.LocalExecution().shell(), reason="no bash on this host")
-def test_a_host_projects_hand_filled_check_bash_refuses_is_named_at_the_go_and_nothing_runs(no_model, monkeypatch,
-                                                                                               tmp_path):
-    """The go on a plan the person filled, on a project whose work runs here: bash's reading of each check stands in
-    the go's answer, as for a plan the system wrote (`PinsOnTheBase.here`) — not replaced by a line that none ran."""
-    monkeypatch.setattr(DEC, "on_the_base", lambda *a: pytest.fail("a plan's check ran on this host before the go"))
+def _a_repository(at):
+    for a in (["init", "-q"], ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "s"]):
+        subprocess.run(["git", "-C", str(at), *a], check=True, capture_output=True)
+    (at / "untracked.txt").write_text("not committed")
+    return at
+
+
+def _over_a_base(monkeypatch, at):
+    """A project whose work stands in the repository `at`, on this host."""
     monkeypatch.setattr(TL, "execution_of", lambda *a, **k: E.LocalExecution())
-    mark = tmp_path / "ran"
-    e = _engine(Mode.SOLO)
-    unclosed = f"command = \"touch '{mark.as_posix()}'; printf 'x | ./wc2\""
-    text = _filled(TL.plan(e, ASKED)["text"]).replace("command = 'seq 2 | ./wc2'", unclosed, 1)
+    monkeypatch.setattr(TL, "_work_places", lambda *a: [_a_repository(at)])
+    return _engine(Mode.SOLO)
+
+
+def _plan_file(e, command):
+    return _filled(TL.plan(e, ASKED)["text"]).replace("command = 'seq 2 | ./wc2'", command, 1)
+
+
+needs_bash = pytest.mark.skipif(not E.LocalExecution().shell(), reason="no bash on this host")
+
+
+@needs_bash
+def test_on_this_host_a_check_bash_refuses_refuses_the_go_naming_it(no_model, monkeypatch, tmp_path):
+    """The same code at the go in every place: a check that can run on no work refuses it, and nothing is built."""
+    e = _over_a_base(monkeypatch, tmp_path)
+    text = _plan_file(e, "command = \"printf 'x | ./wc2\"")
     assert TL.plan(e, plan=text)["refused_by_the_go"] == []
+    with pytest.raises(ValueError, match="the go is refused: .*counts.*cannot run on any work"):
+        _gone(e, text)
+    assert e.graph.get_task(TaskId("root")) is None
+
+
+@needs_bash
+def test_on_this_host_a_check_runs_once_over_the_committed_base_at_the_go(no_model, monkeypatch, tmp_path):
+    """…over what the person committed, never their tree as it stands; one that already holds is said, not refused."""
+    (tmp_path / "w").mkdir()
+    e = _over_a_base(monkeypatch, tmp_path / "w")
+    mark = tmp_path / "ran"
+    text = _plan_file(e, f"command = \"echo x >> '{mark.as_posix()}'; test ! -e untracked.txt && echo 2\"")
+    TL.plan(e, plan=text)
+    assert not mark.exists(), "a check ran before the go"
     _, out = _gone(e, text)
     pins = out[TL._planning.PINS]
-    assert pins["parsed"] == 1 and "counts" in pins["cannot_run"][0], pins
-    assert "this host" in pins["not_run"][-1] and not mark.exists(), pins
+    assert mark.read_text().count("x") == 1 and pins["run"] >= 1 and not pins["cannot_run"], pins
+    assert "already" in pins["holds_on_the_base"][0], pins
+
+
+@needs_bash
+def test_a_hand_splits_new_check_meets_the_same_go(no_model, monkeypatch, tmp_path):
+    e = _over_a_base(monkeypatch, tmp_path)
+    root, _ = _gone(e, _filled(TL.plan(e, ASKED)["text"]))
+    bad = {"task_id": "k", "covers": [c.name for c in root.spec.criteria], "spec": {"description": "k", "criteria": [
+        {"name": "k", "description": "k", "check": [{"behaviour": "b", "command": "printf 'x | ./k", "expect": "e"}]}]}}
+    out = TL.TOOLS["decompose"](e, str(root.id), [bad])
+    assert out.get("refused") and "the go is refused" in out["error"], out
+    assert not e.graph.get_active_children(root.id)

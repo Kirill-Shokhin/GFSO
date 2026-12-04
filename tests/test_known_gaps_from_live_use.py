@@ -22,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import splits_before_the_draft_gate
+
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso import driver, runtime as _rt, serverctl
@@ -339,7 +341,7 @@ def test_delegating_a_child_does_not_stale_the_plan_verdict():
     executors → verdict stale → review_decomposition`, and an executor that had already worked 157 seconds had its ACCEPT refused
     ("its parent's plan has no CURRENT Level-2 verdict") with the work discarded. The Level-2
     question is whether the mapped children's criteria carry the parent's; who executes a child is
-    not part of that claim. Changing the CONTRACT still stales it — that half is the point.
+    not part of that claim. Nor does its revision stale it, re-admitting no split (§12.10); re-mapping it does.
     """
     e = _engine()
     _root(e)
@@ -354,8 +356,10 @@ def test_delegating_a_child_does_not_stale_the_plan_verdict():
     assert e.graph.get_task("root").verified, "naming an executor threw away the plan verdict"
 
     T.edit_criteria(e, "leaf", [criterion("k", "MATERIALLY DIFFERENT")], "user")
+    assert e.graph.get_task("root").verified, "a child's revision re-admits no split"
+    T.edit_criteria(e, "root", [criterion("c1", "one"), criterion("c2", "two")], "user")
     e.stop()
-    assert not e.graph.get_task("root").verified, "a real contract change must still stale the verdict"
+    assert not e.graph.get_task("root").verified, "the node's own contract change must still stale the verdict"
 
 
 def test_a_validator_in_the_same_workspace_beats_a_stranger_registered_earlier():
@@ -2341,23 +2345,17 @@ def test_a_block_that_closes_a_cycle_says_the_plans_order_is_refuted():
     e.stop()
 
 
-def test_removing_a_dependency_says_it_staled_the_plan():
-    """`{"ok": true}` — and then the graph would not move.
-
-    Removing an edge re-authors the consumer (the glue criterion goes with it), which is a revision
-    and stales the plan's Level-2 verdict: the children stop being admitted until the check runs
-    again. Canon, and silent (measured on the human door 2026-08-22)."""
+def test_removing_a_dependency_claims_no_hold_it_does_not_make():
+    """The answer said the plan's verdict was staled and its children stopped: the edge's act lands over the split's
+    review, or waits for it, and nothing is held after it (§11.5, §12.10)."""
     e = _engine()
     _root(e)
     T.edit_criteria(e, "root", [criterion("c1", "one"),
                                 criterion("c2", "two")])
     _split(e, {"a": "c1", "b": "c2"})
     T.add_dependency(e, "a", "b", glue="b consumes a")
-    root = e.graph.get_task(TaskId("root")); root.verified = True; e._graph.save_task(root)
-
     out = T.remove_dependency(e, "a", "b")
-    assert out["removed"] == "a -> b"
-    assert "review_decomposition" in out["plan_verdict_staled"]
+    assert out["removed"] == "a -> b" and "plan_verdict_staled" not in out
     e.stop()
 
 
@@ -2375,3 +2373,9 @@ def test_the_state_answers_before_the_identity_does():
     assert "not admitted by state OFFERED" in wrong_both["error"]
     assert "is not issuer" not in wrong_both["error"]
     e.stop()
+
+
+@pytest.fixture(autouse=True)
+def _splits_before_the_draft_gate(monkeypatch):
+    """This file reads the hold over a split admitted before its draft's review gated the admission."""
+    splits_before_the_draft_gate(monkeypatch)

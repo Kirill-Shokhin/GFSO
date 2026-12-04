@@ -151,6 +151,18 @@ class _Model:
         return self.plans.get(self.structured, {})
 
 
+class _Reads(_Model):
+    """…and the plan's checker: each of its root criteria read as carried, nothing undecided."""
+
+    def complete(self, prompt, context=""):
+        if '"gaps"' in prompt:
+            return json.dumps({"gaps": []})
+        if "DECOMPOSITION LEVEL UNDER CHECK" in prompt:
+            return json.dumps({"criteria": [{"criterion": c["name"], "verdict": "sufficient", "why": "carried"}
+                                            for c in _PLAN["root_criteria"]], "conflicts": []})
+        return super().complete(prompt, context)
+
+
 def _auto(monkeypatch, model, request="ship the spreadsheet engine"):
     monkeypatch.setattr(D, "_default_llm", lambda m, **_: model)
     e = _engine(Mode.AUTO)
@@ -234,17 +246,26 @@ def test_the_reply_promises_no_refusal_over_a_root_no_gate_holds(monkeypatch):
 
 
 @pytest.mark.parametrize("gate", ["1", "0"])
-def test_the_reply_names_the_refusal_only_where_the_gate_holds_the_children(monkeypatch, gate):
+def test_the_reply_names_no_refusal_over_children_nothing_holds(monkeypatch, gate):
+    """The gate is met at the landing (`build.land`): under AUTO the system's decomposer answers its draft's review — a
+    review that reads every criterion sufficient here — and nothing is held after; with the gate off nothing is read. Either way the reply
+    promises no refusal over children no gate holds. An obligation of the user's goal no criterion decides is never
+    argued away by the system (`issuer._dispute`): with the gate on, the root's holds the authoring for the person."""
     monkeypatch.setenv("GFSO_L2_GATE", gate)
+    monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: _Reads())     # …the review's checker, every criterion read
     patch = {"name": _PLAN["name"], "add_root_criteria": _PLAN["root_criteria"], "add_subtasks": _PLAN["subtasks"],
              "add_mappings": _PLAN["mappings"], "add_accepted_risks": _PLAN["accepted_risks"],
              "denial": _PLAN["denial"]}
     e, out = _auto(monkeypatch, _Model(plans={1: patch}, gaps=["empty cells read as zero"]))
+    if gate == "1":                         # …held for the person, its author: the machine argued none of it away
+        assert out.get("held") and not e.graph.get_active_children(TaskId("root")), out
+        assert "tell the person" in out["say"] and not e.drafts_review("root").get("disputes"), out
+        e.stop()
+        return
     assert out.get("undecided_obligations") and not out.get("holes"), out
     kids = e.graph.get_active_children(TaskId("root"))
-    held = bool(kids) and all(e.execution_blocked_by(k.id) for k in kids)
-    assert held is (gate == "1")
-    assert ("refuse" in out["holes_note"]) is held, out["holes_note"]
+    assert kids and not any(e.execution_blocked_by(k.id) for k in kids)
+    assert "refuse" not in out["holes_note"], out["holes_note"]
     e.stop()
 
 

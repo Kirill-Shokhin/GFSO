@@ -22,18 +22,21 @@ from gfso.core.types import (HOST, INPUTS_TOKEN,
     RevisionReason, Register, register_of, settled_positive, passed, TERMINAL_STATES,
 )
 from gfso.core.graph.metrics import DIAGNOSTIC_MEANS, Q_GRADES, Q_MEANS, alarm, pass_recorded, q_T_numerator, q_V_reversed
-from gfso.core.graph.model import door_off_s, on_the_wall, root_of, signs_as, standing_split
+from gfso.core.graph.model import door_off_s, on_the_wall, persons_over, root_of, signs_as, standing_split
 from gfso.core.graph.mutations import producers_of, readers_index
 from gfso.core.protocol.invariants import PURE_ASSENT, content_words, is_pure_assent, verdict_word
 from gfso.core.protocol.procedure import (EXIT_DECIDES, admission_defects, materialize_inputs, probe_id,
                                           probes_from as _checks_of)
 from gfso.core.protocol.validation import P2P_SIGNALS, Role
-from gfso.config import (DEFAULT_PROJECT, data_dir as _data_dir, for_the_hands, how_it_is_waited,
+from gfso.config import (DEFAULT_PROJECT, SYSTEM, data_dir as _data_dir, for_the_hands, how_it_is_waited,
                          VERDICT_FIELD_CHARS, VERDICT_RESPONSE_MULTIPLE, unsigned,
                          caller_id, validate_internal)
-from gfso.engine import Engine, second_root_refusal
+from gfso.engine import DraftUnreviewed, Engine, second_root_refusal
 from gfso.engine.acts import Act, Outcome
+from gfso.engine.validation import l2_gate_on
 from gfso.engine.undecided import Undecided, amid, what_is_known
+from gfso.core.graph.mutations import review_current
+from gfso.core.graph.review import NO_VERDICT
 from gfso.engine.frontier import OBSERVE, WITHHOLDS, recovery_said, refuted_reading, said, step_role
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, door_holder, register_lift, register_meant,
                                registers, role_holder, signal_role, signer_due)
@@ -251,7 +254,7 @@ def task_out(t, engine: Engine, plan: bool = True, off: Optional[float] = None) 
     # a leaf has no plan to verify, so the field is absent there; read without an engine, a node with no mapping holds no
     # split (the polled list served `plan_verified: false` on every leaf — critic O2)
     if engine.graph.get_active_children(t.id) if plan else t.criterion_mappings:
-        out["plan_verified"] = t.verified
+        out["plan_verified"] = review_current(engine.graph, t)
         # …AND WHETHER THAT LETS THE CHILDREN START, which is the question a reader actually has.
         # `plan_verified: true` means the STRUCTURAL levels are current; a caller read it as "the
         # plan is admitted" while `review_decomposition` was answering `execution_admitted: false`
@@ -373,8 +376,8 @@ def get_task(engine: Engine, task_id: str) -> Optional[dict]:
 def get_review(engine: Engine, task_id: str) -> dict:
     """The stored L2 review record (review_decomposition's LAST verdict: per-criterion
     sufficient/insufficient/uncertain + conflicts + model + ts) with its freshness: `verified` is
-    True while what the review READ is unchanged — the node's goal, criteria, coverage and register,
-    its children's criteria, the Dep edges between them; a child's re-ASSIGN, scope or split does not stale it. review=null ⇒ never reviewed. Reading is
+    True while the split it read is not re-admitted — its children, mappings, register, Dep edges — and the node's own
+    goal and criteria stand; a child's revision, re-ASSIGN or split does not stale it (§12.10). review=null ⇒ never reviewed. Reading is
     free (no LLM); re-run `review_decomposition` to refresh — or for a second opinion pass a
     stronger model (review_decomposition(model="opus"))."""
     t = engine.graph.get_task(TaskId(task_id))
@@ -387,7 +390,7 @@ def get_review(engine: Engine, task_id: str) -> dict:
     # what taught the caller the form (measured on the human door 2026-08-21).
     open_findings = engine.open_l2_findings(TaskId(task_id))
     _rec = engine.get_critique(TaskId(task_id))
-    out = {"task_id": task_id, "verified": t.verified,
+    out = {"task_id": task_id, "verified": (current := review_current(engine.graph, t)),
            "review": _rec,
            # …AND WHAT THE RECORD'S OWN `gate_passed` MEANS, here where a reader comes BACK to check.
            # It names a PRE-condition (the structure was clean enough to run the checker), not a
@@ -420,7 +423,7 @@ def get_review(engine: Engine, task_id: str) -> dict:
             f"changing the plan. A dispute is a legitimate discharge — the checker approximates and "
             f"can be wrong (§9.9) — and it is also the discharge nobody re-checks, so it is named "
             f"here rather than only inside the record. The reasons are under `review.disputes`.")
-    if _rec and not open_findings and not t.verified:
+    if _rec and not open_findings and not current:
         out["dispute_keys_note"] = (
             f"the review below is STALE — the decomposition changed after it was made, so its "
             f"findings are about an earlier plan and nothing can be disputed against them. "
@@ -990,9 +993,9 @@ def get_verdict(engine: Engine, task_id: str, criterion: str = "", _trim: bool =
 
 def dispute_finding(engine: Engine, task_id: str, criterion: Union[str, list], why: str, agent: str = "") -> dict:
     """Record why ONE Level-2 finding is wrong — the alternative to fixing the plan (which does not
-    discharge a finding: it retires the whole verdict, and `review_decomposition` must speak again). Execution is
-    gated on every finding of the CURRENT review being discharged: either the plan changes (which
-    stales the review — re-run it) or the finding is disputed HERE, in writing; a dispute stands over later
+    discharge a finding: `review_decomposition` must speak again). Execution is
+    gated on every finding of the CURRENT review being discharged: either the plan changes (and
+    the review is re-run) or the finding is disputed HERE, in writing; a dispute stands over later
     reviews while its finding recurs. The checker is an
     a-priori approximation (§9.9) and can be wrong; what the system refuses is skipping it
     silently. `criterion` = the flagged parent criterion exactly as `get_review` names it (a
@@ -1004,7 +1007,11 @@ def dispute_finding(engine: Engine, task_id: str, criterion: Union[str, list], w
     `criterion` also takes a LIST when one reason answers several findings — a checker that names one
     obligation in three wordings costs three calls otherwise, and a caller who has written the reason
     once should not write it three times (measured on two doors, 2026-09-02). Each is recorded
-    separately, with the same reason, and the reply names what is still open."""
+    separately, with the same reason, and the reply names what is still open.
+
+    A review that could not be had — the checker refused, raised or unreadable — names no finding: it is run again, or
+    answered under the key "no verdict", your reason beside its cause: EXPLORE, contact decides (§9.9). Nothing stands in
+    for a review that can be had. Only whoever decomposes the node, or issues the goal, answers — or his person (§9.7)."""
     # A DISPUTE THAT SAYS NOTHING DISCHARGES NOTHING. The Level-2 gate is the product's headline
     # feature and it cost one word per finding to defeat: BOTH stranger doors, independently, opened
     # it with "nah" and "nah, its fine" — eight substantive findings on one, three on the other — and
@@ -1018,8 +1025,8 @@ def dispute_finding(engine: Engine, task_id: str, criterion: Union[str, list], w
                          f"reason for it. Name the criterion or the accepted risk that already "
                          f"decides the obligation, or the reading of the plan the checker missed. "
                          f"The other way is to fix the plan, which needs no argument at all — and "
-                         f"takes two steps: the fix RETIRES this verdict, so `review_decomposition` "
-                         f"has to speak again before execution is admitted."}
+                         f"takes two steps: the fix discharges nothing by itself, so "
+                         f"`review_decomposition` has to speak again before execution is admitted."}
     # …AND A FLOOR ON HOW MUCH IS SAID AT ALL, which the rule above cannot supply. The vocabulary
     # test catches a sentence that only restates the conclusion; it has nothing to say about two
     # characters of noise. Three doors bisected this to the same pair — `"no"` refused, `"xy"`
@@ -1042,16 +1049,17 @@ def dispute_finding(engine: Engine, task_id: str, criterion: Union[str, list], w
                           f"or which reading of the plan it missed. Fixing the plan discharges a "
                           f"finding with no argument at all.")}
     _keys = [str(c) for c in criterion] if isinstance(criterion, (list, tuple)) else [str(criterion)]
+    _how = lambda k: "BY EXPLORE (contact decides)" if k == NO_VERDICT else "BY ARGUMENT"
     if len(_keys) == 1:      # the single-key contract is unchanged: it raises, and the door wraps it
-        _out = engine.dispute_review_finding(TaskId(task_id), _keys[0], why, AgentId(caller_id()))
-        engine.emit_info("dispute", f"{task_id}: Level-2 finding {_keys[0]!r} DISCHARGED BY ARGUMENT "
+        _out = engine.dispute_review_finding(TaskId(task_id), _keys[0], why, AgentId(agent or caller_id()))
+        engine.emit_info("dispute", f"{task_id}: Level-2 finding {_keys[0]!r} DISCHARGED {_how(_keys[0])} "
                                     f"by {caller_id()} — the plan did not change. Reason: {why}")
         return _out
     out: dict = {}
     for _k in _keys:
         try:
-            out = engine.dispute_review_finding(TaskId(task_id), _k, why, AgentId(caller_id()))
-            engine.emit_info("dispute", f"{task_id}: Level-2 finding {_k!r} DISCHARGED BY ARGUMENT "
+            out = engine.dispute_review_finding(TaskId(task_id), _k, why, AgentId(agent or caller_id()))
+            engine.emit_info("dispute", f"{task_id}: Level-2 finding {_k!r} DISCHARGED {_how(_k)} "
                                         f"by {caller_id()} — the plan did not change. "
                                         f"Reason: {why}")
         except ValueError as ex:
@@ -1181,6 +1189,8 @@ def answering(fn):
         sig.bind(*a, **kw)
         try:
             return fn(*a, **kw)
+        except DraftUnreviewed as ex:        # …an act held for its draft's review: the lifts named, as data
+            return held_for_its_review(sig.bind(*a, **kw).arguments["engine"], ex)
         except (ValueError, KeyError, TypeError) as ex:
             msg = str(ex) or f"{type(ex).__name__} with no message"
             # `refused` marks THIS path — the verb could not act at all. A verb's own `{error: …}`
@@ -1538,7 +1548,7 @@ def graph_read(engine: Engine) -> dict:
     # …and where the accepted result lies, once it has landed: said only in a line of the log, a person who opened the
     # page on a closed goal could not tell where the work was
     landed = engine.graph.setting("landed")
-    return {"nodes": nodes, "edges": edges, "mode": _mode_read(engine), "scopes": mode_scopes(engine.graph),
+    return {"nodes": nodes, "edges": edges, **the_gate_said(engine), "mode": _mode_read(engine), "scopes": mode_scopes(engine.graph),
             "heard": heard(engine), "parties": _parties(engine, tasks), "landed": json.loads(landed) if landed else None,
             }
 
@@ -1730,6 +1740,11 @@ def admission_of(spec: dict) -> list[str]:
         return [str(ex)]
 
 
+def held_id(engine: Engine, spec, parent_id) -> str:
+    """The id a packet posed with none is already held under (`Engine.kept_id`), or ""."""
+    return engine.kept_id(_spec_from(spec or {}), parent_id) or "" if spec is None or isinstance(spec, dict) else ""
+
+
 def create_task(engine: Engine, task_id: str = "", spec: Optional[dict] = None,
                 assignee: Optional[str] = None,
                 parent_id: Optional[str] = None, deadline: Optional[str] = None,
@@ -1756,7 +1771,7 @@ def create_task(engine: Engine, task_id: str = "", spec: Optional[dict] = None,
     human's and always names its user) — omit it when you will execute the node yourself; name someone
     else ONLY when delegating for real (the FSM then rejects your executor signals on that node)."""
 
-    tid = TaskId(task_id or uuid.uuid4().hex[:8])
+    tid = TaskId(task_id or held_id(engine, spec, parent_id) or uuid.uuid4().hex[:8])
     # CREATING AND REVISING ARE NOT THE SAME CALL. `create_task` desugars to ASSIGN, and ASSIGN on a
     # live node is a revision (canon-legal, Inv-1) — so a verb named CREATE silently replaced an
     # existing contract. Measured 2026-08-20: an agent that believed it was creating a root wrote
@@ -1804,6 +1819,8 @@ def create_task(engine: Engine, task_id: str = "", spec: Optional[dict] = None,
                                else AgentId(caller_id()) if (
                                    engine.mode() or engine.workforce.kind_of(str(_del)) is not None) else None,
                                covers=tuple(covers or ()))
+    except DraftUnreviewed as ex:
+        return {**held_for_its_review(engine, ex), "task_id": str(tid)}
     except ValueError as ex:
         # AN ADMISSION REFUSAL IS AN ANSWER, NOT A CRASH. The engine refuses a packet whose criteria
         # pin no procedure and a child issued under a parent that is settling or settled (§12.7/
@@ -1812,6 +1829,25 @@ def create_task(engine: Engine, task_id: str = "", spec: Optional[dict] = None,
         # refusal above already had.
         return {"error": str(ex)}
     return task_out(t, engine, plan=False)
+
+
+def held_for_its_review(engine: Engine, no: DraftUnreviewed, land: Optional[dict] = None) -> dict:
+    """An act held at the bar (`Engine._over_its_review`), answered as every door's refusal is read — `refused`, its line
+    in `reason` — with what lifts it as data (`_lifts`)."""
+    with engine.drafts.at(no.draft):
+        left = engine.open_l2_findings(TaskId(no.node))
+        return {"refused": True, "held": True, "error": str(no), "reason": str(no), "node": no.node, "draft": no.draft,
+                "draft_key": engine.draft_key(TaskId(no.node)) or no.key, "open_findings": left or [],
+                "lifts": _lifts(engine, no.node, land)}
+
+
+def _lifts(engine: Engine, node: str, land: Optional[dict] = None) -> dict:
+    """What lifts the act held on `node`: its review, the answers it takes, and how it lands once answered."""
+    left = engine.open_l2_findings(TaskId(node))
+    unheard = [NO_VERDICT] if left is None and engine.drafts_review(node) else []      # …a review that could not be had
+    return {"review": {"verb": "review_decomposition", "task_id": node},
+            "answer": {"verb": "dispute_finding", "task_id": node, "criterion": left or unheard},
+            "land": land or {"verb": "auto_decompose", "root_id": node, "land": True}}
 
 
 def _deadline(raw, graph=None):
@@ -2430,8 +2466,8 @@ def edit_criteria(engine: Engine, task_id: str, criteria: list[dict], agent: str
     scope_expansion = sanctioned growth of the goal (§15.4; never counts) | other.
 
     A contract change is a REVISION (Inv-1, §12.3): the node re-enters at OFFERED so its executor
-    consents to the new contract, and its plan's Level-2 verdict is staled by the edit. Both are
-    canon, and neither was said — a person watched a node they had just been working go from
+    consents to the new contract, and the Level-2 verdict over its OWN split is staled by the edit, its
+    parent's not (§12.10). Both are canon, and neither was said — a person watched a node they had just been working go from
     EXECUTING back to OFFERED with nothing in the reply about it (measured 2026-08-21).
 
     `expect_criteria=[<the names you read>]` makes the replacement CONDITIONAL: the call is refused,
@@ -2542,7 +2578,7 @@ def _said_state_change(engine: Engine, task_id: str, was, out: Optional[dict]) -
     """Name a state change the caller did not ask for, on the reply that caused it.
 
     A revision (Inv-1) sends the node back to OFFERED for its executor's consent, and an edit to a
-    decomposition stales its Level-2 verdict (§9.1). Both are correct and both were silent, so the
+    node's contract stales the Level-2 verdict over its own split (§9.1). Both are correct and both were silent, so the
     node simply appeared to have moved on its own."""
     if not isinstance(out, dict) or was is None or out.get("state") == was.name:
         return out
@@ -2661,11 +2697,12 @@ def add_dependency(engine: Engine, from_id: str, to_id: str, glue: str = "",
     CONSUMER**, and the arrow runs producer → consumer: `to_id` is the one that waits.
 
     The edge is a record of its own, no criterion of the consumer (§2.7): declared by a re-admission of
-    the consumer's parent split, logged with the act; the consumer's contract does not change and it is
+    the consumer's parent split, over a review of the split with it, every finding answered (§11.5) — until then the
+    act is held, as any split's is, and the edge does not stand; the consumer's contract does not change and it is
     not re-offered — unless the deadline the engine supplied it must now come after the producer's, which
     the answer says. Cycle → rejected. `glue` is the anti-mock truth-maker — what the consumer must do
     with the real output, not "depends on it". `check` optionally adds the consumer's own probe of the
-    producer's result ([{behaviour, command, expect}]) — a criterion of the consumer, by a revision;
+    producer's result ([{behaviour, command, expect}]) — a criterion of the consumer, its new version issued by the same act;
     the integration implication itself is the PARENT's claim (§6.5), which is why the edge needs none.
 
     The direction is worth one sentence because getting it backwards is silent: a person wrote the
@@ -2694,9 +2731,9 @@ def add_dependency(engine: Engine, from_id: str, to_id: str, glue: str = "",
 def remove_dependency(engine: Engine, from_id: str, to_id: str, agent: str = "") -> dict:
     """Drop a dependency: a re-admission of the consumer's parent split without the edge, logged with the act — the
     consumer's contract untouched, unless a criterion of it reads the producer's result through its check, which goes
-    with the edge (a revision). Either way the plan changed, so its Level-2 verdict is staled and the children stop
-    being admitted to execution until the check runs again (§9.1) — said in the answer: `{"ok": true}` alone left a
-    person watching a graph that did not move (measured on the human door 2026-08-22)."""
+    with the edge (a new version, by the same act). Either way the split changes, so it is admitted over a review of the
+    split without it, every finding answered (§11.5) — until then the act is held and the edge stands; after it nothing
+    is held."""
     was = _version(engine, to_id)
     engine.remove_dependency(TaskId(from_id), TaskId(to_id), agent=AgentId(agent or caller_id()))
     return {"ok": True, "removed": f"{from_id} -> {to_id}", **_the_dep_act(engine, to_id, was)}
@@ -2709,19 +2746,13 @@ def _version(engine: Engine, to_id: str) -> Optional[tuple]:
 
 def _the_dep_act(engine: Engine, to_id: str, was: Optional[tuple]) -> dict:
     """What a declaration's act did beside the edge: the consumer re-issued — a new version, for a criterion that reads
-    the producer, or for the deadline the engine supplied it, which had to move along Dep (§2.7) — and the plan's
-    Level-2 verdict staled."""
+    the producer, or for the deadline the engine supplied it, which had to move along Dep (§2.7)."""
     out, now = {}, _version(engine, to_id)
     if was is not None and now is not None and now[0] != was[0]:
         wall = lambda at: on_the_wall(engine.graph, at).isoformat(timespec="minutes") if at else "none"
         why = (f"its criteria are now {now[2]}" if now[2] != was[2] else
                f"the deadline the engine supplied it had to move along Dep: {wall(was[1])} → {wall(now[1])}")
         out["consumer_reissued"] = f"'{to_id}' was re-issued — {why}; its executor consents to the new version afresh"
-    _parent = engine.graph.get_parent(TaskId(to_id))
-    if _parent is not None and not _parent.verified:
-        out["plan_verdict_staled"] = (
-            f"the split of '{_parent.id}' changed with this edge — its Level-2 verdict no longer covers it, so its "
-            f"children are not admitted to execution until `review_decomposition('{_parent.id}')` runs again (§9.1).")
     return out
 
 
@@ -2742,6 +2773,8 @@ def map_criterion(engine: Engine, parent_id: str, child_id: str, criterion_name:
         return {"error": f"child {child_id} not found", "refused": True}
     try:
         parent = engine.map_criterion(TaskId(parent_id), {str(child_id): (criterion_name,)})
+    except DraftUnreviewed:
+        raise
     except ValueError as ex:
         # …WHOLE OR NOTHING, as any re-admission: with another hole standing, this one binding leaves the split short
         # of the Syntactic level, and the act that lifts both is one `decompose` naming every pair
@@ -2859,6 +2892,8 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
             blocker_task_ids=tuple(TaskId(b) for b in (blocker_task_ids or []) if b),
             external=bool(external), new_spec=spec,
             failed_criteria=tuple(failed_criteria or ())), _act)
+    except DraftUnreviewed as ex:                 # …a root's new version, its reading owed
+        return {**held_for_its_review(engine, ex), "accepted": False}
     except ValueError as ex:                      # …refused before the queue (`Engine._refuse_before_the_queue`)
         return {"accepted": False, "state": (st := engine.graph.get_state(TaskId(task_id))) and st.name, "error": str(ex)}
     got = act.outcome                             # …one reading, and the whole answer from it
@@ -3524,7 +3559,74 @@ def next_step(engine: Engine, root_id: Optional[str] = None, actor: Optional[str
     themselves the way the UI always has. Without it the caller is the standing agent identity, and
     a person driving their own graph from the CLI was told `NOT YOURS (Del=<their own name>)` on
     every step of it (measured live: they stopped at the first node, reading it literally)."""
-    return _mark_mine(engine, engine.next_step(TaskId(root_id) if root_id else None), actor)
+    out = _mark_mine(engine, engine.next_step(TaskId(root_id) if root_id else None), actor)
+    held = [] if out.get("task_id") else with_the_kept(engine, {}, root_id, actor or caller_id()).get("steps") or []
+    return {"complete": False, **held[0]} if held else out
+
+
+def with_the_kept(engine: Engine, out: dict, root_id: Optional[str], me: str) -> dict:
+    """The frontier `out` with what waits for its review: each authoring kept (`Authorings.kept`) and each act held
+    (`Engine.draft`), a step of whoever answers it with what is missing, its lifts and its bound, or — a machine's to
+    answer, not yet its person's — work under way; and one that lapsed, said. Beside the engine's own frontier: its nodes
+    may not be in the graph, and nothing is dispatched on them."""
+    steps, working, kept = [], [], engine.authorings.kept
+    here = lambda n: n not in engine.authorings.held() and (not root_id or str(root_id) in engine.authorings.lineage(n))
+    for node in filter(here, kept):
+        t, rec = engine.graph.get_task(TaskId(node)), engine.authorings.kept_record(node)
+        if engine.lands_kept(node) is not None:
+            working.append(_under_way(node, t, "has its plan written and kept"))
+            continue
+        by = rec["by"] if t is None or rec["build"].get("closed") else persons_over(t.assignee)
+        bound = t.deadline if t is not None else datetime.fromisoformat(rec["until"])
+        steps.append(_held_step(engine, node, by, me, f"THE PLAN OF '{node}' IS WRITTEN AND KEPT", "lands it with no new "
+                                "authoring; words changed or sharpened are a new one", bound, rec.get("refused", ""),
+                                assignee=rec["build"].get("assignee"), name=rec["request"][:80]))
+    for at in engine.drafts.ids():
+        with engine.drafts.at(at):
+            node = engine.drafts.node_of(at)
+            t, rec, read = engine.graph.get_task(TaskId(node)), engine.drafts.record(node), engine.drafts_review(node)
+            if engine.authorings.kept_record(node) or not here(node):      # …an authoring's own is said with it
+                continue
+            machine = engine.workforce.is_system_executor(rec["party"]) or persons_over(rec["party"]) != rec["party"]
+            if machine and engine.issuer_verbs is not None and not read.get("persons"):
+                working.append(_under_way(node, t, f"has {rec['kind']} held for its review"))
+                continue
+            bound = datetime.fromisoformat(rec["until"]) if "until" in rec else t and t.deadline
+            steps.append(_held_step(engine, node, persons_over(SYSTEM) if machine else rec["by"], me, f"{rec['kind'].upper()} ON "
+                                    f"'{node}' IS HELD FOR ITS REVIEW", "makes it as it was sent", bound, held=rec["kind"]))
+    if steps:
+        out = {**out, "steps": [*steps, *(out.get("steps") or ())], "stuck": False, "directive": steps[0]["directive"]}
+    if working:
+        out = {**out, "in_flight": [*(out.get("in_flight") or ()), *working]}
+    if lapsed := list(dict.fromkeys([*engine.authorings.lapsed(), *engine.drafts.lapsed()])):
+        out = {**out, "lapsed": [f"the plan kept for '{n}' went unanswered past its bound: nothing of it was issued; a new "
+                                 f"authoring starts it again" for n in lapsed]}
+    return out
+
+
+def _under_way(node: str, t, what: str) -> dict:
+    return {"task_id": node, "state": t.state.name if t is not None else None, "opens_with": "nothing: it lands by itself",
+            "why": f"{what} — the system reads its review and answers it"}
+
+
+def _held_step(engine: Engine, node: str, by, me: str, what: str, lands: str, bound, refused: str = "", **more) -> dict:
+    """The step of what is kept on `node` for its review: what of it is missing, and how each is lifted."""
+    t, left = engine.graph.get_task(TaskId(node)), engine.open_l2_findings(TaskId(node))
+    read = engine.drafts_review(node)
+    missing = (f"{refused}. Write the plan anew, or, the cause gone," if refused else
+               f"unanswered in its review: {'; '.join(left)}. Answer each with your reason — `dispute_finding('{node}', <key>, "
+               f"<why>)` —, or send the act again repaired; then" if left else
+               "every finding is answered:" if left == [] else
+               f"its review could not be had ({read.get('cause')}). Run `review_decomposition('{node}')` again, or answer "
+               f"`dispute_finding('{node}', '{NO_VERDICT}', <why>)`: contact decides (§9.9); then" if read else
+               f"no review has read it. Run `review_decomposition('{node}')`, answer what it names, then")
+    until = bound and on_the_wall(engine.graph, bound)
+    return {"task_id": node, "name": t.label() if t is not None else node, "state": t.state.name if t is not None else None,
+            "action": Action.CHECK_PLAN.value, "assignee": str(t.assignee) if t is not None else None, "criteria": [],
+            "performed_by": str(by), "mine": str(by) == me, "persons": not engine.workforce.is_system_executor(str(by)),
+            "parallel_ok": False, "open_findings": left or [], "lifts": _lifts(engine, node),
+            "directive": f"{what}, nothing of it issued: {missing} `auto_decompose(root_id='{node}', land=true)` {lands}."
+                         + (f" Until {until.isoformat(timespec='minutes')}: then it is let go." if until else ""), **more}
 
 
 @one_read
@@ -3540,12 +3642,20 @@ def next_steps(engine: Engine, root_id: Optional[str] = None, actor: Optional[st
     wait on a run is the server's (`POST /api/wait`), never a verb's, for a call held for minutes holds its client's
     turn. An offer (an OFFERED node awaiting ACCEPT) is named with its holder, not spelled out: `get_task` holds its
     contract."""
-    out = _mark_mine(engine, engine.next_steps(TaskId(root_id) if root_id else None), actor)
+    out = with_the_kept(engine, _mark_mine(engine, engine.next_steps(TaskId(root_id) if root_id else None), actor),
+                        root_id, actor or caller_id())
     steps = out.get("steps") or []
     if any(is_offer(s) for s in steps):
         out["steps"] = [_named_offer(engine, s) if is_offer(s) else s for s in steps]
         out["offers"] = OFFERS_SAID
-    return out
+    return {**out, **the_gate_said(engine)}
+
+
+def the_gate_said(engine: Engine) -> dict:
+    """The Level-2 gate's being off, said wherever the project's state is read, in any mode; nothing while it is on."""
+    return {} if l2_gate_on(engine.graph) else {"l2_gate": False, "l2_gate_off": (
+        "The plan review is OFF for this project: splits and goals start unreviewed, contact alone checks them (§9.9). "
+        "`set_mode(..., l2_gate=True)` turns it on.")}
 
 
 OFFERS_SAID = ("an `accept` step is an offer: named with its holder (`performed_by`), not spelled out — "

@@ -43,6 +43,8 @@ import gfso.decompose as _decompose
 from gfso.adapters.execution import network_of, node_key
 from gfso.decompose import NoPlan, decompose_into, artifact as _artifact, planning as _planning, kept as _kept
 from gfso.engine.acts import Act
+from gfso.decompose.build import build_graph_live
+from gfso.core.graph.review import NO_VERDICT, undecided_key, undecided_line
 from gfso.engine.events import emit_cb
 from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
                                signer_due)
@@ -52,7 +54,11 @@ from gfso.core.graph.metrics import DIAGNOSTIC_MEANS
 from gfso.core.graph.model import (MAX_ITERATIONS_CEILING, bounds_refusal, project_deadline_s, project_now,
                                    witnessed_count)
 from gfso.adapters.llm.stats import stat_line, refused_by_limit, what_stopped
-from gfso.engine import PERSONS_WORDS, Engine
+from gfso.engine import PERSONS_WORDS, DraftUnreviewed, Engine
+from gfso.engine.admission import ROOT_DRAFT as _ROOT, SPLIT_DRAFT as _SPLIT, VERSION_DRAFT as _VERSION
+from gfso.engine.validation import Unread
+from gfso.critic.types import NodeCritique
+from gfso import issuer as _issuer
 from gfso import signin, tools as _tools
 from gfso.serverctl import open_the_page
 from gfso.config import CALLER, agent_id as _config_agent_id, caller_id, client_kind, how_it_is_waited, refuse_unsigned, reserved_refusal
@@ -172,7 +178,7 @@ def review_decomposition(engine: Engine, task_id: str, model: Optional[str] = No
                         "reads it when it does). If nothing lands, the plan has changed under it "
                         "or its runner died: `revise` moves the node to a new version and the "
                         "check can be asked again."}
-    llm = None
+    llm, _prev_open, _prev_ts = None, None, None
     try:
         llm = llm_factory(model or engine.system_model(), execution=execution_of(engine))
         llm.on_tick = _cb
@@ -187,6 +193,10 @@ def review_decomposition(engine: Engine, task_id: str, model: Optional[str] = No
         _prev_open = engine.stored_review_findings(TaskId(task_id))
         _prev_ts = (engine.get_critique(TaskId(task_id)) or {}).get("ts")
         out = asdict(_critic_runner.review_decomposition(engine, TaskId(task_id), llm=llm))
+    except Exception as e:                      # noqa: BLE001 — no checker could be had for an act that waits on it
+        if llm is not None or engine.draft(TaskId(task_id)) is None:
+            raise
+        out = asdict(_critic_runner.not_had(engine, TaskId(task_id), f"{type(e).__name__}: {e}"))
     finally:
         # EVERYTHING AFTER THE CLAIM, not only the model call. Four statements used to sit between
         # `begin_review` and this `try` — building the provider, arming the tick callback, and two
@@ -195,13 +205,14 @@ def review_decomposition(engine: Engine, task_id: str, model: Optional[str] = No
         engine.claims.end_review(_slot)
         if llm is not None:   # what the check cost, on the record — a raise after the model ran loses none of it
             engine.record_llm_usage(Stage.L2_CHECK_PLAN, llm, TaskId(task_id))
-    out["stats"] = list(llm.calls)
+    calls = list(llm.calls) if llm is not None else []
+    out["stats"] = calls
     # …AND HOW TO READ IT AGAIN FOR FREE. This verb SPENDS a model run every call, and it is also
     # the only place the review is rendered — so a reader whose first answer scrolled past re-ran it
     # to see the tail, at $0.16 and 65 seconds for a record that had not changed (measured on the
     # agent door 2026-08-22). `get_review` reads the stored one and costs nothing; it was never
     # mentioned where the money is spent.
-    out["reread_free"] = (f"this ran the checker ({len(llm.calls)} model call(s)) — `get_review("
+    out["reread_free"] = (f"this ran the checker ({len(calls)} model call(s)) — `get_review("
                           f"'{task_id}')` reads the SAME record again for free; re-run this verb "
                           f"only after the plan changed.")
     # WHAT IT MEANS FOR EXECUTION, said in the reply. `gate_passed` is about Level 0/1 only, and a
@@ -227,7 +238,7 @@ def review_decomposition(engine: Engine, task_id: str, model: Optional[str] = No
     # is gated out and names nothing — and the count then read `open_count: 0` beside six hard L0
     # failures, which a reader glancing at it takes for a clean plan (measured on the human door
     # 2026-08-22). A number that cannot distinguish "none" from "unmeasured" must not be a number.
-    out.update(_how_many_are_open(bool(out.get("gate_passed")), _open, bool(llm.calls)))
+    out.update(_how_many_are_open(bool(out.get("gate_passed")), _open, bool(calls)))
     _delta_since_the_last_review(out, _prev_open, _prev_ts)
     out["what_this_means"] = (
         "the children may start" if out["execution_admitted"] else
@@ -236,8 +247,17 @@ def review_decomposition(engine: Engine, task_id: str, model: Optional[str] = No
         "the children may NOT start yet: no CURRENT Level-2 verdict covers this decomposition"
         if _open is None else
         "the children may NOT start yet: the Level-2 review left findings open — "
-        + ", ".join(_open) + " (fix the plan AND re-run this review — a fix retires the verdict "
-                              "rather than discharging it — or `dispute_finding` in writing)")
+        + ", ".join(_open) + " (fix the plan AND re-run this review — a fix discharges "
+                              "none by itself — or `dispute_finding` in writing)")
+    if engine.draft(TaskId(task_id)) is not None:          # …the review was of an act held for it
+        read = engine.drafts_review(task_id)
+        out["draft"], out["cause"] = True, read.get("cause")
+        out["execution_admitted"] = _open == []
+        out["what_this_means"] = "this reviewed the act as it is kept: " + (
+            f"every finding is answered — the same call, or `auto_decompose(root_id='{task_id}', land=true)`, makes it"
+            if _open == [] else
+            f"its review could not be had ({read.get('cause')}) — no verdict. " + engine.lift_of(task_id) if _open is None else
+            "open: " + ", ".join(_open) + ". " + engine.lift_of(task_id))
     # …AND HAND BACK THE KEYS IT JUST TOLD THEM TO COPY. `dispute_finding`'s own help says the review
     # returns the exact open strings under `dispute_keys`, and this verb answered `null` for it while
     # naming those same strings in the sentence above (MCP door, 2026-09-02). The reader was told to
@@ -256,7 +276,7 @@ def review_decomposition(engine: Engine, task_id: str, model: Optional[str] = No
                else "no checker verdict")
     # …and do not announce a checker that did not run: "gate FAILED — fix L0/L1 first · checker
     # done" was printed for a round in which the checker never spoke (measured 2026-08-22).
-    _cb(f"{task_id}: {verdict}" + (f" · checker {stat_line(llm)}" if out.get("gate_passed")
+    _cb(f"{task_id}: {verdict}" + (f" · checker {stat_line(llm)}" if out.get("gate_passed") and llm is not None
                                    else " · the Level-2 checker did not run"))
     return out
 
@@ -484,7 +504,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
                    max_iterations: Optional[int] = None, spec: Optional[dict] = None,
                    _progress=None, author: Optional[str] = None, open_plan: bool = False,
                    plan: Optional[str] = None, _contact: str = "", user_said: str = "",
-                   writing: Optional[str] = None) -> dict:
+                   writing: Optional[str] = None, dispute: str = "", land: bool = False) -> dict:
     """THE one decomposition verb — dispatched by the target's state (one operation over graph state):
     (a) empty project / undecomposed node → authors a real GFSO subtree from `request` (the root node
     itself is created from the request — no hand create_task needed), builds INTO the live CORE through
@@ -529,16 +549,29 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     the call answers within a few seconds — a refusal or a short run as itself, past that `{writing: <handle>}` —, the
     graph it builds is read by `get_graph` as it stands, and its whole answer by `auto_decompose(writing=<handle>)` once
     it ends; `gfso wait` wakes on it. The go on a plan file runs no model but the reading of the person's words with it
-    (`_the_gos_obligations`), and answers in its call."""
-    if writing:
-        return _by_handle(writing, engine.project_name)
-    if (yours := _a_new_roots_go(engine, root_id, request, plan, spec, model, user_said)) is not None:
-        return yours
-    if (unjudged := _no_place_at_the_go(engine)) is not None:
-        return unjudged
+    (`_the_gos_obligations`), before anything is built, and answers in its call: words obliging what no criterion of the
+    plan carries refuse the go, his lift a refine of the plan with them, or the go again with `dispute` — his reason the
+    plan is run as it stands, recorded as his answer to each.
+
+    Every authoring lands once, at the bar every split meets (`build.land`): over its draft's review, every finding
+    answered — a plan file handed in whole is admitted by its issuer's go; one the system's planner wrote lands over the
+    review it carries, what that leaves open answered by the goal's person; the rest by a machine decomposer's own moves
+    (`issuer.machine_answers`, remaking nothing of a plan handed in closed), elsewhere, or where it could not, by the
+    person or agent whose it is: the authoring is kept, and once each is answered (`dispute_finding` with his reason)
+    `land=true` lands it with no new authoring; on a node that holds an act of his it makes that act as it was sent."""
+    if writing or land:
+        return _by_handle(writing, engine.project_name) if writing else _the_kept_authoring_lands(engine, root_id)
+    if (refused := _a_new_roots_go(engine, root_id, request, plan, spec, model, user_said)
+            or _no_place_at_the_go(engine)) is not None:
+        return refused
     request, spec = (_the_go(engine, plan, request, spec, root_id) if plan is not None
                      else (request, _no_deferral_nobody_makes(spec, open_plan or mode_kind(engine.graph) != Mode.AUTO)))
-    given, model = request, model or engine.planner_model()
+    review, answer, held, whole = _the_landings_readers(engine, plan, request, spec, root_id, user_said, dispute,
+                                                        assignee, not reviewed(plan) if plan is not None
+                                                        else spec is not None and not open_plan)
+    if held:
+        return held
+    given, model, pinned = request, model or engine.planner_model(), {}
     _cb = emit_cb(engine, "decompose", _progress)
     # …and SAY it, once, at the moment it happens: naming someone else here makes them the issuer of
     # every child, which is the opposite of what "delegate the work" usually means to the caller.
@@ -578,9 +611,12 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
                              # …the session that DOES the parts: the user-agent's hands where it dispatches (critic:
                              # under solo/semi-dispatch both doors judged against nobody)
                              executor=engine.workforce.executor_session(hands_of(engine.graph, executor or assignee)
-                                                                        or executor or assignee))
-    except NoPlan as no:            # no root built: what was spent is still on the record
-        return {"root_id": None, "subtasks": [], "holes": [], "stats": no.stats, "error": _no_plan(no)}
+                                                                        or executor or assignee),
+                             review=review, answer=answer, whole=whole,
+                             go=lambda s: pinned.update(_the_checks_over_the_base(engine, s, root_id)),
+                             pins=None if spec is not None else _decompose.PinsOnTheBase(execution_of(engine)))
+    except (NoPlan, DraftUnreviewed, Unread) as no:   # nothing built — or kept, its landing answered or read later
+        return _not_landed(engine, root_id, no)
     finally:
         # …on every path: a build that raised took its calls with it, and a row's ledger showed no plan at all
         # while the plan's author and auditors had spent $0.56 (GB_sql_database_tmu9cb784)
@@ -632,8 +668,8 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     # GOAL ("nothing to split") rather than about the installation. It is what a fresh install
     # without credentials hits, on the one verb it is told to start with.
     out.update(_no_provider_answer(out["subtasks"], res.stats, spec))
-    out.update(_built_from_a_file(engine, plan, spec, res.root_id, user_said))
-    return {**out, **(recorded_at_the_go(engine, given, user_said, res.root_id) if fresh else {})}
+    out.update(_built_from_a_file(engine, plan, res.root_id, user_said))
+    return {**out, **({_planning.PINS: pinned} if pinned else {}), **(recorded_at_the_go(engine, given, user_said, res.root_id) if fresh else {})}
 
 
 def _held_as_the_mode_says(engine: Engine, root_id: str, assignee: Optional[str], executor: Optional[str],
@@ -663,48 +699,265 @@ def _held_as_the_mode_says(engine: Engine, root_id: str, assignee: Optional[str]
                                                        AgentId(assignee))), author
 
 
-def _the_gos_obligations(engine: Engine, root_id, said: str) -> list[str]:
-    """The go's words over a plan its file's review read, read for what they oblige no criterion carrying it
-    (`critic.runner.heard_obligations`, Level 2's goal-obligation reading, §9.1) — not a second review of the split. One
-    found holds the root's execution, an open finding of its review naming it (`hold_the_go`); none — an approval in any
-    words — leaves the review standing. A reading that did not run withdraws the file's review of the root's split, so
-    the gate's own review reads the words. Returns the obligations that hold it."""
-    task = engine.graph.get_task(TaskId(str(root_id)))
+def _the_gos_obligations(engine: Engine, plan: str, goal: str, spec: dict, root_id, said: str) -> dict:
+    """The go's words over a plan its file's review read, read BEFORE the build's admission for what they oblige no
+    criterion of the plan carries (`critic.runner.heard_obligations`, Level 2's goal-obligation reading, §9.1) — the plan
+    built where nothing is kept, not a second review of its split: the obligations found. None found — an approval in
+    any words, or no words — is (); a reading that did not run is one, the go given
+    again reading them anew. The go is the person's act, so its refusal is his to lift."""
+    said = str(said).strip()
+    if not said or not reviewed(plan):
+        return ()
     llm = llm_factory(engine.system_model(), execution=execution_of(engine))
     try:
-        found = _critic_runner.heard_obligations(engine, task, llm, said)
+        with _critic_runner.drafting() as scratch:
+            _, rid, _ = build_graph_live(spec, goal, scratch, root_id=str(root_id), assignee=caller_id())
+            found = _critic_runner.heard_obligations(scratch, scratch.graph.get_task(rid), llm, said)
     finally:
-        engine.record_llm_usage(Stage.UNDECIDED_OBLIGATIONS, llm, task.id)
+        engine.record_llm_usage(Stage.UNDECIDED_OBLIGATIONS, llm, TaskId(str(root_id)))
     if found is None:
-        engine.not_reviewed_in_its_file(task.id)
-        return ["the reading of the go's words did not run: the plan's review reads them"]
-    if found:
-        engine.not_reviewed_in_its_file(task.id)
-        _critic_runner.hold_the_go(engine, task, found)
-    return [str(g.get("obligation", "")) for g in found]
+        return ({"obligation": "the reading of the go's words did not run", "admits": "the go given again reads them"},)
+    return tuple({**g, "of": "go"} for g in found)
 
 
-def _built_from_a_file(engine: Engine, plan: Optional[str], spec: dict, root_id, user_said: str) -> dict:
+def _the_landings_readers(engine: Engine, plan, goal: str, spec, root_id, said: str, dispute: str,
+                          assignee=None, given: bool = False) -> tuple:
+    """(review, answer, the go refused, whether the review is the landing's whole reading) of the draft an authoring lands
+    (`build.land`). A plan its issuer hands in whole — a plan file the system's planner did not write, or a `spec` given
+    closed — is admitted by his go, in any mode and with none (`_admitted_by_its_go`): the Level-2 review is of the
+    system planner's product, the engine's own checks run on it all the same. The go is refused first where his words
+    ask what the plan does not carry. A file the planner wrote (`reviewed`) is that product: it lands over the review the
+    planner ran over exactly it (`_the_files_review`), each finding it leaves open answered by the goal's person, to whom
+    it was shown with the plan — never remade by the machine under the go he gave. Anything else is read by the doors'
+    review, what stays open answered by whoever decomposes (§9.7): a machine by its own moves (`issuer.machine_answers`),
+    a party by himself (None)."""
+    beyond = _the_gos_obligations(engine, plan, goal, spec, root_id, said) if plan is not None else ()
+    if beyond and not dispute.strip():
+        return None, None, _held_by_the_go(root_id, plan, beyond), given
+    if given:
+        return _admitted_by_its_go(str(said).strip(), dispute.strip()), None, None, True
+    if plan is not None:
+        return (_the_files_review(plan, beyond, dispute.strip()),
+                _the_persons if _the_decomposers_answers(engine, root_id, assignee) else None, None, True)
+    return _the_doors_review, _the_decomposers_answers(engine, root_id, assignee), None, False
+
+
+def _the_persons(engine: Engine, node: str, spec):
+    """A machine's answer to the review of a plan file its person gave the go on: none — what is open is his
+    (`build.land` asks him)."""
+    return spec
+
+
+def _the_files_review(plan: str, heard: tuple = (), why: str = ""):
+    """The review the system's planner ran over exactly this file (`planning.author`), taken as the reading of each
+    draft its go lands — no model called: a root's creation reads the goal's undecided obligations; the split, the
+    criteria its parts leave unsecured and their conflicts, with the obligations where no root's creation read them.
+    `heard`: what the go's words oblige that no criterion carries, on every reading, each answered by the person's `why`
+    for running the plan as it stands."""
+    r, rooted = _artifact.parse(_planning.text_of(plan))["review"], set()
+    owed = tuple(r.get("undecided_obligations") or ())
+
+    def read(engine: Engine, node: str) -> None:
+        """The draft on `node` read by the file's review."""
+        root = engine.draft(TaskId(node))[0] == _ROOT
+        if root:
+            rooted.add(node)
+        undecided = (owed if root or node not in rooted else ()) + tuple(heard)
+        verdicts = () if root else tuple(r.get("criteria_verdicts") or ())
+        conflicts = () if root else tuple(r.get("conflicts") or ())
+        gaps = undecided or conflicts or any(v.get("verdict") != "sufficient" for v in verdicts)
+        found = "\n".join(map(undecided_line, undecided)) if root else str(r.get("semantic_findings") or "")
+        _critic_runner.review_draft(engine, TaskId(node), read=lambda *_: NodeCritique(
+            node, gate_passed=bool(r.get("gate_passed", True)),
+            semantic_covered=None if r.get("semantic_covered") is None else not gaps, semantic_findings=found,
+            criteria_verdicts=verdicts, conflicts=conflicts, undecided_obligations=undecided, goal_read=bool(undecided)))
+        for g in heard if r.get("semantic_covered") is not None else ():
+            engine.dispute_review_finding(TaskId(node), undecided_key(g), why, AgentId(caller_id()))
+    return read
+
+
+def _the_decomposers_answers(engine: Engine, root_id, assignee=None):
+    """The answers to an authoring's draft where its decomposer — the node's executor — is a machine
+    (`issuer.machine_answers`), with the verbs its dispatcher published (`Engine.issuer_verbs`); None where he is a party,
+    who answers himself."""
+    t = engine.graph.get_task(TaskId(str(root_id)))
+    return (_issuer.machine_answers(engine.issuer_verbs)
+            if engine.machine_decomposes(t.assignee if t is not None else assignee or caller_id()) else None)
+
+
+def _not_landed(engine: Engine, root_id: str, no: Exception) -> dict:
+    """An authoring that built nothing (`NoPlan`: what was spent is still on the record), or one kept — its landing
+    waiting on its author's answers (`DraftUnreviewed`), or on its review speaking (`Unread`)."""
+    if isinstance(no, NoPlan):
+        return {"root_id": None, "subtasks": [], "holes": [], "stats": no.stats, "error": _no_plan(no)}
+    if isinstance(no, Unread):          # …nobody's to answer: its review is read again — by whoever lands it
+        again = f"`auto_decompose(root_id='{root_id}', land=true)` lands it with no new authoring"
+        return {"root_id": root_id, "subtasks": [], "kept": True, "reason": str(no),
+                "say": f"The plan is authored and kept: {no}. " + (
+                    f"Its review is read again by the system's issuer, or {again}."
+                    if engine.lands_kept(root_id) is not None
+                    else f"Nobody else reads it again: {again}, its review read anew.")}
+    return _kept_for_its_author(engine, root_id, no)
+
+
+def _said(g: dict) -> str:
+    """An obligation as the go's refusal says it."""
+    return f"{g.get('obligation', '')} — admits: {g.get('admits', '')}"
+
+
+def _held_by_the_go(root_id, plan: str, beyond: tuple) -> dict:
+    """The go refused before anything is built: its words oblige what no criterion of the plan carries — the person's
+    lift, his own act either way."""
+    why = "the go's words oblige what no criterion of the plan carries: " + "; ".join(map(_said, beyond))
+    return {"root_id": None, "subtasks": [], "held_by_the_go": [_said(g) for g in beyond], "refused": True,
+            "error": why, "reason": why,
+            "lifts": {"refine": {"verb": "refine_plan", "note": "<their words>"},
+                      "dispute": {"verb": "auto_decompose", "plan": "<the same file>", "user_said": "<their words>",
+                                  "dispute": "<their reason>"}},
+            "say": ("Tell the person what their words at the go ask that the plan does not carry, then one of two: "
+                    f"`refine_plan(plan=…, note=<their words>)` so the plan carries them, and the go on the refined "
+                    f"file; or the go again with their reason to run the plan as it stands — "
+                    f"`auto_decompose(plan=…, user_said=…, dispute=<their reason>)`, recorded as their answer to each.")}
+
+
+def _the_doors_review(engine: Engine, node: str) -> None:
+    """The Level-2 review the doors run (`review_decomposition`) — of the draft a landing names."""
+    review_decomposition(engine, node)
+
+
+def _admitted_by_its_go(said: str, dispute: str):
+    """The landing of a plan its issuer gave whole, admitted by his go with no Level-2 review run — no model is called: the
+    review reads what the system's planner authors, and this plan is his, written by no planner of the system's (the
+    author, 2026-12-04: «планирование это продукт, гарантия - движок»). It is recorded as such on each draft it lands,
+    his words beside it, by him who gave the go: the record says that no review read it and who admitted it."""
+    why = ("the plan was given whole by its issuer, not written by the system's planner, and his go admits it: no "
+           "Level-2 review is run over it" + (f"; his words at the go: {said}" if said else "")
+           + (f"; his reason over what his words asked: {dispute}" if dispute else ""))
+
+    def admit(engine: Engine, node: str) -> None:
+        """The draft on `node` recorded as admitted by the go."""
+        _critic_runner.review_draft(engine, TaskId(node), read=lambda *_: NodeCritique(node, gate_passed=True,
+                                                                                      semantic_findings=why))
+        engine.dispute_review_finding(TaskId(node), NO_VERDICT, why, AgentId(caller_id()))
+    return admit
+
+
+def _kept_for_its_author(engine: Engine, root_id: str, no: DraftUnreviewed) -> dict:
+    """An authoring whose landing waits on answers to its draft's review — kept, nothing of it issued: its author's, or
+    where a machine decomposes it, its person's, for what its own moves could not answer (`Engine.asks_the_person`)."""
+    with engine.drafts.at(no.draft):
+        read, lift = engine.drafts_review(root_id), engine.lift_of(root_id)
+    return {**_tools.held_for_its_review(engine, no, {"verb": "auto_decompose", "root_id": root_id, "land": True}),
+            "root_id": root_id, "subtasks": [],
+            "say": (f"The plan is authored and kept, nothing of it issued: its review (`get_review('{root_id}')`) has findings "
+                    + ("its decomposer, the system, could not answer by its own moves: tell the person, whose goal it is — "
+                       "their goal sharpened is a new authoring, or they lift it here: " if read.get("persons") else
+                       "only its author answers: ") + lift + ".")}
+
+
+def _the_kept_authoring_lands(engine: Engine, root_id: str) -> dict:
+    """The kept authoring of `root_id` landed once its author has answered (`land`), or kept again with what is open."""
+    if (kept := engine.authorings.kept.get(str(root_id))) is None:
+        return _the_held_act_lands(engine, root_id)
+    spec, request, build = kept
+    act, keep = _decompose.authoring(engine, request, root_id, **build)
+    if engine.authorings.kept_record(root_id).get("refused"):      # …its go was refused over its checks: they run again
+        _checked_over_the_base(engine, spec, root_id)
+    try:
+        with engine.drafts.at(engine.drafts.pick(root_id)):      # …the act it is kept as, whoever lands it
+            _decompose.land(engine, root_id, act, _the_doors_review,
+                            _the_decomposers_answers(engine, root_id, build.get("assignee")), spec, keep)
+    except (DraftUnreviewed, Unread) as no:
+        return _not_landed(engine, root_id, no)
+    return {"root_id": root_id, "subtasks": [{"id": str(c.id), "description": c.spec.description}
+                                             for c in engine.graph.get_active_children(TaskId(root_id))]}
+
+
+def _the_held_act_lands(engine: Engine, node: str) -> dict:
+    """The hand's act held on `node` made as it was sent, once its findings are answered; held again while one is open."""
+    if (d := engine.draft(node)) is None:
+        return {"refused": True, "error": f"nothing is kept on {node} to land — `auto_decompose` authors a plan"}
+    party, me = engine.drafts.record(node)["party"], caller_id()
+    if not engine.answers_for(party, me):
+        return {"refused": True, "error": f"the act held on {node} is {party}'s to land, or his person's, not {me}'s"}
+    try:
+        _run_its_checks(engine, d, node)
+        kind = engine.land_a_draft(node)
+    except DraftUnreviewed as no:
+        return _tools.held_for_its_review(engine, no)
+    engine.wait_idle()
+    return {"root_id": node, "landed": kind, "subtasks": [
+        {"id": str(c.id), "description": c.spec.description} for c in engine.graph.get_active_children(TaskId(node))]}
+
+
+def _run_its_checks(engine: Engine, draft: tuple, node) -> None:
+    """The new checks of a held act over the base, at the moment it lands — as at any go."""
+    specs = ([(c[0], c[1]) for c in draft[1][1]] if draft[0] == _SPLIT else [(node, draft[1][2 if draft[0] == _VERSION else 1])])
+    _checked_over_the_base(engine, {"subtasks": [{"id": i, "criteria": [
+        {"name": c.name, "check": [p.to_dict() for p in c.check]} for c in spec.criteria]} for i, spec in specs]}, node)
+
+
+def _checked_over_the_base(engine: Engine, spec: dict, node) -> None:
+    """`spec`'s new checks run over the base (`_the_checks_over_the_base`), one that already holds there said."""
+    if held := _the_checks_over_the_base(engine, spec, node).get("holds_on_the_base"):
+        engine.emit_info("go", f"{node}: {'; '.join(held)}")
+
+
+def _the_checks_over_the_base(engine: Engine, spec: dict, root_id) -> dict:
+    """AT THE GO, ONE MOMENT AND ONE CODE for every plan in every place — written by the system, in a file, or handed in
+    by a hand split (`_its_checks_first`): its issuer has read it, so each of its new checks runs once over the base in
+    the execution the project has. One that can run on no work refuses the go, its issuer's repair the lift
+    (§12.16 (ii)); what else it met is said (`PinsOnTheBase.review`)."""
+    ex = execution_of(engine)
+    places = [str(p) for p in _work_places(engine, ex)] or [w for w in [
+        validator_workdir(engine, default_agents(), TaskId(str(root_id)))] if w]
+    if not places:
+        return {"not_run": ["not run over the base: no directory is registered for the project's work"]}
+    standing = frozenset((p.command, p.inputs) for t in engine.all_tasks() for c in t.spec.criteria for p in c.check or ())
+    pins = _decompose.PinsOnTheBase(ex, places[0], standing)
+    if why := pins.refusal(spec):
+        raise ValueError(why)
+    return pins.review(spec)
+
+
+def _its_checks_first(fn):
+    """A hand split (`fn`, `decompose`) over its new checks: run over the base first, as at any go, unless its draft's
+    review is still owed — they run at the call that admits it."""
+    @functools.wraps(fn)
+    def split(engine: Engine, parent_id: str, children: list, *a, **kw):
+        """The split, refused where a new check of it can run on no work."""
+        kids = [c for c in children or () if isinstance(c, dict)] if isinstance(children, list) else []
+        spec = {"subtasks": [{"id": c.get("task_id"), "criteria": (c.get("spec") or {}).get("criteria") or []}
+                             for c in kids if isinstance(c.get("spec"), dict)]}
+        if spec["subtasks"] and not engine.review_owed(parent_id):
+            _checked_over_the_base(engine, spec, parent_id)
+        return fn(engine, parent_id, children, *a, **kw)
+    return split
+
+
+def _its_packets_checks_first(fn):
+    """`create_task` (`fn`) over its new checks, as a hand split (`_its_checks_first`): run over the base first, unless
+    its review is still owed — they run at the call that admits it."""
+    @functools.wraps(fn)
+    def create(engine: Engine, task_id: str = "", spec=None, *a, **kw):
+        """The node, refused where a new check of it can run on no work."""
+        at = kw.get("parent_id") or (a[1] if len(a) > 1 else None)
+        if isinstance(spec, dict) and not (task_id and engine.graph.get_task(TaskId(task_id))):
+            named = task_id or _tools.held_id(engine, spec, at)
+            if not engine.review_owed(at or named):
+                _checked_over_the_base(engine, {"subtasks": [{"id": named or ROOT_ID, "criteria": spec.get("criteria") or []}]},
+                                       at or named or ROOT_ID)
+        return fn(engine, task_id, spec, *a, **kw)
+    return create
+
+
+def _built_from_a_file(engine: Engine, plan: Optional[str], root_id, user_said: str) -> dict:
     """What the go on a plan file adds once built: the gate off under it where the system's own review ran over it
     (never for the project's other goals: one go turned it off for every goal of a shared graph); the person's words,
-    recorded on the feed; its checks run once over the base, each that cannot run or already holds there said, never a
-    gate (`PinsOnTheBase`), or that none ran; and, to a chat performing the work itself, where it goes on."""
+    recorded on the feed; and, to a chat performing the work itself, where it goes on."""
     if plan is None:
         return {}
     out, said = ({"open_at_the_go": left} if (left := open_at_the_go(plan)) else {}), str(user_said).strip()
-    if reviewed(plan):
-        engine.reviewed_in_its_file(root_id)
-        if said and not holds_its_work(engine, root_id) and (found := _the_gos_obligations(engine, root_id, said)):
-            out["held_by_the_go"] = found
-    if spec:
-        pins = _decompose.PinsOnTheBase(execution_of(engine)).review(spec)
-        # …on this host bash only read them (`PinsOnTheBase.here`): what it refused stands, none ran
-        if "run" not in pins:
-            pins = {**pins, "not_run": [*(pins["not_run"] if "parsed" in pins else ()),
-                                        "the checks were not run over the base: this project's work runs on this host, "
-                                        "where the system runs no check before the work — read each yourself: one that "
-                                        "already holds on the base decides nothing"]}
-        out[_planning.PINS] = pins
     if said:
         engine.emit_info("go", f"the go on the plan file, by the person: «{said[:300]}»")
         out["user_said"] = said
@@ -713,11 +966,6 @@ def _built_from_a_file(engine: Engine, plan: Optional[str], spec: dict, root_id,
     engine.hear(root_id, "plan", "\n".join(x for x in _planning.text_of(plan).splitlines()
                                            if not x.lstrip().startswith("#")))
     if holds_its_work(engine, root_id):
-        # …THE PERSON'S READING IS THIS PLAN'S OWN READING: its decomposer is their own agent, they read it and gave the go in
-        # their words; the Level-2 gate stands for the system's own plans, and held the parts on an unannounced review
-        # by the system's model (critic over 354554c); their agent's later splits are theirs as well
-        engine.reviewed_in_its_file(root_id, by_the_person=True)
-        engine.emit_info("go", f"{root_id}: the plan's review is the person's own, given with the go")
         place = validator_workdir(engine, default_agents(), TaskId(str(root_id)))
         theirs = on_their_branch(engine, place) if place and switches_branches(engine, root_id) else ""
         if place and W.is_repo_top(place):
@@ -1396,8 +1644,8 @@ def _after_the_plan(undecided: int, notes: list, cannot: int = 0) -> str:
     A note whose round its answer marks NOT ANSWERED is not spent (`planning.still_open`): told "answered", the customer
     gave the go on a plan its own review held open on the very criterion the round added (2026-11-13). A pinned check
     that `cannot` run on any work, left by the authoring's repair, is open like an undecided obligation — and the one
-    a note surely repairs: told "nothing is undecided", the go would carry it to the executor's dispute (s16b). Never a
-    gate: the go stays theirs."""
+    a note surely repairs: told "nothing is undecided", the go would meet it (s16b): it refuses there, by the same check
+    (`_the_checks_over_the_base`)."""
     go = "give the go, `auto_decompose(plan=path)`; the work then runs unattended: a few minutes on a small task, hours on a large one, say so."
     pins = (f"{cannot} pinned check(s) cannot run on any work: review.{_planning.PINS}.cannot_run names each, with "
             "bash's words; a note naming them repairs them. " if cannot else "")
@@ -1411,7 +1659,7 @@ def _after_the_plan(undecided: int, notes: list, cannot: int = 0) -> str:
     if notes:
         # …the one round is spent: the pins stand flagged and the go carries them, never a second note invited (critic)
         stand = (f"{cannot} pinned check(s) still cannot run on any work (review.{_planning.PINS}.cannot_run): they stand "
-                 "flagged and the go carries them — an executor's CHALLENGE of such a check is the route left; say so "
+                 "flagged and the go refuses them — the person edits the file, or plans anew; say so "
                  "in one line. " if cannot else "")
         return f"{stand}The note is answered: what stays open goes to them in one line, and {go}"
     round_ = "a `refine_plan` (2–3 minutes), only for something about the person's result; the rest goes to them in one line."
@@ -2558,8 +2806,8 @@ _RAW_TOOLS = {
     **_tools.TOOLS,
     "signal": _with_the_persons_words(_reminded_before_a_self_pass(signal)),                                                                 # a chat's delivery recorded
     "metrics": metrics,                                                               # work past the system counted
-    "create_task": _with_his_seams(create_task),
-    "decompose": _with_the_persons_words(_with_his_seams(_tools.TOOLS["decompose"])),
+    "create_task": _with_his_seams(_its_packets_checks_first(create_task)),
+    "decompose": _with_the_persons_words(_with_his_seams(_its_checks_first(_tools.TOOLS["decompose"]))),
     "auto_decompose": _with_the_persons_words(_tracked("auto_decompose", auto_decompose)),
     **{n: _with_the_persons_words(_tools.TOOLS[n]) for n in ("revise", "edit_criteria", "edit_scope", "edit_accepted_risks")},
     "reassign": _with_the_persons_words(_tools.TOOLS["reassign"], REASSIGN),
@@ -2596,8 +2844,8 @@ def _mode_lock(name: str, fn):
         except TypeError:
             return fn(*a, **kw)                  # the door answers a malformed call in its own terms
         engine, node = args.get("engine"), args.get(key)
-        if engine is None or args.get("writing"):        # …a read by handle moves nothing
-            return fn(*a, **kw)
+        if engine is None or args.get("writing") or args.get("land") and engine.draft(node or ROOT_ID) is not None:
+            return fn(*a, **kw)                  # …a read by handle moves nothing; what is held lands by its answerer's word
         # …the register an ACCEPTED_RISKS edit means is the signer's (`moves.register_meant`), so he is read first
         signer, register = args.get(signer_arg(name)) or caller_id(), args.get("register")
         lift = register_lift(engine, node, signer, register) if DOOR_KEYS[name][1] == "risks" else ""

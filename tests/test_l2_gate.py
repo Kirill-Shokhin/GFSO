@@ -22,6 +22,8 @@ import os
 
 import pytest
 
+from tests.support import splits_before_the_draft_gate
+
 from gfso import tools
 from gfso import tools_llm as TL
 from gfso.critic.runner import (_goal_changed, _obligation_words, _same_obligation, critique_node,
@@ -197,17 +199,19 @@ def test_editing_the_plan_stales_the_review_and_its_disputes(engine):
     tools.dispute_finding(engine, "root", "c2", "holds via the child's documented output")
     assert _accept(engine) == State.EXECUTING
 
-    tools.edit_criteria(engine, "kid", [criterion("k1", "changed"),
-                                        criterion("k2", "added")], agent="user")
+    tools.edit_criteria(engine, "kid", [criterion("k1", "changed")], agent="user")
+    engine.wait_idle()
+    assert engine.graph.get_task(TaskId("root")).verified is True     # a child's revision re-admits nothing (§12.10)
+    tools.edit_criteria(engine, "root", [criterion("c1", "changed"), criterion("c2", "two")], agent="user")
     engine.wait_idle()
     assert engine.graph.get_task(TaskId("root")).verified is False    # review staled by the edit
     with pytest.raises(ValueError, match="no current Level-2 verdict"):
         tools.dispute_finding(engine, "root", "c2", "same reason again")
 
 
-def test_a_child_leaving_the_plan_stales_the_review_as_its_revision_does(engine):
-    """A cancelled child's settlement takes it out of the split the review read (§12.6) — the plan changed, as on a
-    revision of the child's contract, so the verdict is no longer current; while it is only CANCELLING it is still
+def test_a_child_leaving_the_plan_stales_the_review(engine):
+    """A cancelled child's settlement takes it out of the split the review read (§12.6) — the split
+    changed, so the verdict is no longer current; while it is only CANCELLING it is still
     active and the verdict stands (critic r12)."""
     _root(engine)
     kids = [(TaskId("a"), spec("part a", "ka"), AgentId("user")), (TaskId("b"), spec("part b", "kb"), AgentId("user"))]
@@ -595,7 +599,7 @@ def test_the_checker_reads_the_plan_several_times_on_its_first_pass(engine, monk
             self.n = 0
 
         def complete(self, prompt, context=None, **kw):
-            if "OBLIGATIONS" in prompt or "obligation of the GOAL" in prompt:
+            if "OBLIGATIONS" in prompt or "obligation of the GOAL" in prompt or "# ITS PARTS" in prompt:
                 return json.dumps({"gaps": []})
             self.n += 1
             return json.dumps(rounds[(self.n - 1) % len(rounds)])
@@ -858,20 +862,16 @@ def test_a_checker_that_keys_its_verdicts_by_the_whole_criterion_line_still_give
     assert {v["criterion"] for v in got.criteria_verdicts} == set(lines)
 
 
-def test_a_split_one_session_carries_is_checked_by_contact_not_held_for_review(engine):
-    """Within one executor session's scope (§3.7) the split is that executor's internal work, validated once at its top
-    (§10.3): its parts are not held for an a-priori review (EXPLORE, §9.9) — measured, eight review rounds and 35 min
-    held a goal one bare session finished in 12 (AUTO haiku coreutils, 2026-10-12). A part beyond the session still is."""
+def test_an_estimate_alone_opens_no_gate(engine):
+    """A count that one session carries the split is no answer to its review: the exemption it gave was silent, and one
+    flag in the caller's text turned the gate off. Its decomposer says EXPLORE with a reason, at the admission
+    (`review.NO_REVIEW`). CONTROL: exempt a fitting split in `execution_blocked_by` → red."""
     e = engine
     _plan(e)
-    assert e.execution_blocked_by(TaskId("kid")) is not None, "unreviewed and not judged within one session: held"
-    e.record_session_fit(TaskId("kid"), "large", False)
     e.record_session_fit(TaskId("root"), "small", True)
-    assert e.execution_blocked_by(TaskId("kid")) is not None, "a part beyond one session: still held"
-    assert _accept(e) == State.OFFERED, "…by the machine too"
     e.record_session_fit(TaskId("kid"), "small", True)
-    assert e.execution_blocked_by(TaskId("kid")) is None
-    assert _accept(e) == State.EXECUTING, "the machine takes what the surface offers — one predicate, two readers"
+    assert e.execution_blocked_by(TaskId("kid")) is not None
+    assert _accept(e) == State.OFFERED
 
 
 def test_a_split_one_session_carries_still_answers_to_the_syntactic_level(engine):
@@ -904,3 +904,9 @@ def test_an_obligation_the_answer_gives_a_counter_example_for_stays_open(engine,
 
     out = R._still_undecided(engine, task, _LLM(), prior)
     assert len(out) == 1 and "stderr to /dev/null" in out[0]["admits"]
+
+
+@pytest.fixture(autouse=True)
+def _splits_before_the_draft_gate(monkeypatch):
+    """This file reads the hold over a split admitted before its draft's review gated the admission."""
+    splits_before_the_draft_gate(monkeypatch)

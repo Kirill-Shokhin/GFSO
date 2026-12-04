@@ -26,7 +26,7 @@ def _type_revision(task: Task, effect: MutateGraph, criteria_changed: bool, del_
         task.reassign_reason_typed = True
         if r == RevisionReason.CAPABILITY_MISMATCH:
             task.reassign_capability_mismatch = True
-from .review import read_stamp
+from .review import split_moved
 from .model import (Graph, enter_state, logged_declarations, project_deadline_s, project_now, replaces_key,
                     root_issuer_key)
 from gfso.core.types import settled_positive
@@ -176,14 +176,28 @@ def _set_state(graph: Graph, task: Optional[Task], effect: MutateGraph) -> list[
     return []
 
 
+def review_current(graph, task) -> bool:
+    """Does the review on `task`'s record stand for its split as it is — read off what it read (`split_moved`), so one an
+    earlier rule marked stale on a child's revision is found standing, with no write? A record that keeps no read is
+    answered by the mark its acts left (`retire_if_moved`), as is a root's reading at its creation, which read no plan."""
+    def read():
+        """Off the record, once a write."""
+        rec = json.loads(graph._storage.get_critique(task.id) or "null") or {}
+        if not rec.get("read") or rec.get("at_creation"):
+            return None
+        return bool(rec.get("gate_passed")) and not split_moved(graph, task, rec["read"])
+    stands = graph.kept(("review_current", str(task.id)), read)
+    return bool(task.verified) if stands is None else stands
+
+
 def retire_if_moved(graph, node_id, unstamped: bool = True) -> None:
-    """Stale `node_id`'s Level-2 verdict where what its review read has moved since (`read_stamp`). A record older than
-    the stamp cannot say what it read, and stales as the door that asks says (`unstamped`)."""
+    """Stale `node_id`'s Level-2 verdict where the split its review read has moved since (`split_moved`). A record that
+    keeps no read cannot say what it read, and stales as the door that asks says (`unstamped`)."""
     t = graph.get_task(node_id) if node_id else None
     if t is None or not t.verified:
         return
-    stamp = (json.loads(graph._storage.get_critique(t.id) or "null") or {}).get("read_stamp")
-    if (unstamped if stamp is None else stamp != read_stamp(graph, t)):
+    was = (json.loads(graph._storage.get_critique(t.id) or "null") or {}).get("read")
+    if (unstamped if was is None else split_moved(graph, t, was)):
         graph.update_task(t.id, verified=False)
 
 
@@ -235,10 +249,8 @@ def _apply_spec(graph: Graph, task: Optional[Task], effect: MutateGraph) -> list
     # issuer's accepting version's to grant (Φ3), the dispute loop bounded by the deadline (Φ2). Reset only where a
     # field moved, the engine closed a loop the canon leaves to the issuer and to the clock (critic B1, F2).
     task.iteration = 0
-    # A NEW CONTRACT MAY CHANGE A PLAN, whichever signal installs it: the Level-2 verdicts over this node's own split and
-    # over its parent's stale where what they read moved (`retire_if_moved`, below). A revision staled them
-    # (`Engine.revise`); ACCEPT_CHALLENGE — the issuer's answer to a dispute, which §11.3 has install a packet exactly as an
-    # ASSIGN does — did not, so a child's weakened criteria stood under a parent verdict no checker had read (reproduced).
+    # A NEW CONTRACT STALES THIS NODE'S OWN REVIEW, whichever signal installs it (ASSIGN, ACCEPT_CHALLENGE, §11.3); its
+    # parent's only where the version re-maps it (`covers`): a revision re-admits no split (§12.10, `split_moved`).
     new_contract = effect.spec is not None and effect.spec != task.spec
     if effect.spec is not None:
         task.spec = effect.spec
@@ -274,8 +286,8 @@ def _apply_spec(graph: Graph, task: Optional[Task], effect: MutateGraph) -> list
             if new:
                 parent.criterion_mappings = parent.criterion_mappings + new
                 graph.save_task(parent)
-    for nid in (task.id, task.parent_id):
-        retire_if_moved(graph, nid, unstamped=new_contract)
+    retire_if_moved(graph, task.id, unstamped=new_contract)
+    retire_if_moved(graph, task.parent_id, unstamped=bool(effect.covers))
     return []
 
 

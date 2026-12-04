@@ -7,9 +7,28 @@ from gfso.core.types import (
     TaskId, AgentId, Signal, SignalData, Spec, Criteria,
     CriterionMapping, AcceptedRiskItem, Predictability, Register, DepEdge,
 )
+from gfso.core.graph.review import NO_VERDICT
+from gfso.critic.runner import review_draft
+from gfso.critic.types import NodeCritique
+from gfso.decompose.build import land
 from gfso.engine import Engine
 
 log = logging.getLogger(__name__)
+
+#: the seed's answer to its drafts' readings: it runs no checker, so each returns no verdict (§9.9)
+NO_CHECKER = "the demo seed runs no checker, so its reading returned no verdict: contact decides (§9.9)"
+
+
+def _landed(engine: Engine, node: str, act) -> None:
+    """`act()` landed as every author's root or split lands (`build.land`), over its draft's review: the seed has no
+    checker, so the reading returns no verdict, and its author — the tech lead, the root's issuer and its decomposer —
+    answers that EXPLORE, saying why."""
+    def answer(e, n, spec):
+        """The author's EXPLORE of the reading's silence: the draft lands as it is."""
+        e.dispute_review_finding(TaskId(n), NO_VERDICT, NO_CHECKER, AgentId("tech-lead"))
+        return spec
+    land(engine, node, lambda spec: act(),
+         lambda e, n: review_draft(e, TaskId(n), read=lambda *_: NodeCritique(n, gate_passed=True, semantic_findings=NO_CHECKER)), answer)
 
 
 def seed_demo(engine: Engine) -> None:
@@ -17,7 +36,7 @@ def seed_demo(engine: Engine) -> None:
     log.info("Seeding demo project...")
 
     # === Root task: Release v2.0 ===
-    root = engine.assign_task(
+    _landed(engine, "release-v2", lambda: engine.assign_task(
         TaskId("release-v2"),
         Spec(
             description="Release v2.0",
@@ -29,7 +48,7 @@ def seed_demo(engine: Engine) -> None:
             ),
         ),
         AgentId("tech-lead"),
-    )
+    ))
     engine.wait_idle()
 
     # Tech Lead accepts the task
@@ -40,7 +59,7 @@ def seed_demo(engine: Engine) -> None:
     engine.wait_idle()
 
     # === Decompose into 4 subtasks ===
-    engine.decompose_task(
+    _landed(engine, "release-v2", lambda: engine.decompose_task(
         TaskId("release-v2"),
         [
             (TaskId("backend-api"), Spec(
@@ -99,7 +118,7 @@ def seed_demo(engine: Engine) -> None:
                              "pages slow down until the query is indexed", component="performance_regression"),
             AcceptedRiskItem.denial_of(0.1, "a four-part release split; no record of comparable splits yet"),
         ), ("data_integrity", "performance_regression")),
-    )
+    ))
     engine.wait_idle()
 
     # === Progress each subtask to different states ===

@@ -26,9 +26,8 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 
-from gfso.adapters.agents.human import HumanAgent
-from gfso.adapters.storage.memory import MemoryStorage
-from gfso.core.types import HOST, Criteria, PlaceUnavailable, Probe, Signal, Stage, TaskId
+from gfso.adapters.snapshots import Uncopied
+from gfso.core.types import Criteria, PlaceUnavailable, Probe, Signal, Stage, TaskId
 from gfso.engine import Engine
 from gfso.core.graph.model import root_of, signs_as
 from gfso.core.protocol.invariants import quoted_in
@@ -42,10 +41,12 @@ from gfso.inflight import staged
 from .loop import (decompose_spec, audit_fix, audit_fold, fold_merge, search,
                    say_progress, stat_line, enter_stage, tag_stage, COVERED, AUDIT_SCHEMA, shape, AGREE_PROMPT, AGREE_SCHEMA,
                    AUDIT_PROMPT, executor_line)
-from .build import build_graph_live, held_contract
+from .build import authoring, build_graph_live, held_contract, land, quiesced
 from .extract import extract_spec
 from gfso.config import ROOT_ID, MODEL_DEFAULT, agent_id, flag, sufficiency_at_authoring
-from gfso.critic.runner import _undecided_obligations, critique_node, record_goal_reading
+from gfso.critic.runner import (_undecided_obligations, critique_node, draft_engine, drafting, record_goal_reading,
+                                review_decomposition as critique_review, review_draft, the_authorings_reading)
+from gfso.engine.admission import ROOT_DRAFT
 
 REPAIR_ROUNDS = 2
 #: repairs of the goal's undecided obligations at authoring, each re-checked against the one stored reading
@@ -172,29 +173,28 @@ def _beyond(spec: dict, agree: "_Agreement") -> list[str]:
             for node, c in beyond_the_request(spec, _reference(agree), True) if (node, c.get("name")) in now]
 
 
-#: why a host project's pins are read and not run before the go (`PinsOnTheBase.review`)
-HERE = ("the project's work runs on this machine, and a plan's pins are a model's text no one has read yet: bash read "
-        "each one, running nothing of it — they run first at the work")
+#: why a plan's pins are read and not run before the go (`PinsOnTheBase.review`)
+BEFORE_THE_GO = ("a plan's checks are text its issuer has not read yet: bash read each one, running nothing of it — they "
+                 "run once over the base at the go")
 
 
 class PinsOnTheBase:
-    """The plan's pins run once each over the base before the go, where the checks run (`observe.on_the_base`). One that
-    can run on no work, as bash or the place itself says (`observe.cannot_run`: bash refuses its text, the place its own
+    """One plan's pins, at one of two moments, the same in every place: before the go bash reads their text
+    (`observe.parsed`); at the go (`base` given), its issuer having read them, each new one — none of `standing`, the
+    checks in force — runs once over the base where the project's work runs (`observe.on_the_base`). One that can run on no work, as bash or the place itself says (`observe.cannot_run`: bash refuses its text, the place its own
     fixture's name), decides nothing on any work (form item (1), §20.10): two such cost a stranger's run ~7 min of
-    disputes (s16b). Each goes to the planner's repair with bash's own words, its own move
-    (§12.16 (ii)); a closed plan's are said, not repaired. A program missing over no work is said, never repaired: the
-    work or the pin itself may put it there. Never a gate: what the rounds leave is said in the plan's review (`review`).
-    Lives across an authoring's rounds, a pin run once not run again. Nothing runs on this host: a plan's pins are text
-    a model wrote that no one has read yet — on a host project bash only reads them (`observe.parsed`), so a text it
-    refuses is flagged as in a container, and the review says they were not run."""
+    disputes (s16b). Before the go each goes to the planner's repair with bash's own words, its own move
+    (§12.16 (ii)), a closed plan's said; at the go it refuses the go, its issuer's repair the lift (`refusal`). A program missing over no work is said, never repaired: the
+    work or the pin itself may put it there. What already holds over the base, or did not run for the place's reasons, is said (`review`), never refused.
+    Lives across an authoring's rounds, a pin run once not run again."""
 
-    def __init__(self, execution):
+    def __init__(self, execution, base: str | None = None, standing: frozenset = frozenset()):
         #: `seen` holds the rows of pins that ran (`observe.ran`); `skipped` why the others did not — retried next round
         self.ex, self.seen, self.skipped, self.spent = execution, {}, {}, 0.0
-        self.here = execution is not None and execution.files is HOST
+        self.base, self.standing = base, standing
         self.not_run = (None if execution is not None else
-                        "no execution holds the project, and a plan's pins are a model's text no one has read yet — they "
-                        "run first at the work")
+                        "no execution holds the project, and no bash reads a plan's pins — they run once over the "
+                        "base at the go")
 
     @staticmethod
     def _pins(spec: dict, held: bool = False) -> list:
@@ -204,7 +204,7 @@ class PinsOnTheBase:
 
     def _rows(self, spec: dict, held: bool = False) -> list:
         """[(node, criterion, probe, its row over the base or {})] of `spec`'s pins — run first where they have not."""
-        pins = self._pins(spec, held)
+        pins = [x for x in self._pins(spec, held) if (x[2].command, x[2].inputs) not in self.standing]
         self._run([(c, p) for _, c, p in pins if (p.command, p.inputs) not in self.seen])
         return [(node, c, p, self.seen.get((p.command, p.inputs)) or {}) for node, c, p in pins]
 
@@ -212,11 +212,16 @@ class PinsOnTheBase:
         """Each pin of `spec` that cannot run on any work, as the repairer is handed it."""
         return self._flagged(self._rows(spec, held))
 
+    def refusal(self, spec: dict) -> str | None:
+        """Why the go on `spec` is refused: its new checks that can run on no work, each named — or None."""
+        bad = self.flags(spec)
+        return ("the go is refused: " + " | ".join(bad) + ". Repair each in the plan and give the go again" if bad else None)
+
     @staticmethod
     def _flagged(rows: list) -> list[str]:
         """The repairer's line for each of `rows` [(node, criterion, probe, row)] that cannot run on any work."""
-        return [f"{node} / criterion {c.name}: its check `{p.command[:300]}` cannot run on any work — read before the "
-                f"go, it ends before anything the work builds could matter: {why}. Repair the check; no "
+        return [f"{node} / criterion {c.name}: its check `{p.command[:300]}` cannot run on any work: "
+                f"it ends before anything the work builds could matter: {why}. Repair the check; no "
                 f"work can make it run" for node, c, p, row in rows if (why := cannot_run(row))]
 
     def _run(self, todo: list) -> None:
@@ -225,8 +230,8 @@ class PinsOnTheBase:
             return
         t0 = time.monotonic()
         try:
-            rows = (parsed if self.here else on_the_base)(self.ex, todo)
-        except (OSError, RuntimeError, PlaceUnavailable, subprocess.TimeoutExpired) as e:
+            rows = parsed(self.ex, todo) if self.base is None else on_the_base(self.ex, todo, self.base)
+        except (OSError, RuntimeError, PlaceUnavailable, Uncopied, subprocess.TimeoutExpired) as e:
             # …this round's, not the plan's: what earlier rounds ran stands, and the next round copies the base again
             why = f"not run: the base could not be copied where the checks run ({str(e)[-200:]})"
             rows = {(p.command, p.inputs): {"note": why} for _, p in todo}
@@ -237,9 +242,9 @@ class PinsOnTheBase:
                 self.skipped.pop(k, None)
 
     def review(self, spec: dict) -> dict:
-        """What the plan file says of its pins: those that still cannot run, the programs bash found missing (for the
-        reader, never repaired), with the time they took, and those that did not run with why — or that none ran. On a
-        host project bash only read them (`parsed`): none ran, and the review says so first."""
+        """What is said of the plan's pins: those that still cannot run, the programs bash found missing (for the
+        reader, never repaired), with the time they took, and those that did not run with why — before the go none did,
+        bash only read them (`parsed`), and that is said first."""
         if self.not_run:
             return {"not_run": [f"pins not run before the go: {self.not_run}"]}
         flags = self._flagged(rows := self._rows(spec))
@@ -255,8 +260,9 @@ class PinsOnTheBase:
                 if (p.exact or p.by_exit) and row.get("rc") == 0 and "stdout" in row and holds(row, p)]
         keys = {(p.command, p.inputs) for _, _, p, _ in rows}
         left = [f"`{k[0][:200]}`: {self.skipped[k]['note']}" for k in keys if k not in self.seen and k in self.skipped]
-        not_run = [f"pins not run before the go: {x}" for x in ([HERE] if self.here else []) + left]
-        return {("parsed" if self.here else "run"): sum(k in self.seen for k in keys), "seconds": round(self.spent, 1),
+        not_run = ([f"pins not run before the go: {x}" for x in [BEFORE_THE_GO, *left]] if self.base is None else
+                   [f"not run over the base: {x}" for x in left])
+        return {("parsed" if self.base is None else "run"): sum(k in self.seen for k in keys), "seconds": round(self.spent, 1),
                 "cannot_run": flags, **({"programs_missing": missing} if missing else {}),
                 **({"holds_on_the_base": held} if held else {}), **({"not_run": not_run} if not_run else {})}
 
@@ -516,14 +522,10 @@ def go_refusals(spec: dict, request: str, root_id: str = ROOT_ID, assignee: str 
     # …the rules first: a split they refuse cannot be built to read (the root's admission refuses it outright)
     if refused := admission_refusals(spec):
         return refused
-    trial = Engine(MemoryStorage(), HumanAgent(), llm=None, validate_signals=True, state_timeout=0)
-    trial.start()
-    try:
+    with drafting() as trial:
         _, tid, dropped = build_graph_live(spec, request, trial, root_id=root_id, assignee=assignee or agent_id(),
                                            max_iterations=max_iterations, child_assignee=child_assignee)
         return list(map(str, _problems(trial, tid, dropped)))
-    finally:
-        trial.stop()
 
 
 def _admitted_as_it_stands(spec: dict, request: str, root_id: str, assignee: str, max_iterations, child_assignee) -> None:
@@ -576,8 +578,7 @@ def _build_verified(spec: dict, request: str, engine: Engine, root_id: str, assi
     _no_plan(spec, engine, root_id, llm, contract_fixed)
     if closed:
         _admitted_as_it_stands(spec, request, root_id, assignee, max_iterations, child_assignee)
-    engine._dispatch_quiesce = getattr(engine, "_dispatch_quiesce", 0) + 1
-    try:
+    with quiesced(engine):
         say_progress("builder: wholesale build through the FSM…", progress)
         staged("builder")
         eng, rid, dropped = build_graph_live(spec, request, engine, root_id=root_id, assignee=assignee,
@@ -633,10 +634,6 @@ def _build_verified(spec: dict, request: str, engine: Engine, root_id: str, assi
         # 2026-09-05). Both were true; only one of them was qualified.
         say_progress(built_line(built, problems, len(spec.get("subtasks") or [])), progress)
         return rid, spec, problems
-    finally:
-        engine._dispatch_quiesce = max(0, getattr(engine, "_dispatch_quiesce", 1) - 1)
-        if not engine._dispatch_quiesce:
-            getattr(engine, "_dispatch_wake", lambda: None)()
 
 
 def _no_plan(spec: dict, engine: Engine, root_id: str, llm, contract_fixed: bool) -> None:
@@ -849,8 +846,7 @@ def decompose(request: str, depth: int = 1, model: str = MODEL_DEFAULT,
     Sonnet, depth 1. Builds THROUGH the FSM (the single build path); if no engine is given, spins a
     fresh started in-memory one. depth>1 = further refine operations over the BUILT graph state."""
     if engine is None:
-        engine = Engine(MemoryStorage(), HumanAgent(), llm=None, validate_signals=True)
-        engine.start()
+        engine = draft_engine()
     return decompose_into(engine, request, root_id=root_id, depth=depth, model=model,
                           llm=llm, fast=fast)
 
@@ -1075,7 +1071,8 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
                    fast: bool = False, max_iterations: int | None = None,
                    child_assignee: str | None = None, spec: dict | None = None,
                    executor: str = "", author: str | None = None, closed: bool = False,
-                   contact: str = "", pins: "PinsOnTheBase | None" = None) -> DecomposeResult:
+                   contact: str = "", pins: "PinsOnTheBase | None" = None, review=None,
+                   answer=None, go=None, whole: bool = False) -> DecomposeResult:
     """Agent-facing: run the init search↔fold on `request`, build the result INTO a LIVE engine THROUGH
     the FSM (signals) under `root_id`, verify + repair until `list_holes` is clean (or return the
     residue honestly) — then apply `depth−1` refine operations over the BUILT graph (each verified;
@@ -1088,9 +1085,57 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
     price left out of both. `author` — the party authoring the split: a node's contract is re-authored only by its
     issuer, so where the author is not the issuer the split maps onto the contract as issued (`held_contract`).
     `closed` — `spec` is the user's plan handed in whole: built as it stands or refused, never repaired by a model.
-    `pins` — the plan's pins run over the base as they are written, those that cannot run repaired (`PinsOnTheBase`)."""
+    `pins` — the plan's pins run over the base as they are written, those that cannot run repaired (`PinsOnTheBase`).
+    The whole authoring — its build, repair rounds, refines and the goal's obligations — is written in a draft over the
+    project (`runner.drafting`) and lands ONCE (`build.land`), through the same admission every split meets: `review`
+    (engine, node) reads the draft the landing names, `answer` (engine, node, spec) is the decomposer's answer to it —
+    the machine's under AUTO; None, the caller's own, the landing's refusal his to lift. `go`(spec) runs the plan's new
+    checks over the base before it lands — raising refuses the go. `whole`: `review` is the landing's whole reading, no
+    reading of its root taken — his go's admission of a plan its issuer gave whole, or the review its file carries."""
     t0 = time.time()
     llm = llm or _default_llm(model)
+    given = spec
+    with drafting(engine) as draft:
+        rid, spec, holes, note, _residue, held = _authored(draft, request, root_id, assignee, depth, llm, progress,
+                                                           fast, max_iterations, child_assignee, given, executor,
+                                                           author, closed, contact, pins)
+        reading = draft.get_critique(TaskId(str(rid)))
+    act, keep = authoring(engine, request, rid, assignee=assignee, max_iterations=max_iterations,
+                          child_assignee=child_assignee, contract_fixed=held, closed=closed and given is not None)
+    if go is not None:
+        try:
+            go(spec)
+        except ValueError as no:
+            keep(spec, str(no))         # …written, and paid for: refused, it is kept, its checks run again as it lands
+            raise
+    land(engine, rid, act,
+         review if whole else      # …a plan file's go: its admission, or its file's review (`tools_llm._the_landings_readers`)
+         _the_root_read_once(review or (lambda e, n: critique_review(e, TaskId(n), llm=llm)), reading, _residue, llm),
+         answer, spec, keep)
+    calls = list(calls_of(llm))
+    total_out = sum((c.get("output_tokens") or 0) for c in calls if isinstance(c, dict))
+    say_progress(f"total: {time.time() - t0:.0f}s wall · {total_out / 1000:.1f}k tokens · "
+              f"{len(calls)} LLM calls", progress)
+    return DecomposeResult(engine, rid, engine.project(rid), spec, holes, stats=calls, note=note,
+                           undecided_obligations=tuple(_residue))
+
+
+def _the_root_read_once(review, reading: "dict | None", left, llm):
+    """`review` for the landing of an authoring — save a root it creates, whose goal the authoring already read in the
+    draft (`_close_the_goals_obligations`): that reading is taken where it stands (`runner.the_authorings_reading`)."""
+    def read(engine: Engine, node: str) -> None:
+        """The draft the landing names, read."""
+        if engine.draft(TaskId(node))[0] == ROOT_DRAFT and (reading or {}).get("goal_read"):
+            review_draft(engine, TaskId(node), llm, read=the_authorings_reading(reading, left))
+        else:
+            review(engine, node)
+    return read
+
+
+def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, max_iterations, child_assignee, spec,
+              executor, author, closed, contact, pins) -> tuple:
+    """The authoring of `decompose_into`, written in the draft `engine`: (root id, spec, holes, note, residue, whether
+    the split's author holds the contract as issued)."""
     depth = max(1, depth)
     # ONE verb, dispatched by the state (the monada): an undecomposed target → init round + build
     # + (depth−1) refines; an ALREADY-decomposed target → depth refine rounds over what exists (its
@@ -1159,13 +1204,8 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
     # criterion its checks deny — or one the TASK demands both ways (§9.7) — would otherwise end the authoring unsaid
     agree.forget_gone(spec)
     holes = list(holes) + [r for r in agree.residue() if r not in holes]
-    calls = list(calls_of(llm))
-    total_out = sum((c.get("output_tokens") or 0) for c in calls if isinstance(c, dict))
-    say_progress(f"total: {time.time() - t0:.0f}s wall · {total_out / 1000:.1f}k tokens · "
-              f"{len(calls)} LLM calls", progress)
-    return DecomposeResult(engine, rid, engine.project(rid), spec, holes, stats=calls, note=note,
-                           undecided_obligations=tuple(_residue))
+    return rid, extract_spec(engine, str(rid)), holes, note, _residue, held
 
 
-__all__ = ["decompose", "decompose_into", "decompose_spec", "refine",
+__all__ = ["authoring", "land", "decompose", "decompose_into", "decompose_spec", "refine",
            "extract_spec", "build_graph_live", "DecomposeResult"]

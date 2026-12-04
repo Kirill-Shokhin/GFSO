@@ -12,12 +12,17 @@ import contextlib
 import contextvars
 import json
 import threading
+from datetime import datetime, timedelta
 from typing import Optional
 
 from gfso.core.graph import Graph
-from gfso.core.graph.model import admission_key, register_log_key
-from gfso.core.types import Signal, TaskId
+from gfso.core.graph.model import admission_key, project_deadline_s, project_now, register_log_key
+from gfso.core.types import TERMINAL_STATES, Signal, State, TaskId
 
+from .admission import DRAFTING
+
+#: the record an authoring is kept under while its landing waits on its draft's review, its node appended
+KEPT = "kept:"
 
 #: how a move logged meanwhile reached a node (`Authorings.landing`), weakest first
 BELOW, MOVED, REISSUED = range(3)
@@ -32,6 +37,52 @@ class Authorings:
         self._graph, self._audit, self._storage, self._act = graph, audit, storage, act
         #: {node: [what of the logs its authoring has read (`_marks`), {node: (move, reach)} it read there]}
         self._lock, self._held, self._read = threading.Lock(), {}, {}
+
+    # === the authorings kept: written, their landing waiting on their draft's review answered (`build.land`) ===
+
+    def keep(self, node, spec, request: str, build: dict, by: str, refused: str = "") -> None:
+        """Keep `node`'s authoring with the project — a restart loses none. One whose node is not in the graph has no
+        clock of its own, so its answer is bounded by the deadline the node would have been given, from its first
+        keeping: past it nothing lands (`kept`), and that is said (`lapsed`). `refused`: why its go was — a check that can
+        run on no work —, then its person's to land or write anew, never the sweep's (`Engine.lands_kept`)."""
+        was = self.kept_record(node)
+        stands = was and was["request"] == request and not self._lapsed(node, was)
+        until = project_now(self._graph) + timedelta(
+            seconds=project_deadline_s(self._graph, build.get("assignee"), by))
+        self._storage.store_critique(TaskId(f"{KEPT}{node}"), json.dumps(
+            {"spec": spec, "request": request, "build": build, "by": was["by"] if stands else by,
+             "until": was["until"] if stands else until.isoformat(), **({"refused": refused} if refused else {})},
+            default=str))
+
+    def landed(self, node) -> None:
+        """`node`'s authoring is no longer kept: it landed."""
+        if self.kept_record(node):
+            self._storage.store_critique(TaskId(f"{KEPT}{node}"), "")
+
+    def kept_record(self, node) -> dict:
+        """The authoring kept on `node` as stored, lapsed or not — {} where none is."""
+        return json.loads(self._storage.get_critique(TaskId(f"{KEPT}{node}")) or "{}")
+
+    def _all_kept(self) -> dict:
+        # …none in a draft engine: it reads the project's records through, and a draft lands nothing
+        return {} if self._graph.setting(DRAFTING) else {
+            str(k)[len(KEPT):]: json.loads(v) for k, v in self._storage.critiques_under(KEPT).items() if v}
+
+    def _lapsed(self, node, rec: dict) -> bool:
+        """Is what is kept on `node` past answering: its node settled, or, not in the graph, past its bound?"""
+        t = self._graph.get_task(TaskId(str(node)))
+        return (project_now(self._graph) >= datetime.fromisoformat(rec["until"]) if t is None else
+                t.state in TERMINAL_STATES or t.state == State.CANCELLING)
+
+    @property
+    def kept(self) -> dict:
+        """{node: (spec, request, build)} of the authorings whose landing may still be answered."""
+        return {n: (r["spec"], r["request"], r["build"]) for n, r in self._all_kept().items() if not self._lapsed(n, r)}
+
+    def lapsed(self) -> list:
+        """The nodes not in the graph whose kept authoring nobody answered in time: nothing of it was issued."""
+        return [n for n, r in self._all_kept().items()
+                if self._graph.get_task(TaskId(n)) is None and self._lapsed(n, r)]
 
     def lineage(self, node) -> list:
         """`node` and every node above it, nearest first."""

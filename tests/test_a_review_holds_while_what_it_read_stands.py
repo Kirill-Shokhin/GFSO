@@ -1,7 +1,7 @@
 """A Level-2 review answers what it READ (§9.1): the goal's obligations, read once per text of the goal and kept (§11.5: a
 re-check does not re-read what is settled); the disputes of its findings, which stand while the finding recurs (§9.7);
-and its verdict, current while the parts it read stand — the parent's own contract, coverage and register, its children's
-criteria, the Dep edges between them — and not retired by anything inside a child's subtree (§12.10).
+and its verdict, current until the split it read is re-admitted — a child added, dropped or re-mapped, its register, Dep or
+a deferral changed — or the node's own contract revised: a child's revision re-admits nothing (§12.10).
 
 Filed from a hand-built graph (tr-4, 2026-11-23): ~20 review runs to assemble one plan, most re-disputing findings
 already answered, the root's review staled within the hour by a child's split and a child's scope."""
@@ -12,13 +12,13 @@ import pytest
 
 from gfso import tools
 from gfso.core.graph.review import finding_keys
-from gfso.core.types import AcceptedRiskItem, AgentId, CriterionMapping, Register, TaskId
+from gfso.core.types import AcceptedRiskItem, AgentId, CriterionMapping, Register, Signal, SignalData, TaskId
 from gfso.critic import runner as R
 from tests.support import DENIAL, REGISTER_ITEMS, REGISTER_SPLIT, UNMODELLED_FAULT, declare, make_engine, spec
 
 
 class _LLM:
-    """The three readers, told apart by their prompts; `conflict` and `why` set what the checker says this round."""
+    """The readers, told apart by their prompts; `conflict` and `why` set what the checker says this round."""
     _model = "fake"
 
     def __init__(self):
@@ -30,6 +30,12 @@ class _LLM:
             return json.dumps({"criteria": [{"criterion": "c1", "verdict": "insufficient", "why": "thin"},
                                             {"criterion": "c2", "verdict": "sufficient", "why": "ok"}],
                                "conflicts": self.conflicts})
+        if "# ITS PARTS" in prompt:
+            self.calls.append("parts")
+            return json.dumps({"gaps": [{"part": "kid", "obligation": "sorts", "admits": "a"}]})
+        if "GOAL DECLARED ATOMIC" in prompt:
+            self.calls.append("atomic")
+            return json.dumps({"verdict": "atomic", "why": "one unit"})
         if "AS ITS READING NAMED THEM" in prompt:
             self.calls.append("decide")
             return json.dumps({"decided": [], "open": [{"n": "1", "admits": "x"}]})
@@ -68,27 +74,30 @@ def _verified(e, node="root") -> bool:
     return e.graph.get_task(TaskId(node)).verified
 
 
-# (a) the goal's obligations, read once per what the reading reads
+# (a) a node's own goal's obligations, read once per what the reading reads — where it is posed and as a leaf, never
+# again at its split, whose review reads its parts (`runner._parts_undecided`)
 
 def test_an_unchanged_goal_is_read_once(e):
-    first = _review(e)
+    _review(e)
+    assert "read" not in e._llm.calls and e._llm.calls.count("parts") == 1, "a split reads its parts, not its goal"
+    first = _review(e, "kid")
     assert first["goal_obligations"] and e._llm.calls.count("read") == 1
-    again = _review(e)
+    again = _review(e, "kid")
     assert "read" not in e._llm.calls, "the obligations on record are the unchanged goal's"
     assert again["goal_obligations"] == first["goal_obligations"]
 
 
 def test_what_the_reading_reads_moving_reads_it_again(e):
     """The reading reads the goal's scope exclusions with its text: an exclusion declared is a different question."""
-    _review(e)
-    tools.edit_scope(e, "root", ["no network — offline only"], agent="user")
+    _review(e, "kid")
+    tools.edit_scope(e, "kid", ["no network — offline only"], agent="user")
     e.wait_idle()
-    _review(e)
+    _review(e, "kid")
     assert e._llm.calls.count("read") == 1, "a scope moved: the goal is read again"
-    t = e.graph.get_task(TaskId("root"))
-    e.revise(TaskId("root"), dataclasses.replace(t.spec, description="goal, sorted"), AgentId("user"))
+    t = e.graph.get_task(TaskId("kid"))
+    e.revise(TaskId("kid"), dataclasses.replace(t.spec, description="part, sorted"), AgentId("user"))
     e.wait_idle()
-    _review(e)
+    _review(e, "kid")
     assert e._llm.calls.count("read") == 1, "the text moved: read again"
 
 
@@ -163,15 +172,57 @@ def test_activity_inside_a_child_leaves_the_parents_review_current(e):
     assert _verified(e), "who executes a child"
 
 
-@pytest.mark.parametrize("edit", ["child_goal", "child_criteria", "parent_criteria", "covers", "dep"])
-def test_what_the_review_read_moving_stales_it(e, edit):
+def _revised(e, edit):
+    """The child `kid` revised, each way a contract's content moves."""
+    s = e.graph.get_task(TaskId("kid")).spec
+    e.revise(TaskId("kid"), {
+        "goal": dataclasses.replace(s, description="part, reworded"),
+        "criteria": dataclasses.replace(s, criteria=spec("part", "k1", "k1b").criteria),
+        "prefill": dataclasses.replace(s, accepted_risks=REGISTER_ITEMS + (AcceptedRiskItem("no GPU on the runner"),)),
+        "reads a sibling": dataclasses.replace(s, criteria=s.criteria + (dataclasses.replace(
+            spec("p", "reads").criteria[0], depends_on=TaskId("kid2")),))}[edit], AgentId("user"))
+    e.wait_idle()
+
+
+@pytest.mark.parametrize("edit", ["goal", "criteria", "prefill", "reads a sibling"])
+def test_a_childs_revision_stales_its_own_review_and_not_its_parents(e, edit):
+    _review(e, "kid")
+    _review(e)
+    assert _verified(e) and _verified(e, "kid")
+    _revised(e, edit)
+    assert _verified(e), "its parent's split is not re-admitted (§12.10)"
+    assert _verified(e, "kid") is (edit == "prefill"), "its own plan's review read its goal and criteria"
+    if edit == "reads a sibling":
+        assert [(str(d.from_id), str(d.to_id)) for d in e.get_dependencies()] == [("kid2", "kid")]
+    e._recompute_checks(TaskId("root"), stale_review=False)
+    assert _verified(e), "nor does a later refresh of the parent's checks"
+
+
+def test_a_challenge_accepted_is_a_revision_as_any(e):
+    _review(e, "kid")
+    _review(e)
+    for sig, more in ((Signal.CHALLENGE, {"reason": "k1 is not decidable"}),
+                      (Signal.ACCEPT_CHALLENGE, {"new_spec": spec("part", "k1", "k1b")})):
+        assert not e.send_signal_sync(SignalData(signal=sig, task_id=TaskId("kid"), source=AgentId("user"),
+                                                 **more)).rejected
+    e.wait_idle()
+    assert _verified(e) and not _verified(e, "kid")
+
+
+@pytest.mark.parametrize("edit", ["added", "dropped", "register", "parent_criteria", "covers", "dep"])
+def test_a_re_admission_stales_it(e, edit):
     _review(e)
     assert _verified(e)
-    if edit == "child_goal":
-        t = e.graph.get_task(TaskId("kid"))
-        e.revise(TaskId("kid"), dataclasses.replace(t.spec, description="part, reworded"), AgentId("user"))
-    elif edit == "child_criteria":
-        e.edit_criteria(TaskId("kid"), spec("part", "k1", "k1b").criteria, AgentId("user"))
+    if edit == "added":
+        e.decompose_task(TaskId("root"), [(TaskId("kid3"), spec("part3", "k3"), AgentId("user"))],
+                         [CriterionMapping("c1", TaskId("kid")), CriterionMapping("c1", TaskId("kid3")),
+                          CriterionMapping("c2", TaskId("kid2"))])
+    elif edit == "dropped":
+        e.decompose_task(TaskId("root"), [], [CriterionMapping("c1", TaskId("kid")), CriterionMapping(
+            "c2", TaskId("kid"))], drops=("kid2",))
+    elif edit == "register":
+        e.admit_register(TaskId("root"), Register((UNMODELLED_FAULT, AcceptedRiskItem.denial_of(0.3, "riskier"))),
+                         AgentId("user"))
     elif edit == "parent_criteria":
         e.edit_criteria(TaskId("root"), spec("goal", "c1", "c2", "c3").criteria, AgentId("user"))
     elif edit == "covers":
@@ -226,8 +277,8 @@ def test_the_childs_packet_is_read_and_its_own_splits_register_is_not(e):
     e.revise(TaskId("kid"), dataclasses.replace(t.spec, accepted_risks=REGISTER_ITEMS + (AcceptedRiskItem(
         "no GPU on the runner"),)), AgentId("user"))
     e.wait_idle()
-    assert "no GPU on the runner" in e.project(TaskId("root"))
-    assert not _verified(e), "the packet's pre-fill is read: its revision stales the parent's review"
+    assert "no GPU on the runner" in e.project(TaskId("root")), "the packet's pre-fill is read"
+    assert _verified(e), "its revision re-admits no split (§12.10)"
 
 
 # what a finding is about is the part of the review's read its question reads — one rule, every kind
@@ -262,21 +313,21 @@ def test_a_finding_reads_the_nodes_goal_and_scope(e):
     tools.edit_scope(e, "root", ["no network — offline only"], agent="user")
     e.wait_idle()
     _review(e)
-    _dispute(e, "undecided: sorts")
-    assert "undecided: sorts" not in finding_keys(_review(e)), "nothing moved: it stands"
+    _dispute(e, "undecided: [kid] sorts")
+    assert "undecided: [kid] sorts" not in finding_keys(_review(e)), "nothing moved: it stands"
     tools.edit_scope(e, "root", [], agent="user")
     e.wait_idle()
-    assert "undecided: sorts" in finding_keys(_review(e)), "the scope it was argued under cleared: it leaves"
+    assert "undecided: [kid] sorts" in finding_keys(_review(e)), "the scope it was argued under cleared: it leaves"
 
 
 def test_an_obligation_stands_while_what_decided_it_stands(e):
     _review(e)
-    _dispute(e, "undecided: sorts")
+    _dispute(e, "undecided: [kid] sorts")
     e.edit_criteria(TaskId("kid"), spec("part", "k1", "k1b").criteria, AgentId("user"))
     e.wait_idle()
-    assert "undecided: sorts" not in finding_keys(_review(e)), "a decider added: the argument stands"
+    assert "undecided: [kid] sorts" not in finding_keys(_review(e)), "a decider added: the argument stands"
     _reword(e, "kid", "k1", "k1, thinned")
-    assert "undecided: sorts" in finding_keys(_review(e)), "a decider it was argued over changed: it leaves"
+    assert "undecided: [kid] sorts" in finding_keys(_review(e)), "a decider it was argued over changed: it leaves"
 
 
 def test_a_deferral_recorded_stales_the_parents_review(e):
@@ -288,3 +339,31 @@ def test_a_deferral_recorded_stales_the_parents_review(e):
                          after={"producers": ["kid2"], "why": "its split reads kid2's format"})
     assert "split after kid2" in e.project(TaskId("root"))
     assert not _verified(e), "the deferral is the parent's plan, and its review read it"
+
+
+def test_a_finding_answered_by_a_repair_closes_at_the_review_run_again(e):
+    """A repair of the node's own contract stales the review, so the finding is no longer read as open nor as closed; a
+    repair of a child's leaves it open (§12.10). The review run again closes either."""
+    _review(e)
+    root = TaskId("root")
+    assert "c1" in e.open_l2_findings(root)
+    _reword(e, "kid", "k1", "k1, now carrying c1")
+    assert "c1" in e.open_l2_findings(root), "a child's revision answers nothing by itself"
+    _reword(e, "root", "c1", "c1, narrowed")
+    assert e.open_l2_findings(root) is None, "the review read another criterion: no verdict stands"
+    e._llm.complete = lambda prompt="", context="", **k: json.dumps(
+        {"gaps": []} if "# ITS PARTS" in prompt else
+        {"criteria": [{"criterion": c, "verdict": "sufficient", "why": "ok"} for c in ("c1", "c2")], "conflicts": []})
+    _review(e)
+    assert e.open_l2_findings(root) == []
+
+
+def test_a_review_an_earlier_rule_marked_stale_is_found_standing(e):
+    """Read off what it read, with no write: the mark an earlier rule left on a child's revision is not asked."""
+    _review(e)
+    _revised(e, "criteria")
+    e._graph.update_task(TaskId("root"), verified=False)
+    assert e.open_l2_findings(TaskId("root")) is not None and tools.get_review(e, "root")["verified"]
+    e._graph.update_task(TaskId("root"), verified=False)
+    _reword(e, "root", "c1", "c1, changed")
+    assert e.open_l2_findings(TaskId("root")) is None and not tools.get_review(e, "root")["verified"]

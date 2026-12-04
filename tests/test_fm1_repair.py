@@ -14,6 +14,8 @@ import json
 
 import pytest
 
+from tests.support import splits_before_the_draft_gate
+
 from gfso import issuer as I
 from gfso.engine import Engine
 from gfso.core.types import (
@@ -265,3 +267,9 @@ def test_a_refuted_split_that_waits_on_its_review_is_the_plans_question(engine, 
     assert engine.open_l2_findings(TaskId("root")) and "dispute_finding(" in engine.decomposition_refuted(TaskId("root"))
     assert dict(I.open_questions(engine)).get(TaskId("root")) == "plan", "a finding left open is answered by fix or dispute"
     assert "dispute" in I.moves_for(engine, engine.graph.get_task(TaskId("root")), "plan")
+
+
+@pytest.fixture(autouse=True)
+def _splits_before_the_draft_gate(monkeypatch):
+    """This file reads the hold over a split admitted before its draft's review gated the admission."""
+    splits_before_the_draft_gate(monkeypatch)

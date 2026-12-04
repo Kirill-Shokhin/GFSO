@@ -5,14 +5,16 @@ the split's admission writes (§15.1), with its glue — no criterion of its con
 """
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import logging
 from typing import Optional
 
-from gfso.engine import AdmissionRefused, Engine
+from gfso.engine import AdmissionRefused, DraftUnreviewed, Engine
+from gfso.engine.validation import Unread
 from gfso.engine.authoring import MOVED, REISSUED
 from gfso.engine.undecided import amid
-from gfso.config import ROOT_ID
+from gfso.config import ROOT_ID, caller_id
 from gfso.core.graph.model import signs_as, standing_split
 from gfso.engine.validation import depth_of, mode_kind
 from gfso.roster import default_agents
@@ -53,17 +55,75 @@ def build_graph_live(d: dict, request: str, engine: Engine, root_id: str = ROOT_
     # races it — observed live: the root spawned as an EXECUTING "leaf" before its children existed,
     # and a consumer spawned before its producer node was created. Dispatch resumes on the settled
     # graph (the counter nests across the repair loop's re-builds; _dispatch_wake pokes the loop).
+    with quiesced(engine), engine.authorings.landing(rid) as moved:     # …one act over what moved while it wrote
+        eng, rid, dropped, consents = _build_graph_live(
+            held_contract(d, engine.graph.get_task(rid)) if contract_fixed else d, request, engine, rid, A,
+            max_iterations, AgentId(child_assignee) if child_assignee else A, contract_fixed, closed, moved)
+    return eng, rid, dropped + (_consented(engine, rid, consents) if consents is not None else [])
+
+
+@contextlib.contextmanager
+def quiesced(engine: Engine):
+    """The dispatcher waits while the graph is written: an authoring is not atomic, and a dispatcher evaluating it
+    half-built raced it (a root spawned as a leaf before its children existed). Nested acts count; the last to end
+    wakes it (`Dispatcher.start` publishes the wake)."""
     engine._dispatch_quiesce = getattr(engine, "_dispatch_quiesce", 0) + 1
     try:
-        with engine.authorings.landing(rid) as moved:     # …one act over what moved while it wrote
-            eng, rid, dropped, consents = _build_graph_live(
-                held_contract(d, engine.graph.get_task(rid)) if contract_fixed else d, request, engine, rid, A,
-                max_iterations, AgentId(child_assignee) if child_assignee else A, contract_fixed, closed, moved)
-        return eng, rid, dropped + (_consented(engine, rid, consents) if consents is not None else [])
+        yield
     finally:
-        engine._dispatch_quiesce = max(0, getattr(engine, "_dispatch_quiesce", 1) - 1)
+        engine._dispatch_quiesce = max(0, engine._dispatch_quiesce - 1)
         if not engine._dispatch_quiesce:
             getattr(engine, "_dispatch_wake", lambda: None)()
+
+
+#: the decomposer's answers a landing takes to meet its draft's review
+LANDING_ROUNDS = 4
+
+
+def land(engine: Engine, root_id, act, review, answer=None, spec=None, keep=None):
+    """ONE landing (§11.5) — an authoring's, or a move of the machine's that installs what a review reads — through the
+    bar every door meets, over the draft's current review, every finding answered. `act(spec)` lands (`spec` None: the act
+    as it was first made) and raises `DraftUnreviewed` where its draft's review is owed; then the draft kept
+    (`Engine.draft`, `Drafts.at`) is read by `review(engine, node)` and answered by `answer(engine, node, spec)` — the
+    decomposer's own acts (`issuer.machine_answers` where a machine decomposes), returning the spec to land: the same where
+    it disputed, a repaired one where it changed the draft; one that answered nothing leaves the question to its person
+    (`Engine.asks_the_person`). The budget is its answers (`LANDING_ROUNDS`), never its refusals: a root and its split are
+    two drafts, a repair one more. A move landing meanwhile changes the draft, which is read anew, once. A review that
+    records nothing raises `Unread`, the act kept (`keep(spec)`) to be read again; `answer` None: the decomposer is a
+    party who answers himself, the refusal naming his lift. Only the act itself holds the dispatcher (`build_graph_live`):
+    the review and the answers are model calls. Returns what `act` returns."""
+    read, answers, at, keep = None, 0, None, keep or (lambda s: None)
+    while True:
+        try:
+            with engine.drafts.at(at):
+                out = act(spec)
+            engine.authorings.landed(root_id)
+            return out
+        except DraftUnreviewed as no:
+            keep(spec)                       # …kept from here, whatever ends the landing — a refusal, a silence
+            at, held = no.draft, no
+        with engine.drafts.at(at):
+            if engine.open_l2_findings(root_id) is None and (key := engine.draft_key(root_id)) != read:
+                review(engine, str(root_id))
+                read = key
+                if not engine.drafts_review(root_id):
+                    raise Unread(f"the review of {root_id}'s draft recorded nothing: it is read again") from None
+                continue
+            if answer is None:
+                raise held
+            answers, left = answers + 1, engine.open_l2_findings(root_id)
+            said = answer(engine, str(root_id), spec) if answers <= LANDING_ROUNDS else spec
+            if said == spec and engine.open_l2_findings(root_id) == left:
+                engine.asks_the_person(root_id)
+                raise held
+            spec = said
+
+
+def authoring(engine: Engine, request: str, root_id, **build):
+    """(`act`, `keep`) of an authoring's landing (`land`): `build_graph_live` of its spec, and the authoring kept for
+    its landing to be made again (`Authorings.kept`)."""
+    return (lambda spec: build_graph_live(spec, request, engine, root_id=str(root_id), **build),
+            lambda spec, refused="": engine.authorings.keep(root_id, spec, request, build, caller_id(), refused))
 
 
 def _children_from_spec(engine, d: dict, ns, existing_kids: set, C, max_iterations):
@@ -153,6 +213,8 @@ def _admit(engine, rid, changed, mappings, max_iterations, register, drops, drop
         engine.decompose_task(rid, changed, mappings or None, max_iterations, register=register, drops=drops,
                               contract=contract, deps=deps, covers_risks=risks)
         engine.wait_idle()
+    except DraftUnreviewed:
+        raise           # …the decomposer's own review is owed, not a problem a repair round of the spec could close
     except AdmissionRefused as no:
         dropped += [f"the admission refused the split — {h.replace(f'{rid}.', '')}" for h in no.holes]
         return False
@@ -178,6 +240,17 @@ def _this_round(engine, rid, changed, mappings, max_iterations, authored: tuple,
     if contract is not None:
         engine.revise(rid, contract, engine.graph.issuer_of(rid)); engine.wait_idle()
     return True
+
+
+def _this_round_with_its_fits(engine, d: dict, ns, rid, *round_) -> bool:
+    """`_this_round` — and, where its draft's review is owed, the parts' session fits and deferrals kept with the draft
+    (`Engine.draft_then`): they are the plan its parent's review reads (`review.review_read`), written where it is
+    read, and after the act where it lands."""
+    try:
+        return _this_round(engine, rid, *round_)
+    except DraftUnreviewed:
+        engine.draft_then(rid, lambda e: _record_the_session_fit(e, d, rid, ns))
+        raise
 
 
 def _the_children_this_split_drops(engine, rid, children) -> tuple:
@@ -290,6 +363,7 @@ def _record_the_session_fit(engine, d: dict, rid: TaskId, ns) -> None:
     if "whole_fits_one_session" in d:
         engine.record_session_fit(rid, str(d.get("whole_volume", "")),
                                   bool(d.get("whole_fits_one_session")) if d.get("subtasks") else None, own_split=True)
+
     for c in d.get("subtasks", []):
         if "fits_one_session" in c or c.get("split_after"):
             after, cid = c.get("split_after"), TaskId(ns(str(c["id"])))
@@ -440,8 +514,8 @@ def _build_graph_live(d: dict, request: str, engine: Engine, rid: TaskId,
     # above is his go, and a closed plan is his too. Elsewhere a system's split comes by `settle`, a party's call is his
     with system_decides(mode_kind(engine.graph) == Mode.AUTO and not closed), amid(
             stands=[f"{rid}, issued"] * (existing is None)):
-        stands = _this_round(engine, rid, changed, mappings, max_iterations, _register_of(d), drops, dropped, contract,
-                             deps, risks)
+        stands = _this_round_with_its_fits(engine, d, ns, rid, changed, mappings, max_iterations, _register_of(d),
+                                           drops, dropped, contract, deps, risks)
     if not stands:
         return engine, rid, dropped, None   # nothing of this split stands: no contract, no register, no consent
     _record_the_session_fit(engine, d, rid, ns)

@@ -83,6 +83,11 @@ READS = frozenset({"get_task", "project", "get_checks", "get_graph", "list_holes
 CHECKS = frozenset({"validate_result", "review_decomposition", "record_verdict"})
 
 
+#: what lifts an act held for its review: its party's, or his person's, read where it is made, in any mode
+#: (`Engine.answers_for`) — with `auto_decompose(land=true)`, which authors nothing (`tools_llm._mode_lock`)
+LIFTS = frozenset({"review_decomposition", "dispute_finding"})
+
+
 #: the two registers an ACCEPTED_RISKS edit can mean, each with the role that signs it: the split's, its decomposer Del(t)'s
 #: statement about his own split, changed only by his admission (§9.2, §11.5); the packet's pre-fill, task data, changed only
 #: by its issuer's revision (§10.1, Inv-1)
@@ -143,6 +148,8 @@ def door_holder(engine, verb: str, node, signal: Optional[str] = None, register:
     """Who the mode gives `verb` on `node` to, where the door refuses it from anyone else — None: the door takes it."""
     if verb not in DOOR_KEYS or engine.mode() is None or (verb == "auto_decompose" and not engine.all_tasks()):
         return None                              # stating the goal is the customer's one act
+    if lifts_what_is_held(engine, verb, node):
+        return None                              # …the question asked of him by what is held is his to answer
     if DOOR_KEYS[verb][0] is None and engine.nothing_left():
         return None                              # the roster outlives a goal that ended: its roles are anyone's to free
     if (role := door_role(engine, verb, node, signal, register, caller)) is None and DOOR_KEYS[verb][1] == "risks":
@@ -150,11 +157,17 @@ def door_holder(engine, verb: str, node, signal: Optional[str] = None, register:
     return engine.mode_holder(node, role)        # refusal speaks where that is locked, the verb's where it is open
 
 
+def lifts_what_is_held(engine, verb: str, node) -> bool:
+    """Is `verb` on `node` the lift of an act held there for its review (`LIFTS`)?"""
+    return verb in LIFTS and bool(node) and engine is not None and engine.draft(node) is not None
+
+
 def signer_due(engine, verb: str, node, register: Optional[str] = None, caller: Optional[str] = None) -> Optional[str]:
     """Who alone may sign `verb` on `node` at a door: the holder of the role the verb is keyed by — the node's issuer
     for its contract, its Del for its split (§10.1, Inv-8: a state moves only by its owner's moves) — or None where the
     verb is a check, a signal (its `source` is checked by the engine) or names no node that stands."""
-    if verb not in DOOR_KEYS or verb in CHECKS or DOOR_KEYS[verb][1] in (None, "signal"):
+    if verb not in DOOR_KEYS or verb in CHECKS or DOOR_KEYS[verb][1] in (None, "signal") or (
+            lifts_what_is_held(engine, verb, node)):
         return None
     return role_holder(engine, verb, node, register=register, caller=caller)
 

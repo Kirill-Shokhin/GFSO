@@ -8,6 +8,8 @@ import subprocess
 
 import pytest
 
+import gfso.tools as T
+
 from gfso import tools_llm as TL
 from gfso.core.types import AgentId, Mode, Signal, SignalData, TaskId
 from gfso.decompose import artifact as A
@@ -26,15 +28,16 @@ def test_the_page_shows_the_agreed_checks_before_the_go(no_model):
          "check": [{"behaviour": "two lines in, 2 out", "command": "seq 2 | ./wc2", "expect": "2", "exact": True}]}]
 
 
-def test_a_plan_with_parts_the_person_read_is_reviewed_by_that_reading(no_model, monkeypatch):
+def test_a_plan_with_parts_the_person_read_is_admitted_by_his_go(no_model, monkeypatch):
+    """His plan, given whole: his go admits it, no model asked, and the part he holds starts."""
     monkeypatch.setenv("GFSO_L2_GATE", "1")
     e = _engine(Mode.SOLO)
     out = TL.auto_decompose(e, plan=A.render(GOAL, _plan(), {}), user_said="да, по частям")
     kids = [str(c.id) for c in e.graph.get_active_children(TaskId("root"))]
-    assert kids and all(k in out["say"] for k in kids) and "every part has passed" in out["say"], out["say"]
+    assert kids and all(k in out["say"] for k in kids), out.get("say")
     e.send_signal_sync(SignalData(signal=Signal.ACCEPT, task_id=TaskId(kids[0]), source=AgentId("user")))
     e.wait_idle()
-    assert e.graph.get_state(TaskId(kids[0])).name == "EXECUTING", "a part held on a review nobody announced"
+    assert e.graph.get_state(TaskId(kids[0])).name == "EXECUTING", "a part held on a review nobody asked for"
 
 
 @pytest.mark.parametrize("verb,args", [

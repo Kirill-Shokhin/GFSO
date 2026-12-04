@@ -579,9 +579,9 @@ class NodeSteps:
                           f"REPAIR THE PLAN of '{t.id}' ({nm}): its decomposition no longer passes the Syntactic "
                           f"level (§9.5) — " + "; ".join(f"{h.check_name}: {h.details}" for h in _holes)
                           + f". `list_holes` shows them across the graph."))
-        if _gating and l2_gate_on(self.engine.graph, t) and "plan" in self.engine.checks_running(t.id):
+        if _gating and l2_gate_on(self.engine.graph) and "plan" in self.engine.checks_running(t.id):
             return _held_by_check(t, "plan", held)
-        if _gating and l2_gate_on(self.engine.graph, t) and not self.engine.split_holes(t.id):
+        if _gating and l2_gate_on(self.engine.graph) and not self.engine.split_holes(t.id):
             open_l2 = self.engine.open_l2_findings(t.id)
             if open_l2 is None:
                 cands.append((2.5, t, Action.CHECK_PLAN,
@@ -759,7 +759,7 @@ class NodeSteps:
                                                       f"and their `covers`, `accepted_risks` and `drops`; a child "
                                                       f"named unchanged keeps working)"))
                           + ("; until then no Level-2 review runs, and children the decomposer executes himself "
-                             "wait for one" if l2_gate_on(self.engine.graph, t) else ""))
+                             "wait for one" if l2_gate_on(self.engine.graph) else ""))
         if flags:
             directive += said("DEADLINE_FLAG", flags=flags,
                               _kinds=[c.check_name for c in allc if hole_kind(c.check_name) == "flag"])

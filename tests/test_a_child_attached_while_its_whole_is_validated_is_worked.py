@@ -5,6 +5,8 @@ its only settling exit a cancel — then `complete`, the base without the part. 
 a machine's PASS reads them in its own step of the log, and the delivery is re-presented; a part's ASSIGN after that step
 meets the issuing condition (§12.7) and attaches nothing. Both orders are forced below, around the step itself."""
 import json
+
+from gfso.core.graph.review import draft_record_key
 import threading
 import time
 
@@ -187,10 +189,10 @@ class _Run:
                                  self.d._over(), self.in_base("late.txt")))
 
     def _review(self, e, node):
-        """The record `review_decomposition` would write: no model here."""
-        e._graph._storage.store_critique(TaskId(node), json.dumps({
+        """The record `review_decomposition` would write — the kept draft's own, where one is kept: no model here."""
+        e._graph._storage.store_critique(TaskId(draft_record_key(e.drafts.pick(node)) if e.draft(TaskId(node)) else node), json.dumps({
             "node_id": node, "gate_passed": True, "semantic_covered": True, "criteria_verdicts": [], "conflicts": [],
-            "model": "test", "ts": "2026-07-19 00:00:00"}))
+            "model": "test", "ts": "2026-07-19 00:00:00", "draft_key": e.draft_key(TaskId(node))}))
         t = e.graph.get_task(TaskId(node))
         t.verified = True
         e._graph.save_task(t)

@@ -119,9 +119,10 @@ not know simply waits for that person — which is the honest state of the graph
 
 ## 3. Check the plan before writing any code
 
-Two levels: the engine admits a split only whole and clean at Level 0, and a child does not start executing
-until its parent's decomposition has a current Level-2 verdict. A plan file the system wrote has that review in the
-file: its go sets the gate off under that plan alone. A file you wrote has none, and its split is reviewed here.
+Two levels: the engine admits a split only whole and clean at Level 0, and only over a Level-2 review of it with every
+finding answered; until then the call is held and listed in `next_steps`. A plan you hand in whole (a plan file you wrote, a closed
+`spec`) is admitted by your go: the review judges what the system's planner writes, and a plan file it wrote lands over its
+review, what that leaves open answered by you.
 
 **Level 0 — structure.** `list_holes()` answers `{holes, count}` — every unmet structural check
 across the graph at once: an uncovered criterion, an orphan child, a cycle, incoherent deadlines, a missing risk
@@ -141,7 +142,7 @@ words — the request as you asked it, your words at the go and on revisions —
 your words reach the validator only as the root's written criteria.
 
 Every gap the review names must be dispositioned before work starts. Either fix the plan
-(`edit_criteria` / `map_criterion` / add a child — any shape edit stales the review, so re-run it),
+(`edit_criteria` / `map_criterion` / add a child — and re-run the review: an edit discharges nothing by itself),
 or say in writing why the checker is wrong:
 
 ```
@@ -152,8 +153,9 @@ The checker is an a-priori approximation, not an oracle; contact keeps the last 
 enforces is that you *ran* it and dispositioned what it said — never that it was right.
 
 **If you have no checker.** The review needs a model on a credential its provider holds (`gfso credential`). With
-none, `review_decomposition` answers with no verdict, and no verdict is never read as clean: the gate
-stays shut and nothing executes. That is deliberate and it is not the only supported way to run. The
+none, `review_decomposition` answers with no verdict and its cause, and no verdict is never read as clean. You may answer
+it: `dispute_finding(<node>, "no verdict", <your reason>)`. That is the only place contact stands in for a review. To run
+a whole project without one, the
 canon's other branch (§9.9, EXPLORE) buys the plan's verification with *contact* instead of with a
 checker, and it is a deployment setting rather than a skipped step:
 

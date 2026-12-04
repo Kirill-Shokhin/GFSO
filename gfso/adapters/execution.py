@@ -1341,6 +1341,13 @@ class LocalExecution(ExecutionPort):
         with contextlib.suppress(OSError):  # …a lent directory's lender mark beside it (`HostFiles.mkdtemp`); none is fine
             os.remove(os.fspath(path) + OWNER)
 
+    def copy_base(self, base: str, dst: str) -> None:
+        """The person's own tree stands here as they left it, so its committed HEAD is taken, as an import takes it."""
+        r = run_printing(G.argv("clone", "-q", "--no-hardlinks", "--template=", base, dst), timeout=G.SLOW, cwd=base,
+                         env=G.env())
+        if r.returncode:
+            raise OSError(f"{base} could not be cloned: {(r.stderr or '').strip()[-300:]}")
+
     def shell(self):
         """On Windows Git's own bash (the one Claude Code runs), never WSL's `bash.exe`, where a `C:/…` inputs path does
         not resolve."""

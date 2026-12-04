@@ -11,7 +11,7 @@ VALIDATION_BY_CANON.md, "Where three rounds converged"), so a check over a progr
 from older sources — shows that, not the work. Hence an observation and never a verdict: the validator builds as the
 checks say and decides; the packet says so.
 
-The same runner reads a plan's pins once over the base before the go (`on_the_base`, `cannot_run`): a pin whose text
+The same runner reads a plan's pins once over the base at the go (`on_the_base`, `cannot_run`): a pin whose text
 bash refuses, or whose own fixture the place cannot lay by its name, decides nothing on any work (form item (1),
 §20.10) — found by running it
 where the checks run, a static imitation of bash's grammar having refused valid commands for five sessions."""
@@ -32,7 +32,7 @@ from gfso.config import host_env, judge_python, work_env
 from gfso.core.types import HOST, IN_THE_WORKS_PATH, INPUTS_TOKEN, PlaceUnavailable
 from gfso.adapters.execution import ended_by_watch, past_disk
 from gfso import store
-from gfso.adapters.snapshots import WATCHED, NotTheDelivery, Uncopied, changed_or_unknown, judged_at, on_disk, snapshot, swap
+from gfso.adapters.snapshots import WATCHED, NotTheDelivery, Uncopied, lend_to_copy, changed_or_unknown, judged_at, on_disk, snapshot, swap
 
 from gfso.core.protocol.procedure import (PROBE_S, contains, materialize_inputs, probe_id, shows,
                                          unsafe_input_paths)
@@ -220,9 +220,9 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
 BASE_PIN_S, BASE_S = 20, 120
 
 
-def on_the_base(ex, probes, budget: float = BASE_S) -> dict:
+def on_the_base(ex, probes, base: str, budget: float = BASE_S) -> dict:
     """{(command, inputs): {rc, out, stdout, stderr} or {note}} — each distinct pin of `probes` [(criterion, probe)] run
-    once over a copy of the base `ex` imported (the person's committed tree, before any work), its inputs laid from the
+    once over a copy of `base` (the person's committed tree, before any work), in any place, its inputs laid from the
     contract and named `{inputs}` again in what it printed. ONE copy and one container for them all, where an exact check
     of a delivery starts each from what the system laid (`_fresh_run`, 2.35 s a check): over no work, what one pin leaves
     can hide a failure from a later one, never make one — the reader of these (`cannot_run`) only flags. Raises OSError
@@ -230,11 +230,12 @@ def on_the_base(ex, probes, budget: float = BASE_S) -> dict:
     if not (probes and (bash := ex.shell())):
         return {}
     todo = {(p.command, p.inputs): replace(c, check=(p,)) for c, p in probes}
-    base, out = str(ex.base), {}
+    out = {}
     with ex.scratch("gfso-base-pins-", system=True) as root:
         own = str(Path(root) / "copy")
         with ex.system_writes(root):
-            ex.copy_tree(base, own)
+            ex.copy_base(base, own)
+            lend_to_copy(own, ex)
             dirs = _laid(ex, Path(root) / f"inputs-{uuid.uuid4().hex[:12]}", todo)
         t0 = time.monotonic()
         try:
@@ -247,6 +248,8 @@ def on_the_base(ex, probes, budget: float = BASE_S) -> dict:
                     cmd = c.check[0].command
                     text = swap(cmd.replace(INPUTS_TOKEN, d.as_posix()) if d else cmd, base, own)
                     got = _run(ex, bash, text, own, min(BASE_PIN_S, left), base)
+                    if "stderr" in got:             # …this host's bash names itself by its path (`parsed`)
+                        got["stderr"] = _ITSELF.sub("bash: -c: ", got["stderr"])
                     if got.get("rc") == 2 and _SYNTAX.search(got.get("stderr") or ""):
                         # …whose words: the pin's own text, or a shell the pin started (`bash -c "[[ $(…) == a ]]"`)
                         got["bash_n"] = _parsed(ex, bash, text, own)
@@ -271,23 +274,23 @@ def ran(row: dict) -> bool:
 
 def parsed(ex, probes) -> dict:
     """{(command, inputs): {bash_n, stderr} or {note}} — each distinct pin of `probes` [(criterion, probe)] read by
-    `bash -n` alone where no place apart from this host holds the project: nothing of it runs — no expansion, no
-    program, no file it names — so a text bash refuses is known before the go, while what it does is left to the work
-    (the person's word to run agents here covers the work, not a model's text before they read it). No startup file is
-    read: an inherited BASH_ENV is the one script a non-interactive bash would source."""
+    `bash -n` alone, before the go, in any place: nothing of it runs — no expansion, no program, no file it names — so a
+    text bash refuses is known, while what it does waits for the go (`on_the_base`): its issuer has read it then. No
+    startup file is read: an inherited BASH_ENV is the one script a non-interactive bash would source."""
     if not (bash := ex.shell()):
         return {}
-    env = {k: v for k, v in host_env().items() if k not in ("BASH_ENV", "ENV")}
+    # …a container holds nothing of this host: its own environment stands, as at `_run`
+    env = {"env": {k: v for k, v in host_env().items() if k not in ("BASH_ENV", "ENV")}} if ex.files is HOST else {}
     out = {}
-    for _, p in probes:
-        try:
-            r = ex.run([bash, "--norc", "--noprofile", "-O", "extglob", "-n", "-c", p.command], cwd=ex.temp_root(),
-                       timeout=10, env=env)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            out[(p.command, p.inputs)] = {"note": f"{NOT_RUN}bash could not read it ({e})"}
-            continue
-        # …said as bash in a container says it: this host's bash names itself by its path
-        out[(p.command, p.inputs)] = {"bash_n": r.returncode, "stderr": _ITSELF.sub("bash: -c: ", r.stderr or "")}
+    with ex.scratch("gfso-read-pins-", system=True) as at:
+        for _, p in probes:
+            try:
+                r = ex.run([bash, "--norc", "--noprofile", "-O", "extglob", "-n", "-c", p.command], cwd=at, timeout=10, **env)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                out[(p.command, p.inputs)] = {"note": f"{NOT_RUN}bash could not read it ({e})"}
+                continue
+            # …said as bash in a container says it: this host's bash names itself by its path
+            out[(p.command, p.inputs)] = {"bash_n": r.returncode, "stderr": _ITSELF.sub("bash: -c: ", r.stderr or "")}
     return out
 
 

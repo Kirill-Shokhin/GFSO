@@ -249,6 +249,7 @@ class Dispatcher:
         self._engine.joins.set_join_owed(lambda t: (w := _place_of(self._engine, self._agents, t)) is not None
                                    and made(self._engine, w[1]))
         self._engine.joins.set_left(lambda whole: left_to_merge(self._engine, self._agents, whole))
+        self._engine.issuer_verbs = ISSUER_VERBS     # …what answers a draft's review under AUTO, published downward
         # …and the place the project runs in, probed while it is down (`Engine.lift_the_system_stop`)
         self._engine.stops.probe_the_place_with(lambda place: (answers(place) if is_address(place)
                                                          else execution_of(self._engine, self._agents).unavailable(

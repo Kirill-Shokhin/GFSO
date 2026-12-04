@@ -41,13 +41,18 @@ def undecided_line(g: dict, by: str = "") -> str:
     return f"[undecided{' by ' + by if by else ''}] {g.get('obligation')} — admits: {g.get('admits')}"
 
 
+#: the parts of a review's record its findings are named in, in `_findings`' order
+_NAMED = ("criteria_verdicts", "conflicts", "undecided_obligations")
+
+
 def finding_reasons(rec: dict) -> dict[str, str]:
     """Each criterion's and undecided obligation's finding of a stored review, by its key, with its reason."""
     return {**{str(v.get("criterion")): v.get("why", "") for v in rec.get("criteria_verdicts") or ()},
             **{undecided_key(g): "admits: " + str(g.get("admits", "")) for g in rec.get("undecided_obligations") or ()}}
 
 
-def _digest(x) -> str:
+def digest(x) -> str:
+    """`x` as a short stable digest — what a review's stamp and a draft's key are compared by."""
     return hashlib.sha256(json.dumps(x, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
 
@@ -63,7 +68,7 @@ def goal_key(task, goal=None) -> str:
     """What the reading of a node's goal obligations reads — its id, goal text (`goal`: the person's words where he sets
     it, `critic.runner.goal_of`; else its description) and declared scope exclusions — as one digest: the obligations on
     record are this text's, re-read only when it moves."""
-    return _digest([str(task.id), task.spec.description if goal is None else goal, list(task.spec.scope)])
+    return digest([str(task.id), task.spec.description if goal is None else goal, list(task.spec.scope)])
 
 
 def side_id(said) -> str:
@@ -105,8 +110,40 @@ def _deferral(graph, kid):
 
 
 def read_stamp(graph, task) -> str:
-    """`review_read` as one digest: the verdict is current while it stands."""
-    return _digest(review_read(graph, task))
+    """`review_read` as one digest — exactly what a review read: an edit landing while the checker runs moves it."""
+    return digest(review_read(graph, task))
+
+
+def split_read(graph, node, children, declared: dict) -> dict:
+    """`review_read` of a split as it will stand: `node`, its mappings and register with it, over `children`, the declared
+    edges into those `declared` names whole ({child: edges}) and the standing ones into the others. The draft an
+    admission names is compared by it, the split that stands read the same way."""
+    ids = {str(k.id) for k in children}
+    into = {i: declared[i] if i in declared else graph.declared_edges(i) for i in ids}
+    edges = [e for es in into.values() for e in es] + [e for e in graph.dep_edges() if e.discovered]
+    return {"node": str(node.id),
+            "context": {"goal": goal_key(node), "register": [n.to_dict() for n in register_of(node).items]},
+            "criteria": _criteria(node),
+            "covers": sorted([m.criterion_name, str(m.child_id)] for m in node.criterion_mappings or ()),
+            "children": {str(k.id): {"goal": k.spec.description, "criteria": _criteria(k),
+                                     "prefill": [n.item for n in k.spec.set_aside], "deferral": _deferral(graph, k)}
+                         for k in children},
+            "deps": sorted([str(e.from_id), str(e.to_id), e.glue or "", bool(e.discovered), bool(e.provisional)]
+                           for e in edges if str(e.from_id) in ids and str(e.to_id) in ids)}
+
+
+def split_moved(graph, task, was: dict) -> bool:
+    """Has the split a review read (`was`, its `review_read`) been re-admitted since — a child added, dropped or
+    re-mapped, its register, Dep or a deferral changed — or the node's own contract revised? Then the review is stale. A
+    revision of an issued child is neither: it "re-runs no Semantic check over the parent's split, which is not
+    re-admitted" (§12.10), so a child's contract, and a Dep its own criterion reads, move nothing here."""
+    now = review_read(graph, task)
+    split = lambda read: [read[k] for k in ("context", "criteria", "covers")] + [
+        {k: c["deferral"] for k, c in read["children"].items()}]
+    own = {(str(c.depends_on), str(k.id)) for k in graph.get_active_children(task.id) for c in k.spec.criteria
+           if c.depends_on}
+    return (split(now) != split(was) or any(d not in now["deps"] for d in was["deps"])
+            or any(d not in was["deps"] and tuple(d[:2]) not in own for d in now["deps"]))
 
 
 def measured(rec: dict) -> bool:
@@ -122,6 +159,58 @@ def progress_baseline(rec: dict) -> "list[str] | None":
     """The findings to count the next review's progress against: this record's, if its round measured;
     else the last measuring round's, carried through (None when there never was one)."""
     return finding_keys(rec) if measured(rec) else rec.get("baseline_findings")
+
+
+def draft_record_key(draft) -> str:
+    """Where the review of the draft `draft` (`Drafts.id`) is recorded — apart from the review of the node's split as it
+    stands, which a draft never stales; the node's own record once the draft lands (`admission.took_the_drafts_review`)."""
+    return f"draft:{draft}"
+
+
+#: the key a review that could not be had is answered by — the checker unusable, refused, raised or unreadable, its cause
+#: on the record (`cause`): EXPLORE with a reason, or the review run again (§9.9). The model's silence is no veto
+#: (§12.16 (ii)), and this is the one place EXPLORE answers: a finding is disputed or repaired
+NO_VERDICT = "no verdict"
+
+
+def open_findings(rec: "dict | None") -> "list[str] | None":
+    """What a stored review leaves open: the findings not answered, with `NO_VERDICT` where its last round could not be
+    had over findings an earlier one left (`carried_findings`); `[]` discharged; None where no verdict and no answer to
+    its absence stands."""
+    if not rec:
+        return None
+    unheard = rec.get("semantic_covered") is None or rec.get("silent")
+    unheard = unheard and NO_VERDICT not in (rec.get("disputes") or {})
+    if rec.get("semantic_covered") is None:
+        return None if unheard else []
+    return (finding_keys(rec) if rec["semantic_covered"] is False else []) + [NO_VERDICT] * bool(unheard)
+
+
+def carried_findings(before: dict, rec: dict) -> None:
+    """The findings of a draft's last review kept on the review of the draft as it was changed (`rec`, in place), by what
+    each was read over (`_findings`): one whose own read did not move stands whatever the new round said — an edit
+    elsewhere is no answer to it —, and one whose read moved is the new round's to name. A round that could not be had
+    (`silent`) answers none: every one stands."""
+    if not (before or {}).get("read") or not finding_keys(before, exclude_disputed=False):
+        return
+    if not measured(rec):
+        rec.update({k: before.get(k) or [] for k in _NAMED}, semantic_covered=False, silent=True)
+        return
+    raw = [(k, x) for k in _NAMED for x in before.get(k) or ()
+           if k != "criteria_verdicts" or x.get("verdict") != CriticVerdict.SUFFICIENT]
+    # …a register entry may answer a criterion's gap (§9.7), never a conflict or an obligation: those read the goal alone
+    own = lambda what, a: a and (a if what.startswith("criterion: ") else {**a, "context": a["context"]["goal"]})
+    named = {what for _, what, _ in _findings(rec)}
+    for (k, x), (_, what, was), (_, _, now) in zip(raw, _findings(before), _findings({**before, "read": rec["read"]})):
+        if what in named or own(what, was) != own(what, now):
+            continue
+        if k != "criteria_verdicts":
+            rec[k] = [*(rec.get(k) or ()), x]
+        elif any(v.get("criterion") == x.get("criterion") for v in rec.get(k) or ()):
+            rec[k] = [x if v.get("criterion") == x.get("criterion") else v for v in rec[k]]
+        else:
+            continue
+        rec["semantic_covered"] = False
 
 
 def finding_keys(rec: dict, exclude_disputed: bool = True) -> list[str]:
@@ -141,7 +230,7 @@ def carried_disputes(before: dict, rec: dict) -> dict:
     dispute as it stood. The dispute keeps what it was argued over: a decider added since is no part of its argument."""
     disputes = (before or {}).get("disputes") or {}
     if not measured(rec):
-        return dict(disputes)
+        return {k: d for k, d in disputes.items() if k != NO_VERDICT}     # …the silence answered was that round's
     old = {k: (what, about) for k, what, about in _findings(before)}
     pool: list = []
     for k, d in disputes.items():
@@ -216,5 +305,9 @@ def _findings(rec: dict) -> list[tuple[str, str, "dict | None"]]:
                     about(sides={i: criteria_of(i) for i in sides} if read else None)))
     deciders = ({f"{i}/{n}": v for i in [read["node"], *mapped(None)] for n, v in (criteria_of(i) or {}).items()}
                 if read else None)
-    out += [(undecided_key(g), undecided_key(g), about(deciders=deciders)) for g in rec.get("undecided_obligations") or ()]
+    # …a part's obligation is its own goal's, decided by its own criteria alone (`critic.runner._parts_undecided`)
+    out += [(undecided_key(g), undecided_key(g),
+             about(part=(kids.get(g["part"]) or {}).get("goal"),
+                   deciders={f"{g['part']}/{n}": v for n, v in (criteria_of(g["part"]) or {}).items()}) if read else None)
+            if g.get("part") else (undecided_key(g), undecided_key(g), about(deciders=deciders)) for g in rec.get("undecided_obligations") or ()]
     return out

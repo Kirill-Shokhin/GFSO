@@ -35,7 +35,7 @@ from gfso.engine import frontier as F
 from gfso.mcp.digest import LISTED, MARKS, frontier_digest
 from gfso.mcp.server import _bind
 from gfso.core.types import DoneReason, State, TaskId
-from tests.support import REGISTER, criterion, declare, make_engine, reviewer_passes
+from tests.support import REGISTER, criterion, declare, make_engine, reviewer_passes, splits_before_the_draft_gate
 
 DIRS, AREAS, LEAVES, PRODUCERS = 4, 3, 20, 3
 HANDOFF = 12_000
@@ -522,6 +522,7 @@ def test_a_wait_that_is_no_producers_stands_as_it_is(monkeypatch, kind, staged, 
     """A wait no producer's PASS ends — on a plan, on children that may never pass — is said whole: the waiting id,
     its kind, why and what opens it; folded into a count, the check goes red."""
     monkeypatch.setenv("GFSO_L2_GATE", gate)
+    splits_before_the_draft_gate(monkeypatch)     # …a split admitted as before its draft's review gated it: the held wait
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     T.create_task(e, "root", {"description": "a goal", "criteria": [criterion("c1", "C1 holds")]}, assignee=ME)

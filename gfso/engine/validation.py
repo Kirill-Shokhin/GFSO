@@ -22,9 +22,9 @@ from gfso.core.handlers.structural import run_structural
 from gfso.core.protocol.procedure import criteria_without_procedure, part_criteria, probe_id
 from gfso.core.handlers.constraint import _parse_numeric_bound
 from gfso.core.graph import Graph
-from gfso.core.graph.mutations import producers_of, version_deadline
-from gfso.core.graph.review import HEARD_ON, SESSION_FIT, finding_keys, read_stamp
-from gfso.core.graph.model import (chosen_checker, PAUSE_KEY, hands_of, is_its_executor, party_kind, signs_as, USERS_PLAN_KEY, REVIEWED_IN_FILE_KEY, admission_key, on_the_wall, project_now, coverage_at, coverage_history, standing_split, dep_scope, generation_of_task, non_leaf_ids, stamped_with,
+from gfso.core.graph.mutations import producers_of, review_current, version_deadline
+from gfso.core.graph.review import HEARD_ON, SESSION_FIT, open_findings
+from gfso.core.graph.model import (chosen_checker, PAUSE_KEY, hands_of, is_its_executor, party_kind, signs_as, USERS_PLAN_KEY, admission_key, on_the_wall, project_now, coverage_at, coverage_history, standing_split, dep_scope, generation_of_task, non_leaf_ids, stamped_with,
                                    recorded_by_an_appointed_observer, logged_criteria, parent_waits, unmaps_key, GENERATION)
 from gfso.engine.audit import VERSION_INSTALLING, on_current_version
 
@@ -40,6 +40,21 @@ class AdmissionRefused(ValueError):
     def __init__(self, message: str, holes: tuple[str, ...]):
         super().__init__(message)
         self.holes = holes
+
+
+class Unread(RuntimeError):
+    """A draft's review that has not spoken yet — it recorded nothing (a review already running, one that raised), or no
+    verdict: the act waits, kept, and is read again later. Never a refusal: nothing the act's author did is wrong."""
+
+
+class DraftUnreviewed(AdmissionRefused):
+    """An act no current review of exactly what it leaves covers, or whose review stands unanswered — refused where its
+    record is installed, its author's own act, lifted by his own acts (§11.5, §12.16); `node`, what it is an act on,
+    `draft`, the act as kept (`Drafts.id`), `key`, what it leaves."""
+
+    def __init__(self, message: str, key: str, node: str, draft: str):
+        super().__init__(message, (message,))
+        self.key, self.node, self.draft = key, str(node), draft
 
 
 # THE SYNTACTIC LEVEL, whole: §9.5 lists CHECK-1, 1b, 2, 3, 4, 5, 6 at Level 0 and §11.5 states, in
@@ -74,47 +89,15 @@ def hole_kind(check_name: str) -> str:
             "flag" if check_name.startswith(("CHECK-3", "§4.5(6)")) else "advisory")
 
 
-def l2_gate_on(graph: "Graph | None" = None, node=None) -> bool:
-    """Is the Level-2 execution gate active — over `node`'s plan, where one is named? `GFSO_L2_GATE=0` opts out — the
-    canon's EXPLORE branch (§9.9): the plan's causal verification is bought with contact instead of with c_check. Off is
-    also the honest setting where no checker instrument exists at all (a pure-human graph). A project's own choice
-    (`set_mode(l2_gate=)`) holds for it whatever the server's switch says: rows of one server differ in it. Under a node
-    whose plan was built from a file its own review was run over (`reviewed_in_file`), that review is its gate."""
-    if graph is not None and node is not None and reviewed_in_file(graph, node):
-        return False
+def l2_gate_on(graph: "Graph | None" = None) -> bool:
+    """Is the Level-2 gate active? `GFSO_L2_GATE=0` opts out — the canon's EXPLORE branch (§9.9): the plan's causal
+    verification is bought with contact instead of with c_check. Off is also the honest setting where no checker
+    instrument exists at all (a pure-human graph). A project's own choice (`set_mode(l2_gate=)`) holds for it whatever
+    the server's switch says: rows of one server differ in it. A plan file the system's planner wrote lands over the
+    review it carries (`tools_llm._the_files_review`); one handed in whole is admitted by its go (`_admitted_by_its_go`)."""
     if graph is not None and (v := graph.setting("l2_gate")) is not None:
         return v == "1"
     return flag("GFSO_L2_GATE", True)
-
-
-def reviewed_in_file(graph: "Graph", node) -> bool:
-    """Does a review given with a plan file's go stand for `node`'s split? Two records (`Engine.reviewed_in_its_file`):
-    the person's own reading of their own agent's plan holds the whole subtree, as their agent's later splits are theirs
-    too (`subtree`); the system's review over a file holds each split it read, as built (`splits`, `split_as_built`) — a
-    split made or changed after the go (a part added, a repair, a split after contact) is no split it read (§9.1)."""
-    rec = reviewed_record(graph)
-    t, roots = node, set(rec["subtree"])
-    while roots and t is not None:
-        if str(t.id) in roots:
-            return True
-        t = graph.get_parent(t.id)
-    built = rec["splits"].get(str(node.id))
-    return built is not None and built == split_as_built(graph, node)
-
-
-def reviewed_record(graph) -> dict:
-    """The record of reviews given with a plan file's go; one of the older form (a list of roots, either route) reads
-    as the subtree it held."""
-    raw = json.loads(graph.setting(REVIEWED_IN_FILE_KEY) or "{}")
-    return ({"subtree": raw, "splits": {}} if isinstance(raw, list)
-            else {"subtree": raw.get("subtree", []), "splits": raw.get("splits", {})})
-
-
-def split_as_built(graph, node) -> str:
-    """`node`'s split as its Level-2 review reads it (`review.read_stamp`): a move that changes none of that — who executes
-    a child, its deadline or bound, a REOPEN on the same contract — leaves the review standing, as it does for the
-    system's own reviewed plans."""
-    return read_stamp(graph, node)
 
 
 def _l2_undischarged(graph: Graph, node) -> Optional[list[str]]:
@@ -132,21 +115,14 @@ def _l2_undischarged(graph: Graph, node) -> Optional[list[str]]:
     real Level-2 verdict belongs to contact (q_D). Two exits, and they are NOT symmetric — which is
     what two doors reported as "the obligations are frozen at first reading" (wave 26, 2026-09-06):
     RECORDING why the finding is wrong (`dispute_finding`) discharges it where it stands, while
-    CHANGING what the review read RETIRES the verdict instead (its disputes stand only on findings
-    the next review names again), so a fix leaves `None` here and execution stays shut until a fresh review
-    speaks. That is fail-closed and deliberate — a lowered criterion and an added coverage look
+    CHANGING the plan discharges none: a re-admission of the split leaves `None` here and a child's revision leaves its
+    findings open (§12.10), so execution stays shut until a fresh review speaks. That is fail-closed and deliberate — a lowered criterion and an added coverage look
     alike until the checker reads them — but the doors used to promise discharge and deliver a
     re-run, and the refusals now say the two-step shape out loud."""
-    if not getattr(node, "verified", False):
-        return None                                 # no review current for THIS version of the plan
+    if not review_current(graph, node):
+        return None                                       # …no review current for THIS version of it
     raw = graph._storage.get_critique(node.id)
-    rec = json.loads(raw) if raw else None
-    if not rec:
-        return None
-    if rec.get("semantic_covered") is True:
-        return []
-    if rec.get("semantic_covered") is not False:
-        return None                                 # no/incomplete verdict — fail-closed
+    # no/incomplete verdict — fail-closed, save its absence answered EXPLORE (`review.open_findings`)
     # THE NAME OF A FINDING HAS ONE AUTHOR (`core.graph.review.finding_keys`). It had three — this
     # gate, the verb that accepts a dispute, and the delta baseline — and they had to agree byte for
     # byte or a dispute would be refused as "not an open finding" while this gate held the node shut
@@ -155,7 +131,7 @@ def _l2_undischarged(graph: Graph, node) -> Optional[list[str]]:
     # the parent, that one whether the parent carries the GOAL, and until 2026-08-21 no gate asked
     # it (measured: a regex engine signed off on two root criteria, neither requiring it to match
     # anything, with 21 hidden tests red).
-    return finding_keys(rec)
+    return open_findings(json.loads(raw) if raw else None)
 
 
 def execution_admitted(graph: Graph, node) -> bool:
@@ -177,7 +153,7 @@ def execution_admitted(graph: Graph, node) -> bool:
     """
     if node is None:
         return False
-    return not l2_gate_on(graph, node) or _l2_undischarged(graph, node) == []
+    return not l2_gate_on(graph) or _l2_undischarged(graph, node) == []
 
 
 def _fail_extension_shrank(old_desc: str, new_desc: str) -> bool:
@@ -225,15 +201,28 @@ def fits_one_session(graph: Graph, task_id) -> bool:
     return all(fits_one_session(graph, c.id) for c in graph.get_active_children(task_id))
 
 
-def checked_by_contact(graph: Graph, task) -> bool:
-    """Is this part's plan checked by contact rather than held for the a-priori review — a part of its own executor's
-    split (same Del) whose whole one session of that executor carries? Internal work, validated once at its top (§10.3,
-    §3.7): holding it for the review is VERIFY at a c_check the work does not repay — measured, eight review rounds,
-    35 min, on a goal one bare session finished in 12 (AUTO haiku coreutils, 2026-10-12) — so it EXPLOREs (§9.9).
-    ONE predicate for the machine's ACCEPT rule and the surface that answers "may it start": a surface alone offered
-    an ACCEPT the machine refused, and the review that would have lifted it was never asked for (critic, 2026-10-12)."""
-    parent = graph.get_parent(task.id)
-    return parent is not None and str(task.assignee) == str(parent.assignee) and fits_one_session(graph, parent.id)
+def last_admission(graph: Graph, node_id) -> dict:
+    """The record of the admission a node's split stands by (`admission.record_admission`), or {}."""
+    return (json.loads(graph._storage.get_critique(admission_key(node_id)) or "[]") or [{}])[-1]
+
+
+def admitted_over_its_review(graph: Graph, task) -> bool:
+    """Does this child stand in a split admitted over its draft's answered review (`admission.record_admission`)? After
+    such an admission nothing is held (§12.10); a split changed since by an act that met no bar — one admitted before the
+    rule, or with the gate off — is read by the ACCEPT-side hold."""
+    parent = graph.get_parent(task.id) if task is not None else None
+    return parent is not None and bool(last_admission(graph, parent.id).get("reviewed"))
+
+
+def left_its_review(storage, parent_id, child) -> None:
+    """`child` left `parent_id`'s split by a settled cancellation — an act at no bar, the issuer's CANCEL admitted from
+    every state (§12.4) — so the admission the split stands by no longer covers it over its review
+    (`admitted_over_its_review`): its parts are held until the review runs again over what is left."""
+    key = admission_key(parent_id)
+    log_ = json.loads(storage.get_critique(key) or "[]")
+    if log_ and log_[-1].pop("reviewed", None) is not None:
+        log_[-1]["left_its_review"] = str(child)
+        storage.store_critique(key, json.dumps(log_))
 
 
 def within_a_scope(graph: Graph, task) -> bool:
@@ -1201,7 +1190,7 @@ def _refuted_coverage_refusal(graph: Graph, task, rec: dict, audit) -> Optional[
         return (f"cannot re-DELIVER {task.id}: the refuted criteria were LOOSENED to what the current "
                 f"result already delivers ({', '.join(loosened)}) — the bound moved, the work did not. "
                 f"That is a false close in the shape of a repair (§1.3 fail-extension). " + revision)
-    if edited and l2_gate_on(graph, task):
+    if edited and l2_gate_on(graph):
         if (holes := _l0_holes(graph, task)):
             return (f"cannot re-DELIVER {task.id}: its criteria were revised after contact refuted "
                     f"them ({', '.join(edited)}), and the revised plan does not pass Level 0 — "
@@ -1217,9 +1206,7 @@ def _refuted_coverage_refusal(graph: Graph, task, rec: dict, audit) -> Optional[
                     f"that are still open — the mapped children's criteria do not carry these parent "
                     f"criteria (§9.1). TWO EXITS, and the first one takes two steps: fix the "
                     f"plan (edit_criteria / map_criterion / add a child) AND re-run "
-                    f"review_decomposition({task.id}) — the fix RETIRES this verdict rather than "
-                    f"discharging it, so until the fresh review speaks there is no current verdict "
-                    f"at all; or record why the finding is wrong (dispute_finding({task.id}, "
+                    f"review_decomposition({task.id}) — a fix discharges no finding by itself; or record why the finding is wrong (dispute_finding({task.id}, "
                     f"<criterion>, <why>)), which discharges it in one. Open: " + "; ".join(gaps))
     if unrepaired:
         return (f"cannot re-DELIVER {task.id}: the FAILed criteria are covered by children untouched "
@@ -1611,10 +1598,10 @@ def _accept_rules(signal_data: SignalData, graph: Graph) -> None:
             # there (`Engine.execution_blocked_by`, read by the dispatcher), and a person taking it explores (§9.9).
             # …read off the CHILD's executor, not the sender: the issuer's REJECT_CHALLENGE on another executor's child
             # was refused for a review that party cannot run, a false challenge then a free veto (§11.4, §12.4)
-            if (l2_gate_on(graph, parent)
-                    and str(graph.get_task(signal_data.task_id).assignee) == str(parent.assignee)
-                    and not (checked_by_contact(graph, graph.get_task(signal_data.task_id))
-                             and not _l0_holes(graph, parent))):   # L2 only: the Syntactic level always runs (§9.9)
+            # …and only over a split admitted before its review gated its admission (`admitted_over_its_review`)
+            if (l2_gate_on(graph)
+                    and not admitted_over_its_review(graph, graph.get_task(signal_data.task_id))
+                    and str(graph.get_task(signal_data.task_id).assignee) == str(parent.assignee)):
                 gaps = _l2_undischarged(graph, parent)
                 if gaps is None:
                     # …AND WHEN THE ADVICE IS THE THING THAT JUST FAILED, SAY THE OTHER WAY. "Run
@@ -1626,7 +1613,7 @@ def _accept_rules(signal_data: SignalData, graph: Graph) -> None:
                     # branch, and the comment above has known it all along; it just never reached
                     # the person reading the refusal.
                     _rec = graph._storage.get_critique(parent.id)
-                    _ran_and_said_nothing = bool(_rec) and bool(parent.verified)
+                    _ran_and_said_nothing = bool(_rec) and review_current(graph, parent)
                     if _holes := _l0_holes(graph, parent):
                         # …and no review runs over a plan with a Level-0 hole: the repair is the first step (r14)
                         raise ValidationError(
@@ -1638,8 +1625,8 @@ def _accept_rules(signal_data: SignalData, graph: Graph) -> None:
                     raise ValidationError(
                         f"cannot execute {signal_data.task_id}: its parent's plan has no CURRENT "
                         f"Level-2 verdict — the causal check has not been run over this version of the "
-                        f"decomposition (§9.1). Run review_decomposition({parent.id}) first (any edit "
-                        f"to the plan stales an earlier review; an unreadable verdict is not a verdict)"
+                        f"decomposition (§9.1). Run review_decomposition({parent.id}) first (a re-admission "
+                        f"of the split stales an earlier review; an unreadable verdict is not a verdict)"
                         + (f". A review of THIS version was run and returned no readable verdict: run it "
                            f"again — a reply that could not be read may not recur. If every run comes back "
                            f"like this, give the server a checker "
@@ -1654,9 +1641,8 @@ def _accept_rules(signal_data: SignalData, graph: Graph) -> None:
                         f"that are still open — the mapped children's criteria do not carry these parent "
                         f"criteria (§9.1). TWO EXITS, and the first takes two steps: fix the plan "
                         f"(edit_criteria / map_criterion / add a child) AND re-run "
-                        f"review_decomposition({parent.id}) — a fix RETIRES this verdict rather than "
-                        f"discharging it, so until the fresh review speaks there is no current "
-                        f"verdict and this stays shut; or record why the finding is wrong "
+                        f"review_decomposition({parent.id}) — a fix discharges no finding by itself, so this "
+                        f"stays shut until the fresh review speaks; or record why the finding is wrong "
                         f"(dispute_finding({parent.id}, <criterion>, <why>)), which discharges it "
                         f"where it stands. Open: " + "; ".join(gaps)
                         + f" — read the reasons with get_review({parent.id})")

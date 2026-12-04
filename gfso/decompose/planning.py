@@ -19,8 +19,6 @@ from pathlib import Path
 from typing import Optional
 
 import gfso.decompose as _decompose
-from gfso.adapters.agents.human import HumanAgent
-from gfso.adapters.storage.memory import MemoryStorage
 from gfso.config import ROOT_ID, agent_id, data_dir
 from gfso.core.types import Stage, TaskId
 from gfso.critic import runner
@@ -33,7 +31,7 @@ from gfso.llm import llm_factory
 
 _REVIEW_KEYS = ("gate_passed", "l0l1_failures", "semantic_covered", "semantic_findings", "criteria_verdicts",
                 "conflicts", "undecided_obligations")
-#: the review's key for what the plan's pins did over the base before the go (`PinsOnTheBase.review`)
+#: the key of what is said of a plan's pins: read before the go, in its review; run over the base, in the go's answer
 PINS = "pins_on_the_base"
 #: the review's key for the criteria the request does not ask (`decompose.beyond_the_request`)
 BEYOND = "beyond_the_request"
@@ -42,9 +40,9 @@ BEYOND = "beyond_the_request"
 def author(request: str, model: str, executor: str = "", depth: int = 1, review_model: str = "",
            progress=None, execution=None, ledger=None) -> str:
     """A plan file for `request`: authored by `model`, its fit judged against `executor`'s session, reviewed. The file
-    holds the plan as BUILT (`extract_spec`), the shape a refine and the go read back, its pins run over the base where
-    the checks run (`PinsOnTheBase`) — those that cannot run on any work repaired, what stays said in its review."""
-    e, llm, back = _scratch(), _decompose.default_llm(model, execution=execution), _TakenBack(progress)
+    holds the plan as BUILT (`extract_spec`), the shape a refine and the go read back, its pins read by bash, nothing run
+    (`PinsOnTheBase`) — those that cannot run on any work repaired, what stays said in its review."""
+    e, llm, back = scratch(), _decompose.default_llm(model, execution=execution), _TakenBack(progress)
     pins = _decompose.PinsOnTheBase(execution)
     with _booked(ledger, llm):
         res = _decompose.decompose_into(e, request, root_id=ROOT_ID, assignee=agent_id(), depth=depth, model=model,
@@ -61,7 +59,7 @@ def refine(text: str, note: str, model: str, review_model: str = "", progress=No
     p = artifact.parse(text)
     # …ONE keeper for every authoring call of the round: the note's own round got the raw callback, and what it took back
     # never reached the file (critic over 1cfd354)
-    e, llm, back = _scratch(), _decompose.default_llm(model, execution=execution), _TakenBack(progress)
+    e, llm, back = scratch(), _decompose.default_llm(model, execution=execution), _TakenBack(progress)
     pins = _decompose.PinsOnTheBase(execution)
     # …a file the admission refuses is this round's to repair, never a dead end: the go's refusal sends the customer
     # here, and the round itself built the file first and died on the same refusal (V3_cc2, 2026-11-01)
@@ -245,10 +243,9 @@ def _reviewed_at(text: str) -> Path:
     return data_dir() / "plans" / f"{hashlib.sha256(text.encode()).hexdigest()}.reviewed"
 
 
-def _scratch() -> Engine:
-    e = Engine(MemoryStorage(), HumanAgent(), llm=None, validate_signals=True, state_timeout=0)
-    e.start()
-    return e
+def scratch() -> Engine:
+    """An engine of its own in memory, the plan drafted, built and read there and nothing kept (`runner.draft_engine`)."""
+    return runner.draft_engine()
 
 
 @contextlib.contextmanager
@@ -296,8 +293,8 @@ def _back_in(line: str, spec: dict) -> bool:
 def _review(e: Engine, rid, model: str, execution=None, ledger=None, asked=(), pins: dict | None = None,
             beyond: list | None = None) -> dict:
     """The Level-2 review of the plan, its open obligations those of the goal and those of `asked` — what the customer's
-    notes require (`refine`) — that no pinned check decides, the latter marked `of = "note"`; with what its pins did over
-    the base (`pins_on_the_base`, `PinsOnTheBase.review`) — written where the customer reads the plan, never a gate."""
+    notes require (`refine`) — that no pinned check decides, the latter marked `of = "note"`; with what bash read of its
+    pins (`pins_on_the_base`, `PinsOnTheBase.review`) — written where the customer reads the plan, never a gate."""
     llm = llm_factory(model, execution=execution)
     with _booked(ledger, llm, Stage.L2_CHECK_PLAN):
         c = json.loads(json.dumps(asdict(runner.review_decomposition(e, TaskId(str(rid)), llm=llm)), default=str))

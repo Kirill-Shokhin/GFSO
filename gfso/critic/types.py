@@ -32,6 +32,8 @@ class NodeCritique:
                                              # that one asks whether the CHILDREN carry the parent,
                                              # this one whether the parent carries the GOAL.
                                              # Nothing asked it before 2026-08-21.
+    parts_read: bool = False                 # the round read its split's PARTS against the person's words in one
+                                             # call (`runner._parts_undecided`): `undecided_obligations` are theirs
     goal_read: bool = False                  # the round ASSESSED the goal's obligations (mined or
                                              # re-checked them). A round that did not leaves the goal
                                              # reading on record untouched: the obligations belong to

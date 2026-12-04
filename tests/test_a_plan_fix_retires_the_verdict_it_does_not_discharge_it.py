@@ -4,12 +4,10 @@ Wave 26 (2026-09-06), reported independently by the HTTP and fresh-install doors
 does not close the findings, only `dispute_finding` does — which contradicts both the docs and the
 text of the refusal itself.*
 
-Probed here rather than believed: a fix DOES land — every edit to the plan (the parent's own
-criteria, a child's criteria, a new mapped child) stales the review, and `open_l2_findings` goes from
-`['c1']` to `None`. What it does NOT do is discharge the finding: `None` is "no current verdict",
-which is fail-closed, so execution stays shut until `review_decomposition` speaks again. The two
-exits are real and asymmetric — one discharges in place, the other retires the verdict and costs a
-re-run — and every surface promised them as equals.
+Probed here rather than believed: a fix discharges no finding. An edit to the parent's own criteria or a new
+child (a re-admission) stales the review, `open_l2_findings` going from `['c1']` to `None`: "no current verdict", which is
+fail-closed. A child's revision stales nothing (§12.10) and leaves the finding open. Either way execution stays shut
+until `review_decomposition` speaks again, while a dispute discharges in place.
 
 So this pins the mechanism (the asymmetry is deliberate: a lowered criterion and an added coverage
 look alike until the checker reads them) and pins that the surfaces now SAY it.
@@ -19,6 +17,8 @@ from __future__ import annotations
 import json
 
 import pytest
+
+from tests.support import splits_before_the_draft_gate
 
 from gfso import tools as T
 from gfso.core.types import TaskId
@@ -68,13 +68,13 @@ def test_fixing_the_parents_own_criteria_retires_the_verdict():
     e.stop()
 
 
-def test_fixing_a_child_or_adding_one_retires_it_too():
-    """The other two shapes of the same fix — neither was frozen, both retire."""
+def test_fixing_a_child_discharges_nothing_and_adding_one_retires_the_verdict():
+    """The other two shapes of the same fix: a child's revision leaves its parent's review as it stands (§12.10)."""
     e = _reviewed_plan()
     assert not T.edit_criteria(e, "kid", [criterion("k1", "K1 and it carries C1")]
                                ).get("error")
     e.wait_idle()
-    assert e.open_l2_findings(TaskId("root")) is None
+    assert e.open_l2_findings(TaskId("root")) == ["c1"], "the finding stands, answered by no revision"
     e.stop()
 
     e = _reviewed_plan()
@@ -92,8 +92,14 @@ def test_the_refusal_says_the_fix_takes_two_steps():
 
     assert refused["accepted"] is False
     said = refused["error"]
-    assert "re-run" in said and "RETIRES this verdict" in said, said
+    assert "re-run" in said and "discharges no finding by itself" in said, said
     assert "dispute_finding" in said, "…and the exit that DOES discharge is still named"
-    assert T.dispute_finding.__doc__ and "retires the whole verdict" in T.dispute_finding.__doc__, (
+    assert T.dispute_finding.__doc__ and "`review_decomposition` must speak again" in T.dispute_finding.__doc__, (
         "the verb that IS the other exit must say what the first one costs")
     e.stop()
+
+
+@pytest.fixture(autouse=True)
+def _splits_before_the_draft_gate(monkeypatch):
+    """This file reads the hold over a split admitted before its draft's review gated the admission."""
+    splits_before_the_draft_gate(monkeypatch)

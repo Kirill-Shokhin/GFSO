@@ -16,6 +16,8 @@ auto-fixes — the agent fixes via FSM verbs or consciously declares ACCEPTED_RI
 """
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import hashlib
 import json
 import logging
@@ -25,15 +27,20 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+from gfso.adapters.agents.human import HumanAgent
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
+from gfso.adapters.storage.memory import MemoryStorage
+from gfso.adapters.storage.overlay import Overlay
 from gfso.config import CHECKER_READINGS, ROOT_ID, SUFFICIENCY_READINGS
 from gfso.core.graph.model import standing_split
 from gfso.core.graph.projection import input_files, pinned_lines, probe_view
-from gfso.core.graph.review import (carried_disputes, goal_key, progress_baseline, read_stamp, review_read, side_id,
-                                    undecided_line)
+from gfso.core.graph.review import (carried_disputes, carried_findings, digest, draft_record_key, goal_key, progress_baseline, read_stamp,
+                                    review_read, side_id, undecided_line)
 from gfso.core.types import CriticVerdict, Stage, State, TaskId
+from gfso.engine import Engine
+from gfso.engine.admission import DRAFTING, SPLIT_DRAFT, VERSION_DRAFT, reads_less, the_drafts_review
 from gfso.engine.validation import _EXEC_GATING_CHECKS
-from gfso.adapters.llm.stats import calls_of, fan, readings, refused_by_limit, tag_stage
+from gfso.adapters.llm.stats import calls_of, fan, readings, refused_by_limit, tag_stage, what_stopped
 from gfso.inflight import staged
 from .types import NodeCritique
 
@@ -105,18 +112,23 @@ ATOMICITY_SCHEMA = {
 }
 
 
-def review_decomposition(engine, node_id: TaskId, llm=None) -> NodeCritique:
+def review_decomposition(engine, node_id: TaskId, llm=None, read=None, draft: bool = False) -> NodeCritique:
     """L2 validate — the STRUCTURAL gate (cached L0/L1, eager-fresh) + the causal-correctness
     CHECKER. Stores the critique as the validation record + sets verified=True.
     Lives HERE, not on Engine: the critic pulls decompose/adapters, and the engine imports core
-    only (the mechanical layer gate) — the engine is an argument, not a host."""
+    only (the mechanical layer gate) — the engine is an argument, not a host. An act held for this review
+    (`Engine.draft`) is reviewed as drafted (`review_draft`) — there with `draft`: what its last review found stands where
+    the change did not touch it (`review.carried_findings`), and a round that could not be had is on its record."""
     used = llm or engine._llm
+    if engine.draft(node_id) is not None:
+        return review_draft(engine, node_id, used)
     n0 = len(calls_of(used))          # this round's calls only: the engine's provider carries every earlier one
     _was = engine.graph.get_task(node_id)
     # what this round reads, stamped before it reads: an edit landing while the checker runs is one it did not read
     _read = {"read": review_read(engine._graph, _was), "read_stamp": read_stamp(engine._graph, _was),
-             "goal_key": goal_key(_was, goal_of(engine, _was))} if _was is not None else {}
-    critique = critique_node(engine, node_id, used)
+             "goal_key": goal_key(_was, goal_of(engine, _was)),
+             "parts_words": digest(persons_words_above(engine, _was))} if _was is not None else {}
+    critique = (read or critique_node)(engine, node_id, used)
     _node = engine.graph.get_task(node_id)
     rec = {**asdict(critique),   # + review provenance: re-validation UX needs "who reviewed, when"
            # …and the GOAL the obligations were mined out of. The sufficiency check asks a question
@@ -169,7 +181,8 @@ def review_decomposition(engine, node_id: TaskId, llm=None) -> NodeCritique:
     # record, or none — and with none the next round reads the goal afresh.
     if not critique.goal_read:
         rec["goal_text"] = _goal_read_in(_before)
-        rec["undecided_obligations"] = list(_before.get("undecided_obligations") or ())
+        if not critique.parts_read:    # …a split's own findings are its parts', read this round
+            rec["undecided_obligations"] = list(_before.get("undecided_obligations") or ())
         rec["goal_read"] = rec["goal_text"] is not None       # the reading carried is still a reading
         rec.pop("goal_key", None)
         rec.update({k: _before[k] for k in ("goal_obligations", "deciders", "goal_key") if k in _before})
@@ -178,15 +191,17 @@ def review_decomposition(engine, node_id: TaskId, llm=None) -> NodeCritique:
     # …AND THE PROGRESS BASELINE IS THE LAST ROUND THAT MEASURED. Compared against a round that read nothing, the
     # next review counted as having moved whatever it said, and the unproductive count reset (critic round 9).
     rec["measured"] = critique.semantic_covered is not None
-    if not rec["measured"] and _before:
-        rec["baseline_findings"] = progress_baseline(_before)
+    if not rec["measured"]:
+        rec.update(_not_measured(_before, critique, used, n0))
+    if draft:
+        carried_findings(_before, rec)
     # …AND A DISPUTE STANDS WHILE ITS FINDING RECURS: the argument answered a finding, not a round, and re-stated each
     # round it cost twenty runs to assemble one graph (tr-4, rdl)
     if _carried := carried_disputes(_before, rec):
         rec["disputes"] = _carried
     # …and a round the account's limit refused read nothing: stored, it erased the verdicts carried on an unchanged plan
     stored = bool(critique.gate_passed or critique.criteria_verdicts or critique.undecided_obligations
-                  or not _before) and not refused_by_limit(calls_of(used)[n0:])
+                  or not _before) and not refused_by_limit(calls_of(used)[n0:]) or draft      # …its findings carried
     if stored:
         engine._graph._storage.store_critique(node_id, json.dumps(rec))
     node = engine.graph.get_task(node_id)
@@ -210,6 +225,114 @@ def review_decomposition(engine, node_id: TaskId, llm=None) -> NodeCritique:
             not _read or read_stamp(engine._graph, node) == _read["read_stamp"]))
     _log_critique(engine, critique)
     return critique
+
+
+def _not_measured(before: dict, critique: NodeCritique, llm, n0: int) -> dict:
+    """What a round with no verdict keeps on its record: why it had none, and the last measured round's findings."""
+    return {"cause": what_stopped(calls_of(llm)[n0:]) or critique.semantic_findings or (
+                "no checker is set here" if llm is None else "the checker gave no reply that could be read"),
+            **({"baseline_findings": progress_baseline(before)} if before else {})}
+
+
+def draft_engine(engine=None) -> Engine:
+    """A started engine a draft is written in — over `engine`'s project as it stands (`Overlay`: copied in, read
+    through, never written), or over nothing — whose acts are the draft (`admission.DRAFTING`): its own review reads
+    them, and the project's gate is met by the landing that brings them over (§11.5: "a split may be drafted and the
+    battery run over the draft before issue")."""
+    store = Overlay(engine._storage) if engine is not None else MemoryStorage()
+    store.store_setting(DRAFTING, "1")
+    e = Engine(store, HumanAgent(), llm=None, validate_signals=True, state_timeout=0, check_interval=3600)
+    if engine is not None:     # …who works there is the project's, so its holds and its issuer's questions are too
+        e.project_name, e.workforce, e.issuer_verbs = engine.project_name, engine.workforce, engine.issuer_verbs
+    e.start()
+    return e
+
+
+@contextlib.contextmanager
+def drafting(engine=None):
+    """`draft_engine`, stopped when the draft is read off it."""
+    e = draft_engine(engine)
+    try:
+        yield e
+    finally:
+        e.stop()
+
+
+def review_draft(engine, node_id: TaskId, llm=None, read=None) -> NodeCritique:
+    """The review of the draft kept on `node_id` (`Engine.draft`), run where it is admitted over the project as it
+    stands — an engine over it that writes nothing to it (`drafting`), so the review reads what the act leaves, its
+    context and the earlier record with its answers included — and recorded with the draft it read (`Engine.draft_key`),
+    which the bar compares (§11.5): the draft's own record (`review.draft_record_key`), the standing split's review left
+    as it stands. A split is read by `critique_node`, a root as posed (`_root_reading`); `read`: a reading made elsewhere
+    and taken as this one (a plan file's review). A review that could not be had — the checker refused, raised or
+    unreadable — is recorded so, with its cause, its runs over the same draft counted (`no_verdict_runs`)."""
+    draft, key, at = engine.draft(node_id), engine.draft_key(node_id), engine.drafts.pick(node_id)
+    node, contract = engine.graph.get_task(node_id), draft[2].get("contract")
+    split = node is not None and bool(engine.graph.get_active_children(node_id))
+    read = read or (_split_and_its_root if split and (draft[0] == VERSION_DRAFT or contract is not None
+                                                      and reads_less(node.spec, contract)) else
+                    critique_node if draft[0] == SPLIT_DRAFT else _root_reading)
+    was = the_drafts_review(engine._storage, at)
+
+    def had(*a) -> NodeCritique:
+        """The reading, or that it could not be had."""
+        try:
+            return read(*a)
+        except Exception as e:                  # noqa: BLE001 — the checker's failure is the review's, never the act's
+            log.warning("the review of %s could not be had", node_id, exc_info=True)
+            return NodeCritique(str(node_id), gate_passed=True, semantic_findings=f"{type(e).__name__}: {e}")
+    with drafting(engine) as scratch:
+        if was:                  # …the draft's earlier review is its prior: its answers carry, its reading is reused
+            scratch._storage.store_critique(node_id, json.dumps(was))
+        scratch.admit_a_draft(draft)
+        critique = review_decomposition(scratch, node_id, llm, read=had, draft=True)
+        rec = scratch.get_critique(node_id)
+    limited = refused_by_limit(calls_of(llm)) if not rec.get("measured") else False       # …lifts by itself: no run of it
+    runs = (was.get("no_verdict_runs", 0) if was.get("draft_key") == key else 0) + (not rec.get("measured") and not limited)
+    engine._storage.store_critique(TaskId(draft_record_key(at)), json.dumps(
+        {**rec, "draft_key": key, "no_verdict_runs": runs, "at_creation": draft[0] != SPLIT_DRAFT and not split}))
+    return critique
+
+
+def not_had(engine, node_id: TaskId, cause: str) -> NodeCritique:
+    """The review of the draft kept on `node_id`, recorded as one that could not be had, its cause said."""
+    return review_draft(engine, node_id, read=lambda *_: NodeCritique(str(node_id), gate_passed=True, semantic_findings=cause))
+
+
+def the_authorings_reading(rec: Optional[dict], left):
+    """A root's reading as its authoring made it in the draft (`record_goal_reading`), taken where the root lands while
+    what it read stands (`goal_key`): each node's goal is read once. `left`: the obligations the authoring's repairs left
+    undecided. Else the root is read as posed (`_root_reading`)."""
+    def read(engine, node_id: TaskId, llm=None) -> NodeCritique:
+        """The reading taken, or made."""
+        task = engine.graph.get_task(node_id)
+        if not (rec or {}).get("goal_read") or rec.get("goal_key") != goal_key(task, goal_of(engine, task)):
+            return _root_reading(engine, node_id, llm)
+        short = tuple(g for g in rec.get("undecided_obligations") or () if g.get("obligation") in set(left))
+        return NodeCritique(str(node_id), gate_passed=True, semantic_covered=not short, undecided_obligations=short,
+                            goal_read=True, semantic_findings="\n".join(map(undecided_line, short)))
+    return read
+
+
+def _root_reading(engine, node_id: TaskId, llm=None) -> NodeCritique:
+    """A root's criteria read against the person's words before its issue — its own goal's obligations no pinned check
+    of its own criteria probes (FM-1.f, §8.3); nothing else is read of a packet not yet issued."""
+    task = engine.graph.get_task(node_id)
+    short = _undecided_obligations(engine, task, llm) if llm is not None else None
+    if short is None:
+        return NodeCritique(str(node_id), gate_passed=True)            # no verdict — never read as clean
+    return NodeCritique(str(node_id), gate_passed=True, semantic_covered=not short, undecided_obligations=short,
+                        goal_read=True, semantic_findings="\n".join(map(undecided_line, short)))
+
+
+def _split_and_its_root(engine, node_id: TaskId, llm=None) -> NodeCritique:
+    """A split whose root's contract it re-authors (§12.16): the split read, and the root's criteria with it."""
+    split, root = critique_node(engine, node_id, llm), _root_reading(engine, node_id, llm)
+    none = None in (split.semantic_covered, root.semantic_covered)
+    return dataclasses.replace(
+        split, semantic_covered=None if none else split.semantic_covered and root.semantic_covered,
+        goal_read=root.goal_read, undecided_obligations=root.undecided_obligations + split.undecided_obligations,
+        semantic_findings="\n".join(filter(None, (split.semantic_findings, root.semantic_findings))))
 
 
 def _log_critique(engine, critique: NodeCritique) -> None:
@@ -349,10 +472,11 @@ def critique_node(engine, node_id: TaskId, llm=None) -> NodeCritique:
                             semantic_findings=f"checker verdict INCOMPLETE — unchecked criteria: "
                                               f"{', '.join(sorted(missing))}")
 
-    short = _undecided_obligations(engine, task, llm)
-    if short is None:  # the goal was not read — the plan verdict alone is not a verdict on the node
+    # …each PART's criteria read against the person's words, all in one call; the node's own were read where it was posed
+    short = _parts_undecided(engine, task, llm)
+    if short is None:  # the parts were not read — the plan verdict alone is not a verdict on the split
         return NodeCritique(nid, gate_passed=True, criteria_verdicts=verdicts, conflicts=conflicts,
-                            semantic_findings="the goal's obligations could not be read this round — no "
+                            semantic_findings="the parts' obligations could not be read this round — no "
                                               "verdict; run the review again")
     gaps = [v for v in verdicts if v.get("verdict") != CriticVerdict.SUFFICIENT]
     # A CONFLICT WITH A SETTLED CHILD IS REPORTED, NOT GATED: a re-admission does not re-check what is settled (§11.5),
@@ -370,7 +494,7 @@ def critique_node(engine, node_id: TaskId, llm=None) -> NodeCritique:
         ([] if covered else
          [f"[{v.get('verdict')}] {v.get('criterion')} — {v.get('why')}" for v in gaps]
          + [f"[conflict] {', '.join(c.get('between', ()))} — {c.get('why')}" for c in conflicts]
-         + [undecided_line(g, by=f"{nid}'s criteria or its split's pinned checks") for g in short])
+         + [undecided_line(g, by="its part's own pinned checks") for g in short])
         + [f"[reported, not gating — one side is settled] {', '.join(c.get('between', ()))} — {c.get('why')}"
            for c in reported]
         # …a deferral whose producers' results cannot change the part's split is the plan's defect, for its customer to
@@ -381,7 +505,7 @@ def critique_node(engine, node_id: TaskId, llm=None) -> NodeCritique:
            if engine.split_waits_on(TaskId(_side(str(d.get("part")))), standing=True)])
     return NodeCritique(nid, gate_passed=True, semantic_covered=covered,
                         semantic_findings=findings, criteria_verdicts=verdicts, conflicts=conflicts,
-                        undecided_obligations=short, goal_read=True)
+                        undecided_obligations=short, parts_read=True)
 
 
 _side = side_id
@@ -903,6 +1027,67 @@ def _obligations_read(llm, goal: str, notes: str = "") -> Optional[list]:
     return None if parsed is None else list(parsed.get("gaps") or ())
 
 
+#: a split's parts read against the person's words: per part, what its goal obliges that no pin of its own probes
+PARTS_SCHEMA = {
+    "type": "object",
+    "properties": {"gaps": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"part": {"type": "string"}, "obligation": {"type": "string"}, "admits": {"type": "string"}},
+        "required": ["part", "obligation", "admits"]}}},
+    "required": ["gaps"],
+}
+
+
+def persons_words_above(engine, task) -> str:
+    """The person's recorded words over `task` or the nearest node above it he set (`goal_of`); its own description
+    where he set none."""
+    t = task
+    while t is not None and not engine.persons_words(t):
+        t = engine.graph.get_parent(t.id)
+    return goal_of(engine, t or task)
+
+
+def _parts_undecided(engine, task, llm) -> Optional[tuple[dict, ...]]:
+    """Each unsettled part's obligations — its goal read with the person's recorded words above the split — that no
+    pinned check of its own criteria probes (FM-1.f, §8.3), every part in ONE call whatever their number: a part's
+    criteria are read where it is posed, once (the author's cost rule: seven parts are not seven reads). None where the
+    reading did not run or parse — no verdict, never read as clean. Each obligation is named with its part
+    (`[part] …`), so two parts' findings are two keys."""
+    kids = [k for k in sorted(engine.graph.get_active_children(task.id), key=lambda k: str(k.id))
+            if k.state not in (State.DONE, State.ABANDONED)]
+    if not kids:
+        return ()
+    # …only the parts whose goal or criteria moved since the last reading of them: the others' findings stand as read
+    words, prior = persons_words_above(engine, task), _prior_review(engine, task) or {}
+    read = prior.get("parts_read") and prior.get("parts_words") == digest(words) and (prior.get("read") or {}).get("children")
+    now = review_read(engine._graph, task)["children"]
+    same = {i for i, k in (read or {}).items() if i in now and all(now[i][f] == k[f] for f in ("goal", "criteria"))}
+    stood = tuple(g for g in prior.get("undecided_obligations") or () if g.get("part") in same)
+    kids = [k for k in kids if str(k.id) not in same]
+    if not kids:
+        return stood
+    system = (Path(__file__).parent / "prompts" / "parts.md").read_text(encoding="utf-8")
+    parts = "\n\n".join(f"## PART {k.id}\n{k.spec.description}\n"
+                        + ("\n".join(criterion_blocks(k.spec.criteria)) or "- (none)") for k in kids)
+    user = (f"# THE PERSON'S WORDS\n{words}\n\n# THE SPLIT OF {task.id}\n"
+            f"{task.spec.description}\n\n# ITS PARTS\n{parts}\n\n" + PINS_DECIDE + "\n\n"
+            "Name, for each part, every obligation of its goal no pinned check of its own criteria probes.")
+    staged(f"reading {len(kids)} part(s) against the person's words")
+    try:
+        parsed = parse_structured(llm.complete(prompt=user + schema_instruction(PARTS_SCHEMA), context=system) or "",
+                                  PARTS_SCHEMA)
+    except Exception:
+        log.warning(f"the parts reading failed on {task.id}", exc_info=True)
+        return None
+    finally:
+        tag_stage(llm, Stage.UNDECIDED_OBLIGATIONS)
+    if parsed is None:
+        return None
+    ids = {str(k.id) for k in kids}
+    return stood + tuple({"obligation": f"[{g['part']}] {g.get('obligation', '')}", "admits": g.get("admits", ""),
+                  "part": str(g["part"])} for g in parsed.get("gaps") or () if str(g.get("part")) in ids)
+
+
 def heard_obligations(engine, task, llm, said: str) -> Optional[tuple]:
     """What the person's words at a go over a reviewed plan oblige that no pinned check of its criteria decides — Level
     2's goal-obligation reading (§9.1) over those words alone, against the criteria as written: the demands on the result
@@ -913,24 +1098,6 @@ def heard_obligations(engine, task, llm, said: str) -> Optional[tuple]:
     if not asked:
         return asked if asked is None else ()
     return _still_undecided(engine, task, llm, tuple(asked))
-
-
-def hold_the_go(engine, task, found: tuple) -> None:
-    """The go's words found to oblige what no criterion carries hold the plan's execution (§9.1): each is an open
-    Level-2 finding of the review that stands, named `undecided: …` (`review.undecided_key`), so the plan question names
-    it, and its lifts are the plan's — a criterion with a pinned check deciding it (the review then runs again over the
-    changed plan), or a dispute. Without a stored review (a plan file's, run elsewhere) the record is this reading's."""
-    rec = _prior_review(engine, task) or {**asdict(NodeCritique(str(task.id), gate_passed=True, goal_read=True)),
-                                          "by": "the go's words"}
-    said = [{"obligation": g.get("obligation", ""), "admits": g.get("admits", ""), "of": "go"} for g in found]
-    rec.update(semantic_covered=False, measured=True,
-               undecided_obligations=[*(rec.get("undecided_obligations") or ()), *said],
-               semantic_findings="\n".join(filter(None, [rec.get("semantic_findings") or "",
-                                                         *(undecided_line(g, "the go's words") for g in said)])),
-               read=review_read(engine._graph, task), read_stamp=read_stamp(engine._graph, task),
-               ts=datetime.now().isoformat(sep=" ", timespec="seconds"))
-    engine._graph._storage.store_critique(task.id, json.dumps(rec))
-    engine._graph.update_task(task.id, verified=True)
 
 
 def _undecided_obligations(engine, task, llm, *, stage: Stage = Stage.UNDECIDED_OBLIGATIONS) -> Optional[tuple[dict, ...]]:

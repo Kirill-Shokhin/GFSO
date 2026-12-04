@@ -23,6 +23,7 @@ from starlette.requests import HTTPConnection, Request
 
 from gfso import __version__
 from gfso.tools import PARAM_CHOICES, admission_of, graph_read as _graph_read, get_task as _get_task_tool
+from gfso.core.graph.mutations import review_current
 from gfso.core.handlers import solver_findings
 from gfso.core.handlers.recommend import suggest_criteria
 from gfso.core.handlers.structural import CHECK_TO_FM, FM_LABEL
@@ -450,7 +451,7 @@ def _mount_plan_reads(app, _e) -> None:
         t = e.graph.get_task(TaskId(task_id))
         if t is None:
             raise HTTPException(404, f"task {task_id} not found")
-        return {"verified": t.verified, "critique": e.get_critique(TaskId(task_id))}
+        return {"verified": review_current(e.graph, t), "critique": e.get_critique(TaskId(task_id))}
 
     # === Solver (§17.2 — deterministic, separate from LLM) ===
 
@@ -1049,8 +1050,9 @@ def _mount_runtime(app, _e, _live_leases, _scope_name) -> None:
             raise HTTPException(422, str(ex))
 
     @app.get("/api/runtime")
-    async def get_runtime():
-        """The switches that are PROCESS-scoped, so a client can see what this server actually does.
+    async def get_runtime(project: str = ""):
+        """The switches that are PROCESS-scoped, so a client can see what this server actually does — `l2_gate` the
+        named `project`'s own where one is named.
 
         Both change behaviour a caller would otherwise have to infer from silence: with
         `validate_internal` off, a node inside one Del scope self-verifies (§10.3) and no
@@ -1094,7 +1096,7 @@ def _mount_runtime(app, _e, _live_leases, _scope_name) -> None:
                 # acceptance, and nothing would say so. Asking the enforcement point makes the two
                 # inseparable by construction.
                 "validate_internal": _validate_internal_on(),
-                "l2_gate": _l2_gate_on(),
+                "l2_gate": _l2_gate_on(_e().graph if project else None),
                 # …and whether this process may put anything on the person's screen: `up` compares it with the knob the
                 # session exports, else a server started without it opens the page at a go the session ran under it
                 "no_windows": not _config.windows_allowed(),

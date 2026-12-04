@@ -1,8 +1,9 @@
 """The person's words are carried and read where they set the goal (§2.2, §9.1, §12.10): a revision keeps a criterion's
-`asked` unless it says other words; a go whose words oblige what no criterion carries holds the plan's execution — read
-by Level 2's goal-obligation reading over those words against the criteria as written (`critic.runner.heard_obligations`),
-never by a list of words: an approval in any phrasing is admitted with no second review, an ask is held with the plan
-question naming it; and words heard at a go whose build made no root are not left on its id.
+`asked` unless it says other words; a go whose words oblige what no criterion carries is refused before anything is
+built — read by Level 2's goal-obligation reading over those words against the plan's criteria as written
+(`critic.runner.heard_obligations`), never by a list of words: an approval in any phrasing is admitted with no second
+review, an ask refuses the go naming it, lifted by the person's own act (a refine, or the go again with his
+reason, recorded as his answer); and words heard at a go whose build made no root are not left on its id.
 
 Found by a critic over 82a71be2: `edit_criteria` and `revise` dropped `asked`; a plan file reviewed in `plan()`'s scratch
 engine stood at a go whose words asked for more; words of a failed build stayed on the unbuilt root's id. And by a critic
@@ -22,11 +23,11 @@ import json
 import pytest
 
 from gfso import issuer as I, tools as T, tools_llm as TL
-from gfso.core.graph.review import goal_key, read_stamp
+from gfso.core.graph.review import goal_key, read_stamp, undecided_key
 from gfso.core.types import Mode, TaskId
 from gfso.critic import runner as R
 from gfso.decompose import artifact as A
-from gfso.engine.validation import l2_gate_on, persons_goal
+from gfso.engine.validation import admitted_over_its_review, persons_goal
 from tests.support import REGISTER, criterion, make_engine
 from tests.test_a_validator_signs_only_for_a_machine_issuer import _RISK
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
@@ -94,7 +95,7 @@ def test_the_reviews_read_holds_no_words_of_the_person():
     e.stop()
 
 
-def _a_files_go(said: str, monkeypatch, found=()):
+def _a_files_go(said: str, monkeypatch, found=(), dispute: str = ""):
     """The go on a reviewed plan file, its words read by a reader answering `found`; what it was asked, on `asked`."""
     asked = []
 
@@ -103,10 +104,18 @@ def _a_files_go(said: str, monkeypatch, found=()):
         return tuple(found)
     monkeypatch.setattr(R, "heard_obligations", reader)
     e = _engine(Mode.AUTO)
-    text = A.render(GOAL, _plan(), {"by": "m", "gate_passed": True})
+    # …a review with its verdict: a silent one is named to nobody at the go, so the go does not answer it
+    text = A.render(GOAL, _plan(), {"by": "m", "gate_passed": True, "semantic_covered": True})
     TL._planning.mark_reviewed(text)                # …the review `plan` ran over this file, in its scratch engine
-    out = TL.auto_decompose(e, plan=text, user_said=said)
-    return e, e.graph.get_task(TaskId(out["root_id"])), asked, out
+    out = TL.auto_decompose(e, plan=text, user_said=said, dispute=dispute)
+    return e, e.graph.get_task(TaskId(out["root_id"] or "root")), asked, out
+
+
+def _on_the_files_review(e, root) -> bool:
+    """Does the plan stand on its file's review — every part issued over it, no second review run?"""
+    kids = e.graph.get_active_children(root.id)
+    return bool(kids) and all(admitted_over_its_review(e.graph, k) for k in kids) and not (
+        e.get_critique(root.id) or {}).get("model")
 
 
 @pytest.mark.parametrize("said", APPROVALS)
@@ -114,26 +123,32 @@ def test_an_approval_in_any_words_is_read_and_admitted_with_no_second_review(mon
     monkeypatch.setenv("GFSO_L2_GATE", "1")
     e, root, asked, out = _a_files_go(said, monkeypatch)
     assert asked == [("root", said)], "the go's words were not read"
-    assert l2_gate_on(e.graph, root) is False and "held_by_the_go" not in out, said
-    assert e.get_critique(root.id) is None, "a second review was recorded over an approval"
+    assert _on_the_files_review(e, root) and "held_by_the_go" not in out, said
     e.stop()
 
 
-def test_a_go_whose_words_oblige_what_no_criterion_carries_is_held_naming_it(monkeypatch):
+def test_a_go_whose_words_oblige_what_no_criterion_carries_is_refused_before_the_build(monkeypatch):
     monkeypatch.setenv("GFSO_L2_GATE", "1")
     e, root, asked, out = _a_files_go(ADDS, monkeypatch, found=[EMPTY_LINES])
     assert asked == [("root", ADDS)]
-    assert out["held_by_the_go"] == [EMPTY_LINES["obligation"]], out
-    assert l2_gate_on(e.graph, root) is True and T.get_review(e, "root")["execution_admitted"] is False
-    assert dict(I.open_questions(e)).get(root.id) == "plan", I.open_questions(e)
-    assert EMPTY_LINES["obligation"] in I._gate_findings(e, root.id)
+    assert root is None and out["root_id"] is None, "built before the words were read"
+    assert EMPTY_LINES["obligation"] in out["held_by_the_go"][0] and "dispute=" in out["say"], out
+    e.stop()
+
+
+def test_the_person_lifts_it_with_his_reason_recorded(monkeypatch):
+    monkeypatch.setenv("GFSO_L2_GATE", "1")
+    e, root, asked, out = _a_files_go(ADDS, monkeypatch, found=[EMPTY_LINES], dispute="run it, the count shows it")
+    assert root is not None and _on_the_files_review(e, root), out
+    said = e.get_critique(root.id)["disputes"][undecided_key(EMPTY_LINES)]
+    assert said["why"] == "run it, the count shows it" and said["by"] == "user", said
     e.stop()
 
 
 def test_a_go_with_no_words_reads_nothing(monkeypatch):
     monkeypatch.setenv("GFSO_L2_GATE", "1")
     e, root, asked, out = _a_files_go("", monkeypatch, found=[EMPTY_LINES])
-    assert asked == [] and l2_gate_on(e.graph, root) is False
+    assert asked == [] and _on_the_files_review(e, root)
     e.stop()
 
 

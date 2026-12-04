@@ -18,6 +18,10 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
+from tests.support import splits_before_the_draft_gate
+
 import gfso.tools as T
 from gfso.core.types import AgentId, CriterionMapping, State, TaskId
 from gfso.decompose.build import _children_that_changed
@@ -308,3 +312,9 @@ def test_the_machine_issuer_maps_a_child_its_reshape_adds_in_the_same_act():
     ok, why = _reshape(e, e.graph.get_task(TaskId("root")), "exec1", {"map": {"nobody": ["d"]}}, "", None)
     assert not ok and "nor one this act adds" in why
     e.stop()
+
+
+@pytest.fixture(autouse=True)
+def _splits_before_the_draft_gate(monkeypatch):
+    """This file reads the hold over a split admitted before its draft's review gated the admission."""
+    splits_before_the_draft_gate(monkeypatch)

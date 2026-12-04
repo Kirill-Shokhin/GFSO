@@ -9,6 +9,8 @@ import time
 
 import pytest
 
+from tests.support import splits_before_the_draft_gate
+
 from gfso.adapters.llm.stub import StubLLM
 import gfso.tools_llm as TL
 from gfso.core.types import (TaskId, AgentId, Mode, Spec, Criteria, CriterionMapping, Verdict,
@@ -1598,3 +1600,8 @@ def test_under_auto_the_system_validates_its_own_executors_delivery(tmp_path):
         {"criterion": "flush", "verdict": "pass", "evidence": "ran check", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}]}], "failed_criteria": []})
     assert e.graph.get_state(TaskId("kid")).name == "DONE"
 
+
+@pytest.fixture(autouse=True)
+def _splits_before_the_draft_gate(monkeypatch):
+    """This file reads the hold over a split admitted before its draft's review gated the admission."""
+    splits_before_the_draft_gate(monkeypatch)

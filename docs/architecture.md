@@ -817,13 +817,14 @@ encoding is where they show, or are engine gaps.)*
    issued (`gfso/engine/admission.py`, every door that adds a child or changes the register). The child's ACCEPT no
    longer reads its parent's Level-0 holes. What breaks a split admitted clean — a revision of the contract, a child
    cancelled — is §12.10's flag on the decomposer's plan, never a hold on issued work. **Residue:** with the Level-2
-   gate on (corner 10) a revision of the contract, or a child's settled cancellation, stales the review, and no fresh
+   gate on (corner 10) a revision of the node's own contract, or a child's settled cancellation, stales the review
+   (a child's revision does not, §12.10), and no fresh
    one runs while a Level-0 hole stands — so an unstarted child the decomposer executes himself waits for his
    repair; another executor's child goes on.
 
 10. **The pre-execution Level-2 gate is an ENGINEERING corner, declared — not a canon row.**
-   The engine refuses a child's first ACCEPT while its parent's decomposition carries no current,
-   dispositioned causal review (`GFSO_L2_GATE`, on by default) — where the child's executor is the decomposer. The canon licenses no such gate:
+   The engine installs nothing a review reads — a split's record, a root's goal and criteria — without a current,
+   answered causal review of exactly what it leaves (`Engine._over_its_review`; `GFSO_L2_GATE`, on by default). The canon licenses no such gate:
    admission is the Syntactic level (§11.5), and the Pragmatic level is checkable only by execution
    (§9.1, §20.2). What the gate enforces is therefore weaker than its name and is stated as
    such in the code: **not** the checker's verdict but the verify-vs-explore decision (§9.9) taken once
@@ -831,13 +832,13 @@ encoding is where they show, or are engine gaps.)*
    must have been either repaired or disputed in writing (`dispute_finding`). The verdict stays
    advisory; contact keeps the last word (q_D). `GFSO_L2_GATE=0` is the explicit EXPLORE branch, chosen
    by configuration rather than by an agent skipping a step. The grade: an engineering discipline
-   consistent with §9.9 in what it asks, carrying no canon authority. It refuses the child's ACCEPT only where the
-   decomposer is the child's executor, who lifts it by his own moves — the review and the disposition of its
+   consistent with §9.9 in what it asks, carrying no canon authority. Over a split that met no such bar (admitted with the
+   gate off, or before it) it refuses the child's ACCEPT only where the decomposer is the child's executor, who lifts it by his own moves — the review and the disposition of its
    findings (§12.16 (ii)); another executor's child is not refused, and the system holds its own spawn there instead
    (`Engine.execution_blocked_by`, read by the dispatcher), a person taking it exploring (§9.9). A review is current
-   for one version of the plan: an admission, a revision of the parent's or a child's contract, a child's
-   settled cancellation, and the person's new goal-setting words where he sets the goal (`review.goal_words`) each
-   stale it
+   for one version of the plan, read off what it read (`mutations.review_current`): a re-admission of the split — a child
+   added, dropped or re-mapped, its register, Dep or a deferral —, a revision of the node's OWN contract (the right side
+   of CHECK-7's entailment, §9.6) and a child's settled cancellation each stale it; a child's revision does not (§12.10)
    (`gfso/engine/validation.py`, `tests/test_l2_gate.py`). §9.5 does not gate the Pragmatic level, and the
    gate cites no canon address for itself.
 

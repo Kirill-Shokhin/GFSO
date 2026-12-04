@@ -133,7 +133,7 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
         raise Uncopied(f"no checkout of the delivery {commit[:12]} could be made: {e}") from e
     try:
         # …the copy's own interpreter, before anything runs in it: its build's and its reader's installs land there
-        _lend(at, execution)
+        lend_to_copy(at, execution)
         ran = ""
         for step in (lambda: _build(at, delivered[2], execution),   # …where no client's state is (`client`)
                      lambda: _put_back(at, delivered[0], commit, execution, smudged)):
@@ -154,7 +154,7 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
         _remove(at, execution)
 
 
-def _lend(at: Path, execution) -> None:
+def lend_to_copy(at: Path, execution) -> None:
     """A copy on this host its own interpreter (`lend_interpreter`); the installation's declared one not there is no
     copy, for a cause not the delivery's (`Uncopied`)."""
     if on_host(execution):
@@ -183,7 +183,7 @@ def copy_of(tree, at, execution, edits: Optional[list] = None, commit: Optional[
         _remove(at, execution)
         raise NotTheDelivery(f"the built delivery could not be copied for its validator: ...{str(e)[-200:]}") from e
     try:
-        _lend(at, execution)
+        lend_to_copy(at, execution)
         yield str(at)
         if edits is not None:
             edits.extend(changed_or_unknown(tree, at, execution, commit))

@@ -9,6 +9,8 @@ party cannot run: a false CHALLENGE became a free veto (§11.4), against CHALLEN
 CONTROL: key the gate on the sender again → the first test stays CHALLENGED; drop the gate → the second ACCEPTs."""
 import pytest
 
+from tests.support import splits_before_the_draft_gate
+
 from gfso.core.types import AgentId, CriterionMapping, Signal, SignalData, State, TaskId
 from tests.support import REGISTER_SPLIT, make_engine, spec
 
@@ -52,3 +54,9 @@ def test_the_decomposers_own_child_still_waits_on_the_review():
     r = _send(e, Signal.ACCEPT, "user")
     assert e.graph.get_task(KID).state == State.OFFERED and "Level-2" in str(r and r.error), r and r.error
     e.stop()
+
+
+@pytest.fixture(autouse=True)
+def _splits_before_the_draft_gate(monkeypatch):
+    """This file reads the hold over a split admitted before its draft's review gated the admission."""
+    splits_before_the_draft_gate(monkeypatch)

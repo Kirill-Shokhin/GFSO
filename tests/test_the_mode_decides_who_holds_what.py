@@ -16,6 +16,8 @@ from datetime import timedelta
 
 import pytest
 
+from tests.support import splits_before_the_draft_gate
+
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.config import SYSTEM
@@ -1328,3 +1330,9 @@ def test_an_obligation_is_disputed_below_the_root_only_by_naming_a_check_that_st
     assert not done and "naming the pinned check" in why, why
     assert I.apply_move(e, k.id, "plan", "user", {**move, "justification": f"residue of {probe_id('reads', probe)}"})[0]
     assert e.open_l2_findings(k.id) == []
+
+
+@pytest.fixture(autouse=True)
+def _splits_before_the_draft_gate(monkeypatch):
+    """This file reads the hold over a split admitted before its draft's review gated the admission."""
+    splits_before_the_draft_gate(monkeypatch)

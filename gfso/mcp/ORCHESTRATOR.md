@@ -94,7 +94,7 @@ stops with that cause.
 
 1. **Structure — the verb by default; MANUAL where context must be studied (below).** A plan file's go
    (`auto_decompose(plan=path)`, above) builds the project from the file, its `request` left out or the plan's own goal,
-   and, where the system's review is in the file, the Level-2 gate is off under that plan alone; what follows on structure and that gate is for a graph
+   a file the system's planner wrote landing over its review, what that leaves open the person's to answer, and one the person's agent wrote admitted by the go, given whole; what follows on structure and that gate is for a graph
    made any other way (under `auto` a new root's go is the plan file's alone: a request is refused). `auto_decompose(request, root_id, depth)` — answering at once
    `{writing: <handle>}` while it writes in the server, its whole answer read by `auto_decompose(writing=<handle>)` and `gfso wait` waking on it, a move
    in the subtree it writes landing meanwhile and its landing keeping it (a second authoring of the same node is refused, `being_rewritten`) — is THE one decomposition
@@ -135,8 +135,8 @@ stops with that cause.
      `review_decomposition(parent)` (a child another party takes may start without it, exploring): do the mapped
      children's criteria, taken as facts about the world, actually CARRY each parent criterion?
      Every gap the review names must be discharged before work starts: FIX the
-     plan (`edit_criteria` / `map_criterion` / add a child — any edit stales the review, so re-run
-     it) or, if the checker is wrong, say so in writing:
+     plan (`edit_criteria` / `map_criterion` / add a child — and re-run the review: an
+     edit discharges nothing by itself) or, if the checker is wrong, say so in writing:
      `dispute_finding(parent, <criterion>, <why the entailment does hold>)`.
      The checker is an a-priori approximation, not an oracle — execution keeps the last word (q_D).
      What the engine enforces is that you CHECKED and dispositioned, never that the checker is right.
@@ -151,8 +151,8 @@ stops with that cause.
    `list_holes` (structure, L0/L1) → **one `auto_decompose` refine round over YOUR built graph**
    (recalls what you forgot; your structure, ids and Del are preserved) → `review_decomposition(node)` →
    fix via the verbs, or `dispute_finding` where the checker is wrong → re-run, until no gaps.
-   `get_review(node)` is a FREE read: the stored verdict + `verified`, True while the decomposition is
-   UNCHANGED since the review; ANY shape edit (criteria, mappings, deps, a child's re-ASSIGN) stales it.
+   `get_review(node)` is a FREE read: the stored verdict + `verified`, True until the split is re-admitted (a child
+   added or dropped, mappings, register, deps) or the node's own contract revised; a child's revision stales nothing.
    For a second opinion pass `model="opus"`.
 2. **Drive by the frontier.** `next_steps(root)` names what is actionable; `complete=true` only at the root's
    PASS; between, the run is waited on as your instructions say. Each step tells you the

@@ -415,7 +415,7 @@ class Task:
     reassign_capability_mismatch: bool = False
     criterion_mappings: tuple[CriterionMapping, ...] = ()
     risk_mappings: tuple[RiskMapping, ...] = ()
-    verified: bool = False  # L2 dirty flag: stored critique is fresh for current decomposition
+    verified: bool = False  # L2 dirty flag of a review that keeps no read; the others say it themselves (`review_current`)
 
     def label(self, chars: int = LABEL_CHARS) -> str:
         """The node as a reader names it: its name, else the head of its description."""
@@ -487,6 +487,11 @@ def system_decides(on: bool = True):
         yield
     finally:
         _SYSTEM_DECIDES.reset(token)
+
+
+def the_system_decides() -> bool:
+    """Is a move the system makes itself under way on this thread (`system_decides`)?"""
+    return _SYSTEM_DECIDES.get()
 
 
 @dataclass(frozen=True)

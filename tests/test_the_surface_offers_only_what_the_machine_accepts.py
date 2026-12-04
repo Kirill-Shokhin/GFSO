@@ -46,6 +46,8 @@ from __future__ import annotations
 
 import pytest
 
+from tests.support import splits_before_the_draft_gate
+
 import gfso.tools as T
 from tests.support import criterion, make_engine, REGISTER
 
@@ -359,3 +361,9 @@ def test_nothing_the_machine_would_accept_is_hidden(shape: str) -> None:
             f"A caller is told they have no move on a node that moves for them — and unlike an "
             f"over-offer, no refusal leads them back."
         )
+
+
+@pytest.fixture(autouse=True)
+def _splits_before_the_draft_gate(monkeypatch):
+    """This file reads the hold over a split admitted before its draft's review gated the admission."""
+    splits_before_the_draft_gate(monkeypatch)

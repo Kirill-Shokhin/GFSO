@@ -47,7 +47,7 @@ from gfso.inflight import being_split
 from gfso.config import LIMIT_RETRY_S, WATCH, agent_id as _config_agent_id, work_env
 from gfso.core.graph.model import on_the_wall, project_max_iterations, project_now
 from gfso.core.graph.mutations import Schedule, producers_of
-from gfso.core.graph.review import UNDECIDED, finding_reasons, is_undecided
+from gfso.core.graph.review import NO_VERDICT, UNDECIDED, finding_reasons, is_undecided, read_stamp, undecided_key
 from gfso.core.handlers.structural import risks_naming_own_criteria
 from gfso.core.protocol.procedure import (BOUND_TEXT, EXACT_TEXT, EXPECT_TEXT, PROCEDURE_TEXT, as_read, inputs_token,
                                           materialize_inputs, same_probe, shows, PROBE_S, pinned_files, probe_id, probe_key,
@@ -56,10 +56,14 @@ from gfso.core.protocol.accounting import not_decidable_as_written, refused_why
 from gfso.core.types import (AgentId, CONTACT_ROUND, Criteria, IN_THE_WORKS_PATH, INPUTS_TOKEN, PlaceUnavailable, Register, RevisionReason,
                              Signal, SignalData, Spec, Stage, State, TaskId, register_of, set_aside_of,
                              system_decides)
+from gfso.critic.runner import drafting
+from gfso.decompose.build import authoring, build_graph_live, land
 from gfso.decompose.extract import extract_spec
 from gfso.decompose.seams import RUNS, SeamFinding, seam_problems
-from gfso.engine import ISSUERS_WORDS, loose_finding_key
+from gfso.engine import DraftUnreviewed, ISSUERS_WORDS, loose_finding_key
 from gfso.engine.acts import NO_ROW_YET
+from gfso.engine.validation import Unread
+from gfso.engine.admission import DRAFTING, SPLIT_DRAFT
 from gfso.engine.audit import on_current_version
 from gfso.adapters.execution import on_host
 from gfso.adapters.hostpython import Unlent, lend_interpreter
@@ -68,6 +72,7 @@ from gfso.engine.parking import USERS_WAY
 from gfso.engine.undecided import Undecided, amid
 from gfso.engine.validation import (is_auto_root, party_kind, users_criteria,
                                     users_plan)
+from gfso.roster import default_agents
 from gfso.packets import must_show, answered_challenges, answered_blocks, answers_given, as_shown
 from gfso.engine.events import emit_cb
 from gfso.packets import TECH_REPORT, checkout_note, file_tech_reports
@@ -120,7 +125,7 @@ CONTACT = ("# Contact\nYou are in the node's workspace, `{where}`, with a shell.
            "write goes under `mktemp -d`.\n\n")
 
 
-class Unavailable(RuntimeError):
+class Unavailable(Unread):
     """The model layer did not answer at all (a rate limit, a dropped transport): not the issuer's answer,
     so not counted against the node — the question is asked again later. `limit`: the account's usage limit refused
     it, which lifts at a time of day, not after a doubling (`LIMIT_RETRY_S`)."""
@@ -413,10 +418,11 @@ def _seams_text(seams: list) -> str:
             "you add or revise is where one is met)\n" + "\n".join(f"- {s}" for s in seams))
 
 
-def _gate_findings(engine, task_id) -> str:
+def _gate_findings(engine, task_id, focus: str = "") -> str:
     """What the plan gate holds open, each finding WITH its reason; ⊥ said as ⊥. Keys alone gave the issuer
     nothing to act on, and an absent review printed as "none" beside a question claiming findings were open —
-    three samples, three invented moves (2026-09-25)."""
+    three samples, three invented moves (2026-09-25). `focus`: the one finding this turn answers
+    (`machine_answers`), the others having turns of their own."""
     holes = "\n".join(f"- {h.check_name}: {h.details}" for h in engine.split_holes(task_id)) or "- none"
     if seams := seam_findings(engine, task_id):   # reported, never gated (§20.10, form item (4)): beside, not inside
         holes += "\n\n" + _seams_text(seams)
@@ -450,7 +456,9 @@ def _gate_findings(engine, task_id) -> str:
                + ("" if is_auto_root(engine.graph, engine.graph.get_task(task_id)) else
                   " A finding that only names another disguise of what a pinned check already refuses is that "
                   "check's residue: `dispute` it, its reason naming that check's id.")
-               if own else ""))
+               if own else "")
+            + (f"\n\nTHIS TURN ANSWERS ONE FINDING: `{focus}` — each other finding has a turn of its own."
+               if focus else ""))
 
 
 def _users_sentence(engine, task) -> str:
@@ -465,7 +473,7 @@ def _users_sentence(engine, task) -> str:
 
 
 def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", laid: "dict | None" = None,
-                   lists: "str | None" = None, ex=None) -> str:
+                   lists: "str | None" = None, ex=None, focus: str = "") -> str:
     """Everything the issuer needs to answer about `task_id`, and nothing twice: the goal, why the node exists,
     its contract, and what the question needs — for the plan and the repair, the split's whole contracts; for the
     plan, the gate's findings with their reasons and nothing of the node's history (a holder asked what its plan
@@ -491,7 +499,7 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
         out.append("## Why its validation decided nothing — the refused report, per criterion not passed\n"
                    + "\n".join(f"- {w}" for w in why))
     if question == "plan":
-        out.append(f"## What the plan gate holds open\n{_gate_findings(engine, task_id)}")
+        out.append(f"## What the plan gate holds open\n{_gate_findings(engine, task_id, focus)}")
         # …and the issuer's answers to this node's challenges on the version in force: unseen, a rejected challenge was
         # raised again unchanged, the findings being the same (critic, 2026-10-07) — the executor's packet reads the same
         out += [s.strip() for s in (answered_challenges(engine, task), answered_blocks(engine, [task])) if s]
@@ -985,7 +993,10 @@ def seam_keeping_executor(engine, task, another: bool) -> Optional[AgentId]:
 
 def _signalled(engine, task_id, sig, actor, **kw) -> tuple[bool, str]:
     why: list = []
-    return signal_ok(engine, task_id, sig, actor, why, **kw), "; ".join(why)
+    try:
+        return signal_ok(engine, task_id, sig, actor, why, **kw), "; ".join(why)
+    except DraftUnreviewed as no:          # …held at the bar, as any move of the machine's (`land_the_machines_move`)
+        return False, str(no)
 
 
 def _offer_lapsed(engine, task) -> bool:
@@ -1537,14 +1548,27 @@ def _promote(engine, task, actor, answer, why, verbs):
                              f"promoted: two parts that need each other are reshaped by {parent.id}'s issuer (merged, or "
                              f"split along an interface each can build against) — answer the BLOCK with resolve_block, "
                              f"or report it")
-    made = stood or next(str(k.id) for k in engine.graph.get_active_children(parent.id) if str(k.id) not in before)
-    with amid(stands=[f"{made}, issued"], left=[f"the answer to {task.id}'s BLOCK"]):
-        engine.add_dependency(TaskId(made), task.id, glue=f"{task.id} was blocked on what {made} produces: {why}")
-    # …and its BLOCK answered by a re-ASSIGN under the contract it has (§11.3): the edge is no part of the contract
-    if engine.graph.get_state(task.id) == State.BLOCKED:      # …unless the edge's deadline already re-issued it
-        with amid(stands=[f"{made}, issued", f"the declared edge {made} → {task.id}"]):
-            engine.revise(task.id, engine.graph.get_task(task.id).spec, AgentId(engine.graph.issuer_of(task.id)))
+    return _promoted(engine, task.id, [stood] if stood else [str(k.id) for k in engine.graph.get_active_children(parent.id)
+                                                            if str(k.id) not in before], why)
+
+
+def _promoted(engine, blocked: TaskId, made: list, why: str) -> tuple[bool, str]:
+    """`promote` once its producer (`made`, the parts new in the split) stands, however the split landed — by the move,
+    or as its draft's answers repaired it (`land_the_machines_move`): the Dep making the blocked node wait for it, and
+    its BLOCK answered by a re-ASSIGN under the contract it has (§11.3) — the edge is no part of the contract."""
+    if not made:
+        return False, f"no producer of what {blocked} waits for stands in the split as it landed"
+    with amid(stands=[f"{made[0]}, issued"], left=[f"the answer to {blocked}'s BLOCK"]):
+        engine.add_dependency(TaskId(made[0]), blocked, glue=f"{blocked} was blocked on what {made[0]} produces: {why}")
+    if engine.graph.get_state(blocked) == State.BLOCKED:      # …unless the edge's deadline already re-issued it
+        with amid(stands=[f"{made[0]}, issued", f"the declared edge {made[0]} → {blocked}"]):
+            engine.revise(blocked, engine.graph.get_task(blocked).spec, AgentId(engine.graph.issuer_of(blocked)))
     return True, ""
+
+
+#: what a move does once the split it changed stands, where that split landed as its draft's answers repaired it
+#: (`land_the_machines_move`): (engine, node, the parts new in the split, the move's justification) → (done, why)
+TAILS = {"promote": _promoted}
 
 
 def _add_criterion(engine, task, actor, answer, why, verbs, where=None):
@@ -1618,9 +1642,12 @@ def _names_a_check(engine, task, why) -> bool:
 
 
 def _dispute(engine, task, actor, answer, why, verbs):
+    """A finding answered with its reason."""
     key = str(answer.get("criterion") or "")
-    # …the key as the issuer typed it, read loosely: a console mangles it, spaces around the colon included
-    undecided = loose_finding_key(key).replace(" ", "").startswith(UNDECIDED.replace(" ", ""))
+    # …the key as the issuer typed it, read loosely: a console mangles it, spaces around the colon included. A part's own
+    # gap is its decomposer's, answered as any finding of his split
+    parts = {undecided_key(g) for g in (engine.get_critique(task.id) or {}).get("undecided_obligations") or () if g.get("part")}
+    undecided = loose_finding_key(key).replace(" ", "").startswith(UNDECIDED.replace(" ", "")) and key not in parts
     if is_auto_root(engine.graph, task) and undecided:
         return False, ("under AUTO an obligation of the user's goal that no criterion decides is closed by "
                        "ADDING the criterion (`add_criterion`) — the user's goal is not argued away")
@@ -1895,7 +1922,7 @@ def apply_move(engine, task_id: TaskId, question: str, actor: str, answer: dict,
 
 # === Asking ===
 
-def _ask(engine, task_id, question, actor, schema, refusal, verbs, _llm, where=None):
+def _ask(engine, task_id, question, actor, schema, refusal, verbs, _llm, where=None, focus=""):
     """The issuer's answer, and the ledger of the tools its run used — None where nothing could be run (the agent
     transport, the only one with `run_agent`, keeps the ledger of every run)."""
     # where the project's work runs — a contact run in the node's place, and a zero-tool answer too: it is told the
@@ -1913,7 +1940,8 @@ def _ask(engine, task_id, question, actor, schema, refusal, verbs, _llm, where=N
     try:
         with (_contact_place(where, at_place, engine.project_name) if where else contextlib.nullcontext()) as tmp:
             laid = materialize_inputs(engine.validation_procedure(task_id), tmp, at_place.files) if tmp else {}
-            packet = issuer_context(engine, task_id, question, refusal, laid, tmp, at_place) + schema_instruction(schema)
+            packet = (issuer_context(engine, task_id, question, refusal, laid, tmp, at_place, focus)
+                      + schema_instruction(schema))
             with (verbs.busy("issuer_turn", engine, task_id) if verbs else contextlib.nullcontext()):
                 if where:
                     # …IN A COPY OF THE PLACE, as a validator's run is: the issuer rules on that delivery and must not be
@@ -1997,7 +2025,8 @@ def _turned_back(engine, task_id: TaskId, sig, issuer_id: str, out: dict) -> dic
 
 
 def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb=lambda s: None,
-                         refusal: str = "", verbs: "Verbs | None" = None, where: "str | None" = None) -> dict:
+                         refusal: str = "", verbs: "Verbs | None" = None, where: "str | None" = None,
+                         said: "dict | None" = None) -> dict:
     """The ISSUER's answer to a dispute (§12.4's CHALLENGED): accept with the corrected contract (a new
     version, re-consented, Inv-1), or reject with the justification §16.12 requires. No signal is forged
     on a report that decides nothing. With the node's workspace (`where`) the issuer answers from contact, and a
@@ -2047,8 +2076,11 @@ def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb
     if bad := off_the_goal(engine, task, spec, answer, where, verbs):
         return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "would_narrow",
                                                            "why": bad, "dropped": dropped})
-    ok, why = _signalled(engine, task_id, Signal.ACCEPT_CHALLENGE, issuer_id, new_spec=spec,
-                         justification=str(answer.get("justification") or "") or None)
+    send = lambda: _signalled(engine, task_id, Signal.ACCEPT_CHALLENGE, issuer_id, new_spec=spec,
+                              justification=str(answer.get("justification") or "") or None)
+    ok, why = send()
+    if said is not None:
+        said["again"] = send
     # …WITH ITS REASON: 35 refusals of one node's acceptance (GB_sql_database_tn8rdk788 `value`, 180 min of re-challenges)
     # left the log saying only "REFUSED", and why could not be read back from the row
     engine.emit_info("issuer", f"{task_id}: dispute {'ACCEPTED' if ok else 'accept REFUSED'} by {issuer_id}"
@@ -2069,20 +2101,42 @@ def _checks_changed(before: dict, after: dict) -> int:
     return sum(before.get(k) != after.get(k) for k in before.keys() | after.keys())
 
 
+def _the_challenge_answered(engine, task_id: TaskId, actor: str, _llm, refusal, verbs, where) -> dict:
+    """The issuer's answer to a dispute, its corrected contract landed as any move of the machine's is
+    (`land_the_machines_move`): held, the same answer is sent again over its answered reading, never asked anew."""
+    said: dict = {}
+
+    def move() -> tuple:
+        """The answer asked once, then sent as it was."""
+        if again := said.get("again"):
+            ok, why = again()
+        else:
+            out = answer_the_challenge(engine, task_id, actor, _llm, refusal=refusal, verbs=verbs, where=where, said=said)
+            ok, why = out["status"] in ("accepted", "rejected"), str(out.get("why") or "")
+            said["out"] = out
+        return ok, why
+    ok, why = land_the_machines_move(engine, task_id, verbs or engine.issuer_verbs, move)
+    return {**said["out"], "status": "applied" if ok else said["out"]["status"], "why": why}
+
+
 def issuer_turn(engine, task_id: TaskId, question: str, actor: str, verbs: "Verbs | None" = None,
-                refusal: str = "", _llm=None, where: "str | None" = None) -> dict:
-    """ONE issuer answer: assemble, ask, check, act. `where` — the node's workspace — is the answer's contact."""
+                refusal: str = "", _llm=None, where: "str | None" = None, focus: str = "") -> dict:
+    """ONE issuer answer: assemble, ask, check, act. `where` — the node's workspace — is the answer's contact; `focus`,
+    the one plan finding it answers (`machine_answers`)."""
     if question == "dispute":
-        out = answer_the_challenge(engine, task_id, actor, _llm, refusal=refusal, verbs=verbs, where=where)
-        return {**out, "status": "applied" if out["status"] in ("accepted", "rejected") else out["status"]}
+        return _the_challenge_answered(engine, task_id, actor, _llm, refusal, verbs, where)
     ep = episode(engine.graph.get_task(task_id))
-    answer, ran = _ask(engine, task_id, question, actor, MOVE_SCHEMA, refusal, verbs, _llm, where)
+    answer, ran = _ask(engine, task_id, question, actor, MOVE_SCHEMA, refusal, verbs, _llm, where, focus)
     if answer is None:
         return {"status": "unparsed", "why": "the answer was not one JSON object by the schema"}
     if not _still_open(engine, task_id, question, ep):
         return {"status": "gone"}
     before = _contract_checks(engine, task_id)
-    done, why = apply_move(engine, task_id, question, actor, answer, verbs, where)
+    tail = TAILS.get(str(answer.get("move")))
+    done, why = land_the_machines_move(
+        engine, task_id, verbs or engine.issuer_verbs,
+        lambda: apply_move(engine, task_id, question, actor, answer, verbs, where),
+        tail and (lambda made: tail(engine, task_id, made, str(answer.get("justification") or "").strip())))
     changed = _checks_changed(before, _contract_checks(engine, task_id)) if done else 0
     engine.emit_info("issuer", f"{task_id}: {actor}, on {question} — {answer.get('move')}"   # read by `refined`
                      + (f" — CONTRACT REWRITTEN under work in hand: {changed} check(s) changed" if changed else "")
@@ -2262,7 +2316,7 @@ def answer_owed_first(engine, agents, ended: set, task) -> Optional[str]:
 def open_questions(engine) -> list[tuple[TaskId, str]]:
     """Every node the graph waits on an issuer for, with its most pressing question — a read only."""
     found: dict = {}
-    parked = engine.parking.parked_executions()
+    parked, drafting = engine.parking.parked_executions(), bool(engine.graph.setting(DRAFTING))
     by_state = {State.CHALLENGED: "dispute", State.ESCALATED: "escalation"}
     for t in engine.all_tasks():
         qs = []
@@ -2290,8 +2344,15 @@ def open_questions(engine) -> list[tuple[TaskId, str]]:
             elif refuted or engine.split_holes(t.id) or any(
                     k.state in (State.OFFERED, State.CHALLENGED) and engine.execution_blocked_by(k.id) for k in kids):
                 qs.append("plan")
+            elif drafting and engine.open_l2_findings(t.id):
+                # …a draft answered where it is drafted (`machine_answers`): its review's findings are its decomposer's
+                # plan question, whatever made the draft — read off the children's hold alone, a split nothing holds
+                # after admission asked nothing, and its findings were explored, never repaired
+                qs.append("plan")
         if qs:
             found[t.id] = min(qs, key=PRIORITY.index)
+    for node in filter(engine.lands_kept, engine.authorings.kept):     # …a root's kept authoring too: not in the graph yet
+        found.setdefault(TaskId(node), "plan")
     return list(found.items())
 
 
@@ -2334,8 +2395,13 @@ def system_mover(engine, agents, task_id: TaskId, question: str) -> Optional[str
     A split question is the node's executor's (a registered one). An issuer question is the machine
     issuer's (`_machine_issuer`); with NO mode set only its disputes are — the one issuer move the system made before
     modes existed. A person's issuer moves, the standing agent's with no mode included, are never the system's: it holds
-    no role there (§10.1), and answering would be a party outside Del deciding the contract under his name (§11.6)."""
+    no role there (§10.1), and answering would be a party outside Del deciding the contract under his name (§11.6).
+    An authoring kept on the node is landed first whatever is asked (`settle`): its machine decomposer moves."""
+    if (lands := engine.lands_kept(task_id)) is not None:
+        return lands
     task = engine.graph.get_task(task_id)
+    if task is None:
+        return None
     if engine.mode() is None:
         # …a registered machine issuing to itself included: it has no other live mover
         return _machine_issuer(engine, agents, task_id) if question == "dispute" else None
@@ -2355,8 +2421,138 @@ def _still_open(engine, task_id: TaskId, question: str, ep: str) -> bool:
 
 
 def review_due(engine, task_id: TaskId) -> bool:
-    """No Syntactic hole and no current review: the plan's next answer is its review, not an issuer's turn."""
-    return engine.open_l2_findings(task_id) is None and not engine.split_holes(task_id)
+    """No Syntactic hole, and no current review — or findings open over a split whose contracts moved since it was read:
+    a child's revision stales no review (§12.10), so its decomposer reads again what his own repair changed. Then the
+    plan's next answer is its review, not an issuer's turn."""
+    t, rec, left = engine.graph.get_task(task_id), engine.get_critique(task_id) or {}, engine.open_l2_findings(task_id)
+    repaired = left and t is not None and rec.get("read_stamp") not in (None, read_stamp(engine.graph, t))
+    return (left is None or bool(repaired)) and not engine.split_holes(task_id)
+
+
+#: readings of one draft that could not be had before its person is asked (`build.land`): each is made again after the
+#: backoff a model that did not answer gets (`Unavailable`)
+NO_VERDICT_RUNS = 3
+
+
+def machine_answers(verbs: "Verbs | None"):
+    """THE one way a machine answers what is kept on a node — an authoring's landing and every move of the issuer's the bar
+    holds (`build.land`, `land_the_machines_move`) — as any decomposer answers (§9.7), by the same doors under the same
+    bars: the draft admitted where nothing is kept (`drafting`), its review taken as current there, each open finding
+    given its OWN turn of the issuer on the plan question (`settle` with it in `focus`). A turn that changes the split
+    returns it, landed and read anew; a challenge goes live on the node; a dispute is carried onto the draft's record. What
+    it does not answer stays open — nothing is explored in a review's place —, its person's (`build.land`): so with a plan
+    handed in closed, of which it remakes nothing, and a root's packet, its goal the person's words. A review that could
+    not be had is made again after the backoff (`Unavailable`), and after `NO_VERDICT_RUNS` it is its person's."""
+    def answer(engine, node: str, spec):
+        """The machine's answers to the draft kept on `node`: the spec to land."""
+        tid, draft, rec = TaskId(node), engine.draft(TaskId(node)), engine.drafts_review(node)
+        left, who = engine.open_l2_findings(tid), engine.drafts.record(tid)["party"]
+        if (left is None or NO_VERDICT in left) and (runs := rec.get("no_verdict_runs", 0)) < NO_VERDICT_RUNS:
+            raise Unavailable(f"the review of {node}'s draft could not be had ({runs} of {NO_VERDICT_RUNS}: "
+                              f"{rec.get('cause')}): it is read again")
+        if left is None or NO_VERDICT in left:
+            return spec          # …that the review cannot be had is answered by a person, never by the machine (§9.9)
+        if not left or verbs is None or draft[0] != SPLIT_DRAFT or engine.authorings.kept_record(node).get(
+                "build", {}).get("closed"):
+            return spec
+        with drafting(engine) as s:
+            s.admit_a_draft(draft)
+            s.take_the_drafts_review(tid, rec)
+            try:
+                for key in left:
+                    if key not in (s.open_l2_findings(tid) or ()):
+                        continue                                    # …closed by an earlier finding's turn
+                    before = extract_spec(s, node)
+                    out = settle(s, default_agents(), tid, "plan", who, verbs, focus=key)
+                    if out.get("move") == "challenge" and (said := s.challenge_reason(tid)):
+                        _tools.signal(engine, node, "CHALLENGE", who, reason=said)    # …the packet's defect is its issuer's
+                        break
+                    if (now := extract_spec(s, node)) != before:
+                        return now
+            finally:                                  # …a turn the model layer cuts short loses none made before it
+                for key, d in ((s.get_critique(tid) or {}).get("disputes") or {}).items():
+                    if key in (engine.open_l2_findings(tid) or ()):
+                        engine.dispute_review_finding(tid, key, d.get("why", ""), AgentId(d.get("by")))
+        return spec
+    return answer
+
+
+def land_the_machines_move(engine, task_id: TaskId, verbs: "Verbs | None", move, tail=None) -> tuple[bool, str]:
+    """`move()` — a move of the machine's — landed over its draft's review where the bar held it
+    (`Engine._over_its_review`): on the node it is an act on (the node's split or packet, its parent's split), through the
+    same landing and the same answers as every machine-made split (`build.land`, `machine_answers`): made again WHOLE (a
+    Dep edge, a re-ASSIGN with it) where its answers left the draft as it was; the split they repaired, landed as their
+    spec where they changed it, and then the rest of the move — `tail(the parts new in the split)` (`TAILS`). Held still,
+    it is kept: its person's question (`_its_persons`)."""
+    t = engine.graph.get_task(task_id)
+    nodes = [TaskId(str(n)) for n in (task_id, t.parent_id if t is not None else None) if n]
+    had = {str(n): {str(k.id) for k in engine.graph.get_active_children(n)} for n in nodes}
+
+    def made() -> tuple:
+        """The move made: (what it answered, the draft it left held)."""
+        was = engine.drafts.stamps()
+        out = move()
+        return out, next((d for d, at in engine.drafts.stamps().items() if was.get(d) != at), None)
+    out, held = made()
+    if out[0] or held is None or verbs is None:
+        return out
+    node = engine.drafts.node_of(held)
+
+    def act(spec):
+        """The move again, or the split its answers repaired."""
+        if spec is not None:
+            t = engine.graph.get_task(TaskId(node))
+            build_graph_live(spec, t.spec.description, engine, root_id=node, assignee=str(t.assignee), contract_fixed=True)
+            return tail([str(k.id) for k in engine.graph.get_active_children(t.id)
+                         if str(k.id) not in had.get(node, ())]) if tail else (True, "")
+        out, again = made()
+        if not out[0] and again is not None:
+            raise DraftUnreviewed(out[1], "", node, again)
+        return out
+    try:
+        with engine.drafts.at(held):
+            return land(engine, node, act, lambda e, n: verbs.review(e, n), machine_answers(verbs))
+    except DraftUnreviewed as no:
+        return False, str(no)
+    except Unread as no:          # …its review silent so far: the question is asked again after the backoff
+        raise no if isinstance(no, Unavailable) else Unavailable(str(no)) from no
+
+
+def _its_persons(engine, task_id: TaskId) -> "dict | None":
+    """A move of the machine's held on this node that its person was asked to answer (`Engine.asks_the_person`): landed
+    once every finding is answered, nothing else asked of the node while he has it; one its node's state no longer takes
+    is let go. An authoring's landing is its own (`Engine.lands_kept`)."""
+    if str(task_id) in engine.authorings.kept:
+        return None
+    for at in engine.drafts.ids(task_id):
+        with engine.drafts.at(at):
+            if not engine.drafts_review(task_id).get("persons"):
+                continue
+            if engine.open_l2_findings(task_id):
+                return {"status": "unproductive", "move": "held", "why": f"{at} waits on its person's answers"}
+            try:
+                engine.land_a_draft(task_id)
+                return {"status": "applied", "move": "land", "why": ""}
+            except DraftUnreviewed as no:
+                return {"status": "unproductive", "move": "held", "why": str(no)}
+            except ValueError as no:
+                engine.emit_info("issuer", f"{task_id}: what was held on it no longer lands — {no}")
+                engine.drafts.drop(at)
+    return None
+
+
+def _the_kept_authoring(engine, task_id: TaskId, verbs: Verbs, spec, request, build) -> dict:
+    """An authoring kept on `task_id`, landed again (`build.land`), its machine decomposer answering; a review still
+    silent is read again after the backoff (`Unavailable`)."""
+    act, keep = authoring(engine, request, task_id, **build)
+    try:
+        with engine.drafts.at(engine.drafts.pick(task_id)):
+            land(engine, task_id, act, lambda e, n: verbs.review(e, n), machine_answers(verbs), spec, keep)
+    except DraftUnreviewed as no:
+        return {"status": "refused", "move": "land", "why": str(no)}
+    except Unread as no:
+        raise no if isinstance(no, Unavailable) else Unavailable(str(no)) from no
+    return {"status": "applied", "move": "land", "why": ""}
 
 
 def _review(engine, task_id: TaskId, verbs: Verbs) -> dict:
@@ -2410,10 +2606,16 @@ def _named_by_blocks(engine, task_id: TaskId) -> list[str]:
 
 
 @system_decides()
-def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Verbs) -> dict:
+def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Verbs, focus: str = "") -> dict:
     """Answer one question: the review first where the plan has none current, else the issuer's answer,
-    and one retry with its refusal quoted — each only while the question is still the one that was asked.
-    A node no answer moves is backed off by the sweep (`answer_open_questions`) and ends by its clock."""
+    and one retry with its refusal quoted — each only while the question is still the one that was asked; `focus`, the
+    one plan finding the answer is for (`machine_answers`).
+    A node no answer moves is backed off by the sweep (`answer_open_questions`) and ends by its clock. An authoring kept
+    on the node — its landing's review silent so far — is landed first, as its machine decomposer answers it."""
+    if (kept := engine.lands_kept(task_id) and engine.authorings.kept.get(str(task_id))):
+        return _the_kept_authoring(engine, task_id, verbs, *kept)
+    if (held := _its_persons(engine, task_id)) is not None:
+        return held
     ep = episode(engine.graph.get_task(task_id))
     if not _still_open(engine, task_id, question, ep):
         return {"status": "gone"}
@@ -2465,12 +2667,12 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
     # contact; the split's questions are the executor's planning over the map
     where = (verbs.place(engine, agents, task_id)
              if verbs and verbs.place and question not in SPLIT_QUESTIONS else None)
-    out = issuer_turn(engine, task_id, question, actor, verbs, where=where, refusal=(
+    out = issuer_turn(engine, task_id, question, actor, verbs, where=where, focus=focus, refusal=(
         "Its place is past its disk bound, so no next contract runs there: `cancel` with the reason."
         if question == "parked" and engine.parking.execution_park_reason(engine.graph.get_task(task_id)) else
         "" if question in SPLIT_QUESTIONS else refused_on_this_version(engine, task_id, actor)))
     if out["status"] != "applied" and _still_open(engine, task_id, question, ep):
-        out = issuer_turn(engine, task_id, question, actor, verbs, where=where,
+        out = issuer_turn(engine, task_id, question, actor, verbs, where=where, focus=focus,
                           refusal=str(out.get("why") or out["status"]))
     # …A DISPUTE A CLOSED PLAN CANNOT ANSWER IS THE USER'S: asked of a model again it was thrown away again, no line said,
     # 29 calls in 27 min (tracker, 2026-11-03)
@@ -2529,9 +2731,9 @@ def answer_open_questions(engine, agents, claim, release, cap, verbs: Verbs, led
         # a revision the machine makes itself must not reset its own backoff — and a new question on the same version
         # owes none of the old one's: a dispute's doubled wait kept the TIMEOUT into ESCALATED from asking the decision
         # for 2 h (series 2 REF 2)
-        gen = _asked_key(task, question) if task else ""
+        gen = _asked_key(task, question) if task else f"{task_id}#kept#{question}"   # …a kept root's, not in the graph
         waits, not_before, answers = ledger.get(gen, (0, 0.0, 0))
-        if (actor is None or task is None or now < not_before or being_split(engine, task_id)
+        if (actor is None or now < not_before or being_split(engine, task_id)
                 or not claim(f"q:{task_id}")):
             continue
         started.append(str(task_id))

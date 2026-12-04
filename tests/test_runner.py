@@ -293,27 +293,25 @@ def test_review_record_carries_provenance_and_get_review_reads_it():
     assert out2["review"]["model"] == "sonnet-test"     # …but the record survives for comparison
 
 
-def test_edit_criteria_on_child_stales_parent_review():
-    """The freshness contract: ANY shape change — including a CHILD's criteria edit — stales the
-    parent's stored review (the checker checked a mapping that no longer exists)."""
+def test_edit_criteria_on_child_leaves_its_parents_review_current():
+    """A child's revision re-admits no split, so its parent's review stands (§12.10); the node's own does not."""
     e = _engine()
     _decompose_clean(e)
     review_decomposition(e, TaskId("p"))
     assert e.graph.get_task(TaskId("p")).verified is True
     T.edit_criteria(e, "a", [criterion("x2", "tighter")], "pm")
-    assert e.graph.get_task(TaskId("p")).verified is False
+    assert e.graph.get_task(TaskId("p")).verified is True
 
 
-def test_child_reassign_dirties_parent():
-    """Cross-node invalidation: a re-assigned child changes the parent's CHECK-1/7 → parent recomputed
-    and marked stale."""
+def test_child_reassign_leaves_its_parents_review_current():
+    """A re-ASSIGN of a child, its contract changed with it, re-admits no split (§12.10)."""
     e = _engine()
     _decompose_clean(e)
     review_decomposition(e, TaskId("p"))
     assert e.graph.get_task(TaskId("p")).verified is True
     e.assign_task(TaskId("a"), Spec("a v2", (Criteria("c1", "x", check=pinned("c1")),)), AgentId("d1"), parent_id=TaskId("p"))
     e.wait_idle()
-    assert e.graph.get_task(TaskId("p")).verified is False
+    assert e.graph.get_task(TaskId("p")).verified is True
 
 
 def test_gfso_run_goes_through_the_live_server_when_there_is_one(monkeypatch):

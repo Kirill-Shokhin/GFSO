@@ -473,3 +473,9 @@ class HeldStep:
         """The step goes on, and everything queued lands."""
         self.gate.set()
         self.e.wait_idle()
+
+
+def splits_before_the_draft_gate(monkeypatch) -> None:
+    """Splits admitted, and roots created, as before a draft's review gated them (`Engine._over_its_review`), whose
+    children the ACCEPT-side reader holds: the subject of the tests that call it."""
+    monkeypatch.setattr("gfso.engine.Engine._over_its_review", lambda *a, **k: {})

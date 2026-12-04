@@ -44,8 +44,8 @@ ALLOWED_PRIVATE: set[tuple[str, str]] = {
     # block 1: EventBus gains an unsubscribe
     ("gfso.api.server", "_events"), ("gfso.api.server", "_on_transition"),
     ("gfso.api.server", "_on_reject"), ("gfso.api.server", "_on_info"),
-    # block 1: Engine gains quiesce()
-    ("gfso.decompose", "_dispatch_quiesce"), ("gfso.decompose.build", "_dispatch_quiesce"),
+    # block 1: Engine gains quiesce() — one owner now, `build.quiesced`
+    ("gfso.decompose.build", "_dispatch_quiesce"),
     # block 1: the gate publishes a query surface
     ("gfso.critic.runner", "_llm"), ("gfso.api.server", "_llm"),
     # block 6: sqlite's own codecs, inside its own module (benign; kept visible on purpose)
@@ -67,7 +67,6 @@ ALLOWED_PRIVATE: set[tuple[str, str]] = {
 # Duck-typed PRIVATE names — `getattr(obj, "_x", …)`. Same edge, different syntax, so it needs its
 # own list: the attribute walker cannot see it.
 ALLOWED_DUCK_PRIVATE: set[tuple[str, str]] = {
-    ("gfso.decompose", "_dispatch_quiesce"), ("gfso.decompose", "_dispatch_wake"),
     ("gfso.decompose.build", "_dispatch_quiesce"), ("gfso.decompose.build", "_dispatch_wake"),
     ("gfso.delegate", "_dispatch_quiesce"),
     ("gfso.roster", "_owner_live"), ("gfso.runtime", "_on_create"),
@@ -79,7 +78,7 @@ ALLOWED_DUCK_PRIVATE: set[tuple[str, str]] = {
 # ── Kind IV bis: a private attribute WRITTEN onto a foreign object ──────────────────────────────
 ALLOWED_PATCH: set[tuple[str, str]] = {
     ("gfso.api.server", "_on_create"), ("gfso.runtime", "_NAME_RE"),
-    ("gfso.decompose", "_dispatch_quiesce"), ("gfso.decompose.build", "_dispatch_quiesce"),
+    ("gfso.decompose.build", "_dispatch_quiesce"),
 }
 
 # ── Kind IV ter: duck-typed protocol (getattr/hasattr with a literal name) ──────────────────────
@@ -142,7 +141,7 @@ BASE_COUNT = {"private_reach": 1,   # ← `issuer_of` published (2026-08-22); �
               # rule exists. The generation triple (iteration/reopens/revisions) was read that
               # way in six places, each with its own defaults; `generation_of_task` owns it.
               # The two left guard a task that really can be None, and say so as a None check.
-              "getattr_declared": 2,
+              "getattr_declared": 0,
               # The SIZE of each allowlist is itself a number. Without it a step that publishes an
               # operation and deletes 21 reach-ins moves nothing the ratchet can see: every one of
               # those sites is ALLOWED, so `found` stays empty before and after (measured — the
@@ -153,10 +152,10 @@ BASE_COUNT = {"private_reach": 1,   # ← `issuer_of` published (2026-08-22); �
               # a guard whose own bookkeeping makes it blind — appeared inside these instruments.
               # 28: the SDK's `initialize` answer, the one carrier of a client kind's instructions (2026-11-15)
               # 27: the tool door reads a plan's open findings and split holes off the engine's facade (2026-11-25)
-              "allowed_private": 25,
-              "allowed_duck": 11,   # ← `_project_name` retired: one spelling of an engine's project (2026-11-20)
+              "allowed_private": 24,
+              "allowed_duck": 9,    # ← the quiesce has one owner, `build.quiesced` (2026-12-02)
               "allowed_path": 3,
-              "allowed_patch": 4}
+              "allowed_patch": 3}
 
 
 def _stale(kind: str, stale: set) -> None:

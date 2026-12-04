@@ -1,19 +1,22 @@
-"""The go on a plan file whose review the system ran turns the Level-2 gate off under that plan alone. It turned the gate
-off for the whole project (`set_settings(l2_gate=0)`), so on a shared graph one split's go changed the gate of every
-other goal in it (s20g1; docs/notes/STREAM_PLAN_IN_FORMAT.md G5). A file its customer wrote carries no review: its
-split is gated as any other."""
-from __future__ import annotations
+"""The go on a plan file its issuer handed in whole admits the plan: the Level-2 review judges what the system's planner
+writes (the author, 2026-12-04: the plan given whole is E3's input; the planner's quality is not checked there). A file
+the planner wrote is that product: it lands over the review it carries, what that leaves open answered by the goal's
+person. Nothing else is exempt: a split made after the go, a part added, meets its own review.
 
-import json
+CONTROL: review a handed-in file at the go (`_the_landings_readers` without `_admitted_by_its_go`) → the handed-in tests
+are red; admit every file by its go (`given = plan is not None`) → the planner's file with a finding lands unanswered."""
+from __future__ import annotations
 
 import pytest
 
 from gfso import tools as T
 from gfso import tools_llm as TL
-from gfso.core.graph.model import REVIEWED_IN_FILE_KEY
+from gfso.core.graph.review import read_stamp
 from gfso.core.types import AgentId, Mode, TaskId
+from gfso.critic import runner as R
 from gfso.decompose import artifact as A
-from gfso.engine.validation import l2_gate_on
+from gfso.engine.validation import DraftUnreviewed, admitted_over_its_review
+from tests.support import splits_before_the_draft_gate
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
 from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import ASKED, _filled, no_model  # noqa: F401
 from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import _engine as _chat_engine
@@ -23,98 +26,95 @@ from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _goal, _
 @pytest.fixture(autouse=True)
 def _gate_on(monkeypatch):
     monkeypatch.setenv("GFSO_L2_GATE", "1")
+    monkeypatch.setattr(R, "heard_obligations", lambda *a: ())        # …the go's words ask nothing beyond the plan
 
 
-def _go_under_the_kid(review: dict, by_the_system: bool):
-    e = _engine()
-    _goal(e)
+def _go_under_the_kid(review: dict, by_the_system: bool, monkeypatch, said: str = "", mode=None):
+    """A graph holding `kid`, made as before the gate (its setup is not this file's subject), and the go on a plan file
+    for `kid`'s split."""
+    e = _engine(mode)
+    with monkeypatch.context() as m:
+        splits_before_the_draft_gate(m)
+        _goal(e)
     text = A.render(GOAL, _plan(), review)
     if by_the_system:
         TL._planning.mark_reviewed(text)                # …as `plan` records the review it ran over this very text
-    TL.auto_decompose(e, plan=text, root_id="kid")
+    out = TL.auto_decompose(e, plan=text, root_id="kid", user_said=said)
     g = e.graph
-    return e, g, g.get_task(TaskId("root")), g.get_task(TaskId("kid"))
+    return e, g, g.get_task(TaskId("root")), g.get_task(TaskId("kid")), out
 
 
-def test_a_reviewed_file_turns_the_gate_off_under_its_own_plan_alone():
-    e, g, root, kid = _go_under_the_kid({"by": "m", "gate_passed": True}, True)
-    assert g.get_active_children(kid.id), "the file's plan stands under the kid"
-    assert not l2_gate_on(g, kid) and not l2_gate_on(g, g.get_active_children(kid.id)[0])
-    assert l2_gate_on(g, root), "the other plan of the graph keeps its gate"
-    assert g.setting("l2_gate") != "0", "the project's own switch is untouched"
+def _stands(e, node) -> bool:
+    """Is every part of `node`'s split issued over its review, nothing of it held?"""
+    kids = e.graph.get_active_children(TaskId(node))
+    return bool(kids) and all(admitted_over_its_review(e.graph, k) and e.execution_blocked_by(k.id) is None
+                              for k in kids)
 
 
-def test_a_split_changed_after_the_go_is_gated_again():
-    """The review read the splits the file held; a part added after the go (a repair, a split after contact) is a split it
-    never read, and passed ungated under the whole plan (11-15 handoffs: the plan file's go turned L2 off for later
-    splits)."""
-    e, g, root, kid = _go_under_the_kid({"by": "m", "gate_passed": True}, True)
-    crit = kid.spec.criteria[0].name
-    made = T.create_task(e, task_id="kid.late", parent_id="kid", covers=[crit],
-                  spec={"name": "late part", "description": "added after the go",
-                        "criteria": [{"name": "l1", "description": "late part holds",
-                                      "check": [{"behaviour": "it holds", "command": "./late_test", "expect": "OK"}]}]})
-    late = g.get_task(TaskId("kid.late"))
-    assert late is not None, made
-    assert late in g.get_active_children(kid.id)
-    assert l2_gate_on(g, kid), "the split changed after the go keeps no ungated review"
-    assert l2_gate_on(g, late), "a node the file never held is gated"
-    other = next(c for c in g.get_active_children(kid.id) if str(c.id) != "kid.late")
-    assert not l2_gate_on(g, other), "a part the file held, unchanged, stands on its review"
+def test_a_reviewed_file_lands_its_plan_over_its_own_review(monkeypatch):
+    e, g, root, kid, out = _go_under_the_kid({"by": "m", "gate_passed": True, "semantic_covered": True}, True,
+                                             monkeypatch)
+    assert _stands(e, "kid"), out
+    rec = e.get_critique(kid.id)
+    assert rec["read_stamp"] == read_stamp(g, g.get_task(kid.id)) and g.get_task(kid.id).verified, \
+        "the file's review is the split's, current over it as landed"
 
 
-def test_a_file_with_no_review_is_gated_as_any_split():
-    e, g, root, kid = _go_under_the_kid({}, False)
-    assert l2_gate_on(g, kid)
+def test_a_part_added_after_the_go_meets_its_own_review(monkeypatch):
+    """The review read the splits the file held; a part added after the go is a split it never read — refused until its
+    own review stands (11-15 handoffs: the go turned L2 off for later splits)."""
+    e, g, root, kid, _ = _go_under_the_kid({"by": "m", "gate_passed": True, "semantic_covered": True}, True,
+                                           monkeypatch)
+    out = T.create_task(e, task_id="kid.late", parent_id="kid", covers=[kid.spec.criteria[0].name],
+                        spec={"name": "late part", "description": "added after the go",
+                              "criteria": [{"name": "l1", "description": "late part holds",
+                                            "check": [{"behaviour": "it holds", "command": "./late_test",
+                                                       "expect": "OK"}]}]})
+    assert "review_decomposition('kid')" in out["error"] and g.get_task(TaskId("kid.late")) is None, out
 
 
-def test_a_review_line_in_the_file_is_no_review():
-    """`[review] by = …` in the agent's own file turned the gate off: only the system's own record of its review counts."""
-    e, g, root, kid = _go_under_the_kid({"by": "me", "gate_passed": True}, False)
-    assert l2_gate_on(g, kid)
+#: a review whose checker found the parts do not secure `counts`
+_FOUND = {"by": "m", "gate_passed": True, "semantic_covered": False,
+          "criteria_verdicts": [{"criterion": "counts", "verdict": "insufficient", "why": "no part pins the count"}]}
+
+
+@pytest.mark.parametrize("review", [{}, {"by": "me", "gate_passed": True}, _FOUND],
+                         ids=["no-review", "a-review-line-is-no-review", "a-review-with-findings"])
+def test_a_handed_in_plan_file_lands_by_its_go(monkeypatch, review):
+    """The go on a plan file the system's planner did not write admits it, whatever review the file carries or lacks: the
+    plan is its issuer's, given whole. What it admits is said on the record, his words with it."""
+    e, g, root, kid, out = _go_under_the_kid(review, False, monkeypatch, said="go, contact will show it")
+    assert _stands(e, "kid"), out
+    said = e.get_critique(kid.id)["disputes"]["no verdict"]
+    assert "given whole by its issuer" in said["why"] and "go, contact will show it" in said["why"], said
+
+
+def test_the_planners_file_with_a_finding_waits_for_the_persons_answer(monkeypatch):
+    """The planner's own file is what Level 2 checks: under AUTO its open finding is not admitted by the go, nor answered
+    by the machine — it goes to the goal's person, and his answer lands the plan with no new authoring."""
+    e, g, root, kid, out = _go_under_the_kid(_FOUND, True, monkeypatch, said="go", mode=Mode.AUTO)
+    assert out.get("held") and out["open_findings"] == ["counts"] and not _stands(e, "kid"), out
+    assert "tell the person" in out["say"] and e.drafts_review("kid").get("persons"), out
+    T.dispute_finding(e, "kid", "counts", "the io part's check counts the bytes it opens", "user")
+    out = TL.auto_decompose(e, root_id="kid", land=True)
+    assert _stands(e, "kid"), out
+    assert e.get_critique(kid.id)["disputes"]["counts"]["by"] == "user"
+
+
+def test_the_persons_own_plan_lands_by_his_go_in_any_mode(no_model):
+    """No mode decides it: his agent's plan, given whole, is admitted by his go, no model asked."""
+    e = _chat_engine(Mode.SOLO)
+    out = TL.auto_decompose(e, plan=_filled(TL.plan(e, ASKED)["text"]), user_said="go")
+    assert e.graph.get_task(TaskId(out["root_id"])) is not None and not out.get("held"), out
+
+
+def test_a_move_that_changes_no_split_leaves_the_review_standing(monkeypatch):
+    """Who executes a part is no part of what the review read (`review.review_read`)."""
+    e, g, root, kid, _ = _go_under_the_kid({"by": "m", "gate_passed": True, "semantic_covered": True}, True,
+                                           monkeypatch)
+    e.reassign(TaskId("kid.core"), AgentId("exec-2"))
+    assert g.get_task(TaskId("kid.core")).assignee == "exec-2" and g.get_task(kid.id).verified
 
 
 def _crit(name, what):
     return {"name": name, "description": what, "check": [{"behaviour": what, "command": f"./{name}_test", "expect": "OK"}]}
-
-
-def test_a_repair_naming_the_same_parts_with_new_contracts_is_gated_again():
-    """A re-admission naming the same children, their contracts rewritten, is a split the file's review never read
-    (critic over f25c1593: compared by child ids alone it stayed ungated)."""
-    e, g, root, kid = _go_under_the_kid({"by": "m", "gate_passed": True}, True)
-    crits = [c.name for c in kid.spec.criteria]
-    _admit(e, "kid", _kid("kid.core", crits, _crit("c1", "counts bytes"), _crit("cnew", "a new obligation")),
-           _kid("kid.io", crits, _crit("i9", "something else entirely")))
-    assert sorted(str(c.id) for c in g.get_active_children(kid.id)) == ["kid.core", "kid.io"]
-    assert l2_gate_on(g, g.get_task(kid.id)), "the rewritten split stands on no review"
-
-
-def test_the_persons_own_plan_keeps_their_agents_later_splits_theirs(no_model):
-    """In solo in_chat the plan's review is the person's own reading of their own agent's plan: a split that agent makes
-    after the go is theirs as well, never held for the system's model (tools_llm `_built_from_a_file`)."""
-    e = _chat_engine(Mode.SOLO)
-    out = TL.auto_decompose(e, plan=_filled(TL.plan(e, ASKED)["text"]), user_said="go")
-    g, rid = e.graph, out["root_id"]
-    assert TL.holds_its_work(e, rid)
-    crits = [c.name for c in g.get_task(TaskId(rid)).spec.criteria]
-    _admit(e, rid, _kid("a", crits, _crit("a1", "a holds")), _kid("b", crits[:1], _crit("b1", "b holds")))
-    assert not l2_gate_on(g, g.get_task(TaskId(rid)))
-
-
-def test_a_record_of_the_older_form_outlives_the_next_go():
-    """A go on another goal rewrote the record and dropped the roots an older record held (critic over f25c1593)."""
-    e, g, root, kid = _go_under_the_kid({"by": "m", "gate_passed": True}, True)
-    e._storage.store_setting(REVIEWED_IN_FILE_KEY, json.dumps(["root"]))
-    assert not l2_gate_on(g, root)
-    e.reviewed_in_its_file("kid")
-    assert not l2_gate_on(g, root), "the older record's root still stands on its review"
-    assert "kid" in json.loads(g.setting(REVIEWED_IN_FILE_KEY))["splits"], "the new go recorded its own splits"
-
-
-def test_a_move_that_changes_no_split_leaves_the_review_standing():
-    """Who executes a part is no part of what the review read (`review.review_read`): a reassignment mid-run re-gated a
-    plan built from a file and held both its parts on a review of the system's model (critic over 8f175c3d)."""
-    e, g, root, kid = _go_under_the_kid({"by": "m", "gate_passed": True}, True)
-    e.reassign(TaskId("kid.core"), AgentId("exec-2"))
-    assert g.get_task(TaskId("kid.core")).assignee == "exec-2"
-    assert not l2_gate_on(g, g.get_task(kid.id))

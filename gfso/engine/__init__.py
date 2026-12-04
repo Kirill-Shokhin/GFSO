@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextvars import ContextVar
 
 import contextlib
+import contextvars
 import dataclasses
 import hashlib
 import json
@@ -17,19 +18,22 @@ from gfso.core.types import (Signal, State, SignalData, SignalOutcome, Refusal, 
                              settled_positive, Spec, Criteria, Probe, AcceptedRiskItem, Register, register_of, Task,
                              CheckResult, CriterionMapping, DepEdge, seams_apart, LLMProviderPort, AgentPort,
                              StoragePort, ClockPort, SystemClock, RunnerPort, ThreadRunner, TERMINAL_STATES,
-                             DoneReason, Mode, RevisionReason, mode_starts_sessions)
+                             DoneReason, Mode, RevisionReason, mode_starts_sessions, the_system_decides)
 from gfso.core.graph import Graph
 from gfso.core.graph.model import (project_max_iterations, GENERATION, cycle_children, cycle_stands_without,
                                    dep_order_refutations, dep_scope, generation_of_task, start_waits, signs_as,
                                    is_its_executor, persons_over, issuer_moves_key, non_leaf_ids, TECH_KEY,
-                                   WITNESS_KEY, witnessed_count, USERS_PLAN_KEY, REVIEWED_IN_FILE_KEY, replaces_key,
+                                   WITNESS_KEY, witnessed_count, USERS_PLAN_KEY, replaces_key,
                                    checker_choices_key, critiques_key, root_of, root_issuer_key, register_log_key, stamp,
                                    stamped_with, project_now, logged_criteria, goal_deps_key, standing_split)
-from gfso.core.graph.mutations import InvariantViolation, declare, one_per_pair, retire_if_moved, stand_ins_index
+from gfso.core.graph.mutations import (InvariantViolation, declare, one_per_pair, producers_of, retire_if_moved,
+                                       review_current, stand_ins_index)
+from gfso.core.graph.review import digest
 from gfso.core.handlers.structural import run_structural
 from gfso.core.graph import q_T, q_D, q_V, q_Dep, q_Del, false_fail_share
 from gfso.core.graph.metrics import LATER_FAIL
-from gfso.core.graph.review import SESSION_FIT, finding_about, finding_keys, progress_baseline
+from gfso.core.graph.review import (NO_VERDICT, SESSION_FIT, draft_record_key, finding_about, finding_keys, open_findings,
+                                    progress_baseline)
 from gfso.core.graph.projection import build as build_projection, render as render_projection
 from gfso.core.protocol.fsm import available_signals, not_admissible_here, transition
 from gfso.core.protocol.validation import required_role, Role
@@ -41,7 +45,7 @@ from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read a
                                            unaccounted_for, bottom_recorded, near_pins, refused_why)
 
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSONS_NAMES, SYSTEM, CALLER, MODEL_DEFAULT, VERDICT_FIELD_CHARS,
-                         agent_id as _config_agent_id, state_timeout as _config_state_timeout)
+                         agent_id as _config_agent_id, caller_id, state_timeout as _config_state_timeout)
 from .acts import ANSWER_S, Act, Acts, Outcome, SYSTEM_ANSWER_S, move_of, standing
 from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, block_answers_heard, failed_on_current_version,
                     standing_block, resolved_on_current_version, on_current_version)
@@ -55,17 +59,20 @@ from .moves import Move, door_holder
 from .parking import Parking
 from .stops import Stops
 from .closures import open_nodes
+from .drafts import Drafts
 from .undecided import Undecided, amid
 from .tech_reports import addressee as report_addressee, read as read_reports, report_id, resolution_refusal, resolved as resolved_report
 from .workforce import Workforce
 from .admission import (admit as _admit, cancel_the_dropped, dropped_alive, admit_register as _admit_register, refuse_a_contract_that_pins_nothing,
-                        refuse_what_the_act_cannot_take,
+                        refuse_what_the_act_cannot_take, as_drafted, reads_less, split_key, standing_key,
+                        root_key as _root_key, the_drafts_review,
+                        ROOT_DRAFT, SPLIT_DRAFT, VERSION_DRAFT, DRAFTING,
                         refuse_a_d_cycle)
-from .validation import (AdmissionRefused, _l0_holes, _l2_undischarged, l2_gate_on, reviewed_record, split_as_built,
+from .validation import (AdmissionRefused, DraftUnreviewed, _l0_holes, _l2_undischarged, l2_gate_on,
+                         admitted_over_its_review, last_admission,
                          no_live_deadline, dep_cycle_closed, issuing_condition, rule_refusal, signer_refusal,
                          whole_waits_for_its_parts, parts_outside_the_delivery as _parts_outside_the_delivery,
                          mode_kind, party_kind, displaces_a_refutation, observation_blocker, observation_refusal,
-                         checked_by_contact as _checked_by_contact,
                          observed_here as _observed_here, validator_chosen as _validator_chosen, held_in_chat as _held_in_chat,
                          owed_observer as _owed_observer, VALIDATOR_CHOSEN, named_checker as _named_checker,
                          checker_refused as _checker_refused, checker_choices as _checker_choices,
@@ -136,6 +143,20 @@ def _typed_cause(reason):
     if reason is not None and not isinstance(reason, RevisionReason):
         raise TypeError(f"a revision's reason is a RevisionReason, not {type(reason).__name__} {reason!r}")
     return reason
+
+
+#: is the signal sent here a write of an admission that passed the bar (`Engine._admit`)?
+_ADMITTING: contextvars.ContextVar = contextvars.ContextVar("admitting", default=False)
+
+
+@contextlib.contextmanager
+def _admitting(on: bool = True):
+    """The signals and edges written here are an act that met the bar already (`_ADMITTING`)."""
+    token = _ADMITTING.set(on)
+    try:
+        yield
+    finally:
+        _ADMITTING.reset(token)
 
 
 def _edges_said(edges) -> list[str]:
@@ -249,6 +270,10 @@ class Engine:
         #: one act of several writes against the one signal path (`one_act`): the loop's lock, the splits' — one
         #: admission at a time —, this thread's depth in one, and [acts begun, one running now] for a sender's wait
         self._act, self._splits, self._acting, self._acts = threading.RLock(), threading.RLock(), _Acting(), [0, False]
+        self.drafts = Drafts(self._graph, storage)   # …and the acts refused for want of their review (`draft`)
+        #: the system issuer's verbs, published by its dispatcher: what answers a draft's review under AUTO
+        #: (`issuer.machine_answers`); None where no dispatcher runs this project
+        self.issuer_verbs = None
         self.authorings = Authorings(self._graph, self._audit, storage, self.one_act)   # …and who writes a subtree now
         self._undecided = Acts(self._graph)      # the moves whose outcome is not known yet
         self.joins = Joins(self._graph)          # where each passed result stands (`mark_joining`)
@@ -340,7 +365,125 @@ class Engine:
         # and an ACCEPT_CHALLENGE alike (§11.3: it "installs a packet exactly as an ASSIGN does"; §12.16)
         if t is not None:
             self._the_persons_packet(t, sd.new_spec if sd.signal == Signal.ACCEPT_CHALLENGE else sd.spec, sd.deadline)
+        self._packet_over_its_review(sd, t)
         return self._answered_in_words(sd)
+
+    def _over_its_review(self, node, draft: tuple, key: str, party, by=None, stands: Optional[dict] = None) -> dict:
+        """THE BAR, one for every act that installs what a Level-2 review reads (§11.5, §12.16): a split's record — its
+        children, coverage, register, Dep edges, the child contracts an admission carries — or a root's goal and criteria.
+        `draft`, the act as `draft` keeps one, leaves `key`; it is installed over an answered review of exactly that, what
+        is returned kept in its record. `stands`: what its record stood over, where it changes nothing a review reads.
+        Else it is `party`'s act made by `by` (a door's caller where none is named): refused where he does not sign as
+        `party`, nothing kept (§10.1) — and his, it is kept to be read, answered and landed. Not at a child's ACCEPT:
+        its executor could not lift it (§12.16 (ii))."""
+        if not self._validate or not l2_gate_on(self._graph) or self._graph.setting(DRAFTING):
+            return {}
+        if stands is not None:
+            return stands
+        caller = None if the_system_decides() else CALLER.get()
+        who = by or (caller.name if caller is not None else party)
+        if not (by is None and the_system_decides() or self.answers_for(party, who)):
+            raise ValueError(f"{draft[0]} on {node} is {party}'s act, and '{who}' does not sign as {party}: nothing is kept")
+        at = self.drafts.pinned(node, draft[0]) or self.drafts.id(node, draft[0], by or party)
+        rec = the_drafts_review(self._storage, at)
+        left = open_findings(rec) if rec.get("draft_key") == key else None
+        if left == []:
+            return {"reviewed": key, "draft": at}
+        self.drafts.keep(at, node, draft, by or party, party)
+        what, r = ("a split's admission", "the split") if draft[0] == SPLIT_DRAFT else ("a goal", "its goal and criteria")
+        raise DraftUnreviewed(
+            f"{draft[0]} on {node} waits: {what} is installed only over a current Level-2 review of {r} as this act leaves "
+            f"it, every finding answered (§11.5, §12.16), and " + (
+                f"its review left open: {'; '.join(left)}" if left else
+                f"its review could not be had ({rec.get('cause')})" if rec.get("draft_key") == key else
+                "no review of this draft stands") + f" — {self.lift_of(node)}", key, str(node), at)
+
+    def lift_of(self, node) -> str:
+        """How what is held on `node` is lifted, by whoever's it is — one wording for every door."""
+        return (f"`review_decomposition('{node}')` reads it as it is kept; answer every finding — "
+                f"`dispute_finding('{node}', <key>, <your reason>)`, or the draft repaired and sent again, which keeps the "
+                f"answers and the findings its change does not touch; a review that could not be had is run again, or "
+                f"answered EXPLORE: `dispute_finding('{node}', '{NO_VERDICT}', <your reason>)`, contact deciding (§9.9); "
+                f"then `auto_decompose(root_id='{node}', land=true)` makes the act as it was sent, or the same call does")
+
+    def answers_for(self, party, who) -> bool:
+        """Does `who` answer what is `party`'s — the party itself, or its person: the one it works for where it is the
+        system's, any of his names where it is his (§10.1, §10.4)?"""
+        machine = (str(party) == SYSTEM or mode_kind(self._graph) == Mode.AUTO
+                   or self.workforce.is_system_executor(str(party)))
+        return signs_as(party, who) or str(who) in PERSONS_NAMES and (machine or str(party) in PERSONS_NAMES)
+
+    def _packet_over_its_review(self, sd: SignalData, t: Optional[Task]) -> None:
+        """A signal at the bar, whoever sends it (`_over_its_review`): a root's packet — its creation, or a version that
+        changes its goal or a criterion (`reads_less`), by ASSIGN or ACCEPT_CHALLENGE (§12.16) —; below a root, one that
+        maps a child or returns one to its split (a reopen). A plain revision of a child passes (§12.10)."""
+        new = sd.new_spec if sd.signal == Signal.ACCEPT_CHALLENGE else sd.spec
+        if sd.signal not in (Signal.ASSIGN, Signal.ACCEPT_CHALLENGE) or _ADMITTING.get():
+            return
+        if t is None:
+            if new is not None and not sd.parent_id and second_root_refusal(self.all_tasks(), sd.task_id) is None:
+                self._root_over_its_review(sd.task_id, new, sd.assignee or sd.source, sd.source,
+                                           max_iterations=sd.max_iterations, deadline=sd.deadline, issuer=sd.source)
+        elif sd.signal not in available_signals(t.state) or signer_refusal(self._graph, t.id, sd.signal, sd.source):
+            return                                    # …the machine's own refusal, in its own words
+        else:
+            self._version_over_its_review(sd, t, new)
+            self._part_over_its_review(sd, t, new)
+
+    def _version_over_its_review(self, sd: SignalData, t: Task, new: Optional[Spec]) -> None:
+        """A node's new version at its own bar: a root's that changes its goal or a criterion (`reads_less`); any node's
+        that changes the goal or criteria its split carries (§9.6: the right side of the split's entailment) — read with
+        that split (`critic.runner._split_and_its_root`)."""
+        split = bool(self._graph.get_active_children(t.id))
+        moved = new is not None and (reads_less(t.spec, new) if t.parent_id is None and not split else split and (
+            (new.description, new.scope, new.criteria) != (t.spec.description, t.spec.scope, t.spec.criteria)))
+        if moved:
+            self._over_its_review(t.id, (VERSION_DRAFT, (sd.signal.name, str(t.id), new, str(sd.source)), {
+                "new_assignee": str(sd.assignee) if sd.assignee else None, "deadline": sd.deadline,
+                "max_iterations": sd.max_iterations, "reason": sd.revision_reason, "justification": sd.justification,
+                "block_sources": tuple(map(str, sd.blocker_task_ids)), "block_refuted": sd.external}, None),
+                _root_key(self._graph, t.id, new), self._graph.issuer_of(t.id), by=str(sd.source))
+
+    def _part_over_its_review(self, sd: SignalData, t: Task, new: Optional[Spec]) -> None:
+        """A part's new version at its parent's bar where it changes the split: it maps a criterion (`covers`), returns
+        to the split (a reopen), or reads a producer it did not (a Dep edge its criterion writes, §2.7). Its plain
+        revision passes (§12.10)."""
+        if t.parent_id is None:
+            return
+        part = t.id in {k.id for k in self._graph.get_active_children(t.parent_id)}
+        was = self._graph.declared_edges(t.id)
+        reads = [p for p in producers_of(new, ()) if p not in producers_of(t.spec, was)] if new is not None else []
+        if (sd.covers or not part or reads) and self._split_over_its_review(
+                t.parent_id, [(t.id, new or t.spec, sd.assignee or t.assignee, sd.deadline)], {str(t.id): tuple(sd.covers)},
+                deps={str(t.id): tuple(was) + tuple(DepEdge(TaskId(p), t.id) for p in reads)} if reads else None
+                ).get("draft"):
+            raise ValueError(f"the split of {t.parent_id} changes by its admission, which records it (§11.5): "
+                             f"`auto_decompose(root_id='{t.parent_id}', land=true)` makes this act")
+
+    def _root_over_its_review(self, task_id, spec: Spec, assignee, poser, **act) -> None:
+        """A root's creation at the bar, kept as posed."""
+        if self._graph.get_task(task_id) is None:
+            caller = None if the_system_decides() else CALLER.get()
+            by = str(caller.name if caller is not None else poser)      # …whose it is: the goal's, before it has a holder
+            self._over_its_review(task_id, (ROOT_DRAFT, (task_id, spec, assignee), act, None),
+                                  _root_key(self._graph, task_id, spec), by, by=by)
+
+    def _split_over_its_review(self, parent_id, children: list, covers: dict, **act) -> dict:
+        """What an act short of an admission would leave of `parent_id`'s split, at the bar — held as the admission that
+        makes it, its battery apart."""
+        parent = self._graph.get_task(TaskId(str(parent_id)))
+        return self._bar(parent, (parent_id, list(children), dict(covers)), {**act, "check": False})(
+            as_drafted(self._graph, parent, children, covers, **act))
+
+    def _bar(self, parent: Task, args: tuple, act: dict):
+        """(split as it will stand) → the bar of the admission `args`, `act` of `parent`'s split (`_over_its_review`)."""
+        def bar(split) -> dict:
+            """What the act's record is over."""
+            key = split_key(self._graph, split)
+            stood = {k: v for k, v in last_admission(self._graph, parent.id).items() if k == "reviewed"}
+            return self._over_its_review(parent.id, (SPLIT_DRAFT, args, act, None), key, parent.assignee,
+                                         stands=stood if key == standing_key(self._graph, parent) else None)
+        return bar
 
     def _answered_in_words(self, sd: SignalData) -> SignalData:
         """A move that ends a BLOCK, by whichever road, with its party's words logged as its reason (§11.3), beside a
@@ -379,7 +522,8 @@ class Engine:
         issuer: Optional[AgentId] = None,
         covers: tuple = (),
     ) -> Task:
-        """Create a task and send ASSIGN signal. Convenience method.
+        """Create a task and send ASSIGN signal. Convenience method. A root created here is issued only over a reading
+        of its criteria against the person's words (`_over_its_review`), whoever creates it.
 
         `issuer` matters only for a ROOT: the goal's issuer, when it is not the root's own Del (a user
         handing the whole goal to a system executor stays its customer — `Graph.issuer_of`). Below a
@@ -438,6 +582,9 @@ class Engine:
             raise ValueError(
                 f"the issuer of '{task_id}' is its parent's executor ({parent.assignee}), not "
                 f"{issuer}: below a root the issuer is Del(parent) by definition (§10.1).")
+        if parent is None:       # …before anything of it is written, its issuer included
+            self._root_over_its_review(task_id, spec, assignee, issuer or assignee, max_iterations=max_iterations,
+                                       deadline=deadline, issuer=issuer, covers=covers)
         if issuer and parent is None and self._graph.get_task(task_id) is None:
             self.record_root_issuer(task_id, issuer)
         if why := dep_cycle_closed(self._graph, task_id, [e.from_id for e in seams]):
@@ -454,8 +601,9 @@ class Engine:
         if a.rejected:
             # a refused ASSIGN creates nothing — said in the rule's own sentence, not as a node that is not there
             raise ValueError(self.refusal_of(task_id, Signal.ASSIGN, a).refusal.why)
+        self.drafts.ids(task_id)          # …its draft landed, its reading is its own now (`Drafts._live`)
         if seams:
-            with amid(stands=[f"{task_id}, issued"]):
+            with amid(stands=[f"{task_id}, issued"]), _admitting(parent is None):   # …a goal's edges, read with it
                 self._redeclare(self._graph.get_task(task_id), tuple(self._graph.declared_edges(task_id)) + seams)
         if parent_id:
             # cross-node invalidation: a (re-)assigned child changes the parent's
@@ -510,7 +658,10 @@ class Engine:
     def admit_register(self, task_id: TaskId, register: Register, agent: AgentId) -> Task:
         """The decomposer's act on his own node: the split's register admitted with it (§11.5) — `admission`."""
         with self._splits:
-            t = _admit_register(self._graph, self._storage, len(self._audit), task_id, register, agent, self._validate)
+            node = self._graph.get_task(task_id)
+            t = _admit_register(self._graph, self._storage, len(self._audit), task_id, register, agent, self._validate,
+                                self._bar(node, (task_id, [], {}), {"register": register}) if node is not None else None)
+            self._let_go_where_it_stands(self._drafts_id(t))
         self._recompute_checks(task_id)
         return t
 
@@ -590,11 +741,8 @@ class Engine:
     def _recompute_checks(self, node_id: TaskId, stale_review: bool = True) -> None:
         """Recompute + cache a node's L0/L1+anti-mock checks, and (by default) mark its L2 stale.
 
-        `stale_review=False` is for a revision that changed no CONTENT — in practice, naming a
-        different executor. The Level-2 question is whether the mapped children's criteria causally
-        carry the parent's; WHO will execute a child is not part of that claim, so a delegation
-        cannot make the verdict wrong. The L0 checks still recompute, because those DO read Del
-        (CHECK-6: every leaf has an owner).
+        `stale_review=False` is for an act that re-admits nothing — a child's revision (§12.10), a different
+        executor named. The L0 checks still recompute, because those DO read Del (CHECK-6: every leaf has an owner).
 
         Why this matters, measured 2026-08-20: delegating IS a re-ASSIGN, so assigning executors
         staled the plan verdict that had just been obtained. A run then spent 50 minutes and $2.71
@@ -920,26 +1068,6 @@ class Engine:
                 + f" — ask them, and sign with their own words: `signal {t.id} PASS|FAIL user_said=<their words>`, or "
                   f"they sign on their page")
 
-    def reviewed_in_its_file(self, node_id, by_the_person: bool = False) -> None:
-        """Record the review the go on a plan file stands on (`validation.reviewed_in_file`): the person's own reading
-        holds the subtree under `node_id`; the system's review over the file holds each split it built, as built now."""
-        rec = reviewed_record(self._graph)
-        if by_the_person:
-            rec["subtree"] = sorted({*rec["subtree"], str(node_id)})
-        todo = [] if by_the_person else [self._graph.get_task(TaskId(str(node_id)))]
-        while todo:
-            if (t := todo.pop()) is not None:
-                rec["splits"][str(t.id)] = split_as_built(self._graph, t)
-                todo += self._graph.get_active_children(t.id)
-        self._storage.store_setting(REVIEWED_IN_FILE_KEY, json.dumps(rec, sort_keys=True))
-
-    def not_reviewed_in_its_file(self, node_id) -> None:
-        """The system's file review no longer stands for `node_id`'s own split: the go's words oblige what it never read
-        (`tools_llm._the_gos_obligations`); the splits below it keep theirs."""
-        rec = reviewed_record(self._graph)
-        rec["splits"].pop(str(node_id), None)
-        self._storage.store_setting(REVIEWED_IN_FILE_KEY, json.dumps(rec, sort_keys=True))
-
     def give_users_plan(self, root_id) -> None:
         """Record that the plan just built under `root_id` was the user's, handed in whole."""
         self._storage.store_setting(USERS_PLAN_KEY, str(root_id))
@@ -1020,7 +1148,7 @@ class Engine:
     def dispute_review_finding(self, node_id: TaskId, criterion: str, why: str,
                                agent: AgentId) -> dict:
         """Record the issuer's justified refusal of ONE Level-2 finding — the one way to discharge
-        it where it stands (fixing the plan RETIRES the verdict instead, and needs a fresh review). The checker is an approximation over the faithfulness
+        it where it stands (fixing the plan discharges none, and needs a fresh review). The checker is an approximation over the faithfulness
         axis (§9.9) and can be wrong; what the system refuses is a SILENT skip, so the dispute is
         written into the review record with its author and time (§19.3: an explicit falsifiable claim
         instead of an unstated one). It stands while its finding recurs: the next `review_decomposition`
@@ -1028,25 +1156,51 @@ class Engine:
         (`core.graph.review.carried_disputes`), one dispute to one finding — and drops it with a finding
         that does not recur.
 
-        Refused when there is no current verdict, or when the named criterion is not one the checker
+        A review that could not be had names no finding: it is run again, or answered EXPLORE under `NO_VERDICT` by a person,
+        never a machine — contact decides, its reason and the review's cause on the record (§9.9). A kept draft's review (`draft`) is answered as one
+        of the standing split — by whoever decomposes, or issues the packet, or his person (§9.7, `answers_for`), in any
+        mode; on a node several drafts are kept on, the one that names the finding.
+
+        Refused when there is no current review, or when the named criterion is not one the checker
         actually flagged (nothing to dispute)."""
-        node = self._graph.get_task(node_id)
-        if node is None:
+        node, kept = self._graph.get_task(node_id), self.drafts.pick(node_id)
+        if node is None and not kept:
             raise ValueError(f"unknown task {node_id}")
-        raw = self._storage.get_critique(node_id)
+        if (other := self._named_by_another(node_id, criterion, kept)) is not None:
+            with self.drafts.at(other):
+                return self.dispute_review_finding(node_id, criterion, why, agent)
+        party = self.drafts.record(node_id)["party"] if kept else node.assignee
+        if not self.answers_for(party, agent):
+            raise ValueError(f"the findings on {node_id} are {party}'s to answer, or his person's (§9.7): '{agent}' is neither")
+        if criterion == NO_VERDICT and (party_kind(self._graph, str(agent), self.workforce.roster()) == "machine"
+                                        or self.workforce.is_system_executor(str(agent))):
+            raise ValueError(f"a review that could not be had is answered EXPLORE by a person, never by a machine (§9.9): "
+                             f"'{agent}' is one — it is read again, or its person answers it")
+        # …a kept draft's review is the draft's record, apart from the split's as it stands (`review.draft_record_key`)
+        where = TaskId(draft_record_key(kept)) if kept else node_id
+        raw = self._storage.get_critique(where)
         rec = json.loads(raw) if raw else None
         # …A VERDICT THAT STANDS, not a record: a round that read nothing carries the goal reading on record
         # with no verdict, and a dispute against it "discharged" a finding no gate held (critic round 11)
-        if not rec or not getattr(node, "verified", False) or rec.get("semantic_covered") is None:
+        current = bool(rec) and (rec.get("draft_key") == self.draft_key(node_id) if kept else review_current(self._graph, node))
+        if not current:
             raise ValueError(
                 f"no current Level-2 verdict on {node_id} — run review_decomposition first "
-                f"(a finding can only be disputed against the review that named it)")
+                f"(a finding can only be disputed against the review that named it)"
+                + ("" if self.draft(node_id) is not None else
+                   f"; no act is held on {node_id}, so review_decomposition('{node_id}') reads the split as it stands"))
+        if rec.get("semantic_covered") is None and criterion != NO_VERDICT:
+            raise ValueError(
+                f"no current Level-2 verdict on {node_id}: its review could not be had, so it names no finding — "
+                f"run it again, or answer that EXPLORE with your reason — dispute_finding('{node_id}', "
+                f"'{NO_VERDICT}', <reason>), contact deciding (§9.9)")
         # …by the SAME names the gate holds the node shut on, and the same the delta baseline reads
         # (`core.graph.review.finding_keys`) — three spellings of one name is three chances for a
         # dispute to be refused as "not an open finding" against a finding that is open. Including
         # the sufficiency ones: an obligation of the goal that no criterion decides is disputed
         # exactly like any other — in writing, against the review that named it.
-        flagged = set(finding_keys(rec, exclude_disputed=False))
+        unheard = rec.get("semantic_covered") is None or rec.get("silent")
+        flagged = set(finding_keys(rec, exclude_disputed=False)) | ({NO_VERDICT} if unheard else set())
         if criterion not in flagged:
             # …AND A KEY THAT DIFFERS ONLY IN PUNCTUATION IS THE SAME KEY. A finding's text carries
             # the em-dashes and curly quotes a model writes, and a caller who copies one back through
@@ -1070,11 +1224,18 @@ class Engine:
             raise ValueError(f"{criterion!r} is already disputed on {node_id} — open: "
                              f"{', '.join(sorted(flagged - set(rec['disputes']))) or '(none)'}")
         rec.setdefault("disputes", {})[criterion] = {
-            "why": why, "by": str(agent), **finding_about(rec, criterion),
+            "why": why, "by": str(agent), **({"explore": True, "cause": rec.get("cause")} if criterion == NO_VERDICT
+                                             else finding_about(rec, criterion)),
             "ts": datetime.now().isoformat(sep=" ", timespec="seconds")}
-        self._storage.store_critique(node_id, json.dumps(rec))
+        self._storage.store_critique(where, json.dumps(rec))
         return {"task_id": str(node_id), "disputed": criterion,
                 "open_findings": sorted(flagged - set(rec["disputes"]))}
+
+    def _named_by_another(self, node_id, criterion: str, kept: Optional[str]) -> Optional[str]:
+        """Another draft kept on the node whose review names the finding, where the one a call is at does not."""
+        names = lambda d: criterion in finding_keys(the_drafts_review(self._storage, d), exclude_disputed=False)
+        return None if kept is None or names(kept) or not (
+            others := [d for d in self.drafts.ids(node_id) if d != kept and names(d)]) else others[0]
 
 
     # === Metrics API ===
@@ -1882,12 +2043,12 @@ class Engine:
         parent = self._graph.get_parent(task_id)
         if parent is None:
             return None                          # a root has no plan above it to admit it
-        if not l2_gate_on(self._graph, parent):  # the Syntactic level gates the admission, not this ACCEPT (corner 9)
+        if not l2_gate_on(self._graph):  # the Syntactic level gates the admission, not this ACCEPT (corner 9)
             return None
         if t is None or (str(t.assignee) != str(parent.assignee)
                          and not self.workforce.is_system_executor(t.assignee)):
             return None
-        if _checked_by_contact(self._graph, t) and not _l0_holes(self._graph, parent):   # L2 only: the Syntactic level always runs (§9.9)
+        if admitted_over_its_review(self._graph, t):   # its review gated the admission; nothing is held after it
             return None
         gaps = _l2_undischarged(self._graph, parent)
         if gaps == []:
@@ -1938,6 +2099,8 @@ class Engine:
         gate cannot drift apart about what is open (the tool layer used to reach into the graph for
         this itself)."""
         node = self._graph.get_task(task_id)
+        if self.drafts.pick(task_id) is not None:
+            return open_findings(self.drafts_review(task_id))
         return _l2_undischarged(self._graph, node) if node is not None else None
 
     def split_holes(self, task_id: TaskId) -> list:
@@ -2297,12 +2460,165 @@ class Engine:
     def _admit(self, parent_id, children, covers, **act):
         """The engine's hands for the act: its signals, its issuer's revision, its R′ gate, its log — one admission at a
         time, none while an authoring lands (`one_act`)."""
+        check, node = act.pop("check", self._validate), self._graph.get_task(TaskId(str(parent_id)))
+        args = (parent_id, list(children), dict(covers or {}))
+        at = node and self._drafts_id(node)
         with self._splits:
-            return _admit(self._graph, self._storage, lambda: len(self._audit), parent_id, children, covers,
-                          send=self._landed, reopen_refusal=self.reopen_refusal,
-                          check=act.pop("check", self._validate),
-                          revise=lambda c: self._revise(TaskId(str(parent_id)), c,
-                                                        self._graph.issuer_of(TaskId(str(parent_id)))), **act)
+            try:
+                with _admitting():
+                    split = _admit(self._graph, self._storage, lambda: len(self._audit), *args, send=self._landed,
+                                   reopen_refusal=self.reopen_refusal, check=check,
+                                   bar=self._bar(node, args, {**act, **({} if check else {"check": False})}) if node else None,
+                                   revise=lambda c: self._revise(node.id, c, self._graph.issuer_of(node.id)), **act)
+            finally:
+                # …an act not known whole keeps its draft and its review: made again, it finishes what is missing
+                self._let_go_where_it_stands(at)
+            return split
+
+    def _let_go_where_it_stands(self, at: Optional[str]) -> None:
+        """The split draft `at` is kept no longer once the split it leaves is the one that stands."""
+        with self.drafts.at(at):
+            node = self._graph.get_task(TaskId(self.drafts.node_of(at))) if at in self.drafts.ids() else None
+            if node and self.draft_key(node.id) == standing_key(self._graph, node):
+                self.drafts.drop(at)
+
+    def _drafts_id(self, node: Task) -> str:
+        """What an admission of `node`'s split is kept as while it waits at the bar."""
+        return self.drafts.pinned(node.id, SPLIT_DRAFT) or self.drafts.id(node.id, SPLIT_DRAFT, node.assignee)
+
+    def draft(self, node_id) -> Optional[tuple]:
+        """(kind, args, act, then) of what waits at the bar on a node — a split's admission (`SPLIT_DRAFT`), a root's
+        creation (`ROOT_DRAFT`) or a version of it (`VERSION_DRAFT`), and what its author writes with it once it stands
+        (`then(engine)`, `draft_then`) —, or None. Kept while it may still be answered (`Drafts.ids`)."""
+        return self.drafts.get(node_id)
+
+    def kept_id(self, spec: Spec, parent_id=None) -> Optional[str]:
+        """The id a `create_task` naming none is already held under: this caller's root of the same packet, or the child
+        of the same packet held at `parent_id`'s split — the same press makes no second draft, another packet its own."""
+        me, spec = caller_id(), self._read_live(spec)
+        for at in self.drafts.ids(parent_id):
+            with self.drafts.at(at):
+                rec = self.drafts.record(self.drafts.node_of(at))
+                kind, args, *_ = self.draft(rec["node"])
+            if parent_id is None and kind == ROOT_DRAFT and rec["by"] == me and args[1] == spec:
+                return rec["node"]
+            if parent_id is not None and kind == SPLIT_DRAFT and len(args[1]) == 1:
+                cid, was, *_ = args[1][0]
+                if self._graph.get_task(TaskId(str(cid))) is None and was == self._wire_seams(spec, TaskId(str(cid)))[0]:
+                    return str(cid)
+        return None
+
+    def admit_a_draft(self, draft: tuple) -> None:
+        """Perform `draft` as `draft` keeps one: where a draft is reviewed, the split as it will stand, or the root as
+        posed (`critic.runner.review_draft`); where it lands, the act it was."""
+        kind, args, act, then = draft
+        if kind == VERSION_DRAFT:
+            self._admit_a_version(*args, **act)
+        else:
+            (self._admit if kind == SPLIT_DRAFT else self.assign_task)(*args, **act)
+        if then is not None:
+            then(self)
+
+    def draft_key_of_edges(self, root: Task, edges) -> str:
+        """A root's goal with the Dep edges it is joined to producers by (§15.2): what its reading is of."""
+        return digest([_root_key(self._graph, root.id, root.spec), sorted(f"{e.from_id}>{e.to_id}" for e in edges)])
+
+    def _admit_a_version(self, signal: str, task_id: str, spec: Spec, source: str, *, justification=None, **act) -> None:
+        """A root's version held for its reading, installed by the signal it was sent as — in a draft engine written as it
+        will stand: what is read there is the packet, and no party's move is made."""
+        tid = TaskId(task_id)
+        if signal == "DEPS":                    # …the goal's own edges (`_redeclare`), its bar met
+            with _admitting():
+                self._redeclare(self._graph.get_task(tid), tuple(act["edges"]))
+            return self.drafts.drop(self.drafts.pinned(tid, VERSION_DRAFT))
+        if self._graph.setting(DRAFTING):
+            self._graph.update_task(tid, spec=spec)
+        elif signal == Signal.ACCEPT_CHALLENGE.name:
+            out = self.signalled(SignalData(signal=Signal.ACCEPT_CHALLENGE, task_id=tid, source=AgentId(source),
+                                            new_spec=spec, justification=justification)).outcome
+            if not out.accepted:
+                raise ValueError(f"the dispute's answer on {task_id} did not land: "
+                                 f"{out.entry.error if out.entry is not None else 'its outcome is not on the log'}")
+        else:
+            self._revise(tid, spec, AgentId(source), **act)
+
+    def review_owed(self, node_id) -> bool:
+        """Will an act on `node_id` likely be held for its review — the gate on, and no answered one kept for it? Read by
+        what runs only at the call that admits."""
+        return l2_gate_on(self._graph) and self._validate and self.open_l2_findings(TaskId(str(node_id))) != []
+
+    def land_a_draft(self, node_id) -> str:
+        """An act held on `node_id` made as it was posed, by its author's answers — the first whose every finding is
+        answered, else the latest, refused again while one is owed —; what it was."""
+        ids = self.drafts.ids(node_id)
+        if not ids:
+            raise ValueError(f"no act is held on {node_id}")
+        def answered(at) -> bool:
+            """Is every finding of the draft's review answered?"""
+            with self.drafts.at(at):
+                return self.open_l2_findings(node_id) == []
+        with self.drafts.at(next(filter(answered, ids), ids[0])):
+            d = self.draft(node_id)
+            self.admit_a_draft(d)
+            self.drafts.ids(node_id)
+        return d[0]
+
+    def drafts_review(self, node_id) -> dict:
+        """The record of the review of the draft kept on `node_id` where it reads that very draft, else {}."""
+        at = self.drafts.pick(node_id)
+        rec = the_drafts_review(self._storage, at) if at is not None else {}
+        return rec if rec.get("draft_key") == self.draft_key(node_id) else {}
+
+    def asks_the_person(self, node_id) -> None:
+        """The draft kept on `node_id` is one its machine could not answer: the question is its person's (`answers_for`)."""
+        if rec := self.drafts_review(node_id):
+            self._storage.store_critique(TaskId(draft_record_key(self.drafts.pick(node_id))),
+                                         json.dumps({**rec, "persons": True}))
+
+    def machine_decomposes(self, decomposer) -> bool:
+        """Is a split's decomposer a machine — the system's party under AUTO, a registered machine executor, or a move the
+        system makes itself (`system_decides`) — in any mode? Whoever decomposes answers (§9.7): then the machine does."""
+        return (mode_kind(self._graph) == Mode.AUTO or the_system_decides()
+                or self.workforce.is_system_executor(str(decomposer or "")))
+
+    def lands_kept(self, node) -> Optional[str]:
+        """The machine that lands the authoring kept on `node` (a root's, not in the graph yet, included) — its
+        decomposer, the node's executor, where a mode is set —, or None: it is a party's who decomposes, or its person's:
+        what its machine could not answer (`asks_the_person`), of the goal's own words or of a plan handed in closed."""
+        kept, rec = self.authorings.kept.get(str(node)), self.authorings.kept_record(node)
+        if kept is None or self.mode() is None or rec.get("refused") or self.drafts_review(node).get("persons"):
+            return None
+        t = self._graph.get_task(TaskId(str(node)))
+        who = str(t.assignee) if t is not None else kept[2].get("assignee")
+        if not who or not self.machine_decomposes(who):
+            return None
+        persons = self.open_l2_findings(TaskId(str(node))) and (t is None or kept[2].get("closed"))
+        return None if persons else str(who)
+
+    def take_the_drafts_review(self, node_id, rec: dict) -> None:
+        """A kept draft's review as `node_id`'s own, current — in an engine where the draft stands admitted (a draft
+        engine its machine decomposer answers in, `issuer.machine_answers`)."""
+        self._storage.store_critique(TaskId(str(node_id)), json.dumps(rec))
+        self._graph.update_task(TaskId(str(node_id)), verified=True)
+
+    def draft_then(self, node_id, then) -> None:
+        """What the author of the draft kept on `node_id` writes once it stands — beside the act, read by its review: an
+        authoring's parts' session fits and deferrals, which its parent's review reads (`review.review_read`)."""
+        if (d := self.draft(node_id)) is not None:
+            rec = self.drafts.record(node_id)
+            self.drafts.keep(self.drafts.pick(node_id), node_id, (*d[:3], then), rec["by"], rec["party"])
+
+    def draft_key(self, node_id) -> Optional[str]:
+        """What the kept draft leaves, over the graph as it stands now (`admission.split_key`, `root_key`)."""
+        if (d := self.draft(node_id)) is None:
+            return None
+        kind, args, act, _ = d
+        if kind == VERSION_DRAFT and args[0] == "DEPS":
+            return self.draft_key_of_edges(self._graph.get_task(TaskId(args[1])), act["edges"])
+        if kind != SPLIT_DRAFT:
+            return _root_key(self._graph, *((args[0], args[1]) if kind == ROOT_DRAFT else args[1:3]))
+        node = self._graph.get_task(TaskId(str(node_id)))
+        return None if node is None else split_key(self._graph, as_drafted(self._graph, node, *args[1:], **act))
 
     def cancel_dropped(self, mine: Callable[[TaskId], bool]) -> None:
         """The CANCEL of each dropped child that never landed, sent again where `mine` says its issuer is the caller."""
@@ -2352,12 +2668,14 @@ class Engine:
         self.refuse_a_declaration_not_the_issuers(to_id, agent)
         if why := dep_cycle_closed(self._graph, to_id, (from_id,)):
             raise ValueError(why)
-        if check and not any(c.depends_on == from_id for c in to.spec.criteria):
-            self._revise(to_id, dataclasses.replace(to.spec, criteria=to.spec.criteria + (
-                Criteria(name=f"dep__{from_id}", description=glue, depends_on=from_id, check=tuple(check)),)),
-                self._graph.issuer_of(to_id))
-        elif not any(str(e.from_id) == str(from_id) for e in self._graph.declared_edges(to_id)):   # idempotent
-            self._redeclare(to, tuple(self._graph.declared_edges(to_id)) + (DepEdge(from_id, to_id, glue=glue),))
+        edges, spec = tuple(self._graph.declared_edges(to_id)), to.spec
+        if not any(str(e.from_id) == str(from_id) for e in edges):   # idempotent
+            edges += (DepEdge(from_id, to_id, glue=glue),)
+        if check and not any(c.depends_on == from_id for c in spec.criteria):
+            spec = dataclasses.replace(spec, criteria=spec.criteria + (
+                Criteria(name=f"dep__{from_id}", description=glue, depends_on=from_id, check=tuple(check)),))
+        if spec != to.spec or edges != tuple(self._graph.declared_edges(to_id)):
+            self._redeclare(to, edges, spec)
         self._recompute_seam_parents(from_id, to_id)
 
     def remove_dependency(self, from_id: TaskId, to_id: TaskId, agent: Optional[AgentId] = None) -> None:
@@ -2369,13 +2687,11 @@ class Engine:
         to = self._graph.get_task(to_id)
         if to is not None:
             self.refuse_a_declaration_not_the_issuers(to_id, agent)
-        if to is not None and any(c.depends_on == from_id for c in to.spec.criteria):
-            new_crits = tuple(c for c in to.spec.criteria if c.depends_on != from_id)
-            with amid(left=[f"the removal of the edge {from_id} → {to_id}"]):
-                self._revise(to_id, dataclasses.replace(to.spec, criteria=new_crits), self._graph.issuer_of(to_id))
-        if to is not None and any(str(e.from_id) == str(from_id) for e in self._graph.declared_edges(to_id)):
-            self._redeclare(self._graph.get_task(to_id), tuple(e for e in self._graph.declared_edges(to_id)
-                                                               if str(e.from_id) != str(from_id)))
+        if to is not None:
+            spec = dataclasses.replace(to.spec, criteria=tuple(c for c in to.spec.criteria if c.depends_on != from_id))
+            kept = tuple(e for e in self._graph.declared_edges(to_id) if str(e.from_id) != str(from_id))
+            if spec != to.spec or kept != tuple(self._graph.declared_edges(to_id)):
+                self._redeclare(to, kept, spec)
         for e in self._storage.get_dep_edges():
             if e.discovered and str(e.from_id) == str(from_id) and str(e.to_id) == str(to_id) and not e.closed:
                 self._storage.remove_dep_edge(e)
@@ -2392,7 +2708,7 @@ class Engine:
         return kept, seams_apart(dataclasses.replace(spec, criteria=tuple(c for c in spec.criteria
                                                                           if c not in kept.criteria)), task_id)[1]
 
-    def _redeclare(self, to: Task, edges: tuple) -> None:
+    def _redeclare(self, to: Task, edges: tuple, spec: Optional[Spec] = None) -> None:
         """The consumer's declared edges, whole, re-declared by the act that may change them. Dep is a form item of the
         SPLIT (§4.5 item 4), and a split changes only by its re-admission (§11.5), so this is one: the consumer named as
         it stands, its edges whole, recorded with the act (`record_admission`) — gated on what the edge change brings
@@ -2405,14 +2721,21 @@ class Engine:
         if to.parent_id is None:
             if why := dep_cycle_closed(self._graph, to.id, [e.from_id for e in edges]):
                 raise ValueError(why)
+            if not _ADMITTING.get():                  # …a goal's own edges, at its bar like its packet
+                issuer = self._graph.issuer_of(to.id)
+                self._over_its_review(to.id, (VERSION_DRAFT, ("DEPS", str(to.id), to.spec, str(issuer)), {"edges": edges},
+                                              None), self.draft_key_of_edges(to, edges), issuer, by=str(issuer))
             declare(self._graph, edges, replacing=(to.id,))
             key = goal_deps_key(to.id)
             log_ = json.loads(self._storage.get_critique(key) or "[]")
             log_.append({"log_at": len(self._audit), "by": str(self._graph.issuer_of(to.id)),
                          "deps": [[str(e.from_id), e.glue] for e in edges]})
             self._storage.store_critique(key, json.dumps(log_))
+            if spec is not None and spec != to.spec:
+                with amid(stands=_edges_said(edges)):
+                    self._revise(to.id, spec, self._graph.issuer_of(to.id))
             return
-        self._admit(to.parent_id, [(to.id, to.spec, to.assignee)], {}, deps={str(to.id): tuple(edges)}, check=False)
+        self._admit(to.parent_id, [(to.id, spec or to.spec, to.assignee)], {}, deps={str(to.id): tuple(edges)}, check=False)
 
     def map_criterion(self, parent_id: TaskId, covers: dict) -> Task:
         """Bind EXISTING children to the parent's criteria (`covers`: child → criteria) — a re-admission of the
@@ -2486,7 +2809,7 @@ class Engine:
                        else f"{old.id}'s {', '.join(moved)} changed from the person's page")
         self.hear(old.id, "revise", said)
 
-    def _declared_alone(self, old: Task, new_spec: Spec, seams: tuple, agent: AgentId, packet_moves: bool):
+    def _declared_alone(self, old: Task, new_spec: Spec, seams: tuple, agent: AgentId, to, deadline, packet_moves: bool):
         """A revision's bare `depends_on` entries, asked by the consumer's issuer alone (else refused, nothing written);
         where they are all it changes, declared here and the node returned — no packet field moves, so no version.
         None: the revision goes on, its edges written once its ASSIGN took (`_revise`)."""
@@ -2495,13 +2818,15 @@ class Engine:
             refuse_what_the_act_cannot_take(self._graph, parent, [(old.id, old.spec, old.assignee)],
                                             self.reopen_refusal)    # (`_redeclare`) can take it, read before any write
         if new_spec != old.spec or packet_moves:
+            if old.parent_id is not None:      # …at the bar with them, before any write (`_over_its_review`)
+                self._split_over_its_review(old.parent_id, [(old.id, new_spec, to or old.assignee, deadline)], {},
+                                            deps={str(old.id): tuple(self._graph.declared_edges(old.id)) + seams})
             return None
         self._redeclare(old, tuple(self._graph.declared_edges(old.id)) + seams)
         return self._graph.get_task(old.id)
 
     def _revise(self, task_id: TaskId, new_spec: Spec, agent: AgentId,
-                new_assignee: Optional[AgentId] = None, covers: tuple = (),
-                reason=None, deadline=None,
+                new_assignee: Optional[AgentId] = None, reason=None, deadline=None,
                 max_iterations: Optional[int] = None,
                 block_sources: tuple = (), block_refuted: bool = False) -> Task:
         """Canon v3.7 Inv-1 (§12.3): a spec/Del change = REVISION — ONE re-ASSIGN under the SAME id → OFFERED,
@@ -2532,8 +2857,8 @@ class Engine:
             raise ValueError(why)
         # …declared by its consumer's issuer alone, and written only once every refusal is behind: an edge written ahead
         # of the ASSIGN stood after the revision refused, in the issuer's name, from anyone (critic over 3071449)
-        if seams and (alone := self._declared_alone(old, new_spec, seams, agent, bool(
-                new_assignee or covers or deadline is not None or max_iterations is not None
+        if seams and (alone := self._declared_alone(old, new_spec, seams, agent, new_assignee, deadline, bool(
+                new_assignee or deadline is not None or max_iterations is not None
                 or block_sources or block_refuted or reason is not None))):
             return alone
         # …AND A REVISION IS AN ASSIGN. Admitting the first packet on a pinned procedure and letting
@@ -2548,7 +2873,7 @@ class Engine:
         with amid(left=_edges_said(seams)):
             a = self._landed(SignalData(
                 signal=Signal.ASSIGN, task_id=task_id, spec=new_spec, source=agent,
-                assignee=new_assignee or old.assignee, covers=tuple(covers),
+                assignee=new_assignee or old.assignee,
                 deadline=deadline,               # None = keep the one the node has (Inv-1)
                 # …and the REWORKING bound, the packet field an escalated node's issuer most often means:
                 # exhausting the attempts reads two ways, and "the forecast was short" is answered by
@@ -2594,10 +2919,10 @@ class Engine:
                 self._redeclare(self._graph.get_task(task_id), tuple(self._graph.declared_edges(task_id)) + seams)
             self._settled_revision(task_id)
         content_changed = (new_spec.description, new_spec.criteria, new_spec.accepted_risks,
-                           new_spec.scope, new_spec.name) != _before or bool(covers)
+                           new_spec.scope, new_spec.name) != _before
         self._recompute_checks(task_id, stale_review=content_changed)   # kept its subtree → refresh
         if _old_parent:
-            self._recompute_checks(_old_parent, stale_review=content_changed)
+            self._recompute_checks(_old_parent, stale_review=False)   # …no re-admission of its split (§12.10)
         return self._graph.get_task(task_id)
 
     def _recompute_seam_parents(self, from_id: TaskId, to_id: TaskId) -> None:

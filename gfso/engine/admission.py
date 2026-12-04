@@ -21,6 +21,8 @@ from gfso.core.handlers.structural import run_structural
 from gfso.core.types import (TERMINAL_STATES, AgentId, CriterionMapping, Register, RiskMapping, Signal, SignalData,
                              State, Task, TaskId, seams_apart, settled_positive)
 
+from gfso.core.graph.review import HEARD_ON, digest, draft_record_key, split_read
+
 from .loop import refresh_checks
 from .undecided import Undecided, amid
 from .validation import AdmissionRefused, hole_kind, issuing_condition, no_live_deadline, unmapped
@@ -330,10 +332,61 @@ def _refuse_ids_alike(graph: Graph, children: list) -> None:
             raise ValueError(f"{name} and {seen[name.casefold()]} differ only by case: a node's id must differ from another's by more")
 
 
+def as_drafted(graph: Graph, parent, children: list[tuple], covers: Optional[dict] = None, replace: bool = False,
+               register: Optional[Register] = None, drops: tuple = (), contract=None, deps: Optional[dict] = None,
+               risks: Optional[dict] = None, **_) -> Split:
+    """The split an act names, as it will stand (`will_stand`), off the act's own arguments."""
+    return will_stand(graph, parent, children, {str(k): tuple(v) for k, v in (covers or {}).items()}, register, replace,
+                      drops, seams_apart(contract, parent.id)[0], deps, risks)
+
+
+def split_key(graph: Graph, split: Split) -> str:
+    """A split as it will stand, as its review reads it (`review.split_read`) — who executes a child and by when are no
+    part of it. Of the OUTCOME, not of the act: an act whose ASSIGN came back undecided names the same draft when it is
+    made again over what of it stands, so its review is met and the act is finished."""
+    return digest(split_read(graph, split.node, split.children, split.declared))
+
+
+def standing_key(graph: Graph, parent) -> str:
+    """`split_key` of the split that stands."""
+    return split_key(graph, will_stand(graph, parent, [], {}))
+
+
+#: what is kept to be answered (`Engine.draft`): a split's admission, a root's creation, a version of a standing root
+SPLIT_DRAFT, ROOT_DRAFT, VERSION_DRAFT = "a split's admission", "a root's creation", "a root's version"
+#: the setting of a graph a draft is written in over the project (`critic.runner.drafting`): its acts are the draft,
+#: which its own review reads — not gated there, the gate is the landing's
+DRAFTING = "drafting"
+
+
+def the_drafts_review(storage, draft) -> dict:
+    """The record of the review of the draft `draft` (`Drafts.id`, `review.draft_record_key`), or {}."""
+    return json.loads(storage.get_critique(TaskId(draft_record_key(draft))) or "null") or {}
+
+
+def took_the_drafts_review(storage, node, draft) -> None:
+    """The draft landed, its review is the node's own record now — the draft's own let go."""
+    if rec := the_drafts_review(storage, draft):
+        storage.store_critique(TaskId(str(node)), json.dumps(rec))
+        storage.store_critique(TaskId(draft_record_key(draft)), "")
+
+
+def root_key(graph: Graph, task_id, spec) -> str:
+    """A root as its creation names it, with the person's words recorded over it — what its reading reads."""
+    return digest([ROOT_DRAFT, str(task_id), spec, graph.setting(f"{HEARD_ON}{task_id}")])
+
+
+def reads_less(old, new) -> bool:
+    """Does a root's new contract need its reading again — its goal changed, or a criterion changed or gone? One that
+    only adds criteria to the same goal leaves no obligation open its reading had closed."""
+    goal = lambda x: (x.description, x.scope)
+    return goal(new) != goal(old) or bool(set(old.criteria) - set(new.criteria))
+
+
 def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], covers: Optional[dict] = None, *,
           replace: bool = False, register: Optional[Register] = None, drops: tuple = (), contract=None,
           max_iterations: Optional[int] = None, send, revise=None, reopen_refusal=None,
-          check: bool = True, deps: Optional[dict] = None, risks: Optional[dict] = None) -> Split:
+          check: bool = True, deps: Optional[dict] = None, risks: Optional[dict] = None, bar=lambda split: {}) -> Split:
     """A split's admission (§11.5) — ONE act for every door: the engine's `decompose_task`, a child created into a
     split, and a host embedding the core with no `Engine`. Whole or nothing: everything the act names is classified
     and every refusal read BEFORE the first write, over the split as it will stand (`Split`); then the writes apply
@@ -344,8 +397,9 @@ def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], cover
     `children`: (id, spec, assignee[, deadline]) — created, or re-issued under its id. `deps`: child → the declared
     edges into it, whole (`declared_by`). `covers`: child → criteria; `replace` = those are the node's WHOLE coverage,
     else they add to the standing pairs. `risks`: child → the components it is the risk node for, its whole set in this
-    act; a child it does not name keeps its own — the split's, never written into a child's packet (§11.5). `log_at()`: the log's length now, where the act's records
-    stand in it."""
+    act; a child it does not name keeps its own — the split's, never written into a child's packet (§11.5). `log_at()`: the
+    log's length now, where the act's records stand in it. `bar(split)`: the last refusal before the first write — is the
+    split as it will stand reviewed and answered (`Engine._over_its_review`) —, what it returns kept in the act's record."""
     parent = graph.get_task(TaskId(str(parent_id)))
     if parent is None:
         raise ValueError(f"parent {parent_id} not found")
@@ -361,6 +415,7 @@ def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], cover
                                       contract or parent.spec, carried)
     split = refuse_unless_syntactic(graph, parent, children, covers, register, replace, drops, contract, check,
                                     declared, risks)
+    over = bar(split)
     # …read before the act writes: what its parts stood at. Admitted while a validation of the node is in flight too: that
     # run reads the parts' procedure its claim named when it began (`ValidationClaim.parts`), so the unmap drops nothing
     # it observed — and a wait is no move of the decomposer's that could lift a refusal (§12.16 (ii))
@@ -370,7 +425,7 @@ def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], cover
         with amid(left=["the split"]):
             revise(contract)                                # the act's first write: refused, nothing stands
     log_was, edges_were = storage.get_critique(admission_key(parent.id)), storage.get_dep_edges()
-    record_admission(storage, log_at(), parent.id, split)
+    record_admission(storage, log_at(), parent.id, split, over)
     moved = declare(graph, [e for es in split.declared.values() for e in es] + list(carried), replacing=split.declared)
     # …a standing child named as it stands is re-issued only where the deadline the engine supplied it must move
     issued = {str(c[0]): c for c in children if not named_unchanged(graph, parent, c)
@@ -397,11 +452,7 @@ def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], cover
             "the register": register is not None, "the drops": fresh})
     _write_the_splits_own(graph, storage, log_at, parent, split, unmapped_now, fresh, register)
     unknown = cancel_the_dropped(graph, send, parent, drops)
-    node = graph.get_task(parent.id)
-    # …a re-admission that changes nothing — no child issued or dropped, the node's contract, coverage and register as
-    # they were — leaves the plan the review read, and its verdict, standing (critic r15)
-    refresh_checks(graph, parent.id, stale_review=bool(issued or fresh or moved)
-                   or before != (set(node.criterion_mappings), node.register, node.spec))
+    _the_review_after(graph, storage, parent.id, over, bool(issued or fresh or moved), before)
     _say_unknown(unknown, parent, drops)
     return split
 
@@ -460,6 +511,20 @@ def cancel_the_dropped(graph: Graph, send, parent, drops: tuple) -> list[Undecid
         except Undecided as u:
             unknown.append(u)
     return unknown
+
+
+def _the_review_after(graph: Graph, storage, parent_id, over: dict, moved: bool, before: tuple) -> None:
+    """The node's review as the admission leaves it: the draft's, where it was admitted over one — current while what it
+    read stands as the draft said (`retire_if_moved`); else staled where the act moved what it read."""
+    reviewed = "draft" in over
+    if reviewed:
+        took_the_drafts_review(storage, parent_id, over["draft"])
+        graph.update_task(parent_id, verified=True)
+    node = graph.get_task(parent_id)
+    # …a re-admission that changes nothing — no child issued or dropped, the node's contract, coverage and register as
+    # they were — leaves the plan the review read, and its verdict, standing (critic r15)
+    refresh_checks(graph, parent_id, stale_review=reviewed or moved
+                   or before != (set(node.criterion_mappings), node.register, node.spec))
 
 
 def _take_back(storage, parent_id, log_was, edges_were: list) -> None:
@@ -569,15 +634,18 @@ def _issue(graph: Graph, send, parent, by_id: dict, order: tuple, covers: dict, 
         landed.append(cid)
 
 
-def record_admission(storage, log_at: int, parent_id: TaskId, split: Split) -> None:
-    """The admission is a logged act of its own (§11.5); a child enters a split only by one (`child_not_admitted`)."""
+def record_admission(storage, log_at: int, parent_id: TaskId, split: Split, over: dict = {}) -> None:
+    """The admission is a logged act of its own (§11.5); a child enters a split only by one (`child_not_admitted`).
+    `over`: the answered review it was admitted over (`Engine._over_its_review`), part of its record (§11.5: "flags and
+    checks — is its admission")."""
     key = admission_key(parent_id)
     log_ = json.loads(storage.get_critique(key) or "[]")
     log_.append({"log_at": log_at, "children": [str(k.id) for k in split.children], "issued": list(split.issue),
                  "drops": [str(d) for d in split.drops],
                  "deps": {k: [[str(e.from_id), e.glue] for e in es] for k, es in split.declared.items()},
                  "mappings": [[m.criterion_name, str(m.child_id)] for m in split.node.criterion_mappings],
-                 "risk_mappings": [[m.component, str(m.child_id)] for m in split.node.risk_mappings]})
+                 "risk_mappings": [[m.component, str(m.child_id)] for m in split.node.risk_mappings],
+                 **over})
     storage.store_critique(key, json.dumps(log_))
 
 
@@ -614,7 +682,7 @@ def record_drops(storage, log_at: int, parent_id: TaskId, drops: tuple) -> None:
 
 
 def admit_register(graph: Graph, storage, log_at: int, task_id: TaskId, register: Register, agent: AgentId,
-                   validate: bool = True) -> Task:
+                   validate: bool = True, bar=lambda split: {}) -> Task:
     """The split's register admitted with it (§11.5) — by Del(t), while the node is issued, live and not closing
     (§12.7), no revision and no re-offer: the register is the split's attribute, not a packet field (§9.2). A new
     version is a re-admission — "the split … and its register — changes only by a re-admission, the battery running
@@ -634,12 +702,19 @@ def admit_register(graph: Graph, storage, log_at: int, task_id: TaskId, register
         raise ValueError(f"{task_id} has no split: a leaf's register is vacuous (§9.2) — the register is admitted "
                          f"with the split it qualifies (`decompose(…, accepted_risks=…)`); the executor's word on a "
                          f"leaf's risks is no register, and its issuer's is the packet's pre-fill")
+    over = {}
     if validate:
-        refuse_unless_syntactic(graph, t, [], {}, register)
+        split = refuse_unless_syntactic(graph, t, [], {}, register)
+        over = bar(split)
+        record_admission(storage, log_at, t.id, split, over)
+    before = (set(t.criterion_mappings), t.register, t.spec)
     t = graph.update_task(t.id, register=Register(tuple(register.items), tuple(register.components)))
     key = register_log_key(task_id)
     log_ = json.loads(storage.get_critique(key) or "[]")
     log_.append({"at": datetime.now().isoformat(timespec="seconds"), "by": str(agent), "log_at": log_at,
                  "items": [n.to_dict() for n in t.register.items], "components": list(t.register.components)})
     storage.store_critique(key, json.dumps(log_))
+    if validate:
+        _the_review_after(graph, storage, task_id, over, False, before)
+        t = graph.get_task(task_id)
     return t

@@ -538,6 +538,10 @@ class ExecutionPort(ABC):
         text = lambda k: into.to_outside((got.get(k) or b"").decode("utf-8", errors="replace"))
         return a.returncode, text("err"), subprocess.CompletedProcess(into_args, b.returncode, text("out"), text("berr"))
 
+    def copy_base(self, base: str, dst: str) -> None:
+        """A copy at `dst` of `base`, the tree the work starts from: here one the system imported, held as committed."""
+        self.copy_tree(base, dst)
+
     @contextlib.contextmanager
     def system_writes(self, path: str, removing: bool = False):
         """The system itself writing under `path` — a commit, a carry, a join, a copy, `removing` one —: none of it a
