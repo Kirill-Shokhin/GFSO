@@ -30,6 +30,7 @@ from gfso.adapters.snapshots import Uncopied
 from gfso.core.types import Criteria, PlaceUnavailable, Probe, Signal, Stage, TaskId
 from gfso.engine import Engine, unread
 from gfso.core.graph.model import root_of, signs_as
+from gfso.engine.validation import is_auto_root
 from gfso.core.protocol.invariants import quoted_in
 from gfso.core.protocol.procedure import admission_defects, criterionless
 from gfso.adapters.llm.stats import calls_of, fan, refused_by_limit
@@ -1053,7 +1054,9 @@ def _refuse_what_cannot_be_built(engine: Engine, root_id: str, existing, request
         if not (request or "").strip():
             raise ValueError(f"auto_decompose: {root_id!r} does not exist and `request` is empty — there "
                              f"is no contract to author it from. Pass the goal as `request`.")
-    if plan is not None and existing is not None and engine.graph.get_active_children(TaskId(root_id)):
+    # …but the goal's own, where the system holds it: the person's corrected plan on it, his way to answer its block
+    if (plan is not None and existing is not None and engine.graph.get_active_children(TaskId(root_id))
+            and not is_auto_root(engine.graph, existing)):
         raise ValueError(f"auto_decompose: {root_id!r} is already decomposed — a given plan builds only "
                          f"an undecomposed target.")
 
@@ -1147,7 +1150,7 @@ def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, ma
     given = spec
     contract = _the_request(existing, request, held)    # the contract before this authoring: what its criteria are judged by
     agree = _Agreement(llm, engine, root_id, contract, given is None, held)
-    if existing is not None and engine.graph.get_active_children(TaskId(root_id)):
+    if given is None and existing is not None and engine.graph.get_active_children(TaskId(root_id)):
         say_progress(f"{root_id} is already decomposed → {depth} refine round(s) over the existing graph",
                   progress)
         req = existing.spec.description or request

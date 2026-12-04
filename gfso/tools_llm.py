@@ -48,10 +48,10 @@ from gfso.core.graph.review import NO_VERDICT, open_findings, undecided_key, und
 from gfso.engine.events import emit_cb
 from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
                                signer_due)
-from gfso.engine.validation import (depth_of, hands_of, heard_on,
+from gfso.engine.validation import (depth_of, hands_of, heard_on, is_auto_root,
                                    holder_boundary, in_chat_names, mode_kind)
 from gfso.core.graph.metrics import DIAGNOSTIC_MEANS
-from gfso.core.graph.model import (MAX_ITERATIONS_CEILING, bounds_refusal, project_deadline_s, project_now,
+from gfso.core.graph.model import (MAX_ITERATIONS_CEILING, signs_as, bounds_refusal, project_deadline_s, project_now,
                                    witnessed_count)
 from gfso.adapters.llm.stats import stat_line, refused_by_limit, what_stopped
 from gfso.engine import PERSONS_WORDS, DraftUnreviewed, Engine
@@ -575,7 +575,8 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     if executor:
         _cb(f"{root_id}: the children are delegated to {executor}; the root stays with "
             f"{assignee or caller_id()}, who issues them.")
-    assignee, executor, author = _held_as_the_mode_says(engine, root_id, assignee, executor, author)
+    assignee, executor, author = _held_as_the_mode_says(engine, root_id, assignee, executor,
+                                                        _split_author(engine, root_id, spec, author))
     if fresh := engine.graph.get_task(TaskId(root_id)) is None:
         # the place is read for the plan's author; a plan handed in (`spec`) has none
         found = "" if spec is not None else _work_place_documents(engine, request, model)
@@ -2757,6 +2758,21 @@ _RAW_TOOLS = {
     "canon": canon,                                                                   # the theory, by its sections
 }
 
+def replans_his_goal(engine: Engine, name: str, args: dict) -> bool:
+    """Is this call the goal's person handing a corrected plan (`spec`) to a standing goal the system holds — the answer
+    to a block only a new cut of it ends? The goal's own criteria stand: those he changes by his re-ASSIGN (§10.1)."""
+    t = engine.graph.get_task(TaskId(str(args.get("root_id") or ROOT_ID))) if name == "auto_decompose" else None
+    return (args.get("spec") is not None and t is not None and is_auto_root(engine.graph, t)
+            and signs_as(engine.graph.issuer_of(t.id), args.get("author") or caller_id()))
+
+
+def _split_author(engine: Engine, root_id: str, spec: Optional[dict], author: Optional[str]) -> Optional[str]:
+    """Who authors the split a call builds: the goal's holder, re-issuing its parts under its contract, where the goal's
+    person hands a corrected plan in (`replans_his_goal`); else as named."""
+    his = replans_his_goal(engine, "auto_decompose", {"root_id": root_id, "spec": spec, "author": author})
+    return str(engine.graph.get_task(TaskId(root_id)).assignee) if his else author
+
+
 def _mode_lock(name: str, fn):
     """Refuse, at a door, a move the project's mode gave to the system — checked at the doors only: the system's own
     moves (the dispatcher, the issuer function) call the verbs in-process, so the lock binds the people and agents
@@ -2777,7 +2793,8 @@ def _mode_lock(name: str, fn):
         except TypeError:
             return fn(*a, **kw)                  # the door answers a malformed call in its own terms
         engine, node = args.get("engine"), args.get(key)
-        if engine is None or args.get("writing") or args.get("land") and engine.draft(node or ROOT_ID) is not None:
+        if (engine is None or args.get("writing") or args.get("land") and engine.draft(node or ROOT_ID) is not None
+                or replans_his_goal(engine, name, args)):
             return fn(*a, **kw)                  # …a read by handle moves nothing; what is held lands by its answerer's word
         # …the register an ACCEPTED_RISKS edit means is the signer's (`moves.register_meant`), so he is read first
         signer, register = args.get(signer_arg(name)) or caller_id(), args.get("register")

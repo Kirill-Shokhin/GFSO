@@ -23,7 +23,8 @@ from gfso.delegate import Dispatcher
 from gfso.issuer import issuer_context
 from gfso.packets import executor_packet, scope_packet
 from gfso.roster import AgentRegistry
-from tests.support import REGISTER, criterion, make_engine, reviewer_passes
+from gfso.engine.validation import users_criteria
+from tests.support import DENIAL_ENTRY, REGISTER, UNMODELLED_FAULT, criterion, make_engine, reviewer_passes
 from tests.test_a_cycle_closed_by_checks_keeps_the_work import _BLOCKED, _cycle, _move
 from tests.test_the_issuer_confirms_what_a_block_named import _Answers
 from tests.test_the_mode_decides_who_holds_what import _auto_goal, _engine, _goal
@@ -620,3 +621,90 @@ def test_a_role_is_locked_only_where_the_system_makes_its_moves(who, open_, rost
     e._graph.save_task(root)
     assert (e.mode_holder(str(kid.id), "issuer") is None) is open_
     e.stop()
+
+
+# --- the person's corrected plan on a goal that stands
+
+def _crit(name, says="holds"):
+    return criterion(name, f"{name} {says}")
+
+
+def _spec_of(*parts, root=("g",)):
+    return {"name": "c", "root_criteria": [_crit(g) for g in root], "deps": [],
+            "accepted_risks": [DENIAL_ENTRY, UNMODELLED_FAULT.to_dict()],
+            "subtasks": [{"id": i, "name": i, "description": i, "criteria": [c]} for i, c in parts],
+            "mappings": [{"criterion": root[0], "child_id": i} for i, _ in parts]}
+
+
+@pytest.fixture
+def planned(monkeypatch):
+    """AUTO on the person's plan: root → {p, q}, p split further by its holder, the goal BLOCKED."""
+    e = _engine(Mode.AUTO)
+    e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor"})
+    with _as_the_person(page=False):
+        out = TL.TOOLS["auto_decompose"](e, "the goal", spec=_spec_of(("p", _crit("cp")), ("q", _crit("cq"))))
+    e.wait_idle()
+    assert "error" not in out, out
+    mine = lambda tid, sig, **k: (e.send_signal_sync(SignalData(signal=sig, task_id=TaskId(tid),
+                                                                source=_task(e, tid).assignee, **k)), e.wait_idle())
+    for tid in ("root", "root.p", "root.q"):
+        if _task(e, tid).state == State.OFFERED:
+            mine(tid, Signal.ACCEPT)
+    T.decompose(e, "root.p", [{"task_id": "root.p.n", "covers": ["cp"],
+                               "spec": {"description": "n", "criteria": [_crit("cn")]}}],
+                accepted_risks=REGISTER, agent=str(_task(e, "root.p").assignee))
+    e.wait_idle()
+    mine("root.p.n", Signal.ACCEPT)
+    mine("root", Signal.BLOCK, reason=ASKED)
+    assert _task(e, "root").state == State.BLOCKED
+    yield e
+    e.stop()
+
+
+def test_his_corrected_plan_re_issues_the_parts_it_changes_and_nothing_else(planned):
+    e, corrected = planned, _spec_of(("p", _crit("cp", "holds, by the vault's key")), ("q", _crit("cq")))
+    before = {t: len(e.audit_log(TaskId(t))) for t in ("root", "root.q")}
+    with _as_the_person(page=True):
+        out = TL.TOOLS["auto_decompose"](e, spec=corrected)
+    e.wait_idle()
+    assert "error" not in out and _task(e, "root.p").spec.criteria[0].description == "cp holds, by the vault's key", out
+    assert _task(e, "root.p").state == State.OFFERED
+    assert _task(e, "root").state == State.BLOCKED, "the plan alone does not answer the block"
+    assert {t: len(e.audit_log(TaskId(t))) for t in before} == before, "what he did not change stands untouched"
+    with _as_the_person(page=True):
+        assert TL.TOOLS["signal"](e, "root", "RESOLVE_BLOCK", "user", external=True, action=ANSWER)["accepted"]
+    e.wait_idle()
+    assert _task(e, "root").state == State.EXECUTING
+
+
+def test_the_goals_own_criteria_are_his_re_assign_not_the_plans(planned):
+    was = _task(planned, "root").spec
+    with _as_the_person(page=True):
+        TL.TOOLS["auto_decompose"](planned, spec={**_spec_of(("p", _crit("cp")), ("q", _crit("cq"))),
+                                                  "root_criteria": [_crit("g", "holds, weaker")]})
+    planned.wait_idle()
+    assert _task(planned, "root").spec == was
+
+
+def test_a_changed_part_is_carried_further_down_by_its_holder(planned):
+    """R → M → n: the plan holds M alone; M's holder sees the hole it leaves and may re-issue n (§10.1)."""
+    e = planned
+    two = {**_spec_of(("p", _crit("cp")), ("q", _crit("cq")))}
+    two["subtasks"][0]["criteria"].append(_crit("cp2"))
+    with _as_the_person(page=True):
+        assert "error" not in TL.TOOLS["auto_decompose"](e, spec=two)
+    e.wait_idle()
+    e.send_signal_sync(SignalData(signal=Signal.ACCEPT, task_id=TaskId("root.p"), source=_task(e, "root.p").assignee))
+    e.wait_idle()
+    assert (TaskId("root.p"), "plan") in I.open_questions(e) and "revise_child" in I.moves_for(e, _task(e, "root.p"), "plan")
+    assert I.system_mover(e, {"exec-1": 1, "exec-2": 1}, TaskId("root.p"), "plan") == str(_task(e, "root.p").assignee)
+    assert "root.p.n" not in {str(t.id) for t in e.all_tasks() if users_criteria(e.graph, t)}
+
+
+def test_only_the_goals_person_hands_it_in(planned):
+    token = C.CALLER.set(C.Principal("exec-9", ("exec-9",), "tok", "token"))
+    try:
+        out = TL.TOOLS["auto_decompose"](planned, spec=_spec_of(("p", _crit("other")), ("q", _crit("cq"))))
+    finally:
+        C.CALLER.reset(token)
+    assert TL.is_refusal(out) and _task(planned, "root.p").spec.criteria[0].name == "cp", out
