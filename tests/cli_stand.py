@@ -5,7 +5,7 @@ pipe and its cap.
 
 The script is a generator over the stand (`CLI`): `out = yield from cli.call({...})`, `yield from
 cli.result("text")`, `yield from cli.events(...)`. After its last result the stand waits, as the CLI does with stdin
-open, until the host closes stdin or ends the process — save after a turn whose move on its one node was accepted: that
+open, until the host closes stdin or ends the process, a bounded wait — save after a turn whose move on its one node was accepted: that
 turn's result ends the process (`headless._read_lines`), and a stand read on past it says so at once, never hanging."""
 from __future__ import annotations
 
@@ -106,8 +106,10 @@ class CLI:
             self.failed = AssertionError("the turn whose move was accepted ended, and its process was read on past it")
         if ended or self.killed.is_set():
             return
-        while not self.stdin.closed and not self.killed.wait(0.05):   # …stdin open: the CLI waits for more
-            continue
+        # …stdin open: the CLI waits for more — until the host closes it or ends the process, and a host that does
+        # neither is said, not waited on for good
+        if not until(lambda: self.stdin.closed or self.killed.is_set(), within=LIMIT):
+            self.failed = AssertionError("after its last result the host neither closed its stdin nor ended it")
 
     # --- what the model does -----------------------------------------------------------------------------------
     def asks(self, args: dict, rid: str | None = None, verb: str = "signal", method: str = "tools/call",
