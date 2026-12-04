@@ -8,13 +8,15 @@ the model goes on calling; ask only at the signal → the later command stops no
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 
 import pytest
 
+import gfso.reports as R
 import gfso.sessions as S
+from gfso.adapters import execution as E
 from gfso.adapters import shell
-from gfso.adapters.llm import headless as H
-from gfso.core.types import TaskId
+from gfso.core.types import RecordUnread, TaskId
 from gfso.delegate import Dispatcher
 from tests.cli_stand import DELIVER, moves, project, ran, recorded, stand  # noqa: F401 — a fixture
 from tests.support import LIMIT, dispatch_and_wait
@@ -81,23 +83,71 @@ def test_a_command_past_the_record_after_the_move_is_found_at_the_end(tmp_path, 
     e.stop()
 
 
-def test_a_record_a_moment_behind_its_stream_refuses_nothing(tmp_path, stand, monkeypatch):
-    """The record is read through docker's log: a line a moment late is waited for, not read as a command past it."""
+def test_the_record_is_read_as_it_stands_once_per_reading_and_never_waited_for(tmp_path, stand, monkeypatch):
+    """The system's shell writes a command's line before it runs it and answers the CLI after (`shell._one`): a command the
+    stream says ran is on the record as it stands, and a reading is one read — at the signal, at the end. A window of
+    seconds polled for a line «a moment late» decided by the clock a stop only a person lifts."""
     llm, started, state = stand
     asked = []
-    recorded(monkeypatch, lambda p: asked.append(1) or ([COMMAND] if len(asked) > 1 else []))
-    monkeypatch.setattr(H, "RECORD_LAG_S", LIMIT)
+    recorded(monkeypatch, lambda p: asked.append(1) or [])
     e, agents, _ = project(tmp_path)
+    read = []
 
     def model(cli):
         yield from ran(cli)
-        out = yield from cli.call(DELIVER)
-        assert out["accepted"] is True, out
+        read.append((yield from cli.call(DELIVER)))
+    state["script"] = model
+    S.run_executor(e, ROOT, "exec-1", agents, _llm=llm)
+    assert all(r.get("interrupted") or CAUSE in r["error"] for r in read) and CAUSE in e.stops.paused()["why"], read
+    assert len(asked) == 2, f"read {len(asked)} times"
+    e.stop()
+
+
+def test_a_record_that_cannot_be_read_as_it_stands_is_the_systems_fault_and_stops_nothing(tmp_path, stand,
+                                                                                            monkeypatch):
+    """Read only through docker's copy, the record may be behind its file: no evidence either way. The call is answered
+    as the system's fault, nothing is signed, and the fault is on the record — a tech report and the node held for its
+    issuer —, never «your move is not accepted» over the session's stream nor a stop laid on it."""
+    def unread(p):
+        raise RecordUnread("gfso-p-commands: its record could not be read as it stands (no pids left)")
+    llm, started, state = stand
+    recorded(monkeypatch, unread)
+    e, agents, _ = project(tmp_path)
+    read = []
+
+    def model(cli):
+        yield from ran(cli)
+        read.append((yield from cli.call(DELIVER)))
         yield from cli.result("done")
     state["script"] = model
-    assert S.run_executor(e, ROOT, "exec-1", agents, _llm=llm)["status"] == "delivered"
-    assert e.stops.paused() is None
+    d = Dispatcher(e, agents, poll=30, runner=lambda en, t, ex, ag: S.run_executor(en, t, ex, ag, _llm=llm))
+    dispatch_and_wait(d, e, lambda: len(started))
+    d.dispatch_once()
+    assert read[0]["accepted"] is False and read[0]["error"] == R.FAULT, read
+    assert not moves(e) and e.stops.paused() is None, e.stops.paused()
+    assert any("could not be read as it stands" in r["text"] for r in e.tech_reports()), e.tech_reports()
+    assert e.parking.is_execution_parked(e.graph.get_task(ROOT)) and len(started) == 1
+    d.stop()
     e.stop()
+
+
+def test_a_container_record_read_as_it_stands_takes_no_copy_that_may_be_behind(tmp_path, monkeypatch):
+    """The listener's file is the record as it stands; docker's copy of what it printed is read where that file cannot be
+    — kept for the mirror, never taken for a reading that decides a move."""
+    ran_ = []
+
+    def run(argv, **kw):
+        ran_.append(argv[:2])
+        no = argv[1] == "exec"
+        return SimpleNamespace(returncode=1 if no else 0, stdout="" if no else '{"seq": 1, "run": "c", "argv": ["x"]}\n',
+                               stderr="cannot start a process" if no else "")
+    monkeypatch.setattr(E, "run", run)
+    c = E.Commands(SimpleNamespace(container="gfso-p-s", way=SimpleNamespace(home=tmp_path, container="w")))
+    monkeypatch.setitem(E._STARTED, c.name, "gfso-p-s")
+    assert c.record() == [{"seq": 1, "run": "c", "argv": ["x"]}], "the mirror still keeps what docker copied"
+    with pytest.raises(RecordUnread, match="cannot start a process"):
+        E.PlaceContainer.commands_of(SimpleNamespace(commands=c), SimpleNamespace(call="c"))
+    assert ran_[-1] == ["docker", "exec"], ran_
 
 
 def test_no_record_is_kept_on_the_host_and_nothing_is_asked_of_it(tmp_path, stand):

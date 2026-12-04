@@ -5,7 +5,8 @@ pipe and its cap.
 
 The script is a generator over the stand (`CLI`): `out = yield from cli.call({...})`, `yield from
 cli.result("text")`, `yield from cli.events(...)`. After its last result the stand waits, as the CLI does with stdin
-open, until the host closes stdin or ends the process."""
+open, until the host closes stdin or ends the process — save after a turn whose move on its one node was accepted: that
+turn's result ends the process (`headless._read_lines`), and a stand read on past it says so at once, never hanging."""
 from __future__ import annotations
 
 import io
@@ -69,6 +70,8 @@ class CLI:
         self.said: list = []            # (args, ok, text) of each call, as the model read them
         self.prompt = None
         self.failed = None              # what the script's own assertion found
+        self.landed = False             # a move of its one node accepted in this process: its turn's result ends it
+        self.owed_end = False           # …and that result was streamed
         self.stdout = self._stream()
         self._n = 0
 
@@ -89,14 +92,20 @@ class CLI:
     def _stream(self):
         self.prompt = self.prompts.get(timeout=LIMIT)
         yield self._line({"type": "system", "subtype": "init", "session_id": "s"})
+        ended = False                   # …the last line given was the result that ends this process
         try:
             for line in self.script(self):
-                if self.killed.is_set():
-                    return
+                if self.killed.is_set() or ended:
+                    break
+                ended = self.owed_end
                 yield line
         except Exception as e:          # …the provider reads on over a broken stream: the fixture says it
             self.failed = e
             raise
+        if ended and not self.killed.is_set():
+            self.failed = AssertionError("the turn whose move was accepted ended, and its process was read on past it")
+        if ended or self.killed.is_set():
+            return
         while not self.stdin.closed and not self.killed.wait(0.05):   # …stdin open: the CLI waits for more
             continue
 
@@ -121,6 +130,7 @@ class CLI:
         res = got["response"]["mcp_response"]
         text = res["result"]["content"][0]["text"] if "result" in res else json.dumps({"error": res["error"]["message"]})
         self.said.append((args, out := json.loads(text)))
+        self.landed |= out.get("accepted") is True and "task_id" not in args
         yield from self.events(self.tool_result(text))      # …as the real CLI streams the answer the model reads
         return out
 
@@ -131,6 +141,7 @@ class CLI:
             {"type": "tool_result", "tool_use_id": "t", "content": text}]}}
 
     def result(self, text: str = "done", subtype: str = "success", turns: int = 2, cost: float = 0.01, **kw):
+        self.owed_end |= self.landed
         yield self._line({"type": "result", "subtype": subtype, "is_error": subtype != "success", "num_turns": turns,
                           "total_cost_usd": cost, "result": text, "session_id": "s",
                           "usage": {"input_tokens": 1, "output_tokens": 1}, **kw})
@@ -252,7 +263,6 @@ def recorded(monkeypatch, lines) -> None:
     function of the process."""
     monkeypatch.setattr(E.LocalExecution, "commands_of", lambda self, p: lines(p) if callable(lines) else lines)
     monkeypatch.setattr(E.LocalExecution, "name", "a place", raising=False)
-    monkeypatch.setattr(H, "RECORD_LAG_S", 0.3)
 
 
 def revise(e, tid="root") -> None:

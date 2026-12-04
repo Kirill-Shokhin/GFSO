@@ -253,7 +253,10 @@ container there, and writes those of this installation alone. A container is kno
   attempt is refused, on the record, and stops nothing. Where a session's commands ran — one that failed
   ran too — and the record holds not one of them, its
   move is not accepted and the project stops with that cause: read before any move is signed, and again as the session
-  ends, until the project is started again. That is all this check sees: a record that holds any one command passes,
+  ends, until the project is started again. It is read once each time, as it stands: the listener writes a command's line
+  before it runs it and answers the client after, so a command the session's stream says ran is already there; where the
+  listener's container can start no process, the record printed through Docker's log may be behind, decides no move,
+  and the call is answered as the system's fault, the node held for its issuer with a report naming it. That is all this check sees: a record that holds any one command passes,
   whatever else ran, since commands are not matched to it one by one; and a failed command that prints the system's own
   words for "nothing ran" is not counted. Found only at the end, after a move was accepted, the move stays on the log, nothing is settled or validated on
   it. From a move's landing until its session's stream is read clean, the engine refuses a PASS and an ACCEPT_CHALLENGE on it
@@ -274,8 +277,8 @@ container there, and writes those of this installation alone. A container is kno
   scope, naming the node of each move: only nodes of its own, a whole only after its parts, and no node of its own scope as
   a blocker. How much such a session may write to the project's record by its
   calls has no bound of its own but its sessions' time. In one round of a node a session that its time cap ends with nothing
-  moved is started again at most five times (four times, 30, 60, 120 and 240 s later, then once more), and the node then
-  waits for its issuer; a new contract version, a rework or a reopen is a new round, and a server restart begins the count
+  moved is continued at most five times, each at once, its conversation kept, and the node then waits for its issuer;
+  one that ends by itself with nothing moved is not started again; a new contract version, a rework or a reopen is a new round, and a server restart begins the count
   again. No count bounds the calls: a call refused past a count could be its one true report, and no size bounds the sum of many calls. The client's own file tools may not write through
   `/proc` or `/dev`, nor into its own state. What the client's shell writes back into the client's container is the
   CLI's own working-directory file and shell snapshot alone, by their shapes and never through a link — not a path a

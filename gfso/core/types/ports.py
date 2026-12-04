@@ -277,6 +277,11 @@ class PlaceUnavailable(OSError):
         self.place, self.why = place, why
 
 
+class RecordUnread(RuntimeError):
+    """The record of a session's commands could not be read as it stands (`ExecutionPort.commands_of`): no evidence either
+    way, so a fault of the system's — never a refusal of the session's move, nor a stop laid on its stream."""
+
+
 #: on a door's answer: it refused the act for a cause of the place no wait lifts (`AgentsRefused`, a validation's door
 #: refusals, `validate.after_no_verdict`) — no stop of the project, the cause the issuer's to read
 STRUCTURAL = "structural"
@@ -413,8 +418,8 @@ class ExecutionPort(ABC):
         return {}
 
     def commands_of(self, proc) -> Optional[list]:
-        """The record of the commands the client `proc` ran apart (`commands_env`), each as the system ran it — None
-        where none is kept (this host)."""
+        """The record of the commands the client `proc` ran apart (`commands_env`), each as the system ran it, read as it
+        stands now — None where none is kept (this host); `RecordUnread` where it could not be read so."""
         return None
 
     def command(self, command: str, *, cwd: str, timeout: float, env: Optional[dict] = None):

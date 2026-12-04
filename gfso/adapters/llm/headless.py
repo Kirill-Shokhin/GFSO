@@ -24,7 +24,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
-from gfso.core.types import ExecutionPort, PlaceUnavailable
+from gfso.core.types import ExecutionPort, PlaceUnavailable, RecordUnread
 from . import credentials
 from .base import RecordingProvider, RoundOver
 from .stats import TIMED_OUT, is_limit, is_unauthorized, refused_by_limit
@@ -136,29 +136,32 @@ def _tool_results(ev: dict) -> list:
     return [b for b in (content if isinstance(content, list) else []) if _obj(b).get("type") == "tool_result"]
 
 
-#: how long the record may lag a command the stream already says ran: the system reads it through docker's own log
-RECORD_LAG_S = 3.0
-
-
 def _refusal(sess: ExecutionPort, proc, ran: int) -> dict:
     """WHY A SESSION WHOSE COMMANDS RUN APART IS REFUSED (`ExecutionPort.commands_env`), as its call's record says it —
     a stop only a person lifts — or {}: its commands ran (`ran`, those that failed too) and the record of `proc`'s holds not
     one, so they ran where a command can forge the stream the call is read from. A record that holds any command refuses
     nothing: commands are not matched to it one by one. Read at its signal and again at its end. A bash the CLI starts beside itself runs nothing: the system's
-    guard there refuses it, and a refused attempt stops nothing. {} where no record is kept."""
-    end = time.monotonic() + RECORD_LAG_S
-    while ran and (record := sess.commands_of(proc)) is not None and not any("argv" in r for r in record):
-        if time.monotonic() >= end:
-            return {"ended": "unavailable", "unrecorded": True, "place": sess.name, "error":
-                    f"the agent CLI's commands did not come through the system's shell: {ran} ran, its record holds none"}
-        time.sleep(0.2)
+    guard there refuses it, and a refused attempt stops nothing. {} where no record is kept.
+    NO WAIT, NO WINDOW: the system's shell writes a command's line before it runs it and answers the CLI after
+    (`shell._one`), so a command the stream says ran is on the record as it stands; one that cannot be read so is
+    `RecordUnread`, the system's fault — a window of seconds stopped an honest session on a loaded machine."""
+    if ran and (record := sess.commands_of(proc)) is not None and not any("argv" in r for r in record):
+        return {"ended": "unavailable", "unrecorded": True, "place": sess.name, "error":
+                f"the agent CLI's commands did not come through the system's shell: {ran} ran, its record holds none"}
     return {}
 
 
 def _at_the_end(sess: ExecutionPort, proc, ran: int, serves) -> dict:
     """`_refusal` as the session's process ended — or as it stood at the signal that was refused for it; what serves its
-    calls is told, so its round settles nothing on a move made in that stream."""
-    refused = _refusal(sess, proc, ran)
+    calls is told, so its round settles nothing on a move made in that stream. A record that could not be read is the
+    system's fault: the call's answer goes unread, and its round to the outer door (`SessionCalls.failed`)."""
+    try:
+        refused = _refusal(sess, proc, ran)
+    except RecordUnread as e:
+        why = f"the record of its commands could not be read: {e}"
+        if serves is not None:
+            serves.failed = serves.failed or f"RecordUnread: {why}"
+        return {"error": why}
     if serves is not None:
         if serves.distrust and not refused:
             refused = {"ended": "unavailable", "unrecorded": True, "place": sess.name, "error": serves.distrust}

@@ -29,7 +29,7 @@ import uuid
 from pathlib import Path
 
 from gfso.core.types import (BATCH, CONTACT_ROUND, HOST, IN_THE_WORKS_PATH, THIS_HOST, LAID, MADE, NODES, OWNER, PROJECT_ID, ROUNDS, SCRATCH, VOLUME, WORK_PATH, ExecutionPort,
-                             FilesPort, PlaceUnavailable, base_named, base_of_nodes, nodes_dir, nodes_root, place_name)
+                             FilesPort, PlaceUnavailable, RecordUnread, base_named, base_of_nodes, nodes_dir, nodes_root, place_name)
 from gfso import config as _config_module
 from gfso.config import (CONTAINER_LOG, DEFAULT_PROJECT, ROOT_ID, SECRET_ENV, data_dir, claude_config_dir, container_limits,
                          memory_ceiling, network_record_off, new_flows, HELD_FLOWS, node_disk, executions, executions_path, host_env)
@@ -951,15 +951,18 @@ def _system_run(name: str, image: str, flags: list, script: Path, args: list, mi
         input=script.read_bytes(), timeout=60).check_returncode()
 
 
-def _log_out(names, mirror: Path) -> str:
+def _log_out(names, mirror: Path, now: bool = False) -> str:
     """What the system containers `names` logged in their `OWN`, appended to the host's `mirror` before they go —
     the mirror read with them: what they logged outlives them. One that can start no process — ended by its memory, or a
     command holding every pid its container has — is read from what its listener printed, which takes none (critic, ran:
-    a session so emptied the record of its own commands)."""
+    a session so emptied the record of its own commands). `now`: as it stands this moment, or `RecordUnread` — docker's
+    copy of what was printed may be behind the file, and a record behind is no evidence."""
     def out(n):
         """What `n` logged."""
         got = run(["docker", "exec", *SYS, n, "/bin/sh", "-c", f"cat {OWN}/*.log 2>/dev/null; true"], timeout=60, text=True,
                   encoding="utf-8", errors="replace")
+        if got.returncode and now:
+            raise RecordUnread(f"{n}: its record could not be read as it stands ({(got.stderr or '').strip()[-200:]})")
         return (got if not got.returncode else run(["docker", "logs", n], timeout=60, text=True, encoding="utf-8", errors="replace")).stdout or ""
     kept = mirror.read_text(encoding="utf-8") if mirror.is_file() else ""
     return kept + "".join(out(n) for n in names)
@@ -1749,9 +1752,10 @@ class Commands:
              'for i in $(seq 100); do "$0" -c true 2>/dev/null && exit; sleep 0.1; done; exit 1', shell.CLIENT],
             timeout=60).check_returncode()
 
-    def record(self) -> list[dict]:
-        """Each line the listener wrote — its mirror's first, from the containers it stood in before."""
-        lines = _log_out([self.name] if self.name in _STARTED else [], self.log()).splitlines()
+    def record(self, now: bool = False) -> list[dict]:
+        """Each line the listener wrote — its mirror's first, from the containers it stood in before; `now`: as it stands
+        (`_log_out`)."""
+        lines = _log_out([self.name] if self.name in _STARTED else [], self.log(), now).splitlines()
         return [r for r in map(_json_or_none, lines) if isinstance(r, dict)]
 
     def end(self, call: str, every: bool = False) -> None:
@@ -3071,7 +3075,7 @@ class PlaceContainer(ContainerExecution):
         return {"CLAUDE_CODE_SHELL": shell.CLIENT, "BASH_ENV": shell.BESIDE}
 
     def commands_of(self, proc) -> list:
-        return [r for r in self.commands.record() if r.get("run") == proc.call]
+        return [r for r in self.commands.record(now=True) if r.get("run") == proc.call]
 
     def command(self, command: str, *, cwd: str, timeout: float, env=None):
         """Through the system's shell in the place's client container, as a client's commands come (`Commands`): in the
