@@ -194,7 +194,8 @@ export async function initGraph() {
         // graph's own tap did not — two logics (the author, 2026-11-17). Its part is gone to on a second press (`bring`) or
         // the panel's «Show it on the graph»
         // …and one gathered into «N closed» is gone to in that group's view — either straight to the view it is drawn in
-        if (key === 'bring' && st.select && (isHidden(st.select) || groupOf(st.select))) { goTo(whereDrawn(st.select)); return; }
+        // …and one outside the part open, chosen from the header or sent as a link from another part (critic, 12-04)
+        if (key === 'bring' && st.select && (isHidden(st.select) || groupOf(st.select) || taskOf(st.select).id && !inView(st.select))) { goTo(whereDrawn(st.select)); return; }
         // …a part gathered into «N closed» lights its group, kept in sight (critic: a chosen gathered part was nowhere)
         const at = st.select && (groupOf(st.select) || st.select);
         if (at) cy.getElementById(at).addClass('chosen-in');

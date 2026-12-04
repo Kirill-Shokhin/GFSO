@@ -1,9 +1,9 @@
 // Wiring: the page's start, its refresh policy, and the one dispatch from `data-action` controls and
 // live messages to the units that own them. No unit imports another's handlers; they meet here.
 import {$, esc, coded, ages, phone} from './dom.js';
-import {PROJECT, TASK, GOAL, FOCUS, TOP, getJSON, post, singleFlight, whenMoved, movedBy, pushStep} from './api.js';
+import {PROJECT, TASK, GOAL, FOCUS, TOP, getJSON, post, singleFlight, whenMoved, movedBy, pushStep, nameChosen} from './api.js';
 import {S, kept, keep, takeRoster, signsAs, hereIn, mineShown, procs, inView, inside, goTo, goUp as up} from './state.js';
-import {focus, watch, point} from './store.js';
+import {focus, watch, point, rebring} from './store.js';
 import {loadCheckMap, terminal, FM} from './vocab.js';
 import {loadGraph, hear, loadFrontier, loadReports, loadMetrics, loadRun, glanceRun, askGlance, askHeaderEarly, loadUsageSum, rebuildRun, runIsOpen, planned} from './model.js';
 import {isHidden} from './fold.js';
@@ -63,8 +63,10 @@ const moveTo = singleFlight(async () => {
     paintDeck(); drawHeader();
     // …and the panel kept is read again in the view come to: its «Show it on the graph» stood after its own press (critic)
     loadUsageSum().then(paintDeck);
-    if (focus().select) await selectTask(focus().select); });
+    if (focus().select) await selectTask(focus().select);
+    nameChosen(focus().select); });   // …an entry stepped back to keeps the node it was made with (critic)
 whenMoved(moveTo, inside);
+addEventListener('popstate', () => nameChosen(focus().select));
 // …the frontier and the reports asked together: one after the other they stood on the first paint's path (critic)
 const refreshHeader = singleFlight(async () => { await Promise.all([loadFrontier(), loadReports(), planned()]); await drawHeader(); });
 // …the metrics hold up nothing (5–8 s on a large graph, measured): the header's one line that reads them is drawn again when they come
@@ -113,7 +115,9 @@ async function firstLoad() {
     // …and what reads the whole run drawn again over it when it comes: the deck, the marks, the header, the open panel
     deck.then(() => runRead()).then(() => { repaint(); afterDeck(); });
     await Promise.all([drawn, asked]);
-    if (TASK) point('select', TASK);                   // `?task=` makes one node linkable
+    // `?task=` opens its node on its tree: chosen, then gone to as a second press goes — into the part it is drawn in where
+    // the view folds it away or gathers it into «N closed», else brought into sight where it stands
+    if (TASK) { point('select', TASK); rebring(); }
     within(panelOpened()).then(() => deck).then(afterDeck);   // …the view framed on the canvas its panel leaves
 }
 // …the roster read again at each reload: a validator a mode registers after the page loaded is named as one (critic)
@@ -293,7 +297,8 @@ document.addEventListener('visibilitychange', async () => {
     if (JSON.stringify(signsAs()) === was || !PROJECT) return;   // …the list needs no more than whoAmI's own (critic 3)
     goal.labelGoalButton(); refreshProjects(); refreshHeader(); if (focus().select) selectTask(focus().select);
 });
-watch((st, key) => { if (key === 'select') st.select ? selectTask(st.select) : closeSidebar(); });
+// …and the address names it from the first moment: watched only after the load's reads, a node chosen meanwhile was never named (critic)
+watch((st, key) => { if (key === 'select') { nameChosen(st.select); st.select ? selectTask(st.select) : closeSidebar(); } });
 // ON A PHONE THE BROWSER'S BACK IS THE WAY OUT A HAND REACHES FOR: it closes what is open, topmost first — a tip, a popover, the reader,
 // a panel, the deck — and with nothing open says once that the next one leaves (the author, 2026-10-31: «интуитивно жмешь кнопку назад
 // а не крестик»; 11-04: «любое движение привычное и вкладка у тебя слетела в пустую страницу»).

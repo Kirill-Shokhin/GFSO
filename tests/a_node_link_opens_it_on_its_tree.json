@@ -1,0 +1,39 @@
+{
+ "nodes": 45,
+ "links": {
+  "root.3.7.9": {
+   "focus": "root.3.7",
+   "task": "root.3.7.9",
+   "drawn": true,
+   "in_sight": true,
+   "panel": true
+  },
+  "root.3.7.0": {
+   "focus": "closed:root.3.7",
+   "task": "root.3.7.0",
+   "drawn": true,
+   "in_sight": true,
+   "panel": true
+  },
+  "root.2": {
+   "focus": "",
+   "task": "root.2",
+   "drawn": true,
+   "in_sight": true,
+   "panel": true
+  },
+  "focus=root.2&task=root.3.7.9": {
+   "focus": "root.3.7",
+   "task": "root.3.7.9",
+   "drawn": true,
+   "in_sight": true,
+   "panel": true
+  }
+ },
+ "chosen": "?project=default&task=root.4",
+ "back": [
+  "?project=default",
+  []
+ ],
+ "let_go": "?project=default"
+}

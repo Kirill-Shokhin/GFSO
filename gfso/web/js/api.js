@@ -25,8 +25,14 @@ let moved = () => {}, within = () => false;
 export const whenMoved = (f, inside) => { moved = f; within = inside; };
 const at = id => { id = id || ''; if (id === FOCUS) return false;
     FOCUS = id; TOP = topOf(id); moved(); return true; };
-const address = id => { const p = new URLSearchParams(location.search); p.delete('task');
+const address = id => { const p = new URLSearchParams(location.search);
     id ? p.set('focus', id) : p.delete('focus'); return '?' + p; };
+// THE ADDRESS NAMES THE CHOSEN NODE (`task=`), so the address bar is a link to it that can be sent: opened, it shows that
+// node on its tree (the author, 2026-12-04: «переход по ссылке на ноду должен открывать ее сразу на дереве а не корень …
+// из интерфейса так сделать нельзя … переслать сославшись на ноду»). Choosing is no step: the entry is rewritten, not added.
+export const nameChosen = id => { const p = new URLSearchParams(location.search);
+    id ? p.set('task', id) : p.delete('task');
+    if (('?' + p) !== location.search) history.replaceState(history.state, '', '?' + p); };
 const focusHere = () => new URLSearchParams(location.search).get('focus') || '';
 
 // THE TAB'S HISTORY, ONE ENTRY A STEP, EACH KNOWING ITS PLACE from the page's first (`gfsoAt`). Down pushes an entry. UP
