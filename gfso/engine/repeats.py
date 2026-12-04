@@ -15,10 +15,12 @@ import json
 from typing import Callable, Iterable, Optional
 
 from gfso.core.types import Signal, State
-from gfso.engine.audit import VERSION_INSTALLING, AuditEntry, _block_after, _words_of
+from gfso.engine.audit import VERSION_INSTALLING, AuditEntry, block_after, words_of
 
 #: the states a node waits on its issuer in, with a question he may be unable to answer
 STANDING = frozenset({State.BLOCKED, State.CHALLENGED, State.ESCALATED})
+#: the states a holder may say BLOCK from (§12.4) — an offer he takes first
+CAN_BLOCK = frozenset({State.OFFERED, State.EXECUTING, State.REWORKING})
 #: the moves that answer a wait and let the node go on
 _ANSWERS = frozenset({Signal.RESOLVE_BLOCK, Signal.ASSIGN})
 
@@ -36,8 +38,10 @@ def _facts(e: AuditEntry, node: str, parts: set, producers: set) -> Iterable[tup
         yield ("contract", contract_of(packet)), e.by_system
         yield ("executor", packet.get("assignee")), False
     if tid == node and e.signal == Signal.DELIVER and (tree := e.artifact or e.commit):
-        yield ("tree", tree), False
+        yield ("tree", tree, e.build), False
     if tid in parts:
+        if e.signal == Signal.DELIVER and (tree := e.artifact or e.commit):
+            yield ("part's tree", tid, tree, e.build), False
         if packet is not None:
             yield ("part", tid), False
             yield ("part", tid, contract_of(packet)), e.by_system
@@ -133,11 +137,17 @@ class Waits:
             if (t := str(e.task_id)) not in above:
                 continue
             was = block.get(t) is not None or t in escalated
-            block[t] = _block_after(e, block.get(t))
+            block[t] = block_after(e, block.get(t))
             (escalated.add if e.new_state == State.ESCALATED else escalated.discard)(t)
-            if i > at and was and e.signal in _ANSWERS and (_words_of(e) or e.signal == Signal.ASSIGN):
+            if i > at and was and e.signal in _ANSWERS and (words_of(e) or e.signal == Signal.ASSIGN):
                 return True
         return False
+
+    def reworded(self, node, state: State) -> bool:
+        """Did the system reword `node`'s contract since the last visit of `state` that was answered?"""
+        visits = self.visits(node, state)
+        answered = [at for at, answer in visits[:-1] if answer is not None]
+        return bool(answered) and self._new(node, answered[-1], visits[-1][0])[1]
 
     def seen(self, node) -> tuple[set, set]:
         """(every contract, every executor) `node` has had."""

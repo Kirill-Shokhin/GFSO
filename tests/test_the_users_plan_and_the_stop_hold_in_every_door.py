@@ -16,6 +16,7 @@ import gfso.delegate as D
 from gfso import issuer as I, tools as T, tools_llm as TL
 from gfso.core.types import Mode, Signal, SignalData, State, TaskId
 from gfso.delegate import Dispatcher
+from gfso.engine.audit import standing_block
 from gfso.engine.validation import users_criteria, users_plan, users_split
 from gfso.inflight import in_flight
 from tests.support import criterion
@@ -64,29 +65,26 @@ def test_promote_is_not_offered_into_the_users_plan():
     e.stop()
 
 
-def test_the_system_never_cuts_the_users_plan_a_cancel_there_stops_the_run():
+def _why(e, tid="root"):
+    """What the machine holder of `tid` says he is blocked on; the run goes on."""
+    e.wait_idle()
+    assert not e.stops.paused() and e.graph.get_state(TaskId(tid)) == State.BLOCKED
+    return standing_block(e.audit_log(TaskId(tid))).reason
+
+
+def test_the_system_never_cuts_the_users_plan():
     """The other half of `promote`'s rule: the system may add to the user's plan, never cut it. An issuer cancelled a
-    part whose offer lapsed while its producer worked (GB_c_compiler_tnj930660); with no `cancel` at all a part that
-    really cannot be carried churned to its deadlines (critic over f96e6f8, D). So `cancel` stays offered and STOPS the
-    run with the issuer's reason; no Dep is dropped and nothing is promoted."""
+    part whose offer lapsed while its producer worked (GB_c_compiler_tnj930660). A part that cannot be carried goes up:
+    its issuer BLOCKs on the goal he holds."""
     e, part = _users_part()
     e.give_users_plan("root")
     for question in I.QUESTIONS:
         moves = I.moves_for(e, part, question)
-        assert "drop_dependency" not in moves and "promote" not in moves, (question, moves)
-    assert "cancel" in I.moves_for(e, part, "escalation")
-    assert "cancel" not in I.moves_for(e, e.graph.get_task(TaskId("root")), "escalation"), "the AUTO root: the user's"
-    state = part.state
-    ok, why = I._cancel(e, part, "exec-1", {}, "the parser cannot meet k on this input set", None)
-    assert ok and e.stops.paused() and "cannot be carried" in e.stops.paused()["why"] and "the parser cannot meet k" in why
-    assert e.graph.get_task(TaskId("root.part")).state == state, "no CANCEL was signalled: the plan is untouched"
-    e.stop()
-
-
-def test_the_issuer_is_told_a_cancel_on_the_users_plan_stops_the_run():
-    e, part = _users_part()
-    e.give_users_plan("root")
-    assert "STOPS the whole run" in I.issuer_context(e, part.id, "escalation")
+        assert not {"drop_dependency", "promote", "cancel"} & set(moves), (question, moves)
+    assert "block" in I.moves_for(e, part, "escalation")
+    assert not {"cancel", "block"} & set(I.moves_for(e, e.graph.get_task(TaskId("root")), "escalation")), "the goal: the user's"
+    context = I.issuer_context(e, part.id, "escalation")
+    assert "closing it is theirs" in context and "`block`" in context and "STOPS" not in context
     e.stop()
 
 
@@ -133,18 +131,18 @@ def test_the_plan_review_and_the_scope_validation_are_in_flight(monkeypatch):
     e.stop()
 
 
-def test_a_stop_the_system_sets_names_the_users_way_out(monkeypatch):
+def test_a_block_over_the_users_plan_names_his_way_out(monkeypatch):
     e, _ = _users_part()
     e.give_users_plan("root")
     monkeypatch.setattr(I, "_still_open", lambda *a: True)
     I.settle(e, None, TaskId("root"), "repair", "exec-1", verbs=None)
-    why = e.stops.paused()["why"]
-    assert "auto_decompose" in why and "set_mode" in why and "start_project" in why, why
+    why = _why(e)
+    assert "auto_decompose" in why and "answer the BLOCK" in why, why
     e.stop()
 
 
-def test_a_stop_names_the_refutation_that_stands(monkeypatch):
-    """A stop on the plan's ORDER printed the q_D wording («FAILED on criteria its children cover») — the generic ask
+def test_the_block_names_the_refutation_that_stands(monkeypatch):
+    """A line on the plan's ORDER printed the q_D wording («FAILED on criteria its children cover») — the generic ask
     — while what stood was a dependency against the order (GB_sql_database_tng5od544, 05:42): the user re-plans from
     this line, so it says what contact refuted."""
     e, _ = _users_part()
@@ -154,14 +152,14 @@ def test_a_stop_names_the_refutation_that_stands(monkeypatch):
     monkeypatch.setattr(e, "dep_order_refuted", lambda t: "root.select_core waits on root.joins — the plan's order is "
                                                           "refuted by contact; reshape the split")
     I.settle(e, None, TaskId("root"), "repair", "exec-1", verbs=None)
-    why = e.stops.paused()["why"]
+    why = _why(e)
     assert "root.select_core waits on root.joins" in why and "children cover" not in why, why
     e.stop()
 
 
-def test_a_stop_over_a_cancelled_producer_names_it(monkeypatch):
+def test_the_block_over_a_cancelled_producer_names_it(monkeypatch):
     """The third way a repair is owed — a child waiting on a producer that was cancelled — refutes neither the split nor
-    its order, and its stop printed the q_D wording again (critic over ad639bc)."""
+    its order, and its line printed the q_D wording again (critic over ad639bc)."""
     e, _ = _users_part()
     e.give_users_plan("root")
     monkeypatch.setattr(I, "_still_open", lambda *a: True)
@@ -169,7 +167,7 @@ def test_a_stop_over_a_cancelled_producer_names_it(monkeypatch):
         monkeypatch.setattr(e, refuted, lambda t: None)
     monkeypatch.setattr(I, "_cancelled_producers", lambda engine, k: ["root.gone"] if str(k.id) == "root.part" else [])
     I.settle(e, None, TaskId("root"), "repair", "exec-1", verbs=None)
-    why = e.stops.paused()["why"]
+    why = _why(e)
     assert "root.part waits on root.gone, cancelled" in why and "children cover" not in why, why
     e.stop()
 
@@ -190,17 +188,6 @@ def test_an_accepted_dispute_does_not_re_pin_a_check_of_the_users_part():
     out = I.answer_the_challenge(e, TaskId("root.part"), str(e.graph.issuer_of(TaskId("root.part"))), _llm=llm)
     assert out["status"] != "accepted", out
     assert e.graph.get_task(TaskId("root.part")).spec.criteria[0].check[0].expect == p.expect
-    e.stop()
-
-
-def test_a_cancel_on_the_users_plan_takes_over_a_stop_the_system_would_lift():
-    """A stop by the account's limit lifts by itself; skipped behind it, the issuer's verdict that the plan cannot be
-    carried was lost with the lift (critic over bc5fca4)."""
-    e, part = _users_part()
-    e.give_users_plan("root")
-    e.stops.pause("system", "the account's limit", until=time.time() + 3600)
-    I._cancel(e, part, "exec-1", {}, "k cannot be met", None)
-    assert "cannot be carried" in e.stops.paused()["why"] and "until" not in e.stops.paused()
     e.stop()
 
 
@@ -274,14 +261,15 @@ def test_a_cancel_below_a_part_closes_the_node_and_stops_nothing(monkeypatch):
     e.stop()
 
 
-def test_a_holders_own_split_is_re_made_by_him_and_the_users_stops_the_run(monkeypatch):
-    for node, stops in (("part", False), ("root", True), ("whole", False)):
+def test_a_holders_own_split_is_re_made_by_him_and_the_users_blocks_the_goal(monkeypatch):
+    for node, blocks in (("part", False), ("root", True), ("whole", False)):
         e, _ = _below_a_part(monkeypatch)
         monkeypatch.setattr(I, "_still_open", lambda *a: True)
         asked = []
         monkeypatch.setattr(I, "issuer_turn", lambda *a, **k: asked.append(a[1]) or {"status": "applied"})
         I.settle(e, None, TaskId(node), "repair", "exec-1", verbs=None)
-        assert bool(e.stops.paused()) is stops and bool(asked) is not stops, node
+        assert not e.stops.paused() and bool(asked) is not blocks, node
+        assert (e.graph.get_state(TaskId(node)) == State.BLOCKED) is blocks, node
         e.stop()
 
 
@@ -293,12 +281,12 @@ def test_a_part_refuted_below_the_users_split_is_asked_of_its_holder(monkeypatch
     e.stop()
 
 
-def test_a_dispute_below_a_part_stops_nothing_when_unread(monkeypatch):
+def test_a_dispute_a_part_of_his_plan_cannot_answer_goes_up_and_below_it_does_not(monkeypatch):
     e, _ = _below_a_part(monkeypatch)
     monkeypatch.setattr(I, "_still_open", lambda *a: True)
     monkeypatch.setattr(I, "issuer_turn", lambda *a, **k: {"status": "unparsed", "why": "no"})
     I.settle(e, None, TaskId("leaf"), "dispute", "exec-1", verbs=None)
     assert not e.stops.paused()
-    I.settle(e, None, TaskId("whole"), "dispute", "exec-1", verbs=None)
-    assert e.stops.paused()
+    out = I.settle(e, None, TaskId("whole"), "dispute", "exec-1", verbs=None)
+    assert out["move"] == "block" and "disputes a check" in _why(e)
     e.stop()

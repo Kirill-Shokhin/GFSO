@@ -3,7 +3,6 @@ judge's probe held 9 GiB of the Docker VM's 19.5 and starved every project on th
 c_compiler, 2026-10-30; the author's charter: «по ошибке могут насрать соседу и вся система полетит»). A runaway dies
 as its own failure, exit 137, and the session it ran in goes on.
 """
-import asyncio
 import contextlib
 import inspect
 import json
@@ -24,9 +23,9 @@ import gfso.adapters.worktrees as W
 import gfso.observe as O
 import gfso.sessions as SS
 from gfso import config as C, issuer as I, tools as T, tools_llm as TL
+from gfso.engine.audit import standing_block
 from gfso.core.types import Criteria, Mode, Probe, TaskId
 from gfso.delegate import Dispatcher
-from gfso.mcp.server import _bind
 from gfso.engine.parking import USERS_WAY
 from tests.support import criterion, round_over
 from tests.test_delegate import _agents, _eng, _goal, _node
@@ -852,28 +851,28 @@ def test_a_node_whose_executor_its_disk_bound_ended_is_parked_at_once_with_its_c
         e.stop()
 
 
-def test_under_auto_a_node_its_disk_bound_ended_is_asked_with_its_cause_and_cancel_alone():
+def test_under_auto_a_node_its_disk_bound_ended_is_asked_with_its_cause_and_never_to_re_issue():
     """The machine issuer read its own «parked» question — «twice ended without any signal», `reassign` offered — and
     never the cause, so it could reassign into the same place, ended again (engineering over the JOINT). The cause in
-    its question and `cancel` its one move; at an AUTO root, where cancelling is the user's, the run waits for the user,
-    told why; the control, a park with no cause, keeps its question and moves."""
+    its question and `cancel` its one move; at an AUTO root, where cancelling is the user's, its executor BLOCKs,
+    saying why; the control, a park with no cause, keeps its question and moves."""
     why = "the directories of its place hold 21000 MiB and 3 files its work added, past its bound (GFSO_NODE_DISK, …)"
     e = _engine(Mode.AUTO)
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")))
     root, part = e.graph.get_task(TaskId("root")), e.graph.get_task(TaskId("root.part"))
     e.parking.park_execution(part.id)
-    assert I.moves_for(e, part, "parked") == ("reassign", "cancel")
+    assert I.moves_for(e, part, "parked") == ("reassign", "cancel", "block")
     assert "twice ended without any signal" in I.issuer_context(e, part.id, "parked")
     e.parking.park_execution(part.id, why)
-    assert I.moves_for(e, part, "parked") == ("cancel",)
+    assert I.moves_for(e, part, "parked") == ("cancel", "block")
     asked = I.issuer_context(e, part.id, "parked")
     assert why in asked and "is ended again" in asked and "twice ended" not in asked, asked
     e.parking.park_execution(root.id, why)
     assert I.moves_for(e, root, "parked") == ()
     out = I.settle(e, None, root.id, "parked", str(e.graph.issuer_of(root.id)), None)
-    assert out["status"] == "users" and why in out["why"] and "start_project" in out["why"], out
-    assert e.stops.paused(), "the run waits for the user"
+    said = standing_block(e.audit_log(root.id)).reason
+    assert out["move"] == "block" and why in said and "start_project" in said and not e.stops.paused(), out
 
 
 def test_laying_a_checks_inputs_spends_none_of_the_observations_time(monkeypatch, tmp_path):
@@ -938,24 +937,25 @@ def test_where_only_the_user_lifts_a_place_past_its_bound_no_system_move_is_offe
     step = next(s for s in T.next_steps(e, actor="user")["steps"] if s["task_id"] == "root")
     assert USERS_WAY in step["directive"] and "CANCEL" not in step["directive"], step["directive"]
     e.parking.park_execution(part.id, why)
-    assert I.moves_for(e, part, "parked") == ("cancel",), "below the root of the system's own plan: cancel"
+    assert "cancel" in I.moves_for(e, part, "parked"), "below the root of the system's own plan: cancel"
     e.give_users_plan(root.id)
-    assert I.moves_for(e, part, "parked") == (), "a part of the plan the user handed in is not the system's to cut"
+    assert "cancel" not in I.moves_for(e, part, "parked"), "a part of the plan the user handed in is not the system's to cut"
     out = I.settle(e, None, part.id, "parked", str(e.graph.issuer_of(part.id)), None)
-    assert out["status"] == "users" and USERS_WAY in out["why"], out
+    assert out["move"] == "block" and USERS_WAY in standing_block(e.audit_log(part.id)).reason, out
 
 
-def test_under_auto_the_users_lift_reaches_them_by_the_runs_stop_and_their_start_is_taken():
-    """The mode lock holds node moves; a lift only the user makes (a disk bound) is no node move but the run's: the
-    system stops it with their way, their waiting `next_steps` returns with it at once — a stop standing before the wait
-    held it the wait's whole length — and their `start_project` is taken under AUTO."""
+def test_under_auto_the_users_lift_reaches_them_as_the_goals_block():
+    """A lift only the user makes (a disk bound) is said by the executor that cannot go on; the system asked once, the wait
+    of the user returns with the block at once, and their answer is taken under AUTO."""
     e = _engine(Mode.AUTO)
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     e.parking.park_execution(TaskId("root"), "the directories of its place hold 21000 MiB, past its bound")
-    assert I.settle(e, None, TaskId("root"), "parked", str(e.graph.issuer_of(TaskId("root"))), None)["status"] == "users"
+    assert I.settle(e, None, TaskId("root"), "parked", str(e.graph.issuer_of(TaskId("root"))), None)["move"] == "block"
+    e.wait_idle()
+    e.asked_once_of(e.graph.get_task(TaskId("root")))
     out = TL.wait_for_the_customer(e, seconds=120)
-    assert out["waited_seconds"] < 120 and out["run"]["state"] == "stopped" and USERS_WAY in out["run"]["why"], out
-    assert asyncio.run(_bind(e, TL.TOOLS["start_project"])())["state"] == "running"
+    assert out["waited_seconds"] < 120 and "yours" in out["needs_you"] and not e.stops.paused(), out
+    assert USERS_WAY in standing_block(e.audit_log(TaskId("root"))).reason
 
 
 def test_a_plain_park_whose_last_end_was_the_disks_watch_says_it_and_keeps_its_moves(tmp_path, monkeypatch):

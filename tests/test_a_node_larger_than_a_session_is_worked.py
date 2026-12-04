@@ -20,6 +20,7 @@ from pathlib import Path
 from gfso import delegate as DG, issuer as I, tools as T
 from gfso.adapters.llm import budget as B
 from gfso.adapters.llm.stub import StubLLM
+from gfso.engine.audit import standing_block
 from gfso.core.types import AgentId, Mode, State, TaskId
 from gfso.delegate import Dispatcher
 from gfso.engine.validation import session_fit
@@ -150,7 +151,7 @@ def _at_work(tmp_path, signal):
 def test_a_too_large_challenge_is_answered_by_the_work_going_on_under_its_contract(tmp_path, monkeypatch):
     e, agents, node = _at_work(tmp_path, "CHALLENGE")
     try:
-        assert set(I.ISSUER_SCHEMA["properties"]["decision"]["enum"]) == {"accept", "reject"}
+        assert set(I.ISSUER_SCHEMA["properties"]["decision"]["enum"]) == {"accept", "reject", "block"}
         assert "split" not in I.MOVES and all("split" not in q["moves"] for k, q in I.QUESTIONS.items() if k != "split")
         monkeypatch.setattr(I, "_ask", lambda *a, **k: ({"decision": "reject", "justification": "size is no defect: work it"},
                                                         None))
@@ -180,14 +181,14 @@ def test_a_block_saying_only_its_size_resumes_and_no_split_is_made_for_it(tmp_pa
         e.stop()
 
 
-def test_a_plan_the_user_gave_still_stops_with_the_reason(tmp_path):
+def test_a_plan_the_user_gave_blocks_the_goal_with_the_reason(tmp_path):
     e, agents, _ = _ring(tmp_path, cycle=True)
     try:
         e.give_users_plan(TaskId("root"))
         assert (TaskId("root"), "repair") in I.open_questions(e)
         out = I.settle(e, agents, TaskId("root"), "repair", str(e.graph.get_task(TaskId("root")).assignee),
                        I.Verbs(llm=None, busy=flight, review=None, refine=None))
-        assert out["status"] == "users" and "only the user re-plans" in out["why"], out
+        assert out["move"] == "block" and "only the user re-plans" in standing_block(e.audit_log(TaskId("root"))).reason, out
         assert {str(k.id) for k in e.graph.get_active_children(TaskId("root"))} == {"root.pp", "root.fe", "root.cg"}
     finally:
         e.stop()

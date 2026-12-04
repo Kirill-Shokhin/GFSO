@@ -36,7 +36,7 @@ def _escalated(mode=Mode.AUTO):
 
 def test_an_escalated_childs_issuer_is_offered_the_re_decomposition_of_his_split():
     e, part = _escalated()
-    assert I.moves_for(e, part, "escalation") == ("reassign", "redecompose", "cancel")
+    assert I.moves_for(e, part, "escalation") == ("reassign", "redecompose", "cancel", "block")
     ask = I.QUESTIONS["escalation"]["ask"]
     assert all(f"`{m}`" in ask for m in ("reassign", "redecompose", "cancel")), ask
     e.stop()

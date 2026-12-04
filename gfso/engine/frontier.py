@@ -9,13 +9,13 @@ import weakref
 from typing import NamedTuple, Optional
 
 from gfso.engine.joins import NOT_ON_ITS_BRANCH
-from gfso.config import ONE_CALL, agent_id as _config_agent_id, how_it_is_waited
+from gfso.config import ONE_CALL, PERSONS_NAMES, agent_id as _config_agent_id, how_it_is_waited
 from gfso.core.graph.model import is_its_executor, party_kind, root_of
 from gfso.core.graph.review import is_undecided
 from gfso.core.protocol.fsm import CHALLENGE_FROM_SAID
 from gfso.core.types import (Action, DoneReason, Mode, Signal, State, TERMINAL_STATES, WORK_STATES, Task, TaskId,
                              Verdict, Wait, settled_positive)
-from .moves import Move, door_holder
+from .moves import Move, door_holder, door_role
 from .parking import USERS_WAY
 from .unread import blocker as unread_blocker
 from .validation import depth_of, is_auto_root, mode_kind, users_criteria, hole_kind, l2_gate_on, observation_blocker
@@ -500,7 +500,7 @@ class NodeSteps:
                       "input: `remove_dependency` and then revise it. If the goal is off: CANCEL. "
                       "Otherwise this is an honest wait — the state is bounded and hands you the "
                       "decision at ESCALATED."
-                    + (f" But no wait ends this one: {_order} — answer the block (refute what it names "
+                    + self.engine.up_said(t) + (f" But no wait ends this one: {_order} — answer the block (refute what it names "
                        f"with RESOLVE_BLOCK external=true, re-issue it, or CANCEL), or reshape the split." if (
                         _order := self.engine.order_refuted_by(t.id)) else ""))
         elif t.state == State.CHALLENGED:
@@ -515,7 +515,8 @@ class NodeSteps:
                     # close it", a customer stopped the whole run to ask the person what the system closed a minute later
                     # (fresh install, run B, 2026-11-04)
                     + ("The system answers this dispute by itself and the work goes on: keep waiting."
-                       if is_auto_root(self.engine.graph, t) and not self.engine.stops.paused() else
+                       if is_auto_root(self.engine.graph, t) and not self.engine.stops.paused()
+                       and not self.engine.held_above(t.id) else
                     # …AND WHERE THE ISSUER IS THE PERSON, THE ANSWER IS THEIRS: told "This is YOURS", their agent
                     # answered the question it had put to them by its own CHALLENGE, in their name (critic, in-process)
                        f"{theirs}; nothing moves until it is closed: ACCEPT_CHALLENGE with the new spec if they find "
@@ -523,7 +524,7 @@ class NodeSteps:
                        if (theirs := self.engine.persons_answer(t.id)) else
                        f"This is YOURS and nothing moves until you close it: ACCEPT_CHALLENGE with the new spec if "
                        f"the dispute is right (the node returns to OFFERED and its executor consents afresh), or "
-                       f"REJECT_CHALLENGE with the justification if the contract stands."))
+                       f"REJECT_CHALLENGE with the justification if the contract stands." + self.engine.up_said(t)))
         elif t.state == State.EXECUTING and kids and all(_passed(k) for k in kids):
             cand = self._aggregate_or_repair(t, nm, crits)
         elif t.state == State.CANCELLING:
@@ -925,7 +926,9 @@ def recovery_said(engine, r: Refuted) -> str:
                 f"(§12.14): nothing waits on it")
     if r.open:
         return engine.offer(Move("reopen", str(r.at.id), f"`reopen('{r.at.id}')`{under}, its issuer's move",
-                                 unmade=not reopen_is_the_systems(engine, r)), lead=f"for '{r.node}', recovery is ")
+                                 unmade=not reopen_is_the_systems(engine, r)), lead=f"for '{r.node}', recovery is ") + (
+            "; it is made without you, and is yours to make too" if reopen_is_the_systems(engine, r)
+            and door_holder(engine, "reopen", str(r.at.id)) is None else "")
     if r.mover is None:
         return f"for '{r.node}', past its reopen recovery is a new goal (`use_project`)"
     return engine.offer(Move("decompose", str(r.mover.id), f"re-decomposition of '{r.mover.id}' around "
@@ -940,9 +943,17 @@ WITHHOLDS = ("While it can be reopened, what rests on it waits for that — no D
              "re-decompose around it, a move the graph does not wait on")
 
 
+def _not_the_customers(engine, verb: str, node: str) -> bool:
+    """Under a mode, is `verb` on `node` no move of the customer's: locked at the door, or — in AUTO — held by another
+    person, whom the customer may have to tell?"""
+    role = door_role(engine, verb, node)
+    return door_holder(engine, verb, node) is not None or (
+        mode_kind(engine.graph) == Mode.AUTO and str(engine.owner_of(node, role)) not in PERSONS_NAMES)
+
+
 def refuted_said(engine, root_id=None) -> dict:
     """`refuted_passes` beside any frontier answer, as data, and their recoveries in one note — and `reopen_unmade`, the
-    open reopens the mode locks at the door and the system does not make, and `recovery_unmade`, the ones past their
+    open reopens that are not the customer's and the system does not make, and `recovery_unmade`, the ones past their
     reopen the goal still rests on (`uncovered`), whose re-decomposition around them — at a root, a new goal — nothing
     in the system makes and the mode locks at the door: no party in the graph can make either, so they are the run's
     customer's to hear (`tools_llm.needs_its_customer`); unsaid, COMPLETE never came and the run stood silent."""
@@ -950,11 +961,11 @@ def refuted_said(engine, root_id=None) -> dict:
         return {}
     rs, held = refuted_reading(engine, ids), set(uncovered(engine, root_id)) if engine.mode() is not None else set()
     unmade = [f"'{r.at.id}' for '{r.node}'" for r in rs if r.open and not reopen_is_the_systems(engine, r)
-              and door_holder(engine, "reopen", str(r.at.id)) is not None]
+              and _not_the_customers(engine, "reopen", str(r.at.id))]
     past = [f"'{r.node}' — " + (f"a new goal (`use_project`)" if r.mover is None else
                                 f"a re-decomposition of '{r.mover.id}' around '{r.at.id}'")
             for r in rs if r.node in held and not r.open
-            and (r.mover is None or door_holder(engine, "decompose", str(r.mover.id)) is not None)]
+            and (r.mover is None or _not_the_customers(engine, "decompose", str(r.mover.id)))]
     return {"refuted_passes": ids,
             "refuted_passes_note": (f"{', '.join(ids)} stand(s) at PASS while the current recorded verdict for it is "
                                     f"FAIL (`get_verdict`); the record stays on the log (q_V's later fail, §15.4). "

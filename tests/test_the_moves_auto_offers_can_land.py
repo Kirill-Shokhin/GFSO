@@ -6,7 +6,8 @@ from __future__ import annotations
 
 from gfso import issuer as I, tools as T, tools_llm as TL
 from gfso.core.protocol.procedure import admission_defects
-from gfso.core.types import Criteria, Mode, Probe, State, TaskId
+from gfso.engine.audit import standing_block
+from gfso.core.types import AgentId, Criteria, Mode, Probe, Signal, SignalData, State, TaskId
 from gfso.delegate import AgentRegistry
 from tests.support import criterion, declare
 from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _goal, _kid
@@ -45,10 +46,10 @@ def test_the_system_does_not_cancel_the_users_goal_under_auto():
     assert "cancel" in I.moves_for(held, held.graph.get_task(TaskId("root")), "escalation")
 
 
-def test_a_refuted_split_of_the_users_plan_stops_the_run_instead_of_being_remade(monkeypatch):
+def test_a_refuted_split_of_the_users_plan_is_the_goals_block_instead_of_being_remade(monkeypatch):
     """A plan the user handed in whole is theirs under AUTO, as the root's criteria are: where contact refutes its split
     the system does not re-split it — a weak model doing so turned "plan given" into its own plan (2, 9 and 16 nodes
-    added on the sql × haiku 4.5 rows) — it stops the run, sessions finishing, with the reason; no model is asked."""
+    added on the sql × haiku 4.5 rows) — its holder BLOCKs on the goal with the reason; no model is asked."""
     e = _engine(Mode.AUTO)
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")))
@@ -60,13 +61,15 @@ def test_a_refuted_split_of_the_users_plan_stops_the_run_instead_of_being_remade
     e.give_users_plan("root")
     asked.clear()
     out = I.settle(e, AgentRegistry(), TaskId("root"), "repair", "exec-1", verbs=None)
-    assert out["status"] == "users" and not asked
+    assert out["move"] == "block" and not asked
     # …"refuted" only where contact refuted it on the log; this question was opened by hand (critic over f96e6f8, E)
-    assert e.stops.paused() and "the plan the user gave cannot go on at root" in e.stops.paused()["why"]
-    e.stops.resume("test")
+    said = lambda: standing_block(e.audit_log(TaskId("root"))).reason
+    assert not e.stops.paused() and "the plan the user gave cannot go on at root" in said()
+    e.send_signal_sync(SignalData(signal=Signal.RESOLVE_BLOCK, task_id=TaskId("root"), source=AgentId("user"), external=True, action="go on"))
+    e.wait_idle()
     monkeypatch.setattr(e, "decomposition_refuted", lambda tid: "root FAILED g while root.part passed")
     I.settle(e, AgentRegistry(), TaskId("root"), "repair", "exec-1", verbs=None)
-    assert "the plan the user gave is refuted at root" in e.stops.paused()["why"]
+    assert "the plan the user gave is refuted at root" in said()
 
 
 def test_a_reshape_replaces_a_child_under_its_own_name_in_one_act():

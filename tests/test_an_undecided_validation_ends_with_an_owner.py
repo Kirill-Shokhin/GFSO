@@ -99,6 +99,11 @@ def _re_issued(e, answer):
     `revise` / `edit_criteria` with his words."""
     a = e.graph.get_task(A)
     who = str(e.graph.issuer_of(a.id))
+    if e.mode()["mode"] == Mode.AUTO.value and e.wait_repeats(A) and not answer:
+        # …the machine issuer makes no such move again (`Engine.wait_repeats`); the core still admits it (§12.10)
+        refused, why = I._reassign(e, a, who, answer, "re-present it", None)
+        e.revise(a.id, a.spec, AgentId(who), deadline=datetime.now() + timedelta(days=2))
+        return not refused, why
     if e.mode()["mode"] == Mode.AUTO.value:
         return I._reassign(e, a, who, answer, "re-present the unvalidated delivery", None)
     token = PERSONS_WORDS.set(_WORDS)

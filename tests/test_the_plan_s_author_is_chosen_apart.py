@@ -4,6 +4,8 @@ judged and repaired by the system's (measured 2026-11-01: sonnet's plans lead ha
 leads on pins). Unset, the author is the system's model, as before."""
 import threading
 
+from types import SimpleNamespace
+
 import pytest
 
 import gfso.tools_llm as TL
@@ -111,10 +113,9 @@ def test_the_go_on_a_plan_file_stands_on_the_review_in_the_file(monkeypatch):
     assert e.graph.setting("l2_gate") is None, "the go turned the project's own gate"
 
 
-def test_a_dispute_a_closed_plan_cannot_answer_stops_the_run_and_says_why(monkeypatch):
+def test_a_dispute_a_closed_plan_cannot_answer_waits_for_the_user_and_says_why(monkeypatch):
     """Its issuer's right answer was thrown away and the model asked again, no line said (tracker, 2026-11-03)."""
     e = _e()
-    paused = []
     monkeypatch.setattr(I, "_still_open", lambda *a: True)
     monkeypatch.setattr(I, "episode", lambda t: None)
     monkeypatch.setattr(I, "review_due", lambda *a: False)
@@ -122,10 +123,12 @@ def test_a_dispute_a_closed_plan_cannot_answer_stops_the_run_and_says_why(monkey
     monkeypatch.setattr(I, "issuer_turn", lambda *a, **k: {"status": "unparsed", "why": "changed no criterion"})
     monkeypatch.setattr(I, "users_plan", lambda graph: True)
     monkeypatch.setattr(I, "users_criteria", lambda graph, task: True)
-    monkeypatch.setattr(e.stops, "pause", lambda who, why: paused.append(why))
     monkeypatch.setattr(e, "challenge_reason", lambda t: "the check contradicts the spec")
-    assert I.settle(e, {}, "t", "dispute", "a", None)["status"] == "users"
-    assert "the check contradicts the spec" in paused[0]
+    monkeypatch.setattr(e, "wait_repeats", lambda t: False)
+    monkeypatch.setattr(e, "climbs_to", lambda t: None)
+    monkeypatch.setattr(e.graph, "get_task", lambda t: SimpleNamespace(id="t", state=None, parent_id=None))
+    out = I.settle(e, {}, "t", "dispute", "a", None)
+    assert out["status"] == "users" and "the check contradicts the spec" in out["why"] and not e.stops.paused()
 
 
 def test_a_round_that_left_a_check_as_it_was_leaves_it_exact():

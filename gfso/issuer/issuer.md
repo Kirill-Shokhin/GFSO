@@ -96,6 +96,10 @@ it, what contract comes next, or is the node to be closed.
   makes yet is `promote`d — a producer beside the blocked node, which then waits for it (§11.3: promotion is
   mandatory for a producible blocker); never a second producer for one that already passed. Else `reassign` or
   `cancel`.
+- **`block`**, where it is listed, is for a question that is not yours to answer: what it needs, you cannot give, find or
+  decide. You execute the node above, so you are blocked there; your justification and the words of every part of yours
+  that stands go up to its issuer, and his answer comes back to you. Guessing it, or letting the node go on unchanged,
+  only brings the same question back.
 
 - **Say why the contract or its executor changes** (`cause`, on `reassign`, `revise_child`, `add_criterion`):
   `spec_defect` — the criteria were wrong or missing what the goal needs; `scope_expansion` — the goal itself

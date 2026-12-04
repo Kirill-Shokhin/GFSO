@@ -67,6 +67,8 @@ from gfso.engine.admission import DRAFTING, SPLIT_DRAFT
 from gfso.engine.audit import RE_ISSUED, on_current_version
 from gfso.adapters.execution import on_host
 from gfso.adapters.hostpython import Unlent, lend_interpreter
+from gfso.engine.audit import standing_block
+from gfso.engine.repeats import CAN_BLOCK, STANDING
 from gfso.engine.frontier import refuted_reading, withheld_over
 from gfso.engine.parking import USERS_WAY
 from gfso.engine.undecided import Undecided, amid
@@ -102,6 +104,11 @@ TRAIL = 30
 
 #: The questions whose mover is the node's EXECUTOR (the author of its split); the rest are its issuer's.
 SPLIT_QUESTIONS = ("plan", "repair", "split")
+#: …and its issuer's, which go up as his own BLOCK where he cannot answer them (`block_up`)
+ISSUERS_QUESTIONS = ("dispute", "escalation", "external", "parked")
+#: what only the user does where his plan cannot go on as he wrote it
+REPLAN = ("hand a corrected plan (`auto_decompose` with `spec`, or `refine_plan` on its file, then "
+          "`auto_decompose(plan=path)` on a new project), or answer the BLOCK in your own words")
 
 #: What the issuer answering a dispute may use in the node's workspace: the validator's envelope, read and run.
 #: A dispute says what the contract's checks do in the world — a fact about S, which only contact reads
@@ -543,7 +550,7 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
                   "Only a change of what the validation reads changes that: rewrite a criterion not decidable as "
                   "written, its check with it (`criteria`); state what a check needs — the bound it runs within "
                   "(`bound_s`), what it reads — or re-pin it. `reassign` carries your answers and the executor "
-                  "re-delivers under them, validated then; a `reassign` changing none of it is admitted, but the same "
+                  "re-delivers under them, validated then; a `reassign` changing none of it buys nothing: the same "
                   "tree re-delivered under the same contract — its report reworded or not — is not run again: its "
                   "recorded ⊥ stands and VALIDATING's bound hands the node back here. "
                   "Closing it is not a move here."
@@ -563,10 +570,16 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
                   "\n\nThis is the user's goal under AUTO: closing it is theirs, not yours — continue it with a contract "
                   "it can be met under; unanswered, it closes by its bound."
                   if "cancel" in q["moves"] and "cancel" not in moves else
-                  "\n\nThis node is part of the plan the user handed in: `cancel` does not close it here — it STOPS the "
-                  "whole run and tells the user this plan cannot be carried. Choose it only for that; a part that ran "
-                  "out of time while it waited on its producer is continued by a new contract."
-                  if "cancel" in moves and users_plan(engine.graph) and users_criteria(engine.graph, task) else "")
+                  "\n\nThis node is part of the plan the user handed in: closing it is theirs, not yours."
+                  if "cancel" in q["moves"] and "cancel" not in moves else "")
+               + ("" if question not in ISSUERS_QUESTIONS else
+                  "\n\nIf you cannot answer it — what it needs is not yours to give — `block`: "
+                  + (f"you execute `{engine.climbs_to(task.id).id}`, and its issuer is asked then, with the words of every "
+                     f"part of yours that stands; the answer comes back to you." if "block" in moves else
+                     "it then waits for who is above you, and you are asked again once he has answered."))
+               + ("\n\nIt was answered before and stands here again with nothing it had not had: an answer that only "
+                  "lets it go on, or only moves a deadline, is no answer. Change its contract, its executor or its "
+                  "split" + (", or `block`." if "block" in moves else ".") if engine.wait_repeats(task.id) else "")
                + "\n\nAdmissible moves: " + ", ".join(f"`{m}`" for m in moves)
                + f"\n\nWrite every text you return in the same language as this sentence the user wrote: "
                  f"«{_users_sentence(engine, task)}» — even where other text in this packet is in another "
@@ -588,14 +601,14 @@ QUESTIONS = {
                        "work is more than one session names no defect: its sessions continue one another (each hands "
                        "over to the next) until the criteria hold or the deadline; reject it "
                        "saying so, the work goes on under the same contract.",
-                "moves": ("accept", "reject")},
+                "moves": ("accept", "reject", "block")},
     "escalation": {"ask": "the node is ESCALATED — its executor's contract ended without a verdict (the trail says "
                           "which route): the forecast you issued it with, its deadline and rework bound, did not hold. "
                           "Only you decide, by one of: `reassign` — a new contract for it (a later deadline, a larger "
                           "bound, corrected criteria, another executor); `redecompose` — the split you hold, of which it "
                           "is a part, re-made in one act: it leaves, and the `children` you name (each with `replaces` "
                           "naming it where it stands in for it) carry what it covered; `cancel` — close it.",
-                   "moves": ("reassign", "redecompose", "cancel")},
+                   "moves": ("reassign", "redecompose", "cancel", "block")},
     "repair": {"ask": "the split needs repair: contact REFUTED it (the node FAILED on criteria its children "
                       "cover while they passed — the covering child must carry what failed, or, where that "
                       "child is SETTLED, a new child must), or a confirmed dependency of a child runs against the plan's order (a "
@@ -620,7 +633,7 @@ QUESTIONS = {
               "moves": ("refine",)},
     "parked": {"ask": "the executor's rounds on this node twice ended without any signal. Decide what "
                       "happens to the node.",
-               "moves": ("reassign", "cancel")},
+               "moves": ("reassign", "cancel", "block")},
     "external": {"ask": "the node is BLOCKED and no producer finishing will clear it — it names nothing the "
                         "graph still has to produce, or producers that already passed, or producers that "
                         "cannot finish before it (its reason is in the trail). RESOLVE what its block named: of "
@@ -631,7 +644,7 @@ QUESTIONS = {
                         "producer beside it in the split you hold, which it then waits for (§11.3: mandatory for a "
                         "producible blocker) — never a second producer for one that already passed. Else re-issue "
                         "it (a contract it can meet without that), or close it.",
-                 "moves": ("promote", "resolve_block", "reassign", "cancel")},
+                 "moves": ("promote", "resolve_block", "reassign", "cancel", "block")},
 }
 
 _CRITERIA = {"type": "array", "items": {"type": "object", "properties": {
@@ -723,7 +736,7 @@ ISSUER_SCHEMA = {
     "type": "object",
     "properties": {
         "tech_report": TECH_REPORT,
-        "decision": {"type": "string", "enum": ["accept", "reject"]},
+        "decision": {"type": "string", "enum": ["accept", "reject", "block"]},
         "justification": {"type": "string",
                           "description": "why — in terms of the contract. On a rejection this is "
                                          "what the executor is given to work from."},
@@ -1034,21 +1047,48 @@ def _lapsed_from(engine, task) -> Optional[State]:
     return engine.lapsed_from(task.id) if task is not None else None
 
 
+def _standing_words(engine, t) -> str:
+    """What `t` stands on its issuer with, as it was said."""
+    asked = standing_block(engine.audit_log(t.id))
+    return str((asked.reason if asked else None) or engine.challenge_reason(t.id)
+               or (engine.why_escalated(t.id) if t.state == State.ESCALATED else "") or "(no reason recorded)")
+
+
+def block_up(engine, up, own: str = "") -> tuple[bool, str]:
+    """BLOCK on `up` by its machine executor, who cannot answer his parts or go on: the words of every part standing on
+    him, verbatim, then his own. The signal is the one any executor sends (§11.2); an offer is consented to first
+    (§12.4)."""
+    if up.state not in CAN_BLOCK:
+        return False, f"{up.id} is {up.state.name}, where no BLOCK is admitted (§12.4)"
+    parts = [t for i in engine.carried_to(up.id) if (t := engine.graph.get_task(TaskId(i))).state in STANDING]
+    words = "\n".join([*(f"{t.id} ({t.state.name}): {_standing_words(engine, t)}" for t in parts), *([own] if own else [])])
+    if up.state == State.OFFERED and not (got := _signalled(engine, up.id, Signal.ACCEPT, str(up.assignee)))[0]:
+        return got
+    return _signalled(engine, up.id, Signal.BLOCK, str(up.assignee), reason=words)
+
+
+def _up(engine, task, why: str) -> dict:
+    """A question its machine issuer has no move on: up, with no model asked — else, where no BLOCK of his is admitted,
+    it waits for who is above ("users": the goal's, the person)."""
+    engine.emit_info("issuer", f"{task.id}: {why}")
+    up = engine.climbs_to(task.id)
+    if up is None or up.state not in CAN_BLOCK:
+        return {"status": "users", "why": why}
+    ok, no = block_up(engine, up, why)
+    return {"status": "applied" if ok else "refused", "move": "block", "why": no or why}
+
+
+def _blocked_itself(engine, task, why: str) -> dict:
+    """`task`'s machine executor cannot go on and says so: BLOCK on it, or — where none is admitted there — its wait."""
+    engine.emit_info("issuer", f"{task.id}: {why}")
+    if task.state not in CAN_BLOCK:
+        return {"status": "users", "why": why}
+    ok, no = block_up(engine, task, why)
+    return {"status": "applied" if ok else "refused", "move": "block", "why": no or why}
+
+
 def _cancel(engine, task, actor, answer, why, verbs):
-    """CANCEL — or, on a node of the plan the user handed in, the run's STOP with the issuer's reason: that plan is the
-    user's to cut (the author, 2026-10-25: «остановка с сигналом … что внутри системы считают что план нерабочий»). A
-    part cancelled while its offer lapsed behind a working producer read as a refuted plan (GB_c_compiler_tnj930660);
-    without the move at all, a part that really cannot be carried churned to its deadlines (critic over f96e6f8)."""
-    if users_plan(engine.graph) and users_criteria(engine.graph, task):
-        reason = (f"the system's issuer finds {task.id} cannot be carried as the plan the user gave writes it: "
-                  f"{why or 'no reason given'} — only the user re-plans it: hand a corrected plan as a new goal "
-                  f"(`refine_plan` on its file, then `auto_decompose(plan=path)` on a new project; or `auto_decompose` with `spec`), or `set_mode` (with `user_said`) to hold the plan "
-                  f"yourself; `start_project` alone asks its issuer again")
-        # …ALWAYS asked: `pause` keeps a person's stop and takes over one the system lifts by itself (the account's
-        # limit, a place down), which would otherwise lift with this verdict lost (critic over bc5fca4)
-        engine.stops.pause("system", reason)
-        engine.emit_info("issuer", f"{task.id}: {reason}")
-        return True, reason
+    """CANCEL. A part of the plan the user handed in is theirs to cut: no such move there (`moves_for`)."""
     return _signalled(engine, task.id, Signal.CANCEL, actor, reason=why or "the issuer closes it")
 
 
@@ -1093,6 +1133,10 @@ def _reassign(engine, task, actor, answer, why, verbs, where=None):
     if bad := _turned_off_the_goal(engine, task, spec, actor, answer, verbs, where):
         return False, bad
     to = seam_keeping_executor(engine, task, bool(answer.get("another_executor")))
+    if to is not None and engine.wait_repeats(task.id) and engine.had(task, spec, to):
+        return False, (f"{task.id} was re-issued or answered before under this contract and this executor, and stands here "
+                       f"again: a new deadline or bound alone changes nothing — change its contract or its executor"
+                       + (", or `block`" if "block" in moves_for(engine, task, "escalation") else ""))
     # …never below the node's own bound: an answer that asks no budget change changes none (critic)
     budget = min(max(1, int(answer.get("max_iterations") or task.max_iterations)),
                  max(REWORK_EXTENSION * project_max_iterations(engine.graph), task.max_iterations))
@@ -1711,21 +1755,21 @@ def moves_for(engine, task, question: str) -> tuple:
     producer — offered on a dependency-order refutation it could never land, and an AUTO issuer spent four answers on
     it while the one move that could (a re-decomposition, §15.5) went unasked (GB_c_compiler_tmp5cb096).
 
-    No `cancel` at an AUTO root: CANCEL is the refusal of the task (§11.2), and the goal is the user's — the system
-    moving for them continues it by a re-ASSIGN, and silence closes it by its bound (§12.5). A machine issuer
-    cancelled one "all 22 criteria pass" over the standing FAIL that escalated it (GB_sql_database_tncfrm404). On any
-    other node of a plan the user handed in `cancel` is offered and STOPS the run (`_cancel`): the system never cuts
-    that plan, and an issuer that finds a part of it cannot be carried says so to the user, who re-plans."""
+    No `cancel` at an AUTO root, nor on a part of the plan the user handed in: CANCEL is the refusal of the task (§11.2),
+    and both are the user's — the system moving for them continues it by a re-ASSIGN, and silence closes it by its bound
+    (§12.5). A machine issuer cancelled one "all 22 criteria pass" over the standing FAIL that escalated it
+    (GB_sql_database_tncfrm404). `block` where the issuer's own node admits it: what he cannot answer goes up. No
+    RESOLVE_BLOCK on a wait that repeats (`Engine.wait_repeats`): it changes nothing."""
     moves = QUESTIONS[question]["moves"]
     if question == "parked" and task is not None and engine.parking.execution_park_reason(task):
         # …a session in its place, by any move, is ended again (`execution_park_said`); none where only the user lifts it
-        moves = () if users_criteria(engine.graph, task) else ("cancel",)
+        moves = ("cancel", "block")
     if "drop_dependency" in moves and task is not None and not any(
             _cancelled_producers(engine, k) for k in engine.graph.get_active_children(task.id)):
         moves = tuple(m for m in moves if m != "drop_dependency")
     if "split_off" in moves and not (task is not None and _named_by_blocks(engine, task.id)):
         moves = tuple(m for m in moves if m != "split_off")
-    if "cancel" in moves and (is_auto_root(engine.graph, task) or _offer_lapsed(engine, task)
+    if "cancel" in moves and (users_criteria(engine.graph, task) or _offer_lapsed(engine, task)
                               or _validation_lapsed(engine, task)):
         moves = tuple(m for m in moves if m != "cancel")
     # …nor `refine` on a plan question at an AUTO root (the user's criteria are mapped by the split it re-cuts), nor
@@ -1740,6 +1784,10 @@ def moves_for(engine, task, question: str) -> tuple:
     if users_split(engine.graph, task if question in SPLIT_QUESTIONS else
                    engine.graph.get_parent(task.id) if task is not None else None):
         moves = tuple(m for m in moves if m not in ("promote", "drop_dependency", "redecompose", "split_off"))
+    if "block" in moves and ((up := engine.climbs_to(task.id)) is None or up.state not in CAN_BLOCK):
+        moves = tuple(m for m in moves if m != "block")
+    if "resolve_block" in moves and engine.wait_repeats(task.id):
+        moves = tuple(m for m in moves if m != "resolve_block")
     return moves
 
 
@@ -2045,11 +2093,13 @@ def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb
         return {"task_id": str(task_id), "status": "gone"}
     answer, ran = _ask(engine, task_id, "dispute", issuer_id, ISSUER_SCHEMA, refusal, verbs, _llm, where)
     decision = str((answer or {}).get("decision", "")).strip().lower()
-    if answer is None or decision not in ("accept", "reject"):
+    if answer is None or decision not in ("accept", "reject", "block"):
         # an acceptance names the contract it installs; falling through to a rejection would send the
         # executor back carrying a justification written to mean the issuer AGREED with him
         _cb(f"{task_id}: the issuer's adjudication decided nothing — the dispute stands")
         return {"task_id": str(task_id), "status": "unparsed"}
+    if decision == "block":
+        return {"task_id": str(task_id), **_up(engine, task, str(answer.get("justification") or "it cannot be answered here"))}
     if decision == "reject" and ran is not None and not _ran_a_shell(ran):
         # the dispute is not adjudicated yet: the question stands, asked again after its backoff
         return _turned_back(engine, task_id, _R, issuer_id, {
@@ -2139,6 +2189,9 @@ def issuer_turn(engine, task_id: TaskId, question: str, actor: str, verbs: "Verb
         return {"status": "unparsed", "why": "the answer was not one JSON object by the schema"}
     if not _still_open(engine, task_id, question, ep):
         return {"status": "gone"}
+    # …he cannot answer it: up, or — where no BLOCK of his is admitted — it waits, and asking him again changes nothing
+    if answer.get("move") == "block" and question in ISSUERS_QUESTIONS:
+        return _up(engine, engine.graph.get_task(task_id), str(answer.get("justification") or "it cannot be answered here"))
     before = _contract_checks(engine, task_id)
     tail = TAILS.get(str(answer.get("move")))
     done, why = land_the_machines_move(
@@ -2323,7 +2376,8 @@ def answer_owed_first(engine, agents, ended: set, task) -> Optional[str]:
 
 def open_questions(engine) -> list[tuple[TaskId, str]]:
     """Every node the graph waits on an issuer for, with its most pressing question — a read only. None is asked on a
-    move nothing is settled on yet (`unread.blocker`); once its session is over unread, the move is re-issued (`settle`)."""
+    move nothing is settled on yet (`unread.blocker`); once its session is over unread, the move is re-issued (`settle`).
+    Not one whose issuer was asked and whose question waits on who is above (`Engine.held_above`)."""
     found: dict = {}
     parked, drafting = engine.parking.parked_executions(), bool(engine.graph.setting(DRAFTING))
     by_state = {State.CHALLENGED: "dispute", State.ESCALATED: "escalation"}
@@ -2347,7 +2401,7 @@ def open_questions(engine) -> list[tuple[TaskId, str]]:
             refuted = engine.decomposition_refuted(t.id)
             # …and a settled part's check not shown holding on the whole: the split's claim met at contact, its
             # decomposer's to decide (§8.7 (iii)) — the executor's re-delivery stays open beside it. Not on a plan the
-            # user handed in: there the question stops the run (`settle`), and the re-delivery with it
+            # user handed in: there the question blocks the goal (`settle`), and the re-delivery with it
             if (refuted and not awaits_the_plans_review(refuted) or engine.dep_order_refuted(t.id)
                     or any(_starved(engine, k) for k in kids)
                     or not users_split(engine.graph, t) and engine.contested_parts(t.id)):
@@ -2360,7 +2414,7 @@ def open_questions(engine) -> list[tuple[TaskId, str]]:
                 # plan question, whatever made the draft — read off the children's hold alone, a split nothing holds
                 # after admission asked nothing, and its findings were explored, never repaired
                 qs.append("plan")
-        if qs:
+        if qs and not engine.held_above(t.id):
             found[t.id] = min(qs, key=PRIORITY.index)
     for node in filter(engine.lands_kept, engine.authorings.kept):     # …a root's kept authoring too: not in the graph yet
         found.setdefault(TaskId(node), "plan")
@@ -2633,12 +2687,6 @@ def _re_issued(engine, task_id: TaskId, actor: str) -> dict:
     return {"status": "applied", "move": "reassign"}
 
 
-def _the_users(engine, why: str) -> dict:
-    """A question only the user answers: the run stops for them, `why` the line it stops with."""
-    engine.stops.pause("system", why)
-    return {"status": "users", "why": why}
-
-
 @system_decides()
 def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Verbs, focus: str = "") -> dict:
     """Answer one question: the review first where the plan has none current, else the issuer's answer,
@@ -2657,32 +2705,29 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
         return _re_issued(engine, task_id, actor)
     if question == "plan" and review_due(engine, task_id):
         return _review(engine, task_id, verbs)
-    # …A SPLIT OF THE USER'S PLAN IS NOT THE SYSTEM'S TO REMAKE: owed where contact refuted it or a leaf proved larger
-    # than a session, and only its author re-plans it — the run stops, its sessions finishing, its record whole
-    if question in SPLIT_QUESTIONS and users_split(engine.graph, engine.graph.get_task(task_id)):
+    task = engine.graph.get_task(task_id)
+    # …A SPLIT OF THE USER'S PLAN IS NOT THE SYSTEM'S TO REMAKE: where contact refuted it, only its author re-plans it, so
+    # its holder says he is blocked
+    if question in SPLIT_QUESTIONS and users_split(engine.graph, task):
         # …"refuted" only where contact refuted it: a part closed without a verdict (its bound, a person) leaves the
         # plan unable to go on, which is not the same news (critic over f96e6f8, E)
-        said = ("is refuted" if engine.decomposition_refuted(task_id) or engine.dep_order_refuted(task_id)
-                or question == "split" else "cannot go on")
-        why = (f"the plan the user gave {said} at {task_id} ({question}: "
-               f"{what_contact_refuted(engine, task_id) or QUESTIONS[question]['ask'][:200]}) — only the user re-plans "
-               f"it: hand a corrected plan as a new goal (`auto_decompose` with `spec`, closed as this one; or `refine_plan` on its file, then `auto_decompose(plan=path)` on a new project, which contact may then repair),or `set_mode` "
-               f"(with `user_said`) to hold the plan yourself; `start_project` alone stops it here again")
-        return _the_users(engine, why)
+        said = ("is refuted" if engine.decomposition_refuted(task_id) or engine.dep_order_refuted(task_id) else "cannot go on")
+        return _blocked_itself(engine, task, f"the plan the user gave {said} at {task_id} ({question}: "
+                               f"{what_contact_refuted(engine, task_id) or QUESTIONS[question]['ask'][:200]}) — only the "
+                               f"user re-plans it: {REPLAN}")
     # …A CRITERION OF THE USER'S THEIR VALIDATOR CANNOT DECIDE AS WRITTEN is theirs to rewrite: the system only adds to
     # their criteria (`users_criteria`), and re-presented as written it is refused again
-    if (question == "escalation" and users_criteria(engine.graph, (t := engine.graph.get_task(task_id)))
-            and not_decidable_as_written(report := lapsed_report(engine, t))):
-        why = (f"{task_id}'s validation was refused over the user's criteria — " + "; ".join(refused_why(report, t.spec.criteria))
-               + " — a criterion not decidable as written is a defect of its text, not of the work; only the "
-            f"user rewrites a criterion of theirs: hand the goal with it rewritten as a new goal (`auto_decompose` with "
-            f"`spec`; or `refine_plan` on its file, then `auto_decompose(plan=path)` on a new project), or `set_mode` "
-            f"(with `user_said`) to hold it yourself; `start_project` alone stops it here again")
-        return _the_users(engine, why)
-    if question == "parked" and not moves_for(engine, (t := engine.graph.get_task(task_id)), question):
-        # …no move of the system's lifts it (an AUTO root past its disk bound: cancelling is the user's): the user told
-        why = f"{task_id}: {engine.parking.execution_park_said(t)}; {USERS_WAY}"
-        return _the_users(engine, why)
+    if (question == "escalation" and users_criteria(engine.graph, task)
+            and not_decidable_as_written(report := lapsed_report(engine, task))):
+        return _up(engine, task, f"{task_id}'s validation was refused over the user's criteria — "
+                   + "; ".join(refused_why(report, task.spec.criteria))
+                   + f" — a criterion not decidable as written is a defect of its text, not of the work; only the user "
+                     f"rewrites a criterion of theirs: {REPLAN}")
+    if question == "parked" and engine.parking.execution_park_reason(task) and users_criteria(engine.graph, task):
+        # …no move of the system's lifts it: the machine executor that cannot go on says so itself
+        return _blocked_itself(engine, task, f"{engine.parking.execution_park_said(task)}; {USERS_WAY}")
+    if question in ISSUERS_QUESTIONS and not [m for m in moves_for(engine, task, question) if m != "block"]:
+        return _up(engine, task, f"{task_id}: nothing the system may do answers it")
     if question == "split":
         # ONE admissible move, and it is not a judgement: the refine round authors the split (SEARCH + the
         # form audit), the same verb a plan question may call; a model turn would only choose it
@@ -2704,17 +2749,20 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
         "Its place is past its disk bound, so no next contract runs there: `cancel` with the reason."
         if question == "parked" and engine.parking.execution_park_reason(engine.graph.get_task(task_id)) else
         "" if question in SPLIT_QUESTIONS else refused_on_this_version(engine, task_id, actor)))
-    if out["status"] != "applied" and _still_open(engine, task_id, question, ep):
+    if out["status"] not in ("applied", "users") and _still_open(engine, task_id, question, ep):
         out = issuer_turn(engine, task_id, question, actor, verbs, where=where, focus=focus,
                           refusal=str(out.get("why") or out["status"]))
+    # …a wait that repeats is not paid for again: an answer that changed nothing sends it up
+    if (question in ISSUERS_QUESTIONS and out["status"] in ("refused", "unparsed") and engine.wait_repeats(task_id)
+            and _still_open(engine, task_id, question, ep)):
+        return _up(engine, engine.graph.get_task(task_id), f"{task_id} stands again with nothing changed, and its issuer "
+                                                           f"has no change to make: {out.get('why') or out['status']}")
     # …A DISPUTE A CLOSED PLAN CANNOT ANSWER IS THE USER'S: asked of a model again it was thrown away again, no line said,
     # 29 calls in 27 min (tracker, 2026-11-03)
-    if (question == "dispute" and out["status"] == "unparsed" and users_plan(engine.graph)
-            and users_criteria(engine.graph, engine.graph.get_task(task_id))):
-        why = (f"the plan the user gave cannot go on at {task_id}: its executor disputes a check, and only the user "
-               f"changes a check of that plan, by handing a corrected plan as a new goal (`auto_decompose` with `spec`): "
-               f"{str(engine.challenge_reason(task_id) or '')[:300]}")
-        return _the_users(engine, why)
+    if question == "dispute" and out["status"] == "unparsed" and users_plan(engine.graph) and users_criteria(engine.graph, task):
+        return _up(engine, task, f"the plan the user gave cannot go on at {task_id}: its executor disputes a check, and only "
+                                 f"the user changes a check of that plan: {REPLAN}. The dispute: "
+                                 f"{str(engine.challenge_reason(task_id) or '')[:300]}")
     return out
 
 
@@ -2744,6 +2792,25 @@ def _ended_by(engine, t, q, e: Exception) -> dict:
     engine.emit_info("issuer", f"{t}: the issuer's move on {q} is not known yet — {e}" if unknown else
                                f"{t}: the issuer turn on {q} FAILED — {type(e).__name__}: {e}")
     return {"status": "undecided", "why": str(e)} if unknown else {"status": "error"}
+
+
+def _turn_ended(engine, t, q, st, g, ended: Optional[set]) -> None:
+    """A settle's end, kept: the turn that ended (`ended`), and the question it left undecided."""
+    _left_undecided(engine, t, q, st)
+    if st not in ("gone", "inflight", "undecided") and ended is not None:
+        (ended.add if (t, q) in open_questions(engine) else ended.discard)(g)
+
+
+def _left_undecided(engine, task_id: TaskId, question: str, status: str) -> None:
+    """A settle that read an answer and left its question standing, put on the record of who was asked where it is asked
+    once (`Engine.held_above`): at the goal of its block and its decision, below it where the issuer's own node admits no
+    BLOCK. A transport's failure asked nobody."""
+    if status in (*UNANSWERED, "gone", "inflight", "undecided") or not (status == "users" or question in ISSUERS_QUESTIONS):
+        return
+    up = engine.climbs_to(task_id)
+    once = status == "users" or (up.state not in CAN_BLOCK if up is not None else question in ("external", "escalation"))
+    if once and (task_id, question) in open_questions(engine):
+        engine.asked_once_of(engine.graph.get_task(task_id))
 
 
 def answer_open_questions(engine, agents, claim, release, cap, verbs: Verbs, ledger: dict,
@@ -2783,8 +2850,7 @@ def answer_open_questions(engine, agents, claim, release, cap, verbs: Verbs, led
                     out = _ended_by(engine, t, q, e)
                 finally:
                     st, now_ = out.get("status"), time.monotonic()
-                    if st not in ("gone", "inflight", "undecided") and ended is not None:
-                        (ended.add if (t, q) in open_questions(engine) else ended.discard)(g)
+                    _turn_ended(engine, t, q, st, g, ended)
                     # `w` counts the settles in a row no model answered — a transport's failures; any answer ends the
                     # run (an account's limit window left it raised for the rest of a version, every later wait doubled)
                     review = out.get("kind") == "review"
