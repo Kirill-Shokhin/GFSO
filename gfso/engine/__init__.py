@@ -48,6 +48,7 @@ from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read a
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSONS_NAMES, SYSTEM, CALLER, MODEL_DEFAULT, VERDICT_FIELD_CHARS,
                          agent_id as _config_agent_id, caller_id, state_timeout as _config_state_timeout)
 from .acts import ANSWER_S, Act, Acts, Outcome, SYSTEM_ANSWER_S, move_of, of_another_version, standing
+from .repeats import Waits
 from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, begun_afresh, block_answers_heard, failed_on_current_version,
                     standing_block, resolved_on_current_version, on_current_version)
 from .verdicts import (store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
@@ -2244,6 +2245,46 @@ class Engine:
             chain.append(str(t.id))
             t = self._graph.get_parent(t.id)
         return block_answers_heard(self._audit.get_entries(), chain)
+
+    def climbs_to(self, task_id) -> Optional[Task]:
+        """The node the issuer of `task_id` executes for another, where a question he cannot answer goes as a BLOCK of his
+        own: the nearest above he is the executor of and not the issuer of — where he issues to himself there is no one to
+        hand it to (§10.3). None: he is the goal's issuer, and nothing stands above."""
+        t = self._graph.get_parent(TaskId(str(task_id)))
+        while t is not None and (issuer := self._graph.issuer_of(t.id)) is not None and is_its_executor(t, issuer):
+            t = self._graph.get_parent(t.id)
+        return t
+
+    def carried_to(self, task_id) -> list[str]:
+        """The nodes whose question the holder of `task_id` carries up as its BLOCK (`climbs_to`)."""
+        return [str(t.id) for t in self.all_tasks() if str(t.id) != str(task_id)
+                and (up := self.climbs_to(t.id)) is not None and str(up.id) == str(task_id)]
+
+    def _waits(self) -> Waits:
+        """The log read for the waits of its nodes."""
+        return Waits(self._audit.get_entries(),
+                     parts_of=lambda n: [t.id for t in self.all_tasks() if str(t.parent_id or "") == str(n)],
+                     producers_of=lambda n: [e.from_id for e in self._graph.dep_edges() if str(e.to_id) == str(n)],
+                     holds=self.carried_to)
+
+    def above(self, task_id) -> list[str]:
+        """The nodes over `task_id`, nearest first."""
+        out, t = [], self._graph.get_parent(TaskId(str(task_id)))
+        while t is not None:
+            out, t = [*out, str(t.id)], self._graph.get_parent(t.id)
+        return out
+
+    def wait_repeats(self, task_id) -> bool:
+        """Does this node stand BLOCKED or ESCALATED again with nothing changed since it was answered (`repeats`)? An
+        offer that lapsed while a live producer works is a wait, not a dead end (§12.9)."""
+        t = self._graph.get_task(TaskId(str(task_id)))
+        if t is None or t.state not in (State.BLOCKED, State.ESCALATED):
+            return False
+        if t.state == State.ESCALATED and self.lapsed_from(t.id) == State.OFFERED and any(
+                str(e.to_id) == str(t.id) and (p := self._graph.get_task(TaskId(str(e.from_id)))) is not None
+                and p.state not in TERMINAL_STATES for e in self._graph.dep_edges()):
+            return False
+        return self._waits().repeated(t.id, t.state, self.above(t.id))
 
     def log_position(self, task_id: TaskId, *, signal: Optional[Signal] = None,
                      new_state: Optional[State] = None) -> int:
