@@ -995,8 +995,12 @@ def test_a_parents_consent_in_a_place_past_its_bound_parks_it_at_once_with_the_c
         _goal(e, assignee="user")
         _node(e, "n1", assignee="exec-1", parent="goal")
         d._consent_guarded(TaskId("n1"), "exec-1")
-        assert ("n1" in e.parking.parked_executions()) == bool(past), past
-        assert e.parking.execution_park_reason(e.graph.get_task(TaskId("n1"))) == past
+        n1 = e.graph.get_task(TaskId("n1"))
+        # …parked at once either way — a consent that called nothing is a session that moved nothing (K1) —, the disk
+        # named as its cause only where the place is past its bound, the other park with its own cause
+        assert "n1" in e.parking.parked_executions(), past
+        assert e.parking.execution_park_reason(n1) == past
+        assert past or "called nothing" in str(e.parking.execution_park_note(n1)), e.parking.execution_park_note(n1)
         e.stop()
 
 
