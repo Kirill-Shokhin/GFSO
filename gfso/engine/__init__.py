@@ -42,7 +42,7 @@ from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read a
 
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSONS_NAMES, SYSTEM, CALLER, MODEL_DEFAULT, VERDICT_FIELD_CHARS,
                          agent_id as _config_agent_id, state_timeout as _config_state_timeout)
-from .acts import ANSWER_S, NOT_ON_THE_LOG, Act, Acts, Outcome, SYSTEM_ANSWER_S, WITH_THE_ENGINE, move_of, standing
+from .acts import ANSWER_S, Act, Acts, Outcome, SYSTEM_ANSWER_S, move_of, standing
 from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, block_answers_heard, failed_on_current_version,
                     standing_block, resolved_on_current_version, on_current_version)
 from .verdicts import (store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
@@ -55,9 +55,10 @@ from .moves import Move, door_holder
 from .parking import Parking
 from .stops import Stops
 from .closures import open_nodes
+from .undecided import Undecided, amid
 from .tech_reports import addressee as report_addressee, read as read_reports, report_id, resolution_refusal, resolved as resolved_report
 from .workforce import Workforce
-from .admission import (admit as _admit, admit_register as _admit_register, refuse_a_contract_that_pins_nothing,
+from .admission import (admit as _admit, cancel_the_dropped, dropped_alive, admit_register as _admit_register, refuse_a_contract_that_pins_nothing,
                         refuse_what_the_act_cannot_take,
                         refuse_a_d_cycle)
 from .validation import (AdmissionRefused, _l0_holes, _l2_undischarged, l2_gate_on, reviewed_record, split_as_built,
@@ -135,6 +136,10 @@ def _typed_cause(reason):
     if reason is not None and not isinstance(reason, RevisionReason):
         raise TypeError(f"a revision's reason is a RevisionReason, not {type(reason).__name__} {reason!r}")
     return reason
+
+
+def _edges_said(edges) -> list[str]:
+    return [f"the declared edge {e.from_id} → {e.to_id}" for e in edges]
 
 
 def _keeps_asked(old: Spec, new: Spec) -> Spec:
@@ -424,8 +429,10 @@ class Engine:
                 f"{issuer}: below a root the issuer is Del(parent) by definition (§10.1).")
         if parent is not None and self._graph.get_task(task_id) is None:
             # a child created into a split is an admission of it (§11.5): the same act `decompose_task` performs
-            self._admit(parent_id, [(task_id, spec, assignee, deadline)], {str(task_id): tuple(covers)},
-                        max_iterations=max_iterations, deps={str(task_id): seams} if seams else None)
+            with amid(then=f"Once `get_task('{task_id}')` shows it, it is whole and nothing is to be sent: the same call is "
+                           f"refused as of a node that exists. Not shown once the engine is done with it: the same call makes it"):
+                self._admit(parent_id, [(task_id, spec, assignee, deadline)], {str(task_id): tuple(covers)},
+                            max_iterations=max_iterations, deps={str(task_id): seams} if seams else None)
             return self._graph.get_task(task_id)
         if issuer and parent is not None and str(issuer) != str(parent.assignee):
             raise ValueError(
@@ -438,16 +445,18 @@ class Engine:
         source = (parent.assignee if parent and parent.assignee
                   else self._graph.issuer_of(task_id) if self._graph.get_task(task_id) is not None
                   else AgentId(self._storage.get_setting(root_issuer_key(task_id)) or assignee))
-        a = self._landed(SignalData(
-            signal=Signal.ASSIGN, task_id=task_id, spec=spec, source=source,
-            assignee=assignee, parent_id=parent_id, deadline=deadline, max_iterations=max_iterations,
-            covers=tuple(covers),
-        ))
+        with amid(left=_edges_said(seams)):
+            a = self._landed(SignalData(
+                signal=Signal.ASSIGN, task_id=task_id, spec=spec, source=source,
+                assignee=assignee, parent_id=parent_id, deadline=deadline, max_iterations=max_iterations,
+                covers=tuple(covers),
+            ))
         if a.rejected:
             # a refused ASSIGN creates nothing — said in the rule's own sentence, not as a node that is not there
             raise ValueError(self.refusal_of(task_id, Signal.ASSIGN, a).refusal.why)
         if seams:
-            self._redeclare(self._graph.get_task(task_id), tuple(self._graph.declared_edges(task_id)) + seams)
+            with amid(stands=[f"{task_id}, issued"]):
+                self._redeclare(self._graph.get_task(task_id), tuple(self._graph.declared_edges(task_id)) + seams)
         if parent_id:
             # cross-node invalidation: a (re-)assigned child changes the parent's
             # CHECK-1/CHECK-7 (coverage / sufficiency read child criteria) → recompute + dirty.
@@ -2101,6 +2110,13 @@ class Engine:
         if now != tuple(edges):
             self._redeclare(t, now)
 
+    def _settled_apart(self, task_id: TaskId) -> None:
+        """…of a revision whose own outcome is known: what settling it leaves undecided is no part of its answer."""
+        try:
+            self._settled_revision(task_id)
+        except Undecided as u:
+            self.emit_info("revise", f"{task_id}'s new version stands; what it settles is not known yet — {u}")
+
     def replaced_by(self, task_id: TaskId) -> list[str]:
         """The nodes standing in for this one, wherever its issuer re-issued it (`tools._replaced`)."""
         return list(stand_ins_index(self._graph).get(str(task_id), ()))
@@ -2288,6 +2304,16 @@ class Engine:
                           revise=lambda c: self._revise(TaskId(str(parent_id)), c,
                                                         self._graph.issuer_of(TaskId(str(parent_id)))), **act)
 
+    def cancel_dropped(self, mine: Callable[[TaskId], bool]) -> None:
+        """The CANCEL of each dropped child that never landed, sent again where `mine` says its issuer is the caller."""
+        for pid in {t.parent_id for t in self._graph.active_tasks() if t.parent_id}:
+            if any(mine(k.id) for k in dropped_alive(self._graph, pid)):
+                with self._splits:             # …no admission between its record of a drop and the CANCEL it sends
+                    drops = tuple(k.id for k in dropped_alive(self._graph, pid) if mine(k.id))
+                    for u in cancel_the_dropped(self._graph, self._landed, self._graph.get_task(pid), drops):
+                        if self.say_once(f"dropped:{u.task_id}:{len(self._audit)}"):
+                            self.emit_info("admission", str(u))
+
     # === Dependency API ===
 
     def refuse_a_declaration_not_the_issuers(self, to_id: TaskId, agent: Optional[AgentId]) -> None:
@@ -2345,7 +2371,8 @@ class Engine:
             self.refuse_a_declaration_not_the_issuers(to_id, agent)
         if to is not None and any(c.depends_on == from_id for c in to.spec.criteria):
             new_crits = tuple(c for c in to.spec.criteria if c.depends_on != from_id)
-            self._revise(to_id, dataclasses.replace(to.spec, criteria=new_crits), self._graph.issuer_of(to_id))
+            with amid(left=[f"the removal of the edge {from_id} → {to_id}"]):
+                self._revise(to_id, dataclasses.replace(to.spec, criteria=new_crits), self._graph.issuer_of(to_id))
         if to is not None and any(str(e.from_id) == str(from_id) for e in self._graph.declared_edges(to_id)):
             self._redeclare(self._graph.get_task(to_id), tuple(e for e in self._graph.declared_edges(to_id)
                                                                if str(e.from_id) != str(from_id)))
@@ -2518,16 +2545,17 @@ class Engine:
         _before = (old.spec.description, old.spec.criteria, old.spec.accepted_risks,
                    old.spec.scope, old.spec.name)
         _old_parent = old.parent_id
-        a = self._landed(SignalData(
-            signal=Signal.ASSIGN, task_id=task_id, spec=new_spec, source=agent,
-            assignee=new_assignee or old.assignee, covers=tuple(covers),
-            deadline=deadline,               # None = keep the one the node has (Inv-1)
-            # …and the REWORKING bound, the packet field an escalated node's issuer most often means:
-            # exhausting the attempts reads two ways, and "the forecast was short" is answered by
-            # raising it. None = keep.
-            max_iterations=max_iterations,
-            blocker_task_ids=tuple(TaskId(str(b)) for b in block_sources), external=block_refuted,
-            revision_reason=reason))
+        with amid(left=_edges_said(seams)):
+            a = self._landed(SignalData(
+                signal=Signal.ASSIGN, task_id=task_id, spec=new_spec, source=agent,
+                assignee=new_assignee or old.assignee, covers=tuple(covers),
+                deadline=deadline,               # None = keep the one the node has (Inv-1)
+                # …and the REWORKING bound, the packet field an escalated node's issuer most often means:
+                # exhausting the attempts reads two ways, and "the forecast was short" is answered by
+                # raising it. None = keep.
+                max_iterations=max_iterations,
+                blocker_task_ids=tuple(TaskId(str(b)) for b in block_sources), external=block_refuted,
+                revision_reason=reason))
         if a.rejected:
             # WHICH of the three, said by name. The refusal printed the node's state and then a
             # disjunction asserting it was in states it demonstrably was not — measured 2026-08-20:
@@ -2561,9 +2589,10 @@ class Engine:
         # new Del; the parent's Level-2 claim is about the children's criteria, not their owners.
         # A revision is the answer to a dispute — the node goes back to OFFERED under a contract its
         # executor gets to take or refuse afresh, so the recorded dispute is settled by construction.
-        if seams:
-            self._redeclare(self._graph.get_task(task_id), tuple(self._graph.declared_edges(task_id)) + seams)
-        self._settled_revision(task_id)
+        with amid(stands=[f"{task_id}'s new version"]):
+            if seams:
+                self._redeclare(self._graph.get_task(task_id), tuple(self._graph.declared_edges(task_id)) + seams)
+            self._settled_revision(task_id)
         content_changed = (new_spec.description, new_spec.criteria, new_spec.accepted_risks,
                            new_spec.scope, new_spec.name) != _before or bool(covers)
         self._recompute_checks(task_id, stale_review=content_changed)   # kept its subtree → refresh
@@ -3826,28 +3855,32 @@ class Engine:
         step failed, it named no node, or the engine has not taken it, and lands it when it does. A system's move is never
         taken back: no one sends it again, and one withdrawn was lost for good. `late`: what follows it where it lands after
         this wait, its sender gone — in a thread of its own, for the engine's step waits on nothing."""
-        act = self._own(signal_data, timeout, kept=True)
+        sd = dataclasses.replace(self._refuse_before_the_queue(signal_data), act=Act())
+        if not self._acting.depth:
+            self._undecided.beside(sd)
+        act = self._sent(sd, timeout, True)
         if act.taken:
             act.known.wait()                    # …its outcome is coming
         if not (got := act.outcome).known and late is not None:
             act.then(lambda ok: ok and self._runner.spawn(late, name="gfso-landed-late"))
         return got.entry
 
-    def _own(self, signal_data: SignalData, timeout: float, kept: bool = False) -> Act:
-        """The system's own move, sent beside whatever of its node is undecided; `kept`: left in the queue past `timeout`."""
-        sd = dataclasses.replace(self._refuse_before_the_queue(signal_data), act=Act())
-        if not self._acting.depth:
-            self._undecided.beside(sd)
-        return self._sent(sd, timeout, kept)
-
     def _landed(self, signal_data: SignalData) -> AuditEntry:
         """The move of an authoring verb (`assign_task`, a split, a revision), whose next write rests on it, waited on
-        for as long as a door's call is (`ANSWER_S`): no row on the log by then ends the verb, said — neither made nor
-        refused."""
-        act = self._own(signal_data, ANSWER_S)
-        if (got := act.outcome).entry is None:
-            raise ValueError(f"{signal_data.signal.name} of {signal_data.task_id}: "
-                             + (NOT_ON_THE_LOG if got.known else WITH_THE_ENGINE))
+        for as long as a door's call is (`ANSWER_S`): no row on the log by then ends the verb, `Undecided`. The same
+        packet sent again while the first is undecided waits for that one and makes no second. A dropped child's CANCEL,
+        which nothing rests on, stays in the queue past the wait and lands at its own pace (§12.6)."""
+        sd = dataclasses.replace(self._refuse_before_the_queue(signal_data), act=Act())
+        first, same, _ = (None, False, None) if self._acting.depth else self._undecided.enter(sd, lambda _sd: None)
+        if same:
+            self._answered(first.act, ANSWER_S)
+            act = first.act
+        else:
+            if first is not None:
+                self._undecided.beside(sd)
+            act = self._sent(sd, ANSWER_S, kept=sd.signal == Signal.CANCEL)
+        if (got := act.outcome).undecided:
+            raise Undecided.of(sd, got, act.reported, self._stop.is_set() and not act.taken)
         return got.entry
 
     def signalled(self, signal_data: SignalData, act: Optional[Act] = None) -> Act:
@@ -3889,13 +3922,14 @@ class Engine:
                         act.withdraw()
                     break
         # …a dispute's answer that TOOK settles what a revision that took settles, from whichever door it came — in a
-        # thread of its own where it lands late: it may write, and the engine's step waits on nothing
-        if sd.signal == Signal.ACCEPT_CHALLENGE:
+        # thread of its own where it lands late, as an ASSIGN whose verb is gone: it may write, and the engine's step
+        # waits on nothing
+        if sd.signal in VERSION_INSTALLING:
             if act.known.is_set():
-                if act.outcome.accepted:
-                    self._settled_revision(sd.task_id)
+                if act.outcome.accepted and sd.signal == Signal.ACCEPT_CHALLENGE:
+                    self._settled_apart(sd.task_id)
             else:
-                act.then(lambda ok: ok and self._runner.spawn(lambda: self._settled_revision(sd.task_id),
+                act.then(lambda ok: ok and self._runner.spawn(lambda: self._settled_apart(sd.task_id),
                                                               name="gfso-settled-revision"))
         # …and the system's own failure is reported once known, its sender still here or not; a move in hand is none
         act.then(lambda _ok: self._report_no_row(sd))

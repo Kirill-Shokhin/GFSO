@@ -33,6 +33,7 @@ from gfso.config import (DEFAULT_PROJECT, data_dir as _data_dir, for_the_hands, 
                          caller_id)
 from gfso.engine import Engine, second_root_refusal
 from gfso.engine.acts import Act, Outcome
+from gfso.engine.undecided import Undecided, amid, what_is_known
 from gfso.engine.frontier import OBSERVE, WITHHOLDS, recovery_said, refuted_reading, said, step_role
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, door_holder, register_lift, register_meant,
                                registers, role_holder, signal_role, signer_due)
@@ -1182,6 +1183,9 @@ def answering(fn):
                 msg = (f"the payload is missing a required key: {msg}. `gfso run {fn.__name__} "
                        f"--help` (or the tool's description) gives the shape it expects.")
             return {"error": msg, "refused": True}
+        except Undecided as u:
+            engine = sig.bind(*a, **kw).arguments.get("engine")
+            return u.amid(then=_off_the_log(engine, u.task_id) if u.failed and engine is not None else "").answer()
         except AgentsRefused as ex:          # …no wait lifts it: no stop, its cause said (`STRUCTURAL`)
             return {"error": str(ex), STRUCTURAL: True}
         except PlaceUnavailable as ex:
@@ -1938,7 +1942,7 @@ def _hand_over(engine: Engine, parent, replaced: dict) -> dict:
     a node dropped from the split above — its consumers standing there, re-admitted onto the copy by that split's holder,
     who issued it. A consumer in another branch is its own issuer's revision (§2.7, §12.10): named, never rewritten.
     {copy id: what its reply adds}."""
-    out: dict = {}
+    out, unknown = {}, None
     for d, cid in replaced.items():
         engine.record_replacement(TaskId(cid), [d])
         out.setdefault(cid, {"replaces": engine.replaces(TaskId(cid))})
@@ -1959,12 +1963,35 @@ def _hand_over(engine: Engine, parent, replaced: dict) -> dict:
                 for cid in up.values():
                     out[cid]["readers_not_moved"] = (f"{', '.join(m['task_id'] for m in moved)} still read what it "
                                                      f"replaces: {e}")
+            except Undecided as u:             # …the other splits' readers are moved all the same
+                unknown = (unknown or u).amid(left=[f"{', '.join(m['task_id'] for m in moved)} of {home}'s split moved to "
+                                                    f"{', '.join(up.values())}, whole"],
+                                              then="Read which of them still read what was replaced, and `revise` those")
+    if unknown is not None:
+        raise unknown
     for d, cid in replaced.items():
         home = engine.graph.get_task(TaskId(d)).parent_id
         if elsewhere := [{"task_id": str(t.id), "reads": r, "issuer": str(engine.graph.issuer_of(t.id))}
                          for t, r in _readers(engine, d) if t.parent_id != home or r != d]:
             out[cid].setdefault("readers_elsewhere", []).extend(elsewhere)
     return out
+
+
+def _admitted(engine: Engine, parent, replaced: dict, admit) -> tuple[list, dict]:
+    """(the children `admit` issued, what the hand-over adds to each) — handed over where the split stands and only a
+    dropped child's CANCEL is not known, too: no later call would."""
+    made, rest = [], None
+    try:
+        made = admit()
+    except Undecided as u:
+        if not u.whole:
+            raise
+        rest = u
+    with amid(stands=[f"{parent.id}'s split, whole"], left=[rest.said] if rest else ()):
+        more = _hand_over(engine, parent, replaced)
+    if rest is not None:
+        raise rest
+    return made, more
 
 
 def _coverage_after(engine: Engine, parent, parent_id: str, drops, new: list, unmap) -> Optional[list]:
@@ -2123,12 +2150,10 @@ def decompose(engine: Engine, parent_id: str, children: list[dict],
     deps = {str(c["task_id"]): tuple(DepEdge(TaskId(f), TaskId(str(c["task_id"])), glue=g) for f, g in
                                      {str(x["from"]): str(x.get("glue") or "") for x in c["deps"] or ()}.items())
             for c in children if "deps" in c}
-    out = [task_out(t, engine, plan=False) for t in engine.decompose_task(TaskId(parent_id), kids, maps, max_iterations,
-                                                       register=register,
-                                                       drops=tuple(TaskId(str(d)) for d in (drops or ())),
-                                                       deps=deps or None, covers_risks=risks)]
-    more = _hand_over(engine, _parent, replaced)
-    out = [{**o, **more.get(str(o["id"]), {})} for o in out]
+    made, more = _admitted(engine, _parent, replaced, lambda: engine.decompose_task(
+        TaskId(parent_id), kids, maps, max_iterations, register=register,
+        drops=tuple(TaskId(str(d)) for d in (drops or ())), deps=deps or None, covers_risks=risks))
+    out = [{**o, **more.get(str(o["id"]), {})} for o in (task_out(t, engine, plan=False) for t in made)]
     # …and a drop no copy replaces yet names who still reads it: the copy that takes them over is the next act's
     # …or a child of this act still names, its chain ending on a node dropped and replaced by none
     dead = [(str(t.id), p) for o in out if (t := engine.graph.get_task(TaskId(str(o["id"])))) is not None
@@ -3046,8 +3071,8 @@ def _waits_for(earlier: SignalData, source) -> str:
     """Whose undecided move a sender waits for, and how: his own he asks for again; another's, or the system's, he does not."""
     said = f"{earlier.signal.name} on this node is still undecided"
     if not earlier.by_system and earlier.signal in P2P_SIGNALS and str(earlier.source) == str(source):
-        if earlier.signal == Signal.ASSIGN:      # …its verb joins no earlier call (`Engine._own`)
-            return (f"your {said}. Do not call it again: a repeat does not wait for it, and may make a second version. "
+        if earlier.signal == Signal.ASSIGN:      # …its verb joins only a call of the very same packet (`Engine._landed`)
+            return (f"your {said}. Do not call its verb again: a packet that differs makes a second version. "
                     f"Read `get_task` until the contract it shows is yours or the move is gone")
         return f"your {said}. Ask for that one again (the same call waits for it)"
     whose = "the system's" + (f" (signed as {earlier.source})" if earlier.source else "") if earlier.by_system or not earlier.source \
@@ -3060,12 +3085,8 @@ def _what_an_UNDECIDED_signal_owes_its_sender(engine: Engine, task_id: str, sig,
     """The log does not say what became of the move: neither a refusal nor an acceptance, and what to do is named."""
     out.update(undecided=True, sent=not (got.withdrawn or got.earlier), why=(
         f"{sig.name} was not sent: {_waits_for(got.earlier, source)}, then send this one" if got.earlier is not None else
-        f"{sig.name} was not taken by the engine in time and is withdrawn: it is not on the log and will not be. Nothing "
-        f"refused it — send it again" if got.withdrawn else
-        f"{sig.name} is not on the log: the system's step failed and left no row" + (" (a tech report is filed)" if act.reported else "")
-        + f". Nothing refused it and nothing accepted it. " + (_off_the_log(engine, task_id) or "Send it again") if got.failed else
-        f"{sig.name} is with the engine and its outcome is not on the log yet. The same call again waits for this very "
-        f"move — it makes no second one"))
+        what_is_known(sig.name, got, act.reported, _off_the_log(engine, task_id) or "Send it again",
+                      "The same call again waits for this very move — it makes no second one")))
 
 
 def _what_a_REFUSED_signal_owes_its_sender(engine: Engine, task_id: str, sig, entry, out: dict) -> None:

@@ -1532,9 +1532,10 @@ def _written_past_its_call(fn):
             if out.get("error") and not engine.all_tasks():
                 out["error"] = (f"{out['error']} — project {engine.project_name} holds nothing: "
                                 f"`delete_project('{engine.project_name}')` removes it")
-            if gone.is_set() and out.get("error"):
-                engine.emit_info("auto_decompose", f"{node}: the authoring {handle} ended with no plan: "
-                                                   f"{str(out['error'])[:400]}")
+            if gone.is_set() and (why := out.get("error")):
+                engine.emit_info("auto_decompose", f"{node}: the authoring {handle} ended with no plan: {str(why)[:400]}")
+            if gone.is_set() and out.get("undecided"):
+                engine.emit_info("auto_decompose", f"{node}: the authoring {handle} ended undecided: {out['why'][:400]}")
             return out
         try:
             _once(key, write, ended=lambda: engine.authorings.let_go(node))

@@ -22,6 +22,7 @@ from gfso.core.types import (TERMINAL_STATES, AgentId, CriterionMapping, Registe
                              State, Task, TaskId, seams_apart, settled_positive)
 
 from .loop import refresh_checks
+from .undecided import Undecided, amid
 from .validation import AdmissionRefused, hole_kind, issuing_condition, no_live_deadline, unmapped
 
 
@@ -186,10 +187,10 @@ def refuse_what_the_act_cannot_take(graph: Graph, parent, children: list[tuple],
                          f"a child of this split takes an id of its own")
         elif why:
             holes.append(f"{why} — it has left this split; a child that replaces it takes a new id")
-    named = {str(c[0]) for c in children}
+    named, again = {str(c[0]) for c in children}, {str(k.id) for k in dropped_alive(graph, parent.id)}
     for d in drops:
         t = graph.get_task(TaskId(str(d)))
-        if t is None or str(d) not in active or t.state in TERMINAL_STATES:
+        if t is None or str(d) not in active | again or t.state in TERMINAL_STATES:
             holes.append(f"{d} is not an active, unsettled child of {parent.id}: a re-admission drops only those (§11.5)")
         elif str(d) in named:
             holes.append(f"{d} is both named and dropped by this act — the split as it will stand either has it or not")
@@ -199,6 +200,14 @@ def refuse_what_the_act_cannot_take(graph: Graph, parent, children: list[tuple],
     if holes:
         raise AdmissionRefused(f"the admission of {parent.id}'s split cannot take what it names (§11.5): "
                                + "; ".join(holes), tuple(holes))
+
+
+def dropped_alive(graph: Graph, parent_id) -> list[Task]:
+    """The children an earlier re-admission dropped whose CANCEL never landed: out of the split and open, so to be named
+    in `drops` again — it sends that CANCEL, and nothing else of the act is new."""
+    active = {str(k.id) for k in graph.get_active_children(parent_id)}
+    return [k for k in graph.get_children(parent_id)
+            if str(k.id) not in active and k.state != State.CANCELLING and k.state not in TERMINAL_STATES]
 
 
 def refuse_a_d_cycle(graph: Graph, task_id, parent_id) -> None:
@@ -347,6 +356,7 @@ def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], cover
     if contract is not None and contract != parent.spec and revise is None:
         raise ValueError(f"{parent.id}'s contract changes with its split, and only its issuer revises it (§10.1)")
     before = (set(parent.criterion_mappings), parent.register, parent.spec)
+    fresh = tuple(d for d in drops if str(d) not in {str(k.id) for k in dropped_alive(graph, parent.id)})
     defaults = _refuse_before_writing(graph, parent, children, reopen_refusal, drops, register, declared,
                                       contract or parent.spec, carried)
     split = refuse_unless_syntactic(graph, parent, children, covers, register, replace, drops, contract, check,
@@ -355,8 +365,10 @@ def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], cover
     # run reads the parts' procedure its claim named when it began (`ValidationClaim.parts`), so the unmap drops nothing
     # it observed — and a wait is no move of the decomposer's that could lift a refusal (§12.16 (ii))
     unmapped_now = settled_unmapped(graph, parent, split)
-    if contract is not None and contract != parent.spec:
-        revise(contract)                                    # the act's first write: refused, nothing stands
+    revised = [f"{parent.id}'s new contract"] if contract is not None and contract != parent.spec else []
+    if revised:
+        with amid(left=["the split"]):
+            revise(contract)                                # the act's first write: refused, nothing stands
     log_was, edges_were = storage.get_critique(admission_key(parent.id)), storage.get_dep_edges()
     record_admission(storage, log_at(), parent.id, split)
     moved = declare(graph, [e for es in split.declared.values() for e in es] + list(carried), replacing=split.declared)
@@ -374,6 +386,47 @@ def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], cover
             raise
         _take_back(storage, parent.id, log_was, edges_were)
         raise ValueError(why) from None
+    except Undecided as u:
+        # …withdrawn, or its step failed and made no node, and it was the first: none of the act stands
+        if not landed and (not u.sent or u.failed and graph.get_task(TaskId(u.task_id)) is None):
+            _take_back(storage, parent.id, log_was, edges_were)
+            raise u.amid(revised, ["what this call names of the split"])
+        refresh_checks(graph, parent.id, stale_review=True)
+        raise _half_issued(u, revised, landed, [c for c in split.issue if c in issued], moved, parent, {
+            "the coverage no ASSIGN of it carries": _uncarried(parent, split, issued, covers),
+            "the register": register is not None, "the drops": fresh})
+    _write_the_splits_own(graph, storage, log_at, parent, split, unmapped_now, fresh, register)
+    unknown = cancel_the_dropped(graph, send, parent, drops)
+    node = graph.get_task(parent.id)
+    # …a re-admission that changes nothing — no child issued or dropped, the node's contract, coverage and register as
+    # they were — leaves the plan the review read, and its verdict, standing (critic r15)
+    refresh_checks(graph, parent.id, stale_review=bool(issued or fresh or moved)
+                   or before != (set(node.criterion_mappings), node.register, node.spec))
+    _say_unknown(unknown, parent, drops)
+    return split
+
+
+def _say_unknown(unknown: list[Undecided], parent, drops: tuple) -> None:
+    """A re-admission that stands, its dropped children's CANCELs not all known yet: raised as that."""
+    if not unknown:
+        return
+    u = unknown[0]
+    u.said, u.whole = ". ".join(x.said for x in unknown), True
+    raise u.amid([f"{parent.id}'s split, whole, without {', '.join(map(str, drops))}"],
+                  then="The split drops them already. One that `get_task` still shows neither CANCELLING nor settled: name "
+                       "it in `drops` again, or `signal(<id>, 'CANCEL')` — a CANCEL still with the engine gets no second")
+
+
+def _uncarried(parent, split: Split, issued: dict, covers: dict) -> bool:
+    """Does the act change coverage that no ASSIGN of its own carries?"""
+    was, now = ({(m.criterion_name, str(m.child_id)) for m in t.criterion_mappings} for t in (parent, split.node))
+    return (set(parent.risk_mappings) != set(split.node.risk_mappings)
+            or bool((was ^ now) - {(c, k) for k in issued for c in covers.get(k, ())}))
+
+
+def _write_the_splits_own(graph: Graph, storage, log_at, parent, split: Split, unmapped_now: list, drops: tuple,
+                          register: Optional[Register]) -> None:
+    """What of the split no child's ASSIGN carries: its coverage whole, its unmaps and drops, its register."""
     node = graph.get_task(parent.id)
     if ((set(node.criterion_mappings), set(node.risk_mappings))
             != (set(split.node.criterion_mappings), set(split.node.risk_mappings))):
@@ -383,17 +436,30 @@ def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], cover
                           risk_mappings=split.node.risk_mappings)
     record_unmaps(storage, log_at(), parent, unmapped_now)
     record_drops(storage, log_at(), parent.id, drops)
-    for d in (d for d in drops if graph.get_state(TaskId(str(d))) != State.CANCELLING):
-        send(SignalData(signal=Signal.CANCEL, task_id=TaskId(str(d)), source=parent.assignee,
-                        reason=f"the re-decomposition of '{parent.id}' no longer contains this child (§11.5)"))
     if register is not None:     # the split's register rides its admission (§9.2), and the battery has read it
         admit_register(graph, storage, log_at(), parent.id, register, AgentId(parent.assignee), validate=False)
-    node = graph.get_task(parent.id)
-    # …a re-admission that changes nothing — no child issued or dropped, the node's contract, coverage and register as
-    # they were — leaves the plan the review read, and its verdict, standing (critic r15)
-    refresh_checks(graph, parent.id, stale_review=bool(issued or drops or moved)
-                   or before != (set(node.criterion_mappings), node.register, node.spec))
-    return split
+
+
+def _half_issued(u: Undecided, revised: list, landed: list, issue: list, moved, parent, after: dict) -> Undecided:
+    """An admission stopped among its ASSIGNs: what of it stands and what does not — `after`, by name, where the act
+    writes it once they have landed."""
+    return u.amid(revised + [f"{c}, issued" for c in landed] + [f"{parent.id}'s declared edges"] * bool(moved),
+                  [c for c in issue if c not in landed and c != u.task_id]
+                  + [f"what this act names of {what}" for what, named in after.items() if named],
+                  "The same call with the same task ids makes what is missing and no second copy: a child that stands "
+                  "as it is named is not issued again")
+
+
+def cancel_the_dropped(graph: Graph, send, parent, drops: tuple) -> list[Undecided]:
+    """The dropped children's CANCELs; those not known yet, the split standing without them all the same."""
+    unknown = []
+    for d in (d for d in drops if graph.get_state(TaskId(str(d))) != State.CANCELLING):
+        try:
+            send(SignalData(signal=Signal.CANCEL, task_id=TaskId(str(d)), source=parent.assignee,
+                            reason=f"the re-decomposition of '{parent.id}' no longer contains this child (§11.5)"))
+        except Undecided as u:
+            unknown.append(u)
+    return unknown
 
 
 def _take_back(storage, parent_id, log_was, edges_were: list) -> None:

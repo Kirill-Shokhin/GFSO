@@ -21,6 +21,7 @@ import time
 from gfso import tools_llm as T
 from gfso.engine.frontier import refuted_reading, reopen_is_the_systems, uncovered
 from gfso.engine.joins import NOT_ON_ITS_BRANCH
+from gfso.engine.undecided import Undecided
 from gfso.config import DEFAULT_PROJECT, agent_id as _config_agent_id, max_sessions, provider
 from gfso.llm import llm_factory
 from gfso.places import cheap_to_ask
@@ -29,7 +30,7 @@ from gfso.core.graph.model import generation_of_task, signs_as
 from gfso.core.protocol.procedure import criterionless, probes_from as _checks_of
 from gfso.core.types import (TaskId, AgentId, Criteria, Signal, SignalData, Spec, State,
                              Action, Mode, PlaceUnavailable,
-                             EXECUTOR_STATES, SPAWNABLE_ACTIONS, passed, register_of)
+                             EXECUTOR_STATES, SPAWNABLE_ACTIONS, passed, register_of, system_decides)
 from gfso.issuer import (LIMIT_RETRY_S, Verbs, answer_open_questions, answer_owed_first, signal_ok as _signal, system_issues,
                           split_has_a_mover)
 from gfso.adapters.llm import credentials
@@ -129,6 +130,13 @@ def confirm_system_cancellations(engine, agents: "AgentRegistry", in_flight=lamb
                     in_flight="cancelled by its issuer; the workspace stands as the last round left it")
 
 
+@system_decides()
+def cancel_dropped(engine, agents) -> None:
+    """The machine issuer's CANCEL of a child its re-admission dropped, where the one sent with the drop never landed: no
+    other party sends it, and its executor would work outside the split."""
+    engine.cancel_dropped(lambda t: system_issues(engine, agents, t))
+
+
 def reopen_refuted_passes(engine, agents) -> None:
     """The machine issuer's reopen of a refuted pass while R′'s gate is open (§12.14: REOPEN is the issuer's re-ASSIGN,
     bounded by `max_reopens`): where the system holds that issuer role (`frontier.reopen_is_the_systems`) it is a move
@@ -139,6 +147,8 @@ def reopen_refuted_passes(engine, agents) -> None:
                 engine.reopen(r.at.id, AgentId(str(engine.graph.issuer_of(r.at.id))))
             except ValueError as e:
                 engine.emit_info("delegate", f"{r.at.id}: its reopen for '{r.node}' was refused — {e}")
+            except Undecided as u:
+                engine.emit_info("delegate", f"{r.at.id}: its reopen for '{r.node}' is not known yet — {u}")
 
 
 class Slots:
@@ -928,6 +938,7 @@ class Dispatcher:
                               self._cap.closing, ISSUER_VERBS, self._issuer_attempts, self._issuer_owed, self._issuer_turns_ended)
         if self._engine.mode() is not None:
             confirm_system_cancellations(self._engine, self._agents, lambda t: str(t.id) in self._running)
+            cancel_dropped(self._engine, self._agents)
             reopen_refuted_passes(self._engine, self._agents)
         started = []
         out = self._engine.next_steps()

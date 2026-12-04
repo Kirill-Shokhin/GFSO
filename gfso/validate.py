@@ -27,6 +27,7 @@ from gfso.adapters.execution import NODES as _NODES, scratch_of
 from gfso.adapters.llm.stats import stat_line, calls_of, the_call_was_cut, what_stopped
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso.engine.acts import NO_ROW_YET
+from gfso.engine.undecided import Undecided
 from gfso.issuer import CONTACT_ROUND as _CONTACT, signal_ok as _signal, system_issues
 from gfso.core.types import (BATCH, HOST, LAID, OWNER, AgentId, LLMProviderPort, PlaceUnavailable, STRUCTURAL, AgentsRefused, Signal, Stage, State,
                              TaskId, Verdict, system_decides)
@@ -1204,7 +1205,7 @@ def _sign_scope(engine, top, verdicts: dict, validator_id: str, sign: bool) -> s
     re-presented — has no true verdict yet, so its issuer re-presents it (Inv-1: a re-ASSIGN keeping the criteria
     answers nothing), and it is re-delivered over the fix. A footing still awaiting its own verdict is waited for.
     The whole is re-delivered with its parts' rework, in the same session (`scope_report_into_signals`)."""
-    failing, undecided, again, outside = set(), set(), set(), {}
+    failing, undecided, again, outside, unknown = set(), set(), set(), {}, False
     members = {str(m.id) for m in engine.scope_members(top.id)}
     for t in [t for t in scope_order(engine, engine.scope_members(top.id)) if str(t.id) in verdicts]:
         tid, own = str(t.id), verdicts[str(t.id)]
@@ -1230,10 +1231,9 @@ def _sign_scope(engine, top, verdicts: dict, validator_id: str, sign: bool) -> s
         if not fails and redone:
             # inside the scope its issuer is the scope's executor, whose moves the system makes; the top's issuer
             # is across a seam, and his decision stays his (a lapse hands it to him, §12.5)
-            if tid != str(top.id) and _represent(engine, t, str(engine.graph.issuer_of(t.id)), redone):
-                again.add(tid)
-            else:
-                undecided.add(tid)
+            got = tid != str(top.id) and _represent(engine, t, str(engine.graph.issuer_of(t.id)), redone)
+            unknown |= got is None             # …still waiting, and asked again when the graph moves: no ⊥ of the scope
+            (again if got else undecided).add(tid)
             continue
         failing.update({tid} if fails else set())
         if (_signal(engine, t.id, Signal.FAIL if fails else Signal.PASS, issuer,
@@ -1256,18 +1256,21 @@ def _sign_scope(engine, top, verdicts: dict, validator_id: str, sign: bool) -> s
             # one of them has its re-ask; one waiting on an undecided part carries no refusal of its own
             (ASK_AGAIN if any(after_no_verdict(engine, x, True) == ASK_AGAIN for x in undecided
                               if (verdicts.get(x) or {}).get("error")) else BOTTOM)
-            if undecided and not again else "rejected")
+            if undecided and not again and not unknown else "rejected")
 
 
 @system_decides()
-def _represent(engine, t, issuer: str, redone: set) -> bool:
+def _represent(engine, t, issuer: str, redone: set) -> Optional[bool]:
     """Its issuer re-presents a delivery whose footing is being redone: a re-ASSIGN under the same packet (Inv-1),
-    which answers nothing — the node is re-delivered over the fix and validated then."""
+    which answers nothing — the node is re-delivered over the fix and validated then. None: not known yet."""
     try:
         engine.revise(t.id, t.spec, AgentId(issuer))
     except ValueError as e:
         engine.emit_info("delegate", f"{t.id}: not re-presented ({e}) — it waits in VALIDATING for its issuer")
         return False
+    except Undecided as u:
+        engine.emit_info("delegate", f"{t.id}: its re-presentation is not known yet — {u}")
+        return None
     engine.emit_info("delegate", f"{t.id}: re-presented by its issuer — what it is built from "
                                  f"({', '.join(sorted(redone))}) is being redone, so its delivery has no verdict "
                                  f"yet; it is re-delivered over the fix (Inv-1)")

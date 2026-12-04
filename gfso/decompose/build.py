@@ -11,6 +11,7 @@ from typing import Optional
 
 from gfso.engine import AdmissionRefused, Engine
 from gfso.engine.authoring import MOVED, REISSUED
+from gfso.engine.undecided import amid
 from gfso.config import ROOT_ID
 from gfso.core.graph.model import signs_as, standing_split
 from gfso.engine.validation import depth_of, mode_kind
@@ -437,7 +438,8 @@ def _build_graph_live(d: dict, request: str, engine: Engine, rid: TaskId,
     changed, drops, contract = _keeping_what_moved(existing, contract, moved, changed, drops, mappings, dropped)
     # under AUTO a plan the model authored is the system's, though the customer's call runs it: the root's first ASSIGN
     # above is his go, and a closed plan is his too. Elsewhere a system's split comes by `settle`, a party's call is his
-    with system_decides(mode_kind(engine.graph) == Mode.AUTO and not closed):
+    with system_decides(mode_kind(engine.graph) == Mode.AUTO and not closed), amid(
+            stands=[f"{rid}, issued"] * (existing is None)):
         stands = _this_round(engine, rid, changed, mappings, max_iterations, _register_of(d), drops, dropped, contract,
                              deps, risks)
     if not stands:

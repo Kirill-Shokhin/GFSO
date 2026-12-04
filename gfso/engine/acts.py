@@ -26,11 +26,6 @@ SYSTEM_ANSWER_S = 60.0
 #: what a system's sender says of a move with no row on the log yet: it stays in the queue, and no one sends it twice
 NO_ROW_YET = ("its outcome is not on the log: the engine has not taken it yet and lands it when it does, or its step "
               "failed (the server log says which) — not a refusal")
-#: …and what an authoring verb says of one it took back
-NOT_ON_THE_LOG = ("it is not on the log: the engine did not take it in time and it was withdrawn, or its step failed (the "
-                  "server log says which) — not a refusal; send it again")
-#: …and of one the engine is still on
-WITH_THE_ENGINE = "the engine is on it and its outcome is not on the log yet — neither made nor refused; read the node before it is sent again"
 
 #: who carried a move and when, never what it says: no part of "the same move". An ACCEPT's commit is where the work
 #: started and a DELIVER's the one it hands in, both read by the system at each call: what a sender says of a commit is

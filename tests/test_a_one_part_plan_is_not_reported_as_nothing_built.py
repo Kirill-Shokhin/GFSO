@@ -29,9 +29,13 @@ def _split_round(folded: bool, monkeypatch) -> list[str]:
     """A split asked of a node held as issued (`contract_fixed`), whose authoring left no part: folded from one, or empty."""
     monkeypatch.setattr(D, "build_graph_live", lambda sp, req, eng, root_id, **k: (eng, root_id, []))
     e = _engine()
-    T.create_task(e, "root", {"description": "goal", "criteria": [criterion("c", "C")]})
-    spec = {"root_criteria": [{"name": "c", "description": "C"}], "subtasks": [], "mappings": [], "deps": []}
-    return _build_verified(spec, "goal", e, "root", "user", None, contract_fixed=True, folded=folded)[2]
+    e.start()
+    try:
+        assert "error" not in T.create_task(e, "root", {"description": "goal", "criteria": [criterion("c", "C")]})
+        spec = {"root_criteria": [{"name": "c", "description": "C"}], "subtasks": [], "mappings": [], "deps": []}
+        return _build_verified(spec, "goal", e, "root", "user", None, contract_fixed=True, folded=folded)[2]
+    finally:
+        e.stop()
 
 
 def test_a_split_round_folded_to_one_part_is_not_an_empty_authoring(monkeypatch):

@@ -16,7 +16,8 @@ import gfso.engine.loop as loop
 import gfso.issuer as I
 import gfso.tools as T
 from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
-from gfso.engine.acts import ANSWER_S, NO_ROW_YET, NOT_ON_THE_LOG, WITH_THE_ENGINE, Act, Outcome
+from gfso.engine.acts import ANSWER_S, NO_ROW_YET, Act, Outcome
+from gfso.engine.undecided import Undecided
 from gfso.reports import report_into_signals
 from tests.support import HeldStep, REGISTER, criterion, make_engine
 
@@ -196,15 +197,15 @@ def test_an_authoring_verb_waits_as_long_as_a_doors_call(e, monkeypatch, node, v
     def made():
         try:
             verb(e)
-        except ValueError as ex:
-            said.append(str(ex))
+        except Undecided as ex:
+            said.append(ex.sent)
     t = threading.Thread(target=made, daemon=True)
     t.start()
     t.join(20)
     over = not t.is_alive()
     held.release()
     t.join(60)
-    assert over and waits == [ANSWER_S] and (WITH_THE_ENGINE if own else NOT_ON_THE_LOG) in said[0], (over, waits, said)
+    assert over and waits == [ANSWER_S] and said == [own], (over, waits, said)
 
 
 def test_a_refusal_is_the_moves_own_row(e):
@@ -285,12 +286,12 @@ def test_a_system_sender_whose_move_was_not_taken_is_told_so_not_refused(e, monk
     assert held.reached.wait(60)
     e._stop.set()                                    # …a stopped engine takes nothing: the wait ends
     assert I.signal_ok(e, ROOT, Signal.DELIVER, "me", why, result="one") is False and why == [NO_ROW_YET]
-    with pytest.raises(ValueError, match="not on the log"):
+    with pytest.raises(Undecided, match="not on the log"):
         e.revise(ROOT, e.graph.get_task(ROOT).spec, AgentId("me"))
-    with pytest.raises(ValueError, match="not on the log"):
+    with pytest.raises(Undecided, match="not on the log"):
         T.decompose(e, "root", [{"task_id": "root.k", "spec": {"description": "k", "criteria": [criterion("k", "K")]},
                                  "assignee": "me", "covers": ["f"]}], accepted_risks=REGISTER)
-    with pytest.raises(ValueError, match="not on the log"):
+    with pytest.raises(Undecided, match="not on the log"):
         e.assign_task(ROOT, e.graph.get_task(ROOT).spec, AgentId("me"))
     held.release()
 

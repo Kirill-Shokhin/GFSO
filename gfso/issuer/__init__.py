@@ -65,6 +65,7 @@ from gfso.adapters.execution import on_host
 from gfso.adapters.hostpython import Unlent, lend_interpreter
 from gfso.engine.frontier import refuted_reading, withheld_over
 from gfso.engine.parking import USERS_WAY
+from gfso.engine.undecided import Undecided, amid
 from gfso.engine.validation import (is_auto_root, party_kind, users_criteria,
                                     users_plan)
 from gfso.packets import must_show, answered_challenges, answered_blocks, answers_given, as_shown
@@ -1099,7 +1100,8 @@ def _reassign(engine, task, actor, answer, why, verbs, where=None):
                   reason=_cause(answer, RevisionReason.SPEC_DEFECT, RevisionReason.SCOPE_EXPANSION)
                   if spec.criteria != task.spec.criteria else RevisionReason.OTHER)
     if str(to) != str(task.assignee):
-        engine.reassign(task.id, to, reason=_cause(answer, RevisionReason.CAPABILITY_MISMATCH))
+        with amid(stands=[f"{task.id}'s new version"]):
+            engine.reassign(task.id, to, reason=_cause(answer, RevisionReason.CAPABILITY_MISMATCH))
     return True, ""
 
 
@@ -1139,8 +1141,9 @@ def _revise_child(engine, task, actor, answer, why, verbs):
     if covers and not (got := _readmit(engine, task, {"map": {str(child.id): covers}}))[0]:
         return got
     if spec is not child.spec:
-        engine.revise(child.id, spec, AgentId(actor),
-                      reason=_cause(answer, RevisionReason.SPEC_DEFECT, RevisionReason.SCOPE_EXPANSION))
+        with amid(stands=[f"{child.id}'s coverage"] * bool(covers)):
+            engine.revise(child.id, spec, AgentId(actor),
+                          reason=_cause(answer, RevisionReason.SPEC_DEFECT, RevisionReason.SCOPE_EXPANSION))
     return True, ""
 
 
@@ -1228,17 +1231,34 @@ def _new_child(engine, task, c: dict, cid: str, ids: dict, leaving: frozenset) -
     reads = [_in_act(engine, task, r, ids, standing) for r in c.get("reads") or []]
     if bad := [r for r in reads if r not in standing and r not in set(ids.values())]:
         return None, f"`reads` names {', '.join(bad)} — not an active child of {task.id}, nor one this act adds"
-    crits, why = _carry(task, c["criteria"], _split_of(engine, task))
+    crits, why = _new_criteria(engine, task, c["criteria"])
     if why:
         return None, why
     return {"task_id": cid, "covers": covers,
             "deps": list(c.get("deps") or ()) + [{"from": r, "glue": f"reads {r}'s result"} for r in reads],
             "spec": {
         "name": c.get("name", ""), "description": c.get("description", ""),
-        "criteria": [with_named_files(_with_corpora(x, _corpora(engine, task)), _files_of(engine, task))
-                     for x in crits],
+        "criteria": crits,
         **({"accepted_risks": c["accepted_risks"]} if c.get("accepted_risks") else {})},
         **{k: c[k] for k in ("deadline", "max_iterations") if c.get(k)}}, ""
+
+
+def _new_criteria(engine, task, criteria: list) -> tuple[list, str]:
+    """A new child's criteria as `decompose` takes them, or ([], why not)."""
+    crits, why = _carry(task, criteria, _split_of(engine, task))
+    return ([] if why else [with_named_files(_with_corpora(x, _corpora(engine, task)), _files_of(engine, task))
+                            for x in crits]), why
+
+
+def _standing_copy(engine, task, criteria, beside, covers, reads=()) -> Optional[str]:
+    """The standing live child of `task`'s split, other than `beside`, that is what this move writes — its criteria,
+    coverage and producers: a move repeated after its first write stood finds there what it made, and makes no second."""
+    want = {(c.get("name"), c.get("description", ""), _checks_of(c)) for c in criteria}
+    return next((str(k.id) for k in engine.graph.get_active_children(task.id) if want and str(k.id) != str(beside)
+                 and k.state != State.CANCELLING and not _settled(engine, k)
+                 and {(c.name, c.description, c.check) for c in k.spec.criteria} == want
+                 and {m.criterion_name for m in task.criterion_mappings if m.child_id == k.id} == set(covers)
+                 and {str(e.from_id) for e in engine.graph.declared_edges(k.id)} == set(reads)), None)
 
 
 def _split_of(engine, task) -> list:
@@ -1504,9 +1524,11 @@ def _promote(engine, task, actor, answer, why, verbs):
         return False, (f"{ring[0]}. Promoting a producer would make again what that part writes and break no order — "
                        f"answer with that remedy (`reassign` with {short}'s checks re-pinned over its own code, or the "
                        f"seam), not `promote`")
-    ok, bad = _add_child(engine, parent, actor, {"child": {**made_of, "covers": covers, "reads": [],
-                                                           **({"deadline": made_by} if made_by else {})}},   # a datetime on the project's clock, not a typed date
-                         why, verbs)
+    stood = _standing_copy(engine, parent, _new_criteria(engine, parent, made_of["criteria"])[0] if made_of.get("criteria")
+                           else (), task.id, covers)
+    ok, bad = (True, "") if stood else _add_child(engine, parent, actor, {"child": {
+        **made_of, "covers": covers, "reads": [],
+        **({"deadline": made_by} if made_by else {})}}, why, verbs)     # a datetime on the project's clock, not a typed date
     if not ok:
         # …and where the producer already stands in the split — two parts that need each other — `promote` is not the
         # move, and a refusal naming only the missing criteria sent the issuer back to it twice (GB_c_compiler_tnqqhf184)
@@ -1515,11 +1537,13 @@ def _promote(engine, task, actor, answer, why, verbs):
                              f"promoted: two parts that need each other are reshaped by {parent.id}'s issuer (merged, or "
                              f"split along an interface each can build against) — answer the BLOCK with resolve_block, "
                              f"or report it")
-    made = next(str(k.id) for k in engine.graph.get_active_children(parent.id) if str(k.id) not in before)
-    engine.add_dependency(TaskId(made), task.id, glue=f"{task.id} was blocked on what {made} produces: {why}")
+    made = stood or next(str(k.id) for k in engine.graph.get_active_children(parent.id) if str(k.id) not in before)
+    with amid(stands=[f"{made}, issued"], left=[f"the answer to {task.id}'s BLOCK"]):
+        engine.add_dependency(TaskId(made), task.id, glue=f"{task.id} was blocked on what {made} produces: {why}")
     # …and its BLOCK answered by a re-ASSIGN under the contract it has (§11.3): the edge is no part of the contract
     if engine.graph.get_state(task.id) == State.BLOCKED:      # …unless the edge's deadline already re-issued it
-        engine.revise(task.id, engine.graph.get_task(task.id).spec, AgentId(engine.graph.issuer_of(task.id)))
+        with amid(stands=[f"{made}, issued", f"the declared edge {made} → {task.id}"]):
+            engine.revise(task.id, engine.graph.get_task(task.id).spec, AgentId(engine.graph.issuer_of(task.id)))
     return True, ""
 
 
@@ -1637,6 +1661,8 @@ def _refine(engine, task, actor, answer, why, verbs):
     # window lapsed contact's refutation and handed a node that had failed four rounds its single session back (critic)
     if (_stopped := what_stopped(out.get("stats"))):
         raise Unavailable(f"{_stopped}: the refine round was refused", limit=True)
+    if out.get("undecided"):
+        raise Undecided(str(out["why"]), bool(out["sent"]), task.id)
     return not out.get("error"), str(out.get("error") or "")
 
 
@@ -1752,15 +1778,26 @@ def _split_off(engine, task, actor, answer, why, verbs):
     if no := engine.refusal_for(child.id, Signal.ASSIGN, AgentId(actor), spec=spec):
         return False, f"{child.id}'s revision would be refused, so nothing of this move was made: {no.why}"
     reads = [str(child.id), *sorted(m for m, s in others.items() if any(p in s for p, _ in gone))]
-    kid = _sibling(engine, task, child, names, reads, answer, why)
-    if bad := _decompose_errors(engine, task, [kid]):
-        return False, "; ".join(bad) + " — so nothing of this move was made"
-    engine.revise(child.id, spec, AgentId(actor), reason=RevisionReason.SPEC_DEFECT)
-    for p, c in sorted(gone):
-        engine.remove_dependency(TaskId(p), TaskId(c))
-    engine.emit_info("issuer", f"{child.id}: {', '.join(names)} moved to {kid['task_id']}, which runs after "
+    made, bad = _made_beside(engine, task, child, _sibling(engine, task, child, names, reads, answer, why))
+    if bad:
+        return False, bad
+    with amid(stands=[f"{made}, issued"],
+              left=[f"what comes after it of {child.id}'s new version and the waits it closes"]):
+        engine.revise(child.id, spec, AgentId(actor), reason=RevisionReason.SPEC_DEFECT)
+        for p, c in sorted(gone):
+            engine.remove_dependency(TaskId(p), TaskId(c))
+    engine.emit_info("issuer", f"{child.id}: {', '.join(names)} moved to {made}, which runs after "
                                f"{', '.join(reads)}; its waits on {', '.join(sorted({p for p, _ in gone}))} closed — {why}")
     return True, ""
+
+
+def _made_beside(engine, task, child, kid: dict) -> tuple[str, str]:
+    """(the sibling `kid` of `child`, the standing one that carries its criteria or made now; why it was refused)."""
+    if stood := _standing_copy(engine, task, kid["spec"]["criteria"], child.id, kid["covers"],
+                               [d["from"] for d in kid["deps"]]):
+        return stood, ""
+    bad = _decompose_errors(engine, task, [kid])
+    return kid["task_id"], "; ".join(bad) + " — so nothing of this move was made" if bad else ""
 
 
 def cycle_waits(engine, task, child) -> Optional[tuple[dict, dict]]:
@@ -1838,7 +1875,8 @@ _OWN_CONTRACT = (_reassign, _add_criterion)
 
 def apply_move(engine, task_id: TaskId, question: str, actor: str, answer: dict,
                verbs: "Verbs | None" = None, where: "str | None" = None) -> tuple[bool, str]:
-    """Carry out ONE answer, or say why it is refused. Returns (done, why-not). `where` — the node's workspace — is what a
+    """Carry out ONE answer, or say why it is refused. Returns (done, why-not); raises `Undecided` where the log does not
+    say which. `where` — the node's workspace — is what a
     derivation of an expectation pinned on the user's goal may not run (`off_the_goal`)."""
     move, task = str(answer.get("move") or ""), engine.graph.get_task(task_id)
     if move not in (admissible := moves_for(engine, task, question)) or move not in MOVES:
@@ -1847,6 +1885,8 @@ def apply_move(engine, task_id: TaskId, question: str, actor: str, answer: dict,
     token = ISSUERS_WORDS.set(why)
     try:
         return fn(engine, task, actor, answer, why, verbs, **({"where": where} if fn in _OWN_CONTRACT else {}))
+    except Undecided:
+        raise
     except Exception as e:                              # noqa: BLE001 — a malformed answer is refused, not raised
         return False, f"the answer could not be carried out ({type(e).__name__}: {e})"
     finally:
@@ -2463,6 +2503,14 @@ def refused_on_this_version(engine, task_id: TaskId, actor: str) -> str:
     return ""
 
 
+def _ended_by(engine, t, q, e: Exception) -> dict:
+    """A settle that raised, said: its move not known yet, or a failed turn."""
+    unknown = isinstance(e, Undecided)
+    engine.emit_info("issuer", f"{t}: the issuer's move on {q} is not known yet — {e}" if unknown else
+                               f"{t}: the issuer turn on {q} FAILED — {type(e).__name__}: {e}")
+    return {"status": "undecided", "why": str(e)} if unknown else {"status": "error"}
+
+
 def answer_open_questions(engine, agents, claim, release, cap, verbs: Verbs, ledger: dict,
                           owed: Optional[dict] = None, ended: Optional[set] = None) -> list[str]:
     """One sweep: each node's open question the SYSTEM answers is taken by ONE thread at a time (a claim
@@ -2497,10 +2545,10 @@ def answer_open_questions(engine, agents, claim, release, cap, verbs: Verbs, led
                 except Unavailable as e:
                     out = {"status": "unavailable", "why": str(e), "limit": e.limit}
                 except Exception as e:                  # noqa: BLE001 — a failed turn is not a signal
-                    engine.emit_info("issuer", f"{t}: the issuer turn on {q} FAILED — {type(e).__name__}: {e}")
+                    out = _ended_by(engine, t, q, e)
                 finally:
                     st, now_ = out.get("status"), time.monotonic()
-                    if st not in ("gone", "inflight") and ended is not None:
+                    if st not in ("gone", "inflight", "undecided") and ended is not None:
                         (ended.add if (t, q) in open_questions(engine) else ended.discard)(g)
                     # `w` counts the settles in a row no model answered — a transport's failures; any answer ends the
                     # run (an account's limit window left it raised for the rest of a version, every later wait doubled)
@@ -2526,8 +2574,9 @@ def answer_open_questions(engine, agents, claim, release, cap, verbs: Verbs, led
                         if st == "unavailable":
                             engine.emit_info("issuer", f"{t}: the issuer's turn on {q} was not answered — "
                                                        f"{out.get('why')}; asked again in {wait:.0f}s")
-                    elif st == "inflight":
-                        # a review running (started outside this sweep) is the read: the answer's rate is laid after it
+                    elif st in ("inflight", "undecided"):
+                        # a review running (started outside this sweep) is the read: the answer's rate is laid after it;
+                        # a move not known yet is no answer that moved nothing: asked again only if its question stands
                         ledger[g] = (w, now_ + max(PACE_S, backoff(n - FREE_ANSWERS - 1) if n > FREE_ANSWERS else 0), n)
                     elif st != "gone":
                         # an answer came and moved nothing: one more answer at the model's pace, its wait only past
