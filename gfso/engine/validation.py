@@ -2190,6 +2190,16 @@ def refuse_a_version_with_no_live_deadline(signal_data: SignalData, graph: Graph
     return why and f"{signal_data.signal.name} on {signal_data.task_id} types no deadline: {why}"
 
 
+def no_holder_refusal(name) -> Optional[str]:
+    """Why `name` cannot hold a node, or None. Del names a participant that executes (§10.1, §10.4): the system's own
+    names execute nothing, so a node held under one has no executor's move in any state (§12.13) — whoever issues it,
+    under any record."""
+    if str(name or "") in SYSTEMS_OWN:
+        return (f"{reserved_refusal(name)} A node is held by one who executes it: assign it to a participant — the "
+                f"person, an agent, or one of this project's executors.")
+    return None
+
+
 def packet_refusal(signal_data: SignalData, graph: Graph, state) -> Optional[str]:
     """What a packet an ASSIGN or ACCEPT_CHALLENGE installs must meet, said where it does not, or None — the rules that
     sit where the packet lands, so no door goes around them: a live deadline (§2.5: a spent one entered OFFERED only to
@@ -2200,6 +2210,8 @@ def packet_refusal(signal_data: SignalData, graph: Graph, state) -> Optional[str
     # …a holder born under the person's name of before 0.4.0 would be a second party beside him, `user`
     if signal_data.signal == Signal.ASSIGN and str(signal_data.assignee or "") in PERSONS_NAMES - {PERSON}:
         return f"{reserved_refusal(signal_data.assignee)} The person is written `{PERSON}`: assign to it."
+    if signal_data.signal == Signal.ASSIGN and (why := no_holder_refusal(signal_data.assignee)):
+        return why
     if signal_data.deadline is not None and signal_data.deadline <= project_now(graph):
         return (f"{signal_data.signal.name} on {signal_data.task_id} carries a deadline already passed "
                 f"({on_the_wall(graph, signal_data.deadline):%Y-%m-%d %H:%M}) — a task is given out with a live deadline, one still ahead "

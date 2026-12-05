@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Optional, Union
 
-from gfso.core.types import (HOST, INPUTS_TOKEN,
+from gfso.core.types import (HOST, INPUTS_TOKEN, Mode,
     TaskId, AgentId, Spec, Criteria, AcceptedRiskItem, CriterionMapping, DepEdge, seams_apart,
     SignalData, Signal, Predictability, Action, EXECUTOR_ACTIONS, SPAWNABLE_ACTIONS, Verdict, State,
     RevisionReason, Register, register_of, settled_positive, passed, TERMINAL_STATES,
@@ -41,7 +41,8 @@ from gfso.core.graph.review import NO_VERDICT
 from gfso.engine.frontier import OBSERVE, WITHHOLDS, beneath, listing, recovery_said, refuted_reading, said, step_role
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, door_holder, register_lift, register_meant,
                                registers, role_holder, signal_role, signer_due)
-from gfso.engine.validation import (checks_it_himself as _checks_it_himself, hands_of,
+from gfso.engine.validation import (checks_it_himself as _checks_it_himself, depth_of, hands_of,
+                                    no_holder_refusal as _no_holder_refusal,
                                     mode_scopes, party_kind as _party_kind)
 from gfso.engine.closures import closure_of, closures, verdict_provenance
 import functools
@@ -1508,9 +1509,16 @@ def _awaiting(engine: Engine, t) -> Optional[str]:
 
 def _mode_read(engine: Engine) -> Optional[dict]:
     """The mode as recorded, with what the person must hear of the project (`heard`). Who holds a node is its own Del,
-    read on the node: no depth of the plan decides it."""
+    read on the node: no depth of the plan decides it. A legacy record's `boundary` is no rule, so it is not served.
+    `holds_above`, kept for the page until it reads each node's holder (run.js `heldByPerson`): under SEMI one past the
+    deepest node the system makes no moves for (`Engine.system_moves_for`), at least the goal — derived from who holds,
+    never decided by it; under AUTO 0, under SOLO none."""
     m = engine.mode()
-    return m and {**m, **heard(engine)}
+    if not m:
+        return m
+    above = (max((depth_of(engine.graph, t.id) for t in engine.all_tasks() if not engine.system_moves_for(t.assignee)),
+                 default=0) + 1 if m["mode"] == Mode.SEMI.value else 0 if m["mode"] == Mode.AUTO.value else None)
+    return {**{k: v for k, v in m.items() if k != "boundary"}, "holds_above": above, **heard(engine)}
 
 
 def heard(engine: Engine) -> dict:
@@ -1852,7 +1860,10 @@ def del_by_mode(engine: Engine, parent_id: Optional[str], asked: Optional[str], 
     switching is who occupies it) — but under a node the system moves for, only one of this project's other executors
     (`seam_keepers`): an executor under itself would verify its own work with no validator between (§10.3), so the
     system's split is a seam by its own rule, and a name that contradicts it is REFUSED (a ValueError the verbs return
-    as a refusal). Inside a mode scope's top, its holder's."""
+    as a refusal). Inside a mode scope's top, its holder's. Never one of the system's own names, which execute nothing
+    (`validation.no_holder_refusal`)."""
+    if why := _no_holder_refusal(asked):
+        raise ValueError(why)
     parent = engine.graph.get_task(TaskId(parent_id)) if parent_id else None
     scope = engine.scope_at(parent_id) if parent is not None else None
     if asked and scope is None and engine.mode() is not None and (
@@ -1875,6 +1886,25 @@ def del_by_mode(engine: Engine, parent_id: Optional[str], asked: Optional[str], 
         f"'{parent_id}' is held by {parent.assignee}, whose parts the system issues, each to one of this project's "
         f"executors other than its parent's — given to {asked}, it would not be a seam (§10.3). Name one of them "
         f"({', '.join(keepers) or 'none registered'}), or — where the name is optional — leave `assignee` out.")
+
+
+def _the_goals_issuer(engine: Engine, held, agent: Optional[str] = None) -> Optional[AgentId]:
+    """The issuer a new root records — None where it is self-assigned — by the start's signer. An agent signing under
+    its own name never accepts the goal, its own or another's: the person does, or the system party for him by AUTO's
+    default (`Engine.goal_issuer`), one rule under any record (§10.3: a public node's issuer is never its executor).
+    The person's own start: his own goal is self-assigned (§10.1); one he SIGNS under another name of his for another
+    is that name's (§15.2; §14: the PM issues, the Tech Lead executes — else he had no move on the goal he set, ui
+    critic, 11-14); with no mode, a goal he sets by hand for one no role of the system's holds stays self-assigned, as
+    before modes; else the goal's issuer — never a registered executor issuing to itself, whose dispute the system
+    would answer in its name."""
+    if str(held) in PERSONS_NAMES:
+        return None
+    if signed_by_the_person():
+        if agent and agent != str(held):
+            return AgentId(agent)
+        if engine.mode() is None and engine.workforce.kind_of(str(held)) is None:
+            return None
+    return engine.goal_issuer(held)
 
 
 def admission_of(spec: dict) -> list[str]:
@@ -1955,17 +1985,7 @@ def create_task(engine: Engine, task_id: str = "", spec: Optional[dict] = None,
         _del = del_by_mode(engine, parent_id, assignee)
         t = engine.assign_task(tid, _spec, _del,
                                parent_id=TaskId(parent_id) if parent_id else None, deadline=dl,
-                               # a root's issuer is the goal's (§10.1): under a mode the person, or the system
-                               # party for him under AUTO (`goal_issuer`); with none, its creator where a
-                               # REGISTERED executor holds it:
-                               # recorded only under a mode, such an executor became its own issuer and the
-                               # system answered its dispute in its name (§10.3); with no mode a root a person or an agent
-                               # holds is self-assigned, as before — unless the caller SIGNED as another: one who
-                               # sets a goal for another is its issuer (§15.2; §14: the PM issues, the Tech Lead
-                               # executes), else that person had no move on the goal they set (ui critic, 11-14)
-                               issuer=None if parent_id else AgentId(agent) if agent and agent != str(_del)
-                               else engine.goal_issuer(_del) if (
-                                   engine.mode() or engine.workforce.kind_of(str(_del)) is not None) else None,
+                               issuer=None if parent_id else _the_goals_issuer(engine, _del, agent),
                                covers=tuple(covers or ()))
     except DraftUnreviewed as ex:
         return {**held_for_its_review(engine, ex), "task_id": str(tid)}
@@ -2745,14 +2765,12 @@ def reassign(engine: Engine, task_id: str, assignee: Optional[str] = None,
     a capability mismatch would charge q_Del for an ordinary hand-off (measured 2026-08-21 — a caller
     reached for the nearest-looking value and stopped to reason it out).
     `issuer` on a goal's root, with no `assignee`: who ACCEPTS the running goal — `user` (the person) or `system` (the
-    system party for him) — moved by the person's own act, his login signing it, logged where it moved; the goal's
-    holder and parts stay (`Engine.hand_the_goal`)."""
+    system party for him) — moved by the person's own act, logged where it moved: `reassign` on a root is its issuer's
+    move, so the door takes it signed by the person alone, the system party's included (`Engine.answers_for`); the
+    goal's holder and parts stay (`Engine.hand_the_goal`)."""
     if issuer is not None:
         if assignee is not None:
             raise ValueError("`issuer` moves who accepts the goal, `assignee` who holds a node: one act at a time")
-        if not signed_by_the_person():
-            raise ValueError(f"who accepts a goal is the person's to move, and this call signs as {caller_id()!r}: it "
-                             f"is moved from his page or by his agent logged in as him (`act_as('user')`)")
         return engine.hand_the_goal(TaskId(task_id), issuer, caller_id())
     if not assignee:
         raise ValueError("name the node's new executor (`assignee`), or — on a goal's root — who accepts it (`issuer`)")

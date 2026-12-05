@@ -65,7 +65,7 @@ from gfso import issuer as _issuer
 from gfso import signin, tools as _tools
 from gfso.serverctl import open_the_page
 from gfso.config import CALLER, agent_id as _config_agent_id, caller_id, client_kind, how_it_is_waited, refuse_unsigned, reserved_refusal
-from gfso.config import WRITTEN_IN_THE_CALL as _config_written_in_the_call, FOR_THE_PERSON, PERSONS_NAMES
+from gfso.config import WRITTEN_IN_THE_CALL as _config_written_in_the_call, FOR_THE_PERSON, PERSONS_NAMES, PERSON
 from gfso.engine.frontier import OBSERVE
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso import config as _config_module
@@ -559,7 +559,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     `land=true` lands it with no new authoring; on a node that holds an act of his it makes that act as it was sent."""
     if writing or land:
         return _by_handle(writing, engine.project_name) if writing else _the_kept_authoring_lands(engine, root_id)
-    if (refused := _a_new_roots_go(engine, root_id, request, plan, spec, model, user_said)
+    if (refused := _a_new_roots_go(engine, root_id, request, plan, spec, model, user_said, assignee, issuer)
             or _no_place_at_the_go(engine)) is not None:
         return refused
     # …the system wrote the plan — now, a file its review ran over, or a draft handed in to be repaired: its planner
@@ -686,8 +686,8 @@ def _held_as_the_mode_says(engine: Engine, root_id: str, assignee: Optional[str]
     """(the root's Del, its children's, the split's author) as the go names them, its holders' defaults where it names
     none (`Engine.del_at`) — and, at a new root, who accepts the goal recorded before anything is built: the person or
     the system party for him (`issuer`, `Engine.goal_issuer`). One go writes the same holders and the same acceptor
-    whatever mode the project recorded (§10.4: autonomy is per task and role); with no mode and no acceptor named it is
-    as before modes. On a standing root the go names no acceptor: that moves by the person's own act (`reassign(issuer=)`).
+    whatever mode the project recorded (§10.4: autonomy is per task and role); with no mode the holders are as before
+    modes. On a standing root the go names no acceptor: that moves by the person's own act (`reassign(issuer=)`).
     In a mode scope the node stands, its children are the scope's holder's, and every go there is the holder's own
     split: at the scope's top it maps onto the contract its issuer formed and re-authors none (`held_contract`) — that
     contract is the person's, and moves only by his revision (§10.1)."""
@@ -699,12 +699,14 @@ def _held_as_the_mode_says(engine: Engine, root_id: str, assignee: Optional[str]
         assignee = str(_root.assignee)
         return (assignee, _childrens_executor(engine, root_id, assignee, executor, scope["holder"]),
                 author or scope["holder"])
-    if engine.mode() is None and issuer is None:
-        return assignee, executor, author
     if _root is None:
-        assignee = str(assignee or engine.del_at(0, None) or caller_id())
-        engine.record_root_issuer(TaskId(root_id), engine.goal_issuer(assignee, issuer))
-    else:
+        assignee = _the_goals_holder(engine, assignee)
+        if (by := engine.goal_issuer(assignee, issuer) if issuer is not None
+                else _tools._the_goals_issuer(engine, assignee)) is not None:
+            engine.record_root_issuer(TaskId(root_id), by)
+    if engine.mode() is None:
+        return assignee, executor, author
+    if _root is not None:
         assignee = str(_root.assignee)
     if executor:
         return assignee, executor, author
@@ -1056,11 +1058,13 @@ def _no_place_at_the_go(engine: Engine) -> Optional[dict]:
     return None
 
 
-def _a_new_roots_go(engine: Engine, root_id: str, request: str, plan, spec, model, user_said: str) -> Optional[dict]:
+def _a_new_roots_go(engine: Engine, root_id: str, request: str, plan, spec, model, user_said: str,
+                    assignee: Optional[str] = None, issuer: Optional[str] = None) -> Optional[dict]:
     """The one gate every new root's go passes, by any route (a plan file, a spec, a request): where the person's own
     agent holds the work in its chat (`holds_its_work`), a request with no model named is answered with the plan file to
-    fill and no model called (`yours_to_write`); under `solo` and `semi` the go is the person's, signed by his name —
-    his page, or his agent logged in as him — and refused to any other. Who signs is the login: his words with it
+    fill and no model called (`yours_to_write`); the go on a goal the person accepts (`Engine.goal_issuer`) is his,
+    signed by his name — his page, or his agent logged in as him — and refused to any other under any record; one the
+    system accepts for him is given by a connection under its own name too. Who signs is the login: his words with it
     (`user_said`) are recorded on the feed where given, never demanded (the author, 2026-12-04: «принимать по цитате —
     такого шага в каноне нет»). None: the go goes on."""
     if engine.graph.get_task(TaskId(root_id)) is not None:
@@ -1068,10 +1072,18 @@ def _a_new_roots_go(engine: Engine, root_id: str, request: str, plan, spec, mode
     if plan is None and spec is None and model is None and holds_its_work(engine, root_id) and str(request or "").strip():
         engine.hear(root_id, "request", request)
         return yours_to_write(engine, request)
-    if mode_kind(engine.graph) in (Mode.SOLO, Mode.SEMI) and not signed_by_the_person():
-        raise ValueError(f"auto_decompose: under solo and semi the go is the person's, and this call signs as "
-                         f"{caller_id()!r} — it is given from his page or by his agent logged in as him (`act_as('user')`)")
+    if not signed_by_the_person() and engine.goal_issuer(_the_goals_holder(engine, assignee), issuer) == PERSON:
+        raise ValueError(f"auto_decompose: on a goal the person accepts the go is the person's, and this call signs as "
+                         f"{caller_id()!r} — it is given from his page or by his agent logged in as him "
+                         f"(`act_as('user')`); a goal the system accepts for him (`issuer='system'`, under a mode) "
+                         f"is started under your own name")
     return None
+
+
+def _the_goals_holder(engine: Engine, assignee: Optional[str]) -> str:
+    """Who holds a goal about to be started: the one the go names, else the record's default (`Engine.del_at`), else
+    its caller."""
+    return str(assignee or engine.del_at(0, None) or caller_id())
 
 
 REASSIGN, persons_move, signed_by_the_person = _tools.REASSIGN, _tools.persons_move, _tools.signed_by_the_person
@@ -2293,7 +2305,7 @@ def set_mode(engine: Engine, mode: Optional[str] = None, boundary: Optional[int]
     - `solo` — you (the user-agent) hold and execute every node; the one seam is the root.
     - `semi` — you hold the goal and registered executors of this project its parts, unless the go names their holders;
       below, each node's parts are its holder's; you make the issuer's moves over what you hold, the system makes them
-      below. `boundary` is refused: no depth decides who holds a node.
+      below. `boundary` is no longer a rule, taken and not recorded: no depth decides who holds a node.
     - `auto` — the system holds every node, the root included; the person is the customer. You state the goal and
       read its status: the system makes every move. The root's issuer moves are the person's too, at any time, on his
       page or signed in as him; the project refuses a move on the nodes below.
@@ -2944,10 +2956,9 @@ def _mode_lock(name: str, fn):
                 f"The mode is the USER's choice, not yours: if the work seems to need another holder, "
                 f"tell the user and ask — change it only on their word{lift}.")
         raise ValueError(
-            f"this project runs in {mode['mode']} (set by {mode.get('by')}): '{node}' is held "
-            f"below the boundary, so `{name}` on it is {holder}'s move — a machine's role at the "
-            f"autonomous level of §10.4, whatever name the call is signed with. You hold the "
-            f"levels above; moving the boundary is the user's choice — ask them{lift}.")
+            f"this project runs in {mode['mode']} (set by {mode.get('by')}): `{name}` on '{node}' is "
+            f"{holder}'s move — a machine's role at the autonomous level of §10.4, whatever name the call is "
+            f"signed with. Who holds a node is the user's choice — ask them{lift}.")
     return _call
 
 

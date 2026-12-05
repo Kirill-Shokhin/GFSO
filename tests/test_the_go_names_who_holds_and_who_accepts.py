@@ -4,12 +4,12 @@ issuer is the goal's issuer (§10.1), the person or the system party acting for 
 acceptor whatever mode a project recorded. Who accepts a running goal moves by the person's own act, logged where it
 moved, never by a switch of the mode. No depth boundary: a node's parts are its holder's, Del(parent), unless a machine
 holds it — then one of the project's other executors, a seam (§10.3) — and SEMI's holder does his goal's work himself
-if he so chooses. Until a machine answers by its own kind, the system accepts a goal only under the AUTO record.
+if he so chooses. Until a machine answers by its own kind, the system accepts a goal only where a mode record stands.
 
 The plan is given whole, the planner cut off: what is under test is the engine's record of the go, not a plan.
 
 CONTROLS (each run, each red): drop the go's `issuer` from `_held_as_the_mode_says` → the first; let `goal_issuer_refusal`
-admit the system party without the AUTO record → the second; drop the move from `tools.reassign`'s `issuer` → the third;
+admit the system party with no mode record → the second; drop the move from `tools.reassign`'s `issuer` → the third;
 call `_hand_over` from `set_mode` again → the fourth; read the parent's depth in `Engine.del_at` (a SEMI boundary of 1)
 → the fifth; restore `held_plan_node_refusal` in `validation._rules` → the sixth."""
 from __future__ import annotations
@@ -70,10 +70,9 @@ def test_one_go_writes_the_same_holders_and_acceptor_under_every_old_record(name
     assert set(seen.values()) == {want}, seen
 
 
-@pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI])
-def test_the_system_accepts_a_goal_only_under_the_auto_record(mode):
-    e = _engine(mode)
-    _refused(_go(e, assignee="exec-1", issuer=SYSTEM), "AUTO")
+def test_the_system_accepts_a_goal_only_where_a_mode_record_stands():
+    e = _engine()
+    _refused(_go(e, assignee="exec-1", issuer=SYSTEM), "mode record")
     assert e.graph.get_task(ROOT) is None, "nothing is built on a go the system may not accept"
     e.stop()
     e = _engine(Mode.AUTO)
@@ -95,7 +94,7 @@ def test_who_accepts_a_running_goal_moves_by_the_persons_act_there_and_back():
     e.stop()
     e = _engine()
     _go(e, assignee="engineering", issuer=PERSON)
-    _refused(_signed(STANDING, "reassign", e, "root", issuer=SYSTEM), "AUTO")
+    _refused(_signed(STANDING, "reassign", e, "root", issuer=SYSTEM), "mode record")
     e.stop()
 
 
@@ -112,8 +111,8 @@ def test_a_parts_holder_is_its_parents_whatever_its_depth():
     """SEMI's goal's parts are the system's by default; below, an agent's part is split to the agent, a machine's to
     another executor — at depth 2 as at depth 5. The depth boundary is gone, and a boundary is refused."""
     e = _engine(Mode.SEMI)
-    with pytest.raises(ValueError, match="boundary"):
-        e.set_mode(Mode.SEMI, 2, AgentId(PERSON))
+    e.set_mode(Mode.SEMI, 2, AgentId(PERSON))
+    assert "boundary" not in e.mode(), "a boundary is taken and let go, never recorded"
     _go(e, assignee="engineering")
     assert _written(e)[1] == ("exec-1",), "SEMI hands the goal's parts to the system by default"
     T.reassign(e, "root.io", "engineering")

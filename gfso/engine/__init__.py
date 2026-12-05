@@ -1005,9 +1005,9 @@ class Engine:
 
     def goal_issuer(self, held, asked=None) -> AgentId:
         """Who accepts a goal about to be started and held by `held` — the one its go names (`asked`: the person or the
-        system party acting for him), else by default: with no mode its caller, as before modes; under one the person —
-        the project is his, so an agent working it under its own name never accepts its own goal (§10.3) — or, under
-        AUTO, the system party for him (§10.4's autonomous level) where he does not hold the goal himself."""
+        system party acting for him), else by one rule under any record: the person — so an agent holding it under its
+        own name never accepts its own goal (§10.3) — or, by AUTO's default, the system party for him (§10.4's
+        autonomous level) where he does not hold the goal himself."""
         if asked is not None:
             to = PERSON if str(asked) in PERSONS_NAMES else str(asked)
             if to not in (PERSON, SYSTEM):
@@ -1016,20 +1016,18 @@ class Engine:
             if why := self.goal_issuer_refusal(held, to):
                 raise ValueError(why)
             return AgentId(to)
-        if (mode := mode_kind(self._graph)) is None:
-            return AgentId(caller_id())
-        return AgentId(SYSTEM if mode == Mode.AUTO and str(held) not in PERSONS_NAMES else PERSON)
+        return AgentId(SYSTEM if mode_kind(self._graph) == Mode.AUTO and str(held) not in PERSONS_NAMES else PERSON)
 
     def goal_issuer_refusal(self, held, to) -> Optional[str]:
         """Why the system party may not accept a goal `held` holds, or None. A root the person holds himself is
         self-assigned, his own to accept (§10.1). And until a machine answers by its own kind, the system answers for a
-        goal only where the AUTO record has it answer: elsewhere its moves would have no mover (§12.13)."""
+        goal only where a mode record stands (`issuer.system_mover`): with none its moves would have no mover (§12.13)."""
         if str(to) != SYSTEM:
             return None
         if str(held) in PERSONS_NAMES:
             return "the person holds himself the goal the system would accept: a root he holds is his own to accept (§10.1)"
-        if mode_kind(self._graph) != Mode.AUTO:
-            return ("the system accepts a goal only in a project with the AUTO record: elsewhere nothing makes the "
+        if self.mode() is None:
+            return ("the system accepts a goal only in a project with a mode record: with none nothing makes the "
                     "system party's moves on it yet (§12.13) — the person accepts it")
         return None
 
@@ -1076,16 +1074,18 @@ class Engine:
         (`_hand_over`), the same rule; only the logged reason differs, by whether its first ASSIGN is at or after where
         the record began (`log_at`): created under it, or switched into it by an earlier build. Its logged ASSIGN keeps
         its signer (Inv-7), and the person signs as the system party (`signs_as`). Removed when a scan finds no stored
-        project it moves."""
-        rec = _project_mode(self._graph) or {}
-        if rec.get("mode") != Mode.AUTO.value or self._storage.get_setting(SYSTEM_PARTY_READ):
+        project it moves.
+        Marked done at this build's first start whatever the record: every root is made by a started engine, so what
+        stands after it was recorded by this build — a go's acceptor, the person's own move — and no reading moves it."""
+        if self._storage.get_setting(SYSTEM_PARTY_READ):
             return
-        began = rec.get("log_at") if isinstance(rec.get("log_at"), int) else 0
-        entries = self._audit.get_entries()
-        first = lambda t: next((i for i, e in enumerate(entries) if e.task_id == t.id and e.signal == Signal.ASSIGN
-                                and not e.rejected), -1)
-        self._hand_over(True, "migration", lambda t: "created under AUTO, issued by the system party acting for the "
-                        "person" if first(t) >= began else "switched into AUTO by an earlier build")
+        if (rec := _project_mode(self._graph) or {}).get("mode") == Mode.AUTO.value:
+            began = rec.get("log_at") if isinstance(rec.get("log_at"), int) else 0
+            entries = self._audit.get_entries()
+            first = lambda t: next((i for i, e in enumerate(entries) if e.task_id == t.id and e.signal == Signal.ASSIGN
+                                    and not e.rejected), -1)
+            self._hand_over(True, "migration", lambda t: "created under AUTO, issued by the system party acting for the "
+                            "person" if first(t) >= began else "switched into AUTO by an earlier build")
         self._storage.store_setting(SYSTEM_PARTY_READ, "1")
 
     def tally(self, key: str, add: int = 0) -> int:
@@ -1161,12 +1161,9 @@ class Engine:
         """Record the user's choice. It governs nodes issued AFTER it: an issued node keeps its Del,
         which only a logged re-ASSIGN changes (Inv-1), and a goal its acceptor, which only the person's own act moves
         (`hand_the_goal`). `hands`: the executor whose session performs the nodes the user-agent holds (dispatch,
-        `hands_of`); None — it performs them in its own chat. `boundary` is refused: no depth decides who holds a node —
-        the go names the goal's holders, and below it a node's parts are its holder's (`del_at`)."""
-        if boundary is not None:
-            raise ValueError("a depth boundary no longer decides who holds a node: the go names who holds the goal and "
-                             "its parts (`auto_decompose(assignee=, executor=)`), and below them each node's holder "
-                             "issues its own parts")
+        `hands_of`); None — it performs them in its own chat. `boundary` is no longer a rule and is not recorded: no depth
+        decides who holds a node — the go names the goal's holders, and below it a node's parts are its holder's
+        (`del_at`). Taken and let go, so a page that sends a legacy SEMI record's own back keeps changing the mode."""
         if scopes := _mode_scopes(self._graph):
             raise ValueError(f"seams the person issued here are held in their holders' chats (under "
                              f"{', '.join(scopes)}): a project mode beside them would answer who holds a node twice")

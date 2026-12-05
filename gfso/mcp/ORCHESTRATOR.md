@@ -38,7 +38,7 @@ of a repository's top with a commit: only what is committed enters; say so if th
 3. **The scheme.** Say "`auto`, every role on `claude-haiku-5-5`: most tested, cheap" and go on; `solo`, `semi`
 or another model if the person asks. Network: `open` (default) if it installs or fetches; `off`
 only the model.
-4. **The calls.** First `act_as("user")`: until then a connection only reads. <!-- code -->**`solo`, `perform="in_chat"`** (you do the work), in place of the block and `use_project`: `set_mode("solo", perform="in_chat", workdir=W, project="<project>")`, then `plan(request)`, each `say` the next act: the file filled with them, the go once they agree, DELIVER, the verdict told them, their words the PASS.<!-- both -->
+4. **The calls.** First `act_as("user")`: until then a connection only reads. <!-- code -->**`solo`, `perform="in_chat"`**, you as `A="<project>-agent"`, replaces the block: `set_mode("solo", perform="in_chat", workdir=W, project="<project>")`, `plan(request)`, each `say` the next act: the file filled with them; their yes, the go: `assignee=A`; `act_as(A)`; DELIVER; the verdict to them; their words, PASS as `user`.<!-- both -->
 ```
 use_project("<project>")
 for n in (1, 2): register_agent(f"<project>-exec-{n}", "llm-executor", model="claude-haiku-5-5", workdir=W)
@@ -52,7 +52,7 @@ person what its `say` asks. A `refine_plan(plan=path, note)` only for the person
 never make it yourself.
 7. **The end.** <!-- code -->`gfso wait project=<project>` in the background exits when the run needs you. <!-- chat -->After the
 go and after `plan`, hand the turn back to the person: read the run when they ask. <!-- both -->A stop or `stuck`
-goes to the person with its `directive`; in `auto` you do not intervene. Report the verdict (`get_verdict("root")`), the link, and the end as its `say` asks.
+goes to the person with its `directive`; in `auto` you do not intervene. Report the verdict (`get_verdict("root")`), the link and the end as its `say` asks.
 Modes, the loop, the workforce, a second goal: `protocol(section)`, when the person asks.
 
 <!-- reference -->
@@ -61,12 +61,12 @@ Modes, the loop, the workforce, a second goal: `protocol(section)`, when the per
 The plan's format, if the person asks to see the file: https://github.com/Kirill-Shokhin/GFSO/blob/main/docs/PLAN_FORMAT.md. A session that lost its project after a
 reconnect: `use_project` again.
 
-**A connection reads until it takes a name: `act_as('user')` writes as the person.** Nodes you create then default
-to Del=`user` (= you execute them). Del is load-bearing: a node assigned to someone else only
-moves on THEIR signals. To work under your own name, in any mode: the person's go names you the goal's holder
-(`auto_decompose(assignee=<your name>)`, `executor` for its parts), then `act_as('<your name>')`; the go also names who
-accepts the goal (`issuer`: `user`, or `system` under `auto`), never you, its executor. Who accepts a running goal moves
-by the person's `reassign(<root>, issuer=…)`.
+**A connection reads until it takes a name: `act_as('user')` writes as the person** — for his acts: the scheme, the go
+on a goal he accepts, his verdicts. Your own work runs under your own name, in any mode: the go names you its holder
+(`auto_decompose(assignee=<your name>)`, `executor` for its parts), then `act_as('<your name>')`. Del is load-bearing:
+a node assigned to someone else only moves on THEIR signals. The go also names who accepts the goal (`issuer`): `user`,
+or under a mode `system`, the default under `auto` — never you, its executor; a goal the system accepts you may start
+under your own name. Who accepts a running goal moves by the person's `reassign(<root>, issuer=…)`.
 
 ## The three modes
 

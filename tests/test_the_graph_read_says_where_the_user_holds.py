@@ -1,9 +1,8 @@
-"""The graph read carries the mode as recorded and no depth: who holds a node is its own Del, written by the go and, below
-it, by each node's holder (docs/notes/MODE_ON_THE_NODE.md, step 2). The read once carried the depth above which the
-user-agent held the plan, SEMI's default the middle of the plan's depth — a boundary that no longer decides anything,
-served, would tell the page a holder the nodes do not have.
+"""The graph read carries the mode as recorded and no legacy boundary: who holds a node is its own Del, written by the go
+and, below it, by each node's holder (docs/notes/MODE_ON_THE_NODE.md, step 2). `holds_above`, read by the page until it
+reads each node's holder, is derived from those holders — never the plan's middle the engine once computed.
 
-CONTROL: serve a `holds_above` in `tools._mode_read` and the first test goes red."""
+CONTROL: compute `holds_above` in `tools._mode_read` from the plan's depth (its middle) and the first test goes red."""
 from gfso import tools as T
 from gfso.core.types import AgentId, Mode, TaskId
 from tests.support import REGISTER, criterion, make_engine
@@ -26,7 +25,7 @@ def _two_levels(mode):
 def test_semi_says_no_depth_and_each_node_its_holder():
     e = _two_levels(Mode.SEMI)
     m = T.graph_read(e)["mode"]
-    assert m["mode"] == "semi" and not {"boundary", "holds_above"} & set(m), m
+    assert m["mode"] == "semi" and "boundary" not in m and m["holds_above"] == 1, m
     held = {n: str(e.graph.get_task(TaskId(n)).assignee) for n in ("root", "root.a", "root.a.x")}
     assert held == {"root": "user", "root.a": "exec-1", "root.a.x": "exec-2"}, held
     e.stop()

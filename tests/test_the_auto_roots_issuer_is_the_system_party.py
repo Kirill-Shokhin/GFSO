@@ -24,6 +24,7 @@ from gfso.config import SYSTEM
 from gfso.core.graph.model import issuer_moves_key, root_issuer_key
 from gfso.core.types import AgentId, DoneReason, Mode, Signal, State, TaskId
 from gfso.delegate import Dispatcher
+from gfso.engine import SYSTEM_PARTY_READ
 from gfso.engine.validation import party_kind, signer_refusal
 from tests.support import REGISTER, criterion, make_engine, pinned
 from tests.test_delegate import _agents
@@ -115,6 +116,12 @@ def _opened(storage):
     return e
 
 
+def _as_an_earlier_build_left_it(e):
+    """The database as a build before the legacy reading's mark left it: its first start by this build is to come."""
+    e._storage.store_setting(SYSTEM_PARTY_READ, "")
+    e.stop()
+
+
 def _stored(created_under_auto: bool, refused: str = ""):
     """A project an earlier build wrote — its AUTO root's issuer recorded and its ASSIGN logged under the person's name,
     created under the AUTO record or before it began (a switch into AUTO an earlier build allowed) — reopened.
@@ -133,7 +140,7 @@ def _stored(created_under_auto: bool, refused: str = ""):
         e._storage.store_setting(issuer_moves_key(ROOT), "")
     if refused:
         e.record_refused_move(ROOT, Signal.REJECT_CHALLENGE, "user", refused)
-    e.stop()
+    _as_an_earlier_build_left_it(e)
     assert str(e.graph.issuer_of(ROOT)) == "user"
     return _opened(storage)
 
@@ -211,7 +218,7 @@ def _his_held_root(switched: bool):
         return e
     e._storage.store_setting("mode", json.dumps({"mode": "auto", "boundary": None, "by": "user", "seq": 2,
                                                  "log_at": len(e._audit)}))
-    e.stop()
+    _as_an_earlier_build_left_it(e)
     return _opened(storage)
 
 
@@ -269,7 +276,7 @@ def test_a_settled_root_he_held_himself_stays_his_by_either_act(switched):
     else:
         e._storage.store_setting("mode", json.dumps({"mode": "auto", "boundary": None, "by": "user", "seq": 2,
                                                      "log_at": len(e._audit)}))
-        e.stop()
+        _as_an_earlier_build_left_it(e)
         e = _opened(storage)
     assert str(e.graph.issuer_of(ROOT)) == "user" and not e._storage.get_setting(issuer_moves_key(ROOT))
     e.stop()

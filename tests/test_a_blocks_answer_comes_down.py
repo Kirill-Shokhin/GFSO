@@ -66,8 +66,9 @@ def _part(tid, cov, crit):
 
 
 def _grown(e):
-    """root → mid → {leaf, side}, every node in work."""
-    _by_hand(e, "create_task", "root", {"description": "a goal", "criteria": [criterion("c", "C")],
+    """root → mid → {leaf, side}, every node in work: the goal set by the person for W, self-assigned with no mode as
+    before modes — an agent starting a goal under its own name never accepts it."""
+    TL.TOOLS["create_task"](e, "root", {"description": "a goal", "criteria": [criterion("c", "C")],
                                         "accepted_risks": REGISTER}, assignee=W)
     for tid, kids in (("root", [_part("mid", "c", "m")]), ("mid", [_part("leaf", "m", "l"), _part("side", "m", "s")]),
                       ("leaf", []), ("side", [])):

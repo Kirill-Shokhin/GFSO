@@ -549,8 +549,13 @@ Set once per project, before the plan, with `set_mode`; your agent recommends `a
 | mode | who holds the nodes | your session |
 |---|---|---|
 | `solo` | your session holds every node | performs each one; the root is the seam |
-| `semi` | your session holds the top (the root, or depths 0…k−1 with `boundary=k`), registered executors the rest | authors the plan and makes the issuer's moves over what it holds |
+| `semi` | your session holds the goal, registered executors its parts; below, each node's parts are its holder's | authors the plan and makes the issuer's moves over what it holds |
 | `auto` | the system holds every node, the root included | states the goal (`auto_decompose` on an empty project) and reads the status; the goal's issuer moves are yours too, at any time |
+
+The mode is a default the go may override: `auto_decompose(assignee=, executor=)` names who holds the goal and its
+parts, and `issuer=` who accepts the goal — you (`user`), or under a mode the system acting for you (`system`, the
+default under `auto`); never the agent that holds it. You move who accepts a running goal with
+`reassign(<root>, issuer=…)`; a change of mode moves no goal. No depth of the plan decides who holds a node.
 
 Every mode needs a validator registered for the project; `semi` and `auto` need executors too — `set_mode`
 says what is missing. A node your session holds is performed by `perform="dispatch"` (the default: your
