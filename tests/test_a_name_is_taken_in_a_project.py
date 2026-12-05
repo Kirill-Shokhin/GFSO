@@ -4,7 +4,6 @@ the one conflict is another live console holding the same name in the same proje
 each project it works in, the first time it does, and keeps them all; where another holds it, it reads and every move
 is refused with the way in — a token's name alike. The check stands where each door settles the call's graph."""
 import contextlib
-import json
 import uuid
 
 import anyio
@@ -13,11 +12,12 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from starlette.testclient import TestClient
 
-from gfso import config, signin
+from gfso import config, signin, tools as T
 from gfso.api.server import create_app
 from gfso.core.types import TaskId
 from gfso.mcp.server import create_server
 from gfso.runtime import ProjectRegistry
+from tests.support import said_back
 from tests.test_a_connection_signs_as_its_principal import HUMAN, _serve, bearer
 
 HELD = "held in project {} by another console"
@@ -28,11 +28,7 @@ async def _call(url, headers, verb, args):
             ClientSession(r, w) as s:
         await s.initialize()
         out = await s.call_tool(verb, args)
-    text = "".join(getattr(c, "text", "") for c in out.content)
-    try:
-        return json.loads(text)
-    except ValueError:
-        return {"raw": text}
+    return said_back("".join(getattr(c, "text", "") for c in out.content))     # …the door's answer is text
 
 
 @pytest.fixture
@@ -57,7 +53,7 @@ def three(monkeypatch, tmp_path):
         return anyio.run(_call, url, headers, verb, a)
 
     rdl = console()
-    assert go(rdl, "act_as", name="user")["signs_as"] == ["user"]
+    assert go(rdl, "act_as", name="user").get("signs_as") == "user"
     for p in ("dev", "probe", "rdl"):
         reg.engine(p)
     try:
@@ -77,6 +73,19 @@ def _make(reg, go, who, project, tid):
     return e.graph.get_task(TaskId(tid)) is not None, out
 
 
+def _take(reg, go, who, project, tid, signal="ACCEPT"):
+    """`who`'s `signal` in `project` on `tid`, a goal the person set for engq — a goal he sets for another name is his to
+    start, so the moves engq's signer makes are on it: (whether it moved the node, its answer)."""
+    e = reg.engine(project, create=False)
+    if e.graph.get_task(TaskId(tid)) is None:
+        T.create_task(e, tid, {"description": "a goal", "criteria": [HUMAN]}, assignee="engq")
+        e.wait_idle()
+    was = e.graph.get_state(TaskId(tid))
+    out = go(who, "signal", task_id=tid, signal=signal, project=project, **({"result": "done"} if signal == "DELIVER" else {}))
+    e.wait_idle()
+    return e.graph.get_state(TaskId(tid)) != was, out
+
+
 def test_a_second_console_takes_the_persons_name_and_works_where_the_first_does_not(three):
     """#108's own case: the rdl console holds `user` and works in rdl; a stream console takes `user` with no project
     named and works in dev and probe — switching keeps the name; in rdl it reads and signs nothing, and the rdl console
@@ -88,9 +97,9 @@ def test_a_second_console_takes_the_persons_name_and_works_where_the_first_does_
     reg.use("rdl")          # …the server's active project the one held: a log-in naming none takes none (critic)
     dev = console()
     took = go(dev, "act_as", name="user")
-    assert took.get("signs_as") == ["user"] and took.get("projects") == [], took
+    assert took.get("signs_as") == "user" and took.get("projects") is None, took
     assert _make(reg, go, dev, "dev", "d1")[0] and _make(reg, go, dev, "probe", "p1")[0]
-    assert go(dev, "act_as")["projects"] == ["dev", "probe"]
+    assert go(dev, "act_as").get("projects") == "dev, probe"
     landed, out = _make(reg, go, dev, "rdl", "r2")
     assert not landed and HELD.format("rdl") in str(out), out
     landed, out = _make(reg, go, rdl, "dev", "d2")
@@ -126,7 +135,7 @@ def test_a_fresh_session_lands_where_its_console_last_worked_and_reads_where_ano
     go(dev, "create_task", task_id="t8", spec={"description": "a goal", "criteria": [HUMAN]})
     assert not reg.exists("gone")
     go(dev, "use_project", project="fresh")              # …a project made is one it works in from its making
-    assert "fresh" in go(dev, "act_as")["projects"]
+    assert "fresh" in go(dev, "act_as").get("projects", "")
 
 
 def test_one_project_holds_a_name_by_one_live_console(three):
@@ -136,7 +145,7 @@ def test_one_project_holds_a_name_by_one_live_console(three):
     assert _make(reg, go, live[0], "rdl", "r0")[0]
     out = go(console(), "act_as", name="user", project="rdl")
     assert out.get("refused") and "held by another connection in rdl" in out["error"] and "§2.6" in out["error"], out
-    assert go(console(), "act_as", name="user", project="dev")["projects"] == ["dev"]
+    assert go(console(), "act_as", name="user", project="dev").get("projects") == "dev"
 
 
 def test_act_as_naming_a_project_not_made_holds_nothing_there(three):
@@ -145,9 +154,9 @@ def test_act_as_naming_a_project_not_made_holds_nothing_there(three):
     reg, go, console, _ = three
     one = console()
     out = go(one, "act_as", name="user", project="nope")
-    assert out["signs_as"] == ["user"] and out["projects"] == [] and not reg.exists("nope"), out
+    assert out.get("signs_as") == "user" and out.get("projects") is None and not reg.exists("nope"), out
     reg.use("probe")        # …nor does logging in again reach the server's active project
-    assert go(one, "act_as", name="user")["projects"] == []
+    assert go(one, "act_as", name="user").get("projects") is None
 
 
 def test_a_token_signs_its_name_but_where_a_console_holds_it(three):
@@ -156,11 +165,11 @@ def test_a_token_signs_its_name_but_where_a_console_holds_it(three):
     reg, go, console, _ = three
     signin.own("engq")
     held = console()
-    assert go(held, "act_as", name="engq")["signs_as"] == ["engq"]
-    assert _make(reg, go, held, "dev", "t0")[0]
-    landed, out = _make(reg, go, bearer("engq"), "dev", "t1")
+    assert go(held, "act_as", name="engq").get("signs_as") == "engq"
+    assert _take(reg, go, held, "dev", "t0")[0]
+    landed, out = _take(reg, go, bearer("engq"), "dev", "t0", "DELIVER")
     assert not landed and HELD.format("dev") in str(out), out
-    assert _make(reg, go, bearer("engq"), "probe", "t2")[0]
+    assert _take(reg, go, bearer("engq"), "probe", "t2")[0]
 
 
 def test_the_http_door_checks_the_project_its_call_opens(three):
