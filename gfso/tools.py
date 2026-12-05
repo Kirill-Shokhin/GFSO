@@ -1986,9 +1986,9 @@ def create_task(engine: Engine, task_id: str = "", spec: Optional[dict] = None,
     _spec = _spec_from(spec or {})
     try:
         _del = del_by_mode(engine, parent_id, assignee)
+        if not parent_id and not signed_by_the_person() and engine.goal_issuer(_del) == PERSON:
+            raise ValueError(not_the_persons_go("create_task"))        # …the go's own gate, his own goal included
         issuer = None if parent_id else _the_goals_issuer(engine, _del, agent)
-        if issuer == PERSON and not signed_by_the_person():
-            raise ValueError(not_the_persons_go("create_task"))
         t = engine.assign_task(tid, _spec, _del,
                                parent_id=TaskId(parent_id) if parent_id else None, deadline=dl,
                                issuer=issuer,

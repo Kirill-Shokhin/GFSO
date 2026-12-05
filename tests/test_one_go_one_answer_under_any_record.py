@@ -75,6 +75,8 @@ def test_an_agents_hand_made_goal_meets_the_gos_gate(mode):
     out = _signed(AGENT, "create_task", e, "root", spec)
     assert _answer(out) == "refused" == _answer(_go(e, AGENT)) and e.graph.get_task(ROOT) is None, out
     assert "the go is the person's" in out.get("error", ""), out
+    mine = _signed(AGENT, "create_task", e, "root", spec, assignee=PERSON)    # …a goal the person holds himself, too
+    assert _answer(mine) == "refused" == _answer(_go(e, AGENT, assignee=PERSON)) and e.graph.get_task(ROOT) is None, mine
     assert not _signed(STANDING, "create_task", e, "root", spec, assignee="engineering").get("error")
     assert str(e.graph.issuer_of(ROOT)) == PERSON
     e.stop()
@@ -140,3 +142,21 @@ def test_an_agent_runs_its_own_task_through_auto(door, tmp_path):
     assert str(e.graph.issuer_of(ROOT)) == SYSTEM and str(root.assignee) != "engineering" != str(e.graph.issuer_of(ROOT))
     _refused = _signed(AGENT, "reassign", e, "root", issuer=PERSON)
     assert _refused.get("refused") and str(e.graph.issuer_of(ROOT)) == SYSTEM, _refused
+
+
+@pytest.mark.parametrize("route", ["go", "switch"])
+@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI, Mode.AUTO])
+def test_a_goal_the_system_accepts_is_guarded_under_every_record(mode, route):
+    """Wherever the system accepts the person's goal — the go naming it, or a switch out of AUTO leaving it so — the
+    system moving for him may only add to its criteria and never cancels it: the guard reads the goal's issuer, not
+    the record (docs/notes/MODE_ON_THE_NODE.md step 5; correction 6)."""
+    from gfso.engine.validation import users_criteria
+    e = _engine(Mode.AUTO if route == "switch" else mode)
+    out = _go(e, assignee="exec-1", executor="exec-2", **({"issuer": SYSTEM} if route == "go" else {}))
+    assert not out.get("error"), out
+    if route == "switch":
+        e.set_mode(mode, None, AgentId(PERSON))
+    root = e.graph.get_task(ROOT)
+    assert str(e.graph.issuer_of(ROOT)) == SYSTEM and users_criteria(e.graph, root)
+    assert "cancel" not in I.moves_for(e, root, "escalation"), "the system may cancel the person's goal"
+    e.stop()

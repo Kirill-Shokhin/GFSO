@@ -7,7 +7,7 @@ from datetime import datetime
 from functools import lru_cache
 from typing import Optional
 
-from gfso.config import (FOR_THE_PERSON, PERSON, PERSONS_NAMES, SYSTEMS_OWN, flag,
+from gfso.config import (FOR_THE_PERSON, PERSON, PERSONS_NAMES, SYSTEM, SYSTEMS_OWN, flag,
                          reserved_refusal)
 from gfso.config import validate_internal as _validate_internal
 from gfso.engine.verdicts import criterion_version, observations, refuted_versions
@@ -1665,19 +1665,22 @@ _ENDS_A_BLOCK = (State.BLOCKED, State.ESCALATED)
 
 
 def is_auto_root(graph: Graph, task) -> bool:
-    """Is this the root of a project the system runs in AUTO — where its criteria are the user's goal, and every move
-    on it the system's on the user's behalf? One predicate for every rule that keeps that goal from being argued away:
-    the machine issuer's dispute of a review finding, its answer to a challenge."""
-    return task is not None and task.parent_id is None and mode_kind(graph) == Mode.AUTO
+    """Is this the root of a goal the system party accepts for the person — its criteria his goal, and every issuer move
+    on it the system's on his behalf? One predicate for every rule that keeps that goal from being argued away: the
+    machine issuer's dispute of a review finding, its answer to a challenge, its cancel. Read off the goal's recorded
+    issuer, never the project's mode (docs/notes/MODE_ON_THE_NODE.md step 5): a goal the system accepts under any record
+    — named by the go, handed to it by the person, or left so by a switch out of AUTO — is guarded alike."""
+    return task is not None and task.parent_id is None and str(graph.issuer_of(task.id)) == SYSTEM
 
 
 def users_plan(graph: Graph) -> bool:
-    """Is this project's plan the user's — handed in whole (`auto_decompose` with `spec`) and run under AUTO? Then it is
+    """Is this project's plan the user's — handed in whole (`auto_decompose` with `spec`) for a goal the system accepts
+    for him (`is_auto_root`)? Then it is
     theirs as the root's criteria are: the system does not re-make its cut, nor rewrite the criteria of its parts — a weak
     model re-splitting a given plan turned the "plan given" condition into its own plan (2, 9 and 16 nodes added on the
     sql × haiku 4.5 rows of Amendment 2; none on coreutils), and an accepted dispute re-pinned a part's expected output
     to what the build printed (GB_sql_database_tne9fg736, 09:30)."""
-    return mode_kind(graph) == Mode.AUTO and bool(graph._storage.get_setting(USERS_PLAN_KEY))
+    return bool(at := graph._storage.get_setting(USERS_PLAN_KEY)) and is_auto_root(graph, graph.get_task(TaskId(at)))
 
 
 def _users_part(graph: Graph, task) -> bool:
