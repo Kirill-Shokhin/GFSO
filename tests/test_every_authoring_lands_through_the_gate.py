@@ -749,7 +749,7 @@ def test_a_go_refused_over_a_check_keeps_the_authoring(monkeypatch):
     `land` runs its checks again. CONTROL: run the go before `keep` → nothing is kept, red."""
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: Checker())
     e, bad = _engine(Mode.AUTO), ["the go is refused: a check of `core` cannot run on any work"]
-    monkeypatch.setattr(TL, "_the_checks_over_the_base", lambda *a: (_ for _ in ()).throw(ValueError(bad[0])) if bad else {})
+    monkeypatch.setattr(TL, "checks_over_the_base", lambda *a: (_ for _ in ()).throw(ValueError(bad[0])) if bad else {})
     out = TL.TOOLS["auto_decompose"](e, GOAL, spec=_plan(), assignee="exec-1", executor="exec-2")
     assert "cannot run" in out["error"] and "root" in e.authorings.kept, out
     assert e.lands_kept("root") is None and (ROOT, "plan") not in I.open_questions(e)

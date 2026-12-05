@@ -221,9 +221,8 @@ def _judged_as(p, seen: Optional[dict], failed: bool) -> str:
         return ("" if not (seen or {}).get("printed") else
                 f"\n      (The system ran it on this delivery: its output shows that — it printed «{_flat(seen.get('out'))}».)"
                 if seen.get("matched") else
-                f"\n      (The system ran it on this delivery: it printed «{_flat(seen.get('out'))}», which does not "
-                f"show that word for word. Judge it over that output: a pass holds only where an observation of yours "
-                f"quotes, in `printed`, a part of what that run printed.)")
+                f"\n      (The system ran it on this delivery: it printed «{_flat(seen.get('out'))}», no part of "
+                f"that — it does not hold.)")
     ran = ("" if not seen else " The system ran it on this delivery: it MATCHED — decided, it holds"
            if seen.get("matched") is True else
            f" The system ran it on this delivery: it printed «{_flat(seen.get('out'))}», not that — it does not hold"
@@ -534,19 +533,14 @@ def owed_probes(engine: Engine, task, crits, parts: Optional[dict] = None) -> li
 def _how_to_observe(run: Optional[str], cmd: str, seen: Optional[dict] = None) -> str:
     """What a validator is told of a pin, by the system's run of it (`seen`, read by `accounting.the_systems_run`): a pin
     the system RAN is handed as that run, never as a command to run — told «need not be run again» under «run every
-    pinned probe», a validator re-ran an 11-minute suite the system had just run (11-27); one whose output its `expect`
-    — a substring proxy — missed is handed with that output, which is what it decides from (replay r1: a pin expecting
-    «0 failed», a line green pytest never prints, over «5110 passed»). One the system's run did not decide is ⊥ on the
+    pinned probe», a validator re-ran an 11-minute suite the system had just run (11-27). One the system's run did not decide is ⊥ on the
     record whatever the role runs (N7). Only with no system run at all is the role the instrument."""
     if run is None and seen:
         return (f"`{cmd}` — NOT DECIDED by the system's run on this delivery ({undecided_why(seen, cmd)}): its "
                 f"criterion is undecided on the record whatever you run")
     if run is None:
         return f"run `{cmd}`"
-    return f"the system RAN `{cmd}` on this delivery — " + (
-        "read its outcome below; never run it again" if run == DECIDED else
-        "what it printed is below, and its `expect` is a substring proxy that did not match it: decide from that "
-        "output whether the behaviour holds; run it yourself only if that output cannot show it")
+    return f"the system RAN `{cmd}` on this delivery — read its outcome below; never run it again"
 
 
 def _in_words(pid: str, p) -> str:

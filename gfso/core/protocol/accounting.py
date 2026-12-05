@@ -333,17 +333,16 @@ def not_decidable_as_written(per_criterion: Sequence[Mapping]) -> dict[str, str]
             and not any(e.get(k) for k in (PAST_BOUND, ON_NO_DELIVERY))}
 
 
-#: how the system's run of a pin stands (`the_systems_run`): it decides the criterion, or it printed text its `expect`
-#: — a substring proxy — does not match, which the validator reads
-DECIDED, PRINTED = "decided", "printed"
+#: how the system's run of a pin stands (`the_systems_run`): it decides the criterion
+DECIDED = "decided"
 
 
 def the_systems_run(p: Probe, o: Mapping | None) -> str | None:
     """How the system's run `o` of pin `p` on the delivery stands — THE one reading, for the record and the packet:
-    DECIDED (it matched; or it did not where that is the delivery's FAIL — an exact pin, one decided by its exit code
-    (`Probe.by_exit`), a program the delivery lacks), PRINTED (not exact, printed some text with no part of its
-    `expect`: the proxy missed, and the output is the observation the validator decides from, §10.2), or None (no run,
-    past its bound, printed nothing, a program not found — exact, by its exit or not: nothing a reader decides from)."""
+    DECIDED (it matched; or it did not, the delivery's FAIL — a pin not exact too: its `expect` is a part a passing run
+    prints, so a run that printed no such part, or nothing, failed it, and no reader guesses (wc4, 12-05: a pin whose
+    `expect` said in words what its own `2>/dev/null` threw away went ⊥ twice and the validation gave up; the executor's
+    move against a crooked check is CHALLENGE), or None (no run, past its bound, a program not found: nothing decided)."""
     if not o or o.get("matched") not in (True, False):
         return None
     if o["matched"] is True:
@@ -358,9 +357,7 @@ def the_systems_run(p: Probe, o: Mapping | None) -> str | None:
     # executor for the place; read off the shell's line, wrappers escaped the reading (critics)
     if o.get("rc") in NOT_RUN_RC:
         return None
-    if p.exact or p.by_exit:
-        return DECIDED
-    return PRINTED if str(o.get("printed") or "").strip() else None
+    return DECIDED
 
 
 def undecided_why(o: Mapping, command: str = "") -> str:
@@ -402,8 +399,7 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
     ⊥ with the system's reason (`PAST_BOUND` past its bound, else `ON_NO_DELIVERY`): a run the system could not make
     decides nothing (A1 (i)), and the role's own run of it is another instrument (N7). Only a FAIL the validator showed
     with its own evidence stands over it — not one naming the module the system's run lacked (`_on_the_same_lack`): a
-    refutation is the text's, not the pin's. A matched pin, or one that printed
-    some text but no part of what it pins (PRINTED), is an observation the validator reads — never a PASS by itself: a
+    refutation is the text's, not the pin's. A matched pin is an observation the validator reads — never a PASS by itself: a
     PASS always has its reading of the criterion's words (§8.7 (ii)), so a `held: false` is never raised. A door with
     no system run has no rows here, and the role stays the instrument. `edited`: the delivered files the judge changed
     in its copy beyond what the pinned checks change — a PASS the system's run does not decide is then ⊥."""
@@ -420,22 +416,19 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
     # the shell did not find — is the system's ⊥, never the role's run (A1 (i), N7)
     off = _copies({pid: o for pid, o in seen.items() if o.get("matched") is False
                    and the_systems_run(pinned[pid], o) == DECIDED})
-    unshown = {pid: o for pid, o in _copies({pid: o for pid, o in seen.items()
-                                              if the_systems_run(pinned[pid], o) == PRINTED}).items() if pid not in off}
     held = _held(pinned, seen)
     unseen = {pid: o for pid, o in _copies({pid: o for pid, o in seen.items()
                                             if the_systems_run(pinned[pid], o) is None}).items()
-              if pid not in off and pid not in unshown and pid not in held
+              if pid not in off and pid not in held
               and the_systems_run(pinned[pid], seen.get(pid)) is None}
-    # …what the system's run decides alone: a row it printed short of its pin (PRINTED) is the judge's reading, and a
-    # judge that changed its copy read it over a tree no longer the delivery
+    # …what the system's run decides alone: a judge that changed its copy read the rest over a tree no longer the delivery
     decided = held | set(off)
     # …what each run the validator may read printed, by its command: a validator's observation is that run only where
     # what it says printed is a part of what the run printed — stamped by the command alone, an invented `printed: ok`
     # over a run that printed `Traceback: 3 failed` read as the system's (critic over B3)
     # …and never by a command some pin of it was not run under: other inputs are another check, its run no run of it
     rowless = {_as_run(pinned[pid]) for pid in pinned.keys() - _copies(seen).keys()}
-    ran = {cmd: _printed(seen.get(pid, o)) for pid, o in _copies(seen).items() if pid in held | set(unshown)
+    ran = {cmd: _printed(seen.get(pid, o)) for pid, o in _copies(seen).items() if pid in held
            and (cmd := _as_run(pinned[pid])) not in rowless}
     by_record = _held_commands(pinned, seen, rowless)
     out = []
@@ -449,8 +442,7 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
         theirs = [{k: v for k, v in q.items() if k not in (SYSTEM_SAW, SYSTEM_RAN, SYSTEM_HELD)} for q in probes_of(e)]
         probes = _as_the_systems(theirs, ran, by_record if spoken_verdict(e.get("verdict")) == "pass" else {})
         have = {str(q.get("id", "")).strip() for q in probes}
-        probes += [_pin_row(pid, pinned[pid], pid in held, unshown.get(pid)) for pid in on
-                   if pid in held | set(unshown) and pid not in have]
+        probes += [_pin_row(pid, pinned[pid]) for pid in on if pid in held and pid not in have]
         if hit := [pid for pid in on if pid in off]:
             why = [f"the system ran pinned check {pid} itself and it "
                    + (f"exited {off[pid].get('rc')}, not 0, printing {off[pid].get('out', '')!r}" if pinned[pid].by_exit
@@ -488,11 +480,6 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
                          f"own evidence"
                          for pid in on if pid in unseen]:
                 e = {**e, "evidence": " | ".join([str(e["evidence"])] + blind if e.get("evidence") else blind)}
-        # …quoted only by an observation of that pin's own command: any observation's `printed` counted, and an
-        # unrelated `ls | grep -c tmp` → `0` passed a run that printed `FAILED (failures=3)` (critic over 156d05c3)
-        e = _lowered(e, [(pid, unshown[pid]) for pid in on if pid in unshown and not any(
-            _norm(q.get("command")) == _norm(pinned[pid].command)
-            and contains(_printed(unshown[pid]), str(q.get("expect") or "")) for q in theirs)])
         # …and where the judge changed a delivered file in its copy, its PASS stands only where the system's own run
         # decided the criterion: what it observed beyond that was observed on no delivered tree
         if edited and spoken_verdict(e.get("verdict")) == "pass" and not (on and set(on) <= decided):
@@ -549,24 +536,11 @@ def _as_the_systems(probes: Sequence[Mapping], ran: Mapping[str, str], by_record
             if cmd in by_record else q for q in probes]
 
 
-def _pin_row(pid: str, p: Probe, held: bool, o: Mapping | None) -> dict:
-    """The system's row of a pin it ran, as a probe of the entry resting on it: `held` where its run matched, else what
-    it printed, for the validator to read; and what decided it (`Probe.decided`)."""
+def _pin_row(pid: str, p: Probe) -> dict:
+    """The system's row of a pin it ran and saw hold, as a probe of the entry resting on it, with what decided it
+    (`Probe.decided`)."""
     return {"id": pid, "behaviour": p.behaviour, "command": p.command, SYSTEM_RAN: True, "decided": p.decided,
-            **({"expect": p.outcome, "held": True} if held
-               else {"expect": str((o or {}).get("out") or _printed(o or {}))})}
-
-
-def _lowered(e: dict, unquoted: Sequence[tuple]) -> dict:
-    """`e` as ⊥ for a PASS over a pin whose run printed no part of its `expect` (PRINTED: the row is what the validator
-    decides from, §10.2) where no observation of that pin's own command quotes what that run printed (`unquoted`:
-    [(pin, row)]) — a pass on `ls → check.py` over a check that printed `bad` passed on the validator's word alone (critic
-    over B3); a part's row too, credited only through the pass it rests on (`_part_reading`)."""
-    if spoken_verdict(e.get("verdict")) != "pass" or not unquoted:
-        return e
-    return _on_no_delivery(e, [f"the system ran pinned check {pid} itself and it printed {str(o.get('out') or '')!r}, "
-                               f"which does not show what it pins, and no observation of this report quotes that "
-                               f"output: undecided" for pid, o in unquoted])
+            "expect": p.outcome, "held": True}
 
 
 def _printed(o: Mapping) -> str:

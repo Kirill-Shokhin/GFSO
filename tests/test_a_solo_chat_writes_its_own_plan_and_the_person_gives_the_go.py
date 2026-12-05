@@ -148,7 +148,7 @@ def test_a_check_that_already_holds_on_the_base_is_named(monkeypatch):
         (p.command, p.inputs): {"rc": 0, "stdout": "2\n", "stderr": "", "out": "2\n"} for _, p in todo})
     spec = A.parse(_filled(TL.YOURS.format(goal='"x"')).replace("./wc2", "wc -l"))["spec"]
     review = DEC.PinsOnTheBase(type("Place", (), {"files": "volume"})(), "/b").review(spec)
-    assert review["holds_on_the_base"] and "decides nothing" in review["holds_on_the_base"][0], review
+    assert "prints what it expects before any work" in review["not_shown_to_fail"][0], review
 
 
 def test_the_accepted_branch_is_not_the_works(tmp_path):
@@ -235,17 +235,19 @@ def test_on_this_host_a_check_bash_refuses_refuses_the_go_naming_it(no_model, mo
 
 @needs_bash
 def test_on_this_host_a_check_runs_once_over_the_committed_base_at_the_go(no_model, monkeypatch, tmp_path):
-    """…over what the person committed, never their tree as it stands; one that already holds is said, not refused."""
+    """…over what the person committed, never their tree as it stands; one that already holds runs once more, over the
+    base its mutation broke (`tests/test_a_check_holding_on_the_base_is_shown_it_can_fail.py`)."""
     (tmp_path / "w").mkdir()
     e = _over_a_base(monkeypatch, tmp_path / "w")
     mark = tmp_path / "ran"
-    text = _plan_file(e, f"command = \"echo x >> '{mark.as_posix()}'; test ! -e untracked.txt && echo 2\"")
+    text = _plan_file(e, f"command = \"echo x >> '{mark.as_posix()}'; test ! -e untracked.txt && echo 2\"\n"
+                         "mutation = 'touch untracked.txt'")
     TL.plan(e, plan=text)
     assert not mark.exists(), "a check ran before the go"
     _, out = _gone(e, text)
     pins = out[TL._planning.PINS]
-    assert mark.read_text().count("x") == 1 and pins["run"] >= 1 and not pins["cannot_run"], pins
-    assert "already" in pins["holds_on_the_base"][0], pins
+    assert mark.read_text().count("x") == 2 and pins["run"] >= 1 and not pins["cannot_run"], pins
+    assert "fails under its mutation" in pins["shown_to_fail"][0], pins
 
 
 @needs_bash

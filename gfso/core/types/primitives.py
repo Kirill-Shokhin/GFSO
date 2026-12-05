@@ -55,7 +55,8 @@ class Probe:
     # `expect` is the WHOLE output the command prints on correct work, as `procedure.shows` reads it (escapes as the
     # characters, whitespace runs as one) — so the system decides it by running the command itself, and a validator's
     # `held: true` over an output that differs is the false PASS the engine overrules (`validate._observe_pins`).
-    # False: `expect` describes the output in words or names a part of it, which only a reader can judge.
+    # False: `expect` is a part of what a passing run prints, and the system decides it so — a run printing no such part
+    # fails (`accounting.the_systems_run`); what only words describe is a `procedure`, never a command's `expect`.
     exact: bool = False
     # The seconds the system's own run of it may take, its build included, as its ISSUER states them; None = unstated,
     # and the run takes the system's default (`observe.bound_of`), logged as supplied (§2.5's rule for the deadline).
@@ -69,6 +70,11 @@ class Probe:
     # system: written into `command`, `read the delivery against prompt.md` ran as bash, printed a shell error as the
     # pin's run, and every criterion it carried was ⊥ whatever the validator observed.
     procedure: str = ""
+    # A WITNESS THAT IT CAN FAIL: bash its issuer names, run in a copy of the base before the command, under which the
+    # command fails. A check that holds over the base before any work forbids nothing of the work until one is shown
+    # (§1.3's prohibition conjunct, §20.10's guard); the system's run, never the namer, says it failed (`PinsOnTheBase`).
+    # Evidence about the procedure, not the procedure: no id, digest or key reads it.
+    mutation: str = ""
 
     @property
     def in_words(self) -> bool:
@@ -114,7 +120,7 @@ class Probe:
             return p
         return cls(str(p.get("behaviour", "") or ""), str(p.get("command", "") or ""),
                    str(p.get("expect", "") or ""), p.get("inputs") or (), p.get("exact") is True, p.get("bound_s"),
-                   str(p.get("procedure", "") or ""))
+                   str(p.get("procedure", "") or ""), str(p.get("mutation", "") or ""))
 
     def to_dict(self) -> dict:
         """The probe as a door serializes it — one writer, so a field cannot travel through one
@@ -132,6 +138,8 @@ class Probe:
             d["bound_s"] = self.bound_s
         if self.procedure:
             d["procedure"] = self.procedure
+        if self.mutation:
+            d["mutation"] = self.mutation
         return d
 
 

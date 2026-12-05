@@ -553,6 +553,9 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     if (refused := _a_new_roots_go(engine, root_id, request, plan, spec, model, user_said)
             or _no_place_at_the_go(engine)) is not None:
         return refused
+    # …the system wrote the plan — now, a file its review ran over, or a draft handed in to be repaired: its planner
+    # writes the witnesses its checks need at the go; a plan handed in as it stands meets the refusal, its own lift
+    systems = open_plan or spec is None and (plan is None or reviewed(plan))
     request, spec = (_the_go(engine, plan, request, spec, root_id) if plan is not None
                      else (request, spec))
     review, answer, held, whole = _the_landings_readers(engine, plan, request, spec, root_id, user_said, dispute,
@@ -589,7 +592,8 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
                              executor=engine.workforce.executor_session(hands_of(engine.graph, executor or assignee)
                                                                         or executor or assignee),
                              review=review, answer=answer, whole=whole,
-                             go=lambda s: pinned.update(_the_checks_over_the_base(engine, s, root_id)),
+                             go=lambda s: pinned.update(checks_over_the_base(engine, s, root_id,
+                                                                                  planner if systems else None)),
                              pins=None if spec is not None else _decompose.PinsOnTheBase(execution_of(engine)))
     except (NoPlan, DraftUnreviewed, Unread) as no:   # nothing built — or kept, its landing answered or read later
         return _not_landed(engine, root_id, no)
@@ -903,16 +907,22 @@ def _run_its_checks(engine: Engine, draft: tuple, node) -> None:
 
 
 def _checked_over_the_base(engine: Engine, spec: dict, node) -> None:
-    """`spec`'s new checks run over the base (`_the_checks_over_the_base`), one that already holds there said."""
-    if held := _the_checks_over_the_base(engine, spec, node).get("holds_on_the_base"):
-        engine.emit_info("go", f"{node}: {'; '.join(held)}")
+    """`spec`'s new checks run over the base (`checks_over_the_base`), how each was shown it can fail said."""
+    if shown := checks_over_the_base(engine, spec, node).get("shown_to_fail"):
+        engine.emit_info("go", f"{node}: {'; '.join(shown)}")
 
 
-def _the_checks_over_the_base(engine: Engine, spec: dict, root_id) -> dict:
+#: the rounds the system's planner has at the go to write the witnesses its checks need (`_decompose.write_mutations`)
+MUTATION_ROUNDS = 2
+
+
+def checks_over_the_base(engine: Engine, spec: dict, root_id, planner=None) -> dict:
     """AT THE GO, ONE MOMENT AND ONE CODE for every plan in every place — written by the system, in a file, or handed in
     by a hand split (`_its_checks_first`): its issuer has read it, so each of its new checks runs once over the base in
     the execution the project has. One that can run on no work refuses the go, its issuer's repair the lift
-    (§12.16 (ii)); what else it met is said (`PinsOnTheBase.review`)."""
+    (§12.16 (ii)), as does one that holds there with nothing shown to fail it (`PinsOnTheBase.needing`) — where the
+    system wrote the plan (`planner`), its planner writes those witnesses first, its own step, and they run again; what
+    else it met is said (`PinsOnTheBase.review`)."""
     ex = execution_of(engine)
     places = [str(p) for p in _work_places(engine, ex)] or [w for w in [
         validator_workdir(engine, default_agents(), TaskId(str(root_id)))] if w]
@@ -920,6 +930,9 @@ def _the_checks_over_the_base(engine: Engine, spec: dict, root_id) -> dict:
         return {"not_run": ["not run over the base: no directory is registered for the project's work"]}
     standing = frozenset((p.command, p.inputs) for t in engine.all_tasks() for c in t.spec.criteria for p in c.check or ())
     pins = _decompose.PinsOnTheBase(ex, places[0], standing)
+    for _ in range(MUTATION_ROUNDS if planner is not None else 0):
+        if not (needing := pins.needing(spec)) or not _decompose.write_mutations(planner, spec, needing):
+            break
     if why := pins.refusal(spec):
         raise ValueError(why)
     return pins.review(spec)
@@ -954,6 +967,24 @@ def _its_packets_checks_first(fn):
                                        at or named or ROOT_ID)
         return fn(engine, task_id, spec, *a, **kw)
     return create
+
+
+def _its_new_contracts_checks_first(fn):
+    """A re-ASSIGN of a standing node — `revise` (`spec`), `edit_criteria` (`criteria`), ACCEPT_CHALLENGE's `new_spec` —
+    over its new checks, as a hand split (`_its_checks_first`): what an implementation requires of a packet it requires
+    of new_spec, else the dispute's answer bypasses the gate (§12.16)."""
+    @functools.wraps(fn)
+    def changed(engine: Engine, task_id: str, *a, **kw):
+        """The change, refused where a new check of it can run on no work or is shown no way to fail."""
+        spec = kw.get("new_spec") or kw.get("spec") or (a[0] if a and fn.__name__ == "revise" else None)
+        crits = kw.get("criteria") or (a[0] if a and fn.__name__ == "edit_criteria" else None)
+        crits = crits if isinstance(crits, list) else (spec or {}).get("criteria") if isinstance(spec, dict) else None
+        # …always: a revision is held for its review only now and then (`_packet_over_its_review`), and one not held
+        # passed unbarred where a leaf's review was owed (critic over 45d85e8c); one held runs them again as it lands
+        if isinstance(crits, list) and crits:
+            _checked_over_the_base(engine, {"subtasks": [{"id": task_id, "criteria": crits}]}, task_id)
+        return fn(engine, task_id, *a, **kw)
+    return changed
 
 
 def _built_from_a_file(engine: Engine, plan: Optional[str], root_id, user_said: str) -> dict:
@@ -1334,9 +1365,11 @@ name = ""
 
 # One criterion per thing the person asked for, in their words; nothing they did not ask. Each carries a check fixed
 # now: a command someone else can run on the result and what it must print. exact = true: `expect` IS that output, its
-# very text (spacing loose), compared by running it — never a description of it; false: described in words, judged by
-# a reader. Where no command decides it, write `procedure = "…"` instead of command/expect/exact: the checker performs
-# those words, the system never runs them. Copy the block for the next criterion.
+# very text (spacing loose), compared by running it — never a description of it; false: a part of what a passing run
+# prints, the system's run failing the check where it prints no such part. Where no command decides it, write
+# `procedure = "…"` instead of command/expect/exact: the checker performs those words, the system never runs them. A check that already holds before any work (a suite that must stay green)
+# also carries `mutation = "…"`: bash that breaks the base so it fails — the go runs it and refuses a check still holding.
+# Copy the block for the next criterion.
 [[plan.root_criteria]]
 name = ""
 description = ""
@@ -1649,7 +1682,7 @@ def _after_the_plan(undecided: int, notes: list, cannot: int = 0) -> str:
     gave the go on a plan its own review held open on the very criterion the round added (2026-11-13). A pinned check
     that `cannot` run on any work, left by the authoring's repair, is open like an undecided obligation — and the one
     a note surely repairs: told "nothing is undecided", the go would meet it (s16b): it refuses there, by the same check
-    (`_the_checks_over_the_base`)."""
+    (`checks_over_the_base`)."""
     go = "give the go, `auto_decompose(plan=path)`; the work then runs unattended: a few minutes on a small task, hours on a large one, say so."
     pins = (f"{cannot} pinned check(s) cannot run on any work: review.{_planning.PINS}.cannot_run names each, with "
             "bash's words; a note naming them repairs them. " if cannot else "")
@@ -2752,12 +2785,13 @@ def _with_the_persons_words(fn, move: str = Signal.ASSIGN.name):
 
 _RAW_TOOLS = {
     **_tools.TOOLS,
-    "signal": _with_the_persons_words(_reminded_before_a_self_pass(signal)),                                                                 # a chat's delivery recorded
+    "signal": _with_the_persons_words(_reminded_before_a_self_pass(_its_new_contracts_checks_first(signal))),                                                                 # a chat's delivery recorded
     "metrics": metrics,                                                               # work past the system counted
     "create_task": _with_his_seams(_its_packets_checks_first(create_task)),
     "decompose": _with_the_persons_words(_with_his_seams(_its_checks_first(_tools.TOOLS["decompose"]))),
     "auto_decompose": _with_the_persons_words(_tracked("auto_decompose", auto_decompose)),
-    **{n: _with_the_persons_words(_tools.TOOLS[n]) for n in ("revise", "edit_criteria", "edit_scope", "edit_accepted_risks")},
+    **{n: _with_the_persons_words(_its_new_contracts_checks_first(_tools.TOOLS[n])) for n in ("revise", "edit_criteria")},
+    **{n: _with_the_persons_words(_tools.TOOLS[n]) for n in ("edit_scope", "edit_accepted_risks")},
     **{n: _with_the_persons_words(_tools.TOOLS[n], REASSIGN) for n in ("reassign", "reopen")},
     "plan": plan, "refine_plan": refine_plan,         # a plan with no project, written in its own thread (`_once`)
     "review_decomposition": _tracked("review_decomposition", review_decomposition),   # L2, §9.1

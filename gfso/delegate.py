@@ -128,7 +128,8 @@ ISSUER_VERBS = Verbs(llm=llm_factory, busy=flight, review=_in_flight_as("review_
                          engine, root_id=node, depth=1, author=str(engine.graph.get_task(node).assignee),
                          _contact=results_a_split_waits_on(engine, default_agents(), node)),
                      place=lambda engine, agents, node: _contact_place(engine, agents, node),
-                     execution=lambda engine: execution_of(engine, default_agents()))
+                     execution=lambda engine: execution_of(engine, default_agents()),
+                     bar=lambda engine, spec, node, llm: T.checks_over_the_base(engine, spec, node, llm))
 
 def confirm_system_cancellations(engine, agents: "AgentRegistry", in_flight=lambda t: False) -> None:
     """A system executor's acknowledgment of a cancellation (CONFIRM_CANCEL, §12.6): the one move of

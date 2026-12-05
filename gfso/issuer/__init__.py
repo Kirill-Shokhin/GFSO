@@ -164,6 +164,9 @@ class Verbs:
     refine: object       # (engine, node id) -> the refine round's reply
     place: object = None  # (engine, agents, node id) -> the directory the node's work is in, or None
     execution: object = None  # engine -> where its project's sessions and commands run (`ExecutionPort`), None = here
+    # (engine, spec dict, node, llm) -> its new checks run over the base, the witnesses they need written by `llm` first;
+    # raises ValueError where the go would refuse them — the one bar every door to a new contract meets (§12.16)
+    bar: object = None
 
 
 @contextlib.contextmanager
@@ -181,6 +184,37 @@ def _contact_place(where: str, ex, project=None):
         lent = ex.scratch(CONTACT_ROUND, dir=str(scratch_of(where, project, ex)))
     with lent as d:
         yield d
+
+def _barred(engine, node, d: dict, verbs: "Verbs | None", llm=None) -> "str | None":
+    """Why the bar refuses the new checks of `d` (a spec as the go reads it: `subtasks` and their `criteria`) — None
+    where it admits them, the witnesses they need first written into `d` in place by the system's own model, as the
+    planner's are at a go, so its issuer is never left without a move (§12.16 (ii)). Every new contract the issuer
+    makes — a revision, a dispute's answer, a child it adds — meets the one bar the go is (§12.16)."""
+    if verbs is None or verbs.bar is None:
+        return None
+    ex, own = _execution(engine, verbs), llm is None
+    llm = llm or (verbs.llm(engine.system_model(), execution=ex) if ex else verbs.llm(engine.system_model()))
+    try:
+        verbs.bar(engine, d, node, llm)
+    except ValueError as no:
+        return str(no)
+    finally:
+        if own:         # …its own call, booked as the issuer's (a model handed in is booked by its holder)
+            engine.record_llm_usage(Stage.ISSUER, llm, TaskId(str(node)))
+    return None
+
+
+def _witnessed(engine, node, spec, verbs: "Verbs | None", llm=None):
+    """(`spec` with the witnesses its new checks need, or why the bar still refuses it — `_barred`)."""
+    d = {"subtasks": [{"id": str(node), "criteria": [{"name": c.name, "check": [p.to_dict() for p in c.check or ()]}
+                                                     for c in spec.criteria]}]}
+    if bad := _barred(engine, node, d, verbs, llm):
+        return spec, bad
+    wrote = {(c["name"], p.get("command")): p.get("mutation") for c in d["subtasks"][0]["criteria"] for p in c["check"]}
+    return dataclasses.replace(spec, criteria=tuple(dataclasses.replace(c, check=tuple(
+        dataclasses.replace(p, mutation=wrote.get((c.name, p.command)) or p.mutation) for p in c.check or ()))
+        for c in spec.criteria)), None
+
 
 def _execution(engine, verbs: "Verbs | None"):
     return verbs.execution(engine) if verbs is not None and verbs.execution is not None else None
@@ -1137,6 +1171,9 @@ def _reassign(engine, task, actor, answer, why, verbs, where=None):
                      split=_split_of(engine, task)) if answer.get("criteria") else task.spec
     if bad := _turned_off_the_goal(engine, task, spec, actor, answer, verbs, where):
         return False, bad
+    spec, bad = _witnessed(engine, task.id, spec, verbs)
+    if bad:
+        return False, bad
     to = seam_keeping_executor(engine, task, bool(answer.get("another_executor")))
     # …never below the node's own bound: an answer that asks no budget change changes none (critic)
     budget = min(max(1, int(answer.get("max_iterations") or task.max_iterations)),
@@ -1195,6 +1232,9 @@ def _revise_child(engine, task, actor, answer, why, verbs):
     # THE CRITERIA IT CARRIES ARE THE SPLIT'S (§2.4): mapped by the split's re-admission, BEFORE the child's contract is
     # touched — revised first, a refused remap left it re-offered and unmapped (critic r16). Two acts, so every refusal
     # of both is read before either writes: a revision refused after the remap left the move half done (critic r17)
+    if spec is not child.spec and (bad := _witnessed(engine, child.id, spec, verbs))[1]:
+        return False, bad[1]
+    spec = bad[0] if spec is not child.spec else spec
     if spec is not child.spec and (no := engine.refusal_for(child.id, Signal.ASSIGN, AgentId(actor), spec=spec)):
         return False, f"{child.id}'s revision would be refused, so nothing of this move was made: {no.why}"
     if covers and not (got := _readmit(engine, task, {"map": {str(child.id): covers}}))[0]:
@@ -1448,7 +1488,7 @@ def _named_child(engine, task, answer) -> tuple:
 
 
 def _add_child(engine, task, actor, answer, why, verbs):
-    return _readmit(engine, task, {"children": [answer.get("child") or {}]})
+    return _readmit(engine, task, {"children": [answer.get("child") or {}]}, verbs)
 
 
 def _reshape(engine, task, actor, answer, why, verbs):
@@ -1463,7 +1503,7 @@ def _reshape(engine, task, actor, answer, why, verbs):
     decomposer = str(task.assignee)
     if held_by_a_holder(engine, decomposer):
         return False, f"reshaping {task.id}'s split is its decomposer's move ({decomposer}), not the system's"
-    return _readmit(engine, task, answer)
+    return _readmit(engine, task, answer, verbs)
 
 
 def _redecompose(engine, task, actor, answer, why, verbs):
@@ -1486,7 +1526,7 @@ def _redecompose(engine, task, actor, answer, why, verbs):
     return _reshape(engine, parent, actor, {**answer, "drop": [str(task.id), *(answer.get("drop") or ())]}, why, verbs)
 
 
-def _readmit(engine, task, answer) -> tuple[bool, str]:
+def _readmit(engine, task, answer, verbs: "Verbs | None" = None) -> tuple[bool, str]:
     """The one re-admission behind `reshape`, `add_child` and `drop_child`. A child it drops and replaces — the new
     child named as it was, or naming it in `replaces` — is handed to `decompose` as that child's `replaces`, the one
     mechanism both doors share: its consumers and work go to the replacement there."""
@@ -1524,7 +1564,7 @@ def _readmit(engine, task, answer) -> tuple[bool, str]:
                                   if k.state != State.CANCELLING} - set(drop):
         return False, (f"this drops every child of {task.id}'s split and adds none — name in `children` the ones "
                        f"that replace them, in the same reshape")
-    bad = _decompose_errors(engine, task, kids, drops=drop, unmap=unmap or None,
+    bad = _decompose_errors(engine, task, kids, verbs, drops=drop, unmap=unmap or None,
                             mappings=[{"criterion_name": c, "child_id": k} for k, cs in remap.items() for c in cs],
                             **({"accepted_risks": [n.to_dict() for n in kept],
                                 "risk_components": list(register.components)} if asked else {}))
@@ -1644,6 +1684,9 @@ def _add_criterion(engine, task, actor, answer, why, verbs, where=None):
     spec = dataclasses.replace(task.spec, criteria=task.spec.criteria + tuple(
         Criteria(c.get("name", ""), c.get("description", ""), check=_checks_of(c)) for c in new))
     if bad := _turned_off_the_goal(engine, task, spec, actor, answer, verbs, where):
+        return False, bad
+    spec, bad = _witnessed(engine, task.id, spec, verbs)
+    if bad:
         return False, bad
     # an obligation of the goal no criterion decided is the contract's own defect, unless the issuer says the goal grew
     engine.revise(task.id, spec, AgentId(issuer), reason=_cause(
@@ -1852,13 +1895,13 @@ def _split_off(engine, task, actor, answer, why, verbs):
     if engine.dep_order_stands_without(task.id, gone, {str(t.id) for t in engine.graph.subtree(child.id)}):
         return False, (f"with the waits into {child.id} these criteria made closed, its cycle still stands (a declared "
                        f"seam, or a wait that names none of them) — only a re-decomposition restores it: `reshape`")
-    spec, bad = _narrowed(child, names, answer, _split_of(engine, child))
+    spec, bad = _narrowed_and_witnessed(engine, child, names, answer, verbs)
     if bad:
         return False, bad
     if no := engine.refusal_for(child.id, Signal.ASSIGN, AgentId(actor), spec=spec):
         return False, f"{child.id}'s revision would be refused, so nothing of this move was made: {no.why}"
     reads = [str(child.id), *sorted(m for m, s in others.items() if any(p in s for p, _ in gone))]
-    made, bad = _made_beside(engine, task, child, _sibling(engine, task, child, names, reads, answer, why))
+    made, bad = _made_beside(engine, task, child, _sibling(engine, task, child, names, reads, answer, why), verbs)
     if bad:
         return False, bad
     with amid(stands=[f"{made}, issued"],
@@ -1871,12 +1914,19 @@ def _split_off(engine, task, actor, answer, why, verbs):
     return True, ""
 
 
-def _made_beside(engine, task, child, kid: dict) -> tuple[str, str]:
+def _narrowed_and_witnessed(engine, child, names, answer, verbs):
+    """(`child`'s contract without the criteria `names` (`_narrowed`), its new checks shown they can fail
+    (`_witnessed`); why it was refused)."""
+    spec, bad = _narrowed(child, names, answer, _split_of(engine, child))
+    return (spec, bad) if bad else _witnessed(engine, child.id, spec, verbs)
+
+
+def _made_beside(engine, task, child, kid: dict, verbs: "Verbs | None" = None) -> tuple[str, str]:
     """(the sibling `kid` of `child`, the standing one that carries its criteria or made now; why it was refused)."""
     if stood := _standing_copy(engine, task, kid["spec"]["criteria"], child.id, kid["covers"],
                                [d["from"] for d in kid["deps"]]):
         return stood, ""
-    bad = _decompose_errors(engine, task, [kid])
+    bad = _decompose_errors(engine, task, [kid], verbs)
     return kid["task_id"], "; ".join(bad) + " — so nothing of this move was made" if bad else ""
 
 
@@ -1939,8 +1989,13 @@ def _sibling(engine, task, child, names: list, reads: list, answer, why) -> dict
                                   if c["name"] in names]}}
 
 
-def _decompose_errors(engine, task, kids: list, **kw) -> list[str]:
-    """One re-admission of `task`'s split (`decompose`), answered by the refusals it met — [] where it was admitted."""
+def _decompose_errors(engine, task, kids: list, verbs: "Verbs | None" = None, **kw) -> list[str]:
+    """One re-admission of `task`'s split (`decompose`), answered by the refusals it met — [] where it was admitted;
+    the children's new checks at the bar first (`_barred`), their witnesses written into `kids`."""
+    if bad := _barred(engine, task.id, {"subtasks": [
+            {"id": k.get("task_id"), "criteria": (k.get("spec") or {}).get("criteria") or []}
+            for k in kids if isinstance(k, dict) and isinstance(k.get("spec"), dict)]}, verbs):
+        return [bad]
     try:
         out = _tools.decompose(engine, str(task.id), kids, **kw)
     except ValueError as e:
@@ -2135,6 +2190,9 @@ def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb
     if bad := off_the_goal(engine, task, spec, answer, where, verbs):
         return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "would_narrow",
                                                            "why": bad, "dropped": dropped})
+    spec, bad = _witnessed(engine, task_id, spec, verbs, _llm)
+    if bad:
+        return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "refused", "why": bad})
     send = lambda: _signalled(engine, task_id, Signal.ACCEPT_CHALLENGE, issuer_id, new_spec=spec,
                               justification=str(answer.get("justification") or "") or None)
     ok, why = send()

@@ -360,7 +360,7 @@ def test_the_gates_being_off_is_said_in_any_mode(engine, monkeypatch):
 def test_create_task_runs_its_checks_over_the_base(engine, monkeypatch):
     """As `decompose` does (`_its_checks_first`), at the call that admits. CONTROL: leave `create_task` unwrapped → red."""
     seen = []
-    monkeypatch.setattr(TL, "_the_checks_over_the_base", lambda e, s, n: seen.append(str(n)) or {})
+    monkeypatch.setattr(TL, "checks_over_the_base", lambda e, s, n: seen.append(str(n)) or {})
     e = make_engine(llm=None, check_interval=10_000, state_timeout=0)
     e.start()
     packet = {"description": "the goal", "criteria": [criterion("g1"), criterion("g2")]}

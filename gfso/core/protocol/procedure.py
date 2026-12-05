@@ -712,9 +712,9 @@ EXACT_TEXT = ("true when `expect` is the COMPLETE output the command prints on c
               "says. So an exact command builds what it runs (`make -s prog && ./prog …`), creates any state it reads "
               "(starts from a fresh temp file, not one an earlier run may have left), and prints the same every time it "
               "runs; a build that records its own directory (a CMake or autotools build tree) is built afresh in the "
-              "command, not reused from the tree; a probe that cannot is left false. false also when `expect` "
-              "describes the output in words or "
-              "names only part of it")
+              "command, not reused from the tree; a probe that cannot is left false. false: `expect` is a part of what a passing "
+              "run prints, and the system decides it so — a run that prints no such part fails; what only words can "
+              "describe goes in `procedure`, never in a command's `expect`")
 
 
 #: What an author is told a check's `procedure` is — one text for every schema that pins a probe (`Probe.procedure`).
@@ -727,6 +727,10 @@ EXPECT_TEXT = ("what the command's output must show; left empty (and not `exact`
 
 PROCEDURE_TEXT = ("a procedure in words for the checker to perform — never run by the system; use it where no command "
                   "decides the behaviour, and leave `command`, `expect`, `inputs`, `exact` and `bound_s` empty")
+MUTATION_TEXT = ("for a check that already holds before any work (a suite that must stay green, a file that already "
+                 "exists): bash that breaks the base so this check FAILS — e.g. `echo 'raise SystemExit(1)' > pkg/core.py`. "
+                 "At the go the system runs it in a copy of the base, then the check, and must see the check fail; a "
+                 "check that holds over the base with none that does refuses the go: it forbids nothing of the work")
 
 
 #: a scratch directory and the round under it, anywhere in a path

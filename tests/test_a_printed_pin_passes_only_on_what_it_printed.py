@@ -1,12 +1,13 @@
-"""A pinned check the system ran whose output its `expect` — a substring proxy — does not match (PRINTED) is the
-validator's to decide from that output (§10.2): its criterion passes only where an observation of the report quotes, in
-`printed`, a part of what that run printed. With nothing replacing `_reproduced` (B3), a validator passed it on its word
-alone: on `ls → check.py`, or on the pin's own command with an invented `printed: ok` over a run that printed
-`Traceback: 3 failed` (critic over B3). A validator's observation is the system's run (`system_ran`) only where what
-it says printed is in that run's output.
+"""A pinned check not `exact` is decided by the system itself: its `expect` is a part of what a passing run prints, so
+a run that printed no such part — some other text, or nothing — failed it, whatever the validator says; no reader
+guesses (§10.2's check is the system's run where it decides). Measured (wc4, 12-05): a pin whose `expect` said in words
+what its own `2>/dev/null` threw away printed nothing; read as nothing decided, it went ⊥ twice and the validation gave
+up, the root left in VALIDATING. Against a crooked check the executor's move is CHALLENGE, never a reader's guess.
 
-CONTROLS: drop the `bare` rule in `with_engine_observations` — the two critic cases pass, red; stamp `system_ran` by the
-command alone — the invented output reads as the system's, red."""
+CONTROL: give `the_systems_run` back its reading of a non-exact pin's miss as the validator's (`return None` for it)
+and every case here is ⊥, not FAIL."""
+import pytest
+
 from gfso.core.protocol.accounting import with_engine_observations
 from gfso.core.protocol.procedure import probe_id
 from gfso.core.types import Criteria, Probe
@@ -17,42 +18,44 @@ PID = probe_id("one", PIN)
 
 
 def _row(printed: str) -> dict:
-    return {"rc": 1, "out": printed, "printed": printed + "\n", "stdout": printed, "stderr": "", "matched": False}
+    return {"rc": 1, "out": printed, "printed": printed + "\n" if printed else "", "stdout": printed, "stderr": "",
+            "matched": False}
 
 
-def _laid(command: str, printed: str, system: str, crits=(ONE,), parts=None, pid=PID):
-    said = [{"criterion": "one", "verdict": "pass", "evidence": "it holds", "probe": [
+def _laid(command: str, printed: str, system: str | None, crits=(ONE,), parts=None, pid=PID, verdict="pass"):
+    said = [{"criterion": "one", "verdict": verdict, "evidence": "it holds", "probe": [
         {"behaviour": "the check passes", "command": command, "expect": printed}]}]
-    (e,) = with_engine_observations(said, list(crits), parts, {pid: _row(system)})
+    (e,) = with_engine_observations(said, list(crits), parts, {pid: _row(system) if system is not None else
+                                                                     {"note": "not run: the place is down"}})
     return e
 
 
-def test_a_pass_quoting_nothing_the_run_printed_is_undecided():
-    e = _laid("ls", "check.py", "bad")
-    assert e["verdict"] == "undecidable" and PID in str(e["on_no_delivery"]), e
+@pytest.mark.parametrize("command, quoted, ran", [
+    ("ls", "check.py", "bad"),                                                  # a pass quoting another command
+    ("python check.py", "ok", "Traceback: 3 failed"),                           # an invented output under the pin's
+    ("python check.py", "3 passed", "3 passed, 0 errors"),                      # its run quoted, no part of `ok` in it
+    ("ls | grep -c tmp", "0", "Ran 10 tests in 0.01s\nFAILED (failures=3)"),    # an unrelated substring
+])
+def test_a_run_printing_no_part_of_its_expect_is_the_deliverys_fail_over_any_pass(command, quoted, ran):
+    e = _laid(command, quoted, ran)
+    assert e["verdict"] == "fail" and e.get("over_a_pass") and PID in str(e["divergences"]), e
 
 
-def test_an_invented_output_under_the_pins_command_is_neither_the_systems_nor_a_pass():
-    e = _laid("python check.py", "ok", "Traceback: 3 failed")
-    assert e["verdict"] == "undecidable", e
-    assert not any(p.get("system_ran") for p in e["probe"] if p.get("expect") == "ok"), e["probe"]
-
-
-def test_a_pass_quoting_the_runs_output_stands_and_reads_as_that_run():
-    e = _laid("python check.py", "3 passed", "3 passed, 0 errors")
-    assert e["verdict"] == "pass", e
-    assert any(p.get("system_ran") for p in e["probe"] if p.get("expect") == "3 passed"), e["probe"]
-
-
-def test_a_parts_printed_row_is_read_by_the_same_rule():
+def test_a_parts_run_is_read_by_the_same_rule():
     part = Criteria("p", "the part checks", check=(PIN,))
     e = _laid("ls", "check.py", "bad", crits=(Criteria("one", "it holds"),), parts={"one": [part]},
               pid=probe_id("p", PIN))
+    assert e["verdict"] == "fail", e
+
+
+def test_wc4_a_pin_whose_expect_its_own_command_throws_away_is_a_fail_never_undecided():
+    wc4 = Probe(behaviour="a missing file is an error", command="python wc.py no_such_file.txt 2>/dev/null",
+                expect="stdout is empty and the error message appears on stderr")
+    one = Criteria("one", "a missing file is an error", check=(wc4,))
+    e = _laid(wc4.command, wc4.expect, "", crits=(one,), pid=probe_id("one", wc4))
+    assert e["verdict"] == "fail", e
+
+
+def test_a_run_the_system_could_not_make_still_decides_nothing():
+    e = _laid("python check.py", "ok", None)
     assert e["verdict"] == "undecidable", e
-
-
-def test_an_unrelated_observation_quoting_a_substring_does_not_pass_the_pin():
-    """Only an observation of the pin's own command quotes its run: any observation's `printed` counted, and `ls | grep
-    -c tmp` → `0` passed a run that printed `Ran 10 tests` / `FAILED (failures=3)` (critic over 156d05c3)."""
-    e = _laid("ls | grep -c tmp", "0", "Ran 10 tests in 0.01s\nFAILED (failures=3)")
-    assert e["verdict"] == "undecidable" and PID in str(e["on_no_delivery"]), e

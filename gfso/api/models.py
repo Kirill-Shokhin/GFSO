@@ -23,6 +23,7 @@ class ProbeIn(BaseModel):
     exact: bool = False      # `expect` is the whole printed output (`Probe.exact`)
     bound_s: Optional[float] = None     # its issuer's bound on the system's run; None = the default (`Probe.bound_s`)
     procedure: str = ""      # a reader's check in words, never run by the system (`Probe.procedure`)
+    mutation: str = ""       # bash under which the check is shown to fail over the base (`Probe.mutation`)
 
 
 class CriteriaIn(BaseModel):

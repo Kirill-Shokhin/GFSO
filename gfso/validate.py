@@ -902,8 +902,8 @@ def _observe_pins(engine: Engine, parts: list, workdir, tree: Optional[str], ex,
     (`packets.owed_probes`), run by the system itself ON THE DELIVERY: every pinned probe, own and parts', each on a
     fresh copy of `tree`, the built delivery (`_the_build`), with its inputs laid from the contract
     (`observe.run_checks`), once per validation and before the validator's run, the `exact` ones first. An exact probe builds what it runs and creates what it reads (`procedure.EXACT_TEXT`); one that is not
-    is matched as a part of what it prints, and where it printed no part of its `expect` the validator decides from
-    that output (`accounting.PRINTED`). A probe the system could not run is a row with a `note` and no `matched`, said in the record as not
+    is matched as a part of what it prints, and where it printed no part of its `expect` it failed
+    (`accounting.the_systems_run`). A probe the system could not run is a row with a `note` and no `matched`, said in the record as not
     observed. Laid over the report before it is recorded (`accounting.with_engine_observations`); the place itself is
     never run in. `procedure`: {node: the parts' procedure its run runs} (`ValidationClaim.parts`). `touched`: gets the
     delivered files the checks changed in their copies (`_judged_elsewhere`)."""

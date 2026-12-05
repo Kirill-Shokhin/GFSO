@@ -5,12 +5,11 @@ suite twice — the system's own run, which a PASS stands on (`validate._observe
 the same command over the same delivery. Its packet said «run `<command>`» under a prompt reading «run every pinned
 probe», with «need not be run again» beside it. The second run observes nothing the first did not.
 
-A check not exact that printed text its `expect` — a substring proxy — does not match is handed as that run too, with
-what it printed: the output IS an observation (§10.2), and the validator decides from it, running the check itself
-only where that output cannot show the behaviour. Measured: replay r1's validator re-ran the suite for ~11 min because
-its pin expected «0 failed», a line green pytest never prints (it printed «5110 passed»). Only one with no system run at
-all is the validator's to run; one the system's run did not decide is handed as undecided
-(`test_a_pin_the_systems_run_did_not_decide_is_undecided`).
+A check not exact whose run printed no part of its `expect` is decided too — that run failed it
+(`accounting.the_systems_run`) — and is handed as that run, with what it printed, never to be run again. Measured: replay
+r1's validator re-ran the suite for ~11 min because its pin expected «0 failed», a line green pytest never prints (it
+printed «5110 passed»). Only one with no system run at all is the validator's to run; one the system's run did not
+decide is handed as undecided (`test_a_pin_the_systems_run_did_not_decide_is_undecided`).
 
 CONTROL: render the command whatever `seen` says (`ran = False` in `packets._probe_line`) and the first and third tests
 go red; hand every run as decided (`run = DECIDED`) and the second does.
@@ -58,12 +57,12 @@ def test_a_pinned_check_with_no_system_run_is_the_validators_to_run(node):
     assert f"run `{CMD}`" in text and "the system RAN" not in text, text
 
 
-def test_a_pinned_check_whose_proxy_missed_is_handed_with_what_it_printed(node):
+def test_a_pinned_check_whose_part_is_not_printed_is_handed_as_its_failing_run(node):
     """The replay r1 shape: green pytest printed «5110 passed», the pin expected «0 failed»."""
     e, t, pid = node
     text = validator_packet(e, t, "built it", ".", seen={("root", pid): {
         "rc": 0, "printed": "....\n5110 passed in 640s", "out": "5110 passed in 640s", "matched": False}})
-    assert f"the system RAN `{CMD}` on this delivery" in text and "substring proxy" in text, text
+    assert f"the system RAN `{CMD}` on this delivery" in text and "it does not hold" in text, text
     assert "5110 passed in 640s" in text, "the validator is not shown what the system's run printed"
     assert f"run `{CMD}`" not in text, text
 

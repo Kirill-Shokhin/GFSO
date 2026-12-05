@@ -170,13 +170,14 @@ def test_an_exit_pin_ending_in_a_pipe_is_refused_with_its_lifts(cmd):
     assert "ends in a pipe" in said and "set -o pipefail;" in said and "`expect`" in said, said
 
 
-def test_an_exit_pin_holding_on_the_base_is_named_a_guard_not_refused(monkeypatch):
-    """`pytest -q` green before any work is a suite the work must keep green: it guards, it is not hollow."""
+def test_an_exit_pin_holding_on_the_base_is_named_a_guard_that_must_be_shown_it_can_fail(monkeypatch):
+    """`pytest -q` green before any work is a suite the work must keep green: a guard — and, like any check, one shown it
+    can fail (`tests/test_a_check_holding_on_the_base_is_shown_it_can_fail.py`)."""
     c = Criteria("c", "the suite stays green", check=(Probe("suite", "pytest -q"),))
-    pins = DEC.PinsOnTheBase(type("Place", (), {"files": "volume"})())
+    pins = DEC.PinsOnTheBase(type("Place", (), {"files": "volume"})(), "/b")
     monkeypatch.setattr(pins, "_rows", lambda spec: [("root", c, c.check[0], {"rc": 0, "stdout": "1 passed"})])
-    (said,) = pins.review({})["holds_on_the_base"]
-    assert "guards the work against breaking" in said and "decides nothing about the work" not in said, said
+    (said,) = pins.review({})["not_shown_to_fail"]
+    assert "guards the work against breaking" in said and "`mutation`" in said, said
     assert admission_defects([c]) == []
 
 

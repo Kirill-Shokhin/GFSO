@@ -185,6 +185,8 @@ class Stage(StrEnum):
     AUTHORING_OBLIGATIONS = "authoring-obligations"
     # Whether a criterion the system just wrote says what its own checks deny — asked before the build.
     AUTHORING_AGREE = "authoring-agree"
+    # The system's planner at the go, writing a witness for each of its checks that already holds over the base.
+    AUTHORING_MUTATIONS = "authoring-mutations"
     VALIDATE_RESULT = "validate_result"
     VALIDATOR = "validator"
     # The ISSUER answering a dispute (§12.4's two exits of CHALLENGED). Its own line in the ledger

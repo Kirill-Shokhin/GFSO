@@ -22,9 +22,10 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import subprocess
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from gfso.adapters.snapshots import Uncopied
 from gfso.core.types import Criteria, PlaceUnavailable, Probe, Signal, Stage, TaskId
@@ -33,9 +34,9 @@ from gfso.core.graph.model import root_of, signs_as
 from gfso.engine.validation import is_auto_root
 from gfso.core.protocol.invariants import quoted_in
 from gfso.core.protocol.procedure import admission_defects, criterionless
-from gfso.adapters.llm.stats import calls_of, fan, refused_by_limit
+from gfso.adapters.llm.stats import calls_of, fan, refused_by_limit, tag_stage
 from gfso.llm import llm_factory
-from gfso.observe import cannot_run, holds, missing_program, on_the_base, parsed, ran
+from gfso.observe import BASE_PIN_S, BASE_S, cannot_run, holds, missing_program, on_the_base, parsed, ran
 
 from .seams import deferral_problems, refused_deferrals, seam_problems, with_deferrals
 from gfso.inflight import staged
@@ -174,6 +175,21 @@ def _beyond(spec: dict, agree: "_Agreement") -> list[str]:
             for node, c in beyond_the_request(spec, _reference(agree), True) if (node, c.get("name")) in now]
 
 
+#: the head of `_bite`'s run when its mutation left the tree as it was
+_UNCHANGED = "gfso: the mutation changed nothing in the tree"
+#: the line `_bite`'s run prints once the mutation is over and the tree read, just before the check: without it, what
+#: failed was the run, not the check (critic: `touch junk; kill -9 $PPID` passed as a witness)
+_REACHED = "gfso: the check runs over the mutated tree"
+#: a check run over the base its mutation broke: the mutation in a bash of its own, and the tree (outside .git) read
+#: before and after it — names, contents, the executable bit —, so a witness is a state of the work, never only of the
+#: check's shell or of what lies outside the tree (critic over the first cut: `touch $HOME/m` passed as one)
+_BROKEN = ("_gfso_tree() {{ {{ find . -path ./.git -prune -o -print; find . -path ./.git -prune -o -type f -exec cksum {{}} +; "
+           "find . -path ./.git -prune -o -type f -perm -u+x -print; }} 2>/dev/null | LC_ALL=C sort | cksum; }}\n"
+           "_gfso_was=$(_gfso_tree)\n"
+           '"$BASH" -c {mutation} >/dev/null 2>&1 </dev/null\n'
+           '[ "$(_gfso_tree)" = "$_gfso_was" ] && {{ echo "{unchanged}" >&2; exit 0; }}\n'
+           'unset -f _gfso_tree; unset _gfso_was; echo "{reached}" >&2\n{check}')
+
 #: why a plan's pins are read and not run before the go (`PinsOnTheBase.review`)
 BEFORE_THE_GO = ("a plan's checks are text its issuer has not read yet: bash read each one, running nothing of it — they "
                  "run once over the base at the go")
@@ -186,12 +202,17 @@ class PinsOnTheBase:
     fixture's name), decides nothing on any work (form item (1), §20.10): two such cost a stranger's run ~7 min of
     disputes (s16b). Before the go each goes to the planner's repair with bash's own words, its own move
     (§12.16 (ii)), a closed plan's said; at the go it refuses the go, its issuer's repair the lift (`refusal`). A program missing over no work is said, never repaired: the
-    work or the pin itself may put it there. What already holds over the base, or did not run for the place's reasons, is said (`review`), never refused.
+    work or the pin itself may put it there. What did not run for the place's reasons is said (`review`), never refused.
+    A check the system decides alone that holds over the base must be shown it can fail — else it forbids nothing of the
+    work (§1.3's prohibition conjunct; the guard of §20.10): red over the base is its witness; held there, its issuer's
+    `mutation` is, the base broken by it in a copy and the check seen to fail there by the system's run (`_bite`).
     Lives across an authoring's rounds, a pin run once not run again."""
 
     def __init__(self, execution, base: str | None = None, standing: frozenset = frozenset()):
         #: `seen` holds the rows of pins that ran (`observe.ran`); `skipped` why the others did not — retried next round
         self.ex, self.seen, self.skipped, self.spent = execution, {}, {}, 0.0
+        #: (command, inputs, mutation) → the check's row over the base its mutation broke (`_bite`)
+        self.bitten: dict = {}
         self.base, self.standing = base, standing
         self.not_run = (None if execution is not None else
                         "no execution holds the project, and no bash reads a plan's pins — they run once over the "
@@ -214,8 +235,9 @@ class PinsOnTheBase:
         return self._flagged(self._rows(spec, held))
 
     def refusal(self, spec: dict) -> str | None:
-        """Why the go on `spec` is refused: its new checks that can run on no work, each named — or None."""
-        bad = self.flags(spec)
+        """Why the go on `spec` is refused: its new checks that can run on no work, and those that hold over the base
+        with nothing shown to fail them (`_unshown`), each named — or None."""
+        bad = self.flags(spec) + [x[-1] for x in self.needing(spec)]
         return ("the go is refused: " + " | ".join(bad) + ". Repair each in the plan and give the go again" if bad else None)
 
     @staticmethod
@@ -224,6 +246,110 @@ class PinsOnTheBase:
         return [f"{node} / criterion {c.name}: its check `{p.command[:300]}` cannot run on any work: "
                 f"it ends before anything the work builds could matter: {why}. Repair the check; no "
                 f"work can make it run" for node, c, p, row in rows if (why := cannot_run(row))]
+
+    @staticmethod
+    def _cut(row: dict) -> bool:
+        """Was this run of a check cut over the base at one check's bound — run, and decided nothing?"""
+        return str(row.get("note") or "").startswith("did not finish")
+
+    @staticmethod
+    def _decided(row: dict) -> bool:
+        """Is `row` a run of a command check that decides it? The system decides every one alone: exact, by its exit,
+        or a part of what a passing run prints (`accounting.the_systems_run`)."""
+        return "stdout" in row and not cannot_run(row)
+
+    def _bite(self, rows: list) -> None:
+        """Each check of `rows` that holds over the base and names a `mutation`, run once more over a copy of the base
+        that mutation broke (`_BROKEN`): a mutation that changed nothing in the tree is no witness, whatever the check
+        then shows, nor is a run that ended before the check ran (`_REACHED`); a run cut at one check's bound is
+        refused, its namer's lifts a mutation under which the check fails sooner or a check rewritten; one the round's
+        time or the place stopped is said, never refused — no move of his lifts that."""
+        for _, c, p, row in rows:
+            asks = self._decided(row) and holds(row, p) or self._cut(row)
+            if not (p.mutation.strip() and asks) or (k := (p.command, p.inputs, p.mutation)) in self.bitten:
+                continue
+            t0, left = time.monotonic(), max(1.0, BASE_S - self.spent)
+            try:
+                got = next(iter(on_the_base(self.ex, [(c, replace(p, command=_BROKEN.format(
+                    mutation=shlex.quote(p.mutation), check=p.command, unchanged=_UNCHANGED, reached=_REACHED)))],
+                                            self.base,
+                                            left).values()), None)
+            except (OSError, RuntimeError, PlaceUnavailable, Uncopied, subprocess.TimeoutExpired) as e:
+                got = {"note": f"not run: the base could not be copied for its mutation ({str(e)[-200:]})"}
+            self.spent += time.monotonic() - t0
+            if got and _UNCHANGED in (got.get("stderr") or ""):
+                self.bitten[k] = {"unchanged": True}
+            elif got and self._decided(got):
+                self.bitten[k] = ({k2: v.replace(_REACHED + "\n", "") if isinstance(v, str) else v for k2, v in got.items()}
+                                  if _REACHED in (got.get("stderr") or "") else {"cut": True})
+            elif got and str(got.get("note") or "").startswith("did not finish") and left >= BASE_PIN_S:
+                # …cut at one check's bound, the round's time not short: the run's own, the mutation and the check with
+                # the tree read twice — said only, `sleep 25` lifted the refusal of any check that holds (critic, round 2)
+                self.bitten[k] = {"overran": got["note"]}
+            else:                                      # …the round's time, the place: no move of the namer's lifts it
+                self.skipped[k] = got or {"note": "not run: no bash where the checks run"}
+
+    @staticmethod
+    def tail(row: dict) -> str:
+        """The last 300 characters a run over the base printed, as a refusal or a witness quotes them."""
+        return (row.get("out") or f"{row.get('stdout', '')}{row.get('stderr', '')}")[-300:].strip()
+
+    def needing(self, spec: dict) -> list[tuple]:
+        """[(node, criterion, probe, its row over the base, the line)] of `spec`'s checks refused for want of a witness
+        that they can fail (`_unshown`) — at the go; before it, none."""
+        return self._unshown(self._rows(spec))[0] if self.base is not None else []
+
+    def _unshown(self, rows: list) -> tuple[list[tuple], list[str], list[str]]:
+        """(refused, shown, not run) over `rows`: each check the system decides alone that holds over the base with
+        no run showing it fail — none named, or its mutation left it holding —, refused, the namer's lift his own
+        (§12.16 (ii)); each shown to fail, and how; each whose mutation did not run, for the place's or time's reasons."""
+        self._bite(rows)
+        refused, shown, left = [], [], []
+        for node, c, p, row in rows:
+            pin = f"{node} / criterion {c.name}"
+            no = lambda line: refused.append((node, c, p, row, f"{pin}: {line}"))
+            if self._cut(row):
+                # …longer over the base than one check's bound at the go: not known to hold, so never refused for it —
+                # said, a mutation under which it fails sooner its witness still (critic over 45d85e8c: said nowhere)
+                got = self.bitten.get((p.command, p.inputs, p.mutation))
+                if got is not None and "stdout" in got and not holds(got, p):
+                    shown.append(f"{pin}: fails under its mutation `{p.mutation[:200]}`: {self.tail(got)}")
+                else:
+                    left.append(f"{pin}: {row['note']} over the base, one check's bound at the go: nothing shows it can "
+                                f"fail — a `mutation` under which it fails sooner would")
+                continue
+            if not self._decided(row):
+                continue
+            if not holds(row, p):
+                shown.append(f"{pin}: fails over the base itself")
+                continue
+            got = self.bitten.get(k := (p.command, p.inputs, p.mutation))
+            if got is not None and got.get("overran"):
+                no(f"its run over the base its mutation `{p.mutation[:200]}` broke {got['overran']} — the bound of one "
+                   f"check at the go, the mutation, the tree read twice and the check together: name a mutation under "
+                   f"which the check fails sooner, or rewrite the check")
+            elif got is not None and got.get("cut"):
+                no(f"its run over the base its mutation `{p.mutation[:200]}` broke ended before the check ran: what "
+                   f"failed was the run, not the check. Name a mutation that changes the tree and leaves the run be")
+            elif got is not None and got.get("unchanged"):
+                no(f"its mutation `{p.mutation[:200]}` changed nothing in the base's tree: a "
+                               f"state of the work is a tree, so what it changed elsewhere is no witness. Name a "
+                               f"mutation of the tree under which the check fails, or rewrite the check")
+            elif got is not None and not holds(got, p):
+                shown.append(f"{pin}: fails under its mutation `{p.mutation[:200]}`: {self.tail(got)}")
+            elif got is not None:
+                no(f"its check `{p.command[:200]}` still holds over the base its mutation "
+                               f"`{p.mutation[:200]}` broke ({self.tail(got)}): nothing shows it can fail. Name a mutation "
+                               f"under which it fails, or rewrite it to read what the work adds")
+            elif p.mutation.strip():
+                left.append(f"{pin}: its mutation {(self.skipped.get(k) or {}).get('note', 'did not run')}")
+            else:
+                no(f"its check `{p.command[:200]}` already " + (
+                    "exits 0 before any work — it guards the work against breaking what holds" if p.by_exit else
+                    "prints what it expects before any work") + ", and nothing shows it can fail: a check no work "
+                    "can fail forbids nothing of it (§1.3, §20.10). Name in its `mutation` bash that breaks the base "
+                    "so it fails, or rewrite it to read what the work adds")
+        return refused, shown, left
 
     def _run(self, todo: list) -> None:
         """`todo`'s pins run over the base, their time counted — or why they did not, kept for a later round to retry."""
@@ -250,23 +376,54 @@ class PinsOnTheBase:
             return {"not_run": [f"pins not run before the go: {self.not_run}"]}
         flags = self._flagged(rows := self._rows(spec))
         missing = [{"pin": f"{node} / {c.name}", "program": m} for node, c, _, row in rows if (m := missing_program(row))]
-        # …a check the system decides alone — exact, or by its exit — that already holds over no work: said, for the
-        # person reading their own plan with no reviewer between (critic over f5b1f88: `seq 2 | wc -l` passed the go).
-        # Not refused: one that exits 0 there may be a suite that must stay green, which guards the work against breaking
-        held = [f"{node} / {c.name}: `{p.command[:200]}` already "
-                + ("exits 0 before any work — it guards the work against breaking what holds, and decides nothing the "
-                   "new work adds" if p.by_exit else
-                   "prints what it expects before any work — it decides nothing about the work")
-                for node, c, p, row in rows
-                if (p.exact or p.by_exit) and row.get("rc") == 0 and "stdout" in row and holds(row, p)]
+        # …a check the system decides alone that holds over no work: shown to fail, or refused (`_unshown`) — at the go
+        unshown, shown, unbitten = self._unshown(rows) if self.base is not None else ([], [], [])
+        unshown = [x[-1] for x in unshown]
         keys = {(p.command, p.inputs) for _, _, p, _ in rows}
         left = [f"`{k[0][:200]}`: {self.skipped[k]['note']}" for k in keys if k not in self.seen and k in self.skipped]
         not_run = ([f"pins not run before the go: {x}" for x in [BEFORE_THE_GO, *left]] if self.base is None else
                    [f"not run over the base: {x}" for x in left])
         return {("parsed" if self.base is None else "run"): sum(k in self.seen for k in keys), "seconds": round(self.spent, 1),
                 "cannot_run": flags, **({"programs_missing": missing} if missing else {}),
-                **({"holds_on_the_base": held} if held else {}), **({"not_run": not_run} if not_run else {})}
+                **({"shown_to_fail": shown} if shown else {}),
+                **({"not_shown_to_fail": unshown + unbitten} if unshown or unbitten else {}),
+                **({"not_run": not_run} if not_run else {})}
 
+
+
+#: what the system's planner is asked at the go, its plan's checks run over the base (`write_mutations`)
+MUTATIONS_PROMPT = (
+    "You wrote these checks for a plan. Each was just run over the repository as it stands, before any work, and it "
+    "already holds there (its output is shown) — so nothing yet shows it can fail, and a check no state of the work can "
+    "fail forbids nothing. For each, write `mutation`: bash run in the repository's root, in a copy of it, that changes "
+    "the repository's FILES so that this check then FAILS — delete, empty or corrupt the file or code the check reads, "
+    "e.g. `rm -f out.txt`, `echo 'raise SystemExit(1)' > pkg/core.py`. Only the files of the repository count: "
+    "a shell function, a variable or a file outside it is no witness. Where a mutation was tried and the check still "
+    "held, write another. Never change the check itself.")
+MUTATIONS_SCHEMA = {"type": "object", "required": ["mutations"], "properties": {"mutations": {"type": "array", "items": {
+    "type": "object", "required": ["node", "criterion", "command", "mutation"],
+    "properties": {k: {"type": "string"} for k in ("node", "criterion", "command", "mutation")}}}}}
+
+
+def write_mutations(llm, spec: dict, needing: list) -> int:
+    """The system's planner, its own step at the go: a `mutation` written into `spec` (in place) for each of its checks
+    `needing` one (`PinsOnTheBase.needing`), so its go is never left refused with no move of its own (§12.16 (ii)). The
+    checks themselves untouched: the witness is evidence about the procedure, not the procedure. How many it wrote."""
+    asked = [{"node": n, "criterion": c.name, "command": p.command, "behaviour": p.behaviour,
+              "output_over_the_base": PinsOnTheBase.tail(row), "why": line,
+              **({"mutation_tried": p.mutation} if p.mutation else {})} for n, c, p, row, line in needing]
+    got = (llm.complete_structured(MUTATIONS_PROMPT, f"```json\n{json.dumps(asked, ensure_ascii=False)}\n```",
+                                   MUTATIONS_SCHEMA) or {}).get("mutations") or []
+    tag_stage(llm, Stage.AUTHORING_MUTATIONS)
+    want = {(str(m.get("node")), str(m.get("criterion")), str(m.get("command"))): str(m.get("mutation") or "").strip()
+            for m in got if isinstance(m, dict)}
+    wrote = 0
+    for node, crits in _nodes(spec):
+        for c in crits:
+            for p in c.get("check") or ():
+                if (m := want.get((node, str(c.get("name")), str(p.get("command"))))) and m != p.get("mutation"):
+                    p["mutation"], wrote = m, wrote + 1
+    return wrote
 
 
 _CRITERIA_FIELDS = ("root_criteria", "subtasks")

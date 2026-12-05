@@ -25,7 +25,7 @@ from pathlib import Path
 
 from gfso.adapters.llm.stats import _hint, stat_line, calls_of, refused_by_limit, tag_stage
 from gfso.inflight import staged
-from gfso.core.protocol.procedure import (BOUND_TEXT, EXACT_TEXT, EXPECT_TEXT, PROBE_S, PROCEDURE_TEXT, pinned_files,
+from gfso.core.protocol.procedure import (BOUND_TEXT, EXACT_TEXT, EXPECT_TEXT, MUTATION_TEXT, PROBE_S, PROCEDURE_TEXT, pinned_files,
                                           with_named_files)
 from gfso.core.types import LLMProviderPort, Stage
 from gfso.config import MODEL_DEFAULT, sufficiency_at_authoring
@@ -92,7 +92,8 @@ _NAME_DESC = {"type": "object", "properties": {
         "NOW, before the work exists. Each item: {behaviour: the conjunct it observes, command: how "
         "to observe it, runnable as written by someone who was not the executor, expect: what the "
         "output must show, exact: true when `expect` is the whole output the command prints on correct work, "
-        "false when it describes the output or names a part of it}. A criterion quantified over an infinite domain ('for ANY input …') is "
+        "false when it is a part of what a passing run prints, the system's run deciding it so — what only words "
+        "describe goes in `procedure`, never in a command's `expect`}. A criterion quantified over an infinite domain ('for ANY input …') is "
         "not decidable as text: pin the finite, representative set that decides it — including the "
         "edge cases the requirement implies — and let the residue be visible rather than pretended "
         "away. Refer to the promised interface (the binary, the endpoint, the file) even though it "
@@ -116,6 +117,7 @@ _NAME_DESC = {"type": "object", "properties": {
             "procedure": {"type": "string", "description": PROCEDURE_TEXT},
             "exact": {"type": "boolean", "description": EXACT_TEXT},
             "bound_s": {"type": "number", "description": BOUND_TEXT},
+            "mutation": {"type": "string", "description": MUTATION_TEXT},
             "inputs": {"type": "array", "description":
                        "files the command reads, pinned with it: relative paths under `{inputs}`, read-only where it runs — a command "
                        "may add files beside them, and edits one only in a copy it made",

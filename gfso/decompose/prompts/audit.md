@@ -142,8 +142,8 @@ Reduce everything to a canonical, non-redundant **BASIS**:
       `bound_s`: a command still running then decides nothing and leaves its criterion undecided, so a
       check that needs longer (the whole's test suite on the node where pieces come together, a large corpus) states the seconds it needs, at most
       the validation's own bound.
-      Leave it false where it cannot, and where `expect` describes the output in words or names only
-      part of it.
+      Leave it false where it cannot, `expect` then a part of what a passing run prints, decided by the
+      system so; what only words describe goes in `procedure`, never in a command's `expect`.
       The test data a command reads — the programs, documents, request bodies — is part of the probe:
       put it in the probe's `inputs` and let the command name their directory `{inputs}`. A command
       over files the executor will write (`for f in tests/*.c`) observes an object that can grow or

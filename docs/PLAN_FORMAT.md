@@ -71,7 +71,8 @@ the criterion's decision procedure fixed before the work, so that validating it 
 **Pinned checks.** A probe is `behaviour` (the conjunct of the criterion it observes), `command` (how to observe it,
 runnable by someone who was not the executor), `expect` (what the observation must show), `exact` (true: `expect` is the
 whole output the command prints on correct work and the system decides it by running the command; false: `expect`
-describes the output in words and a reader judges) and `inputs` (the files the command reads, `{relative path: content}`,
+is a part of what a passing run prints, and a run that prints no such part fails — words a reader judges go in
+`procedure`) and `inputs` (the files the command reads, `{relative path: content}`,
 which the command finds under `{inputs}`). The fields are those of `Probe` (`gfso/core/types/primitives.py`); `exact` and
 `inputs` are written only when set (`Probe.to_dict`). A command with no `expect` (and not `exact`) is decided by the exit
 code of its LAST step alone: it holds exactly when its run exits 0, whatever it prints (`Probe.by_exit`) — so the issuer
@@ -83,6 +84,10 @@ check undecided: the place it runs in or the delivery may lack it. The probe and
 rather than `text`. Where no command decides a behaviour, a probe is `behaviour` and
 `procedure` instead — the reading the checker performs, in words, never run by the system — with `command`, `expect`,
 `exact`, `inputs` and `bound_s` left empty; a probe carrying both forms, or neither, is refused.
+A command check — the system decides each — must be able to fail, or it forbids nothing of the work (§1.3, §20.10).
+At the go each new one runs over the base: failing there, the base is its witness; holding there, it needs `mutation` —
+bash that breaks a copy of the base, run in a shell of its own before the command — and the system's run must see it fail
+over that copy. A check holding over the base with no mutation, or with one it survives, refuses the go, naming it.
 
 **Parts** (`[[plan.subtasks]]`): `id` (required, unique; the name the file's other places refer to), `name`, `description`
 (the part's contract text), `criteria` (as above; a part's criteria are what it must satisfy), and the claim of what its

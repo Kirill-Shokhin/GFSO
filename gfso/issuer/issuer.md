@@ -24,8 +24,8 @@ it, what contract comes next, or is the node to be closed.
   with the command naming its directory `{inputs}`. `exact: true` where `expect` is the complete output
   the command prints on correct work (the system runs it as written on a fresh copy of the delivered
   tree and a different output fails the criterion) — so it builds what it runs, creates any state it
-  reads, and prints the same every time; false where it cannot, or where `expect` describes the output
-  or names part of it. It runs <PROBE_S> seconds at most, its build included, unless it states its own
+  reads, and prints the same every time; false where it cannot, `expect` then a part of what a passing
+  run prints, decided by the system so — what only words describe goes in `procedure`, never in a command's `expect`. It runs <PROBE_S> seconds at most, its build included, unless it states its own
   `bound_s`: one still running then decides nothing, so a slow check states the seconds it needs, at
   most the validation's own bound.
 - **A repair flows down, not around.** When contact refuted a split (the parent failed on criteria its
