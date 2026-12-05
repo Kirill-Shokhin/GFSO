@@ -174,7 +174,7 @@ stops with that cause.
    printed>, serves=<the names of the criteria your change serves>)` — the result text is the validator's
    input; write it so an independent checker needs nothing else. `serves` is shown to your issuer and the
    validator as your words beside the delivery; a commit of yours may also name its criterion by a
-   `Serves: <criterion>` trailer.
+   `Serves: <node>/<criterion>` trailer (a bare `Serves: <criterion>` is read as any node's of that name).
    **A critic, when you want one** (OFFERED, EXECUTING, REWORKING; §17.4): `critique(task, angle?)` reads your node
    off the graph — the goals above it to the root, the person's recorded words, its criteria, register, Dep producers
    and split, never your report —, opens and runs the work read-only in a copy of your committed tree (your place's

@@ -18,6 +18,7 @@ from __future__ import annotations
 import contextlib
 import json
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -28,7 +29,7 @@ import gfso.tools_llm as TL
 from gfso.adapters.execution import LocalExecution
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.config import CALLER, SERVES_ENV, Principal
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, Criteria, Mode, Probe, Spec, TaskId
 from gfso.delegate import AgentRegistry, ensure_dispatcher
 from gfso.engine.validation import MODE_SCOPES, heard_on, in_chat_names, mode_scopes, observation_binds, owed_observer
 from gfso.runtime import ProjectRegistry
@@ -659,6 +660,15 @@ def test_his_revision_of_a_top_is_heard_as_its_goal(tmp_path):
           user_said=WORDS)
     d = e.graph.get_task(TaskId(DIRS[0]))
     assert [c.name for c in d.spec.criteria][-1] == "asked" and WORDS in e.persons_words(d)
+
+
+def test_a_criterion_reading_a_producer_comes_back_as_the_door_takes_it():
+    """A criterion whose check reads a producer names ONE (§2.7), stored as its id: read for a revision it is that id
+    again, which the door takes back — spelled as a list, one producer per character, the door refused it."""
+    c = Criteria("reads", "it reads p", depends_on=TaskId("root.p"), check=(Probe("p answers", "echo ok", "ok"),))
+    got = TL.its_criteria(SimpleNamespace(spec=Spec("n", (c,))))
+    assert got[0]["depends_on"] == "root.p", got
+    assert T._spec_from({"description": "n", "criteria": got}).criteria[0].depends_on == "root.p"
 
 
 def test_the_persons_words_at_a_top_are_its_packet_and_what_he_said_over_his_stream(tmp_path):

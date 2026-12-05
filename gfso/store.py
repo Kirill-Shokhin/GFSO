@@ -413,7 +413,8 @@ def change(engine, ex, base: str, commit: str) -> tuple[str, str]:
     return out[0], out[1]
 
 
-#: the trailer by which a commit names the criterion of its node it serves (`commits`)
+#: the trailer by which a commit names the criterion of its node it serves (`commits`): `<node>/<criterion>`, or a bare
+#: `<criterion>` any node's of that name (`past.its_criterion`)
 SERVES = "Serves"
 #: a delivery's commits from where its work was taken, by `<base>..<commit>`: [[id, subject, [the names its `Serves:`
 #: trailers give]]], oldest first — read once, where the store stands open (`record_range`)

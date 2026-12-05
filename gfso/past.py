@@ -273,7 +273,7 @@ def serves_of(engine, node, commit: str = "") -> dict | None:
     stands (never a tree a check before a delivery judges, no DELIVER's) —: {commit, serves: the names its DELIVER
     gave, [] where it named none, None where it did not say (a DELIVER logged before `serves`, or one that left it out:
     undecided), commits: those from where its work was taken (`start_of`) whose own `Serves:` trailer names a criterion
-    of this contract, with those names}. A label its executor carries over the seam, shown to its readers as its words —
+    of this contract (`its_criterion`), with those names}. A label its executor carries over the seam, shown to its readers as its words —
     never a verdict on a commit: which commits of a tree several nodes share are one node's is not decidable from a
     range, so none is ever said to serve nothing. `commits_unread` where no range is recorded yet. None with no DELIVER."""
     t, tid = engine.graph.get_task(TaskId(str(node))), TaskId(str(node))
@@ -288,8 +288,18 @@ def serves_of(engine, node, commit: str = "") -> dict | None:
         return {**out, "commits_unread": f"no range from {base[:12]} to {e.commit[:12]} is recorded yet: its DELIVER "
                                          f"carries it, else its validation reads it"}
     held = {c.name for c in t.spec.criteria}
-    return {**out, "commits": [{"commit": sha, "subject": subject, "serves": own}
-                               for sha, subject, named in rows if (own := [n for n in named if n in held])]}
+    return {**out, "commits": [{"commit": sha, "subject": subject, "serves": own} for sha, subject, named in rows
+                               if (own := [c for n in named if (c := its_criterion(n, str(tid), held))])]}
+
+
+def its_criterion(named: str, node: str, held) -> str | None:
+    """The criterion of `node` (one of `held`) a `Serves:` trailer's value names — `<node>/<criterion>`, the node by its
+    id or a dotted tail of it, else a bare `<criterion>` —, or None. A bare name is any node's of that name: in a tree
+    two nodes share, each read the other's commits as its own; the node named reads them as one node's."""
+    if named in held:                       # …a criterion's own name may hold `/`; a node id never does
+        return named
+    at, _, name = named.partition("/")
+    return name if name in held and (at == node or node.endswith(f".{at}")) else None
 
 
 def moved_start(engine, node, at: str, to: str, said: str) -> None:

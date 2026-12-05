@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from gfso.engine import Engine
+from gfso.engine import Engine, _admitting
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.core.types import (
     State, Signal, SignalData, TaskId, AgentId, Spec, Criteria, DoneReason,
@@ -114,6 +114,23 @@ def test_max_reopens_exhaustion_locks_the_node(engine):
     with pytest.raises(ValueError):                        # counter is sign-agnostic and spent
         engine.reopen(TaskId("n1"), AgentId("boss"))
     assert engine.graph.get_task(TaskId("n1")).reopens == 1
+
+
+@pytest.mark.parametrize("shut_before", ["admitting", "unvalidated"])
+def test_a_shut_edge_past_the_queue_is_refused_in_the_gates_own_words(shut_before):
+    """Where the shut R′ edge is not refused before the queue — a write inside an admission, an engine that validates no
+    signal — the revision's refusal says the gate's named reason (`reopen_refusal`), not a disjunction of two."""
+    e = make_engine(llm=None, check_interval=10_000, validate_signals=shut_before != "unvalidated")
+    e.start()
+    try:
+        _drive_to_done(e)
+        e.reopen(TaskId("n1"), AgentId("boss"))
+        _cancel(e, "n1", "boss")
+        with _admitting(shut_before == "admitting"), pytest.raises(ValueError) as got:
+            e.reopen(TaskId("n1"), AgentId("boss"))
+        assert e.reopen_refusal(TaskId("n1")) in str(got.value), got.value
+    finally:
+        e.stop()
 
 
 def test_next_steps_offers_a_reopen_only_where_its_gate_admits_it(engine, monkeypatch):

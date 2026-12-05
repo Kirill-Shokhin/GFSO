@@ -3692,7 +3692,6 @@ class Engine:
             # the agent is not its issuer", with a Python repr leaked into it. Each branch is
             # cheap to ask, and each has a different answer.
             st = self._graph.get_state(task_id)
-            cur = self._graph.get_task(task_id)
             issuer = self._graph.issuer_of(task_id)
             # …this ASSIGN's own row, never an earlier refusal's
             _said = self.refusal_of(task_id, Signal.ASSIGN, a).refusal
@@ -3705,12 +3704,10 @@ class Engine:
                        f"the side that set it (§11.2).")
             elif _said.kind == "rule":
                 why = _said.why       # a rule above the FSM refused, in its own words — not a guess from the state
-            elif st is not None and st.name in ("DONE", "ABANDONED"):
-                why = (f"{task_id} is {st.name} and the R′ finality-gate refused it: it is either "
-                       f"CONSUMED (the graph built on this result — then it is locked for good and "
-                       f"the repair is re-decomposition) or out of reopens "
-                       f"({cur.reopens}/{cur.max_reopens} spent). "
-                       f"`reopen` names which.")
+            elif st in TERMINAL_STATES:
+                # …reached only where the shut edge is not refused before the queue (`_refuse_before_the_queue`): a
+                # write inside an admission, an engine that validates no signal. Its words are that refusal's.
+                why = self.reopen_refusal(task_id) or _said.why
             else:
                 why = _said.why
             raise ValueError(f"revise refused on {task_id}: {why}")

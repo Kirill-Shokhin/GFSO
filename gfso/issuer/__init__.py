@@ -1498,11 +1498,14 @@ def _promote(engine, task, actor, answer, why, verbs):
     blocked task's issuer, "by changing the split he holds": a producer beside the blocked node, carrying the same
     criteria of the parent, and the Dep that makes the blocked node wait for it (its re-author re-offers it). The
     machine issuer could only resolve, re-issue or close (sync audit, A-F8). At a root the canon fixes no owner — a
-    second goal or the root's own split, a freedom (§15.2) — so it is not this move's."""
+    second goal or the root's own split, a freedom (§15.2) — so it is not this move's. Its refusal names what is built:
+    a second goal joined by Dep is not (one root per project, no Dep across projects — `second_root_refusal`)."""
     parent = engine.graph.get_task(task.parent_id) if task.parent_id else None
     if parent is None:
-        return False, (f"{task.id} is a root: where its prerequisite goes — a second goal, or a child of its own "
-                       f"split — the canon leaves to the goal's issuer (§15.2); resolve_block, reassign or cancel")
+        return False, (f"{task.id} is a root: where its prerequisite goes is the goal's issuer's (§15.2) — a child of "
+                       f"its own split (`decompose('{task.id}', …)`, or `create_task(parent_id='{task.id}', …)` once "
+                       f"a split stands), or a goal of its own in another project, which no Dep joins to this one; "
+                       f"resolve_block, reassign or cancel")
     covers = [m.criterion_name for m in parent.criterion_mappings if str(m.child_id) == str(task.id)]
     before = {str(k.id) for k in engine.graph.get_active_children(parent.id)}
     # DUE BEFORE THE NODE IT UNBLOCKS (§2.7): the Dep is written after the producer exists, so the one writer of ordered

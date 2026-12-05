@@ -168,6 +168,8 @@ def test_the_machine_issuer_promotes_a_producible_blocker_into_a_node():
     assert e.graph.get_task(TaskId("root.lexer")).deadline < e.graph.get_task(TaskId("root.x")).deadline
     ok, why = I._promote(e, e.graph.get_task(TaskId("root")), "lead", {"child": lexer}, "the root lacks it", None)
     assert not ok and "§15.2" in why
+    # …naming the moves that exist: a second goal joined by Dep is not built (one root per project, no Dep across them)
+    assert "second goal" not in why and "create_task(parent_id='root'" in why and "no Dep joins" in why, why
     e.stop()
 
 

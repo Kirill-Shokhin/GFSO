@@ -2459,9 +2459,10 @@ def _with_his_seams(fn):
 
 
 def its_criteria(t) -> list[dict]:
-    """A node's criteria as a door takes them: each with its checks and the producers it reads."""
+    """A node's criteria as a door takes them: each with its checks and the ONE producer it reads, as an id (`tools._dep_of`) —
+    spelled as a list it came back as one producer per character and the door refused it."""
     return [{"name": c.name, "description": c.description, "check": [p.to_dict() for p in c.check],
-             **({"depends_on": list(c.depends_on)} if c.depends_on else {})} for c in t.spec.criteria]
+             **({"depends_on": str(c.depends_on)} if c.depends_on else {})} for c in t.spec.criteria]
 
 
 def _with_its_validator(engine: Engine, workdir: Optional[str], model: Optional[str], held) -> dict:

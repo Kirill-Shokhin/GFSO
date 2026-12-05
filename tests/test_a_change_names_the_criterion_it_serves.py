@@ -7,6 +7,7 @@ criterion its change was for over the seam."""
 import gfso.tools_llm as TL
 import gfso.validate as VAL
 from gfso.tools import task_read
+from gfso.past import its_criterion
 from tests.test_a_chat_delivery_is_the_tree_it_handed_in import _git, _in_chat, _repo, _take
 from tests.test_the_validator_reads_what_the_delivery_changed import _Hears
 
@@ -63,3 +64,26 @@ def test_the_validator_is_handed_its_words_as_its_claim(tmp_path):
     assert "the executor says it serves: f" in said and "write f" in said, said
     assert "tidy the helpers" not in said and "add g" not in said, said
     assert "serve no criterion" not in llm.packets[0] and "where to probe" not in said, said
+
+
+def test_a_trailer_naming_the_node_credits_that_nodes_criterion_alone(tmp_path):
+    """`Serves: <node>/<criterion>` names whose criterion it is: in a tree two nodes share, a criterion of one plain name
+    at both credited each the other's commits; the node named takes them, another node's of that name does not."""
+    repo = _repo(tmp_path)
+    e = _in_chat(tmp_path, repo)
+    _take(e, repo)
+    own = _commit(repo, "f.txt", "v1\n", "write f\n\nServes: root/f")
+    _commit(repo, "h.txt", "y\n", "another node's f\n\nServes: root.other/f")
+    TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="f.txt written", self_validation="PASS", serves=["f"])
+    e.wait_idle()
+    said = TL.TOOLS["get_task"](e, "root").get("serves")
+    e.stop()
+    assert said["commits"] == [{"commit": own, "subject": "write f", "serves": ["f"]}], said
+
+
+def test_a_bare_criterion_name_with_a_slash_is_that_criterion():
+    """A criterion's own name may hold `/` (`cli/help`): a bare `Serves:` naming it credits it, as before `<node>/` existed;
+    `<node>/<criterion>` still reads the node."""
+    assert its_criterion("cli/help", "root.a", {"cli/help"}) == "cli/help"
+    assert its_criterion("a/cli/help", "root.a", {"cli/help"}) == "cli/help"
+    assert its_criterion("b/cli/help", "root.a", {"cli/help"}) is None
