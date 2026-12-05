@@ -157,4 +157,5 @@ def test_a_reconnect_whose_handshake_is_never_answered_breaks_the_leg(monkeypatc
             await C._relay("http://127.0.0.1:9/mcp", client_read, client_write)
     with pytest.raises(TimeoutError):
         anyio.run(go)
-    assert bounds and max(bounds) <= C._ALIVE_WAIT_S, f"the handshake's wait was given {bounds} s"
+    # …a deadline minus a clock reading carries the float's error of both (0.2000000000007 for 0.2): within a microsecond
+    assert bounds and max(bounds) <= C._ALIVE_WAIT_S + 1e-6, f"the handshake's wait was given {bounds} s"
