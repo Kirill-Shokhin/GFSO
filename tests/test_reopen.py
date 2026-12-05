@@ -473,12 +473,12 @@ def test_a_reopen_keeps_the_pair_onto_a_gone_child_and_covers_nothing_through_it
         e.wait_idle()
         assert e.graph.get_state(TaskId("kid")) == State.ABANDONED
 
-        T.signal(e, "p", "CANCEL", "worker", reason="park it")
+        T.signal(e, "p", "CANCEL", "user", reason="park it")       # …its issuer, the person (a goal he sets for another name is his)
         T.signal(e, "p", "CONFIRM_CANCEL", "worker")
         e.wait_idle()
         assert e.graph.get_state(TaskId("p")) == State.ABANDONED
 
-        e.reopen(TaskId("p"), AgentId("worker"))
+        e.reopen(TaskId("p"), AgentId("user"))
         e.wait_idle()
         p = e.graph.get_task(TaskId("p"))
         assert ("c", "kid") in {(m.criterion_name, str(m.child_id)) for m in p.criterion_mappings}

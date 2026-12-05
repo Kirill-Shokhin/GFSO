@@ -99,7 +99,7 @@ def test_a_live_node_is_still_revised_normally():
                   assignee="exec-1")
     e.wait_idle()
 
-    out = T.edit_criteria(e, "live", [criterion("c2", "C2")], "exec-1")
+    out = T.edit_criteria(e, "live", [criterion("c2", "C2")], "user")     # …its issuer, the person
 
     assert "error" not in out, out
     assert [c.name for c in e.graph.get_task(TaskId("live")).spec.criteria] == ["c2"]
