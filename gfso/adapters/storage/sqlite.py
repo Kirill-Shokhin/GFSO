@@ -1,7 +1,6 @@
 """SQLite StoragePort — persistent storage."""
 from __future__ import annotations
 
-from functools import lru_cache
 import copy
 import json
 import logging
@@ -113,7 +112,7 @@ def peek_work(db_path: str, keys: tuple = (), states: frozenset = frozenset()) -
     {"nodes": {node: (holder, state)} of every node, "log": [(node, signal, old state, new state,
     commit, repository, signer, ts)] of its accepted ACCEPTs, DELIVERs and moves into or out of a state named in
     `states`, oldest first, "landed": the commit its accepted result landed as, or None, "kept": {key: value} of its
-    settings named in `keys`}; None where no file stands or none reads."""
+    settings and readings named in `keys`}; None where no file stands or none reads."""
     if not os.path.exists(db_path):
         return None
     try:
@@ -128,8 +127,9 @@ def peek_work(db_path: str, keys: tuple = (), states: frozenset = frozenset()) -
                            "source, ts FROM audit_log WHERE rejected = 0 AND (signal IN ('ACCEPT', 'DELIVER') OR "
                            f"old_state IN ({work}) OR new_state IN ({work})) ORDER BY id")],
                     "landed": landed and landed[0] and json.loads(landed[0]).get("sha"),
-                    "kept": {r[0]: r[1] for r in _all(c, "SELECT key, value FROM settings WHERE key IN ("
-                                                         + ", ".join(f"'{k}'" for k in keys) + ")")} if keys else {}}
+                    "kept": {r[0]: r[1] for t in ("settings", "readings") for r in _all(
+                        c, f"SELECT key, value FROM {t} WHERE key IN (" + ", ".join(f"'{k}'" for k in keys) + ")")}
+                    if keys else {}}
     except (sqlite3.Error, KeyError, ValueError, AttributeError):
         return None
 
@@ -154,14 +154,18 @@ class _ReadAt(threading.local):
 
 
 class KeptReads:
-    """Whole-table reads kept until the next write (`SqliteStorage._write` marks them stale): one question about the
-    frontier read the whole task table 690 times and its edges 176 — 24 s on a 400-node graph, the page's and every
-    verb's answer waiting on it (measured 2026-11-13). Read under the store's own lock, so no read lands inside a write."""
+    """Whole-table reads kept until the next write (`SqliteStorage._write` marks them stale), or across it where each row
+    it writes is written through (`rows`): one question about the frontier read the whole task table 690 times and its
+    edges 176 — 24 s on a 400-node graph, the page's and every verb's answer waiting on it (measured 2026-11-13). Read
+    under the store's own lock, so no read lands inside a write."""
 
     def __init__(self, lock, version, writing):
         self._gen, self._whole, self._of, self._kept, self._lock, self._version = 0, 0, {}, {}, lock, version
         self._writing = writing
         self._at = _ReadAt()
+        self._over: dict = {}       # {table: {row key: row}} the open write wrote through (`put`), not yet committed
+        self._dirty: set = set()    # …and the tables it staled: a read of one inside it is its own, kept by no one
+        self._written: set = set()  # …every table the open write named, inside a larger one or not
 
     def stale(self, table: str | None = None) -> None:
         """Every read kept so far is out of date — of the tables read whole, only `table`'s where a write names it."""
@@ -170,6 +174,30 @@ class KeptReads:
             self._whole = self._gen
         else:
             self._of[table] = self._gen
+        self._written.add(table)
+        if self._writing():
+            self._dirty.add(table)
+
+    def rows(self, table: str, read):
+        """`read()`'s {row key: row} of `table`, kept across its writes, each of which writes its own row through (`put`):
+        staled whole by each, one node written decoded the 975-node table 14-23 times, and a rewrite of 700 nodes took
+        an hour (measured 2026-12-05)."""
+        return self.get(table, read, table + ":rows")
+
+    def put(self, table: str, key, row) -> None:
+        """`row` written under `key` to `table` by the open write: seen by the writer at once, by the rest at its commit
+        (`ended`), by no one after its rollback."""
+        self._over.setdefault(table, {})[str(key)] = row
+
+    def ended(self, saved: bool) -> None:
+        """The open write committed (`saved`) or rolled back: what it wrote through joins the kept rows, or is dropped. A
+        table it wrote with no row put through is read anew: kept across writes, its rows would stand stale for good."""
+        over, written, self._over, self._dirty, self._written = self._over, self._written, {}, set(), set()
+        for table in written - over.keys():
+            self._kept.pop(table, None)
+        for table, rows in over.items():
+            if saved and (hit := self._kept.get(table)) is not None:
+                self._kept[table] = (hit[0], {**hit[1], **rows})   # …a new map: a reading holds the old one with no lock
 
     def _since(self, table: str | None) -> int:
         """The last write that moved what a read rests on: `table` alone, or (None) anything."""
@@ -194,17 +222,19 @@ class KeptReads:
         one — a clock's beat read 965 nodes and 1300 records again. In a reading (`one_read`)
         an answer kept is returned with no lock: taken at each of the ten thousands a graph read asks, the lock was handed
         from reader to reader, and eight reads of 0.3 s each took 22 (measured on 965 nodes)."""
-        if (at := self._at.version) is not None and (hit := self._kept.get(key)) is not None and (
+        # …not while a write stands open: its writer is served its own rows under the lock, the rest wait for its end
+        if (at := self._at.version) is not None and not self._over and (hit := self._kept.get(key)) is not None and (
                 hit[0] == (self._since(table), at)):
             return hit[1]
         with self._lock:
-            if self._writing():                 # …inside a write not yet saved: its rows kept would be served with no lock
-                return read()
             # …and the file's own version: a write by another connection (a second process on the file) moves it
             now = (self._since(table), v if (v := self._at.version) is not None else self._version())
+            mine = self._over.get(key)          # …only the writer, holding the lock, reaches here while it stands
             if (hit := self._kept.get(key)) is None or hit[0] != now:
+                if mine or self._dirty and (table is None or {None, table} & self._dirty):
+                    return read()               # …the open write's own rows: kept, a reading would be served them with no lock
                 self._kept[key] = hit = (now, read())
-            return hit[1]
+            return {**hit[1], **mine} if mine else hit[1]
 
 
 def by_parent(tasks: dict) -> dict:
@@ -316,31 +346,49 @@ class _KeptReading:
         return self._kept.one_read()
 
     def _table(self, table: str, value: str, key: str = "task_id") -> dict:
-        """{`key`: `value`} of a table, kept whole until its next write."""
-        return self._kept.get(table, lambda: {r[key]: r[value] for r in self._conn.execute(
-            f"SELECT {key}, {value} FROM {table}")}, table)
+        """{`key`: `value`} of a table, read whole once and kept, each write of it written through (`_keep`)."""
+        return self._kept.rows(table, lambda: {r[key]: r[value] for r in self._conn.execute(
+            f"SELECT {key}, {value} FROM {table}")})
+
+    def _keep(self, table: str, rows, value: str, key: str = "task_id") -> None:
+        """Write `rows` {`key`: `value`} into `table`, through to its kept reading. Rows given as `change(get)` are made
+        from the file under its own write lock (`BEGIN IMMEDIATE`, `StoragePort.swap_settings`): a second process over
+        the same .db — a stdio MCP beside the server — waits for it, so neither reads what the other is about to write."""
+        with self._write(table) as c:
+            if callable(rows):
+                if not c.in_transaction:
+                    c.execute("BEGIN IMMEDIATE")
+                rows = rows(lambda k: (r := c.execute(f"SELECT {value} FROM {table} WHERE {key} = ?",
+                                                      (k,)).fetchone()) and r[0])
+            c.executemany(f"INSERT OR REPLACE INTO {table} ({key}, {value}) VALUES (?, ?)", rows.items())
+            for k, v in rows.items():
+                self._kept.put(table, k, v)
 
 
-class _ProjectSettings:
-    """The project's own settings (the mode) — one small table, its own concern beside the graph's."""
+class _KeyedValues:
+    """Two small tables of {key: value}, each its own concern beside the graph's: the project's settings (the mode), and
+    the readings of its repositories `past` keeps — megabytes of git's content, re-read whole with every setting while
+    they were kept among them (measured 2026-12-05)."""
 
     def store_setting(self, key: str, value: str) -> None:
-        with self._write("settings") as c:
-            c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value))
+        self._keep("settings", {key: value}, "value", "key")
 
     def get_setting(self, key: str) -> Optional[str]:
-        # …the table whole, kept until its next write (3 ms of 3 MB): read key by key, a beat of the clock every ten
-        # seconds cost each reader a thousand queries, each one waiting for the store's lock
+        # …the table whole, kept (3 ms of 3 MB): read key by key, a beat of the clock every ten seconds cost each reader
+        # a thousand queries, each one waiting for the store's lock
         return self._table("settings", "value", "key").get(str(key))
 
     def swap_settings(self, change) -> None:
-        """`StoragePort.swap_settings` under the file's own write lock (`BEGIN IMMEDIATE`): a second process over the
-        same .db — a stdio MCP beside the server — waits for it, so neither reads what the other is about to write."""
-        with self._write("settings") as c:
-            if not c.in_transaction:
-                c.execute("BEGIN IMMEDIATE")
-            get = lambda k: (r := c.execute("SELECT value FROM settings WHERE key = ?", (k,)).fetchone()) and r["value"]
-            c.executemany("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", change(get).items())
+        self._keep("settings", change, "value", "key")
+
+    def store_reading(self, key: str, value: str) -> None:
+        self._keep("readings", {key: value}, "value", "key")
+
+    def get_reading(self, key: str) -> Optional[str]:
+        return self._table("readings", "value", "key").get(str(key))
+
+    def swap_readings(self, change) -> None:
+        self._keep("readings", change, "value", "key")
 
 
 class _Critiques:
@@ -348,11 +396,7 @@ class _Critiques:
     its own concern: read whole, by key, or every key under a prefix."""
 
     def store_critique(self, task_id: TaskId, critique_json: str) -> None:
-        with self._write("critiques") as c:
-            c.execute(
-                "INSERT OR REPLACE INTO critiques (task_id, critique_json) VALUES (?, ?)",
-                (task_id, critique_json),
-            )
+        self._keep("critiques", {task_id: critique_json}, "critique_json")
 
     def get_critique(self, task_id: TaskId) -> Optional[str]:
         # …the table whole, kept until its next write: a graph read asked it key by key, 2500 queries
@@ -387,7 +431,7 @@ def _seams_to_edges(conn, spec_of, spec_json, maps_of, maps_json) -> None:
             conn.execute("SELECT from_id, to_id FROM dep_edges WHERE discovered = 0 AND removed = 0")}
     notes = []
     for row in conn.execute("SELECT id, spec_json, criterion_mappings_json FROM tasks").fetchall():
-        spec = spec_of(row["spec_json"])
+        spec = spec_of(row["id"], row["spec_json"])
         try:
             kept, edges = seams_apart(spec, row["id"])
         except ValueError:          # a malformed producer (a list) is the signal gate's to refuse, never the open's
@@ -429,7 +473,7 @@ def _risk_nodes_to_the_split(conn, spec_of, spec_json) -> None:
             notes.append(f"{r['id']}: its claim to be the risk node for {', '.join(comps)} stays on its spec — no "
                          f"parent row was found to hold it (a migration, not a signal)")
             continue
-        conn.execute("UPDATE tasks SET spec_json = ? WHERE id = ?", (spec_json(spec_of(r["spec_json"])), r["id"]))
+        conn.execute("UPDATE tasks SET spec_json = ? WHERE id = ?", (spec_json(spec_of(r["id"], r["spec_json"])), r["id"]))
         if comps:
             had = json.loads(parent[0] or "[]")
             new = [{"component": c, "child_id": r["id"]} for c in comps]
@@ -440,6 +484,23 @@ def _risk_nodes_to_the_split(conn, spec_of, spec_json) -> None:
                          f"(a migration, not a signal)")
     conn.executemany("INSERT INTO pipeline_log (ts, source, message) VALUES (?, ?, ?)",
                      [(datetime.now().isoformat(sep=" ", timespec="seconds"), "migration", n) for n in notes])
+    conn.commit()
+
+
+#: the readings of a repository `past` kept among the settings before they had a table (`_readings_apart`): its keys as
+#: an older build wrote them — prefixes, then whole keys
+_PAST_READINGS = (("carried-by:", "made-by-hand:", "walked-in:", "past-reading:"),
+                  ("past-delivered", "past-read-in"))
+
+
+def _readings_apart(conn) -> None:
+    """Move the readings an older build kept among the settings into their own table, once: a setting written re-read
+    them whole, megabytes, with the mode and the clock (measured 2026-12-05). Idempotent: what it moves is gone. A key
+    the table holds already keeps its reading: what an older build on the same file wrote since never replaces it."""
+    where = " OR ".join([*(f"substr(key, 1, {len(p)}) = '{p}'" for p in _PAST_READINGS[0]),
+                         f"key IN ({', '.join(repr(k) for k in _PAST_READINGS[1])})"])
+    conn.execute(f"INSERT OR IGNORE INTO readings (key, value) SELECT key, value FROM settings WHERE {where}")
+    conn.execute(f"DELETE FROM settings WHERE {where}")
     conn.commit()
 
 
@@ -497,21 +558,25 @@ class _Writing:
                     if not log_line:
                         self._kept.stale(table)
                 return
+            saved = False
             try:
                 yield self._conn
                 self._conn.commit()
+                saved = True
             except BaseException:
                 self._conn.rollback()
                 raise
             finally:
                 if not log_line:
                     self._kept.stale(table)     # …after its commit or rollback: a read kept inside it is stale
+                self._kept.ended(saved)
 
 
-class SqliteStorage(_Writing, _KeptReading, _ProjectSettings, _Critiques, StoragePort):
+class SqliteStorage(_Writing, _KeptReading, _KeyedValues, _Critiques, StoragePort):
     def __init__(self, db_path: str = "data/gfso.db"):
         super().__init__()
         self._db_path = db_path
+        self._specs: dict = {}
         if db_path != ":memory:":
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(db_path, check_same_thread=False)
@@ -693,6 +758,10 @@ class SqliteStorage(_Writing, _KeptReading, _ProjectSettings, _Critiques, Storag
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS readings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS critiques (
                 task_id TEXT PRIMARY KEY,
                 critique_json TEXT NOT NULL
@@ -780,9 +849,10 @@ class SqliteStorage(_Writing, _KeptReading, _ProjectSettings, _Critiques, Storag
                           f"{r['to_id']}: its provisional Dep record from {r['from_id']}, left open by an older build "
                           f"after it left BLOCKED, closed (a migration, not a signal)") for r in pairs])
         self._migrate_retired_states()
+        _readings_apart(self._conn)
         person.rename(self._conn)           # …the person written `user` where a graph from before 0.4.0 says `agent`
-        _risk_nodes_to_the_split(self._conn, self._spec_from_json, self._spec_to_json)
-        _seams_to_edges(self._conn, self._spec_from_json, self._spec_to_json, self._mappings_from_json,
+        _risk_nodes_to_the_split(self._conn, self._spec_of, self._spec_to_json)
+        _seams_to_edges(self._conn, self._spec_of, self._spec_to_json, self._mappings_from_json,
                         self._mappings_to_json)
 
     def _migrate_retired_states(self):
@@ -843,7 +913,6 @@ class SqliteStorage(_Writing, _KeptReading, _ProjectSettings, _Critiques, Storag
         })
 
     @staticmethod
-    @lru_cache(maxsize=1024)   # a frozen Spec per text: one `next_steps` decoded 49 tasks' 7308 times
     def _spec_from_json(raw: str) -> Spec:
         d = json.loads(raw)
         return Spec(
@@ -872,11 +941,19 @@ class SqliteStorage(_Writing, _KeptReading, _ProjectSettings, _Critiques, Storag
     def _risk_mappings_from_json(raw) -> tuple[RiskMapping, ...]:
         return tuple(RiskMapping(m["component"], TaskId(m["child_id"])) for m in json.loads(raw or "[]"))
 
+    def _spec_of(self, task_id: str, raw: str) -> Spec:
+        """`raw`'s Spec, kept per node while its text stands: one `next_steps` decoded 49 tasks' 7308 times. Kept per
+        text in an LRU of 1024, a scan of more rows missed on every one (1,135 nodes: 7,538 decodes per node written,
+        2026-12-05); per node, it is bounded by the table and a scan finds each unchanged one."""
+        if (hit := self._specs.get(task_id)) is None or hit[0] != raw:
+            self._specs[task_id] = hit = (raw, self._spec_from_json(raw))
+        return hit[1]
+
     def _row_to_task(self, row: sqlite3.Row) -> Task:
         state, done_reason = _state_of(row)
         t = Task(
             id=TaskId(row["id"]),
-            spec=self._spec_from_json(row["spec_json"]),
+            spec=self._spec_of(row["id"], row["spec_json"]),
             state=state,
             parent_id=TaskId(row["parent_id"]) if row["parent_id"] else None,
             assignee=AgentId(row["assignee"]) if row["assignee"] else None,
@@ -928,53 +1005,49 @@ class SqliteStorage(_Writing, _KeptReading, _ProjectSettings, _Critiques, Storag
         return copy.copy(t) if (t := self._tasks().get(str(task_id))) is not None else None
 
     def save_task(self, task: Task) -> None:
+        row = {
+            "id": str(task.id),
+            "spec_json": self._spec_to_json(task.spec),
+            "state": task.state.name,
+            "parent_id": task.parent_id,
+            "assignee": task.assignee,
+            "iteration": task.iteration,
+            "max_iterations": task.max_iterations,
+            "deadline": task.deadline.isoformat() if task.deadline else None,
+            "created_at": task.created_at.isoformat(),
+            "state_entered_at": task.state_entered_at.isoformat() if task.state_entered_at else None,
+            "entered_unrun_s": float(task.entered_unrun_s),
+            "done_reason": task.done_reason.name if task.done_reason else None,
+            "autonomy": task.autonomy.name,
+            "was_challenged": int(task.was_challenged),
+            "was_reassigned": int(task.was_reassigned),
+            "false_positive": int(task.false_positive),
+            "criterion_mappings_json": self._mappings_to_json(task.criterion_mappings),
+            "verified": int(task.verified),
+            "reopens": task.reopens,
+            "max_reopens": task.max_reopens,
+            "reopened_from_pass": int(task.reopened_from_pass),
+            "spec_defect_criteria_change": int(task.spec_defect_criteria_change),
+            "reassign_reason_typed": int(task.reassign_reason_typed),
+            "reassign_capability_mismatch": int(task.reassign_capability_mismatch),
+            "revisions": int(task.revisions),
+            "deadline_supplied": int(task.deadline_supplied),
+            "register_json": json.dumps({"items": self._accepted_risks_to_json(task.register.items),
+                                         "components": list(task.register.components)})
+            if task.register is not None else None,
+            "risk_mappings_json": json.dumps([{"component": m.component, "child_id": m.child_id}
+                                              for m in task.risk_mappings]),
+        }
         with self._write("tasks") as c:
-            c.execute(
-                """INSERT OR REPLACE INTO tasks
-               (id, spec_json, state, parent_id, assignee, iteration, max_iterations,
-                deadline, created_at, state_entered_at, entered_unrun_s, done_reason, autonomy,
-                was_challenged, was_reassigned, false_positive, criterion_mappings_json, verified,
-                reopens, max_reopens, reopened_from_pass,
-                spec_defect_criteria_change, reassign_reason_typed, reassign_capability_mismatch,
-                revisions, deadline_supplied, register_json, risk_mappings_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    task.id,
-                    self._spec_to_json(task.spec),
-                    task.state.name,
-                    task.parent_id,
-                    task.assignee,
-                    task.iteration,
-                    task.max_iterations,
-                    task.deadline.isoformat() if task.deadline else None,
-                    task.created_at.isoformat(),
-                    task.state_entered_at.isoformat() if task.state_entered_at else None,
-                    float(task.entered_unrun_s),
-                    task.done_reason.name if task.done_reason else None,
-                    task.autonomy.name,
-                    int(task.was_challenged),
-                    int(task.was_reassigned),
-                    int(task.false_positive),
-                    self._mappings_to_json(task.criterion_mappings),
-                    int(task.verified),
-                    task.reopens,
-                    task.max_reopens,
-                    int(task.reopened_from_pass),
-                    int(task.spec_defect_criteria_change),
-                    int(task.reassign_reason_typed),
-                    int(task.reassign_capability_mismatch),
-                    int(task.revisions),
-                    int(task.deadline_supplied),
-                    json.dumps({"items": self._accepted_risks_to_json(task.register.items),
-                                "components": list(task.register.components)}) if task.register is not None else None,
-                    json.dumps([{"component": m.component, "child_id": m.child_id} for m in task.risk_mappings]),
-                ),
-            )
+            c.execute(f"INSERT OR REPLACE INTO tasks ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+                      tuple(row.values()))
+            # …the node as a read of the file gives it back, not the caller's object: what the file drops, it drops too
+            self._kept.put("tasks", row["id"], self._row_to_task(row))
 
     def _tasks(self) -> dict:
-        """{id: Task} parsed once a write, handed out as copies (a Task's values are immutable, so shallow is whole)."""
-        return self._kept.get("tasks", lambda: {r["id"]: self._row_to_task(r)
-                                                for r in self._conn.execute("SELECT * FROM tasks").fetchall()}, "tasks")
+        """{id: Task} parsed once, handed out as copies (a Task's values are immutable, so shallow is whole)."""
+        return self._kept.rows("tasks", lambda: {r["id"]: self._row_to_task(r)
+                                                 for r in self._conn.execute("SELECT * FROM tasks").fetchall()})
 
     def get_all_tasks(self) -> list[Task]:
         return [copy.copy(t) for t in self._tasks().values()]
@@ -998,8 +1071,8 @@ class SqliteStorage(_Writing, _KeptReading, _ProjectSettings, _Critiques, Storag
         return [self._row_to_task(r) for r in rows]
 
     def get_check_results(self, task_id: TaskId) -> list[CheckResult]:
-        rows = self._kept.get("checks", lambda: _by_task(
-            self._conn.execute("SELECT * FROM check_results ORDER BY id")), "check_results").get(str(task_id), ())
+        rows = self._kept.rows("check_results", lambda: _by_task(
+            self._conn.execute("SELECT * FROM check_results ORDER BY id"))).get(str(task_id), ())
         # `vacuous` rides the round trip: dropping it here would have made the distinction true in
         # memory and false a moment later, which is the "one field, two doors" defect in miniature.
         return [CheckResult(r["check_name"], bool(r["passed"]), r["details"], bool(r["skipped"]),
@@ -1011,12 +1084,11 @@ class SqliteStorage(_Writing, _KeptReading, _ProjectSettings, _Critiques, Storag
         # that. `_write` is what makes the pair atomic.
         with self._write("check_results") as c:
             c.execute("DELETE FROM check_results WHERE task_id = ?", (task_id,))
-            c.executemany(
-                "INSERT INTO check_results (task_id, check_name, passed, details, skipped, vacuous) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                [(task_id, r.check_name, int(r.passed), r.details, int(r.skipped), int(r.vacuous))
-                 for r in results],
-            )
+            rows = [{"check_name": r.check_name, "passed": int(r.passed), "details": r.details,
+                     "skipped": int(r.skipped), "vacuous": int(r.vacuous)} for r in results]
+            c.executemany("INSERT INTO check_results (task_id, check_name, passed, details, skipped, vacuous) "
+                          "VALUES (?, ?, ?, ?, ?, ?)", [(task_id, *r.values()) for r in rows])
+            self._kept.put("check_results", task_id, rows)
 
     def get_recommendation(self, task_id: TaskId) -> Optional[Recommendation]:
         with self._read() as c:
@@ -1026,7 +1098,7 @@ class SqliteStorage(_Writing, _KeptReading, _ProjectSettings, _Critiques, Storag
         return None
 
     def store_recommendation(self, task_id: TaskId, rec: Recommendation) -> None:
-        with self._write() as c:
+        with self._write("recommendations") as c:
             c.execute(
                 "INSERT OR REPLACE INTO recommendations (task_id, suggestions_json) VALUES (?, ?)",
                 (task_id, json.dumps(list(rec.suggestions))),
@@ -1059,10 +1131,7 @@ class SqliteStorage(_Writing, _KeptReading, _ProjectSettings, _Critiques, Storag
         return row["result"] if row else None
 
     def store_exec_verdict(self, task_id: TaskId, verdict_json: str) -> None:
-        with self._write("exec_verdicts") as c:
-            c.execute(
-                "INSERT OR REPLACE INTO exec_verdicts (task_id, verdict_json) VALUES (?, ?)",
-                (task_id, verdict_json))
+        self._keep("exec_verdicts", {task_id: verdict_json}, "verdict_json")
 
     def get_exec_verdict(self, task_id: TaskId) -> Optional[str]:
         return self._table("exec_verdicts", "verdict_json").get(str(task_id))

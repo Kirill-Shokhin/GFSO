@@ -62,7 +62,7 @@ def _settled(e, head, kept, packs):
     kept[0].join(60)
     at, ex = store._where(e, TL.execution_of(e), make=False)
     assert at and store._whole(at, ex, head), "its commit is not whole in the project's store"
-    assert head in (e.graph.setting(past.DELIVERED) or ""), "its range is not on the record"
+    assert head in (e.graph.setting(past.DELIVERED, readings=True) or ""), "its range is not on the record"
     assert e.delivered(ROOT)[1] == head
     assert not any(p and Path(p).exists() for p in packs), "an admission's pack left behind"
 

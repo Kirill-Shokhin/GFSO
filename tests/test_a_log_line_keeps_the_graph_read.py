@@ -1,7 +1,7 @@
 """A line of the explanatory log (`pipeline_log`) drops no kept read: the table, the edges, the settings, the critiques and
 every reading derived from them are answered without a statement after it, the log itself with the new line — in this
-process and in a second one. Any other write drops what it wrote and every derived reading; a second store on the file
-answers the same."""
+process and in a second one. Any other write is seen at once — written through to what is kept, or read anew — and
+drops every derived reading; a second store on the file answers the same."""
 from dataclasses import replace
 
 import pytest
@@ -61,14 +61,14 @@ def test_no_kept_read_is_made_again_after_a_line_and_the_log_answers_it(tmp_path
     (lambda s: s.add_dep_edge(DepEdge(TaskId("a"), TaskId("r"), glue="x")), 2),
     (lambda s: s.store_setting("k", "w"), 3),
     (lambda s: s.store_critique(TaskId("a"), '{"x": 1}'), 4)])
-def test_any_other_write_drops_what_it_wrote_and_every_derived_reading_a_line_beside_it_or_not(tmp_path, write, at):
+def test_any_other_write_is_seen_and_drops_every_derived_reading_a_line_beside_it_or_not(tmp_path, write, at):
     s = _store(tmp_path)
     before = _reads(s)
     s.log_pipeline(TS, "delegate", "before")
     write(s)
     s.log_pipeline(TS, "delegate", "after")
-    after, ran = _statements(s, lambda: _reads(s))
-    assert after[at] != before[at] and after[5] is not before[5] and ran
+    after = _reads(s)
+    assert after[at] != before[at] and after[5] is not before[5]
     assert after[:5] == _reads(SqliteStorage(str(tmp_path / "s.db")))[:5]      # …nothing kept is behind the file
 
 

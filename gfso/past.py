@@ -251,7 +251,7 @@ def _work_of(x) -> dict:
                         if not e.rejected and (e.signal in (Signal.ACCEPT, Signal.DELIVER)
                                                or {named(e.old_state), named(e.new_state)} & CONSENTED)],
                 "landed": json.loads(x.graph.setting(LANDED) or "{}").get("sha"),
-                **{f: json.loads(x.graph.setting(key) or "{}") for f, key in (("delivered", DELIVERED),
+                **{f: json.loads(x.graph.setting(key, readings=True) or "{}") for f, key in (("delivered", DELIVERED),
                                                                                ("read_in", READ_IN))}}
     stamp = tuple((st.st_mtime_ns, st.st_size) if (st := _stat(f)) else None for f in (x, f"{x}-wal"))
     if (hit := _PEEKED.get(x)) is None or hit[0] != stamp:
@@ -384,7 +384,7 @@ def delivered(engine, place, node: str, commit: str):
                 *([f"^{head}"] if head and _there(place, [head]) else ["-1"])).split()
     got = {"repository": k, "changes": _dumped(_changes(place, shas))}
     return lambda: engine.graph.store_setting(DELIVERED, json.dumps(
-        {**json.loads(engine.graph.setting(DELIVERED) or "{}"), commit: got}))
+        {**json.loads(engine.graph.setting(DELIVERED, readings=True) or "{}"), commit: got}), readings=True)
 
 
 def _deliveries(works, key: str, named: _Repositories) -> tuple:
@@ -429,7 +429,7 @@ def past_the_system(engine, agents) -> list[dict]:
     read_in = works[0]["read_in"]
     repos = {k: p if read_in.get(k) == p else W.main_worktree(p) for k, p in _works_in(works[0], named).items()}
     if repos.items() - read_in.items():
-        engine.graph.store_setting(READ_IN, json.dumps({**read_in, **repos}))
+        engine.graph.store_setting(READ_IN, json.dumps({**read_in, **repos}), readings=True)
     out = []
     for k, path in repos.items():
         delivered_ = _deliveries(works, k, named)
@@ -441,15 +441,15 @@ def past_the_system(engine, agents) -> list[dict]:
                 git, over, got = _READ.get((engine.project_name, k), (None, None, None))
                 if over != key:
                     digest = hashlib.sha256(repr(key).encode()).hexdigest()
-                    if (kept := json.loads(engine.graph.setting(READING + k) or "{}")).get("over") == digest:
+                    if (kept := json.loads(engine.graph.setting(READING + k, readings=True) or "{}")).get("over") == digest:
                         got = kept["got"]                   # …as a server before this one read it over the same
                     else:
                         fresh = git if git and git.key == at else _asked(path, k, at, git or _walked(engine, k))
                         got = _measured(engine, k, path, window, delivered_, mine, fresh)
                         if fresh is not git and (git is None or git.logged != fresh.logged):  # …once what it found is kept
                             engine.graph.store_setting(WALKED + k, json.dumps(
-                                {"refs": at[0], "since": at[1], "logged": sorted(fresh.logged)}))
-                        engine.graph.store_setting(READING + k, json.dumps({"over": digest, "got": got}))
+                                {"refs": at[0], "since": at[1], "logged": sorted(fresh.logged)}), readings=True)
+                        engine.graph.store_setting(READING + k, json.dumps({"over": digest, "got": got}), readings=True)
                         git = fresh
                     _READ[engine.project_name, k] = (git, key, got)
         except OSError:
@@ -474,7 +474,7 @@ def _measured(engine, k, repo, window, delivered_, taken, git: _Git) -> dict:
     held |= (git.placed - made.keys()) | git.ranged
     # …and every commit that stood before the project began, those a rebase replaced among them
     stood = git.stood - {c for c, t in made.items() if t >= since}
-    carried = _loaded(json.loads(engine.graph.setting(CARRIED + k) or "{}"))
+    carried = _loaded(json.loads(engine.graph.setting(CARRIED + k, readings=True) or "{}"))
     ask = [c for c in held | stood if c not in carried and c not in git.gone]
     new = _there(repo, ask)
     git.gone.update(set(ask) - set(new))
@@ -482,9 +482,10 @@ def _measured(engine, k, repo, window, delivered_, taken, git: _Git) -> dict:
         carried.update(_changes(repo, new))
         # …over what another server on this store kept meanwhile: its walk is recorded (`WALKED`) as found in here
         engine.graph.swap_settings(lambda get: {CARRIED + k: json.dumps(
-            {**json.loads(get(CARRIED + k) or "{}"), **_dumped(_changes(repo, new))})})
+            {**json.loads(get(CARRIED + k) or "{}"), **_dumped(_changes(repo, new))})}, readings=True)
     if not held <= set(rec["held"]):
-        engine.graph.store_setting(KEPT + k, json.dumps({**rec, "held": sorted(held | set(rec["held"]))}))
+        engine.graph.store_setting(KEPT + k, json.dumps({**rec, "held": sorted(held | set(rec["held"]))}),
+                                   readings=True)
     rest = _uncarried(repo, [c for c in left if not at(when[c]) and c not in held], {**carried, **content}, git.histories)
     past, undecided = sorted((c for c in rest if c in made), key=made.get, reverse=True), [c for c in rest
                                                                                            if c not in made]
@@ -548,7 +549,7 @@ def _reach(repo, git: _Git, since, places, live) -> None:
 
 def _walked(engine, k) -> _Git | None:
     """The reading a server before this one left (`WALKED`), as `_asked` continues it; None where none is kept."""
-    if not (rec := json.loads(engine.graph.setting(WALKED + k) or "null")):
+    if not (rec := json.loads(engine.graph.setting(WALKED + k, readings=True) or "null")):
         return None
     return _Git((rec["refs"], rec["since"]), {}, None, set(), [], set(), set(rec["logged"]), set(), set(), set(), set(), {})
 
@@ -594,13 +595,14 @@ def _seen(engine, k, git: _Git, since) -> tuple[dict, dict, set, int]:
     """(the record; {commit: when} made by hand in the repository — git's reflogs of the person's lines —; {commit}
     brought in the window by a pull, a fetch or a clone onto any ref — what the ref did not reach before, all it
     reaches where the transfer first wrote it, a push excluded; the time the record begins), each the record's as much as git's: what a reading saw stays seen once git forgets it."""
-    rec = {"from": None, "made": {}, "brought": [], "held": [], **json.loads(engine.graph.setting(KEPT + k) or "{}")}
+    rec = {"from": None, "made": {}, "brought": [], "held": [],
+           **json.loads(engine.graph.setting(KEPT + k, readings=True) or "{}")}
     start = min((x for x in (rec["from"], git.oldest) if x is not None), default=since)
     keep = {c: t for c, t in git.made.items() if t >= since}
     if not (keep.keys() <= rec["made"].keys() and git.brought <= set(rec["brought"])) or rec["from"] != start:
         rec = {**rec, "from": start, "made": {**rec["made"], **keep},
                "brought": sorted(git.brought | set(rec["brought"]))}
-        engine.graph.store_setting(KEPT + k, json.dumps(rec))
+        engine.graph.store_setting(KEPT + k, json.dumps(rec), readings=True)
     return rec, {**git.made, **rec["made"]}, git.brought | set(rec["brought"]), start
 
 

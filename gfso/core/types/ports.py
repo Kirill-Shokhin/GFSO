@@ -231,6 +231,19 @@ class StoragePort(ABC):
             for k, v in change(self.get_setting).items():
                 self.store_setting(k, v)
 
+    def get_reading(self, key: str) -> Optional[str]:
+        """What a reading of the project's repositories kept under `key` (`past`), or `None`. Default: among the
+        settings — a store with no place of its own for them."""
+        return self.get_setting(key)
+
+    def store_reading(self, key: str, value: str) -> None:
+        """Keep a reading of the project's repositories (`get_reading`)."""
+        self.store_setting(key, value)
+
+    def swap_readings(self, change) -> None:
+        """Read and write readings as one act (`swap_settings`)."""
+        self.swap_settings(change)
+
     def log_pipeline(self, ts: str, source: str, message: str) -> None:
         """Persist one pipeline observation line (live token TICKS are excluded by the caller —
         they update in place and are WS-only noise). Default no-op so existing storages stay valid."""

@@ -541,17 +541,19 @@ class Graph:
         # reading `time_holds` asks; None on a graph no engine runs
         self.carries_work = None
 
-    def setting(self, key: str) -> Optional[str]:
-        """A setting of this graph's project as stored, or None — the user's choices for it (`set_mode`)."""
-        return self._storage.get_setting(key)
+    def setting(self, key: str, readings: bool = False) -> Optional[str]:
+        """A setting of this graph's project as stored, or None — the user's choices for it (`set_mode`); of its
+        `readings`, what a reading of its repositories kept (`StoragePort.get_reading`)."""
+        return (self._storage.get_reading if readings else self._storage.get_setting)(key)
 
-    def store_setting(self, key: str, value: str) -> None:
-        """Keep a setting of this graph's project — the user's choices, the stop's record."""
-        self._storage.store_setting(key, value)
+    def store_setting(self, key: str, value: str, readings: bool = False) -> None:
+        """Keep a setting of this graph's project — the user's choices, the stop's record —, or one of its `readings`."""
+        (self._storage.store_reading if readings else self._storage.store_setting)(key, value)
 
-    def swap_settings(self, change) -> None:
-        """Read and write settings as one act on the store (`StoragePort.swap_settings`) — the clock's beat, a stop's lift."""
-        self._storage.swap_settings(change)
+    def swap_settings(self, change, readings: bool = False) -> None:
+        """Read and write settings — or `readings` — as one act on the store (`StoragePort.swap_settings`) — the
+        clock's beat, a stop's lift."""
+        (self._storage.swap_readings if readings else self._storage.swap_settings)(change)
 
     def get_state(self, task_id: TaskId) -> Optional[State]:
         """The node's current state, or `None` if this id is not in the graph. `None` is what the

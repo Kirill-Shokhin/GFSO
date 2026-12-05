@@ -38,6 +38,9 @@ class Overlay(MemoryStorage):
     def get_setting(self, key: str) -> Optional[str]:
         return self._settings[key] if key in self._settings else self._base.get_setting(key)
 
+    def get_reading(self, key: str) -> Optional[str]:
+        return self._settings[key] if key in self._settings else self._base.get_reading(key)
+
     def get_exec_verdict(self, task_id: TaskId):
         return self._exec_verdicts.get(task_id) or self._base.get_exec_verdict(task_id)
 

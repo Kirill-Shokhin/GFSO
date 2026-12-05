@@ -205,8 +205,8 @@ def test_the_read_of_900_nodes_answers_in_under_a_second(tmp_path, places, monke
 def _unread(e):
     """No reading kept of any repository, in this server's memory or in the store: a reading is made anew."""
     P._READ.clear()
-    for k in json.loads(e.graph.setting(P.READ_IN)):
-        e.graph.store_setting(P.READING + k, "{}")
+    for k in json.loads(e.graph.setting(P.READ_IN, readings=True)):
+        e.graph.store_setting(P.READING + k, "{}", readings=True)
 
 
 def _gits(monkeypatch):
@@ -260,8 +260,8 @@ def test_a_commit_is_read_without_walking_the_history_again(tmp_path, places, mo
         kept = client.get("/api/metrics").json()["past_the_system"]
         walked += [a for a in ran if a[0] == "rev-list"]
     _unread(e)
-    for k in json.loads(e.graph.setting(P.READ_IN)):
-        e.graph.store_setting(P.WALKED + k, "null")
+    for k in json.loads(e.graph.setting(P.READ_IN, readings=True)):
+        e.graph.store_setting(P.WALKED + k, "null", readings=True)
     assert client.get("/api/metrics").json()["past_the_system"] == kept
     assert walked and not any("--reflog" in a for a in walked), walked
 
