@@ -20,6 +20,7 @@ import sqlite3
 import re
 import sys
 import time
+import weakref
 from contextlib import closing, contextmanager, suppress
 from urllib.parse import urlparse
 
@@ -392,14 +393,46 @@ def _a_reader() -> Principal:
 KEY = "gfso.principal"
 
 
-def principal_of(conn) -> Principal:
-    """Who a request comes from, resolved once per request (`KEY`, `_resolved`)."""
+def principal_of(conn, link=None) -> Principal:
+    """Who a request comes from, resolved once per request (`KEY`, `_resolved`); `link` its live connection (`link_of`),
+    whose other end the OS is asked of once."""
     if (p := conn.scope.get(KEY)) is None:
-        p = conn.scope[KEY] = _resolved(conn)
+        p = conn.scope[KEY] = _resolved(conn, link)
     return p
 
 
-def _resolved(conn) -> Principal:
+def link_of(receive):
+    """The live connection a request arrives on, as the server holds it: the transport of its socket, which uvicorn's
+    `receive` is bound beside (HTTP and both socket protocols, on asyncio's loop or uvloop's — whose transports are no
+    `asyncio.BaseTransport`); None from any other server, whose every request then asks the OS anew."""
+    try:
+        t = receive.__self__.transport
+        weakref.ref(t)
+        closes = callable(t.is_closing)
+    except (AttributeError, TypeError):       # …no server's transport here, or one no weak reference holds
+        return None
+    return t if closes else None
+
+
+#: what the OS said of a live connection's other end, for that connection's life: keyed by the server's own object of
+#: its socket, gone with it, never by the address alone — a port a closed connection freed can be another process's next
+_PEERS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def _of_peer(ask, conn, link):
+    """`ask` (`peer_is_ours`, `peer_is_a_relay`) of the connection's other end, once per live connection."""
+    at = (conn.client, conn.scope.get("server"))
+    if link is None or link.is_closing():
+        if link is not None:
+            _PEERS.pop(link, None)
+        return ask(*at)
+    known = _PEERS.setdefault(link, {})
+    if (ask, at) not in known:
+        known[ask, at] = ask(*at)
+    return known[ask, at]
+
+
+def _resolved(conn, link=None) -> Principal:
     """Who a request comes from (its `headers`, `cookies`, `client` and `scope`): its bearer token or its page session
     where either names someone; else, on a server bound to loopback, the OS says whether the connection's other end is a
     process of this server's user (`peer.ours`): if so, asking a loopback name with nothing a front adds, a browser is
@@ -413,7 +446,7 @@ def _resolved(conn) -> Principal:
     host = (urlparse("//" + (h.get("host") or "")).hostname or "").lower()
     bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else None
     local = not bound_beyond_loopback()
-    mine = peer_is_ours(conn.client, conn.scope.get("server"))
+    mine = _of_peer(peer_is_ours, conn, link)
     ours = not local or mine      # …past a loopback bind every peer is a client of the network, no OS user's
     # …one session rule on every path (`by_session`): a front of the person's own user relayed a loopback cookie
     # another account had lured off a port of 127.0.0.1 (critic)
@@ -423,7 +456,7 @@ def _resolved(conn) -> Principal:
     p = by_token(bearer) if bearer is not None else cookie and by_session(cookie, host, mine and not fronted)
     if p and p.signs_as:
         return p
-    if not mine and peer_is_a_relay(conn.client, conn.scope.get("server")):
+    if not mine and _of_peer(peer_is_a_relay, conn, link):
         return STRANGER           # …a container's way to this machine's ports, an executor's code included (critic)
     if not ours or not local or host not in LOOPBACK_NAMES or fronted:
         return _a_reader()

@@ -118,15 +118,18 @@ def _build_mcp(engine: Engine):
     try:
         # LEFT: the MCP SDK is optional at RUNTIME here — this door serves HTTP with or without it,
         # and the except below is what turns a missing SDK into (None, None) instead of no server.
-        from gfso.mcp.server import create_server
+        from gfso.mcp.server import create_server, http_handler
         mcp = create_server(engine)  # raises RuntimeError if the SDK is absent
     except (RuntimeError, ImportError):
         return None, None
-    # …its handler itself, routed at both spellings of the door (`create_app`): the SDK's app, mounted at `/mcp`, answered
-    # every message to `/mcp` with a 307 to `/mcp/` first, a second round trip and a second resolve of its credential
-    from mcp.server.fastmcp.server import StreamableHTTPASGIApp
-    mcp.streamable_http_app()                 # …which makes the session manager the handler serves
-    return mcp, StreamableHTTPASGIApp(mcp.session_manager)
+    return mcp, http_handler(mcp)
+
+
+def _mount_mcp(app, handler) -> None:
+    """The agent surface at both spellings of its path, over the SAME Engine the UI's WebSocket observes — `handler`
+    answering each at once (`http_handler`); none where the SDK is absent."""
+    for path in (signin.MCP_PATH, signin.MCP_PATH + "/") if handler is not None else ():
+        app.add_route(path, handler, include_in_schema=False)
 
 
 def _start_reaper(app, grace: float = 12.0, interval: float = 3.0) -> None:
@@ -1271,7 +1274,8 @@ class _Signed:
     async def __call__(self, scope, receive, send):
         if scope["type"] not in ("http", "websocket"):
             return await self.app(scope, receive, send)
-        if (p := signin.principal_of(HTTPConnection(scope))) is signin.STRANGER and not _the_shell(scope):
+        p = signin.principal_of(HTTPConnection(scope), signin.link_of(receive))
+        if p is signin.STRANGER and not _the_shell(scope):
             if scope["type"] == "websocket":
                 return await send({"type": "websocket.close", "code": 4403})
             body = {"refused": True, "error": p.lift, "page_auth": _config.page_auth()}
@@ -1556,9 +1560,7 @@ def create_app(engine: Engine, with_mcp: bool = False, registry=None) -> FastAPI
 
     _mount_events(app)
 
-    if mcp_asgi is not None:   # agent surface, SAME Engine the UI's WebSocket observes
-        for path in (signin.MCP_PATH, signin.MCP_PATH + "/"):
-            app.add_route(path, mcp_asgi, include_in_schema=False)
+    _mount_mcp(app, mcp_asgi)
 
     return app
 

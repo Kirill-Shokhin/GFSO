@@ -30,10 +30,12 @@ def _messages(base, cred, path):
 def test_each_message_is_answered_by_the_handler_signed_by_one_resolve(server, monkeypatch, path):  # noqa: F811
     e, base, cred = server
     asked, ours = [], signin.peer_is_ours
-    monkeypatch.setattr(signin, "peer_is_ours", lambda *a: asked.append(1) or ours(*a))
+    monkeypatch.setattr(signin, "peer_is_ours", lambda *a: asked.append(a) or ours(*a))
     t = time.time()
     _messages(base, cred, path)
     rs = [r for r in _since(t) if r["door"] == "mcp"]
     assert [r["status"] for r in rs if r["status"] in (307, 308)] == [], rs   # …no redirect, either spelling
     assert sum(r["verb"] == "get_graph" for r in rs) == N, rs
-    assert len(asked) == len(rs), (len(asked), len(rs))                       # …one resolve per message
+    # …and the OS asked once per connection (`signin._of_peer`): this client closes each message's stream at its answer,
+    # before the stream's end, so its pool keeps no connection and every message arrives on a new one
+    assert len(asked) == len(set(asked)) <= len(rs), (asked, len(rs))

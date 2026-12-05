@@ -22,6 +22,7 @@ try:            # LEFT: the MCP SDK is optional AT IMPORT (see `_bind`)
     import mcp.server.lowlevel.server as _lowlevel
     from mcp import types as _types
     from mcp.server.session import ServerSession as _ServerSession
+    from mcp.server.fastmcp.server import StreamableHTTPASGIApp as _HTTPApp
 except ImportError:  # pragma: no cover
     _lowlevel = None
 
@@ -835,6 +836,14 @@ def _met(ctx) -> None:
     info = params.clientInfo
     print(f"[gfso] a client connected: {info.name} {info.version}, declaring "
           f"{json.dumps(params.capabilities.model_dump(exclude_none=True))}", flush=True)
+
+
+def http_handler(mcp):
+    """The SDK's own handler of `mcp`'s streamable HTTP, routed by the door at both spellings of its path (`create_app`):
+    the SDK's app, mounted at `/mcp`, answered every message to `/mcp` with a 307 to `/mcp/` first, a second round trip
+    and a second resolve of its credential."""
+    mcp.streamable_http_app()                 # …which makes the session manager the handler serves
+    return _HTTPApp(mcp.session_manager)
 
 
 def create_server(engine_or_registry):

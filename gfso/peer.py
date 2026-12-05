@@ -1,8 +1,9 @@
 """Whether the other end of a loopback connection is a process of this server's own OS user.
 
 On a server bound to loopback that is the person locally (SECURITY.md): another OS user of this machine reaches the
-port but cannot own a socket of ours; a container reaches it only through a port forwarder (`relayed`). Asked per request,
-never remembered by port: an ephemeral port freed by a closed connection can be taken by another user's process.
+port but cannot own a socket of ours; a container reaches it only through a port forwarder (`relayed`). Asked once per
+live connection (`signin._of_peer`), never remembered by port: an ephemeral port freed by a closed connection can be
+taken by another user's process.
 """
 from __future__ import annotations
 
