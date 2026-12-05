@@ -720,8 +720,6 @@ def _create_task(graph: Graph, effect: MutateGraph) -> list[TaskId]:
         parent_id=effect.parent_id,
         deadline=_deadline[0], deadline_supplied=_deadline[1],
         max_iterations=effect.max_iterations,
-        # the claim as authored, frozen here and nowhere else (revisions leave it alone)
-        authored=effect.spec,
     )
     enter_state(graph, task)
     graph.save_task(task)

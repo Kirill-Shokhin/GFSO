@@ -13,7 +13,7 @@ import uuid
 
 import psutil
 
-from gfso import store
+from gfso import past, store
 from gfso.adapters import worktrees as W
 from gfso.core.protocol.invariants import verdict_word
 from gfso.core.graph.model import generation_of_task
@@ -206,7 +206,10 @@ class SessionPlace:
         if self.act is not None and self.act.outcome.withdrawn:
             return self._no("its session ended while it was prepared; the work stands in its place")
         return None, {"_recorded": (artifact, carried, None),
-                      **({"keep": lambda: store.keep(self.engine, ex, carried, self.workspace[1], self.workspace[1], ex),
+                      "range": carried and past.range_at_delivery(self.engine, self.workspace[1], ex, self.task_id,
+                                                                  carried),
+                      **({"keep": lambda: store.keep(self.engine, ex, carried, self.workspace[1], self.workspace[1], ex,
+                                                     then=lambda: past.record_ranges(self.engine, ex, carried)),
                           "drop": lambda: None} if carried else {})}
 
     @staticmethod

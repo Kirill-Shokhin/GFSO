@@ -46,15 +46,18 @@ import json
 import math
 import os
 import re
+import subprocess
 import threading
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
 
+from gfso import store
 from gfso.adapters import git as G
 from gfso.adapters import worktrees as W
 from gfso.adapters.storage.sqlite import peek_work
+from gfso.engine.audit import on_current_version
 from gfso.config import CALLER, DEFAULT_PROJECT, agent_id, agents_path, caller_id, db_path, unsigned
 from gfso.core.graph.model import LANDED, root_of
 from gfso.core.types import TERMINAL_STATES, Signal, TaskId
@@ -218,6 +221,55 @@ def start_record(engine, node) -> tuple[str, str]:
     head = _first(engine, node)
     rec = head and json.loads(engine.graph.setting(f"{PLACE_START}{node}") or "{}").get(head) or {}
     return rec.get("from") or head, rec.get("said", "")
+
+
+def range_at_delivery(engine, place, ex, node, commit: str):
+    """The record of `commit`'s range from where `node`'s work was taken (`store.range_in`), read where the work is —
+    `place`, where `ex` runs — before its DELIVER is sent, so it comes with the delivery and no reader waits for a keep;
+    the call that keeps it once the DELIVER is accepted. None where it is not read: its keep and its validation read it
+    in the project's store (`record_ranges`)."""
+    if not (base := start_of(engine, node)):
+        return None
+    try:
+        rows = store.range_in(place, ex, base, commit)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return lambda: store.keep_range(engine, base, commit, rows)
+
+
+def record_ranges(engine, ex, commit: str) -> None:
+    """The range of `commit` from where each node delivering it took its work (`start_of`), read in the project's store
+    and recorded (`store.record_range`) for its readers (`changes_of`) where its DELIVER carried none
+    (`range_at_delivery`): by its keep, once it is kept, and by its validation, which reads one the keep did not — a
+    delivery before this record, a start moved since. The nodes are read off the log's DELIVERs of it; one not read is said, never the
+    keep's failure."""
+    for tid in dict.fromkeys(e.task_id for e in engine.audit_log()
+                             if e.commit == commit and e.signal == Signal.DELIVER and not e.rejected):
+        try:
+            (base := start_of(engine, tid)) and store.record_range(engine, ex, base, commit)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            engine.emit_info("delivery", f"{tid}: the commits {commit[:12]} adds to where its work was taken were "
+                                         f"not read: {e}")
+
+
+def changes_of(engine, node, commit: str = "") -> list[dict]:
+    """[{commit, subject, serves}] of the delivery of `node` — `commit`, else the one its last DELIVER under the
+    version that stands logged (never a tree a check before a delivery judges, no DELIVER's) —: each commit from where its work was taken (`start_of`) to it, as its keep recorded them
+    (`store.commits`), with the criterion of the node's contract its `Serves:` trailer names, None where it names none
+    the contract holds. Empty where no delivery or no start is recorded. A change serving none is the issuer's to read
+    and the validator's to probe, never a refusal (§12.16 (ii)): work no criterion asks for is where a node's drift
+    shows. `OSError` where no range is recorded."""
+    t = engine.graph.get_task(TaskId(str(node)))
+    commit = commit or next((e.commit for e in reversed(on_current_version(engine.audit_log(TaskId(str(node)))))
+                             if e.signal == Signal.DELIVER and e.commit), "")
+    if t is None or not commit or not (base := start_of(engine, node)):
+        return []
+    if (rows := store.commits(engine, base, commit)) is None:
+        raise OSError(f"no range from {base[:12]} to {commit[:12]} is recorded yet: its DELIVER carries it, else its "
+                      f"validation reads it")
+    held = {c.name for c in t.spec.criteria}
+    return [{"commit": sha, "subject": subject, "serves": next((n for n in named if n in held), None)}
+            for sha, subject, named in rows]
 
 
 def moved_start(engine, node, at: str, to: str, said: str) -> None:

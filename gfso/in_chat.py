@@ -272,7 +272,9 @@ def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str]) -> tuple[Opti
         engine.emit_info("delivery", f"{tid}: the admission read of {commit[:12]} failed on the system's side ({ex}): "
                                      f"admitted, its keep reads it again")
     got = {"_recorded": (tree, commit, W.main_worktree(place)),
-           "keep": lambda: store.keep(engine, execution_of(engine), commit, place, place, pack=pack),
+           "range": past.range_at_delivery(engine, place, None, tid, commit),
+           "keep": lambda: store.keep(engine, execution_of(engine), commit, place, place, pack=pack,
+                                      then=lambda: past.record_ranges(engine, execution_of(engine), commit)),
            "drop": lambda: store.discard(pack)}
     if switches_branches(engine, tid) and (notice := not_the_work(engine, place, commit)):
         got["notice"] = notice

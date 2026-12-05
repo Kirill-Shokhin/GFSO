@@ -57,6 +57,7 @@ from gfso.core.graph.model import (MAX_ITERATIONS_CEILING, signs_as, bounds_refu
 from gfso.adapters.llm.stats import stat_line, refused_by_limit, what_stopped
 from gfso.engine import PERSONS_WORDS, DraftUnreviewed, Engine
 from gfso.derivations import deriving_at
+from gfso.packets import unserved
 from gfso.engine.admission import ROOT_DRAFT as _ROOT, SPLIT_DRAFT as _SPLIT, VERSION_DRAFT as _VERSION
 from gfso.engine.validation import Unread
 from gfso.critic.types import NodeCritique
@@ -2142,7 +2143,21 @@ def next_steps(engine: Engine, root_id: Optional[str] = None, actor: Optional[st
     for s in out.get("steps") or ():      # …a wait on a named checker that cannot sign yet says how it comes to
         if str(s.get("directive", "")).startswith(OBSERVE) and (signs := how_the_checker_signs(engine, s["task_id"])):
             s["directive"] += f" {signs}."
+        s.update(_outside_the_contract(engine, s["task_id"], actor or caller_id()))
     return {**out, "run": run_state(engine), **plans_of(engine.project_name)}
+
+
+def _outside_the_contract(engine: Engine, task_id: str, actor: str) -> dict:
+    """The commits of `task_id`'s delivery that serve no criterion of its contract (`packets.unserved`), named on its
+    issuer's step: where the work drifted from what the node asks, his to read — never a refusal (§12.16 (ii)); where
+    they could not be read, why."""
+    tid = TaskId(str(task_id))
+    if not signs_as(engine.graph.issuer_of(tid), actor) or engine.delivered(tid) is None:
+        return {}
+    try:
+        return {"outside_the_contract": off} if (off := unserved(past.changes_of(engine, tid))) else {}
+    except OSError as e:
+        return {"outside_the_contract_unread": str(e)}
 
 
 next_steps.__doc__ += "\n\n    " + (_tools.next_steps.__doc__ or "").strip()
@@ -2721,6 +2736,8 @@ def _signal_once(engine: Engine, task_id: str, signal: str, source: str, **kw) -
     act.barred, said = place(sig) if place else at_a_chats_place(engine, source, tid, sig, named)
     if "_recorded" in said:
         kw["_recorded"] = said.pop("_recorded")
+    if its_range := said.pop("range", None):       # …its commits as the delivering side read them, with the move
+        act.then(lambda ok: ok and its_range())
     if "keep" in said:
         keep, drop = said.pop("keep"), said.pop("drop")
         # …once this very move's outcome is known, however late: kept, or what its admission verified gone

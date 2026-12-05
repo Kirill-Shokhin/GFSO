@@ -80,7 +80,9 @@ def _spec_json(sd: SignalData, installed=None) -> Optional[str]:
             # finding in the one place built to catch a real one.
             "criteria": [{"name": c.name, "description": c.description,
                           "depends_on": str(c.depends_on) if c.depends_on else None,
-                          "check": [p.to_dict() for p in (c.check or ())]}
+                          "check": [p.to_dict() for p in (c.check or ())],
+                          # …and the person's words it states: a version's criterion is its words too (`asked`)
+                          **({"asked": c.asked} if c.asked else {})}
                          for c in sp.criteria],
             "accepted_risks": [r.to_dict() for r in (sp.accepted_risks or ())],
             "scope": list(sp.scope or ()),

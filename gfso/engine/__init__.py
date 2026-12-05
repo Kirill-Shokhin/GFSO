@@ -192,12 +192,25 @@ def _listed(criterion, v, key: str) -> list[str]:
     return [str(x) for x in v[key]]
 
 
-def _keeps_asked(old: Spec, new: Spec) -> Spec:
-    """`new` with the person's words kept on each criterion it re-sends under its name without them (§2.2: his words
-    are the root's criteria) — a new version replaces what it says, never the words it is silent on."""
-    had = {c.name: c.asked for c in old.criteria if c.asked is not None}
+#: what a door states of a criterion beside its name and words — what `get_task` serves and a revision sends back
+_STATED = ("description", "depends_on", "check", "composition")
+
+
+def _keeps_asked(old: Spec, new: Spec, said: str = "") -> Spec:
+    """`new` with the person's words on its criteria (§2.2: his words are the root's criteria): `said`, those he gave
+    with this version, on each criterion it changes or adds that brings no words of its own — none, or those it had,
+    which a read-modify-write echoes from `get_task` — his correction rides on what it corrected, where the next
+    session reads it, not in a journal (E4, 12-05); and, on each other one it re-sends under its name without them, the
+    words it had: a new version replaces what it says, never the words it is silent on. Changed is read on what a door
+    states of a criterion (`_STATED`): a field no door serves nor takes, dropped by every read-modify-write, is no
+    change of the person's."""
+    had, words = {c.name: c for c in old.criteria}, str(said or "").strip()
+    was = lambda c: had[c.name].asked if c.name in had else None                                       # noqa: E731
+    stated = lambda c: tuple(getattr(c, f) for f in _STATED)                                           # noqa: E731
+    moved = lambda c: c.name not in had or stated(c) != stated(had[c.name])                            # noqa: E731
     return dataclasses.replace(new, criteria=tuple(
-        dataclasses.replace(c, asked=had[c.name]) if c.asked is None and c.name in had else c for c in new.criteria))
+        dataclasses.replace(c, asked=words) if words and moved(c) and c.asked in (None, was(c)) else
+        dataclasses.replace(c, asked=was(c)) if c.asked is None else c for c in new.criteria))
 
 
 def second_root_refusal(tasks, task_id) -> Optional[str]:
@@ -703,7 +716,7 @@ class Engine:
         new_spec): the person's words kept on a criterion re-sent without them, each producer read as it stands now.
         A bare `depends_on` entry is refused: declaring an edge is the
         split's act (`add_dependency`), which a dispute's answer does not make — the issuer lifts it by giving the entry its check, or by that act after the answer."""
-        new_spec = self._read_live(_keeps_asked(old.spec, new_spec), old.spec)
+        new_spec = self._read_live(_keeps_asked(old.spec, new_spec, PERSONS_WORDS.get()), old.spec)
         if self._wire_seams(new_spec, old.id)[1]:
             raise ValueError(f"ACCEPT_CHALLENGE's new contract for {old.id} carries a bare `depends_on` entry: that "
                              f"declares a Dep edge, the split's act, not the dispute's answer — give the entry its "
@@ -817,7 +830,8 @@ class Engine:
 
     def revise(self, task_id: TaskId, new_spec: Spec, agent: AgentId, reason=None,
                deadline=None, max_iterations: Optional[int] = None,
-               block_sources: tuple = (), block_refuted: bool = False, words: Optional[str] = None) -> Task:
+               block_sources: tuple = (), block_refuted: bool = False, words: Optional[str] = None,
+               said: str = "") -> Task:
         """Revise a node's spec — canon v3.7 §12.3 Inv-1: a packet change on a live node = **re-ASSIGN under
         the SAME id → OFFERED** (NOT the CANCEL signal). The executor re-ACCEPTs/CHALLENGEs the new contract;
         each version is appended to the log (Inv-7: the immutable record is the LOG, not the node).
@@ -837,10 +851,11 @@ class Engine:
         does — the confirmed source set, or refuted (§15.5: a re-ASSIGN's reason adjudicates); unanswered, they close.
 
         A criterion the revision re-sends under its name with no `asked` keeps the words of the person it states (§2.2:
-        his words are the root's criteria): a revision replaces what it says, never the words it is silent on.
+        his words are the root's criteria): a revision replaces what it says, never the words it is silent on. `said`:
+        the person's words this revision is made on, recorded as `asked` on each criterion it changes or adds.
         """
         if (t := self._graph.get_task(task_id)) is not None:
-            new_spec = _keeps_asked(t.spec, new_spec)
+            new_spec = _keeps_asked(t.spec, new_spec, said)
         return self._revise(task_id, new_spec, agent, reason=reason, deadline=deadline,
                             max_iterations=max_iterations, block_sources=block_sources, block_refuted=block_refuted,
                             words=words)
@@ -882,7 +897,7 @@ class Engine:
         self._recompute_checks(task_id)
         return t
 
-    def edit_criteria(self, task_id: TaskId, criteria: tuple, agent: AgentId, reason=None) -> Task:
+    def edit_criteria(self, task_id: TaskId, criteria: tuple, agent: AgentId, reason=None, said: str = "") -> Task:
         """UPPER convenience = RMW over REVISE: replace a node's criteria, keep description/ACCEPTED_RISKS.
         The node's Dep edges are no part of them (§2.7) and stand as they are — `remove_dependency` cuts one.
         `reason` (§15.4): SPEC_DEFECT = the criteria were WRONG (counts in q_T); SCOPE_EXPANSION =
@@ -906,7 +921,7 @@ class Engine:
                                   c.composition or _had_fn.get(c.name, ""), c.asked)
                          for c in criteria)
         new_spec = dataclasses.replace(base, criteria=tuple(criteria))
-        return self.revise(task_id, new_spec, agent, reason=reason)
+        return self.revise(task_id, new_spec, agent, reason=reason, said=said)
 
     def reassign(self, task_id: TaskId, new_assignee: AgentId, reason=None) -> Task:
         """UPPER: change a node's executor (Del). Canon Inv-1 fixes Del(t) at ASSIGN too → a change is a
@@ -2766,6 +2781,16 @@ class Engine:
                         refuted.setdefault(c, []).append(version(validated[c]))
         return sorted(n for n, vs in refuted.items()
                       if n in now and any(v != version(now[n]) for v in vs))
+
+    def first_contract(self, task_id: TaskId) -> Optional[dict]:
+        """The contract the node was issued with at its first ASSIGN — its description and its criteria's texts — read
+        off the log, where that version stays (Inv-1, Inv-7): what it promised before anyone worked on it, beside what it
+        promises now, so the drift of its own statement reads as text. None where no ASSIGN logged one."""
+        first = next((e for e in self._audit.get_entries(task_id)
+                      if e.signal == Signal.ASSIGN and not e.rejected and e.spec), None)
+        return first and {"description": json.loads(first.spec).get("description", ""),
+                          "criteria": [{k: c[k] for k in ("name", "description", "asked") if c.get(k) is not None}
+                                       for c in logged_criteria(first.spec)]}
 
     def claim_drift(self, task_id: TaskId) -> dict:
         """How this node's CLAIM moved between the contract it was authored with and the one it

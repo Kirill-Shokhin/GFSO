@@ -32,7 +32,7 @@ from gfso.core.protocol.validation import P2P_SIGNALS, Role
 from gfso.config import (DEFAULT_PROJECT, SYSTEM, data_dir as _data_dir, for_the_hands, how_it_is_waited,
                          VERDICT_FIELD_CHARS, VERDICT_RESPONSE_MULTIPLE, unsigned,
                          caller_id, validate_internal)
-from gfso.engine import DraftUnreviewed, Engine, second_root_refusal, unread
+from gfso.engine import PERSONS_WORDS, DraftUnreviewed, Engine, second_root_refusal, unread
 from gfso.engine.acts import NO_ROW_YET, Act, Outcome
 from gfso.engine.validation import l2_gate_on
 from gfso.engine.undecided import Undecided, amid, what_is_known
@@ -47,6 +47,7 @@ from gfso.engine.closures import closure_of, closures, verdict_provenance
 import functools
 import inspect
 import logging
+from gfso import past
 from gfso.core.types import AgentsRefused, PlaceUnavailable, STRUCTURAL
 
 
@@ -368,6 +369,13 @@ def task_read(engine: Engine, task_id: str) -> Optional[dict]:
         return {"error": f"unknown task {task_id} — check the id, or `project=` if you meant "
                          f"another graph (`get_graph` names this one's tops)"}
     out = {**task_out(t, engine), "checker": engine.checker(t.id)}   # …who checks its deliveries (`set_checker`)
+    if first := engine.first_contract(t.id):                         # …and what it was first issued as (Inv-7)
+        out["first_contract"] = first
+    try:                                                             # …and what each change it delivered serves
+        if changes := past.changes_of(engine, t.id):
+            out["changes"] = changes
+    except OSError as e:
+        out["changes_unread"] = str(e)
     if made := engine.checker_choices(t.id):                         # …and who chose it, when, on what words
         out["checker_chosen"] = made
     if signs_as(engine.graph.issuer_of(t.id), caller_id()) and engine.checker_choosable(t.id):
@@ -2500,7 +2508,7 @@ def revise(engine: Engine, task_id: str, spec: Optional[dict] = None, agent: str
                                    AgentId(agent or caller_id()),
                                    reason=_reason_from(reason), deadline=_deadline(deadline, engine.graph),
                                    max_iterations=max_iterations, block_sources=tuple(block_sources or ()),
-                                   block_refuted=block_refuted), engine, plan=False)
+                                   block_refuted=block_refuted, said=PERSONS_WORDS.get()), engine, plan=False)
 
 
 def edit_accepted_risks(engine: Engine, task_id: str, accepted_risks: list,
@@ -2636,7 +2644,7 @@ def edit_criteria(engine: Engine, task_id: str, criteria: list[dict], agent: str
     # cannot take a new `covers`") read the mapping as the child's contract (critic r15). `accept_coverage_loss` is
     # accepted and no longer needed.
     out = task_out(engine.edit_criteria(TaskId(task_id), crits, AgentId(agent),
-                                         reason=_reason_from(reason)), engine, plan=False)
+                                         reason=_reason_from(reason), said=PERSONS_WORDS.get()), engine, plan=False)
     # WHAT THIS REPLACED, IN THE REPLY. The verb REPLACES the set — that is its contract — and the
     # answer showed only the new one, so five authored criteria vanished in a call whose reply said
     # nothing about them, with no history verb to recover from: the caller had to invent a contract

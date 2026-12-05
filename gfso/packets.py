@@ -108,6 +108,24 @@ def snapshot_note(tree: str, built: str) -> str:
 CHANGE_CAP = 40_000
 
 
+def unserved(changes: list) -> list[str]:
+    """«<commit> <subject>» of each change of a delivery that serves no criterion of its node (`past.changes_of`)."""
+    return [f"{c['commit'][:12]} {c['subject']}" for c in changes if not c["serves"]]
+
+
+def outside_the_contract(changes: list, why: str = "") -> str:
+    """A validator's section naming the delivery's commits that serve no criterion of the node (`unserved`): work no
+    criterion asks for, where the change may break what one does — where to probe, never a FAIL by itself
+    (§12.16 (ii)). Empty where every one names its criterion; `why`, where they were not read."""
+    head = "## Commits that serve no criterion"
+    if why:
+        return f"{head}: not read ({why})\n\n"
+    if not (off := unserved(changes)):
+        return ""
+    return (f"{head} — where to probe: none names, by a `Serves: <criterion>` trailer, a criterion of this contract\n"
+            + "".join(f"- {c}\n" for c in off) + "\n")
+
+
 def change_text(commit: str, base: Optional[str], got: Optional[tuple] = None, why: str = "", said: str = "") -> str:
     """The validator's section of what the delivery changed: the `--stat` and the patch `got` from `base`, the commit
     its node's work was taken at, to `commit`, the one DELIVER recorded (`store.change`), the patch bounded by

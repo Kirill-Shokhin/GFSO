@@ -388,14 +388,6 @@ class Task:
     # stated to compare when one side carries one (two siblings created a moment apart would
     # otherwise be reported as a Dep violation manufactured by the clock).
     deadline_supplied: bool = False
-    # THE CLAIM AS IT WAS AUTHORED, kept beside the claim as it stands. Set once, at the first
-    # ASSIGN, and never touched by a revision — so "what did this node promise before anyone
-    # worked on it" is a fact on the node rather than an archaeology exercise over the log. The
-    # author asked for exactly this and it was not built: a claim narrows most cheaply through its
-    # risk register, and with nothing to compare against, the narrowing is invisible until someone
-    # reads the whole trace by hand (measured on `c_compiler`, 2026-09-20/21 — the register grew
-    # from seven entries to nine after the work began and every surface said the claim stood).
-    authored: Optional[Spec] = None
     # THE SPLIT'S REGISTER, its decomposer's (§9.2) — None until a split is admitted with one (`register_of`).
     register: Optional[Register] = None
     done_reason: Optional[DoneReason] = None

@@ -245,17 +245,19 @@ def _stream(here, src, commit: str, into, dst, tips: list[str]):
             here.files.remove_matching(str(listed.parent), [listed.name])
 
 
-def keep(engine, ex, commit: str, src, place, at=None, first=lambda: None, pack: Optional[str] = None
-         ) -> threading.Thread:
+def keep(engine, ex, commit: str, src, place, at=None, first=lambda: None, pack: Optional[str] = None,
+         then=lambda: None) -> threading.Thread:
     """THE KEEP of an admitted delivery, in the background — DELIVER waits on nothing of the system's: the thread
     that keeps it (`_keep`, from `pack`, its admission's verified pack, where one is), after `first`, the caller's own
     write of the act. A reader of the commit waits for it (`_kept_first`); a failure is said on the feed, never the
-    delivery's undoing: its first reader keeps what is absent while the place still holds it (`held`)."""
+    delivery's undoing: its first reader keeps what is absent while the place still holds it (`held`). `then`: the
+    caller's own reading of what is kept, once it is."""
     def _run():
         try:
             first()
             try:
                 _keep(engine, ex, commit, src, place, at, pack)
+                then()
             except (OSError, subprocess.TimeoutExpired) as e:
                 engine.emit_info("delivery", f"{commit[:12]} is not kept in the project's store: {e}")
         finally:
@@ -393,6 +395,48 @@ def change(engine, ex, base: str, commit: str) -> tuple[str, str]:
             raise OSError(f"`git diff` could not read {base[:12]}..{commit[:12]}: {r.stderr.strip()[-300:]}")
         out.append(r.stdout)
     return out[0], out[1]
+
+
+#: the trailer by which a commit names the criterion of its node it serves (`commits`)
+SERVES = "Serves"
+#: a delivery's commits from where its work was taken, by `<base>..<commit>`: [[id, subject, [the names its `Serves:`
+#: trailers give]]], oldest first — read once, where the store stands open (`record_range`)
+RANGE = "range:"
+
+
+def range_in(repo, ex, base: str, commit: str) -> list:
+    """[[id, subject, [the names its `Serves:` trailers give]]] of the commits `commit` adds to `base`, oldest first,
+    read in `repo` where `ex` runs — merges left out, as a delivery's range is (`past.delivered`): what one brings in is
+    no change of its own. `OSError` where it does not read them."""
+    r = W.git(repo, "log", "--reverse", "--no-merges", "--no-show-signature",   # …no repository's config in its rows
+              f"--format=%H%x1f%s%x1f%(trailers:key={SERVES},valueonly,separator=%x1f)%x1e", f"{base}..{commit}",
+              execution=ex)
+    if r.returncode:
+        raise OSError(f"`git log` could not read {base[:12]}..{commit[:12]}: {r.stderr.strip()[-300:]}")
+    rows = [x.strip("\n").split("\x1f") for x in r.stdout.split("\x1e") if x.strip()]
+    return [[sha, subject, [n.strip() for n in named if n.strip()]] for sha, subject, *named in rows]
+
+
+def keep_range(engine, base: str, commit: str, rows: list) -> None:
+    """`rows` (`range_in`) recorded as `commit`'s range from `base` (`RANGE`), once: what lies between two ids is
+    theirs to keep."""
+    if engine.graph.setting(key := f"{RANGE}{base}..{commit}") is None:
+        engine.graph.store_setting(key, json.dumps(rows))
+
+
+def record_range(engine, ex, base: str, commit: str) -> None:
+    """`commit`'s range from `base`, where none is recorded, read in the project's store (`range_in`) — a delivery's
+    keep's and its validation's, for one its DELIVER did not carry. `OSError` where the store does not read it."""
+    if engine.graph.setting(f"{RANGE}{base}..{commit}") is None:
+        keep_range(engine, base, commit, range_in(*_where(engine, ex), base, commit))
+
+
+def commits(engine, base: str, commit: str) -> Optional[list[tuple[str, str, list]]]:
+    """[(id, subject, the names its `Serves:` trailers give)] of the commits `commit` adds to `base`, as recorded
+    (`RANGE`) — a record, so a read runs no git, starts no container, waits on no keep, and finds them after a restart
+    as before it; None where none is recorded."""
+    got = engine.graph.setting(f"{RANGE}{base}..{commit}")
+    return None if got is None else [tuple(r) for r in json.loads(got)]
 
 
 def imported(engine) -> Optional[str]:
