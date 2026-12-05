@@ -163,6 +163,14 @@ _WHOLE_FITS = ("the same question for the WHOLE node being split — every subta
                "split for the plan either way; this decides whether its pieces are validated each on its "
                "own or once, at the node, as one executor's work")
 
+_DERIVED = ("ONLY where the work a node's check judges was already delivered (a refusal says so): for every probe this "
+            "plan pins there that is not pinned already — a subtask's or the node's changed probe AND the one it "
+            "replaces, a probe a criterion adds, every probe of a subtask created under such a node — {criterion, probe: "
+            "its command exactly as pinned, derived_by: a command that PRINTS its true expected output WITHOUT running "
+            "the work (run where only the probe's pinned inputs stand, `{inputs}` naming them), e.g. python3 with its "
+            "standard library}. A probe pinned must print its `expect` (one its exit code decides: its true exit status, 0 "
+            "where it holds); a replaced one must not print its old one.")
+
 # AUDIT structured output: the decomposition as graph spec (the graph is the artifact; its one
 # textual read is Engine.project — the model never emits prose).
 AUDIT_SCHEMA = {
@@ -244,6 +252,9 @@ AUDIT_SCHEMA = {
             "properties": {"p": {"type": "number", "description": "in (0, 1]"},
                            "justification": {"type": "string"}},
             "required": ["p", "justification"]},
+        "derivations": {"type": "array", "description": _DERIVED, "items": {"type": "object", "properties": {
+            "criterion": {"type": "string"}, "probe": {"type": "string"}, "derived_by": {"type": "string"}},
+            "required": ["criterion", "probe", "derived_by"]}},
         "whole_volume": {"type": "string", "description": _VOLUME + " — for the WHOLE node being split"},
         "whole_fits_one_session": {"type": "boolean", "description": _WHOLE_FITS},
     },
@@ -285,6 +296,7 @@ FOLD_SCHEMA = {
         "add_scope": {"type": "array", "items": AUDIT_SCHEMA["properties"]["scope"]["items"]},
         "remove_scope_items": {"type": "array", "items": {"type": "string"}},
         "denial": AUDIT_SCHEMA["properties"]["denial"],
+        "derivations": AUDIT_SCHEMA["properties"]["derivations"],
         "whole_volume": AUDIT_SCHEMA["properties"]["whole_volume"],
         "whole_fits_one_session": AUDIT_SCHEMA["properties"]["whole_fits_one_session"],
     },
@@ -446,6 +458,10 @@ def fold_merge(spec: dict, patch: dict) -> tuple[dict, list[str]]:
             ops.append(k)
 
     _apply_removals(s, patch, ops)
+    # …derivations accumulate, a later one for a probe standing over an earlier (`derivations.derivation`): they change no
+    # node, so no op
+    if patch.get("derivations"):
+        s["derivations"] = list(s.get("derivations") or []) + list(patch["derivations"])
 
     files = _pinned_files(s)
     was = {str(c.get("id")): c.get("criteria") or [] for c in s["subtasks"]}

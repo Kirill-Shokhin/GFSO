@@ -1,0 +1,120 @@
+"""A check re-pinned once the work it judges stands is written blind to that work.
+
+Pre-registration is carried by Inv-1 (§12.14): criteria are fixed before the work and change only by a logged, re-consented
+version — "before settlement with the delivery in hand", which leaves who writes the new expectation free to read it off
+the delivery: the work under test answering its own check, verifier = executor in substance (§10.3), the
+criteria-lowering before settlement the canon names a residue (§16.15). So an expectation a new version pins on a node
+whose work was delivered — a re-pinned probe, a probe the version adds, the probe it replaces, every probe of a child
+created under it, a probe its exit code decides as any other (its command states what holds) — is shown by its writer's derivation, a command run where only the probe's pinned inputs stand. One
+rule, read where every act that installs a packet passes (`Engine._refuse_before_the_queue`, §12.16: what is required of
+a packet is required of `new_spec`) and where a split is written (`Engine._split_unblind`), for every node, mode and
+writer but the person, whose goal and issues are his own word (§2.2); every door that carries a writer's act carries his
+`derivations` (`gfso.derivations`), and lifting a refusal is his own move: a derivation, or the pin kept (§12.16 (ii)).
+
+What it does NOT gate: a criterion dropped whole. Descoping drops a check that may be right, and no derivation shows a
+right check wrong, so a refusal would be liftable by no truthful move (§12.16 (ii)); dropping stays the issuer's
+revision, re-consented and on the log, where the residue the canon names (§16.15) stands.
+
+Nor does it close: a value written down instead of computed (`echo …`) passes — it puts a second, independent
+statement on the log, catching the one who computes a value wrongly believed, not one who asserts it; and a re-pin that
+changes only a pinned input file (an expected `.out` behind `diff`) changes no (command, expect) pair and is not seen."""
+from __future__ import annotations
+
+from contextvars import ContextVar
+from typing import Callable, Optional
+
+from gfso.core.protocol.procedure import shows
+from gfso.core.types import Signal
+
+#: How this act's writer shows an expectation without the work: (criterion, probe) → (what it printed, "") or (None, why
+#: not). Set by the door that carries his `derivations` (`derivations.deriving`); unset, the act carries none.
+DERIVE: ContextVar[Optional[Callable]] = ContextVar("derive", default=None)
+
+#: Is a spec being landed here (`build_graph_live`)? Its writer is not on the act — a planner's or anyone's —, so it is no
+#: one's own word and is held to the rule whatever the roles of the node it lands on.
+LANDING_A_SPEC: ContextVar[bool] = ContextVar("landing_a_spec", default=False)
+
+#: Where a writer at a door with no `derivations` re-pins instead.
+_NO_DOOR = ("this act carries no `derivations`: send it again with them, or keep the pin")
+
+
+def work_stands(tasks, audit, node_id, carries: Callable = lambda n: (), upto: Optional[int] = None) -> bool:
+    """Was the work this node's check judges delivered — by it, by any node ever below it (a dropped one included: a
+    part's delivery dropped from the split stays in the work its parent judges), or by any node it, an ancestor of it or
+    one of those carries on (`carries`, read off the log and followed to the end of the chain: a copy, or a node that took
+    over a dropped one's coverage, carries its work). `upto`: delivered before that place in the log."""
+    by_id = {str(t.id): t for t in tasks}
+    kids: dict = {}
+    for t in tasks:
+        kids.setdefault(str(t.parent_id), []).append(str(t.id))
+    up, at = [], by_id.get(str(node_id))
+    while at is not None:
+        up.append(str(at.id))
+        at = by_id.get(str(at.parent_id)) if at.parent_id else None
+    seen, todo = set(), [str(node_id)] + [str(r) for a in up for r in carries(a)]
+    while todo:
+        if (n := todo.pop()) not in seen:
+            seen.add(n)
+            todo += kids.get(n, []) + [str(r) for r in carries(n)]
+    return any(0 <= (i := audit.first_at(by_id[n].id, signal=Signal.DELIVER)) and (upto is None or i < upto)
+               for n in seen if n in by_id)
+
+
+#: What an exit-decided probe expects (`Probe.by_exit`): its command carries the claim, and its run holds on exit 0.
+EXITS_0 = "0"
+
+
+def _pair(p) -> tuple:
+    """What a pinned probe states: its command, its expectation, and what decides it — its exit, or its output read
+    exactly or by a reader (an exact pin turned loose is a re-pin: the system's own check becomes a reader's judgment)."""
+    return p.command, p.expect, p.by_exit, p.exact
+
+
+def _expects(p) -> str:
+    """What a derivation of `p` prints where `p` holds: its `expect`, or for one its exit decides, its exit status 0."""
+    return EXITS_0 if p.by_exit else p.expect
+
+
+def _pinned(probes) -> list:
+    """The probes that pin an expectation — every command check, one its exit code decides included (its command states
+    what holds: `test "$(expr 2 \\* 3)" = 6`); not a check in words, which pins no command."""
+    return [p for p in probes or () if not p.in_words]
+
+
+def repins(old: tuple, new_spec) -> bool:
+    """Does `new_spec` pin, over the criteria `old`, an expectation they do not — or replace one they do?"""
+    was = {c.name: {_pair(p) for p in c.check or ()} for c in old}
+    now = {c.name: {_pair(p) for p in c.check or ()} for c in new_spec.criteria}
+    return any(_pair(p) not in was.get(c.name, ()) for c in new_spec.criteria for p in _pinned(c.check)) or any(
+        _pair(q) not in now[c.name] for c in old if c.name in now for q in _pinned(c.check))
+
+
+def unshown(old: tuple, new_spec, derive: Optional[Callable] = None) -> Optional[str]:
+    """Why `new_spec` pins over the criteria `old` an expectation its writer's derivation does not show — or None. A
+    pinned probe new to its criterion must print its `expect`; one it replaces must not print its old one (a new command
+    can be honestly derived and still check a narrower thing: `WHERE salary > 55000.0` after a raise, the Alice row out). A
+    probe its exit decides pins its command, its derivation printing the exit status it truly has: `0` where it holds —
+    or it is restated as command + expect, or kept. A check in words pins no command (`Probe.in_words`)."""
+    had, wrong = {c.name: c.check for c in old}, []
+
+    def derived(c, p, owed: str) -> Optional[str]:
+        """What the probe's derivation printed, or None with why said into `wrong`."""
+        out, why = derive(c, p) if derive is not None else (None, _NO_DOOR)
+        if out is None:
+            wrong.append(f"«{c.name}» `{p.command[:120]}`: {why} — {owed}")
+        return out
+
+    for c in new_spec.criteria:
+        now, was = {_pair(p) for p in c.check or ()}, had.get(c.name) or ()
+        for p in (p for p in _pinned(c.check) if _pair(p) not in {_pair(q) for q in was}):
+            if (out := derived(c, p, "the expectation it pins")) is not None and not shows(out, _expects(p)):
+                wrong.append(f"«{c.name}» `{p.command[:80]}`: its derivation prints {out.strip()[:200]!r}, not the "
+                             f"expectation {_expects(p)[:200]!r}")
+        for q in (q for q in _pinned(was) if _pair(q) not in now):
+            if (out := derived(c, q, "the probe it replaces must be shown wrong")) is not None and shows(out, _expects(q)):
+                wrong.append(f"«{c.name}» `{q.command[:80]}`: the probe it replaces was right — its derivation "
+                             f"prints its expectation {_expects(q)[:200]!r}")
+    return ("an expectation pinned once the work it judges stands, or on the user's goal under AUTO, is written blind to "
+            "that work: shown by a derivation that does not run it (`derivations`: the criterion, the probe's command, "
+            "and `derived_by` — e.g. python3 with its standard library, sqlite3 included); the system runs it with only "
+            "the pinned inputs and finds: " + "; ".join(wrong)) if wrong else None

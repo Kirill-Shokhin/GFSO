@@ -109,8 +109,9 @@ def test_a_narrower_command_does_not_replace_a_users_probe_that_was_right():
     assert [p.expect for p in t.spec.criteria[0].check] == [user["expect"]]
 
 
-def test_below_the_root_a_re_pin_needs_no_derivation():
-    """A wrong re-pin on a part is still met by the checks above it; above the root nothing stands."""
+def test_below_the_root_a_re_pin_before_the_work_stands_needs_no_derivation():
+    """Before any delivery a wrong re-pin on a part is still met by the checks above it; above the root nothing stands.
+    Once the work stands, every node owes it (`test_a_re_pin_is_written_blind_to_the_delivered_work`)."""
     e = _engine(Mode.AUTO)
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("top", "T holds")]})
     _admit(e, "root", _kid("kid", ["top"], {"name": "g", "description": "rows over 55000", "check": [OLD]},

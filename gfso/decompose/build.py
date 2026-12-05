@@ -10,7 +10,9 @@ import dataclasses
 import logging
 from typing import Optional
 
+from gfso.derivations import deriving_at
 from gfso.engine import AdmissionRefused, DraftUnreviewed, Engine
+from gfso.engine.blind import LANDING_A_SPEC
 from gfso.engine.validation import Unread
 from gfso.engine.authoring import MOVED, REISSUED
 from gfso.engine.undecided import amid
@@ -55,11 +57,24 @@ def build_graph_live(d: dict, request: str, engine: Engine, root_id: str = ROOT_
     # races it — observed live: the root spawned as an EXECUTING "leaf" before its children existed,
     # and a consumer spawned before its producer node was created. Dispatch resumes on the settled
     # graph (the counter nests across the repair loop's re-builds; _dispatch_wake pokes the loop).
-    with quiesced(engine), engine.authorings.landing(rid) as moved:     # …one act over what moved while it wrote
+    # …its writer's `derivations` carried to the blind rule (`engine.blind`), a planner's channel as a mover's is; a
+    # spec's writer is not on it, so no spec passes as the person's own word
+    with quiesced(engine), engine.authorings.landing(rid) as moved, landing_a_spec(), deriving_at(
+            engine, rid, d.get("derivations")):
         eng, rid, dropped, consents = _build_graph_live(
             held_contract(d, engine.graph.get_task(rid)) if contract_fixed else d, request, engine, rid, A,
             max_iterations, AgentId(child_assignee) if child_assignee else A, contract_fixed, closed, moved)
     return eng, rid, dropped + (_consented(engine, rid, consents) if consents is not None else [])
+
+
+@contextlib.contextmanager
+def landing_a_spec():
+    """A spec is landed inside (`engine.blind.LANDING_A_SPEC`)."""
+    token = LANDING_A_SPEC.set(True)
+    try:
+        yield
+    finally:
+        LANDING_A_SPEC.reset(token)
 
 
 @contextlib.contextmanager
@@ -92,10 +107,11 @@ def land(engine: Engine, root_id, act, review, answer=None, spec=None, keep=None
     records nothing raises `Unread`, the act kept (`keep(spec)`) to be read again; `answer` None: the decomposer is a
     party who answers himself, the refusal naming his lift. Only the act itself holds the dispatcher (`build_graph_live`):
     the review and the answers are model calls. Returns what `act` returns."""
-    read, answers, at, keep = None, 0, None, keep or (lambda s: None)
+    read, answers, at, keep, repaired = None, 0, None, keep or (lambda s: None), False
     while True:
         try:
-            with engine.drafts.at(at):
+            # …a split its answers repaired is no new writing: each answer met the blind rule where it was made (`shown`)
+            with engine.drafts.at(at), engine.shown(engine.drafts.written(at)) if repaired else contextlib.nullcontext():
                 out = act(spec)
             engine.authorings.landed(root_id)
             return out
@@ -116,7 +132,7 @@ def land(engine: Engine, root_id, act, review, answer=None, spec=None, keep=None
             if said == spec and engine.open_l2_findings(root_id) == left:
                 engine.asks_the_person(root_id)
                 raise held
-            spec = said
+            repaired, spec = repaired or said is not spec, said
 
 
 def authoring(engine: Engine, request: str, root_id, **build):

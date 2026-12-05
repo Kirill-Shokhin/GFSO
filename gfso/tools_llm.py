@@ -56,6 +56,7 @@ from gfso.core.graph.model import (MAX_ITERATIONS_CEILING, signs_as, bounds_refu
                                    witnessed_count)
 from gfso.adapters.llm.stats import stat_line, refused_by_limit, what_stopped
 from gfso.engine import PERSONS_WORDS, DraftUnreviewed, Engine
+from gfso.derivations import deriving_at
 from gfso.engine.admission import ROOT_DRAFT as _ROOT, SPLIT_DRAFT as _SPLIT, VERSION_DRAFT as _VERSION
 from gfso.engine.validation import Unread
 from gfso.critic.types import NodeCritique
@@ -2783,15 +2784,43 @@ def _with_the_persons_words(fn, move: str = Signal.ASSIGN.name):
     return _call
 
 
+def _with_derivations(fn):
+    """`fn` taking `derivations` — how the caller shows each expectation the act pins without the work — carried to the
+    rule every act installing a packet passes (`engine.blind`): once the work a check judges was delivered, a re-pin is
+    written blind to it by every writer but the person himself."""
+    sig = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    def _call(*a, derivations: Optional[list] = None, **kw):
+        got = sig.bind_partial(*a, **kw).arguments
+        with deriving_at(got["engine"], TaskId(str(got.get("parent_id") or got.get("task_id"))), derivations):
+            return fn(*a, **kw)
+    _call.__signature__ = sig.replace(parameters=[*sig.parameters.values(), inspect.Parameter(
+        "derivations", inspect.Parameter.KEYWORD_ONLY, default=None, annotation=Optional[list])])
+    _call.__doc__ = (fn.__doc__ or "").rstrip() + DERIVATIONS_SAID
+    return _call
+
+
+#: What a door that may re-pin a check says of `derivations`.
+DERIVATIONS_SAID = (
+    "\n\n`derivations`: once the work a node's check judges was delivered (by it or below it), every expectation this act "
+    "pins on it that is not pinned already — a changed probe AND the one it replaces, a probe a criterion adds, every "
+    "probe of a child created under it — is shown blind to that work, unless you sign as the person himself (§12.14: "
+    "criteria fixed before the work): [{criterion, probe: its command exactly as pinned, "
+    "derived_by: a command that PRINTS its true expected output without running the work, run where only its pinned "
+    "inputs stand}]. A probe pinned must print its `expect` (one its exit code decides: its true exit status, 0 "
+    "where it holds); a replaced one must not print its old one.")
+
+
 _RAW_TOOLS = {
     **_tools.TOOLS,
-    "signal": _with_the_persons_words(_reminded_before_a_self_pass(_its_new_contracts_checks_first(signal))),                                                                 # a chat's delivery recorded
+    "signal": _with_derivations(_with_the_persons_words(_reminded_before_a_self_pass(_its_new_contracts_checks_first(signal)))),                                                                 # a chat's delivery recorded
     "metrics": metrics,                                                               # work past the system counted
-    "create_task": _with_his_seams(_its_packets_checks_first(create_task)),
-    "decompose": _with_the_persons_words(_with_his_seams(_its_checks_first(_tools.TOOLS["decompose"]))),
+    "create_task": _with_derivations(_with_his_seams(_its_packets_checks_first(create_task))),
+    "decompose": _with_derivations(_with_the_persons_words(_with_his_seams(_its_checks_first(_tools.TOOLS["decompose"])))),
     "auto_decompose": _with_the_persons_words(_tracked("auto_decompose", auto_decompose)),
-    **{n: _with_the_persons_words(_its_new_contracts_checks_first(_tools.TOOLS[n])) for n in ("revise", "edit_criteria")},
     **{n: _with_the_persons_words(_tools.TOOLS[n]) for n in ("edit_scope", "edit_accepted_risks")},
+    **{n: _with_derivations(_with_the_persons_words(_its_new_contracts_checks_first(_tools.TOOLS[n]))) for n in ("revise", "edit_criteria")},
     **{n: _with_the_persons_words(_tools.TOOLS[n], REASSIGN) for n in ("reassign", "reopen")},
     "plan": plan, "refine_plan": refine_plan,         # a plan with no project, written in its own thread (`_once`)
     "review_decomposition": _tracked("review_decomposition", review_decomposition),   # L2, §9.1

@@ -21,7 +21,7 @@ from gfso.core.types import (Signal, State, SignalData, SignalOutcome, Refusal, 
                              StoragePort, ClockPort, SystemClock, RunnerPort, ThreadRunner, TERMINAL_STATES,
                              DoneReason, Mode, RevisionReason, mode_starts_sessions, the_system_decides)
 from gfso.core.graph import Graph
-from gfso.core.graph.model import (project_max_iterations, GENERATION, cycle_children, cycle_stands_without,
+from gfso.core.graph.model import (admission_key, project_max_iterations, GENERATION, cycle_children, cycle_stands_without,
                                    dep_order_refutations, dep_scope, generation_of_task, start_waits, signs_as,
                                    is_its_executor, persons_over, issuer_moves_key, non_leaf_ids, TECH_KEY,
                                    WITNESS_KEY, witnessed_count, USERS_PLAN_KEY, replaces_key,
@@ -63,6 +63,7 @@ from .parking import Parking
 from .unread import blocker as unread_blocker, said as unread_said
 from .stops import Stops
 from .closures import open_nodes
+from .blind import DERIVE, LANDING_A_SPEC, repins, unshown, work_stands as _work_stands
 from .drafts import Drafts
 from .undecided import Undecided, amid
 from .tech_reports import addressee as report_addressee, read as read_reports, report_id, resolution_refusal, resolved as resolved_report
@@ -161,6 +162,12 @@ def _admitting(on: bool = True):
         yield
     finally:
         _ADMITTING.reset(token)
+
+
+#: is the act made here one written before (`Engine.shown`): None, a fresh writing; `_READ`, read in a draft engine, which
+#: lands nothing; else the log's place it was written at, its landing read against what stood there
+_READ = object()
+_SHOWN: contextvars.ContextVar = contextvars.ContextVar("shown", default=None)
 
 
 def _edges_said(edges) -> list[str]:
@@ -376,10 +383,16 @@ class Engine:
         t = self._graph.get_task(sd.task_id) if sd.signal in (Signal.ASSIGN, Signal.ACCEPT_CHALLENGE) else None
         if t is not None and sd.signal == Signal.ACCEPT_CHALLENGE and sd.new_spec is not None:
             sd = dataclasses.replace(sd, new_spec=self._answers_packet(t, sd.new_spec))
+        # …and a check re-pinned once the work it judges stands is written blind to it, by every act and writer (`blind`)
+        new = sd.new_spec if sd.signal == Signal.ACCEPT_CHALLENGE else sd.spec
+        if t is not None and not _ADMITTING.get() and (     # …a split's writes were read at its act (`_split_unblind`)
+                why := self._unblind(t.id, t.spec.criteria, new, sd.source, sd.by_system)):
+            self.record_refused_move(t.id, sd.signal, str(sd.source), why)
+            raise ValueError(why)
         # …and a root's criteria changed only on the person's words, by every act that installs a packet: a re-ASSIGN
         # and an ACCEPT_CHALLENGE alike (§11.3: it "installs a packet exactly as an ASSIGN does"; §12.16)
         if t is not None:
-            self._the_persons_packet(t, sd.new_spec if sd.signal == Signal.ACCEPT_CHALLENGE else sd.spec, sd.deadline)
+            self._the_persons_packet(t, new, sd.deadline)
         self._packet_over_its_review(sd, t)
         return self._answered_in_words(sd)
 
@@ -404,7 +417,7 @@ class Engine:
         left = open_findings(rec) if rec.get("draft_key") == key else None
         if left == []:
             return {"reviewed": key, "draft": at}
-        self.drafts.keep(at, node, draft, by or party, party)
+        self.drafts.keep(at, node, draft, by or party, party, len(self._audit))
         what, r = ("a split's admission", "the split") if draft[0] == SPLIT_DRAFT else ("a goal", "its goal and criteria")
         raise DraftUnreviewed(
             f"{draft[0]} on {node} waits: {what} is installed only over a current Level-2 review of {r} as this act leaves "
@@ -1950,6 +1963,83 @@ class Engine:
         # the probes said both holding and not (one observation, `same_probe`): recorded as not holding, named back
         return sorted(set().union(*(s[True] | s[False] for s in _said.values() if s[True] and s[False])))
 
+    def work_stands(self, task_id, upto: Optional[int] = None) -> bool:
+        """Was the work this node's check judges delivered — by it, below it, or by what it carries on (`blind`) — before
+        the log's place `upto`, where one is named?"""
+        return _work_stands(self.all_tasks(), self._audit, task_id, self._carries, upto)
+
+    def _carries(self, node_id) -> set:
+        """The dropped nodes whose work `node_id` carries on, read off the log, never a writer's word: those it was
+        admitted to stand in for (`replaces`), and those whose coverage it took over under its parent."""
+        t = self._graph.get_task(TaskId(str(node_id)))
+        parent = t and t.parent_id and self._graph.get_task(t.parent_id)
+        if not parent:                          # …a root stands in for nothing
+            return set()
+        mine = {m.criterion_name for m in parent.criterion_mappings if str(m.child_id) == str(t.id)}
+        return (set(self.replaces(t.id)) | self._took_over(parent, mine)) - {str(t.id)}
+
+    def _took_over(self, parent: Task, criteria, dropping=()) -> set:
+        """The children of `parent` dropped — already, or by the act under way (`dropping`) — that covered one of
+        `criteria` in its split as any admission on the log recorded it, or as it stands: their coverage taken over, their
+        work is carried."""
+        if not (criteria := set(map(str, criteria or ()))):
+            return set()
+        pairs = {(str(c), str(k)) for r in json.loads(self._storage.get_critique(admission_key(parent.id)) or "[]")
+                 for c, k in r.get("mappings", ())} | {(m.criterion_name, str(m.child_id)) for m in parent.criterion_mappings}
+        gone = {str(d) for d in dropping} | {k for _, k in pairs if (d := self._graph.get_task(TaskId(k))) is not None
+                                             and d.state in (State.CANCELLING, State.ABANDONED)}
+        return {k for c, k in pairs if c in criteria and k in gone}
+
+    def _unblind(self, at, old: tuple, new: Optional[Spec], writer, by_system: bool, carries=()) -> Optional[str]:
+        """Why `new`, written by `writer` over the criteria `old` while the work `at` judges stands, pins an expectation
+        his derivations do not show (`blind`) — or None. Read at the act's writing; an act written before (`shown`) is
+        read again at its landing only where the work came to stand between the two — judged without it, it is never
+        installed unread. The person's own word is not held to it — the goal and what he issues are his (§2.2), and the
+        guarantee guards against a party judged by the work, not against him —: his re-pin passes, said on the feed as
+        written with the delivery in hand. A spec landed (`LANDING_A_SPEC`) is no one's own word, whatever its node's roles
+        and mode: who wrote it is not on the act, and a planner's re-plan passed as the person's (critic); his word is
+        his own act on the node. `carries`: what else the act's work stands on — the nodes a child it creates replaces."""
+        written, judged = _SHOWN.get(), (at, *carries)
+        stands = lambda upto=None: any(self.work_stands(n, upto) for n in judged)
+        if new is None or written is _READ or not repins(old, new) or not stands() or (
+                written is not None and stands(written)):
+            return None
+        if not LANDING_A_SPEC.get() and str(writer) in PERSONS_NAMES and not by_system:
+            self.emit_info("revise", f"{at}: a check re-pinned by the person with the delivery in hand — his word, "
+                                     f"not held to a derivation")
+            return None
+        why = unshown(old, new, DERIVE.get())
+        return why and ((f"the work {at}'s check judges was delivered after this act was written and before it landed, "
+                         f"so it is read now: " if written is not None else "") + why)
+
+    def _split_unblind(self, node: Task, children, covers: dict, act: dict, replaces: dict) -> None:
+        """A split's act at its writing, before its bar and any write (`_unblind`), its decomposer the writer: the node's
+        own contract (its issuer's), each child it re-issues, and each child it creates under a node whose work stands —
+        one carrying on a dropped node's work, in this act or after it: one it names to replace, or one whose coverage it
+        takes over (`_took_over`). Refused as an admission is, so a planner reads the
+        refusal as its problem and lifts it by its own `derivations` (§12.16 (ii))."""
+        by = the_system_decides()
+        whys = [w for w in (
+            self._unblind(node.id, node.spec.criteria, act.get("contract"), self._graph.issuer_of(node.id), by),
+            *(self._unblind(was.id if was else node.id, was.spec.criteria if was else (), c[1], node.assignee, by,
+                            {*replaces.get(str(c[0]), ()),
+                             *self._took_over(node, covers.get(str(c[0])), act.get("drops") or ())})
+              for c in children for was in (self._graph.get_task(TaskId(str(c[0]))),))) if w]
+        if whys:
+            self.record_refused_move(node.id, Signal.ASSIGN, str(node.assignee), "; ".join(whys))
+            raise AdmissionRefused("; ".join(whys), tuple(whys))
+
+    @contextlib.contextmanager
+    def shown(self, written: Optional[int] = None):
+        """The acts made inside were written before, at the log's place `written` (`_SHOWN`), and read by the rule there: a
+        held act landed as it was written, or the split a machine's answers repaired in a draft engine, where each answer
+        met the rule (`issuer.machine_answers`). None: read in a draft engine, which lands nothing."""
+        token = _SHOWN.set(_READ if written is None else written)
+        try:
+            yield
+        finally:
+            _SHOWN.reset(token)
+
     def record_refused_move(self, task_id: TaskId, signal: Signal, source: str, why: str) -> None:
         """A move refused before it reached the signal — its sender's answer the system's own rule turned back — on the
         log with its reason, as every refusal at the signal already is (Thm 11), so the sender's next turn reads it
@@ -2607,28 +2697,33 @@ class Engine:
         contract: Optional[Spec] = None,
         deps: Optional[dict] = None,
         covers_risks: Optional[dict] = None,
+        replaces: Optional[dict] = None,
     ) -> list[Task]:
         """A split's admission (§11.5) — `admission.admit`, the one act every door performs. Each child is
         (task_id, spec, assignee[, deadline]); `criterion_mappings` given = the node's FULL coverage, None adds to
         it; `drops` — live children this re-admission leaves out; `contract` — the node's own contract re-authored
         with its split by its issuer, revised only once the act is admitted; `deps` — child → the declared Dep
         edges into it (`DepEdge`s), whole: the split's declared E_Dep (§15.1); `covers_risks` — child → the components of
-        its register it is the risk node for (§9.4), that child's whole set; a child not named keeps its own."""
+        its register it is the risk node for (§9.4), that child's whole set; a child not named keeps its own; `replaces` —
+        child → the dropped nodes whose work it carries on, which its pins are read against (`_split_unblind`)."""
         covers = {}
         for m in (criterion_mappings or []):
             covers.setdefault(str(m.child_id), []).append(m.criterion_name)
         self._admit(parent_id, children, covers, replace=criterion_mappings is not None, register=register,
                     drops=drops, contract=contract, max_iterations=max_iterations, deps=deps,
-                    risks=covers_risks)
+                    risks=covers_risks, replaces=replaces or {})
         return [self._graph.get_task(TaskId(str(c[0]))) for c in children]
 
     def _admit(self, parent_id, children, covers, **act):
         """The engine's hands for the act: its signals, its issuer's revision, its R′ gate, its log — one admission at a
         time, none while an authoring lands (`one_act`)."""
         check, node = act.pop("check", self._validate), self._graph.get_task(TaskId(str(parent_id)))
+        replaces = act.pop("replaces", {})
         args = (parent_id, list(children), dict(covers or {}))
         at = node and self._drafts_id(node)
         with self._splits:
+            if node is not None:                # …read under the lock the split is installed in
+                self._split_unblind(node, children, args[2], act, replaces)
             try:
                 with _admitting():
                     split = _admit(self._graph, self._storage, lambda: len(self._audit), *args, send=self._landed,
@@ -2673,16 +2768,21 @@ class Engine:
                     return str(cid)
         return None
 
-    def admit_a_draft(self, draft: tuple) -> None:
+    def admit_a_draft(self, draft: tuple, written: Optional[int] = None) -> None:
         """Perform `draft` as `draft` keeps one: where a draft is reviewed, the split as it will stand, or the root as
-        posed (`critic.runner.review_draft`); where it lands, the act it was."""
+        posed (`critic.runner.review_draft`); where it lands, the act it was, written at the log's place `written`."""
         kind, args, act, then = draft
+        with self.shown(written):
+            self._made_as_drafted(kind, args, act)
+        if then is not None:
+            then(self)
+
+    def _made_as_drafted(self, kind, args, act) -> None:
+        """The held act itself."""
         if kind == VERSION_DRAFT:
             self._admit_a_version(*args, **act)
         else:
             (self._admit if kind == SPLIT_DRAFT else self.assign_task)(*args, **act)
-        if then is not None:
-            then(self)
 
     def draft_key_of_edges(self, root: Task, edges) -> str:
         """A root's goal with the Dep edges it is joined to producers by (§15.2): what its reading is of."""
@@ -2722,9 +2822,9 @@ class Engine:
             """Is every finding of the draft's review answered?"""
             with self.drafts.at(at):
                 return self.open_l2_findings(node_id) == []
-        with self.drafts.at(next(filter(answered, ids), ids[0])):
+        with self.drafts.at(at := next(filter(answered, ids), ids[0])):
             d = self.draft(node_id)
-            self.admit_a_draft(d)
+            self.admit_a_draft(d, self.drafts.written(at))
             self.drafts.ids(node_id)
         return d[0]
 

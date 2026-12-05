@@ -62,7 +62,7 @@ def _known(v, domain, where, what) -> list[str]:
 
 _SECTIONS = ("format", "goal", "plan", "fit", "review", "notes", "inputs")
 #: what the build reads of [plan] (`build_graph_live`) and of [fit] (`parse`)
-_PLAN = ("name", "root_criteria", "subtasks", "mappings", "deps", "accepted_risks", "denial", "scope")
+_PLAN = ("name", "root_criteria", "subtasks", "mappings", "deps", "accepted_risks", "denial", "scope", "derivations")
 _FIT_KEYS = ("executor", "parts", *(f"whole_{k}" for k in _FIT))
 #: what the build reads of each row below them — a field it does not read is a slip, built silently without this
 _ROWS = {"part": ("id", "name", "description", "criteria", "writes", "runs"),
@@ -71,7 +71,7 @@ _ROWS = {"part": ("id", "name", "description", "criteria", "writes", "runs"),
          "dep": ("from", "to", "glue", "reads"), "mapping": ("criterion", "child_id"), "scope": ("item", "why_out"),
          "risk": ("item", "predictability", "justification", "invalidation_condition", "invalidation", "p", "impact",
                   "component", "denial"),
-         "fit part": ("id", *_FIT)}
+         "derivation": ("criterion", "probe", "derived_by"), "fit part": ("id", *_FIT)}
 
 
 def _slip(where: str, kind: str, row) -> list[str]:
@@ -110,7 +110,8 @@ def _unread(doc: dict) -> list[str]:
         out += _slips(f"{where}.check", "probe", c.get("check"))
         out += [f"{where}.check[{n}].exact: {q['exact']!r} is no true/false" for n, q in enumerate(c.get("check") or ())
                 if isinstance(q, dict) and "exact" in q and not isinstance(q["exact"], bool)]
-    for name, kind in (("deps", "dep"), ("mappings", "mapping"), ("scope", "scope"), ("accepted_risks", "risk")):
+    for name, kind in (("deps", "dep"), ("mappings", "mapping"), ("scope", "scope"), ("accepted_risks", "risk"),
+                       ("derivations", "derivation")):
         out += _slips(f"plan.{name}", kind, plan.get(name))
     return out
 

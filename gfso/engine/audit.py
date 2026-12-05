@@ -106,6 +106,14 @@ class AuditLog:
                 return i
         return -1
 
+    def first_at(self, task_id: TaskId, *, signal: Signal | None = None) -> int:
+        """Where in the log the first accepted entry on `task_id` matching stands, or -1."""
+        for i in self._places.get(str(task_id), ()):
+            e = self._entries[i] if i < len(self._entries) else None
+            if e is not None and not e.rejected and (signal is None or e.signal == signal):
+                return i
+        return -1
+
     def occupied_since(self, task_id: TaskId, at: int) -> set:
         """The states `task_id` stood in from log position `at` on: the one it was in at `at`, and every one it entered
         after — "a consumer in work after the result's PASS" (§12.14) asked of the log, not of the standing state."""

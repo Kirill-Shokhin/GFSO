@@ -7,6 +7,7 @@ back to rejecting the dispute. The reason is read off the log; a contract instal
 import pytest
 
 import gfso.tools as T
+from gfso.engine.blind import DERIVE
 from gfso.core.types import AgentId, Criteria, Probe, Signal, SignalData, Spec, TaskId
 from gfso.issuer import refused_on_this_version
 from tests.support import DENIAL_ENTRY, UNMODELLED_FAULT, criterion, make_engine
@@ -39,11 +40,16 @@ def disputed():
 
 
 def _accept(e, check):
-    """The acceptance as the log records it (a refused one included)."""
+    """The acceptance as the log records it (a refused one included). Made after the delivery, its pin is derived blind
+    to the work (`engine.blind`): each new probe's derivation prints its expectation, the replaced one's does not."""
     t = e.graph.get_task("root")
-    e.send_signal_sync(SignalData(signal=Signal.ACCEPT_CHALLENGE, task_id=TaskId("root"), source=AgentId("me"),
-                                  new_spec=Spec(t.spec.description, (Criteria("conf", "c", check=check),),
-                                                accepted_risks=t.spec.accepted_risks)))
+    token = DERIVE.set(lambda c, p: (p.expect if p in check else "", ""))
+    try:
+        e.send_signal_sync(SignalData(signal=Signal.ACCEPT_CHALLENGE, task_id=TaskId("root"), source=AgentId("me"),
+                                      new_spec=Spec(t.spec.description, (Criteria("conf", "c", check=check),),
+                                                    accepted_risks=t.spec.accepted_risks)))
+    finally:
+        DERIVE.reset(token)
     return [x for x in e.audit_log(TaskId("root")) if x.signal == Signal.ACCEPT_CHALLENGE][-1]
 
 

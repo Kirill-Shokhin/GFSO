@@ -26,7 +26,6 @@ import contextlib
 import dataclasses
 import logging
 import re
-import subprocess
 import threading
 import time
 from dataclasses import dataclass
@@ -44,16 +43,16 @@ from gfso.adapters.worktrees import NODES as _NODES
 from gfso.adapters.llm.stats import is_limit, refused_by_limit, the_call_was_cut, what_stopped
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso.inflight import being_split
-from gfso.config import LIMIT_RETRY_S, WATCH, agent_id as _config_agent_id, work_env
+from gfso.config import LIMIT_RETRY_S, WATCH, agent_id as _config_agent_id
 from gfso.core.graph.model import on_the_wall, project_max_iterations, project_now
 from gfso.core.graph.mutations import Schedule, producers_of
 from gfso.core.graph.review import NO_VERDICT, UNDECIDED, finding_reasons, is_undecided, read_stamp, undecided_key
 from gfso.core.handlers.structural import risks_naming_own_criteria
 from gfso.core.protocol.procedure import (BOUND_TEXT, EXACT_TEXT, EXPECT_TEXT, PROCEDURE_TEXT, as_read, inputs_token,
-                                          materialize_inputs, same_probe, shows, PROBE_S, pinned_files, probe_id, probe_key,
+                                          materialize_inputs, same_probe, PROBE_S, pinned_files, probe_id, probe_key,
                                           probes_from as _checks_of, with_named_files, criterionless)
 from gfso.core.protocol.accounting import not_decidable_as_written, refused_why
-from gfso.core.types import (AgentId, CONTACT_ROUND, Criteria, IN_THE_WORKS_PATH, INPUTS_TOKEN, PlaceUnavailable, Register, RevisionReason,
+from gfso.core.types import (AgentId, CONTACT_ROUND, Criteria, INPUTS_TOKEN, PlaceUnavailable, Register, RevisionReason,
                              Signal, SignalData, Spec, Stage, State, TaskId, register_of, set_aside_of,
                              system_decides)
 from gfso.critic.runner import drafting
@@ -62,11 +61,11 @@ from gfso.decompose.extract import extract_spec
 from gfso.decompose.seams import RUNS, SeamFinding, seam_problems
 from gfso.engine import DraftUnreviewed, ISSUERS_WORDS, loose_finding_key, unread
 from gfso.engine.acts import NO_ROW_YET
+from gfso.engine.blind import unshown
+from gfso.derivations import derivation, deriving
 from gfso.engine.validation import Unread
 from gfso.engine.admission import DRAFTING, SPLIT_DRAFT
 from gfso.engine.audit import RE_ISSUED, on_current_version
-from gfso.adapters.execution import on_host
-from gfso.adapters.hostpython import Unlent, lend_interpreter
 from gfso.engine.audit import standing_block
 from gfso.engine.turns import CAN_BLOCK, FREE_ANSWERS, STANDING, names
 from gfso.engine.frontier import refuted_reading, withheld_over
@@ -702,16 +701,19 @@ _CRITERIA = {"type": "array", "items": {"type": "object", "properties": {
         "required": ["behaviour", "command", "expect"]}}},
     "required": ["name", "description", "check"]}}
 
-#: What shows an expectation pinned on the user's goal without the work (`off_the_goal`) — wherever an answer pins one.
+#: What shows an expectation an answer pins without the work (`blind`) — wherever an answer pins one.
 _DERIVATIONS = {"type": "array", "items": {"type": "object", "properties": {
     "criterion": {"type": "string"}, "probe": {"type": "string"}, "derived_by": {"type": "string"}},
     "required": ["criterion", "probe", "derived_by"]}, "description":
-    "AT THE ROOT OF AN AUTO PROJECT, for every probe your criteria pin there that is not pinned already — one a "
-    "criterion you add carries (an accept, `add_criterion`, `reassign`), and one you change on a criterion that stands "
+    "ON A NODE WHOSE WORK WAS DELIVERED (by it or below it), and AT THE ROOT OF AN AUTO PROJECT always, for every probe "
+    "your criteria pin there that is not pinned already — one a criterion you add carries (an accept, `add_criterion`, "
+    "`reassign`, `revise_child`), every probe of a child you create under such a node (`add_child`, `promote`, "
+    "`split_off`, `reshape`), and one you change on a criterion that stands "
     "AND the one it replaces: the criterion, the probe's command, and `derived_by` — a command that PRINTS that probe's "
     "true expected output WITHOUT running the work under test (it runs where only the probe's pinned inputs are, "
     "`{inputs}` naming them), e.g. python3 with its standard library, sqlite3 included. A probe you pin must print its "
-    "`expect`; a replaced one's must not print its old `expect`."}
+    "`expect` (one its exit code decides: its true exit status, 0 where it holds); a replaced one's must not print its "
+    "old one."}
 
 MOVE_SCHEMA = {
     "type": "object",
@@ -886,120 +888,19 @@ def narrowing_at_the_root(engine, task, new_spec: Spec) -> Optional[str]:
     return None
 
 
-#: Seconds a derivation of a re-pinned expectation may run (`underived_at_the_root`).
-DERIVE_TIMEOUT_S = 60
-
-
-def _derived(command: str, criterion, probe, execution=None) -> tuple[Optional[str], str]:
-    """(what the command printed, '') run in an EMPTY place holding only the probe's pinned inputs — where the project's
-    work runs, so a value is derived on the platform its check is decided on — or (None, why it could not run — with
-    its exit code and the tail of its stderr, so the next answer knows what to change)."""
-    ex = execution or LocalExecution()
-    if not (bash := ex.shell()):
-        return None, "could not run: no `bash` here"
-    with ex.scratch("gfso-derive-", system=True) as tmp:
-        try:
-            laid = materialize_inputs((criterion,), Path(tmp) / "inputs", ex.files)
-        except ValueError as e:
-            return None, f"could not lay down the probe's inputs ({e})"
-        cmd = command.replace(INPUTS_TOKEN, laid.get(probe_id(criterion.name, probe), Path(tmp)).as_posix())
-        # …on this host a planner's command runs apart from the person's interpreter, as a judge's does (`work_env`)
-        try:
-            here = {"env": work_env(str(Path(tmp) / "run"), host=True)} if on_host(ex) and lend_interpreter(
-                str(Path(tmp) / "run"), ex) else {}
-        except Unlent as e:
-            return None, f"could not run: {e}"
-        try:
-            p = ex.session(tmp).run([bash, "-c", IN_THE_WORKS_PATH + cmd], cwd=tmp, timeout=DERIVE_TIMEOUT_S,
-                                    **here)   # a proposed command: its own container
-        except (OSError, subprocess.TimeoutExpired) as e:
-            return None, f"did not finish ({type(e).__name__})"
-        if p.returncode:
-            return None, f"exited {p.returncode}: {p.stderr.strip()[-200:]!r}"
-        return p.stdout, ""
-
-
-def _runs_the_work(how: str, probe, where: Optional[str]) -> Optional[str]:
-    """What of the work under test a derivation names — the place the work stands in, or a program the probe runs from
-    it (`./x`) — or None. The empty place it runs in hides nothing a path reaches (critic over the first form: an
-    absolute path to the engine under test passed the rule unchanged)."""
-    text = how.replace("\\", "/")
-    places = {str(Path(where).resolve()).replace("\\", "/"), str(where).replace("\\", "/")} if where else set()
-    if hit := next((w for w in places if w and w in text), None):
-        return f"the work's place `{hit}`"
-    progs = set(re.findall(r"(?:^|[\s;&|(])\./([\w.+-]+)", probe.command or ""))
-    return next((f"`{x}`, which the probe runs from the work" for x in progs
-                 if re.search(rf"(?:^|[\s/;&|(]){re.escape(x)}\b", text)), None)
-
-
 def underived_at_the_root(engine, task, new_spec: Spec, answer: dict, where: Optional[str] = None,
                           execution=None) -> Optional[str]:
-    """Under AUTO an expectation the system re-pins on a root criterion is a claim about the world made for the user, and
-    it is grounded by contact with something other than the delivery it will judge — else the work under test answers
-    its own check, verifier = executor in substance (§10.3, d6 §4.1). So each re-pinned probe, and each probe of a criterion the answer adds, names `derived_by`, a
-    command that computes the expected output without the delivery; the system runs it where only the pinned inputs
-    stand and the output must be the new `expect`. Below the root an ancestor's check still demands what a wrong re-pin
-    let through; above the root nothing does. Measured: the executor disputed `50000.0 * 1.1 > 55000` as false, the
+    """Under AUTO an expectation the system pins on the user's goal is a claim about the world made for the user, shown by
+    the same derivation a re-pin owes once the work stands (`blind.unshown`) — before it stands too: nothing above the
+    root demands what a wrong pin lets through. Measured: the executor disputed `50000.0 * 1.1 > 55000` as false, the
     system — having run only the engine under test — accepted and re-pinned the root's check to the engine's output, and
-    the root passed (GB_sql_database_tn74a0108, 2026-10-20); of 116 re-pins in the archive two were at a root, that one
-    and a true repair (`CASE WHEN a=b` with a = b = 2 is `eq`).
-
-    What it does NOT close, named: an issuer that writes the value down instead of computing it (`print('…')`) passes —
-    the rule puts a second, independent statement of the value on the log and catches the one who computes it wrongly
-    believed (python gives `50000.0 * 1.1 > 55000` as True), not one who asserts it — in a live replay of that dispute
-    on the same model, false re-pins landing went 5 of 5 → 2 of 5, one by a written-down value, one by a narrower
-    command, which the replaced probe's own derivation now refuses; and a re-pin that changes only a pinned input file
-    (an expected-output `.out` behind `diff`) changes no (command, expect) pair and is not seen."""
+    the root passed (GB_sql_database_tn74a0108, 2026-10-20). Once the work stands the engine's door holds it, for every
+    node and writer, and this adds nothing. A criterion the answer adds is such a claim too: skipping new names let the
+    replay's landing answer add an eight-digit escape pin beside the root's four-digit prose (PLAN_CONSISTENT_BEFORE_GO r3)."""
     if not is_auto_root(engine.graph, task):
         return None
-    old = {c.name: c for c in task.spec.criteria}
-    given = {(str(d.get("criterion", "")), probe_key(d.get("probe"))): str(d.get("derived_by", ""))
-             for d in answer.get("derivations") or () if isinstance(d, dict)}
-    # …a command pin by its command and expectation, as before checks in words: a re-pin of its inputs alone is no re-pin
-    # (read by `same_probe`, the replaced probe was derived over the new inputs and every such answer refused)
-    # …and by what decides it: an empty `expect` switched to `exact` (or back) re-pins its check, exit code ↔ empty output
-    pair = lambda p: (p.command, p.expect, p.by_exit)
-    wrong = []
-
-    def derive(c, p, owed: str) -> Optional[str]:
-        """The probe's expected output computed without the work, or None with why said into `wrong`."""
-        how = given.get((c.name, probe_key(p.command)), "")
-        if not how.strip():
-            wrong.append(f"«{c.name}» `{p.command[:120]}`: no `derived_by` for this probe — {owed} (named by its "
-                         f"command exactly as pinned)")
-        elif used := _runs_the_work(how, p, where):
-            wrong.append(f"«{c.name}»: its derivation `{how[:120]}` runs the work under test — {used}")
-        else:
-            out, why = _derived(how, c, p, execution)
-            if out is not None:
-                return out
-            wrong.append(f"«{c.name}» `{p.command[:80]}`: its derivation `{how[:120]}` {why}")
-        return None
-
-    # …A CRITERION THE ANSWER ADDS TOO: it is a claim about the world made for the user no less than a re-pin, and
-    # skipping new names let the replay's landing answer add a `\UHHHHHHHH` pin beside the root's `\uHHHH` prose,
-    # unchecked (PLAN_CONSISTENT_BEFORE_GO r3, 2026-11-16)
-    if kept := _words_kept(task, new_spec):
-        return kept
-    for c in new_spec.criteria:
-        now, was = {pair(p) for p in c.check or ()}, (old[c.name].check or ()) if c.name in old else ()
-        # …a check in words, or one decided by its exit code, pins no expectation to derive (`Probe.in_words`,
-        # `Probe.by_exit`); the person's stays (`_words_kept`)
-        for p in (p for p in c.check or () if not (p.in_words or p.by_exit) and pair(p) not in {pair(q) for q in was}):
-            if (out := derive(c, p, "the expectation it pins")) is not None and not shows(out, p.expect):
-                wrong.append(f"«{c.name}» `{p.command[:80]}`: its derivation prints {out.strip()[:200]!r}, not the "
-                             f"expectation {p.expect[:200]!r}")
-        # …AND THE PROBE IT REPLACES WAS WRONG: a new command can be honestly derived and still check a narrower thing
-        # (critic's live replay: `WHERE salary > 55000.0` after a raise, Bob only, the Alice row out of the check)
-        for q in (q for q in was if not (q.in_words or q.by_exit) and pair(q) not in now):
-            if (out := derive(c, q, "the user's probe it replaces must be shown wrong")) is not None \
-                    and shows(out, q.expect):
-                wrong.append(f"«{c.name}» `{q.command[:80]}`: the probe it replaces was right — its derivation "
-                             f"prints its expectation {q.expect[:200]!r}")
-    return ("under AUTO an expectation re-pinned or added on the user's goal is shown by a derivation that does not run the "
-            "delivery (`derivations`: the criterion, the probe's command, and `derived_by` — e.g. python3 with its "
-            "standard library, sqlite3 included); the system runs it with only the pinned inputs and finds: "
-            + "; ".join(wrong)) if wrong else None
+    return _words_kept(task, new_spec) or (None if engine.work_stands(task.id) else unshown(
+        task.spec.criteria, new_spec, derivation(answer.get("derivations"), lambda: ((where,), execution))))
 
 
 def _words_kept(task, new_spec: Spec) -> Optional[str]:
@@ -1048,6 +949,8 @@ def _signalled(engine, task_id, sig, actor, **kw) -> tuple[bool, str]:
     try:
         return signal_ok(engine, task_id, sig, actor, why, **kw), "; ".join(why)
     except DraftUnreviewed as no:          # …held at the bar, as any move of the machine's (`land_the_machines_move`)
+        return False, str(no)
+    except ValueError as no:               # …refused before the queue, its reason on the log (`Engine._refuse_before_the_queue`)
         return False, str(no)
 
 
@@ -2011,6 +1914,13 @@ MOVES = {"cancel": _cancel, "drop_dependency": _drop_dependency, "drop_child": _
 _OWN_CONTRACT = (_reassign, _add_criterion)
 
 
+def _places(engine, verbs: "Verbs | None", where: "str | None", answer: dict) -> tuple:
+    """Where the work a move's derivations may not run stands: the asked node's place, and the child's it re-pins."""
+    child = answer.get("child_id")
+    return (where,) + ((verbs.place(engine, default_agents(), TaskId(str(child))),)
+                       if child and verbs is not None and verbs.place is not None else ())
+
+
 def apply_move(engine, task_id: TaskId, question: str, actor: str, answer: dict,
                verbs: "Verbs | None" = None, where: "str | None" = None) -> tuple[bool, str]:
     """Carry out ONE answer, or say why it is refused. Returns (done, why-not); raises `Undecided` where the log does not
@@ -2022,7 +1932,8 @@ def apply_move(engine, task_id: TaskId, question: str, actor: str, answer: dict,
     fn, why = MOVES[move], str(answer.get("justification") or "").strip()
     token = ISSUERS_WORDS.set(why)
     try:
-        return fn(engine, task, actor, answer, why, verbs, **({"where": where} if fn in _OWN_CONTRACT else {}))
+        with deriving(answer.get("derivations"), lambda: (_places(engine, verbs, where, answer), _execution(engine, verbs))):
+            return fn(engine, task, actor, answer, why, verbs, **({"where": where} if fn in _OWN_CONTRACT else {}))
     except Undecided:
         raise
     except Exception as e:                              # noqa: BLE001 — a malformed answer is refused, not raised
@@ -2193,7 +2104,11 @@ def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb
     spec, bad = _witnessed(engine, task_id, spec, verbs, _llm)
     if bad:
         return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "refused", "why": bad})
-    send = lambda: _signalled(engine, task_id, Signal.ACCEPT_CHALLENGE, issuer_id, new_spec=spec,
+
+    def send() -> tuple[bool, str]:
+        """The acceptance, with the derivations of what it pins (`blind`)."""
+        with deriving(answer.get("derivations"), lambda: ((where,), _execution(engine, verbs))):
+            return _signalled(engine, task_id, Signal.ACCEPT_CHALLENGE, issuer_id, new_spec=spec,
                               justification=str(answer.get("justification") or "") or None)
     ok, why = send()
     if said is not None:

@@ -91,9 +91,10 @@ class Drafts:
         at = _AT.get()
         return at if at is not None and at.startswith(self.id(node, kind, "")) else None
 
-    def keep(self, at: str, node, draft: tuple, by, party) -> None:
-        """Keep `draft` on `node` as `at`, the act of `by` in the name of `party`, whose it is to answer. A root not in the graph
-        has no clock, so it is bounded as a kept authoring is, from its first keeping (`Authorings.keep`)."""
+    def keep(self, at: str, node, draft: tuple, by, party, log_at: Optional[int] = None) -> None:
+        """Keep `draft` on `node` as `at`, the act of `by` in the name of `party`, whose it is to answer, written at the log's
+        place `log_at` (None: where it was first). A root not in the graph has no clock, so it is bounded as a kept
+        authoring is, from its first keeping (`Authorings.keep`)."""
         was = self._all().get(at, {})
         stands = was.get("kind") == draft[0] and not self._past(was)
         until = project_now(self._graph) + timedelta(seconds=project_deadline_s(
@@ -102,6 +103,7 @@ class Drafts:
         self._storage.store_critique(TaskId(f"{HELD}{at}"), json.dumps(
             {"kind": draft[0], "args": _written(tuple(draft[1])), "act": _written(dict(draft[2])), "by": str(by),
              "node": str(node), "party": str(party), "at": f"{time.time_ns()}-{next(_NTH):09d}",
+             "log_at": was.get("log_at", 0) if log_at is None else log_at,
              **({"until": was["until"] if stands else until.isoformat()} if draft[0] == ROOT_DRAFT else {})}))
 
     def _all(self) -> dict:
@@ -156,6 +158,10 @@ class Drafts:
     def get(self, node) -> Optional[tuple]:
         """The act held on `node` (`pick`), or None."""
         return None if (at := self.pick(node)) is None else self._read(at, self._all()[at])
+
+    def written(self, draft: str) -> int:
+        """Where in the log the draft `draft` was written — what its writing read (`Engine.shown`)."""
+        return self._all().get(draft, {}).get("log_at", 0)
 
     def node_of(self, draft: str) -> str:
         """The node the draft `draft` is kept on."""

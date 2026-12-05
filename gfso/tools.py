@@ -2228,7 +2228,8 @@ def decompose(engine: Engine, parent_id: str, children: list[dict],
             for c in children if "deps" in c}
     made, more = _admitted(engine, _parent, replaced, lambda: engine.decompose_task(
         TaskId(parent_id), kids, maps, max_iterations, register=register,
-        drops=tuple(TaskId(str(d)) for d in (drops or ())), deps=deps or None, covers_risks=risks))
+        drops=tuple(TaskId(str(d)) for d in (drops or ())), deps=deps or None, covers_risks=risks,
+        replaces={c: [d for d, k in replaced.items() if k == c] for c in set(replaced.values())}))
     out = [{**o, **more.get(str(o["id"]), {})} for o in (task_out(t, engine, plan=False) for t in made)]
     # …and a drop no copy replaces yet names who still reads it: the copy that takes them over is the next act's
     # …or a child of this act still names, its chain ending on a node dropped and replaced by none
