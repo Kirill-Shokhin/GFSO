@@ -54,7 +54,7 @@ from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, begun
                     standing_block, resolved_on_current_version, on_current_version)
 from .verdicts import (store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
                        OVERRULED, REJECTED_REPORT, FAILED_THROUGH_PARTS, ever_pinned, released)
-from .frontier import CHECKS_RUNNING, Frontier, uncovered
+from .frontier import CHECKS_RUNNING, Frontier, listed, plain, uncovered
 from .authoring import Authorings
 from .claims import Claims
 from .joins import Joins
@@ -2117,13 +2117,15 @@ class Engine:
         if gaps is None and (holes := _l0_holes(self._graph, parent)):
             # no review runs over a plan with a Level-0 hole, so the repair comes first (critic r14)
             return {"parent_id": str(parent.id),
-                    "why": "its plan has Level-0 holes since its admission, and no Level-2 review runs until they close: "
-                           + "; ".join(f"{h.check_name}: {h.details}" for h in holes),
+                    "why": plain("its plan has Level-0 holes since its admission, and no Level-2 review runs until they "
+                                 "close: ") + listed("; ".join(f"{h.check_name}: {h.details}" for h in holes), holes,
+                                                     "list_holes"),
                     "opens_with": f"repair the split of '{parent.id}' by its re-admission (`decompose`; `list_holes` "
                                   f"names the holes), then review_decomposition('{parent.id}')"}
         return {"parent_id": str(parent.id),
                 "why": ("no CURRENT Level-2 verdict covers its decomposition" if gaps is None else
-                        f"the Level-2 review left findings open: {gaps}"),
+                        plain("the Level-2 review left findings open: ")
+                        + listed(str(gaps), gaps, f"get_review('{parent.id}')")),
                 "opens_with": f"review_decomposition('{parent.id}')"}
 
     def is_seam(self, task) -> bool:

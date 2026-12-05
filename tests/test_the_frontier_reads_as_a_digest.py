@@ -32,6 +32,7 @@ from gfso import tools as T, tools_llm as TL
 from gfso.api.server import create_app
 from gfso.config import caller_id
 from gfso.engine import frontier as F
+import gfso.mcp.digest as D
 from gfso.mcp.digest import LISTED, MARKS, frontier_digest
 from gfso.mcp.server import _bind
 from gfso.core.types import DoneReason, State, TaskId
@@ -195,7 +196,7 @@ def _missing(out: dict, text: str, reader: str) -> list[str]:
         if w not in _deps(out) and not any(ln.startswith(f"{_rel(w['task_id'])} [{w['kind']}] ← ") and w["why"] in ln
                                            and w["opens_with"] in ln and all(
                                                _rel(p, w["task_id"] if p.startswith(w["task_id"] + ".") else BASE) in ln
-                                               for p in w["waits_on"]) for ln in lines):
+                                               for p in w["waits_on"]) for ln in lines) and not _grouped(w, out, lines):
             miss.append(f"{w['kind']} wait of {w['task_id']}")
     if _deps(out):
         drop = F.SAYS["DEP_WAIT_DROP"].format(p="<producer>", t="<consumer>")
@@ -209,6 +210,15 @@ def _missing(out: dict, text: str, reader: str) -> list[str]:
     if out.get("refuted_passes") and out["refuted_passes_note"] not in lines:
         miss.append("refuted note")
     return miss
+
+
+def _grouped(w: dict, out: dict, lines: list) -> bool:
+    """A wait said with others alike — by id under their line, which names what opens them — or its kind counted whole
+    (each direction's read reaching it is `_a_kinds_reach`'s)."""
+    kind = [x for x in out["waiting"] if x["kind"] == w["kind"]]
+    return f"{len(kind)} [{w['kind']}]" in lines or any(
+        re.match(rf"\d+ \[{w['kind']}\] ← ", ln) and str(w["opens_with"]) in ln and nxt.startswith("  ")
+        and _rel(w["task_id"]) in _expanded(nxt.strip()) for ln, nxt in zip(lines, lines[1:]))
 
 
 def _expanded(said: str) -> list[str]:
@@ -409,7 +419,8 @@ def test_a_structure_it_does_not_know_is_named_not_dumped():
     text = frontier_digest({"complete": False, "steps": [], "waiting": [], "offers": offers, "run": {"state": "x"}},
                            BASE, ME)
     assert len(text.encode()) < 2_000, len(text.encode())
-    assert re.search(r"^offers: <dict, 400 entries, \d+ B: POST /api/run/next_steps answers it whole>$", text, re.M), text
+    assert re.search(r"^offers: <dict, 400 entries, \d+ B>$", text, re.M), text
+    assert text.count("POST /api/run/next_steps answers it whole") == 1, text
     assert 'run: {"state": "x"}' in text.splitlines()
 
 
@@ -562,3 +573,152 @@ def test_the_page_reads_the_same_json(graph):
     assert {s["task_id"]: s for s in served["steps"]} == {s["task_id"]: json.loads(json.dumps(s, default=str))
                                                           for s in out["steps"]}
     assert served["waiting"] == json.loads(json.dumps(out["waiting"], default=str))
+
+
+
+FOUND = "undecided: [root.d.p.k] the review named an obligation its pinned checks do not decide, said in full ({})"
+
+
+def _plans_with_findings(monkeypatch, wholes: int, kids: int, findings: int):
+    """root → 3 directions → `wholes` wholes each → `kids` parts each, and every plan's Level-2 review left `findings`
+    open: each part waits on its whole's plan, each whole owes closing its plan's gaps. The read, JSON and digest."""
+    monkeypatch.setenv("GFSO_L2_GATE", "0")
+    splits_before_the_draft_gate(monkeypatch)
+    e = make_engine(validate_signals=True, state_timeout=0)
+    e.start()
+    T.create_task(e, "root", {"name": "R", "description": "goal", "criteria": [criterion("c", "C holds")],
+                              "accepted_risks": REGISTER}, assignee=ME)
+    e.wait_idle()
+    split = lambda parent, ids, crit, days: _split(e, parent, {i: (f"Node {i}", _in(days)) for i in ids}, crit)
+    split("root", dirs := [f"root.d{j}" for j in range(3)], "c", 80)
+    for d in dirs:
+        split(d, ws := [f"{d}.w{g}" for g in range(wholes)], f"k_{d.replace('.', '_')}", 70)
+        for w in ws:
+            split(w, [f"{w}.part_{i}" for i in range(kids)], f"k_{w.replace('.', '_')}", 60)
+    left = [FOUND.format(i) for i in range(findings)]
+    monkeypatch.setattr("gfso.engine._l2_undischarged", lambda graph, node: left)
+    monkeypatch.setenv("GFSO_L2_GATE", "1")
+    out = TL.next_steps(e, root_id="root")
+    return e, out, frontier_digest(out, "root", ME)
+
+
+def _a_kinds_reach(e, text: str, base: str, kind: str, ids: set) -> list[str]:
+    """Every wait of `kind` (`ids`), reachable from the digest read under `base`: by id under its group, or counted under
+    a direction whose own read reaches it so; a count that is not the JSON's, a miss."""
+    lines, listed, counted = text.splitlines(), set(), {}
+    for k, ln in enumerate(lines):
+        if re.fullmatch(rf"\d+ \[{kind}\]( ← .+)?", ln):
+            for body in (b.strip() for b in lines[k + 1:k + 3] if b.startswith("  ")):
+                _read_list(body, base, got := {}, counted)
+                listed |= set(got)
+    miss = [f"{d} counted {n}" for d, n in counted.items() if n != sum(i.startswith(d + ".") for i in ids)]
+    for d in counted:
+        under = {i for i in ids if i.startswith(d + ".")}
+        miss += _a_kinds_reach(e, frontier_digest(TL.next_steps(e, root_id=d), d, ME), d, kind, under)
+        listed |= under
+    return miss + sorted(ids - listed)
+
+
+def _held(out) -> set:
+    return {w["task_id"] for w in out["waiting"] if w["kind"] == "plan"}
+
+
+def test_the_waits_and_a_reviews_findings_cost_nothing_past_their_counts(monkeypatch):
+    """Parts held by their wholes' plans, and those plans' open Level-2 findings, grow; the digest does not: the waits
+    are said once per kind and what they wait on — a kind of several past the bound counted per direction, each
+    direction's read reaching its own by id — and a review's findings are their count and the call that lists them, in a
+    step's directive and a wait's why alike. The JSON keeps every finding's words. Red on 3a283e76: each plan wait a
+    line carrying every finding (the development graph's digest, 12-05: 218 waits, 79% of 343 KB)."""
+    sizes = {}
+    for wholes, kids, findings in ((2, 10, 100), (2, 10, 900), (6, 30, 100)):
+        e, out, text = _plans_with_findings(monkeypatch, wholes, kids, findings)
+        assert len(_held(out)) == 3 * wholes * kids, out["waiting"][:2]
+        assert FOUND.format(findings - 1) in json.dumps(out, ensure_ascii=False, default=str), "the JSON keeps them"
+        assert FOUND.format(0) not in text and f"d0.w0  Node root.d0.w0  {{k_root_d0_w0}} — n {findings} | listed " \
+            f"<{findings}, listed by get_review(<id>)>" in text, text
+        assert _a_kinds_reach(e, text, "root", "plan", _held(out)) == [], _waiting(text)
+        whole = frontier_digest(TL.next_steps(e, root_id="root.d0.w0"), "root.d0.w0", ME)    # …one plan, said whole
+        assert FOUND.format(0) not in whole and re.search(r"^\d+ \[plan\] ← the plan of 'root.d0.w0': ", whole, re.M), whole
+        sizes[wholes, kids, findings] = len(text.encode()), len(_waiting(text).encode()), len(whole.encode())
+        e.stop()
+    (few, few_w, one), (many_findings, _, one_many), (_, many_w, _) = sizes.values()
+    assert abs(many_findings - few) <= 8 and abs(one_many - one) <= 8, sizes    # …the findings: the digests the same
+    assert abs(many_w - few_w) <= 8, sizes             # …the waits: their section the same
+
+
+@pytest.mark.parametrize("cut", ["the findings said whole", "the bound lifted"])
+def test_a_digest_that_grows_with_the_waits_or_the_findings_turns_it_red(monkeypatch, cut):
+    """Mutation controls: a `listed` list said as its words, or the bound on what is listed lifted — the size follows
+    them."""
+    if cut == "the findings said whole":
+        monkeypatch.setattr(D, "_counted", lambda items, call, own=None: "; ".join(map(str, items)))
+        shapes, part = ((2, 10, 100), (2, 10, 900)), lambda text: text
+    else:
+        monkeypatch.setattr(D, "LISTED", 10 ** 9)
+        shapes, part = ((2, 10, 100), (6, 30, 100)), _waiting
+    sizes = []
+    for shape in shapes:
+        e, out, text = _plans_with_findings(monkeypatch, *shape)
+        sizes.append(len(part(text).encode()))
+        e.stop()
+    assert sizes[1] - sizes[0] > 1000, sizes
+
+
+
+def _held_steps(n: int, findings: int) -> dict:
+    """`n` steps of acts held for their review, the way `tools._held_step` says them: half with `findings` left open in
+    their review, half unread, each with its bound."""
+    steps = []
+    for i in range(n):
+        tid, left = f"r.area.held_{i}", [FOUND.format(k) for k in range(findings)] if i % 2 else []
+        missing = (F.said("REVIEW_UNANSWERED", id=tid, **F.listing("; ".join(left), left, f"get_review('{tid}')"))
+                   if left else F.said("REVIEW_UNREAD", id=tid))
+        steps.append({"task_id": tid, "name": f"Held {i}", "action": "review", "criteria": [], "mine": True,
+                      "performed_by": ME, "persons": True, "parallel_ok": False, "open_findings": left,
+                      "held": "a root's version", "directive": F.said("HELD_ON", kind="A ROOT'S VERSION", id=tid)
+                      + missing + F.said("LANDS_SENT", id=tid) + F.said("UNTIL", until="2027-05-15T13:24")})
+    return {"complete": False, "steps": steps}
+
+
+def _per_step(text: str, k: int, n: int, more: str) -> float:
+    return (len(more.encode()) - len(text.encode())) / (n - k)
+
+
+def test_a_steps_owed_words_are_said_once_and_each_step_costs_its_own_parts():
+    """A held act's words and a plan's gaps to close are templates stated once in the legend: each such step adds its
+    action, id, name, criteria, counts and the one call — the same for its tenth as for its fortieth, and nothing of
+    the findings (red on 05adc857: every step carried the template's 400-900 characters)."""
+    held = lambda n: frontier_digest(_held_steps(n, 50), "r", ME)
+    assert _unreached(_held_steps(10, 50), held(10), base="r") == []
+    for words in ("IS HELD until its review is answered", "Answer each with your reason", "then it is let go"):
+        assert held(40).count(words) == 1, (words, held(40))
+    assert FOUND.format(0) not in held(40) and "<50, listed by get_review(<id>)>" in held(40)
+    per = _per_step(held(10), 10, 40, held(40))
+    assert per <= 200 and abs(per - _per_step(held(40), 40, 80, held(80))) <= 1, per
+
+
+def test_a_plans_gaps_to_close_cost_each_whole_its_own_parts(monkeypatch):
+    """The same over the engine's own steps: wholes whose plans' reviews left findings open — "CLOSE THE PLAN GAPS"
+    said once, each whole its line."""
+    sizes = {}
+    for wholes in (2, 6):
+        e, out, text = _plans_with_findings(monkeypatch, wholes, 2, 100)
+        gaps = sum(s["directive"].startswith("CLOSE THE PLAN GAPS") for s in out["steps"])
+        assert text.count("One reason can answer several") == 1 and gaps >= 3 * wholes, text
+        assert _unreached(out, text, base="root") == [], _unreached(out, text, base="root")
+        sizes[wholes] = gaps, len(text[:text.index("\n# waiting")].encode())
+        e.stop()
+    (g2, s2), (g6, s6) = sizes.values()
+    assert (s6 - s2) / (g6 - g2) <= 200, sizes
+
+
+@pytest.mark.parametrize("template", ["HELD_ON", "CLOSE_GAPS"])
+def test_a_template_said_in_every_step_turns_the_per_step_check_red(monkeypatch, template):
+    """Mutation control: the template no longer a mark — its words back on every step."""
+    monkeypatch.delitem(D.STANDS, template)
+    if template == "HELD_ON":
+        with pytest.raises(AssertionError):
+            test_a_steps_owed_words_are_said_once_and_each_step_costs_its_own_parts()
+    else:
+        with pytest.raises(AssertionError):
+            test_a_plans_gaps_to_close_cost_each_whole_its_own_parts(monkeypatch)

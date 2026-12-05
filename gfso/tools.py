@@ -37,7 +37,7 @@ from gfso.engine.validation import l2_gate_on
 from gfso.engine.undecided import Undecided, amid, what_is_known
 from gfso.core.graph.mutations import review_current
 from gfso.core.graph.review import NO_VERDICT
-from gfso.engine.frontier import OBSERVE, WITHHOLDS, recovery_said, refuted_reading, said, step_role
+from gfso.engine.frontier import OBSERVE, WITHHOLDS, listing, recovery_said, refuted_reading, said, step_role
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, door_holder, register_lift, register_meant,
                                registers, role_holder, signal_role, signer_due)
 from gfso.engine.validation import (checks_it_himself as _checks_it_himself, hands_of, holder_boundary, mode_kind,
@@ -3645,8 +3645,7 @@ def with_the_kept(engine: Engine, out: dict, root_id: Optional[str], me: str) ->
             continue
         by = rec["by"] if t is None or rec["build"].get("closed") else persons_over(t.assignee)
         bound = t.deadline if t is not None else datetime.fromisoformat(rec["until"])
-        steps.append(_held_step(engine, node, by, me, f"THE PLAN OF '{node}' IS WRITTEN AND KEPT", "lands it with no new "
-                                "authoring; words changed or sharpened are a new one", bound, rec.get("refused", ""),
+        steps.append(_held_step(engine, node, by, me, said("KEPT", id=node), "LANDS_KEPT", bound, rec.get("refused", ""),
                                 assignee=rec["build"].get("assignee"), name=rec["request"][:80]))
     for at in engine.drafts.ids():
         with engine.drafts.at(at):
@@ -3659,8 +3658,9 @@ def with_the_kept(engine: Engine, out: dict, root_id: Optional[str], me: str) ->
                 working.append(_under_way(node, t, f"has {rec['kind']} held for its review"))
                 continue
             bound = datetime.fromisoformat(rec["until"]) if "until" in rec else t and t.deadline
-            steps.append(_held_step(engine, node, persons_over(SYSTEM) if machine else rec["by"], me, f"{rec['kind'].upper()} ON "
-                                    f"'{node}' IS HELD until its review is answered", "makes it as it was sent", bound, held=rec["kind"]))
+            steps.append(_held_step(engine, node, persons_over(SYSTEM) if machine else rec["by"], me,
+                                    said("HELD_ON", kind=rec["kind"].upper(), id=node), "LANDS_SENT", bound,
+                                    held=rec["kind"]))
     if steps:
         out = {**out, "steps": [*steps, *(out.get("steps") or ())], "stuck": False, "directive": steps[0]["directive"]}
     if working:
@@ -3676,24 +3676,24 @@ def _under_way(node: str, t, what: str) -> dict:
             "why": f"{what} — the system reads its review and answers it"}
 
 
-def _held_step(engine: Engine, node: str, by, me: str, what: str, lands: str, bound, refused: str = "", **more) -> dict:
-    """The step of what is kept on `node` for its review: what of it is missing, and how each is lifted."""
+def _held_step(engine: Engine, node: str, by, me: str, what, lands: str, bound, refused: str = "", **more) -> dict:
+    """The step of what is kept on `node` for its review: what it is (`what`), what of it is missing, and how each is
+    lifted — its landing said by the template `lands`."""
     t, left = engine.graph.get_task(TaskId(node)), engine.open_l2_findings(TaskId(node))
     read = engine.drafts_review(node)
     missing = (f"{refused}. Write the plan anew, or, the cause gone," if refused else
-               f"unanswered in its review: {'; '.join(left)}. Answer each with your reason — `dispute_finding('{node}', <key>, "
-               f"<why>)` —, or send the act again repaired; then" if left else
+               said("REVIEW_UNANSWERED", id=node, **listing("; ".join(left), left, f"get_review('{node}')")) if left else
                "every finding is answered:" if left == [] else
                f"its review could not be had ({read.get('cause')}). Run `review_decomposition('{node}')` again, or answer "
                f"`dispute_finding('{node}', '{NO_VERDICT}', <why>)`: contact decides (§9.9); then" if read else
-               f"no review has read it. Run `review_decomposition('{node}')`, answer what it names, then")
+               said("REVIEW_UNREAD", id=node))
     until = bound and on_the_wall(engine.graph, bound)
     return {"task_id": node, "name": t.label() if t is not None else node, "state": t.state.name if t is not None else None,
             "action": Action.CHECK_PLAN.value, "assignee": str(t.assignee) if t is not None else None, "criteria": [],
             "performed_by": str(by), "mine": str(by) == me, "persons": not engine.workforce.is_system_executor(str(by)),
             "parallel_ok": False, "open_findings": left or [], "lifts": _lifts(engine, node),
-            "directive": f"{what}, nothing of it issued: {missing} `auto_decompose(root_id='{node}', land=true)` {lands}."
-                         + (f" Until {until.isoformat(timespec='minutes')}: then it is let go." if until else ""), **more}
+            "directive": what + missing + said(lands, id=node)
+                         + (said("UNTIL", until=until.isoformat(timespec="minutes")) if until else ""), **more}
 
 
 @one_read

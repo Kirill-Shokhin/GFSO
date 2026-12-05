@@ -5,10 +5,13 @@ read replaces was 12 KB (2026-12-02). The page and every programmatic client kee
 computed at the read, never a second record (§15.1), and it narrows nothing (§16.1–16.2): each step stands on its own
 line with its action, id, name and criteria; a directive part the engine said by one of its templates (`frontier.SAYS`,
 read off the variables it was said with, never off its text) is stated once and marked on the step, only where every
-variable it takes stands in the line; any other text verbatim; what is counted rather than listed — offers, waits, a
-flag repeated over steps — is named with the one call that lists it, and the move it leaves with whose it is. Its size
-follows the steps: waits on producers are counted per party whose move their retraction is, a flag is said once over
-the ids it stands on, and a structure it does not know is named with its size and the door that answers it whole."""
+variable it takes stands in the line; any other text verbatim, save a list said by `frontier.listed` (a review's
+findings, a plan's holes), named by its count and the call that lists it; what is counted rather than listed — offers,
+waits, a flag repeated over steps — is named with the one call that lists it, and the move it leaves with whose it is.
+Its size follows the steps, never the waits or what a step's review found: waits on producers are counted per party
+whose move their retraction is, any other wait grouped by its kind and what it waits on, a kind past `LISTED` counted
+per direction; a flag is said once over the ids it stands on, and a structure it does not know is named with its size
+and the door that answers it whole."""
 from __future__ import annotations
 
 import json
@@ -20,11 +23,19 @@ from gfso.engine import frontier as F
 
 #: the templates a step is marked by, and the step's field each variable the line already carries stands in
 MARKS = {"EXECUTE_LEAF": "X", "CARRY_ON": "C", "TAKE_SPLIT": "T", "TAKE_LEAF": "L", "NOT_YOURS_HUMAN": "N",
-         "NOT_YOURS_MACHINE": "M", "HELD_BY_MODE": "H", "MADE_FOR_HIM": "P"}
+         "NOT_YOURS_MACHINE": "M", "HELD_BY_MODE": "H", "MADE_FOR_HIM": "P", "CLOSE_GAPS": "G", "UNDECIDED_NOTE": "U",
+         "HELD_ON": "R", "KEPT": "K", "REVIEW_UNANSWERED": "A", "REVIEW_UNREAD": "V", "LANDS_SENT": "D",
+         "LANDS_KEPT": "E", "UNTIL": "W", "CHECK_PLAN": "Q"}
 _NODE = {"id": "task_id", "name": "name", "criteria": "criteria"}
-STANDS = {"EXECUTE_LEAF": _NODE, "CARRY_ON": _NODE, "TAKE_SPLIT": _NODE, "TAKE_LEAF": _NODE,
+_ID = {"id": "task_id"}
+STANDS = {"EXECUTE_LEAF": _NODE, "CARRY_ON": _NODE, "TAKE_SPLIT": _NODE, "TAKE_LEAF": _NODE, "CLOSE_GAPS": _NODE,
+          "CHECK_PLAN": _NODE, "HELD_ON": {"id": "task_id", "kind": "held"}, "UNTIL": {},
           "NOT_YOURS_HUMAN": {"holder": "assignee"}, "NOT_YOURS_MACHINE": {"holder": "assignee"},
-          "HELD_BY_MODE": {"held": "performed_by"}, "MADE_FOR_HIM": {"held": "performed_by"}}
+          "HELD_BY_MODE": {"held": "performed_by"}, "MADE_FOR_HIM": {"held": "performed_by"},
+          **dict.fromkeys(("UNDECIDED_NOTE", "KEPT", "REVIEW_UNANSWERED", "REVIEW_UNREAD", "LANDS_SENT", "LANDS_KEPT"),
+                          _ID)}
+#: a template's variable said in capitals of the field it stands in
+CAPITALS = {("HELD_ON", "kind")}
 #: a step's fields the line says (or the legend, or `get_task`); any other field is printed as it stands
 STEP_SAID = {"complete", "task_id", "name", "state", "action", "assignee", "unmet_checks", "flags", "signed_by", "role",
              "criteria", "directive", "parallel_ok", "performed_by", "mine"}
@@ -36,9 +47,11 @@ WHOLE = "POST /api/run/next_steps answers it whole"
 CALLS = ("one call away: a node's contract, state, assignee, deadline — get_task(<id>); a flag's text — "
          "get_checks(<id>); a verdict — get_verdict(<id>); every Dep edge, producer → consumer, passed or not — "
          "get_dependencies; every plan hole — list_holes; the offers and the waits of a direction — "
-         "next_steps(root_id=<its id>)")
-#: how long a party's waiting nodes are listed by id; past it, counted per direction, each listed by its own read
+         f"next_steps(root_id=<its id>); a structure named by its size, <…, N B> — {WHOLE}")
+#: how long a party's waiting nodes, or a kind's waits, are listed; past it, counted per direction, each by its own read
 LISTED = 1024
+#: a step's field that is a list `frontier.listed` says, and the call that lists it
+LISTS = {"open_findings": "get_review('{}')"}
 
 
 def _js(v) -> str:
@@ -51,13 +64,36 @@ def _shown(k, v, sep=": ") -> str:
     if len(said) <= SHOWN:
         return f"{k}{sep}{said}"
     n = f"{len(v)} entries, " if isinstance(v, (dict, list, tuple)) else ""
-    return f"{k}{sep}<{type(v).__name__}, {n}{len(said.encode())} B: {WHOLE}>"
+    return f"{k}{sep}<{type(v).__name__}, {n}{len(said.encode())} B>"
 
 
 def _opens(w):
     """The variables a wait on producers was opened with, where its words are no more than the engine's own — else None."""
     parts = o.parts if isinstance(o := w.get("opens_with"), F.Said) else ()
     return parts[0][1] if parts and parts[0][0] == "DEP_WAIT_OPENS" and parts[0][1]["_plain"] else None
+
+
+def _counted(items, call, own=None) -> str:
+    """`items` by their count and the call that lists them — `<id>` there where it names the line's own node."""
+    return f"<{len(items)}, listed by {call.replace(repr(str(own)), '<id>') if own else call}>"
+
+
+def _prose(name, v) -> str:
+    """A part of a text said by no mark: its words as they stand, a list said by `frontier.listed` counted."""
+    return v if name is None else F.SAYS[name].format(**_listing(v))
+
+
+def _listing(v: dict, own=None) -> dict:
+    """A template's variables, a list said by `frontier.listing` counted."""
+    return {**v, "listed": _counted(v["_listed"], v["_call"], own)} if "_listed" in v else v
+
+
+def _text(x) -> str:
+    return "".join(_prose(n, v) for n, v in x.parts) if isinstance(x, F.Said) and x.parts else str(x)
+
+
+def _run(said: str) -> list[str]:
+    return [said.strip().removeprefix("| ")] if said.strip() else []
 
 
 def _siblings(ids) -> str:
@@ -99,39 +135,43 @@ class _Digest:
         i, b = str(i), under or self.base
         return "." if i == b else i[len(b) + 1:] if i.startswith(b + ".") else i
 
-    def said(self, s, name, v) -> tuple[str, list[str]]:
-        """One part of a step's directive, from the variables it was said with: a mark's own variables, a flag's
-        kinds, or — where a variable does not stand in the line — its words as they are; and the mark it gives."""
+    def said(self, s, name, v) -> "tuple[str, list[str]] | None":
+        """One part of a step's directive, from the variables it was said with: a mark's own variables or a flag's
+        kinds, and the mark it gives — or None where a variable does not stand in the line: prose (`_prose`)."""
         if name == "DEADLINE_FLAG" and v["flags"] == s.get("flags"):
             self.flagged[", ".join(k + (f"×{n}" if n > 1 else "") for k, n in Counter(v["_kinds"]).items())].append(
                 self.rel(s["task_id"]))
             return "", []
         stands = STANDS.get(name)
-        if stands is not None and all(v[k] == s.get(f) for k, f in stands.items() if k in v):
+        if stands is not None and all(v[k] == (str(s.get(f)).upper() if (name, k) in CAPITALS else s.get(f))
+                                      for k, f in stands.items() if k in v):
             self.used[name] = MARKS[name]
-            shown = {k: x for k, x in v.items() if k not in stands and not k.startswith("_")}
+            shown = {k: x for k, x in _listing(v, s["task_id"]).items() if k not in stands and not k.startswith("_")}
             if name == "CARRY_ON":
                 shown["parts"] = ", ".join(self.rel(p, v["id"]) for p in v["_parts"]) + (" …" if v["_more"] else "")
             if name == "TAKE_SPLIT" and v["parts"] == F.PARTS_TAKEN:
                 del shown["parts"]
             return MARKS[name], [f"{k} {_js(x).strip()}" for k, x in shown.items()]
-        return "", [F.SAYS[name].format(**v).strip().removeprefix("| ")]
+        return None
 
     def step(self, s) -> str:
         """A step's line: its action, the templates its directive was said by, id, name, criteria, whose, and what
         its directive adds."""
         d = s.get("directive") or ""
-        mark, tail, verbatim = "", [], ""
-        for name, v in (d.parts if isinstance(d, F.Said) else ()) or ((None, d),):
-            if name is None:
-                verbatim += v
-                tail += [v.strip().removeprefix("| ")] if v.strip() else []
-            else:
-                m, lines = self.said(s, name, v)
-                mark, tail = mark + m, tail + lines
+        mark, tail, run, verbatim = "", [], "", ""
+        parts = (d.parts if isinstance(d, F.Said) else ()) or ((None, d),)
+        counted = [v["_listed"] for name, v in parts if name and "_listed" in v]     # …a field they count: said there
+        for name, v in parts:
+            verbatim += v if name is None else ""
+            if name is not None and (got := self.said(s, name, v)) is not None:
+                mark, tail, run = mark + got[0], tail + _run(run) + got[1], ""
+            else:                           # …prose runs on as the directive says it, a mark between its runs
+                run += _prose(name, v)
+        tail += _run(run)
         if (unmet := s.get("unmet_checks")) and not all(u in verbatim for u in unmet):
             tail.append(f"unmet {_js(unmet)}")
-        tail += [_shown(k, v, "=") for k, v in s.items() if k not in STEP_SAID]
+        tail += [f"{k}={_counted(v, LISTS[k].format(s['task_id']), s['task_id'])}" if k in LISTS and v else _shown(k, v, "=")
+                 for k, v in s.items() if k not in STEP_SAID and not (k in LISTS and v in counted)]
         who = "" if s.get("mine") or s.get("performed_by") == self.theirs else f" [{s.get('performed_by')}'s]"
         if s.get("signed_by") and s.get("signed_by") != s.get("performed_by"):
             who += f" signs as {s['signed_by']}"
@@ -156,7 +196,7 @@ class _Digest:
 
     def waited(self) -> list[str]:
         """Waits on producers counted per party whose move their retraction is, with that move named: the section
-        grows with those parties, not with the waits or their producers; any other wait whole."""
+        grows with those parties, not with the waits or their producers; any other wait by its kind (`_kind`)."""
         waits = self.out.get("waiting") or []
         if not waits:
             return []
@@ -170,8 +210,13 @@ class _Digest:
             c[0], c[2], c[3] = c[0] + 1, c[2] + len(on), c[3] + own
             c[1].update(on)
             c[4].append(str(w["task_id"]) + ("↑" if own < len(on) else ""))
-        other = [w for w in waits if w not in dep]
-        out = [f"\n# waiting ({len(waits)})" + ("; a wait's own parts written under its id" if other else "")]
+        other = defaultdict(list)
+        for w in waits:
+            if w not in dep:
+                other[w.get("kind")].append(w)
+        out = [f"\n# waiting ({len(waits)})" + (
+            f"; a wait's own parts written under its id; waits alike counted, their ids under them; a kind of several past "
+            f"{LISTED} B counted per direction, a direction's listed by next_steps(root_id=<its id>)" if other else "")]
         if dep:
             drop = F.SAYS["DEP_WAIT_DROP"].format(p="<producer>", t="<consumer>")
             out += [f"{len(dep)} on producers not passed, because {F.DEP_WAIT_WHY}; each opens as they pass, or as {drop} "
@@ -182,23 +227,49 @@ class _Digest:
             for who, (n, ps, e, own, ids) in sorted(by.items()):
                 out += [f"{n} wait on {len(ps)} over {e}, {own} their own — {who}'s"
                         + (" (yours)" if who == self.reader else "")] + self._listed(ids)
-        # …any other wait as it stands: a whole on children that may never pass, a plan, a check running — each its
-        # own why and its own way out
-        return out + [f"{self.rel(w['task_id'])} [{w.get('kind')}] ← "
-                      f"{', '.join(self.rel(p, self._under(p, w['task_id'])) for p in w.get('waits_on') or ())}"
-                      f": {w.get('why')} — opens with: {w.get('opens_with')}" for w in other]
+        return out + [ln for kind, ws in other.items() for ln in self._kind(kind, ws)]
+
+    def _kind(self, kind, waits) -> list[str]:
+        """Waits of one kind no producer's PASS ends — a whole on children that may never pass, a plan, a check
+        running — each with its own why and its own way out: one alone as it stands, waits alike (on one thing, for one
+        why, opened by one move) once over their ids; a kind of several such past `LISTED` counted per direction, so a
+        direction's read ends at one."""
+        alike = defaultdict(list)
+        for w in waits:
+            alike[(tuple(map(str, w.get("waits_on") or ())), _text(w.get("why")), _text(w.get("opens_with")))].append(w)
+        lines = []
+        for (on, why, opens), ws in alike.items():
+            if len(ws) == 1:
+                t = ws[0]["task_id"]
+                lines.append(f"{self.rel(t)} [{kind}] ← {', '.join(self.rel(p, self._under(p, t)) for p in on)}: {why}"
+                             f" — opens with: {opens}")
+            else:
+                lines += [f"{len(ws)} [{kind}] ← {', '.join(map(self.rel, on))}: {why} — opens with: {opens}"
+                          ] + self._listed([str(w["task_id"]) for w in ws])
+        if len(alike) == 1 or len("\n".join(lines).encode()) <= LISTED:      # …one move opens them all: said once
+            return lines
+        return [f"{len(waits)} [{kind}]"] + [
+            "  " + self._directions(part) for part in self._apart([str(w["task_id"]) for w in waits]) if part]
 
     def _listed(self, ids) -> list[str]:
         """Waiting nodes by id, what they share said once — those under the base and those outside it apart, each past
         `LISTED` counted per direction: under the base by the base's child a node is under, outside by its ancestor as
         deep as the base; a direction of one named. The frontier's waits are the whole graph's, so a direction's read
         lists the waits under it within its own bound, whatever waits outside it."""
+        return ["  " + self._within(part) for part in self._apart(ids) if part]
+
+    def _apart(self, ids) -> tuple[list, list]:
+        """`ids` under the base, and those outside it."""
         inner = [i for i in ids if (i.rstrip("↑") + ".").startswith(self.base + ".")]
-        return ["  " + self._within(part) for part in (inner, [i for i in ids if i not in inner]) if part]
+        return inner, [i for i in ids if i not in inner]
 
     def _within(self, ids) -> str:
-        if len((said := _siblings([self.rel(i) for i in ids])).encode()) <= LISTED:
-            return said
+        said = _siblings([self.rel(i) for i in ids])
+        return said if len(said.encode()) <= LISTED else self._directions(ids)
+
+    def _directions(self, ids) -> str:
+        """`ids` counted under the base by the base's child a node is under, outside by its ancestor as deep as the
+        base; a direction of one named."""
         depth, dirs = self.base.count(".") + 1, defaultdict(list)
         for i in ids:
             node = i.rstrip("↑")

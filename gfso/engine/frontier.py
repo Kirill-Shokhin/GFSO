@@ -91,6 +91,30 @@ SAYS = {
     # …and what opens a consumer's wait on its producers
     "DEP_WAIT_OPENS": "finish {producers} — or, if this node's contract does not really need what they produce, ",
     "DEP_WAIT_DROP": "its ISSUER can `remove_dependency('{p}', '{t}')` and revise it",
+    # …and a plan's review owed: its gaps closed, its held act answered
+    "CHECK_PLAN": "CHECK THE PLAN of '{id}' ({name}): its children cannot start until the decomposition has a current "
+                  "Level-2 verdict — call review_decomposition('{id}') (do the mapped children's criteria causally carry "
+                  "{criteria}?).",
+    "CLOSE_GAPS": "CLOSE THE PLAN GAPS of '{id}' ({name}): the Level-2 review named {n} finding(s) not carried by the "
+                  "mapped children — {listed}. One reason can answer several: `dispute_finding('{id}', [<keys>], "
+                  "'<why>')`. Fix the plan (edit_criteria / map_criterion / add a child) and re-run "
+                  "review_decomposition('{id}'), or record why the finding is wrong (dispute_finding). Reasons: "
+                  "get_review('{id}').",
+    "UNDECIDED_NOTE": " NOTE — the `undecided` findings ({undecided}) are obligations of '{id}'s goal that no pinned "
+                      "check its validation runs decides — its own, or a mapped child's on the delivered product: a NEW pinned "
+                      "check of what each still admits closes it, on '{id}' or on the child mapped to it.",
+    "HELD_ON": "{kind} ON '{id}' IS HELD until its review is answered, nothing of it issued: ",
+    "KEPT": "THE PLAN OF '{id}' IS WRITTEN AND KEPT, nothing of it issued: ",
+    "REVIEW_UNANSWERED": "unanswered in its review: {listed}. Answer each with your reason — `dispute_finding('{id}', "
+                         "<key>, <why>)` —, or send the act again repaired; then",
+    "REVIEW_UNREAD": "no review has read it. Run `review_decomposition('{id}')`, answer what it names, then",
+    "LANDS_SENT": " `auto_decompose(root_id='{id}', land=true)` makes it as it was sent.",
+    "LANDS_KEPT": " `auto_decompose(root_id='{id}', land=true)` lands it with no new authoring; words changed or "
+                  "sharpened are a new one.",
+    "UNTIL": " Until {until}: then it is let go.",
+    # …and a list that grows with the graph (a review's findings, a plan's holes): said whole, counted by the digest
+    # beside the call that lists it (`listed`)
+    "LISTED": "{listed}",
 }
 PARTS_TAKEN = "; its parts are taken as their work starts."
 #: why a consumer waits on a producer that has not passed — the wait that is no move of its reader's
@@ -115,6 +139,24 @@ def said(template: str, /, **v) -> Said:
     out = Said(SAYS[template].format(**v))
     out.parts = ((template, v),)
     return out
+
+
+def plain(text: str) -> Said:
+    """Words said by no template, which what is added to them keeps its parts beside."""
+    out = Said(text)
+    out.parts = ((None, text),)
+    return out
+
+
+def listing(said_as: str, items, call: str) -> dict:
+    """A template's variable `listed`: `items` said as `said_as`, kept with the call that lists them — the digest names
+    their count and that call."""
+    return {"listed": said_as, "_listed": list(items), "_call": call}
+
+
+def listed(said_as: str, items, call: str) -> Said:
+    """`items` said as `said_as` by no template of their own (`listing`)."""
+    return said("LISTED", **listing(said_as, items, call))
 
 
 def _dep_wait_opens(engine, t, own: list, open_prod) -> "Said":
@@ -579,8 +621,9 @@ class NodeSteps:
             # where he can lift it (corner 9). The repair is named. With the Level-2 gate on, his OWN children still
             # wait for a current review, which runs once these are repaired (C9-L2); another executor's child goes on.
             cands.append((2.5, t, Action.CHECK_PLAN,
-                          f"REPAIR THE PLAN of '{t.id}' ({nm}): its decomposition no longer passes the Syntactic "
-                          f"level (§9.5) — " + "; ".join(f"{h.check_name}: {h.details}" for h in _holes)
+                          plain(f"REPAIR THE PLAN of '{t.id}' ({nm}): its decomposition no longer passes the "
+                                f"Syntactic level (§9.5) — ")
+                          + listed("; ".join(f"{h.check_name}: {h.details}" for h in _holes), _holes, "list_holes")
                           + f". `list_holes` shows them across the graph."))
         if _gating and l2_gate_on(self.engine.graph) and "plan" in self.engine.checks_running(t.id):
             return _held_by_check(t, "plan", held)
@@ -588,10 +631,7 @@ class NodeSteps:
             open_l2 = self.engine.open_l2_findings(t.id)
             if open_l2 is None:
                 cands.append((2.5, t, Action.CHECK_PLAN,
-                              f"CHECK THE PLAN of '{t.id}' ({nm}): its children cannot start until the "
-                              f"decomposition has a current Level-2 verdict — call "
-                              f"review_decomposition('{t.id}') (do the mapped children's criteria "
-                              f"causally carry {crits}?)."))
+                              said("CHECK_PLAN", id=str(t.id), name=nm, criteria=crits)))
                 return True
             if open_l2:
                 _own = [g for g in open_l2 if is_undecided(g)]
@@ -601,20 +641,10 @@ class NodeSteps:
                               # counted eleven problems where there were five — the checker's own
                               # fold had already marked some as one obligation in several
                               # wordings (agent door, 2026-09-02).
-                              f"CLOSE THE PLAN GAPS of '{t.id}' ({nm}): the Level-2 review named "
-                              f"{len(open_l2)} finding(s) not carried by the mapped children — "
-                              + "; ".join(f"({i + 1}) {g}" for i, g in enumerate(open_l2))
-                              + f". One reason can answer several: `dispute_finding('{t.id}', "
-                                f"[<keys>], '<why>')`. Fix the plan "
-                              f"(edit_criteria / map_criterion / add a child) and re-run "
-                              f"review_decomposition('{t.id}'), or record why the finding is wrong "
-                              f"(dispute_finding). Reasons: get_review('{t.id}')."
-                              + (f" NOTE — the `undecided` findings ({len(_own)}) are obligations of "
-                                 f"'{t.id}'s goal that no pinned check its validation runs decides — its "
-                                 f"own, or a mapped child's on the delivered product: a NEW pinned check "
-                                 f"of what each still admits closes it, on '{t.id}' or on the child "
-                                 f"mapped to it."
-                                 if _own else "")))
+                              said("CLOSE_GAPS", id=str(t.id), name=nm, n=len(open_l2),
+                                   **listing("; ".join(f"({i + 1}) {g}" for i, g in enumerate(open_l2)), open_l2,
+                                              f"get_review('{t.id}')"))
+                              + (said("UNDECIDED_NOTE", undecided=len(_own), id=str(t.id)) if _own else "")))
                 return True
         return False
 
