@@ -1938,10 +1938,9 @@ class Engine:
             # one door where a waiver is easiest to write is the one where nothing can be refused.
             div = [str(d) for d in ((v.get("divergences") or ()) if isinstance(v, dict) else ())]
             e = {"criterion": k, "verdict": "fail" if k in _red else "pass", "evidence": str(note)}
-            if div:
-                e["divergences"] = div
-            if gap := unobserved_of(v) if isinstance(v, dict) else ():     # …and what he did not observe: ⊥, as at every door
-                e[UNOBSERVED] = gap
+            # …and what he did not observe: ⊥, as at every door
+            e.update((f, x) for f, x in (("divergences", div),
+                                         (UNOBSERVED, unobserved_of(v) if isinstance(v, dict) else ())) if x)
             return dict(e, probe=named) if named else e
 
         self.record_exec_verdict(

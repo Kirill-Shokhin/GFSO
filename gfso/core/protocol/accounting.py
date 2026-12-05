@@ -803,13 +803,12 @@ def unaccounted_for(task, per_criterion: Sequence[Mapping], by_hand: bool, valid
                 f"the time they were given — undecided"
                 + (f"; {', '.join(map(str, d))} under the system's default bound, {PROBE_S} s, their issuer having "
                    f"stated none (`bound_s`)" if (d := e.get(UNDER_THE_DEFAULT)) else ""))
-        if e.get(ON_NO_DELIVERY):     # …nor a pass observed on no delivered tree: the same ⊥, the report's to redo
-            gaps.setdefault(str(e.get("criterion")), []).extend(map(str, e[ON_NO_DELIVERY]))
-    # …and what the report itself says nothing observed (`UNOBSERVED`): that conjunct has no value (§2.3), so no pass
-    # over it — and no FAIL either, which names only what was observed not holding (Inv-3)
-    for e in per_criterion or ():
-        if gap := unobserved_of(e):
-            gaps.setdefault(str(e.get("criterion")), []).extend(f"the report says nothing observed it: {b}" for b in gap)
+        # …nor a pass observed on no delivered tree: the same ⊥, the report's to redo; nor what the report itself says
+        # nothing observed (`UNOBSERVED`): that conjunct has no value (§2.3), so no pass over it — and no FAIL either,
+        # which names only what was observed not holding (Inv-3)
+        if gap := [*map(str, e.get(ON_NO_DELIVERY) or ()),
+                   *(f"the report says nothing observed it: {b}" for b in unobserved_of(e))]:
+            gaps.setdefault(str(e.get("criterion")), []).extend(gap)
     # …and a word neither pass nor fail refutes nothing: its criterion has no value (§2.3), so it is ⊥, never the FAIL
     # payload — that is what the report refuted (Inv-3, Thm 2). Read as a fail, a validator's `undecidable` went to
     # rework charged to the executor, who had nothing to fix

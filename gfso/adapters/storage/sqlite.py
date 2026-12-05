@@ -572,7 +572,71 @@ class _Writing:
                 self._kept.ended(saved)
 
 
-class SqliteStorage(_Writing, _KeptReading, _KeyedValues, _Critiques, StoragePort):
+class _Serialization:
+    """A node's spec, its mappings and its risk register as their JSON columns hold them, and back."""
+
+    @staticmethod
+    def _accepted_risks_to_json(items: tuple[AcceptedRiskItem, ...]) -> list[dict]:
+        return [n.to_dict() for n in items]
+
+    @staticmethod
+    def _accepted_risks_from_json(raw) -> tuple[AcceptedRiskItem, ...]:
+        return tuple(AcceptedRiskItem.of(n) for n in raw or ())   # a plain string is the legacy format
+
+    @staticmethod
+    def _spec_to_json(spec: Spec) -> str:
+        return json.dumps({
+            "description": spec.description,
+            "name": spec.name,
+            # FULL Criteria roundtrip — input/expected/n/timeout are contract content (a verifier
+            # reads them); dropping them silently was a declared leak of the storage contract.
+            "criteria": [{"name": c.name, "description": c.description, "depends_on": c.depends_on,
+                          "input": c.input, "expected": c.expected, "n": c.n, "timeout": c.timeout,
+                          # the pinned decision procedure travels WITH the criterion: a contract that
+                          # loses its probes on the way to disk is back to a procedure invented at
+                          # validation time, which is the defect the field exists against
+                          "check": [p.to_dict() for p in (c.check or ())],
+                          # …and so does the composition function CHECK-7 checks under (§9.6): a
+                          # declaration lost on the way to disk puts the check back on its assumed sum
+                          "composition": c.composition,
+                          **({"asked": c.asked} if c.asked is not None else {})}
+                         for c in spec.criteria],
+            "accepted_risks": _Serialization._accepted_risks_to_json(spec.accepted_risks),
+            "risk_components": list(spec.risk_components),
+            "scope": list(spec.scope),
+        })
+
+    @staticmethod
+    def _spec_from_json(raw: str) -> Spec:
+        d = json.loads(raw)
+        return Spec(
+            description=d["description"],
+            criteria=tuple(Criteria(c["name"], c["description"], depends_on=c.get("depends_on"),
+                                    input=c.get("input"), expected=c.get("expected"),
+                                    n=c.get("n"), timeout=c.get("timeout"),
+                                    check=tuple(Probe.of(p) for p in (c.get("check") or ())),
+                                    composition=c.get("composition", ""), asked=c.get("asked"))
+                           for c in d["criteria"]),
+            accepted_risks=_Serialization._accepted_risks_from_json(d.get("accepted_risks", ())),
+            risk_components=tuple(d.get("risk_components", ())),
+            scope=tuple(d.get("scope", ())),
+            name=d.get("name", ""),
+        )
+
+    @staticmethod
+    def _mappings_to_json(mappings: tuple[CriterionMapping, ...]) -> str:
+        return json.dumps([{"criterion_name": m.criterion_name, "child_id": m.child_id} for m in mappings])
+
+    @staticmethod
+    def _mappings_from_json(raw: str) -> tuple[CriterionMapping, ...]:
+        return tuple(CriterionMapping(m["criterion_name"], TaskId(m["child_id"])) for m in json.loads(raw))
+
+    @staticmethod
+    def _risk_mappings_from_json(raw) -> tuple[RiskMapping, ...]:
+        return tuple(RiskMapping(m["component"], TaskId(m["child_id"])) for m in json.loads(raw or "[]"))
+
+
+class SqliteStorage(_Writing, _KeptReading, _KeyedValues, _Critiques, _Serialization, StoragePort):
     def __init__(self, db_path: str = "data/gfso.db"):
         super().__init__()
         self._db_path = db_path
@@ -878,68 +942,6 @@ class SqliteStorage(_Writing, _KeptReading, _KeyedValues, _Critiques, StoragePor
             log.info("migrated %d node(s) from retired state %s to %s: %s",
                      len(ids), old, new.name, ", ".join(ids))
         self._conn.commit()
-
-    # === Serialization ===
-
-    @staticmethod
-    def _accepted_risks_to_json(items: tuple[AcceptedRiskItem, ...]) -> list[dict]:
-        return [n.to_dict() for n in items]
-
-    @staticmethod
-    def _accepted_risks_from_json(raw) -> tuple[AcceptedRiskItem, ...]:
-        return tuple(AcceptedRiskItem.of(n) for n in raw or ())   # a plain string is the legacy format
-
-    @staticmethod
-    def _spec_to_json(spec: Spec) -> str:
-        return json.dumps({
-            "description": spec.description,
-            "name": spec.name,
-            # FULL Criteria roundtrip — input/expected/n/timeout are contract content (a verifier
-            # reads them); dropping them silently was a declared leak of the storage contract.
-            "criteria": [{"name": c.name, "description": c.description, "depends_on": c.depends_on,
-                          "input": c.input, "expected": c.expected, "n": c.n, "timeout": c.timeout,
-                          # the pinned decision procedure travels WITH the criterion: a contract that
-                          # loses its probes on the way to disk is back to a procedure invented at
-                          # validation time, which is the defect the field exists against
-                          "check": [p.to_dict() for p in (c.check or ())],
-                          # …and so does the composition function CHECK-7 checks under (§9.6): a
-                          # declaration lost on the way to disk puts the check back on its assumed sum
-                          "composition": c.composition,
-                          **({"asked": c.asked} if c.asked is not None else {})}
-                         for c in spec.criteria],
-            "accepted_risks": SqliteStorage._accepted_risks_to_json(spec.accepted_risks),
-            "risk_components": list(spec.risk_components),
-            "scope": list(spec.scope),
-        })
-
-    @staticmethod
-    def _spec_from_json(raw: str) -> Spec:
-        d = json.loads(raw)
-        return Spec(
-            description=d["description"],
-            criteria=tuple(Criteria(c["name"], c["description"], depends_on=c.get("depends_on"),
-                                    input=c.get("input"), expected=c.get("expected"),
-                                    n=c.get("n"), timeout=c.get("timeout"),
-                                    check=tuple(Probe.of(p) for p in (c.get("check") or ())),
-                                    composition=c.get("composition", ""), asked=c.get("asked"))
-                           for c in d["criteria"]),
-            accepted_risks=SqliteStorage._accepted_risks_from_json(d.get("accepted_risks", ())),
-            risk_components=tuple(d.get("risk_components", ())),
-            scope=tuple(d.get("scope", ())),
-            name=d.get("name", ""),
-        )
-
-    @staticmethod
-    def _mappings_to_json(mappings: tuple[CriterionMapping, ...]) -> str:
-        return json.dumps([{"criterion_name": m.criterion_name, "child_id": m.child_id} for m in mappings])
-
-    @staticmethod
-    def _mappings_from_json(raw: str) -> tuple[CriterionMapping, ...]:
-        return tuple(CriterionMapping(m["criterion_name"], TaskId(m["child_id"])) for m in json.loads(raw))
-
-    @staticmethod
-    def _risk_mappings_from_json(raw) -> tuple[RiskMapping, ...]:
-        return tuple(RiskMapping(m["component"], TaskId(m["child_id"])) for m in json.loads(raw or "[]"))
 
     def _spec_of(self, task_id: str, raw: str) -> Spec:
         """`raw`'s Spec, kept per node while its text stands: one `next_steps` decoded 49 tasks' 7308 times. Kept per
