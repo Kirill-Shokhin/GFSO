@@ -64,7 +64,7 @@ from .unread import blocker as unread_blocker, said as unread_said
 from .stops import Stops
 from .closures import open_nodes
 from .blind import DERIVE, LANDING_A_SPEC, repins, unshown, work_stands as _work_stands
-from .drafts import Drafts
+from .drafts import EDGES, Drafts
 from .undecided import Undecided, amid
 from .tech_reports import addressee as report_addressee, read as read_reports, report_id, resolution_refusal, resolved as resolved_report
 from .workforce import Workforce
@@ -72,7 +72,7 @@ from .admission import (admit as _admit, cancel_the_dropped, dropped_alive, admi
                         refuse_what_the_act_cannot_take, as_drafted, reads_less, split_key, standing_key,
                         root_key as _root_key, the_drafts_review,
                         ROOT_DRAFT, SPLIT_DRAFT, VERSION_DRAFT, DRAFTING,
-                        refuse_a_d_cycle)
+                        refuse_a_d_cycle, as_act, changes, child_value, dropped, flat, items_of, made_over, said as _said, split_value)
 from .validation import (AdmissionRefused, DraftUnreviewed, _l0_holes, _l2_undischarged, l2_gate_on,
                          admitted_over_its_review, last_admission,
                          no_live_deadline, dep_cycle_closed, issuing_condition, rule_refusal, signer_refusal,
@@ -150,6 +150,10 @@ def _typed_cause(reason):
     return reason
 
 
+#: what a packet act states beside its contract, read where a later one is made over it (`Engine._over`)
+_PACKET_ACT = ("new_assignee", "deadline", "max_iterations", "justification")
+
+
 #: is the signal sent here a write of an admission that passed the bar (`Engine._admit`)?
 _ADMITTING: contextvars.ContextVar = contextvars.ContextVar("admitting", default=False)
 
@@ -168,6 +172,9 @@ def _admitting(on: bool = True):
 #: lands nothing; else the log's place it was written at, its landing read against what stood there
 _READ = object()
 _SHOWN: contextvars.ContextVar = contextvars.ContextVar("shown", default=None)
+
+#: the held acts the act being made lands, each with who made it: let go once its write succeeds (`Engine._landing`)
+_LANDS: contextvars.ContextVar = contextvars.ContextVar("lands", default=None)
 
 
 def _edges_said(edges) -> list[str]:
@@ -372,9 +379,9 @@ class Engine:
 
     def send_signal(self, signal_data: SignalData) -> None:
         """Send a signal into the engine. Primary entry point."""
-        self._queue.put(self._refuse_before_the_queue(signal_data))
+        self._queue.put(self._refuse_before_the_queue(signal_data, Act(patient=True)))
 
-    def _refuse_before_the_queue(self, sd: SignalData) -> SignalData:
+    def _refuse_before_the_queue(self, sd: SignalData, act: Act) -> SignalData:
         """What a signal is refused before the queue, in its sender's thread — and the signal as it enters: an
         ACCEPT_CHALLENGE's new contract read in as a revision's is (`_answers_packet`). A reopen while the place its project
         runs in does not answer is not refused: lifting it is no move of the issuer's (§12.16 (ii)); the place down stops
@@ -393,38 +400,183 @@ class Engine:
         # and an ACCEPT_CHALLENGE alike (§11.3: it "installs a packet exactly as an ASSIGN does"; §12.16)
         if t is not None:
             self._the_persons_packet(t, new, sd.deadline)
-        self._packet_over_its_review(sd, t)
-        return self._answered_in_words(sd)
+        with self._landing(on_the_log=act):
+            self._packet_over_its_review(sd, t)
+        return dataclasses.replace(self._answered_in_words(sd), act=act)
 
-    def _over_its_review(self, node, draft: tuple, key: str, party, by=None, stands: Optional[dict] = None) -> dict:
+    def _over_its_review(self, node, draft: tuple, key: str, party, by=None, stands: Optional[dict] = None,
+                         lands: bool = True) -> dict:
         """THE BAR, one for every act that installs what a Level-2 review reads (§11.5, §12.16): a split's record — its
         children, coverage, register, Dep edges, the child contracts an admission carries — or a root's goal and criteria.
         `draft`, the act as `draft` keeps one, leaves `key`; it is installed over an answered review of exactly that, what
         is returned kept in its record. `stands`: what its record stood over, where it changes nothing a review reads.
         Else it is `party`'s act made by `by` (a door's caller where none is named): refused where he does not sign as
         `party`, nothing kept (§10.1) — and his, it is kept to be read, answered and landed. Not at a child's ACCEPT:
-        its executor could not lift it (§12.16 (ii))."""
+        its executor could not lift it (§12.16 (ii)). Its callers hold `_splits`: what is held is read, composed and kept
+        in one section. Where the act made over a held one needs no review (`stands`), it is what is held now and lands —
+        `lands`: the act carries all of the held one, else it is kept with it. An act let pass over a held one, or the held
+        one made as posed, lands it: it leaves once that write succeeds (`_landing`), and stays held where it is refused."""
         if not self._validate or not l2_gate_on(self._graph) or self._graph.setting(DRAFTING):
             return {}
-        if stands is not None:
-            return stands
         caller = None if the_system_decides() else CALLER.get()
         who = by or (caller.name if caller is not None else party)
-        if not (by is None and the_system_decides() or self.answers_for(party, who)):
-            raise ValueError(f"{draft[0]} on {node} is {party}'s act, and '{who}' does not sign as {party}: nothing is kept")
-        at = self.drafts.pinned(node, draft[0]) or self.drafts.id(node, draft[0], by or party)
+        signs = by is None and the_system_decides() or self.answers_for(party, who)
+        slot = EDGES if draft[0] == VERSION_DRAFT and draft[1][0] == "DEPS" else draft[0]
+        at = self.drafts.pinned(node, slot) or self.drafts.id(node, slot, by or party)
+        held = None if self.drafts.pinned(node, slot) else self._held(node, at)
+        if stands is not None and held is None:
+            return stands
+        if not signs:           # …and no one else's act alters, replaces or lets go what a party holds
+            raise ValueError(f"{draft[0]} on {node} is {party}'s act, and '{who}' does not sign as {party}: nothing is "
+                             f"kept")
+        over = "" if held is None else self._over(node, at, held, draft)
+        lands_held = (lambda: self._lands(at, who)) if held is not None or self.drafts.pinned(node, slot) else (
+            lambda: None)
+        if stands is not None and lands:    # …nothing a review reads: the act made over the held one is what is held now,
+            # and it leaves once written (`_landing`)
+            self.drafts.keep(at, node, draft, by or party, party, len(self._audit), said=over)
+            lands_held()
+            return stands
         rec = the_drafts_review(self._storage, at)
         left = open_findings(rec) if rec.get("draft_key") == key else None
-        if left == []:
+        if left == []:          # …installed now: never undoing unsaid what was installed after it was held
+            pinned = self.drafts.pinned(node, slot) and self._held(node, at)
+            if lost := self._undone_by(node, draft, (pinned or draft)[2]):
+                raise ValueError(self._undoes(node, at, lost))
+            lands_held()
             return {"reviewed": key, "draft": at}
-        self.drafts.keep(at, node, draft, by or party, party, len(self._audit))
+        self.drafts.keep(at, node, draft, by or party, party, len(self._audit), said=over)
         what, r = ("a split's admission", "the split") if draft[0] == SPLIT_DRAFT else ("a goal", "its goal and criteria")
-        raise DraftUnreviewed(
+        raise DraftUnreviewed(over + (over and " ") +
             f"{draft[0]} on {node} waits: {what} is installed only over a current Level-2 review of {r} as this act leaves "
             f"it, every finding answered (§11.5, §12.16), and " + (
                 f"its review left open: {'; '.join(left)}" if left else
                 f"its review could not be had ({rec.get('cause')})" if rec.get("draft_key") == key else
-                "no review of this draft stands") + f" — {self.lift_of(node)}", key, str(node), at)
+                "no review of this draft stands") + f" — {self.lift_of(node)}", key, str(node), at, composed=over)
+
+    def _lands(self, at: str, who) -> None:
+        """`at` lands with the act being made, once it is written (`_landing`): the record held there now in flight till
+        then, which no read of the held acts ends (`Drafts._live`) — a later hold in the slot is a record of its own."""
+        if (lands := _LANDS.get()) is not None:
+            lands.append((at, who, self.drafts.stamp(at)))
+            self.drafts.landing.append(lands[-1][2])
+
+    @contextlib.contextmanager
+    def _landing(self, *held: str, on_the_log: Optional[Act] = None):
+        """THE ONE EXIT OF A HELD ACT THAT LANDS: what the bar let pass over a held act within (`_over_its_review`) — and
+        `held`, an act made as posed (`land_a_draft`) — leaves once the write made here succeeded: the block returns, or
+        raises only what is not known after every write of the act stands (`Undecided.whole`), or, a signal
+        (`on_the_log`), its row is on the log, accepted, whenever it lands (`Act.then`). A refusal after the bar — raised,
+        or the row refused — keeps it held. Never read back off the graph (`Drafts.landed`)."""
+        lands, written = [], True
+        token = _LANDS.set(lands)
+        for at in held:
+            self._lands(at, caller_id())
+        try:
+            yield
+        except Undecided as u:
+            written = u.whole
+            raise
+        except BaseException:
+            written = False
+            raise
+        finally:
+            _LANDS.reset(token)
+            if on_the_log is None or not written:
+                self._landed_held(lands, written)
+            elif lands:
+                on_the_log.then(lambda _: self._landed_held(lands, on_the_log.outcome.accepted))
+
+    def _landed_held(self, lands: list, written: bool) -> None:
+        """The acts `lands` registered, landed where `written`; in flight no longer either way."""
+        for at, by in dict(x[:2] for x in lands).items() if written else ():
+            self.drafts.landed(at, by)
+        for *_, stamp in lands:
+            self.drafts.landing.remove(stamp)
+
+    def _held(self, node, at: str) -> Optional[tuple]:
+        """The act `at` its author holds on `node` at the bar, where it may still be answered (`Drafts.ids`), or None."""
+        if at not in self.drafts.ids(node):
+            return None
+        with self.drafts.at(at):
+            return self.draft(node)
+
+    def _over(self, node, at: str, held: tuple, draft: tuple) -> str:
+        """`draft` made over `held`, the act of the same party and kind held as `at` on `node`: the later act states what
+        he holds now (§11.3: a packet is installed whole; §12.16 (ii): his own act, lifted by his own acts), so where it
+        states an item the held one carries — a version's field, a criterion, a child's contract — its statement stands,
+        and what of the held act it dropped or changed is said, item by item, here and on the record. A split's act came
+        composed (`_over_the_held`), compared as the whole split each leaves (`admission.flat`); a packet's takes the held
+        one's place. Never unsaid: what neither states is undone
+        only at a landing, which is refused (`_undone`)."""
+        if draft[0] == SPLIT_DRAFT:
+            t = self._graph.get_task(TaskId(str(node)))
+            lost = changes(*(flat(self._split_value(t, d)) for d in (held, draft)))
+        else:
+            lost = changes(self._packet_items(node, held), self._packet_items(node, draft))
+        holds = self._holds(draft)
+        what = f"it now holds {holds}" + (f"; of the held act, by this one: {'; '.join(lost)}" if lost else "")
+        if held[:3] != draft[:3]:
+            self.emit_info("admission", f"{node}: {draft[0]} made over {at}, the act its author held there: {what}")
+        return f"Made over {at}, held on {node} by its author: {what}."
+
+    def _packet_items(self, node, d: Optional[tuple]) -> dict:
+        """A packet act's items (`admission.items_of`) — its contract's and what it states beside it, or the goal's edges
+        —; for None, the packet that stands."""
+        t = self._graph.get_task(TaskId(str(node)))
+        if d is None:
+            return {} if t is None else {**items_of(t.spec), ("act", "deadline"): t.deadline, ("act", "max_iterations"):
+                                         t.max_iterations, ("act", "new_assignee"): str(t.assignee) if t.assignee else None}
+        kind, args, act, _ = d
+        if kind == VERSION_DRAFT and args[0] == "DEPS":
+            return items_of(tuple(act["edges"]))
+        spec = args[1] if kind == ROOT_DRAFT else args[2]
+        return {**items_of(spec), **{("act", k): act[k] for k in _PACKET_ACT if act.get(k) is not None},
+                **({("act", "assignee"): str(args[2])} if kind == ROOT_DRAFT else {("act", "signal"): args[0]})}
+
+    def _undone_by(self, node, draft: tuple, act: dict) -> list[str]:
+        """What installing `draft` would undo unsaid of what was installed after it was held, over what `act` says it was
+        held over (`over`): a child's contract, a version's packet."""
+        kind, args, *_ = draft
+        if kind == SPLIT_DRAFT:
+            value = self._split_value(self._graph.get_task(TaskId(str(node))), draft)["children"]
+            return [f"{k}: {lost}" for k, was in (act.get("over") or {}).items()
+                    if k in value and (t := self._graph.get_task(TaskId(k))) is not None
+                    for lost in self._undone(flat(was), flat(child_value(t)), flat(value[k]))]
+        if kind != VERSION_DRAFT or args[0] == "DEPS" or act.get("over") is None:
+            return []
+        now = self._packet_items(node, None)
+        return self._undone({**items_of(act["over"]), **{("act", k): v for k, v in (act.get("over_act") or {}).items()}},
+                            now, {**{k: v for k, v in now.items() if isinstance(k, tuple) and k[0] == "act"},
+                                  **self._packet_items(node, draft)})
+
+    @staticmethod
+    def _undone(was: dict, now: dict, held: dict) -> list[str]:
+        """What a landing would undo unsaid: each item installed after the act was held over `was`, as it stands `now`,
+        which the act carries as it was (`admission.dropped`) — and which way it moved."""
+        return [f"{_said(k)} ({'added' if k not in was else 'dropped' if k not in now else 'changed'} after it was held, "
+                f"{'absent from' if k not in held else 'as it was in'} the held act)" for k in dropped(was, now, held)]
+
+    @staticmethod
+    def _holds(draft: tuple) -> str:
+        """What a held act states, in a line."""
+        kind, args, act, _ = draft
+        if kind == SPLIT_DRAFT:
+            reg = act.get("register")
+            return (f"children {', '.join(str(c[0]) for c in args[1]) or 'none'}; mappings "
+                    f"{', '.join(f'{n}→{k}' for k, ns in args[2].items() for n in ns) or 'none'}; drops "
+                    f"{', '.join(map(str, act.get('drops') or ())) or 'none'}; register "
+                    f"{', '.join(n.item for n in reg.items) if reg is not None else 'as it stands'}")
+        if kind == VERSION_DRAFT and args[0] == "DEPS":
+            return f"the goal's edges {', '.join(_said(e) for e in act['edges']) or 'none'}"
+        spec = args[1] if kind == ROOT_DRAFT else args[2]
+        return f"{kind}: {spec.description!r}, criteria {', '.join(c.name for c in spec.criteria)}"
+
+    def _undoes(self, node, at, lost: list) -> str:
+        """The refusal of a landing that would undo, unsaid, what was installed after its act was held."""
+        return (f"{at} on {node} does not land: since it was held, {'; '.join(lost)} — landed, it would undo that "
+                f"unsaid. Its author restates it over what stands now, by the same act sent again as it should stand: it "
+                f"is made over the held one, what it changes said (§11.5), and lands over what was installed.")
 
     def lift_of(self, node) -> str:
         """How what is held on `node` is lifted, by whoever's it is — one wording for every door."""
@@ -463,15 +615,27 @@ class Engine:
         """A node's new version at its own bar: a root's that changes its goal or a criterion (`reads_less`); any node's
         that changes the goal or criteria its split carries (§9.6: the right side of the split's entailment) — read with
         that split (`critic.runner._split_and_its_root`)."""
-        split = bool(self._graph.get_active_children(t.id))
-        moved = new is not None and (reads_less(t.spec, new) if t.parent_id is None and not split else split and (
-            (new.description, new.scope, new.criteria) != (t.spec.description, t.spec.scope, t.spec.criteria)))
-        if moved:
-            self._over_its_review(t.id, (VERSION_DRAFT, (sd.signal.name, str(t.id), new, str(sd.source)), {
-                "new_assignee": str(sd.assignee) if sd.assignee else None, "deadline": sd.deadline,
-                "max_iterations": sd.max_iterations, "reason": sd.revision_reason, "justification": sd.justification,
-                "block_sources": tuple(map(str, sd.blocker_task_ids)), "block_refuted": sd.external}, None),
-                _root_key(self._graph, t.id, new), self._graph.issuer_of(t.id), by=str(sd.source))
+        with self._splits:      # …whether one of his is held, read in the section that keeps
+            split = bool(self._graph.get_active_children(t.id))
+            moved = new is not None and (reads_less(t.spec, new) if t.parent_id is None and not split else split and (
+                (new.description, new.scope, new.criteria) != (t.spec.description, t.spec.scope, t.spec.criteria)))
+            # …and one that by itself would pass, where its party holds a version here: made over that one, never beside
+            # it, so the held one, landing, undoes nothing it did not state (`_over`)
+            now = self._packet_items(t.id, None)
+            stated = {("act", k): v for k, v in (("new_assignee", str(sd.assignee) if sd.assignee else None),
+                                                  ("deadline", sd.deadline), ("max_iterations", sd.max_iterations)) if v}
+            held = None if self.drafts.pinned(t.id, VERSION_DRAFT) else self._held(
+                t.id, self.drafts.id(t.id, VERSION_DRAFT, str(sd.source)))
+            over_held = held and (new is not None or bool(stated))
+            was = (held[2] if held and held[2].get("over") is not None else
+                   {"over": t.spec, "over_act": {k[1]: v for k, v in now.items() if isinstance(k, tuple) and k[0] == "act"}})
+            if moved or over_held:
+                self._over_its_review(t.id, (VERSION_DRAFT, (sd.signal.name, str(t.id), new, str(sd.source)), {
+                    "new_assignee": str(sd.assignee) if sd.assignee else None, "deadline": sd.deadline,
+                    "max_iterations": sd.max_iterations, "reason": sd.revision_reason, "justification": sd.justification,
+                    "block_sources": tuple(map(str, sd.blocker_task_ids)), "block_refuted": sd.external,
+                    "over": was["over"], "over_act": was["over_act"]}, None),
+                    _root_key(self._graph, t.id, new), self._graph.issuer_of(t.id), by=str(sd.source))
 
     def _part_over_its_review(self, sd: SignalData, t: Task, new: Optional[Spec]) -> None:
         """A part's new version at its parent's bar where it changes the split: it maps a criterion (`covers`), returns
@@ -482,8 +646,11 @@ class Engine:
         part = t.id in {k.id for k in self._graph.get_active_children(t.parent_id)}
         was = self._graph.declared_edges(t.id)
         reads = [p for p in producers_of(new, ()) if p not in producers_of(t.spec, was)] if new is not None else []
+        # …a part naming no contract of its own keeps the one the split as it will stand gives it (`made_over`)
         if (sd.covers or not part or reads) and self._split_over_its_review(
-                t.parent_id, [(t.id, new or t.spec, sd.assignee or t.assignee, sd.deadline)], {str(t.id): tuple(sd.covers)},
+                t.parent_id, [(t.id, new if part else new or t.spec, sd.assignee or (None if part else t.assignee),
+                               sd.deadline)],
+                {str(t.id): tuple(sd.covers)},
                 deps={str(t.id): tuple(was) + tuple(DepEdge(TaskId(p), t.id) for p in reads)} if reads else None
                 ).get("draft"):
             raise ValueError(f"the split of {t.parent_id} changes by its admission, which records it (§11.5): "
@@ -494,24 +661,31 @@ class Engine:
         if self._graph.get_task(task_id) is None:
             caller = None if the_system_decides() else CALLER.get()
             by = str(caller.name if caller is not None else poser)      # …whose it is: the goal's, before it has a holder
-            self._over_its_review(task_id, (ROOT_DRAFT, (task_id, spec, assignee), act, None),
-                                  _root_key(self._graph, task_id, spec), by, by=by)
+            with self._splits:
+                self._over_its_review(task_id, (ROOT_DRAFT, (task_id, spec, assignee), act, None),
+                                      _root_key(self._graph, task_id, spec), by, by=by)
 
     def _split_over_its_review(self, parent_id, children: list, covers: dict, **act) -> dict:
         """What an act short of an admission would leave of `parent_id`'s split, at the bar — held as the admission that
         makes it, its battery apart."""
         parent = self._graph.get_task(TaskId(str(parent_id)))
-        return self._bar(parent, (parent_id, list(children), dict(covers)), {**act, "check": False})(
-            as_drafted(self._graph, parent, children, covers, **act))
+        with self._splits:
+            args, act, adds = self._over_the_held(parent, (parent_id, list(children), dict(covers)),
+                                                  {**act, "check": False})
+            return self._bar(parent, args, act, lands=not adds)(as_drafted(self._graph, parent, *args[1:], **act))
 
-    def _bar(self, parent: Task, args: tuple, act: dict):
+    def _bar(self, parent: Task, args: tuple, act: dict, lands: bool = True):
         """(split as it will stand) → the bar of the admission `args`, `act` of `parent`'s split (`_over_its_review`)."""
+        named = [str(x[0]) for x in args[1]]
+        act = {**act, "over": {**{k: child_value(t) for k in named if (t := self._graph.get_task(TaskId(k))) is not None},
+                               **{k: v for k, v in (act.get("over") or {}).items() if k in named}}}
+
         def bar(split) -> dict:
             """What the act's record is over."""
             key = split_key(self._graph, split)
             stood = {k: v for k, v in last_admission(self._graph, parent.id).items() if k == "reviewed"}
             return self._over_its_review(parent.id, (SPLIT_DRAFT, args, act, None), key, parent.assignee,
-                                         stands=stood if key == standing_key(self._graph, parent) else None)
+                                         stands=stood if key == standing_key(self._graph, parent) else None, lands=lands)
         return bar
 
     def _answered_in_words(self, sd: SignalData) -> SignalData:
@@ -630,7 +804,6 @@ class Engine:
         if a.rejected:
             # a refused ASSIGN creates nothing — said in the rule's own sentence, not as a node that is not there
             raise ValueError(self.refusal_of(task_id, Signal.ASSIGN, a).refusal.why)
-        self.drafts.ids(task_id)          # …its draft landed, its reading is its own now (`Drafts._live`)
         if seams:
             with amid(stands=[f"{task_id}, issued"]), _admitting(parent is None):   # …a goal's edges, read with it
                 self._redeclare(self._graph.get_task(task_id), tuple(self._graph.declared_edges(task_id)) + seams)
@@ -681,18 +854,31 @@ class Engine:
         t = self._graph.get_task(task_id)
         if t is None:
             raise ValueError(f"task {task_id} not found")
-        new_spec = dataclasses.replace(t.spec, accepted_risks=tuple(accepted_risks),
-                                       risk_components=(t.spec.risk_components if risk_components is None
+        base = self.packet_of(t, agent)
+        new_spec = dataclasses.replace(base, accepted_risks=tuple(accepted_risks),
+                                       risk_components=(base.risk_components if risk_components is None
                                                         else tuple(risk_components)))
         return self.revise(task_id, new_spec, agent)
+
+    def packet_of(self, t: Task, by) -> Spec:
+        """The packet a door of `by`'s edits one field of on `t`: the version he holds there at the bar, else the one that
+        stands — so the edit is made over his held version (`_over`), as a split's door is made over his held split."""
+        held = self._held(t.id, self.drafts.id(t.id, VERSION_DRAFT, str(by)))
+        return held[1][2] if held and held[0] == VERSION_DRAFT and held[1][0] != "DEPS" else t.spec
 
     def admit_register(self, task_id: TaskId, register: Register, agent: AgentId) -> Task:
         """The decomposer's act on his own node: the split's register admitted with it (§11.5) — `admission`."""
         with self._splits:
             node = self._graph.get_task(task_id)
-            t = _admit_register(self._graph, self._storage, len(self._audit), task_id, register, agent, self._validate,
-                                self._bar(node, (task_id, [], {}), {"register": register}) if node is not None else None)
-            self._let_go_where_it_stands(self._drafts_id(t))
+            if (node is not None and str(agent) == str(node.assignee) and not self.drafts.pinned(task_id, SPLIT_DRAFT)
+                    and self._held(task_id, self._drafts_id(node)) is not None):
+                self._admit(task_id, [], {}, register=register)     # …made over the admission he holds there
+                self._recompute_checks(task_id)
+                return self._graph.get_task(task_id)
+            with self._landing():
+                t = _admit_register(self._graph, self._storage, len(self._audit), task_id, register, agent,
+                                    self._validate,
+                                    self._bar(node, (task_id, [], {}), {"register": register}) if node is not None else None)
         self._recompute_checks(task_id)
         return t
 
@@ -712,13 +898,14 @@ class Engine:
         # …AND ITS COMPOSITION FUNCTION, one field further along the same argument: nobody
         # rewording a criterion is asking to withdraw the statement of HOW its children secure it
         # (§2.4), and losing it puts CHECK-7 back on its assumed sum without a word.
-        _had = {c.name: c.check for c in t.spec.criteria if c.check}
-        _had_fn = {c.name: c.composition for c in t.spec.criteria if c.composition}
+        base = self.packet_of(t, agent)
+        _had = {c.name: c.check for c in base.criteria if c.check}
+        _had_fn = {c.name: c.composition for c in base.criteria if c.composition}
         criteria = tuple(Criteria(c.name, c.description, c.input, c.expected, c.n, c.timeout,
                                   c.depends_on, c.check or _had.get(c.name, ()),
                                   c.composition or _had_fn.get(c.name, ""), c.asked)
                          for c in criteria)
-        new_spec = dataclasses.replace(t.spec, criteria=tuple(criteria))
+        new_spec = dataclasses.replace(base, criteria=tuple(criteria))
         return self.revise(task_id, new_spec, agent, reason=reason)
 
     def reassign(self, task_id: TaskId, new_assignee: AgentId, reason=None) -> Task:
@@ -729,8 +916,8 @@ class Engine:
         t = self._graph.get_task(task_id)
         if t is None:
             raise ValueError(f"task {task_id} not found")
-        return self._revise(task_id, t.spec, self._graph.issuer_of(task_id), new_assignee=new_assignee,
-                            reason=reason)
+        issuer = self._graph.issuer_of(task_id)
+        return self._revise(task_id, self.packet_of(t, issuer), issuer, new_assignee=new_assignee, reason=reason)
 
     def reopen(self, task_id: TaskId, agent: AgentId) -> Task:
         """UPPER convenience over the R′ edge (§12.14): re-ASSIGN a quasi-terminal (DONE/ABANDONED)
@@ -2698,10 +2885,12 @@ class Engine:
         deps: Optional[dict] = None,
         covers_risks: Optional[dict] = None,
         replaces: Optional[dict] = None,
+        unmap: tuple = (),
+        whole: Optional[bool] = None,
     ) -> list[Task]:
         """A split's admission (§11.5) — `admission.admit`, the one act every door performs. Each child is
         (task_id, spec, assignee[, deadline]); `criterion_mappings` given = the node's FULL coverage, None adds to
-        it; `drops` — live children this re-admission leaves out; `contract` — the node's own contract re-authored
+        it, `whole=False` adds them; `unmap` — (criterion, child) pairs it takes out; `drops` — live children this re-admission leaves out; `contract` — the node's own contract re-authored
         with its split by its issuer, revised only once the act is admitted; `deps` — child → the declared Dep
         edges into it (`DepEdge`s), whole: the split's declared E_Dep (§15.1); `covers_risks` — child → the components of
         its register it is the risk node for (§9.4), that child's whole set; a child not named keeps its own; `replaces` —
@@ -2709,7 +2898,8 @@ class Engine:
         covers = {}
         for m in (criterion_mappings or []):
             covers.setdefault(str(m.child_id), []).append(m.criterion_name)
-        self._admit(parent_id, children, covers, replace=criterion_mappings is not None, register=register,
+        self._admit(parent_id, children, covers, replace=criterion_mappings is not None if whole is None else whole,
+                    unmap=tuple(unmap), register=register,
                     drops=drops, contract=contract, max_iterations=max_iterations, deps=deps,
                     risks=covers_risks, replaces=replaces or {})
         return [self._graph.get_task(TaskId(str(c[0]))) for c in children]
@@ -2717,30 +2907,67 @@ class Engine:
     def _admit(self, parent_id, children, covers, **act):
         """The engine's hands for the act: its signals, its issuer's revision, its R′ gate, its log — one admission at a
         time, none while an authoring lands (`one_act`)."""
-        check, node = act.pop("check", self._validate), self._graph.get_task(TaskId(str(parent_id)))
-        replaces = act.pop("replaces", {})
-        args = (parent_id, list(children), dict(covers or {}))
-        at = node and self._drafts_id(node)
+        node, replaces = self._graph.get_task(TaskId(str(parent_id))), act.pop("replaces", {})
         with self._splits:
-            if node is not None:                # …read under the lock the split is installed in
-                self._split_unblind(node, children, args[2], act, replaces)
-            try:
-                with _admitting():
-                    split = _admit(self._graph, self._storage, lambda: len(self._audit), *args, send=self._landed,
-                                   reopen_refusal=self.reopen_refusal, check=check,
-                                   bar=self._bar(node, args, {**act, **({} if check else {"check": False})}) if node else None,
-                                   revise=lambda c: self._revise(node.id, c, self._graph.issuer_of(node.id)), **act)
-            finally:
-                # …an act not known whole keeps its draft and its review: made again, it finishes what is missing
-                self._let_go_where_it_stands(at)
-            return split
+            args, act, _ = self._over_the_held(node, (parent_id, list(children), dict(covers or {})), act)
+            if node is not None:                # …read under the lock the split is installed in, as it will stand
+                self._split_unblind(node, args[1], args[2], act, replaces)
+            check, over = act.pop("check", self._validate), act.pop("over", None)
+            # …an act not known whole keeps its draft and its review: made again, it finishes what is missing
+            with _admitting(), self._landing():
+                return _admit(self._graph, self._storage, lambda: len(self._audit), *args, send=self._landed,
+                              reopen_refusal=self.reopen_refusal, check=check,
+                              bar=self._bar(node, args, {**act, "over": over, **({} if check else {"check": False})})
+                              if node else None,
+                              revise=lambda c: self._revise(node.id, c, self._graph.issuer_of(node.id)), **act)
 
-    def _let_go_where_it_stands(self, at: Optional[str]) -> None:
-        """The split draft `at` is kept no longer once the split it leaves is the one that stands."""
-        with self.drafts.at(at):
-            node = self._graph.get_task(TaskId(self.drafts.node_of(at))) if at in self.drafts.ids() else None
-            if node and self.draft_key(node.id) == standing_key(self._graph, node):
-                self.drafts.drop(at)
+    def _over_the_held(self, node: Optional[Task], args: tuple, act: dict) -> tuple[tuple, dict, bool]:
+        """(args, act, whether the held one adds to what the act alone leaves) of a split act as the admission it makes:
+        a function on the split as it will stand — the one its decomposer holds at the bar, else the one that stands
+        (`admission.made_over`) —, written as the admission that makes the value it leaves (`as_act`), each child's
+        contract as it stood when an act first named it kept (`over`) until an act states that contract anew. Called
+        under `_splits`: read, compose and keep are one section."""
+        if node is None:
+            return args, {k: v for k, v in act.items() if k != "unmap"}, False
+        pinned = self.drafts.pinned(node.id, SPLIT_DRAFT)
+        held = None if pinned else self._held(node.id, self._drafts_id(node))
+        was = self._split_value(node, held)
+        value = made_over(self._graph, was, args, act)
+        if held is None:        # …over the split that stands — or the held act's own landing — the act as it names itself
+            return (*self._as_named(args, act, value, self.split_as_it_will_stand(node) if pinned else value), False)
+        try:
+            adds = flat(value) != flat(made_over(self._graph, split_value(self._graph, node), args, act))
+        except ValueError:      # …the act names what only the held one carries
+            adds = True
+        args, out = as_act(self._graph, node, value)
+        unchecked = act.get("check", True) is False and held[2].get("check", True) is False
+        # …each field of a child as it stood when an act first named it, until an act states that field anew
+        stood = lambda k: child_value(self._graph.get_task(TaskId(k)))
+        return args, {**out, **({"check": False} if unchecked else {}), "over": {
+            k: {f: o[f] if was["children"][k][f] == value["children"][k][f] else stood(k)[f] for f in o}
+            for k, o in (held[2].get("over") or {}).items() if k in value["children"] and k in was["children"]}}, adds
+
+    @staticmethod
+    def _as_named(args: tuple, act: dict, value: dict, fill: dict) -> tuple[tuple, dict]:
+        """An act over the split that stands as the admission it names: a child named with a field left out given the one
+        the split as it will stand gives it (`fill`: the one its held draft leaves, where it lands that draft), and pairs
+        taken out (`unmap`) as the whole coverage they leave."""
+        pid, kids, covers = args
+        named = lambda c: {**value["children"][str(c[0])], **{k: v for k, v in fill["children"].get(str(c[0]), {}).items()
+                                                               if v is not None}}
+        kids = [(c[0], c[1] or named(c)["contract"], c[2] or named(c)["executor"], *c[3:]) for c in kids]
+        unmap, act = act.get("unmap"), {k: v for k, v in act.items() if k != "unmap"}
+        return ((pid, kids, dict(value["mappings"])), {**act, "replace": True}) if unmap else ((pid, kids, covers), act)
+
+    def split_as_it_will_stand(self, node: Task) -> dict:
+        """`node`'s split as the act its decomposer holds there leaves it, else as it stands — what a door reads to name
+        only what its caller states (`admission.split_value`)."""
+        return self._split_value(node, self._held(node.id, self._drafts_id(node)))
+
+    def _split_value(self, node: Task, draft: Optional[tuple] = None) -> dict:
+        """The split as `draft` (an act as `Drafts` keeps one) leaves it on `node`, the one that stands for None."""
+        value = split_value(self._graph, node)
+        return value if draft is None else made_over(self._graph, value, draft[1], draft[2])
 
     def _drafts_id(self, node: Task) -> str:
         """What an admission of `node`'s split is kept as while it waits at the bar."""
@@ -2762,10 +2989,9 @@ class Engine:
                 kind, args, *_ = self.draft(rec["node"])
             if parent_id is None and kind == ROOT_DRAFT and rec["by"] == me and args[1] == spec:
                 return rec["node"]
-            if parent_id is not None and kind == SPLIT_DRAFT and len(args[1]) == 1:
-                cid, was, *_ = args[1][0]
+            for cid, was, *_ in (args[1] if parent_id is not None and kind == SPLIT_DRAFT else ()):
                 if self._graph.get_task(TaskId(str(cid))) is None and was == self._wire_seams(spec, TaskId(str(cid)))[0]:
-                    return str(cid)
+                    return str(cid)      # …among every child the held admission names: a later act composes with it
         return None
 
     def admit_a_draft(self, draft: tuple, written: Optional[int] = None) -> None:
@@ -2791,11 +3017,13 @@ class Engine:
     def _admit_a_version(self, signal: str, task_id: str, spec: Spec, source: str, *, justification=None, **act) -> None:
         """A root's version held for its reading, installed by the signal it was sent as — in a draft engine written as it
         will stand: what is read there is the packet, and no party's move is made."""
-        tid = TaskId(task_id)
+        tid, over = TaskId(task_id), {k: act.pop(k, None) for k in ("over", "over_act")}
+        if not self._graph.setting(DRAFTING) and (lost := self._undone_by(
+                tid, (VERSION_DRAFT, (signal, task_id, spec, source), act, None), over)):
+            raise ValueError(self._undoes(task_id, self.drafts.pinned(tid, VERSION_DRAFT), lost))
         if signal == "DEPS":                    # …the goal's own edges (`_redeclare`), its bar met
             with _admitting():
-                self._redeclare(self._graph.get_task(tid), tuple(act["edges"]))
-            return self.drafts.drop(self.drafts.pinned(tid, VERSION_DRAFT))
+                return self._redeclare(self._graph.get_task(tid), tuple(act["edges"]))
         if self._graph.setting(DRAFTING):
             self._graph.update_task(tid, spec=spec)
         elif signal == Signal.ACCEPT_CHALLENGE.name:
@@ -2822,10 +3050,10 @@ class Engine:
             """Is every finding of the draft's review answered?"""
             with self.drafts.at(at):
                 return self.open_l2_findings(node_id) == []
-        with self.drafts.at(at := next(filter(answered, ids), ids[0])):
+        at = next(filter(answered, ids), ids[0])
+        with self.drafts.at(at), self._landing(at):
             d = self.draft(node_id)
             self.admit_a_draft(d, self.drafts.written(at))
-            self.drafts.ids(node_id)
         return d[0]
 
     def drafts_review(self, node_id, stale: bool = False) -> dict:
@@ -2987,16 +3215,19 @@ class Engine:
         if to.parent_id is None:
             if why := dep_cycle_closed(self._graph, to.id, [e.from_id for e in edges]):
                 raise ValueError(why)
-            if not _ADMITTING.get():                  # …a goal's own edges, at its bar like its packet
-                issuer = self._graph.issuer_of(to.id)
-                self._over_its_review(to.id, (VERSION_DRAFT, ("DEPS", str(to.id), to.spec, str(issuer)), {"edges": edges},
-                                              None), self.draft_key_of_edges(to, edges), issuer, by=str(issuer))
-            declare(self._graph, edges, replacing=(to.id,))
-            key = goal_deps_key(to.id)
-            log_ = json.loads(self._storage.get_critique(key) or "[]")
-            log_.append({"log_at": len(self._audit), "by": str(self._graph.issuer_of(to.id)),
-                         "deps": [[str(e.from_id), e.glue] for e in edges]})
-            self._storage.store_critique(key, json.dumps(log_))
+            with self._landing():
+                if not _ADMITTING.get():              # …a goal's own edges, at its bar like its packet
+                    issuer = self._graph.issuer_of(to.id)
+                    with self._splits:
+                        self._over_its_review(to.id, (VERSION_DRAFT, ("DEPS", str(to.id), to.spec, str(issuer)),
+                                                      {"edges": edges}, None), self.draft_key_of_edges(to, edges), issuer,
+                                              by=str(issuer))
+                declare(self._graph, edges, replacing=(to.id,))
+                key = goal_deps_key(to.id)
+                log_ = json.loads(self._storage.get_critique(key) or "[]")
+                log_.append({"log_at": len(self._audit), "by": str(self._graph.issuer_of(to.id)),
+                             "deps": [[str(e.from_id), e.glue] for e in edges]})
+                self._storage.store_critique(key, json.dumps(log_))
             if spec is not None and spec != to.spec:
                 with amid(stands=_edges_said(edges)):
                     self._revise(to.id, spec, self._graph.issuer_of(to.id))
@@ -3012,7 +3243,7 @@ class Engine:
         parent = self._graph.get_task(parent_id)
         if parent is None:
             raise ValueError(f"parent {parent_id} not found")
-        active = {str(k.id) for k in self._graph.get_active_children(parent_id)}
+        active = set(self.split_as_it_will_stand(parent)["children"])
         names = {c.name for c in parent.spec.criteria}
         for child_id, crits in covers.items():
             if str(child_id) not in active:
@@ -4471,7 +4702,7 @@ class Engine:
 
     def _own(self, signal_data: SignalData, timeout: float, act: Act) -> Act:
         """A move of the system's, sent beside whatever of its node is undecided."""
-        sd = dataclasses.replace(self._refuse_before_the_queue(signal_data), act=act)
+        sd = self._refuse_before_the_queue(signal_data, act)
         if not self._acting.depth:
             self._undecided.beside(sd)
         return self._sent(sd, timeout)
@@ -4481,12 +4712,11 @@ class Engine:
         for as long as a door's call is (`ANSWER_S`): no row on the log by then ends the verb, `Undecided`. The same
         packet sent again while the first is undecided waits for that one and makes no second. A dropped child's CANCEL,
         which nothing rests on, stays in the queue past the wait and lands at its own pace (§12.6)."""
-        sd = dataclasses.replace(self._refuse_before_the_queue(signal_data),
-                                 act=Act(patient=signal_data.signal == Signal.CANCEL))
+        sd = self._refuse_before_the_queue(signal_data, Act(patient=signal_data.signal == Signal.CANCEL))
         first, same, _ = (None, False, None) if self._acting.depth else self._undecided.enter(sd, lambda _sd: None)
         if same:
             self._answered(first.act, ANSWER_S)
-            act = first.act
+            act = self._joined(sd, first)
         else:
             if first is not None:
                 self._undecided.beside(sd)
@@ -4502,7 +4732,7 @@ class Engine:
         its door holds back (`Act.barred`). One that sends nothing is joined by no one (`Acts.enter`); one made under
         another version (`Act.under`) repeats and joins nothing of this one's, nor is it joined. One of the system's own
         (`Act.patient`) waits another out, and goes in behind it where the engine does not come to it in time."""
-        sd = dataclasses.replace(self._refuse_before_the_queue(signal_data), act=act or Act())
+        sd = self._refuse_before_the_queue(signal_data, act or Act())
         patient, beside = sd.act.patient, False
         while True:
             first, same, why = ((None, False, self._sends_nothing(sd))
@@ -4518,13 +4748,20 @@ class Engine:
             if patient:                       # …one withdrawn leaves this one to send
                 beside = not self.waited_out(first.act, sd.task_id, sd.source)
                 if same and not first.act.outcome.withdrawn:
-                    return first.act
+                    return self._joined(sd, first)
                 continue
             answered = self._answered(first.act, ANSWER_S)
             if same:
-                return first.act
+                return self._joined(sd, first)
             if not answered and not first.act.known.is_set():
                 return sd.act.answered(Outcome(earlier=first))
+
+    @staticmethod
+    def _joined(sd: SignalData, first: SignalData) -> Act:
+        """`first`'s move, which `sd` joined and so never sends: `sd`'s own act ends with its outcome — no follower of it
+        (`_landing`) outlives the move."""
+        first.act.then(lambda _: sd.act.answered(first.act.outcome))
+        return first.act
 
     def _sends_nothing(self, sd: SignalData) -> Optional[Outcome]:
         """What a door's move is answered without being sent: it stands on the log already, or its door holds it back."""

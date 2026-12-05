@@ -438,6 +438,11 @@ def get_review(engine: Engine, task_id: str) -> dict:
             f"`review_decomposition('{task_id}')` re-runs it; what is still true comes back.")
     if held := held_drafts_review(engine, task_id):
         out["draft_review"] = held
+    # …and each act held here that left, on its record: why, by whom, when (`Drafts.ended`)
+    if ended := engine.drafts.ended(task_id):
+        out["drafts_ended"] = [{"draft": r["draft"], "kind": r["kind"], "ended": r["ended"], "by": r["ended_by"],
+                                "at": r["ended_at"], **({"composed": r["composed"]} if r.get("composed") else {})}
+                               for r in ended]
     return out
 
 
@@ -1873,7 +1878,7 @@ def held_for_its_review(engine: Engine, no: DraftUnreviewed, land: Optional[dict
         left = engine.open_l2_findings(TaskId(no.node))
         return {"refused": True, "held": True, "error": str(no), "reason": str(no), "node": no.node, "draft": no.draft,
                 "draft_key": engine.draft_key(TaskId(no.node)) or no.key, "open_findings": left or [],
-                "lifts": _lifts(engine, no.node, land)}
+                "lifts": _lifts(engine, no.node, land), **({"composed": no.composed} if no.composed else {})}
 
 
 def _lifts(engine: Engine, node: str, land: Optional[dict] = None) -> dict:
@@ -2079,25 +2084,6 @@ def _admitted(engine: Engine, parent, replaced: dict, admit) -> tuple[list, dict
     return made, more
 
 
-def _coverage_after(engine: Engine, parent, parent_id: str, drops, new: list, unmap) -> Optional[list]:
-    """The split's coverage this `decompose` installs: the pairs onto the active children that stand, with the `new`
-    ones, less those `unmap` takes out — the whole set wherever a pair is taken out, an empty one too (`None` ADDS,
-    `decompose_task`). A pair to take out that does not stand is refused, never ignored."""
-    active = {str(k.id) for k in engine.graph.get_active_children(TaskId(parent_id))} - {str(d) for d in (drops or ())}
-    existing = [m for m in (parent.criterion_mappings if parent is not None else ()) if str(m.child_id) in active]
-    out = {(str(m.get("criterion_name")), str(m.get("child_id"))) for m in unmap or ()}
-    if absent := sorted(out - {(m.criterion_name, str(m.child_id)) for m in existing}):
-        raise ValueError(f"`unmap` names pairs that do not stand on {parent_id}: "
-                         f"{', '.join(f'{c} → {k}' for c, k in absent)} — it takes out a standing "
-                         f"{{criterion_name, child_id}} of an active child, as `get_task('{parent_id}')` lists them")
-    pairs, maps = set(out), []
-    for m in existing + new:
-        if (m.criterion_name, str(m.child_id)) not in pairs:
-            pairs.add((m.criterion_name, str(m.child_id)))
-            maps.append(m)
-    return maps if out else maps or None
-
-
 def decompose(engine: Engine, parent_id: str, children: list[dict],
               mappings: Optional[list[dict]] = None,
               max_iterations: Optional[int] = None,
@@ -2194,30 +2180,24 @@ def decompose(engine: Engine, parent_id: str, children: list[dict],
     # Its absence stays silent, by the same rule as everywhere else: a plan that declares no
     # deadlines is not thereby defective (`formal/README.md` #6). What changes is that a plan which
     # DECLARES one is no longer quietly stripped of it.
+    stands = engine.split_as_it_will_stand(_parent)["children"] if _parent is not None else {}
     kids = [(TaskId(c["task_id"]), _named_spec(engine, c),
-             del_by_mode(engine, parent_id, c.get("assignee")), _deadline(c.get("deadline"), engine.graph), c.get("max_iterations"))
+             # …an executor left out is unstated: a child of the split as it will stand keeps the one it has
+             None if not c.get("assignee") and (stands.get(str(c["task_id"])) or {}).get("executor")
+             else del_by_mode(engine, parent_id, c.get("assignee")),
+             _deadline(c.get("deadline"), engine.graph), c.get("max_iterations"))
             for c in children]
     declared = [CriterionMapping(name, TaskId(c["task_id"]))
                 for c in children for name in (c.get("covers") or ())]
     # …and the components a child is the risk node for, where its spec's `covers_risks` names them, empty included:
     # its whole set in this act, the split's claim, never written into the child's packet (§9.4, §11.5)
     risks = {str(c["task_id"]): c["spec"]["covers_risks"] or () for c in children if "covers_risks" in c["spec"]}
-    # THIS VERB ADDS CHILDREN; IT DOES NOT RE-AUTHOR THE PARENT'S COVERAGE. `decompose_task` reads a
-    # non-None mapping list as the FULL set and prunes everything else — right for the refine path,
-    # which passes the whole set, and wrong here, where the list is built from the children of THIS
-    # call alone. So a second `decompose` adding one child unmapped every child added before it:
-    # measured, `CHECK-1: uncovered criteria: a` and `CHECK-1b: children addressing no parent
-    # criterion: k1` immediately after a call that only added `k2` — and those orphaned children can
-    # no longer start, because their parent's plan stops passing Level 0. The `children=[]` refusal
-    # above was written for exactly this damage and guards only the empty spelling. Merging with what
-    # the parent already carries is what "adds children" means; removing a pair is said, never implied by omission:
-    # `unmap` (the split's own act, §11.5) or `edit_criteria` (which re-authors the contract).
-    # …of the ACTIVE children only: a settled cancellation took its child out of the plan (§12.6), and a mapping
-    # carried onto it would be read by the admission as coverage by a node that is not there — the re-decomposition
-    # covering around a dropped child was refused for the drop it repairs
-    maps = _coverage_after(engine, _parent, parent_id, drops,
-                           [CriterionMapping(m["criterion_name"], TaskId(m["child_id"])) for m in (mappings or [])]
-                           + declared, unmap)
+    # THIS VERB ADDS CHILDREN; IT DOES NOT RE-AUTHOR THE PARENT'S COVERAGE: the pairs it names are added to the split as it
+    # will stand and `unmap` takes pairs out of it (`admission.made_over`) — read off the graph whole, the coverage this
+    # verb sent unmapped what only a held draft carried, and a pair standing only there could not be taken out. Removing a
+    # pair is said, never implied by omission: `unmap` (the split's own act, §11.5) or `edit_criteria`.
+    maps = [CriterionMapping(m["criterion_name"], TaskId(m["child_id"])) for m in (mappings or [])] + declared
+    unmapped = tuple((str(m.get("criterion_name")), str(m.get("child_id"))) for m in unmap or ())
     # The rework bound rides the ASSIGN of every child: §12.4 bounds the DELIVER→FAIL loop and
     # §12.15 states no failure mode pins the number, so it is a term of the CONTRACT chosen per
     # decomposition — not a property of whichever process happens to be serving.
@@ -2236,7 +2216,7 @@ def decompose(engine: Engine, parent_id: str, children: list[dict],
                                      {str(x["from"]): str(x.get("glue") or "") for x in c["deps"] or ()}.items())
             for c in children if "deps" in c}
     made, more = _admitted(engine, _parent, replaced, lambda: engine.decompose_task(
-        TaskId(parent_id), kids, maps, max_iterations, register=register,
+        TaskId(parent_id), kids, maps, max_iterations, register=register, unmap=unmapped, whole=False,
         drops=tuple(TaskId(str(d)) for d in (drops or ())), deps=deps or None, covers_risks=risks,
         replaces={c: [d for d, k in replaced.items() if k == c] for c in set(replaced.values())}))
     out = [{**o, **more.get(str(o["id"]), {})} for o in (task_out(t, engine, plan=False) for t in made)]
@@ -2401,7 +2381,8 @@ def revise(engine: Engine, task_id: str, spec: Optional[dict] = None, agent: str
     # spec=None carries the node's OWN contract unchanged — the bound-only revision above; a name omitted is carried, a
     # label is no part of the contract a revision replaces (tr-5: it was wiped, the answer a success)
     return task_out(engine.revise(TaskId(task_id),
-                                   _spec_from({"name": t.spec.name, **spec}) if spec is not None else t.spec,
+                                   _spec_from({"name": t.spec.name, **spec}) if spec is not None
+                                   else engine.packet_of(t, agent or caller_id()),
                                    AgentId(agent or caller_id()),
                                    reason=_reason_from(reason), deadline=_deadline(deadline, engine.graph),
                                    max_iterations=max_iterations, block_sources=tuple(block_sources or ()),
@@ -2479,7 +2460,7 @@ def edit_scope(engine: Engine, task_id: str, scope: list, agent: str = "") -> Op
                          "out and why it is safely out), not a " + type(scope).__name__}
     items = tuple(str(x.get("item", "")) + (f" — {x['why_out']}" if x.get("why_out") else "")
                   if isinstance(x, dict) else str(x) for x in scope)
-    spec = was.spec
+    spec = engine.packet_of(was, agent)     # …made over the version he holds at the bar, as every packet door is
     out = task_out(engine.revise(
         TaskId(task_id),
         dataclasses.replace(spec, scope=items),
@@ -2805,10 +2786,7 @@ def map_criterion(engine: Engine, parent_id: str, child_id: str, criterion_name:
     # the child's packet (§10.1), so the child — working, delivered or passed — keeps its contract and its work. Read as
     # the child's revision it sent a node in VALIDATING back to OFFERED, its delivery and running validation lost
     # (human door, 2026-08-21), and a passed child could never be mapped at all (critic r15).
-    _child = engine.graph.get_task(TaskId(child_id))
-    if _child is None:
-        return {"error": f"child {child_id} not found", "refused": True}
-    try:
+    try:                    # …onto a child of the split as it will stand, one only its held draft carries included
         parent = engine.map_criterion(TaskId(parent_id), {str(child_id): (criterion_name,)})
     except DraftUnreviewed:
         raise

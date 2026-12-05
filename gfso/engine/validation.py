@@ -52,11 +52,12 @@ class Unread(RuntimeError):
 class DraftUnreviewed(AdmissionRefused):
     """An act no current review of exactly what it leaves covers, or whose review stands unanswered — refused where its
     record is installed, its author's own act, lifted by his own acts (§11.5, §12.16); `node`, what it is an act on,
-    `draft`, the act as kept (`Drafts.id`), `key`, what it leaves."""
+    `draft`, the act as kept (`Drafts.id`), `key`, what it leaves; `composed`, where it was made over its author's act held
+    there, what the kept one now holds."""
 
-    def __init__(self, message: str, key: str, node: str, draft: str):
+    def __init__(self, message: str, key: str, node: str, draft: str, composed: str = ""):
         super().__init__(message, (message,))
-        self.key, self.node, self.draft = key, str(node), draft
+        self.key, self.node, self.draft, self.composed = key, str(node), draft, composed
 
 
 # THE SYNTACTIC LEVEL, whole: §9.5 lists CHECK-1, 1b, 2, 3, 4, 5, 6 at Level 0 and §11.5 states, in

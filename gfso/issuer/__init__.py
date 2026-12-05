@@ -43,7 +43,7 @@ from gfso.adapters.worktrees import NODES as _NODES
 from gfso.adapters.llm.stats import is_limit, refused_by_limit, the_call_was_cut, what_stopped
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso.inflight import being_split
-from gfso.config import LIMIT_RETRY_S, WATCH, agent_id as _config_agent_id
+from gfso.config import LIMIT_RETRY_S, SYSTEM, WATCH, agent_id as _config_agent_id
 from gfso.core.graph.model import on_the_wall, project_max_iterations, project_now
 from gfso.core.graph.mutations import Schedule, producers_of
 from gfso.core.graph.review import NO_VERDICT, UNDECIDED, finding_reasons, is_undecided, read_stamp, undecided_key
@@ -2586,7 +2586,7 @@ def _its_persons(engine, task_id: TaskId) -> "dict | None":
                 return {"status": "unproductive", "move": "held", "why": str(no)}
             except ValueError as no:
                 engine.emit_info("issuer", f"{task_id}: what was held on it no longer lands — {no}")
-                engine.drafts.drop(at)
+                engine.drafts.drop(at, f"it no longer lands: {no}", SYSTEM)
     return None
 
 

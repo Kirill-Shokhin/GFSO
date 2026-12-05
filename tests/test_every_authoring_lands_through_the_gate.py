@@ -577,7 +577,7 @@ def test_an_abandoned_kept_draft_does_not_take_over_the_nodes_review(monkeypatch
     TL.review_decomposition(e, "root")
     assert e.open_l2_findings(ROOT) == ["undecided: [k2] it says why"], "the draft's own findings, read while it is kept"
     assert e.get_critique(ROOT) == standing and e.graph.get_task(ROOT).verified is verified, "the draft took it over"
-    e.drafts.drop(e.drafts.pick(ROOT))
+    e.drafts.drop(e.drafts.pick(ROOT), "let go by the test")
     assert e.draft(ROOT) is None and e.open_l2_findings(ROOT) == [], "a draft let go still reads as the node's"
     e.stop()
 

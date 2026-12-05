@@ -18,8 +18,8 @@ from gfso.core.graph.model import (project_max_iterations, admission_key, dep_sc
 from gfso.core.graph.mutations import InvariantViolation, Schedule, declare, one_per_pair, producers_of
 from gfso.core.protocol.procedure import admission_defects
 from gfso.core.handlers.structural import run_structural
-from gfso.core.types import (TERMINAL_STATES, AgentId, CriterionMapping, Register, RiskMapping, Signal, SignalData,
-                             State, Task, TaskId, seams_apart, settled_positive)
+from gfso.core.types import (TERMINAL_STATES, AgentId, CriterionMapping, DepEdge, Register, RiskMapping, Signal, SignalData,
+                             Spec, State, Task, TaskId, seams_apart, settled_positive)
 
 from gfso.core.graph.review import HEARD_ON, digest, draft_record_key, split_read
 
@@ -340,6 +340,123 @@ def as_drafted(graph: Graph, parent, children: list[tuple], covers: Optional[dic
                       drops, seams_apart(contract, parent.id)[0], deps, risks)
 
 
+_NONE = object()
+
+
+def items_of(x) -> dict:
+    """What a stated value is made of, item by item: a contract's fields and its criteria by name, a register's entries
+    and components, a set of edges, components or pairs."""
+    if isinstance(x, Spec):
+        return {**{f.name: getattr(x, f.name) for f in dataclasses.fields(x) if f.name != "criteria"},
+                **{("criterion", c.name): c for c in x.criteria}}
+    if isinstance(x, dict):
+        return x
+    if isinstance(x, Register):
+        return {**{("risk", n.item): n for n in x.items}, **{("component", c): c for c in x.components}}
+    return {y: y for y in x or ()}
+
+
+def said(item) -> str:
+    """An item of a stated value (`items_of`, `flat`), named."""
+    if isinstance(item, DepEdge):
+        return f"the edge {item.from_id}→{item.to_id}"
+    if isinstance(item, tuple):
+        return " ".join(map(said, item if item[:1] != ("act",) else item[1:]))
+    return str(item)
+
+
+def changes(held, later) -> list[str]:
+    """What `later`, a whole value, does to `held`: each item of it dropped or changed, named."""
+    h, l = items_of(held), items_of(later)
+    return [f"{said(k)} {'dropped' if k not in l else 'changed'}" for k in h if h[k] != l.get(k, _NONE)]
+
+
+def dropped(base, held, later) -> list:
+    """The items `held` changed of `base` that `later`, stating the same value whole, carries as `base` had them."""
+    b, h, l = map(items_of, (base, held, later))
+    return [k for k in dict.fromkeys([*h, *b]) if h.get(k, _NONE) != b.get(k, _NONE) == l.get(k, _NONE)]
+
+
+def flat(x, at: tuple = ()) -> dict:
+    """{path: leaf} of a value, every field down to its items (`items_of`) — what one structural diff reads."""
+    if isinstance(x, (dict, Spec, Register)):
+        return {k: v for key, y in items_of(x).items() for k, v in flat(y, (*at, key)).items()}
+    if isinstance(x, tuple) and not isinstance(x, DepEdge):
+        return {(*at, y): True for y in x}
+    return {at: x}
+
+
+def child_value(t: Task) -> dict:
+    """A child as the split carries it: its contract, executor, deadline — its rework bound as it stands."""
+    return {"contract": t.spec, "executor": str(t.assignee) if t.assignee else None, "deadline": t.deadline,
+            "max_iterations": None}
+
+
+def split_value(graph: Graph, parent) -> dict:
+    """The split that stands on `parent`, whole: what an act of its decomposer is a function on (`made_over`)."""
+    kids = graph.get_active_children(parent.id)
+    return {"children": {str(k.id): child_value(k) for k in kids},
+            "mappings": {str(k.id): tuple(m.criterion_name for m in parent.criterion_mappings if m.child_id == k.id)
+                         for k in kids},
+            "deps": {str(k.id): tuple(graph.declared_edges(k.id)) for k in kids},
+            "risks": {str(k.id): tuple(m.component for m in parent.risk_mappings if m.child_id == k.id) for k in kids},
+            "drops": (), "register": parent.register, "contract": parent.spec, "max_iterations": None}
+
+
+def made_over(graph: Graph, value: dict, args: tuple, act: dict) -> dict:
+    """The split as it will stand once the act `args`, `act` is made over `value` — the one that stands, or the one its
+    decomposer holds at the bar (§11.5: the split "changes only by a re-admission, the battery running over the split as
+    it will then stand"). What the act names is read against `value`, so what stands only in a held draft can be dropped
+    or unmapped by its author; a child it names with no contract keeps the one `value` gives it."""
+    v = {k: dict(x) if isinstance(x, dict) else x for k, x in value.items()}
+    v["children"], v["mappings"] = {k: dict(c) for k, c in v["children"].items()}, dict(v["mappings"])
+    if both := {str(c[0]) for c in args[1]} & set(map(str, act.get("drops") or ())):
+        raise AdmissionRefused(f"{', '.join(sorted(both))}: both named and dropped by this act — the split as it will "
+                               f"stand either has it or not", tuple(sorted(both)))
+    for d in map(str, act.get("drops") or ()):
+        if d not in v["children"] or graph.get_task(TaskId(d)) is not None:
+            v["drops"] = tuple(dict.fromkeys((*v["drops"], d)))
+        for field in ("children", "mappings", "deps", "risks"):
+            v[field].pop(d, None)
+    _, kids, covers = args
+    stood = lambda cid: (t := graph.get_task(TaskId(cid))) and child_value(t)
+    kids = [(str(c[0]), c[1] or (v["children"].get(str(c[0])) or stood(str(c[0])) or {}).get("contract"), *c[2:])
+            for c in kids]
+    for cid, spec, assignee, *rest in kids:
+        was = v["children"].get(cid) or stood(cid) or {}
+        v["children"][cid] = {"contract": seams_apart(spec, cid)[0],
+                              "executor": str(assignee) if assignee else was.get("executor"),
+                              "deadline": rest[0] if rest and rest[0] is not None else was.get("deadline"),
+                              "max_iterations": rest[1] if rest[1:] and rest[1] is not None else was.get("max_iterations")}
+        v["drops"] = tuple(d for d in v["drops"] if d != cid)
+        for field in ("mappings", "deps", "risks"):
+            v[field].setdefault(cid, ())
+    v["deps"].update(declared_by(kids, act.get("deps")))
+    v["risks"].update({str(k): tuple(c) for k, c in (act.get("risks") or {}).items()})
+    named = {str(k): tuple(c) for k, c in (covers or {}).items()}
+    v["mappings"] = {k: (named.get(k, ()) if act.get("replace") else tuple(dict.fromkeys((*ns, *named.get(k, ())))))
+                     for k, ns in v["mappings"].items()}
+    for c, k in act.get("unmap") or ():
+        if c not in v["mappings"].get(str(k), ()):
+            raise ValueError(f"`unmap` names {c} → {k}, a pair the split of {args[0]} as it will stand does not carry")
+        v["mappings"][str(k)] = tuple(n for n in v["mappings"][str(k)] if n != c)
+    for k in ("register", "contract", "max_iterations"):
+        if act.get(k) is not None:
+            v[k] = act[k]
+    return v
+
+
+def as_act(graph: Graph, parent, value: dict) -> tuple[tuple, dict]:
+    """The admission that makes `value` of the split that stands: every child it names otherwise, its whole coverage,
+    its drops, and each whole value it changes."""
+    s = split_value(graph, parent)
+    moved = lambda f, k: value[f].get(k, ()) != s[f].get(k, ())
+    kids = [k for k, c in value["children"].items()
+            if c != s["children"].get(k) or any(moved(f, k) for f in ("deps", "risks"))]
+    return (parent.id, [(k, *value["children"][k].values()) for k in kids], dict(value["mappings"])), {
+        "replace": True, "drops": value["drops"], "max_iterations": value["max_iterations"],
+        **{f: value[f] if value[f] != s[f] else None for f in ("register", "contract")},
+        **{f: {k: value[f][k] for k in kids if moved(f, k)} or None for f in ("deps", "risks")}}
 def split_key(graph: Graph, split: Split) -> str:
     """A split as it will stand, as its review reads it (`review.split_read`) — who executes a child and by when are no
     part of it. Of the OUTCOME, not of the act: an act whose ASSIGN came back undecided names the same draft when it is
