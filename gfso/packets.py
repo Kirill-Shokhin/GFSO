@@ -108,22 +108,22 @@ def snapshot_note(tree: str, built: str) -> str:
 CHANGE_CAP = 40_000
 
 
-def unserved(changes: list) -> list[str]:
-    """«<commit> <subject>» of each change of a delivery that serves no criterion of its node (`past.changes_of`)."""
-    return [f"{c['commit'][:12]} {c['subject']}" for c in changes if not c["serves"]]
+def serves_said(said: dict) -> str:
+    """What a delivery's executor says it serves (`past.serves_of`), as its words: the criteria its DELIVER named —
+    «not named» where it did not say, «named none» where it said none —, and the commits whose own `Serves:` trailer
+    names one. A label, never a verdict: nothing here says a commit serves nothing."""
+    named = said["serves"]
+    line = ("the executor says it serves: " + (", ".join(named) if named else "none (named none)")
+            if named is not None else "the executor does not say what it serves (not named)")
+    own = "; ".join(f"{c['commit'][:12]} {c['subject']}: {', '.join(c['serves'])}" for c in said.get("commits") or ())
+    return (line + (f"; by a commit's own `Serves:` trailer — {own}" if own else "")
+            + (f"; its commits not read ({said['commits_unread']})" if said.get("commits_unread") else ""))
 
 
-def outside_the_contract(changes: list, why: str = "") -> str:
-    """A validator's section naming the delivery's commits that serve no criterion of the node (`unserved`): work no
-    criterion asks for, where the change may break what one does — where to probe, never a FAIL by itself
-    (§12.16 (ii)). Empty where every one names its criterion; `why`, where they were not read."""
-    head = "## Commits that serve no criterion"
-    if why:
-        return f"{head}: not read ({why})\n\n"
-    if not (off := unserved(changes)):
-        return ""
-    return (f"{head} — where to probe: none names, by a `Serves: <criterion>` trailer, a criterion of this contract\n"
-            + "".join(f"- {c}\n" for c in off) + "\n")
+def serves_text(said: dict | None) -> str:
+    """The validator's section of what the executor says its delivery serves (`serves_said`): its claim, beside its
+    DELIVER report; empty with no DELIVER."""
+    return f"## What the executor says this delivery serves — its CLAIM\n{serves_said(said)}\n\n" if said else ""
 
 
 def change_text(commit: str, base: Optional[str], got: Optional[tuple] = None, why: str = "", said: str = "") -> str:

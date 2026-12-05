@@ -45,7 +45,7 @@ from gfso.engine.closures import verdict_provenance
 from gfso.config import MODEL_DEFAULT, state_bound, validate_internal
 from gfso.packets import (BUILT, TECH_REPORT, UNCOPIED, last_deliver_result, scope_order,
                           scope_validator_packet, validator_packet, file_tech_reports, snapshot_note,
-                          change_text, outside_the_contract, owed_probes)
+                          change_text, serves_text, owed_probes)
 from gfso.inflight import flight
 from gfso.tools import answering
 
@@ -938,13 +938,10 @@ def _change(engine: Engine, task, commit: str, ex) -> str:
     stood at (`workspaces.place_start`), its go for a root (`past.start_record`), with what that record says of it —
     read in the project's store, which holds the delivery once its judge's copy is read (`store.change`). A node whose
     work the record says no start of is said so, never a base inferred from where its branch happens to stand. With
-    it, the commits of that range that serve no criterion of the node (`packets.outside_the_contract`)."""
+    it, what its executor says the delivery serves (`packets.serves_text`): its claim, never a place to probe."""
     base, said = past.start_record(engine, task.id)
-    try:
-        past.record_ranges(engine, ex, commit)          # …one its DELIVER carried none of, or from a start moved since
-        off = outside_the_contract(past.changes_of(engine, task.id, commit))
-    except (OSError, subprocess.TimeoutExpired) as e:
-        off = outside_the_contract([], str(e))
+    past.record_ranges(engine, ex, commit)              # …one its DELIVER carried none of, or from a start moved since
+    off = serves_text(past.serves_of(engine, task.id, commit))
     try:
         return change_text(commit, base or None, base and store.change(engine, ex, base, commit), said=said) + off
     except (OSError, subprocess.TimeoutExpired) as e:

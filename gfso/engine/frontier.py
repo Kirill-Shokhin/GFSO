@@ -68,7 +68,8 @@ SAYS = {
     "EXECUTE_LEAF": "EXECUTE leaf '{id}' ({name}): do the actual work so criteria {criteria} hold. Then BEFORE you "
                     "DELIVER, self-check by RUNNING: for each criterion write a tiny check, run it, read the ACTUAL "
                     "output, and signal from what you OBSERVED — not from 'I implemented it' (an optimistic self-pass "
-                    "the root later fails drops q_D). DELIVER with, per criterion, the check you ran and what it printed.",
+                    "the root later fails drops q_D). DELIVER with, per criterion, the check you ran and what it printed, "
+                    "and `serves`: the criteria your change serves.",
     "TAKE_SPLIT": "TAKE '{id}' ({name}) when you start its work: signal ACCEPT (or CHALLENGE if its spec is wrong). Its "
                   "split stands{parts}",
     "TAKE_LEAF": "TAKE '{id}' ({name}): signal ACCEPT (or CHALLENGE if its spec is wrong). Then decide by the criteria "
@@ -711,7 +712,7 @@ class NodeSteps:
                    + "; ".join(f"'{k}': {why}" for k, why in lost) + ". " if lost else "")
                 + f"Before you DELIVER, self-check the WHOLE by running: each parent criterion {crits} must hold "
                 f"over the REAL integrated result (not mocks, not the children's word for it). "
-                f"Signal from what the run actually shows.")
+                f"Signal from what the run actually shows, and name in `serves` the criteria your change serves.")
 
     def _rework_feedback(self, task_id: TaskId) -> str:
         """The validator's failure detail for the current REWORKING, short, for a directive (`rework_findings`)."""

@@ -64,7 +64,8 @@ nothing more, nothing less.
    the validator judges a fresh checkout of what you delivered — files your `.gitignore` hides, build
    outputs and environments you made are NOT in it — and the system runs `build` there before any
    check. Left out, it runs `make` where your tree has a Makefile at its root, else nothing; a build
-   that fails FAILs the delivery, its output the cause.
+   that fails FAILs the delivery, its output the cause. `serves` = the names of your criteria your
+   change serves: your issuer and your validator read them beside your result, as your words.
 
 ## Hard boundaries (violating these corrupts the system)
 

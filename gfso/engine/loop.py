@@ -47,7 +47,7 @@ def _payload_fields(sd: SignalData, installed=None) -> dict:
         in_flight=sd.in_flight, spec=_spec_json(sd, installed),
         revision_reason=sd.revision_reason.name if sd.revision_reason is not None else None,
         artifact=sd.artifact, commit=sd.commit,
-        repository=sd.repository, build=sd.build, by_system=(system := sd.by_system and required_role(sd.signal) == Role.ISSUER),
+        repository=sd.repository, build=sd.build, serves=sd.serves, by_system=(system := sd.by_system and required_role(sd.signal) == Role.ISSUER),
         via=None if system else sd.via, bound=sd.bound, move=move_of(sd),
         self_validation=str(sd.self_validation) if sd.self_validation else None,
     )

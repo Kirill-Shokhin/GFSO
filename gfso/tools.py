@@ -371,11 +371,8 @@ def task_read(engine: Engine, task_id: str) -> Optional[dict]:
     out = {**task_out(t, engine), "checker": engine.checker(t.id)}   # …who checks its deliveries (`set_checker`)
     if first := engine.first_contract(t.id):                         # …and what it was first issued as (Inv-7)
         out["first_contract"] = first
-    try:                                                             # …and what each change it delivered serves
-        if changes := past.changes_of(engine, t.id):
-            out["changes"] = changes
-    except OSError as e:
-        out["changes_unread"] = str(e)
+    if said := past.serves_of(engine, t.id):                        # …and what its executor says its delivery serves
+        out["serves"] = said
     if made := engine.checker_choices(t.id):                         # …and who chose it, when, on what words
         out["checker_chosen"] = made
     if signs_as(engine.graph.issuer_of(t.id), caller_id()) and engine.checker_choosable(t.id):
@@ -2962,7 +2959,7 @@ def _p2p_signal(signal: str) -> Signal:
 #: what each argument of `signal` holds: a string, or a list of them
 _WORDS = ("task_id", "signal", "source", "self_validation", "reason", "result", "justification", "action", "in_flight",
           "blocker_task_id", "build", "place", "text")
-_LISTS = ("blocker_task_ids", "failed_criteria")
+_LISTS = ("blocker_task_ids", "failed_criteria", "serves")
 
 
 def _storable(v) -> bool:
@@ -2993,7 +2990,7 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
            in_flight: Optional[str] = None, blocker_task_id: Optional[str] = None,
            blocker_task_ids: Optional[list] = None,
            external: bool = False, failed_criteria: Optional[list] = None,
-           build: Optional[str] = None, new_spec: Optional[dict] = None,
+           build: Optional[str] = None, serves: Optional[list] = None, new_spec: Optional[dict] = None,
            _recorded: Optional[tuple] = None, _act: Optional[Act] = None) -> dict:
     """The protocol's signals at their one door (the lifecycle transaction): ACCEPT / DELIVER / PASS / FAIL / BLOCK /
     RESOLVE_BLOCK / CHALLENGE / ACCEPT_CHALLENGE / REJECT_CHALLENGE / CANCEL / CONFIRM_CANCEL — the move a step names
@@ -3003,7 +3000,9 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
     moves on THEIR signals. DELIVER carries `result` (paths + how each criterion is met — the
     validator's input) and `build`: the command that builds the result from its committed files — where DELIVER records a
     commit, the judge checks a checkout of it, nothing ignored or untracked, and runs this there before any check (`""` =
-    nothing to build; left out: `make` where the tree has a Makefile at its root, else nothing).
+    nothing to build; left out: `make` where the tree has a Makefile at its root, else nothing), and `serves`: the names
+    of the node's criteria its change serves, shown to its issuer and its validator as its executor's words beside the
+    delivery (`[]` = it serves none; left out = not named).
     FAIL requires `failed_criteria` (Inv-3). ACCEPT_CHALLENGE may carry `new_spec` — the WHOLE corrected contract, as
     `revise` takes it — installed by that one act (§11.2, §11.3), the executor asked again. CANCEL opens the two-step abandon handshake (→ CANCELLING);
     the executor settles it with CONFIRM_CANCEL (pass `in_flight` = the state of work at cancellation) →
@@ -3052,6 +3051,7 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
             # by the validation of the public result above it. The packet had the field, the schema asked
             # for it, and no door let a caller fill it in.
             self_validation=_self_check_verdict(self_validation), build=build,
+            serves=tuple(serves) if sig == Signal.DELIVER and serves is not None else None,
             justification=justification, action=action,
             in_flight=in_flight,
             blocker_task_id=TaskId(blocker_task_id) if blocker_task_id else None,

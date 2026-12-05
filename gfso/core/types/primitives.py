@@ -534,6 +534,9 @@ class SignalData:
     # …and how its judge builds it before any check (a command run in the judge's copy; "" = nothing to build; None =
     # not declared: `make` where the tree has a Makefile at its root, else nothing — `adapters.snapshots._build`)
     build: Optional[str] = None
+    # …and the criteria of its node its change serves, as its sender names them (`past.serves_of`); () = named none,
+    # None = not named
+    serves: Optional[tuple[str, ...]] = None
     self_validation: Optional[Verdict] = None      # DELIVER
     new_spec: Optional[Spec] = None                # ACCEPT_CHALLENGE
     justification: Optional[str] = None            # REJECT_CHALLENGE

@@ -42,6 +42,8 @@ class AuditEntry:
     repository: Optional[str] = None               # …and the repository a chat's DELIVER recorded it in
     self_validation: Optional[str] = None          # …and its sender's own verdict on it (§11.2)
     build: Optional[str] = None                    # …and how it is built: what its judge runs before any check
+    # …and the criteria its sender names its change serving; None: a DELIVER logged before a delivery named them
+    serves: Optional[tuple[str, ...]] = None
     # …AND WHO DECIDED, where that is not the signer: the system made this issuer move, whoever it signed as (§10.1; a
     # verdict's signature is an issuer move, §10.2). A row written before this column says nothing, and reads False.
     by_system: bool = False
@@ -142,7 +144,8 @@ class AuditLog:
             "failed_criteria": list(e.failed_criteria), "action": e.action,
             "in_flight": e.in_flight, "spec": e.spec, "revision_reason": e.revision_reason,
             "artifact": e.artifact, "commit": e.commit,
-            "repository": e.repository, "build": e.build, "by_system": e.by_system, "via": e.via,
+            "repository": e.repository, "build": e.build,
+            "serves": None if e.serves is None else json.dumps(list(e.serves)), "by_system": e.by_system, "via": e.via,
             "bound": e.bound, "move": e.move, "self_validation": e.self_validation,
         }
 
@@ -160,7 +163,8 @@ class AuditLog:
             failed_criteria=tuple(r.get("failed_criteria") or ()), action=r.get("action"),
             in_flight=r.get("in_flight"), spec=r.get("spec"), revision_reason=r.get("revision_reason"),
             artifact=r.get("artifact"),
-            commit=r.get("commit"), repository=r.get("repository"), build=r.get("build"), by_system=bool(r.get("by_system")),
+            commit=r.get("commit"), repository=r.get("repository"), build=r.get("build"),
+            serves=None if r.get("serves") is None else tuple(json.loads(r["serves"])), by_system=bool(r.get("by_system")),
             via=r.get("via"), bound=r.get("bound"), move=r.get("move"),
             self_validation=r.get("self_validation"),
         )

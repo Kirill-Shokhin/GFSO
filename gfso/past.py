@@ -239,7 +239,7 @@ def range_at_delivery(engine, place, ex, node, commit: str):
 
 def record_ranges(engine, ex, commit: str) -> None:
     """The range of `commit` from where each node delivering it took its work (`start_of`), read in the project's store
-    and recorded (`store.record_range`) for its readers (`changes_of`) where its DELIVER carried none
+    and recorded (`store.record_range`) for its readers (`serves_of`) where its DELIVER carried none
     (`range_at_delivery`): by its keep, once it is kept, and by its validation, which reads one the keep did not — a
     delivery before this record, a start moved since. The nodes are read off the log's DELIVERs of it; one not read is said, never the
     keep's failure."""
@@ -252,24 +252,28 @@ def record_ranges(engine, ex, commit: str) -> None:
                                          f"not read: {e}")
 
 
-def changes_of(engine, node, commit: str = "") -> list[dict]:
-    """[{commit, subject, serves}] of the delivery of `node` — `commit`, else the one its last DELIVER under the
-    version that stands logged (never a tree a check before a delivery judges, no DELIVER's) —: each commit from where its work was taken (`start_of`) to it, as its keep recorded them
-    (`store.commits`), with the criterion of the node's contract its `Serves:` trailer names, None where it names none
-    the contract holds. Empty where no delivery or no start is recorded. A change serving none is the issuer's to read
-    and the validator's to probe, never a refusal (§12.16 (ii)): work no criterion asks for is where a node's drift
-    shows. `OSError` where no range is recorded."""
-    t = engine.graph.get_task(TaskId(str(node)))
-    commit = commit or next((e.commit for e in reversed(on_current_version(engine.audit_log(TaskId(str(node)))))
-                             if e.signal == Signal.DELIVER and e.commit), "")
-    if t is None or not commit or not (base := start_of(engine, node)):
-        return []
-    if (rows := store.commits(engine, base, commit)) is None:
-        raise OSError(f"no range from {base[:12]} to {commit[:12]} is recorded yet: its DELIVER carries it, else its "
-                      f"validation reads it")
+def serves_of(engine, node, commit: str = "") -> dict | None:
+    """What `node`'s executor says its delivery serves — `commit`'s, else its last DELIVER's under the version that
+    stands (never a tree a check before a delivery judges, no DELIVER's) —: {commit, serves: the names its DELIVER
+    gave, [] where it named none, None where it did not say (a DELIVER logged before `serves`, or one that left it out:
+    undecided), commits: those from where its work was taken (`start_of`) whose own `Serves:` trailer names a criterion
+    of this contract, with those names}. A label its executor carries over the seam, shown to its readers as its words —
+    never a verdict on a commit: which commits of a tree several nodes share are one node's is not decidable from a
+    range, so none is ever said to serve nothing. `commits_unread` where no range is recorded yet. None with no DELIVER."""
+    t, tid = engine.graph.get_task(TaskId(str(node))), TaskId(str(node))
+    e = next((e for e in reversed(on_current_version(engine.audit_log(tid)))
+              if e.signal == Signal.DELIVER and (not commit or e.commit == commit)), None)
+    if t is None or e is None:
+        return None
+    out = {"commit": e.commit, "serves": None if e.serves is None else list(e.serves)}
+    if not (e.commit and (base := start_of(engine, node))):
+        return out
+    if (rows := store.commits(engine, base, e.commit)) is None:
+        return {**out, "commits_unread": f"no range from {base[:12]} to {e.commit[:12]} is recorded yet: its DELIVER "
+                                         f"carries it, else its validation reads it"}
     held = {c.name for c in t.spec.criteria}
-    return [{"commit": sha, "subject": subject, "serves": next((n for n in named if n in held), None)}
-            for sha, subject, named in rows]
+    return {**out, "commits": [{"commit": sha, "subject": subject, "serves": own}
+                               for sha, subject, named in rows if (own := [n for n in named if n in held])]}
 
 
 def moved_start(engine, node, at: str, to: str, said: str) -> None:

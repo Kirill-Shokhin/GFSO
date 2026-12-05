@@ -112,7 +112,7 @@ MOVES = {"delivered": "DELIVER", "blocked": "BLOCK", "challenge": "CHALLENGE"}
 CONSENT = {"accepted": "ACCEPT", "challenged": "CHALLENGE"}
 #: …and what of the common verb's arguments each move says: the name, the node, the place and everything else are the
 #: system's (`SessionCalls`)
-SAYS = {"DELIVER": ("result", "self_validation", "build"), "BLOCK": ("reason", "blocker_task_id", "blocker_task_ids"),
+SAYS = {"DELIVER": ("result", "self_validation", "serves", "build"), "BLOCK": ("reason", "blocker_task_id", "blocker_task_ids"),
         "CHALLENGE": ("reason",), "ACCEPT": ()}
 #: …and what of the common answer is its own: never the graph's next move nor another node's commands
 ANSWER = ("accepted", "already", "delivered", "state", "error", "undecided", "sent", "why", "not_delivered", "failing_checks")
@@ -241,7 +241,7 @@ def tools_of(moves: dict, named: bool = False) -> tuple:
     """What a session whose moves are `moves` may call, as its tools; `named`: each move names its node, one of several."""
     own = ("signal", "task_id") if named else ("signal",)
     fields = tuple(dict.fromkeys(f for m in moves.values() for f in SAYS[m]))
-    said = {m: " and ".join(f"`{f}`" for f in SAYS[m][:2 if m == "DELIVER" else 1]) for m in moves.values()}
+    said = {m: " and ".join(f"`{f}`" for f in SAYS[m][:3 if m == "DELIVER" else 1]) for m in moves.values()}
     return (_cut("signal", (*own, *fields), own, ("Make your move on the node `task_id` names, yours: " if named else "Make your move on your node: ")
                  + ", or ".join(m + (f" with {w}" if w else "") for m, w in said.items())
                  + ". The answer says at once whether the move is on the record (`accepted`) and, if it is not, why "

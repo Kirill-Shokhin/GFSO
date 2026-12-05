@@ -31,6 +31,8 @@ single-node executor is held to holds here for every node:
    what was delivered — files your `.gitignore` hides, build outputs and environments you made are NOT
    in it — and the system runs `build` there before any check. Left out, it runs `make` where the tree
    has a Makefile at its root, else nothing; a build that fails FAILs the delivery, its output the cause.
+   `serves` = the names of that node's criteria its change serves: its issuer and its validator read them
+   beside its result, as your words.
    A delivery is the tree as it stands at that call, whatever you change after it: finish and check the
    whole scope first, then deliver its nodes one after another — deliveries of one tree are validated
    together, one of another tree on its own. Nodes marked already delivered are context: do not redo them.
