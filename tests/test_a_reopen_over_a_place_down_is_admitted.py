@@ -18,7 +18,8 @@ from tests.test_reopen import _drive_to_done, _parent_child
 GONE = "its volume gfso-v is gone: the project's record holds its places there"
 VERBS = {
     "reopen": lambda e: T.reopen(e, "n1", "boss"),
-    "edit_criteria": lambda e: T.edit_criteria(e, "n1", [criterion("c2", "a new check")], agent="boss"),
+    # …its own criterion reworded: a new pin on the delivered n1 is shown by a derivation run in the project's place, gone
+    "edit_criteria": lambda e: T.edit_criteria(e, "n1", [criterion("c1", "a reworded check")], agent="boss"),
     "reassign": lambda e: T.reassign(e, "n1", "w2"),
     "signal ASSIGN": lambda e: T.signal(e, "n1", "ASSIGN", "boss"),
 }

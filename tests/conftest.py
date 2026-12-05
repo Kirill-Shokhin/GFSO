@@ -102,9 +102,11 @@ for _n in ("GFSO_DATA_DIR", "GFSO_DB_PATH"):
     os.environ.pop(_n, None)
 # …and the scaffold's pinned check (`check <name>`, `support.pinned` and the hand-written ones) is a program the system's
 # own run finds, as a real contract's is: not found, its run decides nothing and every criterion on it is ⊥ (design N7).
-# It prints what the scaffold's pins expect of it — «it holds», «ok», «OK»: a pin about the CHECK is a test's own program
+# It prints what the scaffold's pins expect of it — «it holds», «ok», «OK»: a pin about the CHECK is a test's own program.
+# Over a tree holding `check-broken` it fails: a scaffold pin is shown it can fail at the go (`support.BREAKS`)
 (_bin := Path(MINE) / "bin").mkdir()
-(_bin / "check").write_text("#!/bin/sh\necho it holds\necho ok\necho OK\n", encoding="utf-8", newline="\n")
+(_bin / "check").write_text("#!/bin/sh\n[ -e check-broken ] && { echo broken; exit 1; }\necho it holds\necho ok\necho OK\n",
+                            encoding="utf-8", newline="\n")
 (_bin / "check").chmod(0o755)
 os.environ["PATH"] = str(_bin) + os.pathsep + os.environ.get("PATH", "")
 

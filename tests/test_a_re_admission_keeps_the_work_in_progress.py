@@ -31,7 +31,7 @@ from datetime import datetime, timedelta
 
 from gfso.adapters.storage.memory import MemoryStorage
 from gfso.core.types import CheckResult
-from tests.support import REGISTER, criterion, make_engine, reviewer_passes
+from tests.support import REGISTER, criterion, derived, make_engine, reviewer_passes
 
 
 def _kid(k, covers, who="user"):
@@ -242,7 +242,8 @@ def test_the_machine_issuer_maps_a_new_criterion_onto_a_delivered_child_keeping_
         T.signal(e, k, "ACCEPT", "exec2")
     e.wait_idle()
     T.signal(e, "k1", "DELIVER", "exec2", result="done", self_validation="PASS")
-    T.edit_criteria(e, "root", [criterion("a", "A"), criterion("b", "B"), criterion("c", "C")], agent="exec1")
+    with derived(e, "root", "c"):          # …k1's delivery stands below the root: its new pin shown without it
+        T.edit_criteria(e, "root", [criterion("a", "A"), criterion("b", "B"), criterion("c", "C")], agent="exec1")
     e.wait_idle()
     ok, why = _revise_child(e, e.graph.get_task(TaskId("root")), "exec1", {"child_id": "k1", "covers": ["c"]}, "", None)
     e.wait_idle()

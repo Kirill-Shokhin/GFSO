@@ -450,11 +450,11 @@ def test_an_edit_in_the_copy_leaves_no_pass_the_systems_run_does_not_decide():
 
 
 def test_a_pin_that_prints_nothing_leaves_no_pass_and_is_not_the_judges_to_run(monkeypatch, place):
-    """A pinned check that prints nothing decides nothing by a substring (A1 (i)): its criterion is the system's ⊥, never
-    the judge's word (N7) — and the packet does not hand it to the judge to run. The AUTO stall this once guarded
-    against ends at the second such validation, recorded by the one ⊥ rule (`validate.after_no_verdict`)."""
+    """A pinned check that prints nothing printed no part of its `expect`: the system's run failed it (A1 (i),
+    `accounting.the_systems_run`), never the judge's word (N7) — and the packet hands it as that run, not to be run."""
     _, at = place
     e, out, seen = _validate(monkeypatch, at, cmd="rm -f app; true")
-    assert out["verdict"] is None, out
-    assert seen and all("NOT DECIDED by the system's run" in s["packet"] for s in seen), [s["packet"][-600:] for s in seen]
+    assert out["verdict"] == "FAIL", out
+    assert seen and all("it does not hold" in s["packet"] and "never run it again" in s["packet"] for s in seen), [
+        s["packet"][-600:] for s in seen]
     e.stop()

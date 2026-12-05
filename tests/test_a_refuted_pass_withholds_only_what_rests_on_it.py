@@ -18,7 +18,7 @@ from gfso import tools as T
 from gfso.core.types import AgentId, State, TaskId
 from gfso.driver import _frontier_line
 from gfso.hold import own_moves
-from tests.support import criterion, make_engine, REGISTER, reviewer_passes
+from tests.support import criterion, derived, make_engine, REGISTER, reviewer_passes
 from gfso.engine.closures import refuted_passes
 
 
@@ -262,8 +262,9 @@ def test_complete_is_never_answered_over_an_uncovered_refuted_pass_and_is_over_o
     e.reopen(TaskId("root"), AgentId(str(e.graph.issuer_of(TaskId("root")))))
     e.wait_idle()
     T.signal(e, "root", "ACCEPT", "boss")
-    T.decompose(e, "root", [_child("root.c0", "a"), _child("root.c1", "b"), _child("root.c2", "b")],
-                accepted_risks=REGISTER)
+    with derived(e, "root", "a", "b"):         # …a re-split over parts delivered: its pins shown without their work
+        T.decompose(e, "root", [_child("root.c0", "a"), _child("root.c1", "b"), _child("root.c2", "b")],
+                    accepted_risks=REGISTER)
     e.wait_idle()
     assert refuted_passes(e) == ["root.c1"], "the record stays on the log"
     _passed(e, "root.c2", "boss")

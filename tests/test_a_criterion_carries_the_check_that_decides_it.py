@@ -26,7 +26,8 @@ import gfso.tools as T
 from gfso.core.protocol.procedure import claim_digest, laid, probe_id, procedure_digest, tokenized
 from gfso.engine.verdicts import released
 from gfso.core.types import AgentId, Criteria, Probe, Signal, SignalData, Spec, TaskId, register_of
-from tests.support import REGISTER, UNMODELLED_FAULT, criterion, make_engine, DENIAL_ENTRY
+from tests.support import REGISTER, UNMODELLED_FAULT, criterion, derived, make_engine, DENIAL_ENTRY
+from gfso.derivations import deriving_at
 from gfso.engine.closures import closure_of
 
 _RISK = [{"item": UNMODELLED_FAULT.item, "predictability": "EXTRAORDINARY", "justification": "no precedent", "invalidation_condition": "one occurs", "p": 0.01, "impact": "the run stops and is resumed"}, DENIAL_ENTRY]
@@ -437,7 +438,8 @@ def test_the_narrowing_is_undecided_on_every_door_a_refutation_arrives_by():
     e.wait_idle()
     loose = criterion("exits_zero")
     loose["check"] = [dict(loose["check"][0], expect="it holds, or nearly")]
-    T.edit_criteria(e, "root", [loose], agent="me", reason="spec_defect")
+    with derived(e, "root", "exits_zero", prints="it holds, or nearly"):
+        T.edit_criteria(e, "root", [loose], agent="me", reason="spec_defect")
     e.wait_idle()
     d = e.claim_drift("root")
     assert d["reworded_after_refutation"] == ["exits_zero"] and d["narrowed"] is None, (
@@ -519,9 +521,12 @@ def test_a_holder_who_issues_his_own_node_lifts_a_withdrawn_probe_s_refutation_a
     T.signal(e, "root", "CHALLENGE", "me", reason="I would rather check something else")
     t = e.graph.get_task("root")
     ok = Probe.of({"behaviour": "escapes", "command": "test -d . && echo ok", "expect": "ok"})
-    e.send_signal_sync(SignalData(signal=Signal.ACCEPT_CHALLENGE, task_id=TaskId("root"), source=AgentId("me"),
-                                  new_spec=Spec(t.spec.description, (Criteria("conf", "c", check=(ok,)),),
-                                                accepted_risks=t.spec.accepted_risks)))
+    with deriving_at(e, TaskId("root"), [{"criterion": "conf", "probe": ok.command, "derived_by": "echo ok"},    # …the new
+                                         {"criterion": "conf", "probe": _BAD["command"],                    # …the old, wrong
+                                          "derived_by": _BAD["command"]}]):
+        e.send_signal_sync(SignalData(signal=Signal.ACCEPT_CHALLENGE, task_id=TaskId("root"), source=AgentId("me"),
+                                      new_spec=Spec(t.spec.description, (Criteria("conf", "c", check=(ok,)),),
+                                                    accepted_risks=t.spec.accepted_risks)))
     assert "conf" in e.claim_drift(TaskId("root"))["reworded_after_refutation"]
     e.stop()
 

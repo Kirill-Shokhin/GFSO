@@ -1,14 +1,17 @@
-"""A pinned check the system's own run on the delivery did not decide — not run, printed nothing, a bare-named program
-the shell did not find — leaves every criterion resting on it ⊥ with the system's reason, whatever the validator ran
+"""A pinned check the system's own run on the delivery did not decide — not run, a bare-named program the shell did not
+find — leaves every criterion resting on it ⊥ with the system's reason, whatever the validator ran
 or cited (A1 (i), §2.3; Inv-2, §12.8): the role's run is another instrument than the one the record names (design N7,
 traced r1: ~10 min of the role re-running a suite the system had not decided). A FAIL the validator showed with its
 own evidence stands — a refutation is the text's, not the pin's. With no system run at all the role is the instrument.
-The packet hands such a pin as undecided, never as a command to run. Through a whole validation:
-`test_the_system_runs_an_exact_check_itself` (no shell, a bare name not found, an empty output).
+The packet hands such a pin as undecided, never as a command to run. A run that ran and printed nothing decided: no part
+of its `expect` printed, it failed the pin, exact or not (`accounting.the_systems_run`; wc4,
+`test_a_printed_pin_passes_only_on_what_it_printed`) — the delivery's FAIL over the validator's PASS, never ⊥. Through a
+whole validation: `test_the_system_runs_an_exact_check_itself` (no shell, a bare name not found, an empty output).
 
 CONTROLS: main's `with_engine_observations` (79f3086e) — the three ⊥ tests go red; drop the evidenced-FAIL clause of its
 ⊥ branch — the FAIL tests; read a pin with no row as undecided — the no-system-run tests; main's `packets.py` — the
-packet test."""
+packet test; give `the_systems_run` back its ⊥ for a run that printed nothing (`return None` for it) — the silent-run
+tests."""
 from __future__ import annotations
 
 import pytest
@@ -28,8 +31,8 @@ PASS = [{"criterion": "c", "verdict": "pass", "evidence": "I ran it: 0 failed",
 FAIL = [{"criterion": "c", "verdict": "fail", "evidence": "test_x fails: AssertionError at x.py:3",
          "probe": [{"id": PID, "held": False}]}]
 NOT_RUN = {"note": "not run: the delivery could not be copied"}
-UNDECIDED = {"printed nothing": {"rc": 0, "printed": "", "out": "", "matched": False},
-             "program not found": {"rc": 127, "printed": "pytest: command not found", "out": "", "matched": False}}
+UNDECIDED = {"program not found": {"rc": 127, "printed": "pytest: command not found", "out": "", "matched": False}}
+SILENT = {"rc": 0, "printed": "", "out": "", "matched": False}
 
 
 def test_a_pass_over_a_pin_the_system_did_not_run_is_undecided():
@@ -44,7 +47,12 @@ def test_a_pass_over_a_pin_whose_run_decided_nothing_is_undecided(why):
     assert got["verdict"] == "undecidable" and got.get(ON_NO_DELIVERY), got
 
 
-@pytest.mark.parametrize("row", [NOT_RUN, *UNDECIDED.values()])
+def test_a_pass_over_a_pin_whose_run_printed_nothing_is_the_deliverys_fail():
+    (got,) = with_engine_observations(PASS, [C], None, {PID: SILENT})
+    assert got["verdict"] == "fail" and got.get("over_a_pass") and ON_NO_DELIVERY not in got, got
+
+
+@pytest.mark.parametrize("row", [NOT_RUN, *UNDECIDED.values(), SILENT])
 def test_a_fail_the_validator_showed_stands(row):
     (got,) = with_engine_observations(FAIL, [C], None, {PID: row})
     assert got["verdict"] == "fail" and ON_NO_DELIVERY not in got, got
@@ -62,6 +70,8 @@ def test_the_packet_hands_an_undecided_pin_as_undecided_never_to_run(node):  # n
         text = validator_packet(e, t, "built it", ".", seen={("root", pid): s})
         assert "NOT DECIDED by the system's run" in text and "undecided on the record whatever you run" in text, text
         assert f"run `{CMD}`" not in text, text
+    silent = validator_packet(e, t, "built it", ".", seen={("root", pid): SILENT})
+    assert "it does not hold" in silent and "NOT DECIDED by the system's run" not in silent, silent
     assert f"run `{CMD}`" in validator_packet(e, t, "built it", ".", seen=None)
 
 

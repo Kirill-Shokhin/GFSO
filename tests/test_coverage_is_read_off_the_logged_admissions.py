@@ -126,7 +126,7 @@ def test_a_remap_with_a_refused_revision_makes_neither(engine):
     ok, why = _revise_child(engine, root, "pm", {"child_id": "ch", "covers": ["rd"],
                                                  "criteria": [{"name": "cc", "description": "cc description"},
                                                               {"name": "new", "description": "unpinned"}]},
-                            "", ())
+                            "", None)
     assert not ok and "refused" in why
     assert set(engine.graph.get_task(TaskId("root")).criterion_mappings) == before
     assert engine.graph.get_task(TaskId("ch")).spec == spec("child", "cc")
@@ -150,7 +150,7 @@ def test_a_remap_whose_revision_lapsed_with_its_deadline_makes_neither(engine):
         _send(engine, SignalData(signal=Signal.TIMEOUT, task_id=TaskId(tid)))
     before = set(engine.graph.get_task(TaskId("root")).criterion_mappings)
     ok, why = _revise_child(engine, engine.graph.get_task(TaskId("root")), "pm",
-                            {"child_id": "a", "covers": ["r2"], "criteria": [criterion("ca"), criterion("ca2")]}, "", ())
+                            {"child_id": "a", "covers": ["r2"], "criteria": [criterion("ca"), criterion("ca2")]}, "", None)
     assert not ok and "nothing of this move was made" in why
     assert set(engine.graph.get_task(TaskId("root")).criterion_mappings) == before
     assert [c.name for c in engine.graph.get_task(TaskId("a")).spec.criteria] == ["ca"]

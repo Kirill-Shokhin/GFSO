@@ -21,7 +21,7 @@ from gfso.validate import auto_validate
 from gfso.sessions import run_executor
 from tests.test_a_node_works_in_its_own_place import _Executor, _Validator, _plan, _until
 from tests.test_a_session_holds_only_its_own_place import IMAGE, project  # noqa: F401 — a fixture
-from tests.support import criterion, REGISTER, declare
+from tests.support import criterion, derived, REGISTER, declare
 
 
 def _done(e, *tids):
@@ -76,7 +76,8 @@ def test_a_part_admitted_after_a_join_stands_on_what_the_whole_then_held(tmp_pat
                 "c": _Executor("c", {"c.c": "C\n"})}
     _dispatched(e, agents, sessions, lambda: e.graph.setting(grounds_key("par")), held=("b",))
     _until(lambda: _done(e, "a") and not e.joins.joining_nodes())     # …a's join into the whole over: its work held
-    T.decompose(e, "par", [_part("c")], accepted_risks=REGISTER)
+    with derived(e, "par", "c_ok"):                                   # …so the part's pin is shown without that work
+        T.decompose(e, "par", [_part("c")], accepted_risks=REGISTER)
     _dispatched(e, agents, sessions, lambda: sessions["c"].saw)
     assert "a.c" in sessions["c"].saw, "its decomposer's fixing saw that work: the part stands on it"
 

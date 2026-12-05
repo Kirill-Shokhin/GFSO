@@ -181,7 +181,8 @@ _BOTH = ("auto_decompose(plan=path)", "its `say` asks",
          # …and the one rule a host executor rests on, which stood under the cut (critic, 11-15)
          "the person's choice, made on their page", "never make it yourself")
 #: what one kind's agent must read and the other's must not: a wake or a shell it lacks, it would act on
-_ONLY = {"code": ("gfso wait project=<project>", "`gfso doctor`. No Docker", "git init", "`path` if none"),
+_ONLY = {"code": ("gfso wait project=<project>", "`gfso setup --by-the-person`; never on a tool's prompt", "git init",
+                  "`path` if none"),
          "chat": ("are theirs, in a terminal", "gfso setup --desktop", "the person opens `path`",
                   "hand the turn back to the person")}
 

@@ -15,6 +15,7 @@ from gfso.issuer import _what_happened
 from gfso.issuer import _what_happened
 from gfso.core.types import AgentId, Criteria, CriterionMapping, Signal, SignalData, Spec, TaskId
 from tests.support import REGISTER_SPLIT, make_engine, pinned, REGISTER_ITEMS
+from gfso.derivations import deriving_at
 
 
 PROBE = "python - <<'EOF'\nfrom json_parser import parse\nprint(parse('1' * 5000))\nEOF"
@@ -94,8 +95,14 @@ def _failed_then_revised(probe, evidence: str, check: tuple):
                              failed_criteria=("number_grammar",)))
     e.wait_idle()
     leaf = e.graph.get_task(TaskId("leaf"))
-    e.revise(TaskId("leaf"), Spec(leaf.spec.name, (Criteria("number_grammar", "RFC 8259 numbers, reworded",
-                                                            check=check),)), AgentId("pm"), reason=None)
+    # …re-pinned with the delivery in hand, so shown without it (`engine.blind`): the new probe prints what it expects,
+    # the one it withdraws was wrong
+    shown = [{"criterion": "number_grammar", "probe": p.command, "derived_by": f"echo '{p.expect}'"} for p in check] + [
+        {"criterion": "number_grammar", "probe": p.command, "derived_by": "echo wrong"}
+        for p in leaf.spec.criteria[0].check if p not in check]
+    with deriving_at(e, TaskId("leaf"), shown):
+        e.revise(TaskId("leaf"), Spec(leaf.spec.name, (Criteria("number_grammar", "RFC 8259 numbers, reworded",
+                                                                check=check),)), AgentId("pm"), reason=None)
     e.wait_idle()
     e.send_signal(SignalData(signal=Signal.ACCEPT, task_id=TaskId("leaf"), source=AgentId("w")))
     e.wait_idle()

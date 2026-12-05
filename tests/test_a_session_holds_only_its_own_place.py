@@ -230,12 +230,12 @@ def test_a_session_whose_directory_is_gone_is_stopped_and_one_started_by_its_pro
     assert E._SESSIONS[(project.container, os.path.normcase(b.rw))] is b
 
 
-SYSTEMS_OWN = {"issuer/__init__.py": ("gfso-derive-",), "observe.py": ("gfso-observe-",),
+SYSTEMS_OWN = {"derivations.py": ("gfso-derive-",), "observe.py": ("gfso-observe-",),
                "validate.py": ("gfso-exact-",)}
 
 
 def test_the_systems_own_copies_and_checks_take_the_systems_scratch():
-    """The issuer's copy of a node and the system's checks: in the temp every session holds, a session could read a
+    """A writer's derivation and the system's checks: in the temp every session holds, a session could read a
     neighbour's delivery or change what a check runs on."""
     gfso = Path(__file__).resolve().parents[1] / "gfso"
     for f, prefixes in SYSTEMS_OWN.items():

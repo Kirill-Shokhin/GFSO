@@ -375,7 +375,9 @@ def test_the_hands_work_again_after_the_holder_rejects_their_dispute(tmp_path):
     assert len(llm.calls) == 2 and _state(e) in (State.VALIDATING, State.DONE), (len(llm.calls), _state(e))
 
 
-def test_reading_the_graph_tells_the_holder_its_move(tmp_path):
+def test_reading_the_frontier_tells_the_holder_its_move(tmp_path):
+    """The frontier's one door is `next_steps` (`get_graph` carries none): its step tells the holder his move."""
     e, _ = _project(tmp_path)
-    nxt = TL.TOOLS["get_graph"](e).get("next", "")
-    assert "ACCEPT" in nxt and "do not build it yourself" in nxt, nxt
+    (step,) = TL.TOOLS["next_steps"](e, actor="user")["steps"]
+    nxt = step.get("directive", "")
+    assert "ACCEPT" in nxt and "do not build it yourself" in nxt, step

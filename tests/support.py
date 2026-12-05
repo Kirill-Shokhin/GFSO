@@ -37,6 +37,7 @@ from gfso import tools as T
 from gfso.core.protocol.procedure import probe_id
 from gfso.core.types import TaskId, AgentId, Mode, Probe, AcceptedRiskItem, Criteria, Predictability, Register, Spec
 from gfso.engine import Engine
+from gfso.derivations import deriving_at
 from gfso.roster import default_agents
 from gfso.core.graph.model import generation_of_task
 from gfso.reports import RUNNING, SessionCalls, SessionPlace
@@ -246,11 +247,27 @@ def pinned(name: str) -> tuple:
     return (Probe(f"{name} holds", f"check {name}", "it holds"),)
 
 
-def criterion(name: str, description: str = "", **kw) -> dict:
-    """A criterion as a door receives it, procedure included. For tests that post raw dicts."""
+#: the `mutation` under which the scaffold's `check` program fails (conftest: over a tree holding `check-broken`): its
+#: witness, since over any base it holds before any work, and a check shown nothing to fail is refused at the go (§1.3)
+BREAKS = "touch check-broken"
+
+
+def criterion(name: str, description: str = "", mutation: str = BREAKS, **kw) -> dict:
+    """A criterion as a door receives it, procedure and its witness included. For tests that post raw dicts."""
     return {"name": name, "description": description or f"{name} description",
-            "check": [{"behaviour": p.behaviour, "command": p.command, "expect": p.expect}
-                      for p in pinned(name)], **kw}
+            "check": [{"behaviour": p.behaviour, "command": p.command, "expect": p.expect,
+                       **({"mutation": mutation} if mutation else {})} for p in pinned(name)], **kw}
+
+
+def derivations(*names: str, prints: str = "it holds") -> list[dict]:
+    """A writer's `derivations` of the scaffold pins `names` (`engine.blind`): the scaffold's `check` prints «it holds»
+    over the base, so a derivation writing down what the pin expects (`prints`) shows it without the work."""
+    return [{"criterion": n, "probe": f"check {n}", "derived_by": f"echo '{prints}'"} for n in names]
+
+
+def derived(e, node: str, *names: str, prints: str = "it holds"):
+    """An act re-pinning the scaffold pins `names` on `node` once its work stands, as a party's door carries it."""
+    return deriving_at(e, TaskId(node), derivations(*names, prints=prints))
 
 
 def spec(description: str = "goal", *criteria: str, risks: bool = True) -> Spec:

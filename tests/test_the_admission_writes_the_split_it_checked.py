@@ -17,7 +17,7 @@ import gfso.tools as T
 from gfso.core.graph.model import dep_scope, standing_split
 from gfso.core.types import AgentId, Criteria, Register, Signal, SignalData, Spec, TaskId
 from gfso.decompose.build import build_graph_live
-from tests.support import REGISTER, REGISTER_SPLIT, criterion, instrument_passes, make_engine, pinned
+from tests.support import REGISTER, REGISTER_SPLIT, criterion, derivations, instrument_passes, make_engine, pinned
 
 
 def _kid(tid, covers, dep=None, ok="ok"):
@@ -121,8 +121,9 @@ def test_a_settled_childs_new_coverage_is_written(monkeypatch, checked):
     instrument_passes(e, TaskId("root.a"), "me")
     T.signal(e, "root.a", "PASS", "me"); e.wait_idle()
     assert e.graph.get_state(TaskId("root.a")).name == "DONE"
-    _, _, problems = build_graph_live(_plan(["g1", "g2"], [("a", "g1"), ("a", "g2"), ("c", "g1")]), "goal", e,
-                                      root_id="root", assignee="me")
+    # …a re-plan landing over root.a's delivery: its new part's pin shown without that work (`engine.blind`)
+    _, _, problems = build_graph_live({**_plan(["g1", "g2"], [("a", "g1"), ("a", "g2"), ("c", "g1")]),
+                                       "derivations": derivations("c_ok")}, "goal", e, root_id="root", assignee="me")
     e.wait_idle()
     assert not any("admission refused" in p for p in problems)
     _stands_as_checked(e, checked[-1])

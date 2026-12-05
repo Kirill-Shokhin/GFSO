@@ -30,7 +30,7 @@ from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from gfso.delegate import session_mark, session_moved_nothing
 from gfso.engine.audit import AuditEntry
 from gfso.packets import executor_packet
-from tests.support import handed_in, criterion, make_engine, REGISTER
+from tests.support import handed_in, criterion, derived, make_engine, REGISTER
 
 WHY = "criterion g contradicts the goal's own scope"
 N, ISSUER = TaskId("n"), "boss"
@@ -104,10 +104,11 @@ def test_the_issuers_act_or_the_nodes_end_settles_it(tmp_path, act):
     try:
         if act == "pass":
             _ok(T.record_verdict(e, "n", "PASS", reviewer=ISSUER, observed={"g": {"note": "ran the pinned check", "ran": ["check g"]}}))
-        _ok(T.revise(e, "n", {"description": "the work, re-scoped", "accepted_risks": REGISTER,
-                              "criteria": [criterion("g2", "G as scoped")]}, agent=ISSUER, reason="spec_defect")
-            if act == "revise" else T.reassign(e, "n", "worker-2", agent=ISSUER) if act == "reassign"
-            else T.signal(e, "n", act.upper(), ISSUER, reason="the dispute holds"))
+        with derived(e, "n", "g2"):
+            _ok(T.revise(e, "n", {"description": "the work, re-scoped", "accepted_risks": REGISTER,
+                                  "criteria": [criterion("g2", "G as scoped")]}, agent=ISSUER, reason="spec_defect")
+                if act == "revise" else T.reassign(e, "n", "worker-2", agent=ISSUER) if act == "reassign"
+                else T.signal(e, "n", act.upper(), ISSUER, reason="the dispute holds"))
         e.wait_idle()
         assert e.graph.get_state(N).name != "VALIDATING"
         assert _settled(e)

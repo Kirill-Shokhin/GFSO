@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from gfso import tools as T
 from gfso.core.types import TaskId
-from tests.support import criterion, make_engine, REGISTER
+from tests.support import criterion, derived, make_engine, REGISTER
 
 
 def _finished_child_covering_its_parent(e):
@@ -48,8 +48,9 @@ def test_the_dropped_coverage_is_put_back_on_the_finished_child_keeping_its_pass
     e = make_engine()
     e.start()
     _finished_child_covering_its_parent(e)
-    T.edit_criteria(e, "par", [criterion("h", "H holds")], "exec-1")
-    T.edit_criteria(e, "par", [criterion("g", "G holds"), criterion("h", "H holds")], "exec-1")
+    with derived(e, "par", "g", "h"):          # …its kid delivered: the pins it puts back shown without that work
+        T.edit_criteria(e, "par", [criterion("h", "H holds")], "exec-1")
+        T.edit_criteria(e, "par", [criterion("g", "G holds"), criterion("h", "H holds")], "exec-1")
     e.wait_idle()
     assert [h["check"] for h in T.list_holes(e)["holes"]] == ["CHECK-1:coverage"]
     out = T.map_criterion(e, "par", "par.kid", "g")

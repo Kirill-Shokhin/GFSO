@@ -22,7 +22,7 @@ from gfso.core.types import (
     State, Signal, SignalData, TaskId, AgentId, Spec, Criteria, CriterionMapping,
 )
 from gfso.engine.validation import ValidationError, validate_signal
-from tests.support import REGISTER_SPLIT, REGISTER_ITEMS, make_engine, pinned, reviewer_passes
+from tests.support import REGISTER_SPLIT, REGISTER_ITEMS, derived, make_engine, pinned, reviewer_passes
 
 
 @pytest.fixture(autouse=True)
@@ -81,8 +81,10 @@ def _refuted(e: Engine, root_criterion="rc", description="rc description"):
 
 
 def _revise_root(e: Engine, criteria):
-    """Repair by the canonical route: re-ASSIGN the parent under Inv-1, then re-accept it."""
-    e.edit_criteria(TaskId("root"), criteria, AgentId("pm"))
+    """Repair by the canonical route: re-ASSIGN the parent under Inv-1, then re-accept it — its new scaffold pins shown
+    without the work delivered (`engine.blind`)."""
+    with derived(e, "root", *(c.name for c in criteria)):
+        e.edit_criteria(TaskId("root"), criteria, AgentId("pm"))
     e.wait_idle()
     assert e.graph.get_state(TaskId("root")) == State.OFFERED      # revision → re-consent, no cascade
     assert e.graph.get_state(TaskId("ch")) == State.DONE          # subtree retained (Inv-1)

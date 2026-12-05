@@ -10,7 +10,7 @@ import pytest
 from gfso import tools as T
 from gfso.core.graph import metrics as M
 from gfso.core.types import TaskId
-from tests.support import REGISTER, criterion, make_engine
+from tests.support import REGISTER, criterion, derived, make_engine
 
 B = TaskId("b")
 
@@ -44,7 +44,8 @@ def test_a_fail_under_revised_criteria_does_not_refute_the_reopened_pass():
     assert e.graph.get_state(B).name == "DONE"
     T.reopen(e, "b", "boss")
     e.wait_idle()
-    T.revise(e, "b", {"description": "b", "criteria": [criterion("other", "OTHER.txt exists")]}, agent="boss")
+    with derived(e, "b", "other"):
+        T.revise(e, "b", {"description": "b", "criteria": [criterion("other", "OTHER.txt exists")]}, agent="boss")
     e.wait_idle()
     assert not e.graph.get_task(B).reopened_from_pass
     T.signal(e, "b", "ACCEPT", "exec-1")

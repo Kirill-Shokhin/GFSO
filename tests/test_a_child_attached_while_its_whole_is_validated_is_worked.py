@@ -32,7 +32,7 @@ from gfso.inflight import flight
 from gfso.roster import AgentRegistry
 from gfso.sessions import run_executor
 from tests import test_one_session_carries_a_scope as S
-from tests.support import committed, REGISTER, criterion, instrument_passes, make_engine
+from tests.support import committed, REGISTER, criterion, derived, instrument_passes, make_engine
 from tests.test_a_node_works_in_its_own_place import _Executor, _git, _repo
 import gfso.validate as VAL
 from gfso.engine.closures import open_nodes, passes_over_open_parts, refuted_passes
@@ -42,7 +42,9 @@ REFUTED = "root FAILED over passing children: a subquery in NOT IN (SELECT …) 
 LATE = {"move": "add_child", "justification": "the goal's SQL has subqueries", "child": {
     "name": "late", "description": "NOT IN over a subquery", "covers": ["g"], "criteria": [
         {"name": "late_ok", "description": "NOT IN gives the SQL answer", "check": [
-            {"behaviour": "not in", "command": "check late_ok", "expect": "ok"}]}]}}
+            {"behaviour": "not in", "command": "check late_ok", "expect": "ok"}]}]},
+        # …a part added under a whole whose work was delivered: its expectation shown without that work (`engine.blind`)
+        "derivations": [{"criterion": "late_ok", "probe": "check late_ok", "derived_by": "echo ok"}]}
 
 
 def _refutes(e) -> None:
@@ -595,7 +597,7 @@ def test_a_child_that_stands_keeps_its_admission_when_its_sibling_is_refused(tmp
         assert "error" not in (o := T.signal(e, "kid", "ACCEPT", "exec-1")), o
         assert "error" not in (o := T.signal(e, "kid", "DELIVER", "exec-1", result="early")), o
         instrument_passes(e, TaskId("kid"))
-        with pytest.raises(InvariantViolation, match="is DONE"):
+        with pytest.raises(InvariantViolation, match="is DONE"), derived(e, "kid", "n1c", "n2c"):
             T.decompose(e, "kid", [{"task_id": t, "assignee": "user", "covers": ["k"], "spec": {
                 "description": f"part {t}", "criteria": [criterion(f"{t}c", "C")]}} for t in ("n1", "n2")])
         e.wait_idle()

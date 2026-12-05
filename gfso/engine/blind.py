@@ -96,7 +96,7 @@ def unshown(old: tuple, new_spec, derive: Optional[Callable] = None) -> Optional
     can be honestly derived and still check a narrower thing: `WHERE salary > 55000.0` after a raise, the Alice row out). A
     probe its exit decides pins its command, its derivation printing the exit status it truly has: `0` where it holds —
     or it is restated as command + expect, or kept. A check in words pins no command (`Probe.in_words`)."""
-    had, wrong = {c.name: c.check for c in old}, []
+    had, wrong = {c.name: c for c in old}, []
 
     def derived(c, p, owed: str) -> Optional[str]:
         """What the probe's derivation printed, or None with why said into `wrong`."""
@@ -106,13 +106,15 @@ def unshown(old: tuple, new_spec, derive: Optional[Callable] = None) -> Optional
         return out
 
     for c in new_spec.criteria:
-        now, was = {_pair(p) for p in c.check or ()}, had.get(c.name) or ()
+        now, before = {_pair(p) for p in c.check or ()}, had.get(c.name)
+        was = (before.check if before else None) or ()
         for p in (p for p in _pinned(c.check) if _pair(p) not in {_pair(q) for q in was}):
             if (out := derived(c, p, "the expectation it pins")) is not None and not shows(out, _expects(p)):
                 wrong.append(f"«{c.name}» `{p.command[:80]}`: its derivation prints {out.strip()[:200]!r}, not the "
                              f"expectation {_expects(p)[:200]!r}")
         for q in (q for q in _pinned(was) if _pair(q) not in now):
-            if (out := derived(c, q, "the probe it replaces must be shown wrong")) is not None and shows(out, _expects(q)):
+            # …under the criterion that pinned it, whose inputs are the ones it runs over (the new one may lay none)
+            if (out := derived(before, q, "the probe it replaces must be shown wrong")) is not None and shows(out, _expects(q)):
                 wrong.append(f"«{c.name}» `{q.command[:80]}`: the probe it replaces was right — its derivation "
                              f"prints its expectation {_expects(q)[:200]!r}")
     return ("an expectation pinned once the work it judges stands, or on the user's goal under AUTO, is written blind to "

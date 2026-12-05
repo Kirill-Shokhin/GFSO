@@ -91,10 +91,13 @@ def test_edit_criteria_help_shows_the_object_and_warns_it_replaces(capsys):
     set, which nearly cost the hand-rebuilt node its dependency criteria."""
     assert run(["edit_criteria", "--help"]) == 0
     out = capsys.readouterr().out
-    example = re.search(r"\[\s*\{.*?\}\s*\]", out, re.S)
-    assert example, "the help shows no concrete criteria object"
-    parsed = json.loads(re.sub(r"\s+", " ", example.group(0)))
-    assert isinstance(parsed, list) and {"name", "description"} <= set(parsed[0])
+    def _json(text):
+        try:
+            return json.loads(re.sub(r"\s+", " ", text))
+        except ValueError:          # …another parameter's shape said in words (`derivations`)
+            return None
+    examples = [_json(m.group(0)) for m in re.finditer(r"\[\s*\{.*?\}\s*\]", out, re.S)]
+    assert any(isinstance(x, list) and {"name", "description"} <= set(x[0]) for x in examples),         "the help shows no concrete criteria object"
     assert "REPLACE" in out and "dependency edges" in out
 
 

@@ -11,7 +11,7 @@ from gfso.core.types import (
     TaskId, AgentId, CriterionMapping, RevisionReason, SignalData, Signal,
 )
 from gfso.core.graph.metrics import q_T, q_Del
-from tests.support import REGISTER_SPLIT, criterion, instrument_passes, make_engine, spec
+from tests.support import REGISTER_SPLIT, criterion, derived, instrument_passes, make_engine, spec
 from gfso import tools as T
 from gfso.engine.validation import ValidationError
 
@@ -42,7 +42,8 @@ def test_revision_from_validating_is_admitted_and_voids_the_delivery(engine):
     assert engine.graph.get_state(TaskId("v1")).name == "VALIDATING"
     instrument_passes(engine, TaskId("v1"), "val-1")
 
-    engine.revise(TaskId("v1"), spec("goal", "c1_changed", risks=False), AgentId("boss"))
+    with derived(engine, "v1", "c1_changed"):     # …re-pinned with the delivery in hand: shown without it
+        engine.revise(TaskId("v1"), spec("goal", "c1_changed", risks=False), AgentId("boss"))
     engine.wait_idle()
     assert engine.graph.get_state(TaskId("v1")).name == "OFFERED"          # re-consent, §12.3 Inv-1
     assert engine.graph.get_task(TaskId("v1")).spec.criteria[0].name == "c1_changed"
@@ -50,15 +51,17 @@ def test_revision_from_validating_is_admitted_and_voids_the_delivery(engine):
     assert rec["verdict"] == "VOID" and rec["superseded_verdict"] == "PASS"
 
     # a FAIL record survives a revision intact (it gates nothing and its snapshot is load-bearing)
-    engine.decompose_task(TaskId("v1"), [(TaskId("v2"), spec("goal", "c1", risks=False), AgentId("boss"))],
-                          [CriterionMapping("c1_changed", TaskId("v2"))],
-                          register=REGISTER_SPLIT)   # `v1` is the project's one root; its split admitted whole
+    with derived(engine, "v1", "c1"):             # …v1's delivery stands: the part's pin shown without it
+        engine.decompose_task(TaskId("v1"), [(TaskId("v2"), spec("goal", "c1", risks=False), AgentId("boss"))],
+                              [CriterionMapping("c1_changed", TaskId("v2"))],
+                              register=REGISTER_SPLIT)   # `v1` is the project's one root; its split admitted whole
     engine.send_signal_sync(SignalData(signal=Signal.ACCEPT, task_id=TaskId("v2"), source=AgentId("boss")))
     engine.send_signal_sync(SignalData(signal=Signal.DELIVER, task_id=TaskId("v2"),
                                        source=AgentId("boss"), result="done"))
     engine.wait_idle()
     engine.record_exec_verdict(TaskId("v2"), "FAIL", ["c1"], "val-1")
-    engine.revise(TaskId("v2"), spec("goal", "c1_changed", risks=False), AgentId("boss"))
+    with derived(engine, "v2", "c1_changed"):
+        engine.revise(TaskId("v2"), spec("goal", "c1_changed", risks=False), AgentId("boss"))
     engine.wait_idle()
     assert engine.get_exec_verdict(TaskId("v2"))["verdict"] == "FAIL"
 
@@ -148,7 +151,8 @@ def test_a_verdict_landing_after_a_revision_does_not_open_the_seam(engine):
     engine.send_signal_sync(SignalData(signal=Signal.DELIVER, task_id=TaskId("r1"), source=A, result="x"))
     engine.wait_idle()
     generation = engine.graph.generation_of(TaskId("r1"))          # the validator starts on THIS delivery
-    engine.revise(TaskId("r1"), spec("goal", "c1_changed", risks=False), A)       # contract changes under it
+    with derived(engine, "r1", "c1_changed"):
+        engine.revise(TaskId("r1"), spec("goal", "c1_changed", risks=False), A)   # contract changes under it
     engine.wait_idle()
     instrument_passes(engine, TaskId("r1"), "val-1", generation=generation)  # lands late
 

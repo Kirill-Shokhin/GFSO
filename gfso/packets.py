@@ -238,11 +238,11 @@ def _judged_as(p, seen: Optional[dict], failed: bool) -> str:
     """Of an EXACT pinned check: that it is one, how its output is compared (`EXACT_READ`); of any — to its validator —
     what the system's own run of it on this delivery observed (`validate._observe_pins`)."""
     if not p.exact:
-        return ("" if not (seen or {}).get("printed") else
-                f"\n      (The system ran it on this delivery: its output shows that — it printed «{_flat(seen.get('out'))}».)"
-                if seen.get("matched") else
+        # …the record's one reading (`the_systems_run`): a run that printed nothing failed it as well, so it is said
+        return (f"\n      (The system ran it on this delivery: its output shows that — it printed «{_flat(seen.get('out'))}».)"
+                if (seen or {}).get("matched") and seen.get("printed") else
                 f"\n      (The system ran it on this delivery: it printed «{_flat(seen.get('out'))}», no part of "
-                f"that — it does not hold.)")
+                f"that — it does not hold.)" if failed else "")
     ran = ("" if not seen else " The system ran it on this delivery: it MATCHED — decided, it holds"
            if seen.get("matched") is True else
            f" The system ran it on this delivery: it printed «{_flat(seen.get('out'))}», not that — it does not hold"

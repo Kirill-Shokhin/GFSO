@@ -10,7 +10,7 @@ CONTROL: drop the `_settled` check from `_revise_child`, or the mark from `_spli
 """
 from gfso import issuer as I
 from gfso.core.types import AgentId, Criteria, CriterionMapping, Signal, SignalData, Spec, TaskId
-from tests.support import REGISTER_SPLIT, REGISTER_ITEMS, instrument_passes, make_engine, pinned
+from tests.support import REGISTER_SPLIT, REGISTER_ITEMS, derived, instrument_passes, make_engine, pinned
 
 
 def _send(e, sig, tid, src, **kw):
@@ -58,11 +58,12 @@ def test_revising_a_settled_part_is_refused_with_the_move_that_repairs_around_it
 def test_a_new_child_under_a_settled_ones_name_takes_a_fresh_id():
     """"exists — revise it" and "settled — add one" must not point at each other on a reused name (critic r6)."""
     e = _whole_delivered_over_passed_parts()
-    ok, why = I._add_child(e, e.graph.get_task(TaskId("root")), AgentId("lead"),
-                           {"child": {"name": "a", "covers": ["g"], "criteria": [
-                               {"name": "ga2", "description": "a, what the whole needed",
-                                "check": [{"behaviour": "it holds", "command": "check ga2", "expect": "it holds"}]}]}},
-                           "repair", None)
+    with derived(e, "root", "ga2"):            # …the whole delivered: the part's pin shown without that work
+        ok, why = I._add_child(e, e.graph.get_task(TaskId("root")), AgentId("lead"),
+                               {"child": {"name": "a", "covers": ["g"], "criteria": [
+                                   {"name": "ga2", "description": "a, what the whole needed",
+                                    "check": [{"behaviour": "it holds", "command": "check ga2", "expect": "it holds"}]}]}},
+                               "repair", None)
     assert ok, why
     assert e.graph.get_task(TaskId("root.a_2")) is not None
     e.stop()

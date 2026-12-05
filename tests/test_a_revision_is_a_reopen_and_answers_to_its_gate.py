@@ -27,7 +27,7 @@ import pytest
 
 from gfso import tools as T
 from gfso.core.types import TaskId
-from tests.support import criterion, make_engine, REGISTER
+from tests.support import criterion, derived, make_engine, REGISTER
 
 
 def _parent_staking_on_a_finished_child(e):
@@ -63,7 +63,7 @@ def test_neither_reopen_nor_revise_moves_a_consumed_node():
     # engine — and that difference is why the report read as a contradiction. It is worth pinning as
     # it is rather than smoothing over: the caller is refused either way, and what the wave actually
     # exposed is that one of the two is harder to read than the other.
-    with pytest.raises(ValueError, match="finality-gate"):
+    with pytest.raises(ValueError, match="finality-gate"), derived(e, "par.kid", "x"):   # …blind: only the gate refuses
         T.revise(e, "par.kid", {"description": "rewritten out from under its parent",
                                 "criteria": [criterion("x", "X")],
                                 "accepted_risks": REGISTER},
@@ -82,7 +82,7 @@ def test_the_read_modify_write_verbs_answer_to_the_same_gate():
     e.start()
     _parent_staking_on_a_finished_child(e)
 
-    with pytest.raises(ValueError, match="finality-gate"):
+    with pytest.raises(ValueError, match="finality-gate"), derived(e, "par.kid", "x"):
         T.edit_criteria(e, "par.kid", [criterion("x", "X")], "exec-1")
 
     assert [c.name for c in e.graph.get_task(TaskId("par.kid")).spec.criteria] == ["k"]

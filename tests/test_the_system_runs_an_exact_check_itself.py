@@ -179,10 +179,10 @@ def test_a_part_probe_held_is_overruled_only_by_a_mismatch_the_system_saw(matche
     assert (pid in credited) == (verdict == "pass")
 
 
-# A pin that is NOT exact is run by the system too, its `expect` read as a part of what it prints; a PASS over it stands
-# only where that run shows the pin's `expect` or the one the report cites — else ⊥, never a FAIL (an `expect` in
-# words shows in no output). CONTROLS: `contains` → `shows` in `observe.printed` — the substring test; `_reproduced`
-# returning `e` — the two ⊥ tests; drop the cited arm of `_reproduced` — the words test.
+# A pin that is NOT exact is run by the system too, its `expect` read as a part of what it prints, and that run decides
+# it: a run printing no part of its `expect` failed it, whatever the report cites — an `expect` in words is no reader's
+# to judge, words go in `procedure` (`accounting.the_systems_run`; wc4). CONTROLS: `contains` → `shows` in
+# `observe.printed` — the substring test; give `the_systems_run` back its `None` for a non-exact miss — the words tests.
 
 def test_a_pin_not_exact_whose_output_shows_its_expect_as_a_part_passes(tmp_path):
     """…the pin's own `expect` decides, whatever the report cites."""
@@ -190,22 +190,24 @@ def test_a_pin_not_exact_whose_output_shows_its_expect_as_a_part_passes(tmp_path
 
 
 
-def test_a_pin_in_words_passes_on_the_part_of_the_system_s_run_the_report_cites(tmp_path):
-    assert _validated(tmp_path, "hello", exact=False, expect="it greets the user", cite="hello")["verdict"] == "PASS"
+def test_a_pin_in_words_fails_on_a_run_that_does_not_print_them_whatever_the_report_cites(tmp_path):
+    out = _validated(tmp_path, "hello", exact=False, expect="it greets the user", cite="hello")
+    assert out["verdict"] == "FAIL" and out["failed_criteria"] == ["c"], out
 
 
-def test_a_pin_in_words_with_a_citation_the_delivery_does_not_print_is_no_verdict(tmp_path):
+def test_a_pin_in_words_with_a_citation_the_delivery_does_not_print_fails(tmp_path):
     """The validator changed what it ran over (here: its copy's `out.txt`) and cites what it then saw."""
     out = _validated(tmp_path, "goodbye", exact=False, expect="it greets the user", cite="hello",
                      edit="echo hello > out.txt")
-    assert out["verdict"] is None, out
+    assert out["verdict"] == "FAIL" and out["failed_criteria"] == ["c"], out
 
 
 # A pin not exact the system ran and got no answer from: past its bound or past the observation's budget, ⊥ as an exact
-# pin's; a 126/127 over a program the delivery names by a path, the delivery's FAIL; a 126/127 over a bare name, or an
-# empty output, ⊥ too — never the validator's word (N7). CONTROLS: `unseen` over exact pins only — the two ⊥ tests;
-# `delivery_lacks` → False — the path test; drop `o.get("rc") not in NOT_RUN_RC` from `unshown` — the bare-name test;
-# drop the `printed`-is-not-blank clause from `unshown` — the empty test.
+# pin's; a 126/127 over a program the delivery names by a path, the delivery's FAIL; a 126/127 over a bare name ⊥ too —
+# never the validator's word (N7); an empty output printed no part of its `expect`: the delivery's FAIL. CONTROLS:
+# `unseen` over exact pins only — the two ⊥ tests; `delivery_lacks` → False — the path test; drop
+# `o.get("rc") not in NOT_RUN_RC` from `the_systems_run` — the bare-name test; read an empty run as undecided there — the
+# empty test.
 
 def test_a_pin_not_exact_past_its_bound_is_no_verdict(tmp_path, monkeypatch):
     monkeypatch.setattr(observe, "PROBE_S", 1)
@@ -229,7 +231,8 @@ def test_a_pin_not_exact_whose_bare_named_program_the_shell_did_not_find_is_no_v
     assert out["verdict"] is None and "the shell could not run the program" in out["verdict_defects"], out
 
 
-def test_a_pin_not_exact_that_printed_nothing_is_no_verdict(tmp_path):
-    """Its correct output may be empty: then its issuer re-pins it to decide that (`exact`, `expect: ""`)."""
+def test_a_pin_not_exact_that_printed_nothing_fails(tmp_path):
+    """Its correct output may be empty: then its issuer pins that to be decided (`exact`, `expect: ""`); in words it
+    printed no part of them."""
     out = _validated(tmp_path, "", exact=False, expect="Empty output")
-    assert out.get("verdict") is None and "printed nothing" in out["verdict_defects"], out
+    assert out.get("verdict") == "FAIL" and out["failed_criteria"] == ["c"], out

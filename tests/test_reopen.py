@@ -20,7 +20,7 @@ from gfso.core.types import (
 from gfso.core.graph.metrics import q_V
 from gfso.core.graph.model import standing_split
 from gfso import tools as T
-from tests.support import criterion, make_engine, pinned, reviewer_passes, spec, REGISTER, REGISTER_SPLIT
+from tests.support import criterion, derived, make_engine, pinned, reviewer_passes, spec, REGISTER, REGISTER_SPLIT
 from gfso.core.types import CriterionMapping, DepEdge
 
 
@@ -231,8 +231,9 @@ def test_refuted_coverage_gates_parent_redeliver(engine):
         engine.reopen(TaskId("ch"), AgentId("pm"))
     assert engine.graph.get_state(TaskId("ch")) == State.DONE
     # the plan is repaired instead — a re-admission adds the child that carries rc — and the parent re-aggregates
-    engine.decompose_task(TaskId("root"), [(TaskId("fix"), spec("the missing passage", "fc"), AgentId("w"))],
-                          criterion_mappings=[CriterionMapping("rc", TaskId("fix"))])
+    with derived(engine, "root", "fc"):       # …over the delivered aggregate: the new part's pin shown without it
+        engine.decompose_task(TaskId("root"), [(TaskId("fix"), spec("the missing passage", "fc"), AgentId("w"))],
+                              criterion_mappings=[CriterionMapping("rc", TaskId("fix"))])
     engine.wait_idle()
     engine.send_signal(SignalData(signal=Signal.DELIVER, task_id=TaskId("root"),
                                   source=AgentId("pm"), result="agg-v3"))
@@ -490,8 +491,9 @@ def test_a_child_the_replan_covered_around_is_consumed(engine):
     """A re-admission after the child settled gives a criterion it is mapped to a responsible child it did not have
     before: the plan moved past it, and a reopen would put a live orphan beside the replanned cover (§12.14)."""
     _parent_child(engine, deliver_parent=False)
-    engine.decompose_task(TaskId("root"), [(TaskId("cover"), spec("covers rc again", "vc"), AgentId("w"))],
-                          criterion_mappings=[CriterionMapping("rc", TaskId("cover"))])
+    with derived(engine, "root", "vc"):       # …ch delivered below the root: the new part's pin shown without it
+        engine.decompose_task(TaskId("root"), [(TaskId("cover"), spec("covers rc again", "vc"), AgentId("w"))],
+                              criterion_mappings=[CriterionMapping("rc", TaskId("cover"))])
     engine.wait_idle()
     with pytest.raises(ValueError):
         engine.reopen(TaskId("ch"), AgentId("pm"))
@@ -521,7 +523,8 @@ def test_a_sibling_covering_from_the_first_admission_consumes_nothing(engine):
 def test_a_child_mapped_to_no_criterion_of_the_parents_version_is_consumed(engine):
     """The parent's current version maps it to nothing: reopening it would put a live orphan in the split (§12.14)."""
     _parent_child(engine, deliver_parent=False)
-    engine._revise(TaskId("root"), spec("root goal, restated", "rc2"), AgentId("pm"))
+    with derived(engine, "root", "rc2"):
+        engine._revise(TaskId("root"), spec("root goal, restated", "rc2"), AgentId("pm"))
     engine.wait_idle()
     assert not [m for m in engine.graph.get_task(TaskId("root")).criterion_mappings if m.child_id == TaskId("ch")]
     with pytest.raises(ValueError):

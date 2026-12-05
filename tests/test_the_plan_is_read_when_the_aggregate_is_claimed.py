@@ -22,7 +22,7 @@ from __future__ import annotations
 import pytest
 
 import gfso.tools as T
-from tests.support import criterion, make_engine, procedure_under, REGISTER
+from tests.support import criterion, derived, make_engine, procedure_under, REGISTER
 
 _RISK = REGISTER
 
@@ -97,9 +97,10 @@ def test_an_uncovered_criterion_added_later_stops_it_too():
         T.signal(e, n, "DELIVER", "w", result="x")
         _pass(e, n, "me", {"k": "ran it, green"})
     e.wait_idle()
-    T.edit_criteria(e, "r", [criterion("c1", "C1"),
-                             criterion("c2", "C2"),
-                             criterion("c3", "C3, covered by nobody")], "me")
+    with derived(e, "r", "c3"):                # …its parts delivered: the new pin shown without their work
+        T.edit_criteria(e, "r", [criterion("c1", "C1"),
+                                 criterion("c2", "C2"),
+                                 criterion("c3", "C3, covered by nobody")], "me")
     e.wait_idle()
     T.signal(e, "r", "ACCEPT", "me")
     T.signal(e, "r", "DELIVER", "me", result="aggregate")

@@ -45,7 +45,7 @@ from gfso.core.types import AgentId, CriterionMapping, DoneReason, Mode, Signal,
 from gfso.engine.closures import closure_of
 from gfso.engine.verdicts import OBSERVATIONS, ledger_write, observations
 from gfso.mcp.server import _bind
-from tests.support import REGISTER, committed, criterion, make_engine
+from tests.support import REGISTER, committed, criterion, derivations, make_engine
 from tests.test_validate_result import _fenced
 
 ROOT, A = TaskId("root"), TaskId("root.a")
@@ -62,7 +62,10 @@ def _kid(cid, covers, *names):
 
 
 def _split(e, *kids, agent="alice", **kw):
-    out = TL.TOOLS["decompose"](e, parent_id="root", agent=agent, accepted_risks=REGISTER, children=list(kids), **kw)
+    """alice's split of the root; its kids' pins shown without the work, as a split after the whole's delivery needs
+    (`engine.blind`)."""
+    out = TL.TOOLS["decompose"](e, parent_id="root", agent=agent, accepted_risks=REGISTER, children=list(kids),
+                                derivations=derivations(*(c["name"] for k in kids for c in k["spec"]["criteria"])), **kw)
     e.wait_idle()
     return out
 
