@@ -147,6 +147,12 @@ def _run(e, agents, sessions: dict, until, validated: dict | None = None):
     return d
 
 
+#: how long a gate a test holds shut waits for the test to open it: the test opens it; this only ends a wait the test
+#: will never end — a gate that opened itself on a short wall bound let a part's join land before its sibling's PASS
+#: arrived under load, and the test then waited for both parts joining at once forever
+GATE_S = 600
+
+
 def _until(pred, timeout=60.0) -> None:
     end = time.monotonic() + timeout
 
@@ -457,7 +463,7 @@ def test_a_whole_is_not_validated_over_parts_still_joining(tmp_path, monkeypatch
     """A part's join runs off the signal path; until it lands, its whole is not validated over a place without it, and
     the root's DONE is not `complete` until the base holds the root's result (critic r2, 2026-10-04)."""
     gate, real = threading.Event(), delegate.join_whole
-    monkeypatch.setattr(delegate, "join_whole", lambda *a: (gate.wait(20), real(*a))[1])
+    monkeypatch.setattr(delegate, "join_whole", lambda *a: (gate.wait(GATE_S), real(*a))[1])
     e, agents, base = _plan(tmp_path)                  # the whole is a person's
     T.signal(e, "par", "ACCEPT", "kirill")
     sessions = {"a": _Executor("a", {"a.c": "A\n"}), "b": _Executor("b", {"b.c": "B\n"})}
@@ -465,7 +471,10 @@ def test_a_whole_is_not_validated_over_parts_still_joining(tmp_path, monkeypatch
     for t in ("a", "b"):
         if e.graph.get_state(TaskId(t)) == State.VALIDATING:
             instrument_passes(e, t, "validator")
-            T.signal(e, t, "PASS", "kirill")
+            # …a PASS waits for the part's session to be read to its end: refused before that, so it is given again
+            # until the part is DONE
+            _until(lambda: T.signal(e, t, "PASS", "kirill") is not None and e.wait_idle() is None
+                   and e.graph.get_state(TaskId(t)) == State.DONE)
     e.wait_idle()
     _until(lambda: set(e.joins.joining_nodes()) == {"a", "b"})
     assert not d._children_settled(TaskId("par")), "a whole is not validated over parts still joining"
@@ -518,7 +527,7 @@ def test_a_root_whose_result_did_not_land_is_not_complete_until_it_does(tmp_path
     assert out["complete"] is False and out["stuck"] is True and "did not land" in out["directive"], out
     assert "gfso/p/par" in out["directive"], "the branch that holds the result is named (critic r4)"
     gate, real = threading.Event(), W.land
-    monkeypatch.setattr(W, "land", lambda *a, **k: (gate.wait(20), real(*a, **k))[1])
+    monkeypatch.setattr(W, "land", lambda *a, **k: (gate.wait(GATE_S), real(*a, **k))[1])
     d.dispatch_once()                                   # WHILE a retry runs, the refusal still stands (critic r4)
     _until(lambda: "par" in e.joins.joining_nodes())
     assert e.next_steps()["stuck"] is True, "a retry erased the refusal: the root read 'being joined'"
@@ -538,14 +547,17 @@ def test_a_held_whole_is_not_told_to_aggregate_over_parts_still_joining(tmp_path
     (critic r3, 2026-10-04: SEMI's AGGREGATE step and `validate_result` read the base ahead of the merges)."""
     gate = threading.Event()
     real = W.merge
-    monkeypatch.setattr(W, "merge", lambda *a, **k: (gate.wait(20), real(*a, **k))[1])
+    monkeypatch.setattr(W, "merge", lambda *a, **k: (gate.wait(GATE_S), real(*a, **k))[1])
     e, agents, base = _plan(tmp_path)
     T.signal(e, "par", "ACCEPT", "kirill")
     _run(e, agents, {"a": _Executor("a", {"a.c": "A\n"}), "b": _Executor("b", {"b.c": "B\n"})}, _in(e, "a", "b"))
     for t in ("a", "b"):
         if e.graph.get_state(TaskId(t)) == State.VALIDATING:
             instrument_passes(e, t, "validator")
-            T.signal(e, t, "PASS", "kirill")
+            # …a PASS waits for the part's session to be read to its end: refused before that, so it is given again
+            # until the part is DONE
+            _until(lambda: T.signal(e, t, "PASS", "kirill") is not None and e.wait_idle() is None
+                   and e.graph.get_state(TaskId(t)) == State.DONE)
     e.wait_idle()
     _until(lambda: set(e.joins.joining_nodes()) == {"a", "b"})
     step = e.next_step(TaskId("par"))
@@ -615,7 +627,10 @@ def test_a_held_whole_is_told_which_parts_to_merge_and_on_what_branch(tmp_path):
     for t in ("a", "b"):
         if e.graph.get_state(TaskId(t)) == State.VALIDATING:
             instrument_passes(e, t, "validator")
-            T.signal(e, t, "PASS", "kirill")
+            # …a PASS waits for the part's session to be read to its end: refused before that, so it is given again
+            # until the part is DONE
+            _until(lambda: T.signal(e, t, "PASS", "kirill") is not None and e.wait_idle() is None
+                   and e.graph.get_state(TaskId(t)) == State.DONE)
     e.wait_idle()
     _until(lambda: not e.joins.joining_nodes() and "AGGREGATE" in e.next_step(TaskId("par")).get("directive", ""))
     step = e.next_step(TaskId("par"))["directive"]
@@ -634,7 +649,10 @@ def test_a_held_whole_is_told_its_parts_to_merge_by_a_process_started_after_they
     for t in ("a", "b"):
         if e.graph.get_state(TaskId(t)) == State.VALIDATING:
             instrument_passes(e, t, "validator")
-            T.signal(e, t, "PASS", "kirill")
+            # …a PASS waits for the part's session to be read to its end: refused before that, so it is given again
+            # until the part is DONE
+            _until(lambda: T.signal(e, t, "PASS", "kirill") is not None and e.wait_idle() is None
+                   and e.graph.get_state(TaskId(t)) == State.DONE)
     e.wait_idle()
     _until(lambda: not e.joins.joining_nodes() and e.graph.get_state(TaskId("b")) == State.DONE)
     e.joins = Joins(e.graph)                            # …the process that passed them is gone
@@ -700,7 +718,10 @@ def test_a_whole_a_person_holds_under_a_system_root_joins_the_roots_result_with_
     for t in ("a", "b"):
         if e.graph.get_state(TaskId(t)) == State.VALIDATING:
             instrument_passes(e, t, "validator")
-            T.signal(e, t, "PASS", "kirill")
+            # …a PASS waits for the part's session to be read to its end: refused before that, so it is given again
+            # until the part is DONE
+            _until(lambda: T.signal(e, t, "PASS", "kirill") is not None and e.wait_idle() is None
+                   and e.graph.get_state(TaskId(t)) == State.DONE)
     e.wait_idle()
     _until(lambda: not e.joins.joining_nodes() and len(left_to_merge(e, agents, e.graph.get_task(TaskId("mid")))) == 2)
     for _, why in left_to_merge(e, agents, e.graph.get_task(TaskId("mid"))):   # …the person's own moves, in their tree
