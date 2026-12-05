@@ -6,11 +6,15 @@ subtree, the waits, a plan's Dep population — again at each node it walked: a 
 over every node on a graph twice the size.
 """
 import contextvars
+import json
+from types import SimpleNamespace
 
 from gfso import tools as T
 from gfso.config import ONE_CALL
 from gfso.adapters.storage.sqlite import SqliteStorage
-from gfso.core.graph.model import Graph, dep_scope
+from gfso.core.graph.model import Graph, admission_key, dep_scope
+from gfso.core.protocol import shell
+from gfso.engine import validation
 from tests.support import REGISTER, criterion, make_engine
 
 
@@ -126,5 +130,48 @@ def test_one_door_call_walks_the_frontier_once_and_the_next_call_anew(tmp_path, 
         (one, every), (again, _) = contextvars.copy_context().run(a_call), contextvars.copy_context().run(a_call)
         assert one["task_id"] == every["steps"][0]["task_id"] == again["task_id"]
         assert len(walked) == 2, f"two calls walked the frontier {len(walked)} times"
+    finally:
+        e.stop()
+
+
+def test_a_walk_after_a_write_reads_no_splits_record_or_pinned_command_again(tmp_path, monkeypatch):
+    """The plan gate asks, at each node the frontier walks, its split's admission record, its split's review and every
+    pinned check of the split: decoded and parsed at each of them, they were 0.6 s of the page's one read of 900 nodes
+    and of every move's reply (measured 2026-12-05). A walk after a write that changed none of their texts reads none of
+    them again. CONTROL: a walk over texts not read before reads them."""
+    e = a_graph(tmp_path / "g.db", 3)
+    e.graph.store_setting("l2_gate", "1")                  # …the gate that asks them, off in the suite by default
+    parsed, decoded, loads, tokens = [], [], json.loads, shell.tokens
+    records = {r for t in e.all_tasks() for r in (e.graph._storage.get_critique(admission_key(t.id)),
+                                                  e.graph._storage.get_critique(t.id)) if r}
+    monkeypatch.setattr(shell, "tokens", lambda cmd: parsed.append(cmd) or tokens(cmd))
+    monkeypatch.setattr(validation, "json", SimpleNamespace(**{**vars(json), "loads": lambda s, *a, **k: (
+        s in records and decoded.append(s)) or loads(s, *a, **k)}))
+    try:
+        shell.commands.cache_clear()
+        validation._decoded.cache_clear()
+        T.next_steps(e, actor="user")
+        assert parsed and decoded, "the walk read no split's record or pinned command"
+        del parsed[:], decoded[:]
+        e.graph.store_setting("a-write", "1")
+        T.next_steps(e, actor="user")
+        assert parsed == decoded == [], f"read again: {len(parsed)} pinned commands, {len(decoded)} split records"
+    finally:
+        e.stop()
+
+
+def test_the_walk_stays_true_to_a_splits_record_written_after_it(tmp_path):
+    """Decoded once per its text, a split's admission record is read as written: a part the walk held for its split's
+    review is not held once the record says the split was admitted over its answered review."""
+    e = a_graph(tmp_path / "g.db", 3)
+    e.graph.store_setting("l2_gate", "1")
+    try:
+        T.next_steps(e, actor="user")
+        assert e.execution_blocked_by("root.p0.a") is not None
+        key = admission_key("root.p0")
+        record = json.loads(e.graph._storage.get_critique(key))
+        e.graph._storage.store_critique(key, json.dumps([*record[:-1], {**record[-1], "reviewed": True}]))
+        T.next_steps(e, actor="user")
+        assert e.execution_blocked_by("root.p0.a") is None
     finally:
         e.stop()

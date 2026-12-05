@@ -40,6 +40,8 @@ while any node is taken there, whoever holds it; the witness, which knows its co
 principal's own."""
 from __future__ import annotations
 
+import bisect
+import hashlib
 import json
 import math
 import os
@@ -84,6 +86,9 @@ PLACE_START = "place_start:"
 DELIVERED = "past-delivered"
 #: the repositories a project's readings were taken in: {common git directory: its main worktree}
 READ_IN = "past-read-in"
+#: a repository's last reading (`past_the_system`) with the digest of what it was made over: made again only where that
+#: moved — kept in memory alone, a server's first read after its start walked git anew, 3.3 s of the page's first metrics
+READING = "past-reading:"
 #: (project, repository) → (what git says of it at its refs (`_Git`); the records the reading was made over; the reading):
 #: git is read when its refs moved, and a node taken or delivered is applied over that (one `rev-parse` a read) — read
 #: anew at every span, the metrics of a project of 940 nodes took 1.8 s after each move of it
@@ -347,6 +352,26 @@ def at_work(spans_, repository_key: str, at: int, holders=None) -> list[Span]:
             and (holders is None or s.holder in holders)]
 
 
+class _Taken:
+    """`at_work` of one repository's spans, asked of many seconds: whether any span held the second, by their union kept
+    as disjoint intervals in order, and `still_since`, the first second a span taken still now held from. Each second
+    asked over every span, a metrics read after each move took 0.23 s on the development graph (measured 2026-12-05)."""
+
+    def __init__(self, spans):
+        self.starts, self.ends = [], []
+        for since, until in sorted((s.since, math.inf if s.until is None else s.until) for s in spans):
+            if self.ends and since <= self.ends[-1]:
+                self.ends[-1] = max(self.ends[-1], until)
+            else:
+                self.starts.append(since)
+                self.ends.append(until)
+        self.still_since = min((s.since for s in spans if s.until is None), default=math.inf)
+
+    def __call__(self, at: int) -> bool:
+        i = bisect.bisect_right(self.starts, at) - 1
+        return i >= 0 and at <= self.ends[i]
+
+
 def delivered(engine, place, node: str, commit: str):
     """A chat's DELIVER of `commit` in `place`: its own range — from where its node's work started (`start_of`), else
     the commit alone — with each commit's change, as it stands now (a rework, an amend or git's `gc` after it leaves what
@@ -415,12 +440,17 @@ def past_the_system(engine, agents) -> list[dict]:
             with _READING.setdefault((engine.project_name, k), threading.Lock()):    # …one reading, its askers waiting for it
                 git, over, got = _READ.get((engine.project_name, k), (None, None, None))
                 if over != key:
-                    fresh = git if git and git.key == at else _asked(path, k, at, git or _walked(engine, k))
-                    got = _measured(engine, k, path, window, delivered_, mine, fresh)
-                    if fresh is not git and (git is None or git.logged != fresh.logged):     # …once what it found is kept
-                        engine.graph.store_setting(WALKED + k, json.dumps(
-                            {"refs": at[0], "since": at[1], "logged": sorted(fresh.logged)}))
-                    git = fresh
+                    digest = hashlib.sha256(repr(key).encode()).hexdigest()
+                    if (kept := json.loads(engine.graph.setting(READING + k) or "{}")).get("over") == digest:
+                        got = kept["got"]                   # …as a server before this one read it over the same
+                    else:
+                        fresh = git if git and git.key == at else _asked(path, k, at, git or _walked(engine, k))
+                        got = _measured(engine, k, path, window, delivered_, mine, fresh)
+                        if fresh is not git and (git is None or git.logged != fresh.logged):  # …once what it found is kept
+                            engine.graph.store_setting(WALKED + k, json.dumps(
+                                {"refs": at[0], "since": at[1], "logged": sorted(fresh.logged)}))
+                        engine.graph.store_setting(READING + k, json.dumps({"over": digest, "got": got}))
+                        git = fresh
                     _READ[engine.project_name, k] = (git, key, got)
         except OSError:
             continue                    # …a repository git cannot read now has no reading, not a zero
@@ -437,9 +467,9 @@ def _measured(engine, k, repo, window, delivered_, taken, git: _Git) -> dict:
     # brought it — at the date git gave it, undecided
     when = {c: made.get(c, t) for c, t in git.lines if c in made or c not in brought}
     left = [c for c, t in when.items() if inside(t)]
-    under = {c: at_work(taken, k, when[c]) for c in left}
+    at = _Taken(taken)
     # …what the system made and what was made while a node was taken there, the record's as much as git's
-    held = set(rec["held"]) | held_now | {c for c, t in {**when, **made}.items() if inside(t) and at_work(taken, k, t)}
+    held = set(rec["held"]) | held_now | {c for c, t in {**when, **made}.items() if inside(t) and at(t)}
     _reach(repo, git, since, places, live)
     held |= (git.placed - made.keys()) | git.ranged
     # …and every commit that stood before the project began, those a rebase replaced among them
@@ -455,11 +485,11 @@ def _measured(engine, k, repo, window, delivered_, taken, git: _Git) -> dict:
             {**json.loads(get(CARRIED + k) or "{}"), **_dumped(_changes(repo, new))})})
     if not held <= set(rec["held"]):
         engine.graph.store_setting(KEPT + k, json.dumps({**rec, "held": sorted(held | set(rec["held"]))}))
-    rest = _uncarried(repo, [c for c in left if not under[c] and c not in held], {**carried, **content}, git.histories)
+    rest = _uncarried(repo, [c for c in left if not at(when[c]) and c not in held], {**carried, **content}, git.histories)
     past, undecided = sorted((c for c in rest if c in made), key=made.get, reverse=True), [c for c in rest
                                                                                            if c not in made]
     return {"count": len(past), "commits": past[:LISTED],
-            "in_work": [c for c in left if c in made and any(s.until is None for s in under[c])],
+            "in_work": [c for c in left if c in made and when[c] >= at.still_since],
             **({"undecided": {"count": len(undecided), "commits": undecided[:LISTED]}} if undecided else {}),
             **({"read_from": start} if start > since else {})}
 

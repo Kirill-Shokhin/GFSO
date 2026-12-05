@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime
+from functools import lru_cache
 from typing import Optional
 
 from gfso.config import (FOR_THE_PERSON, PERSON, PERSONS_NAMES, SYSTEMS_OWN, agent_id as _config_agent_id, flag,
@@ -132,7 +133,7 @@ def _l2_undischarged(graph: Graph, node) -> Optional[list[str]]:
     # the parent, that one whether the parent carries the GOAL, and until 2026-08-21 no gate asked
     # it (measured: a regex engine signed off on two root criteria, neither requiring it to match
     # anything, with 21 hidden tests red).
-    return open_findings(json.loads(raw) if raw else None)
+    return open_findings(_decoded(raw) if raw else None)
 
 
 def execution_admitted(graph: Graph, node) -> bool:
@@ -204,7 +205,15 @@ def fits_one_session(graph: Graph, task_id) -> bool:
 
 def last_admission(graph: Graph, node_id) -> dict:
     """The record of the admission a node's split stands by (`admission.record_admission`), or {}."""
-    return (json.loads(graph._storage.get_critique(admission_key(node_id)) or "[]") or [{}])[-1]
+    return (_decoded(graph._storage.get_critique(admission_key(node_id)) or "[]") or [{}])[-1]
+
+
+@lru_cache(maxsize=512)
+def _decoded(record: str):
+    """A split's stored record — its admissions, its review — decoded once per its text, for reading only: decoded at
+    each child the gate asks, a log of 640 KB was read again for every part of the split — 0.3 s of a page's one read of
+    900 nodes (measured 2026-12-05)."""
+    return json.loads(record)
 
 
 def admitted_over_its_review(graph: Graph, task) -> bool:
