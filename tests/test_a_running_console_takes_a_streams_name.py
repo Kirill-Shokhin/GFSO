@@ -30,7 +30,7 @@ from gfso.mcp import connect as C, stdio
 from gfso.mcp.server import create_server
 from gfso.runtime import ProjectRegistry
 from tests import test_a_connection_signs_as_its_principal as P
-from tests.support import REGISTER, make_engine
+from tests.support import REGISTER, make_engine, said_back
 from tests.test_a_connection_signs_as_its_principal import HUMAN, door  # noqa: F401 — the fixture
 
 
@@ -53,10 +53,7 @@ async def _call(url, lease, verb, args):
         await s.initialize()
         out = await s.call_tool(verb, args)
     text = "".join(getattr(c, "text", "") for c in out.content)
-    try:
-        return json.loads(text)
-    except ValueError:
-        return {"raw": text}
+    return said_back(text)
 
 
 @pytest.fixture
@@ -70,7 +67,7 @@ def go(door, monkeypatch):
 def _him(go):
     """A connection logged in as the person (`act_as('user')`)."""
     lease = _lease()
-    assert go(lease, "act_as", name="user")["signs_as"] == ["user"]
+    assert go(lease, "act_as", name="user").get("signs_as") == "user"
     return lease
 
 
@@ -89,7 +86,7 @@ def test_a_connection_that_took_no_name_reads_and_signs_nothing(go):
     e, go = go
     one = _lease()
     who = go(one, "act_as")
-    assert who["signs_as"] == [] and who["kind"] == "none" and "act_as('user')" in who["lift"], who
+    assert who.get("signs_as") is None and who["kind"] == "none" and "act_as('user')" in who["lift"], who
     out = go(one, "create_task", task_id="n0", spec={"description": "a goal", "criteria": [HUMAN]})
     assert e.graph.get_task(TaskId("n0")) is None and "act_as('user')" in str(out), out   # …the refusal its lift
 
@@ -103,9 +100,9 @@ def test_act_as_user_logs_the_connection_in_as_the_person_and_empty_logs_it_out(
     e.wait_idle()
     assert e.graph.get_task(TaskId("n1")) is not None, "his write refused"
     out = go(one, "act_as", name="")
-    assert out["signs_as"] == [] and out["kind"] == "none", out
-    assert go(one, "act_as")["signs_as"] == []
-    assert go(_lease(), "act_as", name="user")["signs_as"] == ["user"], "his name freed at the log-out"
+    assert out.get("signs_as") is None and out["kind"] == "none", out
+    assert go(one, "act_as").get("signs_as") is None
+    assert go(_lease(), "act_as", name="user").get("signs_as") == "user", "his name freed at the log-out"
 
 
 def test_a_name_owing_a_move_is_left_freely_with_the_moves_named_and_the_fact_recorded(go):
@@ -120,22 +117,22 @@ def test_a_name_owing_a_move_is_left_freely_with_the_moves_named_and_the_fact_re
     records = lambda: [r["message"] for r in e.pipeline_log() if "was left by its connection" in r["message"]]  # noqa
     one = _lease()
     assert go(one, "act_as", name="eng9")["name"] == "eng9"
-    assert go(one, "act_as", name="")["signs_as"] == [], "an offer binds no one until ACCEPT: leaving owes nothing"
+    assert go(one, "act_as", name="").get("signs_as") is None, "an offer binds no one until ACCEPT: leaving owes nothing"
     assert go(one, "act_as", name="eng9")["name"] == "eng9"
     go(one, "signal", task_id="root.eng9", signal="ACCEPT")      # …taken: its DELIVER is owed now
     e.wait_idle()
     ask = go(one, "act_as", name="")
     assert ask["confirm_needed"] and "root.eng9 DELIVER" in ask["reminder"] and "confirm=true" in ask["reminder"], ask
-    assert ask["signs_as"] == ["eng9"] and not ask.get("refused") and records() == [], "the first call left or logged"
+    assert ask.get("signs_as") == "eng9" and not ask.get("refused") and records() == [], "the first call left or logged"
     out = go(one, "act_as", name="", confirm=True)
-    assert out["signs_as"] == [] and "root.eng9 DELIVER" in out["advice"] and "next holder" in out["advice"], out
+    assert out.get("signs_as") is None and "root.eng9 DELIVER" in out["advice"] and "next holder" in out["advice"], out
     assert records() == ["eng9 was left by its connection with 1 owed move(s): default/root.eng9 DELIVER"], records()
     assert go(one, "act_as", name="eng9")["name"] == "eng9"
     assert go(one, "act_as", name="ui9")["confirm_needed"]
     out = go(one, "act_as", name="ui9", confirm=True)    # …a log-in under another name leaves it as freely
-    assert out["signs_as"] == ["ui9"] and "root.eng9 DELIVER" in out["advice"], out
+    assert out.get("signs_as") == "ui9" and "root.eng9 DELIVER" in out["advice"], out
     out = go(one, "act_as", name="")                     # …`ui9` owed nothing
-    assert out["signs_as"] == [] and "advice" not in out and len(records()) == 2, (out, records())
+    assert out.get("signs_as") is None and "advice" not in out and len(records()) == 2, (out, records())
 
 
 def test_a_move_owed_in_any_project_is_read_wherever_the_log_out_is_asked(monkeypatch, tmp_path):
@@ -151,7 +148,7 @@ def test_a_move_owed_in_any_project_is_read_wherever_the_log_out_is_asked(monkey
 
     async def session(*calls):
         async with create_connected_server_and_client_session(srv) as s:
-            return [json.loads((await s.call_tool(v, a)).content[0].text) for v, a in calls]
+            return [said_back((await s.call_tool(v, a)).content[0].text) for v, a in calls]
     try:
         anyio.run(session, ("act_as", {"name": "user"}), ("use_project", {"project": "pp"}),
                   ("create_task", {"task_id": "t", "spec": {"description": "a stream", "criteria": [HUMAN]},
@@ -164,7 +161,7 @@ def test_a_move_owed_in_any_project_is_read_wherever_the_log_out_is_asked(monkey
         nope, _, q, _ = anyio.run(session, leave(project="nope"), back, leave(project="qq"), back)
         (bare,) = anyio.run(session, leave())        # …a fresh session: no project of its own
         for out in (nope, q, bare):
-            assert out["signs_as"] == [] and "pp/t DELIVER" in out.get("advice", ""), out
+            assert out.get("signs_as") is None and "pp/t DELIVER" in out.get("advice", ""), out
         anyio.run(session, back)
         (tmp_path / "broken.db").write_bytes(b"not a database")
         (broken,) = anyio.run(session, leave())
@@ -189,8 +186,8 @@ def test_a_lost_holding_frees_nothing_and_leaves_freely(go, monkeypatch):
     monkeypatch.setattr(signin, "LIVE_LEASES", lambda: [two])          # …its bridge's lease lapsed
     assert go(two, "act_as", name="pz")["name"] == "pz"
     out = go(one, "act_as", name="")
-    assert out["signs_as"] == [] and "advice" not in out, out
-    assert go(one, "act_as", name="user")["signs_as"] == ["user"]
+    assert out.get("signs_as") is None and "advice" not in out, out
+    assert go(one, "act_as", name="user").get("signs_as") == "user"
 
 
 def test_a_stdio_servers_connection_is_recorded_under_its_console_so_its_hook_signs_as_its_name(monkeypatch):
@@ -259,9 +256,9 @@ def test_a_running_console_takes_the_stream_it_was_assigned_and_keeps_it(go):
     e, go = go
     _stream(e, go, "eng1")
     one = _lease()
-    assert go(one, "act_as")["signs_as"] == []
+    assert go(one, "act_as").get("signs_as") is None
     took = go(one, "act_as", name="eng1")
-    assert took["name"] == "eng1" and took["signs_as"] == ["eng1"], took
+    assert took["name"] == "eng1" and took.get("signs_as") == "eng1", took
     # …a fresh MCP session on the same bridge — a `/clear`, a rebuilt leg — is still the stream
     assert go(one, "act_as")["name"] == "eng1"
     go(one, "signal", task_id="eng1-root", signal="ACCEPT")
@@ -281,7 +278,7 @@ def test_a_second_connection_is_refused_the_name_a_live_one_holds(go, monkeypatc
     assert go(one, "act_as", name="eng2")["name"] == "eng2"
     out = go(two, "act_as", name="eng2")
     assert out.get("refused") and "held by another connection" in out["error"] and "§2.6" in out["error"], out
-    assert go(two, "act_as")["signs_as"] == []
+    assert go(two, "act_as").get("signs_as") is None
 
 
 def test_a_name_whose_holder_is_gone_passes_and_the_old_connection_signs_as_no_one(go, monkeypatch):
@@ -303,7 +300,7 @@ def test_a_connection_logs_in_again_under_another_name_and_the_first_is_freed(go
     signin.issue("ui4")                 # …a name issued to him is his to take as well
     one = _lease()
     assert go(one, "act_as", name="ui4")["name"] == "ui4"          # …a name owing nothing: free to leave
-    assert go(one, "act_as", name="eng4")["signs_as"] == ["eng4"]
+    assert go(one, "act_as", name="eng4").get("signs_as") == "eng4"
     assert go(one, "act_as")["name"] == "eng4"
     assert go(_lease(), "act_as", name="ui4")["name"] == "ui4", "the first name stayed held"
 
@@ -329,7 +326,7 @@ def test_under_protected_the_claim_is_refused_and_the_names_token_takes_it(go, m
     assert go(one, "act_as", name="eng5", token=signin.issue("eng5")[1])["name"] == "eng5"
     his = _lease()
     assert go(his, "act_as", name="user").get("refused"), "his name claimed under --protected"
-    assert go(his, "act_as", name="user", token=signin.issue("user")[1])["signs_as"] == ["user"]
+    assert go(his, "act_as", name="user", token=signin.issue("user")[1]).get("signs_as") == "user"
 
 
 def test_the_bridge_names_its_lease_on_every_leg(monkeypatch):
@@ -487,7 +484,7 @@ def test_a_console_given_a_new_bridge_signs_as_its_name_and_its_hook_holds_it(go
             assert go(old, "act_as", name="eng8")["name"] == "eng8"
             _end(bridge)
         signin.record_console(new, console=psutil.Process())         # …the new bridge, alive as this process is
-        assert go(new, "act_as")["signs_as"] == ["eng8"]
+        assert go(new, "act_as").get("signs_as") == "eng8"
         go(new, "signal", task_id="eng8-root", signal="ACCEPT")
         e.wait_idle()
         assert _accepted_via(e, "eng8-root") == [("eng8", _as_taken_by(old))]
@@ -510,7 +507,7 @@ def test_a_console_with_two_live_bridges_signs_as_its_name_through_either(go):
             for lease, bridge in zip((one, two), bridges):
                 signin.record_console(lease, bridge=bridge, console=psutil.Process())
             assert go(one, "act_as", name="eng9b")["name"] == "eng9b"
-            assert go(two, "act_as")["signs_as"] == ["eng9b"]
+            assert go(two, "act_as").get("signs_as") == "eng9b"
             for lease in (one, two):
                 steps = _hook(e, lease)("default")
                 assert steps["signer"] == "eng9b" and not steps.get("unsigned") and not steps.get("refused"), steps
@@ -539,10 +536,10 @@ def test_another_console_never_gets_the_name_while_the_first_lives(go):
             assert go(old, "act_as", name="engC")["name"] == "engC"
             _end(bridge)
             signin.record_console(new, console=psutil.Process())
-            assert go(theirs, "act_as")["signs_as"] == []
+            assert go(theirs, "act_as").get("signs_as") is None
             out = go(theirs, "act_as", name="engC")
             assert out.get("refused") and "held by another connection" in out["error"], out
-            assert go(new, "act_as")["signs_as"] == ["engC"]
+            assert go(new, "act_as").get("signs_as") == "engC"
             signin.forget_console(new)                                # …the first console's last connection ends
             assert go(theirs, "act_as", name="engC")["name"] == "engC"
             signin.record_console(new, console=psutil.Process())

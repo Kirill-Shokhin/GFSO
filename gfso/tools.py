@@ -37,7 +37,7 @@ from gfso.engine.validation import l2_gate_on
 from gfso.engine.undecided import Undecided, amid, what_is_known
 from gfso.core.graph.mutations import review_current
 from gfso.core.graph.review import NO_VERDICT
-from gfso.engine.frontier import OBSERVE, WITHHOLDS, listing, recovery_said, refuted_reading, said, step_role
+from gfso.engine.frontier import OBSERVE, WITHHOLDS, beneath, listing, recovery_said, refuted_reading, said, step_role
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, door_holder, register_lift, register_meant,
                                registers, role_holder, signal_role, signer_due)
 from gfso.engine.validation import (checks_it_himself as _checks_it_himself, hands_of, holder_boundary, mode_kind,
@@ -408,6 +408,8 @@ def get_review(engine: Engine, task_id: str) -> dict:
                                  "ran and returned findings."),
            "execution_admitted": engine.execution_admitted(t.id),
            "open_findings": open_findings,       # null = no current review to be open against
+           # …said where null and [] both read as nothing (the agents' door sends no empty field)
+           "open": "no current review" if open_findings is None else len(open_findings),
            "dispute_keys": open_findings or [],  # pass one of these verbatim as `criterion`
            }
     # …AND WHY THE LIST IS EMPTY, when it is. A stale review still READS in full — twelve findings,
@@ -3671,13 +3673,29 @@ def next_steps(engine: Engine, root_id: Optional[str] = None, actor: Optional[st
     wait on a run is the server's (`POST /api/wait`), never a verb's, for a call held for minutes holds its client's
     turn. An offer (an OFFERED node awaiting ACCEPT) is named with its holder, not spelled out: `get_task` holds its
     contract."""
+    me = actor or caller_id()
     out = with_the_kept(engine, _mark_mine(engine, engine.next_steps(TaskId(root_id) if root_id else None), actor),
-                        root_id, actor or caller_id())
+                        root_id, me)
     steps = out.get("steps") or []
     if any(is_offer(s) for s in steps):
         out["steps"] = [_named_offer(engine, s) if is_offer(s) else s for s in steps]
         out["offers"] = OFFERS_SAID
-    return {**out, **the_gate_said(engine)}
+    return {**out, **_taken_by(engine, root_id, me), **the_gate_said(engine)}
+
+
+#: the states of a node its executor holds taken: consented to and not yet handed in (§12.13, Inv-1: bound by his ACCEPT)
+TAKEN = frozenset({State.EXECUTING, State.REWORKING, State.BLOCKED})
+
+
+def _taken_by(engine: Engine, root_id: Optional[str], me: str) -> dict:
+    """`taken`: the statement of every node `me` holds taken under the read — its description and each criterion's text
+    with the person's words on it (`asked`): the packet his ACCEPT binds him to (Inv-1, §12.3), what his move works
+    from, where a step carries only its name. An offer is not taken: its statement is its holder's to read before
+    consenting (`get_task`)."""
+    nodes = [t for t in beneath(engine.all_tasks(), root_id) if t.state in TAKEN and str(t.assignee) == me]
+    return {"taken": [{"task_id": str(t.id), "name": t.label(), "description": t.spec.description,
+                       "criteria": [{"name": c.name, "description": c.description, "asked": c.asked}
+                                    for c in t.spec.criteria]} for t in nodes]} if nodes else {}
 
 
 def the_gate_said(engine: Engine) -> dict:

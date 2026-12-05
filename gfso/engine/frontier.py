@@ -1645,7 +1645,7 @@ class Frontier:
             # length of every validation, stuck or join (UI stream 2026-10-26)
             return (result if result.get("complete") else
                     {**refuted_said(self.engine, root_id), **result, "steps": result.get("steps", []),
-                     **self._waiting_on([])})
+                     **self._waiting_on([], root_id)})
         steps = []
         for _, t, action, directive in result:
             step = self.steps.step_out(t, action, directive)
@@ -1658,7 +1658,7 @@ class Frontier:
         # the MCP door: two of three children were dep-blocked and appeared nowhere, while
         # `get_dependencies` had every edge and glue note. The pairs go in the answer, not in a
         # second verb the reader has to know about.
-        out = {"complete": False, "steps": steps, **self._waiting_on(steps), **refuted_said(self.engine, root_id),
+        out = {"complete": False, "steps": steps, **self._waiting_on(steps, root_id), **refuted_said(self.engine, root_id),
                # …and an authoring beside the steps: what it holds is no one's idle move
                **({"in_flight": w} if (w := self.engine.authorings.in_flight()) else {})}
         if stranded := [t for t in self.engine.stranded_nodes() if t.state != State.ABANDONED]:
@@ -1704,13 +1704,16 @@ class Frontier:
         """
         return [t for t in self.engine.stranded_nodes() if t.state is not State.ABANDONED]
 
-    def _waiting_on(self, steps: list) -> dict:
-        """`waiting`: the nodes not on the frontier because a producer of theirs has not passed, and what the last
-        walk's plan gate held back."""
+    def _waiting_on(self, steps: list, root_id=None) -> dict:
+        """`waiting`: the nodes within the read's root not on the frontier because a producer of theirs has not passed,
+        and what the last walk's plan gate held back — a wait outside the root is no part of its read, and the walk
+        costs the subtree, not the graph."""
         shown = {s["task_id"] for s in steps}
         waits = self.engine.start_waits()
         out = []
-        for t in self.engine.all_tasks():
+        tasks = beneath(self.engine.all_tasks(), root_id)
+        inside = {str(t.id) for t in tasks}
+        for t in tasks:
             if str(t.id) in shown or t.state.name in ("DONE", "ABANDONED", "ESCALATED"):
                 continue
             if open_prod := self._open_producers(t.id, waits):
@@ -1727,13 +1730,13 @@ class Frontier:
                                 opens_with=_dep_wait_opens(self.engine, t, self._own_open(t), open_prod)).as_dict())
         # …AND THE WAIT NOT TAKEN, said where waits are: a node starting before a producer its whole reads
         for (tid, p), cycle in sorted(self.engine.waits_not_taken().items()):
-            if (t := self.engine.graph.get_task(TaskId(tid))) is not None:
+            if tid in inside and (t := self.engine.graph.get_task(TaskId(tid))) is not None:
                 out.append(Wait(task_id=tid, state=t.state.name, assignee=t.assignee, kind="dependency",
                                 waits_on=(p,), why=(f"not waited: would close a cycle with {' → '.join(cycle)} → {tid} "
                                                     f"— its whole reads {p}, and no order ends that wait"),
                                 opens_with=f"nothing to wait for: if '{tid}' needs '{p}''s result, its BLOCK says so"
                                 ).as_dict())
-        out += self._held_by_plan
+        out += [w for w in self._held_by_plan if w["task_id"] in inside]
         return {"waiting": out} if out else {}
 
     def _open_producers(self, tid, waits) -> list[str]:

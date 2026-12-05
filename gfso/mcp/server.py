@@ -40,6 +40,7 @@ from gfso.runtime import ProjectRegistry
 from gfso.mcp import protocol as _PROTOCOL
 from gfso.mcp.digest import frontier_digest
 from gfso.tools import PARAM_CHOICES
+from gfso.mcp.text import ASKED, answer_text
 from gfso import tools_llm as T                   # the COMPLETE action surface (structural + LLM verbs)
 
 
@@ -352,6 +353,19 @@ def _sdk_context():
         return None
 
 
+def _the_doors_params(params: list, multi: bool, asked: bool, Context) -> list:
+    """A verb's parameters as the door offers them: `project` where a registry is bound, `whole` on a verb with parts no
+    move reads (`gfso.mcp.text`), `ctx` where the SDK injects one (Context-typed params are schema-invisible) — each
+    keyword-only, before a VAR_KEYWORD (e.g. `**payload`), or the signature is invalid."""
+    kw = inspect.Parameter.KEYWORD_ONLY
+    added = [*([inspect.Parameter("project", kw, default=None, annotation=typing.Optional[str])]
+               if multi and "project" not in {p.name for p in params} else []),
+             *([inspect.Parameter("whole", kw, default=False, annotation=bool)] if asked else []),
+             *([inspect.Parameter("ctx", kw, default=None, annotation=Context)] if Context is not None else [])]
+    var_kw = next((i for i, p in enumerate(params) if p.kind == inspect.Parameter.VAR_KEYWORD), len(params))
+    return [*params[:var_kw], *added, *params[var_kw:]]
+
+
 def _bind(engine_or_registry, fn):
     """Wrap a tools.py function (engine, *args) as an MCP tool: drop `engine` from the signature so the
     SDK infers the schema from the remaining typed params; keep the docstring as the description.
@@ -379,16 +393,9 @@ def _bind(engine_or_registry, fn):
         if not p.name.startswith("_")               # underscore params are transport-internal (e.g. _progress)
         and p.name not in pinned                    # actor identity is the door's, not the caller's claim
     ]
-    Context = _sdk_context() if multi or long else None
-    # KEYWORD_ONLY must precede a VAR_KEYWORD (e.g. `**payload`) or the signature is invalid
-    var_kw = next((i for i, p in enumerate(params) if p.kind == inspect.Parameter.VAR_KEYWORD), len(params))
-    if multi and "project" not in {p.name for p in params}:
-        params.insert(var_kw, inspect.Parameter("project", inspect.Parameter.KEYWORD_ONLY,
-                                                default=None, annotation=typing.Optional[str]))
-        var_kw += 1
-    if (multi or long) and Context is not None:  # the SDK injects ctx (Context-typed params are schema-invisible)
-        params.insert(var_kw, inspect.Parameter("ctx", inspect.Parameter.KEYWORD_ONLY,
-                                                default=None, annotation=Context))
+    # …the frontier reads its session too: what of the taken nodes it has said there (`_an_opening`)
+    Context = _sdk_context() if multi or long or fn.__name__ == "next_steps" else None
+    params = _the_doors_params(params, multi, fn.__name__ in ASKED, Context)
 
     # ASYNC, and the body runs in a worker thread. The SDK awaits a synchronous tool INLINE on the
     # event loop, so any tool that blocks blocks the whole process: `review_decomposition` spawns a
@@ -404,6 +411,7 @@ def _bind(engine_or_registry, fn):
         A thread per call because a verb that blocks would otherwise stall the whole bridge.
         """
         ONE_CALL.set(object())     # …this call's own: its reply and its news read one walk of an unwritten graph
+        whole = kwargs.pop("whole", None)  # …the door's, read where the answer is said (`_Door.call_tool`)
         engine, call = _the_call(engine_or_registry, resolve, fn, project, ctx, args, kwargs)
         if call is None:
             return engine
@@ -422,7 +430,9 @@ def _bind(engine_or_registry, fn):
         # …and the news read off the loop too: it reads the frontier under the storage's lock, as a verb does
         out = await anyio.to_thread.run_sync(contextvars.copy_context().run, _with_news, ctx, fn.__name__, out, engine)
         # …the reply's reads — its news, its digest — are this door's work on the call, not its answer (`calls.worked`)
-        return calls.worked(frontier_digest(out, kwargs.get("root_id"), caller_id()) if digested else out)
+        return calls.worked(frontier_digest(out, kwargs.get("root_id"), caller_id(),
+                                            taken_said=_an_opening(ctx, whole, engine.project_name, out))
+                            if digested else out)
 
     # …the frontier an agent reads is its digest, text, and a refusal stays a dict: undeclared, the SDK says either as
     # it is (a declared `str | dict` would answer each twice, once wrapped as structured content)
@@ -433,13 +443,33 @@ def _bind(engine_or_registry, fn):
                                if k != "engine" and k not in pinned and not (digested and k == "return")}
     if multi:
         wrapper.__annotations__["project"] = typing.Optional[str]
-    if (multi or long) and Context is not None:
+    if fn.__name__ in ASKED:
+        wrapper.__annotations__["whole"] = bool
+    if Context is not None:
         wrapper.__annotations__["ctx"] = Context
     return wrapper
 
 
 #: what each session of a chat client was last told its run needs of it, by session: the news rides once
 _TOLD = _SessionProjects()
+#: per session, the taken nodes (project, id, statement) whose statements its reads of the frontier have said
+_OPENED = _SessionProjects()
+
+
+def _an_opening(ctx, whole, project, out) -> set:
+    """The taken nodes whose statements this read of the frontier says whole: those not yet said to its session — the
+    opening (E4: what a fresh agent works from), whatever root it read first, whatever it took since, in whichever
+    project —, every one on `whole`; any other is counted. A `/clear` keeps its bridge's session, and the server hears
+    of the new conversation only at its first Stop, after its opening read: the count says the statements were said
+    on this connection and names `whole=true`. A call outside a session says them all."""
+    # …keyed by what is said, so a contract re-issued under its id is said again (Inv-1: the version binds)
+    taken = {(project, n["task_id"], json.dumps(n, sort_keys=True, default=str))
+             for n in (out.get("taken") or ())} if isinstance(out, dict) else set()
+    key = _session_key(ctx)
+    said = taken if key is None or _asked_whole({"whole": whole}) else taken - _OPENED.get(key, set())
+    if key is not None:
+        _OPENED[key] = _OPENED.get(key, set()) | taken
+    return {n for _, n, _ in said}
 
 
 def _with_news(ctx, name: str, out, engine):
@@ -563,6 +593,10 @@ def _act_as(where, _Ctx):
         moves of its own in any project, the first call leaves
         nothing and names them (`reminder`, `confirm_needed`); repeated with `confirm=true` it leaves, the reply naming
         them (`advice`) — the next holder of the name picks them up — and the project's feed recording it."""
+        if name is not None and (key := _session_key(ctx)) is not None and key in _OPENED:
+            # …taking a name opens a conversation (a fresh agent after `/clear` keeps its bridge's session): its first
+            # read of the frontier says the taken statements again
+            del _OPENED[key]
         if name is not None:
             try:
                 req = ctx.request_context.request
@@ -846,6 +880,12 @@ def http_handler(mcp):
     return _HTTPApp(mcp.session_manager)
 
 
+def _asked_whole(arguments: dict) -> bool:
+    """`whole` as the SDK took it — a truth, or a word it reads as one (`true`, `yes`, `1`, `on`)."""
+    w = arguments.get("whole")
+    return w is True or str(w).strip().lower() in ("true", "t", "yes", "y", "1", "on")
+
+
 def create_server(engine_or_registry):
     """Register every tools.py function on a FastMCP server (a bare Engine or a ProjectRegistry —
     with a registry every tool gains the optional `project` param + the use_project/list_projects
@@ -869,7 +909,8 @@ def create_server(engine_or_registry):
         async def list_tools(self):
             """The listing a client asks for right after `initialize`: where its session is first seen."""
             _met(self.get_context())
-            return await super().list_tools()
+            # …no output schema: every answer is text (`answer_text`), and a declared schema obliges a structured copy
+            return [t.model_copy(update={"outputSchema": None}) for t in await super().list_tools()]
 
         async def call_tool(self, name, arguments):
             """The verb, served under its connection's principal and client kind for that call alone."""
@@ -877,7 +918,10 @@ def create_server(engine_or_registry):
             token, kind = CALLER.set(_principal_of(ctx)), CLIENT.set(client_kind_of(ctx))
             timing = TIMED.set(calls.of(_request_of(ctx), name))   # …the request's record, out of its context here
             try:
-                return await super().call_tool(name, arguments)
+                out = await self._tool_manager.call_tool(name, arguments, context=ctx, convert_result=False)
+                # …THE ONE PLACE AN AGENT'S ANSWER IS SAID: as text, what its move reads (`gfso.mcp.text`)
+                return _types.CallToolResult(content=[_types.TextContent(type="text", text=answer_text(
+                    name, out, {k: v for k, v in arguments.items() if k != "whole"}, _asked_whole(arguments)))])
             finally:
                 CALLER.reset(token)
                 CLIENT.reset(kind)

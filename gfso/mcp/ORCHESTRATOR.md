@@ -158,8 +158,10 @@ stops with that cause.
    For a second opinion pass `model="opus"`.
 2. **Drive by the frontier.** `next_steps(root)` names what is actionable; `complete=true` only at the root's
    PASS; between, the run is waited on as your instructions say. Each step tells you the
-   node, the action, and whether it is YOURS (`mine`). Foreign steps (mine=false) are visible so you
-   know what the graph waits on — hands off; surface them to the user if they block you. Offers are not steps:
+   node, the action, and whether it is YOURS (`mine`). Another party's steps are counted per holder
+   (`next_steps(actor=<holder>)` lists them), save those on your own work — on a node you hold, or on a producer a
+   node of yours waits for — said whole: hands off; surface them to the user if they block you. A session's first
+   read says the statement of each node you hold taken; after a `/clear`, `next_steps(whole=true)`. Offers are not steps:
    `offers` lists each by holder, id and name, and `get_task(<id>)` holds its contract when you take it.
 3. **Execute your leaves for real** (the work itself, in the workspace). Then, BEFORE you signal, self-check
    by RUNNING: for each criterion a tiny check that exercises your work, and read what it printed. A signal is a

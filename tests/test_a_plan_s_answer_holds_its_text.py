@@ -4,7 +4,6 @@ text beside the path; the file stays what a note and the go take. The verbs run 
 from __future__ import annotations
 
 import shutil
-import json
 import threading
 import time
 from types import SimpleNamespace
@@ -21,7 +20,7 @@ from gfso.decompose import NoPlan, artifact as A, planning
 from gfso.decompose.build import build_graph_live
 from gfso.mcp import server as MS
 from gfso.mcp.server import create_server
-from tests.support import make_engine, written
+from tests.support import make_engine, written, said_back
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
 
 # …a writing held by the test and a wait's own end, far past any loaded machine: a wait ended before WAIT was woken,
@@ -355,7 +354,7 @@ def _by_mcp(e, *args):
         async with create_connected_server_and_client_session(create_server(e)._mcp_server) as session:
             await session.call_tool("act_as", {"name": "user"})      # …the person's agent, logged in as him
             for verb, kw in args:
-                while "writing" in json.loads((r := await session.call_tool(verb, kw)).content[0].text):
+                while "writing" in said_back((r := await session.call_tool(verb, kw)).content[0].text):
                     await anyio.sleep(0.01)
                 got.append(r)
         return got
@@ -365,9 +364,9 @@ def _by_mcp(e, *args):
 def test_the_mcp_door_answers_with_the_text_and_a_second_call_still_says(home):
     e = make_engine()
     (first, joined) = _by_mcp(e, ("plan", {"request": GOAL}), ("plan", {"request": GOAL}))
-    for out in (json.loads(first.content[0].text), json.loads(joined.content[0].text)):
+    for out in (said_back(first.content[0].text), said_back(joined.content[0].text)):
         assert out["text"].encode() == _bytes(out)
-        keys = list(out)
+        keys = [k for k in out if k != "raw"]
         assert keys[0] == "say" and keys[-1] == "text"
 
 
@@ -375,7 +374,7 @@ def test_the_door_sends_ampersands_and_brackets_as_they_are_and_says_what_a_clie
     """A background result showed `&amp;` in the plan's commands (116 in M4), its file and this door holding `&`."""
     (r,) = _by_mcp(make_engine(), ("plan", {"request": "Build a && b > c < d.\n"}))
     assert "&amp;" not in r.content[0].text and "a && b > c < d" in r.content[0].text
-    out = json.loads(r.content[0].text)
+    out = said_back(r.content[0].text)
     assert out["text"].encode() == _bytes(out)
     assert "&" not in out["how_to_read"]
 
@@ -403,7 +402,7 @@ def test_the_largest_plan_the_limit_lets_through_fits_the_room_declared(home, mo
     monkeypatch.setattr(planning, "author", lambda *a, **k: text)
     (r,) = _by_mcp(make_engine(), ("plan", {"request": "x"}))
     assert TL.PLAN_TEXT_MAX * .9 < len(text) <= TL.PLAN_TEXT_MAX
-    assert "text" in json.loads(r.content[0].text) and len(r.content[0].text) <= 500_000
+    assert "text" in said_back(r.content[0].text) and len(r.content[0].text) <= 500_000
 
 
 def test_the_entry_and_the_go_say_the_person_does_not_see_the_answer_and_give_the_link(monkeypatch):
@@ -420,7 +419,7 @@ def test_the_mcp_door_answers_a_refine_with_the_text(home):
     e = make_engine()
     path = written(TL.plan, e, GOAL)["path"]
     (out,) = _by_mcp(e, ("refine_plan", {"plan": path, "note": "a note"}))
-    out = json.loads(out.content[0].text)
+    out = said_back(out.content[0].text)
     assert out["text"].encode() == _bytes(out) and A.parse(out["text"])["notes"][-1]["note"] == "a note"
 
 
@@ -437,7 +436,7 @@ def test_under_auto_the_door_refuses_a_go_with_no_plan_read_and_takes_the_plan_f
     e = make_engine()
     monkeypatch.setattr(e, "mode", lambda: {"mode": "auto"})
     (no,) = _by_mcp(e, ("auto_decompose", {"request": GOAL}))
-    assert json.loads(no.content[0].text)["refused"] == "the plan unread" and not list(e.all_tasks())
+    assert said_back(no.content[0].text)["refused"] == "the plan unread" and not list(e.all_tasks())
     assert MS._unread_go("auto_decompose", e, {"plan": "p.gfso"}) is None
     assert MS._unread_go("auto_decompose", make_engine(), {"request": GOAL}) is None
     # …and a second goal: a request making a new root in a project already holding one is refused the same way (critic,

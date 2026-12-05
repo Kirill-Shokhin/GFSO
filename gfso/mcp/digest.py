@@ -14,12 +14,12 @@ per direction; a flag is said once over the ids it stands on, and a structure it
 and the door that answers it whole."""
 from __future__ import annotations
 
-import json
 from collections import Counter, defaultdict
 
 from gfso import tools as T
 from gfso.config import ROOT_ID
 from gfso.engine import frontier as F
+from gfso.mcp.text import empty, inline, lines_of
 
 #: the templates a step is marked by, and the step's field each variable the line already carries stands in
 MARKS = {"EXECUTE_LEAF": "X", "CARRY_ON": "C", "TAKE_SPLIT": "T", "TAKE_LEAF": "L", "NOT_YOURS_HUMAN": "N",
@@ -40,7 +40,9 @@ CAPITALS = {("HELD_ON", "kind")}
 STEP_SAID = {"complete", "task_id", "name", "state", "action", "assignee", "unmet_checks", "flags", "signed_by", "role",
              "criteria", "directive", "parallel_ok", "performed_by", "mine"}
 #: the answer's keys the sections below render; any other is printed as it stands
-ANSWER_SAID = {"complete", "steps", "waiting", "refuted_passes", "refuted_passes_note", "say"}
+ANSWER_SAID = {"complete", "steps", "waiting", "refuted_passes", "refuted_passes_note", "say", "taken"}
+#: what a taken node's statement may add to the read, its cut said with where the whole is read
+STATEMENT = 2000
 #: what an unknown structure is printed within; past it, named with the door that answers it whole
 SHOWN = 240
 WHOLE = "POST /api/run/next_steps answers it whole"
@@ -55,7 +57,7 @@ LISTS = {"open_findings": "get_review('{}')"}
 
 
 def _js(v) -> str:
-    return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
+    return v if isinstance(v, str) else inline(v)
 
 
 def _shown(k, v, sep=": ") -> str:
@@ -118,14 +120,35 @@ def _siblings(ids) -> str:
     return ", ".join(said(tree))
 
 
+#: the templates a step on the reader's own node is said by where the mode makes its move without him
+HIS_HELD = ("HELD_BY_MODE", "MADE_FOR_HIM")
+
+
+def _his(s, blocking: set, reader) -> bool:
+    """A step the reader reads whole: his (`mine`); one on his own node the mode moves for him; or another's that his
+    own work waits on — a step on a node he holds (its issuer's verdict on his delivery), or on a producer a node of his
+    waits for (`blocking`): what blocks him, surfaced (§12.13 — whose move it is stays the holder's)."""
+    d = s.get("directive")
+    return (bool(s.get("mine")) or any(n in HIS_HELD for n, _ in (d.parts if isinstance(d, F.Said) else ()))
+            or reader is not None and str(s.get("assignee")) == str(reader) or str(s.get("task_id")) in blocking)
+
+
 class _Digest:
     """One answer of `next_steps` rendered: ids relative to `base`, each section from its own fields."""
 
-    def __init__(self, out: dict, root_id, reader):
+    def __init__(self, out: dict, root_id, reader, taken_said=True):
         self.out, self.used, self.base, self.reader = out, {}, str(root_id or ROOT_ID), reader
+        self.taken_said = taken_said
         self.flagged = defaultdict(list)    # …the steps a flag stands on, by its kinds
-        self.offers = [s for s in out.get("steps") or () if T.is_offer(s)]
-        self.steps = [s for s in out.get("steps") or () if not T.is_offer(s)]
+        steps = out.get("steps") or ()
+        # …another party's step is no move of the reader's: counted per holder, each holder's read names them
+        # …what the reader's own waiting nodes wait on, once for the read (the waits are the read's root's)
+        blocking = {str(p) for w in out.get("waiting") or () if str(w.get("assignee")) == str(reader)
+                    for p in w.get("waits_on") or ()}
+        his = [s for s in steps if _his(s, blocking, reader)]
+        self.others = [s for s in steps if s not in his]
+        self.offers = [s for s in his if T.is_offer(s)]
+        self.steps = [s for s in his if not T.is_offer(s)]
         # …one holder of every step, none the reader's: said once over them
         whose = {(s.get("mine"), s.get("performed_by")) for s in self.steps}
         self.theirs = next(iter(whose))[1] if len(whose) == 1 and not next(iter(whose))[0] else None
@@ -171,13 +194,21 @@ class _Digest:
         if (unmet := s.get("unmet_checks")) and not all(u in verbatim for u in unmet):
             tail.append(f"unmet {_js(unmet)}")
         tail += [f"{k}={_counted(v, LISTS[k].format(s['task_id']), s['task_id'])}" if k in LISTS and v else _shown(k, v, "=")
-                 for k, v in s.items() if k not in STEP_SAID and not (k in LISTS and v in counted)]
+                 for k, v in s.items() if k not in STEP_SAID and not empty(v) and not (k in LISTS and v in counted)]
         who = "" if s.get("mine") or s.get("performed_by") == self.theirs else f" [{s.get('performed_by')}'s]"
         if s.get("signed_by") and s.get("signed_by") != s.get("performed_by"):
             who += f" signs as {s['signed_by']}"
         return (f"{s.get('action')}{f'[{mark}]' if mark else ''}{' ∥' if s.get('parallel_ok') else ''} "
-                f"{self.rel(s['task_id'])}  {s.get('name')}  {{{', '.join(s.get('criteria') or ())}}}{who}"
+                f"{self.rel(s['task_id'])}  {s.get('name')}{'  ' + ', '.join(c) if (c := s.get('criteria')) else ''}{who}"
                 + (" — " + " | ".join(tail) if tail else ""))
+
+    def theirs_counted(self) -> list[str]:
+        """Other parties' steps by their holders' counts, and the read that lists each holder's."""
+        if not self.others:
+            return []
+        by = Counter(str(s.get("performed_by")) for s in self.others)
+        return [f"\n# others' steps ({len(self.others)}), no move of yours: "
+                + ", ".join(f"{h} {n}" for h, n in by.items()) + " — a holder's listed by next_steps(actor=<holder>)"]
 
     def offered(self) -> list[str]:
         """Offers under what each is told (its holder, its directive — the same words for every offer of one holder),
@@ -279,6 +310,32 @@ class _Digest:
         return "by direction, each listed by next_steps(root_id=<its id>): " + ", ".join(
             f"{self.rel(d)} ({len(rs)})" if len(rs) > 1 else self.rel(rs[0]) for d, rs in dirs.items())
 
+    def taken(self) -> list[str]:
+        """The statement of every node the reader holds taken — what his work answers to (Inv-1) — each within
+        `STATEMENT`, its cut said with the call that reads it whole."""
+        nodes = self.out.get("taken") or []
+        whole = [n for n in nodes if self.taken_said is True or n["task_id"] in self.taken_said]
+        told = [n for n in nodes if n not in whole]
+        out = [f"\n# taken ({len(told)}): {_siblings(self.rel(n['task_id']) for n in told)} — their statements were "
+               f"said on this connection; next_steps(whole=true) says them again, get_task(<id>) one"] if told else []
+        if not whole:
+            return out
+        out += [f"\n# taken ({len(whole)}): the statement of each node you hold taken — <id>  <name>: <description>, "
+                f"then a line per criterion, · <criterion>: <its text> ⟵ <the person's words on it>; a line of a text "
+                f"that begins with # or \\ is written with one \\ more"]
+        for n in whole:
+            said = "\n".join([lines_of(f"{self.rel(n['task_id'])}  {n.get('name')}: {n.get('description') or ''}"
+                                    .rstrip(": "))] + [
+                "· " + lines_of(f"{c['name']}: {c.get('description') or ''}"
+                             + (f" ⟵ {c['asked']}" if c.get("asked") else "")).replace("\n", " ⏎ ")
+                for c in n.get("criteria") or ()])
+            if len(said) > STATEMENT:
+                cut = lambda k: f" … cut at {k} of {len(said)} chars: the whole by get_task('{n['task_id']}')"
+                keep = STATEMENT - len(cut(STATEMENT))
+                said = said[:keep] + cut(keep)
+            out.append(said)
+        return out
+
     def flags(self) -> list[str]:
         """A flag said once over the steps it stands on, by its kinds."""
         if not self.flagged:
@@ -301,23 +358,24 @@ class _Digest:
         body = []
         if self.steps:
             body = [f"\n# steps ({len(self.steps)}): <action>[its directive's templates, in order] ∥=parallel_ok <id>  "
-                    f"<name>  {{criteria}} "
+                    f"<name>  <criteria> "
                     + (f"— every one {self.theirs}'s, none yours" if self.theirs else "[whose, when not yours]")
                     + " — what its directive adds"] + [
                 self.step(s) for s in self.steps]
         if o.get("refuted_passes"):
             body += [f"\n# refuted PASS ({len(o['refuted_passes'])}): "
                      + ", ".join(self.rel(r) for r in o["refuted_passes"]), o.get("refuted_passes_note") or ""]
-        body += self.flags() + self.offered() + self.waited()
+        body += self.taken() + self.flags() + self.offered() + self.theirs_counted() + self.waited()
         legend = [f"[{mark}] says: {F.SAYS[m]}"
                   + (" ({parts} written under the step's id)" if m == "CARRY_ON" else "")
                   for m, mark in self.used.items()]
         return "\n".join(head + legend + [CALLS] + body) + "\n"
 
 
-def frontier_digest(out, root_id=None, reader=None):
+def frontier_digest(out, root_id=None, reader=None, taken_said=True):
     """`next_steps`'s answer as the digest `reader` (the party it was read as, `mine`'s) reads; anything not a frontier
-    (a refusal) as it is."""
+    (a refusal) as it is. `taken_said`: the taken nodes whose statements are said whole — every one (True), or the ids
+    the session has not been said yet (`server._an_opening`) —, any other counted with the calls that say them."""
     if not isinstance(out, dict) or T.is_refusal(out):
         return out
-    return _Digest(out, root_id, reader).render()
+    return _Digest(out, root_id, reader, taken_said).render()

@@ -159,9 +159,25 @@ def _calls(said) -> set:
     return set(re.findall(r"\b([a-z]+_[a-z_]+)\(", said if isinstance(said, str) else json.dumps(said, default=str)))
 
 
+def _readers(s: dict, out: dict, reader: str) -> bool:
+    """Read off the step's fields, apart from the renderer: the reader's own step, one the mode makes on his node, one
+    on a node he holds, or one on a producer a node of his waits for."""
+    parts = [n for n, _ in getattr(s.get("directive"), "parts", None) or ()]
+    ours = {p for w in out.get("waiting") or () if str(w.get("assignee")) == reader for p in w.get("waits_on") or ()}
+    return (bool(s.get("mine")) or bool({"HELD_BY_MODE", "MADE_FOR_HIM"} & set(parts))
+            or str(s.get("assignee")) == reader or s["task_id"] in ours)
+
+
 def _missing(out: dict, text: str, reader: str) -> list[str]:
     lines, miss = text.splitlines(), []
-    offers = [s for s in out.get("steps") or () if T.is_offer(s)]
+    # …another party's step, offer or not, is counted by its holder on one line, each holder's read listing them
+    theirs = Counter(str(s.get("performed_by")) for s in out.get("steps") or () if not _readers(s, out, reader))
+    line = next((ln for ln in lines if ln.startswith("# others' steps (")), "")
+    counted = dict(re.findall(r"(\S+) (\d+)", line.split(": ", 1)[1].split(" — ")[0])) if line else {}
+    miss += [f"{h}'s steps: {counted.get(h)} of {n}" for h, n in theirs.items() if counted.get(h) != str(n)]
+    if theirs and "next_steps(actor=<holder>)" not in line:
+        miss.append("the read that lists a holder's steps")
+    offers = [s for s in out.get("steps") or () if T.is_offer(s) and _readers(s, out, reader)]
     by_dir = {}
     for s in offers:
         by_dir.setdefault(_rel(s["task_id"]).split(".")[0], []).append(s)
@@ -171,10 +187,10 @@ def _missing(out: dict, text: str, reader: str) -> list[str]:
         if counted + named != len(ss):
             miss.append(f"offers under {d}: {counted + named} of {len(ss)}")
     for s in out.get("steps") or ():
-        if T.is_offer(s):
+        if T.is_offer(s) or not _readers(s, out, reader):
             continue
         hit = [ln for ln in lines if re.match(rf"{s['action']}(\[\w+\])?( ∥)? {re.escape(_rel(s['task_id']))}  "
-                                              rf"{re.escape(s['name'])}  \{{", ln)]
+                                              rf"{re.escape(s['name'])}(\s|$)", ln)]
         if not hit or not all(c in hit[0] for c in s["criteria"]):
             miss.append(f"step {s['task_id']}")
             continue
@@ -317,6 +333,13 @@ def _waiting(text: str) -> str:
     return text[text.index("\n# waiting"):]
 
 
+def _section(text: str, name: str) -> str:
+    """The digest's section `name`, from its heading to the next one."""
+    i = text.index(f"\n# {name}")
+    j = text.find("\n# ", i + 1)
+    return text[i:j if j >= 0 else len(text)]
+
+
 def test_the_read_costs_no_more_than_the_handoff_size(graph):
     e, out, page, text = graph
     offers = [s for s in out["steps"] if T.is_offer(s)]
@@ -327,8 +350,13 @@ def test_the_read_costs_no_more_than_the_handoff_size(graph):
     assert any(not p.startswith(BASE) for w in waits for p in w["waits_on"]), "no producer outside the root read"
     assert max(len(s["task_id"].split(".")) for s in out["steps"]) >= 5
     assert isinstance(text, str)
-    assert len(text.encode()) <= HANDOFF, len(text.encode())
-    assert len(page.encode()) >= 5 * len(text.encode()), (len(page.encode()), len(text.encode()))
+    # …the statements of the nodes the reader holds taken are his own work's, each bounded by its own check
+    # (test_an_opening_reads_its_taken_nodes_statements): the rest is what the handoff bounds
+    taken = _section(text, "taken")
+    assert out["taken"] and len(taken) <= D.STATEMENT * len(out["taken"]), (len(out["taken"]), len(taken))
+    rest = text.replace(taken, "")
+    assert len(rest.encode()) <= HANDOFF, len(rest.encode())
+    assert len(page.encode()) >= 5 * len(rest.encode()), (len(page.encode()), len(rest.encode()))
     assert {w["kind"] for w in waits} >= {"dependency", "children"}
 
 
@@ -340,7 +368,7 @@ def _a_strangers_read(e) -> tuple[dict, str]:
 
 def test_a_strangers_read_costs_no_more_than_the_handoff_size(graph):
     out, text = _a_strangers_read(graph[0])
-    assert all(not s["mine"] for s in out["steps"]) and "[N" in text, text
+    assert all(not s["mine"] for s in out["steps"]) and "# others' steps (" in text, text
     assert len(text.encode()) <= HANDOFF, len(text.encode())
     assert _unreached(out, text, "a_stranger") == []
     assert " (yours)" not in text and re.search(rf"^\d+ wait on .* — {ME}'s$", text, re.M), _waiting(text)
@@ -359,9 +387,11 @@ def test_the_issuer_of_a_waiting_consumer_is_told_its_retraction_is_his(graph):
 
 
 def test_a_strangers_read_said_as_plain_words_is_past_the_handoff(graph, monkeypatch):
-    """Mutation control: the hands-off prefix glued on as a plain `str` loses what the rest was said by."""
-    monkeypatch.setattr(T, "said", lambda name, **v: str(F.said(name, **v)))
-    out, text = _a_strangers_read(graph[0])
+    """Mutation control: a template glued on as a plain `str` loses what the rest was said by — the reader's own read
+    (a stranger's is counted by holder now, whatever its words) is then past the handoff."""
+    monkeypatch.setattr(F, "said", lambda name, /, **v: F.plain(F.SAYS[name].format(**v)))
+    out = TL.next_steps(graph[0], root_id=BASE)
+    text = frontier_digest(out, BASE, ME).replace(_section(frontier_digest(out, BASE, ME), "taken"), "")
     assert len(text.encode()) > HANDOFF, len(text.encode())
 
 
@@ -421,7 +451,7 @@ def test_a_structure_it_does_not_know_is_named_not_dumped():
     assert len(text.encode()) < 2_000, len(text.encode())
     assert re.search(r"^offers: <dict, 400 entries, \d+ B>$", text, re.M), text
     assert text.count("POST /api/run/next_steps answers it whole") == 1, text
-    assert 'run: {"state": "x"}' in text.splitlines()
+    assert "run: state x" in text.splitlines()
 
 
 def test_every_waiting_node_is_reachable_by_id(graph):
@@ -437,6 +467,23 @@ def test_every_waiting_node_is_reachable_by_id(graph):
     for d in counted:                       # …and a direction's read lists its own by id, in one hop
         again = _waiting_ids(frontier_digest(TL.next_steps(e, root_id=d), d, ME), d)[1]
         assert not [c for c in again if c.startswith(d + ".")], (d, again)
+
+
+def _waits_at(e, root=None) -> set:
+    return {(w["task_id"], w.get("kind"), tuple(map(str, w.get("waits_on") or ()))) for w in
+            TL.next_steps(e, root_id=root).get("waiting") or ()}
+
+
+def test_a_reads_waits_are_its_roots(graph):
+    """A read at a root says the waits within it — every one the whole graph's read says there, and none outside: a wait
+    elsewhere is no part of that read, and its walk costs the subtree. Control: the whole read holds waits outside each
+    direction, so a read that kept them would differ."""
+    e, out, page, text = graph
+    every = _waits_at(e)
+    for d in {_full(i, BASE) for i in _waiting_ids(text, BASE)[1]}:
+        inside = {w for w in every if w[0] == d or w[0].startswith(d + ".")}
+        assert inside and inside != every, d
+        assert _waits_at(e, d) == inside, d
 
 
 def test_a_dropped_waiting_list_turns_the_reach_check_red(graph):
@@ -504,14 +551,14 @@ def test_a_template_is_a_mark_only_where_its_variables_stand_in_the_line_and_oth
         "something_new": {"k": 1}}
     text = frontier_digest(copy.deepcopy(out), "r")
     lines = text.splitlines()
-    assert "execute[X] ∥ x  X  {a, b}" in lines
-    assert f"execute ∥ z  Z  {{a, b}} — {said}" in lines
-    assert f"execute ∥ q  X  {{a, b}} — {said}" in lines
+    assert "execute[X] ∥ x  X  a, b" in lines
+    assert f"execute ∥ z  Z  a, b — {said}" in lines
+    assert f"execute ∥ q  X  a, b — {said}" in lines
     v = str(said).replace("r.x", "r.v").replace("(X)", "(V)")
-    assert f"execute ∥ v  V  {{a, b}} — {v}" in lines, "words that only read like a template are not one"
-    assert "execute[C] y  Y  {a, b} — parts p1, p2 | NOTE: something new" in lines
-    assert "validate w  W  {a, b} — SIGN something new | extra=7" in lines
-    assert 'something_new: {"k": 1}' in lines
+    assert f"execute ∥ v  V  a, b — {v}" in lines, "words that only read like a template are not one"
+    assert "execute[C] y  Y  a, b — parts p1, p2 | NOTE: something new" in lines
+    assert "validate w  W  a, b — SIGN something new | extra=7" in lines
+    assert "something_new: k 1" in lines
 
 
 def _held_by_its_plan(e):
@@ -634,7 +681,7 @@ def test_the_waits_and_a_reviews_findings_cost_nothing_past_their_counts(monkeyp
         e, out, text = _plans_with_findings(monkeypatch, wholes, kids, findings)
         assert len(_held(out)) == 3 * wholes * kids, out["waiting"][:2]
         assert FOUND.format(findings - 1) in json.dumps(out, ensure_ascii=False, default=str), "the JSON keeps them"
-        assert FOUND.format(0) not in text and f"d0.w0  Node root.d0.w0  {{k_root_d0_w0}} — n {findings} | listed " \
+        assert FOUND.format(0) not in text and f"d0.w0  Node root.d0.w0  k_root_d0_w0 — n {findings} | listed " \
             f"<{findings}, listed by get_review(<id>)>" in text, text
         assert _a_kinds_reach(e, text, "root", "plan", _held(out)) == [], _waiting(text)
         whole = frontier_digest(TL.next_steps(e, root_id="root.d0.w0"), "root.d0.w0", ME)    # …one plan, said whole
@@ -693,6 +740,8 @@ def test_a_steps_owed_words_are_said_once_and_each_step_costs_its_own_parts():
     for words in ("IS HELD until its review is answered", "Answer each with your reason", "then it is let go"):
         assert held(40).count(words) == 1, (words, held(40))
     assert FOUND.format(0) not in held(40) and "<50, listed by get_review(<id>)>" in held(40)
+    # …no field sent without a value: an unread review's empty findings, a step's empty criteria, are not said
+    assert not re.search(r"\w=( \||$)|  —", held(10), re.M), held(10)
     per = _per_step(held(10), 10, 40, held(40))
     assert per <= 200 and abs(per - _per_step(held(40), 40, 80, held(80))) <= 1, per
 

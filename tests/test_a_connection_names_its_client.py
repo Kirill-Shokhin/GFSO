@@ -1,8 +1,6 @@
 """A connection is one client, and which one is read off what it said at `initialize`, never assumed: Claude Code says
 `claude-code` (its own handshake, recorded 2026-11-15: clientInfo `claude-code` 2.1.325, capabilities `roots`,
 `elicitation`); what Claude Desktop says is read in the server's log the first time it connects."""
-import json
-
 import anyio
 from mcp import ClientSession, types
 from mcp.client.streamable_http import streamablehttp_client
@@ -16,7 +14,7 @@ from gfso.mcp import protocol as P
 from gfso.mcp import connect as C
 from gfso.mcp.server import create_server
 from gfso.runtime import ProjectRegistry
-from tests.support import make_engine
+from tests.support import make_engine, said_back
 from tests.test_a_connection_signs_as_its_principal import _serve
 
 
@@ -134,9 +132,9 @@ def _replies(monkeypatch, tmp_path, name, *verbs):
             await c.call_tool("act_as", {"name": "user"})      # …the person's agent, logged in as him
             await c.call_tool("use_project", {"project": "p1"})
             reg.engine("p1").stops.pause("user", "held")
-            # …`next_steps` answers an agent its digest, text (`gfso.mcp.digest`); every other verb its JSON
+            # …every verb answers an agent text (`gfso.mcp.text`), `next_steps` its digest (`gfso.mcp.digest`)
             said = [(await c.call_tool(v, {})).content[0].text for v in verbs]
-            return [t if v == "next_steps" else json.loads(t) for v, t in zip(verbs, said)]
+            return [t if v == "next_steps" else said_back(t) for v, t in zip(verbs, said)]
     try:
         return anyio.run(go)
     finally:

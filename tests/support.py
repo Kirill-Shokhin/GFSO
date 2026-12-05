@@ -580,3 +580,26 @@ class TickedClock:
     def wait(self, _s):
         self.waits += 1
         self.ev.acquire()
+
+
+def said_back(text: str) -> dict:
+    """An answer of the agents' door (`gfso.mcp.text`) read back by its fields: a top-level `key: value` line its value
+    — `true`/`false` a truth, a list its words as said, joined by commas —, a heading over a text alone that text, its
+    lines unescaped (`text.lines_of`). A field with no value is not said, so it reads absent. Tables and nested records
+    stay in `raw`."""
+    out, head, body = {"raw": text}, None, []
+
+    def close():
+        if head is not None and body and not any(ln.startswith("#") for ln in body):
+            out[head] = "\n".join(ln[1:] if ln[:2] in ("\\#", "\\\\") else ln for ln in body)
+    for ln in text.split("\n"):
+        if ln.startswith("# "):
+            close()
+            head, body = ln[2:].split(" (")[0].split(":")[0], []
+        elif head is None and ": " in ln:
+            k, v = ln.split(": ", 1)
+            out[k] = {"true": True, "false": False}.get(v, v)
+        elif head is not None:
+            body.append(ln)
+    close()
+    return out
