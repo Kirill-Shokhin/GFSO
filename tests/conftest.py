@@ -564,6 +564,21 @@ LIVE_GROUPS = {
 }
 
 
+def _no_file_named_from_ui(config) -> str | None:
+    """Why a run is refused: one from a ui worktree naming no test file — a directory, a `-k`/`-m` filter or nothing. Tests
+    run only as checks of criteria, the files a change touches; a run of every test is CI's, on the author's push (the
+    author, 2026-12-02: «запускать что, полный сьют опять?»; 12-05: «тесты у нас существуют только как чеки критериев»)."""
+    root = Path(config.rootpath)
+    if not (root.name.startswith("ui-") and root.parent.parts[-2:] == (".claude", "wt")) or any(
+            Path(a.split("::")[0]).suffix == ".py" for a in config.args):
+        return None
+    got = subprocess.run(["git", "-C", str(root), "diff", "--name-only", "--merge-base", "main", "--", "tests/test_*.py"],
+                         capture_output=True, text=True)
+    touched = " ".join(f for f in got.stdout.split() if (root / f).exists()) or "tests/test_<what your change touches>.py"
+    return (f"a run naming no test file from the ui worktree {root.name}: tests run only as checks of criteria; run the "
+            f"test files your change touches: pytest {touched} (a run of every test is CI's, on the author's push)")
+
+
 def pytest_addoption(parser):
     parser.addoption("--live", action="store_true", help="also run every live test (real containers, ~50 min): CI's job")
     parser.addoption("--live-group", metavar="NAMES", help=f"only these groups' live tests, comma-separated: {', '.join(LIVE_GROUPS)}")
@@ -571,6 +586,8 @@ def pytest_addoption(parser):
 
 @pytest.hookimpl(tryfirst=True)     # …before pytest's own reads the base temp
 def pytest_configure(config):
+    if not hasattr(config, "workerinput") and (why := _no_file_named_from_ui(config)):
+        raise pytest.UsageError(why)
     # …`-n` deals the tests out by worksteal, not in collection order: the git-heavy files collected side by side went to
     # the same two workers, 400 s busy beside fourteen at 200, and the wall was theirs (measured 2026-11-27)
     if getattr(config.option, "dist", None) == "load":
