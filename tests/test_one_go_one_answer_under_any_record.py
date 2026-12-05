@@ -160,3 +160,20 @@ def test_a_goal_the_system_accepts_is_guarded_under_every_record(mode, route):
     assert str(e.graph.issuer_of(ROOT)) == SYSTEM and users_criteria(e.graph, root)
     assert "cancel" not in I.moves_for(e, root, "escalation"), "the system may cancel the person's goal"
     e.stop()
+
+
+@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI, Mode.AUTO])
+def test_a_plan_he_handed_in_keeps_its_cut_wherever_a_machine_holds_it(mode):
+    """The plan's guard is against the machine that would re-cut it: a plan the person handed in for a goal he accepts
+    himself, held by an executor, keeps its cut and its parts' criteria, and the system's issuer on a part never
+    cancels it — under every record."""
+    from gfso.engine.validation import users_criteria, users_plan, users_split
+    e = _engine(mode)
+    e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor"})
+    out = _go(e, assignee="exec-1", executor="exec-2", issuer=PERSON)
+    assert not out.get("error"), out
+    root = e.graph.get_task(ROOT)
+    assert str(e.graph.issuer_of(ROOT)) == PERSON and users_plan(e.graph) and users_split(e.graph, root)
+    for part in e.graph.get_active_children(ROOT):
+        assert users_criteria(e.graph, part) and "cancel" not in I.moves_for(e, part, "escalation"), part.id
+    e.stop()
