@@ -17,6 +17,7 @@ import weakref
 from typing import Optional
 
 import anyio
+from pydantic import Field
 try:            # LEFT: the MCP SDK is optional AT IMPORT (see `_bind`)
     import mcp.server.lowlevel.server as _lowlevel
     from mcp import types as _types
@@ -37,6 +38,7 @@ from gfso.hold import own_moves
 from gfso.runtime import ProjectRegistry
 from gfso.mcp import protocol as _PROTOCOL
 from gfso.mcp.digest import frontier_digest
+from gfso.tools import PARAM_CHOICES
 from gfso import tools_llm as T                   # the COMPLETE action surface (structural + LLM verbs)
 
 
@@ -327,6 +329,17 @@ def _with_refusal(ret):
     return ret if ret in (dict, inspect.Signature.empty) else typing.Union[ret, dict]
 
 
+def _offered(verb: str, name: str, hint):
+    """`hint` with the closed set `verb`'s `name` takes (`PARAM_CHOICES`) as its schema's `enum` — on the string the
+    agent writes, the verb's own reading of the word unchanged. Named for the HTTP door's catalogue alone, the set was
+    learnt here by a refusal: a chat wrote its self-check report as `self_validation` and its DELIVER came back,
+    a model turn spent, in two of three live solo in_chat runs (2026-12-05)."""
+    if not (choices := PARAM_CHOICES.get(verb, {}).get(name)):
+        return hint
+    word = typing.Annotated[str, Field(json_schema_extra={"enum": list(choices)})]
+    return Optional[word] if type(None) in typing.get_args(hint) else word
+
+
 def _sdk_context():
     """The SDK's `Context` type, or None where the SDK is absent (direct `_bind` unit use): no session scoping."""
     try:
@@ -357,7 +370,7 @@ def _bind(engine_or_registry, fn):
     # `validate_result` lost `validator`, `auto_decompose` lost `max_iterations` (ortho audit, D-F15); the schema
     # comes from the verb here like every other's.
     long = "_progress" in inspect.signature(fn).parameters
-    hints = typing.get_type_hints(fn)
+    hints = {k: _offered(fn.__name__, k, v) for k, v in typing.get_type_hints(fn).items()}
     sig = inspect.signature(fn)
     params = [
         (p.replace(annotation=hints[p.name]) if p.name in hints else p)

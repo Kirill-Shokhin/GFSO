@@ -44,3 +44,23 @@ def test_and_the_generated_mcp_schema_offers_both(tmp_path, monkeypatch):
     finally:
         for e in list(reg._engines.values()):
             e.stop()
+
+
+def test_a_closed_set_is_offered_on_the_agent_door_as_on_the_http_door(tmp_path, monkeypatch):
+    """`PARAM_CHOICES` named `signal`'s `self_validation` as PASS|FAIL for the HTTP door's catalogue alone; the agent's
+    schema said a bare string, and a chat in solo in_chat wrote its self-check report there and was refused once before
+    its DELIVER landed — two of three live runs (inchat-vs-bare probe, 2026-12-05)."""
+    monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("GFSO_PROJECT", raising=False)
+    monkeypatch.setenv("GFSO_STORAGE", "memory")
+    reg = ProjectRegistry()
+    try:
+        listed = {t.name: t.inputSchema for t in asyncio.run(create_server(reg).list_tools())}
+        for verb, params in T.PARAM_CHOICES.items():
+            for name, choices in params.items():
+                prop = listed[verb]["properties"][name]
+                offered = [b.get("enum") for b in prop.get("anyOf", [prop]) if b.get("type") == "string"]
+                assert offered == [choices], (verb, name, prop)
+    finally:
+        for e in list(reg._engines.values()):
+            e.stop()
