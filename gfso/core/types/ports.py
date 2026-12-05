@@ -222,6 +222,12 @@ class StoragePort(ABC):
         """`follow()` once what was written so far is saved: after `saved_together`'s end, or now where none is open."""
         follow()
 
+    def task_as_written(self, task_id: TaskId) -> Optional[Task]:
+        """The node as the medium holds it inside the open write (`saved_together`), no other writer landing between this
+        read and its commit — what a move decided on another reading is checked against. Default: `get_task`, for a
+        medium only this process writes."""
+        return self.get_task(task_id)
+
     def swap_settings(self, change) -> None:
         """Read and write settings as ONE act no other writer of the store lands inside: `change(get)` reads what it
         needs by `get(key)` and returns the `{key: value}` to store. The clock's beat is decided so (`keep_the_beat`):

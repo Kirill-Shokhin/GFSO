@@ -69,16 +69,18 @@ MAKES_A_PROJECT = PROJECT_CREATING_VERBS | (PROJECTLESS_VERBS - READS)
 
 
 def opened_for(verb: str, resolve) -> tuple:
-    """(the engine a call of `verb` runs on, whether this call made its project): `resolve(create)` opens it. A project
-    that does not exist is made only by a verb that may make one, called by some name — a reader's refused move made
-    and unmade a project first (critic, 2026-11-16) —; else its KeyError stands, each door answering it in its own
-    terms. Every door opens a project so, and hands a made one to `kept_if_done`."""
+    """(the engine a call of `verb` runs on, whether this call made its project): `resolve(create, wake)` opens it. A
+    project that does not exist is made only by a verb that may make one, called by some name — a reader's refused move
+    made and unmade a project first (critic, 2026-11-16) —; else its KeyError stands, each door answering it in its own
+    terms. A read (`READS`) starts nothing of the project's run (`ProjectRegistry.engine(wake=False)`): it is no act
+    (§11.1). Every door opens a project so, and hands a made one to `kept_if_done`."""
+    wake = verb not in READS
     try:
-        return resolve(False), False
+        return resolve(False, wake), False
     except KeyError:
         if verb not in MAKES_A_PROJECT or unsigned() is not None:
             raise
-        return resolve(True), True
+        return resolve(True, wake), True
 
 
 # ── serialization helpers ────────────────────────────────────────────────────

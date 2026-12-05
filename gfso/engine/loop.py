@@ -101,23 +101,26 @@ def event_loop(
     validate: bool = True,
     act=None,
     before=None,
+    fired: dict | None = None,
 ) -> None:
     """THE pump of the engine's signals: blocking queue.get until the poison pill, each step (`process_signal`) under
     `act` — the lock an act of several writes holds (`Engine.one_act`), so no step lands inside one. The engine spawns
     it on its runner with its own lock; with none, a step takes none. `before()`, where given, runs ahead of each step
-    inside it (`Stops.before_the_frame_turns`)."""
+    inside it (`Stops.before_the_frame_turns`); `fired`, the monitor's visits fired (`step`)."""
     while True:
         signal_data = signal_queue.get()
         if signal_data is None:
             break  # poison pill
         with act or contextlib.nullcontext():
-            step(signal_data, graph, agents, get_llm(), signal_queue, audit, events, validate, before)
+            step(signal_data, graph, agents, get_llm(), signal_queue, audit, events, validate, before, fired)
         signal_queue.task_done()
 
 
 def step(signal_data: SignalData, graph: Graph, agents: AgentPort, llm, signal_queue, audit: AuditLog,
-         events: EventBus, validate: bool = True, before=None) -> None:
-    """`process_signal` as the pump runs it: its sender's `Act` taken and ended, a withdrawn one passed by."""
+         events: EventBus, validate: bool = True, before=None, fired: dict | None = None) -> None:
+    """`process_signal` as the pump runs it: its sender's `Act` taken and ended, a withdrawn one passed by. A TIMEOUT
+    whose step raised — its write met the store locked past its busy timeout — has not fired: its visit leaves `fired`
+    (the monitor's `last_fired`), so the clock's next tick fires it again rather than counting it done for good."""
     act = signal_data.act
     if act is not None and not act.take():
         return
@@ -137,6 +140,9 @@ def step(signal_data: SignalData, graph: Graph, agents: AgentPort, llm, signal_q
         log.error(f"the step for {signal_data.task_id} raised and was dropped; the engine is "
                   f"still serving", exc_info=True)
         failed = True
+        if (signal_data.signal == Signal.TIMEOUT and fired is not None
+                and fired.get(signal_data.task_id) == signal_data.visit):
+            fired.pop(signal_data.task_id, None)
     finally:
         if act is not None:
             act.end(failed)
@@ -318,11 +324,18 @@ def _names(effects) -> tuple:
 
 
 def _saved(signal_data: SignalData, state: State, new_state: State, effects, graph: Graph, agents: AgentPort, llm,
-           audit: AuditLog) -> tuple[AuditEntry, list]:
+           audit: AuditLog) -> Optional[tuple[AuditEntry, list]]:
     """THE STATE AND ITS ROW SAVED TOGETHER OR NEITHER (§12.11: a state is what stands on the log): (the row, the cascade
-    the move sends on)."""
+    the move sends on). A TIMEOUT lands only on the visit it timed as the store holds it in this write (`task_as_written`):
+    two runs' monitors over one project — a server's and a stdio process's — both stepping the same overdue visit fire it
+    once, the second finding the visit left and writing nothing (None)."""
     cascade: list[SignalData] = []
     with graph._storage.saved_together():
+        if signal_data.signal == Signal.TIMEOUT and signal_data.visit is not None:
+            t = graph._storage.task_as_written(signal_data.task_id)
+            if t is None or (t.state, t.state_entered_at or t.created_at) != signal_data.visit:
+                log.debug(f"a timeout for a visit already left is dropped at its write: {signal_data.task_id}")
+                return None
         _execute_effects([x for x in effects if not isinstance(x, _SENT_ON) and not _waits_to_be_read(signal_data, x)],
                          graph, agents, llm, cascade.append)
         entry = AuditEntry(
@@ -382,13 +395,10 @@ def process_signal(
     task_id = signal_data.task_id
     state = graph.get_state(task_id)
 
-    # New task via ASSIGN
-    if state is None:
-        if signal_data.signal == Signal.ASSIGN:
-            state = State.IDLE
-        else:
-            log.warning(f"signal {signal_data.signal.name} for unknown task {task_id}")
-            return
+    if state is None and signal_data.signal != Signal.ASSIGN:
+        log.warning(f"signal {signal_data.signal.name} for unknown task {task_id}")
+        return
+    state = State.IDLE if state is None else state      # …a new task, via ASSIGN
 
     if of_another_version(signal_data, graph):
         record_refusal(signal_data, state, SUPERSEDED, audit, events)
@@ -441,7 +451,9 @@ def process_signal(
 
     # Execute effects (invariants already validated). Revision (re-ASSIGN, §12.3 Inv-1) never returns
     # cascade children — only entering CANCELLING does (§12.6: CANCEL cascades the subtree).
-    entry, cascade = _saved(signal_data, state, new_state, effects, graph, agents, llm, audit)
+    if (saved := _saved(signal_data, state, new_state, effects, graph, agents, llm, audit)) is None:
+        return
+    entry, cascade = saved
     log.info(f"{task_id}: {state.name} + {signal_data.signal.name} -> {new_state.name}")
     _told(signal_data, entry)
     _sent_on(effects, cascade, graph, agents, llm, signal_queue)
@@ -686,8 +698,11 @@ def timeout_monitor(
     clock: ClockPort | None = None,
     lift=None,
     held=None,
+    ticker=None,
+    last_fired: dict | None = None,
 ) -> None:
-    """Background thread: checks deadlines AND per-state age, emits timeout signals.
+    """Background thread: checks deadlines AND per-state age, emits timeout signals. `last_fired`: the visits fired, shared
+    with the pump that unmarks one whose step raised (`step`).
 
     `lift(wall)`, asked at every tick under a stop: starts a stop the system made by itself once what made it is gone —
     the account's limit lifted, the execution place answering (`Stops.lift_the_system_stop`) — from the stop's record,
@@ -711,90 +726,126 @@ def timeout_monitor(
     fires again; the same persisting visit stays deduped.
     """
     clock = clock or SystemClock()   # Inv-5 reads the ClockPort, never the wall clock directly
-    last_fired: dict[TaskId, tuple[State, object]] = {}   # task → (state, entered_at) of the fired visit
+    last_fired = {} if last_fired is None else last_fired   # task → (state, entered_at) of the fired visit
     while True:
         if stop_event and stop_event.is_set():
             break
         clock.wait(check_interval)
         if stop_event and stop_event.is_set():   # …its engine stopped inside the wait: no tick over the store it left
             break
-        wall = time.time()
-        now = clock.now()
-        try:
-            _active = graph.active_tasks()
-        except Exception as e:
-            # THE ENGINE IT WATCHES IS GONE. `stop()` sets the event, but this thread may already be
-            # inside its wait, and the storage can close under it — a `Cannot operate on a closed
-            # database` then surfaces as an unhandled thread exception at the end of an unrelated
-            # test, describing a shutdown as if it were a fault (surfaced by the import sweep,
-            # 2026-09-02). A monitor whose graph has closed has nothing left to monitor: it leaves.
-            log.debug(f"the timeout monitor is stopping: its graph is closed ({e})")
+        if not monitor_tick(graph, signal_queue, last_fired, state_timeout, clock.now(), time.time(), lift, held,
+                            ticker):
             break
-        # …ON THE PROJECT'S CLOCKS (`project_now`): what of the wall since the project's last beat is held, decided over
-        # the stored beat (`keep_the_beat`) — pending between ticks is read by `project_clock` by the same rule, so the
-        # clock is the same whether a reader comes before or after a tick, and whichever monitor comes
-        try:
-            # …THE FRAME, decided once a tick over the nodes it bounds (`time_holds`) and handed to every reading below:
-            # asked per node, each reloaded every live node — quadratic under a stop on the wall (critic, 3.9 s a tick)
-            gap = keep_the_beat(graph, wall, holds := time_holds(graph, _active))
-        except Exception as e:
-            # …A STORE ANOTHER WRITER HOLDS (SQLite's lock past its busy timeout): the beat stays where it was, so the
-            # next tick decides the same gap — a raise here ended the monitor, and every bound with it, for good
-            log.warning(f"the timeout monitor could not keep the beat this tick ({e}); the next one retries")
+
+
+def monitor_tick(graph: Graph, signal_queue, last_fired: dict, state_timeout: float | None, now: float, wall: float,
+                 lift=None, held=None, ticker=None) -> bool:
+    """ONE TICK of the monitor (`timeout_monitor`), at clock time `now` and wall time `wall`: every passed bound's TIMEOUT
+    put on `signal_queue`, once per visit (`last_fired`, kept across ticks) — run by an engine's own monitor thread, or by
+    its home's one clock for a project nothing of whose run is started (`Engine.tick`), `ticker` naming which
+    (`CLOCK_TICKER_KEY`). False where its graph is gone."""
+    try:
+        _active = graph.active_tasks()
+    except Exception as e:
+        # THE ENGINE IT WATCHES IS GONE. `stop()` sets the event, but this thread may already be
+        # inside its wait, and the storage can close under it — a `Cannot operate on a closed
+        # database` then surfaces as an unhandled thread exception at the end of an unrelated
+        # test, describing a shutdown as if it were a fault (surfaced by the import sweep,
+        # 2026-09-02). A monitor whose graph has closed has nothing left to monitor: it leaves.
+        log.debug(f"the timeout monitor is stopping: its graph is closed ({e})")
+        return False
+    # …ON THE PROJECT'S CLOCKS (`project_now`): what of the wall since the project's last beat is held, decided over
+    # the stored beat (`keep_the_beat`) — pending between ticks is read by `project_clock` by the same rule, so the
+    # clock is the same whether a reader comes before or after a tick, and whichever monitor comes
+    try:
+        # …THE FRAME, decided once a tick over the nodes it bounds (`time_holds`) and handed to every reading below:
+        # asked per node, each reloaded every live node — quadratic under a stop on the wall (critic, 3.9 s a tick)
+        gap = keep_the_beat(graph, wall, holds := time_holds(graph, _active), ticker)
+    except Exception as e:
+        # …A STORE ANOTHER WRITER HOLDS (SQLite's lock past its busy timeout): the beat stays where it was, so the
+        # next tick decides the same gap — a raise here ended the monitor, and every bound with it, for good
+        log.warning(f"the timeout monitor could not keep the beat this tick ({e}); the next one retries")
+        return True
+    if gap and held is not None:
+        held(*gap)
+    if pause_record(graph):
+        if lift is not None:
+            lift(wall)
+        # …AND ON MACHINE TIME, NO TIMEOUT UNDER A STOP: its time is held (above), so no bound ran out in it. Where a
+        # person shares the clock it runs on the wall (§12.2, never suspended): a deadline passing in the stop fires
+        # then, and a person's wait with it; a machine's own visit does not age in it (`visit_age`)
+        if holds:
+            return True
+    off, unrun = project_clock(graph, holds)
+    now -= off
+    for task in _active:
+        overdue = task.deadline and now > task.deadline.timestamp()
+        # …EXCEPT in the issuer's waiting state, where the deadline is already spent by
+        # construction: a node that reached ESCALATED by missing it would be settled on the very
+        # next tick, so the "waiting state" would give the issuer no wait at all and record V=⊥
+        # as "he did not decide" when he was never offered a window. His window is this state's
+        # OWN grace, below — the same asymmetry CANCELLING's grace exists for.
+        # …and in CANCELLING, for the same reason and now on the common path: the silence-close
+        # of an overdue node enters the handshake with its deadline already spent, so the
+        # executor would lose the window CONFIRM_CANCEL exists for — the in-flight report that
+        # carries provenance (Thm 11). Both states are governed by their own grace, below.
+        if task.state in _OWN_BOUND_ONLY:
+            overdue = False
+        # …the visit's one age, the bound's below (`visit_age`)
+        stale = (state_timeout is not None and state_timeout > 0
+                 and visit_age(graph, task, now, unrun) > state_timeout)
+        # CANCELLING IS FINITE WHETHER OR NOT THE AGE CLOCK IS ON. Inv-5 demands finiteness of
+        # every non-terminal state, and §12.6 gives this one exactly two exits: CONFIRM_CANCEL,
+        # or the timeout. Both are the EXECUTOR's or the system's — the issuer who cancelled has
+        # no move here — so with the age clock off (its default) a node whose executor never
+        # answers stays in CANCELLING for good. Measured 2026-08-21: a person cancelled a
+        # mistyped node assigned to nobody, could not confirm it (not their role), could not
+        # revise it (no revision in CANCELLING), and got out only by impersonating the executor.
+        # The handshake keeps its window; what it may not have is no bottom.
+        # …AND THE STATE'S OWN BOUND, which every waiting state now carries and which the
+        # opt-in age clock above never was: a bound that can be switched off is not a bound
+        # (Inv-5 asks that every non-terminal state but IDLE have one).
+        if state_bound_passed(task, now, graph, unrun):
+            stale = True
+        if (overdue or stale) and task.state not in TERMINAL_STATES:
+            visit = (task.state, (task.state_entered_at or task.created_at))
+            if last_fired.get(task.id) != visit:
+                last_fired[task.id] = visit
+                # …NAMING THE VISIT IT BOUNDS. A timeout belongs to one visit of one state
+                # (§12.2): fired for an EXECUTING that a re-ASSIGN has since left, it would
+                # otherwise land on the fresh OFFERED and carry a new contract's first moment
+                # straight to ESCALATED.
+                signal_queue.put(SignalData(
+                    signal=Signal.TIMEOUT, task_id=task.id, visit=visit,
+                    bound=fired_bound(task, now, graph, bool(overdue), unrun),
+                ))
+    # Clean up terminal tasks (memory hygiene; correctness now rides on the visit key)
+    for tid in [tid for tid in last_fired if graph.get_state(tid) in TERMINAL_STATES]:
+        del last_fired[tid]
+    return True
+
+
+def bound_left(graph: Graph, state_timeout: float | None, now: float, fired: dict | None = None) -> Optional[float]:
+    """Seconds until the earliest bound of the project's live waits can pass — read off the record by the monitor's own
+    rules (`monitor_tick`): a deadline (not in a state of its own bound only), a state's own bound (`state_bound_left`),
+    the opt-in age clock — or None where none can. Never later than the tick that fires it: an age that grows slower
+    than the wall (a machine's visit, `visit_age`) only passes later, and the clock asking again then sleeps again.
+    None under a stop that holds machine time: no bound runs out in it (its lift is the stop's own, `Stops`). A visit
+    already fired (`fired`, the monitor's `last_fired`) and IDLE, which no bound moves (Inv-5), bound nothing more."""
+    active = graph.active_tasks()
+    holds = time_holds(graph, active)
+    if pause_record(graph) and holds:
+        return None
+    off, unrun = project_clock(graph, holds)
+    now -= off
+    lefts = []
+    for task in active:
+        if task.state == State.IDLE or (fired or {}).get(task.id) == (task.state, task.state_entered_at or task.created_at):
             continue
-        if gap and held is not None:
-            held(*gap)
-        if pause_record(graph):
-            if lift is not None:
-                lift(wall)
-            # …AND ON MACHINE TIME, NO TIMEOUT UNDER A STOP: its time is held (above), so no bound ran out in it. Where a
-            # person shares the clock it runs on the wall (§12.2, never suspended): a deadline passing in the stop fires
-            # then, and a person's wait with it; a machine's own visit does not age in it (`visit_age`)
-            if holds:
-                continue
-        off, unrun = project_clock(graph, holds)
-        now -= off
-        for task in _active:
-            overdue = task.deadline and now > task.deadline.timestamp()
-            # …EXCEPT in the issuer's waiting state, where the deadline is already spent by
-            # construction: a node that reached ESCALATED by missing it would be settled on the very
-            # next tick, so the "waiting state" would give the issuer no wait at all and record V=⊥
-            # as "he did not decide" when he was never offered a window. His window is this state's
-            # OWN grace, below — the same asymmetry CANCELLING's grace exists for.
-            # …and in CANCELLING, for the same reason and now on the common path: the silence-close
-            # of an overdue node enters the handshake with its deadline already spent, so the
-            # executor would lose the window CONFIRM_CANCEL exists for — the in-flight report that
-            # carries provenance (Thm 11). Both states are governed by their own grace, below.
-            if task.state in _OWN_BOUND_ONLY:
-                overdue = False
-            # …the visit's one age, the bound's below (`visit_age`)
-            stale = (state_timeout is not None and state_timeout > 0
-                     and visit_age(graph, task, now, unrun) > state_timeout)
-            # CANCELLING IS FINITE WHETHER OR NOT THE AGE CLOCK IS ON. Inv-5 demands finiteness of
-            # every non-terminal state, and §12.6 gives this one exactly two exits: CONFIRM_CANCEL,
-            # or the timeout. Both are the EXECUTOR's or the system's — the issuer who cancelled has
-            # no move here — so with the age clock off (its default) a node whose executor never
-            # answers stays in CANCELLING for good. Measured 2026-08-21: a person cancelled a
-            # mistyped node assigned to nobody, could not confirm it (not their role), could not
-            # revise it (no revision in CANCELLING), and got out only by impersonating the executor.
-            # The handshake keeps its window; what it may not have is no bottom.
-            # …AND THE STATE'S OWN BOUND, which every waiting state now carries and which the
-            # opt-in age clock above never was: a bound that can be switched off is not a bound
-            # (Inv-5 asks that every non-terminal state but IDLE have one).
-            if state_bound_passed(task, now, graph, unrun):
-                stale = True
-            if (overdue or stale) and task.state not in TERMINAL_STATES:
-                visit = (task.state, (task.state_entered_at or task.created_at))
-                if last_fired.get(task.id) != visit:
-                    last_fired[task.id] = visit
-                    # …NAMING THE VISIT IT BOUNDS. A timeout belongs to one visit of one state
-                    # (§12.2): fired for an EXECUTING that a re-ASSIGN has since left, it would
-                    # otherwise land on the fresh OFFERED and carry a new contract's first moment
-                    # straight to ESCALATED.
-                    signal_queue.put(SignalData(
-                        signal=Signal.TIMEOUT, task_id=task.id, visit=visit,
-                        bound=fired_bound(task, now, graph, bool(overdue), unrun),
-                    ))
-        # Clean up terminal tasks (memory hygiene; correctness now rides on the visit key)
-        last_fired = {tid: v for tid, v in last_fired.items()
-                      if graph.get_state(tid) not in TERMINAL_STATES}
+        if task.deadline and task.state not in _OWN_BOUND_ONLY:
+            lefts.append(task.deadline.timestamp() - now)
+        if (left := state_bound_left(task, now, graph, unrun)) is not None:
+            lefts.append(left)
+        if state_timeout is not None and state_timeout > 0:
+            lefts.append(state_timeout - visit_age(graph, task, now, unrun))
+    return min(lefts, default=None)

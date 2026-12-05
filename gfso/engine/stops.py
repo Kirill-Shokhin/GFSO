@@ -94,11 +94,12 @@ class Stops:
             self._record_the_held_time(was, by)
         return was
 
-    def keep_the_beat(self, cause: str, by: str) -> None:
+    def keep_the_beat(self, cause: str, by: str, ticker=None) -> None:
         """The beat kept NOW, before a start, a stop or its lift reads the clock (`keep_the_beat`): the gap since the last
         beat is decided under the stop as it stood across it — a sleep a Start right after a wake would count once in the
-        stop's held time and again at the next tick, and a Stop there would leave off unrecorded — and recorded, `cause`."""
-        if gap := keep_the_beat(self._graph, time.time()):
+        stop's held time and again at the next tick, and a Stop there would leave off unrecorded — and recorded, `cause`.
+        `ticker`: who ticks it from now (a run's start)."""
+        if gap := keep_the_beat(self._graph, time.time(), ticker=ticker):
             self.record_the_gap(cause, *gap, by)
 
     def before_the_frame_turns(self, by: str) -> None:

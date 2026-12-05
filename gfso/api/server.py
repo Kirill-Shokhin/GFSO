@@ -292,8 +292,8 @@ def _mount_acts(app, _e, _req_project, _scope_name) -> None:
         # verb or `canon` included, whoever calls it — names an existing project or is answered 404, and a
         # reader's refused move made and unmade a project first (critic)
         try:
-            e, made = _tools.opened_for(tool, lambda create: reg.engine(_req_project.get(), create=create)
-                                        if reg else app.state.engine)
+            e, made = _tools.opened_for(tool, lambda create, wake: reg.engine(_req_project.get(), create=create,
+                                                                             wake=wake) if reg else app.state.engine)
         except KeyError as ex:
             raise _no_such_project(ex.args[0]) from None
         # WHOSE GRAPH THIS ANSWER IS ABOUT. `project` is optional here and falls back to the
@@ -493,7 +493,8 @@ def _refuse_bad_arguments(tool: str, fn, body: dict) -> None:
 
 
 def _engine_for(registry, bound: Engine, project: Optional[str], create: bool) -> Engine:
-    """Resolve a request's engine: the ?project= scope through the registry, or the single bound one.
+    """Resolve a request's engine: the ?project= scope through the registry, or the single bound one — opened to be
+    read, nothing of its run started (`ProjectRegistry.engine(wake=False)`): every route here but the verbs' is a read.
 
     A read may not author a graph, so an unknown name comes back as a refusal rather than as an
     empty graph under that name — which reads as the caller's own work having vanished.
@@ -504,7 +505,7 @@ def _engine_for(registry, bound: Engine, project: Optional[str], create: bool) -
     if not registry:
         return bound
     try:
-        return registry.engine(project, create=create)
+        return registry.engine(project, create=create, wake=False)
     except KeyError as unknown:
         raise _no_such_project(unknown.args[0])
 
@@ -766,7 +767,7 @@ def _socket_engine(app, query) -> "Engine | None":
     if query.get("projects"):
         return None
     registry = app.state.registry
-    return registry.engine(query.get("project") or None, create=False) if registry else app.state.engine
+    return registry.engine(query.get("project") or None, create=False, wake=False) if registry else app.state.engine
 
 
 def _mount_events(app) -> None:
@@ -1446,8 +1447,12 @@ def _lifespan(mcp):
     period; on SIGTERM it then re-raises the default action, which would kill with no reap."""
     @asynccontextmanager
     async def lifespan(_app):
-        """Run the app, expiring leases on its own clock; reap the server's children however it stops."""
+        """Run the app, expiring leases on its own clock and keeping its home's (`runtime.Clocks`: a bounded wait — one an
+        earlier server left, one a process beside it wrote — gets its clock with no read and no act), where it serves its
+        home; reap the server's children however it stops."""
         beat = asyncio.create_task(_expiring(_app))
+        reg = _app.state.registry
+        clocks = reg is not None and reg.held.serves and reg.clocks.keeping()
         try:
             if mcp is None:
                 yield
@@ -1456,6 +1461,8 @@ def _lifespan(mcp):
                     yield
         finally:
             beat.cancel()
+            if clocks:
+                clocks.set()
             reap_children()
     return lifespan
 
@@ -1573,9 +1580,18 @@ def create_app(engine: Engine, with_mcp: bool = False, registry=None) -> FastAPI
 # shares the DB file but NOT the event bus — its live ticks are invisible to the UI).
 from gfso.runtime import ProjectRegistry as _PR
 from gfso.engine.closures import closure_of
-_registry = _PR(default_storage="memory", default_llm="stub",
-                # Seeding is OPT-IN here too. Importing this module — which the release smoke test
-                # and any introspection tool does — used to build an engine AND write a demo graph.
-                seed=_config.seed_demo())
-app = create_app(_registry.engine(), with_mcp=_config.with_mcp(),
-                 registry=_registry)
+
+
+def served() -> FastAPI:
+    """The server's app over its registry, the active project opened to be read: a process's start is no act on it, so
+    a project that stood stays stopped through it (`ProjectRegistry.engine(wake=False)`); its clock is the registry's.
+    The demo asked for (`--seed`) is an act, planted on the run it starts."""
+    seed = _config.seed_demo()
+    # Seeding is OPT-IN here too. Importing this module — which the release smoke test
+    # and any introspection tool does — used to build an engine AND write a demo graph.
+    registry = _PR(default_storage="memory", default_llm="stub", seed=seed)
+    return create_app(registry.engine(wake=seed and registry.active == DEFAULT_PROJECT), with_mcp=_config.with_mcp(),
+                      registry=registry)
+
+
+app = served()

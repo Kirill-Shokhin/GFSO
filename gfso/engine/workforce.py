@@ -13,6 +13,13 @@ from gfso.core.graph.model import Graph
 from gfso.core.types import AgentId, TaskId
 
 
+def pool_of(whose: dict, project: str) -> list[AgentId]:
+    """The executors of `whose` ({executor: its project or None}) a mode may hand `project`'s nodes to: its own
+    registrations, else unscoped ones (`Workforce.executor_pool`)."""
+    mine = sorted(a for a, p in whose.items() if p and p == project)
+    return [AgentId(a) for a in (mine or sorted(a for a, p in whose.items() if not p))]
+
+
 class Workforce:
     """The participants one engine's project may be given, as the dispatcher last published them."""
 
@@ -123,9 +130,7 @@ class Workforce:
         else unscoped ones — never another project's (the scope `validator_for` already keeps). Parallel
         runs share one server and one roster; a node given to another run's executor would be worked
         in THAT run's directory."""
-        whose = self._executor_projects
-        mine = sorted(a for a, p in whose.items() if p and p == self._project())
-        return [AgentId(a) for a in (mine or sorted(a for a, p in whose.items() if not p))]
+        return pool_of(self._executor_projects, self._project())
 
     def is_system_executor(self, agent_id) -> bool:
         """Is this id an executor the system starts itself — a registered `llm-executor` of any project?"""

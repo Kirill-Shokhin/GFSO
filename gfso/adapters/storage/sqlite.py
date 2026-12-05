@@ -94,15 +94,15 @@ def settings_of(db_path: str) -> Optional[dict]:
         return None
 
 
-def live_nodes(db_path: str) -> list[str]:
+def live_nodes(db_path: str, idle: bool = False) -> list[str]:
     """A project's nodes issued and not terminal, as its file records them — the work a deletion would end with no
-    cancel (§12.6); [] where no file stands or none reads."""
+    cancel (§12.6); [] where no file stands or none reads. `idle`: an IDLE node too — one a crash left mid-ASSIGN."""
     if not os.path.exists(db_path):
         return []
     try:
         with _looked_at(db_path) as c:
             return [r[0] for r in _all(c, "SELECT id, state FROM tasks ORDER BY created_at")
-                    if state_named(r[1]) not in TERMINAL_STATES | {State.IDLE}]
+                    if state_named(r[1]) not in TERMINAL_STATES | (set() if idle else {State.IDLE})]
     except sqlite3.Error:
         return []
 
@@ -1008,6 +1008,15 @@ class SqliteStorage(_Writing, _KeptReading, _KeyedValues, _Critiques, _Serializa
 
     def get_task(self, task_id: TaskId) -> Optional[Task]:
         return copy.copy(t) if (t := self._tasks().get(str(task_id))) is not None else None
+
+    def task_as_written(self, task_id: TaskId) -> Optional[Task]:
+        """`StoragePort.task_as_written`: read in the open write under the file's write lock (`BEGIN IMMEDIATE`), so what
+        another process wrote before it is read, and nothing it writes lands before this write's commit."""
+        with self._write("tasks") as c:
+            if not c.in_transaction:
+                c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT * FROM tasks WHERE id = ?", (str(task_id),)).fetchone()
+        return self._row_to_task(row) if row is not None else None
 
     def save_task(self, task: Task) -> None:
         row = {

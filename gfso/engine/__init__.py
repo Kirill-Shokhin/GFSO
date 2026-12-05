@@ -15,6 +15,8 @@ import time
 from datetime import datetime, timedelta
 from typing import Callable, Optional
 
+import psutil
+
 from gfso.core.types import (Signal, State, SignalData, SignalOutcome, Refusal, TaskId, AgentId, Verdict,
                              settled_positive, Spec, Criteria, Probe, AcceptedRiskItem, Register, register_of, Task,
                              CheckResult, CriterionMapping, DepEdge, seams_apart, LLMProviderPort, AgentPort,
@@ -26,7 +28,7 @@ from gfso.core.graph.model import (admission_key, project_max_iterations, GENERA
                                    is_its_executor, persons_over, issuer_moves_key, non_leaf_ids, TECH_KEY,
                                    WITNESS_KEY, witnessed_count, USERS_PLAN_KEY, USERS_PLAN_AT_KEY, replaces_key,
                                    checker_choices_key, critiques_key, root_of, root_issuer_key, register_log_key, stamp,
-                                   stamped_with, project_now, logged_criteria, goal_deps_key, standing_split)
+                                   stamped_with, project_now, logged_criteria, goal_deps_key, standing_split, CLOCK)
 from gfso.core.graph.mutations import (InvariantViolation, declare, one_per_pair, producers_of, retire_if_moved,
                                        review_current, stand_ins_index)
 from gfso.core.graph.review import digest
@@ -100,9 +102,13 @@ from .validation import (AdmissionRefused, DraftUnreviewed, _l0_holes, _l2_undis
                          persons_seam as _persons_seam, persons_goal as _persons_goal, his_check as _his_check,
                          executed_by_a_human as _executed_by_a_human, STAFF_HIS_SEAMS, fails_on_this_version, StaleRun)
 from .events import EventBus, PlanWatch, TransitionCallback, ErrorCallback, RejectCallback, whole
-from .loop import _guard_context, event_loop, record_refusal, refresh_checks, step, timeout_monitor
+from .loop import (_guard_context, bound_left, event_loop, monitor_tick, record_refusal, refresh_checks, step,
+                   timeout_monitor)
+from gfso.signin import stamp as process_stamp
 
 log = logging.getLogger(__name__)
+#: this process, as the record names who ticks a project its run woke here (`CLOCK_TICKER_KEY`)
+THIS_PROCESS = process_stamp(psutil.Process())
 
 #: what a project sets for itself (`set_mode`): the system's model, the Level-2 gate, the switch on the way out, the
 #: deadline nobody typed, the place's observation, the states' own bounds, the rework bound nobody typed — each in the
@@ -301,7 +307,11 @@ class Engine:
         self._judging_lock = threading.Lock()
         self._graph.judging = self._judging   # …and no DELIVER of that node lands meanwhile (`unchecked_at_his_seam`)
         self._graph.audit = self._audit   # R′'s finality reads consumption off the log (`Graph.is_consumed`)
-        self._started = False
+        self._started = self._read_by_this_build = False
+        # …one start of two callers at once, the home's clock and an act; the visits its clock fired — the home's clock's
+        # ticks, then its monitor's, a step that raised taking its visit back (`loop.step`) —, and
+        # whether it finished the crash's ASSIGNs — once, as a start does (`tick`); a probe of its stop's lift in flight
+        self._starting, self._last_fired, self._recovered, self._lifting = threading.Lock(), {}, False, threading.Lock()
         self.frontier = Frontier(self)    # what the graph owes next, and to whom (`next_step(s)`)
         # WHICH PROJECT THIS ENGINE IS. Set by the registry that builds it; the roster is one
         # server-wide file, so this is what tells another run's validator role from yours.
@@ -331,33 +341,43 @@ class Engine:
 
     def start(self) -> None:
         """Start event loop and timeout monitor."""
-        if self._started:
-            return
-        self._started = True
+        with self._starting:
+            if self._started:
+                return
+            self._started = True
         # …the gap since the project's last beat, decided before anything reads a bound (§12.2) by the monitor's own rule
-        # over the stored beat (`keep_the_beat`): an engine opened beside a running one finds it kept
-        self.stops.keep_the_beat("the server was down", "the server's start")
-        # THE CACHED CHECKS ARE THIS BUILD'S: a project written by an older one carried its verdicts, and `list_holes`
-        # answered [] from them while the plan gate, reading the live rule, named the hole (critic r15)
-        for t in self.all_tasks():
-            if self._graph.get_active_children(t.id):
-                refresh_checks(self._graph, t.id)
+        # over the stored beat (`keep_the_beat`): an engine opened beside a running one finds it kept — and this process
+        # its ticker from now (`CLOCK_TICKER_KEY`)
+        self.stops.keep_the_beat("the server was down", "the server's start", THIS_PROCESS)
+        self.read_by_this_build()
 
         self._runner.spawn(
             lambda: event_loop(self._graph, self._agents, lambda: self._llm, self._queue,
                                self._audit, self._events, self._validate, self._act,
-                               lambda: self.stops.before_the_frame_turns("a signal")),
+                               lambda: self.stops.before_the_frame_turns("a signal"), self._last_fired),
             name="gfso-event-loop")
 
         self._runner.spawn(
             lambda: timeout_monitor(self._graph, self._queue, self._check_interval, self._stop,
                                     self._state_timeout, self._clock, self.stops.lift_the_system_stop,
                                     lambda since, before: self.stops.record_the_gap("the host slept", since, before,
-                                                                               "the monitor's next tick")),
+                                                                               "the monitor's next tick"),
+                                    THIS_PROCESS, self._last_fired),
             name="gfso-timeout-monitor")
 
         self._the_system_party_where_auto_created()
         self._recover_orphans()
+
+    def read_by_this_build(self) -> None:
+        """THE CACHED CHECKS ARE THIS BUILD'S, once per engine — at its start, or at its first read where nothing starts
+        (`ProjectRegistry.engine(wake=False)`): a project written by an older one carried its verdicts, and `list_holes`
+        answered [] from them while the plan gate, reading the live rule, named the hole (critic r15)."""
+        if self._read_by_this_build:
+            return
+        self._read_by_this_build = True
+        for t in self.all_tasks():
+            if self._graph.get_active_children(t.id):
+                refresh_checks(self._graph, t.id)
 
     def _recover_orphans(self) -> None:
         """Finish an ASSIGN that was interrupted mid-effects — the escape hatch that replaces the
@@ -375,12 +395,71 @@ class Engine:
         through the queue like any signal, so it is validated, logged, and visible (Thm 11) — never
         a silent state write. A node with no spec is not an orphan of this kind and is left alone.
         """
-        for t in self._storage.get_all_tasks():
-            if t.state == State.IDLE and t.spec is not None and t.assignee:
-                log.warning("recovering crash orphan %s: ASSIGN persisted the node but its landing "
-                            "did not — completing the interrupted transition", t.id)
-                self._queue.put(SignalData(signal=Signal.ASSIGN, task_id=t.id,
-                                           source=self._graph.issuer_of(t.id)))
+        for t in self.crash_orphans():
+            log.warning("recovering crash orphan %s: ASSIGN persisted the node but its landing "
+                        "did not — completing the interrupted transition", t.id)
+            self._queue.put(SignalData(signal=Signal.ASSIGN, task_id=t.id,
+                                       source=self._graph.issuer_of(t.id)))
+
+    def crash_orphans(self) -> list:
+        """The nodes an interrupted ASSIGN left IDLE with a packet and an assignee (`_recover_orphans`)."""
+        return [t for t in self._storage.get_all_tasks() if t.state == State.IDLE and t.spec is not None and t.assignee]
+
+    @property
+    def running(self) -> bool:
+        """Do its event loop and clock run (`start`)?"""
+        return self._started
+
+    def tick(self) -> None:
+        """ONE TICK OF ITS CLOCK WITH NOTHING OF ITS RUN STARTED, by its home's one clock (`runtime.Clocks`): an ASSIGN a
+        crash interrupted finished, the monitor's own tick (`monitor_tick`) with its stop's lift and gap record, and every
+        signal that put stepped here as its event loop steps them (`step`) — no thread of its own. Not on a running engine:
+        its monitor ticks it. Its stop's probe runs off the clock (`_lifted_aside`)."""
+        if self._started:
+            return
+        if not self._recovered:
+            self._recovered = True
+            self._recover_orphans()
+        monitor_tick(self._graph, self._queue, self._last_fired, self._state_timeout, self._clock.now(), time.time(),
+                     self._lifted_aside,
+                     lambda since, before: self.stops.record_the_gap("the host slept", since, before, "the home's clock"),
+                     CLOCK)
+        while True:
+            try:
+                sd = self._queue.get_nowait()
+            except queue.Empty:
+                return
+            if sd is not None:
+                with self._act:
+                    step(sd, self._graph, self._agents, self._llm, self._queue, self._audit, self._events,
+                         self._validate, lambda: self.stops.before_the_frame_turns("a signal"), self._last_fired)
+            self._queue.task_done()
+
+    def _lifted_aside(self, wall: float) -> None:
+        """The stop's lift asked (`Stops.lift_the_system_stop`) on a thread of its own, one at a time: its probe of a place
+        or of Docker takes seconds to minutes, and on the home's one clock it held every other project's wait behind it
+        (critic: 6 s behind three probes). The lift lands as a write, which arms the clock again."""
+        if self._lifting.acquire(blocking=False):
+            threading.Thread(target=self._lifted, args=(wall,), name="gfso-lift", daemon=True).start()
+
+    def _lifted(self, wall: float) -> None:
+        """The stop's lift asked, its probe's slot let go after (`_lifted_aside`)."""
+        try:
+            self.stops.lift_the_system_stop(wall)
+        finally:
+            self._lifting.release()
+
+    def bound_left(self) -> Optional[float]:
+        """Seconds until its clock has a tick to make (`tick`): its earliest live bound (`loop.bound_left`), a crash orphan
+        at once, a stop the system lifts by itself at its lift — a place's or an account's probe a tick away
+        (`Stops.stop_wait_s`) —, or None where nothing can come due before an act."""
+        if not self._recovered and self.crash_orphans():
+            return 0.0
+        stop = self.stops.paused() or {}
+        lift = 1.0 if stop.get("account") is not None else self.stops.stop_wait_s()
+        bound = bound_left(self._graph, self._state_timeout, self._clock.now(), self._last_fired)
+        lefts = [x for x in (bound, lift) if x is not None]
+        return min(lefts, default=None)
 
     def stop(self) -> None:
         """Stop engine gracefully."""

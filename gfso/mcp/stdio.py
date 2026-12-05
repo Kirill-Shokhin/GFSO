@@ -24,7 +24,7 @@ def _serve_ui(registry, host: str, port: int) -> None:  # pragma: no cover
     agent's MCP mutations LIVE (and follows use_project switches). All logging → stderr: stdout is the MCP
     stdio channel and MUST stay clean (a stray print would corrupt the JSON-RPC stream)."""
     # with_mcp=False — the MCP surface is this stdio process; the app is UI-only
-    app = create_app(registry.engine(), registry=registry)
+    app = create_app(registry.engine(wake=False), registry=registry)
     config = uvicorn.Config(app, host=host, port=port, log_level="warning",
                             access_log=False, log_config=None, **UVICORN)  # log_config=None → root logger (stderr)
     threading.Thread(target=uvicorn.Server(config).run, daemon=True).start()
@@ -45,10 +45,20 @@ def recorded(console=None):
         signin.end_connection(signin.PROCESS_LEASE)
 
 
-def main() -> None:  # pragma: no cover
-    """Serve the MCP surface over stdio against this installation's project registry."""
+def opened() -> ProjectRegistry:
+    """This installation's project registry, its active project opened up front to be read: a process's start is no act
+    on it, so a project that stood stays stopped through it — the first act starts its run (`engine(wake=False)`)."""
     registry = ProjectRegistry()
-    registry.engine()  # materialize the default project up front
+    registry.engine(wake=False)
+    return registry
+
+
+def main() -> None:  # pragma: no cover
+    """Serve the MCP surface over stdio against this installation's project registry — its home's clock kept here while
+    no server serves the home and no other process beside keeps it (`Clocks.keeps`): a wait no read and no act touches
+    is bounded with no server up too (Inv-5)."""
+    registry = opened()
+    registry.clocks.keeping()
     if ui_enabled():
         try:
             _serve_ui(registry, *ui_address())

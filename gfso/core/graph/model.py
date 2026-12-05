@@ -204,10 +204,26 @@ CLOCK_OFF_KEY = "clock_off_s"
 HELD_KEY = "held_s"
 #: The wall time its engine last ticked over it (`loop.timeout_monitor`): the start of a gap nobody ran in.
 CLOCK_BEAT_KEY = "clock_beat"
+#: WHO TICKS IT, each with when it last did: {its name: {"by", "at"}} — a process whose run ticks it, as `signin.stamp`
+#: names a process, or `CLOCK`, its home's one clock (`runtime.Clocks`) — each ticker its own entry, so a run ticking
+#: beside another is seen whichever ticked last, and the home's clock leaves to a run what that run ticks (`tickers`).
+CLOCK_TICKER_KEY = "clock_ticker"
+CLOCK = "clock"
 
 
 #: A gap between two of its monitor's ticks longer than this is time nobody ran the project in (a host asleep).
 NO_TICK_S = 120.0
+#: …and a ticker silent this long leaves the record's list: it ran nothing for ten gaps
+TICKER_KEPT_S = 10 * NO_TICK_S
+
+
+def tickers(value: Optional[str]) -> dict:
+    """{name: {"by", "at"}} of a stored `CLOCK_TICKER_KEY` — one entry where it was written as one ticker."""
+    try:
+        t = json.loads(value or "null") or {}
+    except ValueError:
+        return {}
+    return {json.dumps(t["by"]): t} if "by" in t else t
 
 
 def kept_off(graph: "Graph") -> float:
@@ -278,7 +294,8 @@ def keep_off(graph: "Graph", seconds: float) -> None:
                                      HELD_KEY: str(_kept_held(get) + seconds)})
 
 
-def keep_the_beat(graph: "Graph", wall: float, holds: Optional[bool] = None) -> Optional[tuple[float, float]]:
+def keep_the_beat(graph: "Graph", wall: float, holds: Optional[bool] = None,
+                  ticker=None) -> Optional[tuple[float, float]]:
     """THE ONE DECISION of how much wall time is held between the project's last kept beat and `wall` — an engine's start
     (a server down) and every tick of its monitor (a host asleep, a stop) ask it alike. Read over the STORED beat and
     off, in one act on the store (`Graph.swap_settings`), never over a caller's memory: any number of monitors and
@@ -288,21 +305,25 @@ def keep_the_beat(graph: "Graph", wall: float, holds: Optional[bool] = None) -> 
     machine's visit on the wall does not age by it) and off the clocks only where time holds (`time_holds`); the beat
     moves to `wall` either way. Returns the start of a gap held outside a stop and the off kept before it — what the
     deadlines' record names (`Stops.record_the_gap`), by the one caller that kept it — else None. `holds`: the frame,
-    where the caller decided it this tick."""
+    where the caller decided it this tick. `ticker`: who ticks it, its entry moved to `wall` (`CLOCK_TICKER_KEY`)."""
     # …the frame, read before the act: it is not the clock's to race
     holds, out = time_holds(graph) if holds is None else holds, None
 
     def beat(get):
         """The beat moved to `wall` and the gap held, inside the store's one act — nothing where it is kept already."""
         nonlocal out
+        ticked = {}
+        if ticker is not None:
+            now = {k: t for k, t in tickers(get(CLOCK_TICKER_KEY)).items() if float(t["at"]) > wall - TICKER_KEPT_S}
+            ticked = {CLOCK_TICKER_KEY: json.dumps({**now, json.dumps(ticker): {"by": ticker, "at": wall}})}
         was = get(CLOCK_BEAT_KEY)
         if was and float(was) >= wall:
-            return {}
+            return ticked
         before, gap = float(get(CLOCK_OFF_KEY) or 0), wall - float(was or wall)
         stopped = bool(json.loads(get(PAUSE_KEY) or "null"))
         unrun = stopped or gap > NO_TICK_S
         out = (float(was), before) if unrun and holds and not stopped else None   # …under a stop, its lift records it
-        return {CLOCK_BEAT_KEY: str(wall), **({HELD_KEY: str(_kept_held(get) + gap)} if unrun else {}),
+        return {CLOCK_BEAT_KEY: str(wall), **ticked, **({HELD_KEY: str(_kept_held(get) + gap)} if unrun else {}),
                 **({CLOCK_OFF_KEY: str(before + gap)} if unrun and holds else {})}
     graph.swap_settings(beat)
     return out

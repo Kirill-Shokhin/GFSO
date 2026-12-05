@@ -138,8 +138,9 @@ def test_a_node_a_registered_executor_holds_stops_its_project_at_the_start(monke
     e.wait_idle()
     e.stop()
     e.graph._storage.close()
+    monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path))
+    default_agents().register("bob", "llm-executor", workdir=str(tmp_path))   # …on the roster the server starts over
     reg = _registry(monkeypatch, tmp_path)
-    default_agents().register("bob", "llm-executor", workdir=str(tmp_path))
     assert reg.engine("bobs").stops.paused()["by"] == "system", "a machine holds its node: stopped until the person's Start"
 
 
@@ -156,8 +157,9 @@ def test_a_people_s_graph_with_a_node_on_the_standing_agent_runs_on_until_the_sy
         e.wait_idle()
         e.stop()
         e.graph._storage.close()
-    reg = _registry(monkeypatch, tmp_path)
+    monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path))
     default_agents().register("w-val", "llm-validator", workdir=str(tmp_path), project="watched")
+    reg = _registry(monkeypatch, tmp_path)
     assert reg.engine("mine").stops.paused() is None, "nothing of the system's runs there"
     assert reg.engine("watched").stops.paused()["by"] == "system", "its own validator would run unattended"
 

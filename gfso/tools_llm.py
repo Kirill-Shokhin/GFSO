@@ -47,6 +47,7 @@ from gfso.decompose.build import build_graph_live
 from gfso.core.graph.review import NO_VERDICT, open_findings, undecided_key, undecided_line
 from gfso.core.protocol.procedure import probes_from
 from gfso.engine.events import emit_cb
+from gfso.engine.workforce import pool_of
 from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
                                signer_due)
 from gfso.engine.validation import (depth_of, hands_of, heard_on, is_auto_root, replan_refusal,
@@ -2097,9 +2098,11 @@ def mode_staffing(engine: Engine, mode: str, perform: str = "dispatch") -> dict:
     the system validates wherever κ ends, whoever holds the node, so solo needs the instrument as much
     as auto does — without one, the agent is its own only verifier."""
     m = Mode(str(mode).strip().lower())
-    agents = staffed(engine)
-    publish_the_workforce(engine, agents.list())
-    pool = [str(a) for a in engine.workforce.executor_pool()]
+    # …A READ: the page asks it on a project view — attaching a dispatcher woke the project, and publishing the roster
+    # turned its frame (`time_holds`) with no act in it (critic); `set_mode` publishes before it asks
+    agents = staffed(None)        # …the roster alone: with an engine named it attaches its dispatcher
+    pool = [str(a) for a in pool_of({a: c.get("project") for a, c in agents.list().items()
+                                     if c.get("kind") == "llm-executor"}, engine.project_name)]
     validators = _validators_of(engine, agents)
     dispatch = perform == "dispatch" and m != Mode.AUTO          # under AUTO the user-agent holds nothing
     need = max(_MODE_STAFF[m], int(dispatch))
@@ -2389,6 +2392,7 @@ ceiling), `declared` to follow that alone again; a turn ends the project's runni
         """The mode recorded, its staffing read once the default holds the executors — or the refusal."""
         if network is not None and declaring_role(engine) is None:      # …asked here: the default has placed them by now
             return no_container
+        publish_the_workforce(engine, default_agents().list())
         staff = mode_staffing(engine, m.value, perform)
         pool, dispatch = [AgentId(a) for a in staff["executors"]], staff["dispatch"]
         if not staff["ready"]:

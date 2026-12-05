@@ -132,7 +132,7 @@ def _resolver(engine_or_registry):
     lands there) → the registry's active. The call is settled on that project (`signin.narrow`): a name another console
     holds there signs nothing in it."""
     if hasattr(engine_or_registry, "engine"):        # ProjectRegistry
-        def _res(project=None, ctx=None, create=True, claim=True):
+        def _res(project=None, ctx=None, create=True, claim=True, wake=True):
             key = _session_key(ctx)
             last = (p := CALLER.get()) and p.project      # …where its console last worked, while that project is one:
             name = (project or (_SESSION_PROJECTS.get(key) if key is not None else None)   # a typo read, or a project
@@ -149,10 +149,10 @@ def _resolver(engine_or_registry):
                                  f"included), or pass `project=`")
             if create or engine_or_registry.exists(name or engine_or_registry.active):   # …a typo reaches nothing
                 signin.narrow(name or engine_or_registry.active, claim)
-            return engine_or_registry.engine(name, create=create)
+            return engine_or_registry.engine(name, create=create, wake=wake)
         return _res
 
-    def _one(project=None, ctx=None, create=True, claim=True):     # bare Engine — `project` ignored
+    def _one(project=None, ctx=None, create=True, claim=True, wake=True):     # bare Engine — `project` ignored
         signin.narrow(_named(engine_or_registry), claim)
         return engine_or_registry
     return _one
@@ -311,7 +311,7 @@ def _the_call(engine_or_registry, resolve, fn, project, ctx, args, kwargs) -> tu
     made only by a verb that may make it, as on the HTTP door (a read made the project it read, one per typo), and a
     refusal, the door's or the verb's, leaves none it made: a refused `set_mode` made one."""
     try:
-        engine, made = _T.opened_for(fn.__name__, lambda create: resolve(project, ctx, create=create))
+        engine, made = _T.opened_for(fn.__name__, lambda create, wake: resolve(project, ctx, create=create, wake=wake))
     except KeyError as unknown:
         return {"error": f"no such project {unknown.args[0]!r} — `list_projects` names them; `use_project` makes "
                          f"a new one", "refused": True}, None
@@ -613,7 +613,7 @@ def _act_as(where, _Ctx):
                 return {"refused": True, "error": f"this connection signs as `{p.name}` by its {p.how}: a console "
                         f"launched with a credential keeps it; take `{name}` in a console launched without one"}
             try:
-                engine = resolve(project or None, ctx, create=False, claim=False)
+                engine = resolve(project or None, ctx, create=False, claim=False, wake=False)   # a login, no act: it wakes nothing
             except Exception:           # …no project here: the names issued to him alone
                 engine = None
             # …the project the call names — `project`, or its session's —, made: the name is held there from now
@@ -653,8 +653,8 @@ def _owed_everywhere(where, held: str, lease: str | None = None):
     """([(project, step)] of the moves `held` owes in any project `where` holds — a bare Engine, or a registry — but one
     another live console than `lease`'s holds the name in (its moves there are that console's), each project's frontier
     as `held` reads it (`hold.own_moves`); a stopped run owes none, as at the hook), [projects that could not be read].
-    A project only on disk is peeked at, and opened only where `held` holds a node not ended there: building an engine
-    starts its dispatcher."""
+    A project only on disk is peeked at, and opened only where `held` holds a node not ended there, to be read: nothing
+    of its run starts (`ProjectRegistry.engine(wake=False)`)."""
     owed, unread = [], []
     if isinstance(where, Engine):
         places = [(_named(where), where)]
@@ -669,7 +669,7 @@ def _owed_everywhere(where, held: str, lease: str | None = None):
             if not live:
                 continue
             try:
-                x = where.engine(project, create=False)
+                x = where.engine(project, create=False, wake=False)
             except Exception:
                 unread.append(project)
                 continue

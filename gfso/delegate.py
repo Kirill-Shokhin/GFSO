@@ -266,12 +266,7 @@ class Dispatcher:
                                    and made(self._engine, w[1]))
         self._engine.joins.set_left(lambda whole: left_to_merge(self._engine, self._agents, whole))
         self._engine.issuer_verbs = ISSUER_VERBS     # …what answers a draft's review under AUTO, published downward
-        # …and the place the project runs in, probed while it is down (`Engine.lift_the_system_stop`)
-        self._engine.stops.probe_the_place_with(lambda place: (answers(place) if is_address(place)
-                                                         else execution_of(self._engine, self._agents).unavailable(
-                                                             storage=True)))
-        # …and the credential store, read while an account's refusal stops it
-        self._engine.stops.probe_the_account_with(credentials.stamp)
+        probes_handed(self._engine, self._agents)
         # Subscribed HERE, not in `start()`: the callback no longer only sets a flag — it is what
         # makes a cleared block executable again (see `_on_bus`), and that must not depend on
         # whether this dispatcher's poll loop was ever started.
@@ -1645,6 +1640,15 @@ class Dispatcher:
 
 
 _DISPATCHERS: dict[int, Dispatcher] = {}
+
+
+def probes_handed(engine, agents: AgentRegistry) -> None:
+    """`engine`'s stop handed what the system lifts it by (`Stops.lift_the_system_stop`): the place the project runs in,
+    probed while it is down, and the credential store, read while an account's refusal stops it — by its dispatcher, or
+    by its home's clock where none runs (`runtime.Clocks`)."""
+    engine.stops.probe_the_place_with(lambda place: (answers(place) if is_address(place)
+                                                    else execution_of(engine, agents).unavailable(storage=True)))
+    engine.stops.probe_the_account_with(credentials.stamp)
 
 
 def ensure_dispatcher(engine, agents: AgentRegistry | None = None) -> Dispatcher:

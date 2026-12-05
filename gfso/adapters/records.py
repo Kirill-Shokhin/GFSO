@@ -55,29 +55,79 @@ def rows_of(path: Path) -> tuple:
     return rows, bad
 
 
-_HELD: dict = {}
+_HELD: dict = {}      # lock path → the open file holding it, for this process's life or until let go
+
+
+def _taken(f) -> bool:
+    """`f`'s lock taken now, or False where another holds it."""
+    try:
+        if fcntl:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        return True
+    except OSError:
+        return False
+
+
+def _held(path: Path, patience: float = 0.0) -> bool:
+    """This process holds `path`'s lock until it ends — the OS dropping it however it does — or lets it go (`_let_go`);
+    False where another holds it past `patience`."""
+    if str(path) in _HELD:
+        return True
+    path.parent.mkdir(parents=True, exist_ok=True)
+    f = open(path, "a+b")
+    end = time.time() + patience
+    while not _taken(f):
+        if time.time() >= end:
+            f.close()
+            return False
+        time.sleep(0.2)
+    _HELD[str(path)] = f
+    return True
+
+
+def _let_go(path: Path) -> None:
+    """`path`'s lock let go, where this process holds it."""
+    if (f := _HELD.pop(str(path), None)) is not None:
+        f.close()       # …the OS drops a lock with its handle
 
 
 def hold_the_home(home, patience: float = 5.0) -> bool:
     """This process is the one server of `home` until it ends, the OS dropping the lock however it does; False where
     another holds it past `patience`, the time a server just told to stop takes to go."""
-    Path(home).mkdir(parents=True, exist_ok=True)
-    f = open(Path(home) / "serve.lock", "a+b")
-    end = time.time() + patience
-    while True:
-        try:
-            if fcntl:
-                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            else:
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-            _HELD[str(home)] = f
+    return _held(Path(home) / "serve.lock", patience)
+
+
+def home_served(home) -> bool:
+    """Does a process — this one or another — hold `home` as its server (`hold_the_home`)? Asked by taking the lock and
+    letting it go at once: a server starting meanwhile waits that instant out in its patience."""
+    path = Path(home) / "serve.lock"
+    if str(path) in _HELD:
+        return True
+    if not path.exists():
+        return False
+    with open(path, "a+b") as f:
+        if not _taken(f):
             return True
-        except OSError:
-            if time.time() >= end:
-                f.close()
-                return False
-            time.sleep(0.2)
+        if fcntl:
+            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+        else:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        return False
+
+
+def hold_the_clock(home) -> bool:
+    """This process keeps `home`'s clock among the processes that do not serve it (`runtime.Clocks`), until it ends or
+    lets it go (`let_the_clock_go`); False where another keeps it."""
+    return _held(Path(home) / "clock.lock")
+
+
+def let_the_clock_go(home) -> None:
+    """`home`'s clock let go, where this process kept it (`hold_the_clock`)."""
+    _let_go(Path(home) / "clock.lock")
 
 
 def _lock(f) -> None:
