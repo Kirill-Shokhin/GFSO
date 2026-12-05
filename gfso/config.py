@@ -819,6 +819,17 @@ SECRET_ENV = re.compile(r"(API_KEY|AUTH_TOKEN|_SECRET|_PASSWORD)$")
 #: the system's own switches are named so: every one this process set (its mark among them) or was started under
 SYSTEM_PREFIX = "GFSO_"
 
+#: what tells a git which repository it stands in: git's own list (`git rev-parse --local-env-vars`, what git clears
+#: itself when it crosses into another repository; its replace switch the door sets itself, `G.EVERY`) and the namespace
+#: its refs are read under. Inherited — the system run under a git hook or `git bisect run` — every git it started went
+#: to the repository that started it: a `git init --bare` made the person's own repository bare, every worktree broken
+#: (measured). A call that means a repository names it itself (`G.run`'s `extra`, a store's own GIT_DIR). A ceiling
+#: stays: it only stops a walk, never sends it elsewhere.
+GIT_LOCATING = frozenset((
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_OBJECT_DIRECTORY",
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE",
+    "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR", "GIT_NAMESPACE"))
+
 
 #: what keeps a model's command run on THIS host from installing into the person's interpreter by default: pip refuses
 #: an install outside a virtual environment, one made in the run's own copy is the way to install
@@ -910,8 +921,10 @@ def env_without_secrets() -> dict:
     `credential` and `extra`, `ExecutionPort.commands_env`); the system's own helpers that read its switches are started
     with its whole environment (`host_env`, `child_env`, `spawned_server_popen_env`). A key `data/serve.json` declares
     under another name stays: the installation declares it FOR its runs' commands (an experiment's PYTHONPATH shim, which
-    its judge's commands need on Windows)."""
-    return {k: v for k, v in os.environ.items() if not SECRET_ENV.search(k) and not k.startswith(SYSTEM_PREFIX)}
+    its judge's commands need on Windows). Nor where a git stands (`GIT_LOCATING`): every git a child runs, the
+    system's own (`adapters/git`) and an agent's, finds its repository from where it is run."""
+    return {k: v for k, v in os.environ.items()
+            if not SECRET_ENV.search(k) and not k.startswith(SYSTEM_PREFIX) and k not in GIT_LOCATING}
 
 
 def storage_kind(default: str = "sqlite") -> str:

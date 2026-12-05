@@ -15,7 +15,7 @@ Two profiles, one question each answers: whose config the call reads.
 Both (`EVERY`): no replace refs — an object they stand in for is not the one a checkout without them reads, and a
 landing that read through them and wrote past them moved a branch to a commit it never checked —; no lazy fetch — an
 object a partial clone lacks is the user's network, reached with their credentials, from no thread of the system's —;
-no prompt.
+no prompt. Neither inherits where a git stands (`config.GIT_LOCATING`): a call names its repository itself.
 """
 from __future__ import annotations
 

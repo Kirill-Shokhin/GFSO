@@ -46,7 +46,8 @@ except ImportError:
 #: the ceiling keeps a test's "no repository here" true there: from inside, git would find this one and act on it
 _ROOT = Path(__file__).resolve().parent.parent
 _COMMON = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True,
-                         cwd=_ROOT).stdout.strip() if shutil.which("git") else ""
+                         cwd=_ROOT, env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+                         ).stdout.strip() if shutil.which("git") else ""
 _TMP = (Path(_COMMON).parent if _COMMON else _ROOT) / ".tmp"
 _TMP.mkdir(exist_ok=True)
 #: …but this system's own temp, short at whatever depth the tree is judged: for a test whose path a host limit counts the
@@ -110,6 +111,11 @@ os.environ["PATH"] = str(_bin) + os.pathsep + os.environ.get("PATH", "")
 from gfso.adapters import execution as E  # noqa: E402
 from gfso import config as _config  # noqa: E402
 from gfso.config import agents_path  # noqa: E402
+
+#: nor where a git stands, for the tests' own git as for the product's (`config.GIT_LOCATING`): the suite run under `git
+#: bisect run` had a test's `git init --bare` make the repository it was launched from bare
+for _k in _config.GIT_LOCATING & os.environ.keys():
+    del os.environ[_k]
 
 #: the person's page word on host execution as the product reads it, before the suite stands in for it
 REAL_LOCAL_AGENTS = _config.local_agents

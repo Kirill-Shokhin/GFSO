@@ -56,6 +56,21 @@ def test_no_git_command_is_built_outside_the_runner():
     assert not built, built
 
 
+#: a script's own git: `["git", …` in a Python one, `git "$@"` in a shell one
+SPAWN = re.compile(r'\[\s*"git"|(?<![\w./$-])git\s+"\$')
+#: {module: how many} of the scripts that run git by hand where the runner cannot, given its flags as arguments
+#: (`*G.APART`) and started by every caller under its environment (`G.env`: no repository inherited). EQUALITY: a new
+#: one is named here, its caller read
+SCRIPTED = {"adapters/snapshots.py": 2, "adapters/worktrees.py": 2, "store.py": 1}
+
+
+def test_every_script_that_runs_git_by_hand_is_named():
+    found = {rel: n for p in _gfso() if (rel := p.relative_to(GFSO).as_posix()) not in OUTSIDE
+             if (n := sum(isinstance(x, ast.Constant) and isinstance(x.value, str) and bool(SPAWN.search(x.value))
+                          for x in ast.walk(ast.parse(p.read_text(encoding="utf-8-sig")))))}
+    assert found == SCRIPTED, found
+
+
 def test_the_guards_are_red_on_a_copy(tmp_path):
     """CONTROL: a script line missing one flag, a hand-spelled flag, a hand-built command — each found."""
     bare = "GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.hooksPath=/dev/null -C x bundle create"
@@ -64,6 +79,8 @@ def test_the_guards_are_red_on_a_copy(tmp_path):
     assert FLAGS.search('run(["git", "-c", "core.fsmonitor=false"])')
     tree = ast.parse('children.run(["git", "status"])')
     assert any(isinstance(n, ast.List) and n.elts[0].value == "git" for n in ast.walk(tree))
+    assert all(SPAWN.search(s) for s in ('x | git "$@" cat-file', 'subprocess.run(["git", *apart])'))
+    assert not SPAWN.search("fetch them (`git lfs fetch`)")
 
 
 
