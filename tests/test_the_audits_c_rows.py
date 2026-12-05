@@ -18,7 +18,7 @@ def test_a_gap_goes_where_its_source_is():
     """A criterion the contract lacks is the packet's — a challenge (§9.7, §11.5); a gap the split leaves while every
     criterion is written is the split's, named in `tech_report` (the consent reader cannot re-admit a split)."""
     text = (PKG / "mcp" / "prompts" / "consent.md").read_text(encoding="utf-8")
-    challenge = text.split("**challenge**")[1].split("\n\n")[0]
+    challenge = text.split("**CHALLENGE**")[1].split("\n\n")[0]
     assert "the contract lacks" in challenge and "`tech_report`" in challenge
     assert "work the split leaves to nobody. The issuer answers" not in challenge
 

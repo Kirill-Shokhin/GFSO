@@ -131,7 +131,9 @@ def test_a_parked_node_s_machine_issuer_meets_the_dead_place_as_the_stop_and_is_
     # …no place made before the ACCEPT (`place_start`): the runners here are stand-ins that never enter one, and two
     # clones on this host's git moved the leaf's park behind its whole's in the rounds this order is read in
     monkeypatch.setattr(D, "place_start", lambda *a: {})
-    d = Dispatcher(e, agents, runner=lambda *a: {"status": "unparsed"}, consent_runner=lambda *a: {"status": "unparsed"})
+    # …the whole's consent is not this test's: a consent that called nothing is parked at once (K1), and the leaf's
+    # question would never be the one asked
+    d = Dispatcher(e, agents, runner=lambda *a: {"status": "unparsed"}, consent_runner=lambda *a: {"status": "not_offered"})
     until(lambda: (d.dispatch_once(), "root.part" in {str(x) for x in e.parking.parked_executions()}
                    and any("the issuer's turn on parked was not answered" in m for m in said))[1], every=0.2)
     assert "root.part" in {str(x) for x in e.parking.parked_executions()}     # parked by reports that came, unread
