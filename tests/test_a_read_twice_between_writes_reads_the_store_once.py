@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 
+from gfso.adapters.storage import sqlite as sqlite_store
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.core.types import CheckResult, Criteria, Spec, State, Task, TaskId
 
@@ -160,3 +161,52 @@ def test_a_read_inside_a_write_not_saved_is_kept_by_no_one(tmp_path):
         raise RuntimeError("undone")
     with s.one_read():
         assert [str(t.id) for t in s.get_all_tasks()] == ["a"]
+
+
+def test_the_log_read_after_an_entry_reads_that_entry_alone_and_stands_as_written(tmp_path, monkeypatch):
+    """The log is only appended to: read whole after each entry, it was 0.19 s of the metrics read after every move on
+    4470 entries (measured 2026-12-05). After an entry, its own row alone is read — and the log stands as written: an
+    entry written inside a write undone is in no later read, another connection's entries are, and a log written over
+    under it is read whole again."""
+    s, other = SqliteStorage(str(tmp_path / "s.db")), SqliteStorage(str(tmp_path / "s.db"))
+    entry = lambda sig: {"ts": "2026-12-05T10:00:00", "task_id": "a", "signal": sig, "new_state": "OFFERED"}
+    log = lambda: [r["signal"] for r in s.load_audit()]
+    for _ in range(20):
+        s.append_audit(entry("ASSIGN"))
+    assert log() == ["ASSIGN"] * 20
+    read, row = [], sqlite_store._audit_row
+    monkeypatch.setattr(sqlite_store, "_audit_row", lambda r: read.append(r["id"]) or row(r))
+    s.append_audit(entry("ACCEPT"))
+    assert log() == ["ASSIGN"] * 20 + ["ACCEPT"] and read == [21], read
+    with pytest.raises(RuntimeError), s.saved_together():
+        s.append_audit(entry("DELIVER"))
+        assert log()[-1] == "DELIVER"
+        raise RuntimeError("undone")
+    other.append_audit(entry("BLOCK"))
+    assert log() == ["ASSIGN"] * 20 + ["ACCEPT", "BLOCK"]
+    other._conn.execute("DELETE FROM audit_log WHERE signal = 'ASSIGN'")
+    other._conn.commit()
+    assert log() == ["ACCEPT", "BLOCK"]
+
+
+def test_the_log_read_stays_true_to_the_file_after_a_rollback_and_another_connections_rewrite(tmp_path):
+    """Read on from its last kept entry, the log is still the file's: an entry undone with its write is in no read, an
+    earlier entry another connection rewrote — as many entries as before — is read as rewritten, and its additions are
+    read."""
+    s, other = SqliteStorage(str(tmp_path / "s.db")), SqliteStorage(str(tmp_path / "s.db"))
+    entry = lambda sig: {"ts": "2026-12-05T10:00:00", "task_id": "a", "signal": sig, "new_state": "OFFERED"}
+    log = lambda: [r["signal"] for r in s.load_audit()]
+    for sig in ("ASSIGN", "ACCEPT"):
+        s.append_audit(entry(sig))
+    assert log() == ["ASSIGN", "ACCEPT"]
+    with pytest.raises(RuntimeError), s.saved_together():
+        s.append_audit(entry("DELIVER"))
+        assert log() == ["ASSIGN", "ACCEPT", "DELIVER"]
+        raise RuntimeError("undone")
+    s.append_audit(entry("PASS"))                           # …under the id the undone entry had
+    assert log() == ["ASSIGN", "ACCEPT", "PASS"]
+    other._conn.execute("UPDATE audit_log SET signal = 'CHALLENGE' WHERE id = 1")
+    other._conn.commit()
+    assert log() == ["CHALLENGE", "ACCEPT", "PASS"]
+    other.append_audit(entry("BLOCK"))
+    assert log() == ["CHALLENGE", "ACCEPT", "PASS", "BLOCK"]

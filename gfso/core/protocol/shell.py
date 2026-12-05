@@ -9,6 +9,8 @@ up: an unclosed quote or substitution runs to the end of the text, as a shell wo
 """
 from __future__ import annotations
 
+from functools import lru_cache
+
 
 #: operators, longest first so `&&` is not read as two `&`
 _OPS = sorted(("&&", "||", ";;", "|&", "&>>", "&>", ">>", ">&", "<&", "<<<", "<<-", "<<", "<>", ">|",
@@ -215,12 +217,14 @@ def _past_heredocs(cmd: str, i: int, delimiters: list) -> int:
     return i
 
 
-def commands(cmd: str) -> list[tuple]:
+@lru_cache(maxsize=4096)
+def commands(cmd: str) -> tuple[tuple, ...]:
     """The simple commands of `cmd` in order, with the groups around them:
     ("cmd", words, own_subshell) — redirections dropped; own_subshell where a pipe or `&` runs it apart;
     ("open", own_subshell) … ("close",) — a `( … )`, always its own subshell, or a `{ … }`, its own only when
-    piped or put in the background; a close ends the group opened last."""
-    return _Commands(tokens(cmd)).read()
+    piped or put in the background; a close ends the group opened last. Read once per text: the plan gate reads every
+    split's pinned commands at each walk of the frontier, 0.3 s of a page's one read of 900 nodes (measured 2026-12-05)."""
+    return tuple(x if x[0] != "cmd" else (x[0], tuple(x[1]), x[2]) for x in _Commands(tokens(cmd)).read())
 
 
 class _Commands:

@@ -522,6 +522,7 @@ class SqliteStorage(_Writing, _KeptReading, _ProjectSettings, _Critiques, Storag
         self._lock = self._one_write = threading.RLock()
         self._kept = KeptReads(self._lock, lambda: self._conn.execute("PRAGMA data_version").fetchone()[0],
                                lambda: self._inside)
+        self._log: tuple = ([], 0, None)     # the log's entries read so far, its last id, the file's version (`_audit_on`)
         with self._write() as c:
             c.executescript("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;")
         self._check_schema_version()
@@ -1126,5 +1127,19 @@ class SqliteStorage(_Writing, _KeptReading, _ProjectSettings, _Critiques, Storag
 
     def load_audit(self) -> list[dict]:
         # …kept until the next entry: each reading of the log a move sets off read it whole again
-        return list(self._kept.get("audit", lambda: [_audit_row(r) for r in self._conn.execute(
-            "SELECT * FROM audit_log ORDER BY id")], "audit_log"))
+        return list(self._kept.get("audit", self._audit_on, "audit_log"))
+
+    def _audit_on(self) -> list[dict]:
+        """The log as kept, read on from its last entry kept: this store only appends to it, and read whole again after
+        each entry it was 0.19 s of the metrics read after every move on 4470 entries (measured 2026-12-05). Read whole
+        where another connection wrote the file since (its entries may be rewritten, not only added) or the entries up
+        to the last kept are not as many as kept; kept only once saved, as an entry inside a write may be undone."""
+        rows, last, at = self._log
+        if (now := self._conn.execute("PRAGMA data_version").fetchone()[0]) != at or self._conn.execute(
+                "SELECT COUNT(*) FROM audit_log WHERE id <= ?", (last,)).fetchone()[0] != len(rows):
+            rows, last = [], 0
+        tail = self._conn.execute("SELECT * FROM audit_log WHERE id > ? ORDER BY id", (last,)).fetchall()
+        rows = rows + [_audit_row(r) for r in tail]
+        if not self._inside:
+            self._log = (rows, tail[-1]["id"] if tail else last, now)
+        return rows
