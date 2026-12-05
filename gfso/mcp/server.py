@@ -814,8 +814,8 @@ def _request_of(ctx):
 
 
 def _principal_of(ctx):
-    """Who this call's connection comes from (`signin.principal_of`): over HTTP its request's credential; over stdio, with
-    no request, this process's own (`signin.local_principal`)."""
+    """Who this call's connection comes from (`signin.principal_of`): over HTTP its request's credential, as the door's
+    layer resolved it (`_Signed`); over stdio, with no request, this process's own (`signin.local_principal`)."""
     req = _request_of(ctx)
     return signin.principal_of(req) if req is not None else signin.local_principal(mcp=True)
 

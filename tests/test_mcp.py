@@ -143,16 +143,16 @@ def test_agent_mutation_fires_the_ui_live_event():
 
 
 def test_unified_mcp_transport_mounts_and_handshakes():
-    """With the SDK present: the MCP streamable transport mounts at /mcp over the SAME Engine the UI uses,
+    """With the SDK present: the MCP streamable transport is routed at /mcp over the SAME Engine the UI uses,
     and an `initialize` handshake succeeds. Locks the two integration bugs: `_bind` must resolve string
     annotations (tools.py uses `from __future__ import annotations`) so the SDK can build tool schemas, and
-    streamable_http_path must be "/" so the mount lands at /mcp (not /mcp/mcp)."""
+    the handler answers at /mcp itself (not /mcp/mcp, and no redirect: `test_the_mcp_door_answers_a_message_at_once`)."""
     pytest.importorskip("mcp")
 
     e = _eng()
     T.create_task(e, "shared", {"description": "s", "criteria": [criterion("a", "A")]}, "alice")
     app = create_app(e, with_mcp=True)
-    assert any(str(getattr(r, "path", "")) == "/mcp" for r in app.routes)  # mounted, not /mcp/mcp
+    assert any(str(getattr(r, "path", "")) == "/mcp" for r in app.routes)  # routed, not /mcp/mcp
     with TestClient(app) as c:  # 'with' runs the lifespan → session manager
         r = c.post("/mcp",
                    json={"jsonrpc": "2.0", "id": 1, "method": "initialize",

@@ -122,10 +122,11 @@ def _build_mcp(engine: Engine):
         mcp = create_server(engine)  # raises RuntimeError if the SDK is absent
     except (RuntimeError, ImportError):
         return None, None
-    # the streamable app routes internally at settings.streamable_http_path (default "/mcp"); set it to "/"
-    # so mounting the sub-app at "/mcp" yields exactly "/mcp" (not "/mcp/mcp").
-    mcp.settings.streamable_http_path = "/"
-    return mcp, mcp.streamable_http_app()
+    # …its handler itself, routed at both spellings of the door (`create_app`): the SDK's app, mounted at `/mcp`, answered
+    # every message to `/mcp` with a 307 to `/mcp/` first, a second round trip and a second resolve of its credential
+    from mcp.server.fastmcp.server import StreamableHTTPASGIApp
+    mcp.streamable_http_app()                 # …which makes the session manager the handler serves
+    return mcp, StreamableHTTPASGIApp(mcp.session_manager)
 
 
 def _start_reaper(app, grace: float = 12.0, interval: float = 3.0) -> None:
@@ -1555,8 +1556,9 @@ def create_app(engine: Engine, with_mcp: bool = False, registry=None) -> FastAPI
 
     _mount_events(app)
 
-    if mcp_asgi is not None:
-        app.mount("/mcp", mcp_asgi)  # agent surface, SAME Engine the UI's WebSocket observes
+    if mcp_asgi is not None:   # agent surface, SAME Engine the UI's WebSocket observes
+        for path in (signin.MCP_PATH, signin.MCP_PATH + "/"):
+            app.add_route(path, mcp_asgi, include_in_schema=False)
 
     return app
 

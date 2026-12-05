@@ -387,7 +387,19 @@ def _a_reader() -> Principal:
     return STRANGER if protected() else _refused(_FRONT)
 
 
+#: where a request's principal rides its ASGI scope once resolved: every door that asks of the one request reads it —
+#: the MCP SDK runs a verb out of the request's context, handed the request, whose scope this is
+KEY = "gfso.principal"
+
+
 def principal_of(conn) -> Principal:
+    """Who a request comes from, resolved once per request (`KEY`, `_resolved`)."""
+    if (p := conn.scope.get(KEY)) is None:
+        p = conn.scope[KEY] = _resolved(conn)
+    return p
+
+
+def _resolved(conn) -> Principal:
     """Who a request comes from (its `headers`, `cookies`, `client` and `scope`): its bearer token or its page session
     where either names someone; else, on a server bound to loopback, the OS says whether the connection's other end is a
     process of this server's user (`peer.ours`): if so, asking a loopback name with nothing a front adds, a browser is
