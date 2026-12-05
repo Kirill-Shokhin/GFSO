@@ -24,7 +24,7 @@ from gfso.core.graph import Graph
 from gfso.core.graph.model import (admission_key, project_max_iterations, GENERATION, cycle_children, cycle_stands_without,
                                    dep_order_refutations, dep_scope, generation_of_task, start_waits, signs_as,
                                    is_its_executor, persons_over, issuer_moves_key, non_leaf_ids, TECH_KEY,
-                                   WITNESS_KEY, witnessed_count, USERS_PLAN_KEY, replaces_key,
+                                   WITNESS_KEY, witnessed_count, USERS_PLAN_KEY, USERS_PLAN_AT_KEY, replaces_key,
                                    checker_choices_key, critiques_key, root_of, root_issuer_key, register_log_key, stamp,
                                    stamped_with, project_now, logged_criteria, goal_deps_key, standing_split)
 from gfso.core.graph.mutations import (InvariantViolation, declare, one_per_pair, producers_of, retire_if_moved,
@@ -1364,9 +1364,11 @@ class Engine:
                    " (`per_criterion` here)" if not lines else " (the step that asks for it names each)")
                 + f" — ask them, and sign what they decide: `signal {t.id} PASS|FAIL`, or they sign on their page")
 
-    def give_users_plan(self, root_id) -> None:
-        """Record that the plan just built under `root_id` was the user's, handed in whole."""
-        self._storage.store_setting(USERS_PLAN_KEY, str(root_id))
+    def give_users_plan(self, root_id, closed: bool = True) -> None:
+        """Record that the plan just built under `root_id` was the user's, handed in whole — or, not `closed`, its cut
+        handed to the system to repair — and where in the log he handed it (a block on his cut is lifted after it)."""
+        self._storage.store_setting(USERS_PLAN_KEY, str(root_id) if closed else "")
+        self._storage.store_setting(USERS_PLAN_AT_KEY, str(len(self._audit)))
 
     def tech_reports(self, resolved: bool = False) -> list[dict]:
         """The open tech reports filed in this project, oldest first — with `resolved`, every one: a resolved report stays

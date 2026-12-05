@@ -70,6 +70,11 @@ def test_a_refuted_split_of_the_users_plan_is_the_goals_block_instead_of_being_r
     monkeypatch.setattr(I, "review_due", lambda *a: False)
     assert e.held_above(TaskId("root")) and e.mover("root", "issuer") is None
     assert not [q for t, q in I.open_questions(e) if str(t) == "root"] and not asked, I.open_questions(e)
+    # …his words alone lift nothing there (`REPLAN`); his plan handed in again, his lift lands
+    e.send_signal_sync(SignalData(signal=Signal.RESOLVE_BLOCK, task_id=TaskId("root"), source=AgentId("user"), external=True, action="go on"))
+    e.wait_idle()
+    assert e.graph.get_state(TaskId("root")) == State.BLOCKED
+    e.give_users_plan("root")
     e.send_signal_sync(SignalData(signal=Signal.RESOLVE_BLOCK, task_id=TaskId("root"), source=AgentId("user"), external=True, action="go on"))
     e.wait_idle()
     monkeypatch.setattr(e, "decomposition_refuted", lambda tid: "root FAILED g while root.part passed")

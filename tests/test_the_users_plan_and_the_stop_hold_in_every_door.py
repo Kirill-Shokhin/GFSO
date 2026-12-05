@@ -137,7 +137,7 @@ def test_a_block_over_the_users_plan_names_his_way_out(monkeypatch):
     monkeypatch.setattr(I, "_still_open", lambda *a: True)
     I.settle(e, None, TaskId("root"), "repair", "exec-1", verbs=None)
     why = _why(e)
-    assert "auto_decompose" in why and "answer the BLOCK" in why, why
+    assert "auto_decompose" in why and "open_plan=true" in why and "words alone do not lift it" in why, why
     e.stop()
 
 

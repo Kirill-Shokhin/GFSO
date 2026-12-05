@@ -31,7 +31,7 @@ from gfso.core.protocol.procedure import (EXIT_DECIDES, admission_defects, mater
 from gfso.core.protocol.validation import P2P_SIGNALS, Role
 from gfso.config import (DEFAULT_PROJECT, PERSON, SYSTEM, data_dir as _data_dir, for_the_hands, how_it_is_waited,
                          VERDICT_FIELD_CHARS, VERDICT_RESPONSE_MULTIPLE, unsigned, CALLER, PERSONS_NAMES,
-                         caller_id, validate_internal)
+                         caller_id, signed_by_the_person, validate_internal)
 from gfso.engine import PERSONS_WORDS, DraftUnreviewed, Engine, second_root_refusal, unread
 from gfso.engine.acts import NO_ROW_YET, Act, Outcome
 from gfso.engine.validation import l2_gate_on
@@ -1888,7 +1888,7 @@ def del_by_mode(engine: Engine, parent_id: Optional[str], asked: Optional[str], 
         f"({', '.join(keepers) or 'none registered'}), or — where the name is optional — leave `assignee` out.")
 
 
-def _the_goals_issuer(engine: Engine, held, agent: Optional[str] = None) -> Optional[AgentId]:
+def the_goals_issuer(engine: Engine, held, agent: Optional[str] = None) -> Optional[AgentId]:
     """The issuer a new root records — None only where it is the person's own goal, self-assigned (§10.1). One the
     person SIGNS under another name of his for another is that name's (§15.2; §14: the PM issues, the Tech Lead
     executes — ui critic, 11-14). Otherwise, under any record or none, the goal's issuer (`Engine.goal_issuer`): the
@@ -1988,7 +1988,7 @@ def create_task(engine: Engine, task_id: str = "", spec: Optional[dict] = None,
         _del = del_by_mode(engine, parent_id, assignee)
         if not parent_id and not signed_by_the_person() and engine.goal_issuer(_del) == PERSON:
             raise ValueError(not_the_persons_go("create_task"))        # …the go's own gate, his own goal included
-        issuer = None if parent_id else _the_goals_issuer(engine, _del, agent)
+        issuer = None if parent_id else the_goals_issuer(engine, _del, agent)
         t = engine.assign_task(tid, _spec, _del,
                                parent_id=TaskId(parent_id) if parent_id else None, deadline=dl,
                                issuer=issuer,
@@ -2753,12 +2753,6 @@ def _said_state_change(engine: Engine, task_id: str, was, out: Optional[dict]) -
                                  f"review_decomposition('{task_id}') before its children can start "
                                  "(§9.1).")
     return out
-
-
-def signed_by_the_person() -> bool:
-    """Is the call under way signed by the person — his page, or a connection logged in as his name? A call no door
-    served is the standing agent's, his own. The login decides, never words typed with it."""
-    return (p := CALLER.get()) is not None and p.a_page or caller_id() in PERSONS_NAMES
 
 
 def reassign(engine: Engine, task_id: str, assignee: Optional[str] = None,

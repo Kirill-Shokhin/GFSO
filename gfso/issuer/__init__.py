@@ -71,7 +71,7 @@ from gfso.engine.turns import CAN_BLOCK, FREE_ANSWERS, STANDING, names
 from gfso.engine.frontier import refuted_reading, withheld_over
 from gfso.engine.parking import USERS_WAY
 from gfso.engine.undecided import Undecided, amid
-from gfso.engine.validation import (is_auto_root, users_criteria,
+from gfso.engine.validation import (REPLAN, is_auto_root, users_criteria,
                                     users_plan, users_split)
 from gfso.roster import default_agents
 from gfso.packets import must_show, answered_challenges, answered_blocks, answers_given, as_shown
@@ -105,9 +105,6 @@ TRAIL = 30
 SPLIT_QUESTIONS = ("plan", "repair", "split")
 #: …and its issuer's, which go up as his own BLOCK where he cannot answer them (`block_up`)
 ISSUERS_QUESTIONS = ("dispute", "escalation", "external", "parked")
-#: what only the user does where his plan cannot go on as he wrote it
-REPLAN = ("hand a corrected plan (`auto_decompose` with `spec`, or `refine_plan` on its file, then "
-          "`auto_decompose(plan=path)` on a new project), or answer the BLOCK in your own words")
 
 #: What the issuer answering a dispute may use in the node's workspace: the validator's envelope, read and run.
 #: A dispute says what the contract's checks do in the world — a fact about S, which only contact reads
@@ -1004,7 +1001,12 @@ def block_up(engine, up, own: str = "") -> tuple[bool, str]:
     words = "\n".join([*(f"{t.id} ({t.state.name}): {_standing_words(engine, t)}" for t in parts), *([own] if own else [])])
     if up.state == State.OFFERED and not (got := _signalled(engine, up.id, Signal.ACCEPT, str(up.assignee)))[0]:
         return got
-    return _signalled(engine, up.id, Signal.BLOCK, str(up.assignee), reason=words)
+    out = _signalled(engine, up.id, Signal.BLOCK, str(up.assignee), reason=words)
+    if out[0] and REPLAN in words:
+        # …a block only the person's new cut ends is his at once: its issuer has no move that lands on it (a machine's
+        # answers to it were refused turn after turn, and its re-issue of the goal lifted it with nothing changed)
+        engine.he_cannot(up.id, False, words)
+    return out
 
 
 def _up(engine, task, why: str) -> dict:
@@ -1735,6 +1737,13 @@ def moves_for(engine, task, question: str) -> tuple:
     if "block" in moves and (up is None or up.state not in CAN_BLOCK):
         moves = tuple(m for m in moves if m != "block")
     return moves
+
+
+def _his_way(task) -> str:
+    """The user's act that changes a criterion of his: a part's by a new cut of his plan (`REPLAN`); the goal's own by
+    his re-ASSIGN, which a corrected plan does not touch (`_criteria_kept`)."""
+    return REPLAN if task.parent_id else (f"`edit_criteria('{task.id}', …)`, his re-ASSIGN of the goal, which ends "
+                                          f"its block")
 
 
 def refined(engine, task_id) -> bool:
@@ -2706,12 +2715,7 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
         why = (f"the plan the user gave {said} at {task_id} ({question}: "
                f"{what_contact_refuted(engine, task_id) or QUESTIONS[question]['ask'][:200]}) — only the user re-plans it: "
                f"{REPLAN}")
-        out = _blocked_itself(engine, task, why)
-        if out.get("status") == "applied" and engine.climbs_to(task_id) is None:
-            # …and the goal's issuer, the system for the person, has no move on it either: the person's at once, no model
-            # asked (a resolve_block answered it back into the same block, turn after paid turn)
-            engine.he_cannot(task_id, False, why)
-        return out
+        return _blocked_itself(engine, task, why)     # …and the person's at once, no model asked (`block_up`)
     # …A CRITERION OF THE USER'S THEIR VALIDATOR CANNOT DECIDE AS WRITTEN is theirs to rewrite: the system only adds to
     # their criteria (`users_criteria`), and re-presented as written it is refused again
     if (question == "escalation" and users_criteria(engine.graph, task)
@@ -2719,7 +2723,7 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
         return _up(engine, task, f"{task_id}'s validation was refused over the user's criteria — "
                    + "; ".join(refused_why(report, task.spec.criteria))
                    + f" — a criterion not decidable as written is a defect of its text, not of the work; only the user "
-                     f"rewrites a criterion of theirs: {REPLAN}")
+                     f"rewrites a criterion of theirs: {_his_way(task)}")
     if question == "parked" and engine.parking.execution_park_reason(task) and users_criteria(engine.graph, task):
         # …no move of the system's lifts it: the machine executor that cannot go on says so itself
         return _blocked_itself(engine, task, f"{engine.parking.execution_park_said(task)}; {USERS_WAY}")
@@ -2748,7 +2752,7 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
     # 29 calls in 27 min (tracker, 2026-11-03)
     if question == "dispute" and out["status"] == "unparsed" and users_plan(engine.graph) and users_criteria(engine.graph, task):
         return _up(engine, task, f"the plan the user gave cannot go on at {task_id}: its executor disputes a check, and only "
-                                 f"the user changes a check of that plan: {REPLAN}. The dispute: "
+                                 f"the user changes a check of that plan: {_his_way(task)}. The dispute: "
                                  f"{str(engine.challenge_reason(task_id) or '')[:300]}")
     return out
 

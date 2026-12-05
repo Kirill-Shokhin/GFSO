@@ -424,6 +424,12 @@ def caller_id() -> str:
     return p.name if p is not None else agent_id()
 
 
+def signed_by_the_person() -> bool:
+    """Is the call under way signed by the person — his page, or a connection logged in as his name? A call no door
+    served is the standing agent's, his own. The login decides, never words typed with it."""
+    return (p := CALLER.get()) is not None and p.a_page or caller_id() in PERSONS_NAMES
+
+
 def caller_via() -> str | None:
     """The credential the call being served came through (`Principal.via`), None outside a door's call."""
     p = CALLER.get()

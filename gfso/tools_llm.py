@@ -49,7 +49,7 @@ from gfso.core.protocol.procedure import probes_from
 from gfso.engine.events import emit_cb
 from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
                                signer_due)
-from gfso.engine.validation import (depth_of, hands_of, heard_on, is_auto_root,
+from gfso.engine.validation import (depth_of, hands_of, heard_on, is_auto_root, replan_refusal,
                                    in_chat_names, mode_kind)
 from gfso.core.graph.metrics import DIAGNOSTIC_MEANS
 from gfso.core.graph.model import (MAX_ITERATIONS_CEILING, signs_as, bounds_refusal, project_deadline_s, project_now,
@@ -616,9 +616,10 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     kids = engine.graph.get_active_children(res.root_id)
     # …A PLAN BEING POLISHED IS NOT YET THE USER'S: `open_plan` hands the spec in as a draft the system may repair and
     # re-split on contact, so its final graph (export_plan) shows what the plan needed — the author, 2026-10-25: «пока
-    # план полируется оставлять открытым возможность менять, потом смотреть что менялось и фиксировать итог»
-    if spec is not None and not open_plan and plan is None:
-        engine.give_users_plan(res.root_id)
+    # план полируется оставлять открытым возможность менять, потом смотреть что менялось и фиксировать итог» — and handed
+    # in open over his standing plan, its cut is the system's to repair from here
+    if spec is not None and plan is None:
+        engine.give_users_plan(res.root_id, closed=not open_plan)
     out = {"root_id": str(res.root_id),
            "subtasks": [{"id": str(c.id), "description": c.spec.description} for c in kids],
            "holes": res.holes,
@@ -702,7 +703,7 @@ def _held_as_the_mode_says(engine: Engine, root_id: str, assignee: Optional[str]
     if _root is None:
         assignee = _the_goals_holder(engine, assignee)
         if (by := engine.goal_issuer(assignee, issuer) if issuer is not None
-                else _tools._the_goals_issuer(engine, assignee)) is not None:
+                else _tools.the_goals_issuer(engine, assignee)) is not None:
             engine.record_root_issuer(TaskId(root_id), by)
     if engine.mode() is None:
         return assignee, executor, author
@@ -2873,10 +2874,10 @@ _RAW_TOOLS = {
 }
 
 def replans_his_goal(engine: Engine, name: str, args: dict) -> bool:
-    """Is this call the goal's person handing a corrected plan (`spec`) to a standing goal the system holds — the answer
+    """Is this call the goal's person handing a corrected plan (`spec`) to a standing goal whose cut is his (`replan_refusal`) — the answer
     to a block only a new cut of it ends? The goal's own criteria stand: those he changes by his re-ASSIGN (§10.1)."""
     t = engine.graph.get_task(TaskId(str(args.get("root_id") or ROOT_ID))) if name == "auto_decompose" else None
-    return (args.get("spec") is not None and t is not None and is_auto_root(engine.graph, t)
+    return (args.get("spec") is not None and t is not None and replan_refusal(engine.graph, t) is None
             and signs_as(engine.graph.issuer_of(t.id), args.get("author") or caller_id()))
 
 

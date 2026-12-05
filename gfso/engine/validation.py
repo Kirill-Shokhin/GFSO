@@ -7,7 +7,7 @@ from datetime import datetime
 from functools import lru_cache
 from typing import Optional
 
-from gfso.config import (FOR_THE_PERSON, PERSON, PERSONS_NAMES, SYSTEM, SYSTEMS_OWN, flag,
+from gfso.config import (caller_id, signed_by_the_person, FOR_THE_PERSON, PERSON, PERSONS_NAMES, SYSTEM, SYSTEMS_OWN, flag,
                          reserved_refusal)
 from gfso.config import validate_internal as _validate_internal
 from gfso.engine.verdicts import criterion_version, observations, refuted_versions
@@ -25,10 +25,10 @@ from gfso.core.handlers.constraint import _parse_numeric_bound
 from gfso.core.graph import Graph
 from gfso.core.graph.mutations import producers_of, review_current, version_deadline
 from gfso.core.graph.review import HEARD_ON, SESSION_FIT, open_findings
-from gfso.core.graph.model import (chosen_checker, PAUSE_KEY, hands_of, is_its_executor, party_kind, signs_as, USERS_PLAN_KEY, admission_key, on_the_wall, project_now, coverage_at, coverage_history, standing_split, dep_scope, generation_of_task, non_leaf_ids, stamped_with,
+from gfso.core.graph.model import (chosen_checker, PAUSE_KEY, hands_of, is_its_executor, party_kind, signs_as, USERS_PLAN_KEY, USERS_PLAN_AT_KEY, admission_key, on_the_wall, project_now, coverage_at, coverage_history, standing_split, dep_scope, generation_of_task, non_leaf_ids, stamped_with,
                                    recorded_by_an_appointed_observer, logged_criteria, parent_waits, unmaps_key, GENERATION)
 from gfso.engine.unread import blocker as unread_blocker
-from gfso.engine.audit import VERSION_INSTALLING, on_current_version
+from gfso.engine.audit import VERSION_INSTALLING, on_current_version, standing_block
 
 
 class ValidationError(Exception):
@@ -1710,6 +1710,51 @@ def users_split(graph: Graph, task) -> bool:
     return task is not None and users_plan(graph) and str(task.id) == graph._storage.get_setting(USERS_PLAN_KEY)
 
 
+#: What a block only a new cut of the user's plan ends says, word for word — the acts that end it, and the mark its
+#: lifts are read by (`_his_plans_block_rules`). Words are no plan: answered with them alone, the holder blocked
+#: again on the same cut, turn after turn; and taken as leave to re-cut, they handed the machine a plan the person never
+#: let go of (critics over 521d3bf2).
+REPLAN = ("only a new cut of it ends this block: hand a corrected plan (`auto_decompose` with `spec`), or hand its cut "
+          "to the system to repair (`auto_decompose` with `spec` and `open_plan=true`), then RESOLVE_BLOCK; words alone "
+          "do not lift it")
+
+
+def _his_plans_block_rules(sd: SignalData, graph: Graph, audit) -> None:
+    """A block only the user's new cut ends (`REPLAN`) is lifted — by RESOLVE_BLOCK, by a re-ASSIGN, by a machine's
+    CANCEL — only once he handed a plan in after it, closed or open for the system (`Engine.give_users_plan`): a lift
+    with words alone, or a machine's re-issue of the goal as it stands, ends nothing, and the cut it stands on blocks
+    again (§12.16 (ii): the bar is lifted by a truthful move that lands). The words are logged with the refusal; his own
+    CANCEL closes the goal."""
+    if audit is None or sd.signal not in (Signal.RESOLVE_BLOCK, Signal.ASSIGN) and not (
+            sd.signal == Signal.CANCEL and _a_machines(graph, sd.source)):
+        return
+    block = standing_block(audit.get_entries(sd.task_id))
+    if block is None or REPLAN not in (block.reason or ""):
+        return
+    at = graph._storage.get_setting(USERS_PLAN_AT_KEY)
+    if at and int(at) > audit.last_at(sd.task_id, signal=Signal.BLOCK):
+        return
+    raise ValidationError(f"cannot {sd.signal.name} {sd.task_id}: its block stands on the plan the user gave, and "
+                          f"{REPLAN}.")
+
+
+def replan_refusal(graph: Graph, task) -> Optional[str]:
+    """Why a plan handed in over this standing goal's cut is refused, or None: the cut is the person's to hand in again
+    — one the system cuts for him (`is_auto_root`), the plan he handed in (`users_split`) whoever accepts the goal, or
+    any cut of a goal he accepts himself: his cut handed to the system is not handed for good, and a closed plan of his
+    closes it again — and the call signs as the person himself (`signed_by_the_person`): his plan is his, and an agent
+    working under its own name, the goal's holder included, is not him. A block only a new cut ends is answered there
+    by his corrected plan; the one rule the door and the build read."""
+    if task is None or task.parent_id is not None or not (
+            is_auto_root(graph, task) or users_split(graph, task) or str(graph.issuer_of(task.id)) in PERSONS_NAMES):
+        return f"{task.id if task else 'it'!r} is already decomposed — a given plan builds only an undecomposed target."
+    if not signed_by_the_person():
+        return (f"{str(task.id)!r} is decomposed, and a new cut of a standing goal — a plan closed or open — is the "
+                f"person's alone, signed by his page or his login: this call signs as {caller_id()!r}, which is not "
+                f"him. Tell the person what the plan needs; he hands it in.")
+    return None
+
+
 def _adjudication_rules(signal_data: SignalData, graph: Graph, state) -> None:
     """The answer to a block's records, on any signal that carries one. Carried where no block ends it answered nothing
     and the door reported success (critic 5); a source naming the node itself or one of its ancestors names no
@@ -2304,6 +2349,7 @@ def _rules(signal_data: SignalData, graph: Graph, audit=None) -> None:
     if why := packet_refusal(signal_data, graph, _st):
         raise ValidationError(why)
     _adjudication_rules(signal_data, graph, _st)
+    _his_plans_block_rules(signal_data, graph, audit)
     # …of the moves that end these waits, those that act on the executor's word — a verdict, a new contract, and his own
     # over a consent nobody read: the rest are their sender's own
     if signal_data.signal in (Signal.PASS, Signal.ACCEPT_CHALLENGE, Signal.DELIVER, Signal.BLOCK, Signal.CHALLENGE) and (ob := unread_blocker(graph, signal_data.task_id)):

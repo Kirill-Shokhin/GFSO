@@ -244,6 +244,7 @@ def draft_engine(engine=None) -> Engine:
     e = Engine(store, HumanAgent(), llm=None, validate_signals=True, state_timeout=0, check_interval=3600)
     if engine is not None:     # …who works there is the project's, so its holds and its issuer's questions are too
         e.project_name, e.workforce, e.issuer_verbs = engine.project_name, engine.workforce, engine.issuer_verbs
+        e.graph.roster = engine.graph.roster        # …and so is who of them is a machine (`users_plan` reads it there)
     e.start()
     return e
 

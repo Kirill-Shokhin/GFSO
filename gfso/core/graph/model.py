@@ -188,6 +188,8 @@ LANDED = "landed"
 #: The root whose plan the user handed in whole (`auto_decompose` with `spec`): under AUTO it is the user's, as the root's
 #: criteria are, and the system does not re-make its cut (`validation.users_plan`).
 USERS_PLAN_KEY = "users_plan"
+#: where in the log the person last handed the goal's plan in — closed, or open for the system to repair
+USERS_PLAN_AT_KEY = "users_plan_at"
 
 
 #: The seconds this project's clocks leave off — machine time, where every wait is a machine's (`time_holds`). ONE RULE
