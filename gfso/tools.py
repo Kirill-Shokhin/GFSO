@@ -41,7 +41,7 @@ from gfso.core.graph.review import ANSWER_KINDS, NO_VERDICT
 from gfso.engine.frontier import OBSERVE, WITHHOLDS, beneath, listing, recovery_said, refuted_reading, said, step_role
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, door_holder, register_lift, register_meant,
                                registers, role_holder, signal_role, signer_due)
-from gfso.engine.validation import (checks_it_himself as _checks_it_himself, depth_of, hands_of,
+from gfso.engine.validation import (checks_it_himself as _checks_it_himself, depth_of, hands_at,
                                     no_holder_refusal as _no_holder_refusal,
                                     mode_scopes, party_kind as _party_kind)
 from gfso.engine.closures import closure_of, closures, verdict_provenance
@@ -3042,7 +3042,9 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
     nothing to build; left out: `make` where the tree has a Makefile at its root, else nothing), and `serves`: the names
     of the node's criteria its change serves, shown to its issuer and its validator as its executor's words beside the
     delivery (`[]` = it serves none; left out = not named).
-    FAIL requires `failed_criteria` (Inv-3). ACCEPT_CHALLENGE may carry `new_spec` — the WHOLE corrected contract, as
+    ACCEPT may carry `perform`: how you perform the version you consent to — `chat` (yourself), or the name of a
+    registered executor whose clean session the system starts in your name, you staying Del; left out, your name's
+    default. FAIL requires `failed_criteria` (Inv-3). ACCEPT_CHALLENGE may carry `new_spec` — the WHOLE corrected contract, as
     `revise` takes it — installed by that one act (§11.2, §11.3), the executor asked again. CANCEL opens the two-step abandon handshake (→ CANCELLING);
     the executor settles it with CONFIRM_CANCEL (pass `in_flight` = the state of work at cancellation) →
     ABANDONED. BLOCK on undeclared prerequisites that are EXISTING nodes: pass `blocker_task_ids` with
@@ -3498,7 +3500,7 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
             continue
         # …a leaf's: a taken whole's step is its holder's own choice of the part to start, which no hands perform
         # (they skip a node with children) — told "performed by", the console stopped with the whole owed (critic, 11-23)
-        if s["mine"] and s.get("action") in SPAWNABLE_ACTIONS and (hands := hands_of(engine.graph, a)) and not (
+        if s["mine"] and s.get("action") in SPAWNABLE_ACTIONS and (hands := hands_at(engine.graph, engine.graph.get_task(TaskId(s["task_id"])))) and not (
                 s.get("action") == Action.EXECUTE and engine.graph.get_active_children(TaskId(s["task_id"]))):
             # DISPATCH: consent is the holder's, the work its hands' — told so, or it builds the node in its chat
             s["directive"] = ((f"ACCEPT it (consent is yours); then {hands} performs it in a clean session in the "
@@ -3879,7 +3881,7 @@ def _named_offer(engine: Engine, s: dict) -> dict:
     """An offer as the frontier carries it: what, whose, and to its holder how to take it. Spelled out, 243 offers made
     one frontier 271,290 characters, past what a client reads (2026-11-20)."""
     t = engine.graph.get_task(TaskId(s["task_id"]))
-    hands = s.get("mine") and hands_of(engine.graph, s.get("assignee"))
+    hands = s.get("mine") and hands_at(engine.graph, t)
     how = (f"NOT YOURS — {s.get('performed_by')}'s to take." if not s.get("mine") else
            f"ACCEPT it (consent is yours); then {hands} performs it in a clean session — do not build it yourself. "
            f"`get_task` holds its contract." if hands else

@@ -218,7 +218,7 @@ def run_executor(engine, task_id: TaskId, executor_id: str, agents: AgentRegistr
     the verb a chat makes them by, and the round is read off the log (`_by_the_log`). Returns a summary dict. The
     session is the PERFORMER's (`performer`: the executor itself, or the hands of a holder that dispatches); every signal
     is `executor_id`'s, the node's Del."""
-    hands, cfg = performer(engine, agents, executor_id)
+    hands, cfg = performer(engine, agents, executor_id, engine.graph.get_task(task_id))
     cfg = cfg or {}
     task = engine.graph.get_task(task_id)
     if task is None:
@@ -385,7 +385,7 @@ def run_scope_executor(engine, top_id: TaskId, executor_id: str, agents: AgentRe
     §3.7) are handed over together, in build order, and it signals on each, naming it. The scope's top presents one
     result outward; the nodes inside are its own detail (§10.3): no delivery of theirs settles on its self-check, they wait
     for the scope's validation."""
-    cfg = performer(engine, agents, executor_id)[1] or {}
+    cfg = performer(engine, agents, executor_id, engine.graph.get_task(top_id))[1] or {}
     order = scope_order(engine, engine.scope_members(top_id))
     started_on = {str(t.id): generation_of_task(t) for t in order}   # before the place is entered (see run_executor)
     held = {str(t.id): t.assignee for t in order}

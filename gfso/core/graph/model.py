@@ -413,17 +413,39 @@ def _mode(graph: Optional["Graph"]) -> Optional[dict]:
 
 
 def hands_of(graph: Optional["Graph"], party) -> Optional[str]:
-    """The registered executor whose session performs the nodes `party` holds, or None — the party performs them
-    itself. Only the standing agent under a mode that DISPATCHES has hands: it consents and stays Del, every signal
-    its own (§10.1), and the work runs in a clean session the system starts after its ACCEPT — no seam inside one
-    agent (§10.3), so how it performs is its own. In its own chat nothing structural keeps the work inside the
-    contract (§16.9 exception 11); a session the system starts only after consent does."""
+    """THE NAME'S DEFAULT of who performs the nodes `party` holds before it consents to one (`hands_at`): the registered
+    executor whose session would, or None — the party itself. Only the standing agent preselected to dispatch has one
+    (the project's old record, `perform`/`hands`): every other name performs in its own chat until its ACCEPT says
+    otherwise."""
     m = _mode(graph)
     return m.get("hands") if m and m.get("perform") == "dispatch" and str(party) == str(agent_id()) else None
 
 
+def perform_key(task_id) -> str:
+    """The setting that records how a node's executor performs the version it consented to (`Engine.performs`)."""
+    return f"perform:{task_id}"
+
+
+def consented_version(task) -> list:
+    """The version of a node an ACCEPT consents to: its reopenings and revisions — a rework inside it is no new one."""
+    return [task.reopens, task.revisions]
+
+
+def hands_at(graph: Optional["Graph"], task) -> Optional[str]:
+    """The registered executor whose session performs `task`, or None — its holder performs it in its own chat. THE
+    NODE'S, written by its executor's ACCEPT (§10.4: autonomy is per task and role): Del consents and stays Del, every
+    signal its own (§10.1), and the work runs in a clean session the system starts after that consent — no seam inside
+    one agent (§10.3), so how it performs is its own choice, made again with each version it consents to. In its own chat
+    nothing structural keeps the work inside the contract (§16.9 exception 11); a session started only after consent
+    does. Before an ACCEPT of the version in force, the holder's name gives the default (`hands_of`)."""
+    if graph is None or task is None:
+        return None
+    rec = json.loads(graph.setting(perform_key(task.id)) or "null")
+    return rec["hands"] if rec and rec.get("on") == consented_version(task) else hands_of(graph, task.assignee)
+
+
 #: the states the PERFORMER owns (§12.13: consented work binds the executor; the cancel's handshake is his) — under
-#: dispatch the system's session moves in them in the holder's name (`hands_of`)
+#: dispatch the system's session moves in them in the holder's name (`hands_at`)
 _PERFORMERS_WAITS = ("EXECUTING", "REWORKING", "CANCELLING")
 #: the states the ASSIGNEE owns — his consent and the performer's; every other state waits on the issuer — his answer
 #: to a dispute or a block, his decision on a lapsed node, his signature on a verdict (`Engine.holder_signs`)
@@ -449,8 +471,8 @@ def a_persons_wait(graph: Optional["Graph"], state_name: str, task: Optional[Tas
     if graph is None or task is None:
         return False
     party = task.assignee if state_name in _ASSIGNEE_WAITS else graph.issuer_of(task.id)
-    # …the performer's states: under dispatch the system's session moves in them in the holder's name
-    return waits_on_a_person(graph, party) and not (state_name in _PERFORMERS_WAITS and hands_of(graph, party))
+    # …the performer's states: where its holder dispatched it the system's session moves in them in the holder's name
+    return waits_on_a_person(graph, party) and not (state_name in _PERFORMERS_WAITS and hands_at(graph, task))
 
 
 #: a node's two parties, each by a state it owns: the assignee's consent, the issuer's decision

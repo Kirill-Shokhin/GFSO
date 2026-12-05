@@ -24,18 +24,41 @@ from gfso.places import cheap_to_ask, same_place
 from gfso.core.graph.model import LANDED, generation_of_task, grounds_key
 from gfso.core.types import HOST, SCRATCH, THIS_HOST, VOLUME, PlaceUnavailable, Signal, TaskId, State, base_of_nodes, nodes_root, PLACES
 from gfso.engine.joins import NOT_ON_ITS_BRANCH
-from gfso.engine.validation import delivered_repository, hands_of
+from gfso.engine.validation import consented_version, delivered_repository, hands_at, hands_of, perform_key
 from gfso.roster import AgentRegistry
 
 
-def performer(engine, agents: "AgentRegistry", party) -> tuple:
-    """(id, roster entry) of the executor whose session performs `party`'s nodes: a registered role itself, the
-    standing agent's hands where its mode dispatches (`validation.hands_of`) — else (None, None), a party that performs
-    in its own chat, or a person."""
+def performer(engine, agents: "AgentRegistry", party, task=None) -> tuple:
+    """(id, roster entry) of the executor whose session performs `party`'s nodes — `task`, where one is asked: a
+    registered role itself, the hands its holder's ACCEPT chose (`validation.hands_at`), or before one the name's
+    default (`hands_of`) — else (None, None), a party that performs in its own chat, or a person."""
     if (cfg := agents.get(str(party or ""))) is not None:
         return str(party), cfg
-    h = hands_of(engine.graph, party)
+    h = hands_at(engine.graph, task) if task is not None else hands_of(engine.graph, party)
     return (h, agents.get(h)) if h and agents.get(h) is not None else (None, None)
+
+
+#: how an ACCEPT says its executor performs the node in its own chat (`choose_hands`)
+IN_ITS_CHAT = "chat"
+
+
+def choose_hands(engine, task_id, perform: str):
+    """WRITE how the executor consenting to `task_id` performs this version — in its own chat (`IN_ITS_CHAT`) or in the
+    sessions of a registered executor (§10.4: the choice is the node's, made with each consent) — before its ACCEPT is
+    sent, so the place that consent starts from is read for it (`in_chat.at_a_chats_place`). Returns (why refused, None)
+    or (None, undo): undo puts back what stood, for an ACCEPT that did not land."""
+    t = engine.graph.get_task(TaskId(str(task_id)))
+    roster = {n: v.get("kind") if isinstance(v, dict) else v for n, v in (engine.graph.roster or {}).items()}
+    hands = None if perform == IN_ITS_CHAT else str(perform)
+    if hands is not None and (k := roster.get(hands)) != "llm-executor":
+        return (f"perform={perform!r}: `{IN_ITS_CHAT}`, or a registered executor whose sessions perform the node "
+                f"({', '.join(n for n, k in roster.items() if k == 'llm-executor') or 'none registered here'})"
+                + (f" — {hands} is a {k}" if k else "")), None
+    if t is None:
+        return None, lambda: None
+    key, was = perform_key(t.id), engine.graph.setting(perform_key(t.id))
+    engine.graph.swap_settings(lambda get: {key: json.dumps({"hands": hands, "on": consented_version(t)})})
+    return None, lambda: engine.graph.swap_settings(lambda get: {key: was or ""})
 
 
 def session_scope(engine, agents: "AgentRegistry", task):
@@ -45,11 +68,11 @@ def session_scope(engine, agents: "AgentRegistry", task):
     with no instrument they waited for nothing (critic, 2026-09-28); a scope whose instrument is the hidden-test
     oracle keeps the per-node path the oracle's criteria are mapped to."""
     top = engine.scope_top(task.id) if task is not None else None
-    if top is None or (performer(engine, agents, top.assignee)[1] or {}).get("kind") != "llm-executor":
+    if top is None or (performer(engine, agents, top.assignee, top)[1] or {}).get("kind") != "llm-executor":
         return None
     if any(str(m.assignee) != str(top.assignee) for m in engine.scope_members(top.id)):
         return None
-    vid = agents.validator_for(performer(engine, agents, top.assignee)[0], project=engine.project_name)
+    vid = agents.validator_for(performer(engine, agents, top.assignee, top)[0], project=engine.project_name)
     return top if vid and (agents.get(vid) or {}).get("kind") == "llm-validator" else None
 
 
@@ -67,7 +90,7 @@ def _workspace(engine, agents: "AgentRegistry", task) -> tuple[str, str, str] | 
 def _place_of(engine, agents: "AgentRegistry", task) -> tuple[str, str, str] | None:
     """(base, place, branch) as `_workspace` derives them, asking git nothing — so a caller that must not wait on a
     subprocess (the transition bus) can ask whether a place was ever made (`made`)."""
-    role = (performer(engine, agents, task.assignee)[1] or {}) if task is not None else {}
+    role = (performer(engine, agents, task.assignee, task)[1] or {}) if task is not None else {}
     base = role.get("workdir")
     if not base:
         return None
@@ -387,7 +410,7 @@ def _to_the_chat(engine, agents: "AgentRegistry", whole, ex, rev: str = "HEAD", 
     as its integration — or, `branch`, a part's own `rev` its join refused, as that branch — no working tree nor branch
     of theirs written. Why not, else None; nothing where the whole's session is the system's or the base is the user's
     repository itself."""
-    if not isinstance(ex, ContainerExecution) or performer(engine, agents, whole.assignee)[0] is not None:
+    if not isinstance(ex, ContainerExecution) or performer(engine, agents, whole.assignee, whole)[0] is not None:
         return None
     ref = branch or joined_ref(engine, whole)
     try:
@@ -470,7 +493,7 @@ def _enter_workspace(engine, agents: "AgentRegistry", top, members: list) -> tup
     every DONE part and producer outside it merged in — its producers are DONE by then (Dep readiness) —, those that conflict listed for its
     packet. With no git base — a project made before such a base was refused (`no_repository`) —: the roster workdir,
     shared as before, and said once; no delivery from it gets a verdict."""
-    wd = (performer(engine, agents, top.assignee)[1] or {}).get("workdir")
+    wd = (performer(engine, agents, top.assignee, top)[1] or {}).get("workdir")
     w = _workspace(engine, agents, top)
     if w is None:
         if wd and engine.say_once(f"shared-workdir:{wd}"):
@@ -733,7 +756,7 @@ def node_temp(engine, task) -> str:
     if task is None:
         return execution_of(engine).temp_of(None)
     agents = AgentRegistry()
-    here = node_workspace(engine, agents, task.id) or (performer(engine, agents, task.assignee)[1] or {}).get("workdir")
+    here = node_workspace(engine, agents, task.id) or (performer(engine, agents, task.assignee, task)[1] or {}).get("workdir")
     return execution_of(engine, agents).temp_of(here)
 
 

@@ -182,7 +182,7 @@ def chat_place(engine: Engine, source, tid, named):
     the project's repository —, or a falsy answer: the git a chat's ACCEPT records the HEAD of and its DELIVER reads
     the commit it names in, or the work's branch (`_work_tip`)."""
     agents = default_agents()
-    return performer(engine, agents, source)[0] is None and (
+    return performer(engine, agents, source, engine.graph.get_task(TaskId(str(tid))))[0] is None and (
         named or validator_workdir(engine, agents, tid) or repository(engine, agents))
 
 

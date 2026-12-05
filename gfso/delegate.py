@@ -735,7 +735,7 @@ class Dispatcher:
                         f"it: review_decomposition('{_p.id}'), or closing the holes it lists. "
                         f"Nothing is lost; dispatch resumes the moment the plan passes.")
                 continue
-            hands, cfg = performer(self._engine, self._agents, s.get("assignee"))
+            hands, cfg = performer(self._engine, self._agents, s.get("assignee"), task)
             if cfg is None:
                 # Unregistered Del = a human (or an external system): the dispatcher stays passive,
                 # correctly — but said once, because a node that simply never starts looks like a
@@ -856,7 +856,7 @@ class Dispatcher:
         if not open_ or any(m.state.name not in (*EXECUTOR_STATES, "VALIDATING", "DONE") for m in members):
             return False
         own_consent = self._agents.get(str(top.assignee)) is None   # a holder's hands: it consents, they never do
-        if (not self._agents.owner_is_live(performer(self._engine, self._agents, top.assignee)[0])
+        if (not self._agents.owner_is_live(performer(self._engine, self._agents, top.assignee, top)[0])
                 or (own_consent and any(m.state == State.OFFERED for m in open_))
                 or self._engine.parking.is_execution_parked(top)
                 or any(unread.blocker(self._engine.graph, m.id) for m in open_)
@@ -897,7 +897,7 @@ class Dispatcher:
         if self._scope_key(members) != key or str(members[0].assignee) != executor_id:
             self._engine.emit_info("delegate", f"{top_id}: queued scope session is stale — slot released")
             return
-        if (gone := missing_workdir(performer(self._engine, self._agents, executor_id)[1] or {})):
+        if (gone := missing_workdir(performer(self._engine, self._agents, executor_id, self._engine.graph.get_task(top_id))[1] or {})):
             self._seen.discard(key)
             self._say_once(f"nowd:{top_id}:{executor_id}", f"{top_id}: scope session not started - the workdir "
                                                           f"registered for '{executor_id}' ('{gone}') is not a directory")
@@ -1167,7 +1167,7 @@ class Dispatcher:
             # it replaced, with a better sentence: exactly the shape this repository keeps paying
             # for. Asked here, nothing is signalled, and the ROUND IS FREED, so putting the
             # directory back is enough for the next pass to dispatch the node.
-            _gone = missing_workdir(performer(self._engine, self._agents, executor_id)[1] or {})
+            _gone = missing_workdir(performer(self._engine, self._agents, executor_id, self._engine.graph.get_task(task_id))[1] or {})
             if _gone:
                 _t0 = self._engine.graph.get_task(task_id)
                 if _t0 is not None:

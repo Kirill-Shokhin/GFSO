@@ -29,7 +29,7 @@ from typing import Optional, Union
 from gfso import canon as _canon, past
 from gfso.llm import llm_factory
 from gfso.executions import declaring_role, execution_of, where_it_runs
-from gfso.workspaces import no_repository, unjudged, record_repository, validator_workdir
+from gfso.workspaces import choose_hands, no_repository, unjudged, record_repository, validator_workdir
 from gfso.roster import default_agents, publish_the_workforce, staffed
 from gfso.adapters import worktrees as W
 from gfso.adapters.execution import IMPORTED, ContainerExecution
@@ -2748,6 +2748,15 @@ def _signal_once(engine: Engine, task_id: str, signal: str, source: str, **kw) -
     tid, sig, act = TaskId(task_id), str(signal).strip().upper(), kw.pop("_act", None) or Act()
     named, place = kw.pop("place", "") or None, kw.pop("_place", None)
     act.named = str(named or "")
+    # …how its executor performs the version it consents to, written before its place is read and undone if it lands not
+    if perform := kw.pop("perform", "") or None:
+        if sig != "ACCEPT":
+            return {"accepted": False, "refused": True, "error": f"`perform` rides ACCEPT alone, not {sig}: how a node "
+                                                                 f"is performed is chosen with the consent to it"}, None
+        why, undo = choose_hands(engine, tid, perform)
+        if why:
+            return {"accepted": False, "refused": True, "error": f"{why}: nothing was sent"}, None
+        act.then(lambda ok: ok or undo())
     # …what its place refuses bars a new move alone: a repeat of one that stands, or is undecided, is that one's outcome
     act.barred, said = place(sig) if place else at_a_chats_place(engine, source, tid, sig, named)
     if "_recorded" in said:
@@ -2780,10 +2789,12 @@ def _signal_once(engine: Engine, task_id: str, signal: str, source: str, **kw) -
 
 #: …and `confirm`, the holder's answer to the reminder before a self-signed PASS (`unchecked_self_pass`); and `place`,
 #: the work tree, clone or commit id of the project's repository a chat's DELIVER names (`a_chats_delivery`) and its
-#: ACCEPT starts from (`at_a_chats_place`)
+#: ACCEPT starts from (`at_a_chats_place`); and `perform`, how an ACCEPT's executor performs the version it consents to —
+#: `chat`, or a registered executor's sessions (`workspaces.choose_hands`)
 signal.__signature__ = (lambda sig: sig.replace(parameters=[*sig.parameters.values(), inspect.Parameter(
     "confirm", inspect.Parameter.KEYWORD_ONLY, default=False, annotation=bool),
     inspect.Parameter("place", inspect.Parameter.KEYWORD_ONLY, default="", annotation=str),
+    inspect.Parameter("perform", inspect.Parameter.KEYWORD_ONLY, default="", annotation=str),
     inspect.Parameter("_place", inspect.Parameter.KEYWORD_ONLY, default=None)]))(
     inspect.signature(_tools.signal))
 
