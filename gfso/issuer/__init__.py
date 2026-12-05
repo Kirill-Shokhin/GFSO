@@ -2104,12 +2104,7 @@ def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb
     spec, bad = _witnessed(engine, task_id, spec, verbs, _llm)
     if bad:
         return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "refused", "why": bad})
-
-    def send() -> tuple[bool, str]:
-        """The acceptance, with the derivations of what it pins (`blind`)."""
-        with deriving(answer.get("derivations"), lambda: ((where,), _execution(engine, verbs))):
-            return _signalled(engine, task_id, Signal.ACCEPT_CHALLENGE, issuer_id, new_spec=spec,
-                              justification=str(answer.get("justification") or "") or None)
+    send = lambda: _accepted(engine, task_id, issuer_id, spec, answer, where, verbs)
     ok, why = send()
     if said is not None:
         said["again"] = send
@@ -2118,6 +2113,13 @@ def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb
     engine.emit_info("issuer", f"{task_id}: dispute {'ACCEPTED' if ok else 'accept REFUSED'} by {issuer_id}"
                                + ("" if ok else f" — {str(why)[:400]}"))
     return {"task_id": str(task_id), "status": "accepted" if ok else "refused", "why": why}
+
+
+def _accepted(engine, task_id, issuer_id, spec, answer, where, verbs) -> tuple[bool, str]:
+    """The issuer's ACCEPT_CHALLENGE installing `spec`, with the derivations of what it pins (`blind`)."""
+    with deriving(answer.get("derivations"), lambda: ((where,), _execution(engine, verbs))):
+        return _signalled(engine, task_id, Signal.ACCEPT_CHALLENGE, issuer_id, new_spec=spec,
+                          justification=str(answer.get("justification") or "") or None)
 
 
 def _contract_checks(engine, task_id: TaskId) -> dict:

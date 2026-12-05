@@ -151,13 +151,13 @@ def test_a_verdict_shows_each_pins_run_once():
 
 
 def test_the_go_records_its_red_with_the_tree_it_ran_over(monkeypatch, tmp_path):
-    """CONTROL: drop the record in `_the_checks_over_the_base` and nothing is kept for the delivery to read."""
+    """CONTROL: drop the record in `checks_over_the_base` and nothing is kept for the delivery to read."""
     git, start = _repo(tmp_path)
     e = _engine(Mode.SOLO)
     monkeypatch.setattr(TL, "_work_places", lambda engine, ex: [str(tmp_path)])
     monkeypatch.setattr(TL._decompose, "PinsOnTheBase", lambda *a, **k: type("Pins", (), {
         "refusal": lambda self, spec: None, "red": lambda self, spec: ["k"], "review": lambda self, spec: {}})())
-    TL._the_checks_over_the_base(e, {}, "root")
+    TL.checks_over_the_base(e, {}, "root")
     assert json.loads(e.graph.setting(IC.RED_ON_THE_BASE)) == {"tree": git("rev-parse", f"{start}^{{tree}}"), "pins": ["k"]}
 
 

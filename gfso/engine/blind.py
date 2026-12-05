@@ -65,8 +65,9 @@ EXITS_0 = "0"
 
 
 def _pair(p) -> tuple:
-    """What a pinned probe states: its command, its expectation, and what decides it — its exit, or its output read
-    exactly or by a reader (an exact pin turned loose is a re-pin: the system's own check becomes a reader's judgment)."""
+    """What a pinned probe states: its command, its expectation, and what decides it — its exit, or its output, which
+    the system matches whole (`exact`) or as a part of what a passing run prints (an exact pin turned loose is a
+    re-pin: the whole output it held to becomes any output carrying the expectation)."""
     return p.command, p.expect, p.by_exit, p.exact
 
 

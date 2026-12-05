@@ -490,7 +490,7 @@ def test_each_step_of_the_works_lineage():
 
 def test_an_exact_pin_turned_loose_is_a_re_pin():
     """`exact` decides the check as much as its expectation: dropped once the work stands, the system's own exact
-    comparison becomes a reader's judgment of the output."""
+    match of the whole output becomes a match of any part carrying the expectation."""
     e = _agents_part({**SIX, "check": [{**PIN, "exact": True}]})
     out = TL.TOOLS["edit_criteria"](e, "kid", [{**SIX, "check": [PIN]}], agent="exec-1")
     assert "derived_by" in str(out.get("error")), out
