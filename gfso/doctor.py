@@ -763,7 +763,8 @@ def setup(desktop: bool = False) -> int:
               *([] if held else ["the person runs `gfso credential claude --sign-in` themselves (in the chat: `! gfso credential claude "
                                  "--sign-in`): it opens a window (it may open behind this one) where they sign in and paste the token, "
                                  "never in the chat; you wait on `gfso credential claude --wait`, again until it is held"]),
-              "`gfso demo human_only`: a look that spends no model (the gate refusing a self-signed PASS)"]
+              "`gfso demo human_only`: a look that spends no model (the gate refusing a PASS that reads no check, and "
+              "the executor's own PASS landing over another's per-criterion record)"]
     if door and code == 0:
         print("\nWhat it is: a task said in words becomes a plan whose checks are fixed before the work; agents in Docker "
               "carry it out unattended, a verdict at every seam is signed by someone other than the executor, and the result comes as a "

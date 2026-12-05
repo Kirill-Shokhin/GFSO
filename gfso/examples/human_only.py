@@ -1,11 +1,13 @@
 """Human-only: the whole protocol with ZERO AI — and the gate that makes it honest.
 
-Two humans: `ann` issues and executes, `bob` reviews. The engine REJECTS ann's PASS on her own
-work until an independent verdict is RECORDED (verifier ≠ executor, §10.3) — the same flow the
-web UI drives with the Pass/Fail/Record-verdict buttons."""
+Two humans: `ann` sets her own goal and executes it, `bob` checks it. A self-assigned root is no
+seam (§10.3): ann's verdict is her own to sign, and a verdict is a check and a signature (§10.2).
+The engine REFUSES her PASS while it reads no check; once bob's per-criterion record is on it, the
+same PASS of hers lands — the signature reading another's record (§10.3). The same flow the web UI
+drives with the Pass/Fail/Record-verdict buttons."""
 import logging
 
-from gfso.examples import scratch
+from gfso.examples import no_checker, scratch
 from gfso.engine import Engine
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.adapters.agents.human import HumanAgent
@@ -15,8 +17,8 @@ from gfso import tools as T
 def main() -> None:
     """Run the demo: the whole protocol with zero AI, including the refusal that makes it honest.
 
-    The load-bearing moment is the engine REJECTING the issuer's PASS on her own work until an
-    independent verdict is on the record.
+    The load-bearing moment is the engine REFUSING a PASS that reads no check, and landing the same
+    signer's PASS once a check is on the record.
     """
     # the refusal is this demo's point and is printed below; the engine's warning of it, in red, read as a failure
     logging.getLogger("gfso").addHandler(logging.NullHandler())
@@ -24,6 +26,7 @@ def main() -> None:
     store = SqliteStorage(db)
     e = Engine(store, HumanAgent(), llm=None, validate_signals=True, state_timeout=0)
     e.start()
+    no_checker(e)
 
     T.create_task(e, "report", {
         "description": "Quarterly report",
@@ -45,11 +48,11 @@ def main() -> None:
     T.signal(e, "report", "DELIVER", "ann", result="report.pdf; figures cross-checked; mailed 09:00")
 
     blocked = T.signal(e, "report", "PASS", "ann")
-    print("ann's self-PASS accepted?", blocked["accepted"], "—", blocked.get("error", "")[:80])
+    print("ann's PASS, no check on record — accepted?", blocked["accepted"], "—", blocked.get("error", "")[:80])
 
     # Bob says WHAT HE CHECKED, one line per criterion. A verdict is a claim about the world, and
     # the human door asks for the same thing as the machine one — at human grade: a sentence rather
-    # than a re-runnable command. With no independent seam this record IS the guarantee (§10.3).
+    # than a re-runnable command. With no seam above, this record IS the check her signature reads (§10.3).
     print(T.record_verdict(e, "report", "PASS", reviewer="bob", observed={
         # …and WHICH of the pinned checks he actually ran. Not a command he had to invent: the
         # contract already said what to do, and he names the one he did.
@@ -58,7 +61,7 @@ def main() -> None:
                             "row by row"]},
         "sent": {"note": "board thread shows it delivered at 09:02",
                  "ran": ["search the sent folder for the board thread"]}}))
-    print("after bob's record:", T.signal(e, "report", "PASS", "ann"))  # now the PASS lands
+    print("ann's PASS after bob's record:", T.signal(e, "report", "PASS", "ann"))  # her own signature, over his check
 
     print("final:", e.graph.get_state(T.TaskId("report")).name)
     e.stop()

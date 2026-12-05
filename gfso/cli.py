@@ -238,7 +238,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_provider_parser(sub)
 
     demo = sub.add_parser("demo", help="Run a shipped example (no name lists them). `human_only` "
-                                       "shows the gate refusing a self-signed PASS, with no AI.")
+                                       "shows a PASS refused while it reads no check, with no AI.")
     demo.add_argument("name", nargs="?", default=None)
 
     _add_status_parser(sub)

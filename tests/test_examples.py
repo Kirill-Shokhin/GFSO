@@ -1,7 +1,7 @@
 """The examples are WORKING code that SHIPS, not documentation prose.
 
 They live inside the package (`gfso/examples/`) because an example only a cloner can run is not part
-of the product: the front page's first instruction is to watch the gate refuse a self-signed PASS,
+of the product: the front page's first instruction is to watch the gate refuse a PASS that reads no check,
 and `pip install gfso` used to leave nothing to run it with. So they are exercised the way a user
 reaches them — through the installed module path and through `gfso demo` — and the deterministic
 ones run end to end with their printed outcomes asserted. The two that spawn models are compiled AND
@@ -33,6 +33,22 @@ def test_human_only_runs_and_the_gate_bites():
     out = _run_module("human_only")
     assert "accepted? False" in out          # the self-PASS was rejected
     assert "final: DONE" in out              # the independent record unlocked it
+
+
+def test_human_only_shows_what_the_seam_rule_says_and_runs_on_a_fresh_install():
+    """§10.3: a self-assigned root is no seam, and its verdict is its executor's to sign over a check — so the demo's
+    landing PASS is ann's own, over bob's record. Its words say so (the 12-01 audit: «the gate refusing a self-signed
+    PASS» taught the opposite), and it runs with the server's default gate, not only under the suite's switch."""
+    env = {k: v for k, v in os.environ.items() if k != "GFSO_L2_GATE"}
+    out = subprocess.run([sys.executable, "-m", "gfso.examples.human_only"], capture_output=True, text=True,
+                         encoding="utf-8", errors="replace", timeout=120, env=env).stdout
+    assert "no check on record" in out and "accepted? False" in out
+    assert "ann's PASS after bob's record: {'accepted': True" in out and "final: DONE" in out
+    root = HERE.parent.parent
+    said = [DEMOS["human_only"], *((root / p).read_text(encoding="utf-8")
+                                   for p in ("gfso/doctor.py", "gfso/cli.py", "README.md", "gfso/examples/README.md"))]
+    assert not any("self-signed PASS" in s for s in said[:3]) and "verifier ≠ executor" not in DEMOS["human_only"]
+    assert all("refusing a self-signed" not in s and "refuse a self-signed" not in s for s in said)
 
 
 def test_async_precompute_runs_clean():

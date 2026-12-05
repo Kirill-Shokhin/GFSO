@@ -2,7 +2,7 @@
 
 These live inside the package rather than beside it because an example only a cloner can run is not
 part of the product: `pip install gfso` used to leave the first command the front page gives you —
-run the human-only script and watch the gate refuse a self-signed PASS — with no file to run.
+run the human-only script and watch the gate refuse a PASS that reads no check — with no file to run.
 
 Each module is standalone and prints what the ENGINE says, not what the script narrates. Run one as
 `gfso demo human_only`, or as `python -m gfso.examples.human_only`; `gfso demo` with no name lists
@@ -36,6 +36,13 @@ def scratch(name: str) -> str:
     return os.path.join(_SCRATCH.name, name)
 
 
+def no_checker(engine) -> None:
+    """A pure-human demo's project runs without the Level-2 gate: no model is there to review its goal, and off is the
+    honest setting where no checker instrument exists (`l2_gate_on`, §9.9). Left to the server's default, `gfso demo`
+    on a fresh install held its root for a review nothing could run — green only under the suite's own switch."""
+    engine.set_settings({"l2_gate": "0"}, "demo")
+
+
 def delegation(prefix: str) -> tuple:
     """(a working directory for a demo's delegated work, the execution it runs in) — the installation's default
     container (`gfso setup`), else this host on the user's word: unattended work runs nowhere else, and where it cannot
@@ -58,7 +65,7 @@ def delegation(prefix: str) -> tuple:
 
 
 DEMOS = {
-    "human_only": "the verifier ≠ executor gate, with zero AI (~1s)",
+    "human_only": "a PASS lands only over a check: refused on none, landed over another's record, zero AI (~1s)",
     "async_precompute": "a decomposition computed outside the process, applied as signals (~1s)",
     "mixed_delegation": "one node delegated to a registered LLM executor (~1-2 min, spawns models)",
     "autonomous_org": "a whole graph driven with no human in the loop (~5-10 min, spawns models)",

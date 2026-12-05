@@ -4,7 +4,7 @@ The embedding pattern for hosts that precompute decomposition with their own mac
 external classifier, a planning service, a batch job): the core never knows or cares WHERE the
 structure came from — it arrives through the same audited ASSIGN signals as everything else,
 passes the same L0/L1 checks, and the graph holds only verified states. No LLM, deterministic."""
-from gfso.examples import scratch
+from gfso.examples import no_checker, scratch
 from gfso.engine import Engine
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.adapters.agents.human import HumanAgent
@@ -63,6 +63,7 @@ def main() -> None:
     e = Engine(store := SqliteStorage(scratch("demo.db")), HumanAgent(), llm=None,
                validate_signals=True, state_timeout=0)
     e.start()
+    no_checker(e)
 
     T.create_task(e, "page", precomputed["root"], assignee="host")
     T.decompose(e, "page", precomputed["children"], mappings=precomputed["mappings"],
