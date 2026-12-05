@@ -163,7 +163,7 @@ def test_a_refusal_over_http_keeps_its_status_and_its_shape():
         made = c.post("/api/run/create_task", json={"task_id": "a", "spec": {"description": "x", "criteria": [criterion("c", "C")]},
                                                     "assignee": "dev"})
         assert made.status_code == 200 and made.json()["id"] == "a", made.text
-        r = c.post("/api/run/add_dependency", json={"from_id": "a", "to_id": "a", "agent": "dev"})
+        r = c.post("/api/run/add_dependency", json={"from_id": "a", "to_id": "a", "agent": "user"})   # …its issuer, the person
         assert r.status_code == 422                       # a cycle: the verb could not act
         body = r.json()
         assert isinstance(body, dict) and "cycle" in body["error"]   # the dict, not a quoted string

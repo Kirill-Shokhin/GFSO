@@ -6,9 +6,10 @@ accepts for him, a connection under its own name gives it — so an agent runs i
 :8000 2026-12-05: its `set_mode` was refused). The system accepts a goal wherever a mode record stands, since there it
 makes the goal's moves (`system_mover`) — after a switch out of AUTO too —, and nowhere with none.
 
-CONTROLS (each run, each red): default `goal_issuer` to the caller with no record → the first; drop the go's gate on a
-goal the person accepts for the no-record case → the second; refuse the system's acceptance outside AUTO in
-`goal_issuer_refusal` → the third; restore `_named_under_a_mode` at the door → the fourth."""
+CONTROLS (each run, each red): self-assign with no record a goal the person sets for another name in
+`tools._the_goals_issuer` → the first; drop the gate from `create_task` → the second; drop the go's gate on a goal the
+person accepts for the no-record case → the third; refuse the system's acceptance outside AUTO in
+`goal_issuer_refusal` → the fourth; restore `_named_under_a_mode` at the door → the fifth."""
 from __future__ import annotations
 
 import anyio
@@ -47,15 +48,35 @@ def _answer(out: dict) -> str:
     return "refused" if out.get("refused") or out.get("error") else "admitted"
 
 
+@pytest.mark.parametrize("verb", ["create_task", "auto_decompose"])
+def test_a_goal_the_person_sets_for_an_agent_is_his_to_accept_under_every_record(verb):
+    """By hand or by the go, the person names an agent the goal's holder: he accepts it — never the agent, its executor
+    (correction 1, §10.3) —, the system for him only by AUTO's default; the same answer with no record as with one."""
+    seen = {}
+    for mode in (None, Mode.SOLO, Mode.SEMI, Mode.AUTO):
+        if verb == "create_task" and mode == Mode.AUTO:
+            continue                            # …under AUTO no hand makes a node: the mode's lock, step 6
+        e = _engine(mode)
+        out = (_signed(STANDING, "create_task", e, "root", {"description": "the goal", "criteria": [criterion("g")]},
+                       assignee="engineering") if verb == "create_task" else _go(e, assignee="engineering"))
+        assert not out.get("error") and not out.get("refused"), (mode, out)
+        assert str(e.graph.get_task(ROOT).assignee) == "engineering"
+        seen[mode] = str(e.graph.issuer_of(ROOT))
+        e.stop()
+    assert seen == {m: (SYSTEM if m == Mode.AUTO else PERSON) for m in seen}, seen
+
+
 @pytest.mark.parametrize("mode", (None, Mode.SOLO, Mode.SEMI))
-def test_an_agents_own_goal_is_accepted_by_the_person_never_by_the_agent(mode):
-    """The agent starts its goal by hand under its own name: the person accepts it. (Under AUTO no hand makes a node:
-    the mode's lock, step 6.)"""
+def test_an_agents_hand_made_goal_meets_the_gos_gate(mode):
+    """The agent starting by hand a goal the person would accept is refused as its go is — one answer by every verb —,
+    nothing built; the person's own start of the same goal for it is taken, he its acceptor."""
     e = _engine(mode)
-    out = _signed(AGENT, "create_task", e, "root", {"description": "the goal", "criteria": [criterion("g")]})
-    assert not out.get("error"), out
-    assert str(e.graph.get_task(ROOT).assignee) == "engineering"
-    assert str(e.graph.issuer_of(ROOT)) == PERSON, mode
+    spec = {"description": "the goal", "criteria": [criterion("g")]}
+    out = _signed(AGENT, "create_task", e, "root", spec)
+    assert _answer(out) == "refused" == _answer(_go(e, AGENT)) and e.graph.get_task(ROOT) is None, out
+    assert "the go is the person's" in out.get("error", ""), out
+    assert not _signed(STANDING, "create_task", e, "root", spec, assignee="engineering").get("error")
+    assert str(e.graph.issuer_of(ROOT)) == PERSON
     e.stop()
 
 

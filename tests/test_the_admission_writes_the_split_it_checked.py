@@ -356,7 +356,7 @@ def test_a_ring_among_the_authored_children_reaches_the_repair_loop():
 def test_a_child_the_revised_contract_orphans_is_dropped_at_the_decompose_door():
     e = make_engine(); e.start()
     _two_children(e)
-    T.edit_criteria(e, "root", [criterion("a", "A"), criterion("c", "C")], "me"); e.wait_idle()   # kb orphaned
+    T.edit_criteria(e, "root", [criterion("a", "A"), criterion("c", "C")], "user"); e.wait_idle()   # kb orphaned by its issuer
     T.decompose(e, "root", [_kid("kc", ["c"])], accepted_risks=REGISTER, drops=["kb"])
     e.wait_idle()
     assert {str(k.id) for k in e.graph.get_active_children(TaskId("root"))} == {"ka", "kc"}

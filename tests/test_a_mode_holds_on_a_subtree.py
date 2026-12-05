@@ -472,7 +472,8 @@ def test_outside_the_scope_the_go_and_the_verdict_read_as_with_no_mode(tmp_path)
     assert not TL.TOOLS["edit_criteria"](e, "root.ui", [criterion("ui2")], agent=AUTHOR).get("refused"), \
         "another stream's packet asked the person's words"
     _split(e, "root.ui", "root.ui.k", "ui", "ui")
-    assert not e.issued_by_the_person(TaskId("root.ui.k")) and not e.issued_by_the_person(TaskId("root"))
+    # …the goal he set for his stream is his to accept (correction 1 of docs/notes/MODE_ON_THE_NODE.md); below it, not
+    assert not e.issued_by_the_person(TaskId("root.ui.k")) and e.issued_by_the_person(TaskId("root"))
 
 
 # ── the person's stream: one scope at the node he holds, a top at every seam he issues below it ─────────────────────

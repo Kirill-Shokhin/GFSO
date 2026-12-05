@@ -554,7 +554,8 @@ Set once per project, before the plan, with `set_mode`; your agent recommends `a
 
 The mode is a default the go may override: `auto_decompose(assignee=, executor=)` names who holds the goal and its
 parts, and `issuer=` who accepts the goal — you (`user`), or under a mode the system acting for you (`system`, the
-default under `auto`); never the agent that holds it. You move who accepts a running goal with
+default under `auto`); never the agent that holds it, with a mode or without one. A goal you accept is started by
+you — from your page, or by your agent logged in as you. You move who accepts a running goal with
 `reassign(<root>, issuer=…)`; a change of mode moves no goal. No depth of the plan decides who holds a node.
 
 Every mode needs a validator registered for the project; `semi` and `auto` need executors too — `set_mode`

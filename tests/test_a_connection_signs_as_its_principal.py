@@ -79,8 +79,8 @@ def test_each_connection_signs_its_own_moves_not_anothers(door):
     """Through the bridge, each connection by its own token."""
     e, url = door
     go = lambda name, verb, **a: anyio.run(_call, url, name, verb, a)
-    err, text = go("engineering", "create_task", task_id="n1", spec={"description": "a stream", "criteria": [HUMAN]},
-                   assignee="engineering")
+    err, text = go(None, "create_task", task_id="n1", spec={"description": "a stream", "criteria": [HUMAN]},
+                   assignee="engineering")         # …the person sets the stream: a goal he accepts is his to start
     assert not err, text
     e.wait_idle()
     # a second connection, and the standing agent, cannot sign the first one's consent

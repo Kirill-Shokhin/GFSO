@@ -29,7 +29,7 @@ from gfso.core.protocol.invariants import PURE_ASSENT, content_words, is_pure_as
 from gfso.core.protocol.procedure import (EXIT_DECIDES, admission_defects, materialize_inputs, probe_id,
                                           probes_from as _checks_of)
 from gfso.core.protocol.validation import P2P_SIGNALS, Role
-from gfso.config import (DEFAULT_PROJECT, SYSTEM, data_dir as _data_dir, for_the_hands, how_it_is_waited,
+from gfso.config import (DEFAULT_PROJECT, PERSON, SYSTEM, data_dir as _data_dir, for_the_hands, how_it_is_waited,
                          VERDICT_FIELD_CHARS, VERDICT_RESPONSE_MULTIPLE, unsigned, CALLER, PERSONS_NAMES,
                          caller_id, validate_internal)
 from gfso.engine import PERSONS_WORDS, DraftUnreviewed, Engine, second_root_refusal, unread
@@ -1889,22 +1889,25 @@ def del_by_mode(engine: Engine, parent_id: Optional[str], asked: Optional[str], 
 
 
 def _the_goals_issuer(engine: Engine, held, agent: Optional[str] = None) -> Optional[AgentId]:
-    """The issuer a new root records — None where it is self-assigned — by the start's signer. An agent signing under
-    its own name never accepts the goal, its own or another's: the person does, or the system party for him by AUTO's
-    default (`Engine.goal_issuer`), one rule under any record (§10.3: a public node's issuer is never its executor).
-    The person's own start: his own goal is self-assigned (§10.1); one he SIGNS under another name of his for another
-    is that name's (§15.2; §14: the PM issues, the Tech Lead executes — else he had no move on the goal he set, ui
-    critic, 11-14); with no mode, a goal he sets by hand for one no role of the system's holds stays self-assigned, as
-    before modes; else the goal's issuer — never a registered executor issuing to itself, whose dispute the system
-    would answer in its name."""
+    """The issuer a new root records — None only where it is the person's own goal, self-assigned (§10.1). One the
+    person SIGNS under another name of his for another is that name's (§15.2; §14: the PM issues, the Tech Lead
+    executes — ui critic, 11-14). Otherwise, under any record or none, the goal's issuer (`Engine.goal_issuer`): the
+    person, or the system party for him by AUTO's default — never the name that holds it, its executor (§10.3: a public
+    node's issuer is never its executor; correction 1 of docs/notes/MODE_ON_THE_NODE.md)."""
     if str(held) in PERSONS_NAMES:
         return None
-    if signed_by_the_person():
-        if agent and agent != str(held):
-            return AgentId(agent)
-        if engine.mode() is None and engine.workforce.kind_of(str(held)) is None:
-            return None
+    if agent and agent != str(held) and signed_by_the_person():
+        return AgentId(agent)
     return engine.goal_issuer(held)
+
+
+def not_the_persons_go(verb: str) -> str:
+    """Why `verb`'s start of a goal the person accepts is refused to this call's signer: it is his go (§10.1: the issuer
+    forms the packet), given from his page or by his agent logged in as him — one answer by every verb that starts a
+    goal."""
+    return (f"{verb}: on a goal the person accepts the go is the person's, and this call signs as {caller_id()!r} — it "
+            f"is given from his page or by his agent logged in as him (`act_as('user')`); a goal the system accepts for "
+            f"him (`issuer='system'`, under a mode) is started under your own name")
 
 
 def admission_of(spec: dict) -> list[str]:
@@ -1983,9 +1986,12 @@ def create_task(engine: Engine, task_id: str = "", spec: Optional[dict] = None,
     _spec = _spec_from(spec or {})
     try:
         _del = del_by_mode(engine, parent_id, assignee)
+        issuer = None if parent_id else _the_goals_issuer(engine, _del, agent)
+        if issuer == PERSON and not signed_by_the_person():
+            raise ValueError(not_the_persons_go("create_task"))
         t = engine.assign_task(tid, _spec, _del,
                                parent_id=TaskId(parent_id) if parent_id else None, deadline=dl,
-                               issuer=None if parent_id else _the_goals_issuer(engine, _del, agent),
+                               issuer=issuer,
                                covers=tuple(covers or ()))
     except DraftUnreviewed as ex:
         return {**held_for_its_review(engine, ex), "task_id": str(tid)}

@@ -78,8 +78,8 @@ def test_signal_rejection_reports_reason():
     T.decompose(e, "r", [{"task_id": "k", "spec": {"description": "k", "criteria": [criterion("x", "X")]},
                           "assignee": "alice"}],
                 [{"criterion_name": "a", "child_id": "k"}], accepted_risks=REGISTER)
-    T.edit_criteria(e, "r", [criterion("a", "A"), criterion("b", "B")], "alice")   # its issuer (a root's: alice)
-    res = T.signal(e, "r", "PASS", "alice")            # PASS is invalid in OFFERED
+    T.edit_criteria(e, "r", [criterion("a", "A"), criterion("b", "B")], "user")   # its issuer: the person, who set it
+    res = T.signal(e, "r", "PASS", "user")             # PASS is invalid in OFFERED
     assert res["accepted"] is False
     assert "error" in res and "PASS" in res["error"]   # names the offending signal / valid set
     assert res.get("failing_checks")                   # surfaces CHECK-1 (`b`, which no child of the split carries)
@@ -102,7 +102,7 @@ def test_list_holes_surfaces_graph_gaps():
                           "assignee": "alice"}],
                 [{"criterion_name": "a", "child_id": "k"}], accepted_risks=REGISTER)
     assert not any(h["task_id"] == "r" and h["check"].startswith("CHECK-4") for h in T.list_holes(e)["holes"])
-    T.edit_criteria(e, "r", [criterion("a", "A"), criterion("b", "B")], "alice")   # its issuer adds `b`
+    T.edit_criteria(e, "r", [criterion("a", "A"), criterion("b", "B")], "user")   # its issuer, the person, adds `b`
     holes = T.list_holes(e)["holes"]                 # the admitted root's uncovered criterion → an open hole
     assert any(h["task_id"] == "r" and h["check"].startswith("CHECK-1") and "b" in h["details"] for h in holes)
     assert not any(h["task_id"] == "r" and h["check"].startswith("CHECK-4") for h in holes)

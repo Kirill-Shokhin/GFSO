@@ -744,10 +744,13 @@ def test_the_affordance_surface_agrees_with_the_machine_in_both_directions():
 
     T.signal(e, "root", "ACCEPT", "kirill")
     T.signal(e, "root", "DELIVER", "kirill", result="integrated")
-    public = T.available_actions(e, "root", agent="kirill")
-    assert "PASS" not in public["actions"]                  # the seam gate would refuse it
-    assert "FAIL" in public["actions"]                      # …refusing your own work needs no second
-    assert "verifier ≠ executor" in public["gate"]
+    # …the goal the person set for kirill is a seam he issues (§10.3: its issuer is never its executor)
+    executor = T.available_actions(e, "root", agent="kirill")
+    assert not executor["actions"] and "other side of the seam" in executor["why_none"]
+    public = T.available_actions(e, "root", agent="user")
+    assert "PASS" not in public["actions"]                  # the seam gate would refuse it: nothing observed yet
+    assert "FAIL" in public["actions"]                      # …refusing the work needs no second
+    assert "PASS is refused here" in public["gate"]
     assert T.signal(e, "root", "PASS", "kirill")["accepted"] is False
     e.stop()
 
@@ -1987,7 +1990,7 @@ def test_a_block_is_not_cleared_by_saying_so():
     e = _engine()
     _root(e, holder=BOSS)
     T.edit_criteria(e, "root", [criterion("c1", "one"),
-                                criterion("c2", "two")], BOSS)
+                                criterion("c2", "two")], "user")      # …the goal's issuer, the person who set it
     _split(e, {"producer": "c1", "consumer": "c2"}, agent=BOSS)
     T.add_dependency(e, "producer", "consumer", glue="consumer uses it", agent=BOSS)
     T.signal(e, "consumer", "ACCEPT", "worker")

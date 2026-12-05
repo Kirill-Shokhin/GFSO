@@ -66,8 +66,8 @@ def _part(tid, cov, crit):
 
 
 def _grown(e):
-    """root → mid → {leaf, side}, every node in work: the goal set by the person for W, self-assigned with no mode as
-    before modes — an agent starting a goal under its own name never accepts it."""
+    """root → mid → {leaf, side}, every node in work: the goal set by the person for W, his to accept — never W's, its
+    executor (§10.3) —, W issuing every part below it."""
     TL.TOOLS["create_task"](e, "root", {"description": "a goal", "criteria": [criterion("c", "C")],
                                         "accepted_risks": REGISTER}, assignee=W)
     for tid, kids in (("root", [_part("mid", "c", "m")]), ("mid", [_part("leaf", "m", "l"), _part("side", "m", "s")]),
@@ -96,7 +96,13 @@ def _block(e, tid, asked=ASKED):
 
 
 def _lift(e, tid, said=None, **kw):
-    _by_hand(e, "signal", tid, "RESOLVE_BLOCK", W, **({"action": said} if said else {}), **kw)
+    """The block lifted by its node's issuer: W below the goal, the person on the goal he accepts."""
+    if (who := str(e.graph.issuer_of(TaskId(tid)))) == W:
+        return _by_hand(e, "signal", tid, "RESOLVE_BLOCK", W, **({"action": said} if said else {}), **kw)
+    out = TL.TOOLS["signal"](e, tid, "RESOLVE_BLOCK", who, **({"action": said} if said else {}), **kw)
+    e.wait_idle()
+    assert out["accepted"], out
+    return out
 
 
 def _lapse(e, tid):
@@ -512,7 +518,8 @@ def test_it_is_read_from_the_log_after_a_restart(tmp_path):
     _grown(first)
     _block(first, "leaf")
     _block(first, "root")
-    _by_hand(first, "revise", "root", max_iterations=30, user_said=ANSWER)
+    TL.TOOLS["revise"](first, "root", agent="user", max_iterations=30, user_said=ANSWER)    # …the goal's issuer, the person
+    first.wait_idle()
     first.stop()
     again = make_engine(storage=SqliteStorage(path))
     again.start()

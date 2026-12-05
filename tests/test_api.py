@@ -62,33 +62,34 @@ def test_list_tasks_filter_assignee():
 
 
 def test_upper_authoring_endpoints():
-    """The upper-layer authoring verbs over the generic dispatch (same surface UI + MCP ride): RMW edits."""
+    """The upper-layer authoring verbs over the generic dispatch (same surface UI + MCP ride): RMW edits — the issuer's,
+    the person who set alice's goal and accepts it."""
     c = _client()
     c.post("/api/run/create_task", json={"task_id": "n", "spec": {"description": "node",
            "criteria": [criterion("k", "keep")]}, "assignee": "alice"})
 
-    r = c.post("/api/run/edit_accepted_risks", json={"task_id": "n", "accepted_risks": [{"item": "out of scope", "p": 0.01, "impact": "the run stops and is resumed", "justification": "no precedent in this environment", "invalidation_condition": "one occurs"}], "agent": "alice"})
+    r = c.post("/api/run/edit_accepted_risks", json={"task_id": "n", "accepted_risks": [{"item": "out of scope", "p": 0.01, "impact": "the run stops and is resumed", "justification": "no precedent in this environment", "invalidation_condition": "one occurs"}], "agent": "user"})
     # on a leaf its issuer's word on risks is the packet's pre-fill, not a split's register (canon v4.1 §9.2)
     assert r.status_code == 200 and [x["item"] for x in r.json()["accepted_risks_recorded"]] == ["out of scope"]
     assert "pre-filled" in r.json()["written_as"] and r.json()["accepted_risks"] == []
 
     r = c.post("/api/run/edit_criteria",
-               json={"task_id": "n", "criteria": [criterion("k2", "tighter")], "agent": "alice"})
+               json={"task_id": "n", "criteria": [criterion("k2", "tighter")], "agent": "user"})
     assert r.status_code == 200 and [x["name"] for x in r.json()["criteria"]] == ["k2"]
 
     # `revise` replaces the WHOLE contract, so the register set two calls up has to be passed again
     # to survive — omitting it is now REFUSED rather than performed silently (a person lost a
     # five-criterion contract that way on 2026-08-21).
     gone = c.post("/api/run/revise", json={"task_id": "n", "spec": {"description": "node2",
-                  "criteria": [criterion("k3", "d")]}, "agent": "alice"})
+                  "criteria": [criterion("k3", "d")]}, "agent": "user"})
     assert gone.status_code == 422 and gone.json()["would_delete"] == ["ACCEPTED_RISKS"]
 
     r = c.post("/api/run/revise", json={"task_id": "n", "spec": {"description": "node2",
                "criteria": [criterion("k3", "d")],
-               "accepted_risks": [{"item": "out of scope", "p": 0.01, "impact": "the run stops and is resumed", "justification": "no precedent in this environment", "invalidation_condition": "one occurs"}]}, "agent": "alice"})
+               "accepted_risks": [{"item": "out of scope", "p": 0.01, "impact": "the run stops and is resumed", "justification": "no precedent in this environment", "invalidation_condition": "one occurs"}]}, "agent": "user"})
     assert r.status_code == 200 and r.json()["description"] == "node2"
 
-    r = c.post("/api/run/reassign", json={"task_id": "n", "assignee": "bob", "agent": "alice"})
+    r = c.post("/api/run/reassign", json={"task_id": "n", "assignee": "bob", "agent": "user"})
     assert r.status_code == 200 and r.json()["assignee"] == "bob"
 
 
@@ -221,9 +222,9 @@ def test_the_verdict_reads_the_same_through_either_door():
     'state'` (measured on the human door 2026-08-22: "same fact, two schemas")."""
     c = _client()
     c.post("/api/run/create_task", json={"task_id": "t1", "spec": {"description": "x",
-           "criteria": [criterion("c1", "d")]}, "assignee": "dev"})
-    c.post("/api/run/signal", json={"task_id": "t1", "signal": "ACCEPT", "source": "dev"})
-    c.post("/api/run/signal", json={"task_id": "t1", "signal": "DELIVER", "source": "dev",
+           "criteria": [criterion("c1", "d")]}, "assignee": "user"})      # …the person's own goal, self-assigned
+    c.post("/api/run/signal", json={"task_id": "t1", "signal": "ACCEPT", "source": "user"})
+    c.post("/api/run/signal", json={"task_id": "t1", "signal": "DELIVER", "source": "user",
                                     "result": "did it"})
     c.post("/api/run/record_verdict", json={"task_id": "t1", "verdict": "PASS",
                                             "reviewer": "alice",
@@ -366,7 +367,7 @@ def test_the_audit_door_carries_the_contract_each_assign_installed():
     c.post("/api/run/create_task", json={"task_id": "n", "spec": {"description": "first", "criteria": [criterion("c", "C")]},
                                          "assignee": "dev"})
     c.post("/api/run/revise", json={"task_id": "n", "spec": {"description": "revised", "criteria": [criterion("c", "C")]},
-                                    "agent": "dev"})
+                                    "agent": "user"})      # …its issuer, the person who set dev's goal
     assigns = [e for e in c.get("/api/audit?task_id=n").json() if e["signal"] == "ASSIGN"]
     assert [json.loads(e["spec"])["description"] for e in assigns] == ["first", "revised"]
 

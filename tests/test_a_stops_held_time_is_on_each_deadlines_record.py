@@ -83,6 +83,7 @@ def _consented(storage=None, **kw):
     e.wait_idle()
     assert T.signal(e, "n", "ACCEPT", "w")["accepted"]
     e.set_mode(Mode.AUTO, None, AgentId("user"))
+    T.reassign(e, "n", issuer="system")         # …the person hands his goal to the system party: no wait of his left on it
     return e
 
 

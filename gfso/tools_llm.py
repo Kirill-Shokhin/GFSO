@@ -1073,10 +1073,7 @@ def _a_new_roots_go(engine: Engine, root_id: str, request: str, plan, spec, mode
         engine.hear(root_id, "request", request)
         return yours_to_write(engine, request)
     if not signed_by_the_person() and engine.goal_issuer(_the_goals_holder(engine, assignee), issuer) == PERSON:
-        raise ValueError(f"auto_decompose: on a goal the person accepts the go is the person's, and this call signs as "
-                         f"{caller_id()!r} — it is given from his page or by his agent logged in as him "
-                         f"(`act_as('user')`); a goal the system accepts for him (`issuer='system'`, under a mode) "
-                         f"is started under your own name")
+        raise ValueError(_tools.not_the_persons_go("auto_decompose"))
     return None
 
 
@@ -2191,6 +2188,8 @@ def needs_its_customer(out: dict) -> Optional[str]:
             # …a refuted pass's reopen the mode locks and nobody in the system makes (`frontier.refuted_said`)
             else (f"a pass its later FAIL refutes waits on a reopen nobody in the system makes under this mode: "
                   f"{', '.join(u)} (`get_verdict`)") if (u := out.get("reopen_unmade"))
+            else (f"a pass its later FAIL refutes waits on your reopen: {', '.join(y)} (`get_verdict`, then `reopen`)")
+            if (y := out.get("reopen_yours"))
             else (f"a pass its later FAIL refutes is past its reopen, and its recovery nothing in the system makes: "
                   f"{'; '.join(p)} (`get_verdict`)") if (p := out.get("recovery_unmade"))
             else f"the run is stuck: {str(out.get('directive') or '')[:400]}" if out.get("stuck")

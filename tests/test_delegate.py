@@ -84,6 +84,16 @@ def _goal(e, tid="goal", assignee="kirill"):
                   assignee=assignee)
 
 
+def _its_own_part(e, tid, holder):
+    """`tid`, a node `holder` issues itself (internal, §10.3): its part of the goal the person set it and accepts — a
+    goal of its own would be the person's to accept (§10.1, correction 1 of docs/notes/MODE_ON_THE_NODE.md)."""
+    _goal(e, f"{tid}-goal", holder)
+    T.signal(e, f"{tid}-goal", "ACCEPT", holder)
+    T.decompose(e, f"{tid}-goal", [{"task_id": tid, "assignee": holder, "covers": ["g"], "spec": {
+        "name": "Goal", "description": "the project's goal", "criteria": [criterion("g", "the goal holds")]}}],
+                accepted_risks=REGISTER, agent=holder)
+
+
 def _split(e, parent, *kids, covers="g"):
     """`parent`'s split admitted whole (§11.5): every child `(tid, spec, assignee)` covering the parent's `covers`,
     the register its decomposer's (§9.2). A child issued alone onto no standing split is refused at its ASSIGN —
@@ -103,7 +113,10 @@ def _node(e, tid="n1", assignee="exec-1", parent=None):
     if parent:
         _split(e, parent, (tid, nail, assignee))
     else:
-        T.create_task(e, tid, nail, assignee=assignee)
+        _goal(e, f"{tid}-goal", assignee)
+        T.signal(e, f"{tid}-goal", "ACCEPT", assignee)
+        T.decompose(e, f"{tid}-goal", [{"task_id": tid, "spec": nail, "assignee": assignee, "covers": ["g"]}],
+                    accepted_risks=REGISTER, agent=assignee)        # …its own part, as `_its_own_part`
 
 
 def run_executor(e, tid, who, agents, _llm):
@@ -531,7 +544,7 @@ def test_parent_validation_waits_for_children_and_rejected_verdict_frees_key(tmp
     children settle — the same dispatcher, a fresh run."""
     e = _eng()
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))
-    _goal(e, "par", "exec-1")
+    _its_own_part(e, "par", "exec-1")
     _children(e, "kid", assignee="exec-2")               # unregistered = human-ish, dispatcher passive
     T.signal(e, "par", "ACCEPT", "exec-1")
     T.signal(e, "par", "DELIVER", "exec-1", result="premature aggregate", _recorded=committed(tmp_path))
@@ -1253,7 +1266,7 @@ def test_a_self_report_is_not_a_recorded_verdict_the_instrument_may_skip(tmp_pat
     """
     e = _eng()
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))
-    _goal(e, "par", "exec-1")
+    _its_own_part(e, "par", "exec-1")
     _children(e, "kid", crit="k")          # same Del as its parent ⟹ INTERNAL
     T.signal(e, "kid", "ACCEPT", "exec-1")
     T.signal(e, "kid", "DELIVER", "exec-1", result="did it", self_validation="PASS")
@@ -1300,7 +1313,7 @@ def test_a_parent_delivered_over_unfinished_children_costs_nothing_to_refuse(tmp
 
     e = _eng()
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))
-    _goal(e, "par", "exec-1")
+    _its_own_part(e, "par", "exec-1")
     _children(e, "kid", crit="k")
     T.signal(e, "par", "ACCEPT", "exec-1")
     T.signal(e, "par", "DELIVER", "exec-1", result="claims it is done")   # …while `kid` is OFFERED
@@ -1348,7 +1361,7 @@ def test_a_node_with_children_is_not_spawned_as_if_it_were_a_leaf(tmp_path):
     """
     e = _eng()
     agents = _agents(tmp_path, ("exec-1", "llm-executor"))
-    _goal(e, "par", "exec-1")
+    _its_own_part(e, "par", "exec-1")
     _children(e, "kid", crit="k")
 
     spawned, consented = [], []

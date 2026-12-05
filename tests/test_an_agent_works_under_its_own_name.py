@@ -2,8 +2,8 @@
 step 1): "Autonomy is a per-task, per-role property, not a global mode" (§10.4), switching being Del(t), who occupies the
 role. A project's mode no longer reads the person's name as his agent's: a named connection is served where a mode is
 recorded, the person is a `person` party under every mode, and a node an agent in a chat holds gets no move the system
-makes for it. The goal it is handed is accepted by its issuer the start recorded — the person — never by the agent that
-executes it (§10.3: a public node's issuer is never its executor).
+makes for it. The goal it is handed is accepted by its issuer the person's start recorded — himself — never by the agent
+that executes it (§10.3: a public node's issuer is never its executor).
 
 CONTROLS (each run, each red): restore `_named_under_a_mode` at the MCP door → the first test; read `user` as `holder`
 under a mode in `party_kind` → the second; let `Engine.system_moves_for` read only the person's names as a holder's →
@@ -29,10 +29,14 @@ AGENT = Principal("engineering", ("engineering",), "tok-eng", "token")
 def test_a_named_connection_is_served_in_a_project_with_a_mode(door):
     e, url = door
     e.set_mode(Mode.SOLO, None, AgentId(PERSON))
-    err, text = anyio.run(_call, url, "engineering", "create_task",
-                          {"task_id": "n1", "spec": {"description": "a stream", "criteria": [HUMAN]}})
+    err, text = anyio.run(_call, url, None, "create_task",
+                          {"task_id": "n1", "spec": {"description": "a stream", "criteria": [HUMAN]},
+                           "assignee": "engineering"})
     assert not err and "refused" not in text, text
+    err, text = anyio.run(_call, url, "engineering", "signal", {"task_id": "n1", "signal": "ACCEPT"})
+    assert not err and "refused" not in text and '"accepted": true' in text, text
     assert str(e.graph.get_task(TaskId("n1")).assignee) == "engineering", "the agent holds its node under its own name"
+    assert str(e.graph.issuer_of(TaskId("n1"))) == PERSON
 
 
 @pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI, Mode.AUTO])
@@ -62,10 +66,12 @@ def test_the_system_makes_no_move_for_an_agent_in_a_chat():
 
 
 def test_an_agent_carries_the_goal_the_person_accepts():
-    """The agent starts the goal under its own name, the person recorded as its acceptor; the agent works it whole and delivers it, and its verdict on it is
-    refused while the person's is taken over his observation (§10.3, §12.13)."""
+    """The person starts the goal for the agent under its own name, himself recorded as its acceptor; the agent works it
+    whole and delivers it, and its verdict on it is refused while the person's is taken over his observation (§10.3,
+    §12.13)."""
     e = _engine(Mode.SOLO)
-    _signed(AGENT, "create_task", e, "root", {"description": "the goal", "criteria": [criterion("g")]})
+    _signed(STANDING, "create_task", e, "root", {"description": "the goal", "criteria": [criterion("g")]},
+            assignee="engineering")
     assert str(e.graph.get_task(TaskId("root")).assignee) == "engineering"
     assert str(e.graph.issuer_of(TaskId("root"))) == PERSON, "the start records the person as the goal's acceptor"
     for sig in ("ACCEPT", "DELIVER"):

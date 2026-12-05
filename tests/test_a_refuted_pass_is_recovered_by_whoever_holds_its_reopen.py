@@ -121,7 +121,12 @@ def test_under_auto_a_settled_goal_over_a_refuted_part_is_reopened_by_the_system
     carried_by_the_system(e)
     _refuted(e, "root.c1")
     assert not e.nothing_left(), "the goal's end was read over a refuted pass it still rests on"
-    assert "'root' for 'root.c1'" in TL.needs_its_customer(TL.next_steps(e))
+    # …the goal the person set boss and accepts: its reopen is his, and he is woken to it
+    assert "your reopen: 'root' for 'root.c1'" in TL.needs_its_customer(TL.next_steps(e))
+    DG.reopen_refuted_passes(e, {"boss": {"kind": "llm-executor"}})
+    e.wait_idle()
+    assert e.graph.get_state(TaskId("root")) == State.DONE, "the system made a reopen of the person's"
+    T.reassign(e, "root", issuer="system")          # …handed to the system party: its reopen is the system's
     DG.reopen_refuted_passes(e, {"boss": {"kind": "llm-executor"}})
     e.wait_idle()
     assert e.graph.get_state(TaskId("root")) == State.OFFERED

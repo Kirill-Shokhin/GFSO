@@ -55,7 +55,13 @@ def _delivered_node(e, tid="n1", extra_dep=False, recorded=None):
     nail = {"name": "Nail it", "description": "hammer a nail",
             "criteria": [criterion("flush", "nail head is flush"), criterion("holds", "picture hangs on it")]}
     if not extra_dep:
-        T.create_task(e, tid, nail, "alice")
+        # …a node alice issues herself, internal (§10.3): her part of the goal the person set her and accepts — never a
+        # goal of her own, which the person would accept (§10.1, correction 1 of docs/notes/MODE_ON_THE_NODE.md)
+        T.create_task(e, "goal", {"description": "hang the picture",
+                                  "criteria": [criterion("hung", "the picture hangs")]}, "alice")
+        T.signal(e, "goal", "ACCEPT", "alice")
+        T.decompose(e, "goal", [{"task_id": tid, "spec": nail, "assignee": "alice", "covers": ["hung"]}],
+                    accepted_risks=REGISTER, agent="alice")
     else:
         # a seam joins two SIBLINGS, so the pair hangs under the project's one root: a second
         # parentless node would be a second verdict with nothing composing the two
@@ -338,26 +344,31 @@ def test_self_pass_gate_requires_fresh_independent_verdict():
     CURRENT delivery; a FAIL verdict blocks PASS; a rework stales the record; a DISTINCT issuer
     (source ≠ Del) keeps the canon default."""
     e = _eng()
-    _delivered_node(e)                                            # n1, Del=alice, delivered by alice
-    r = T.signal(e, "n1", "PASS", "alice")                        # self-stamp, no verdict
+    # …collapsed ids: a goal self-assigned, its executor its issuer — the person's own (§10.1), the one party whose
+    # goal is self-assigned
+    T.create_task(e, "n1", {"name": "Nail it", "description": "hammer a nail", "criteria": [
+        criterion("flush", "nail head is flush"), criterion("holds", "picture hangs on it")]}, "user")
+    T.signal(e, "n1", "ACCEPT", "user")
+    T.signal(e, "n1", "DELIVER", "user", result="nail at wall.md:3; flush verified by touch")
+    r = T.signal(e, "n1", "PASS", "user")                        # self-stamp, no verdict
     assert r["accepted"] is False and "verifier" in r["error"]
     # a FAIL verdict on record does NOT unlock PASS (that override is the falsification q_V fears)
     llm_fail = _ValidatorLLM(_fenced({"verdict": "FAIL", "per_criterion": [
         {"criterion": "flush", "verdict": "fail", "evidence": "bent", "observations": [{"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]},
         {"criterion": "holds", "verdict": "pass", "evidence": "held", "observations": [{"behaviour": "the criterion holds", "command": "check holds", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}], "failed_criteria": ["flush"]}))
     VAL.validate_result(e, "n1", _llm=llm_fail)
-    r = T.signal(e, "n1", "PASS", "alice")
+    r = T.signal(e, "n1", "PASS", "user")
     assert r["accepted"] is False and "FAIL" in r["error"]
     # the honest path: FAIL → REWORKING → re-deliver → the OLD verdict is stale → re-validate → PASS
-    assert T.signal(e, "n1", "FAIL", "alice", failed_criteria=["flush"])["state"] == "REWORKING"
-    assert T.signal(e, "n1", "DELIVER", "alice", result="fixed")["state"] == "VALIDATING"
-    r = T.signal(e, "n1", "PASS", "alice")
+    assert T.signal(e, "n1", "FAIL", "user", failed_criteria=["flush"])["state"] == "REWORKING"
+    assert T.signal(e, "n1", "DELIVER", "user", result="fixed")["state"] == "VALIDATING"
+    r = T.signal(e, "n1", "PASS", "user")
     assert r["accepted"] is False and "STALE" in r["error"]
     llm_ok = _ValidatorLLM(_fenced({"verdict": "PASS", "per_criterion": [
         {"criterion": "flush", "verdict": "pass", "evidence": "ok", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]},
         {"criterion": "holds", "verdict": "pass", "evidence": "held", "observations": [{"behaviour": "the criterion holds", "command": "check holds", "printed": "it holds"}, {"behaviour": "the criterion holds", "command": "pytest -q", "printed": "passed"}]}], "failed_criteria": []}))
     VAL.validate_result(e, "n1", _llm=llm_ok)
-    assert T.signal(e, "n1", "PASS", "alice")["state"] == "DONE"
+    assert T.signal(e, "n1", "PASS", "user")["state"] == "DONE"
     e.stop()
 
 
@@ -397,21 +408,22 @@ def test_record_verdict_closes_the_solo_human_ux_cliff_without_weakening_the_gat
     INDEPENDENT reviewer records a verdict (record_verdict) — and the engine REFUSES the executor
     recording one on their own work (the self-stamp would open the gate from the inside)."""
     e = _eng()
+    # …a SELF-executed goal: the person's own, the one party whose goal is self-assigned (§10.1)
     T.create_task(e, "n9", {"description": "solo work",
-                            "criteria": [criterion("a", "A")]}, "h1")
-    T.signal(e, "n9", "ACCEPT", "h1")
-    T.signal(e, "n9", "DELIVER", "h1", result="done; a met")
+                            "criteria": [criterion("a", "A")]}, "user")
+    T.signal(e, "n9", "ACCEPT", "user")
+    T.signal(e, "n9", "DELIVER", "user", result="done; a met")
     assert e.graph.get_state(T.TaskId("n9")).name == "VALIDATING"
-    assert T.signal(e, "n9", "PASS", "h1")["accepted"] is False      # gate: no recorded verdict
+    assert T.signal(e, "n9", "PASS", "user")["accepted"] is False      # gate: no recorded verdict
 
-    out = T.record_verdict(e, "n9", "PASS", reviewer="h1", observed=_seen(e, "n9"))  # self-record
+    out = T.record_verdict(e, "n9", "PASS", reviewer="user", observed=_seen(e, "n9"))  # self-record
     assert out["recorded"] is False and "executor" in out["error"]   # the ENGINE refused
 
     assert T.record_verdict(e, "n9", "FAIL", reviewer="h2")["recorded"] is False  # Inv-3: criteria-less FAIL
 
     assert T.record_verdict(e, "n9", "PASS", reviewer="h2",
                             observed=_seen(e, "n9"))["recorded"] is True   # independent human
-    assert T.signal(e, "n9", "PASS", "h1")["accepted"] is True       # gate opens on the RECORD
+    assert T.signal(e, "n9", "PASS", "user")["accepted"] is True       # gate opens on the RECORD
     assert e.graph.get_state(T.TaskId("n9")).name == "DONE"
     e.stop()
 

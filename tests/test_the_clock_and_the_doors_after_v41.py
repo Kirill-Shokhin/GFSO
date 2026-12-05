@@ -38,6 +38,7 @@ def _spent(e, tid="root"):
 
 
 def _root(e, tid="root", max_iterations=None, **kw):
+    """The person's goal for `worker`: he issues it, `worker` executes it (§10.1, §10.3)."""
     T.create_task(e, tid, {"description": "a goal", "criteria": [criterion("c", "C")],
                            "accepted_risks": _RISK}, assignee="worker", **kw)
     e.wait_idle()
@@ -60,16 +61,16 @@ def test_the_issuers_bare_re_assign_out_of_escalated_actually_applies():
         _root(e, max_iterations=1)
         T.signal(e, "root", "ACCEPT", "worker")
         T.signal(e, "root", "DELIVER", "worker", result="v1")
-        T.signal(e, "root", "FAIL", "worker", failed_criteria=["c"])
+        T.signal(e, "root", "FAIL", "user", failed_criteria=["c"])
         e.wait_idle()
         T.signal(e, "root", "DELIVER", "worker", result="v2")
-        T.signal(e, "root", "FAIL", "worker", failed_criteria=["c"])
+        T.signal(e, "root", "FAIL", "user", failed_criteria=["c"])
         e.wait_idle()
         assert e.graph.get_state(TaskId("root")) == State.ESCALATED
 
         later = datetime.now() + timedelta(hours=6)
         e.send_signal_sync(SignalData(signal=Signal.ASSIGN, task_id=TaskId("root"),
-                                      source=AgentId("worker"), max_iterations=9, deadline=later))
+                                      source=AgentId("user"), max_iterations=9, deadline=later))
         t = e.graph.get_task("root")
         assert t.state == State.OFFERED
         assert t.max_iterations == 9, "the issuer raised the forecast and nothing took it"
@@ -91,7 +92,7 @@ def test_a_state_entered_on_a_spent_deadline_admits_nothing():
         T.signal(e, "root", "ACCEPT", "worker")
         T.signal(e, "root", "DELIVER", "worker", result="v1")
         _spent(e)                                        # the contract's time runs out in VALIDATING
-        T.signal(e, "root", "FAIL", "worker", failed_criteria=["c"])
+        T.signal(e, "root", "FAIL", "user", failed_criteria=["c"])
         e.wait_idle()
         out = T.signal(e, "root", "DELIVER", "worker", result="v2")
         assert out.get("accepted") is False, "work went on under a contract whose time was spent"
@@ -122,7 +123,7 @@ def test_a_verdict_that_took_longer_than_the_bound_is_still_the_issuers_verdict(
             {"criterion": "c", "verdict": "pass", "evidence": "ran the pinned probe",
              "behaviours": ["c holds"],
              "probe": [{"behaviour": "c holds", "command": "check c", "expect": "it holds"}]}])
-        out = T.signal(e, "root", "PASS", "worker")
+        out = T.signal(e, "root", "PASS", "user")
         assert out.get("accepted") is True, out
         assert e.graph.get_state(TaskId("root")) == State.DONE
     finally:
@@ -164,7 +165,7 @@ def test_the_contract_a_dispute_installs_is_admitted_on_the_same_terms():
         T.signal(e, "root", "CHALLENGE", "worker", reason="c cannot be met as written")
         e.wait_idle()
         e.send_signal_sync(SignalData(
-            signal=Signal.ACCEPT_CHALLENGE, task_id=TaskId("root"), source=AgentId("worker"),
+            signal=Signal.ACCEPT_CHALLENGE, task_id=TaskId("root"), source=AgentId("user"),
             new_spec=Spec("a goal", (Criteria("c", "C, reworded"),))))
         assert e.graph.get_task("root").spec.criteria[0].check, "the contract lost its pinned procedure"
     finally:
@@ -184,7 +185,7 @@ def test_the_decomposer_door_admits_on_the_same_terms_as_the_hand_door():
                                             AgentId("worker"))], [CriterionMapping("c", TaskId("kid"))],
                              register=REGISTER_SPLIT)
         T.signal(e, "p", "ACCEPT", "worker")
-        T.signal(e, "p", "CANCEL", "worker", reason="the goal is off")
+        T.signal(e, "p", "CANCEL", "user", reason="the goal is off")
         e.wait_idle()
         assert e.graph.get_state(TaskId("p")) == State.CANCELLING
         with pytest.raises(ValueError, match="CANCELLING"):
@@ -208,7 +209,7 @@ def test_the_first_assign_door_refuses_a_child_under_a_dead_parent():
     try:
         _root(e, tid="p")
         T.signal(e, "p", "ACCEPT", "worker")
-        T.signal(e, "p", "CANCEL", "worker", reason="the goal is off")
+        T.signal(e, "p", "CANCEL", "user", reason="the goal is off")
         e.wait_idle()
         assert e.graph.get_state(TaskId("p")) == State.CANCELLING
         # …and it REACHES the caller as an answer, not an exception: the tool door's standing rule
@@ -239,7 +240,7 @@ def test_the_reopen_door_refuses_a_child_under_a_dead_parent():
         e.wait_idle()
         assert e.graph.get_state(TaskId("kid")) == State.ABANDONED
         # now kill the parent, and the settled child must not be re-issuable beneath it
-        T.signal(e, "p", "CANCEL", "worker", reason="the goal is off")
+        T.signal(e, "p", "CANCEL", "user", reason="the goal is off")
         e.wait_idle()
         assert e.graph.get_state(TaskId("p")) == State.CANCELLING
         # …AT THE DOOR AN AGENT CALLS, like the test above it. Asserting the ENGINE's raise here

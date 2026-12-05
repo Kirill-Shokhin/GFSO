@@ -28,7 +28,7 @@ from gfso.observe import run_checks
 from gfso.core.protocol.procedure import probe_id
 from gfso.core.types import Criteria, Probe, State, TaskId
 import gfso.validate as VAL
-from tests.support import committed
+from tests.support import REGISTER, committed
 from tests.test_the_system_runs_an_exact_check_itself import _Says
 from tests.test_validate_result import _eng, _fenced
 
@@ -136,9 +136,14 @@ def _delivered(tmp_path, monkeypatch):
     monkeypatch.delenv("PYTHONPATH", raising=False)
     monkeypatch.delenv(config.JUDGE_PYTHON, raising=False)
     e = _eng()
-    T.create_task(e, "n", {"description": "the work", "criteria": [{"name": "c", "description": "its suite passes",
-                                                                   "check": [{"behaviour": "the suite", "command": CMD,
-                                                                              "expect": "0 failed"}]}]}, "alice")
+    # …alice's own part of the goal the person set her (internal, §10.3): a goal of her own would be his to accept
+    T.create_task(e, "goal", {"description": "the goal", "criteria": [{"name": "g", "description": "the goal holds",
+                                                                      "check": [{"behaviour": "the suite", "command": CMD,
+                                                                                 "expect": "0 failed"}]}]}, "alice")
+    T.signal(e, "goal", "ACCEPT", "alice")
+    T.decompose(e, "goal", [{"task_id": "n", "assignee": "alice", "covers": ["g"], "spec": {
+        "description": "the work", "criteria": [{"name": "c", "description": "its suite passes", "check": [
+            {"behaviour": "the suite", "command": CMD, "expect": "0 failed"}]}]}}], accepted_risks=REGISTER, agent="alice")
     T.signal(e, "n", "ACCEPT", "alice")
     T.signal(e, "n", "DELIVER", "alice", result="work.txt", _recorded=committed(place))
     return e, place

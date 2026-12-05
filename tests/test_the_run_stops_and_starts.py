@@ -167,7 +167,7 @@ def test_outside_a_deadline_reads_as_the_walls_and_a_typed_one_is_put_on_the_pro
     T.create_task(e, "d", {"description": "x", "criteria": [criterion("a", "A")]}, "w", deadline=due.isoformat())
     e.wait_idle()
     assert T.task_out(e.graph.get_task(TaskId("d")), e)["deadline"] == due.isoformat()
-    reply = T.revise(e, "d", deadline=due.isoformat(), agent="w")       # a date copied from a reply, fed back
+    reply = T.revise(e, "d", deadline=due.isoformat(), agent="user")    # a date copied from a reply, fed back by its issuer
     assert reply["deadline"] == due.isoformat(), "a reply read on the project's clock shortened the date fed back"
     inside = e.graph.get_task(TaskId("d")).deadline
     assert abs((due - inside).total_seconds() - 3600) < 1 and inside > project_now(e.graph)

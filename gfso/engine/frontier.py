@@ -957,12 +957,15 @@ def refuted_said(engine, root_id=None) -> dict:
     open reopens that are not the customer's and the system does not make, and `recovery_unmade`, the ones past their
     reopen the goal still rests on (`uncovered`), whose re-decomposition around them — at a root, a new goal — nothing
     in the system makes and the mode locks at the door: no party in the graph can make either, so they are the run's
-    customer's to hear (`tools_llm.needs_its_customer`); unsaid, COMPLETE never came and the run stood silent."""
+    customer's to hear (`tools_llm.needs_its_customer`); unsaid, COMPLETE never came and the run stood silent. And
+    `reopen_yours`, the open reopens that are the customer's own — the goal's issuer the person — which no step offers."""
     if not (ids := refuted_passes(engine, root_id)):
         return {}
     rs, held = refuted_reading(engine, ids), set(uncovered(engine, root_id)) if engine.mode() is not None else set()
-    unmade = [f"'{r.at.id}' for '{r.node}'" for r in rs if r.open and not reopen_is_the_systems(engine, r)
-              and _not_the_customers(engine, "reopen", str(r.at.id))]
+    others = [r for r in rs if r.open and not reopen_is_the_systems(engine, r)]
+    unmade = [f"'{r.at.id}' for '{r.node}'" for r in others if _not_the_customers(engine, "reopen", str(r.at.id))]
+    # …and the customer's own, a goal he accepts: no step offers a reopen, so unsaid it is a move of his nobody wakes him to
+    yours = [f"'{r.at.id}' for '{r.node}'" for r in others if f"'{r.at.id}' for '{r.node}'" not in unmade]
     past = [f"'{r.node}' — " + (f"a new goal (`use_project`)" if r.mover is None else
                                 f"a re-decomposition of '{r.mover.id}' around '{r.at.id}'")
             for r in rs if r.node in held and not r.open
@@ -971,7 +974,8 @@ def refuted_said(engine, root_id=None) -> dict:
             "refuted_passes_note": (f"{', '.join(ids)} stand(s) at PASS while the current recorded verdict for it is "
                                     f"FAIL (`get_verdict`); the record stays on the log (q_V's later fail, §15.4). "
                                     + "; ".join(recovery_said(engine, r) for r in rs) + f". {WITHHOLDS}."),
-            **({"reopen_unmade": unmade} if unmade else {}), **({"recovery_unmade": past} if past else {})}
+            **({"reopen_unmade": unmade} if unmade else {}), **({"reopen_yours": yours} if yours else {}),
+            **({"recovery_unmade": past} if past else {})}
 
 
 #: the steps on the ancestors of a reopenable refuted pass that carry it upward — a verdict there is answered apart

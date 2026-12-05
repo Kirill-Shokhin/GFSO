@@ -25,7 +25,7 @@ import gfso.validate as VAL
 from gfso.core.types import Signal, SignalData, TaskId
 from gfso.engine import validation as V
 from gfso.engine.verdicts import observations
-from tests.support import criterion
+from tests.support import REGISTER, criterion
 from tests.test_a_seam_he_issues_is_checked_by_the_validator import (  # noqa: F401 — `_home` is the fixture
     SEAM, _checked, _delivers, _fails as _seam_fails, _home, _issued)
 from tests.test_validate_result import _delivered_node, _eng, _fenced
@@ -239,7 +239,9 @@ def test_a_voided_delivery_is_not_judged_again_before_the_next():
 def test_a_run_begun_before_any_delivery_answers_none_made_while_it_ran():
     """No DELIVER on the log: the report is the caller's to name, and its verdict is no verdict on the one made meanwhile."""
     e = _eng()
-    T.create_task(e, "n1", {"description": "x", "criteria": [criterion("flush"), criterion("holds")]}, "alice")
+    T.create_task(e, "goal", {"description": "the goal", "criteria": [criterion("hung")]}, "alice")
+    T.decompose(e, "goal", [{"task_id": "n1", "spec": {"description": "x", "criteria": [criterion("flush"), criterion("holds")]},
+                             "assignee": "alice", "covers": ["hung"]}], accepted_risks=REGISTER, agent="alice")
     T.signal(e, "n1", "ACCEPT", "alice")
     out = VAL.validate_result(e, "n1", deliverable="see out.txt", _llm=_Validator(meanwhile=lambda: _again(e)))
     assert out["verdict"] is None and out["stale"] and "missing" not in out, out

@@ -12,12 +12,13 @@ from gfso import config, signin
 from gfso.adapters.llm.stub import StubLLM
 from gfso.api.server import create_app
 from gfso.config import CALLER, data_dir
+import gfso.tools as T
 from gfso.core.types import Signal, TaskId
 from gfso.driver import _locally
 from gfso.runtime import ProjectRegistry
 from gfso.mcp import connect as C
 from gfso import tools_llm as T
-from tests.support import a_repository, criterion, make_engine
+from tests.support import REGISTER, a_repository, criterion, make_engine
 
 SPEC = {"description": "node", "criteria": [criterion("k", "keep")]}
 LOOPBACK = "http://127.0.0.1:8000"
@@ -113,7 +114,9 @@ def test_a_token_signs_as_its_one_name_through_every_door_and_the_log_names_it(d
     c = _client(app, Authorization=f"Bearer {token}")
     assert c.get("/api/whoami").json() == {"name": "engineering", "kind": "agent", "how": "token for engineering",
                                            "signs_as": ["engineering"]}
-    c.post("/api/run/create_task", json={"task_id": "n", "spec": SPEC, "assignee": "engineering"})
+    refused = c.post("/api/run/create_task", json={"task_id": "n", "spec": SPEC, "assignee": "engineering"}).json()
+    assert refused.get("error") and e.graph.get_task(TaskId("n")) is None, "a goal of its own the person would accept"
+    T.create_task(e, "n", SPEC, assignee="engineering")       # …the person sets it, and accepts it
     assert c.post("/api/run/signal", json={"task_id": "n", "signal": "ACCEPT", "source": "user"}).json().get("refused")
     assert c.post("/api/run/signal", json={"task_id": "n", "signal": "ACCEPT"}).json()["accepted"]
     e.wait_idle()
@@ -250,7 +253,12 @@ def test_a_revision_through_a_door_is_signed_by_its_credential_not_refused_as_no
     e, app = door
     _, token = signin.issue("engineering")
     c = _client(app, Authorization=f"Bearer {token}")
-    assert c.post("/api/run/create_task", json={"task_id": "n", "spec": SPEC, "assignee": "engineering"}).status_code == 200
+    # …a node the token's name issues itself: its part of the goal the person set it (the goal itself is his to revise)
+    T.create_task(e, "goal", SPEC, assignee="engineering")
+    assert c.post("/api/run/signal", json={"task_id": "goal", "signal": "ACCEPT"}).json()["accepted"]
+    e.wait_idle()
+    assert c.post("/api/run/decompose", json={"parent_id": "goal", "accepted_risks": REGISTER, "children": [
+        {"task_id": "n", "spec": SPEC, "assignee": "engineering", "covers": ["k"]}]}).status_code == 200
     assert e.graph.get_task(TaskId("n")) is not None
     out = c.post("/api/run/revise", json={"task_id": "n", "spec": {**SPEC, "description": "node, revised"}}).json()
     assert not out.get("refused"), out

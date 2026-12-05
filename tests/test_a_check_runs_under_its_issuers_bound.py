@@ -71,7 +71,7 @@ def test_a_check_bound_written_by_edit_criteria_is_kept_and_decides(tmp_path, sh
     probe = {"behaviour": "it greets", "command": SLOW, "expect": "hello", "exact": True}
     T.create_task(e, "n", {"description": "greet", "criteria": [{"name": "c", "description": "prints hello",
                                                                   "check": [probe]}]}, "alice")
-    got = T.edit_criteria(e, "n", [{"name": "c", "description": "prints hello", "check": [{**probe, "bound_s": 6}]}], "alice")
+    got = T.edit_criteria(e, "n", [{"name": "c", "description": "prints hello", "check": [{**probe, "bound_s": 6}]}], "user")   # …its issuer
     assert not (got or {}).get("error"), got
     assert [p.bound_s for p in e.graph.get_task("n").spec.criteria[0].check] == [6]
     T.signal(e, "n", "ACCEPT", "alice")
