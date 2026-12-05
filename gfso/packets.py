@@ -13,6 +13,8 @@ from typing import Optional
 from gfso.core.protocol.procedure import EXACT_READ, EXIT_DECIDES, materialize_inputs, probe_id, same_probe
 from gfso.core.protocol.accounting import DECIDED, the_systems_run, undecided_why
 from gfso.core.types import EXECUTOR_STATES, INPUTS_TOKEN, Signal, TaskId, Verdict, files_at, set_aside_of
+from gfso.core.graph.review import owners_answers
+from gfso.critic.runner import reopened
 from gfso.engine import Engine
 from gfso.core.protocol.fsm import CHALLENGE_FROM
 from gfso.engine.audit import rejected_on_current_version
@@ -652,13 +654,27 @@ def validator_packet(engine: Engine, task, deliverable: str, workdir: Optional[s
     tid = str(task.id)
     crits = _criteria_text(engine, task, tuple(task.spec.criteria), workdir, seen, (procedure or {}).get(tid))
     return (f"# Node under validation: {tid} — {task.spec.name}\n\n{task.spec.description}\n"
-            f"{_refused_line(engine, task)}{_last_fail_line(engine, task)}{_issuers_fails(engine, task, True)}\n"
+            f"{_refused_line(engine, task)}{_last_fail_line(engine, task)}{_issuers_fails(engine, task, True)}"
+            f"{owners_answers_said(engine, task)}\n"
             f"## Contract — the criteria (the ENTIRE obligation of the verdict; use these EXACT names in your "
             f"report, each criterion in its own `per_criterion` entry)\n"
             + f"{crits}\n\n"
             f"## Executor's DELIVER report — its CLAIM, what you test (where the work lives, how each criterion is claimed met)\n"
             f"{deliverable}\n\n" + (changes or {}).get(tid, "")
             + _working_directory(workdir, validating=True) + _scratch_note(scratch))
+
+
+def owners_answers_said(engine: Engine, task) -> str:
+    """What of the Level-2 reviews over this node its owner answered rather than a pin — its own review's, and its
+    split parent's on it as a part (`review.owners_answers`) —, and each closing whose witness read a test this delivery
+    changed (`runner.reopened`) — information beside the issuer's verdict step, which is the reader at the seam
+    (§10.3), where an unwritten criterion is read (§8.3). It binds no verdict; it is read against the delivery."""
+    parent, tid = engine.graph.get_parent(task.id), str(task.id)
+    own, up = engine.get_critique(task.id) or {}, (engine.get_critique(parent.id) or {}) if parent is not None else {}
+    said = owners_answers(own) + owners_answers(up, part=tid) + reopened(engine, task)
+    return ("\n## Level-2 findings on this node its owner answered, not a pin — read each against the delivery; none "
+            "binds your verdict, but an unwritten criterion is read here (§10.3, §8.3)\n"
+            + "".join(f"- {x}\n" for x in said)) if said else ""
 
 
 def _refused_line(engine: Engine, task) -> str:
@@ -690,6 +706,7 @@ def scope_validator_packet(engine: Engine, parts: list, workdir: Optional[str], 
         tid = str(task.id)
         blocks.append(f"## Node `{tid}` — {task.spec.name}\n\n{task.spec.description}\n" + _refused_line(engine, task)
                       + _last_fail_line(engine, task) + _issuers_fails(engine, task, True)
+                      + owners_answers_said(engine, task)
                       + f"\n### Criteria of `{tid}` this run validates — report each with task_id `{tid}`\n"
                       f"{_criteria_text(engine, task, crits, workdir, seen, (procedure or {}).get(tid))}\n\n"
                       f"### Executor's DELIVER report for `{tid}` — its CLAIM, what you test\n{deliverable}\n"

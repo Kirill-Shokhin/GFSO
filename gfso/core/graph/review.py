@@ -197,7 +197,10 @@ def carried_findings(before: dict, rec: dict) -> None:
     if not measured(rec):
         rec.update({k: before.get(k) or [] for k in _NAMED}, semantic_covered=False, silent=True)
         return
-    raw = [(k, x) for k in _NAMED for x in before.get(k) or ()
+    # …an undecided obligation is no longer carried here: each reading keeps its own open list while its text stands and
+    # moves a finding only by a move of its own (`critic.runner._still_undecided`) — carried back here, one the witness
+    # had closed stood again over the round that closed it
+    raw = [(k, x) for k in _NAMED[:2] for x in before.get(k) or ()
            if k != "criteria_verdicts" or x.get("verdict") != CriticVerdict.SUFFICIENT]
     named = {what for _, what, _, _ in _findings(rec)}
     for (k, x), (_, what, was, unit), (*_, now, _) in zip(raw, _findings(before), _findings({**before, "read": rec["read"]})):
@@ -212,6 +215,52 @@ def carried_findings(before: dict, rec: dict) -> None:
         else:
             continue
         rec["semantic_covered"] = False
+
+
+#: the record of what each act that landed over a review signed of it — a split's admission, a root's creation, a
+#: version — by the node, one entry per landing (`engine.admission.took_the_drafts_review`)
+SIGNED = "signed:"
+
+
+def signs(rec: "dict | None") -> dict:
+    """What an act landing over the review `rec` signs of it (§9.7, §11.5: the discharge of a flag is its owner's, and
+    the fixing of a split — flags and checks — is its admission): each held finding closed, with what closed it and the
+    test bodies its witness read, and each answered by its owner rather than by a pin, with his reason."""
+    rec = rec or {}
+    return {"closed": [{"key": UNDECIDED + str(g.get("obligation", "")), "by": g.get("by") or [],
+                        "claimed_by": g.get("claimed_by"), "witness": g.get("witness") or [], "bodies": g.get("bodies")}
+                       for g in rec.get("closed") or ()],
+            "answered": [{"key": k, "kind": d.get("kind"), "said": _answered_as(d), "by": d.get("by"), "why": d.get("why")}
+                         for k, d in (rec.get("disputes") or {}).items() if is_undecided(k)]}
+
+
+#: the kinds an owner's answer to an undecided obligation takes (`Engine._answer_of`) — one closed set, the doors' too
+ANSWER_KINDS = ("decided_by", "not_demanded", "explore")
+
+
+def _answered_as(d: dict) -> str:
+    """An owner's answer as the seam above reads it: what he said, never a word that it was verified — a quote found
+    is shown with where it was found, for the reader to judge."""
+    if d.get("kind") == "not_demanded":
+        return (f"not demanded — the quote «{d.get('cites')}» is found in "
+                + ("the words above its owner (the person's, or its issuer's)" if d.get("quote_in") == "above"
+                   else "its owner's own text"))
+    if d.get("kind") == "decided_by":
+        return (f"held decided by {', '.join(d.get('decided_by') or ())} against the witness, which found "
+                f"{', '.join(d.get('against_the_witness') or ())} refusing no falsifier of it")
+    return "EXPLORE by the person, contact decides" if d.get("kind") == "explore" else "argued"
+
+
+def owners_answers(rec: "dict | None", part: "str | None" = None) -> list[str]:
+    """What of a node's review its owner answered, not a pin — each undecided obligation answered against the witness,
+    by EXPLORE or as not demanded, and each claim no review has yet heard —, said where the node is signed: its issuer's
+    verdict step and its validator's packet. The owner's judgment is carried, and its independent reader is at the seam
+    above (§10.3, §8.3). `part`: only the findings on that part of the split `rec` reviews."""
+    rec, mine = rec or {}, (lambda k: k.startswith(f"{UNDECIDED}[{part}] ") if part else is_undecided(k))
+    return ([f"{k} — {_answered_as(d)}; his reason: {d.get('why')} (by {d.get('by')})"
+             for k, d in (rec.get("disputes") or {}).items() if mine(k)]
+            + [f"{k} — claimed decided by {', '.join(c.get('by') or ())}, not yet heard by a review"
+               for k, c in (rec.get("claims") or {}).items() if mine(k)])
 
 
 def finding_keys(rec: dict, exclude_disputed: bool = True) -> list[str]:

@@ -7,6 +7,7 @@ Filed from a hand-built graph (tr-4, 2026-11-23): ~20 review runs to assemble on
 already answered, the root's review staled within the hour by a child's split and a child's scope."""
 import dataclasses
 import json
+import re
 
 import pytest
 
@@ -352,6 +353,9 @@ def test_a_finding_answered_by_a_repair_closes_at_the_review_run_again(e):
     _reword(e, "root", "c1", "c1, narrowed")
     assert e.open_l2_findings(root) is None, "the review read another criterion: no verdict stands"
     e._llm.complete = lambda prompt="", context="", **k: json.dumps(
+        # …and the witness finds the repaired pin refusing its falsifier (`runner._witnessed`)
+        {"results": [{"n": "1", "fails": re.findall(r"^- ([\w.-]+):", prompt, re.M)}]} if R.WITNESS_MARK in prompt else
+        {"items": [{"n": "1", "clauses": [{"clause": "it", "admits": "a result without it"}]}]} if R.CLAUSES_MARK in prompt else
         {"gaps": []} if "# ITS PARTS" in prompt else
         # …a part's reading stands while its goal does: its list is re-checked, and now decided (`_parts_undecided`)
         {"decided": ["1"]} if "AS ITS READING NAMED THEM" in prompt else

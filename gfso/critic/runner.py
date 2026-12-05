@@ -16,6 +16,7 @@ auto-fixes — the agent fixes via FSM verbs or consciously declares ACCEPTED_RI
 """
 from __future__ import annotations
 
+import ast
 import contextlib
 import dataclasses
 import hashlib
@@ -32,11 +33,14 @@ from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso.adapters.storage.memory import MemoryStorage
 from gfso.adapters.storage.overlay import Overlay
 from gfso.config import CHECKER_READINGS, ROOT_ID, SUFFICIENCY_READINGS
-from gfso.core.graph.model import standing_split
+from gfso.core.graph.model import root_of, standing_split
 from gfso.core.graph.projection import input_files, pinned_lines, probe_view
 from gfso.core.graph.review import (carried_disputes, carried_findings, digest, draft_record_key, goal_key, progress_baseline, read_stamp,
-                                    review_read, side_id, undecided_line)
-from gfso.core.types import CriticVerdict, Stage, State, TaskId
+                                    review_read, side_id, undecided_key, undecided_line)
+from gfso import store
+from gfso.core.types import CriticVerdict, PlaceUnavailable, Stage, State, TaskId
+from gfso.executions import execution_of
+from gfso.past import start_of
 from gfso.engine import Engine
 from gfso.engine.admission import DRAFTING, SPLIT_DRAFT, VERSION_DRAFT, reads_less, the_drafts_review
 from gfso.engine.validation import _EXEC_GATING_CHECKS
@@ -99,6 +103,20 @@ CHECKER_SCHEMA = {
     "required": ["criteria"],
 }
 
+#: AN OBLIGATION'S CLAUSES, EACH WITH ITS OWN FALSIFIER, FIXED FROM THE TEXT ALONE — what a held finding's closing is
+#: tested against (`_witnessed`). One example per obligation was what the decomposer was shown, and a pin aimed at that
+#: example always refuted it: «the reply carries the refusal AND its reason», a pin for the refusal only, closed with
+#: the reason never probed (critic over L2_CLOSING_DESIGN). Read with the goal, never with a pin: a falsifier drawn
+#: against the pins as they stand is the loop `_DECIDE_ASK`'s «name nothing new» stops.
+CLAUSES = {"type": "array", "items": {"type": "object", "properties": {
+    "clause": {"type": "string"}, "admits": {"type": "string"}}, "required": ["clause", "admits"]}}
+CLAUSES_ASK = (" Split each obligation into its `clauses` — one behaviour or condition each, every one its words name "
+               "(an obligation of one behaviour is one clause) — each with its own `admits`: a result that breaks that "
+               "clause alone and keeps the others. A clause is what the RESULT must be or do — never how it is to be "
+               "checked: «held by a test», «checked beyond the sample», «a test verifies it» name no behaviour of the "
+               "result, and are no clause.")
+
+
 # The UNDECIDED-OBLIGATIONS contract — the question no gate asked. Named apart from
 # CHECK-7:sufficiency on purpose: that one is the L1 numeric-bound tier (are the children's
 # NUMBERS enough for the parent's?), this one asks whether the criteria decide the GOAL, and
@@ -118,7 +136,7 @@ UNDECIDED_SCHEMA = {
             # result that satisfies every criterion and still fails the obligation. A gap whose
             # author cannot describe such a result is not a gap.
             "properties": {"obligation": {"type": "string"}, "admits": {"type": "string"},
-                           "kind": {"type": "string", "enum": list(KINDS)}},
+                           "kind": {"type": "string", "enum": list(KINDS)}, "clauses": CLAUSES},
             "required": ["obligation", "admits"]}},
     },
     "required": ["gaps"],
@@ -220,6 +238,14 @@ def review_decomposition(engine, node_id: TaskId, llm=None, read=None, draft: bo
         # compared against (critics over 4a9e4358 and 6c8671a3)
         if _before:     # …the answers are not the reading: they carry by their own rule, below (`carried_disputes`)
             rec = {**{k: v for k, v in _before.items() if k != "disputes"}, **{k: rec[k] for k in _SILENCE if k in rec}}
+    else:
+        rec["ended"] = list(critique.ended)
+        _left(_before, rec)
+        # …an owner's claim waits on its finding's witness while it is open; one closed or ended has been heard
+        # …and one witnessed since it was made has been heard: the finding says what the witness found
+        still = {finding_key(g): str(g.get("witnessed") or "") for g in rec["undecided_obligations"]}
+        rec["claims"] = {k: c for k, c in (_before.get("claims") or {}).items()
+                         if k in still and still[k] < str(c.get("ts") or "")}
     if draft:
         carried_findings(_before, rec)
     # …AND AN ANSWER STANDS WHILE ITS TEXT DOES: the argument answered a finding, not a round, and re-stated each round
@@ -261,25 +287,89 @@ _SILENCE = ("measured", "cause", "baseline_findings", "semantic_covered", "seman
 
 def _readings_carried(engine, critique: NodeCritique, node, before: dict, rec: dict) -> None:
     """Each reading onto `rec` (in place) — the goal's and the parts' —: this round's where it read it, else the
-    record's as one value, its entries of every list with it (open, residue, background), so what it holds stays named
-    while it stands. A round that did not measure writes nothing at all (`review_decomposition`)."""
+    record's as one value with its state, so what it holds stays named while it stands; the record's flat lists then
+    derived from them (`_flat`). A round that did not measure writes nothing at all (`review_decomposition`)."""
     if critique.goal_read:
         if node is not None:
             rec.update(_goal_record(engine, node, critique.undecided_obligations, before or None))
+        rec["goal_reading"] = critique.goal_reading or _from_lists(critique, lambda g: "part" not in g)
     else:
         rec["goal_text"] = _goal_read_in(before)
         rec["goal_read"] = rec["goal_text"] is not None       # the reading carried is still a reading
         rec.pop("goal_key", None)
-        rec.update({k: before[k] for k in ("goal_obligations", "deciders", "goal_key") if k in before})
-        _entries_carried(before, rec, lambda g: "part" not in g, ("residue", "background"))
-    if not critique.parts_read and before.get("parts_obligations"):     # …a root read as posed, its split standing
-        rec["parts_obligations"] = before["parts_obligations"]
-        _entries_carried(before, rec, lambda g: "part" in g, ("undecided_obligations", "residue", "background"))
+        rec.update({k: before[k] for k in ("goal_obligations", "deciders", "goal_key", "goal_words", "goal_scope")
+                    if k in before})
+        rec["goal_reading"] = _goal_reading_in(before)
+    if not critique.parts_read:     # …a root read as posed, its split standing
+        rec["parts_obligations"] = _parts_in(before)
+    else:                           # …each part read, with its state; one a reading listed with no entry of its own, too
+        listed = {str(g["part"]) for _, flat in _STATE for g in getattr(critique, _ATTR[flat]) or () if g.get("part")}
+        rec["parts_obligations"] = [p if "open" in p else {**p, **_from_lists(critique, lambda g, i=str(p["part"]): g.get("part") == i)}
+                                    for p in [*critique.parts_obligations,
+                                              *({"part": i} for i in sorted(listed - {str(p["part"]) for p in critique.parts_obligations}))]]
+    _flat(rec)
 
 
-def _entries_carried(before: dict, rec: dict, mine, keys) -> None:
-    """`before`'s entries a reading not had this round holds (`mine`), after this round's own, under each of `keys`."""
-    rec.update({k: [*(rec.get(k) or ()), *(g for g in before.get(k) or () if mine(g))] for k in keys})
+#: the lists of a reading's state, as each reading keeps them and as the record's flat view names them
+_STATE = (("open", "undecided_obligations"), ("residue", "residue"), ("background", "background"), ("closed", "closed"))
+
+
+#: the critique's attribute each flat list is read from
+_ATTR = {"undecided_obligations": "undecided_obligations", "residue": "residue", "background": "background",
+         "closed": "closed"}
+
+
+def _from_lists(critique: NodeCritique, mine) -> dict:
+    """A reading's state from what a critique listed — the entries `mine` picks of each of its lists."""
+    return {own: [g for g in getattr(critique, _ATTR[flat]) or () if mine(g)] for own, flat in _STATE}
+
+
+def _own_reading(short: "_Reading") -> dict:
+    """A node's own goal reading's state, as a reading of it left it."""
+    return {"open": list(short), "residue": list(short.residue), "background": list(short.background),
+            "closed": [*short.closed_before, *short.closed]}
+
+
+def _goal_reading_in(rec: dict) -> dict:
+    """The node's own goal reading's state on `rec` — for a record older than it, its entries no part owns."""
+    if (rec or {}).get("goal_reading") is not None:
+        return rec["goal_reading"]
+    return {mine: [g for g in (rec or {}).get(flat) or () if "part" not in g] for mine, flat in _STATE}
+
+
+def _parts_in(rec: dict) -> list:
+    """Each part's reading on `rec` with its state — for an entry older than it, its part's entries of the flat lists."""
+    return [p if "open" in p else {**p, **{mine: [g for g in (rec or {}).get(flat) or () if g.get("part") == str(p["part"])]
+                                         for mine, flat in _STATE}}
+            for p in (rec or {}).get("parts_obligations") or ()]
+
+
+def _flat(rec: dict) -> None:
+    """The record's flat lists — what the gate and the page read — from each reading's own: the node's goal's, then each
+    part's. Derived, never read back by a reading: two readings writing one list each had to filter the other's out, and
+    the split root's re-check missed the filter, asked its parts' findings against deciders that cannot decide them, and
+    its gate never cleared (A2, critic over f6b8ec36)."""
+    gr, parts = rec.get("goal_reading") or {}, rec.get("parts_obligations") or ()
+    rec.update({flat: [*(gr.get(mine) or ()), *(g for p in parts for g in p.get(mine) or ())] for mine, flat in _STATE})
+
+
+def _left(before: dict, rec: dict) -> None:
+    """NOTHING LEAVES THE OPEN LIST UNLISTED: every finding open on `before` is open on `rec`, closed (with what closed
+    it) or ended (with why). One that left by no move is a defect of the round that lost it: logged, and kept open where
+    it stood — fail-closed — under `lost`, which a test reads (docs/notes/L2_CLOSING_DESIGN.md §5)."""
+    moved = {finding_key(g) for k in ("undecided_obligations", "closed", "ended") for g in rec.get(k) or ()}
+    lost = [g for g in before.get("undecided_obligations") or () if finding_key(g) not in moved]
+    if not lost:
+        return
+    log.error("the open findings %s left the review of %s by no move: kept open", [finding_key(g) for g in lost],
+              rec.get("node_id"))
+    parts = {str(p["part"]): p for p in rec.get("parts_obligations") or ()}
+    for g in lost:
+        where = parts.get(str(g.get("part"))) if g.get("part") else None
+        (where if where is not None else rec.setdefault("goal_reading", {"open": []})).setdefault("open", []).append(
+            {**g, "lost": True})
+    _flat(rec)
+    rec["semantic_covered"] = False         # …and the gate holds on it: kept open is still open
 
 
 def _not_measured(before: dict, critique: NodeCritique, llm, n0: int) -> dict:
@@ -366,7 +456,8 @@ def the_authorings_reading(rec: Optional[dict], left):
             return _root_reading(engine, node_id, llm)
         short = tuple(g for g in rec.get("undecided_obligations") or () if g.get("obligation") in set(left))
         return NodeCritique(str(node_id), gate_passed=True, semantic_covered=not short, undecided_obligations=short,
-                            goal_read=True, semantic_findings="\n".join(map(undecided_line, short)))
+                            goal_read=True, goal_reading=_own_reading(_Reading(short)),
+                            semantic_findings="\n".join(map(undecided_line, short)))
     return read
 
 
@@ -378,7 +469,7 @@ def _root_reading(engine, node_id: TaskId, llm=None) -> NodeCritique:
     if short is None:
         return NodeCritique(str(node_id), gate_passed=True)            # no verdict — never read as clean
     return NodeCritique(str(node_id), gate_passed=True, semantic_covered=not short, undecided_obligations=short,
-                        goal_read=True, **_beside(short),
+                        goal_read=True, goal_reading=_own_reading(short), **_beside(short),
                         semantic_findings="\n".join([*map(undecided_line, short), *_beside_lines(short)]))
 
 
@@ -390,7 +481,7 @@ def _split_and_its_root(engine, node_id: TaskId, llm=None) -> NodeCritique:
         split, semantic_covered=None if none else split.semantic_covered and root.semantic_covered,
         goal_read=root.goal_read, undecided_obligations=root.undecided_obligations + split.undecided_obligations,
         residue=root.residue + split.residue, background=root.background + split.background,
-        closed=root.closed + split.closed,
+        closed=root.closed + split.closed, goal_reading=root.goal_reading,
         semantic_findings="\n".join(filter(None, (split.semantic_findings, root.semantic_findings))))
 
 
@@ -454,20 +545,20 @@ def _critique_leaf(engine, node_id: TaskId, llm=None) -> NodeCritique:
     if short is None:  # the goal was not read — no verdict, never read as clean
         return NodeCritique(nid, gate_passed=True)
     if parsed["verdict"] == "atomic" and not short:
-        return NodeCritique(nid, gate_passed=True, semantic_covered=True, goal_read=True, **_beside(short),
+        return NodeCritique(nid, gate_passed=True, semantic_covered=True, goal_read=True, goal_reading=_own_reading(short), **_beside(short),
                             semantic_findings="\n".join(_beside_lines(short)),
                             criteria_verdicts=({"criterion": "atomicity", "verdict": CriticVerdict.SUFFICIENT,
                                                 "why": parsed.get("why", "")},))
     if parsed["verdict"] == "atomic":
         return NodeCritique(
-            nid, gate_passed=True, semantic_covered=False, undecided_obligations=short, goal_read=True,
+            nid, gate_passed=True, semantic_covered=False, undecided_obligations=short, goal_read=True, goal_reading=_own_reading(short),
             **_beside(short), semantic_findings="\n".join([*map(undecided_line, short), *_beside_lines(short)]),
             criteria_verdicts=({"criterion": "atomicity", "verdict": CriticVerdict.SUFFICIENT,
                                 "why": parsed.get("why", "")},))
     concerns = parsed.get("concerns") or ()
     named = "; ".join(f"{c.get('name')} [{', '.join(c.get('criteria') or ())}]" for c in concerns)
     return NodeCritique(
-        nid, gate_passed=True, semantic_covered=False, undecided_obligations=short, goal_read=True, **_beside(short),
+        nid, gate_passed=True, semantic_covered=False, undecided_obligations=short, goal_read=True, goal_reading=_own_reading(short), **_beside(short),
         semantic_findings=f"[separable] {parsed.get('why', '')}" + (f" — concerns: {named}" if named else "")
         + "".join("\n" + x for x in [*map(undecided_line, short), *_beside_lines(short)]),
         criteria_verdicts=({"criterion": "atomicity", "verdict": "insufficient",
@@ -568,7 +659,7 @@ def critique_node(engine, node_id: TaskId, llm=None) -> NodeCritique:
     return NodeCritique(nid, gate_passed=True, semantic_covered=covered,
                         semantic_findings=findings, criteria_verdicts=verdicts, conflicts=conflicts,
                         undecided_obligations=tuple(short), parts_read=True, **_beside(short),
-                        parts_obligations=short.whole)
+                        parts_obligations=short.whole, ended=short.ended)
 
 
 _side = side_id
@@ -590,7 +681,9 @@ def _beside_lines(short: "_Reading") -> list[str]:
             + [f"[background — obliges nothing, not gating] {len(short.background)} sentence(s) set aside, listed under "
                "`background` on the record"] * bool(short.background)
             + [f"closed: {g.get('obligation')} — by {', '.join(g.get('by') or ()) or 'the criteria as they stand'}"
-               for g in short.closed])
+               f" (every clause's falsifier fails it; {'claimed by its owner' if g.get('claimed_by') == 'owner' else 'read decided'}"
+               ", signed by the act that lands over this review)" for g in short.closed]
+            + [f"ended: {g.get('obligation')} — {g.get('why')}" for g in short.ended])
 
 
 def _settled(engine, said, nid) -> bool:
@@ -831,7 +924,8 @@ def record_goal_reading(engine, task, obligations) -> None:
     if _prior_review(engine, task) is not None:
         return
     engine._graph._storage.store_critique(task.id, json.dumps({
-        **asdict(NodeCritique(str(task.id), gate_passed=False, undecided_obligations=tuple(obligations), goal_read=True)),
+        **asdict(NodeCritique(str(task.id), gate_passed=False, undecided_obligations=tuple(obligations), goal_read=True,
+                              goal_reading=_own_reading(_Reading(obligations)))),
         **_goal_record(engine, task, obligations, None),
         "goal_text": goal_of(engine, task), "goal_key": goal_key(task, goal_of(engine, task)), "measured": False,
         "by": "authoring",
@@ -844,29 +938,40 @@ def _to_recheck(engine, task, prior: dict) -> tuple[tuple, tuple]:
     (`_deciders`), every obligation the goal was read to carry, since what decided one may be what left, and no residue,
     for the re-check names it again. Kept to the open ones for good, an obligation a dropped child's pin had decided
     never came back while the goal text stood (critic over fe4a6fc, hole C). The open ones go as carried: one leaves
-    only by being decided, never relabelled a further instance (`_decide`)."""
-    open_ = tuple(prior.get("undecided_obligations") or ())
+    only by being decided, never relabelled a further instance (`_decide`). Only the node's own goal reading's: a split
+    root's record holds its parts' findings too, which its deciders cannot decide (A2, `_flat`)."""
+    mine = _goal_reading_in(prior)
+    open_ = tuple(mine.get("open") or ())
     whole = tuple(prior.get("goal_obligations") or ())
     if whole and not set(prior.get("deciders") or ()) <= set(_deciders(engine, task)):
-        still = {g.get("obligation") for g in open_}
-        return tuple({**g, "carried": True} if g.get("obligation") in still else g for g in whole), ()
-    return open_, _own(prior, "residue")
-
-
-def _own(prior: dict, k: str) -> tuple:
-    """The node's own goal's entries of a record's list: a split's root record holds its parts' too (`_split_and_its_root`),
-    and those are the parts path's to carry — carried here as well, each round doubled them."""
-    return tuple(g for g in prior.get(k) or () if "part" not in g)
+        still = {g.get("obligation"): g for g in open_}
+        read = {w.get("obligation") for w in whole}
+        return (tuple({**still[g.get("obligation")], "carried": True} if g.get("obligation") in still else g for g in whole)
+                + tuple({**g, "carried": True} for o, g in still.items() if o not in read)), ()
+    return open_, tuple(mine.get("residue") or ())
 
 
 def _goal_record(engine, task, obligations, before: Optional[dict]) -> dict:
-    """The goal reading's part of a node's record: every obligation the goal was read to carry — the fresh reading's, or
-    the one carried while the goal text stands — and the deciders they were last judged against."""
+    """The goal reading's part of a node's record: every obligation the goal was read to carry — the fresh reading's (or
+    the one its grown words extended), or the one carried while the goal text stands —, the deciders they were last
+    judged against, and what it was read over: one digest per utterance, so words that only grew are told apart from a
+    goal rewritten, and the scope exclusions it read (`goal_key` reads them too)."""
     whole = ((obligations.whole if isinstance(obligations, _Reading) else tuple(obligations))
              if _goal_changed(before, task, goal_of(engine, task))
-             else tuple((before or {}).get("goal_obligations") or (before or {}).get("undecided_obligations") or ()))
-    return {"goal_obligations": [{"obligation": g.get("obligation", ""), "admits": _first_reading(g)} for g in whole],
-            "deciders": _deciders(engine, task)}
+             else tuple((before or {}).get("goal_obligations") or _goal_reading_in(before or {}).get("open") or ()))
+    return {"goal_obligations": [{"obligation": g.get("obligation", ""), "admits": _first_reading(g),
+                                  **({"clauses": c} if (c := _clauses_of(g)) else {})} for g in whole],
+            "deciders": _deciders(engine, task), "goal_words": [digest(u) for u in utterances(engine, task)],
+            "goal_scope": list(task.spec.scope)}
+
+
+def _goal_grew(prior: Optional[dict], task, heard: list) -> bool:
+    """Did only the person's words grow since the goal was read — every utterance it read still first, in order, and
+    more after, the scope it read unchanged? His words are kept, never rewritten (`Engine.persons_words`): what they add
+    is read, and what they obliged stands."""
+    was = (prior or {}).get("goal_words")
+    return (isinstance(was, list) and _goal_read_in(prior) is not None and len(was) < len(heard)
+            and heard[:len(was)] == was and (prior or {}).get("goal_scope") == list(task.spec.scope))
 
 
 def _goal_changed(prior: Optional[dict], task, goal: Optional[str] = None) -> bool:
@@ -920,37 +1025,329 @@ DECIDE_BATCH = 20
 
 
 def _still_undecided(engine, task, llm, prior: tuple, *, stage: Stage = Stage.UNDECIDED_OBLIGATIONS,
-                     part: bool = False) -> "_Reading":
+                     part: bool = False, claims: Optional[dict] = None) -> "_Reading":
     """`_decide` over the obligations in batches of DECIDE_BATCH, at once where the provider allows: those still open
     that gate, what is left open as a further instance under `residue` (`KINDS`), and under `closed` each held finding
-    this round decided, with what decided it.
+    this round closed, with what closed it.
 
-    CLOSING IS NO EASIER THAN FINDING. A finding held open (`carried`) that one deciding call rules decided is asked
-    again until SUFFICIENCY_READINGS calls — the samples a reading takes to find — have all ruled it so; one that says
-    open keeps it open. Closed on one call, 6 held findings of the dev graph went, of which by hand 3 were decided, 2
-    not and 1 in half (md_issuer_rule_twice, ortho_rest_1117; critic over 6c8671a3)."""
+    A HELD FINDING CLOSES ONLY OVER A JUDGE WHOSE ERROR IS NOT THE FINDING READER'S (docs/notes/L2_CLOSING_DESIGN.md).
+    The deciding call's "decided", and the owner's claim (`claims`: {finding key: pins}), name deciders; the finding
+    closes where `_witnessed` rules that a named pin refuses EVERY clause's falsifier, and otherwise stays open with the
+    disagreement said. Three samples of the deciding call closed 5 of 6 held findings of the dev graph, one of the two
+    not decided by hand among them: a judge wrong one way is wrong that way in every sample (critic over f6b8ec36)."""
     staged(f"checking what the plan decides of {len(prior)} obligation(s) of the goal")
-    key, by = (lambda g: (g.get("part"), g.get("obligation"))), {}
-
-    def decide(gs) -> list:
-        """One deciding sample over `gs`, batched; what it ruled decided, and by which pins, kept in `by`."""
-        outs = fan(llm, [gs[i:i + DECIDE_BATCH] for i in range(0, len(gs), DECIDE_BATCH)],
-                   lambda b: _decide(engine, task, llm, b, part=part), stage)
-        for o in outs:
-            for k, pins in o.by.items():
-                by.setdefault(k, set()).update(pins)
-        return [g for o in outs for g in o]
-    left = decide(list(prior))
-    closing = [g for g in prior if g.get("carried") and key(g) not in {key(x) for x in left}]
-    for _ in range(max(1, SUFFICIENCY_READINGS) - 1):
-        if not closing:
-            break
-        again = decide(closing)
-        left += again
-        closing = [g for g in closing if key(g) not in {key(x) for x in again}]
+    key, claims = (lambda g: (g.get("part"), g.get("obligation"))), claims or {}
+    outs = fan(llm, [prior[i:i + DECIDE_BATCH] for i in range(0, len(prior), DECIDE_BATCH)],
+               lambda b: _decide(engine, task, llm, b, part=part), stage)
+    left, by = [g for o in outs for g in o], {k: v for o in outs for k, v in o.by.items()}
+    shut = {key(g) for g in left}
+    claimed = {key(g): (claims.get(finding_key(g)) or {}).get("by") for g in prior if finding_key(g) in claims}
+    asked = [g for g in prior if g.get("carried") and (key(g) not in shut or claimed.get(key(g)))]
+    if any(g.get("rechecked") is False for g in left) or not asked:
+        closed, kept = [], {}
+    else:
+        closed, kept = _witnessed(engine, task, llm, asked, {key(g): claimed.get(key(g)) or by.get(key(g)) or ()
+                                                              for g in asked}, set(claimed), part, stage)
+    gone = {key(g) for g in closed}
+    # …one the deciding call itself kept open says ITS counter-example; one it read decided, the witness's disagreement
+    left = ([{**g, **({k: kept[key(g)][k] for k in ("unrefuted_by", "witnessed", "clauses")} if key(g) in kept else {})}
+             for g in left if key(g) not in gone]
+            + [kept[key(g)] for g in asked if key(g) in kept and key(g) not in shut])
     out = _Reading(g for g in left if gates(g))
     out.residue = tuple(g for g in left if g.get("kind") == FURTHER)
-    out.closed = tuple({**g, "by": sorted(by.get(key(g), ()))} for g in closing)
+    out.closed = tuple(closed)
+    return out
+
+
+def finding_key(g: dict) -> str:
+    """The key the gate and `dispute_finding` name an undecided obligation by — a part's with its `[part] `."""
+    o = str(g.get("obligation", ""))
+    return undecided_key({"obligation": o if not g.get("part") or o.startswith(f"[{g['part']}] ")
+                          else f"[{g['part']}] {o}"})
+
+
+#: the witness's answer: per numbered result, the listed checks it would make FAIL and the clause of the check that
+#: catches it — a result no listed check fails names none
+WITNESS_SCHEMA = {
+    "type": "object",
+    "properties": {"results": {"type": "array", "items": {"type": "object", "properties": {
+        "n": {"type": "string"}, "fails": {"type": "array", "items": {"type": "string"}}, "clause": {"type": "string"}},
+        "required": ["n"]}}},
+    "required": ["results"],
+}
+WITNESS_MARK = "# EACH RESULT, TO BE RUN THROUGH THE CHECKS"
+
+
+def _witnessed(engine, task, llm, asked: list, named: dict, claimed: set, part: bool, stage) -> tuple[list, dict]:
+    """Which held findings `asked` close: each clause's falsifier (`_clauses`, fixed from the text alone) refused by a
+    pin `named` for it — the deciding call's `decided_by`, or the owner's claim; every pin it was decided over where it
+    names none. (closed, {key: entry kept open, the disagreement said}). The witness is shown each result and the pins,
+    never the obligation's words nor the goal: the measured wrong closing was a pin read as deciding a clause because
+    its words were near, and here words have nothing to be near to (A1(i): a pin decides what it refuses). A ⊥ closes
+    nothing."""
+    key = lambda g: (g.get("part"), g.get("obligation"))
+    claimed = {key(g) for g in asked if key(g) in claimed}
+    asked = _clauses(engine, task, llm, asked, part, stage)
+    pins = {key(g): _pins_for(engine, task, g, named.get(key(g)) or (), part) for g in asked}
+    rows = [(g, c) for g in asked if pins[key(g)] for c in g["clauses"]]
+    for batch in [rows[i:i + DECIDE_BATCH] for i in range(0, len(rows), DECIDE_BATCH)]:
+        crits = list({p.name: p for g, _ in batch for p in pins[key(g)]}.values())
+        listed = "\n".join(f"{i + 1}. {c['admits']}" for i, (_, c) in enumerate(batch))
+        user = ("# THE CHECKS\n" + "\n".join(_pins_only(crits))
+                + (f"\n\n# THE FILES THOSE CHECKS FEED (`{{inputs}}`)\n{files}" if (files := input_files(crits)) else "")
+                + (f"\n\n# THE TESTS THOSE CHECKS RUN, as the base holds them\n{tests}"
+                   if (tests := _tests_run(engine, task, crits)) else "")
+                + f"\n\n{WITNESS_MARK}\n{listed}\n\nFor EACH numbered result: run it, in your reading, through each "
+                "check above exactly as the check is written — its pinned commands, or its words where it has none; a "
+                "pin that runs a test runs what that test's body, shown below, asserts — where the base does not hold "
+                "it, the behaviour its pin states, and a result that behaviour forbids fails it. "
+                "Name under `fails` every check the result would FAIL, and under `clause` the part of that check that "
+                "catches it. A result every check would pass, or one you cannot tell from what the checks run, names "
+                "none." + schema_instruction(WITNESS_SCHEMA))
+        try:
+            parsed = parse_structured(llm.complete(prompt=user, context="You run a stated result through stated checks. "
+                                                   "Nothing else.") or "", WITNESS_SCHEMA)
+        except Exception:
+            log.warning(f"the witness failed on {task.id}", exc_info=True)
+            parsed = None
+        finally:
+            tag_stage(llm, stage)
+        for r in (parsed or {}).get("results") or ():
+            i = str(r.get("n", "")).strip()
+            if i.isdigit() and 0 < int(i) <= len(batch):     # …a check of its own pins only: a name it was not shown fails nothing
+                mine = pins[key(batch[int(i) - 1][0])]
+                batch[int(i) - 1][1]["_verdict"] = (_checks_in(mine, r.get("fails") or ()), str(r.get("clause") or ""))
+    no = ([], "")
+    closed, kept = [], {}
+    for g in asked:
+        cs = g["clauses"]
+        if pins[key(g)] and cs and all(c.get("_verdict", no)[0] for c in cs):
+            closed.append({**_bare_clauses(g), "by": sorted({p for c in cs for p in c["_verdict"][0]}),
+                           "witness": [{"clause": c["clause"], "admits": c["admits"], "fails": c["_verdict"][0],
+                                        "caught_by": c["_verdict"][1]} for c in cs],
+                           "claimed_by": "owner" if key(g) in claimed else "reading",
+                           # …and what it read of the tests its pins run: a delivery that changes one is said (`moved`)
+                           **({"bodies": b} if (b := bodies_of(engine, task, pins[key(g)])) else {})})
+        else:
+            standing = [c for c in cs if not c.get("_verdict", no)[0]]
+            kept[key(g)] = {**_bare_clauses(g), "carried": True, "rechecked": True, "kind": "", "witnessed": _now(),
+                            "witness": [{"clause": c["clause"], "fails": c.get("_verdict", no)[0],
+                                         "caught_by": c.get("_verdict", no)[1]} for c in cs],
+                            "unrefuted_by": sorted(p.name for p in pins[key(g)]),
+                            "admits": (f"(READ DECIDED BY {', '.join(sorted(p.name for p in pins[key(g)])) or 'nothing named'}"
+                                       f", but no pin refuses this clause's falsifier — a pin that fails it closes it.) "
+                                       + "; ".join(f"{c['clause']}: {c['admits']}" for c in standing or cs))}
+    return closed, kept
+
+
+#: what a pin runs, named in its command: a test file, and the function where `::` names one
+_TEST_REF = re.compile(r"((?:[\w.-]+/)*test[\w-]*\.py)(?:::([\w]+))?")
+#: one test file shown to the witness at most this long — past it, only the function the pin names with its fixtures
+TEST_SHOWN = 6000
+
+
+def base_commit(engine, task) -> Optional[str]:
+    """The commit the project's work started from — the go's, as its root's record holds it (`past.start_of`), else
+    the one its volume was imported from (`store.imported`) — never a head: a chat's work branch holds the deliveries
+    made since, and a test the work wrote read there as the base's closed what no pin of the plan runs."""
+    root = root_of(engine.all_tasks())
+    return (start_of(engine, root.id) if root is not None else "") or store.imported(engine)
+
+
+def _reader(engine, commit: str):
+    """path → (was `commit` read, the file as it holds it): read where the project keeps its commits — its store, the
+    one read of a commit by its id (`store.file_at`) —, each path once; nothing read where the project's place does
+    not answer."""
+    try:
+        ex = execution_of(engine)
+    except PlaceUnavailable:
+        return lambda path: (False, None)
+    cache: dict = {}
+    return lambda path: cache.setdefault(path, store.file_at(engine, ex, commit, path))
+
+
+def _named_test(text: str, func: Optional[str]) -> Optional[str]:
+    """The test as the witness reads it: whole where short; else the function the pin names, or every test function
+    (`test_*`), each with the fixtures its parameters name, defined in the file. None where the pin names a function
+    the file does not hold: what it will run is the work's to write, never a sibling the file holds now."""
+    if len(text) <= TEST_SHOWN and not func:
+        return text
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return None if func else text[:TEST_SHOWN]
+    defs = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+    if func and func not in defs:
+        return None
+    wanted = [defs[func]] if func else [n for k, n in defs.items() if k.startswith("test")]
+    fixtures = {a.arg for n in wanted if not isinstance(n, ast.ClassDef) for a in n.args.args} & set(defs)
+    shown = "\n\n".join(ast.get_source_segment(text, n) or "" for n in [*(defs[f] for f in sorted(fixtures)), *wanted])
+    return shown[:TEST_SHOWN] + (f"\n({len(shown) - TEST_SHOWN} more characters not shown)" if len(shown) > TEST_SHOWN else "")
+
+
+#: a pin's command that selects its tests by an expression — what it runs is resolved only when it runs
+_SELECTED = re.compile(r"(?:^|\s)-k(?:\s|=)")
+
+
+def tests_read(engine, task, criteria) -> list[tuple[str, Optional[str], str]]:
+    """[(path[::function], the body the witness reads or None, why none)] for every test a pin of `criteria` runs, each
+    once, as the project's base commit holds it (`base_commit`). None — the pin checks only the behaviour it states —
+    where the base holds no such file or function, where the pin selects by `-k`, or where no base commit is recorded
+    or read."""
+    read, out = None, {}
+    for c in criteria:
+        for p in c.check or ():
+            for path, func in _TEST_REF.findall(p.command or ""):
+                label = f"{path}::{func}" if func else path
+                if label in out:
+                    continue
+                if _SELECTED.search(p.command or ""):
+                    out[label] = (None, "the pin selects its tests by `-k`, resolved only when it runs")
+                    continue
+                if read is None and (commit := base_commit(engine, task)):
+                    read = _reader(engine, commit)
+                if read is None:
+                    out[label] = (None, "no base commit is recorded for the project")
+                    continue
+                got, text = read(path)
+                body = _named_test(text, func or None) if text is not None else None
+                out[label] = (body, "" if body is not None else "the work writes it" if got else
+                              "the base commit could not be read")
+    return [(k, b, why) for k, (b, why) in out.items()]
+
+
+def _tests_run(engine, task, criteria) -> str:
+    """The body of every test a pin of `criteria` runs, as the base committed it (`tests_read`) — the fact a witness of a
+    pin that names only its test cannot do without (`_witnessed`)."""
+    return "\n\n".join(f"## {k}\n" + (f"```python\n{b}\n```" if b is not None else
+                                      f"(not at the base — {why}: the pin checks only the behaviour it states)")
+                       for k, b, why in tests_read(engine, task, criteria))
+
+
+def moved_closings(rec: dict, read, part: Optional[str] = None) -> list[str]:
+    """Each closing of the review `rec` (of `part` only, where given) whose witness read a test the delivery no longer
+    holds as it read it — `read(path)` → (was the delivery read, the file as it holds it): the closing stood on that
+    body, and a delivery that rewrote it reopens what it closed, its clauses to be read against what the test now runs.
+    A delivery not read is said so — «not read» —, never taken for a change."""
+    out = []
+    for g in rec.get("closed") or ():
+        if part and str(g.get("part")) != part:
+            continue
+        for label, was in (g.get("bodies") or {}).items():
+            path, _, func = label.partition("::")
+            got, text = read(path)
+            if not got:
+                out.append(f"{finding_key(g)} — closed over {label} as the base held it; the delivery was not read: "
+                           f"whether it still runs that body is NOT READ")
+                break
+            body = _named_test(text, func or None) if text is not None else None
+            if body is None or digest(body) != was:
+                out.append(f"{finding_key(g)} — closed over {label} as the base held it; this delivery changed it: "
+                           f"REOPENED — read its clauses against what the test runs now")
+                break
+    return out
+
+
+def reopened(engine, task) -> list[str]:
+    """`moved_closings` of the reviews over `task` — its own and its split parent's on it as a part — against its last
+    delivery, read where the delivery IS: the project's store (`store.file_at`), never a place's clone."""
+    commit = (engine.delivered(task.id) or (None, None))[1]
+    if not commit:
+        return []
+    read, parent = _reader(engine, commit), engine.graph.get_parent(task.id)
+    return (moved_closings(engine.get_critique(task.id) or {}, read)
+            + (moved_closings(engine.get_critique(parent.id) or {}, read, part=str(task.id)) if parent is not None else []))
+
+
+def bodies_of(engine, task, criteria) -> dict:
+    """{test: digest of the body the witness read} — kept on a closing, so a delivery that changes one is said."""
+    return {k: digest(b) for k, b, _ in tests_read(engine, task, criteria) if b is not None}
+
+
+def _pins_only(criteria) -> list[str]:
+    """Each criterion as the witness runs it: its name and its PINNED CHECKS, never its prose. A criterion decides what
+    its pins probe (A1(i), `PINS_DECIDE`); shown its description, the witness read «revise answers a refusal with a reply
+    carrying it» as what a test checking only that revise does not raise checks, and closed what by hand is not decided
+    (the six held findings of the dev graph, 2026-12-05)."""
+    return [f"- {c.name}:" + "".join("\n" + line for line in pinned_lines(map(probe_view, c.check or ()), "    "))
+            for c in criteria]
+
+
+def _now() -> str:
+    return datetime.now().isoformat(sep=" ", timespec="microseconds")
+
+
+def _bare_clauses(g: dict) -> dict:
+    """`g` with its clauses as stored — the witness's working verdicts left off."""
+    return {**g, "clauses": [{"clause": c["clause"], "admits": c["admits"]} for c in g.get("clauses") or ()]}
+
+
+def _names_in(names, said) -> list:
+    """Of the criteria `names`, those the strings `said` name — as `part/name`, `[part] name`, `name: its check …` or
+    the bare name, a word of its own: a model names a check its own way, and read as the whole string, every refusal
+    the witness gave fell through (measured, the six held findings of the dev graph, 2026-12-05)."""
+    return sorted({n for n in names for x in said if re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", str(x))})
+
+
+def _checks_in(criteria, said) -> list:
+    """Of `criteria`, those a witness's `fails` name — by the criterion's name as a word (`_names_in`), or by a pinned
+    check's own stated behaviour, which a model names a check by as often: read by its name alone, a delivery without
+    the commit it must carry passed every pin the witness had said it fails (the dev graph, 2026-12-05)."""
+    flat = lambda t: " ".join(str(t).split()).lower()
+    by_pin = {c.name for c in criteria for p in c.check or () if (b := flat(p.behaviour))
+              and any(b in flat(x) or (len(flat(x)) > 12 and flat(x) in b) for x in said)}
+    return sorted(set(_names_in([c.name for c in criteria], said)) | by_pin)
+
+
+def _pins_for(engine, task, g: dict, named, part: bool) -> list:
+    """The criteria the witness runs a finding's falsifiers through: those `named` among what decides it — a part's own
+    criteria for a part's finding, else the node's own and its mapped children's —, all of them where none is named."""
+    if part:
+        k = engine.graph.get_task(TaskId(str(g.get("part"))))
+        pool = list(k.spec.criteria) if k is not None else []
+    else:
+        pool = list(task.spec.criteria) + [c for k in _mapped_kids(engine, task) for c in k.spec.criteria]
+    # …every one of them, the named first: a name is what set the witness off, never a bound on it — an obligation is
+    # decided by the criteria as they stand, and one the deciding call did not name refused a clause it named none for
+    # (F22's equality, held by `joined_tree_holds` where `each_item_settled` was named: the dev graph, 2026-12-05)
+    hit = set(_names_in([c.name for c in pool], named or ()))
+    return [c for c in pool if c.name in hit] + [c for c in pool if c.name not in hit]
+
+
+#: a held finding with no clauses on record (a record older than them, or a reading that gave none) — split once, from its
+#: words alone, and fixed on the finding
+CLAUSES_SCHEMA = {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {
+    "n": {"type": "string"}, "clauses": CLAUSES}, "required": ["n", "clauses"]}}}, "required": ["items"]}
+CLAUSES_MARK = "# EACH OBLIGATION, IN ITS OWN WORDS"
+
+
+def _clauses_of(g: dict) -> list:
+    """`g`'s clauses as a reading gave them, each a {clause, admits} with both said; [] where none is."""
+    return [{"clause": str(c["clause"]), "admits": str(c["admits"])} for c in g.get("clauses") or ()
+            if isinstance(c, dict) and str(c.get("clause", "")).strip() and str(c.get("admits", "")).strip()]
+
+
+def _clauses(engine, task, llm, gs: list, part: bool, stage) -> list:
+    """`gs`, each with its clauses: those a reading gave, else split now from the obligation's words — no pin shown — in
+    one call per DECIDE_BATCH; one the call could not split stands as one clause, its first reading's falsifier."""
+    out = [{**g, "clauses": _clauses_of(g)} for g in gs]
+    need = [g for g in out if not g["clauses"]]
+    for batch in [need[i:i + DECIDE_BATCH] for i in range(0, len(need), DECIDE_BATCH)]:
+        listed = "\n".join(f"{i + 1}. {_bare(g, str(g['part'])) if part else g.get('obligation')} — it is broken by: "
+                           f"{_first_reading(g)}" for i, g in enumerate(batch))
+        try:
+            parsed = parse_structured(llm.complete(
+                prompt=f"{CLAUSES_MARK}\n{listed}\n\n{CLAUSES_ASK.strip()} Answer per number (`n`)."
+                       + schema_instruction(CLAUSES_SCHEMA),
+                context="You split obligations into their clauses. Nothing else.") or "", CLAUSES_SCHEMA)
+        except Exception:
+            log.warning(f"splitting held findings into clauses failed on {task.id}", exc_info=True)
+            parsed = None
+        finally:
+            tag_stage(llm, stage)
+        got = {str(x.get("n", "")).strip(): _clauses_of(x) for x in (parsed or {}).get("items") or ()}
+        for i, g in enumerate(batch, 1):
+            g["clauses"] = got.get(str(i)) or [{"clause": str(g.get("obligation", "")), "admits": _first_reading(g)}]
     return out
 
 
@@ -974,8 +1371,14 @@ def goal_of(engine, task) -> str:
     words — the goal as given, then the request and his words at the go and on revisions, each once —, for the plan's
     goal may narrow what he asked and completeness is checked against what he asked; elsewhere its description, its
     issuer's words."""
+    return "\n\n".join(utterances(engine, task))
+
+
+def utterances(engine, task) -> list[str]:
+    """`goal_of` as the utterances it joins, each once, in the order said: his words where he sets the goal, else the
+    node's description."""
     words = engine.persons_words(task) if engine is not None else None
-    return "\n\n".join(dict.fromkeys(w for w in words if str(w).strip())) if words else task.spec.description
+    return list(dict.fromkeys(w for w in words if str(w).strip())) if words else [task.spec.description]
 
 
 def _decide(engine, task, llm, prior: tuple, part: bool = False) -> tuple[dict, ...]:
@@ -1170,7 +1573,7 @@ def _obligations_read(llm, goal: str, notes: str = "") -> Optional[list]:
     user = (f"# THE NODE: {ROOT_ID}\n\n" + (NOTES.format(goal=goal, notes=notes) if notes else
             f"# GOAL\n{goal}\n\n# DECLARED SCOPE EXCLUSIONS (deliberate absences — never obligations)\n- (none "
             f"declared)\n\nName every obligation of the GOAL, each with the result that would break it.")
-            + schema_instruction(UNDECIDED_SCHEMA))
+            + CLAUSES_ASK + schema_instruction(UNDECIDED_SCHEMA))
     try:
         parsed = parse_structured(llm.complete(prompt=user, context=system) or "", UNDECIDED_SCHEMA)
     except Exception:       # a reading that could not run names nothing; the caller falls back to its search
@@ -1184,7 +1587,7 @@ PARTS_SCHEMA = {
     "properties": {"gaps": {"type": "array", "items": {
         "type": "object",
         "properties": {"part": {"type": "string"}, "obligation": {"type": "string"}, "admits": {"type": "string"},
-                       "kind": {"type": "string", "enum": list(KINDS)}},
+                       "kind": {"type": "string", "enum": list(KINDS)}, "clauses": CLAUSES},
         "required": ["part", "obligation", "admits"]}}},
     "required": ["gaps"],
 }
@@ -1193,118 +1596,193 @@ PARTS_SCHEMA = {
 def persons_words_above(engine, task) -> str:
     """The person's recorded words over `task` or the nearest node above it he set (`goal_of`); its own description
     where he set none."""
+    return "\n\n".join(utterances_above(engine, task))
+
+
+def utterances_above(engine, task) -> list[str]:
+    """`persons_words_above` as the utterances it joins (`utterances`)."""
     t = task
     while t is not None and not engine.persons_words(t):
         t = engine.graph.get_parent(t.id)
-    return goal_of(engine, t or task)
+    return utterances(engine, t or task)
 
 
 def _parts_undecided(engine, task, llm) -> Optional["_Reading"]:
     """Each unsettled part's obligations — its goal read with the person's recorded words above the split — that no
     pinned check of its own criteria probes (FM-1.f, §8.3). Each obligation is named with its part (`[part] …`), so two
-    parts' findings are two keys; with `whole`, each part's whole reading on record, `residue`, what was left open
-    as a further instance of what a pin runs (`KINDS`), and `background`, what was set aside as obliging nothing. None where the reading did not run or parse — no verdict, never
-    read as clean.
+    parts' findings are two keys; with `whole`, each part's reading on record with its state (open, residue, background,
+    closed), `ended`, what was open on a part that left the split or settled. None where a reading or a deciding call
+    did not answer — no verdict, never read as clean.
 
     THE NODE PATH'S DISCIPLINE, CARRIED TO THE PARTS. Asked at once for what each part's pins do NOT decide, the reading
     named a narrower obligation each round its criteria were edited — 23 of the 29 new findings of the dev graph's last
     round, every one on a part its repair had edited (scratchpad/devgraph/l2_convergence_1205.md). What a goal obliges
     is the goal text's (FM-1.f), so it is read as a node's own goal is (`_undecided_obligations`): every part's goal
-    ALONE, without the pins — a reading shown the plan leaves out what the plan decides, and nothing names it once its
-    decider leaves (critic over f417836) — all the parts in one call, SUFFICIENCY_READINGS such calls unioned;
-    then decided against each part's own criteria (`_decide`). While a part's goal and the person's words stand its
-    reading stands: the open list is re-checked where its criteria only grew, the whole reading where one it was decided
-    over changed or left."""
+    ALONE, without the pins, all the parts in one call, SUFFICIENCY_READINGS such calls unioned; then decided against
+    each part's own criteria (`_decide`). While a part's goal stands its reading stands (`_parts_standing`): the open
+    list is re-checked where its criteria only grew, the whole reading where one it was decided over changed or left,
+    and where only the person's words grew, what they ADD is read, every finding open on it kept (A1: one digest of all
+    his words dropped them, unlisted, at his next word). A part whose goal was rewritten is read afresh and its open
+    findings held beside the fresh reading — one leaves only by a move of its own (docs/notes/L2_CLOSING_DESIGN.md)."""
     kids = [k for k in sorted(engine.graph.get_active_children(task.id), key=lambda k: str(k.id))
             if k.state not in (State.DONE, State.ABANDONED)]
-    if not kids:
-        return _Reading()
-    words, prior = persons_words_above(engine, task), _prior_review(engine, task) or {}
-    heard, now = digest(words), review_read(engine._graph, task)["children"]
-    on_record, same, grew, recheck = _parts_standing(prior, now, heard)
-    fresh = [k for k in kids if str(k.id) not in on_record]
-    read_now, back = _parts_read(engine, task, words, fresh, llm) if fresh else ({}, ())
+    prior = _prior_review(engine, task) or {}
+    said = utterances_above(engine, task)
+    heard, now = [digest(u) for u in said], review_read(engine._graph, task)["children"]
+    live, entries = {str(k.id) for k in kids}, {str(p["part"]): p for p in _parts_in(prior)}
+    ended = tuple({**g, "why": "its part left the split" if i not in now else "its part is settled: contact decides"}
+                  for i, p in entries.items() if i not in live for g in p.get("open") or ())
+    scopes = {str(k.id): [str(x) for x in k.spec.scope] for k in kids}
+    stand = _parts_standing(entries, now, heard, digest("\n\n".join(said)), live, prior.get("claims") or {}, scopes)
+    fresh = [k for k in kids if str(k.id) not in stand]
+    read_now, back = _parts_read(engine, task, "\n\n".join(said), fresh, llm) if fresh else ({}, ())
     if read_now is None:
         return None
-    _still_open(prior, now, heard, read_now)
-    asked = tuple({**g, "part": i} for i, gs in [*recheck.items(), *read_now.items()] for g in gs)
-    left = _still_undecided(engine, task, llm, asked, part=True) if asked else _Reading()
+    if (added := _words_added(engine, task, llm, said, stand, kids)) is None:
+        return None
+    news, back = added[0], [*back, *added[1]]
+    _still_open(prior, now, read_now, set(entries))
+    asked = {i: s["ask"] + news.get(i, []) for i, s in stand.items()}
+    for i, gs in read_now.items():      # …a rewritten goal's open findings held beside its fresh reading, never in it
+        asked[i] = [{**g, "read_from": entries[i].get("goal")} for g in _open_of(entries.get(i) or {})]
+        for g in gs:
+            _fold(asked[i], g)
+    flat = tuple({**g, "part": i} for i in sorted(asked) for g in asked[i])
+    left = _still_undecided(engine, task, llm, flat, part=True, claims=prior.get("claims")) if flat else _Reading()
     if any(g.get("rechecked") is False for g in left):
         return None   # …a deciding call that did not answer is no verdict: kept as the reading, nothing would re-check it
-    named = lambda g: {**g, "obligation": f"[{g['part']}] {_bare(g, g['part'])}"}
-    reading = _Reading([g for g in prior.get("undecided_obligations") or () if g.get("part") in same]
-                       + [named(g) for g in left])
-    reading.residue = tuple([g for g in prior.get("residue") or () if g.get("part") in same | grew]
-                            + [named(g) for g in left.residue])
-    reading.closed = tuple(named(g) for g in left.closed)
-    reading.background = tuple([g for g in prior.get("background") or () if g.get("part") in same | set(recheck)]
-                               + list(back))
-    obligations = {**{i: p.get("obligations") or [] for i, p in on_record.items()}, **read_now}
-    reading.whole = tuple({"part": i, "obligations": list(obligations[i]), "goal": now[i]["goal"],
-                           "criteria": now[i]["criteria"], "words": heard} for i in sorted(obligations))
+    whole = [_part_state(i, stand.get(i), now[i], scopes[i], heard, news.get(i, []), read_now.get(i), back, left)
+             for i in sorted(live)]
+    reading = _Reading(g for p in whole for g in p["open"])
+    reading.residue = tuple(g for p in whole for g in p["residue"])
+    reading.background = tuple(g for p in whole for g in p["background"])
+    reading.closed, reading.ended, reading.whole = tuple(map(_named_part, left.closed)), ended, tuple(whole)
     return reading
 
 
-def _was_open(prior: dict, i: str) -> list:
-    """Part `i`'s findings open on the record, in its own words and carried: one leaves only by being decided."""
-    return [{**g, "obligation": _bare(g, i), "carried": True}
-            for g in prior.get("undecided_obligations") or () if g.get("part") == i]
+def _words_added(engine, task, llm, said: list, stand: dict, kids) -> Optional[tuple[dict, list]]:
+    """({part: the obligations the person's added words add to it}, what those readings set aside as background) for
+    every standing part his words only GREW over (`_parts_standing`), one reading per length of what each was read under;
+    None where a reading did not answer."""
+    news, back = {}, []
+    for n in sorted({s["grown"] for s in stand.values() if s["grown"] is not None}):
+        group = [k for k in kids if (stand.get(str(k.id)) or {}).get("grown") == n]
+        got, b = _parts_read(engine, task, "\n\n".join(said[:n]), group, llm, added="\n\n".join(said[n:]))
+        if got is None:
+            return None
+        back += list(b)
+        news.update({i: _new_ones(stand[i]["entry"].get("obligations") or [], gs) for i, gs in got.items()})
+    return news, back
 
 
-def _parts_standing(prior: dict, now: dict, heard: str) -> tuple[dict, set, set, dict]:
-    """Which parts' readings stand (`on_record`): each entry carries what it was read and decided over — its goal, the
-    person's words, its criteria — so a round that read nothing, carrying the readings whole, neither resets them nor
-    becomes the base a pin is compared to. Of those: `same` (nothing moved), `grew` (criteria only added: the open list
-    re-checked, what was decided stays decided, its residue stands), and `recheck` {part: what to ask} — for a pin
-    rewritten or gone, the whole reading, the open ones as open."""
-    on_record = {i: p for p in prior.get("parts_obligations") or () if (i := str(p["part"])) in now
-                 and p.get("words") == heard and p.get("goal") == now[i]["goal"]}
-    same, grew, recheck = set(), set(), {}
-    for i, p in on_record.items():
-        was, crit = p.get("criteria") or {}, now[i]["criteria"]
-        if crit == was:
-            same.add(i)
-        elif all(crit.get(n) == v for n, v in was.items()):
-            recheck[i] = _was_open(prior, i)
-            grew.add(i)
+def _named_part(g: dict) -> dict:
+    """A part's finding as the record names it: `[part] …`."""
+    return {**g, "obligation": f"[{g['part']}] {_bare(g, g['part'])}"}
+
+
+def _part_state(i: str, s: Optional[dict], now: dict, scope: list, heard: list, news: list, read_now, back, left) -> dict:
+    """Part `i`'s reading with its state after this round: its stamps (goal, scope, criteria, words), what its goal
+    obliges, and its open, residue, background and closed — what stood (`s`, its standing) carried where it still
+    stands, what this round decided (`left`) beside it."""
+    e = (s or {}).get("entry") or {}
+    mine = lambda xs: [_named_part(g) for g in xs if str(g.get("part")) == i]
+    # …what stood and was not asked stands beside what was: added words ask only what they add
+    open_ = [*((e.get("open") or ()) if s and not s["ask"] else ()), *mine(left)]
+    still = {g["obligation"] for g in open_}
+    return {"part": i, "goal": now["goal"], "scope": scope, "criteria": now["criteria"], "words": heard,
+            "obligations": [*(e.get("obligations") or ()), *news] if s else list(read_now or ()),
+            "open": open_,
+            "residue": [*((e.get("residue") or ()) if s and s["keep_residue"] else ()), *mine(left.residue)],
+            "background": [*((e.get("background") or ()) if s else ()), *(g for g in back if g["part"] == i)],
+            "closed": [*(g for g in (e.get("closed") or ()) if s and g["obligation"] not in still), *mine(left.closed)]}
+
+
+def _open_of(entry: dict) -> list:
+    """A part's findings open on its entry, in their own words and carried: one leaves only by a move of its own."""
+    return [{**g, "obligation": _bare(g, str(entry["part"])), "carried": True} for g in entry.get("open") or ()]
+
+
+def _new_ones(whole, got) -> list:
+    """Of `got`, the obligations `whole` does not already hold (`_fold`): what the person's added words add."""
+    merged, new = [dict(g) for g in whole], []
+    for g in got:
+        n = len(merged)
+        _fold(merged, dict(g))
+        if len(merged) > n:
+            new.append(merged[-1])
+    return new
+
+
+def _parts_standing(entries: dict, now: dict, heard: list, legacy: str, live: set, claims: dict,
+                    scopes: dict) -> dict:
+    """Which parts' readings stand — {part: {entry, ask, keep_residue, grown}} —, each judged against its own entry,
+    never the record's last `read`: its goal and its scope (`scopes`) unchanged, and the person's words the same or only
+    GROWN (`grown`: how many utterances it was read under; a record older than them, a one-digest `legacy`, stands only
+    on the same words).
+    `ask`: what its re-check asks — nothing where its criteria stand (but the open list where its owner claimed one
+    decided), the open list where they only grew, the whole reading and every open one where one it was decided over
+    was rewritten or left (`keep_residue` false: the re-check names it again)."""
+    out = {}
+    for i, p in entries.items():
+        # …its goal AND its scope exclusions, which bound what the goal obliges (`goal_key` reads them for a node): a
+        # scope rewritten is the goal rewritten — read afresh, what was open held (a record older than the stamp, kept)
+        if i not in live or p.get("goal") != now[i]["goal"] or p.get("scope", scopes[i]) != scopes[i]:
+            continue
+        was = p.get("words")
+        if was == heard or was == legacy:
+            grown = None
+        elif isinstance(was, list) and len(was) < len(heard) and heard[:len(was)] == was:
+            grown = len(was)
         else:
-            opened = {g["obligation"]: g for g in _was_open(prior, i)}
-            recheck[i] = [opened.get(g["obligation"], g) for g in p.get("obligations") or ()]
-    return on_record, same, grew, recheck
+            continue
+        opened, crit_was, crit = _open_of(p), p.get("criteria") or {}, now[i]["criteria"]
+        if crit == crit_was:
+            ask, keep = (opened if any(finding_key(g) in claims for g in p.get("open") or ()) else []), True
+        elif all(crit.get(n) == v for n, v in crit_was.items()):
+            ask, keep = opened, True
+        else:
+            by, read = {g["obligation"]: g for g in opened}, {g.get("obligation") for g in p.get("obligations") or ()}
+            ask = [by.get(g["obligation"], g) for g in p.get("obligations") or ()] + [g for o, g in by.items() if o not in read]
+            keep = False
+        out[i] = {"entry": p, "ask": ask, "keep_residue": keep, "grown": grown}
+    return out
 
 
-def _still_open(prior: dict, now: dict, heard: str, read_now: dict) -> None:
-    """What was open on a part with no reading of its own on record, whose goal and the person's words stood when the
+def _still_open(prior: dict, now: dict, read_now: dict, have: set) -> None:
+    """What was open on a part with no reading of its own on record (`have`: those with one), whose goal stood when the
     parts were last READ, asked again beside its fresh reading (`read_now`, in place): an open finding leaves only by
-    being decided. Read afresh without it, the goal-alone reading — coarser than one shown the pins — named none of the
-    17 part findings the live records held open on five dev-graph splits, labelled real among them #43, #46, #60, #101,
-    #102 (2026-12-05). Only a parts-read record is a base: a round that read nothing stamps `read` with what it did not
-    read, and an old goal's obligation would enter the new goal's list (critic over 4a9e4358)."""
-    held = {str(p["part"]) for p in prior.get("parts_obligations") or ()}
-    stood = (((prior.get("read") or {}).get("children") or {})
-             if prior.get("parts_read") and prior.get("parts_words") == heard else {})
+    a move of its own. Read afresh without it, the goal-alone reading — coarser than one shown the pins — named none of
+    the 17 part findings the live records held open on five dev-graph splits (2026-12-05). Only a parts-read record is
+    a base: a round that read nothing stamps `read` with what it did not read, and an old goal's obligation would enter
+    the new goal's list (critic over 4a9e4358). The person's words are no condition: they only grow."""
+    stood = ((prior.get("read") or {}).get("children") or {}) if prior.get("parts_read") else {}
     for i in read_now:
-        if i not in held and (stood.get(i) or {}).get("goal") == now[i]["goal"]:
-            merged = []
-            for g in [*_was_open(prior, i), *read_now[i]]:
+        if i not in have and (stood.get(i) or {}).get("goal") == now[i]["goal"]:
+            merged = [{**g, "obligation": _bare(g, i), "carried": True}
+                      for g in prior.get("undecided_obligations") or () if g.get("part") == i]
+            for g in read_now[i]:
                 _fold(merged, g)
             read_now[i] = merged
 
 
-def _parts_read(engine, task, words: str, kids, llm) -> tuple[Optional[dict], tuple]:
+def _parts_read(engine, task, words: str, kids, llm, added: Optional[str] = None) -> tuple[Optional[dict], tuple]:
     """Every obligation of each part's goal, read ALONE — no criterion shown — with the person's words above the split,
     all the parts in one call (the author's cost rule: seven parts are not seven reads), SUFFICIENCY_READINGS such calls
-    unioned and folded by their words within a part (`_fold`): {part: [{obligation, admits}]}, every part read named
-    even where it obliges nothing, and what the readings set aside as background, each with its part. (None, ()) where
-    no reading parsed."""
+    unioned and folded by their words within a part (`_fold`): {part: [{obligation, admits, clauses}]}, every part read
+    named even where it obliges nothing, and what the readings set aside as background, each with its part. With
+    `added`, the person's words said after `words`: only what THEY add to each part. (None, ()) where no reading parsed."""
     system = (Path(__file__).parent / "prompts" / "parts.md").read_text(encoding="utf-8")
     parts = "\n\n".join(f"## PART {k.id}\n{k.spec.description}" for k in kids)
-    prompt = (f"# THE PERSON'S WORDS\n{words}\n\n# THE SPLIT OF {task.id}\n{task.spec.description}\n\n# ITS PARTS\n"
-              f"{parts}\n\nName, for each part, every obligation of its goal, each with the result that would break it."
-              + schema_instruction(PARTS_SCHEMA))
+    ask = ("Name, for each part, every obligation of its goal, each with the result that would break it." if added is None
+           else "Name, for each part, every obligation the person's NEW words add to its goal — nothing his earlier "
+                "words or the goal already state —, each with the result that would break it. New words that add "
+                "nothing to a part name nothing for it.")
+    prompt = (f"# THE PERSON'S WORDS\n{words}\n\n" + (f"# THE PERSON'S NEW WORDS\n{added}\n\n" if added is not None else "")
+              + f"# THE SPLIT OF {task.id}\n{task.spec.description}\n\n# ITS PARTS\n{parts}\n\n{ask}"
+              + CLAUSES_ASK + schema_instruction(PARTS_SCHEMA))
     ids = {str(k.id) for k in kids}
     out, back, any_read = {i: [] for i in ids}, {i: [] for i in ids}, False
-    staged(f"reading {len(kids)} part(s) against the person's words")
+    staged(f"reading {len(kids)} part(s) against the person's words" + (" he added" if added is not None else ""))
 
     def _one():
         try:
@@ -1317,7 +1795,8 @@ def _parts_read(engine, task, words: str, kids, llm) -> tuple[Optional[dict], tu
         for g in (parsed or {}).get("gaps") or ():
             if (i := str(g.get("part"))) in ids:      # …history, motive, cost, a hold: no duty, set aside and listed
                 _fold((back if g.get("kind") == BACKGROUND else out)[i],
-                      {"obligation": str(g.get("obligation", "")), "admits": str(g.get("admits", ""))})
+                      {"obligation": str(g.get("obligation", "")), "admits": str(g.get("admits", "")),
+                       **({"clauses": c} if (c := _clauses_of(g)) else {})})
     return (out, tuple({**g, "part": i} for i in sorted(back) for g in back[i])) if any_read else (None, ())
 
 
@@ -1359,6 +1838,10 @@ def _undecided_obligations(engine, task, llm, *, stage: Stage = Stage.UNDECIDED_
     Sampling the same reading N times and taking the union pays for that discovery in parallel
     instead of in rounds. Same prompt, same schema: this is the harness, not a rewrite of the
     question. Duplicates are folded by the obligation's own words.
+
+    WHAT IT STOOD OVER, NEVER DROPPED (A1). Words of the person that only grew are read for what they add, the reading
+    and its open findings standing; a goal rewritten or its scope changed is read afresh, and what was open is held
+    beside the fresh reading until a move of its own ends it (docs/notes/L2_CLOSING_DESIGN.md).
     """
     system = (Path(__file__).parent / "prompts" / "undecided.md").read_text(encoding="utf-8")
     excluded = "\n".join(f"- {x}" for x in task.spec.scope) or "- (none declared)"
@@ -1367,19 +1850,46 @@ def _undecided_obligations(engine, task, llm, *, stage: Stage = Stage.UNDECIDED_
     goal = goal_of(engine, task)
     user = (f"# THE NODE: {task.id}\n\n# GOAL\n{goal}\n\n"
             f"# DECLARED SCOPE EXCLUSIONS (deliberate absences — never obligations)\n{excluded}\n\n"
-            f"Name every obligation of the GOAL, each with the result that would break it.")
+            f"Name every obligation of the GOAL, each with the result that would break it." + CLAUSES_ASK)
     prior = _prior_review(engine, task)
+    mine, claims = _goal_reading_in(prior or {}), (prior or {}).get("claims")
     if not _goal_changed(prior, task, goal):
         # THE GOAL HAS NOT MOVED, so the obligations it carries have not either. What CAN have
         # changed is whether the node's criteria now decide them, and that is what this round asks —
         # about the list already on record, not about the text again.
         asked, kept = _to_recheck(engine, task, prior)
-        found = _still_undecided(engine, task, llm, asked, stage=stage)
-        found.residue, found.background = kept + found.residue, _own(prior, "background")
+        found = _still_undecided(engine, task, llm, asked, stage=stage, claims=claims)
+        found.residue, found.background = kept + found.residue, tuple(mine.get("background") or ())
+        found.closed_before = _closed_standing(mine, found)
         return found
-    prompt = user + schema_instruction(UNDECIDED_SCHEMA)
+    said = utterances(engine, task)
+    held = [{**g, "carried": True, "read_from": prior.get("goal_key")} for g in mine.get("open") or ()] if prior else []
+    if _goal_grew(prior, task, [digest(u) for u in said]):
+        return _goal_grown(engine, task, llm, prior, said, held, stage)
+    # NO READING PARSED IS ⊥, NOT "NO GAPS": returned as `()`, it counted as clean and was stored as the goal's
+    # reading — the gate opened, and every later round re-checked the empty list (critic round 9)
+    if (read := _goal_read(llm, user + schema_instruction(UNDECIDED_SCHEMA), system, task, stage)) is None:
+        return None
+    out, back = read
+    # …AND DECIDED AGAINST THE PLAN, as every later round decides: its criteria, its split's pins and the files they feed
+    # (named only by `name@hash`, a probe's SQL read as deciding nothing — `NOT BETWEEN`, 3 reads of 3). Shown the files,
+    # the reading itself listed what the pins do not probe, 125 obligations for 45 (c_compiler, haiku, 2026-10-31). The
+    # whole reading rides along to the record (`_goal_record`); what was open on the goal it replaced, beside it.
+    asked = list(held)
+    for g in out:
+        _fold(asked, g)
+    still = _still_undecided(engine, task, llm, tuple(asked), stage=stage, claims=claims) if asked else _Reading()
+    found = _Reading(still)
+    found.whole, found.residue, found.background, found.closed = tuple(out), still.residue, tuple(back), still.closed
+    return found
+
+
+def _goal_read(llm, prompt: str, system: str, task, stage) -> Optional[tuple[list, list]]:
+    """(every obligation the goal was read to carry, what the readings set aside as background): SUFFICIENCY_READINGS
+    readings of the goal alone, unioned and folded by their words (`_fold`); None where none parsed."""
     staged("reading the goal's obligations")
     out, back, read = [], [], False
+
     def _one():
         try:
             return parse_structured(llm.complete(prompt=prompt, context=system) or "", UNDECIDED_SCHEMA), True
@@ -1392,18 +1902,39 @@ def _undecided_obligations(engine, task, llm, *, stage: Stage = Stage.UNDECIDED_
         read = read or parsed is not None
         for gap in (parsed.get("gaps") or ()) if parsed else ():
             _fold(back if gap.get("kind") == BACKGROUND else out, gap)
-    # NO READING PARSED IS ⊥, NOT "NO GAPS": returned as `()`, it counted as clean and was stored as the goal's
-    # reading — the gate opened, and every later round re-checked the empty list (critic round 9)
+    return (out, back) if read else None
+
+
+def _goal_grown(engine, task, llm, prior: dict, said: list, held: list, stage) -> Optional["_Reading"]:
+    """The node's own goal reading where only the person's words GREW (`_goal_grew`): what his added utterances oblige,
+    read alone with the earlier ones as context, added to the reading on record — every finding open on it asked again
+    beside what is new, nothing it obliged before dropped (A1); None where no reading of them parsed."""
+    n, got, read = len(prior["goal_words"]), [], False
+    staged("reading what the person's added words oblige")
+    for gs in readings(llm, max(1, SUFFICIENCY_READINGS),
+                       lambda: _obligations_read(llm, "\n\n".join(said[:n]), "\n\n".join(said[n:])), stage):
+        read = read or gs is not None
+        for g in gs or ():
+            if g.get("kind") != BACKGROUND:
+                _fold(got, g)
     if not read:
         return None
-    # …AND DECIDED AGAINST THE PLAN, as every later round decides: its criteria, its split's pins and the files they feed
-    # (named only by `name@hash`, a probe's SQL read as deciding nothing — `NOT BETWEEN`, 3 reads of 3). Shown the files,
-    # the reading itself listed what the pins do not probe, 125 obligations for 45 (c_compiler, haiku, 2026-10-31). The
-    # whole reading rides along to the record (`_goal_record`).
-    still = _still_undecided(engine, task, llm, tuple(out), stage=stage) if out else _Reading()
+    mine = _goal_reading_in(prior)
+    whole = [dict(g) for g in prior.get("goal_obligations") or ()]
+    new = _new_ones(whole, got)
+    still = _still_undecided(engine, task, llm, tuple(held + new), stage=stage, claims=prior.get("claims"))
     found = _Reading(still)
-    found.whole, found.residue, found.background, found.closed = tuple(out), still.residue, tuple(back), still.closed
+    found.whole, found.residue = tuple(whole + new), tuple(mine.get("residue") or ()) + still.residue
+    found.background, found.closed = tuple(mine.get("background") or ()), still.closed
+    found.closed_before = _closed_standing(mine, found)
     return found
+
+
+def _closed_standing(mine: dict, found: "_Reading") -> tuple:
+    """What the reading closed before and has not opened again — kept while the reading stands, for the act that lands
+    over it to sign (`review.signs`)."""
+    still = {g.get("obligation") for g in found}
+    return tuple(g for g in mine.get("closed") or () if g.get("obligation") not in still)
 
 
 def _fold(found: list, gap: dict) -> None:
@@ -1430,6 +1961,8 @@ class _Reading(tuple):
     residue: tuple = ()
     background: tuple = ()
     closed: tuple = ()
+    closed_before: tuple = ()
+    ended: tuple = ()
     by: dict = {}
 
 

@@ -34,7 +34,7 @@ from gfso.core.graph.mutations import (InvariantViolation, declare, one_per_pair
 from gfso.core.graph.review import digest
 from gfso.core.handlers.structural import run_structural
 from gfso.core.graph.metrics import LATER_FAIL, vector
-from gfso.core.graph.review import (NO_VERDICT, SESSION_FIT, draft_record_key, finding_about, finding_keys, open_findings, rests_on as _rests_on,
+from gfso.core.graph.review import (NO_VERDICT, SESSION_FIT, draft_record_key, finding_about, finding_keys, open_findings, rests_on as _rests_on, signs as review_signs, UNDECIDED, is_undecided,
                                     progress_baseline)
 from gfso.core.graph.projection import build as build_projection, render as render_projection
 from gfso.core.protocol.fsm import available_signals, not_admissible_here, transition
@@ -326,6 +326,9 @@ class Engine:
         #: the system issuer's verbs, published by its dispatcher: what answers a draft's review under AUTO
         #: (`issuer.machine_answers`); None where no dispatcher runs this project
         self.issuer_verbs = None
+        #: the closings a node's delivery reopened — a test their witness read, changed (`critic.runner.reopened`): read
+        #: by the doors, which hold the store a delivery is kept in; none where none says (`read_reopened_with`)
+        self.reopened = lambda task: []
         self.authorings = Authorings(self._graph, self._audit, storage, self.one_act)   # …and who writes a subtree now
         self._undecided = Acts(self._graph)      # the moves whose outcome is not known yet
         self.joins = Joins(self._graph)          # where each passed result stands (`mark_joining`)
@@ -536,7 +539,8 @@ class Engine:
             if lost := self._undone_by(node, draft, (pinned or draft)[2]):
                 raise ValueError(self._undoes(node, at, lost))
             lands_held()
-            return {"reviewed": key, "draft": at}
+            # …what it signs of the review, kept in its record (`record_admission`, `review.signs`)
+            return {"reviewed": key, "draft": at, **({"signs": signed} if any((signed := review_signs(rec)).values()) else {})}
         self.drafts.keep(at, node, draft, by or party, party, len(self._audit), said=over)
         what, r = ("a split's admission", "the split") if draft[0] == SPLIT_DRAFT else ("a goal", "its goal and criteria")
         raise DraftUnreviewed(over + (over and " ") +
@@ -669,6 +673,10 @@ class Engine:
         return (f"{at} on {node} does not land: since it was held, {'; '.join(lost)} — landed, it would undo that "
                 f"unsaid. Its author restates it over what stands now, by the same act sent again as it should stand: it "
                 f"is made over the held one, what it changes said (§11.5), and lands over what was installed.")
+
+    def read_reopened_with(self, read) -> None:
+        """`read(task)` → the closings its delivery reopened (`reopened`), said at its issuer's verdict step."""
+        self.reopened = read
 
     def lift_of(self, node) -> str:
         """How what is held on `node` is lifted, by whoever's it is — one wording for every door."""
@@ -1512,7 +1520,8 @@ class Engine:
         return run
 
     def dispute_review_finding(self, node_id: TaskId, criterion: str, why: str,
-                               agent: AgentId, rests_on: Optional[list] = None) -> dict:
+                               agent: AgentId, rests_on: Optional[list] = None, kind: Optional[str] = None,
+                               decided_by: Optional[list] = None, cites: Optional[str] = None) -> dict:
         """Record the issuer's justified refusal of ONE Level-2 finding — the one way to discharge
         it where it stands (fixing the plan discharges none, and needs a fresh review). The checker is an approximation over the faithfulness
         axis (§9.9) and can be wrong; what the system refuses is a SILENT skip, so the dispute is
@@ -1537,7 +1546,7 @@ class Engine:
             raise ValueError(f"unknown task {node_id}")
         if (other := self._named_by_another(node_id, criterion, kept)) is not None:
             with self.drafts.at(other):
-                return self.dispute_review_finding(node_id, criterion, why, agent, rests_on)
+                return self.dispute_review_finding(node_id, criterion, why, agent, rests_on, kind, decided_by, cites)
         party = self.drafts.record(node_id)["party"] if kept else node.assignee
         if not self.answers_for(party, agent):
             raise ValueError(f"the findings on {node_id} are {party}'s to answer, or his person's (§9.7): '{agent}' is neither")
@@ -1592,6 +1601,14 @@ class Engine:
         if criterion in (rec.get("disputes") or {}):
             raise ValueError(f"{criterion!r} is already disputed on {node_id} — open: "
                              f"{', '.join(sorted(flagged - set(rec['disputes']))) or '(none)'}")
+        # …AN UNDECIDED OBLIGATION IS ANSWERED BY ITS KIND (§9.7; docs/notes/L2_CLOSING_DESIGN.md): "the criteria decide
+        # it" is a claim its review's witness checks, never a discharge on its word — 7 of 17 answers of one direction,
+        # re-judged, were wrong (2026-12-05) —; "the goal does not demand it" quotes the words that show it, checked
+        # where they are text the owner does not write
+        answer = self._answer_of(node_id, rec, criterion, kind, decided_by, cites, agent) if is_undecided(criterion) else {}
+        if answer.get("claim"):
+            return self._claim_kept(node_id, where, rec, criterion, {**answer["claim"], "why": why, "who": str(agent)},
+                                    flagged)
         about = {"explore": True, "cause": rec.get("cause")} if criterion == NO_VERDICT else finding_about(rec, criterion)
         if rests_on is not None:
             if about.get("unit") != "goal":
@@ -1599,11 +1616,87 @@ class Engine:
                                  f"none — an answer to it stands while the text it is about does")
             about["rests_on"] = _rests_on(rec.get("read"), rests_on)
         rec.setdefault("disputes", {})[criterion] = {
-            "why": why, "by": str(agent), **about,
+            "why": why, "by": str(agent), **about, **answer,
             "ts": datetime.now().isoformat(sep=" ", timespec="seconds")}
         self._storage.store_critique(where, json.dumps(rec))
         return {"task_id": str(node_id), "disputed": criterion,
                 "open_findings": sorted(flagged - set(rec["disputes"]))}
+
+    def _claim_kept(self, node_id, where, rec: dict, key: str, claim: dict, flagged: set) -> dict:
+        """A claim that the criteria decide the undecided obligation `key`, kept on the review record at `where` for its
+        next round's witness to hear — a discharge of nothing."""
+        rec.setdefault("claims", {})[key] = claim
+        self._storage.store_critique(where, json.dumps(rec))
+        return {"task_id": str(node_id), "claimed": key, "open_findings": sorted(flagged - set(rec.get("disputes") or {})),
+                "note": "a claim discharges nothing: the next review_decomposition runs the falsifiers of its clauses "
+                        "through the criteria named, and it closes where every one fails"}
+
+    def _answer_of(self, node_id, rec: dict, key: str, kind, decided_by, cites, agent=None) -> dict:
+        """An answer to the undecided obligation `key`, by its kind (`review.ANSWER_KINDS`). A MACHINE NEVER DISCHARGES A
+        FINDING BY WORDS: it answers only by a claim the witness hears, or by a repair — a sharper pin, a truthful move
+        (§12.16 (ii)); every answer in words is the person's. `decided_by` — a claim ({claim}) the next review's witness
+        hears; naming only criteria the witness already found to pass its falsifier, the person's judgment held against
+        the witness —; `not_demanded` with `cites`, the words that show it, said with where they were found — in text
+        its owner does not write (the person's words above, and for a part's obligation the split node's own goal and
+        scope), or only in his own (a part goal he rewrote quoting itself) —; `explore`, the person's choice over his
+        own goal (§9.9), and his answer that names no kind. Every one is read at the seam above: the issuer's verdict
+        step and the validator's packet (`review.owners_answers`). Refused otherwise."""
+        person = str(agent) in PERSONS_NAMES
+        kind = kind or ("explore" if person else None)
+        if kind == "decided_by":
+            names = sorted({str(n).strip() for n in decided_by or () if str(n).strip()})
+            if not names:
+                raise ValueError(f"decided_by names the criteria that decide {key!r}")
+            entry = next((g for g in rec.get("undecided_obligations") or () if UNDECIDED + str(g.get("obligation")) == key), {})
+            heard = set(entry.get("unrefuted_by") or ())
+            if not heard or not set(names) <= heard:
+                return {"claim": {"by": names, "ts": datetime.now().isoformat(sep=" ", timespec="microseconds")}}
+            if not person:
+                raise ValueError(f"the witness ran {key!r}'s falsifiers through {', '.join(names)} and none refused "
+                                 f"them: a machine does not hold its claim against it — a pin that refuses them, a "
+                                 f"repair, is the lift (§12.16 (ii)); `{', '.join(sorted(heard))}` was read")
+            return {"kind": "decided_by", "decided_by": names, "against_the_witness": sorted(heard)}
+        if kind == "explore":     # …the person's own choice, over his goal, to let contact decide (§9.9) — never a machine's
+            if not person:
+                raise ValueError(f"EXPLORE over an undecided obligation is the person's choice for his goal (§9.9): "
+                                 f"'{agent}' is not he — answer it decided_by or not_demanded")
+            return {"kind": "explore"}
+        if kind == "not_demanded":
+            if not person:      # …a machine never discharges a finding by words: by a claim the witness hears, or a pin
+                raise ValueError(f"that {key!r} is not demanded is the person's word, never a machine's: '{agent}' "
+                                 f"answers it decided_by — a claim its review's witness hears — or by a pin that "
+                                 f"refuses its falsifiers")
+            quote = " ".join(str(cites or "").split())
+            if len(quote) < 8:
+                raise ValueError(f"not_demanded quotes, under `cites`, the words that show {key!r} is not demanded")
+            others, own = self._texts_under(node_id, rec, key)
+            norm = lambda t: " ".join(str(t).split()).lower()
+            if any(quote.lower() in norm(t) for t in others):
+                return {"kind": "not_demanded", "cites": quote, "quote_in": "above"}
+            if any(quote.lower() in norm(t) for t in own):
+                return {"kind": "not_demanded", "cites": quote, "quote_in": "own"}
+            raise ValueError(f"the words cited are in none of the texts {key!r} stands on — the person's words above, "
+                             f"the goal and scope it was read under: quote them exactly")
+        raise ValueError(
+            f"an undecided obligation ({key!r}) is answered by its kind (§9.7): kind='decided_by' with decided_by=[the "
+            f"criteria that decide it] — a claim its review checks by running each clause's falsifier through them —, "
+            f"or kind='not_demanded' with cites=<the words that show the goal does not demand it>. The repair — a pin "
+            f"that refuses its falsifiers — needs no answer at all: run the review again")
+
+    def _texts_under(self, node_id, rec: dict, key: str) -> tuple[list, list]:
+        """The texts the undecided obligation `key` on `node_id`'s review stands on, as (those its owner does not write,
+        his own)."""
+        node = self._graph.get_task(node_id)
+        t = node
+        while t is not None and not self.persons_words(t):
+            t = self._graph.get_parent(t.id)
+        others = list((self.persons_words(t) if t is not None else None) or ([rec.get("goal_text")] if node is None else []))
+        part = (finding_about(rec, key).get("unit") or "").partition("part: ")[2]
+        if part:
+            kids = (rec.get("read") or {}).get("children") or {}
+            return ([*others, *([node.spec.description, *node.spec.scope] if node is not None else [])],
+                    [(kids.get(part) or {}).get("goal") or ""])
+        return others, ([node.spec.description, *node.spec.scope] if node is not None else [])
 
     def _named_by_another(self, node_id, criterion: str, kept: Optional[str]) -> Optional[str]:
         """Another draft kept on the node whose review names the finding, where the one a call is at does not."""
@@ -3213,6 +3306,16 @@ class Engine:
             return None
         persons = self.open_l2_findings(TaskId(str(node))) and (t is None or kept[2].get("closed"))
         return None if persons else str(who)
+
+    def heard_in_a_scratch(self, node_id, heard: dict, keys) -> None:
+        """What a review of the draft kept on `node_id` heard where the draft was answered — an engine with it admitted
+        (`issuer.carry_back`) —, its `keys`, onto the draft's own record, where it measured over the very split the
+        draft reads (`read_stamp`): a claim heard there over this split is heard here, and asked again nothing is new."""
+        at = self.drafts.pick(node_id)
+        rec = the_drafts_review(self._storage, at) if at is not None else {}
+        if heard.get("measured") and rec and heard.get("read_stamp") == rec.get("read_stamp"):
+            self._storage.store_critique(TaskId(draft_record_key(at)),
+                                         json.dumps({**rec, **{k: heard[k] for k in keys if k in heard}}))
 
     def take_the_drafts_review(self, node_id, rec: dict) -> None:
         """A kept draft's review as `node_id`'s own, current — in an engine where the draft stands admitted (a draft

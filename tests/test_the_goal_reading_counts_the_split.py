@@ -191,7 +191,8 @@ def test_a_round_that_read_the_goal_but_not_the_parts_keeps_their_reading(engine
     R.review_decomposition(engine, TaskId("root"), _LLM(), read=lambda *a: NodeCritique(
         "root", gate_passed=True, semantic_covered=True, goal_read=True, residue=({"obligation": "own"},)))
     rec = json.loads(store.get_critique(TaskId("root")))
-    assert rec["parts_obligations"] == [part] and [g["obligation"] for g in rec["residue"]] == ["own", "r"]
+    assert [{k: p[k] for k in part} for p in rec["parts_obligations"]] == [part]
+    assert [g["obligation"] for g in rec["residue"]] == ["own", "r"]
 
 
 def test_a_round_that_read_only_the_parts_keeps_the_nodes_own_residue(engine):
@@ -205,5 +206,5 @@ def test_a_round_that_read_only_the_parts_keeps_the_nodes_own_residue(engine):
     R.review_decomposition(engine, TaskId("root"), _LLM(), read=lambda *a: NodeCritique(
         "root", gate_passed=True, semantic_covered=True, parts_read=True, residue=({"obligation": "x", "part": "k"},)))
     rec = json.loads(store.get_critique(TaskId("root")))
-    assert [g["obligation"] for g in rec["residue"]] == ["x", "root holds under load"]
+    assert [g["obligation"] for g in rec["residue"]] == ["root holds under load", "x"]   # …the goal's own, then its parts'
     assert [g["obligation"] for g in rec["background"]] == ["it took 40 s"]

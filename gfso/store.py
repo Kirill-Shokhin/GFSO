@@ -375,6 +375,18 @@ def held(engine, ex, commit: str, *places: tuple) -> Source:
                   *_credit(engine, store, ex, rec))
 
 
+def file_at(engine, ex, commit: str, path: str) -> tuple[bool, Optional[str]]:
+    """(was `commit` read, `path` as it holds it — None where it holds no such file) — read where the delivery IS, the
+    project's store (`held`), never a place's clone, which may hold no such commit. (False, None) where no store holds
+    it nor a place gives it: nothing was read, and nothing is said of what it holds."""
+    try:
+        src = held(engine, ex, commit)
+    except (Absent, OSError, subprocess.TimeoutExpired):
+        return False, None
+    got = W.git(src.repo, "show", f"{commit}:{path}", execution=ex or LocalExecution())
+    return True, got.stdout if got.returncode == 0 else None
+
+
 #: the files a change's `--stat` names before git says the rest in one line
 STAT_FILES = 200
 

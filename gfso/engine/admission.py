@@ -21,7 +21,7 @@ from gfso.core.handlers.structural import run_structural
 from gfso.core.types import (TERMINAL_STATES, AgentId, CriterionMapping, DepEdge, Register, RiskMapping, Signal, SignalData,
                              Spec, State, Task, TaskId, seams_apart, settled_positive)
 
-from gfso.core.graph.review import HEARD_ON, digest, draft_record_key, split_read
+from gfso.core.graph.review import HEARD_ON, SIGNED, digest, draft_record_key, signs, split_read
 
 from .loop import refresh_checks
 from .undecided import Undecided, amid
@@ -482,10 +482,17 @@ def the_drafts_review(storage, draft) -> dict:
 
 
 def took_the_drafts_review(storage, node, draft) -> None:
-    """The draft landed, its review is the node's own record now — the draft's own let go."""
+    """The draft landed, its review is the node's own record now — the draft's own let go —, and what the act that
+    landed signed of it is recorded (`review.signs`): one record for every act a review bars — a split's admission, a
+    root's creation, a version —, the node path's closings having had none (critic over L2_CLOSING_DESIGN)."""
     if rec := the_drafts_review(storage, draft):
         storage.store_critique(TaskId(str(node)), json.dumps(rec))
         storage.store_critique(TaskId(draft_record_key(draft)), "")
+        signed = signs(rec)
+        if signed["closed"] or signed["answered"]:
+            log_ = json.loads(storage.get_critique(TaskId(f"{SIGNED}{node}")) or "[]")
+            storage.store_critique(TaskId(f"{SIGNED}{node}"), json.dumps(
+                [*log_, {"draft": str(draft), **signed, "ts": datetime.now().isoformat(sep=" ", timespec="seconds")}]))
 
 
 def root_key(graph: Graph, task_id, spec) -> str:

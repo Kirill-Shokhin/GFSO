@@ -1631,10 +1631,17 @@ def _drop_risk(engine, task, actor, answer, why, verbs):
 
 
 def _names_a_check(engine, task, why) -> bool:
-    """Does `why` name, by its id, a pinned check of this node or of a child of its split?"""
-    nodes = [task, *engine.graph.get_active_children(task.id)]
-    return any(probe_id(c.name, p) in str(why or "") for n in nodes
-               for c in n.spec.criteria for p in (c.check or ()))
+    """Does `why` name a pinned check of this node or of a child of its split?"""
+    return bool(_checks_named(engine, task, why))
+
+
+def _checks_named(engine, task, why) -> list[str]:
+    """The criteria of this node or of a child of its split whose pinned check `why` names — by the check's id, or by
+    the criterion's own name as a word."""
+    said = str(why or "")
+    return sorted({c.name for n in [task, *engine.graph.get_active_children(task.id)] for c in n.spec.criteria
+                   if c.check and (any(probe_id(c.name, p) in said for p in c.check)
+                                   or re.search(rf"(?<![\w.#-]){re.escape(c.name)}(?![\w#-])", said))})
 
 
 def _dispute(engine, task, actor, answer, why, verbs):
@@ -1654,10 +1661,20 @@ def _dispute(engine, task, actor, answer, why, verbs):
                        "its id (shown after `decided by`); with none, `add_criterion` with one")
     # the engine resolves the key — one rule for every caller: exact, else one unambiguous near-match; a finding
     # already disputed is refused there and backs off like any answer that moved nothing
+    # …an undecided obligation, a part's too, is answered as a claim of the checks it names, which the next review's
+    # witness hears (`Engine._answer_of`): never a discharge on the machine's word
+    named = _checks_named(engine, task, why)
+    obligation = loose_finding_key(key).replace(" ", "").startswith(UNDECIDED.replace(" ", ""))
+    if obligation and not named:
+        return False, ("an obligation no criterion decides is answered by naming the pinned check that decides it, by "
+                       "its id — its falsifiers are then run through it —; with none, `add_criterion` with one")
     try:
-        engine.dispute_review_finding(task.id, key, why, AgentId(actor), answer.get("rests_on"))
+        out = engine.dispute_review_finding(task.id, key, why, AgentId(actor), answer.get("rests_on"),
+                                            *(("decided_by", named) if obligation else ()))
     except ValueError as e:
         return False, str(e)
+    if out.get("claimed") and verbs is not None:     # …a claim is heard by the review: its witness answers this turn
+        verbs.review(engine, str(task.id))
     return True, ""
 
 
@@ -2528,11 +2545,23 @@ def machine_answers(verbs: "Verbs | None"):
 
 def carry_back(s, engine, tid) -> None:
     """The answers given on the scratch engine `s` carried onto `engine`'s draft of `tid`, each still open there: by its
-    author — the one it was carried from, where the system carried it — and resting on what it rested on."""
+    author — the one it was carried from, where the system carried it — and resting on what it rested on. And what a
+    review there heard of a claim — the witness's closings and the disagreements it said —, where that review read the
+    split exactly as the draft leaves it (`read_stamp`): the claim was heard over this very split, and asked again
+    nothing would be new."""
+    engine.heard_in_a_scratch(tid, s.get_critique(tid) or {}, _HEARD)
     for key, d in ((s.get_critique(tid) or {}).get("disputes") or {}).items():
         if key in (engine.open_l2_findings(tid) or ()):
             engine.dispute_review_finding(tid, key, d.get("why", ""), AgentId((d.get("carried_from") or d).get("by")),
-                                          d.get("rests_on"))
+                                          d.get("rests_on"), d.get("kind"), d.get("decided_by"), d.get("cites"))
+    for key, c in ((s.get_critique(tid) or {}).get("claims") or {}).items():     # …and a claim, still to be heard
+        if key in (engine.open_l2_findings(tid) or ()):
+            engine.dispute_review_finding(tid, key, c.get("why", ""), AgentId(c.get("who")), None, "decided_by", c.get("by"))
+
+
+#: what a reading of the draft keeps of the findings — carried from the scratch where a claim was heard over the same split
+_HEARD = ("goal_reading", "parts_obligations", "undecided_obligations", "residue", "background", "closed", "ended",
+          "claims", "semantic_covered", "semantic_findings")
 
 
 def land_the_machines_move(engine, task_id: TaskId, verbs: "Verbs | None", move, tail=None) -> tuple[bool, str]:

@@ -288,18 +288,24 @@ def test_one_reason_for_several_findings_rests_each_on_its_children(held):
     assert _answer(held)["rests_on"] == _answer(held, "undecided: P")["rests_on"] == ["root.store"]
 
 
-def test_the_machine_issuers_answer_rests_on_its_children(held, monkeypatch):
-    monkeypatch.setattr(I, "_names_a_check", lambda *_: True)       # …the check it must name is not what is read here
+def test_the_machine_issuers_answer_to_an_obligation_is_a_claim_its_witness_hears(held, monkeypatch):
+    """An undecided obligation is answered by the machine as a claim of the checks it names, which the next review's
+    witness hears — never a discharge on its word (docs/notes/L2_CLOSING_DESIGN.md)."""
+    ok, why = I._dispute(held, held.graph.get_task(TaskId("root")), "user", {"criterion": "undecided: O"}, WHY3, None)
+    assert not ok and "naming the pinned check" in why
+    monkeypatch.setattr(I, "_checks_named", lambda *_: ["s1"])
     ok, why = I._dispute(held, held.graph.get_task(TaskId("root")), "user",
                          {"criterion": "undecided: O", "rests_on": ["store"]}, WHY3, None)
     assert ok, why
-    assert _answer(held)["rests_on"] == ["root.store"]
+    rec = json.loads(held._graph._storage.get_critique(TaskId("root")))
+    assert "undecided: O" not in (rec.get("disputes") or {}) and rec["claims"]["undecided: O"]["by"] == ["s1"]
 
 
 def test_an_answer_carried_back_from_the_scratch_engine_keeps_its_author_and_what_it_rests_on():
     said = []
     s = SimpleNamespace(get_critique=lambda _: {"disputes": {
         "k": {"why": "w", "by": SYSTEM, "carried_from": {"key": "j", "by": "alice"}, "rests_on": ["root.store"]}}})
-    engine = SimpleNamespace(open_l2_findings=lambda _: ["k"], dispute_review_finding=lambda *a: said.append(a))
+    engine = SimpleNamespace(open_l2_findings=lambda _: ["k"], dispute_review_finding=lambda *a: said.append(a),
+                             heard_in_a_scratch=lambda *a: None)
     I.carry_back(s, engine, "root")
-    assert said == [("root", "k", "w", "alice", ["root.store"])]
+    assert said == [("root", "k", "w", "alice", ["root.store"], None, None, None)]

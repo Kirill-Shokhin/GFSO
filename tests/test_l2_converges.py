@@ -2,15 +2,14 @@
 pin could decide (scratchpad/devgraph/l2_converge_design_1205.md, measured in l2_convergence_1205.md).
 
 - C1: a part keeps its reading while its goal stands. A criteria edit re-checks the list on record and never re-reads
-  the goal; a goal edit re-reads it.
+  the goal; a goal edit re-reads it, its open findings held beside the fresh reading (docs/notes/L2_CLOSING_DESIGN.md).
 - C2: a finding says its kind. `unprobed_condition` gates. `further_instance` is residue read at contact (A1(ii),
   Lemma 1, §9.9) and gates nothing. A finding with no kind gates, and one already open leaves only by being decided,
   never by a relabel.
 - C3: `background` obliges nothing, and is listed.
 - C5: an answer to a part's obligation carries over a criteria-only round.
 - I1: a round that did not measure writes nothing of the reading: the record is carried as one value.
-- I2: closing is no easier than finding: a held finding closes only when SUFFICIENCY_READINGS deciding calls all rule
-  it decided, and each one closed is listed with what decided it.
+- Closing a held finding: tests/test_a_held_finding_closes_by_a_judge_of_its_own.py.
 - I3: nothing leaves the gate unlisted: residue stands on the record while its part's reading does.
 - EXPLORE is the issuer's answer (§9.9), by a dispute: the machine files none.
 
@@ -24,11 +23,10 @@ CONTROL (each red):
 - An open finding across a fresh reading of a standing goal: drop the `stood` fold → its test; take `stood` from a
   record whose parts were not read (M6) → `test_m6_…`.
 - I1: drop the carry of `_before` on an unmeasured round in `review_decomposition` → the silent-round tests.
-- I2: confirm with fewer samples (`range(0)` in `_still_undecided`) → the one-in-three test; drop `closed` from `_beside`
-  → the listing test.
 - I3: carry no residue over a grown part (`same | grew` → `same`) → its test.
 - M8: compare deciders monotonically in `review.carried_findings` → the added-pin test."""
 import json
+import re
 
 import pytest
 
@@ -49,16 +47,39 @@ def _kid(desc="part 1", *crit):
             "spec": {"description": desc, "accepted_risks": RISKS, "criteria": [criterion(c) for c in crit or ("c1",)]}}
 
 
+WITNESS, CLAUSES = R.WITNESS_MARK, R.CLAUSES_MARK
+
+
+def _numbered(prompt, mark):
+    """How many numbered lines follow `mark` in `prompt`."""
+    return len(re.findall(r"^\d+\. ", prompt.split(mark, 1)[1], re.M))
+
+
 class Reader(Checker):
     """The checker port: `parts` answers each goal-alone reading of the parts, `decide` each deciding call in turn (the
-    last repeats), `extra` the plan's criteria by name."""
+    last repeats), `extra` the plan's criteria by name; `witness` names, for each result, the checks it fails — by
+    default every check shown (the falsifier refused) —; `added` answers a reading of the person's added words."""
 
-    def __init__(self, parts=None, decide=(), extra=None):
+    def __init__(self, parts=None, decide=(), extra=None, witness=None, added=None):
         super().__init__()
         self.parts, self.decide, self.extra, self.prompts = parts or {"gaps": []}, list(decide), extra or {}, []
+        self.witness, self.added = witness, added
 
     def complete(self, prompt, context=None, **kw):
         self.prompts.append(prompt)
+        if WITNESS in prompt:
+            self.calls.append({"cost_usd": 0.0})
+            shown = re.findall(r"^- ([\w.-]+):", prompt.split(WITNESS, 1)[0], re.M)
+            fails = lambda i: shown if self.witness is None else self.witness(i) if callable(self.witness) else self.witness
+            return json.dumps({"results": [{"n": str(i + 1), "fails": list(fails(i)), "clause": "its command"}
+                                           for i in range(_numbered(prompt, WITNESS))]})
+        if CLAUSES in prompt:
+            self.calls.append({"cost_usd": 0.0})
+            return json.dumps({"items": [{"n": str(i + 1), "clauses": [{"clause": "the whole", "admits": "it breaks"}]}
+                                         for i in range(_numbered(prompt, CLAUSES))]})
+        if "# THE PERSON'S NEW WORDS" in prompt or "CUSTOMER'S NOTES" in prompt:
+            self.calls.append({"cost_usd": 0.0})
+            return json.dumps(self.added or {"gaps": []})
         if PARTS in prompt:
             self.calls.append({"cost_usd": 0.0})
             return json.dumps(self.parts)
@@ -115,8 +136,11 @@ def test_a_criteria_only_round_closes_what_its_new_pin_decides(engine, monkeypat
 
 def test_a_changed_goal_is_read_again(engine, monkeypatch):
     _first(engine, monkeypatch)
-    out = _round(engine, monkeypatch, _kid("part 1, now also on stderr"), Reader(REWORDED, [still(("1", None))]))
-    assert out == ["undecided: [k1] it logs its errors in general, under every route"]
+    r = Reader(REWORDED, [still(("1", None), ("2", None))])
+    out = _round(engine, monkeypatch, _kid("part 1, now also on stderr"), r)
+    assert [p for p in r.prompts if PARTS in p], "a rewritten goal was not read again"
+    # …the fresh reading's wording of the same obligation folds into the one held open (`_fold`): one finding, its key kept
+    assert out == ["undecided: [k1] it logs its errors"]
 
 
 def test_the_parts_goal_is_read_without_its_pins(engine, monkeypatch):
@@ -167,8 +191,8 @@ def test_background_obliges_nothing_and_is_listed(engine, monkeypatch):
 
 def test_an_answer_to_a_parts_obligation_carries_over_a_criteria_only_round(engine, monkeypatch):
     _first(engine, monkeypatch)
-    T.dispute_finding(engine, "root", "undecided: [k1] it logs its errors", "the part's pin c1 prints the error it logs",
-                      agent="user")
+    T.dispute_finding(engine, "root", "undecided: [k1] it logs its errors", "the split's goal asks no log of this part",
+                      agent="user", kind="not_demanded", cites="the goal")
     r = Reader(REWORDED, [still(("1", "unprobed_condition"))])
     assert _round(engine, monkeypatch, _kid("part 1", "c1", "c1b"), r) == []
 
@@ -220,8 +244,11 @@ def test_an_old_goals_finding_never_enters_the_new_goals_list(engine, monkeypatc
     _first(engine, monkeypatch)
     moved = _kid("part 1, now a different part entirely")
     _round(engine, monkeypatch, moved, Silent(GOAL, [FIRST], **SILENT_PLAN))
-    r = Reader({"gaps": [ob("it does its work")]}, [still(("1", "unprobed_condition"))])
-    assert _round(engine, monkeypatch, moved, r) == ["undecided: [k1] it does its work"]
+    r = Reader({"gaps": [ob("it does its work")]}, [still(("1", "unprobed_condition"), ("2", "unprobed_condition"))])
+    # …held beside the new goal's reading, never in it: one leaves only by a move of its own (L2_CLOSING_DESIGN case 8)
+    assert _round(engine, monkeypatch, moved, r) == ["undecided: [k1] it logs its errors", "undecided: [k1] it does its work"]
+    entry = _record(engine)["parts_obligations"][0]
+    assert [g["obligation"] for g in entry["obligations"]] == ["it does its work"]
 
 
 def test_a_decided_finding_is_not_carried_back_over_a_silent_round(engine, monkeypatch):
@@ -242,23 +269,6 @@ def test_a_silent_round_writes_nothing_of_the_reading(engine, monkeypatch):
     assert {k: rec.get(k) for k in kept} == was and rec["measured"] is False
 
 
-def test_a_held_finding_ruled_open_by_one_sample_in_three_stays_open(engine, monkeypatch):
-    _first(engine, monkeypatch)
-    r = Reader(REWORDED, [still(decided=["1"]), still(("1", "unprobed_condition")), still(decided=["1"])])
-    assert _round(engine, monkeypatch, _kid("part 1", "c1", "c1b"), r) == ["undecided: [k1] it logs its errors"]
-    assert len([p for p in r.prompts if RECHECK in p]) == 2, "the confirming samples stop at the first that says open"
-
-
-def test_a_held_finding_closed_is_listed_with_what_decided_it(engine, monkeypatch):
-    _first(engine, monkeypatch)
-    r = Reader(REWORDED, [{**still(decided=["1"]), "decided_by": [{"n": "1", "by": ["c1b"]}]}])
-    assert _round(engine, monkeypatch, _kid("part 1", "c1", "c1b"), r) == []
-    assert len([p for p in r.prompts if RECHECK in p]) == R.SUFFICIENCY_READINGS
-    rec = _record(engine)
-    assert [(g["obligation"], g["by"]) for g in rec["closed"]] == [("[k1] it logs its errors", ["c1b"])]
-    assert "closed: [k1] it logs its errors — by c1b" in rec["semantic_findings"]
-
-
 def test_residue_stands_while_its_parts_reading_does(engine, monkeypatch):
     reading = {"gaps": [ob("it holds under every other route"), ob("it holds under load")]}
     _round(engine, monkeypatch, _kid(), Reader(reading, [still(("1", "further_instance"), ("2", "unprobed_condition"))]))
@@ -271,5 +281,5 @@ def test_m6_a_record_whose_parts_were_not_read_is_no_base(engine):
     prior = {"parts_words": "w", "read": {"children": {"k1": {"goal": "g"}}}, "undecided_obligations": [open_]}
     for read, held in ((False, []), (True, ["it logs"])):
         now = {"k1": []}
-        R._still_open({**prior, "parts_read": read}, {"k1": {"goal": "g"}}, "w", now)
+        R._still_open({**prior, "parts_read": read}, {"k1": {"goal": "g"}}, now, set())
         assert [g["obligation"] for g in now["k1"]] == held

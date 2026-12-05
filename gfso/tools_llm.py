@@ -794,7 +794,7 @@ def _the_files_review(plan: str, heard: tuple = (), why: str = ""):
         still = set(open_findings(engine.drafts_review(TaskId(node))) or ())
         for g in heard if r.get("semantic_covered") is not None else ():
             if undecided_key(g) in still:
-                engine.dispute_review_finding(TaskId(node), undecided_key(g), why, AgentId(caller_id()))
+                engine.dispute_review_finding(TaskId(node), undecided_key(g), why, AgentId(caller_id()), None, "explore")
     return read
 
 

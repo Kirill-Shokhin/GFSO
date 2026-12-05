@@ -985,7 +985,9 @@ def test_the_machines_own_split_is_not_refused_as_the_customers_move(tmp_path, m
 
 
 def test_an_obligation_is_disputed_below_the_root_only_by_naming_a_check_that_stands():
-    """A reason naming no check closed an unprobed requirement on a model's word (critic over the residue's move)."""
+    """A reason naming no check closed an unprobed requirement on a model's word (critic over the residue's move); one
+    naming a check is a claim the next review's witness hears, never a discharge on its word
+    (docs/notes/L2_CLOSING_DESIGN.md)."""
     e = _engine(Mode.AUTO)
     root, kid = _goal(e)
     k = e._graph.get_task(kid.id)
@@ -999,7 +1001,8 @@ def test_an_obligation_is_disputed_below_the_root_only_by_naming_a_check_that_st
     done, why = I.apply_move(e, k.id, "plan", "user", {**move, "justification": "residue of NO_SUCH_CHECK"})
     assert not done and "naming the pinned check" in why, why
     assert I.apply_move(e, k.id, "plan", "user", {**move, "justification": f"residue of {probe_id('reads', probe)}"})[0]
-    assert e.open_l2_findings(k.id) == []
+    assert e.open_l2_findings(k.id) == ["undecided: no shelling out"], "a claim discharged on the machine's word"
+    assert e.get_critique(k.id)["claims"]["undecided: no shelling out"]["by"] == ["reads"]
 
 
 @pytest.fixture(autouse=True)

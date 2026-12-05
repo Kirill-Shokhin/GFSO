@@ -9,6 +9,7 @@ CONTROL: let `_over_its_review` pass an authoring → the person's test is red; 
 A hold is its person's step: drop `with_the_kept` from `tools.next_steps`, keep in memory, drop `_lapsed`'s bound, or let
 `lands_kept` answer for a goal's own gap → the held tests are red."""
 import json
+import re
 import threading
 
 import pytest
@@ -707,14 +708,35 @@ def test_a_held_root_is_bounded_and_its_lapse_is_said(monkeypatch):
     e.stop()
 
 
+class NamesItsCheck(EachFinding):
+    """The system's issuer answering an obligation by naming the pinned check that decides it."""
+
+    def complete(self, prompt, context=None, **kw):
+        out = super().complete(prompt, context, **kw)
+        return out.replace("core's pinned check decides", "core's pinned check c1 decides") if "# The question:" in prompt else out
+
+
+class CoreGapWitnessed(CoreGap):
+    """`CoreGap`, its witness running each falsifier through the checks it is shown and finding every one refused."""
+
+    def complete(self, prompt, context=None, **kw):
+        if R.WITNESS_MARK in prompt:
+            names = re.findall(r"^- ([\w.-]+):", prompt.split(R.WITNESS_MARK)[0], re.M)
+            n = len(re.findall(r"^\d+\. ", prompt.split(R.WITNESS_MARK)[1], re.M))
+            return json.dumps({"results": [{"n": str(i + 1), "fails": names} for i in range(n)]})
+        return super().complete(prompt, context, **kw)
+
+
 def test_a_parts_gap_of_the_machines_own_split_is_answered_by_its_turn(monkeypatch):
-    issuer = EachFinding()
+    """…as a claim of the check it names, closed where the witness finds that check refusing its falsifier — never a
+    discharge on the machine's word (docs/notes/L2_CLOSING_DESIGN.md)."""
+    issuer = NamesItsCheck()
     e = _with_the_machine(monkeypatch, issuer)
-    monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: CoreGap())
+    monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: CoreGapWitnessed())
     out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True)
     assert _kids(e) and not out.get("held"), out
-    said = e.get_critique(ROOT)["disputes"]["undecided: [root.core] it counts empty input"]
-    assert "core's pinned check decides" in said["why"], said
+    closed = {g["obligation"]: g for g in e.get_critique(ROOT)["closed"]}["[root.core] it counts empty input"]
+    assert (closed["by"], closed["claimed_by"]) == (["c1"], "owner"), closed
     assert not e.authorings.kept and all(s.get("action") != "review" for s in T.next_steps(e)["steps"])
     e.stop()
 

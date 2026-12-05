@@ -11,7 +11,7 @@ from typing import NamedTuple, Optional
 from gfso.engine.joins import NOT_ON_ITS_BRANCH
 from gfso.config import ONE_CALL, PERSONS_NAMES, how_it_is_waited
 from gfso.core.graph.model import is_its_executor, party_kind, root_of
-from gfso.core.graph.review import is_undecided
+from gfso.core.graph.review import is_undecided, owners_answers
 from gfso.core.protocol.fsm import CHALLENGE_FROM_SAID
 from gfso.core.types import (Action, DoneReason, Mode, Signal, State, TERMINAL_STATES, WORK_STATES, Task, TaskId,
                              Verdict, Wait, settled_positive)
@@ -315,7 +315,8 @@ class NodeSteps:
                        if is_its_executor(t, _rec.get("validator")) and self.engine.held_in_chat(t.id)
                        else "" if is_its_executor(t, _rec.get("validator")) else
                        " Validating it again would validate the same artifact twice.")
-                    + (f" NOTE: {_beside}." if (_beside := self.engine.fails_beside(t.id)) else ""))
+                    + (f" NOTE: {_beside}." if (_beside := self.engine.fails_beside(t.id)) else "")
+                    + self._answered_note(t))
             return cand
         # …and the ISSUER's own share of the same fact: a criterion that has failed round
         # after round is a criterion to re-read, not only a delivery to validate. The engine
@@ -356,8 +357,22 @@ class NodeSteps:
                    + ("" if self.engine.validation_spent(t.id) else
                       "`validate_result` (a fresh read-only agent that RUNS the criteria) or ")
                    + f"`record_verdict` by another person. With one recorded, the signal is "
-                   f"accepted from them as usual." if seam else ""))
+                   f"accepted from them as usual." if seam else "")
+                + self._answered_note(t))
         return cand
+
+    def _answered_note(self, t) -> str:
+        """What of the node's Level-2 review its owner answered rather than a pin, for the verdict that signs it: the
+        owner's judgment is carried, its independent reader the issuer at this seam (§10.3), where an unwritten criterion
+        is read (§8.3) — said at the verdict, never gating it."""
+        up = self.engine.graph.get_parent(t.id)
+        if not (said := owners_answers(self.engine.get_critique(t.id))
+                + owners_answers(self.engine.get_critique(up.id) if up is not None else None, part=str(t.id))
+                + self.engine.reopened(t)):
+            return ""
+        return (f" NOTE (§10.3): {len(said)} finding(s) of the review of '{t.id}' were answered by its owner, not by a "
+                f"pin — {'; '.join(said[:5])}" + (f"; and {len(said) - 5} more" if len(said) > 5 else "")
+                + f". Read them at your verdict: `get_review('{t.id}')`.")
 
     def _parked_step(self, t, nm):
         """The issuer's step on a node whose executor is parked — its place past its disk bound, the user's alone

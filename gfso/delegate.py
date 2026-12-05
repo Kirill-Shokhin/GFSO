@@ -54,6 +54,7 @@ from gfso.sessions import unattended_here, unread_streams, run_consent, run_exec
 from gfso.validate import (ASK_AGAIN, NOT_STARTED, STANDALONE, auto_validate, auto_validate_scope, chosen_instrument,
                            pass_held_by_parts_outside)
 from gfso.engine.closures import open_nodes, refuted_passes
+from gfso.critic.runner import reopened as _critic_reopened
 
 log = logging.getLogger(__name__)
 
@@ -266,6 +267,8 @@ class Dispatcher:
                                    and made(self._engine, w[1]))
         self._engine.joins.set_left(lambda whole: left_to_merge(self._engine, self._agents, whole))
         self._engine.issuer_verbs = ISSUER_VERBS     # …what answers a draft's review under AUTO, published downward
+        # …and the closings a delivery reopened, read in the store it is kept in, for the issuer's verdict step
+        self._engine.read_reopened_with(lambda task: _critic_reopened(self._engine, task))
         probes_handed(self._engine, self._agents)
         # Subscribed HERE, not in `start()`: the callback no longer only sets a flag — it is what
         # makes a cleared block executable again (see `_on_bus`), and that must not depend on

@@ -45,6 +45,12 @@ class NodeCritique:
                                              # hold: gating nothing, listed so that what was dropped is seen
     closed: tuple[dict, ...] = ()            # each held finding this round closed, with what decided it (`by`): listed,
                                              # so nothing leaves the gate unseen
-    parts_obligations: tuple[dict, ...] = ()  # each part's whole reading, {part, obligations: [{obligation, admits}],
-                                             # goal, criteria, words}: what its goal obliges, decided or not, and what it
-                                             # was read and decided over — re-checked, never re-read, while goal and words stand
+    parts_obligations: tuple[dict, ...] = ()  # each part's reading and its state, {part, obligations: [{obligation,
+                                             # admits, clauses}], goal, criteria, words: [one digest per utterance], open,
+                                             # residue, background, closed}: what its goal obliges, decided or not, what it
+                                             # was read and decided over, and where each finding of it stands — one owner
+                                             # per entry, the record's flat lists derived from these (`runner._flat`)
+    goal_reading: dict | None = None         # the node's own goal reading's state, {open, residue, background, closed}:
+                                             # the one list its re-check reads back — never a part's (A2)
+    ended: tuple[dict, ...] = ()             # open findings whose part left the split or settled this round, each with
+                                             # why: listed, never dropped
