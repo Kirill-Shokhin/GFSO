@@ -324,11 +324,10 @@ class Engine:
         self._act, self._splits, self._acting, self._acts = Waited(threading.RLock()), Waited(threading.RLock()), _Acting(), [0, False]
         self.drafts = Drafts(self._graph, storage)   # …and the acts refused for want of their review (`draft`)
         #: the system issuer's verbs, published by its dispatcher: what answers a draft's review under AUTO
-        #: (`issuer.machine_answers`); None where no dispatcher runs this project
-        self.issuer_verbs = None
-        #: the closings a node's delivery reopened — a test their witness read, changed (`critic.runner.reopened`): read
-        #: by the doors, which hold the store a delivery is kept in; none where none says (`read_reopened_with`)
-        self.reopened = lambda task: []
+        #: (`issuer.machine_answers`); None where no dispatcher runs this project — and the closings a node's delivery
+        #: reopened — a test their witness read, changed (`critic.runner.reopened`): read by the doors, which hold the
+        #: store a delivery is kept in; none where none says (`read_reopened_with`)
+        self.issuer_verbs, self.reopened = None, (lambda task: [])
         self.authorings = Authorings(self._graph, self._audit, storage, self.one_act)   # …and who writes a subtree now
         self._undecided = Acts(self._graph)      # the moves whose outcome is not known yet
         self.joins = Joins(self._graph)          # where each passed result stands (`mark_joining`)

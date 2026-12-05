@@ -381,8 +381,8 @@ def flat(x, at: tuple = ()) -> dict:
     """{path: leaf} of a value, every field down to its items (`items_of`) — what one structural diff reads."""
     if isinstance(x, (dict, Spec, Register)):
         return {k: v for key, y in items_of(x).items() for k, v in flat(y, (*at, key)).items()}
-    if isinstance(x, tuple) and not isinstance(x, DepEdge):
-        return {(*at, y): True for y in x}
+    if isinstance(x, tuple) and not isinstance(x, DepEdge):     # …an item a record (a scope's), by its whole text
+        return {(*at, json.dumps(y, sort_keys=True, default=str) if isinstance(y, (dict, list)) else y): True for y in x}
     return {at: x}
 
 

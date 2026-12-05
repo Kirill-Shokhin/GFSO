@@ -33,7 +33,8 @@ from gfso.core.types import TaskId
 from gfso.engine.frontier import NodeSteps
 from gfso.engine.validation import last_admission
 from gfso.packets import validator_packet
-from tests.test_a_split_is_admitted_over_its_answered_review import _decompose, engine, _gate_on  # noqa: F401
+from gfso.engine import DraftUnreviewed
+from tests.test_a_split_is_admitted_over_its_answered_review import RISKS, _decompose, engine, _gate_on  # noqa: F401
 from tests.support import criterion
 from tests.test_l2_converges import (CLAUSES, GOAL, PARTS, RECHECK, ROOT, WITNESS, FIRST, Reader, _first, _kid, _record,
                                      _review, _round, ob, still)
@@ -199,7 +200,12 @@ def test_nothing_leaves_the_open_list_unlisted(engine, monkeypatch):
         if kid == "hear":
             engine.hear(ROOT, "go", "and it prints a summary at the end")
             continue
-        _round(engine, monkeypatch, kid, r)
+        if kid.get("task_id") == "k2":      # …a later act composes over the held one (held-act): k1 leaves by its drop
+            with pytest.raises(DraftUnreviewed):
+                T.decompose(engine, "root", [kid], accepted_risks=RISKS, agent="user", drops=["k1"])
+            _review(engine, monkeypatch, r)
+        else:
+            _round(engine, monkeypatch, kid, r)
         rec = _record(engine)
         listed = {R.finding_key(g) for k in ("undecided_obligations", "closed", "ended") for g in rec.get(k) or ()}
         assert before <= listed, f"left unlisted: {before - listed}"
