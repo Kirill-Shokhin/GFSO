@@ -94,7 +94,15 @@ _VALIDATOR_SCHEMA = {
                            "divergences": {"type": "array", "items": {"type": "string"},
                                            "description": "each thing you OBSERVED that differs from what this "
                                                           "criterion states — what it demands, what the artifact did; "
-                                                          "empty only if there were none"},
+                                                          "never what you did not observe; empty only if there were "
+                                                          "none"},
+                           # …AND WHAT WAS NOT OBSERVED, apart: ⊥, no divergence (§2.3, Inv-3). Filed under
+                           # `divergences`, «I did not probe …» was refused to the person as «it is fail» (12-05)
+                           "unobserved": {"type": "array", "items": {"type": "string"},
+                                          "description": "each behaviour this criterion's words state that nothing "
+                                                         "observed — you did not or could not probe it, and why; it "
+                                                         "leaves the criterion undecided, neither pass nor fail; "
+                                                         "empty only if there were none"},
                            # ONE ENTRY PER BEHAVIOUR THE WORDS STATE, keyed by it: a criterion is routinely a
                            # conjunction, and one probe over one conjunct passed it while another was broken (a root
                            # closed DONE so). An entry with no command or nothing printed is a behaviour named and
@@ -131,7 +139,7 @@ _VALIDATOR_SCHEMA = {
                                                             "`echo exit=$?`'s code, never nothing and never "
                                                             "fabricated"}},
                                                 "required": ["behaviour", "command", "printed"]}}},
-            "required": ["criterion", "verdict", "evidence", "observations", "divergences"]}},
+            "required": ["criterion", "verdict", "evidence", "observations", "divergences", "unobserved"]}},
         "tech_report": TECH_REPORT,
     },
     "required": ["per_criterion"],

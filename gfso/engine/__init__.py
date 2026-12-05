@@ -39,7 +39,8 @@ from gfso.core.graph.projection import build as build_projection, render as rend
 from gfso.core.protocol.fsm import available_signals, not_admissible_here, transition
 from gfso.core.protocol.validation import required_role, Role
 from gfso.core.protocol.invariants import (decided_verdict, spoken_verdict, probes_of, probes_that_expected_nothing,
-                                           verdict_report_defects, unrun_probes, SYSTEM_UNDECIDED)
+                                           verdict_report_defects, unrun_probes, unobserved_of,
+                                           SYSTEM_UNDECIDED, UNOBSERVED)
 from gfso.core.protocol.procedure import (admission_defects, criterionless, probe_id, same_probe,
                                           claim_digest, decision_digest, procedure_digest)
 from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read as _parts_read, no_ask_changes,
@@ -1939,6 +1940,8 @@ class Engine:
             e = {"criterion": k, "verdict": "fail" if k in _red else "pass", "evidence": str(note)}
             if div:
                 e["divergences"] = div
+            if gap := unobserved_of(v) if isinstance(v, dict) else ():     # …and what he did not observe: ⊥, as at every door
+                e[UNOBSERVED] = gap
             return dict(e, probe=named) if named else e
 
         self.record_exec_verdict(

@@ -37,6 +37,15 @@ SYSTEMS_WORD = (OVER_A_PASS, PAST_BOUND, ON_NO_DELIVERY, SYSTEM_UNDECIDED)
 SYSTEM_RAN = "system_ran"
 #: …on one whose command is a run the system recorded held: that record's outcome, beside the validator's own words
 SYSTEM_HELD = "system_held"
+#: an entry's behaviours its words state that its reporter says nothing observed — the criterion's ⊥ (§2.3), apart from
+#: `divergences`, what was observed differing: filed there, a gap was refused to the person as «it is fail» (12-05)
+UNOBSERVED = "unobserved"
+
+
+def unobserved_of(entry: Mapping) -> list[str]:
+    """What a report entry says nothing observed (`UNOBSERVED`), each item said."""
+    return [s for x in (entry.get(UNOBSERVED) or ()) if (s := str(x).strip())]
+
 
 def word_normal(text: str) -> str:
     """`text` as words alone — case, ё/е, punctuation, quote and dash forms and spacing dropped — framed by spaces."""
@@ -333,10 +342,13 @@ def verdict_report_defects(criteria: Sequence[str], verdict: str,
         name = str(e.get("criterion"))
         div = [str(d).strip() for d in (e.get("divergences") or ()) if str(d).strip()]
         if name in known and div and spoken_verdict(e.get("verdict")) == "pass":
+            # …NAMING BOTH places, never «it is fail»: the field cannot tell an observation from a gap filed in it, and
+            # «I did not probe …» was told to the person as a fail (12-05) — a FAIL is what was observed (Inv-3)
             defects.append(
                 f"criterion '{name}' is marked pass while the report itself records a divergence "
-                f"from what it states ({'; '.join(div)}) — that divergence IS the criterion's "
-                f"value, and it is fail (Inv-2, §12.8). No register entry turns it into a pass: "
+                f"from what it states ({'; '.join(div)}) — no pass stands beside one (Inv-2, §12.8): what was not "
+                f"observed is no divergence, it goes under `unobserved` and leaves the criterion undecided (⊥, §2.3); "
+                f"what was observed differing refutes it, its word `fail`. No register entry turns either into a pass: "
                 f"ACCEPTED_RISKS (§9.2) holds risk factors of the decomposition and retires no "
                 f"criterion. If the criterion itself is wrong, the issuer changes it "
                 f"(`edit_criteria`) or accepts the gap by his own act — a verdict cannot")

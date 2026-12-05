@@ -3466,7 +3466,8 @@ def record_verdict(engine: Engine, task_id: str, verdict: str,
     name no criterion of the node are kept out of the verdict and named back to you, not refused.
     An entry may carry `divergences: [...]` — what you saw that differs from what the criterion
     states. A criterion carrying one cannot be recorded `pass`: the divergence IS its value, and no
-    register entry empties the list (Inv-2, §12.8). An entry names the pinned checks it ran (`ran`: ids or commands),
+    register entry empties the list (Inv-2, §12.8). What you did not observe is no divergence: list it under
+    `unobserved: [...]`, and the criterion is undecided (⊥, §2.3), neither pass nor fail. An entry names the pinned checks it ran (`ran`: ids or commands),
     those it ran and saw HOLD (`held`) and those it ran and saw NOT holding (`failing`) — under a FAILED criterion a
     part's check is credited as holding only by `held`, and a check in words is performed only by `held`; one said
     both (anywhere) is recorded not holding and named back (`contradictory`). Where you check a node you issue yourself, your PASS over a part's check `failing` on the whole

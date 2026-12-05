@@ -16,9 +16,10 @@ from gfso.config import JUDGE_PYTHON
 from gfso.core.types import INPUTS_TOKEN, Criteria, Probe
 from gfso.core.graph.model import is_its_executor
 from gfso.core.protocol.invariants import (ON_NO_DELIVERY, OVER_A_PASS, PAST_BOUND, SYSTEM_HELD, SYSTEM_RAN, SYSTEM_UNDECIDED,
-                                          UNDER_THE_DEFAULT,
+                                          UNDER_THE_DEFAULT, UNOBSERVED,
                                           emits_a_constant,
-                                          good_probes, probe_held, probes_of, spoken_verdict, underprobed)
+                                          good_probes, probe_held, probes_of, spoken_verdict, underprobed,
+                                          unobserved_of)
 from gfso.core.protocol.procedure import (PROBE_S, contains, inputs_token, pinned_probes, probe_id,
                                           probe_key as _norm, procedure_digest, same_probe, tokenized)
 
@@ -228,7 +229,7 @@ def as_recorded(e: Mapping) -> dict:
     `held` is kept as its statement (`SAID_HELD`), never as a probe's `held`: read as one, a validator's word overrode
     the system's own run of a command check and credited one by what it never printed."""
     obs = [o for o in e.get("observations") or () if isinstance(o, Mapping)]
-    out = {k: e[k] for k in ("criterion", "verdict", "evidence", "divergences") if k in e}
+    out = {k: e[k] for k in ("criterion", "verdict", "evidence", "divergences", UNOBSERVED) if k in e}
     out["behaviours"] = list(dict.fromkeys(b for o in obs if (b := str(o.get("behaviour") or "").strip())))
     out["probe"] = [{"behaviour": str(o.get("behaviour") or "").strip(), "command": str(o.get("command")),
                      "expect": str(o.get("printed") or "")}
@@ -291,6 +292,9 @@ def refused_why(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria] =
             out.append(f"{c} — {spoken_verdict(e.get('verdict')) or 'no word'}: "
                        f"«{str(e.get('evidence') or 'no evidence given').strip()[:400]}» — {asks(e)}")
         elif gap := [*(f"named and observed by no labelled probe: {b}" for b in unseen.get(c, ())),
+                     *(f"the report says nothing observed it: {b}" for b in unobserved_of(e)),
+                     *(f"a divergence beside its pass, not observed or refuted — the report does not say which: {d}"
+                       for d in (str(x).strip() for x in e.get("divergences") or ()) if d),
                      *(f"pinned procedure in words performed and shown not holding: {p} — its criterion's fail"
                        if p in failed else f"pinned procedure in words not performed: {p}" if p in words else
                        f"pinned check not cited from the system's run: {p}" for p in unrun.get(c, ()))]:
@@ -801,6 +805,11 @@ def unaccounted_for(task, per_criterion: Sequence[Mapping], by_hand: bool, valid
                    f"stated none (`bound_s`)" if (d := e.get(UNDER_THE_DEFAULT)) else ""))
         if e.get(ON_NO_DELIVERY):     # …nor a pass observed on no delivered tree: the same ⊥, the report's to redo
             gaps.setdefault(str(e.get("criterion")), []).extend(map(str, e[ON_NO_DELIVERY]))
+    # …and what the report itself says nothing observed (`UNOBSERVED`): that conjunct has no value (§2.3), so no pass
+    # over it — and no FAIL either, which names only what was observed not holding (Inv-3)
+    for e in per_criterion or ():
+        if gap := unobserved_of(e):
+            gaps.setdefault(str(e.get("criterion")), []).extend(f"the report says nothing observed it: {b}" for b in gap)
     # …and a word neither pass nor fail refutes nothing: its criterion has no value (§2.3), so it is ⊥, never the FAIL
     # payload — that is what the report refuted (Inv-3, Thm 2). Read as a fail, a validator's `undecidable` went to
     # rework charged to the executor, who had nothing to fix
