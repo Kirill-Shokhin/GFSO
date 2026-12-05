@@ -283,6 +283,7 @@ def _mount_acts(app, _e, _req_project, _scope_name) -> None:
                 f"unknown tool '{tool}'. `GET /api/tools` lists every verb this door takes."))
         _refuse_bad_arguments(tool, fn, body)
         reg = app.state.registry
+        signin.narrow(_the_project(reg, app.state.engine, _req_project.get()))     # …as `_engine_for` settles it
         # Only a verb that makes a project makes one, and only for a call some name signs: a read — a roster
         # verb or `canon` included, whoever calls it — names an existing project or is answered 404, and a
         # reader's refused move made and unmade a project first (critic)
@@ -492,7 +493,10 @@ def _engine_for(registry, bound: Engine, project: Optional[str], create: bool) -
 
     A read may not author a graph, so an unknown name comes back as a refusal rather than as an
     empty graph under that name — which reads as the caller's own work having vanished.
+
+    The call is settled on that project (`signin.narrow`): a name another console holds there signs nothing in it.
     """
+    signin.narrow(_the_project(registry, bound, project))
     if not registry:
         return bound
     try:
@@ -515,6 +519,12 @@ _ELSEWHERE = {
     "use_project": "POST /api/projects/use  {\"name\": \"…\"} — or just pass ?project= per call, "
                    "which is what this door scopes on",
 }
+
+
+def _the_project(registry, bound: Engine, named: Optional[str]) -> str:
+    """The project a request's engine resolves to (`_engine_for`): the one it names, else the registry's active, else
+    the bound engine's own."""
+    return (named or registry.active) if registry else bound.project_name or DEFAULT_PROJECT
 
 
 def _no_such_project(name: str) -> HTTPException:
@@ -859,6 +869,8 @@ def _mount_projects(app, _e) -> None:
         reg = app.state.registry
         if reg is None:
             raise HTTPException(400, "single-project server (no registry)")
+        if not (p := signin.within(_config.CALLER.get(), body.get("name"))) or not p.signs_as:
+            raise HTTPException(403, f"a move, and this call is signed by no one: {p.lift if p else signin.SIGN_IN}")
         try:
             reg.use(body["name"])
         except (KeyError, ValueError) as ex:
@@ -1293,10 +1305,21 @@ def _a_move(conn: HTTPConnection) -> None:
     if path in _CONSOLES_OWN and (p := _config.CALLER.get()) is not None and p.via == signin.BARE.via:
         return
     # …and a call that reached a route with no principal is refused too: every HTTP call is served by the door that
-    # sets one (`_DoorGuard`), so none here is a route the guard missed, never the system's own call
-    if (p := _config.CALLER.get()) is None or _config.unsigned() is not None:
+    # sets one (`_DoorGuard`), so none here is a route the guard missed, never the system's own call; nor one naming a
+    # project another console holds the caller's name in (`signin.within`) — the server's own setup names none
+    p, named = _config.CALLER.get(), _names_a_project(conn)
+    if named:                       # …a project deleted is checked, never reached
+        p = signin.within(p, named, claim=conn.scope["method"] != "DELETE")
+    if p is None or not p.signs_as:
         what = "the person's own setup" if path in _OWN_READS else "a move"
         raise HTTPException(403, f"{what}, and this call is signed by no one: {p.lift if p else signin.SIGN_IN}")
+
+
+def _names_a_project(conn: HTTPConnection) -> Optional[str]:
+    """The project a move route acts on by its address: the one it deletes, else its `?project=`; a route settled on the
+    active one is narrowed where it opens its engine (`_e`)."""
+    deleted = conn.scope["route"].path == "/api/projects/{name}"
+    return conn.path_params.get("name") if deleted else conn.query_params.get("project")
 
 
 def _mount_sign_in(app) -> None:

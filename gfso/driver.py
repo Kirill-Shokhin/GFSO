@@ -447,8 +447,9 @@ def _locally(fn, project: str | None, pos: list, kw: dict):
         select_project(project)
     # …the project's own file, as the server's registry opens it: the default one's alone did the verb on "default"
     engine = build_engine_from_env(project=active_project())
-    # …signed as the server would sign it: by this console's token (`GFSO_TOKEN`), else as the standing agent
-    token, caller = WRITTEN_IN_THE_CALL.set(True), CALLER.set(signin.local_principal())
+    # …signed as the server would sign it: by this console's token (`GFSO_TOKEN`), else by the name its connection
+    # took — in a project no other console holds it in (`signin.within`)
+    token, caller = WRITTEN_IN_THE_CALL.set(True), CALLER.set(signin.within(signin.local_principal(), active_project()))
     try:
         out = fn(engine, *pos, **kw)
     finally:

@@ -85,9 +85,13 @@ no forwarding header taken for the client, so the OS is always asked of the real
   shell's `gfso run`, `gfso wait`) signs as the same name: it finds the live bridge whose console is its nearest
   ancestor by a record under gfso's state (console and bridge by pid and start time; a record whose bridge is gone is
   dropped). A call detached from that tree (its shell gone, started elsewhere) finds none and reads, signing nothing;
-  one in the tree of a connection that took no name reads too, the CLI being no MCP door. One live console holds a
-  name at a time — alive while a connection recorded under it is; one recorded under none while the server sees its
-  lease, and for one lease grace after a server start every such holding counts as live. A name the system's roles hold (an
+  one in the tree of a connection that took no name reads too, the CLI being no MCP door. A name is held per project,
+  never across the server: a console's taking holds it in each project the console works in (acts or reads there),
+  the first time it does, and keeps them all; in a project another live console holds it in, the console reads and
+  signs nothing, and a token's name alike. So per project one live console holds a name — alive while a connection
+  recorded under it is; one recorded under none while the server sees its lease, and for one lease grace after a
+  server start every such holding counts as live; a gone one yields the project, its holding lost once it holds
+  none — and a call is checked against the project its graph is opened in, at every door. A name the system's roles hold (an
   executor's, a validator's) is neither issued nor taken;
 - your own agent signs as `user` over an MCP connection logged in as you (`act_as('user')`; under `--protected` with
   the token `gfso agent user` prints). Locally any process of yours can open a bridge and log it in: nothing closes

@@ -290,13 +290,17 @@ def launch_conversation() -> str | None:
 class Principal(typing.NamedTuple):
     """Who a call comes from, as its door resolved it (`signin.principal_of`): `name` signs where a move names no one,
     `signs_as` every name it may sign as (none: every move is refused, `lift` says how to sign in), `via` the credential
-    the record keeps beside the name (`session`, `local-peer`, a token's id, `default`), `how` what `whoami` says of it."""
+    the record keeps beside the name (`session`, `local-peer`, a token's id, `default`), `how` what `whoami` says of it;
+    for a console's taking `console` what it is kept under and `project` the project it last worked in
+    (`signin.within`)."""
     name: str
     signs_as: tuple
     via: str
     how: str
     person: str | None = None
     lift: str = ""
+    console: str | None = None
+    project: str | None = None
 
     def signing(self, name: str) -> "Principal":
         """This principal, signing as `name` — one of `signs_as` — for the move under way."""

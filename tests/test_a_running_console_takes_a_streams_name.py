@@ -237,9 +237,9 @@ def test_a_recorded_connection_is_alive_while_its_process_is_whatever_the_server
     monkeypatch.setattr(signin, "LIVE_LEASES", lambda: [])          # …the server knows no lease of it
     signin.record_console(held, console=psutil.Process())           # …recorded under this, a live process
     try:
-        signin.take(held, "user")
+        signin.take(held, "user", project="p")          # …a name is held per project: the conflict is one's
         with pytest.raises(ValueError, match="held by another connection"):
-            signin.take(other, "user")
+            signin.take(other, "user", project="p")
     finally:
         signin.forget_console(held)
     gone = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
@@ -250,7 +250,7 @@ def test_a_recorded_connection_is_alive_while_its_process_is_whatever_the_server
         gone.wait()
     monkeypatch.setattr(signin, "LIVE_LEASES", None)                # …no list known yet: a server just up
     try:
-        assert signin.take(other, "user").signs_as == ("user",)
+        assert signin.take(other, "user", project="p").signs_as == ("user",)
     finally:
         signin.forget_console(held)
 

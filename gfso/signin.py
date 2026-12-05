@@ -4,7 +4,9 @@ A move is signed by a name its person owns, resolved here from the call's creden
 (docs/notes/SIGN_IN.md): a page session signs as any name the person owns, a token as its one name; with no credential,
 on a server bound to loopback and from a process of its own OS user, a page as the person, an MCP connection as the one
 name its console took (`take`: its log-in, `user` among them), and any other client — an MCP connection that has taken none
-too — signs nothing (`BARE`): it reads. Everything is kept hashed in gfso's state, so it
+too — signs nothing (`BARE`): it reads. A console's name and a token's sign in a project unless another live console
+holds the name there (`within`), the door settling each call on its graph's. Everything is kept hashed in gfso's
+state, so it
 survives a restart; a process of the same OS user can read that state, and SECURITY.md says so.
 """
 from __future__ import annotations
@@ -117,7 +119,8 @@ def _missing(db) -> set:
 
 def _made(db, fresh: bool):
     # …a holding is its console's (`_console`): `lease` the digest of the connection that took it, `console` what it is
-    # kept under, one holding a console, `conversations` the console's lineage (`carry_resumed`), a JSON list
+    # kept under, one holding a console, `conversations` the console's lineage (`carry_resumed`), a JSON list; `reach`
+    # the projects a console's holding has worked in (`within`), one console per name and project
     db.executescript("""
         CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY, person TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, person TEXT NOT NULL, made REAL NOT NULL,
@@ -131,6 +134,8 @@ def _made(db, fresh: bool):
                                           conversations TEXT);
         CREATE TABLE IF NOT EXISTS carries (at REAL NOT NULL, name TEXT NOT NULL, conversation TEXT NOT NULL,
                                             source TEXT NOT NULL, dest TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS reach (console TEXT NOT NULL, project TEXT NOT NULL, since REAL NOT NULL,
+                                          PRIMARY KEY (console, project));
     """)
     if _missing(db):
         _migrate(db)
@@ -345,8 +350,8 @@ def sign_out(session: str) -> None:
 REFUSED = "none"
 
 
-def _refused(lift: str) -> Principal:
-    return Principal(agent_id(), (), REFUSED, "not signed in", None, lift)
+def _refused(lift: str, console: str | None = None, project: str | None = None) -> Principal:
+    return Principal(agent_id(), (), REFUSED, "not signed in", None, lift, console, project)
 
 
 def by_token(raw: str) -> Principal:
@@ -477,7 +482,92 @@ def held(lease: str | None) -> Principal | None:
                     "LIMIT 1", _console(lease), name, since)
     how = f"acting as {name} since {_when(since)}" + "".join(
         f", carried here at {_when(at)} with conversation {sid} (`claude --resume`)" for at, sid in carried)
-    return Principal(name, (name,), f"as:{took[:12]}", how, person)
+    key = _console(lease)
+    return Principal(name, (name,), f"as:{took[:12]}", how, person, console=key, project=_last(key))
+
+
+def _last(key: str) -> str | None:
+    """The project the console kept under `key` last worked in (`_reach`)."""
+    return next(iter(_held("SELECT project FROM reach WHERE console = ? ORDER BY since DESC LIMIT 1", key)), (None,))[0]
+
+
+def within(p: Principal | None, project: str | None, claim: bool = True) -> Principal | None:
+    """`p` on a call settled on graph `project`. A name is held per project, never across the server (the author, #108:
+    «занятие имени идёт на проект а не на всю систему»): Del is one party per node (§2.6) and projects share no node,
+    so the one conflict is another live console holding the same name in the same project. A console's taking reaches a
+    project the first time it works there — acts or reads —, and keeps every project it reached; where another live
+    console holds the name, it signs nothing — it reads, every move refused with the way in (§12.16) —, and a token's
+    name alike. Not `claim`: the check alone, reaching nothing (a project being deleted)."""
+    if p is None or not project or not p.via.startswith(("as:", "tok-")):
+        return p
+    other = _reach(p.name, project, p.console) if p.console and claim else _held_in(p.name, project, p.console)
+    if other is None:
+        return p
+    return _refused(f"`{p.name}` is held in project {project} by another console since {_when(other[1])} "
+                    f"(as:{other[0][:12]}): there it signs as that console alone (§2.6) — work in that console, or "
+                    f"in a project it does not hold; the name frees there when that console logs out or ends",
+                    p.console, p.project)
+
+
+def _alive_set():
+    seen = LIVE_LEASES() if LIVE_LEASES is not None else None
+    return None if seen is None else {_hash(x) for x in seen}
+
+
+def _held_in(name: str, project: str, but: str | None = None) -> tuple | None:
+    """(lease, since) of a live console — not `but` — holding `name` in `project`, or None."""
+    live = _alive_set()
+    return next(((by, since) for key, by, since in _held(
+        "SELECT h.console, h.lease, r.since FROM holds h JOIN reach r ON r.console = h.console WHERE h.name = ? AND "
+        "r.project = ? AND h.lost IS NULL AND h.console != ?", name, project, but or "") if _live(key, live)), None)
+
+
+def _reach(name: str, project: str, key: str) -> tuple | None:
+    """The console kept under `key`, holding `name`, works in `project`: None where it holds the name there now — its
+    reach, recorded the first time and marked as where it last worked each time it is not that already —, else
+    (lease, since) of the live console that does. One that is gone yields the project; a console so yielded every
+    project it reached has lost its holding (`held`)."""
+    if _held("SELECT 1 FROM reach WHERE console = ? AND project = ?", key, project):
+        if _last(key) != project:
+            with _db() as db:
+                db.execute("UPDATE reach SET since = ? WHERE console = ? AND project = ?", (time.time(), key, project))
+        return None
+    with _db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            other = _claim(db, key, name, project)
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
+    return other
+
+
+def _claim(db, key: str, name: str, project: str) -> tuple | None:
+    """Under the write lock: `project` joined to the reach of the console `key` holding `name`, or (lease, since) of the
+    live console holding it there. A gone one's reach of it is dropped, its holding lost where none is left."""
+    live, now = _alive_set(), time.time()
+    for other, by, since in db.execute(
+            "SELECT h.console, h.lease, r.since FROM holds h JOIN reach r ON r.console = h.console WHERE h.name = ? AND "
+            "r.project = ? AND h.lost IS NULL AND h.console != ?", (name, project, key)).fetchall():
+        if _live(other, live):
+            return by, since
+        db.execute("DELETE FROM reach WHERE console = ? AND project = ?", (other, project))
+        if not db.execute("SELECT 1 FROM reach WHERE console = ?", (other,)).fetchone():
+            db.execute("UPDATE holds SET lost = ? WHERE console = ?", (now, other))
+    db.execute("INSERT OR IGNORE INTO reach VALUES (?, ?, ?)", (key, project, now))
+    return None
+
+
+def narrow(project: str | None, claim: bool = True) -> None:
+    """The call under way, settled on graph `project` by its door (`within`)."""
+    if (p := CALLER.get()) is not (q := within(p, project, claim)):
+        CALLER.set(q)
+
+
+def held_elsewhere(name: str, project: str, lease: str | None) -> bool:
+    """Whether another live console than `lease`'s holds `name` in `project`: what the name owes there is that one's."""
+    return _held_in(name, project, _console(lease) if lease else None) is not None
 
 
 def holds(lease: str | None) -> str | None:
@@ -491,15 +581,16 @@ def live_holding(lease: str | None) -> str | None:
     return (_holding(lease, "name", " AND lost IS NULL") or (None,))[0]
 
 
-def take(lease: str | None, name: str, token: str = "", issued: bool = False) -> Principal:
+def take(lease: str | None, name: str, token: str = "", issued: bool = False, project: str | None = None) -> Principal:
     """The connection of lease `lease` logs its console in as `name` — the person's own (`PERSON`) or a stream's — from
     now until the console ends or logs out (`let_go`): the holding is the console's (`_console`), kept in the sign-in
     state, so every live connection of it signs as the name — a `/clear`, a new bridge, a pair of bridges, a server
     restart, a resume (`carry_resumed`) alike —, and the taking is recorded once with its person, its credential, the
     connection that took it and its time (Thm 11). Locally by default the person's own connection may take his name,
-    or a name he owns or issued (`issued`: a node he assigned to it): his OS user is him already. Under `--protected`
-    the name's own token is required. Taking another name re-logs the console in under it; one name is held by one
-    live console (§2.6). ValueError says why not."""
+    or a name he owns or issued (`issued`: a node of `project` he assigned to it): his OS user is him already. Under
+    `--protected` the name's own token is required. Taking another name re-logs the console in under it. A name is held
+    per project, never across the server (`within`): the taking is refused only where the call is settled on a project
+    (`project`) another live console holds the name in (§2.6). ValueError says why not."""
     if not lease:
         raise ValueError("this connection names no bridge lease: a console takes a name through `gfso connect`")
     if bound_beyond_loopback():
@@ -526,30 +617,42 @@ def take(lease: str | None, name: str, token: str = "", issued: bool = False) ->
                          f"or issue it (`gfso agent {name}`)")
     h, key, now = _hash(lease), _console(lease), time.time()
     with _db() as db:
-        mine = db.execute("SELECT name, lost FROM holds WHERE console = ?", (key,)).fetchone()
-        seen = LIVE_LEASES() if LIVE_LEASES is not None else None
-        live = None if seen is None else {_hash(x) for x in seen}
-        for other, by, since in db.execute("SELECT console, lease, since FROM holds WHERE name = ? AND lost IS NULL "
-                                           "AND console != ?", (name, key)).fetchall():
-            if _live(other, live):
-                raise ValueError(f"`{name}` is held by another connection since {_when(since)} (as:{by[:12]}), another "
-                                 f"console's: Del names one accountable party (§2.6), so one console holds a name at a "
-                                 f"time. Work in that console, or close it: the name frees when it ends")
-            db.execute("UPDATE holds SET lost = ? WHERE console = ?", (now, other))
-        # …a taking of this connection's kept under another key than its console's now is superseded by this one
-        db.execute("DELETE FROM holds WHERE lease = ? AND console != ?", (h, key))
-        took = mine is None or mine[0] != name or mine[1] is not None
-        if mine is None:
-            db.execute("INSERT INTO holds (lease, name, person, via, since, lost, console, conversations) VALUES "
-                       "(?, ?, ?, ?, ?, NULL, ?, ?)", (h, name, LOCAL_PERSON, via, now, key, _launched_in(h)))
-        elif took:                      # …a re-log-in under another name, or into one lost: a taking of its own
-            db.execute("UPDATE holds SET lease = ?, name = ?, via = ?, since = ?, lost = NULL WHERE console = ?",
-                       (h, name, via, now, key))
-        elif token:
-            db.execute("UPDATE holds SET via = ? WHERE console = ?", (via, key))   # …a claim, now with its token
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            took = _taking(db, h, key, name, via, now, token, project)
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
     if took:
         print(f"[gfso] connection as:{h[:12]} logs its console in as `{name}` ({via}), for {LOCAL_PERSON}", flush=True)
     return held(lease)
+
+
+def _taking(db, h: str, key: str, name: str, via: str, now: float, token: str, project: str | None) -> bool:
+    """Under the write lock: the console `key` holds `name` from now, by the connection whose lease hashes to `h` —
+    whether that is a taking of its own (not one it already held) —; refused, writing nothing, where `project` is one
+    another live console holds the name in."""
+    mine = db.execute("SELECT name, lost FROM holds WHERE console = ?", (key,)).fetchone()
+    took = mine is None or mine[0] != name or mine[1] is not None
+    if took:
+        db.execute("DELETE FROM reach WHERE console = ?", (key,))      # …a new taking reaches no project yet
+    if project and (other := _claim(db, key, name, project)):
+        raise ValueError(f"`{name}` is held by another connection in {project} since {_when(other[1])} "
+                         f"(as:{other[0][:12]}), another console's: Del names one accountable party (§2.6), so in a "
+                         f"project one console holds a name. Work in that console, or in another project — the name "
+                         f"is held per project —, or close it: the name frees there when it ends")
+    # …a taking of this connection's kept under another key than its console's now is superseded by this one
+    db.execute("DELETE FROM holds WHERE lease = ? AND console != ?", (h, key))
+    if mine is None:
+        db.execute("INSERT INTO holds (lease, name, person, via, since, lost, console, conversations) VALUES "
+                   "(?, ?, ?, ?, ?, NULL, ?, ?)", (h, name, LOCAL_PERSON, via, now, key, _launched_in(h)))
+    elif took:                      # …a re-log-in under another name, or into one lost: a taking of its own
+        db.execute("UPDATE holds SET lease = ?, name = ?, via = ?, since = ?, lost = NULL WHERE console = ?",
+                   (h, name, via, now, key))
+    elif token:
+        db.execute("UPDATE holds SET via = ? WHERE console = ?", (via, key))   # …a claim, now with its token
+    return took
 
 
 def let_go(lease: str | None) -> None:
@@ -557,7 +660,8 @@ def let_go(lease: str | None) -> None:
     reads and signs nothing until one takes a name."""
     if lease:
         with _db() as db:
-            if db.execute("DELETE FROM holds WHERE console = ?", (_console(lease),)).rowcount:
+            db.execute("DELETE FROM reach WHERE console = ?", (key := _console(lease),))
+            if db.execute("DELETE FROM holds WHERE console = ?", (key,)).rowcount:
                 print(f"[gfso] connection as:{_hash(lease)[:12]} logged its console out", flush=True)
 
 
@@ -612,6 +716,7 @@ def carry_resumed(lease: str) -> None:
                                                   "ORDER BY lost IS NOT NULL, since DESC", (key,)).fetchall():
                     if sid in json.loads(line or "[]") and was.startswith("[") and not alive(json.loads(was)):
                         db.execute("UPDATE holds SET console = ? WHERE console = ?", (key, was))
+                        db.execute("UPDATE OR REPLACE reach SET console = ? WHERE console = ?", (key, was))
                         db.execute("INSERT INTO carries VALUES (?, ?, ?, ?, ?)", (time.time(), name, sid, was, key))
                         print(f"[gfso] conversation {sid} resumed: console {key} carries `{name}` from console {was}",
                               file=sys.stderr, flush=True)
@@ -758,4 +863,6 @@ def whoami(project: str | None = None) -> dict:
     lift = f"sign in: run `gfso ui {project}`" if project and p.lift == SIGN_IN else p.lift
     # …`agent` the kind: the standing agent, or a console acting for the person under a name of his
     return {"name": caller_id(), "kind": "person" if p.a_page else AGENT if p.signs_as else "none",
-            "how": p.how, "signs_as": list(p.signs_as), **({"lift": lift} if lift else {})}
+            "how": p.how, "signs_as": list(p.signs_as), **({"lift": lift} if lift else {}),
+            **({"projects": [r[0] for r in _held("SELECT project FROM reach WHERE console = ? ORDER BY since",
+                                                 p.console)]} if p.console else {})}

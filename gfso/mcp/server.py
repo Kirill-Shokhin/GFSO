@@ -124,11 +124,15 @@ def _the_setup_entered(reg, name: str, ctx, out):
 def _resolver(engine_or_registry):
     """One call surface over both shapes: a bare Engine (tests, single-project) or a ProjectRegistry
     (the server). resolver(project=None, ctx=None) → the engine; precedence: explicit `project`
-    param → the calling SESSION's project → the registry's active."""
+    param → the calling SESSION's project → the project its console's name last worked in (a session after a `/clear`
+    lands there) → the registry's active. The call is settled on that project (`signin.narrow`): a name another console
+    holds there signs nothing in it."""
     if hasattr(engine_or_registry, "engine"):        # ProjectRegistry
-        def _res(project=None, ctx=None, create=True):
+        def _res(project=None, ctx=None, create=True, claim=True):
             key = _session_key(ctx)
-            name = project or (_SESSION_PROJECTS.get(key) if key is not None else None)
+            last = (p := CALLER.get()) and p.project      # …where its console last worked, while that project is one:
+            name = (project or (_SESSION_PROJECTS.get(key) if key is not None else None)   # a typo read, or a project
+                    or (last if last and engine_or_registry.exists(last) else None))     # deleted, makes none (critic)
             # A SESSION THAT NAMES NO PROJECT WHERE THE FALLBACK IS `default` AND OTHER PROJECTS EXIST is asked which: an
             # AUTO customer told its project by name called `get_graph` and `auto_decompose` without it, was answered
             # "No mode set" from the empty default, and its plan was built where nothing executes
@@ -139,9 +143,20 @@ def _resolver(engine_or_registry):
                 raise ValueError(f"this session names no project, and this server holds {len(others)} besides "
                                  f"`default`: {', '.join(others[:10])} — name yours with `use_project` (`default` "
                                  f"included), or pass `project=`")
+            if create or engine_or_registry.exists(name or engine_or_registry.active):   # …a typo reaches nothing
+                signin.narrow(name or engine_or_registry.active, claim)
             return engine_or_registry.engine(name, create=create)
         return _res
-    return lambda project=None, ctx=None, create=True: engine_or_registry   # bare Engine — ignored
+
+    def _one(project=None, ctx=None, create=True, claim=True):     # bare Engine — `project` ignored
+        signin.narrow(_named(engine_or_registry), claim)
+        return engine_or_registry
+    return _one
+
+
+def _named(engine) -> str:
+    """The project a bare Engine is, as a holding names it."""
+    return engine.project_name or DEFAULT_PROJECT
 
 
 # THE SIGNER ARGUMENTS ARE NOT IN THIS DOOR'S SCHEMA: a connection signs as its credential's name (`moves.SIGNERS`, the
@@ -490,6 +505,7 @@ def _mount_project_delete(server, reg) -> None:
         name = name or project
         if not name:
             return {"error": "delete_project needs the project: delete_project(project='…')"}
+        signin.narrow(name, claim=False)
         refuse_unsigned("deleting a project")
         key = _session_key(ctx)
         if key is not None and _SESSION_PROJECTS.get(key) == name:
@@ -526,9 +542,11 @@ def _act_as(where, _Ctx):
         `act_as('<name>')` as a stream you opened (a node you assigned to it) or a name issued to you — taken again,
         another name re-logs it in under that one; `act_as('')` logs it out. The name is your console's: every gfso
         connection of it signs as it — after `/clear`, a new connection (`/mcp`), a second one, a resumed conversation
-        alike — until the console ends or logs out; one live console holds a name at a time. Under
-        `gfso up --protected` pass `token`, the one `gfso agent <name>` prints at your shell (`gfso agent user` for the
-        person's own). Leaving a name is voluntary, as taking it is: where it still owes moves of its own in any project, the first call leaves
+        alike — until the console ends or logs out. A name is held per project, never across the server: the console
+        holds it in each project it works in, and in a project another live console holds it in, this one reads and
+        signs nothing. Under `gfso up --protected` pass `token`, the one `gfso agent <name>` prints at your shell
+        (`gfso agent user` for the person's own). Leaving a name is voluntary, as taking it is: where it still owes
+        moves of its own in any project, the first call leaves
         nothing and names them (`reminder`, `confirm_needed`); repeated with `confirm=true` it leaves, the reply naming
         them (`advice`) — the next holder of the name picks them up — and the project's feed recording it."""
         if name is not None:
@@ -546,11 +564,17 @@ def _act_as(where, _Ctx):
                 return {"refused": True, "error": f"this connection signs as `{p.name}` by its {p.how}: a console "
                         f"launched with a credential keeps it; take `{name}` in a console launched without one"}
             try:
-                engine = resolve(project or None, ctx, create=False)
+                engine = resolve(project or None, ctx, create=False, claim=False)
             except Exception:           # …no project here: the names issued to him alone
                 engine = None
+            # …the project the call names — `project`, or its session's —, made: the name is held there from now
+            # (`signin.within`); never the server's active one by default, where a log-in would take a project it
+            # never worked in (critic: #108's `act_as('user')` refused wherever the active project was held)
+            key = _session_key(ctx)
+            named = project or (_SESSION_PROJECTS.get(key) if key is not None else None)
+            there = (_named(where) if isinstance(where, Engine) else named) if engine is not None else None
             held = signin.live_holding(lease)
-            owed = _owed_everywhere(where, held) if held and held != name else ([], [])
+            owed = _owed_everywhere(where, held, lease) if held and held != name else ([], [])
             if (owed[0] or owed[1]) and not confirm:     # …a reminder, no refusal: nothing left, nothing logged
                 return {**signin.whoami(), "confirm_needed": True,
                         "reminder": f"{_owing(held, *owed)} Leave anyway? Repeat with confirm=true."}
@@ -560,7 +584,7 @@ def _act_as(where, _Ctx):
             else:
                 try:
                     CALLER.set(signin.take(lease, name, token,
-                                           engine is not None and T.issued_by_the_person(engine, name)))
+                                           engine is not None and T.issued_by_the_person(engine, name), there))
                 except ValueError as ex:
                     return {"refused": True, "error": str(ex)}
             return {**signin.whoami(), **_left_owing(held, *owed)}
@@ -576,16 +600,18 @@ _THE_MOVE = {"accept": "ACCEPT", "execute": "DELIVER", "deliver": "DELIVER", "re
              "resolve": "the ruling", "confirm_cancel": "CONFIRM_CANCEL"}
 
 
-def _owed_everywhere(where, held: str):
-    """([(project, step)] of the moves `held` owes in any project `where` holds — a bare Engine, or a registry —, each
-    project's frontier as `held` reads it (`hold.own_moves`); a stopped run owes none, as at the hook), [projects that
-    could not be read]. A project only on disk is peeked at, and opened only where `held` holds a node not ended
-    there: building an engine starts its dispatcher."""
+def _owed_everywhere(where, held: str, lease: str | None = None):
+    """([(project, step)] of the moves `held` owes in any project `where` holds — a bare Engine, or a registry — but one
+    another live console than `lease`'s holds the name in (its moves there are that console's), each project's frontier
+    as `held` reads it (`hold.own_moves`); a stopped run owes none, as at the hook), [projects that could not be read].
+    A project only on disk is peeked at, and opened only where `held` holds a node not ended there: building an engine
+    starts its dispatcher."""
     owed, unread = [], []
     if isinstance(where, Engine):
-        places = [(where.project_name or DEFAULT_PROJECT, where)]
+        places = [(_named(where), where)]
     else:
         places = list(zip(sorted(where.names()), where.projects()))
+    places = [(p, x) for p, x in places if not signin.held_elsewhere(held, p, lease)]
     for project, x in places:
         if not isinstance(x, Engine):
             if (live := holds_a_live_node(str(x), held)) is None:
@@ -652,6 +678,7 @@ def _mount_project_verbs(server, reg) -> None:
             return {"error": "use_project needs the project's name: use_project(project='…') "
                              "(or `name=`, the older spelling — both work)"}
         if (key := _session_key(ctx)) is None or not reg.exists(name):   # the server's active one, or a new one
+            signin.narrow(name)
             refuse_unsigned("making a project or switching the server's active one")
         reg.engine(name)                              # validates the name + creates lazily
         _entered(reg, name, ctx)

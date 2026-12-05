@@ -19,9 +19,9 @@ none it is inert) it lets this one stop through, recording nothing, so a session
 again. It signals nothing and writes nothing; a run that fails says nothing. The person installs it, in one place
 (`gfso hold <project> --install`).
 
-A name is its console's, whichever of its gfso connections the hook's credential names; one live console holds a name,
-his own as any other: of two consoles of his, the one logged in as `user` is held on his solo root's moves, the other
-reads."""
+A name is its console's, whichever of its gfso connections the hook's credential names; in a project one live console
+holds a name, his own as any other: of two consoles of his, the one that signs as `user` in the project is held on his
+solo root's moves, the other reads (`signin.within`)."""
 from __future__ import annotations
 
 import json
