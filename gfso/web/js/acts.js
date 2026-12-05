@@ -189,7 +189,7 @@ const saidOf = crits => { const r = radios();
 // is his word the check and the signature both — `checks_it_himself` —, whose check decides): guessed from `checker`, the
 // page promised a PASS over a part's failing check the engine refused, on an internal node no one was appointed to check,
 // and «you check it yourself» where his record only stands beside the validator's (critic, 12-02). Not served: neither said
-let mine = null;
+let mine = null, held = null;   // the node the open verdict form was built from, its own read
 const himselfOf = m => !!m?.checks_it_himself;
 const whose = m => m.decided_by === 'validator' ? "the validator's" : `${esc(m.decided_by)}'s`;
 export const introOf = m => (m && !m.is_the_verdict ? `Your record stands beside ${whose(m)} check, which decides this node's verdict. ` : '')
@@ -199,8 +199,12 @@ export const totalOf = (v, m) => { const go = m && !m.is_the_verdict ? 'Will add
         : `A pass still needs each check run and a line on: ${v.open.join(', ')}`; };
 
 export async function recordVerdict({id, as}) {
-    mine = (await task(id).catch(() => null))?.my_record || null;
-    const d = taskOf(id), crits = critNames(id), checks = crits.map(c => checksOf(d, c)), himself = himselfOf(mine), m = mine;
+    // …the node's own read: the list holds criteria by name only (`summary`), the checks are the node's
+    const read = await task(id).catch(() => null);
+    // …and none read is said: a form without its checks would ask for a verdict over nothing (critic)
+    if (!read) return notice('This node could not be read just now — try Record verdict again.', 'bad');
+    mine = read.my_record || null; held = read;
+    const d = held, crits = critNames(id), checks = crits.map(c => checksOf(d, c)), himself = himselfOf(mine), m = mine;
     form(`<div class="section-title">Record a verdict</div>`
         + faint(introOf(m), ' below')
         // …signed as the node's issuer where that name is yours, else your own name (`user`) — the door's choice, said (panel.js)
@@ -223,7 +227,7 @@ export async function recordVerdict({id, as}) {
 }
 
 export function submitVerdict({id}) {
-    const d = taskOf(id), crits = critNames(id), v = verdictOf(crits, crits.map(c => checksOf(d, c)), saidOf(crits), himselfOf(mine));
+    const d = held?.id === id ? held : taskOf(id), crits = critNames(id), v = verdictOf(crits, crits.map(c => checksOf(d, c)), saidOf(crits), himselfOf(mine));
     if (!v.verdict) return notice(`${totalOf(v, mine)} — or a check that did not hold, for a FAIL`, 'bad');
     // e.g. reviewer == executor — the engine refuses
     return send('/api/run/record_verdict', {task_id: id, observed: v.observed, verdict: v.verdict, failed_criteria: v.failed},
@@ -255,7 +259,10 @@ export async function aiDecompose({id}) {
     // WHAT IT DID TO YOUR CONTRACT, SAID: authoring a subtree REWRITES the node's own criteria, and a tester's
     // four hand-written ones were replaced with no warning (wave 27). The old set is in the log (Inv-7).
     const before = critNames(id);
-    const r = post('/api/run/auto_decompose', {request: taskOf(id).description || '', root_id: id, depth: 1});
+    const read = await task(id).catch(() => null);   // the list holds a root's words only
+    if (!read) return notice('This node could not be read just now — try again.', 'bad');
+    const request = read.description || '';
+    const r = post('/api/run/auto_decompose', {request, root_id: id, depth: 1});
     const refused = await act(r.then(x => x.clone()), {what: 'Decomposition refused', ok: null});
     await S.reload();
     // …and an authoring that added nothing says why: a model call refused for its credential answered 200 with holes,
