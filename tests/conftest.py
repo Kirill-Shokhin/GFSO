@@ -117,6 +117,7 @@ from gfso.decompose import kept as _kept_store  # noqa: E402
 from gfso.adapters.llm import chat as _chat  # noqa: E402
 from gfso.delegate import _DISPATCHERS, Dispatcher  # noqa: E402
 import gfso.delegate as _delegate  # noqa: E402
+import gfso.past as _past  # noqa: E402
 from gfso.engine import Engine  # noqa: E402
 from gfso import signin  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
@@ -442,6 +443,15 @@ def _the_launch_is_the_tests_own(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _a_reading_is_made_where_it_is_asked(request, monkeypatch):
+    """The doors serve work past the system from the last reading and make the next off the request path
+    (`past.served`); a test reads what it just did, so its reading is made in the call unless it tests the serving
+    (`@pytest.mark.background_reading`)."""
+    if request.node.get_closest_marker("background_reading") is None:
+        monkeypatch.setattr(_past, "REFRESH", lambda read: read())
+
+
+@pytest.fixture(autouse=True)
 def _no_consent_round_of_its_own(request, monkeypatch):
     """A dispatcher a test builds asks a system-held parent for its consent in a thread of its own (`run_consent`), and
     a real round finds no credential in the suite's home and pauses the project at a moment the scheduler picks: a test
@@ -610,6 +620,8 @@ def pytest_configure(config):
     _NoLiveModel.containers = bool(config.getoption("--live") or config.getoption("--live-group"))
     config.addinivalue_line("markers", "no_model_path: the test drives the path where no model answers "
                                        "(a spawn attempt is expected and fails as a missing CLI does)")
+    config.addinivalue_line("markers", "background_reading: the doors' reading of work past the system is made off the "
+                                       "request path, as a server makes it (`past.served`)")
     config.addinivalue_line("markers", "real_consent: the dispatcher's consent rounds run the real `run_consent` (by default "
                                        "a test's dispatcher is answered \"not offered\", `_no_consent_round_of_its_own`)")
     config.addinivalue_line("markers", "live: runs real containers (every `test_live_*`, marked here by name, and any "

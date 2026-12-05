@@ -31,8 +31,7 @@ from gfso.core.graph.mutations import (InvariantViolation, declare, one_per_pair
                                        review_current, stand_ins_index)
 from gfso.core.graph.review import digest
 from gfso.core.handlers.structural import run_structural
-from gfso.core.graph import q_T, q_D, q_V, q_Dep, q_Del, false_fail_share
-from gfso.core.graph.metrics import LATER_FAIL
+from gfso.core.graph.metrics import LATER_FAIL, vector
 from gfso.core.graph.review import (NO_VERDICT, SESSION_FIT, draft_record_key, finding_about, finding_keys, open_findings, rests_on as _rests_on,
                                     progress_baseline)
 from gfso.core.graph.projection import build as build_projection, render as render_projection
@@ -1542,16 +1541,10 @@ class Engine:
         A `None` is ⊥ — the population was empty — and never a score of zero: no observation is
         not a bad result, and rendering it as one is the misreading this whole vector invites.
         """
-        return {
-            "q_T": q_T(self._graph),
-            "q_D": q_D(self._graph),
-            "q_V": q_V(self._graph),
-            "q_Dep": q_Dep(self._graph),
-            "q_Del": q_Del(self._graph),
-            # Diagnostic, NOT a Q component (§15.4: false-FAIL is guarantee-safe, outside the
-            # scalar by design; the SHARE is the over-strict-validator diagnostic). HIGH = bad.
-            "false_fail_share": false_fail_share(self._graph),
-        }
+        v = vector(self._graph)
+        # false_fail_share: a diagnostic, NOT a Q component (§15.4: false-FAIL is guarantee-safe, outside the
+        # scalar by design; the SHARE is the over-strict-validator diagnostic). HIGH = bad.
+        return {k: v[k] for k in ("q_T", "q_D", "q_V", "q_Dep", "q_Del", "false_fail_share")}
 
     # === Events API ===
 

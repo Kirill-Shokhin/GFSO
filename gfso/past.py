@@ -49,6 +49,8 @@ import re
 import subprocess
 import threading
 import time
+import weakref
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
@@ -92,9 +94,10 @@ READ_IN = "past-read-in"
 #: a repository's last reading (`past_the_system`) with the digest of what it was made over: made again only where that
 #: moved — kept in memory alone, a server's first read after its start walked git anew, 3.3 s of the page's first metrics
 READING = "past-reading:"
-#: (project, repository) → (what git says of it at its refs (`_Git`); the records the reading was made over; the reading):
-#: git is read when its refs moved, and a node taken or delivered is applied over that (one `rev-parse` a read) — read
-#: anew at every span, the metrics of a project of 940 nodes took 1.8 s after each move of it
+#: (project, repository) → (what git says of it at its refs (`_Git`); the records the reading was made over; the reading;
+#: its refs as `rev-parse` gave them, with the files they were read from (`_stamp`)): git is read when its refs moved,
+#: and a node taken or delivered is applied over that — read anew at every span, the metrics of a project of 940 nodes
+#: took 1.8 s after each move of it; asked of `rev-parse` at each read, a git process a page load whatever moved
 _READ: dict = {}
 _READING: dict = {}
 #: every project this server holds: its engine where open, else its record's path (`ProjectRegistry.projects`, set by
@@ -167,6 +170,13 @@ def _git(repo, *args, input: str | None = None) -> str:
     if r.returncode:
         raise OSError(f"`git {args[0]}` could not read {repo}: {r.stderr.strip()[-300:]}")
     return r.stdout
+
+
+def _at_once(*calls) -> list:
+    """What each of `calls` — git reads that need nothing of each other — answers, run together: one after another, a
+    reading after a ref moved waited for each walk of the whole history in turn."""
+    with ThreadPoolExecutor(len(calls), thread_name_prefix=threading.current_thread().name) as pool:
+        return [f.result() for f in [pool.submit(c) for c in calls]]
 
 
 def _lines(xs) -> str:
@@ -299,16 +309,7 @@ def _work_of(x) -> dict:
     (`READ_IN`)} of one project: from its engine where open, else peeked at in its record (`peek_work`), never opened as
     a store, as building an engine starts its dispatcher."""
     if not isinstance(x, (str, os.PathLike)):
-        named = lambda s: s and s.name                                                       # noqa: E731
-        return {"name": x.project_name,
-                "nodes": {str(t.id): (str(t.assignee), t.state.name) for t in x.all_tasks()},
-                "log": [(str(e.task_id), e.signal.name, named(e.old_state), named(e.new_state), e.commit, e.repository,
-                         e.source and str(e.source), math.floor(e.timestamp.timestamp())) for e in x.audit_log()
-                        if not e.rejected and (e.signal in (Signal.ACCEPT, Signal.DELIVER)
-                                               or {named(e.old_state), named(e.new_state)} & CONSENTED)],
-                "landed": json.loads(x.graph.setting(LANDED) or "{}").get("sha"),
-                **{f: json.loads(x.graph.setting(key, readings=True) or "{}") for f, key in (("delivered", DELIVERED),
-                                                                               ("read_in", READ_IN))}}
+        return x.graph.kept("past_work", lambda: _engines_work(x))
     stamp = tuple((st.st_mtime_ns, st.st_size) if (st := _stat(f)) else None for f in (x, f"{x}-wal"))
     if (hit := _PEEKED.get(x)) is None or hit[0] != stamp:
         got = peek_work(str(x), (DELIVERED, READ_IN), CONSENTED) or {
@@ -320,6 +321,20 @@ def _work_of(x) -> dict:
                                     "delivered": json.loads(got["kept"].get(DELIVERED) or "{}"),
                                     "read_in": json.loads(got["kept"].get(READ_IN) or "{}")})
     return hit[1]
+
+
+def _engines_work(x) -> dict:
+    """`_work_of` an open project, read off its engine — kept by its store until its next write."""
+    named = lambda s: s and s.name                                                           # noqa: E731
+    return {"name": x.project_name,
+            "nodes": {str(t.id): (str(t.assignee), t.state.name) for t in x.all_tasks()},
+            "log": [(str(e.task_id), e.signal.name, named(e.old_state), named(e.new_state), e.commit, e.repository,
+                     e.source and str(e.source), math.floor(e.timestamp.timestamp())) for e in x.audit_log()
+                    if not e.rejected and (e.signal in (Signal.ACCEPT, Signal.DELIVER)
+                                           or {named(e.old_state), named(e.new_state)} & CONSENTED)],
+            "landed": json.loads(x.graph.setting(LANDED) or "{}").get("sha"),
+            **{f: json.loads(x.graph.setting(key, readings=True) or "{}") for f, key in (("delivered", DELIVERED),
+                                                                                           ("read_in", READ_IN))}}
 
 
 def _stat(f):
@@ -491,10 +506,12 @@ def past_the_system(engine, agents) -> list[dict]:
         delivered_ = _deliveries(works, k, named)
         mine = tuple(s for s in taken if s.repository == k)
         try:
-            at = (_git(path, "rev-parse", *_theirs(k), "--all"), window[0])
+            stamp, hit = _stamp(k), _READ.get((engine.project_name, k))
+            refs = hit[3][1] if hit and hit[3][0] == stamp else _git(path, "rev-parse", *_theirs(k), "--all")
+            at = (refs, window[0])
             key = (at, window, tuple(sorted(delivered_[0])), tuple(delivered_[2]), tuple(delivered_[3]), mine)
             with _READING.setdefault((engine.project_name, k), threading.Lock()):    # …one reading, its askers waiting for it
-                git, over, got = _READ.get((engine.project_name, k), (None, None, None))
+                git, over, got, _ = _READ.get((engine.project_name, k), (None, None, None, None))
                 if over != key:
                     digest = hashlib.sha256(repr(key).encode()).hexdigest()
                     if (kept := json.loads(engine.graph.setting(READING + k, readings=True) or "{}")).get("over") == digest:
@@ -505,12 +522,83 @@ def past_the_system(engine, agents) -> list[dict]:
                         if fresh is not git and (git is None or git.logged != fresh.logged):  # …once what it found is kept
                             engine.graph.store_setting(WALKED + k, json.dumps(
                                 {"refs": at[0], "since": at[1], "logged": sorted(fresh.logged)}), readings=True)
-                        engine.graph.store_setting(READING + k, json.dumps({"over": digest, "got": got}), readings=True)
+                        engine.graph.store_setting(READING + k, json.dumps(
+                            {"over": digest, "got": got, "at": math.floor(time.time())}), readings=True)
                         git = fresh
-                    _READ[engine.project_name, k] = (git, key, got)
+                _READ[engine.project_name, k] = (git, key, got, (stamp, refs))
         except OSError:
             continue                    # …a repository git cannot read now has no reading, not a zero
         out.append({"repository": path, **got})
+    return out
+
+
+#: how a reading for the page is made (`served`): off the request path, in a thread of its own
+REFRESH = lambda read: threading.Thread(target=read, daemon=True, name="past-reading").start()  # noqa: E731
+#: engine → {"over": what its last reading was made over (`_over`), "out": that reading, "busy": one is being made}
+_SERVED = weakref.WeakKeyDictionary()
+_SERVING = threading.Lock()
+
+
+def served(engine, agents) -> list[dict]:
+    """`past_the_system` as the doors serve it: the last reading made, AT ONCE, each repository's with `read_at` — the
+    second it was made at —, and a new one made off the request path (`REFRESH`) where what it rests on moved since —
+    a ref of a repository it read, a write of a project held here, the roster, the witness's installations. A reading
+    after each ref moved — every 20 s or so where agents commit — held the page 1–3 s on git's whole history. With none
+    made by this server, the one its store kept; with none kept, each repository it works in `count: None`: not read
+    yet, never a zero."""
+    over = _over(engine, agents)
+    with _SERVING:
+        rec = _SERVED.setdefault(engine, {"over": None, "out": None, "busy": False})
+        start = rec["over"] != over and not rec["busy"]
+        rec["busy"] |= start
+    if start:
+        REFRESH(lambda: _refresh(engine, agents, rec))
+    return rec["out"] if rec["out"] is not None else _kept_reading(engine)
+
+
+#: the feed's kind for a reading that answers otherwise than the one served before it (`_refresh`)
+PAST_READ = "past_read"
+
+
+def _refresh(engine, agents, rec) -> None:
+    """A reading made for `served`, over what it rests on as it began: a move while it is made is read by the next. One
+    that answers otherwise than the reading served before it is said on the feed (`PAST_READ`): a page reads metrics
+    on the feed's events, and an agent after its own commit was served the count before it until something else moved."""
+    try:
+        over, at = _over(engine, agents), math.floor(time.time())
+        got = past_the_system(engine, agents)
+        bare = lambda xs: [{k: v for k, v in x.items() if k != "read_at"} for x in xs]     # noqa: E731
+        was = bare(rec["out"] if rec["out"] is not None else _kept_reading(engine))
+        with _SERVING:
+            rec["over"], rec["out"] = over, [{**x, "read_at": at} for x in got]
+        if bare(got) != was:
+            engine.emit_info(PAST_READ, "work past the system read anew: " + "; ".join(
+                f"{x['repository']}: {x['count']}" for x in got))
+    finally:
+        with _SERVING:
+            rec["busy"] = False
+
+
+def _over(engine, agents) -> tuple:
+    """What a reading of `engine`'s project rests on that a read can tell without git: the files its repositories'
+    refs are written in (`_stamp`), every project held here as written (a write of its store, its file), the roster
+    and the witness's installations."""
+    held = [x.graph.kept("past_written", object) if not isinstance(x, (str, os.PathLike)) else
+            tuple((st.st_mtime_ns, st.st_size) if (st := _stat(f)) else None for f in (x, f"{x}-wal"))
+            for x in (engine, *OPEN())]
+    repos = json.loads(engine.graph.setting(READ_IN, readings=True) or "{}")
+    return (tuple(held), tuple((k, _stamp(k)) for k in repos), json.dumps(agents.list(), sort_keys=True, default=str),
+            json.dumps(installed(), sort_keys=True, default=str))
+
+
+def _kept_reading(engine) -> list[dict]:
+    """The readings `engine`'s store kept of each repository it was read in, a server before this one's; `count: None`
+    where none was kept."""
+    out = []
+    for k, path in json.loads(engine.graph.setting(READ_IN, readings=True) or "{}").items():
+        kept = json.loads(engine.graph.setting(READING + k, readings=True) or "{}")
+        out.append({"repository": path, **(kept.get("got") or {"count": None, "commits": [], "in_work": []}),
+                    "read_at": kept.get("at")})
     return out
 
 
@@ -549,6 +637,19 @@ def _measured(engine, k, repo, window, delivered_, taken, git: _Git) -> dict:
             "in_work": [c for c in left if c in made and when[c] >= at.still_since],
             **({"undecided": {"count": len(undecided), "commits": undecided[:LISTED]}} if undecided else {}),
             **({"read_from": start} if start > since else {})}
+
+
+def _stamp(k) -> tuple:
+    """The files the refs of the repository `k` (its common git directory) are written in — its HEAD and every linked
+    worktree's, its loose refs, packed or in a reftable —, each by its identity, size and time: git moves a ref by
+    writing a new file in place of the old, so any ref moved changes this, and while it stands `rev-parse` says what it
+    said."""
+    common, files = Path(k), [Path(k, "HEAD"), Path(k, "packed-refs")]
+    linked = [d for d in (common / "worktrees").iterdir() if d.is_dir()] if (common / "worktrees").is_dir() else []
+    for top in (common / "refs", common / "reftable", *(d / s for d in linked for s in ("refs", "reftable"))):
+        files += [Path(d, f) for d, _, fs in os.walk(top) for f in fs]
+    files += [d / "HEAD" for d in linked]
+    return tuple((str(f), st.st_ino, st.st_size, st.st_mtime_ns) for f in files if (st := _stat(f)))
 
 
 def _theirs(k) -> tuple:
@@ -615,8 +716,11 @@ def _asked(repo, k, at, before: _Git | None) -> _Git:
     name since `before` is walked: the walk over all of them was 1.2 s of 1.8 after each commit of anyone's."""
     since = at[1]
     before = before if before and before.key[1] == since else None
-    made, oldest, moves, mine = {}, None, {}, set(_theirs(k))
-    for line in _git(repo, "log", "-g", "--date=unix", "--format=%gD %H %gs", *_theirs(k), "--all").splitlines():
+    theirs = _theirs(k)
+    made, oldest, moves, mine = {}, None, {}, set(theirs)
+    reflogs, history = _at_once(lambda: _git(repo, "log", "-g", "--date=unix", "--format=%gD %H %gs", *theirs, "--all"),
+                                lambda: _git(repo, "log", "--no-merges", "--format=%H %ct", *theirs))
+    for line in reflogs.splitlines():
         ref, sha, what = (line.split(" ", 2) + ["", ""])[:3]
         if t := re.search(r"^(.+)@\{(\d+)\}$", ref):
             name, at_ = t[1], int(t[2])
@@ -632,11 +736,10 @@ def _asked(repo, k, at, before: _Git | None) -> _Git:
             if transfer and t >= since:
                 brought |= set(_git(repo, "rev-list", "--no-merges", f"--max-age={since}", sha,
                                     *([f"^{was}"] if was else [])).split())
-    lines = [(c, int(t)) for c, t in (ln.split() for ln in _git(
-        repo, "log", "--no-merges", "--format=%H %ct", *_theirs(k)).splitlines())]
+    lines = [(c, int(t)) for c, t in (ln.split() for ln in history.splitlines())]
     logged, stood = {sha for m in moves.values() for _, sha in m}, {c for c, t in lines if t < since}
     if before is None:
-        stood |= set(_git(repo, "rev-list", "--no-merges", "--reflog", f"--min-age={since - 1}", *_theirs(k)).split())
+        stood |= set(_git(repo, "rev-list", "--no-merges", "--reflog", f"--min-age={since - 1}", *theirs).split())
     else:
         stood |= before.stood
         if new := logged - before.logged:
@@ -676,14 +779,16 @@ def _changes(repo, shas) -> dict:
     if new := [s for s in dict.fromkeys(shas) if s not in _CHANGES]:
         lines = _lines(new)
         paths, sha = {s: set() for s in new}, None
-        for ln in _git(repo, "log", "--no-walk=unsorted", "--stdin", "--format=commit %H", "--raw", "--no-renames", "-r",
-                       "--no-abbrev", input=lines).splitlines():
+        raw, shown = _at_once(
+            lambda: _git(repo, "log", "--no-walk=unsorted", "--stdin", "--format=commit %H", "--raw", "--no-renames", "-r",
+                         "--no-abbrev", input=lines),
+            lambda: _git(repo, "log", "-p", "--no-walk=unsorted", "--no-ext-diff", "--no-textconv", "--no-color", "--stdin",
+                         input=lines))
+        for ln in raw.splitlines():
             if ln.startswith("commit "):
                 sha = ln.split()[1]
             elif ln.startswith(":") and "\t" in ln:
                 paths[sha].add((ln.split("\t", 1)[1], ln.split()[3]))
-        shown = _git(repo, "log", "-p", "--no-walk=unsorted", "--no-ext-diff", "--no-textconv", "--no-color", "--stdin",
-                     input=lines)
         patch = {s: p for p, s in (ln.split() for ln in _git(repo, "patch-id", "--stable", input=shown).splitlines())}
         _CHANGES.update({s: (patch.get(s), frozenset(q)) for s, q in paths.items()})
     return {s: _CHANGES[s] for s in shas}

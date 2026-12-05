@@ -72,7 +72,20 @@ def places(tmp_path):
 def _its_own_roster(tmp_path, monkeypatch):
     monkeypatch.setenv("GFSO_AGENTS_PATH", str(tmp_path / "agents.json"))
     monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path / "data"))
+    _new_server()
+
+
+def _new_server():
+    """What a server kept in its memory is gone, as at its start; its store stays."""
     P._READ.clear()
+    P._SERVED.clear()
+
+
+def _as_read(got):
+    """A read's answer but the second each reading was made at (`read_at`): two reads of one state, a second apart."""
+    if isinstance(got, dict):
+        return {**got, "past_the_system": _as_read(got.get("past_the_system", []))}
+    return [{k: v for k, v in x.items() if k != "read_at"} for x in got]
 
 
 def _engine(tmp_path, places, kids: int):
@@ -111,7 +124,7 @@ def _read(e, monkeypatch):
     """(the answer, the SQL statements, the git calls) of one `/api/metrics` right after a write: nothing kept, the
     cost a person's page pays after each move."""
     e.graph.store_setting("a-write", str(time.time()))
-    P._READ.clear()
+    _new_server()
     ran, gits = [], []
     run = G.run
     with monkeypatch.context() as m:
@@ -204,7 +217,7 @@ def test_the_read_of_900_nodes_answers_in_under_a_second(tmp_path, places, monke
 
 def _unread(e):
     """No reading kept of any repository, in this server's memory or in the store: a reading is made anew."""
-    P._READ.clear()
+    _new_server()
     for k in json.loads(e.graph.setting(P.READ_IN, readings=True)):
         e.graph.store_setting(P.READING + k, "{}", readings=True)
 
@@ -216,10 +229,11 @@ def _gits(monkeypatch):
     return ran
 
 
-def test_a_node_taken_or_delivered_asks_git_for_its_refs_alone(tmp_path, places, monkeypatch):
-    """A move of the graph changes no repository: a read of it after the move asks each repository for its refs, once,
-    and answers what a server that kept nothing answers. CONTROL: what git says kept under the spans — six processes
-    a repository after every ACCEPT."""
+def test_a_node_taken_or_delivered_asks_git_nothing(tmp_path, places, monkeypatch):
+    """A move of the graph changes no repository: a read of it after the move asks git nothing — its refs are where the
+    files they are written in say they were — and answers what a server that kept nothing answers. CONTROL: what git
+    says kept under the spans — six processes a repository after every ACCEPT; the refs asked of `rev-parse` at each
+    read — a process a repository a read."""
     e, _ = _engine(tmp_path, places, 90)
     client = TestClient(create_app(e))
     client.get("/api/metrics")
@@ -231,9 +245,135 @@ def test_a_node_taken_or_delivered_asks_git_for_its_refs_alone(tmp_path, places,
         with monkeypatch.context() as m:
             ran = _gits(m)
             got = client.get("/api/metrics").json()
-        assert [a[0] for a in ran] == ["rev-parse"] * 2 and all("--all" in a for a in ran), ran
-        P._READ.clear()
-        assert client.get("/api/metrics").json()["past_the_system"] == got["past_the_system"]
+        assert ran == [], ran
+        _new_server()
+        assert _as_read(client.get("/api/metrics").json()["past_the_system"]) == _as_read(got["past_the_system"])
+
+
+def test_a_read_with_nothing_moved_asks_neither_git_nor_a_copy_of_the_graph(tmp_path, places, monkeypatch):
+    """Nothing written, no ref moved: a read answers from what the one before it kept. Asked anew, each read ran a git
+    process per repository and copied the whole graph eleven times — the page's slowest read, 3.8 s of a loaded
+    server's (measured 2026-12-05)."""
+    e, _ = _engine(tmp_path, places, 90)
+    client = TestClient(create_app(e))
+    first = client.get("/api/metrics").json()
+    client.get("/api/metrics")                  # …the second writes nothing, its record of the places being the first's
+    store, copies = e.graph._storage, []
+    every = store.get_all_tasks
+    with monkeypatch.context() as m:
+        ran = _gits(m)
+        m.setattr(store, "get_all_tasks", lambda: copies.append(1) or every())
+        assert _as_read(client.get("/api/metrics").json()) == _as_read(first)
+    assert ran == [] and len(copies) <= 1, (ran, len(copies))
+
+
+def _off_the_request(monkeypatch):
+    """The readings `past.served` starts, each in its own thread named as the server's are, to be waited for."""
+    started = []
+
+    def _start(read):
+        started.append(t := threading.Thread(target=read, name="past-reading"))
+        t.start()
+    monkeypatch.setattr(P, "REFRESH", _start)
+    return started
+
+
+@pytest.mark.background_reading
+def test_a_read_after_a_ref_moved_answers_at_once_and_the_next_has_the_move(tmp_path, places, monkeypatch):
+    """A commit moves a ref: the read after it answers with the last reading, no git process on its own path, and starts
+    the new one; a read after that has the commit. Made in the request, a reading after each move held the page 1–3 s
+    on git's whole history, and refs move every 20 s where agents commit (measured 2026-12-05)."""
+    e, _ = _engine(tmp_path, places, 90)
+    client, started = TestClient(create_app(e)), _off_the_request(monkeypatch)
+    work = lambda got: next(x["in_work"] for x in got if x["repository"] == places[0])   # noqa: E731
+    client.get("/api/metrics")
+    [t.join() for t in started]
+    first = client.get("/api/metrics").json()["past_the_system"]
+    assert first and all(isinstance(x["read_at"], int) for x in first)
+    (Path(places[0]) / "f").write_text("moved")
+    subprocess.run(["git", "-C", places[0], "-c", "user.name=u", "-c", "user.email=u@x", "commit", "-qam", "moved"],
+                   check=True, capture_output=True)
+    head = subprocess.run(["git", "-C", places[0], "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    ran, run = [], G.run
+    monkeypatch.setattr(G, "run", lambda *a, **k: ran.append(threading.current_thread().name) or run(*a, **k))
+    n = len(started)
+    assert _as_read(client.get("/api/metrics").json()["past_the_system"]) == _as_read(first)
+    assert len(started) == n + 1
+    [t.join() for t in started]
+    assert ran and all(r.startswith("past-reading") for r in ran), ran   # …git ran, and only off the request path
+    assert head in work(client.get("/api/metrics").json()["past_the_system"])
+
+
+@pytest.mark.background_reading
+def test_a_server_with_no_reading_says_not_read_yet(tmp_path, places, monkeypatch):
+    """A store no reading was ever kept in: the first read answers each repository it was read in as not read yet —
+    `count: None`, never a zero — and asks git nothing on its path."""
+    e, _ = _engine(tmp_path, places, 90)
+    e.graph.store_setting(P.READ_IN, json.dumps({P.repository(places[0]): places[0]}), readings=True)
+    started, ran = _off_the_request(monkeypatch), _gits(monkeypatch)
+    monkeypatch.setattr(P, "REFRESH", lambda read: started.append(read))       # …made later, if ever
+    got = TestClient(create_app(e)).get("/api/metrics").json()["past_the_system"]
+    assert got == [{"repository": places[0], "count": None, "commits": [], "in_work": [], "read_at": None}]
+    assert ran == [] and len(started) == 1
+
+
+def test_a_reading_that_answers_otherwise_is_said_on_the_feed_once(tmp_path, places, monkeypatch):
+    """A new reading that answers otherwise — a commit made by hand, in a node's work — is said on the feed (`PAST_READ`),
+    once; one that answers as the last, not at all —
+    a page reads metrics on the feed's events, and the newer reading reached no one until something else moved."""
+    e, _ = _engine(tmp_path, places, 90)
+    said = []
+    e.on_info(lambda source, message: said.append(source))
+    agents = P.AgentRegistry(P.agents_path())
+    P.served(e, agents)
+    del said[:]
+    e.graph.store_setting("a-write", "1")                    # …moved, the answer not
+    P.served(e, agents)
+    assert said.count(P.PAST_READ) == 0
+    git = lambda *a: subprocess.run(["git", "-C", places[0], "-c", "user.name=u", "-c", "user.email=u@x", *a],
+                                    check=True, capture_output=True)  # noqa: E731
+    (Path(places[0]) / "f").write_text("by hand")
+    git("commit", "-qam", "by hand")
+    got = P.served(e, agents)
+    assert said.count(P.PAST_READ) == 1, said
+    P.served(e, agents)
+    assert said.count(P.PAST_READ) == 1
+    assert len(next(x for x in got if x["repository"] == places[0])["in_work"]) == 2
+
+
+def test_a_move_of_a_linked_worktree_over_reftable_changes_the_stamp(tmp_path):
+    """Refs kept in a reftable, a linked worktree's HEAD among them in its own: a detached commit there, and a checkout,
+    each change what `_stamp` reads — else `rev-parse` was not asked again and the move was never read."""
+    r = tmp_path / "r"
+    git = lambda *a, at=r: subprocess.run(["git", "-C", str(at), "-c", "user.name=u", "-c", "user.email=u@x", *a],
+                                          check=True, capture_output=True, text=True).stdout.strip()  # noqa: E731
+    subprocess.run(["git", "init", "-q", "-b", "main", "--ref-format=reftable", str(r)], check=True, capture_output=True)
+    (r / "f").write_text("x")
+    git("add", "f")
+    git("commit", "-qm", "start")
+    git("worktree", "add", "-q", "--detach", str(tmp_path / "w"))
+    k = P.repository(str(r))
+    before = P._stamp(k)
+    (tmp_path / "w" / "f").write_text("y")
+    git("commit", "-qam", "detached", at=tmp_path / "w")
+    after_commit = P._stamp(k)
+    git("checkout", "-q", "--detach", "HEAD~1", at=tmp_path / "w")
+    assert before != after_commit != P._stamp(k)
+
+
+def test_the_kept_vector_is_each_formula_alone(tmp_path, places, monkeypatch):
+    """The vector read once and kept answers what each metric's own formula answers over the same graph."""
+    e, _ = _engine(tmp_path, places, 90)
+    e.graph._storage.save_task(Task(TaskId("x"), Spec("x", (), name="x"), state=State.ESCALATED, parent_id=TaskId("p0"),
+                                    assignee=AgentId(PERSON), done_reason=DoneReason.FAIL, created_at=ROOT,
+                                    state_entered_at=ROOT, reassign_capability_mismatch=True))
+    g, v = e.graph, M.vector(e.graph)
+    assert {k: v[k] for k in ("q_T", "q_D", "q_V", "q_Dep", "q_Del", "false_fail_share")} == {
+        "q_T": M.q_T(g), "q_D": M.q_D(g), "q_V": M.q_V(g), "q_Dep": M.q_Dep(g), "q_Del": M.q_Del(g),
+        "false_fail_share": M.false_fail_share(g)}
+    assert (v["challenged"], v["repaired"]) == M.q_T_numerator(g) and v["reversed"] == M.q_V_reversed(g)
+    assert v["passes"] == len(M.pass_recorded(g)) and v["issued"] == len(e.all_tasks())
+    assert v["q_Del"] < 1 and v["false_fail_share"] == 0.0
 
 
 def test_a_commit_is_read_without_walking_the_history_again(tmp_path, places, monkeypatch):
@@ -253,7 +393,7 @@ def test_a_commit_is_read_without_walking_the_history_again(tmp_path, places, mo
             client.get("/api/metrics")
         walked = [a for a in ran if a[0] == "rev-list"]
         kept = client.get("/api/metrics").json()["past_the_system"]
-        P._READ.clear()                              # …and the server after this one goes on from its record
+        _new_server()                              # …and the server after this one goes on from its record
         (Path(places[0]) / "newer").write_text("newer")
         git("add", "newer")
         git("commit", "-q", "-m", "newer")
@@ -262,7 +402,7 @@ def test_a_commit_is_read_without_walking_the_history_again(tmp_path, places, mo
     _unread(e)
     for k in json.loads(e.graph.setting(P.READ_IN, readings=True)):
         e.graph.store_setting(P.WALKED + k, "null", readings=True)
-    assert client.get("/api/metrics").json()["past_the_system"] == kept
+    assert _as_read(client.get("/api/metrics").json()["past_the_system"]) == _as_read(kept)
     assert walked and not any("--reflog" in a for a in walked), walked
 
 
@@ -274,10 +414,10 @@ def test_a_server_started_over_the_store_asks_git_for_the_refs_alone(tmp_path, p
     e, _ = _engine(tmp_path, places, 90)
     client = TestClient(create_app(e))
     first = client.get("/api/metrics").json()["past_the_system"]
-    P._READ.clear()                                         # …a server started anew
+    _new_server()                                         # …a server started anew
     with monkeypatch.context() as m:
         ran = _gits(m)
-        assert client.get("/api/metrics").json()["past_the_system"] == first
+        assert _as_read(client.get("/api/metrics").json()["past_the_system"]) == _as_read(first)
     assert first and [a[0] for a in ran] == ["rev-parse"] * len(first), ran
 
 
@@ -332,14 +472,14 @@ def test_the_reading_stays_true_after_a_commit_and_after_refs_moved_while_no_ser
     client.get("/api/metrics")
     up = commit("while-up")
     assert up in work(client.get("/api/metrics").json()["past_the_system"])
-    P._READ.clear()                                         # …the server stopped; its store stays
+    _new_server()                                         # …the server stopped; its store stays
     down = commit("while-down")
     second = make_engine(SqliteStorage(str(tmp_path / "g90.db")))
     second.project_name = e.project_name
     got = TestClient(create_app(second)).get("/api/metrics").json()["past_the_system"]
     assert {up, down} <= set(work(got))
     _unread(second)
-    assert TestClient(create_app(second)).get("/api/metrics").json()["past_the_system"] == got
+    assert _as_read(TestClient(create_app(second)).get("/api/metrics").json()["past_the_system"]) == _as_read(got)
 
 
 def test_readers_at_once_read_git_once(tmp_path, places, monkeypatch):

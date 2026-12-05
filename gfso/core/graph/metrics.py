@@ -56,7 +56,10 @@ DIAGNOSTIC_MEANS = {
                        "nothing carries: no chat delivery's own range (from its node's ACCEPT to the delivered "
                        "commit), what the system's places or landings made, what was made while a node was taken "
                        "there, nor a commit that stood before the project began — by patch or every path's result "
-                       "(`count`; `commits`, the newest). "
+                       "(`count`; `commits`, the newest), as the reading made at `read_at` (unix seconds; null for "
+                       "one an older server kept) found them: a reading is made anew off the request after a ref or "
+                       "the project moves, and a newer one that answers otherwise is said on the feed (`past_read`); "
+                       "`count: null` — not read yet, never a zero. "
                        "`in_work`: made while a node attached there was taken, that node still taken — the system "
                        "cannot tell there a person's commit from the node's agent's; what the node delivers is in "
                        "the system. `read_from`: the record of hand-made commits begins after the project did. "
@@ -121,7 +124,7 @@ def q_T(graph: Graph) -> Optional[float]:
     (scope expansion per §15.4 is sanctioned — reason=SCOPE_EXPANSION never counts); an UNTYPED
     criteria change stays uncounted (the documented under-approximation, now only for untyped acts).
     """
-    all_tasks = graph._storage.get_all_tasks()
+    all_tasks = _nodes(graph)
     if not all_tasks:
         return None  # empty population → ⊥ (§15.4: нет наблюдений — не «100%»)
     challenged, repaired = q_T_numerator(graph)
@@ -132,7 +135,7 @@ def q_T_numerator(graph: Graph) -> tuple[list[str], list[str]]:
     """q_T's numerator, split by where the spec defect was met: (challenged — a CHALLENGE no REJECT_CHALLENGE refuted,
     repaired — criteria changed for a spec defect, unchallenged). The one owner the metric and its explanation read."""
     refuted = _every_challenge_refuted(_timeline(graph))
-    tasks = graph._storage.get_all_tasks()
+    tasks = _nodes(graph)
     challenged = [str(t.id) for t in tasks if t.was_challenged and str(t.id) not in refuted]
     return challenged, [str(t.id) for t in tasks if t.spec_defect_criteria_change and str(t.id) not in challenged]
 
@@ -155,6 +158,33 @@ def _every_challenge_refuted(timeline: dict) -> set:
             if seen and not standing:
                 out.add(tid)
     return out
+
+
+def _nodes(graph: Graph) -> list:
+    """Every node, the store's own (`task_view`) — read, never changed: a copy of all of them per metric was eleven
+    copies of the graph for one read of the vector."""
+    return list(graph._storage.task_view().values())
+
+
+def vector(graph: Graph) -> dict:
+    """The vector and what its two event-named numerators are made of — {q_T, q_D, q_V, q_Dep, q_Del,
+    false_fail_share, issued, challenged, repaired, passes, reversed} —, computed once and kept until the store's next
+    write: each is a function of the graph, its log and its records as written, so a read between two writes asks none
+    of them again. Read, never changed: every reader is handed the same."""
+    return graph.kept("metrics_vector", lambda: _vector(graph))
+
+
+def _vector(graph: Graph) -> dict:
+    challenged, repaired = q_T_numerator(graph)
+    positives = pass_recorded(graph)
+    reversed_ = [str(t.id) for t in positives if pass_was_refuted(graph, t)]
+    nodes = _nodes(graph)
+    return {"q_T": 1.0 - (len(challenged) + len(repaired)) / len(nodes) if nodes else None,
+            "q_D": q_D(graph),
+            "q_V": 1.0 - len(reversed_) / len(positives) if positives else None,
+            "q_Dep": q_Dep(graph), "q_Del": q_Del(graph), "false_fail_share": false_fail_share(graph),
+            "issued": len(nodes), "challenged": challenged, "repaired": repaired, "passes": len(positives),
+            "reversed": reversed_}
 
 
 def _timeline(graph: Graph) -> dict:
@@ -226,12 +256,16 @@ def q_D(graph: Graph) -> Optional[float]:
     log says nothing about this node (a graph assembled without one), the current-state proxy the
     formula always used stands in, and it is the only place the approximation still lives.
     """
-    all_tasks = graph._storage.get_all_tasks()
+    all_tasks = _nodes(graph)
     timeline = _timeline(graph)
+    kids: dict = {}
+    for t in all_tasks:
+        if t.parent_id is not None:
+            kids.setdefault(str(t.parent_id), []).append(t)
     denom = 0
     defects = 0
     for t in all_tasks:
-        everyone = graph.get_children(t.id)
+        everyone = kids.get(str(t.id), [])
         children = _active(everyone)
         if not children:
             continue  # atomic, or nothing left of its decomposition — no claim to score
@@ -252,7 +286,7 @@ def pass_recorded(graph: Graph) -> list:
     reach later — a reopen erases V = pass, not the record of it. A node settled positive by anything else (an older
     build's auto_pass row) is in neither of q_V's sets: the log records no PASS for it."""
     logged = {i for i, rows in _timeline(graph).items() if any(sig == Signal.PASS.name for _ts, sig, _new in rows)}
-    return [t for t in graph._storage.get_all_tasks() if str(t.id) in logged]
+    return [t for t in _nodes(graph) if str(t.id) in logged]
 
 
 def pass_was_refuted(graph: Graph, t) -> bool:
@@ -343,7 +377,7 @@ def false_fail_share(graph: Graph) -> Optional[float]:
     marks the over-strict-validator systematics as the candidate cause before blaming D. No
     subtraction is defined (mid-flow false-FAILs are unknowable — population mismatch by design).
     """
-    all_tasks = graph._storage.get_all_tasks()
+    all_tasks = _nodes(graph)
     failed = [t for t in all_tasks
               if t.state in _STANDING_FAIL_STATES and t.done_reason == DoneReason.FAIL]
     if not failed:
@@ -385,7 +419,7 @@ def q_Del(graph: Graph) -> Optional[float]:
     total from ASSIGN). The numerator is «reassignment for capability_mismatch» (§15.4): the type is the issuer's to
     give (§15.6 dial 3), so a Del change typed otherwise or not at all is in the denominator only.
     """
-    all_tasks = graph._storage.get_all_tasks()
+    all_tasks = _nodes(graph)
     if not all_tasks:
         return None  # empty population → ⊥ (§15.4)
     return 1.0 - sum(1 for t in all_tasks if t.reassign_capability_mismatch) / len(all_tasks)

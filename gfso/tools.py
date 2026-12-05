@@ -22,7 +22,7 @@ from gfso.core.types import (HOST, INPUTS_TOKEN, Mode,
     SignalData, Signal, Predictability, Action, EXECUTOR_ACTIONS, SPAWNABLE_ACTIONS, Verdict, State,
     RevisionReason, Register, register_of, settled_positive, passed, TERMINAL_STATES,
 )
-from gfso.core.graph.metrics import DIAGNOSTIC_MEANS, Q_GRADES, Q_MEANS, alarm, pass_recorded, q_T_numerator, q_V_reversed
+from gfso.core.graph.metrics import DIAGNOSTIC_MEANS, Q_GRADES, Q_MEANS, alarm, vector
 from gfso.core.graph.model import door_off_s, on_the_wall, persons_over, root_of, signs_as, standing_split
 from gfso.core.graph.mutations import producers_of, readers_index
 from gfso.core.protocol.invariants import PURE_ASSENT, content_words, is_pure_assent, verdict_word
@@ -1820,16 +1820,16 @@ def metrics_read(engine: Engine) -> dict:
     # over a graph whose plan was honestly repaired on the gate's findings looks like a failing grade
     # for the person doing the repairing (measured on the human door 2026-08-21); the nodes that
     # contributed the event are the answer to "why", and the reader can check them against the log.
-    tasks = engine.all_tasks()
+    v = vector(engine.graph)
     # …AND WHICH KIND OF DEFECT EACH WAS. Both members of the canon's numerator are spec defects
     # (§15.4), and they are found at opposite ends: a CHALLENGE is an executor meeting a broken
     # contract while working under it, and a criteria change is one caught before the work — often
     # by this product's own plan gate. A user who closed nine gate findings correctly read a low
     # q_T as a grade on themselves (agent door, 2026-09-02). The number does not move; what it is
     # made of is now legible without a paragraph of self-defence.
-    _challenged, _repaired = q_T_numerator(engine.graph)
+    _challenged, _repaired = list(v["challenged"]), list(v["repaired"])
     if _challenged or _repaired:
-        out["q_T_from"] = {"contracts_issued": len(tasks),
+        out["q_T_from"] = {"contracts_issued": v["issued"],
                            "counted_against": _challenged + _repaired,
                            "disputed_by_an_executor": _challenged,
                            "repaired_before_the_work": _repaired,
@@ -1838,9 +1838,8 @@ def metrics_read(engine: Engine) -> dict:
                                     "plan gate doing its job, not a grade on whoever closed it.")}
     # …and the same for q_V, which was the one number with no way to see inside it: a reader watched
     # it go 0.5 then 0.8 with nothing naming WHICH pass had been taken back (measured 2026-08-21).
-    if reversed_ := q_V_reversed(engine.graph):
-        out["q_V_from"] = {"passes": len(pass_recorded(engine.graph)),
-                           "later_found_wrong": reversed_}
+    if reversed_ := list(v["reversed"]):
+        out["q_V_from"] = {"passes": v["passes"], "later_found_wrong": reversed_}
     # BOTH doors serve every number with what it is about — `false_fail_share` runs the
     # OPPOSITE way to every q_* (high is bad) and is the one most easily read backwards.
     # …with how far each can be trusted and which call a person, so no door keeps its own copy of §15.8

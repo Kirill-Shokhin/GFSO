@@ -2795,7 +2795,7 @@ def metrics_read(engine: Engine) -> dict:
     others, never refused."""
     seen = engine.witnessed_writes()
     return {**(out := _tools.metrics_read(engine)),
-            "past_the_system": past.past_the_system(engine, default_agents()),
+            "past_the_system": past.served(engine, default_agents()),
             "witnessed": {"count": witnessed_count(seen), "last": seen[-5:]},
             "means": {**out["means"], **{k: DIAGNOSTIC_MEANS[k] for k in ("past_the_system", "witnessed")}}}
 
