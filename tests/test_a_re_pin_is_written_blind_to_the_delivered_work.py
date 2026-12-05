@@ -548,3 +548,41 @@ def test_the_issuers_move_carries_its_derivations():
     e.wait_idle()
     assert ok, why
     assert [p.expect for p in e.graph.get_task(TaskId("kid")).spec.criteria[0].check] == ["7"]
+
+
+def test_a_later_act_over_a_held_split_reads_its_held_re_pin_at_its_writing(monkeypatch):
+    """A split held for its reading re-pins a part still in work; the part delivers; a later act of the same decomposer on
+    another part is made over the held split (a held act is never replaced unsaid), and is written now — after the
+    delivery. Its writing reads the split as it will stand, the held re-pin in it: never only the act's own children, or
+    the re-pin would land written after the work it judges (critic over the join of 12-05). CONTROL: `_split_unblind`
+    reading the act's own children lets the re-pin land."""
+    e = _engine(Mode.AUTO)
+    T.TOOLS["create_task"](e, "root", {"description": "the goal",
+                                       "criteria": [criterion("top", "T holds"), criterion("top2", "U holds")]})
+    _admit(e, "root", _kid("kid", ["top"], SIX, description="a part"), _kid("kid2", ["top2"], SIX, description="b part"))
+    kid = e.graph.get_task(TaskId("kid"))
+    issuer = str(e.graph.issuer_of(kid.id))
+    assert T.signal(e, "kid", "ACCEPT", str(kid.assignee)).get("accepted")
+    e.wait_idle()
+    monkeypatch.setenv("GFSO_L2_GATE", "1")
+    monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: _Reader())
+    with pytest.raises(DraftUnreviewed):
+        T.decompose(e, "root", [_kid("kid", ["top"], {**SIX, "check": [FITTED]}, description="a part")],
+                    accepted_risks=_RISK, agent=issuer)
+    assert T.signal(e, "kid", "DELIVER", str(kid.assignee), result="done").get("accepted")
+    e.wait_idle()
+    try:
+        T.decompose(e, "root", [_kid("kid2", ["top2"], SIX, description="b part, restated")],
+                    accepted_risks=_RISK, agent=issuer)
+        refused = None
+    except DraftUnreviewed:
+        refused = None
+        assert not TL.review_decomposition(e, "root").get("error")
+        try:
+            e.land_a_draft("root")
+        except ValueError as no:
+            refused = no
+    except ValueError as no:
+        refused = no
+    assert refused is not None and "written blind" in str(refused), "the held re-pin was not read against the delivered work"
+    assert [p.expect for p in e.graph.get_task(TaskId("kid")).spec.criteria[0].check] == ["6"]

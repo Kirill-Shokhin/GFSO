@@ -58,12 +58,12 @@ def test_the_words_it_was_first_issued_on_stay_with_it_after_a_correction(tmp_pa
     """The log's version carries each criterion's `asked`: a later correction on the person's words replaces the
     criterion's words now, never those its first contract stated. RED while a logged version dropped `asked`."""
     e = FC._engine(tmp_path / "g.db")
-    e.record_root_issuer(TaskId("root"), AgentId("me"))
+    e.record_root_issuer(TaskId("root"), AgentId("user"))
     T.create_task(e, "root", {"description": FC.FIRST[0], "accepted_risks": REGISTER,
                               "criteria": [criterion("g", FC.FIRST[1], asked="his first words")]}, assignee="w")
     e.wait_idle()
     out = TL.TOOLS["revise"](e, "root", {"description": FC.FIRST[0], "accepted_risks": REGISTER,
-                                         "criteria": [criterion("g", "G restated")]}, agent="me",
+                                         "criteria": [criterion("g", "G restated")]}, agent="user",
                              user_said="his later words")
     e.wait_idle()
     assert not (out or {}).get("refused"), out

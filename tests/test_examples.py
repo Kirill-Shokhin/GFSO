@@ -37,13 +37,14 @@ def test_human_only_runs_and_the_gate_bites():
 
 def test_human_only_shows_what_the_seam_rule_says_and_runs_on_a_fresh_install():
     """§10.3: a self-assigned root is no seam, and its verdict is its executor's to sign over a check — so the demo's
-    landing PASS is ann's own, over bob's record. Its words say so (the 12-01 audit: «the gate refusing a self-signed
+    landing PASS is the person's own, over bob's record (a goal he sets for another name is his to accept: only his own
+    is self-assigned). Its words say so (the 12-01 audit: «the gate refusing a self-signed
     PASS» taught the opposite), and it runs with the server's default gate, not only under the suite's switch."""
     env = {k: v for k, v in os.environ.items() if k != "GFSO_L2_GATE"}
     out = subprocess.run([sys.executable, "-m", "gfso.examples.human_only"], capture_output=True, text=True,
                          encoding="utf-8", errors="replace", timeout=120, env=env).stdout
     assert "no check on record" in out and "accepted? False" in out
-    assert "ann's PASS after bob's record: {'accepted': True" in out and "final: DONE" in out
+    assert "his PASS after bob's record: {'accepted': True" in out and "final: DONE" in out
     root = HERE.parent.parent
     said = [DEMOS["human_only"], *((root / p).read_text(encoding="utf-8")
                                    for p in ("gfso/doctor.py", "gfso/cli.py", "README.md", "gfso/examples/README.md"))]

@@ -3790,11 +3790,14 @@ class Engine:
         scoped = bool(_mode_scopes(self._graph))
         instrument = self.workforce.has_an_instrument() and (self.mode() is not None or not scoped)
         roster, hands = self.workforce.roster(), self.workforce.executor_pool() or instrument
-        def _moved(p) -> bool:
+        def _moved(p, holds: bool = True) -> bool:
             k = party_kind(self._graph, str(p), roster)
-            return k == "machine" or (k == "person" and str(p) == str(_config_agent_id()) and bool(hands)
+            return k == "machine" or (holds and k == "person" and str(p) == str(_config_agent_id()) and bool(hands)
                                       and self.mode() is None and not (scoped and str(p) in PERSONS_NAMES))
-        return any(_moved(t.assignee) or _moved(self._graph.issuer_of(t.id))
+        # …the standing agent's name counts where it HOLDS a node — its sessions start unattended —, and as a node's
+        # issuer only where the project's validator would check his seam: every root he sets for another is his, and
+        # with no instrument nothing of the system's runs on his issuer moves
+        return any(_moved(t.assignee) or _moved(self._graph.issuer_of(t.id), holds=bool(instrument))
                    for t in self.all_tasks() if t.state not in TERMINAL_STATES)
 
     def issuer_kind(self, task_id: TaskId, registered=None) -> str:

@@ -19,13 +19,13 @@ def _engine(db):
 def _revised(db, times: int = 1):
     """root issued with FIRST, then revised `times` times by its issuer — description and criterion each time."""
     e = _engine(db)
-    e.record_root_issuer(TaskId("root"), AgentId("me"))
+    e.record_root_issuer(TaskId("root"), AgentId("user"))
     T.create_task(e, "root", {"description": FIRST[0], "accepted_risks": REGISTER,
                               "criteria": [criterion("g", FIRST[1])]}, assignee="w")
     e.wait_idle()
     for i in range(times):
         out = T.revise(e, "root", {"description": f"revision {i}", "accepted_risks": REGISTER,
-                                   "criteria": [criterion("g", f"G holds as revised {i}")]}, agent="me")
+                                   "criteria": [criterion("g", f"G holds as revised {i}")]}, agent="user")
         assert not (out or {}).get("refused"), out
         e.wait_idle()
     return e

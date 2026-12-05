@@ -176,3 +176,33 @@ def test_a_node_the_person_issues_to_another_runs_on(monkeypatch, tmp_path):
     e.stop()
     e.graph._storage.close()
     assert _registry(monkeypatch, tmp_path).engine("given").stops.paused() is None
+
+
+def test_a_seam_the_person_issued_to_another_is_held_where_its_validator_would_check_it(monkeypatch, tmp_path):
+    """No mode, a root the person set for another person — offered, or delivered and waiting on its check: where the
+    project's validator is registered, the seam's validation would start unattended at the start, so the project is
+    held; with an executor alone nothing of the system's runs on his seam, and it runs on (critic over the join of
+    12-05: a delivered seam's paid validation dispatched by a restart)."""
+    monkeypatch.setenv("GFSO_HOME", str(tmp_path / "home"))
+    for name in ("off_v", "dlv_v", "off_x", "dlv_x"):
+        e = make_engine(storage=SqliteStorage(str(tmp_path / f"{name}.db")))
+        e.start()
+        T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]}, assignee="kirill", agent="user")
+        e.wait_idle()
+        if name.startswith("dlv"):
+            T.signal(e, "root", "ACCEPT", "kirill")
+            T.signal(e, "root", "DELIVER", "kirill", result="done")
+            e.wait_idle()
+            assert e.graph.get_state("root").name == "VALIDATING"
+        e.stop()
+        e.graph._storage.close()
+    monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path))
+    for name in ("off_v", "dlv_v"):
+        default_agents().register(f"{name}-val", "llm-validator", workdir=str(tmp_path), project=name)
+    for name in ("off_x", "dlv_x"):
+        default_agents().register(f"{name}-exec", "llm-executor", workdir=str(tmp_path), project=name)
+    reg = _registry(monkeypatch, tmp_path)
+    for name in ("off_v", "dlv_v"):
+        assert (reg.engine(name).stops.paused() or {}).get("by") == "system", f"{name}: its validator would run unattended"
+    for name in ("off_x", "dlv_x"):
+        assert reg.engine(name).stops.paused() is None, f"{name}: nothing of the system's runs on his seam"

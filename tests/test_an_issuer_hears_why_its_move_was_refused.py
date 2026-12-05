@@ -28,12 +28,12 @@ def disputed():
     e = make_engine()
     e.start()
     T.create_task(e, "root", {"description": "goal", "criteria": [criterion("conf")], "accepted_risks": _RISK},
-                  assignee="me")
+                  assignee="me", agent="boss")     # …issued by another name than its holder's (§10.3)
     e.wait_idle()
     T.signal(e, "root", "ACCEPT", "me")
     T.signal(e, "root", "DELIVER", "me", result="built it")
     e.wait_idle()
-    T.signal(e, "root", "FAIL", "me", failed_criteria=["conf"])
+    T.signal(e, "root", "FAIL", "boss", failed_criteria=["conf"])
     T.signal(e, "root", "CHALLENGE", "me", reason="the contract asks two things that cannot both hold")
     yield e
     e.stop()
@@ -45,7 +45,7 @@ def _accept(e, check):
     t = e.graph.get_task("root")
     token = DERIVE.set(lambda c, p: (p.expect if p in check else "", ""))
     try:
-        e.send_signal_sync(SignalData(signal=Signal.ACCEPT_CHALLENGE, task_id=TaskId("root"), source=AgentId("me"),
+        e.send_signal_sync(SignalData(signal=Signal.ACCEPT_CHALLENGE, task_id=TaskId("root"), source=AgentId("boss"),
                                       new_spec=Spec(t.spec.description, (Criteria("conf", "c", check=check),),
                                                     accepted_risks=t.spec.accepted_risks)))
     finally:
@@ -55,15 +55,15 @@ def _accept(e, check):
 
 def test_the_refusal_reaches_the_next_turn_across_a_rejected_dispute(disputed):
     e = disputed
-    assert refused_on_this_version(e, TaskId("root"), "me") == ""
+    assert refused_on_this_version(e, TaskId("root"), "boss") == ""
     entry = _accept(e, (_LEAVES,))
     assert entry is not None and entry.rejected
-    said = refused_on_this_version(e, TaskId("root"), "me")
+    said = refused_on_this_version(e, TaskId("root"), "boss")
     assert said.startswith("An earlier ACCEPT_CHALLENGE of yours on this contract was refused:") and entry.error in said
     # the issuer falls back to rejecting, the executor disputes again: the same contract, the reason still owed
-    T.signal(e, "root", "REJECT_CHALLENGE", "me", justification="the contract stands")
+    T.signal(e, "root", "REJECT_CHALLENGE", "boss", justification="the contract stands")
     T.signal(e, "root", "CHALLENGE", "me", reason="the contract asks two things that cannot both hold")
-    assert entry.error in refused_on_this_version(e, TaskId("root"), "me")
+    assert entry.error in refused_on_this_version(e, TaskId("root"), "boss")
     assert refused_on_this_version(e, TaskId("root"), "someone-else") == ""
 
 
@@ -74,4 +74,4 @@ def test_a_contract_installed_since_starts_clean(disputed):
                    "expect": "ok"})
     landed = _accept(e, (ok,))
     assert landed is not None and not landed.rejected, landed and landed.error
-    assert refused_on_this_version(e, TaskId("root"), "me") == ""
+    assert refused_on_this_version(e, TaskId("root"), "boss") == ""

@@ -1,9 +1,9 @@
 """Human-only: the whole protocol with ZERO AI — and the gate that makes it honest.
 
-Two humans: `ann` sets her own goal and executes it, `bob` checks it. A self-assigned root is no
-seam (§10.3): ann's verdict is her own to sign, and a verdict is a check and a signature (§10.2).
-The engine REFUSES her PASS while it reads no check; once bob's per-criterion record is on it, the
-same PASS of hers lands — the signature reading another's record (§10.3). The same flow the web UI
+Two humans: the person (`user`) sets his own goal and executes it — a goal he sets for another name is his to
+accept, so only his own is self-assigned —, `bob` checks it. A self-assigned root is no seam (§10.3): his verdict is
+his own to sign, and a verdict is a check and a signature (§10.2). The engine REFUSES his PASS while it reads no check;
+once bob's per-criterion record is on it, the same PASS of his lands — the signature reading another's record (§10.3). The same flow the web UI
 drives with the Pass/Fail/Record-verdict buttons."""
 import logging
 
@@ -42,17 +42,17 @@ def main() -> None:
                       "check": [{"behaviour": "the board received it",
                                  "command": "search the sent folder for the board thread",
                                  "expect": "a sent message to the board list with report.pdf"}]}],
-    }, assignee="ann")
+    }, assignee="user")
 
-    T.signal(e, "report", "ACCEPT", "ann")
-    T.signal(e, "report", "DELIVER", "ann", result="report.pdf; figures cross-checked; mailed 09:00")
+    T.signal(e, "report", "ACCEPT", "user")
+    T.signal(e, "report", "DELIVER", "user", result="report.pdf; figures cross-checked; mailed 09:00")
 
-    blocked = T.signal(e, "report", "PASS", "ann")
-    print("ann's PASS, no check on record — accepted?", blocked["accepted"], "—", blocked.get("error", "")[:80])
+    blocked = T.signal(e, "report", "PASS", "user")
+    print("his PASS, no check on record — accepted?", blocked["accepted"], "—", blocked.get("error", "")[:80])
 
     # Bob says WHAT HE CHECKED, one line per criterion. A verdict is a claim about the world, and
     # the human door asks for the same thing as the machine one — at human grade: a sentence rather
-    # than a re-runnable command. With no seam above, this record IS the check her signature reads (§10.3).
+    # than a re-runnable command. With no seam above, this record IS the check his signature reads (§10.3).
     print(T.record_verdict(e, "report", "PASS", reviewer="bob", observed={
         # …and WHICH of the pinned checks he actually ran. Not a command he had to invent: the
         # contract already said what to do, and he names the one he did.
@@ -61,7 +61,7 @@ def main() -> None:
                             "row by row"]},
         "sent": {"note": "board thread shows it delivered at 09:02",
                  "ran": ["search the sent folder for the board thread"]}}))
-    print("ann's PASS after bob's record:", T.signal(e, "report", "PASS", "ann"))  # her own signature, over his check
+    print("his PASS after bob's record:", T.signal(e, "report", "PASS", "user"))  # his own signature, over bob's check
 
     print("final:", e.graph.get_state(T.TaskId("report")).name)
     e.stop()

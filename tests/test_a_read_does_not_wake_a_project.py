@@ -58,6 +58,8 @@ def _left(monkeypatch, tmp_path, name: str, stop: dict | None = None, overdue: b
     monkeypatch.delenv("GFSO_STORAGE", raising=False)     # a project's record on disk, as the server keeps it
     monkeypatch.delenv("GFSO_PROJECT", raising=False)
     e = ProjectRegistry().engine(name)
+    if mode:            # …recorded before the goal: under AUTO the system accepts it for the person (machine time)
+        e.graph.store_setting("mode", json.dumps({"mode": mode, **({"perform": "in_chat"} if mode == "solo" else {})}))
     if to:
         T.create_task(e, "t1", {"description": "t1", "criteria": [criterion("a", "A")]}, to)
         assert e.graph.get_state(TaskId("t1")).name == "OFFERED"
@@ -68,8 +70,6 @@ def _left(monkeypatch, tmp_path, name: str, stop: dict | None = None, overdue: b
         e.graph.save_task(t)
     if stop:
         e.stops.pause(**stop)
-    if mode:
-        e.graph.store_setting("mode", json.dumps({"mode": mode, **({"perform": "in_chat"} if mode == "solo" else {})}))
     _closed(e)
     e.graph._storage.close()
 
@@ -147,7 +147,7 @@ def test_a_read_verb_through_the_agent_door_starts_nothing(stopped):
             return await w(*a, **kw)
         finally:
             CALLER.reset(token)
-    assert anyio.run(lambda: served(_bind(reg, T.get_graph), project="p"))["nodes"]
+    assert anyio.run(lambda: served(_bind(reg, T.get_graph), project="p"))["nodes_total"]   # …the overview, read
     assert anyio.run(lambda: served(_bind(reg, T.get_task), "t1", project="p"))["id"] == "t1"
 
     async def logged_in():
@@ -281,6 +281,7 @@ def test_a_machine_time_wait_written_beside_the_server_is_neither_clocked_nor_st
     assert "a" not in reg._engines
     beside = make_engine(storage=SqliteStorage(str(tmp_path / "a.db")), clock=SystemClock())
     beside.start()
+    carried_by_the_system(beside)       # …AUTO before the goal: the system accepts it, every wait a machine's
     T.create_task(beside, "t1", {"description": "t1", "criteria": [criterion("a", "A")]}, "bob")
     beside.wait_idle()
     t = beside.graph.get_task(TaskId("t1"))

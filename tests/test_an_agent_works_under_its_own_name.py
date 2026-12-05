@@ -34,7 +34,7 @@ def test_a_named_connection_is_served_in_a_project_with_a_mode(door):
                            "assignee": "engineering"})
     assert not err and "refused" not in text, text
     err, text = anyio.run(_call, url, "engineering", "signal", {"task_id": "n1", "signal": "ACCEPT"})
-    assert not err and "refused" not in text and '"accepted": true' in text, text
+    assert not err and text.startswith("accepted: true"), text     # …the door's answer is text (`mcp.text`)
     assert str(e.graph.get_task(TaskId("n1")).assignee) == "engineering", "the agent holds its node under its own name"
     assert str(e.graph.issuer_of(TaskId("n1"))) == PERSON
 

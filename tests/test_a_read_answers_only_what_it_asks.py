@@ -95,7 +95,8 @@ def test_the_dependencies_are_read_at_the_node_named(graph):
 
 def test_the_metrics_name_the_nodes_of_their_numerators_under_the_node_named(graph, monkeypatch):
     e = graph()
-    monkeypatch.setattr(T, "q_T_numerator", lambda g: (["root.a.x"], ["root.b"]))
+    # …the vector's numerator, computed once per write of the store (`metrics.vector`)
+    monkeypatch.setattr("gfso.core.graph.metrics.q_T_numerator", lambda g: (["root.a.x"], ["root.b"]))
     counted = TL.TOOLS["metrics"](e)["q_T_from"]
     assert (counted["counted_against"], counted["disputed_by_an_executor"], counted["repaired_before_the_work"]) \
         == (2, 1, 1), counted

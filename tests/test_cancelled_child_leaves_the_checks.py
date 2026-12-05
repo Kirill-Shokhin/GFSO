@@ -33,7 +33,7 @@ def _plan_with_one_orphan(e) -> None:
                               "criteria": [criterion("k", "the thing is done")]}, "assignee": "alice", "covers": ["c1"]},
         {"task_id": "dropped", "spec": {"name": "dropped", "description": "a subtask the goal no longer wants",
                                  "criteria": [criterion("d", "something else")]}, "assignee": "alice", "covers": ["c2"]}], accepted_risks=REGISTER)
-    T.edit_criteria(e, "root", [wanted], "alice")      # the goal revised: `dropped` now covers nothing
+    T.edit_criteria(e, "root", [wanted], "user")       # the goal revised by its issuer: `dropped` now covers nothing
 
 
 def _orphan_hole(e):
