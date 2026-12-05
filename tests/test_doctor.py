@@ -246,8 +246,12 @@ def test_the_doctor_reads_the_entry_a_session_here_starts(monkeypatch, scope, co
     (0, "gfso:\n  Scope: User config\n  Status: ✓ Connected\n  Command: {here}\n", True),
 ])
 def test_the_doctor_reads_the_door_by_its_name_and_its_connection(monkeypatch, rc, said, expected):
-    """Asked of the entry by its name (`claude mcp get gfso`): none, one that did not connect, one that did."""
-    said = said.format(here=D.console_script())
+    """Asked of the entry by its name (`claude mcp get gfso`): none, one that did not connect, one that did. This
+    installation's own script is pinned: with `which` answering "claude", one found by `which` alone (an interpreter
+    whose layout names no scripts directory, as a judge's venv) would read as another installation's."""
+    here = D.console_script()
+    said = said.format(here=here)
+    monkeypatch.setattr(D, "console_script", lambda: here)
     monkeypatch.setattr(D.shutil, "which", lambda name, **k: "claude")
     monkeypatch.setattr(D.children, "run", lambda argv, **kw: type("R", (), {"returncode": rc, "stdout": said}))
     assert D.mcp_registered()[0] is expected
