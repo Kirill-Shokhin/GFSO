@@ -1,39 +1,35 @@
-"""The graph read carries the depth above which the user-agent holds the plan as the engine computes it: SEMI's default
-is the middle of the plan's depth, which the recorded `boundary` (None) never says. The page read the record and
-guessed 1, so under SEMI it counted a depth-1 node the user holds as the system's — its calls hidden, its PASS marked as
-"closed by hand" (ui critic, 2026-11-13).
+"""The graph read carries the mode as recorded and no depth: who holds a node is its own Del, written by the go and, below
+it, by each node's holder (docs/notes/MODE_ON_THE_NODE.md, step 2). The read once carried the depth above which the
+user-agent held the plan, SEMI's default the middle of the plan's depth — a boundary that no longer decides anything,
+served, would tell the page a holder the nodes do not have.
 
-CONTROL: serve `engine.mode()` bare in `graph_read` and the first test goes red."""
+CONTROL: serve a `holds_above` in `tools._mode_read` and the first test goes red."""
 from gfso import tools as T
-from gfso.core.types import AgentId, Mode
-from gfso.engine.validation import holder_boundary
+from gfso.core.types import AgentId, Mode, TaskId
 from tests.support import REGISTER, criterion, make_engine
 
 
-def _two_levels(mode, boundary=None):
+def _two_levels(mode):
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.workforce.publish_executor_pool({"exec-1": None, "exec-2": None})
-    e.set_mode(mode, boundary, AgentId("user"))
+    e.set_mode(mode, None, AgentId("user"))
     T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]})
     T.decompose(e, "root", [{"task_id": "root.a", "covers": ["g"], "spec": {"description": "a", "criteria": [criterion("a")]}}],
                 accepted_risks=REGISTER)
     T.decompose(e, "root.a", [{"task_id": "root.a.x", "covers": ["a"], "spec": {"description": "x", "criteria": [criterion("x")]}}],
-                accepted_risks=REGISTER)
+                accepted_risks=REGISTER, agent="exec-1")
     e.wait_idle()
     return e
 
 
-def test_semi_by_default_says_the_engines_middle_not_the_records_none():
+def test_semi_says_no_depth_and_each_node_its_holder():
     e = _two_levels(Mode.SEMI)
     m = T.graph_read(e)["mode"]
-    assert m["boundary"] is None and m["holds_above"] == holder_boundary(e.graph) == 1.5, m
-    assert e.held_by_the_user_agent(1) is True
-
-
-def test_a_boundary_set_by_hand_is_said_as_set_and_solo_holds_every_depth():
-    assert T.graph_read(_two_levels(Mode.SEMI, 2))["mode"]["holds_above"] == 2
-    assert T.graph_read(_two_levels(Mode.SOLO))["mode"]["holds_above"] is None
+    assert m["mode"] == "semi" and not {"boundary", "holds_above"} & set(m), m
+    held = {n: str(e.graph.get_task(TaskId(n)).assignee) for n in ("root", "root.a", "root.a.x")}
+    assert held == {"root": "user", "root.a": "exec-1", "root.a.x": "exec-2"}, held
+    e.stop()
 
 
 def test_no_mode_reads_none():

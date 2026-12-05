@@ -349,17 +349,17 @@ def party_kind(graph: "Graph", party: str, registered=None) -> str:
     """WHO makes a party's issuer moves — the one owner of a question four places answered four ways (D-F9):
     `machine` — the system party (`SYSTEM`: the issuer of a goal handed over whole, recorded at its root's creation),
     or a registered role the system drives (an `external` one it does not);
-    `holder` — the user's standing agent under a mode, whose moves the system never makes;
-    `person` — the standing agent with no mode set, or anyone else unregistered: the system holds no role of theirs
-    (§10.1: Del names the role's holder) and is passive — their moves come only when they write.
-    Read off what the party is: the person is never re-typed a machine by the project's mode (§10.4: autonomy is per
-    task and role, switching being who occupies it). The standing agent is read first: a role registered under the
-    user's own id does not make it a machine.
+    `person` — the person (`user`) under every mode, or anyone else unregistered, an agent under its own name included:
+    the system holds no role of theirs (§10.1: Del names the role's holder) and is passive — their moves come only when
+    they write.
+    Read off what the party is: the person is never re-typed by the project's mode (§10.4: autonomy is per task and
+    role, switching being who occupies it). The person is read first: a role registered under his own id does not make
+    it a machine.
     `registered` is the registry consulted (the dispatcher's own; the engine's published roster by default)."""
     if str(party) == SYSTEM:
         return "machine"
     if str(party) == str(agent_id()):
-        return "holder" if _mode(graph) else "person"
+        return "person"
     # …an `external` role is registered only to be addressable: someone outside drives it, so its moves are its own (§10.2)
     # …the published roster maps an id to its kind, the dispatcher's registry to its config: one reading for both
     kind = (v.get("kind") if isinstance(v := (registered or {}).get(str(party)), dict) else v)
@@ -408,16 +408,15 @@ _ASSIGNEE_WAITS = ("OFFERED", *_PERFORMERS_WAITS)
 
 
 def waits_on_a_person(graph: Optional["Graph"], party) -> bool:
-    """Is `party` one whose moves come only when a person writes — the standing agent, unless AUTO makes it the system's
-    customer, or a person the published roster does not carry? Their waits run on a person's scale (`PERSON_BOUNDS`);
-    the system's own sessions keep the server's. With no mode the standing agent IS the person (the page's signer, the
-    OS owner of a local connection) whatever the roster says; a hung validator is still cut by the server's T_validate
-    (`validate._validation_cap`). Before the dispatcher publishes a roster nobody else is taken for a person by
-    absence from it."""
+    """Is `party` one whose moves come only when a person writes — the person, or one the published roster does not
+    carry? Their waits run on a person's scale (`PERSON_BOUNDS`); the system's own sessions keep the server's. The
+    person is one whatever the roster says (the page's signer, the OS owner of a local connection); a hung validator is
+    still cut by the server's T_validate (`validate._validation_cap`). Before the dispatcher publishes a roster nobody
+    else is taken for a person by absence from it."""
     if graph is None or party is None:
         return False
-    kind = party_kind(graph, str(party), graph.roster or {})
-    return kind == "holder" or kind == "person" and (graph.roster is not None or str(party) == str(agent_id()))
+    return party_kind(graph, str(party), graph.roster or {}) == "person" and (
+        graph.roster is not None or str(party) == str(agent_id()))
 
 
 def a_persons_wait(graph: Optional["Graph"], state_name: str, task: Optional[Task]) -> bool:

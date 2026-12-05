@@ -168,7 +168,7 @@ def test_set_mode_turns_the_switch_alone_in_the_mode_record_and_at_once(monkeypa
     monkeypatch.setattr(TL, "where_it_runs", lookup)
     got = TL.set_mode(e, network="off")
     assert e.mode() is None and got["network_in_force"] == {"mode": "off", "hosts": []},         "a project with no mode could not close its network without choosing who holds it"
-    e.set_mode(Mode.SEMI, 2, AgentId("user"), said="semi please")
+    e.set_mode(Mode.SEMI, None, AgentId("user"), said="semi please")
     before = e.mode()
     for bad in ({"mode": "allowlist", "hosts": ["not a host"]}, "sideways", False, [], {}, 0, {"hosts": ["a.b"]}):
         assert TL.set_mode(e, network=bad)["refused"], bad
@@ -177,7 +177,7 @@ def test_set_mode_turns_the_switch_alone_in_the_mode_record_and_at_once(monkeypa
     turned.clear()
     got = TL.set_mode(e, network="off", user_said="close it")
     now = e.mode()
-    assert now["boundary"] == 2 and now["mode"] == "semi", "the switch re-recorded who holds what"
+    assert now["mode"] == "semi" and now["by"] == before["by"], "the switch re-recorded who holds what"
     assert now["seq"] == before["seq"] + 1 and now["settings"]["network"] == '{"mode": "off"}' and now["user_said"] == "close it"
     assert {k: v for k, v in got.items() if k != "network_in_force"} == now and json.loads(e.graph.setting("network")) == {"mode": "off"}
     assert turned[-1] == '{"mode": "off"}', "a turn waited for the next session's lookup"
@@ -196,7 +196,7 @@ def test_a_switch_turned_before_any_mode_stands_in_the_mode_set_after(monkeypatc
     monkeypatch.setattr(TL, "declaring_role", lambda engine, agents=None: {"execution": "t"})
     monkeypatch.setattr(TL, "where_it_runs", lambda engine, agents=None: (_ for _ in ()).throw(ValueError("no read")))
     TL.set_mode(e, network="off")
-    e.set_mode(Mode.SEMI, 2, AgentId("user"), said="semi please")
+    e.set_mode(Mode.SEMI, None, AgentId("user"), said="semi please")
     assert json.loads(e.mode()["settings"]["network"]) == {"mode": "off"}
 
 

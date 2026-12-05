@@ -30,7 +30,7 @@ from gfso.core.protocol.procedure import (EXIT_DECIDES, admission_defects, mater
                                           probes_from as _checks_of)
 from gfso.core.protocol.validation import P2P_SIGNALS, Role
 from gfso.config import (DEFAULT_PROJECT, SYSTEM, data_dir as _data_dir, for_the_hands, how_it_is_waited,
-                         VERDICT_FIELD_CHARS, VERDICT_RESPONSE_MULTIPLE, unsigned,
+                         VERDICT_FIELD_CHARS, VERDICT_RESPONSE_MULTIPLE, unsigned, CALLER, PERSONS_NAMES,
                          caller_id, validate_internal)
 from gfso.engine import PERSONS_WORDS, DraftUnreviewed, Engine, second_root_refusal, unread
 from gfso.engine.acts import NO_ROW_YET, Act, Outcome
@@ -41,7 +41,7 @@ from gfso.core.graph.review import NO_VERDICT
 from gfso.engine.frontier import OBSERVE, WITHHOLDS, beneath, listing, recovery_said, refuted_reading, said, step_role
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, door_holder, register_lift, register_meant,
                                registers, role_holder, signal_role, signer_due)
-from gfso.engine.validation import (checks_it_himself as _checks_it_himself, hands_of, holder_boundary, mode_kind,
+from gfso.engine.validation import (checks_it_himself as _checks_it_himself, hands_of,
                                     mode_scopes, party_kind as _party_kind)
 from gfso.engine.closures import closure_of, closures, verdict_provenance
 import functools
@@ -1213,13 +1213,8 @@ def _coverage_lost_by(engine: Engine, task_id: str) -> Optional[dict]:
     left = [str(c.id) for c in engine.graph.get_active_children(parent.id)]
     return {"parent_id": str(parent.id), "criteria_it_carried": carried,
             "children_left": left,
-            # NOT "execute it directly" where the engine refuses exactly that: in semi a node the
-            # user-agent holds is not worked by it (critic round 15 — the advice invited the degeneration)
-            "what_now": (f"nothing carries {carried} any more — decompose '{parent.id}' again" + (
-                         ", or execute it directly (with no children it is a leaf, and its criteria are "
-                         "its own work)" if engine.held_node_refusal(parent.id, Signal.DELIVER) is None else
-                         " (`auto_decompose` on it, with no `executor`): in semi a node you hold is "
-                         "executed by the system below it, not by you") if not left else
+            "what_now": (f"nothing carries {carried} any more — decompose '{parent.id}' again, or execute it "
+                         f"directly (with no children it is a leaf, and its criteria are its own work)" if not left else
                          f"{carried} lost the child that covered them — map another child "
                          f"(`map_criterion`) or add one")}
 
@@ -1512,13 +1507,10 @@ def _awaiting(engine: Engine, t) -> Optional[str]:
 
 
 def _mode_read(engine: Engine) -> Optional[dict]:
-    """The mode as recorded, and the depth above which the user-agent holds the plan as the ENGINE computes it
-    (`holder_boundary`: SEMI's default is the plan's middle, never written into the record) — a reader that guessed it
-    from the record's `boundary` counted a SEMI node the user holds as the system's (ui critic, 2026-11-13). `None` under
-    SOLO, which holds every depth."""
+    """The mode as recorded, with what the person must hear of the project (`heard`). Who holds a node is its own Del,
+    read on the node: no depth of the plan decides it."""
     m = engine.mode()
-    b = holder_boundary(engine.graph) if m else None
-    return m and {**m, "holds_above": b if b is not None and b != float("inf") else None, **heard(engine)}
+    return m and {**m, **heard(engine)}
 
 
 def heard(engine: Engine) -> dict:
@@ -1853,40 +1845,36 @@ def metrics_read(engine: Engine) -> dict:
 # ── AUTHORING (each desugars to the 12-signal FSM — logged, no bypass) ────────
 
 def del_by_mode(engine: Engine, parent_id: Optional[str], asked: Optional[str], task_id: Optional[str] = None) -> AgentId:
-    """Del of a node about to be issued: the one the caller named, checked against the project's mode.
+    """Del of a node about to be issued: the one the caller named, else its default (`Engine.del_for`).
 
-    With no mode set it is exactly what it always was — the named party, else the caller. With one,
-    the mode decides and a name that contradicts it is REFUSED (a ValueError the verbs return as a
-    refusal): the mode is the user's choice of who holds what, and a habitual `assignee=` must not
-    quietly re-decide it. A name that agrees — the user-agent where it holds, or another of this
-    project's executors where the system holds and it keeps the seam — is kept."""
+    With no mode set it is exactly what it always was — the named party, else the caller. Under one, a goal's holder is
+    whoever its go names, and a part's whoever its parent's holder names (§10.1: Del names the role's holder; §10.4:
+    switching is who occupies it) — but under a node the system moves for, only one of this project's other executors
+    (`seam_keepers`): an executor under itself would verify its own work with no validator between (§10.3), so the
+    system's split is a seam by its own rule, and a name that contradicts it is REFUSED (a ValueError the verbs return
+    as a refusal). Inside a mode scope's top, its holder's."""
+    parent = engine.graph.get_task(TaskId(parent_id)) if parent_id else None
+    scope = engine.scope_at(parent_id) if parent is not None else None
+    if asked and scope is None and engine.mode() is not None and (
+            parent is None or not engine.system_moves_for(parent.assignee)):
+        return AgentId(asked)
     want = engine.del_for(TaskId(parent_id) if parent_id else None)
     if want is None:
         return AgentId(asked or caller_id())
     if not asked or str(asked) == str(want):
         return want
-    if parent_id and (scope := engine.scope_at(parent_id)) is not None:
+    if scope is not None:
         raise ValueError(f"'{parent_id}' lies under {scope['top']}, a top of the mode the person set at {scope['node']} "
                          f"({scope['mode']}, {scope['perform']}): every node there is its holder's, {want}'s — given to "
                          f"{asked}, it would be a seam inside solo (§10.3). Leave `assignee` out, or name {want}")
-    me = caller_id()
-    parent = engine.graph.get_task(TaskId(parent_id)) if parent_id else None
-    system_side = str(want) != me
-    keepers = [str(a) for a in engine.seam_keepers(parent.assignee if parent else None,
-                                                   TaskId(task_id) if task_id else None)]
-    if system_side and str(asked) != me and str(asked) in keepers:
+    keepers = [str(a) for a in engine.seam_keepers(parent.assignee, TaskId(task_id) if task_id else None)]
+    if str(asked) in keepers:
         return AgentId(asked)
-    mode = mode_kind(engine.graph)
     # the lift is the caller's own (§12.16 (ii)), and `reassign` takes a name it cannot leave out (critic round 10)
-    others = keepers
-    lift = (f"name one of this project's executors ({', '.join(others) or 'none registered'})"
-            if system_side else f"keep it with you ({me})")
     raise ValueError(
-        f"this project runs in {mode}: a node here is held by "
-        f"{'the system (an executor of this project, not its parent’s)' if system_side else 'you'}, "
-        f"so it cannot be given to {asked}. {lift[0].upper() + lift[1:]}, or — where the name is optional — "
-        f"leave `assignee` out and the mode assigns it; the mode itself is the user's choice of who holds "
-        f"what, and only the user changes it.")
+        f"'{parent_id}' is held by {parent.assignee}, whose parts the system issues, each to one of this project's "
+        f"executors other than its parent's — given to {asked}, it would not be a seam (§10.3). Name one of them "
+        f"({', '.join(keepers) or 'none registered'}), or — where the name is optional — leave `assignee` out.")
 
 
 def admission_of(spec: dict) -> list[str]:
@@ -1967,15 +1955,16 @@ def create_task(engine: Engine, task_id: str = "", spec: Optional[dict] = None,
         _del = del_by_mode(engine, parent_id, assignee)
         t = engine.assign_task(tid, _spec, _del,
                                parent_id=TaskId(parent_id) if parent_id else None, deadline=dl,
-                               # a root keeps its creator as the goal's issuer (§10.1) wherever the system
-                               # executes it — under a mode, or handed to a REGISTERED executor with none:
+                               # a root's issuer is the goal's (§10.1): under a mode the person, or the system
+                               # party for him under AUTO (`goal_issuer`); with none, its creator where a
+                               # REGISTERED executor holds it:
                                # recorded only under a mode, such an executor became its own issuer and the
-                               # system answered its dispute in its name (§10.3); a root a person or an agent
+                               # system answered its dispute in its name (§10.3); with no mode a root a person or an agent
                                # holds is self-assigned, as before — unless the caller SIGNED as another: one who
                                # sets a goal for another is its issuer (§15.2; §14: the PM issues, the Tech Lead
                                # executes), else that person had no move on the goal they set (ui critic, 11-14)
                                issuer=None if parent_id else AgentId(agent) if agent and agent != str(_del)
-                               else AgentId(caller_id()) if (
+                               else engine.goal_issuer(_del) if (
                                    engine.mode() or engine.workforce.kind_of(str(_del)) is not None) else None,
                                covers=tuple(covers or ()))
     except DraftUnreviewed as ex:
@@ -2740,15 +2729,33 @@ def _said_state_change(engine: Engine, task_id: str, was, out: Optional[dict]) -
     return out
 
 
-def reassign(engine: Engine, task_id: str, assignee: str,
-             reason: Optional[str] = None, agent: str = "") -> Optional[dict]:
+def signed_by_the_person() -> bool:
+    """Is the call under way signed by the person — his page, or a connection logged in as his name? A call no door
+    served is the standing agent's, his own. The login decides, never words typed with it."""
+    return (p := CALLER.get()) is not None and p.a_page or caller_id() in PERSONS_NAMES
+
+
+def reassign(engine: Engine, task_id: str, assignee: Optional[str] = None,
+             reason: Optional[str] = None, agent: str = "", issuer: Optional[str] = None) -> Optional[dict]:
     """Change a node's executor (Del). Canon Inv-1 fixes Del at ASSIGN → a change = revision: re-ASSIGN
     (same id) carrying the new executor (the issuer acts; the subtree is retained — no cascade).
     `reason` (optional, §15.4): capability_mismatch = the executor could not do the work (the only Del change
     q_Del counts) | other (load/handoff). The type is the issuer's (§15.6 dial 3): untyped, q_Del does not count it.
     DELEGATING work to a registered executor is `other`: nobody failed at anything, and typing it as
     a capability mismatch would charge q_Del for an ordinary hand-off (measured 2026-08-21 — a caller
-    reached for the nearest-looking value and stopped to reason it out)."""
+    reached for the nearest-looking value and stopped to reason it out).
+    `issuer` on a goal's root, with no `assignee`: who ACCEPTS the running goal — `user` (the person) or `system` (the
+    system party for him) — moved by the person's own act, his login signing it, logged where it moved; the goal's
+    holder and parts stay (`Engine.hand_the_goal`)."""
+    if issuer is not None:
+        if assignee is not None:
+            raise ValueError("`issuer` moves who accepts the goal, `assignee` who holds a node: one act at a time")
+        if not signed_by_the_person():
+            raise ValueError(f"who accepts a goal is the person's to move, and this call signs as {caller_id()!r}: it "
+                             f"is moved from his page or by his agent logged in as him (`act_as('user')`)")
+        return engine.hand_the_goal(TaskId(task_id), issuer, caller_id())
+    if not assignee:
+        raise ValueError("name the node's new executor (`assignee`), or — on a goal's root — who accepts it (`issuer`)")
     was = str(engine.graph.get_task(TaskId(task_id)).assignee or "") if engine.graph.get_task(TaskId(task_id)) else ""
     # …AND UNDER A MODE THE NEW DEL IS THE MODE'S TO AGREE WITH: a holder that re-assigns a system node to
     # itself undoes the mode node by node, with the mode record untouched (measured 2026-09-24: a

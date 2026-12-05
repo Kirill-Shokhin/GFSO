@@ -317,7 +317,7 @@ def _the_call(engine_or_registry, resolve, fn, project, ctx, args, kwargs) -> tu
                          f"a new one", "refused": True}, None
     except ValueError as e:              # whose graph this call is about is not settled: said, not raised
         return {"error": str(e)}, None
-    no = _unread_go(fn.__name__, engine, kwargs) or _named_under_a_mode(fn.__name__, engine, kwargs)
+    no = _unread_go(fn.__name__, engine, kwargs)
     call = (lambda **_: no) if no else functools.partial(fn, engine, *args, **kwargs)
     if made:
         call = functools.partial(engine_or_registry.kept_if_done, made, engine, call)
@@ -777,19 +777,6 @@ def _mount_project_verbs(server, reg) -> None:
     server.add_tool(use_project, name="use_project", description=(use_project.__doc__ or "").strip())
     server.add_tool(list_projects, name="list_projects", description=(list_projects.__doc__ or "").strip())
     _mount_project_delete(server, reg)
-
-
-def _named_under_a_mode(verb: str, engine, kwargs: dict) -> Optional[dict]:
-    """A connection named other than the standing agent, refused in a project with a mode, or making one: a mode reads
-    the standing agent as the user's own (who holds what, whose disputes the system answers), so its calls were
-    decided as a stranger's — its own root offered to the system, its consent not its move (critic). Until the user's
-    agent is a project's own, a named connection works in a project without a mode."""
-    who = caller_id()
-    if who == agent_id() or not (engine.mode() or (verb == "set_mode" and kwargs.get("mode"))):
-        return None
-    return {"refused": True, "error": f"this connection acts as {who!r}, and a project with a mode (solo, semi, auto) "
-            f"is held by this server's standing agent {agent_id()!r}: a named connection works in a project without "
-            f"a mode. Use such a project, or log this connection in as the person: `act_as('user')`."}
 
 
 #: the client kind a client's own name at `initialize` stands for; a name not here is `chat`: told it holds nothing, a

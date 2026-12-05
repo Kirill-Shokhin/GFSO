@@ -1,10 +1,10 @@
 """The MODE is the user's one choice of who holds which nodes — and a lock, not a default.
 
-SOLO: the user-agent holds everything. SEMI: it holds the top of the tree (by default the root), the
-system the rest. AUTO: the system holds every node, the root included, and the user-agent is the goal's
-customer — the root's ISSUER — who does not intervene. The consistent assignments are connected top
-parts of the tree, so the mode is one depth boundary; under it the Del of every issued node comes from
-the mode, and the doors refuse a move the mode gave to the system.
+SOLO: the user-agent holds everything. SEMI: it holds the goal, the system its parts. AUTO: the system holds every
+node, the root included, and the user-agent is the goal's customer — the root's ISSUER — who does not intervene. What a
+mode decides is a default the go may override (docs/notes/MODE_ON_THE_NODE.md): no depth boundary — below the go each
+node's parts are its holder's, a machine's going to another executor — and the doors refuse a move the mode gave to the
+system.
 """
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ import contextlib
 import dataclasses as _dc
 import json
 import threading
-from datetime import timedelta
 
 import pytest
 
@@ -28,7 +27,7 @@ from gfso.decompose.extract import extract_spec
 from gfso.sessions import run_consent
 from gfso.roster import AgentRegistry
 from gfso.core.protocol.procedure import probe_id
-from gfso.engine.validation import depth_of, fits_one_session, holder_boundary
+from gfso.engine.validation import fits_one_session
 from gfso.core.handlers.structural import risks_naming_own_criteria
 from gfso.core.types import register_of, AgentId, Criteria, Mode, Probe, Register, Signal, SignalData, State, TaskId
 from tests.support import (first_step, signalled, issuer_sweep, DENIAL_ENTRY, criterion, instrument_passes, make_engine, REGISTER,
@@ -118,25 +117,26 @@ def test_semi_leaves_the_holder_its_issuer_moves_and_takes_the_childrens_splits(
     # the child's CONTRACT is the holder's (it is the child's issuer) …
     out = TL.TOOLS["edit_criteria"](e, "kid", [criterion("k", "K, stated sharper")])
     assert not out.get("error") or "SEMI" not in str(out.get("error")), out
-    # … its SPLIT is the system's
+    # … its SPLIT is its executor's, the system's
     out = TL.TOOLS["create_task"](e, "grandkid", {"description": "deeper",
                                                   "criteria": [criterion("x", "X")]}, parent_id="kid")
     assert out.get("error") and "semi" in out["error"], out
 
 
-def test_a_name_that_contradicts_the_mode_is_refused_not_obeyed():
-    e = _engine(Mode.SEMI)
-    T.TOOLS["create_task"](e, "root", {"description": "g", "accepted_risks": _RISK,
-                                       "criteria": [criterion("g", "G")]})
-    out = T.TOOLS["create_task"](e, "kid", {"description": "part", "criteria": [criterion("k", "K")]},
-                                 parent_id="root", assignee="user")
-    assert out.get("error") and "only the user changes it" in out["error"], out
-
-
-def test_semis_default_boundary_is_the_middle_of_the_plans_depth():
-    e = _engine(Mode.SEMI)
-    _goal(e)
-    assert holder_boundary(e.graph) == 1, "root + children: the agent holds the root, the system the rest"
+def test_a_name_that_breaks_a_machines_seam_is_refused_not_obeyed():
+    """Under a node the system holds, its parts go to another of the project's executors — never the person, never the
+    parent's own Del: an executor under itself would verify its own work (§10.3). A person's or an agent's node is
+    split as its holder names, whatever the depth."""
+    e = _engine(Mode.AUTO)
+    root, kid = _goal(e)
+    assert (str(root.assignee), str(kid.assignee)) == ("exec-1", "exec-2")
+    for name in ("user", "exec-2"):
+        with pytest.raises(ValueError, match="exec-1"):
+            T.del_by_mode(e, "kid", name)
+    assert str(T.del_by_mode(e, "kid", None)) == "exec-1"
+    solo = _engine(Mode.SOLO)
+    _goal(solo)
+    assert str(T.del_by_mode(solo, "kid", "exec-2")) == "exec-2" and str(T.del_by_mode(solo, "kid", None)) == "user"
 
 
 class _FakeLLM:
@@ -287,13 +287,6 @@ def test_with_no_mode_the_system_answers_none_of_the_persons_disputes():
     assert I.system_mover(e, _Roster(), TaskId("seam"), "dispute") is None, "the system answered the person's dispute"
     assert I.system_mover(e, _Roster(), TaskId("kid"), "dispute") is None, "the system answered its holder's own dispute"
     assert I.system_mover(e, _Roster(), TaskId("seam"), "escalation") is None,         "a solo user's escalation is theirs to decide; the system must not write or close their contract"
-
-
-def test_a_holder_cannot_take_a_system_node_back_by_reassigning_it():
-    e = _engine(Mode.SEMI)
-    _goal(e)
-    out = TL.TOOLS["reassign"](e, "kid", "user")
-    assert out.get("error") and "only the user changes it" in out["error"], out
 
 
 def test_a_switched_and_restored_mode_leaves_a_different_record():
@@ -559,37 +552,6 @@ def test_a_converging_plan_is_never_slowed(tmp_path, monkeypatch):
     _served(e, agents, [None] * (I.FREE_ANSWERS + 3), monkeypatch, waits=waits, settle=settle)
     assert waits[-3] <= 0 and waits[-2] > 0 and waits[-1] == 0, ("the pace was not laid once, after the read", waits[-3:])
 
-def test_a_semi_goal_with_no_split_is_not_delivered_by_its_holder():
-    """SEMI is a boundary in the plan's depth; a goal with no split has nothing below it, and its holder
-    doing all the work is SOLO under another name — measured twice, the semi holder authored a childless
-    root and wrote everything itself, leaving the system nothing and the study of its issuer no decision."""
-    e = _engine(Mode.SEMI)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "accepted_risks": _RISK,
-                                       "criteria": [criterion("g", "G holds")]})
-    e.wait_idle()
-    out = TL.TOOLS["signal"](e, "root", "ACCEPT", "user")
-    assert out.get("error") and "split it first" in out["error"], "refused only at DELIVER, the work was all done"
-    solo = _engine(Mode.SOLO)
-    T.TOOLS["create_task"](solo, "root", {"description": "the goal", "accepted_risks": _RISK,
-                                          "criteria": [criterion("g", "G holds")]})
-    solo.wait_idle()
-    TL.TOOLS["signal"](solo, "root", "ACCEPT", "user")
-    assert not TL.TOOLS["signal"](solo, "root", "DELIVER", "user", result="mine").get("error")
-
-
-def test_the_split_the_semi_refusal_asks_for_is_reachable_by_the_holders_own_call():
-    """The refusal of a childless semi ACCEPT names its lift: split it. Measured live, the holder then called
-    `auto_decompose(executor="user")`, was refused with `set_mode` as the way out — the user's choice, not
-    its own move — asked to switch to solo and stopped. The refusal must name the holder's own lift."""
-    e = _engine(Mode.SEMI)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "accepted_risks": _RISK,
-                                       "criteria": [criterion("g", "G holds")]})
-    e.wait_idle()
-    out = TL.TOOLS["auto_decompose"](e, "split the goal", root_id="root", executor="user")
-    assert out.get("error") and "without `executor`" in out["error"], out
-    assert "set_mode" not in out["error"], "the lift is the holder's own call, not the user's mode"
-
-
 def test_the_machine_issuer_may_not_dispute_a_finding_already_disputed():
     """A dispute of a finding already disputed closes nothing; uncounted, it could be paid for without end."""
     e = _engine(Mode.AUTO)
@@ -630,97 +592,13 @@ def test_a_finding_already_disputed_is_not_disputed_again_under_another_spelling
     assert e.open_l2_findings(TaskId("root")) == [f2], "the other finding took a dispute written for this one"
 
 
-def test_the_builder_does_not_take_a_semi_goal_it_did_not_split(monkeypatch):
-    """The rule lived at the door, and `auto_decompose`'s own builder accepted the root inside the process
-    BEFORE building a split — a build whose model proposed no children left a childless root in work, and
-    the holder was refused only at DELIVER, the whole work done first (critic round 7)."""
-    monkeypatch.setenv("GFSO_L2_GATE", "0")
-    e = _engine(Mode.SEMI)
-    e.record_root_issuer(TaskId("root"), AgentId("user"))
-    build_graph_live({"name": "g", "subtasks": [], "mappings": [], "deps": [], "accepted_risks": _RISK,
-                      "root_criteria": [{"name": "g", "description": "G holds", "check": [
-                          {"behaviour": "b", "command": "test -d . && echo 0", "expect": "0"}]}]},
-                     "the goal", e, "root", assignee="user", child_assignee="exec-1")
-    e.wait_idle()
-    assert e.graph.get_state(TaskId("root")) == State.OFFERED, "taken with nothing below it"
-
-
-def test_a_node_the_semi_holder_holds_below_the_root_is_not_taken_without_a_split():
-    """With a boundary of 2 the holder holds depth 1 too; a child it holds and works itself is the same
-    SOLO under another name one level down — the rule is on the held node, not on the root (critic round 7)."""
-    e = _engine(Mode.SEMI, 2)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G")]})
-    _admit(e, "root", _kid("kid", ["g"], criterion("k", "K"), description="the whole thing"))
-    assert str(e.graph.get_task(TaskId("kid")).assignee) == "user"
-    assert not TL.TOOLS["signal"](e, "root", "ACCEPT", "user").get("error"), "the root has its split"
-    out = TL.TOOLS["signal"](e, "kid", "ACCEPT", "user")
-    assert out.get("error") and "split it first" in out["error"], out
-
-
-def test_work_taken_before_semi_was_chosen_is_not_refused_below_its_boundary():
-    """An issued node keeps its Del across a change of mode (Inv-1). A leaf the agent took in SOLO lies
-    below the SEMI boundary set later; refusing its DELIVER left one lift — split away work already done
-    (critic round 8). The rule reads whether the MODE holds the node, not only whose name it carries."""
-    e = _engine(Mode.SOLO)
-    _goal(e)
-    TL.TOOLS["signal"](e, "root", "ACCEPT", "user")
-    assert TL.TOOLS["signal"](e, "kid", "ACCEPT", "user").get("accepted"), "the leaf taken in SOLO"
-    e.set_mode(Mode.SEMI, None, AgentId("user"))
-    assert not e.held_by_the_user_agent(depth_of(e.graph, TaskId("kid")))
-    out = TL.TOOLS["signal"](e, "kid", "DELIVER", "user", result="done")
-    assert not out.get("error"), out
-
-
-def test_the_next_step_does_not_advise_taking_a_held_node_with_no_split():
-    """The step said TAKE, the engine refused the ACCEPT: one wasted call per held node (critic round 8)."""
-    e = _engine(Mode.SEMI)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "accepted_risks": _RISK,
-                                       "criteria": [criterion("g", "G holds")]})
-    e.wait_idle()
-    step = first_step(e, verb=TL.TOOLS["next_steps"])
-    assert step.get("action") == "revise" and "split it first" in step.get("directive", ""), step
-
-
-def test_a_held_node_whose_split_was_cancelled_is_told_to_split_not_to_deliver():
-    """A root taken UNDER SEMI with its split, every child then cancelled: handing it in is one person's work
-    under another mode's name; the step and the engine both say split (critic rounds 9, 13)."""
-    e = _engine(Mode.SEMI)
-    _goal(e)
-    assert TL.TOOLS["signal"](e, "root", "ACCEPT", "user").get("accepted")
-    TL.TOOLS["signal"](e, "kid", "CANCEL", "user", reason="not needed")
-    e.send_signal_sync(SignalData(signal=Signal.CONFIRM_CANCEL, task_id=TaskId("kid"), in_flight="nothing begun",
-                                  source=e.graph.get_task(TaskId("kid")).assignee))   # settled: out of the plan (§12.6)
-    e.wait_idle()
-    assert not e.graph.get_active_children(TaskId("root"))
-    step = first_step(e, verb=TL.TOOLS["next_steps"])
-    assert step.get("action") == "revise" and "split it first" in step.get("directive", ""), step
-    out = TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="mine")
-    assert out.get("error") and "split it first" in out["error"], out
-
-
-def test_work_taken_before_semi_is_handed_in_whatever_its_depth():
-    """The default boundary moves with the tree, so work the agent took in SOLO was admitted or refused by how
-    deep an unrelated branch was (critic round 13). Consent given before the mode is honoured at any depth."""
-    e = _engine(Mode.SOLO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal",
-                                       "criteria": [criterion("g", "G holds"), criterion("h", "H holds")]})
-    _admit(e, "root", *(_kid(kid, [c], criterion(kid, "it holds")) for kid, c in (("a", "g"), ("b", "h"))))
-    _admit(e, "a", _kid("a1", ["a"], criterion("x", "X"), description="deeper"))
-    TL.TOOLS["signal"](e, "root", "ACCEPT", "user")
-    assert TL.TOOLS["signal"](e, "b", "ACCEPT", "user").get("accepted")
-    e.set_mode(Mode.SEMI, None, AgentId("user"))
-    assert e.held_by_the_user_agent(depth_of(e.graph, TaskId("b"))), "b lies above the moved boundary"
-    out = TL.TOOLS["signal"](e, "b", "DELIVER", "user", result="done")
-    assert not out.get("error"), out
-
-
 def test_a_reassign_the_mode_refuses_names_a_lift_the_caller_can_make():
     """`reassign` takes a name it cannot leave out, and the refusal told it to leave the name out
-    (critic round 10). It names the executors the mode would accept."""
-    e = _engine(Mode.SEMI)
+    (critic round 10). It names the executors the machine's seam admits."""
+    e = _engine(Mode.AUTO)
     _goal(e)
-    out = TL.TOOLS["reassign"](e, "kid", "user")
-    assert out.get("error") and "exec-2" in out["error"], out
+    with pytest.raises(ValueError, match="exec-2"):
+        T.reassign(e, "kid", "user")
 
 
 def test_the_plan_question_carries_what_holders_decided_on_and_not_what_they_did_not():
@@ -745,53 +623,6 @@ def test_the_plan_question_carries_what_holders_decided_on_and_not_what_they_did
     assert "# What happened" in I.issuer_context(e, TaskId("root"), "repair"), "a repair reads what failed"
 
 
-def test_a_mode_record_from_before_log_at_honours_earlier_consent():
-    """A SEMI record written before `log_at` cannot place itself in the log; read as "after", it refused work
-    consented under SOLO, the only lift splitting it away (critic round 14)."""
-    e = _engine(Mode.SOLO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "accepted_risks": _RISK,
-                                       "criteria": [criterion("g", "G holds")]})
-    e.wait_idle()
-    TL.TOOLS["signal"](e, "root", "ACCEPT", "user")
-    e.set_mode(Mode.SEMI, None, AgentId("user"))
-    rec = {k: v for k, v in e.mode().items() if k != "log_at"}
-    e._graph._storage.store_setting("mode", json.dumps(rec))
-    assert not TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="done").get("error")
-
-
-def test_a_held_node_is_not_handed_in_over_a_split_that_has_not_worked():
-    """A split that merely EXISTED let the holder deliver its own work over a child nobody started, cancel the
-    child, and pass the root on an independent verdict — SOLO under SEMI's name (critic round 15, reproduced).
-    The delivery is the aggregate of the children, so it waits for them."""
-    e = _engine(Mode.SEMI)
-    _goal(e)
-    assert TL.TOOLS["signal"](e, "root", "ACCEPT", "user").get("accepted")
-    out = TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="I wrote it all myself")
-    assert out.get("error") and "have not passed" in out["error"], out
-    assert e.graph.get_state(TaskId("root")) == State.EXECUTING
-    cancelled = TL.TOOLS["signal"](e, "kid", "CANCEL", "user", reason="not needed")
-    e.send_signal_sync(SignalData(signal=Signal.CONFIRM_CANCEL, task_id=TaskId("kid"), in_flight="nothing begun",
-                                  source=e.graph.get_task(TaskId("kid")).assignee))   # settled: out of the plan (§12.6)
-    e.wait_idle()
-    assert "execute it directly" not in json.dumps(cancelled, default=str), "advice the engine refuses"
-    assert "split it first" in TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="mine").get("error", "")
-
-
-def test_a_revision_of_work_taken_before_semi_is_consented_again():
-    """Work consented under SOLO is kept under a later SEMI at DELIVER; a revision re-offers the SAME work, so
-    refusing the re-consent would leave only splitting it away (critic round 15)."""
-    e = _engine(Mode.SOLO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "accepted_risks": _RISK,
-                                       "criteria": [criterion("g", "G holds")]})
-    e.wait_idle()
-    TL.TOOLS["signal"](e, "root", "ACCEPT", "user")
-    e.set_mode(Mode.SEMI, None, AgentId("user"))
-    TL.TOOLS["edit_criteria"](e, "root", [criterion("g", "G holds"), criterion("h", "H holds")], user_said="add h")
-    e.wait_idle()
-    assert e.graph.get_state(TaskId("root")) == State.OFFERED
-    assert TL.TOOLS["signal"](e, "root", "ACCEPT", "user").get("accepted")
-
-
 def _run_child(e, kid):
     """The system's executor takes, delivers and has the child passed on an independent verdict."""
     who = str(e.graph.get_task(TaskId(kid)).assignee)
@@ -801,127 +632,6 @@ def _run_child(e, kid):
     instrument_passes(e, TaskId(kid))
     TL.TOOLS["signal"](e, kid, "PASS", str(e.graph.issuer_of(TaskId(kid))))
     e.wait_idle()
-
-
-def test_work_taken_before_semi_and_then_split_waits_for_its_children(monkeypatch):
-    """The pre-mode exemption is about a MISSING split only: a node consented under SOLO and split under SEMI was
-    handed in over a child nobody started, the child cancelled, the root passed (critic round 16)."""
-    monkeypatch.setenv("GFSO_L2_GATE", "0")
-    e = _engine(Mode.SOLO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "accepted_risks": _RISK,
-                                       "criteria": [criterion("g", "G holds")]})
-    e.wait_idle()
-    TL.TOOLS["signal"](e, "root", "ACCEPT", "user")
-    e.set_mode(Mode.SEMI, None, AgentId("user"))
-    _admit(e, "root", _kid("kid", ["g"], criterion("k", "K holds"), description="a part"))
-    out = TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="all mine")
-    assert out.get("error") and "have not passed" in out["error"], out
-    rec = {k: v for k, v in e.mode().items() if k != "log_at"}          # a record older than `log_at`
-    e._graph._storage.store_setting("mode", json.dumps(rec))
-    assert "have not passed" in TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="mine").get("error", "")
-
-
-def test_a_revision_of_work_taken_before_semi_is_handed_in_after_its_re_consent():
-    """Reading the LATEST consent moved the refusal from the offer to the delivery (critic round 16): the
-    re-ACCEPT came after the mode, and DELIVER then said "split it first"."""
-    e = _engine(Mode.SOLO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "accepted_risks": _RISK,
-                                       "criteria": [criterion("g", "G holds")]})
-    e.wait_idle()
-    TL.TOOLS["signal"](e, "root", "ACCEPT", "user")
-    e.set_mode(Mode.SEMI, None, AgentId("user"))
-    TL.TOOLS["edit_criteria"](e, "root", [criterion("g", "G holds"), criterion("h", "H holds")], user_said="add h")
-    e.wait_idle()
-    assert TL.TOOLS["signal"](e, "root", "ACCEPT", "user").get("accepted")
-    assert not TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="done").get("error")
-
-
-def test_a_held_root_in_rework_is_not_told_to_fix_it_by_hand(monkeypatch):
-    """After a root FAIL the holder adds a repair child; the step said "FIX AND RE-DELIVER 'root'" — a DELIVER
-    the engine refuses, and in semi an instruction to do the work by hand (critic round 16)."""
-    monkeypatch.setenv("GFSO_L2_GATE", "0")
-    e = _engine(Mode.SEMI)
-    _goal(e)
-    TL.TOOLS["signal"](e, "root", "ACCEPT", "user")
-    _run_child(e, "kid")
-    assert not TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="aggregate").get("error")
-    e.record_exec_verdict(TaskId("root"), "FAIL", ["g"], "validate_result",
-                          per_criterion=[{"criterion": "g", "verdict": "fail", "evidence": "g broke"}])
-    TL.TOOLS["signal"](e, "root", "FAIL", "user", failed_criteria=["g"], user_said="не принимаю")
-    T.TOOLS["create_task"](e, "fix", {"description": "repair g", "criteria": [criterion("f", "F holds")]},
-                           parent_id="root", covers=["g"])
-    e.wait_idle()
-    for s in TL.TOOLS["next_steps"](e).get("steps", []):
-        assert not (s.get("task_id") == "root" and "DELIVER" in (s.get("directive") or "")), s
-    assert "DELIVER" not in TL.TOOLS["available_actions"](e, "root", "user").get("actions", [])
-    _run_child(e, "fix")
-    assert not TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="aggregate").get("error")
-
-
-def test_the_actions_offered_on_a_held_node_are_the_ones_the_engine_admits():
-    e = _engine(Mode.SEMI)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "accepted_risks": _RISK,
-                                       "criteria": [criterion("g", "G holds")]})
-    e.wait_idle()
-    out = TL.TOOLS["available_actions"](e, "root", "user")
-    assert "ACCEPT" not in out.get("actions", []), out
-
-
-def test_a_held_node_is_not_handed_in_while_its_split_leaves_a_criterion_uncarried(monkeypatch):
-    """The delivery waits for what the PASS waits for, the plan's Syntactic level included: a criterion added to
-    the root with no child to carry it was delivered as the holder's own work and covered afterwards by a child
-    that printed "ok" (critic round 17)."""
-    monkeypatch.setenv("GFSO_L2_GATE", "0")
-    e = _engine(Mode.SEMI)
-    _goal(e)
-    TL.TOOLS["signal"](e, "root", "ACCEPT", "user")
-    _run_child(e, "kid")
-    TL.TOOLS["edit_criteria"](e, "root", [criterion("g", "G holds"), criterion("h", "H holds")], user_said="add h")
-    e.wait_idle()
-    TL.TOOLS["signal"](e, "root", "ACCEPT", "user")
-    out = TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="aggregate + H written by me")
-    assert out.get("error") and "does not carry its contract" in out["error"], out
-    step = first_step(e, verb=TL.TOOLS["next_steps"])
-    assert step.get("task_id") == "root" and "COVER THE PLAN" in step.get("directive", ""), step
-
-
-def test_moving_semis_boundary_does_not_turn_semi_consent_into_consent_before_the_mode():
-    """A re-record of the same mode moved `log_at`, so every ACCEPT given under SEMI read as given before it and
-    the holder could cancel its split and deliver alone (critic round 17)."""
-    e = _engine(Mode.SEMI)
-    _goal(e)
-    TL.TOOLS["signal"](e, "root", "ACCEPT", "user")
-    e.set_mode(Mode.SEMI, 1, AgentId("user"), said="keep semi, the root is mine")
-    TL.TOOLS["signal"](e, "kid", "CANCEL", "user", reason="not needed")
-    e.send_signal_sync(SignalData(signal=Signal.CONFIRM_CANCEL, task_id=TaskId("kid"), in_flight="nothing begun",
-                                  source=e.graph.get_task(TaskId("kid")).assignee))   # settled: out of the plan (§12.6)
-    e.wait_idle()
-    assert "split it first" in TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="all mine").get("error", "")
-
-
-def test_after_a_root_fail_the_held_holder_is_told_to_re_aggregate_not_to_fix_by_hand(monkeypatch):
-    monkeypatch.setenv("GFSO_L2_GATE", "0")
-    e = _engine(Mode.SEMI)
-    _goal(e)
-    TL.TOOLS["signal"](e, "root", "ACCEPT", "user")
-    _run_child(e, "kid")
-    TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="aggregate")
-    e.record_exec_verdict(TaskId("root"), "FAIL", ["g"], "validate_result",
-                          per_criterion=[{"criterion": "g", "verdict": "fail", "evidence": "g broke"}])
-    TL.TOOLS["signal"](e, "root", "FAIL", "user", failed_criteria=["g"], user_said="не принимаю")
-    T.TOOLS["create_task"](e, "fix", {"description": "repair g", "criteria": [criterion("f", "F holds")]},
-                           parent_id="root", covers=["g"])
-    e.wait_idle()
-    _run_child(e, "fix")
-    # "touched since the FAIL" is the LOG's order: the gate read it off state_entered_at, and a coarse Windows
-    # tick tied the repair child's PASS with the root's FAIL (critic round 18) — a clock that says otherwise
-    # must not decide it
-    fix = e.graph.get_task(TaskId("fix"))
-    fix.state_entered_at = e.graph.get_task(TaskId("root")).state_entered_at - timedelta(seconds=1)
-    e._graph.save_task(fix)
-    for s in TL.TOOLS["next_steps"](e).get("steps", []):
-        if s.get("task_id") == "root":
-            assert "Fix exactly that" not in s.get("directive", "") and "not yours to write" in s["directive"], s
 
 
 def test_the_machine_issuer_can_reshape_a_split_whose_children_need_each_other(monkeypatch):
@@ -974,34 +684,6 @@ def test_the_machine_issuer_can_reshape_a_split_whose_children_need_each_other(m
                             "justification": "again"})[0], "a settled child stays in the split"
 
 
-@pytest.mark.parametrize("built_under", [None, Mode.SOLO])
-def test_a_plan_built_before_semi_is_handed_over_below_the_boundary_not_worked(built_under):
-    """Every node of a plan built before SEMI names the user-agent (Del is kept, Inv-1); the holder was told to
-    take the leaf and executed it with no refusal (critic round 18). Below the boundary it hands it over."""
-    e = _engine(built_under)
-    _goal(e)
-    assert str(e.graph.get_task(TaskId("kid")).assignee) == "user"
-    e.set_mode(Mode.SEMI, None, AgentId("user"), said="semi please")
-    assert "ACCEPT" not in TL.TOOLS["available_actions"](e, "kid", "user").get("actions", [])
-    steps = [s for s in TL.TOOLS["next_steps"](e).get("steps", []) if s.get("task_id") == "kid"]
-    assert steps and "HAND OVER" in steps[0]["directive"], steps
-    assert "hand it over" in TL.TOOLS["signal"](e, "kid", "ACCEPT", "user").get("error", "")
-    out = T.TOOLS["reassign"](e, "kid", "exec-1", reason="other")
-    assert not (out or {}).get("error"), out
-    assert str(e.graph.get_task(TaskId("kid")).assignee) == "exec-1"
-
-
-def test_moving_the_boundary_up_hands_a_held_node_over_rather_than_admitting_it():
-    """With boundary 2 a depth-1 node the agent holds was refused without a split; one record later, the
-    boundary at 1, the same node with the same missing split was taken and delivered (critic round 18)."""
-    e = _engine(Mode.SEMI, 2)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
-    _admit(e, "root", _kid("mid", ["g"], criterion("m", "M holds")))
-    assert "split it first" in TL.TOOLS["signal"](e, "mid", "ACCEPT", "user").get("error", "")
-    e.set_mode(Mode.SEMI, 1, AgentId("user"), said="the root is enough for me")
-    assert "hand it over" in TL.TOOLS["signal"](e, "mid", "ACCEPT", "user").get("error", "")
-
-
 def test_a_reshape_never_dissolves_the_split(monkeypatch):
     """Dropping every child turned the root into a leaf its own executor then worked whole (critic round 19)."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
@@ -1032,19 +714,6 @@ def test_a_replacement_named_like_a_drop_still_closing_takes_a_fresh_id(monkeypa
                            "child": {"name": "b", "description": "b", "criteria": [criterion("kb", "B holds")],
                                      "covers": ["h"]}})
     assert ok and e.graph.get_task(TaskId("root.b_2")) is not None, why
-
-
-def test_a_node_below_the_boundary_is_told_to_hand_over_whatever_is_under_it(monkeypatch):
-    """A below-boundary node with a finished split read "COVER THE PLAN … hand it over" (critic round 19)."""
-    monkeypatch.setenv("GFSO_L2_GATE", "0")
-    e = _engine()
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
-    _admit(e, "root", _kid("mid", ["g"], criterion("m", "M holds")))
-    _admit(e, "mid", _kid("leaf", ["m"], criterion("l", "L holds")))
-    e.set_mode(Mode.SEMI, 1, AgentId("user"), said="the root is mine")
-    mid = e.graph.get_task(TaskId("mid"))
-    assert str(mid.assignee) == "user" and not e.held_by_the_user_agent(depth_of(e.graph, TaskId("mid")))
-    assert e.frontier.steps._held_step_verb(mid, e.graph.get_active_children(TaskId("mid"))) == "HAND OVER"
 
 
 def test_a_child_the_issuer_adds_declares_the_siblings_it_reads(monkeypatch):

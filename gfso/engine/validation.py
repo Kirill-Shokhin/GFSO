@@ -7,7 +7,7 @@ from datetime import datetime
 from functools import lru_cache
 from typing import Optional
 
-from gfso.config import (FOR_THE_PERSON, PERSON, PERSONS_NAMES, SYSTEMS_OWN, agent_id as _config_agent_id, flag,
+from gfso.config import (FOR_THE_PERSON, PERSON, PERSONS_NAMES, SYSTEMS_OWN, flag,
                          reserved_refusal)
 from gfso.config import validate_internal as _validate_internal
 from gfso.engine.verdicts import criterion_version, observations, refuted_versions
@@ -2047,99 +2047,6 @@ def depth_of(graph: Graph, task_id: TaskId) -> int:
     return d
 
 
-def holder_boundary(graph: Graph) -> Optional[float]:
-    """b: the user-agent holds depths < b, the system holds b and below; None with no mode set.
-
-    SEMI's default is the middle of the plan's actual depth, (D+1)/2 — equidistant from SOLO
-    (b = D+1) and AUTO (b = 0), so it leans neither way. `auto_decompose` issues root + children
-    (D = 1), so the default there is exactly 1: the agent holds the root, the system every child."""
-    m = project_mode(graph)
-    if m is None:
-        return None
-    if mode_kind(graph) == Mode.SOLO:
-        return float("inf")
-    if mode_kind(graph) == Mode.AUTO:
-        return 0
-    if m.get("boundary"):
-        return m["boundary"]
-    deepest = max((depth_of(graph, t.id) for t in graph._storage.get_all_tasks()), default=1)
-    return max(1, (max(deepest, 1) + 1) / 2)
-
-
-def _consented_before_the_mode(audit, task, mode: dict) -> bool:
-    """Was the node's work first consented to before the mode was chosen? Its FIRST ACCEPT, not its last: a
-    revision re-offers the same work, and reading the latest consent moved the refusal one state on instead of
-    lifting it (critic round 16). Read by position in the log, not by clock — the mode record and the
-    engine's clock are different clocks."""
-    at = mode.get("log_at")
-    if audit is None:
-        return False
-    if at is None:   # a mode record older than `log_at`: its consents are taken as given before it (critic round 14)
-        return True
-    first = next((i for i, e in enumerate(audit.get_entries()) if e.task_id == task.id
-                  and e.signal == Signal.ACCEPT and not e.rejected), None)
-    return first is not None and first < at
-
-
-def held_plan_node_refusal(graph: Graph, task, signal: Signal = Signal.ACCEPT, audit=None) -> Optional[str]:
-    """Why the user-agent may not take or hand in `task` in SEMI, or None.
-
-    SEMI is a boundary in the plan's depth: the user-agent holds the plan above it and the system executes
-    below. Its holder doing the work is SOLO under another name (measured three times: the semi holder
-    authored a childless root and wrote everything itself). One rule on the NODE, at the engine every ACCEPT
-    and DELIVER reaches, and asked by every surface that advises a move (`Engine.held_node_refusal`):
-
-    - A HELD NODE WITH A SPLIT is delivered as the aggregate of what the system did below it, so its delivery
-      waits for exactly what its PASS waits for: the AND over its children (Thm 1) and a plan that passes the
-      Syntactic level (§9.5) — no criterion without a child to carry it. Asking only whether a split existed
-      let the holder deliver its own work over a child nobody had started and cancel the child (round 15);
-      asking only the children let it deliver work for a criterion no child carried and split afterwards
-      (round 17). The holder keeps its moves on the children it issued (revise, reassign, cancel, a re-split).
-    - A HELD NODE WITH NO SPLIT is neither taken nor handed in: the lift is the holder's own split, admissible
-      from the offer (§11.5). HELD means by the mode's depth, not merely by name (critic rounds 7, 8).
-    - A NODE BELOW THE BOUNDARY that still names the user-agent — a plan built before SEMI, or a boundary the
-      user moved up, keeps its Del (Inv-1) — is handed over, not worked: the holder executed every leaf with no
-      refusal and advice pointing it at the work (round 18). The lift is its own issuer move, `reassign`.
-    - Work whose FIRST consent predates the mode is kept wherever the split is missing or the node lies below
-      — its only lift would discard work already done (§12.16 (ii); rounds 8, 13, 16); never where a split
-      stands unfinished (round 16).
-
-    WHAT THIS RULE CANNOT SEE, named. Who wrote the files: a holder that writes the work itself under
-    children that pass is not excluded by any structural rule — the root is still validated independently at
-    its seam, so it is not a false "done", and a run's record reads the holder's own edits. And a consent
-    given under an earlier SEMI when the user switched to another mode and back: the mode in between gave
-    that node to whoever held it then."""
-    m = project_mode(graph) if task is not None else None
-    if mode_kind(graph) != Mode.SEMI or str(task.assignee) != str(_config_agent_id()):
-        return None
-    if depth_of(graph, task.id) >= holder_boundary(graph):
-        if _consented_before_the_mode(audit, task, m):
-            return None
-        return (f"this project runs in semi (set by {m.get('by')}): '{task.id}' lies below the boundary, where "
-                f"the system executes, yet it names you — hand it over (`reassign` it to one of this project's "
-                f"registered executors).")
-    if kids := graph.get_active_children(task.id):
-        if signal != Signal.DELIVER:
-            return None
-        unpassed = [str(c.id) for c in kids if not settled_positive(c)]
-        holes = [f"{h.check_name}: {h.details}" for h in _l0_holes(graph, task)]
-        if not (unpassed or holes):
-            return None
-        return (f"this project runs in semi (set by {m.get('by')}): '{task.id}' is handed in as the aggregate "
-                f"of what the system executes below it, and "
-                + (f"its children {', '.join(unpassed)} have not passed — drive them first (you are their "
-                   f"issuer: answer what they ask)" if unpassed else
-                   f"its split does not carry its contract ({'; '.join(holes)}) — add or map the child that "
-                   f"carries it")
-                + "; if the plan is wrong, re-split it.")
-    if _consented_before_the_mode(audit, task, m):
-        return None
-    return (f"this project runs in semi (set by {m.get('by')}): you hold the plan and the system "
-            f"executes below it, and '{task.id}' has no split — split it first (`auto_decompose` on it, "
-            f"with no `executor`: the mode assigns the children); if this is one person's work, that is "
-            f"the SOLO mode, and the mode is the user's to change — ask them.")
-
-
 def redelivery_refusal(graph: Graph, task, audit) -> Optional[str]:
     """Why a re-DELIVER of `task` would be refused right now, or None — asked by the RULE and by
     the FRONTIER, from one owner.
@@ -2371,9 +2278,6 @@ def rule_refusal(signal_data: SignalData, graph: Graph, audit=None) -> Optional[
 def _rules(signal_data: SignalData, graph: Graph, audit=None) -> None:
     """The rule families in turn, each raising ValidationError (one family per function, `_pass_rules` and kin)."""
     _st = graph.get_state(signal_data.task_id)
-    if signal_data.signal in (Signal.ACCEPT, Signal.DELIVER) and             (why := held_plan_node_refusal(graph, graph.get_task(signal_data.task_id), signal_data.signal, audit)):
-        raise ValidationError(why)
-
     if why := packet_refusal(signal_data, graph, _st):
         raise ValidationError(why)
     _adjudication_rules(signal_data, graph, _st)

@@ -27,25 +27,26 @@ def e():
     eng.stop()
 
 
-@pytest.mark.parametrize("mode, kind", [(None, "person"), (Mode.SOLO, "holder"), (Mode.SEMI, "holder")])
-def test_the_standing_agent_holds_by_the_mode(e, mode, kind):
+@pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI])
+def test_the_person_is_a_person_and_signs_his_own_under_a_mode(e, mode):
+    """The kind is the party's, never the mode's; what a mode adds is that his verdict waits on him over an observation."""
     if mode is not None:
         e.set_mode(mode, None, AgentId("user"))
-    assert e.issuer_kind(TaskId("root")) == kind
-    assert e.holder_signs(TaskId("root")) is (kind == "holder")
+    assert e.issuer_kind(TaskId("root")) == "person"
+    assert e.holder_signs(TaskId("root")) is (mode is not None)
 
 
 def test_no_mode_re_types_the_person_a_machine(e):
     """Under AUTO the system party is the machine (`SYSTEM`), never the person re-typed by the project's mode: his own
-    root, held by him, keeps him its issuer through the switch into AUTO — a holder, his moves at his own door."""
+    root, held by him, keeps him its issuer through the switch into AUTO — a person, his moves at his own door."""
     e.set_mode(Mode.AUTO, None, AgentId("user"))
     assert str(e.graph.issuer_of(TaskId("root"))) == "user"
-    assert e.issuer_kind(TaskId("root")) == "holder" and e.mode_holder("root", "issuer") is None
+    assert e.issuer_kind(TaskId("root")) == "person" and e.mode_holder("root", "issuer") is None
 
 
 def test_a_role_under_the_users_own_id_does_not_make_it_a_machine(e):
     e.set_mode(Mode.SEMI, None, AgentId("user"))
-    assert e.issuer_kind(TaskId("root"), {"user": "llm-validator"}) == "holder"
+    assert e.issuer_kind(TaskId("root"), {"user": "llm-validator"}) == "person"
 
 
 def test_with_no_mode_the_system_makes_none_of_the_persons_issuer_moves(tmp_path):

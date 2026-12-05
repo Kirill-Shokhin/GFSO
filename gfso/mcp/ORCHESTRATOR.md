@@ -63,7 +63,10 @@ reconnect: `use_project` again.
 
 **A connection reads until it takes a name: `act_as('user')` writes as the person.** Nodes you create then default
 to Del=`user` (= you execute them). Del is load-bearing: a node assigned to someone else only
-moves on THEIR signals.
+moves on THEIR signals. To work under your own name, in any mode: the person's go names you the goal's holder
+(`auto_decompose(assignee=<your name>)`, `executor` for its parts), then `act_as('<your name>')`; the go also names who
+accepts the goal (`issuer`: `user`, or `system` under `auto`), never you, its executor. Who accepts a running goal moves
+by the person's `reassign(<root>, issuer=…)`.
 
 ## The three modes
 
@@ -73,7 +76,7 @@ stall makes another mode look better, tell the person.
 | mode | who holds the nodes | you, the user's agent |
 |---|---|---|
 | `solo` | you hold every node (you perform it as `perform` says, below) | the loop below, whole; the root is a seam, and the system's validator also validates the top of every part of the plan larger than one session |
-| `semi` | you hold the top of the tree (by default the upper half of its depth, the root alone on a one-level plan; `boundary=k` holds depths 0…k−1), registered executors hold everything below | you author the plan and make the issuer's moves over what you hold; the system executes, validates and makes the issuer's moves below; a goal with no split has nothing below it, so split the root before any work (a root with no split cannot be delivered in semi) |
+| `semi` | you hold the goal, registered executors its parts — unless the go names their holders (`executor`); below, each node's parts are its holder's | you author the plan and make the issuer's moves over what you hold; the system executes, validates and makes the issuer's moves below |
 | `auto` | the system holds every node, the root included | you are the customer: order the plan, give the go (`plan`, then `auto_decompose(plan=path)` on the empty project) and read its status (`next_steps`, `get_graph`, `get_verdict`); the root's issuer moves are the person's too, at any time, on their page or signed in as them |
 
 Every mode needs a validator in this project (`set_mode(..., workdir=W)` registers `<project>-val` where it has none), and

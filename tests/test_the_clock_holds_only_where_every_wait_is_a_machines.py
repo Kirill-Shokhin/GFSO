@@ -127,6 +127,8 @@ def framed(e, frame):
     """The project put in `frame`: a mode, none, or AUTO after the person took the root's issuer role back."""
     if frame in ("semi", "solo", "auto"):
         e.set_mode(Mode(frame), None, AgentId("user"))
+        if frame == "auto" and str(e.graph.issuer_of(TaskId("r"))) == "user":
+            e.hand_the_goal(TaskId("r"), "system", "user")      # …his act, which no switch of mode makes for him
     elif frame == "auto, the root handed back":
         e.set_mode(Mode.AUTO, None, AgentId("user"))
         e._move_root_issuer(e.graph.get_task(TaskId("r")), AgentId("user"), "user", "he took the root by the hand-over")

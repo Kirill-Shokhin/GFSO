@@ -106,6 +106,7 @@ def test_a_hash_two_different_probes_share_is_refused():
 def test_a_new_criterion_over_checks_already_pinned_is_refused():
     """Ten root criteria over the same probes, each a new name, none deciding more (GB_coreutils_tnq9d1176)."""
     e = _split()
+    e.workforce.publish_executor_pool({"lead": None})      # …a machine's move: the system makes none for a person
     root = e.graph.get_task(TaskId("root"))
     ok, why = I._add_criterion(e, root, AgentId("lead"), {"criteria": [
         {"name": "g again", "description": "x", "check": [{"carry": probe_id("g", PARENT)}]}]}, "plan", None)

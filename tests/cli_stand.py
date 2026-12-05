@@ -216,7 +216,7 @@ def project(tmp_path, mode=None, validator=False, parent=False, issuer=""):
         agents.register("val-1", "llm-validator", workdir=str(base), project="p")
     publish_the_workforce(e, agents.list())
     if mode is not None:
-        e.set_mode(mode, 1 if mode == Mode.SEMI else None, AgentId("user"), hands="exec-1")
+        e.set_mode(mode, None, AgentId("user"), hands="exec-1")
     spec = {"description": "the work", "accepted_risks": REGISTER, "criteria": [criterion("g", "G holds")]}
     who = {} if mode in (Mode.SOLO, Mode.SEMI) else {"assignee": "exec-1"}
     if parent:

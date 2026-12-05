@@ -85,12 +85,12 @@ def test_a_dispatched_holders_whole_is_his_own_move_not_his_hands():
 
 
 def test_in_semi_the_persons_taken_whole_is_his_move_too():
-    """SEMI below its boundary: the person's whole is taken and handed in only with a split, and its parts are his —
-    the held-node branch returned nothing for the whole, and the parts' offers hold no one (critic, 2026-11-23)."""
-    e = _engine(Mode.SEMI, 2)
+    """SEMI, the parts named his by his own split: the person's whole is taken and its parts are his — the held-node
+    branch returned nothing for the whole, and the parts' offers hold no one (critic, 2026-11-23)."""
+    e = _engine(Mode.SEMI)
     T.TOOLS["create_task"](e, "root", {"description": "g", "criteria": [criterion("g", "G holds")]})
-    T.TOOLS["decompose"](e, "root", [_kid(f"c{i}", ["g"], criterion(f"k{i}", f"K{i} holds")) for i in range(2)],
-                         accepted_risks=_RISK)
+    T.TOOLS["decompose"](e, "root", [{**_kid(f"c{i}", ["g"], criterion(f"k{i}", f"K{i} holds")), "assignee": "user"}
+                                     for i in range(2)], accepted_risks=_RISK)
     e.wait_idle()
     T.signal(e, "root", "ACCEPT", "user")
     e.wait_idle()

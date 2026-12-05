@@ -63,7 +63,7 @@ def build_graph_live(d: dict, request: str, engine: Engine, root_id: str = ROOT_
             engine, rid, d.get("derivations")):
         eng, rid, dropped, consents = _build_graph_live(
             held_contract(d, engine.graph.get_task(rid)) if contract_fixed else d, request, engine, rid, A,
-            max_iterations, AgentId(child_assignee) if child_assignee else A, contract_fixed, closed, moved)
+            max_iterations, AgentId(child_assignee) if child_assignee else None, contract_fixed, closed, moved)
     return eng, rid, dropped + (_consented(engine, rid, consents) if consents is not None else [])
 
 
@@ -354,19 +354,19 @@ def _fits_whole(d: dict) -> bool:
                                                          for c in d.get("subtasks", []))
 
 
-def _whose_the_children_are(engine, d: dict, rid: TaskId, parent_del, C):
-    """The executor of the NEW children. A split whose whole the decomposer judged to fit one session of the
-    executor is that executor's own internal work (§10.3, below κ): its children keep the parent's Del, so no
-    seam — no validation, no wait — stands on each piece. Only where the system holds the parent: a mode's
-    boundary between the user's agent and the system stays a seam by what the user chose. Otherwise, under a
-    mode, the mode's executor for that depth (a refine round used to hand new children the parent's own Del,
-    internal by accident); with no mode, the caller's choice as before."""
-    held = engine.held_by_the_user_agent(depth_of(engine.graph, rid))
-    if held is None:
+def _whose_the_children_are(engine, d: dict, rid: TaskId, parent_del, C, named: bool = True):
+    """The executor of the NEW children. Under a node the system holds, a split whose whole the decomposer judged to
+    fit one session of the executor is that executor's own internal work (§10.3, below κ): its children keep the
+    parent's Del, so no seam — no validation, no wait — stands on each piece; otherwise none of them is the parent's
+    (a refine round used to hand new children the parent's own Del, internal by accident), the default its holder's
+    (`Engine.del_at`). A node a person or an agent holds is split as named (`named`), its own Del included, else by
+    the same default. With no mode, the caller's choice as before."""
+    if engine.mode() is None:
         return C
-    if not held and _fits_whole(d):
+    machine = engine.system_moves_for(parent_del)
+    if machine and _fits_whole(d):
         return AgentId(parent_del)
-    if str(C) != str(parent_del):
+    if str(C) != str(parent_del) or named and not machine:
         return C
     return engine.del_at(depth_of(engine.graph, rid) + 1, AgentId(parent_del)) or C
 
@@ -467,7 +467,7 @@ def _build_graph_live(d: dict, request: str, engine: Engine, rid: TaskId,
     # caller asked to delegate the children — which is what a caller passing an executor's id almost
     # always meant, and getting the first when they wanted the second locked one out of their own
     # plan for fifteen minutes (measured 2026-08-21).
-    C = C or A
+    named, C = C is not None, C or A
     root_crit = tuple(Criteria(c["name"], c.get("description", ""), check=_checks_of(c), asked=_asked_of(c))
                       for c in d.get("root_criteria", []))
     scp = tuple(f"{s['item']} — {s['why_out']}" if s.get("why_out") else s["item"]
@@ -518,7 +518,7 @@ def _build_graph_live(d: dict, request: str, engine: Engine, rid: TaskId,
                                    # a manual graph doubled the subtree, C1..C9 + root.C1..C9)
         return cid if cid.startswith(f"{root_id}.") else f"{root_id}.{cid}"
 
-    C = _whose_the_children_are(engine, d, rid, root_actor, C)
+    C = _whose_the_children_are(engine, d, rid, root_actor, C, named)
     children, mappings, risks, deps, dropped = _children_from_spec(engine, d, ns, existing_kids, C, max_iterations)
     # IDEMPOTENT REBUILD: an untouched child costs ZERO signals — its live state (EXECUTING, a
     # delivered result, its own registers) survives a parent-level refine; only a child whose contract

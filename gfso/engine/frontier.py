@@ -9,7 +9,7 @@ import weakref
 from typing import NamedTuple, Optional
 
 from gfso.engine.joins import NOT_ON_ITS_BRANCH
-from gfso.config import ONE_CALL, PERSONS_NAMES, agent_id as _config_agent_id, how_it_is_waited
+from gfso.config import ONE_CALL, PERSONS_NAMES, how_it_is_waited
 from gfso.core.graph.model import is_its_executor, party_kind, root_of
 from gfso.core.graph.review import is_undecided
 from gfso.core.protocol.fsm import CHALLENGE_FROM_SAID
@@ -18,7 +18,7 @@ from gfso.core.types import (Action, DoneReason, Mode, Signal, State, TERMINAL_S
 from .moves import Move, door_holder, door_role
 from .parking import USERS_WAY
 from .unread import blocker as unread_blocker
-from .validation import depth_of, is_auto_root, mode_kind, users_criteria, hole_kind, l2_gate_on, observation_blocker
+from .validation import is_auto_root, mode_kind, users_criteria, hole_kind, l2_gate_on, observation_blocker
 from .closures import (auto_accepted_closures, closed_over_an_open_plan_review, closure_of, closures_by_hand,
                        hand_overruled_closures, nodes_with_a_refused_report, open_nodes, passes_over_open_parts,
                        refuted_passes)
@@ -359,25 +359,6 @@ class NodeSteps:
                    f"accepted from them as usual." if seam else ""))
         return cand
 
-    def _held_step_verb(self, t, kids) -> str:
-        """What the mode's refusal on a node the user-agent names asks for: cover the split, split, or hand over."""
-        if not self.engine.held_by_the_user_agent(depth_of(self.engine.graph, t.id)):
-            return "HAND OVER"                  # below the boundary, whatever it has under it (critic round 19)
-        return "COVER THE PLAN of" if kids else "SPLIT"
-
-    def _held_reaggregate_step(self, t, nm, failed) -> Optional[tuple]:
-        """IN SEMI THE HOLDER DOES NOT FIX THE WORK BY HAND. A held node in rework whose children passed (else the
-        mode's rule gave no step) answers its FAIL through the split — a repair child — and re-aggregates;
-        "Fix exactly that" told it to write the fix itself (critic round 17). None outside that case."""
-        if not (mode_kind(self.engine.graph) == Mode.SEMI and str(t.assignee) == str(_config_agent_id())
-                and self.engine.held_by_the_user_agent(depth_of(self.engine.graph, t.id))):
-            return None
-        return (2, t, Action.DELIVER,
-                f"RE-AGGREGATE '{t.id}' ({nm}): the validator FAILED it on "
-                f"{', '.join(map(str, failed)) or 'its criteria'}. In semi the fix is not yours to write: if a "
-                f"child below now carries it and passed, integrate and DELIVER again; if none does, add or "
-                f"revise the child that will (`revise`, `auto_decompose` on it).")
-
     def _parked_step(self, t, nm):
         """The issuer's step on a node whose executor is parked — its place past its disk bound, the user's alone
         to lift or its issuer's to cancel; or stopped without a signal — else None."""
@@ -433,16 +414,6 @@ class NodeSteps:
             cand = parked
         elif t.state == State.VALIDATING:
             return self._step_for_a_delivered_node(t, nm, crits)
-        elif t.state in (State.OFFERED, State.EXECUTING, State.REWORKING) and                 (_held := self.engine.held_node_refusal(t.id, Signal.ACCEPT if t.state == State.OFFERED
-                                                 else Signal.DELIVER)):
-            # THE STEP MUST NOT ASK FOR A MOVE THE ENGINE REFUSES: in SEMI a node the user-agent holds is
-            # taken and handed in only with a split, and handed in only once that split has worked — so
-            # "TAKE" / "EXECUTE" / "FIX AND RE-DELIVER" here cost a refused call and, worse, tell the holder
-            # to do the work by hand (critic rounds 8, 9, 16). With children the step is on them; without,
-            # it is the split, the holder's own act (§11.5).
-            return ((_carry_on(self.engine, t, kids, nm, _deps_ready, self.engine.validates) if t.state == State.EXECUTING else None)
-                    if kids and not all(_passed(k) for k in kids) else
-                    (2, t, Action.REVISE, f"{self._held_step_verb(t, kids)} '{t.id}' ({nm}) — {_held}"))
         elif self.engine.in_rework(t) and (_refusal := self.engine.redelivery_refusal(t)):
             # THE DIRECTIVE MUST NOT ASK FOR A DELIVERY THE GATE WILL REFUSE. When the failed
             # criteria are covered by children nobody touched, contact refuted the DECOMPOSITION
@@ -472,7 +443,7 @@ class NodeSteps:
             # Inv-3 makes a FAIL name its criteria, so a rework with none named is a state to
             # explain, not a verdict to relay.
             _failed, head = self._fix_head(t, nm)
-            cand = (kids and self._held_reaggregate_step(t, nm, _failed)) or (2, t, Action.FIX,
+            cand = (2, t, Action.FIX,
                     head + self._checked_first(t) + f"{self._rework_feedback(t.id)}"
                     + (f" | {', '.join(_stuck)} has now failed {self.engine.CONTRACT_SUSPECT_ROUNDS} "
                        f"rounds running. If it cannot be met AS WRITTEN, do not deliver against "

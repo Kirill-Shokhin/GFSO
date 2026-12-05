@@ -145,7 +145,7 @@ SCENES = {
     "parked execution": lambda e: (_states(e, root=X, a=X, a_x=X, a_z=X, b=X), e.parking.park_execution(TaskId("b"))),
     "a dispute of the root": lambda e: (_states(e, root=State.OFFERED), _challenged(e, "root")),
 }
-MODES = {"none": (None, None), "solo": (Mode.SOLO, None), "semi1": (Mode.SEMI, None), "semi2": (Mode.SEMI, 2),
+MODES = {"none": (None, None), "solo": (Mode.SOLO, None), "semi": (Mode.SEMI, None),
          "auto": (Mode.AUTO, None)}
 
 

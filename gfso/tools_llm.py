@@ -50,7 +50,7 @@ from gfso.engine.events import emit_cb
 from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
                                signer_due)
 from gfso.engine.validation import (depth_of, hands_of, heard_on, is_auto_root,
-                                   holder_boundary, in_chat_names, mode_kind)
+                                   in_chat_names, mode_kind)
 from gfso.core.graph.metrics import DIAGNOSTIC_MEANS
 from gfso.core.graph.model import (MAX_ITERATIONS_CEILING, signs_as, bounds_refusal, project_deadline_s, project_now,
                                    witnessed_count)
@@ -494,7 +494,8 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
                    max_iterations: Optional[int] = None, spec: Optional[dict] = None,
                    _progress=None, author: Optional[str] = None, open_plan: bool = False,
                    plan: Optional[str] = None, _contact: str = "", user_said: str = "",
-                   writing: Optional[str] = None, dispute: str = "", land: bool = False) -> dict:
+                   writing: Optional[str] = None, dispute: str = "", land: bool = False,
+                   issuer: Optional[str] = None) -> dict:
     """THE one decomposition verb — dispatched by the target's state (one operation over graph state):
     (a) empty project / undecomposed node → authors a real GFSO subtree from `request` (the root node
     itself is created from the request — no hand create_task needed), builds INTO the live CORE through
@@ -521,6 +522,11 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     with you — you keep your issuer rights over the whole plan — and the work goes to them, which is
     what "delegate it to X" means everywhere else. Both may be passed; they answer different
     questions (whose the goal is, whose the work is).
+
+    **`issuer` names who ACCEPTS the new goal** — `user`, the person, or `system`, the system party acting for him
+    (the AUTO record only, and never over a goal he holds himself). Unnamed: with no mode the caller; under one the
+    person, under AUTO the system party. An agent the go names as the goal's holder never accepts it: it is the
+    goal's executor (§10.3). On a running goal it moves by the person's `reassign(root, issuer=…)`.
 
     `spec` builds a plan already authored — the shape `extract_spec` reads off a graph — as it
     stands, with no search: the way to execute ONE plan twice and compare the executions. A plan handed in is the
@@ -571,7 +577,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     _say_who_issues(_cb, root_id, assignee, executor)
     his = replans_his_goal(engine, "auto_decompose", {"root_id": root_id, "spec": spec, "author": author})
     assignee, executor, author = _held_as_the_mode_says(engine, root_id, assignee, executor,
-                                                        _split_author(engine, root_id, spec, author))
+                                                        _split_author(engine, root_id, spec, author), issuer)
     if fresh := engine.graph.get_task(TaskId(root_id)) is None:
         # the place is read for the plan's author; a plan handed in (`spec`) has none
         found = "" if spec is not None else _work_place_documents(engine, request, model)
@@ -676,30 +682,34 @@ def _say_who_issues(say, root_id: str, assignee: Optional[str], executor: Option
 
 
 def _held_as_the_mode_says(engine: Engine, root_id: str, assignee: Optional[str], executor: Optional[str],
-                           author: Optional[str]) -> tuple:
-    """(the root's Del, its children's, the split's author) as the mode over `root_id` decides them — as given with none.
-
-    UNDER A MODE the mode decides both answers, and a name that contradicts it is refused (`del_by_mode`): the knob is
-    the user's choice of who holds what, not a default a habitual argument re-decides. The root keeps its creator as the
-    goal's issuer (`Graph.issuer_of`). In a mode scope the node stands, its children are the scope's holder's, and every
-    go there is the holder's own split: at the scope's top it maps onto the contract its issuer formed and re-authors
-    none (`held_contract`) — that contract is the person's, and moves only by his revision (§10.1)."""
+                           author: Optional[str], issuer: Optional[str] = None) -> tuple:
+    """(the root's Del, its children's, the split's author) as the go names them, its holders' defaults where it names
+    none (`Engine.del_at`) — and, at a new root, who accepts the goal recorded before anything is built: the person or
+    the system party for him (`issuer`, `Engine.goal_issuer`). One go writes the same holders and the same acceptor
+    whatever mode the project recorded (§10.4: autonomy is per task and role); with no mode and no acceptor named it is
+    as before modes. On a standing root the go names no acceptor: that moves by the person's own act (`reassign(issuer=)`).
+    In a mode scope the node stands, its children are the scope's holder's, and every go there is the holder's own
+    split: at the scope's top it maps onto the contract its issuer formed and re-authors none (`held_contract`) — that
+    contract is the person's, and moves only by his revision (§10.1)."""
+    _root = engine.graph.get_task(TaskId(root_id))
+    if issuer is not None and _root is not None:
+        raise ValueError(f"'{root_id}' stands, and who accepts it is the person's own act on it: "
+                         f"`reassign('{root_id}', issuer=…)`")
     if (scope := engine.scope_at(root_id)) is not None:
-        assignee = str(engine.graph.get_task(TaskId(root_id)).assignee)
+        assignee = str(_root.assignee)
         return (assignee, _childrens_executor(engine, root_id, assignee, executor, scope["holder"]),
                 author or scope["holder"])
-    if engine.mode() is None:
+    if engine.mode() is None and issuer is None:
         return assignee, executor, author
-    _root = engine.graph.get_task(TaskId(root_id))
     if _root is None:
-        _want = engine.del_at(0, None)
-        assignee = str(_tools.del_by_mode(engine, None, assignee)) if assignee else str(_want)
-        engine.record_root_issuer(TaskId(root_id), AgentId(caller_id()))
+        assignee = str(assignee or engine.del_at(0, None) or caller_id())
+        engine.record_root_issuer(TaskId(root_id), engine.goal_issuer(assignee, issuer))
     else:
         assignee = str(_root.assignee)
-    return assignee, _childrens_executor(engine, root_id, assignee, executor,
-                                         engine.del_at(depth_of(engine.graph, TaskId(root_id)) + 1 if _root else 1,
-                                                       AgentId(assignee))), author
+    if executor:
+        return assignee, executor, author
+    kid = engine.del_at(depth_of(engine.graph, TaskId(root_id)) + 1 if _root else 1, AgentId(assignee))
+    return assignee, str(kid) if kid is not None else None, author
 
 
 def _the_gos_obligations(engine: Engine, plan: str, goal: str, spec: dict, root_id, said: str) -> dict:
@@ -1064,13 +1074,7 @@ def _a_new_roots_go(engine: Engine, root_id: str, request: str, plan, spec, mode
     return None
 
 
-def signed_by_the_person() -> bool:
-    """Is the call under way signed by the person — his page, or a connection logged in as his name? A call no door
-    served is the standing agent's, his own. The login decides, never words typed with it."""
-    return (p := CALLER.get()) is not None and p.a_page or caller_id() in PERSONS_NAMES
-
-
-REASSIGN, persons_move = _tools.REASSIGN, _tools.persons_move
+REASSIGN, persons_move, signed_by_the_person = _tools.REASSIGN, _tools.persons_move, _tools.signed_by_the_person
 
 
 def _the_persons_move(engine: Engine, tid, sig: str) -> None:
@@ -1293,10 +1297,9 @@ def plan(engine: Engine, request: str = "", model: Optional[str] = None, executo
             kid = engine.del_at(1, root)
         except ValueError:          # no executor the mode could hand the parts to: the go refuses that, not the plan
             root = kid = None
-        if kid is not None:
-            # …ONE RULE WITH THE GO: a name the go would refuse is refused here, or the plan is placed for one session
-            # and its parts run in another (critic)
-            executor = _childrens_executor(engine, ROOT_ID, str(root), executor, kid)
+        # …ONE RULE WITH THE GO: the parts placed where the go would hand them, or the plan is placed for one session and
+        # its parts run in another (critic)
+        executor = executor or (str(kid) if kid is not None else None)
     if executor:
         # …held by the user-agent, its parts run in its hands' session where it dispatches, as the go judges
         executor = hands_of(engine.graph, executor) or (None if str(executor) == caller_id() else executor)
@@ -2288,9 +2291,9 @@ def set_mode(engine: Engine, mode: Optional[str] = None, boundary: Optional[int]
     """Set WHO HOLDS WHICH NODES in this project — the user's choice, made once, before the plan.
 
     - `solo` — you (the user-agent) hold and execute every node; the one seam is the root.
-    - `semi` — you hold the top of the tree (by default the upper half of its depth, the root alone on a one-level plan; `boundary=k` holds depths 0…k−1)
-      and registered executors of this project hold everything below it; you make the issuer's moves
-      over what you hold, the system makes them below.
+    - `semi` — you hold the goal and registered executors of this project its parts, unless the go names their holders;
+      below, each node's parts are its holder's; you make the issuer's moves over what you hold, the system makes them
+      below. `boundary` is refused: no depth decides who holds a node.
     - `auto` — the system holds every node, the root included; the person is the customer. You state the goal and
       read its status: the system makes every move. The root's issuer moves are the person's too, at any time, on his
       page or signed in as him; the project refuses a move on the nodes below.
@@ -2385,7 +2388,7 @@ ceiling), `declared` to follow that alone again; a turn ends the project's runni
             return {"refused": True, "error": str(e)}
         return {**rec, "executors": [str(a) for a in pool],
                 "holds": {"solo": "you hold every node",
-                          "semi": f"you hold depths below {holder_boundary(engine.graph)}; the system the rest",
+                          "semi": "you hold the goal; the system its parts, unless the go names their holders",
                           "auto": "the system holds every node; you are the customer"}[m.value]}
     out = _with_its_validator(engine, workdir, system_model, lambda: _in_the_default(
         engine, {"mode": m.value, **({} if m == Mode.AUTO else {"perform": perform})}, held))

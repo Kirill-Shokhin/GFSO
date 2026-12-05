@@ -177,7 +177,7 @@ def test_under_auto_the_go_is_the_customers_and_the_plan_below_it_the_systems():
     """The measured shape: row 1 the customer's go, signed by the root's issuer — the system party acting for him —
     and not marked the system's own; rows 2-5 the split, signed by the root's executor."""
     e = _engine(Mode.AUTO)
-    e.record_root_issuer(TaskId("root"), AgentId("user"))
+    e.record_root_issuer(TaskId("root"), e.goal_issuer("exec-1"))
     build_graph_live(_split(False, whole=False), "the goal", e, assignee="exec-1")
     e.wait_idle()
     go = _rows(e, "root", Signal.ASSIGN)[0]

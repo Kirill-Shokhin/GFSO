@@ -88,13 +88,14 @@ def test_the_go_judges_the_same_hands(monkeypatch):
         e.stop()
 
 
-def test_a_name_the_go_would_refuse_is_refused_by_the_plan_too(seen):
-    """SOLO holds the parts: the go refuses `executor="exec-2"`; a plan placed for it would run in exec-1's hands."""
+def test_the_plan_is_placed_for_whom_the_go_would_hand_the_parts(seen):
+    """SOLO: the go hands the parts to whom it names, so the plan is placed for that executor's session; named its own,
+    its hands' session, as the go reads it."""
     e = _staffed(None)
     try:
         e.set_mode(Mode.SOLO, None, AgentId("user"), hands="exec-1")
-        with pytest.raises(ValueError, match="cannot go to exec-2"):
-            TL.plan(e, "sort a file", executor="exec-2")
+        written(TL.plan, e, "sort a file", executor="exec-2")
+        assert seen["executor"] == "claude-haiku-5-5, up to 150 turns (exec-2)"
         written(TL.plan, e, "sort a file", executor="user")          # its own name: its hands' session, as the go reads it
         assert seen["executor"] == "claude-haiku-5-5, up to 150 turns (exec-1)"
     finally:

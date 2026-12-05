@@ -43,7 +43,7 @@ from gfso.adapters.worktrees import NODES as _NODES
 from gfso.adapters.llm.stats import is_limit, refused_by_limit, the_call_was_cut, what_stopped
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso.inflight import being_split
-from gfso.config import LIMIT_RETRY_S, SYSTEM, WATCH, agent_id as _config_agent_id
+from gfso.config import LIMIT_RETRY_S, SYSTEM, WATCH
 from gfso.core.graph.model import on_the_wall, project_max_iterations, project_now
 from gfso.core.graph.mutations import Schedule, producers_of
 from gfso.core.graph.review import NO_VERDICT, UNDECIDED, finding_reasons, is_undecided, read_stamp, undecided_key
@@ -71,7 +71,7 @@ from gfso.engine.turns import CAN_BLOCK, FREE_ANSWERS, STANDING, names
 from gfso.engine.frontier import refuted_reading, withheld_over
 from gfso.engine.parking import USERS_WAY
 from gfso.engine.undecided import Undecided, amid
-from gfso.engine.validation import (is_auto_root, party_kind, users_criteria,
+from gfso.engine.validation import (is_auto_root, users_criteria,
                                     users_plan, users_split)
 from gfso.roster import default_agents
 from gfso.packets import must_show, answered_challenges, answered_blocks, answers_given, as_shown
@@ -849,9 +849,9 @@ def spec_with(task, criteria: list, additions_only: bool = False, repin: frozens
 
 
 def held_by_a_holder(engine, party: str) -> bool:
-    """Is this party the user's standing agent wherever the system does not move for it — holding its part of the tree
-    (SOLO/SEMI), or the person himself with no mode — whose moves the system never makes for it?"""
-    return str(party) == str(_config_agent_id()) and party_kind(engine.graph, party) != "machine"
+    """Is this party one whose moves the system never makes — the person, or an agent under its own name
+    (`Engine.system_moves_for`)?"""
+    return not engine.system_moves_for(party)
 
 
 def system_splits(engine, task) -> bool:

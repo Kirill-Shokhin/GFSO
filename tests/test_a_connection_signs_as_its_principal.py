@@ -143,19 +143,6 @@ def test_a_long_verb_runs_under_its_callers_principal():
     assert config.caller_id() == config.agent_id()
 
 
-def test_a_named_connection_is_refused_in_a_project_with_a_mode_not_decided_as_a_stranger(door):
-    """A mode reads the standing agent as the user's own: a named connection's root went to the system (critic)."""
-    e, url = door
-    err, text = anyio.run(_call, url, "engineering", "set_mode", {"mode": "solo", "perform": "in_chat"})
-    assert "connection acts as 'engineering'" in text and e.mode() is None, text
-    anyio.run(_call, url, None, "register_agent", {"agent_id": "val", "kind": "llm-validator", "workdir": "."})
-    err, text = anyio.run(_call, url, None, "set_mode", {"mode": "solo", "perform": "in_chat"})
-    assert e.mode() is not None, text
-    err, text = anyio.run(_call, url, "engineering", "create_task",
-                          {"task_id": "n2", "spec": {"description": "x", "criteria": [HUMAN]}})
-    assert "connection acts as 'engineering'" in text and e.graph.get_task(TaskId("n2")) is None, text
-
-
 def test_a_named_connection_cannot_register_the_standing_identity(door):
     _, url = door
     err, text = anyio.run(_call, url, "engineering", "register_agent",

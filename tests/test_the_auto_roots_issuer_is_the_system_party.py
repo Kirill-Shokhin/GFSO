@@ -1,14 +1,14 @@
 """Under AUTO the root's issuer is the system party acting for the person (§10.4: autonomous — the LLM the issuer, the
 human «oversight at the level above»), recorded at the root's creation; `party_kind` reads a party's kind from what the
-party is, never from the project's mode. ONE RULE moves a goal's issuer with AUTO, at a switch of mode and on the
-one-time reading of a stored AUTO project: a root handed over (its Del not his) goes into AUTO from the person to the
-system party and out of it back to him, the move logged, its logged ASSIGN untouched; a root he holds himself keeps him
-its issuer, and its parts keep him theirs (Del(root), Inv-7) — his moves at his own door, which the mode's lock no
-longer refuses him (Inv-8: the owner keeps a move; MODE_REDUCTION §3b).
+party is, never from the project's mode. A switch of mode moves no goal's issuer: the person moves it by his own act
+(`reassign(root, issuer=…)`, docs/notes/MODE_ON_THE_NODE.md step 2), the move logged, its logged ASSIGN untouched. The
+one-time reading of a stored AUTO project keeps its ONE RULE: a root handed over (its Del not his) goes to the system
+party; a root he holds himself keeps him its issuer, and its parts keep him theirs (Del(root), Inv-7) — his moves at his
+own door, which the mode's lock no longer refuses him (Inv-8: the owner keeps a move; MODE_REDUCTION §3b).
 
-CONTROLS (each run, each red): let `record_root_issuer` keep the person under AUTO — the first test; drop `party_kind`'s
+CONTROLS (each run, each red): let `goal_issuer` keep the person under AUTO — the first test; drop `party_kind`'s
 system branch — the first two; drop `_the_system_party_where_auto_created` from `start` — both stored projects' tests;
-drop the switch's move of the roots' issuer — the AUTO→SOLO/SEMI and the no-mode→AUTO tests; drop `_his_role` from
+drop `hand_the_goal`'s move — the AUTO→SOLO/SEMI and the no-mode→AUTO tests; drop `_his_role` from
 `mode_holder` — both cases of the held root's parts; drop `_hand_over`'s Del filter — those and the settled root's;
 read a refusal by the current mover's name alone (`refused_on_this_version`) — the refusal's test."""
 from __future__ import annotations
@@ -73,12 +73,14 @@ def _runs_unattended(e, tmp_path):
 
 
 def _the_persons_again(e, tmp_path, mode):
-    """A switch out of AUTO hands the live root back to him, as when the record said his name: his to sign, the system's
-    no longer, the move logged."""
+    """A switch out of AUTO leaves the live root's issuer as it stands; the person's own act takes it back: his to sign,
+    the system's no longer, the move logged."""
     e.set_mode(mode, None, AgentId("user"))
+    assert str(e.graph.issuer_of(ROOT)) == SYSTEM, "the switch moved the goal's issuer"
+    T.reassign(e, "root", issuer="user")
     agents, d = _dispatcher(e, tmp_path)
     assert str(e.graph.issuer_of(ROOT)) == "user"
-    assert e.issuer_kind(ROOT) == "holder" and e.holder_signs(ROOT)
+    assert e.issuer_kind(ROOT) == "person" and e.holder_signs(ROOT)
     assert not d._issuer_is_automated(ROOT), "the system still signs a root the person issues again"
     assert I.system_mover(e, agents.list(), ROOT, "dispute") is None
     (moved,) = json.loads(e._storage.get_setting(issuer_moves_key(ROOT)))
@@ -98,9 +100,9 @@ def test_a_new_auto_roots_issuer_is_the_system_party(tmp_path):
 def test_the_kind_is_the_partys_not_the_modes():
     bare = make_engine()
     assert party_kind(bare.graph, SYSTEM) == "machine", "the system party read as a machine only through a mode"
-    for mode, kind in ((None, "person"), (Mode.SOLO, "holder"), (Mode.SEMI, "holder"), (Mode.AUTO, "holder")):
+    for mode in (None, Mode.SOLO, Mode.SEMI, Mode.AUTO):
         g = _engine(mode)
-        assert party_kind(g.graph, "user") == kind, mode
+        assert party_kind(g.graph, "user") == "person", mode
         assert party_kind(g.graph, SYSTEM) == "machine", mode
         g.stop()
 
@@ -164,14 +166,16 @@ def test_a_switch_out_of_auto_hands_the_root_back_to_the_person(tmp_path, mode):
     e.stop()
 
 
-def test_a_switch_into_auto_hands_his_roots_held_by_others_to_the_system_party(tmp_path):
-    """With no mode, a goal he issued to an executor is his; switched into AUTO the system makes its issuer moves, as it
-    did when the mode re-typed his name — now by the logged move of the role to the system party."""
+def test_his_act_under_auto_hands_his_root_held_by_another_to_the_system_party(tmp_path):
+    """With no mode, a goal he issued to an executor is his; the switch into AUTO leaves it his, and his own act hands
+    it to the system party, which then makes its issuer moves — the logged move of the role."""
     e = _engine()
     T.create_task(e, "root", SPEC, assignee="exec-1", agent="user")
     e.wait_idle()
     assert str(e.graph.issuer_of(ROOT)) == "user"
     e.set_mode(Mode.AUTO, None, AgentId("user"))
+    assert str(e.graph.issuer_of(ROOT)) == "user", "the switch moved the goal's issuer"
+    T.reassign(e, "root", issuer=SYSTEM)
     assert str(e.graph.issuer_of(ROOT)) == SYSTEM
     _runs_unattended(e, tmp_path)
     e.stop()
@@ -188,7 +192,7 @@ def _his_held_root(switched: bool):
     False) as an earlier build stored that switch, reopened so the one-time reading runs."""
     storage = make_engine()._storage
     e = _opened(storage)
-    e.set_mode(Mode.SEMI, 1, AgentId("user"))
+    e.set_mode(Mode.SEMI, None, AgentId("user"))
     T.create_task(e, "root", {"description": "the goal", "criteria": [
         criterion("g", "G holds"), criterion("h", "H holds"), criterion("j", "J holds")], "accepted_risks": REGISTER})
     e.wait_idle()
@@ -223,11 +227,11 @@ def test_under_auto_every_move_owed_on_his_held_roots_parts_is_made_by_him(tmp_p
     assert str(e.graph.issuer_of(ROOT)) == "user" and not e._storage.get_setting(issuer_moves_key(ROOT))
     agents, _ = _dispatcher(e, tmp_path)
     for kid in KIDS:
-        assert str(e.graph.issuer_of(TaskId(kid))) == "user" and e.issuer_kind(TaskId(kid)) == "holder", kid
+        assert str(e.graph.issuer_of(TaskId(kid))) == "user" and e.issuer_kind(TaskId(kid)) == "person", kid
         assert e.mode_holder(kid, "issuer") is None, f"the door holds {kid}'s issuer move from its owner"
     assert I.system_mover(e, agents.list(), TaskId("root.talk"), "dispute") is None
     said = [p["message"] for p in e._storage.get_pipeline() if p["source"] == "mode"]
-    assert any(m.startswith("root, root.kid, root.talk, root.late are yours under auto") for m in said), said
+    assert switched or any(m.startswith("root, root.kid, root.talk, root.late are yours under auto") for m in said), said
     steps = {s["task_id"]: s for s in T.next_steps(e, actor="user")["steps"]}
     for kid in KIDS:
         assert (steps[kid]["performed_by"], steps[kid]["mine"]) == ("user", True), steps[kid]

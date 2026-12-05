@@ -75,7 +75,7 @@ CASES = [(mode, kind, dl, reg, caller)
 def test_the_door_the_verb_and_the_list_mean_one_register_with_one_signer(mode, kind, dl, register, caller):
     e = _node(kind, dl)
     if mode is not None:
-        e.set_mode(mode, 1 if mode == Mode.SEMI else None, AgentId(ISSUER))
+        e.set_mode(mode, None, AgentId(ISSUER))
     try:
         # each register the node has, with its own signer — the packet's its issuer's, the split's its Del's (§9.2, §10.1)…
         has = {"packet": ISSUER, **({"split": dl} if kind == "split" else {})}
