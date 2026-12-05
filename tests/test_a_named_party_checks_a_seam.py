@@ -583,11 +583,11 @@ def _running(tmp_path, checker):
 @pytest.mark.parametrize("checker, awaited", [(CHECKER, CHECKER), ("self", "issuer"), ("validator", "validator")])
 def test_the_graph_awaits_the_appointed_check_not_an_instrument_run_beside_it(tmp_path, checker, awaited):
     e = _running(tmp_path, checker)
-    node = {n["id"]: n for n in T.get_graph(e)["nodes"]}[SEAM]
+    node = {n["id"]: n for n in T.get_graph(e, "root", whole=True)["nodes"]}[SEAM]
     assert node["awaiting"] == awaited, node
     if checker == CHECKER:
         _record(e, CHECKER)
-        assert {n["id"]: n for n in T.get_graph(e)["nodes"]}[SEAM]["awaiting"] == "issuer"
+        assert {n["id"]: n for n in T.get_graph(e, "root", whole=True)["nodes"]}[SEAM]["awaiting"] == "issuer"
 
 
 @pytest.mark.parametrize("checker, noted", [(CHECKER, False), ("validator", True)])

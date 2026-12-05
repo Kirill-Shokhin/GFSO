@@ -321,7 +321,7 @@ def _how_a_node_reads(state: str, closure: dict | None) -> tuple:
 def status(argv: list[str]) -> int:
     """The graph as a person reads it: one line per node, indented by depth.
 
-    `get_graph` answers with the whole object, unindented, and a tester asking "which nodes are done
+    `get_graph` answers with the whole subtree, unindented, and a tester asking "which nodes are done
     and which are still validating" ended up regexing ids and states out of the raw text with a
     throwaway one-liner — the one moment in a whole run where they came closest to opening the source
     (CLI door, 2026-09-02). The data was always there; what was missing was a shape a person reads.
@@ -334,19 +334,21 @@ def status(argv: list[str]) -> int:
     root = next((a for a in argv if "=" not in a and not a.startswith("-")), None)
     actor = next((a.split("=", 1)[1] for a in argv
                   if a.startswith("actor=") or a.startswith("--actor=")), None)
+    # …each tree read by its root, the one a person names or each top the graph has: `get_graph` lists a subtree only
     g = run_verb("get_graph", project=project)
     if not isinstance(g, dict) or g.get("error"):
         print(json.dumps(g, ensure_ascii=False))
         return 1
-    nodes = {str(n.get("id")): n for n in (g.get("nodes") or ())}
+    tops = sorted(t["id"] for t in g.get("tops") or () if not t.get("parent_id"))
+    trees = [run_verb("get_graph", project=project, root_id=r, whole=True) for r in ([root] if root else tops)]
+    nodes = {str(n.get("id")): n for t in trees for n in (t.get("nodes") or ())}
     kids: dict = {}
     for n in nodes.values():
         kids.setdefault(str(n.get("parent_id") or ""), []).append(str(n.get("id")))
     if root and root not in nodes:
-        print(json.dumps({"error": f"no node {root!r} in this project",
-                          "roots": sorted(kids.get("", []))}, ensure_ascii=False))
+        print(json.dumps({"error": f"no node {root!r} in this project", "roots": tops}, ensure_ascii=False))
         return 1
-    roots = [root] if root else sorted(kids.get("", []))
+    roots = [root] if root else tops
     # A GREEN THAT IS NOT GREEN MUST NOT RENDER AS `[x]`. A node can stand at PASS while its own
     # current verdict says FAIL, and this tree — the thing a person actually looks at to answer "is
     # it done" — printed it identically to an evidence-backed one (CLI door, 2026-09-02).

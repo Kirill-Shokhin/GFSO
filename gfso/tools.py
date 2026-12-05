@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from collections import Counter
 import time
 from pathlib import Path
 import uuid
@@ -347,13 +348,25 @@ def _my_record(engine: Engine, t, who: str) -> dict:
 
 @one_read
 def get_task(engine: Engine, task_id: str) -> Optional[dict]:
-    """Read a task node (spec, state, assignee, criteria, ACCEPTED_RISKS)."""
+    """Read a task node (spec, state, assignee, criteria, ACCEPTED_RISKS). A criterion of a split names the pinned
+    checks of the DONE parts it rests on by id — `<part>/<criterion>#…` —, each check's text read by `get_task(<part>)`."""
+    out = task_read(engine, task_id)
+    if "criteria" in out:
+        out["criteria"] = [{**c, "part_probes": [p["id"] for p in c["part_probes"]]} if c.get("part_probes") else c
+                           for c in out["criteria"]]
+    return out
+
+
+@one_read
+def task_read(engine: Engine, task_id: str) -> Optional[dict]:
+    """`get_task` whole, each part's check spelled out under the criterion it rests on: the page's panel
+    (`/api/tasks/{id}`), which lists them to be run."""
     t = engine.graph.get_task(TaskId(task_id))
     if t is None:
         # `null` for a node that is not there made "no such id" and "nothing to say" the same
         # answer — and over HTTP a 200 with an empty body, which reads as success.
         return {"error": f"unknown task {task_id} — check the id, or `project=` if you meant "
-                         f"another graph (`get_graph` lists what this one holds)"}
+                         f"another graph (`get_graph` names this one's tops)"}
     out = {**task_out(t, engine), "checker": engine.checker(t.id)}   # …who checks its deliveries (`set_checker`)
     if made := engine.checker_choices(t.id):                         # …and who chose it, when, on what words
         out["checker_chosen"] = made
@@ -1558,10 +1571,18 @@ def _placed(engine: Engine, tasks) -> dict:
 
 
 @one_read
-def graph_read(engine: Engine) -> dict:
-    """The graph with no word on what comes next: what `get_graph` answers, less the frontier the page reads by `next_steps`."""
-    tasks = engine.all_tasks()
-    placed, closed = _placed(engine, tasks), closures(engine)
+def graph_read(engine: Engine, root_id: Optional[str] = None, depth: Optional[int] = None) -> dict:
+    """The graph with no word on what comes next — the page's whole drawing, or with `root_id` what `get_graph` answers
+    of that subtree down `depth` levels (all of it at None): its nodes, each with the nodes `beneath` it, the parent edges
+    within them, the Dep edges with an end at one of them."""
+    every = engine.all_tasks()
+    tasks = beneath(every, root_id)
+    if root_id and depth is not None:
+        parent = {str(t.id): str(t.parent_id) for t in every if t.parent_id}
+        tasks = [t for t in tasks if _levels(parent, str(t.id), str(root_id), depth)]
+    inside = {str(t.id) for t in tasks} if root_id else None
+    under = _beneath(every) if root_id else None
+    placed, closed = _placed(engine, every), closures(engine)   # …over every node: the reading is kept for all readers
     of = lambda t: placed.get(t.id) or (engine.checker(t.id), engine.scope_at(t.id))   # …a node written since `tasks`
     nodes = [{"id": str(t.id), "name": t.label(), "state": t.state.name,
               "assignee": t.assignee,        # who holds this node — the graph read answered `null` for
@@ -1584,12 +1605,13 @@ def graph_read(engine: Engine) -> dict:
               **({"checker": c} if (c := of(t)[0]) != "self" else {}),
               # …and the mode scope it lies in, by the node he set it at, with the top it lies under (§10.4)
               **({"scope": s["node"], "mode_top": s["top"]} if (s := of(t)[1]) else {}),
-              "parent_id": str(t.parent_id) if t.parent_id else None} for t in tasks]
+              "parent_id": str(t.parent_id) if t.parent_id else None,
+              **({"beneath": under[str(t.id)]} if under is not None else {})} for t in tasks]
     edges = [{"source": str(t.parent_id), "target": str(t.id), "type": "parent-child"}
-             for t in tasks if t.parent_id]
+             for t in tasks if t.parent_id and (inside is None or str(t.parent_id) in inside)]
     # …a dependency edge saying whether execution FOUND it (a BLOCK's discovery) rather than the plan declaring it
     edges += [{"source": str(d.from_id), "target": str(d.to_id), "type": "dependency", "discovered": d.discovered}
-              for d in engine.graph.dep_edges()]
+              for d in engine.graph.dep_edges() if inside is None or {str(d.from_id), str(d.to_id)} & inside]
     # …and WHO HOLDS WHAT: the mode is part of the state a reader of the graph is owed — under AUTO the
     # customer reads the work's status here, and a mode changed mid-run is visible where the work is.
     # …NOT THE MOVE IT WAITS ON: that is `next_steps`', and entering a project and every move's reply carry it (`next_for`)
@@ -1604,20 +1626,82 @@ def graph_read(engine: Engine) -> dict:
 
 
 @one_read
-def get_graph(engine: Engine, deps: bool = False) -> dict:
-    """The whole graph: nodes (id, name, state, parent) + edges (parent-child and dependency). The bird's-eye
-    view — use it to see overall progress; the frontier is `next_steps`'.
+def get_graph(engine: Engine, root_id: Optional[str] = None, depth: int = 1, whole: bool = False,
+              deps: bool = False) -> dict:
+    """The node `root_id` and its children — `depth` levels down —: each node by its row (id, name, state, assignee,
+    what it awaits, parent) with the count of nodes `beneath` it, the parent edges among them and the Dep edges at them;
+    `whole=true` the full subtree, each node's whole record (who checks it, its mode scope, how it closed). With no
+    `root_id`, the graph by its counts — nodes per state, Dep edges — and its tops (each root and its children, with the
+    nodes beneath each), to ask one of them by. Either way the mode and the gate; the frontier is `next_steps`'.
 
-    `deps=true` answers the Dep edges alone, `{deps, count}`: every record that still says something, its direction
-    in words (`means`), `glue` the seam's words, `discovered` = BLOCK-surfaced rather than declared, `provisional` = a
-    discovery awaiting RESOLVE_BLOCK's answer."""
+    `deps=true` answers the Dep edges alone, `{deps, count}` — with `root_id`, those with an end at that node or beneath
+    it: every record that still says something, its direction in words (`means`), `glue` the seam's words, `discovered`
+    = BLOCK-surfaced rather than declared, `provisional` = a discovery awaiting RESOLVE_BLOCK's answer."""
+    if root_id is not None and engine.graph.get_task(TaskId(root_id)) is None:
+        return {"error": f"unknown task {root_id} — `get_graph` names this graph's tops"}
     if deps:
+        inside = None if root_id is None else {str(t.id) for t in beneath(engine.all_tasks(), root_id)}
         out = [{"source": str(d.from_id), "target": str(d.to_id),
                 "means": f"{d.to_id} waits for {d.from_id} — it consumes what {d.from_id} produces",
                 "discovered": d.discovered, "provisional": d.provisional, "glue": d.glue}
-               for d in engine.graph.dep_edges()]
+               for d in engine.graph.dep_edges() if inside is None or {str(d.from_id), str(d.to_id)} & inside]
         return {"deps": out, "count": len(out)}
-    return graph_read(engine)
+    if root_id is None:
+        return graph_overview(engine)
+    out = graph_read(engine, root_id, None if whole else max(int(depth), 0))
+    if not whole:
+        out["nodes"] = [{**{k: n[k] for k in ROW if k in n}, **({"closure": c} if closure_told(c := n.get("closure")) else {})}
+                        for n in out["nodes"]]
+    cut = len(out["nodes"]) <= next(n["beneath"] for n in out["nodes"] if n["id"] == str(root_id))
+    return {**out, **({"ask": "get_graph(root_id=<id>) for a node shown; depth=<n> deeper, whole=true the subtree"}
+                      if cut else {})}
+
+
+#: a node as a read that navigates says it: the overview's tops, a node's children
+ROW = ("id", "name", "state", "assignee", "awaiting", "parent_id", "beneath")
+
+
+def closure_told(closure: Optional[dict]) -> bool:
+    """Is a node's closure said wherever the node is: signed by hand, or contested (refuted, overruled) — the one fact
+    of a closed node a reader must not ask a second verb for (`closures_by_hand`); the rest is `get_verdict`'s."""
+    return bool(closure) and bool(closure["by_hand"] or closure["refuted"] or closure["overruled"])
+
+
+def _beneath(every) -> Counter:
+    """{id: the count of nodes beneath it}, each node counted at every ancestor in one walk up."""
+    under, parent = Counter(), {str(t.id): str(t.parent_id) for t in every if t.parent_id}
+    for i in parent:
+        while (i := parent.get(i)) is not None:
+            under[i] += 1
+    return under
+
+
+def _levels(parent: dict, i: str, root: str, depth: int) -> bool:
+    """Is `i` at most `depth` parent edges below `root` (a node of its subtree)?"""
+    for _ in range(depth + 1):
+        if i == root:
+            return True
+        i = parent.get(i)
+    return False
+
+
+def graph_overview(engine: Engine) -> dict:
+    """The graph as counts, with its tops — each root and its children, by the nodes beneath each — to ask by: what a
+    read that names no subtree answers, whatever the graph's size past its top two levels."""
+    every = engine.all_tasks()
+    tops = [t for t in every if not t.parent_id]
+    top_ids, under = {str(t.id) for t in tops}, _beneath(every)
+    rows = tops + [t for t in every if t.parent_id and str(t.parent_id) in top_ids]
+    landed = engine.graph.setting("landed")
+    return {"nodes_total": len(every), "by_state": dict(Counter(t.state.name for t in every)),
+            "dependency_edges": len(engine.graph.dep_edges()),
+            "tops": [{"id": str(t.id), "name": t.label(), "state": t.state.name, "assignee": t.assignee,
+                      "awaiting": _awaiting(engine, t), "parent_id": str(t.parent_id) if t.parent_id else None,
+                      "beneath": under[str(t.id)]} for t in rows],
+            "ask": "get_graph(root_id=<id>) answers that node and its children, each with the nodes beneath it; "
+                   "depth=<n> deeper, whole=true the subtree",
+            **the_gate_said(engine), "mode": _mode_read(engine), "scopes": mode_scopes(engine.graph), "heard": heard(engine),
+            "landed": json.loads(landed) if landed else None}
 
 
 def list_holes(engine: Engine, root_id: Optional[str] = None) -> dict:
@@ -1693,11 +1777,39 @@ def _where_the_money_went(out: dict) -> dict:
 
 
 @one_read
-def metrics(engine: Engine) -> dict:
-    """Self-measuring quality vector Q = (q_T, q_D, q_V, q_Dep, q_Del), each with what it MEANS.
+def metrics(engine: Engine, root_id: Optional[str] = None) -> dict:
+    """Self-measuring quality vector Q = (q_T, q_D, q_V, q_Dep, q_Del) of this graph, each with what it MEANS, and the
+    count of the nodes each numerator holds; `root_id` names those of them under that node.
 
     A null is ⊥ — an empty population, not a zero (§15.4): no event of that kind has happened yet, and
     the difference matters when the number is read as a health score."""
+    return metrics_named(engine, metrics_read(engine), root_id)
+
+
+#: the parts of the metrics' answer that list nodes, each a list that grows with the graph; `counted_against`, the
+#: union of the two after it, is said by its count alone
+METRIC_NODES = {"q_T_from": ("disputed_by_an_executor", "repaired_before_the_work"), "q_V_from": ("later_found_wrong",)}
+
+
+def metrics_named(engine: Engine, out: dict, root_id: Optional[str]) -> dict:
+    """`out`, the metrics' whole answer, its node lists counted — or, under `root_id`, the nodes of each beneath it."""
+    if root_id is not None and engine.graph.get_task(TaskId(root_id)) is None:
+        return {"error": f"unknown task {root_id} — `get_graph` names this graph's tops"}
+    inside = {str(t.id) for t in beneath(engine.all_tasks(), root_id)} if root_id else None
+    for part, lists in METRIC_NODES.items():
+        if had := out.get(part):
+            out = {**out, part: {**had, **({"counted_against": len(had["counted_against"])} if "counted_against" in had
+                                           else {}),
+                                 **{k: len(had[k]) if inside is None else [i for i in had[k] if i in inside]
+                                    for k in lists},
+                                 **({"nodes": "metrics(root_id=<id>) names the nodes under <id>"} if inside is None
+                                    else {"under": root_id})}}
+    return out
+
+
+@one_read
+def metrics_read(engine: Engine) -> dict:
+    """`metrics` whole, every numerator's nodes listed: the page's read (`/api/metrics`), which no verb answers."""
     out = engine.metrics()
     # WHAT THE NUMBER IS MADE OF, for the one metric people read as an accusation. A bare `q_T: 0.0`
     # over a graph whose plan was honestly repaired on the gate's findings looks like a failing grade

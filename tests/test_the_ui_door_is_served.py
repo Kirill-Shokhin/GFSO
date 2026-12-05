@@ -1246,10 +1246,13 @@ def test_what_the_page_reads_comes_compressed(client):
 
 
 def test_the_page_reads_the_graph_without_the_frontier_it_reads_elsewhere(client):
-    whole, read = client.post("/api/run/get_graph", json={}).json(), client.get("/api/graph")
-    assert read.status_code == 200 and "next" not in read.json()
-    assert [n["id"] for n in read.json()["nodes"]] == [n["id"] for n in whole["nodes"]]
-    assert read.json()["edges"] == whole["edges"]
+    over, read = client.post("/api/run/get_graph", json={}).json(), client.get("/api/graph")
+    assert read.status_code == 200 and "next" not in read.json() and "next" not in over
+    # …the page draws every tree whole; the verb answers a tree whole by its root (`whole=true`)
+    trees = [client.post("/api/run/get_graph", json={"root_id": t["id"], "whole": True}).json()
+             for t in over["tops"] if not t["parent_id"]]
+    assert [n["id"] for n in read.json()["nodes"]] == [n["id"] for t in trees for n in t["nodes"]]
+    assert read.json()["edges"] == [x for t in trees for x in t["edges"]]
 
 
 def test_no_read_a_move_starts_holds_the_later_moves(client):

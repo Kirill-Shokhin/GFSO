@@ -411,7 +411,8 @@ def _bind(engine_or_registry, fn):
         A thread per call because a verb that blocks would otherwise stall the whole bridge.
         """
         ONE_CALL.set(object())     # …this call's own: its reply and its news read one walk of an unwritten graph
-        whole = kwargs.pop("whole", None)  # …the door's, read where the answer is said (`_Door.call_tool`)
+        # …the door's, read where the answer is said (`_Door.call_tool`) — a verb's own `whole` (get_graph's) its own
+        whole = kwargs.pop("whole", None) if fn.__name__ in ASKED else kwargs.get("whole")
         engine, call = _the_call(engine_or_registry, resolve, fn, project, ctx, args, kwargs)
         if call is None:
             return engine

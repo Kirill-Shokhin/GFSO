@@ -1219,7 +1219,7 @@ def test_the_graph_read_names_who_holds_each_node():
     was the one view that would not say."""
     e = _engine()
     _root(e)
-    node = [n for n in T.get_graph(e)["nodes"] if n["id"] == "root"][0]
+    node = [n for n in T.get_graph(e, "root", whole=True)["nodes"] if n["id"] == "root"][0]
     assert node["assignee"] == "user"
     e.stop()
 
@@ -2284,17 +2284,17 @@ def test_the_graph_says_who_it_waits_for_on_a_validating_node():
     T.signal(e, "kid", "ACCEPT", "worker")
     T.signal(e, "kid", "DELIVER", "worker", result="built it")
 
-    node = {n["id"]: n for n in T.get_graph(e)["nodes"]}["kid"]
+    node = {n["id"]: n for n in T.get_graph(e, "root", whole=True)["nodes"]}["kid"]
     assert node["awaiting"] == "verdict"                     # …nobody is validating it yet
 
     _key = e.claims.begin_validation(TaskId("kid"))          # …the key is what releases it
-    assert {n["id"]: n for n in T.get_graph(e)["nodes"]}["kid"]["awaiting"] == "validator"
+    assert {n["id"]: n for n in T.get_graph(e, "root", whole=True)["nodes"]}["kid"]["awaiting"] == "validator"
     e.claims.end_validation(_key)
     # …a hand PASS is no check of the validator his seam defaults to (`his_check`): the gate and the graph wait on
     T.record_verdict(e, "kid", "PASS", reviewer="user", observed={"k": {"note": "ran it", "ran": ["check k"]}})
-    assert {n["id"]: n for n in T.get_graph(e)["nodes"]}["kid"]["awaiting"] == "verdict"
+    assert {n["id"]: n for n in T.get_graph(e, "root", whole=True)["nodes"]}["kid"]["awaiting"] == "verdict"
     instrument_passes(e, TaskId("kid"))
-    assert {n["id"]: n for n in T.get_graph(e)["nodes"]}["kid"]["awaiting"] == "issuer"
+    assert {n["id"]: n for n in T.get_graph(e, "root", whole=True)["nodes"]}["kid"]["awaiting"] == "issuer"
     e.stop()
 
 

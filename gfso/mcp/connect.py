@@ -513,7 +513,7 @@ async def _relay(url: str, client_read, client_write) -> None:
             "staying up — and this bridge is rebuilding, so this call was not "
             "answered. Whether it RAN on the server is not knowable from here — it may have "
             "completed, may have started, or may never have arrived. Check before you resend: "
-            "`get_graph` / `get_task` for an authoring call, `get_verdict` for a validation, "
+            "`get_task` (or `get_graph(root_id=<id>)`) for an authoring call, `get_verdict` for a validation, "
             "`usage` for whether it was billed. Resending a call that did run costs a second one; the same `plan` "
             "again joins one still under way.")
         if n:

@@ -70,8 +70,9 @@ def graph():
 #: a verb and its arguments, read on the fixture
 READS = [("get_task", {"task_id": "root.a"}), ("get_task", {"task_id": "root"}), ("get_checks", {"task_id": "root"}),
          ("get_verdict", {"task_id": "root.a"}), ("get_review", {"task_id": "root"}), ("list_holes", {}),
-         ("available_actions", {"task_id": "root.b"}), ("get_graph", {"deps": True}), ("list_agents", {}),
-         ("metrics", {}), ("usage", {}), ("tech_reports", {}), ("get_graph", {}), ("project", {"task_id": "root"})]
+         ("available_actions", {"task_id": "root.b"}), ("get_graph", {"root_id": "root", "deps": True}), ("list_agents", {}),
+         ("metrics", {}), ("usage", {}), ("tech_reports", {}), ("get_graph", {"root_id": "root"}), ("get_graph", {}),
+         ("project", {"task_id": "root"})]
 
 
 def _content(v, asked=(), keys=None) -> int:

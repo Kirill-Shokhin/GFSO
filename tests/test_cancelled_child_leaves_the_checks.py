@@ -61,6 +61,6 @@ def test_the_refusal_leaves_the_node_in_the_graph():
     T.signal(e, "dropped", "CONFIRM_CANCEL", "alice")
 
     assert T.get_task(e, "dropped")["state"] == "ABANDONED"
-    assert any(n["id"] == "dropped" for n in T.get_graph(e)["nodes"]), \
+    assert any(n["id"] == "dropped" for n in T.get_graph(e, "root", whole=True)["nodes"]), \
         "the tombstone vanished from the graph — provenance, not just the plan, was dropped"
     e.stop()

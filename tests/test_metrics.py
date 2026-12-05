@@ -304,8 +304,8 @@ def test_q_T_says_which_kind_of_spec_defect_each_node_carried():
                     reason="spec_defect")
     e.wait_idle()
 
-    m = T.metrics(e)["q_T_from"]
+    m = T.metrics(e, "a")["q_T_from"]
     assert m["disputed_by_an_executor"] == ["a"]
     assert m["repaired_before_the_work"] == ["b"]
-    assert sorted(m["counted_against"]) == ["a", "b"], "both still count — the canon's numerator"
+    assert m["counted_against"] == 2, "both still count — the canon's numerator"
     e.stop()

@@ -53,12 +53,12 @@ def test_dispatch_stops_when_the_owner_is_gone_and_nothing_else_moves(tmp_path):
     assert d.dispatch_once(), "precondition: with the owner present the leaf is dispatched"
     round_over(d, "leaf", lambda: spawned)   # else the `[]` below is the running round's skip, not the lapse
 
-    before = {n["id"]: n["state"] for n in T.get_graph(e)["nodes"]}
+    before = {n["id"]: n["state"] for n in T.get_graph(e, "root", whole=True)["nodes"]}
     live.clear()                                   # the client goes away; its lease lapses
     d._seen.clear()                                # a fresh round, so only liveness can decide
     assert d.dispatch_once() == [], "work was started for a role whose owner is gone"
 
-    after = {n["id"]: n["state"] for n in T.get_graph(e)["nodes"]}
+    after = {n["id"]: n["state"] for n in T.get_graph(e, "root", whole=True)["nodes"]}
     assert after == before, "the lapse moved node state — it must stop dispatch and nothing else"
     e.stop()
 

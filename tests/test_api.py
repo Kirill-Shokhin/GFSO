@@ -247,10 +247,12 @@ def test_graph_metrics_usage_and_actions_read_the_same_through_either_door():
            "criteria": [criterion("c1", "d")]}, "assignee": "dev"})
     run = lambda verb, **body: c.post(f"/api/run/{verb}", json=body).json()
     drop = lambda d: {k: v for k, v in d.items() if k != "project"}     # the run door names the scope; so does /usage
-    page, verb = c.get("/api/graph").json(), run("get_graph")      # the page's read: the verb's shaping, less the frontier
+    page, verb = c.get("/api/graph").json(), run("get_graph", root_id="t1", whole=True)   # the page's read: the verb's
+    # shaping of the root's whole subtree, less the frontier
     assert page["edges"] == verb["edges"] and [n["id"] for n in page["nodes"]] == [n["id"] for n in verb["nodes"]]
     assert "next" not in page
-    assert c.get("/api/metrics").json() == drop(run("metrics"))
+    # …the metrics as the verb's before its node lists are counted (`metrics_named`)
+    assert T.metrics_named(None, c.get("/api/metrics").json(), None) == drop(run("metrics"))
     assert drop(c.get("/api/usage?detail=true").json()) == drop(run("usage", detail=True))
     assert drop(c.get("/api/tasks/t1/actions?role=dev").json()) == drop(run("available_actions", task_id="t1",
                                                                              agent="dev"))

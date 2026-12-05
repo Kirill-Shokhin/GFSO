@@ -392,10 +392,10 @@ def test_who_checks_is_read_on_the_node():
     root, a seam, reads the validator, which it always has."""
     e = _solo_delivered_kid(required=True)
     assert T.get_task(e, "kid")["checker"] == "validator" and T.get_task(e, "root")["checker"] == "validator"
-    nodes = {n["id"]: n for n in T.get_graph(e)["nodes"]}
+    nodes = {n["id"]: n for n in T.get_graph(e, "root", whole=True)["nodes"]}
     assert nodes["kid"].get("checker") == "validator" and nodes["root"].get("checker") == "validator"
     TL.set_checker(e, "kid", "self", user_said="сам", agent="user")
-    assert T.get_task(e, "kid")["checker"] == "self" and "checker" not in {n["id"]: n for n in T.get_graph(e)["nodes"]}["kid"]
+    assert T.get_task(e, "kid")["checker"] == "self" and "checker" not in {n["id"]: n for n in T.get_graph(e, "root", whole=True)["nodes"]}["kid"]
     e.stop()
 
 

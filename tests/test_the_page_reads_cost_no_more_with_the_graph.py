@@ -250,14 +250,21 @@ def test_the_page_reads_a_closure_only_where_it_draws_one(tmp_path):
     assert {t.id: t.state for t in e.all_tasks()}[TaskId(hand)] is State.DONE
     e.graph._storage.store_exec_verdict(TaskId(hand), json.dumps({"verdict": "PASS", "by_hand": True,
                                                                    "validator": PERSON, "failed_criteria": []}))
-    agents = {x["id"]: x for x in TestClient(create_app(e)).post("/api/run/get_graph", json={}).json()["nodes"]}
+    agents = {x["id"]: x for x in TestClient(create_app(e)).post("/api/run/get_graph",
+                                                                  json={"root_id": "root", "whole": True}).json()["nodes"]}
     page = {x["id"]: x for x in _read(e, "/api/graph?next=0")[0]["nodes"]}
     assert agents[hand]["closure"]["by_hand"] and page[hand]["closure"] == agents[hand]["closure"]
     assert agents[plain]["closure"] is not None and not agents[plain]["closure"]["by_hand"]
     assert "closure" not in page[plain]
-    assert {k: v for k, v in page[plain].items()} == {k: v for k, v in agents[plain].items() if k != "closure"}
+    assert {k: v for k, v in page[plain].items()} == {k: v for k, v in agents[plain].items() if k not in ("closure", "beneath")}
     assert all("closure" not in x or x["closure"]["by_hand"] or x["closure"]["refuted"] or x["closure"]["overruled"]
                for x in page.values())
+    # …and the agent's read of a node and its children says a closure by the same rule (`closure_told`): a node closed
+    # by hand never reads as a bare DONE where it is listed; `whole=true` keeps every closure
+    rows = {x["id"]: x for x in T.get_graph(e, "root.s0")["nodes"]}
+    assert rows[hand]["closure"] == agents[hand]["closure"], rows[hand]
+    assert all(("closure" in x) == bool(page[i].get("closure")) for i, x in rows.items()), rows
+    assert {x["id"]: x for x in T.get_graph(e, "root.s0", whole=True)["nodes"]}[plain]["closure"]         == agents[plain]["closure"]
 
 
 def test_a_second_reader_of_the_graph_recomputes_no_nodes_closure_or_checker(tmp_path, monkeypatch):
@@ -298,7 +305,7 @@ def test_the_graph_is_read_whatever_the_roster_holds(tmp_path, roster):
     client = TestClient(create_app(e))
     r = client.get("/api/graph")
     assert r.status_code == 200 and len(r.json()["nodes"]) == n, r.text[:300]
-    assert len(T.get_graph(e)["nodes"]) == n
+    assert len(T.get_graph(e, "root", whole=True)["nodes"]) == n
 
 
 def test_the_script_that_measures_the_page_reads_a_project_of_an_empty_roster(tmp_path):

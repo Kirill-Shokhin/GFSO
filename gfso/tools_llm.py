@@ -294,7 +294,7 @@ def critique(engine: Engine, task_id: str, angle: str = "", agent: Optional[str]
     confirmed, it is YOUR move by that channel. Every run is on the node's record (`get_task` → `critiques`). It moves
     nothing, signs nothing and is no check: it does not stand for `validate_result`."""
     if engine.graph.get_task(TaskId(task_id)) is None:
-        return {"error": f"unknown task {task_id} — `get_graph` lists what this graph holds"}
+        return {"error": f"unknown task {task_id} — `get_graph` names this graph's tops"}
     llm = llm_factory(engine.system_model(), execution=validation_execution(engine))
     llm.stage_hint = f"{task_id} critique"
     try:
@@ -538,7 +538,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
 
     At a door an authoring from a request, or a refine, is written in a thread of the server's as a plan is (`_once`):
     the call answers within a few seconds — a refusal or a short run as itself, past that `{writing: <handle>}` —, the
-    graph it builds is read by `get_graph` as it stands, and its whole answer by `auto_decompose(writing=<handle>)` once
+    graph it builds is read by `get_graph(root_id=<root>)` as it stands, and its whole answer by `auto_decompose(writing=<handle>)` once
     it ends; `gfso wait` wakes on it. The go on a plan file runs no model but the reading of the person's words with it
     (`_the_gos_obligations`), before anything is built, and answers in its call: words obliging what no criterion of the
     plan carries refuse the go, his lift a refine of the plan with them, or the go again with `dispute` — his reason the
@@ -1843,7 +1843,7 @@ def _written_past_its_call(fn):
             if key not in _PLANNING or w.answer.done():
                 return _by_handle(handle, engine.project_name)
             return {**_answer_of(key), "running": "auto_decompose", "root_id": node, "task_id": node,
-                    "lands": f"the graph it builds is read by `get_graph` as it stands; a move in {node}'s subtree "
+                    "lands": f"the graph it builds is read by `get_graph(root_id='{node}')` as it stands; a move in {node}'s subtree "
                              f"meanwhile lands, and the authoring keeps it rather than writing over it, `next_steps` "
                              f"naming it in flight"}
     return _call
@@ -2756,12 +2756,17 @@ signal.__signature__ = (lambda sig: sig.replace(parameters=[*sig.parameters.valu
 
 
 @functools.wraps(_tools.metrics)
-def metrics(engine: Engine) -> dict:
-    """`tools.metrics`, with the work past the system its records measure: the commits no record of the system holds
-    (`past.past_the_system`), and the writes a console's witness saw (`past.witness`) — defects counted beside the
+def metrics(engine: Engine, root_id: Optional[str] = None) -> dict:
+    """`tools.metrics` over the read the page makes too (`metrics_read`), its node lists named under `root_id`."""
+    return _tools.metrics_named(engine, metrics_read(engine), root_id)
+
+
+def metrics_read(engine: Engine) -> dict:
+    """`tools.metrics_read`, with the work past the system its records measure: the commits no record of the system
+    holds (`past.past_the_system`), and the writes a console's witness saw (`past.witness`) — defects counted beside the
     others, never refused."""
     seen = engine.witnessed_writes()
-    return {**(out := _tools.metrics(engine)),
+    return {**(out := _tools.metrics_read(engine)),
             "past_the_system": past.past_the_system(engine, default_agents()),
             "witnessed": {"count": witnessed_count(seen), "last": seen[-5:]},
             "means": {**out["means"], **{k: DIAGNOSTIC_MEANS[k] for k in ("past_the_system", "witnessed")}}}

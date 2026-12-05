@@ -24,6 +24,9 @@ ASKED = {
                    "read over, the system's test of currency", "plan_generation": "the plan's authorship rounds"},
     # …said at the session's opening read, what a fresh agent works from (E4); a later read counts them (`digest`)
     "next_steps": {"taken": "the statements of the nodes you hold taken"},
+    # …the commits made while a node of the project stood taken: its holder's work, delivered by its holder's move; the
+    # count of those made past the system is what the metric reads (§15.4)
+    "metrics": {"in_work": "the commits made while a node stood taken, its holder's work"},
 }
 #: a part ASKED only where the record holding it says so — the rest of the time a move reads it: a review the split has
 #: outgrown answers no dispute (`dispute_finding` takes a current review's keys) and no move reads its findings;

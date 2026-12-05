@@ -282,7 +282,7 @@ def test_a_refuted_challenge_is_off_q_T_and_an_answered_one_is_on_it():
     e.send_signal(SignalData(signal=Signal.CHALLENGE, task_id=TaskId("root.x"), source=AgentId("w"), reason="still"))
     e.wait_idle()
     assert q_T(e._graph) == 1.0 - 1 / n, "a standing challenge did not count"
-    assert T.metrics(e)["q_T_from"]["counted_against"] == ["root.x"]
+    assert T.metrics(e, "root")["q_T_from"]["disputed_by_an_executor"] == ["root.x"]
     e.stop()
 
 

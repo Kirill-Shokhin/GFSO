@@ -29,3 +29,40 @@ def test_the_tree_shows_state_and_holder_per_node_and_what_the_frontier_holds(mo
     assert "  [>] kid" in out, "…and indented by depth"
     assert "nodes total" in out and "frontier:" in out
     e.stop()
+
+
+def test_the_tree_reads_every_level_and_a_hand_closure_below_the_first_is_marked(monkeypatch, capsys):
+    """`status` reads each tree whole (`get_graph(root_id, whole=true)`): a node two levels down is printed, and one closed
+    on a person's word there is marked as such, never a bare `[x]` — the read of a node and its children alone would
+    print neither."""
+    e = make_engine(check_interval=10_000)
+    e.start()
+    T.create_task(e, "top", {"description": "t", "criteria": [criterion("c", "C"), criterion("d", "D")]},
+                  assignee="exec-1")
+    T.decompose(e, "top", [{"task_id": "mid", "assignee": "exec-1", "covers": ["c", "d"],
+                            "spec": {"description": "m", "criteria": [criterion("c", "C"), criterion("d", "D")]}}],
+                accepted_risks=REGISTER)
+    e.wait_idle()
+    T.signal(e, "mid", "ACCEPT", "exec-1")
+    T.decompose(e, "mid", [
+        {"task_id": "signed", "spec": {"description": "signed off", "criteria": [criterion("c", "C")]},
+         "assignee": "exec-1", "covers": ["c"]},
+        {"task_id": "live", "spec": {"description": "still going", "criteria": [criterion("d", "D")]},
+         "assignee": "somebody-else", "covers": ["d"]}], accepted_risks=REGISTER)
+    e.wait_idle()
+    T.signal(e, "signed", "ACCEPT", "exec-1")
+    T.signal(e, "signed", "DELIVER", "exec-1", result="claimed done")
+    T.record_verdict(e, "signed", "PASS", reviewer="inspector",
+                     observed={"c": {"note": "I ran it myself and read OK", "ran": ["check c"]}})
+    T.signal(e, "signed", "PASS", "exec-1")
+    e.wait_idle()
+    assert e.graph.get_task(T.TaskId("signed")).state.name == "DONE", "precondition: the leaf closed"
+
+    monkeypatch.setattr(driver, "_through_server", lambda *a, **k: None)
+    monkeypatch.setattr(driver, "build_engine_from_env", lambda **k: e)
+    assert driver.status([]) == 0
+    out = capsys.readouterr().out
+    line = next((ln for ln in out.splitlines() if " signed " in ln), "")
+    assert line.startswith("    ") and "ASSERTED BY HAND" in line, out
+    assert " live " in out and "4 nodes total" in out, out
+    e.stop()

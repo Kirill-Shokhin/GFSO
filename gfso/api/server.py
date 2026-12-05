@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.requests import HTTPConnection, Request
 
 from gfso import __version__
-from gfso.tools import PARAM_CHOICES, admission_of, graph_read as _graph_read, get_task as _get_task_tool
+from gfso.tools import PARAM_CHOICES, admission_of, graph_read as _graph_read, task_read, closure_told
 from gfso.core.graph.mutations import review_current
 from gfso.core.handlers.recommend import suggest_criteria
 from gfso.core.handlers.structural import CHECK_TO_FM, FM_LABEL
@@ -394,7 +394,7 @@ def _mount_ledgers(app, _e, _req_project, _scope_name) -> None:
         """The five quality metrics of this project's graph — q_T, q_D, q_V, q_Dep, q_Del — beside
         `false_fail_share`, a diagnostic that is deliberately NOT part of Q (§15.4; high means
         over-strict validation). A null is ⊥: the population was empty, not a score of zero."""
-        return _tools.TOOLS["metrics"](_e())   # the verb's answer — a response model dropped what it did not declare
+        return _tools.metrics_read(_e())   # the verb's whole answer — a response model dropped what it did not declare
 
     @app.get("/api/modes")
     def get_modes():
@@ -633,7 +633,7 @@ def _panel_read(e: Engine, task_id: str) -> dict:
     children = e.graph.get_children(TaskId(task_id))
     # the node as the tool door reads it (what blocks it, the findings a ruling names), so the panel and an agent
     # read one node
-    return {**_get_task_tool(e, task_id),
+    return {**task_read(e, task_id),
             "split_after": _split_after(e, TaskId(task_id)),
             "closure": closure_of(e, TaskId(task_id)),
             "checks": [CheckResultOut.of(c).model_dump() for c in checks],
@@ -646,7 +646,7 @@ def _drawn(graph: dict) -> dict:
     """The graph as the page draws it: a node's closure only where it is drawn — signed by hand, or contested (refuted,
     overruled); the rest was 374 KB of the 871 a read of 932 nodes sent, read by nothing on the page."""
     for n in graph["nodes"]:
-        if not ((c := n.get("closure")) and (c["by_hand"] or c["refuted"] or c["overruled"])):
+        if not closure_told(n.get("closure")):
             n.pop("closure", None)
     return graph
 

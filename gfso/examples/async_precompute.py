@@ -71,8 +71,8 @@ def main() -> None:
 
     holes = T.list_holes(e, "page")["holes"]
     print("holes after applying the precomputed structure:", holes)
-    print("deps:", T.get_graph(e, deps=True)["deps"])
-    for c in T.get_graph(e)["nodes"]:
+    print("deps:", T.get_graph(e, "page", deps=True)["deps"])
+    for c in T.get_graph(e, "page", whole=True)["nodes"]:
         print(f"  {c['id']}: {c['state']}")
     e.stop()
     store.close()   # Windows keeps the .db locked until the connection closes

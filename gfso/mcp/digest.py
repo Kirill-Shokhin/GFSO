@@ -47,8 +47,8 @@ STATEMENT = 2000
 SHOWN = 240
 WHOLE = "POST /api/run/next_steps answers it whole"
 CALLS = ("one call away: a node's contract, state, assignee, deadline — get_task(<id>); a flag's text — "
-         "get_checks(<id>); a verdict — get_verdict(<id>); every Dep edge, producer → consumer, passed or not — "
-         "get_graph(deps=true); every plan hole — list_holes; the offers and the waits of a direction — "
+         "get_checks(<id>); a verdict — get_verdict(<id>); the Dep edges at a node, producer → consumer, passed or not — "
+         "get_graph(<id>, deps=true); every plan hole — list_holes; the offers and the waits of a direction — "
          f"next_steps(root_id=<its id>); a structure named by its size, <…, N B> — {WHOLE}")
 #: how long a party's waiting nodes, or a kind's waits, are listed; past it, counted per direction, each by its own read
 LISTED = 1024

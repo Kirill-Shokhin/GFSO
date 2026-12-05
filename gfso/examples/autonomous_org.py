@@ -91,7 +91,7 @@ def main() -> None:
     print("root:", e.graph.get_state(T.TaskId("job")).name)
     if parked := sorted(e.parking.parked_validations()):
         print("nodes whose automatic validation gave up (they need their issuer):", ", ".join(parked))
-    for n in T.get_graph(e)["nodes"]:
+    for n in T.get_graph(e, "job", whole=True)["nodes"]:
         print(f"  {n['id']}: {n['state']}")
     print("Q:", T.metrics(e))
     e.stop()

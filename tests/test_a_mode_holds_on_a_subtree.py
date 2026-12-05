@@ -152,7 +152,7 @@ def test_the_name_taken_in_a_chat_makes_each_seam_he_issues_to_it_a_top_and_the_
     rec = mode_scopes(e.graph)[Y]
     assert (rec["mode"], rec["perform"], rec["by"]) == ("solo", "in_chat", HOLDER), rec
     assert e.mode() is None and e.mode_at(TaskId("root.ui")) is None
-    graph = T.get_graph(e)
+    graph = T.get_graph(e, "root", whole=True)
     assert list(graph["scopes"]) == [Y]
     nodes = {n["id"]: n for n in graph["nodes"]}
     assert (nodes[X]["scope"], nodes[X]["mode_top"]) == (Y, X), nodes[X]
