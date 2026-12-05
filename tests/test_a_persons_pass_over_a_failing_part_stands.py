@@ -31,9 +31,9 @@ def _home(tmp_path, monkeypatch):
     monkeypatch.delenv("GFSO_VALIDATE_INTERNAL", raising=False)
 
 
-def _delivered(tmp_path, checker="self"):
+def _delivered(tmp_path, checker="self", check=CHECK):
     """His root, a seam he issues to `bob` (a human: on no roster) and checks as `checker`; bob's split of it into a part
-    whose pinned check covers d, the part settled; the seam delivered."""
+    whose pinned `check` covers d, the part settled; the seam delivered."""
     a_repository(tmp_path)
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
@@ -49,7 +49,7 @@ def _delivered(tmp_path, checker="self"):
     assert e.appointee(TaskId(SEAM)) == checker
     T.signal(e, SEAM, "ACCEPT", "bob")
     out = T.decompose(e, SEAM, [{"task_id": PART, "assignee": "bob", "covers": ["d"], "spec": {
-        "description": "the stub", "criteria": [criterion("stub", check=[CHECK])]}}], accepted_risks=REGISTER,
+        "description": "the stub", "criteria": [criterion("stub", check=[check])]}}], accepted_risks=REGISTER,
         agent="bob")
     e.wait_idle()
     assert not any(isinstance(o, dict) and o.get("error") for o in out), out
@@ -57,7 +57,7 @@ def _delivered(tmp_path, checker="self"):
     T.signal(e, PART, "DELIVER", "bob", result="the stub")
     e.wait_idle()
     T.record_verdict(e, PART, "PASS", reviewer="bob", observed={"stub": {"note": "ran it: printed stub rc=0",
-                                                                          "ran": [CHECK["command"]]}})
+                                                                          "held": [probe_id("stub", check)]}})
     T.signal(e, PART, "PASS", "bob")
     e.wait_idle()
     assert e.graph.get_state(TaskId(PART)) == State.DONE, e.audit_log(TaskId(PART))[-1]

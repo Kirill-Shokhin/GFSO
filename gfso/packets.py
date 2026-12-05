@@ -551,10 +551,12 @@ def _how_to_observe(run: Optional[str], cmd: str, seen: Optional[dict] = None) -
 
 def _in_words(pid: str, p) -> str:
     """A reader's check as its validator is handed it (`Probe.in_words`): a procedure to perform, observed only by an
-    observation keyed by its behaviour (`accounting.performed`)."""
+    observation naming it — by its id, or by its behaviour exactly — that says it held (`accounting.performed`)."""
     return (f"PINNED PROCEDURE [{pid}] — {p.behaviour}: {p.procedure} → perform it, and give it its own observation "
-            f"keyed by exactly «{p.behaviour}»: a command of your own and what it printed — no pinned check's run "
-            f"stands for it")
+            f"with `id: \"{pid}\"` (or keyed by exactly «{p.behaviour}») and `held: true` only if you performed it and "
+            f"it held, `held: false` only if you performed it and it did not hold: a command of your own and what it "
+            f"printed — no pinned check's run stands for it; one you could not perform has no `held` and its criterion "
+            f"is `undecidable`, never failed")
 
 
 def _criteria_text(engine: Engine, task, crits, workdir: Optional[str] = None, seen: Optional[dict] = None,

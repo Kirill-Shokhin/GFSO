@@ -43,7 +43,7 @@ from gfso.core.protocol.invariants import (decided_verdict, spoken_verdict, prob
 from gfso.core.protocol.procedure import (admission_defects, criterionless, probe_id, same_probe,
                                           claim_digest, decision_digest, procedure_digest)
 from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read as _parts_read, no_ask_changes,
-                                           unaccounted_for, bottom_recorded, near_pins, refused_why)
+                                           unaccounted_for, bottom_recorded, near_pins, refused_why, words_named)
 
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSONS_NAMES, SYSTEM, CALLER, MODEL_DEFAULT, VERDICT_FIELD_CHARS,
                          agent_id as _config_agent_id, caller_id, state_timeout as _config_state_timeout)
@@ -163,6 +163,17 @@ def _admitting(on: bool = True):
 
 def _edges_said(edges) -> list[str]:
     return [f"the declared edge {e.from_id} → {e.to_id}" for e in edges]
+
+
+def _listed(criterion, v, key: str) -> list[str]:
+    """The checks a hand record's entry lists under `key` (`ran`, `failing`, `held`): a list of ids or commands, else a
+    refusal naming that form — a flag (`held: true`, the validator's own field) iterated as one crashed the door."""
+    if not isinstance(v, dict) or v.get(key) is None:
+        return []
+    if not isinstance(v[key], (list, tuple)):
+        raise ValueError(f"'{criterion}': `{key}` is a list of the pinned checks' ids (or commands), "
+                         f"`'{key}': ['<id>']`, not {v[key]!r}")
+    return [str(x) for x in v[key]]
 
 
 def _keeps_asked(old: Spec, new: Spec) -> Spec:
@@ -1686,10 +1697,12 @@ class Engine:
                       # round's inputs directories still name what the report ran (`_refuted_coverage_refusal`) — and
                       # which a PASS stands over shown failing: the split's denial it carries (§11.2 PASS)
                       parts_not_shown_holding=(denied := parts_not_shown_holding(parts, per_criterion or (),
-                                                                                 inputs_dirs, own=task.spec.criteria)
+                                                                                 inputs_dirs, own=task.spec.criteria,
+                                                                                 by_hand=bool(by_hand))
                                                if task is not None else {}),
                       # …and what it read of each part's check — a part unmapped while it ran among them, since it ran it
-                      parts_read=_parts_read(parts, per_criterion or (), inputs_dirs, own=task.spec.criteria)
+                      parts_read=_parts_read(parts, per_criterion or (), inputs_dirs, own=task.spec.criteria,
+                                             by_hand=bool(by_hand))
                       if task is not None else {},
                       parts_run={n: sorted({c.name.split("/", 1)[0] for c in cs}) for n, cs in parts.items()})
         if verdict == Verdict.PASS and denied:
@@ -1885,18 +1898,19 @@ class Engine:
         _crit = {c.name: c for c in (task.spec.criteria if task is not None else ())}
         _parts = self.parts_procedure(task_id)      # a part's pinned probe is cited under the criterion it rests on
         _said: dict[tuple, dict[bool, set]] = {}    # one observation (`same_probe`) → {held: the ids it was written under}
+        _words = words_named(task.spec.criteria, _parts)   # …a check in words named as the validator's door names it
 
         def _entry(k, v):
             note = v.get("note", v.get("observed", "")) if isinstance(v, dict) else v
             # …and which of them he ran and saw NOT holding (`failing`, `held: false`) or HOLDING (`held`, `held: true`
             # — the instrument's own field, §12.16): under a FAILED criterion nothing else vouches for a part's probe
-            ran, failing, held = ([str(x) for x in (v.get(key) or ())] if isinstance(v, dict) else []
-                                  for key in ("ran", "failing", "held"))
+            ran, failing, held = (_listed(k, v, key) for key in ("ran", "failing", "held"))
             pinned = {probe_id(c.name, p): p for c in ([_crit[k]] if k in _crit else []) + list(_parts.get(k, ()))
                       for p in (c.check or ())}
 
             def _cites(pid, p, said) -> bool:
-                return pid in said or any(str(p.command).strip() and str(p.command).strip() in r for r in said)
+                return any(pid in _words((r,), r) for r in said) if p.in_words else pid in said or any(
+                    str(p.command).strip() and str(p.command).strip() in r for r in said)
 
             def _held(pid, p) -> dict:
                 said = {h: _cites(pid, p, s) for h, s in ((True, held), (False, failing))}

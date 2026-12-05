@@ -24,7 +24,7 @@ from tests.test_the_mode_decides_who_holds_what import _FakeLLM, _admit, _engine
 from gfso import tools as T, tools_llm as TL
 from gfso.core.protocol.procedure import admission_defects, probe_id, procedure_digest
 from gfso import issuer as I
-from gfso.core.protocol.accounting import coverage, unrun_parts, unrun_pinned
+from gfso.core.protocol.accounting import SAID_HELD, coverage, unrun_parts, unrun_pinned
 from gfso.core.protocol.invariants import SYSTEM_RAN
 from gfso.core.types import Criteria, Mode, Probe, TaskId
 from tests.test_validate_result import _eng, _fenced
@@ -56,7 +56,7 @@ class _Reader:
         self.calls.append({"duration_ms": 1, "input_tokens": 1, "output_tokens": 1})
         return _fenced({"per_criterion": [
             {"criterion": "c", "verdict": "pass", "evidence": "read the table against the prompt", "divergences": [],
-             "observations": [{"behaviour": p["behaviour"], "command": p["command"], "printed": p["expect"]}
+             "observations": [{**{k: v for k, v in p.items() if k != "expect"}, "printed": p["expect"]}
                               for p in self.probes]}]})
 
     def tag_last(self, stage):
@@ -88,7 +88,7 @@ def _validated(tmp_path, monkeypatch, probes) -> tuple[dict, _Reader, list]:
 
 
 #: the validator's own observation of the check in words, keyed by ITS behaviour — what performs it
-OWN = [{"behaviour": BEH, "command": "grep -c '|' table.md && cat prompt.md", "expect": "1"}]
+OWN = [{"behaviour": BEH, "command": "grep -c '|' table.md && cat prompt.md", "expect": "1", "held": True}]
 
 
 def test_the_system_never_runs_a_check_in_words_and_hands_it_as_a_procedure_to_perform(tmp_path, monkeypatch):
@@ -139,7 +139,7 @@ def test_a_hand_verdict_citing_it_with_what_was_seen_is_its_performance(note, re
         T.signal(e, "n", "ACCEPT", "alice")
         T.signal(e, "n", "DELIVER", "alice", result="table.md")
         out = T.record_verdict(e, "n", "PASS", reviewer="bob",
-                               observed={"c": {"note": note, "ran": [probe_id("c", READ)]}})
+                               observed={"c": {"note": note, "held": [probe_id("c", READ)]}})
         assert bool(out.get("recorded")) is recorded and (recorded or "not performed" in str(out)), out
     finally:
         e.stop()
@@ -149,7 +149,8 @@ def _entry(criterion, *probes, evidence="read it"):
     return {"criterion": criterion, "verdict": "pass", "evidence": evidence, "behaviours": [], "probe": list(probes)}
 
 
-LABELLED = {"behaviour": BEH, "command": "grep -c '|' table.md", "expect": "1"}
+#: …as the record keeps it (`as_recorded`): the validator saying it held
+LABELLED = {"behaviour": BEH, "command": "grep -c '|' table.md", "expect": "1", SAID_HELD: True}
 
 
 def test_a_part_s_check_in_words_performed_once_serves_every_criterion_of_the_whole_resting_on_it():
@@ -164,7 +165,7 @@ def test_a_part_s_check_in_words_performed_once_serves_every_criterion_of_the_wh
 
 def test_a_constant_keyed_by_it_performs_nothing_and_an_observation_keyed_by_it_does():
     c, pid = Criteria("c", "d", check=(Probe.of(READ),)), probe_id("c", READ)
-    assert unrun_pinned([c], [_entry("c", {"behaviour": BEH, "command": "echo ok", "expect": "ok"})]) == {
+    assert unrun_pinned([c], [_entry("c", {"behaviour": BEH, "command": "echo ok", "expect": "ok", SAID_HELD: True})]) == {
         "c": [pid]}
     assert unrun_pinned([c], [_entry("c", LABELLED)]) == {}
     assert unrun_pinned([c], [_entry("c", {**LABELLED, "id": pid})]) == {}
@@ -180,7 +181,7 @@ def test_one_label_two_checks_in_words_carry_is_no_word_on_which_was_performed()
 
 def test_a_hand_verdict_s_record_counts_the_check_in_words_it_performed_as_run():
     c = Criteria("c", "d", check=(Probe.of(READ),))
-    cited = [_entry("c", {"id": probe_id("c", READ)}, evidence="read the table against prompt.md: both there")]
+    cited = [_entry("c", {"id": probe_id("c", READ), "held": True}, evidence="read the table against prompt.md: both there")]
     assert coverage([c], cited, by_hand=True)["pinned_probes_run"] == 1
     assert coverage([c], cited)["pinned_probes_run"] == 0
 
@@ -215,7 +216,8 @@ def test_a_command_pin_s_run_sharing_the_behaviour_s_words_performs_no_check_in_
     cited = [_entry("c", {"id": probe_id("c", pin), "behaviour": BEH, "command": pin.command, "expect": "1",
                           "held": True, SYSTEM_RAN: True})]
     assert unrun_pinned([c], cited) == {"c": [probe_id("c", READ)]}, cited
-    rerun = [_entry("c", {"id": probe_id("c", READ), "behaviour": BEH, "command": pin.command, "expect": "1"})]
+    rerun = [_entry("c", {"id": probe_id("c", READ), "behaviour": BEH, "command": pin.command, "expect": "1",
+                          SAID_HELD: True})]
     assert unrun_pinned([c], rerun) == {"c": [probe_id("c", READ)]}, "the pin's command cited under its id is the pin's run"
 
 
@@ -284,7 +286,7 @@ def test_one_reading_under_two_behaviours_is_two_checks():
 
 def test_a_probe_its_report_says_did_not_hold_performs_nothing():
     c, pid = Criteria("c", "d", check=(Probe.of(READ),)), probe_id("c", READ)
-    assert unrun_pinned([c], [_entry("c", {**LABELLED, "id": pid, "held": False})]) == {"c": [pid]}
+    assert unrun_pinned([c], [_entry("c", {**LABELLED, "id": pid, SAID_HELD: False})]) == {"c": [pid]}
 
 
 def test_an_auto_root_re_pin_of_a_command_s_input_alone_is_derived_as_before():

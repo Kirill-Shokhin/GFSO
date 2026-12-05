@@ -7,8 +7,11 @@ import json
 import pytest
 
 import gfso.tools as T
+from gfso.core.protocol.procedure import probe_id
 from gfso.core.types import TaskId
 from gfso.signin import PAGE
+from tests.support import make_engine
+from tests.test_a_check_in_words import READ
 from tests.test_a_persons_pass_over_a_failing_part_stands import PART, SEAM, _delivered, _home, _pid  # noqa: F401
 from tests.test_a_seam_he_issues_is_checked_by_the_validator import _as
 from tests.test_the_pages_moves_as_the_canon_has_them import HERE, call, run
@@ -24,7 +27,7 @@ def test_his_pass_over_a_part_he_saw_failing_carries_the_splits_denial(tmp_path)
     own = T.get_task(e, SEAM)["criteria"][0]["probe_ids"][0]
     said = {"notes": ["cat works; the stub's check printed cat's banner, not stub"], "checks": {"0": "held", "1": "failed"}}
     out = call(tmp_path, "acts.js", "verdictOf", ["d"], checks_of(e, own), said, True)
-    assert out == {"observed": {"d": {"note": said["notes"][0], "ran": [own, _pid(e)], "failing": [_pid(e)]}},
+    assert out == {"observed": {"d": {"note": said["notes"][0], "ran": [own, _pid(e)], "failing": [_pid(e)], "held": [own]}},
                    "failed": [], "open": [], "verdict": "PASS"}
     rec = T.record_verdict(e, SEAM, "PASS", reviewer="user", observed=out["observed"])
     assert rec.get("recorded") is not False, rec
@@ -146,3 +149,23 @@ def test_a_part_seen_holding_under_a_failed_criterion_is_credited(tmp_path):
         rec = T.record_verdict(e, SEAM, "FAIL", reviewer="user", observed=out["observed"], failed_criteria=out["failed"])
     assert rec.get("recorded") is not False and not rec.get("contradictory"), rec
     assert PART not in str(T.get_verdict(e, SEAM).get("parts_not_shown_holding") or {}), T.get_verdict(e, SEAM)
+
+
+def test_his_own_check_in_words_answered_held_is_sent_held_and_the_engine_records_the_pass(tmp_path):
+    """A check in words is performed only by `held` (`accounting.performed`): the node's OWN check answered «held» is sent
+    there, not as `ran` alone — sent so, the engine refused every page PASS over a node whose own check is in words."""
+    e, pid = make_engine(check_interval=10_000), probe_id("c", READ)
+    e.start()
+    try:
+        T.create_task(e, "n", {"description": "a table of the prompt", "criteria": [
+            {"name": "c", "description": "the table covers the prompt", "check": [READ]}]}, "alice")
+        T.signal(e, "n", "ACCEPT", "alice")
+        T.signal(e, "n", "DELIVER", "alice", result="table.md")
+        out = call(tmp_path, "acts.js", "verdictOf", ["c"], [[{"id": pid, "what": "read"}]],
+                   {"notes": ["read the table against prompt.md: both behaviours there"], "checks": {"0": "held"}})
+        assert out["verdict"] == "PASS" and out["observed"]["c"]["held"] == [pid], out
+        rec = T.record_verdict(e, "n", "PASS", reviewer="bob", observed=out["observed"])
+        assert rec.get("recorded") is not False, rec
+        assert T.get_verdict(e, "n")["verdict"] == "PASS"
+    finally:
+        e.stop()

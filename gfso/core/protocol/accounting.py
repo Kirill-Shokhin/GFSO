@@ -74,37 +74,77 @@ def words_copies(criteria: Iterable[Criteria], parts: Mapping | None = None) -> 
     return {pid: ids for ids in by.values() for pid in ids}
 
 
-def performed(criteria: Iterable[Criteria], per_criterion: Sequence[Mapping], parts: Mapping | None = None,
-              by_hand: bool = False) -> set[str]:
-    """The ids of the checks in words — the node's own and its parts' — this report performed. A validator's entry
-    performs one by an observation keyed by that check's own behaviour, exactly as the packet names it (`as_recorded`):
-    a command of its own with what it printed, one that can come out false, and no run of any command pin of the node
-    or its parts — a command pin sharing the behaviour's words, run by the system, decided the check in words with it
-    once (outside critic over 6ab2a458). A hand record (§10.2: the check is the evaluation whoever performs it;
-    `record_verdict`) names the check's id under an entry with evidence. Performed, every copy is (`words_copies`)."""
-    copies, pins = words_copies(criteria, parts), [(i, p) for i, p in _every_check(criteria, parts) if _norm(p.command)]
+def words_named(criteria: Iterable[Criteria], parts: Mapping | None = None):
+    """`names(ids, behaviour)` → the ids of every copy (`words_copies`) of the check in words an observation names — ONE
+    rule for every door, the validator's (`performed`) and the hand record's (`record_reviewer_verdict`): by its id, case
+    aside, else by exactly the behaviour ONE check in words states. An id that names a command pin (the first of `ids`:
+    that pin's row, the system's or a hand record's) names no check in words sharing its words; any other id — mistyped,
+    or a validator's `PERFORMS` naming a pin — falls back to the behaviour."""
+    copies = words_copies(criteria, parts)
     # …keyed by a behaviour ONE check in words states: two that state the same one leave no word on which was performed
     said: dict[str, dict] = {}
     for pid, p in _every_check(criteria, parts):
         if pid in copies:
             said.setdefault(_norm(p.behaviour), {}).setdefault(same_probe(p), set()).add(pid)
     said = {b: next(iter(g.values())) for b, g in said.items() if len(g) == 1}
-    def _names(q) -> set[str]:
-        i = str(q.get("id", "")).strip()
-        return {i} & set(copies) if i else said.get(_norm(q.get("behaviour")), set()) if _norm(q.get("behaviour")) else set()
+    words = {i.lower(): i for i in copies}
+    pin_ids = {i.lower() for i, p in _every_check(criteria, parts) if _norm(p.command)}
+
+    def _names(ids: Iterable, behaviour) -> set[str]:
+        ids = [str(i or "").strip().lower() for i in ids]
+        if w := next((words[i] for i in ids if i in words), None):
+            return set(copies[w])
+        if ids and ids[0] in pin_ids or not (b := _norm(behaviour)):
+            return set()
+        return {c for i in said.get(b, ()) for c in copies[i]}
+    return _names
+
+
+def performed(criteria: Iterable[Criteria], per_criterion: Sequence[Mapping], parts: Mapping | None = None,
+              by_hand: bool = False) -> set[str]:
+    """The ids of the checks in words — the node's own and its parts' — this report performed: those an observation
+    names (`words_named`) AND says held, on every path — the validator's `held: true` (`SAID_HELD`), a hand record's
+    (§10.2: the check is the evaluation whoever performs it; `record_verdict`'s `held`, under an entry with evidence). Performed and
+    held is the observer's statement, never the system's guess from a label or an id: «B — not performed» under an id,
+    or an exact label over a printed failure, was credited under a pass (critics over 086934d1, 71caa145). `held` absent
+    is ⊥ (§2.3); one observation naming it `held: false` — whatever it printed: the statement is the observer's, not the
+    output's — leaves it unperformed whatever the others say. A validator's observation names a check by the id the
+    packet gives (`PERFORMS`), else by its behaviour exactly; held, it is a command of its own with what it printed, one
+    that can come out false, and no run of any command pin of the node or its parts —
+    a command pin sharing the behaviour's words, run by the system, decided the check in words with it once (outside
+    critic over 6ab2a458). Performed, every copy is (`words_copies`)."""
+    held, failed = _words_read(criteria, per_criterion, parts, by_hand)
+    return held - failed
+
+
+def _words_read(criteria: Iterable[Criteria], per_criterion: Sequence[Mapping], parts: Mapping | None,
+                by_hand: bool) -> tuple[set[str], set[str]]:
+    """(the checks in words an observation names and says held, those one names and says did not) — `performed`'s
+    reading, the second kept for the readers of a check shown failing (`_part_reading`, `unaccounted_for`)."""
+    pins = [(i, p) for i, p in _every_check(criteria, parts) if _norm(p.command)]
+    names = words_named(criteria, parts)
     def _a_pin(q) -> bool:          # …the system's run, or the validator's run, of a command pin
         cmd = re.sub(r"\{inputs:[^}]*\}", INPUTS_TOKEN, str(q.get("command") or ""))
         return bool(q.get(SYSTEM_SAW) or q.get(SYSTEM_RAN)) or any(
             str(q.get("id", "")).strip() == i or _norm(cmd) == _norm(p.command) for i, p in pins)
     out: set[str] = set()
+    failed: set[str] = set()
     for e in per_criterion or ():
-        hand = by_hand and str(e.get("evidence") or "").strip()
-        for q in (probes_of(e) if hand else good_probes(e)):
-            # …never one its own report says did not hold
-            if probe_held(q.get("held")) is not False and (hand or not (
-                    emits_a_constant(str(q.get("command") or "")) or _a_pin(q))) and (ids := _names(q)):
-                out |= {c for i in ids for c in copies[i]}
-    return out
+        # …a person's lists are read as they stand, a FAIL's too; only a PASS he gives needs his reading written beside
+        # what he lists held (a note), as a validator's needs what it printed
+        noted = str(e.get("evidence") or "").strip() or spoken_verdict(e.get("verdict")) != "pass"
+        shown = {id(q) for q in good_probes(e)}
+        for q in probes_of(e):
+            if not (ids := names((q.get("id"), q.get(PERFORMS)), q.get("behaviour"))):
+                continue
+            # …a pin's run, sharing a check in words' behaviour, speaks for the pin alone: it neither performs nor vetoes it
+            if not by_hand and _a_pin(q):
+                continue
+            if (held := probe_held(q.get("held" if by_hand else SAID_HELD))) is False:
+                failed |= ids
+            elif held and (noted if by_hand else id(q) in shown and not emits_a_constant(str(q.get("command") or ""))):
+                out |= ids
+    return out, failed
 
 
 def unrun_pinned(criteria: Sequence[Criteria], per_criterion: Sequence[Mapping],
@@ -172,18 +212,28 @@ def coverage(criteria: Sequence[Criteria], per_criterion: Sequence[Mapping],
 
 #: on a probe the system marked `held: false` by running it itself, not by the report's word
 SYSTEM_SAW = "system_saw"
+#: on a validator's observation: the id of the check in words it says it performs (`as_recorded`, `performed`)
+PERFORMS = "performs"
+#: on a validator's observation: its `held`, its statement on the check in words it names — read by `performed` alone, never
+#: a probe's `held`, which every command check's reader takes for the outcome of a run
+SAID_HELD = "said_held"
 
 
 def as_recorded(e: Mapping) -> dict:
     """A validator's entry (`validate._VALIDATOR_SCHEMA`) as the record reads it: each of its `observations` a probe
     labelled with the behaviour it observes, what it printed its `expect` — so a behaviour is observed by the
     observation keyed by it alone (`invariants.underprobed`), and one with no command or nothing printed is named and
-    observed by nothing."""
+    observed by nothing. The id an observation gives is kept as the check in words it performs (`PERFORMS`), never as
+    a probe's `id`: read as one, a validator's own command under a command pin's id would account for that pin. Its
+    `held` is kept as its statement (`SAID_HELD`), never as a probe's `held`: read as one, a validator's word overrode
+    the system's own run of a command check and credited one by what it never printed."""
     obs = [o for o in e.get("observations") or () if isinstance(o, Mapping)]
     out = {k: e[k] for k in ("criterion", "verdict", "evidence", "divergences") if k in e}
     out["behaviours"] = list(dict.fromkeys(b for o in obs if (b := str(o.get("behaviour") or "").strip())))
     out["probe"] = [{"behaviour": str(o.get("behaviour") or "").strip(), "command": str(o.get("command")),
                      "expect": str(o.get("printed") or "")}
+                    | ({PERFORMS: i} if (i := str(o.get("id") or "").strip()) else {})
+                    | ({SAID_HELD: o["held"]} if "held" in o else {})
                     for o in obs if str(o.get("command") or "").strip()]
     return out
 
@@ -233,6 +283,7 @@ def refused_why(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria] =
                       SYSTEM_COULD_NOT if e.get(SYSTEM_UNDECIDED) else unreached)
     unseen, unrun = underprobed(per_criterion), unrun_pinned(criteria, per_criterion) if criteria else {}
     words = {probe_id(c.name, p) for c in criteria or () for p in c.check or () if p.in_words}
+    failed = _words_read(criteria, per_criterion, None, False)[1] if criteria else set()
     out = []
     for e in per_criterion or ():
         c = str(e.get("criterion"))
@@ -240,7 +291,8 @@ def refused_why(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria] =
             out.append(f"{c} — {spoken_verdict(e.get('verdict')) or 'no word'}: "
                        f"«{str(e.get('evidence') or 'no evidence given').strip()[:400]}» — {asks(e)}")
         elif gap := [*(f"named and observed by no labelled probe: {b}" for b in unseen.get(c, ())),
-                     *(f"pinned procedure in words not performed: {p}" if p in words else
+                     *(f"pinned procedure in words performed and shown not holding: {p} — its criterion's fail"
+                       if p in failed else f"pinned procedure in words not performed: {p}" if p in words else
                        f"pinned check not cited from the system's run: {p}" for p in unrun.get(c, ()))]:
             out.append(f"{c} — pass, undecided: {'; '.join(gap)} — {unreached}")
     return out
@@ -578,13 +630,15 @@ def delivery_lacks(o: Mapping) -> bool:
 
 
 def part_credit(parts: Mapping[str, Sequence[Criteria]], per_criterion: Sequence[Mapping],
-                dirs: Iterable[tuple[str, object]] = (), own: Sequence[Criteria] = ()) -> tuple[set[str], dict[str, list[str]]]:
+                dirs: Iterable[tuple[str, object]] = (), own: Sequence[Criteria] = (),
+                by_hand: bool = False) -> tuple[set[str], dict[str, list[str]]]:
     """(the parts' pinned probes this report shows holding, {demanded part probe it cannot credit: why}) — `_part_reading`."""
-    return _part_reading(parts, per_criterion, dirs, own)[:2]
+    return _part_reading(parts, per_criterion, dirs, own, by_hand)[:2]
 
 
 def _part_reading(parts: Mapping[str, Sequence[Criteria]], per_criterion: Sequence[Mapping],
-                  dirs: Iterable[tuple[str, object]] = (), own: Sequence[Criteria] = ()) -> tuple[set, dict, set]:
+                  dirs: Iterable[tuple[str, object]] = (), own: Sequence[Criteria] = (),
+                  by_hand: bool = False) -> tuple[set, dict, set]:
     """(the parts' pinned probes this report shows holding over the delivery, {demanded part probe it names but cannot
     credit: why}, the ones it shows not holding) — THE one reading of a part probe's credit: "was it run"
     (`unrun_parts`), "was it shown holding" (`parts_not_shown_holding`), the refusal's words (`unaccounted_for`) and
@@ -594,7 +648,9 @@ def _part_reading(parts: Mapping[str, Sequence[Criteria]], per_criterion: Sequen
     whichever criterion of the whole rests on it, and each copy of it (`same_probe`) is it. A probe names it by its id
     — the system's row of it (`with_engine_observations`), a hand record's — or by its exact command (a run where the
     system had none). Shown `held: true` anywhere, or with no `held` under a criterion the report passes that rests on
-    it, and nowhere `held: false`, it was observed holding for every criterion that rests on it."""
+    it, and nowhere `held: false`, it was observed holding for every criterion that rests on it. A part's check in words
+    reads as its command checks do, by the one rule of a check in words (`performed`): holding where an observation
+    naming it says held, not holding where one says it did not — no criterion's pass vouches for it."""
     demanded = {probe_id(c.name, p): (c, p) for cs in (parts or {}).values() for c in cs for p in (c.check or ())
                 if _norm(p.command)}
     known = {**{probe_id(c.name, p): (c, p) for c in own or () for p in (c.check or ()) if _norm(p.command)}, **demanded}
@@ -629,22 +685,26 @@ def _part_reading(parts: Mapping[str, Sequence[Criteria]], per_criterion: Sequen
                 for pid in each:
                     why.setdefault(pid, []).append(f"shown under '{name}', which the report does not pass or which does "
                                                    "not rest on it, without saying whether it held")
+    words = {probe_id(c.name, p) for cs in (parts or {}).values() for c in cs for p in (c.check or ()) if p.in_words}
+    held, failed = _words_read(own, per_criterion, parts, by_hand)
+    good, bad = good | held & words, bad | failed & words
     credited = good - bad
     return credited, {pid: w for pid, w in why.items() if pid not in credited}, bad
 
 
 def parts_read(parts: Mapping[str, Sequence[Criteria]], per_criterion: Sequence[Mapping],
-               dirs: Iterable[tuple[str, object]] = (), own: Sequence[Criteria] = ()) -> dict[str, str]:
+               dirs: Iterable[tuple[str, object]] = (), own: Sequence[Criteria] = (),
+               by_hand: bool = False) -> dict[str, str]:
     """{part probe the report speaks of: `held` | `failing`} — `part_credit`'s own reading kept with the record: shown
     holding; or reported not holding under any criterion, cited under one it fails without `held: true`, or — a probe
     of `parts`, the demanded procedure — not shown holding under a criterion it fails that rests on it
     (`parts_not_shown_holding`'s reading). `parts`: the procedure the run ran (`ValidationClaim.parts`) — a part
     unmapped while it ran is still among them. Read when the verdict is recorded, over that round's inputs directories,
     which a later reader no longer has."""
-    credited, _, bad = _part_reading(parts, per_criterion, dirs, own)
+    credited, _, bad = _part_reading(parts, per_criterion, dirs, own, by_hand)
     failed = {_norm(e.get("criterion")) for e in per_criterion or () if spoken_verdict(e.get("verdict")) == "fail"}
     unshown = {probe_id(c.name, p) for n, cs in (parts or {}).items() if _norm(n) in failed
-               for c in cs for p in (c.check or ()) if _norm(p.command)} - credited
+               for c in cs for p in (c.check or ()) if p.pins} - credited
     return {**{p: "held" for p in credited}, **{p: "failing" for p in bad | unshown}}
 
 
@@ -661,21 +721,20 @@ def unrun_parts(parts: Mapping[str, Sequence[Criteria]], per_criterion: Sequence
     whole's result the procedure deciding such a criterion includes the part's pinned one, credited once for every
     criterion resting on it (`part_credit`)."""
     verdicts, _ = _read_report(per_criterion, dirs)
-    credited, _ = part_credit(parts, per_criterion, dirs, own)
-    done = performed(own, per_criterion, parts, by_hand)
+    credited, _ = part_credit(parts, per_criterion, dirs, own, by_hand)
     out: dict[str, list[str]] = {}
     for name, crits in (parts or {}).items():
         if verdicts.get(_norm(name)) != "pass":
             continue
-        # …a part's reader's check, performed under any criterion of the whole resting on it
-        if missing := [pid for c in crits for p in (c.check or ()) if (pid := probe_id(c.name, p)) and (
-                pid not in done if p.in_words else _norm(p.command) and pid not in credited)]:
+        # …a part's reader's check too, performed under any criterion of the whole resting on it
+        if missing := [pid for c in crits for p in (c.check or ()) if p.pins and (pid := probe_id(c.name, p)) not in credited]:
             out[name] = missing
     return out
 
 
 def parts_not_shown_holding(parts: Mapping[str, Sequence[Criteria]], per_criterion: Sequence[Mapping],
-                            dirs: Iterable[tuple[str, object]] = (), own: Sequence[Criteria] = ()) -> dict[str, list[str]]:
+                            dirs: Iterable[tuple[str, object]] = (), own: Sequence[Criteria] = (),
+                            by_hand: bool = False) -> dict[str, list[str]]:
     """{criterion of the whole the report FAILED: [the direct parts demanded under it that it did not show holding]} —
     and of one it PASSED over parts it shows failing (below).
 
@@ -690,7 +749,7 @@ def parts_not_shown_holding(parts: Mapping[str, Sequence[Criteria]], per_criteri
     And under a criterion the report PASSES, the parts it shows run and not holding: a PASS standing over them is its
     issuer's own departure from AND, which carries the split's denial to its decomposer as a FAIL does (§11.2 PASS) —
     a PASS anyone else signs over them is no value (`unaccounted_for`) and reaches no record."""
-    credited, _, bad = _part_reading(parts, per_criterion, dirs, own)
+    credited, _, bad = _part_reading(parts, per_criterion, dirs, own, by_hand)
     out: dict[str, list[str]] = {}
     for e in per_criterion or ():
         name, verdict = _norm(e.get("criterion")), spoken_verdict(e.get("verdict"))
@@ -698,7 +757,7 @@ def parts_not_shown_holding(parts: Mapping[str, Sequence[Criteria]], per_criteri
             continue
         crits = next((cs for n, cs in (parts or {}).items() if _norm(n) == name), ())
         if left := sorted({c.name.split("/", 1)[0] for c in crits for p in (c.check or ())
-                           if _norm(p.command) and (pid := probe_id(c.name, p)) not in credited
+                           if p.pins and (pid := probe_id(c.name, p)) not in credited
                            and (verdict == "fail" or pid in bad)}):
             out[name] = left
     return out
@@ -759,19 +818,37 @@ def unaccounted_for(task, per_criterion: Sequence[Mapping], by_hand: bool, valid
         return gaps
     words = {probe_id(c.name, p) for c in task.spec.criteria for p in c.check or () if p.in_words} | {
         probe_id(c.name, p) for cs in (parts or {}).values() for c in cs for p in c.check or () if p.in_words}
+    # …said as the door it is said to takes it: a person at the hand door lists ids under `held`, he writes no observation
+    # — and one he lists there under an entry with no note lacks the note, not the listing (`performed`)
+    noteless = performed(task.spec.criteria, [{**e, "evidence": "-"} for e in per_criterion or ()
+                                              if not str(e.get("evidence") or "").strip()], parts, True) if by_hand else set()
+    form = "(`{'<criterion>': {'note': 'what you read and saw', 'held': ['<id>']}}`)"
+    unlisted = (f" — no entry of this record lists it under `held`: name its id there, under the criterion it is "
+                f"performed for {form}" if by_hand else " — no observation of the report's own names it, by its id or "
+                "by exactly its behaviour, with `held: true`, a command and what it printed")
+
+    def _unperformed(name: str, head: str, ids: Sequence[str]) -> None:
+        for said, why in (([i for i in ids if i in noteless], f" — the entry listing it under `held` has no note: say "
+                                                               f"there what you read and saw {form}"),
+                          ([i for i in ids if i not in noteless], unlisted)):
+            if said:
+                gaps.setdefault(name, []).append(head + ", ".join(said) + why)
+    # …and one an observation says did not hold is not «unperformed»: the truthful move over it is the criterion's FAIL
+    _, failed = _words_read(task.spec.criteria, per_criterion, parts, bool(by_hand))
     for name, ids in unrun_pinned(task.spec.criteria, per_criterion, dirs, bool(by_hand), parts).items():
         if run := [i for i in ids if i not in words]:
             gaps.setdefault(name, []).append(
                 "the procedure this criterion PINS was not run: " + ", ".join(run)
                 + " — the contract fixed these before the work (Inv-1, §12.3); a pass that skips them "
                   "is a pass on a procedure invented at validation time")
-        if read := [i for i in ids if i in words]:
+        if seen := [i for i in ids if i in failed]:
             gaps.setdefault(name, []).append(
-                "the procedure in words this criterion PINS was not performed: " + ", ".join(read)
-                + " — no observation of the report's own is keyed by its behaviour with a command and what it "
-                  "printed")
+                "the procedure in words this criterion PINS was performed and shown not holding: " + ", ".join(seen)
+                + " — an observed divergence is the criterion's fail (Inv-2): FAIL it")
+        _unperformed(name, "the procedure in words this criterion PINS was not performed: ",
+                     [i for i in ids if i in words and i not in failed])
     # …SAID AS IT IS: a probe the report shows but cannot be credited with is not a probe "not run" (GB_c_compiler_tmqn88552)
-    _, why, bad = _part_reading(parts, per_criterion, dirs, task.spec.criteria)
+    _, why, bad = _part_reading(parts, per_criterion, dirs, task.spec.criteria, bool(by_hand))
     for name, ids in unrun_parts(parts, per_criterion, dirs, own=task.spec.criteria, by_hand=bool(by_hand)).items():
         # …nor one it shows run and NOT holding under a criterion it passes. Where the PASS is the person's own at a
         # node he checks himself it is his true PASS departing from AND, the split's denial carried to its decomposer
@@ -783,12 +860,9 @@ def unaccounted_for(task, per_criterion: Sequence[Mapping], by_hand: bool, valid
                     "shown not holding: " + ", ".join(failing) + " — an observed divergence is the criterion's fail "
                     "(Inv-2); a PASS over it is its issuer's own, departing from the split (§11.2)")
             ids = [i for i in ids if i not in bad]
-        if read := [i for i in ids if i in words]:
-            gaps.setdefault(name, []).append(
-                "the procedure in words of a part this criterion rests on was not performed over this delivery: "
-                + ", ".join(read) + " — no observation of the report's own is keyed by its behaviour with a command "
-                  "and what it printed")
-            ids = [i for i in ids if i not in words]
+        _unperformed(name, "the procedure in words of a part this criterion rests on was not performed over this "
+                           "delivery: ", [i for i in ids if i in words])
+        ids = [i for i in ids if i not in words]
         if unseen := [i for i in ids if i not in why]:
             gaps.setdefault(name, []).append(
                 "the pinned procedure of a part this criterion rests on was not run over this delivery — nothing of "

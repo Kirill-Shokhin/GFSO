@@ -3463,8 +3463,8 @@ def record_verdict(engine: Engine, task_id: str, verdict: str,
     states. A criterion carrying one cannot be recorded `pass`: the divergence IS its value, and no
     register entry empties the list (Inv-2, §12.8). An entry names the pinned checks it ran (`ran`: ids or commands),
     those it ran and saw HOLD (`held`) and those it ran and saw NOT holding (`failing`) — under a FAILED criterion a
-    part's check is credited as holding only by `held`; one said both (anywhere) is recorded not holding and named back
-    (`contradictory`). Where you check a node you issue yourself, your PASS over a part's check `failing` on the whole
+    part's check is credited as holding only by `held`, and a check in words is performed only by `held`; one said
+    both (anywhere) is recorded not holding and named back (`contradictory`). Where you check a node you issue yourself, your PASS over a part's check `failing` on the whole
     stands, and the split's denial goes on the record to its decomposer (§11.2)."""
     # SAY WHAT YOU OBSERVED — the same demand the machine door makes, at the grade a person can meet.
     # A validator's report is refused unless every criterion carries a re-runnable probe ("assessment

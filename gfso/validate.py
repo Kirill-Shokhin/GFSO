@@ -106,6 +106,16 @@ _VALIDATOR_SCHEMA = {
                                             "here, or one the system ran (as the packet shows it), and what it printed",
                                             "items": {"type": "object", "properties": {
                                                 "behaviour": {"type": "string"},
+                                                "id": {"type": "string", "description":
+                                                       "the [id] of the PINNED PROCEDURE this observation performs, "
+                                                       "as the packet gives it — none for any other"},
+                                                # …required on an observation of a PINNED PROCEDURE, by `performed`
+                                                # (absent is ⊥): a schema cannot say «required where it names one»
+                                                "held": {"type": "boolean", "description":
+                                                         "on an observation of a PINNED PROCEDURE: true only if you "
+                                                         "performed it and it held; false only if you performed it "
+                                                         "and it did not hold; left out if you could not "
+                                                         "perform it (the criterion is then undecidable)"},
                                                 # …re-runnable by someone else in the delivered artifact's own
                                                 # directory: validators cited scratch copies under new names with
                                                 # their own interpreter's absolute path, commands that ran for them alone

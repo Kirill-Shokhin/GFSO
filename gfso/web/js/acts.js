@@ -161,7 +161,7 @@ export const verdictRows = (crits, checks, himself) => { const list = checkList(
             + list.map((p, k) => p.part ? row(p, k, crits) : '').join('') + `</div>` : ''); };
 
 // WHAT HE ANSWERED, as the engine takes it (`record_verdict`): per criterion his line, the checks run under it (`ran`), of
-// those the parts' that did not hold (`failing`, where he checks it himself) and that held (`held`). `open`: what a PASS still lacks — a check
+// those the parts' that did not hold (`failing`, where he checks it himself) and every one that held (`held`). `open`: what a PASS still lacks — a check
 // not run, a bare criterion unsaid, a criterion's line empty; a FAIL needs none of it
 export const verdictOf = (crits, checks, said, himself = false) => {
     const list = checkList(checks), at = id => { const a = said.checks?.[list.findIndex(p => p.id === id)]; return a === 'no' ? '' : a || ''; };
@@ -174,8 +174,9 @@ export const verdictOf = (crits, checks, said, himself = false) => {
     const observed = Object.fromEntries(crits.map((c, i) => {
         const ran = checks[i].filter(p => at(p.id)).map(p => p.id);
         const failing = himself ? parts(i).filter(p => at(p.id) === 'failed').map(p => p.id) : [];
-        // …and those seen holding, said so: under a FAILED criterion a part merely `ran` reads not shown holding (engine f17de271)
-        const held = parts(i).filter(p => at(p.id) === 'held').map(p => p.id);
+        // …and every check seen holding, said so: a check in words is performed only by `held`, and under a FAILED criterion a part
+        // merely `ran` reads not shown holding (engine f17de271)
+        const held = checks[i].filter(p => at(p.id) === 'held').map(p => p.id);
         const note = said.notes?.[i] || '';
         return [c, ran.length ? {note, ran, ...failing.length ? {failing} : {}, ...held.length ? {held} : {}} : note]; }));
     return {observed, failed, open, verdict: failed.length ? 'FAIL' : open.length ? null : 'PASS'};
