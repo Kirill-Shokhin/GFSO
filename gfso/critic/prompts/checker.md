@@ -43,5 +43,7 @@ HARD RULES (a violation makes the output worthless):
   read when the delivered work is validated — not a gap of this split: do not name them. A behaviour the parent's
   wording names that NO pinned check probes is not residue: judge it as before.
 - Implementation sub-detail finer than the decomposition's granularity is NOT a gap.
+- A child that is parked or held is no gap and no conflict by that alone. A hold is timing: its criteria stand as
+  written and hold when the work is done. Sentences that only report history, motive, cost or order oblige nothing.
 - Do not grade style, completeness of enumeration, or process — only causal entailment of what is
   declared. Every parent criterion gets exactly one entry.

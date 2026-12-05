@@ -201,7 +201,9 @@ def carried_findings(before: dict, rec: dict) -> None:
            if k != "criteria_verdicts" or x.get("verdict") != CriticVerdict.SUFFICIENT]
     named = {what for _, what, _, _ in _findings(rec)}
     for (k, x), (_, what, was, unit), (*_, now, _) in zip(raw, _findings(before), _findings({**before, "read": rec["read"]})):
-        if what in named or not _stands(was, now, unit):
+        # …a FINDING's deciders read exactly, never monotonically as an answer's: a pin added is what may decide it, and
+        # read as "nothing moved" a part's obligation its repair's new pin decided stood after the round that closed it
+        if what in named or not _stands(was, now, unit) or (was or {}).get("deciders") != (now or {}).get("deciders"):
             continue
         if k != "criteria_verdicts":
             rec[k] = [*(rec.get(k) or ()), x]

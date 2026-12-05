@@ -24,6 +24,9 @@ it looks for a check that refuses exactly that result.
 - **One obligation, one behaviour.** If the goal names five behaviours in one sentence, they are five obligations —
   each decided or not on its own. Do not blur them into one, and do not split one behaviour into its every value:
   "comparisons with NULL yield NULL" is one obligation, not one per operator.
+- **Background obliges nothing.** A sentence that only reports history, a past measurement, a motive, a cost, the order
+  of the plan's own work, or that the work is parked or held obliges no result. List each such sentence, marked `kind:
+  background`: it gates nothing and stays on the record, where a demand misread as background is seen. The person's words that state what the result must do are a demand, quoted or not.
 - **Excluded is not an obligation.** The goal's declared scope-boundary exclusions are deliberate absences (§9.2).
 - **Exhaustive over the text.** Walk the goal from its first line to its last; an obligation left out here is one no
   later step can name.

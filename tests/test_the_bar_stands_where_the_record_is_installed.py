@@ -12,6 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
+import gfso.critic.runner as R
+
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso import issuer as I
@@ -116,7 +118,8 @@ def test_only_the_changed_part_is_read_again(engine, monkeypatch):
         with pytest.raises(DraftUnreviewed):
             _decompose(engine, *kids)
         _review(engine, monkeypatch, Seeing())
-    assert Seeing.seen == [["k1"], ["k2"]]
+    n = R.SUFFICIENCY_READINGS        # …each review's readings, unioned, show the parts it reads and no other
+    assert Seeing.seen == [["k1"]] * n + [["k2"]] * n
 
 
 # === whose: a draft is its author's and its act's ===

@@ -38,3 +38,13 @@ class NodeCritique:
                                              # re-checked them). A round that did not leaves the goal
                                              # reading on record untouched: the obligations belong to
                                              # the goal text, and only a reading removes one.
+    residue: tuple[dict, ...] = ()           # what a reading named that a finite pin cannot decide: a further instance
+                                             # of a behaviour a pin already runs (A1(ii), Lemma 1) — read at contact
+                                             # (§9.9 EXPLORE), shown, gating nothing
+    background: tuple[dict, ...] = ()        # what a reading set aside as obliging nothing — history, motive, cost, a
+                                             # hold: gating nothing, listed so that what was dropped is seen
+    closed: tuple[dict, ...] = ()            # each held finding this round closed, with what decided it (`by`): listed,
+                                             # so nothing leaves the gate unseen
+    parts_obligations: tuple[dict, ...] = ()  # each part's whole reading, {part, obligations: [{obligation, admits}],
+                                             # goal, criteria, words}: what its goal obliges, decided or not, and what it
+                                             # was read and decided over — re-checked, never re-read, while goal and words stand

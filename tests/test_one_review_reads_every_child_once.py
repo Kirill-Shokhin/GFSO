@@ -1,5 +1,5 @@
-"""One review of a draft reads every child's criteria against the person's recorded words in ONE model call, whatever
-the number of children (the author: seven children are not seven reads); the parent's own criteria are not read again
+"""One review of a draft reads every child's goal against the person's recorded words in ONE model call per reading
+(`SUFFICIENCY_READINGS`, unioned), whatever the number of children (the author: seven children are not seven reads); the parent's own criteria are not read again
 at its split — they were read where it was posed: a root's before its issue (docs/notes/L2_AS_THE_ISSUERS_INSTRUMENT.md
 v3, §1, §8).
 
@@ -9,6 +9,7 @@ root's tests are red."""
 import pytest
 
 import gfso.tools as T
+from gfso.config import SUFFICIENCY_READINGS
 from gfso.core.types import AgentId, State, TaskId
 from gfso.engine.validation import DraftUnreviewed
 from tests.support import make_engine
@@ -27,9 +28,10 @@ class Reader(Checker):
 
     def complete(self, prompt, context=None, **kw):
         self.prompts.append(prompt)
-        if PARTS in prompt and "## PART k3" in prompt:
+        if PARTS in prompt:
             self.calls.append({"cost_usd": 0.0})
-            return '{"gaps": [{"part": "k3", "obligation": "it logs its errors", "admits": "silent failure"}]}'
+            last = "k3" if "## PART k3" in prompt else "k1"
+            return '{"gaps": [{"part": "%s", "obligation": "it logs its errors", "admits": "silent failure"}]}' % last
         return super().complete(prompt, context, **kw)
 
 
@@ -44,7 +46,7 @@ def _calls(e, monkeypatch, n: int) -> Reader:
 def test_seven_children_are_read_in_one_call(engine, monkeypatch):
     seven = _calls(engine, monkeypatch, 7)
     parts = [p for p in seven.prompts if PARTS in p]
-    assert len(parts) == 1 and all(f"## PART k{i}" in parts[0] for i in range(1, 8))
+    assert len(parts) == SUFFICIENCY_READINGS and all(f"## PART k{i}" in p for p in parts for i in range(1, 8))
     assert "# THE PERSON'S WORDS\nthe goal" in parts[0]
 
 

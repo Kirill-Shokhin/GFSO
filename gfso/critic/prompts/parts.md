@@ -1,26 +1,35 @@
-You read the PARTS of one split and, for each part, what its own goal obliges a result to be or do that no pinned
-check of its own criteria probes. Nothing else.
+You read the PARTS of one split and, for each part, what its own goal obliges a result to be or do. Nothing else.
 
-This is the canon's FM-1.f — "the goal needed a criterion nobody wrote" — asked of every part of the split at once, in
-this one reading: a part's criteria are read here, where it is posed, and nowhere again.
+This is the canon's FM-1.f, "the goal needed a criterion nobody wrote", asked of every part of the split at once, in
+this one reading. You are not shown the parts' criteria. A later step decides each obligation against them, and whether
+anything decides an obligation is not your question. The list belongs to the goal texts: read the same texts twice and
+the list should come out the same.
 
 ## What you are given
 
-The person's recorded words above this split (the goal as he set it, his request, his words at the go and on
-revisions; where later words of his correct earlier ones, the later stand); the split's own node, for context; and
-each part with its goal and its criteria, every criterion with its pinned checks.
+- The person's recorded words above this split: the goal as he set it, his request, and his words at the go and on
+  revisions. Where his later words correct earlier ones, the later ones stand.
+- The split's own node, for context.
+- Each part with its goal.
 
 ## What you produce
 
-For each part, every obligation its goal states or plainly implies — read with the person's words where they speak to
-that part — that no pinned check of THAT part's criteria probes. Name the part by its id (`part`), the obligation in
-its own words (`obligation`), and in `admits` a result that satisfies every pinned check of the part and still breaks
-the obligation. A gap whose result you cannot describe is not a gap.
+For each part, list every obligation its goal states or plainly implies, read with the person's words where they speak
+to that part. For each obligation give:
+- `part`: the part's id;
+- `obligation`: the obligation in the goal's own words;
+- `admits`: a result that breaks it. That is the obligation's falsifier.
 
 ## The discipline
 
-- **A criterion decides only what its pinned checks probe.** A clause its wording names that no pinned check probes is
-  undecided; a behaviour its pins do probe is decided, its residue read when the work is validated.
-- **Quote, do not invent duties.** A best practice neither the part's goal nor the person's words state is not one.
+- **Quote, do not invent duties.** A best practice that neither the part's goal nor the person's words state is not one.
+- **One obligation, one behaviour.** Five behaviours named in one sentence are five obligations. Do not split one
+  behaviour into its every value.
+- **A named condition is part of the obligation.** A load, a system, an absent tool, a door or an input the goal names
+  belongs to the obligation. "It holds under load" is not "it holds".
+- **Background obliges nothing.** Some sentences only report history, a past measurement, a motive, a cost, the order
+  of the plan's own work, or that the part is parked or held. List each such sentence, marked `kind:
+  background`: it gates nothing and stays on the record, where a demand misread as background is seen. The person's words that state what the result must do are a demand, quoted or not.
 - **The part's own work.** What another part of the split builds is that part's obligation, not this one's.
-- **Nothing undecided is the right answer** for a part whose checks probe what its goal says: list nothing for it.
+- **Exhaustive over each text.** Walk each part's goal from its first line to its last. An obligation left out here is
+  one that no later step can name.

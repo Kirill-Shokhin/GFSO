@@ -8,6 +8,7 @@ import dataclasses
 import json
 
 from gfso.critic import runner as R
+from gfso.critic.types import NodeCritique
 from gfso.core.types import AgentId, CriterionMapping, TaskId
 from tests.support import REGISTER_SPLIT, make_engine, spec
 
@@ -52,14 +53,33 @@ def test_the_split_shown_is_the_mapped_childrens_pins(engine):
 
 def test_a_pin_added_keeps_what_was_decided_and_one_rewritten_reopens_it(engine):
     whole = ({"obligation": "sorts", "admits": "a"}, {"obligation": "stable", "admits": "b"})
-    rec = {"undecided_obligations": [whole[1]], "goal_obligations": list(whole), "deciders": R._deciders(engine, _root(engine))}
-    assert R._to_recheck(engine, _root(engine), rec) == (whole[1],), "nothing left: only the open one is re-checked"
+    rest = ({"obligation": "sorts this way too", "admits": "c", "kind": R.FURTHER},)
+    rec = {"undecided_obligations": [whole[1]], "goal_obligations": list(whole), "residue": list(rest),
+           "deciders": R._deciders(engine, _root(engine))}
+    assert R._to_recheck(engine, _root(engine), rec) == ((whole[1],), rest), "nothing left: the open one, its residue kept"
+    parts = {**rec, "residue": [*rest, {**rest[0], "part": "kid"}]}
+    assert R._to_recheck(engine, _root(engine), parts)[1] == rest, "a part's residue is its path's to carry, not doubled"
 
     _repin(engine, "aside", "echo other")
-    assert R._to_recheck(engine, _root(engine), rec) == (whole[1],), "an unmapped child decides nothing, so nothing left"
+    assert R._to_recheck(engine, _root(engine), rec) == ((whole[1],), rest), "an unmapped child decides nothing"
 
     _repin(engine, "kid", "echo other")
-    assert R._to_recheck(engine, _root(engine), rec) == whole, "the mapped child's pin changed: every obligation again"
+    assert R._to_recheck(engine, _root(engine), rec) == ((whole[0], {**whole[1], "carried": True}), ()),         "the mapped child's pin changed: every obligation again, the open one still open unless decided"
+
+
+def test_an_open_obligation_is_not_relabelled_and_a_recheck_files_no_background(engine):
+    """What was open leaves only by being decided; a re-check names further instances, never background."""
+    asked = ({"obligation": "holds under load", "admits": "a", "carried": True}, {"obligation": "fresh", "admits": "b"},
+             {"obligation": "story", "admits": "c"})
+
+    class _LLM:
+        def complete(self, prompt, context=""):
+            return json.dumps({"decided": [], "open": [{"n": "1", "admits": "x", "kind": R.FURTHER},
+                                                        {"n": "2", "admits": "y", "kind": R.FURTHER},
+                                                        {"n": "3", "admits": "z", "kind": R.BACKGROUND}]})
+    found = R._still_undecided(engine, _root(engine), _LLM(), asked)
+    assert [g["obligation"] for g in found] == ["holds under load", "story"]
+    assert [g["obligation"] for g in found.residue] == ["fresh"]
 
 
 def test_a_record_without_the_whole_reading_is_read_afresh(engine):
@@ -94,7 +114,8 @@ def test_the_first_reading_is_decided_against_the_pins_files_and_kept_whole(engi
             return json.dumps({"gaps": mined})
 
     monkeypatch.setattr(R, "SUFFICIENCY_READINGS", 1)
-    monkeypatch.setattr(R, "_still_undecided", lambda e, t, llm, prior, **k: rechecked.append(prior) or prior[1:])
+    monkeypatch.setattr(R, "_still_undecided",
+                        lambda e, t, llm, prior, **k: rechecked.append(prior) or R._Reading(prior[1:]))
     plain = R._undecided_obligations(engine, _root(engine), _LLM())
     assert "k1" not in prompts[-1] and "THE CRITERIA" not in prompts[-1], "the goal alone: the list is the goal's"
     assert rechecked == [tuple(mined)] and plain.whole == tuple(mined), "every obligation read is decided, then kept whole"
@@ -138,3 +159,51 @@ def test_the_authoring_s_reading_never_writes_over_a_review(engine):
     engine._graph._storage.store_critique(TaskId("root"), json.dumps(stood))
     R.record_goal_reading(engine, _root(engine), ({"obligation": "stable", "admits": "x"},))
     assert json.loads(engine._graph._storage.get_critique(TaskId("root"))) == stood
+
+
+def test_the_nodes_own_residue_is_shown_and_recorded(engine, monkeypatch):
+    """A further instance the node's own goal reading files is shown and kept, as a part's is: misfiled, it is disputed
+    only where it is seen."""
+    found = R._Reading()
+    found.residue = ({"obligation": "holds under load", "admits": "a", "kind": R.FURTHER},)
+    monkeypatch.setattr(R, "_undecided_obligations", lambda *a, **k: found)
+    c = R._root_reading(engine, TaskId("root"), llm=object())
+    assert c.semantic_covered and c.residue == found.residue and "[residue" in c.semantic_findings
+
+
+def test_the_nodes_own_reading_lists_its_background(engine):
+    class _LLM:
+        def complete(self, prompt, context=""):
+            return json.dumps({"gaps": [{"obligation": "it took 40 s last week", "admits": "-", "kind": "background"}]}
+                              if "every obligation of the GOAL" in prompt else {"decided": []})
+    found = R._undecided_obligations(engine, _root(engine), _LLM())
+    assert found == () and [g["obligation"] for g in found.background] == ["it took 40 s last week"]
+
+
+def test_a_round_that_read_the_goal_but_not_the_parts_keeps_their_reading(engine):
+    """A split root's round that read its own goal and not its parts (`_split_and_its_root`) carries the parts' reading."""
+    store, part = engine._graph._storage, {"part": "kid", "obligations": [{"obligation": "o", "admits": "a"}]}
+    store.store_critique(TaskId("root"), json.dumps({"parts_obligations": [part], "background": [],
+                                                     "residue": [{"obligation": "r", "part": "kid"}]}))
+
+    class _LLM:
+        calls = []
+    R.review_decomposition(engine, TaskId("root"), _LLM(), read=lambda *a: NodeCritique(
+        "root", gate_passed=True, semantic_covered=True, goal_read=True, residue=({"obligation": "own"},)))
+    rec = json.loads(store.get_critique(TaskId("root")))
+    assert rec["parts_obligations"] == [part] and [g["obligation"] for g in rec["residue"]] == ["own", "r"]
+
+
+def test_a_round_that_read_only_the_parts_keeps_the_nodes_own_residue(engine):
+    """A split round reads its parts, not the node's own goal: what that reading listed stands beside the parts'."""
+    store = engine._graph._storage
+    store.store_critique(TaskId("root"), json.dumps({"residue": [{"obligation": "root holds under load"}],
+                                                     "background": [{"obligation": "it took 40 s"}]}))
+
+    class _LLM:
+        calls = []
+    R.review_decomposition(engine, TaskId("root"), _LLM(), read=lambda *a: NodeCritique(
+        "root", gate_passed=True, semantic_covered=True, parts_read=True, residue=({"obligation": "x", "part": "k"},)))
+    rec = json.loads(store.get_critique(TaskId("root")))
+    assert [g["obligation"] for g in rec["residue"]] == ["x", "root holds under load"]
+    assert [g["obligation"] for g in rec["background"]] == ["it took 40 s"]
