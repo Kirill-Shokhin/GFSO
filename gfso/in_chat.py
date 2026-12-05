@@ -118,20 +118,26 @@ def _roots(repo, rev: str) -> set:
 
 
 def _unrelated(engine: Engine, place, commit: str) -> Optional[str]:
-    """Why `commit`, read in the git at `place`, is no commit of the project's repository — it shares no root commit
-    with what the project holds: the repository it recorded, its volume's imported commit, the deliveries its store
-    keeps — or None. Any git holding a commit of the project delivers it, a plain clone too; an unrelated repository
-    named by `place=` became the log's repository, its tree judged against this project's contract (critic over
-    4ac5e3a). Nothing the project holds to compare with: admitted, the first delivery stands as its history."""
+    """Why `commit`, read in the git at `place`, is no commit of the project's repository — the repository it recorded
+    holds no such object, and it shares no root commit with what the project holds: that repository, its volume's
+    imported commit, the deliveries its store keeps — or None. Any git holding a commit of the project delivers it, a
+    plain clone too; an unrelated repository named by `place=` became the log's repository, its tree judged against
+    this project's contract (critic over 4ac5e3a). A root is no condition of its own: an orphan branch of the
+    repository — a channel showing a party its tasks, not the code (tr-10) — has none to share, and no truthful move
+    gives it one. Nothing the project holds to compare with: admitted, the first delivery stands as its history."""
     rec = repository(engine, default_agents())
-    known = ((_roots(rec, "HEAD") if rec and cheap_to_ask(rec) and W.is_repo_top(rec) else set())
+    rec = rec if rec and cheap_to_ask(rec) and W.is_repo_top(rec) else None
+    if rec and W.git(rec, "cat-file", "-e", f"{commit}^{{commit}}").returncode == 0:
+        return None
+    known = ((_roots(rec, "HEAD") if rec else set())
              | (_roots(place, first) if (first := store.imported(engine)) else set())
              | store.roots(engine, execution_of(engine)))
     if not known or _roots(place, commit) & known:
         return None
     return (f"NOT delivered — commit {commit[:12]} at {place} shares no history with the project's repository"
-            f"{f' {rec}' if rec else ''}: deliver a commit of it, from a work tree or a clone of it (`place=`). No "
-            f"validator was started")
+            f"{f' {rec}' if rec else ''}, which does not hold it: deliver a commit of it, from a work tree or a clone "
+            f"of it (`place=`){f', or fetch yours into it (`git -C {rec} fetch {place} <branch>`)' if rec else ''}. "
+            f"No validator was started")
 
 
 def not_its_repository(engine: Engine, place) -> Optional[str]:
@@ -194,6 +200,25 @@ def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str]) -> tuple[Opti
     return None, got
 
 
+def _no_start(place) -> str:
+    """What a chat's ACCEPT naming no place hears where no work's branch is the system's (a mode scope): no start is
+    recorded — the checkout the streams share stands on no one's start, and its HEAD recorded as one refused the work
+    committed in another tree, no move of its sender's correcting it (tr-9) —, as no DELIVER reads a HEAD by inference."""
+    return (f"no start of this work was recorded: {place} is a checkout other streams share, and where your work "
+            f"starts is yours to name — ACCEPT naming the work tree you commit in (`place=<its path>`) or the commit "
+            f"your work starts from (`place=<its id>`) when it is offered again; until then its judge reads the "
+            f"delivery with no start")
+
+
+def _restarted(engine: Engine, tid, place, head: str) -> None:
+    """The start of `tid`'s work moved to `head`, the commit its sender's ACCEPT named, where that does not descend from
+    the start the record reads — a start recorded in another tree, which no work done here descends from (tr-9); one it
+    descends from is a re-consent's own work, and the start stays."""
+    if (start := past.start_of(engine, tid)) and start != head and not _past(place, start, head):
+        past.moved_start(engine, tid, start, head, f"its sender's ACCEPT named {head[:12]}, which does not descend "
+                                                   f"from {start[:12]}, the start recorded before it")
+
+
 def at_a_chats_place(engine: Engine, source, tid, sig: str, named: Optional[str]) -> tuple[Optional[dict], dict]:
     """What `signal` asks the place of a chat's move (`reports.SessionPlace` answers it for a session the system runs):
     (why it is refused — the answer's fields — or None; what is recorded, the acts that keep or drop it, what the answer
@@ -203,16 +228,23 @@ def at_a_chats_place(engine: Engine, source, tid, sig: str, named: Optional[str]
     named, got = None if commit else named, {}
     if sig == "ACCEPT":
         if (place := chat_place(engine, source, tid, named)) and W.is_repo_top(place) and (
-                head := W.git(place, "rev-parse", "--verify", "-q", "HEAD^{commit}").stdout.strip()):
+                head := W.git(place, "rev-parse", "--verify", "-q", f"{commit or 'HEAD'}^{{commit}}").stdout.strip()):
+            if not (commit or named or switches_branches(engine, tid)):
+                return None, {"say": _no_start(place)}
             # …where the work goes on the system's branch, it starts from that branch's tip once it exists: the person's
             # own commit between two takes was the start, and honest work on the branch could descend from it no way
             # (critic over 1d84a75: a part after his commit, a REOPEN after a PASS)
-            if switches_branches(engine, tid) and (wb := W.git(
+            if switches_branches(engine, tid) and not commit and (wb := W.git(
                     place, "rev-parse", "--verify", "-q", f"refs/heads/{work_branch(engine)}^{{commit}}").stdout.strip()):
                 head = wb
             got["_recorded"] = (None, head, W.main_worktree(place))
+            if commit or named:
+                got["keep"], got["drop"] = lambda: _restarted(engine, tid, place, head), lambda: None
             if switches_branches(engine, tid) and (theirs := on_their_branch(engine, place)):
                 got["say"] = theirs
+        elif commit and place:
+            return {"refused": True, "error": f"NOT accepted — {commit} is no commit of {place}: name the commit your "
+                                              f"work starts from, or the work tree it is done in (`place=<its path>`)"}, {}
         # …a holder whose hands perform its node: the commit its place, made now, stands at, as the system's own ACCEPT
         elif ((t := engine.graph.get_task(tid)) is not None and t.state == State.OFFERED and str(t.assignee) == str(source)
               and (start := consent_start(engine, default_agents(), t))):

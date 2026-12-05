@@ -22,6 +22,7 @@ import subprocess
 import pytest
 
 import gfso.tools as T
+from gfso import past
 import gfso.tools_llm as TL
 from gfso.adapters.execution import LocalExecution
 from gfso.adapters.storage.sqlite import SqliteStorage
@@ -319,6 +320,58 @@ def test_a_delivery_inside_the_scope_names_no_branch_of_the_shared_checkout(tmp_
         assert out.get("refused") and "place=<its path>" in out["error"] and "gfso/p/work" not in out["error"], out
     out = deliver(place=str(repo))
     assert out.get("accepted") and e.delivered(TaskId(ASK))[1] == git("rev-parse", "HEAD"), out
+
+
+def _two_trees(tmp_path):
+    """The shared checkout moved past the commit a linked work tree's branch stands on (tr-9: `pipeline` and
+    `research-phase` of one repository): (engine with ASK issued, the checkout, the work tree, git at a place)."""
+    repo = a_repository(tmp_path / "repo")
+    git = lambda at, *a: subprocess.run(["git", "-C", str(at), "-c", "user.email=t@t", "-c", "user.name=t", *a],
+                                        check=True, capture_output=True, text=True).stdout.strip()
+    git(repo, "worktree", "add", "-q", "-b", "research", str(wt := tmp_path / "research"))
+    git(repo, "commit", "-q", "--allow-empty", "-m", "the shared line moves on")
+    e = _shared(tmp_path, workdir=repo)
+    _split(e, X, ASK, HOLDER, HOLDER)
+    return e, repo, wt, git
+
+
+def _work(e, wt, git, **kw):
+    (wt / "f.txt").write_text("v1\n")
+    git(wt, "add", "f.txt"), git(wt, "commit", "-qm", "f")
+    out = _call(CONSOLE, "signal", e, ASK, "DELIVER", HOLDER, result="f.txt written", self_validation="PASS",
+                place=str(wt), **kw)
+    return out, git(wt, "rev-parse", "HEAD")
+
+
+def test_an_accept_naming_no_place_in_the_shared_checkout_records_no_start_and_says_so(tmp_path):
+    """The shared checkout's HEAD is no one's start: recorded as one, the work committed in another tree of the
+    repository was refused as not descending from it, and no move of its sender's corrected it (tr-9). Named nothing,
+    the ACCEPT records no start and says where it is named; the work is delivered from where it is."""
+    e, repo, wt, git = _two_trees(tmp_path)
+    out = _call(CONSOLE, "signal", e, ASK, "ACCEPT", HOLDER)
+    assert out.get("accepted") and "no start" in out.get("say", "") and "place=" in out["say"], out
+    out, head = _work(e, wt, git)
+    assert out.get("accepted") and e.delivered(TaskId(ASK))[1] == head, out
+    e.stop()
+
+
+def test_a_start_recorded_in_another_tree_moves_to_the_commit_a_named_accept_names(tmp_path):
+    """A start recorded in the shared checkout before this rule (a named place there): a re-ACCEPT naming the commit
+    the work started from moves it there — the take continued, its first ACCEPT kept the wrong one (tr-9 (b)) — and
+    the work is delivered."""
+    e, repo, wt, git = _two_trees(tmp_path)
+    assert _call(CONSOLE, "signal", e, ASK, "ACCEPT", HOLDER, place=str(repo)).get("accepted")
+    began = git(wt, "rev-parse", "HEAD")
+    out, head = _work(e, wt, git)
+    assert out.get("refused") and "does not descend" in out["error"], out
+    assert not T.revise(e, ASK, max_iterations=7, agent=HOLDER).get("refused")
+    e.wait_idle()
+    assert _call(CONSOLE, "signal", e, ASK, "ACCEPT", HOLDER, place=began).get("accepted")
+    assert past.start_of(e, ASK) == began
+    out = _call(CONSOLE, "signal", e, ASK, "DELIVER", HOLDER, result="f.txt written", self_validation="PASS",
+                place=str(wt))
+    assert out.get("accepted") and e.delivered(TaskId(ASK))[1] == head, out
+    e.stop()
 
 
 @pytest.mark.parametrize("asked", [False, True], ids=["by default", "asked again"])

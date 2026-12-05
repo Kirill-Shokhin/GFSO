@@ -2705,7 +2705,8 @@ def _signal_once(engine: Engine, task_id: str, signal: str, source: str, **kw) -
 
 
 #: …and `confirm`, the holder's answer to the reminder before a self-signed PASS (`unchecked_self_pass`); and `place`,
-#: the work tree, clone or commit id of the project's repository a chat's DELIVER names (`a_chats_delivery`)
+#: the work tree, clone or commit id of the project's repository a chat's DELIVER names (`a_chats_delivery`) and its
+#: ACCEPT starts from (`at_a_chats_place`)
 signal.__signature__ = (lambda sig: sig.replace(parameters=[*sig.parameters.values(), inspect.Parameter(
     "confirm", inspect.Parameter.KEYWORD_ONLY, default=False, annotation=bool),
     inspect.Parameter("place", inspect.Parameter.KEYWORD_ONLY, default="", annotation=str),

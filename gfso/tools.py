@@ -2365,7 +2365,7 @@ def revise(engine: Engine, task_id: str, spec: Optional[dict] = None, agent: str
     2026-08-21, where the reply looked like an ordinary success and the loss surfaced later as two
     failing checks. So an omission that would DESTROY something is refused here and named; pass the
     field (even unchanged) to mean it, or use the verb that carries the rest: `edit_criteria`,
-    `edit_accepted_risks`, `reassign`.
+    `edit_accepted_risks`, `reassign`. The `name`, a label and no part of the contract, is carried where omitted.
 
     `expect_criteria=[<the names you read>]` makes the replacement CONDITIONAL: if the contract
     moved between your read and this call — a background `auto_decompose` refining it is the
@@ -2394,9 +2394,10 @@ def revise(engine: Engine, task_id: str, spec: Optional[dict] = None, agent: str
                               f"`edit_accepted_risks`.")}
     if isinstance(spec, dict) and (_loses := _would_delete(t, spec, "`revise`")):
         return _loses
-    # spec=None carries the node's OWN contract unchanged — the bound-only revision above.
+    # spec=None carries the node's OWN contract unchanged — the bound-only revision above; a name omitted is carried, a
+    # label is no part of the contract a revision replaces (tr-5: it was wiped, the answer a success)
     return task_out(engine.revise(TaskId(task_id),
-                                   _spec_from(spec) if spec is not None else t.spec,
+                                   _spec_from({"name": t.spec.name, **spec}) if spec is not None else t.spec,
                                    AgentId(agent or caller_id()),
                                    reason=_reason_from(reason), deadline=_deadline(deadline, engine.graph),
                                    max_iterations=max_iterations, block_sources=tuple(block_sources or ()),

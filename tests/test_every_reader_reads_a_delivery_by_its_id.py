@@ -219,6 +219,42 @@ def test_a_commit_of_an_unrelated_repository_is_refused_and_writes_nothing(tmp_p
     e.stop()
 
 
+def _orphan(repo, wt, branch: str) -> str:
+    """A work tree `wt` of `repo` on `branch`, an orphan: its history shares no root with the repository's."""
+    _git(repo, "worktree", "add", "-q", "--detach", str(wt))
+    _git(wt, "checkout", "-q", "--orphan", branch)
+    _git(wt, "rm", "-rq", "--cached", ".")
+    (wt / "README").unlink()
+    (wt / "tasks.md").write_text("the tasks of this channel\n")
+    return _commit(wt, "tasks.md")
+
+
+def test_a_commit_of_an_orphan_branch_of_the_projects_repository_is_delivered(tmp_path):
+    """A channel's branch made an orphan by design (tr-10: a party shown the tasks, not the production code) is still
+    the project's repository: its commit stands in that repository's own objects, so it is delivered — no truthful
+    move of its sender's could give its history a root it was made without."""
+    repo = _repo(tmp_path)
+    e = _in_chat(tmp_path, repo)
+    _orphan(repo, wt := tmp_path / "theirs", "tasks/theirs")
+    assert TL.TOOLS["signal"](e, "root", "ACCEPT", "user", place=str(wt))["accepted"]
+    head, out = _deliver(e, wt, "v1\n", place=str(wt))
+    assert out["accepted"] and e.delivered(TaskId("root"))[1] == head, out
+    e.stop()
+
+
+def test_a_clones_orphan_commit_the_projects_repository_never_held_is_refused_with_its_lift(tmp_path):
+    """What the refusal guards stays guarded: a commit no git of the project holds and sharing none of its roots is
+    another repository's, until it is fetched into the project's — the lift named."""
+    repo = _repo(tmp_path)
+    e = _in_chat(tmp_path, repo)
+    _git(tmp_path, "clone", "-q", str(repo), str(clone := tmp_path / "clone"))
+    _orphan(clone, wt := tmp_path / "theirs", "tasks/theirs")
+    TL.TOOLS["signal"](e, "root", "ACCEPT", "user", place=str(wt))
+    _, out = _deliver(e, wt, "v1\n", place=str(wt))
+    assert not out["accepted"] and "shares no history" in out["error"] and "fetch" in out["error"], out
+    e.stop()
+
+
 def test_the_keep_imports_the_pack_its_admission_verified_and_leaves_nothing_behind(tmp_path):
     """The admission verifies a pack in the system's temp, the store untouched; the keep takes THAT pack — the sender's
     repository gone by then — and its directory goes with the keep."""

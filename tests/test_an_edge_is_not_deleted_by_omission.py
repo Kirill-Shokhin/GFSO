@@ -79,3 +79,19 @@ def test_the_verb_for_removing_an_edge_still_removes_it():
 
     assert _edges(e) == [], "the verb for removing an edge no longer removes it"
     e.stop()
+
+
+def test_revise_carries_the_name_it_omits_and_installs_the_one_it_sends():
+    """Nor a name: a revision omitting `name` installed "" and answered success, the node's label then its description's
+    prefix (tr-5). An omitted name is carried; one sent, an empty one too, is installed."""
+    e = make_engine()
+    e.start()
+    T.create_task(e, "root", {"name": "photowall", "description": "the goal", "criteria": [criterion("g", "G")],
+                              "accepted_risks": _RISKS}, assignee="user")
+    e.wait_idle()
+    for spec, name in (({}, "photowall"), ({"name": "wall"}, "wall"), ({"name": ""}, "")):
+        assert not T.revise(e, "root", {"description": "the goal, revised", "criteria": [criterion("g", "G")],
+                                        "accepted_risks": _RISKS, **spec}, "user").get("refused")
+        e.wait_idle()
+        assert e.graph.get_task(TaskId("root")).spec.name == name, spec
+    e.stop()
