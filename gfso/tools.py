@@ -1370,17 +1370,19 @@ def available_actions(engine: Engine, task_id: str, agent: Optional[str] = None)
            "may": {a: (door_holder(engine, "signal", task_id, a)
                        or str(engine.owner_of(task_id, signal_role(a)) or "")) for a in acts},
            # …and the structural moves on it with who signs each, as the door checks them (`signer_due`): a page
-           # kept its own copy of that rule (ui critic, 2026-11-14). A settled node takes only its way back
-           # (an ACCEPTED_RISKS edit naming no register: the one the asker means, `moves.register_meant`)
+           # kept its own copy of that rule (ui critic, 2026-11-14). A settled node takes only its way back, a closing
+           # none: it admits no issuer move and no split (§12.6, §12.7, §12.13) (an ACCEPTED_RISKS edit naming no
+           # register: the one the asker means, `moves.register_meant`)
            "moves": {v: due for v in DOOR_KEYS
                      if (v == "reopen") == (t.state in TERMINAL_STATES)
+                     and t.state != State.CANCELLING
                      and door_holder(engine, v, task_id, caller=asker) is None
                      and (due := signer_due(engine, v, task_id, caller=asker)) and who in ("*", due)
                      and (v != "set_checker" or engine.checker_choosable(TaskId(task_id)))},   # …a seam is no choice
            # …and each REGISTER the node has with its own signer — the split's its Del's, the packet's pre-fill its
            # issuer's (§9.2, §10.1): `edit_accepted_risks(register=<key>)`, signed as the value, writes that one
            "registers": {r: s for r, s in registers(engine, task_id).items()
-                         if t.state not in TERMINAL_STATES and who in ("*", s)
+                         if t.state not in (*TERMINAL_STATES, State.CANCELLING) and who in ("*", s)
                          and door_holder(engine, "edit_accepted_risks", task_id, register=r) is None},
            # …and the checks (anyone may run one, §10.2): the name a page session's call of each is signed
            # as where the person owns it — the role's holder, the door's own default (`tools_llm._signed`)
