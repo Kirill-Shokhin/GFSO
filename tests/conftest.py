@@ -336,6 +336,8 @@ def _stopped(dispatchers: set, threads: set) -> list:
 #: was itself a flake (a demo's validation deleting its tree past 10 s in a loaded suite)
 _BOUND_S = 60
 _ENGINES_OWN = ("gfso-event-loop", "gfso-timeout-monitor")
+#: …and the process's own, which the first door call starts and no test ends: the call record's writer (`gfso.calls`)
+_PROCESS_OWN = ("gfso-calls",)
 
 
 def _joined(threads: set, end: float, left: list, but: tuple) -> None:
@@ -344,7 +346,7 @@ def _joined(threads: set, end: float, left: list, but: tuple) -> None:
     not the product's work carried into the next test; a thread only starting cannot be joined."""
     last = but == ("gfso-timeout-monitor",)
     for th in set(threading.enumerate()) - threads:
-        if th.ident is None or th.name in but or not _at_gfso(th):
+        if th.ident is None or th.name in but or th.name in _PROCESS_OWN or not _at_gfso(th):
             continue
         th.join(max(0.0, end - time.monotonic()))
         if last and th.is_alive() and _at_gfso(th):

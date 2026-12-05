@@ -24,9 +24,9 @@ try:            # LEFT: the MCP SDK is optional AT IMPORT (see `_bind`)
 except ImportError:  # pragma: no cover
     _lowlevel = None
 
-from gfso import updates
+from gfso import calls, updates
 from gfso.config import (CALLER, CLIENT, CLIENT_HEADER, CLIENT_KINDS, DEFAULT_PROJECT, LEASE_HEADER, FOR_THE_PERSON,
-                         STANDING, agent_id, caller_id, client_kind, how_it_is_waited, ONE_CALL, ROOT_ID, project_by_env,
+                         STANDING, TIMED, agent_id, caller_id, client_kind, how_it_is_waited, ONE_CALL, ROOT_ID, project_by_env,
                          refuse_unsigned, unsigned)
 from gfso.core.types import Action
 from gfso.engine import Engine
@@ -389,10 +389,11 @@ def _bind(engine_or_registry, fn):
             out = _the_setup_entered(engine_or_registry, engine.project_name, ctx, out)
         out = _with_ui_link(fn.__name__, out, project or engine.project_name, engine)
         if multi and not engine_or_registry.exists(engine.project_name):
-            return out             # …a refused call unmade the project it made (`kept_if_done`): its engine is closed, no news to read
+            return calls.worked(out)   # …a refused call unmade the project it made (`kept_if_done`): its engine is closed, no news to read
         # …and the news read off the loop too: it reads the frontier under the storage's lock, as a verb does
         out = await anyio.to_thread.run_sync(contextvars.copy_context().run, _with_news, ctx, fn.__name__, out, engine)
-        return frontier_digest(out, kwargs.get("root_id"), caller_id()) if digested else out
+        # …the reply's reads — its news, its digest — are this door's work on the call, not its answer (`calls.worked`)
+        return calls.worked(frontier_digest(out, kwargs.get("root_id"), caller_id()) if digested else out)
 
     # …the frontier an agent reads is its digest, text, and a refusal stays a dict: undeclared, the SDK says either as
     # it is (a declared `str | dict` would answer each twice, once wrapped as structured content)
@@ -764,13 +765,18 @@ def _serve_instructions_by_kind() -> None:
     _lowlevel.ServerSession = KindSession
 
 
+def _request_of(ctx):
+    """The HTTP request this call came in, or None (stdio, or no request)."""
+    try:
+        return ctx.request_context.request
+    except (ValueError, LookupError, AttributeError):
+        return None
+
+
 def _principal_of(ctx):
     """Who this call's connection comes from (`signin.principal_of`): over HTTP its request's credential; over stdio, with
     no request, this process's own (`signin.local_principal`)."""
-    try:
-        req = ctx.request_context.request
-    except (ValueError, LookupError, AttributeError):        # stdio, or no request: one process, one credential
-        req = None
+    req = _request_of(ctx)
     return signin.principal_of(req) if req is not None else signin.local_principal(mcp=True)
 
 
@@ -820,11 +826,13 @@ def create_server(engine_or_registry):
             """The verb, served under its connection's principal and client kind for that call alone."""
             _met(ctx := self.get_context())
             token, kind = CALLER.set(_principal_of(ctx)), CLIENT.set(client_kind_of(ctx))
+            timing = TIMED.set(calls.of(_request_of(ctx), name))   # …the request's record, out of its context here
             try:
                 return await super().call_tool(name, arguments)
             finally:
                 CALLER.reset(token)
                 CLIENT.reset(kind)
+                TIMED.reset(timing)
     server = _Door("gfso", instructions=_PROTOCOL.BY_KIND["chat"])
     # Bound from `T.TOOLS[...]`, not the module functions — the registry entries are the ones wrapped to announce
     # themselves in INFLIGHT; bound to the bare functions, `/api/runtime` reported `busy: []` through a decomposition.

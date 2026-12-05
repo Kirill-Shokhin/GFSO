@@ -48,7 +48,7 @@ from gfso.validate import validate_internal_on as _validate_internal_on
 from gfso.adapters.children import end_this_process, reap as reap_children
 from gfso.adapters import resources as _resources
 from gfso.adapters.netrecord import said_apart
-from gfso import config as _config, past, signin
+from gfso import calls, config as _config, past, signin
 from gfso.adapters.llm import credentials as _credentials, registry as _providers
 from gfso.config import LOOPBACK as _LOOPBACK, DEFAULT_PROJECT
 from gfso.engine import Engine
@@ -1294,6 +1294,7 @@ class _Signed:
             body = {"refused": True, "error": p.lift, "page_auth": _config.page_auth()}
             return await JSONResponse(body, status_code=403)(scope, receive, send)
         token = _config.CALLER.set(p)
+        calls.signed(p.name)
         try:
             return await self.app(scope, receive, send)
         finally:
@@ -1531,8 +1532,9 @@ def create_app(engine: Engine, with_mcp: bool = False, registry=None) -> FastAPI
     # its DNS re-points at 127.0.0.1 is same-origin to the browser and passes CORS untouched, and a
     # socket is outside CORS altogether — so the door itself refuses a Host it does not own, and a browser
     # Origin it does not own on anything but a read (the /mcp door has had this from its SDK).
-    app.add_middleware(_Signed)
-    app.add_middleware(_DoorGuard)
+    # …and outermost, every call's time on this door, `/mcp` included (`calls.Timed`)
+    for layer in (_Signed, _DoorGuard, calls.Timed):
+        app.add_middleware(layer)
 
     # === Static UI ===
     _mount_pages(app)

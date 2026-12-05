@@ -8,6 +8,7 @@ import dataclasses
 import hashlib
 import logging
 import threading
+import time
 from typing import Callable, Optional
 
 from gfso.core.graph import Graph
@@ -119,6 +120,7 @@ class Act:
         self.patient, self.under = patient, tuple(under) if under is not None else None
         self.session = session
         self.sent = False                         # it is in the engine's queue
+        self.taken_at: Optional[float] = None     # the `perf_counter` its step began at (`take`)
         self.reported = False                     # a tech report of its having left no row is filed
         self.known, self.ended = threading.Event(), threading.Event()
         self._outcome, self._taken, self._lock, self._then = _PENDING, False, threading.Lock(), []
@@ -156,7 +158,7 @@ class Act:
     def take(self) -> bool:
         """The engine's, as its step begins: False where the sender withdrew it."""
         with self._lock:
-            self._taken = not self._outcome.known
+            self._taken, self.taken_at = not self._outcome.known, time.perf_counter()
             return self._taken
 
     def land(self, entry: AuditEntry) -> None:

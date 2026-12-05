@@ -21,7 +21,7 @@ from gfso.core.types import (
     CheckResult, Recommendation, DepEdge, seams_apart,
     StoragePort, TERMINAL_STATES, RETIRED_STATES, state_named, mode_starts_sessions,
 )
-from gfso.config import PIPELINE_PAGE, USAGE_PAGE
+from gfso.config import PIPELINE_PAGE, USAGE_PAGE, Waited
 from gfso.core.graph.model import LANDED, PAUSE_KEY
 from gfso.adapters.storage import person
 
@@ -584,7 +584,7 @@ class SqliteStorage(_Writing, _KeptReading, _KeyedValues, _Critiques, StoragePor
         # One connection is shared by every dispatcher thread (`check_same_thread=False`), so the
         # lock below — not the connection — is what makes a multi-statement write atomic. Reentrant
         # because a reader may call another reader (`get_parent` → `get_task`).
-        self._lock = self._one_write = threading.RLock()
+        self._lock = self._one_write = Waited(threading.RLock())
         self._kept = KeptReads(self._lock, lambda: self._conn.execute("PRAGMA data_version").fetchone()[0],
                                lambda: self._inside)
         self._log: tuple = ([], 0, None)     # the log's entries read so far, its last id, the file's version (`_audit_on`)

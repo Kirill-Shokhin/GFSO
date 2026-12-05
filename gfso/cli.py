@@ -29,7 +29,7 @@ from gfso.adapters.storage import person
 from gfso.adapters.storage.sqlite import settings_of
 from gfso.adapters.llm import credentials, headless, registry
 from gfso.adapters.llm.conformance import assess, report
-from gfso import __version__, hold, serverctl, signin, witness
+from gfso import __version__, calls, hold, serverctl, signin, witness
 from gfso.config import (LOOPBACK, PERSON, UVICORN, admit_host, bind, data_dir, db_path, install_mcp_env,
                          install_serve_env, mark_the_server)
 from gfso.doctor import (BY_HAND, JUST_INSTALLED, claude_cli, console_script, doctor, kept_where, setup, sign_in, sign_in_here,
@@ -326,6 +326,12 @@ def _add_watch_parsers(sub) -> None:
                                         "stopped")
     waitp.add_argument("--project", default=None, help="project name (default: the active one); `project=<name>` too")
     waitp.add_argument("--hours", type=float, default=24.0, help="give up after this long (default 24)")
+
+    callp = sub.add_parser("calls", help="How long the server's calls took, per door and verb: n, median, p90, max, and "
+                                         "where the time went — waiting for the engine, the verb's work, the answer "
+                                         "(seconds; read off the server's record, no server needed)")
+    callp.add_argument("--hours", type=float, default=1.0, help="the last this many hours (default 1)")
+    callp.add_argument("--verb", default="", help="only this verb or route")
 
     sub.add_parser("whoami", help="The name this console signs as — the one its gfso connection took (`act_as`), read "
                                   "from the live server; nothing printed with no server answering. For a status line")
@@ -835,7 +841,7 @@ def _whoami(args) -> int:
 
 
 #: the commands that are one function of their arguments, exiting with what it returns
-_EXITS = {"whoami": _whoami, "wait": _wait, "ui": _ui, "agent": _agent, "provider-check": _provider_check, "credential": _credential,
+_EXITS = {"calls": lambda args: print(calls.report(args.hours, args.verb)), "whoami": _whoami, "wait": _wait, "ui": _ui, "agent": _agent, "provider-check": _provider_check, "credential": _credential,
           "export-places": _export_places, "migrate": _migrate, "witness": _hook, "hold": _hook}
 
 

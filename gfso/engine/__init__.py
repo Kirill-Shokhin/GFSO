@@ -47,7 +47,7 @@ from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read a
                                            unaccounted_for, bottom_recorded, near_pins, refused_why, words_named)
 
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSONS_NAMES, SYSTEM, CALLER, MODEL_DEFAULT, VERDICT_FIELD_CHARS,
-                         agent_id as _config_agent_id, caller_id, state_timeout as _config_state_timeout)
+                         agent_id as _config_agent_id, caller_id, state_timeout as _config_state_timeout, Waited, waited)
 from .acts import ANSWER_S, Act, Acts, Outcome, SYSTEM_ANSWER_S, move_of, of_another_version, standing
 from .turns import CANNOT, CAN_BLOCK, FREE_ANSWERS, STANDING, TURN, at, counted, names, progress
 from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, begun_afresh, block_answers_heard, failed_on_current_version,
@@ -284,7 +284,7 @@ class Engine:
         self.claims = Claims(self._graph, self._clock, self._audit)   # who runs a model over a node now
         #: one act of several writes against the one signal path (`one_act`): the loop's lock, the splits' — one
         #: admission at a time —, this thread's depth in one, and [acts begun, one running now] for a sender's wait
-        self._act, self._splits, self._acting, self._acts = threading.RLock(), threading.RLock(), _Acting(), [0, False]
+        self._act, self._splits, self._acting, self._acts = Waited(threading.RLock()), Waited(threading.RLock()), _Acting(), [0, False]
         self.drafts = Drafts(self._graph, storage)   # …and the acts refused for want of their review (`draft`)
         #: the system issuer's verbs, published by its dispatcher: what answers a draft's review under AUTO
         #: (`issuer.machine_answers`); None where no dispatcher runs this project
@@ -4465,12 +4465,14 @@ class Engine:
         if self._acting.depth:
             self._applied_in_the_act(sd)
         else:
+            put = time.perf_counter()
             self._queue.put(sd)
             # …in slices: a stopped engine takes nothing more
             while not self._answered(act, min(timeout, ANSWER_S)) and not act.known.is_set():
                 if (timeout := timeout - ANSWER_S) <= 0 or self._stop.is_set():
                     act.withdraw()
                     break
+            waited((act.taken_at or time.perf_counter()) - put)   # …the queue's wait: the steps ahead of it
         # …a dispute's answer that TOOK settles what a revision that took settles, from whichever door it came — in a
         # thread of its own where it lands late, as an ASSIGN whose verb is gone: it may write, and the engine's step
         # waits on nothing

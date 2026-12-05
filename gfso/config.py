@@ -345,6 +345,33 @@ CLIENT: contextvars.ContextVar = contextvars.ContextVar("gfso_client", default=N
 #: the door call being served, set by the MCP door for that call only: what it reads twice of an unwritten graph — the
 #: frontier its move's reply and its news both carry — it reads once (`Frontier._frontier`)
 ONE_CALL: contextvars.ContextVar = contextvars.ContextVar("gfso_call", default=None)
+#: the record of the door call being served, set where every call enters (`gfso.calls.Timed`) for that call only: the
+#: seconds its threads spend blocked on the engine add to its `wait` (`waited`)
+TIMED: contextvars.ContextVar = contextvars.ContextVar("gfso_timed", default=None)
+
+
+def waited(s: float) -> None:
+    """`s` seconds the door call this thread serves spent blocked on the engine — its lock or its queue; nothing for a
+    thread no door call runs (the engine's loop, a dispatcher)."""
+    if (rec := TIMED.get()) is not None:
+        rec["wait"] += s
+
+
+class Waited:
+    """A lock that tells the door call it serves how long it waited for it (`waited`): untaken, it costs one try."""
+
+    def __init__(self, lock):
+        self._lock = lock
+
+    def __enter__(self):
+        if not self._lock.acquire(False):
+            t = time.perf_counter()
+            self._lock.acquire()
+            waited(time.perf_counter() - t)
+        return self
+
+    def __exit__(self, *exc):
+        self._lock.release()
 
 
 def launch_client() -> str | None:

@@ -71,6 +71,7 @@ from gfso.config import (DEFAULT_EXECUTION, DEFAULT_PROJECT, ROOT_ID, MODEL_DEFA
                          WAIT_MAX_SECONDS, WAIT_POLL_SECONDS,
                          ANSWER_WITHIN_SECONDS)
 from gfso.inflight import flight, in_flight
+from gfso.calls import timed
 from gfso.validate import validate_result, validation_execution
 from gfso.tools import answering
 from gfso.in_chat import IN_WORK, at_a_chats_place, back_to_their_branch, on_their_branch, switches_branches, work_branch
@@ -2954,7 +2955,7 @@ def _at_a_door(name: str, fn):
                                _off_the_call(name, fn, OFF_THE_CALL[name]) if name in OFF_THE_CALL else fn)
 
 
-TOOLS = {name: answering(_signed(name, _mode_lock(name, _at_a_door(name, fn)))) for name, fn in _RAW_TOOLS.items()}
+TOOLS = {name: answering(_signed(name, timed(name, _mode_lock(name, _at_a_door(name, fn))))) for name, fn in _RAW_TOOLS.items()}
 # The same verbs for the system's own in-process moves: answering, never locked — the mode hands the
 # work TO the system, so a lock here refused its own validation of every AUTO delivery (measured live).
 SYSTEM_TOOLS = {name: answering(fn) for name, fn in _RAW_TOOLS.items()}
