@@ -1290,7 +1290,7 @@ def answering(fn):
             # makes (`Stops.stop_for_the_place`)
             if (engine := sig.bind(*a, **kw).arguments.get("engine")) is not None:
                 engine.stops.stop_for_the_place(ex.place, str(ex))
-            return {"error": str(ex)}
+            return {"error": str(ex) + (f" — {ex.lifts}" if ex.lifts else "")}
         except Exception as ex:                                   # noqa: BLE001 — see the docstring
             log.exception(f"{getattr(fn, '__name__', 'verb')} failed")
             return {"error": f"{type(ex).__name__}: {ex}", "unexpected": True}

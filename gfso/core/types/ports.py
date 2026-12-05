@@ -291,9 +291,9 @@ class PlaceUnavailable(OSError):
     environment that stops the whole project, not a call that was cut nor a report that did not parse
     (`Stops.stop_for_the_place`). An OSError, so a door that already falls back on a place it cannot use does."""
 
-    def __init__(self, place: str, why: str):
+    def __init__(self, place: str, why: str, lifts: str = ""):
         super().__init__(f"the execution place {place} is unavailable: {why}")
-        self.place, self.why = place, why
+        self.place, self.why, self.lifts = place, why, lifts   # …`lifts`: what its writer does meanwhile, where a door says
 
 
 class RecordUnread(RuntimeError):

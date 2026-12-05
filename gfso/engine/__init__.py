@@ -484,6 +484,15 @@ class Engine:
         t = self._graph.get_task(sd.task_id) if sd.signal in (Signal.ASSIGN, Signal.ACCEPT_CHALLENGE) else None
         if t is not None and sd.signal == Signal.ACCEPT_CHALLENGE and sd.new_spec is not None:
             sd = dataclasses.replace(sd, new_spec=self._answers_packet(t, sd.new_spec))
+        # …a settled node whose R′ edge is shut refused first, in its gate's own words, its reason on the log: no derivation
+        # and no review lifts it, so neither the blind rule nor a bar may hold the act for one (§12.14, §12.16 (ii))
+        if self._validate and t is not None and sd.signal == Signal.ASSIGN and t.state in TERMINAL_STATES \
+                and not _ADMITTING.get() and not signer_refusal(
+                self._graph, t.id, sd.signal, sd.source) and transition(
+                t.state, sd, _guard_context(self._graph, self._audit, t.id, t.state)) is None:
+            why = self.reopen_refusal(t.id) or not_admissible_here(sd.signal, t.state)
+            self.record_refused_move(t.id, sd.signal, str(sd.source), why)
+            raise ValueError(why)
         # …and a check re-pinned once the work it judges stands is written blind to it, by every act and writer (`blind`)
         new = sd.new_spec if sd.signal == Signal.ACCEPT_CHALLENGE else sd.spec
         if t is not None and not _ADMITTING.get() and (     # …a split's writes were read at its act (`_split_unblind`)

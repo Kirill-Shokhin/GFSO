@@ -24,7 +24,7 @@ from contextvars import ContextVar
 from typing import Callable, Optional
 
 from gfso.core.protocol.procedure import shows
-from gfso.core.types import Signal
+from gfso.core.types import PlaceUnavailable, Signal
 
 #: How this act's writer shows an expectation without the work: (criterion, probe) → (what it printed, "") or (None, why
 #: not). Set by the door that carries his `derivations` (`derivations.deriving`); unset, the act carries none.
@@ -33,6 +33,13 @@ DERIVE: ContextVar[Optional[Callable]] = ContextVar("derive", default=None)
 #: Is a spec being landed here (`build_graph_live`)? Its writer is not on the act — a planner's or anyone's —, so it is no
 #: one's own word and is held to the rule whatever the roles of the node it lands on.
 LANDING_A_SPEC: ContextVar[bool] = ContextVar("landing_a_spec", default=False)
+
+#: What lifts a re-pin whose derivation could not run, the place the project's work runs in down: a door that answers the
+#: writer says it beside the project's stop, while a writer inside (a planner's landing, the issuer's answer) meets the
+#: outage itself and answers nothing otherwise for it.
+PLACE_DOWN_LIFTS = ("a new pin is shown by a derivation run where the project's work runs, and that place is down: keep "
+                    "the pin — send the act again without the new pin — now, or the same act once the place is back, "
+                    "which is the person's to bring back")
 
 #: Where a writer at a door with no `derivations` re-pins instead.
 _NO_DOOR = ("this act carries no `derivations`: send it again with them, or keep the pin")
@@ -100,7 +107,11 @@ def unshown(old: tuple, new_spec, derive: Optional[Callable] = None) -> Optional
 
     def derived(c, p, owed: str) -> Optional[str]:
         """What the probe's derivation printed, or None with why said into `wrong`."""
-        out, why = derive(c, p) if derive is not None else (None, _NO_DOOR)
+        try:
+            out, why = derive(c, p) if derive is not None else (None, _NO_DOOR)
+        except PlaceUnavailable as down:   # …an outage, no verdict on the act: raised on, its writer's lifts carried
+            down.lifts = PLACE_DOWN_LIFTS
+            raise
         if out is None:
             wrong.append(f"«{c.name}» `{p.command[:120]}`: {why} — {owed}")
         return out
