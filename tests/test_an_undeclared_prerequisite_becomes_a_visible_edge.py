@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from gfso import tools as T
 from gfso.core.types import TaskId
-from tests.support import criterion, make_engine, REGISTER
+from tests.support import criterion, make_engine, REGISTER, dep_edges
 
 
 def _two_leaves_and_no_declared_dependency(e):
@@ -35,7 +35,7 @@ def test_the_block_records_the_edge_the_plan_missed(monkeypatch):
     e.start()
     _two_leaves_and_no_declared_dependency(e)
 
-    assert T.get_dependencies(e) == [], "the control failed: something was declared up front"
+    assert dep_edges(e) == [], "the control failed: something was declared up front"
     assert T.metrics(e).get("q_Dep") is None, "⊥ is the honest score with nothing to score"
 
     T.signal(e, "root.cons", "ACCEPT", "cons-x")
@@ -45,10 +45,10 @@ def test_the_block_records_the_edge_the_plan_missed(monkeypatch):
     e.wait_idle()
 
     assert out["accepted"] is True and out["state"] == "BLOCKED"
-    edges = T.get_dependencies(e)
+    edges = dep_edges(e)
     assert len(edges) == 1, edges
     edge = edges[0]
-    assert (edge["producer"], edge["consumer"]) == ("root.prod", "root.cons")
+    assert (edge["source"], edge["target"]) == ("root.prod", "root.cons")
     assert edge["discovered"] is True and edge["provisional"] is True
     assert "nobody declared" in edge["glue"], "the reason the executor gave is not on the edge"
     e.stop()

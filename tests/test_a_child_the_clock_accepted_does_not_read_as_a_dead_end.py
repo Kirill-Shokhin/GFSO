@@ -31,7 +31,7 @@ import pytest
 from gfso import tools as T
 from gfso.core.types import AgentId, CriterionMapping, DoneReason, State, TaskId
 from gfso.engine import Engine
-from tests.support import criterion, make_engine, REGISTER
+from tests.support import criterion, make_engine, REGISTER, head_step
 
 
 @pytest.fixture
@@ -74,7 +74,7 @@ def test_a_child_accepted_by_the_clock_is_not_a_dead_end(engine: Engine):
 
     assert engine.frontier._never_passes(TaskId("root")) == [], \
         "a child the clock accepted still satisfies its parent's AND (§16.14)"
-    answer = engine.next_step()
+    answer = head_step(engine)
     assert not (answer.get("stuck") and "settled WITHOUT passing" in answer.get("directive", "")), \
         f"the guard fired over an accepted child: {answer.get('directive')}"
 
@@ -140,7 +140,7 @@ def test_a_root_closed_by_the_clock_is_complete_and_says_how(engine: Engine):
     _close(engine, "root", DoneReason.AUTO_PASS)
     engine.wait_idle()
 
-    answer = engine.next_step(TaskId("root"))
+    answer = head_step(engine, TaskId("root"))
     assert answer.get("complete") is True, answer.get("directive")
     assert not answer.get("stuck")
     # …and it does not pass the close off as an earned one.

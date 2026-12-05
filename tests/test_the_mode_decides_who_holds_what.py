@@ -31,7 +31,7 @@ from gfso.core.protocol.procedure import probe_id
 from gfso.engine.validation import depth_of, fits_one_session, holder_boundary
 from gfso.core.handlers.structural import risks_naming_own_criteria
 from gfso.core.types import register_of, AgentId, Criteria, Mode, Probe, Register, Signal, SignalData, State, TaskId
-from tests.support import (signalled, issuer_sweep, DENIAL_ENTRY, criterion, instrument_passes, make_engine, REGISTER,
+from tests.support import (first_step, signalled, issuer_sweep, DENIAL_ENTRY, criterion, instrument_passes, make_engine, REGISTER,
                            held_monotonic)
 
 _RISK = REGISTER
@@ -677,7 +677,7 @@ def test_the_next_step_does_not_advise_taking_a_held_node_with_no_split():
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "accepted_risks": _RISK,
                                        "criteria": [criterion("g", "G holds")]})
     e.wait_idle()
-    step = TL.TOOLS["next_step"](e)
+    step = first_step(e, verb=TL.TOOLS["next_steps"])
     assert step.get("action") == "revise" and "split it first" in step.get("directive", ""), step
 
 
@@ -692,7 +692,7 @@ def test_a_held_node_whose_split_was_cancelled_is_told_to_split_not_to_deliver()
                                   source=e.graph.get_task(TaskId("kid")).assignee))   # settled: out of the plan (§12.6)
     e.wait_idle()
     assert not e.graph.get_active_children(TaskId("root"))
-    step = TL.TOOLS["next_step"](e)
+    step = first_step(e, verb=TL.TOOLS["next_steps"])
     assert step.get("action") == "revise" and "split it first" in step.get("directive", ""), step
     out = TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="mine")
     assert out.get("error") and "split it first" in out["error"], out
@@ -881,7 +881,7 @@ def test_a_held_node_is_not_handed_in_while_its_split_leaves_a_criterion_uncarri
     TL.TOOLS["signal"](e, "root", "ACCEPT", "user")
     out = TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="aggregate + H written by me")
     assert out.get("error") and "does not carry its contract" in out["error"], out
-    step = TL.TOOLS["next_step"](e)
+    step = first_step(e, verb=TL.TOOLS["next_steps"])
     assert step.get("task_id") == "root" and "COVER THE PLAN" in step.get("directive", ""), step
 
 

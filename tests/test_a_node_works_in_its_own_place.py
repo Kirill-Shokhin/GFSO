@@ -34,7 +34,7 @@ from gfso.sessions import run_consent, run_executor
 from gfso.workspaces import _ensure_place, _workspace, land_accepted, left_to_merge, node_workspace
 from gfso.roster import AgentRegistry
 from tests import test_one_session_carries_a_scope as S
-from tests.support import signalled, criterion, instrument_passes, make_engine, REGISTER
+from tests.support import signalled, criterion, instrument_passes, make_engine, REGISTER, head_step
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="the node workspaces are git worktrees")
 
@@ -587,11 +587,11 @@ def test_a_held_whole_is_not_told_to_aggregate_over_parts_still_joining(tmp_path
                    and e.graph.get_state(TaskId(t)) == State.DONE)
     e.wait_idle()
     _until(lambda: set(e.joins.joining_nodes()) == {"a", "b"})
-    step = e.next_step(TaskId("par"))
+    step = head_step(e, TaskId("par"))
     assert "AGGREGATE" not in step.get("directive", ""), step
     gate.set()
     _until(lambda: e.joins.joining_nodes() == [])
-    assert "AGGREGATE" in e.next_step(TaskId("par")).get("directive", "")
+    assert "AGGREGATE" in head_step(e, TaskId("par")).get("directive", "")
     e.stop()
 
 
@@ -659,8 +659,8 @@ def test_a_held_whole_is_told_which_parts_to_merge_and_on_what_branch(tmp_path):
             _until(lambda: T.signal(e, t, "PASS", "kirill") is not None and e.wait_idle() is None
                    and e.graph.get_state(TaskId(t)) == State.DONE)
     e.wait_idle()
-    _until(lambda: not e.joins.joining_nodes() and "AGGREGATE" in e.next_step(TaskId("par")).get("directive", ""))
-    step = e.next_step(TaskId("par"))["directive"]
+    _until(lambda: not e.joins.joining_nodes() and "AGGREGATE" in head_step(e, TaskId("par")).get("directive", ""))
+    step = head_step(e, TaskId("par"))["directive"]
     assert all(f"on `gfso/p/{t}`" in step and f"`git merge {_git(base, 'rev-parse', f'gfso/p/{t}')}`" in step
                for t in ("a", "b")), step
     assert _as_it_stands(base) == before, "the user's branch, index or tree was written"
@@ -684,10 +684,10 @@ def test_a_held_whole_is_told_its_parts_to_merge_by_a_process_started_after_they
     _until(lambda: not e.joins.joining_nodes() and e.graph.get_state(TaskId("b")) == State.DONE)
     e.joins = Joins(e.graph)                            # …the process that passed them is gone
     Dispatcher(e, agents, runner=lambda *a: None)
-    step = e.next_step(TaskId("par"))["directive"]
+    step = head_step(e, TaskId("par"))["directive"]
     assert "AGGREGATE" in step and all(f"on `gfso/p/{t}`" in step for t in ("a", "b")), step
     _git(base, "merge", "-q", "--no-edit", "gfso/p/a")  # …the holder's own move, in their own tree
-    step = e.next_step(TaskId("par"))["directive"]
+    step = head_step(e, TaskId("par"))["directive"]
     assert "gfso/p/a" not in step and "on `gfso/p/b`" in step, step
     e.stop()
 
@@ -885,7 +885,7 @@ def test_a_whole_whose_parts_another_person_performed_by_hand_is_named_each(tmp_
     shas = {t: _by_hand(e, base, t, "anna", {f"{t}.c": f"{t}\n"}, apart=True) for t in ("a", "b")}
     _passed(e, "a", "b")
     Dispatcher(e, agents, runner=lambda *a: None)
-    step = e.next_step(TaskId("par"))["directive"]
+    step = head_step(e, TaskId("par"))["directive"]
     assert all(f"`git merge {shas[t]}`" in step for t in ("a", "b")), step
     e.stop()
 

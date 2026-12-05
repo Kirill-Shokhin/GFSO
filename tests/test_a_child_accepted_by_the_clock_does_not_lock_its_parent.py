@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import gfso.tools as T
 from gfso.core.types import DoneReason, Signal, SignalData, State, TaskId
-from tests.support import criterion, make_engine, REGISTER
+from tests.support import criterion, make_engine, REGISTER, first_step
 from gfso.engine.closures import auto_accepted_closures
 
 _RISK = REGISTER
@@ -80,7 +80,7 @@ def test_the_completion_says_which_part_nobody_checked():
     _parent_claims_the_aggregate(e)
     assert auto_accepted_closures(e, TaskId("root")) == ["kid"], \
         "the scoped list must find it — a subtree is the parent edges, not a spelling of the ids"
-    step = T.next_step(e, "root")
+    step = first_step(e, "root")
     assert step.get("complete") is True
     assert "kid" in (step.get("auto_accepted_closures") or []), \
         "a result standing on an unchecked part must say so where the reader already looks"

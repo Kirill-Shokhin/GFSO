@@ -28,7 +28,7 @@ from gfso import issuer as I
 from gfso.core.graph.review import is_undecided
 from gfso.inflight import flight
 import gfso.decompose as D
-from tests.support import criterion, issuer_sweep, make_engine, splits_before_the_draft_gate
+from tests.support import criterion, issuer_sweep, make_engine, splits_before_the_draft_gate, first_step
 from tests.test_a_re_issued_dependency_does_not_stall_the_plan import _plan as _reissue_plan
 from tests.test_an_escalated_node_is_re_decomposed_by_its_issuer import _escalated
 from tests.test_a_packet_over_no_criteria_is_not_one import _Model, _PLAN
@@ -683,7 +683,7 @@ def test_a_held_root_is_its_persons_step_at_every_door_and_after_a_restart(monke
         assert s["task_id"] == "root" and s["mine"] and s["persons"], out
         for lift in ("undecided: it counts empty input", "dispute_finding('root'", "land=true", "Until 20"):
             assert lift in s["directive"], (lift, s["directive"])
-    assert T.next_step(e)["task_id"] == "root"
+    assert first_step(e)["task_id"] == "root"
     assert "1 move(s) are yours" in TL.needs_its_customer(TL.next_steps(e))
     assert T.next_steps(e, actor="someone")["steps"][0]["mine"] is False
     assert I.open_questions(e) == [], "the machine has no answer to it, so it asks none"

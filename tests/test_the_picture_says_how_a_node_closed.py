@@ -48,7 +48,7 @@ def _client(e) -> TestClient:
 
 
 def _graph_node(c, tid):
-    return next(n for n in c.get("/api/graph").json()["nodes"] if n["id"] == tid)
+    return next(n for n in c.post("/api/run/get_graph", json={}).json()["nodes"] if n["id"] == tid)
 
 
 def test_a_node_closed_by_hand_says_so_on_both_reads():

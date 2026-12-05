@@ -1530,8 +1530,7 @@ class Frontier:
     def _frontier(self, root_id: Optional[TaskId] = None):
         """Collect ALL currently actionable candidates, priority-ordered (children before parents,
         dep order respected). Returns either a terminal dict ({complete}/{stuck}/empty-graph) or a list of
-        (priority, task, action, directive) tuples. Shared by next_step (v1 single directive) and
-        next_steps (v2 parallel frontier)."""
+        (priority, task, action, directive) tuples: what `next_steps` answers."""
         _passed = self.engine.joins.landed     # one owner for "did this node earn a pass" — and does it stand where it is read
         # …and the nodes the PLAN GATE holds back: not steps, but not silence either. Kept beside the
         # frontier so `next_steps` can say what they wait on and the dispatcher can say it once per
@@ -1630,20 +1629,6 @@ class Frontier:
         running = [c for c in self.engine.checks_running(t.id) if c != "plan"]
         return bool(running) and _held_by_check(t, running[0], held)
 
-    def next_step(self, root_id: Optional[TaskId] = None) -> dict:
-        """The execution forcing-point (v1, single-agent form). From the graph's CURRENT state, return the
-        ONE next required action — or `complete=True`. Children before parents (a parent only DELIVERs once
-        its children PASS); completion is GATED on the root being DONE/PASS, so the agent cannot stop early.
-
-        Returns a dict: {complete, [task_id, name, state, action, criteria], directive}. `action` ∈
-        {accept, execute, deliver, validate, resolve, rework, confirm_cancel}. For parallel delegation use
-        next_steps (the full frontier)."""
-        result = walked_once(self, root_id, lambda: self._frontier(root_id))
-        if isinstance(result, dict):
-            return result
-        _, t, action, directive = result[0]
-        return self.steps.step_out(t, action, directive)
-
     def next_steps(self, root_id: Optional[TaskId] = None) -> dict:
         """The PARALLEL frontier (v2): every currently actionable node, priority-ordered, with a
         `parallel_ok` marker on the execute-class steps.
@@ -1652,8 +1637,8 @@ class Frontier:
         producers have PASSED (§2.7 dep order), and distinct ready leaves share no unresolved edge — so the
         orchestrator may delegate them to executors CONCURRENTLY. Non-execute steps (accept / validate /
         rework / resolve / deliver / confirm_cancel) are issuer-side and cheap — do them in the returned order
-        before/between delegations. Returns {complete, steps: [step...]} (each step shaped like next_step's
-        output + `parallel_ok`)."""
+        before/between delegations. Returns {complete, steps: [step...]} (each step: {task_id, name, state, action,
+        criteria, directive} + `parallel_ok`)."""
         result = walked_once(self, root_id, lambda: self._frontier(root_id))
         if isinstance(result, dict):
             # …the waits in EVERY answer: given only beside steps, a consumer's wait on its producer vanished for the

@@ -24,7 +24,6 @@ from starlette.requests import HTTPConnection, Request
 from gfso import __version__
 from gfso.tools import PARAM_CHOICES, admission_of, graph_read as _graph_read, get_task as _get_task_tool
 from gfso.core.graph.mutations import review_current
-from gfso.core.handlers import solver_findings
 from gfso.core.handlers.recommend import suggest_criteria
 from gfso.core.handlers.structural import CHECK_TO_FM, FM_LABEL
 from gfso.core.types import TaskId, AgentId, State, RETIRED_STATES
@@ -61,7 +60,6 @@ from .models import (
     CheckResultOut,
     AuditEntryOut,
     SuggestCriteriaRequest, SuggestCriteriaResponse, CriteriaIn,
-    SolverItem, SolverOut, ProjectionOut,
     audit_to_out,
 )
 
@@ -280,7 +278,7 @@ def _mount_acts(app, _e, _req_project, _scope_name) -> None:
         fn = _tools.TOOLS.get(tool)
         if fn is None:
             raise HTTPException(404, (
-                f"unknown tool '{tool}' — it is not on this door; use {_ELSEWHERE[tool]}"
+                f"unknown tool '{tool}' — use {_ELSEWHERE[tool]}"
                 if tool in _ELSEWHERE else
                 f"unknown tool '{tool}'. `GET /api/tools` lists every verb this door takes."))
         _refuse_bad_arguments(tool, fn, body)
@@ -367,6 +365,7 @@ def _mount_ledgers(app, _e, _req_project, _scope_name) -> None:
         `tests/test_canon_check_map.py`."""
         return {"check_to_fm": CHECK_TO_FM, "fm_label": FM_LABEL}
 
+    # LEFT while the page reads it: a second door to `usage`, removed once the page reads that one
     @app.get("/api/usage")
     def get_usage(detail: bool = False):
         """What this project's graph COST in model calls: totals, a per-ROLE split (decomposer /
@@ -384,6 +383,7 @@ def _mount_ledgers(app, _e, _req_project, _scope_name) -> None:
         # passing the parameter. A money total has to name its scope.
         return _naming_the_scope(_tools.TOOLS["usage"](_e(), detail=detail), _scope_name())
 
+    # LEFT while the page reads it: a second door to `metrics`, removed once the page reads that one
     @app.get("/api/metrics")
     def get_metrics():
         """The five quality metrics of this project's graph — q_T, q_D, q_V, q_Dep, q_Del — beside
@@ -427,21 +427,11 @@ def _mount_ledgers(app, _e, _req_project, _scope_name) -> None:
 
 
 def _mount_plan_reads(app, _e) -> None:
-    """What a reader asks about a DECOMPOSITION: its projection, its review, its checks,
-    its holes — as against the nodes and the graph, which are the other kind of read."""
-    @app.get("/api/tasks/{task_id}/projection", response_model=ProjectionOut)
-    def get_projection(task_id: str):
-        """The node's decomposition as the markdown a critic reads: goal, children with their
-        criteria and coverage, dependency seams, ACCEPTED_RISKS, the structural checks already
-        run. A read about the PLAN, not about the work — nothing here says whether anything was
-        executed."""
-        e: Engine = _e()
-        if e.graph.get_task(TaskId(task_id)) is None:
-            raise HTTPException(404, f"task {task_id} not found")
-        return ProjectionOut(node_id=task_id, projection=e.project(TaskId(task_id)))
-
+    """What a page reads about a DECOMPOSITION beside its verbs (`project`, `get_review`, `list_holes`, `get_checks`): the
+    plan file before the go."""
     # === L2 critic / validation (POST /api/run/review_decomposition) ===
 
+    # LEFT while the page reads it: a second door to `get_review`, removed once the page reads that one
     @app.get("/api/tasks/{task_id}/critique")
     def get_critique(task_id: str):
         """The Level-2 review of this node's plan as stored: `verified` is whether the plan
@@ -455,30 +445,12 @@ def _mount_plan_reads(app, _e) -> None:
         return {"verified": review_current(e.graph, t), "critique": e.get_critique(TaskId(task_id)),
                 "draft_review": held_drafts_review(e, task_id)}
 
-    # === Solver (§17.2 — deterministic, separate from LLM) ===
-
-    @app.get("/api/tasks/{task_id}/solver", response_model=SolverOut)
-    def get_solver(task_id: str):
-        """The DETERMINISTIC half of plan review (§17.2): the structural checks this node fails
-        right now, one finding each, computed without a model call. Empty means every applicable
-        check passed — unlike `critique`, where empty can also mean nobody looked."""
-        e: Engine = _e()
-        if e.graph.get_task(TaskId(task_id)) is None:
-            raise HTTPException(404, f"task {task_id} not found")
-        ctx = e.graph.build_context(TaskId(task_id))
-        return SolverOut(recommendations=[SolverItem(**f) for f in solver_findings(ctx)])
-
     @app.get("/api/plan")
     def get_plan():
         """The plan file last written for this project (`plan` / `refine_plan`), as the page shows it before the go:
         its goal, parts, what its review leaves open, what its repair took back, what the go would refuse, its notes;
         `{}` when none was written."""
         return _tools.written_plan((e := _e()).project_name, e)
-
-    @app.get("/api/holes")
-    def get_holes(root_id: Optional[str] = None):
-        """Every unmet structural check across the graph (or a subtree) — the whole-graph gap list."""
-        return _tools.TOOLS["list_holes"](_e(), root_id)   # {holes, count}, as every door answers (ortho audit, D-F16)
 
 
 def _named(tool: str, p) -> str:
@@ -534,8 +506,11 @@ def _engine_for(registry, bound: Engine, project: Optional[str], create: bool) -
 #: door 2026-09-02, where `delete_project` is on the MCP roster and 404s here, while the capability
 #: sits one route away. These verbs are session-scoped by nature (they refuse to delete or switch the
 #: ground the CALLER stands on, which needs a session), so they belong to that binding; what is owed
-#: is not the verb but the sentence that stops the search.
+#: is not the verb but the sentence that stops the search. …And the verbs folded into another, for a caller who
+#: learned the old name: the effect has one door now, and the refusal names it.
 _ELSEWHERE = {
+    "next_step": "POST /api/run/next_steps — the whole frontier; its first step is what `next_step` answered",
+    "get_dependencies": "POST /api/run/get_graph  {\"deps\": true}",
     "delete_project": "DELETE /api/projects/{name}",
     "use_project": "POST /api/projects/use  {\"name\": \"…\"} — or just pass ?project= per call, "
                    "which is what this door scopes on",
@@ -593,16 +568,6 @@ def _mount_reads(app, _e, _req_project, _scope_name) -> None:
         with e.one_read():
             return _panel_read(e, task_id)
 
-    @app.get("/api/tasks/{task_id}/verdicts")
-    def get_verdicts(task_id: str):
-        """Every verdict ever recorded on this node, oldest first — each with its per-criterion values and the delivery it
-        answers (its generation stamp and its place in the log). The node's own record holds only the latest, so a past
-        FAIL could not say which criteria had passed under it."""
-        e: Engine = _e()
-        if e.graph.get_task(TaskId(task_id)) is None:
-            raise HTTPException(404, f"task {task_id} not found")
-        return observations(e.graph._storage, TaskId(task_id))
-
     # === Unified authoring surface: every gfso tool over HTTP (the SAME gfso.tools.TOOLS that MCP + CLI bind) ===
     # Adding an authoring verb = ONE Engine method + ONE gfso.tools entry → it appears HERE, on MCP, and on the
     # CLI with zero per-adapter edits (no duplicate route to keep in sync). Reads keep their bespoke typed routes
@@ -613,6 +578,7 @@ def _mount_reads(app, _e, _req_project, _scope_name) -> None:
     _mount_ledgers(app, _e, _req_project, _scope_name)
 
 
+    # LEFT while the page reads it: a second door to `available_actions`, removed once the page reads that one
     @app.get("/api/tasks/{task_id}/actions")
     def get_actions(task_id: str, role: Optional[str] = None):
         """Which signals this node admits in the state it is in — narrowed, when `role` is given, to
@@ -634,10 +600,12 @@ def _mount_reads(app, _e, _req_project, _scope_name) -> None:
     # === Graph ===
 
     @app.get("/api/graph")
-    def get_graph(next: bool = True):
-        """The whole project as the `get_graph` verb answers it — the page draws what every door reads (one shaping;
-        a second one here drifted: `label` for the verb's `name`, no `awaiting`, no mode — ortho audit, D-F16)."""
-        return _tools.TOOLS["get_graph"](_e()) if next else _drawn(_graph_read(_e()))   # `?next=0`: the page reads the frontier by `next_steps`; this read's own was 280 of its 300 ms
+    def get_graph():
+        """The graph as the page draws it: the `get_graph` verb's one shaping (`graph_read` — a second one here drifted:
+        `label` for the verb's `name`, no `awaiting`, no mode — ortho audit, D-F16), less the frontier, which the page
+        reads by `next_steps` (it was 280 of this read's 300 ms), and less the closures nothing draws. The verb's whole
+        answer is `POST /api/run/get_graph`."""
+        return _drawn(_graph_read(_e()))
 
 
 def _panel_read(e: Engine, task_id: str) -> dict:
@@ -944,6 +912,7 @@ def _mount_runtime(app, _e, _live_leases, _scope_name) -> None:
     The panel is the measurement arm's only preflight — code fingerprint, switches, roster
     content — and it belongs with the roster it reports, not with the lease machinery that
     keeps the process alive."""
+    # LEFT while the page reads it: a second door to `list_agents`, removed once the page reads that one
     @app.get("/api/agents")
     def get_agents():
         """The delegation roster: the executor roles registered on this server and what each may be
@@ -957,6 +926,7 @@ def _mount_runtime(app, _e, _live_leases, _scope_name) -> None:
                 "scope": "server-wide: this roster is shared by every session and project of the "
                          "one server. `project=` selects the GRAPH, never the roster."}
 
+    # LEFT while the page reads it: a second door to `POST /api/verdicts`, removed once the page reads that one
     @app.get("/api/tasks/{task_id}/verdict")
     def get_task_verdict(task_id: str, criterion: str = ""):
         """The stored independent verdict for the node's current delivery, evidence included.
@@ -993,9 +963,9 @@ def _mount_runtime(app, _e, _live_leases, _scope_name) -> None:
 
     @app.post("/api/verdicts")
     def get_many_verdicts(ids: list[str] = Body(...)):
-        """Each named node's verdict, as `/api/tasks/{id}/verdict` answers it, with its `history` as `/verdicts` does: the
-        page reads them at every load, two requests a node. A POST because a plan's ids outgrow a request line. A node the
-        graph does not hold is left out."""
+        """Each named node's verdict, whole (`get_verdict` untrimmed), with its `history` — every verdict recorded on it,
+        oldest first, each with its per-criterion values and the delivery it answers: the page's one verdict read. A POST
+        because a plan's ids outgrow a request line. A node the graph does not hold is left out."""
         e: Engine = _e()
         with e.one_read():
             return {i: {**_whole_verdict(e, i), "history": observations(e.graph._storage, TaskId(i))}

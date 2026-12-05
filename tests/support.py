@@ -67,6 +67,22 @@ def undeclare(e, producer: str, consumer: str) -> dict:
     return T.remove_dependency(e, producer, consumer, agent=str(e.graph.issuer_of(TaskId(consumer))))
 
 
+def dep_edges(e) -> list[dict]:
+    """The Dep edges as `get_graph(deps=true)` answers them."""
+    return T.get_graph(e, deps=True)["deps"]
+
+
+def first_step(e, root_id: Optional[str] = None, actor: Optional[str] = None, verb=T.next_steps) -> dict:
+    """The frontier's first step as `next_steps` answers it, or its answer where no step stands."""
+    out = verb(e, root_id, actor)
+    return {"complete": False, **out["steps"][0]} if out.get("steps") else out
+
+
+def head_step(e, root_id=None) -> dict:
+    """The engine frontier's own first step (`Engine.next_steps`), or its answer where no step stands."""
+    return first_step(e, root_id, verb=lambda e, r, _: e.next_steps(TaskId(r) if isinstance(r, str) else r))
+
+
 def a_repository(base: Path) -> Path:
     """`base` made the top of a git repository with a commit: the only base a container carries in (`hostrepo.carried_in`)."""
     base.mkdir(parents=True, exist_ok=True)
@@ -335,7 +351,7 @@ def assert_the_graph_can_still_move(engine, root="root"):
     surface still answers `stuck: false` ("the graph is working — poll again in a minute"). That is
     what both locks looked like from outside, and it is decidable from two reads.
     """
-    step = T.next_step(engine, root)
+    step = first_step(engine, root)
     if step.get("complete") or step.get("stuck"):
         return step
     states = {str(t.id): t.state.name for t in engine.all_tasks()}

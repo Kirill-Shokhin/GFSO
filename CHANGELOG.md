@@ -12,6 +12,14 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
 
 ## [Unreleased]
 
+### Removed
+- One door per effect. The verb `next_step` → `next_steps` (its first step); `get_dependencies` →
+  `get_graph(deps=true)`, which answers the Dep edges alone with their direction in words, glue and provisional
+  standing — over `/api/run` both old names are refused naming the new door. HTTP `GET /api/holes` and
+  `GET /api/tasks/{id}/solver` → `list_holes`; `GET /api/tasks/{id}/projection` → `project`;
+  `GET /api/tasks/{id}/verdicts` → `POST /api/verdicts` (each node's verdict with its `history`); `GET /api/graph` now
+  answers only the page's read (no frontier) — the verb's whole answer is `POST /api/run/get_graph`.
+
 ### Changed
 - Where a node's issuer chose the validator (`set_checker`), each delivery of that node is validated with no further
   call, under a mode or none, by the registered validator or, with none registered, a fresh one over the commit its

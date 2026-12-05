@@ -30,7 +30,7 @@ from gfso.critic.runner import (_goal_changed, _obligation_words, _same_obligati
                                 _still_undecided, _undecided_obligations)
 from gfso.core.types import Spec, Criteria, Register, TaskId
 from gfso.critic.types import NodeCritique
-from tests.support import REGISTER, REGISTER_SPLIT, criterion, make_engine, pinned, spec, DENIAL_ENTRY
+from tests.support import REGISTER, REGISTER_SPLIT, criterion, make_engine, pinned, spec, DENIAL_ENTRY, first_step
 
 from gfso.critic import runner as _runner
 from gfso.core.graph.model import generation_of_task, stamped_with
@@ -146,7 +146,7 @@ def test_a_leaf_executes_freely_the_shape_is_the_executors_call(engine):
     auto_decompose's own builder.)"""
     engine.assign_task(TaskId("solo"), spec("goal", "c1", "c2"), AgentId("user"))
     engine.wait_idle()
-    step = tools.next_step(engine, "solo")          # before taking it, the frontier leaves the shape open
+    step = engine.next_steps(TaskId("solo"))["steps"][0]   # before taking it, the frontier leaves the shape open
     assert step["action"] == "accept" and "YOUR call" in step["directive"]
     assert _accept(engine, "solo") == State.EXECUTING
 
@@ -241,7 +241,7 @@ def _drive(e):
 
 def test_frontier_asks_for_the_review_before_the_work(engine):
     _drive(engine)
-    step = tools.next_step(engine)
+    step = first_step(engine)
     assert step["action"] == "review" and step["task_id"] == "root"
     assert "review_decomposition" in step["directive"]
 
@@ -250,7 +250,7 @@ def test_frontier_names_the_open_gaps(engine):
     _drive(engine)
     _review(engine, covered=False,
             verdicts=[{"criterion": "c2", "verdict": "insufficient", "why": "k1 does not carry c2"}])
-    step = tools.next_step(engine)
+    step = first_step(engine)
     assert step["action"] == "review" and "c2" in step["directive"]
     assert "dispute_finding" in step["directive"]
 
@@ -258,7 +258,7 @@ def test_frontier_names_the_open_gaps(engine):
 def test_frontier_moves_on_once_discharged(engine):
     _drive(engine)
     _review(engine, covered=True)
-    step = tools.next_step(engine)
+    step = first_step(engine)
     assert step["action"] == "accept" and step["task_id"] == "kid"
 
 

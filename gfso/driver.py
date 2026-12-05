@@ -9,10 +9,10 @@ the only one available.
 
     gfso run                                   # list commands
     gfso run auto_decompose "<request>"        # build the graph
-    gfso run next_step                          # the forcing-point: the next directive
+    gfso run next_steps                        # the forcing-point: the frontier's directives
     gfso run signal <task> ACCEPT human         # ACCEPT / DELIVER (result=...) / PASS / FAIL / ...
     gfso run list_holes | get_graph | get_task <id> | project <id>
-    gfso run next_step project=<name>          # a named project (routed to the server's registry)
+    gfso run next_steps project=<name>         # a named project (routed to the server's registry)
 """
 from __future__ import annotations
 

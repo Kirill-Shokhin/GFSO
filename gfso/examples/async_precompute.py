@@ -70,7 +70,7 @@ def main() -> None:
 
     holes = T.list_holes(e, "page")["holes"]
     print("holes after applying the precomputed structure:", holes)
-    print("deps:", T.get_dependencies(e))
+    print("deps:", T.get_graph(e, deps=True)["deps"])
     for c in T.get_graph(e)["nodes"]:
         print(f"  {c['id']}: {c['state']}")
     e.stop()

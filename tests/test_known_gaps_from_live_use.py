@@ -37,7 +37,7 @@ from gfso.roster import AgentRegistry
 from gfso.driver import _as_list, _wants_list, run, run as _cli_run
 from gfso.config import state_bound
 from gfso.runtime import ProjectRegistry
-from tests.support import REGISTER, criterion, make_engine, parts_held, round_over, workdir, DENIAL_ENTRY, instrument_passes, until
+from tests.support import REGISTER, criterion, make_engine, parts_held, round_over, workdir, DENIAL_ENTRY, instrument_passes, until, dep_edges, first_step
 from gfso.engine.verdicts import observations
 from tests.test_validate_result import _ValidatorLLM, _delivered_node, _eng, _fenced
 import gfso.validate as VAL
@@ -124,11 +124,11 @@ def test_editing_criteria_keeps_the_dependency_edges():
     _root(e, [criterion("c2", "the other thing")])
     _split(e, {"prod": "c2", "cons": "c1"}, "user")
     T.add_dependency(e, "prod", "cons")
-    before = T.get_dependencies(e)
+    before = dep_edges(e)
     assert before, "precondition: the dependency was declared"
 
     T.edit_criteria(e, "cons", [criterion("k", "d")], "user")
-    after = T.get_dependencies(e)
+    after = dep_edges(e)
     e.stop()
     assert after == before, f"the edge vanished with the criteria: {before} → {after}"
 
@@ -591,13 +591,14 @@ def test_a_person_can_ask_the_frontier_as_themselves():
     T.create_task(e, "mine", {"description": "the human's own node",
                               "criteria": [criterion("c", "C")]}, assignee="kirill")
 
-    as_agent = T.next_step(e)
+    as_agent = first_step(e)
     assert as_agent["mine"] is False and "NOT YOURS" in as_agent["directive"]
 
-    as_person = T.next_step(e, actor="kirill")
+    as_person = first_step(e, actor="kirill")
     assert as_person["mine"] is True
     assert "NOT YOURS" not in as_person["directive"]
-    assert as_person["directive"].startswith("TAKE 'mine'")      # the real instruction, not a suffix
+    assert as_person["directive"].startswith("TAKE it")          # the real instruction, not a suffix
+    assert T.next_for(e, "kirill")["next"].startswith("'mine': TAKE it"), "…and the reply names the node it is about"
     assert T.next_steps(e, actor="kirill")["steps"][0]["mine"] is True
     e.stop()
 
@@ -695,7 +696,7 @@ def test_the_rework_directive_does_not_ask_for_a_delivery_the_gate_refuses():
     T.signal(e, "root", "FAIL", "user", failed_criteria=["c1"])
     assert e.graph.get_state(TaskId("root")).name == "REWORKING"
 
-    step = T.next_step(e)
+    step = first_step(e)
     assert step["task_id"] == "root"
     assert step["action"] == "revise"                       # not "rework"
     assert "REFUSED" in step["directive"]
@@ -1279,7 +1280,8 @@ def test_a_signal_reply_does_not_tell_you_to_do_someone_elses_work():
     T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "child", "criteria": [criterion("k", "K")]}, "assignee": "someone-else", "covers": ["c1"]}], accepted_risks=REGISTER)
     out = T.signal(e, "root", "ACCEPT", "user")
     assert out["accepted"] is True
-    assert "NOT YOURS (Del=someone-else)" in out["next"] and out["next_is_mine"] is False
+    assert "'kid'" in out["next"] and "NOT YOURS" in out["next"] and "someone-else" in out["next"]
+    assert out["next_is_mine"] is False
     e.stop()
 
 

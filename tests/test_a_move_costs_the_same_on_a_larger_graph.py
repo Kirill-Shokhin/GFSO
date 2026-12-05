@@ -125,10 +125,10 @@ def test_one_door_call_walks_the_frontier_once_and_the_next_call_anew(tmp_path, 
 
     def a_call():
         ONE_CALL.set(object())
-        return T.next_step(e, actor="user"), T.next_steps(e, actor="user")
+        return T.next_steps(e, actor="user"), T.next_steps(e, actor="user")
     try:
         (one, every), (again, _) = contextvars.copy_context().run(a_call), contextvars.copy_context().run(a_call)
-        assert one["task_id"] == every["steps"][0]["task_id"] == again["task_id"]
+        assert one["steps"][0]["task_id"] == every["steps"][0]["task_id"] == again["steps"][0]["task_id"]
         assert len(walked) == 2, f"two calls walked the frontier {len(walked)} times"
     finally:
         e.stop()

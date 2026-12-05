@@ -321,7 +321,7 @@ products belong in `.gitignore`: a delivery commits everything else it finds, in
 `BLOCK` is how it becomes visible: the blocked node names the one that got in its way, the edge the
 plan omitted appears in the graph, and `q_Dep` counts it.
 
-What all this costs is on the record: `/api/usage` totals the model calls per project, split by the
+What all this costs is on the record: the `usage` verb totals the model calls per project, split by the
 role that made them — decomposer, plan review, validator, executor. The UI shows it in the run deck's Spend
 view, beside the runs it is made of — and a graph worked by people has no calls and shows nothing
 there, which is the point: the quality metrics describe the graph, the spend describes one way of

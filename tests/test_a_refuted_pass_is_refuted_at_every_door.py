@@ -58,14 +58,12 @@ def test_the_scoped_answer_refuses_complete_exactly_as_the_whole_graph_one_does(
 
     whole = e.next_steps()
     scoped = e.next_steps(TaskId("leaf"))
-    v1 = e.next_step(TaskId("leaf"))
 
     assert whole["complete"] is False and whole["refuted_passes"] == ["leaf"]
     assert scoped["complete"] is False, (
         "asking about the node by name answered COMPLETE over a green that is not green")
     assert scoped["refuted_passes"] == ["leaf"], (
         "the name of the contradicted node has to arrive as DATA at every door that reports it")
-    assert v1["complete"] is False, "next_step (v1) is the door a signal reply calls"
     e.stop()
 
 
@@ -87,5 +85,5 @@ def test_a_root_that_is_genuinely_done_still_answers_complete():
     e.wait_idle()
 
     assert e.next_steps(TaskId("ok"))["complete"] is True
-    assert e.next_step(TaskId("ok"))["complete"] is True
+    assert e.next_steps(TaskId("ok"))["complete"] is True
     e.stop()

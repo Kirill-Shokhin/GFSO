@@ -1576,9 +1576,9 @@ def graph_read(engine: Engine) -> dict:
               for d in engine.graph.dep_edges()]
     # …and WHO HOLDS WHAT: the mode is part of the state a reader of the graph is owed — under AUTO the
     # customer reads the work's status here, and a mode changed mid-run is visible where the work is.
-    # …AND THE MOVE IT WAITS ON, as entering a project and every signal's reply carry it: a SOLO-dispatch holder that
-    # entered through this read saw nine nodes OFFERED to it, never heard "ACCEPT; your hands perform it", tried to
-    # build them itself without the tools and gave up (GB_coreutils_tmmw26001, 2026-10-09)
+    # …NOT THE MOVE IT WAITS ON: that is `next_steps`', and entering a project and every move's reply carry it (`next_for`)
+    # — a SOLO-dispatch holder that entered with no move said saw nine nodes OFFERED to it, never heard "ACCEPT; your
+    # hands perform it", tried to build them itself without the tools and gave up (GB_coreutils_tmmw26001, 2026-10-09)
     # …and where the accepted result lies, once it has landed: said only in a line of the log, a person who opened the
     # page on a closed goal could not tell where the work was
     landed = engine.graph.setting("landed")
@@ -1588,10 +1588,20 @@ def graph_read(engine: Engine) -> dict:
 
 
 @one_read
-def get_graph(engine: Engine) -> dict:
+def get_graph(engine: Engine, deps: bool = False) -> dict:
     """The whole graph: nodes (id, name, state, parent) + edges (parent-child and dependency). The bird's-eye
-    view — use it to see overall progress / where the frontier is."""
-    return {**graph_read(engine), **next_for(engine, caller_id())}
+    view — use it to see overall progress; the frontier is `next_steps`'.
+
+    `deps=true` answers the Dep edges alone, `{deps, count}`: every record that still says something, its direction
+    in words (`means`), `glue` the seam's words, `discovered` = BLOCK-surfaced rather than declared, `provisional` = a
+    discovery awaiting RESOLVE_BLOCK's answer."""
+    if deps:
+        out = [{"source": str(d.from_id), "target": str(d.to_id),
+                "means": f"{d.to_id} waits for {d.from_id} — it consumes what {d.from_id} produces",
+                "discovered": d.discovered, "provisional": d.provisional, "glue": d.glue}
+               for d in engine.graph.dep_edges()]
+        return {"deps": out, "count": len(out)}
+    return graph_read(engine)
 
 
 def list_holes(engine: Engine, root_id: Optional[str] = None) -> dict:
@@ -1610,24 +1620,6 @@ def list_holes(engine: Engine, root_id: Optional[str] = None) -> dict:
     2026-09-06), and `count: 0` says "clean" in the same breath as the empty list."""
     _holes = engine.graph_holes(TaskId(root_id) if root_id else None)
     return {"holes": _holes, "count": len(_holes)}
-
-
-def get_dependencies(engine: Engine) -> list[dict]:
-    """All Dep edges (declared = written by the act that declared it — a split's admission, `add_dependency`, a
-    criterion whose check reads the producer; discovered = BLOCK-surfaced; provisional = discovered edge awaiting
-    RESOLVE_BLOCK adjudication)."""
-    return [{"from": e.from_id, "to": e.to_id,
-             # WHICH END IS WHICH, said rather than conventional. `from`/`to` do not carry a
-             # direction on their own, and a competent reader took them for "waits on" — the exact
-             # opposite — then read a correct graph as three edges wired backwards and reported it
-             # (HTTP door, 2026-09-02; the frontier was gating correctly the whole time, which a
-             # probe showed). `add_dependency` says which is which in its help; the READ said
-             # nothing, and this is where the direction is actually consumed.
-             "producer": e.from_id, "consumer": e.to_id,
-             "means": f"{e.to_id} waits for {e.from_id} — it consumes what {e.from_id} produces",
-             "discovered": e.discovered,
-             "provisional": e.provisional, "glue": e.glue}
-            for e in engine.get_dependencies()]
 
 
 
@@ -3137,35 +3129,34 @@ def next_for(engine: Engine, me: Optional[str], about: Optional[str] = None, ent
     # open, on every child in the run. A reader who trusted the reply instead of re-reading
     # the graph ships a half-built package (measured on the agent door 2026-08-21, and it is
     # the one message in this product that could cause that).
-    nxt = engine.next_step()
-    if nxt.get("complete") and entering:
+    # …BY THE FRONTIER'S ONE STANDARD: `next_steps`' own answer, yours first — a single step of the engine's left out
+    # what `next_steps` puts first (an authoring kept, an act held), and the two disagreed.
+    out = next_steps(engine, None, me)
+    if out.get("complete") and entering:
         # "Execution finished" is about work just done; said to one ENTERING the project it is about a goal that is
         # not theirs, and reads as the very "done" no verdict of theirs stands behind (critic, 2026-10-09)
-        return {"next": "this project's graph is finished — " + (nxt.get("directive") or "its root is settled")
+        return {"next": "this project's graph is finished — " + (out.get("directive") or "its root is settled")
                         + ". A new goal is a fresh project: `use_project(\"<name>\")`, then `plan` and its go."}
-    if nxt.get("complete"):
-        return {"next": nxt.get("directive") or "the graph is complete."}
-    if not nxt.get("directive"):
-        return {}
+    if out.get("complete"):
+        return {"next": out.get("directive") or "the graph is complete."}
     # SAY WHICH NODE IT IS ABOUT. The step that follows a signal is often on a DIFFERENT
     # node — the one just signalled may be waiting on a producer, or done — and the bare
     # directive read as a statement about the node the caller had in hand. Measured:
     # accepting one leaf answered with an instruction about another, which reads as a
     # defect even when it is the honest next move.
-    # …THROUGH THE SAME OWNERSHIP FILTER THE FRONTIER USES. The reply carried the raw
-    # directive, so a signal on one node answered "EXECUTE leaf 'X': do the actual work"
-    # about a node whose Del is somebody else's registered executor — while `next_steps`
-    # on that same node said "NOT YOURS (Del=…) — do NOT execute or signal for it". One
-    # tester nearly redid a running executor's work on it (measured on the MCP door
-    # 2026-08-21). Del is load-bearing in every surface that speaks about a node, or in
-    # none.
+    # …THROUGH THE SAME OWNERSHIP FILTER THE FRONTIER USES: a reply's raw directive once told a tester to execute a node
+    # whose Del was another's registered executor (MCP door, 2026-08-21) — Del is load-bearing in every surface or none.
     # …AND YOURS FIRST. On a graph several parties move, the frontier's head was often another's verdict to sign while
     # the caller's own taken work stood unnamed (the dev graph, 2026-11-20); theirs is named only when none is yours
-    if not (nxt := _mark_mine(engine, dict(nxt), me=me)).get("mine", True):     # …the second walk only when the head is not
-        nxt = next((s for s in _mark_mine(engine, engine.next_steps(), me=me).get("steps", []) if s.get("mine")), nxt)
-    other = about is not None and nxt.get("task_id") and str(nxt["task_id"]) != str(about)
-    out = {"next": (f"next on the frontier is '{nxt['task_id']}', not {about}: " if other else "")
-                   + nxt["directive"]}
+    steps = out.get("steps") or []
+    nxt = next((s for s in steps if s.get("mine", True)), steps[0] if steps else out)
+    if not nxt.get("directive"):
+        return {}
+    # …and an offer, which the frontier names by its row, not in its words, is named here (2026-12-05)
+    node = nxt.get("task_id")
+    other = node and about is not None and str(node) != str(about)
+    out = {"next": (f"next on the frontier is '{node}', not {about}: " if other
+                    else f"'{node}': " if node and f"'{node}'" not in nxt["directive"] else "") + nxt["directive"]}
     if not nxt.get("mine", True):
         out["next_is_mine"] = False
     return out
@@ -3614,23 +3605,6 @@ def record_verdict(engine: Engine, task_id: str, verdict: str,
                      f"`get_verdict {task_id}`.")}
 
 
-def next_step(engine: Engine, root_id: Optional[str] = None, actor: Optional[str] = None) -> dict:
-    """(Single-step view — `next_steps` is the PRIMARY driver; prefer it.) The EXECUTION forcing-point: the single next
-    required action for the current frontier node (children before parents): accept / execute / deliver / validate /
-    rework / confirm_cancel, its `directive` the move; complete=True only at the root's DONE/PASS. Returns {complete, task_id, name, state,
-    action, assignee, mine, performed_by, criteria, directive}; `performed_by` = the party the engine takes
-    the move from ("system" where the mode gives it to no named machine); `mine=false` = that is not you —
-    hands off, it waits for them. For PARALLEL delegation use next_steps.
-
-    `actor=<name>` asks the question AS SOMEONE ELSE — the human door, where a person names
-    themselves the way the UI always has. Without it the caller is the standing agent identity, and
-    a person driving their own graph from the CLI was told `NOT YOURS (Del=<their own name>)` on
-    every step of it (measured live: they stopped at the first node, reading it literally)."""
-    out = _mark_mine(engine, engine.next_step(TaskId(root_id) if root_id else None), actor)
-    held = [] if out.get("task_id") else with_the_kept(engine, {}, root_id, actor or caller_id()).get("steps") or []
-    return {"complete": False, **held[0]} if held else out
-
-
 def with_the_kept(engine: Engine, out: dict, root_id: Optional[str], me: str) -> dict:
     """The frontier `out` with what waits for its review: each authoring kept (`Authorings.kept`) and each act held
     (`Engine.draft`), a step of whoever answers it with what is missing, its lifts and its bound, or — a machine's to
@@ -3779,7 +3753,7 @@ TOOLS = {
     "get_task": get_task, "project": project, "get_checks": get_checks, "get_graph": get_graph,
     "list_holes": list_holes, "get_review": get_review, "get_verdict": get_verdict,
     "dispute_finding": dispute_finding,
-    "available_actions": available_actions, "get_dependencies": get_dependencies, "metrics": metrics,
+    "available_actions": available_actions, "metrics": metrics,
     "usage": usage,
     "create_task": create_task, "decompose": decompose,
     "revise": revise, "edit_accepted_risks": edit_accepted_risks, "edit_scope": edit_scope,
@@ -3788,6 +3762,6 @@ TOOLS = {
     "add_dependency": add_dependency, "remove_dependency": remove_dependency, "map_criterion": map_criterion,
     "signal": signal, "record_verdict": record_verdict, "claim_drift": claim_drift,
     "probe_inputs": probe_inputs,
-    "next_step": next_step, "next_steps": next_steps,
+    "next_steps": next_steps,
     "tech_report": tech_report, "tech_reports": tech_reports, "resolve_report": resolve_report,
 }

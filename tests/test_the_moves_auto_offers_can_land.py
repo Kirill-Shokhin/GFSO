@@ -9,7 +9,7 @@ from gfso.core.protocol.procedure import admission_defects
 from gfso.engine.audit import standing_block
 from gfso.core.types import AgentId, Criteria, Mode, Probe, Signal, SignalData, State, TaskId
 from gfso.delegate import AgentRegistry
-from tests.support import criterion, declare
+from tests.support import criterion, declare, first_step
 from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _goal, _kid
 
 
@@ -143,7 +143,7 @@ def test_an_auto_customer_on_an_empty_project_is_told_its_one_act():
     """Offered the manual path on an empty AUTO project, a customer took `create_task`, was refused without the verb
     that states a goal, set about writing the code itself and quit (GB_spreadsheet_engine_tmpekc132)."""
     e = _engine(Mode.AUTO)
-    said = T.next_step(e)["directive"]
+    said = first_step(e)["directive"]
     assert "auto_decompose" in said and "create_task" not in said, said
     out = TL.TOOLS["create_task"](e, "goal", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     assert out.get("refused") and "auto_decompose" in out["error"], out

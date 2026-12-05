@@ -4211,10 +4211,6 @@ class Engine:
         return [(c, "" if c in spent else (per.get(c) or "").strip(), list(dict.fromkeys(cmds.get(c, []))))
                 for c in rec.get("failed_criteria") or []], {c: list(dict.fromkeys(v)) for c, v in settled.items() if v}
 
-    def next_step(self, root_id: Optional[TaskId] = None) -> dict:
-        """The ONE next required action from the graph's current state, or `complete=True` (`Frontier.next_step`)."""
-        return self.frontier.next_step(root_id)
-
     def next_steps(self, root_id: Optional[TaskId] = None) -> dict:
         """The parallel frontier: every currently actionable node, priority-ordered (`Frontier.next_steps`)."""
         return self.frontier.next_steps(root_id)
@@ -4292,15 +4288,15 @@ class Engine:
                  f"`reassign` to another executor — is a new version that enters OFFERED with that bound afresh (§12.3)"
                  + (f"; a BLOCKER nobody cleared stays uncleared by it: RESOLVE_BLOCK is not admissible here, so "
                               f"clear it outside the graph or revise the contract around it "
-                              f"(`get_dependencies('{task_id}')` names what it was waiting on)"
+                              f"(`get_graph(deps=true)`: the edges into '{task_id}' name what it was waiting on)"
                               if bound == "state:BLOCKED" else "")
                  if (bound := self.lapse_bound(task_id) or "").startswith("state:")
                  and not (t.deadline is not None and t.deadline <= project_now(self._graph)) else
                  f"give it more time (`revise('{task_id}', deadline=…)`) if the clock is what ran "
                  f"out — but if what ran out was a BLOCKER nobody cleared, more time alone will not "
                  f"help: RESOLVE_BLOCK is not admissible here, so clear it outside the graph and "
-                 f"revise, or revise the contract around it (`get_dependencies('{task_id}')` names "
-                 f"what it was waiting on)")
+                 f"revise, or revise the contract around it (`get_graph(deps=true)`: the edges into "
+                 f"'{task_id}' name what it was waiting on)")
         return (self.offer(Move("revise", n, first),
                            Move("revise", n, f"change or narrow the criteria (`revise('{n}', …)`) if the plan is what "
                                              f"is wrong"),

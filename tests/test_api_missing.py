@@ -1,5 +1,5 @@
 """Tests for the completed API surface: deadline, Dep CRUD, audit who/why,
-predictability, per-role actions, solver split. Engine + HTTP (via /api/run)."""
+predictability, per-role actions. Engine + HTTP (via /api/run)."""
 from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
@@ -239,33 +239,3 @@ def test_projection_renders_decomposition():
     assert "tested** → c1" in md           # criterion coverage
     assert "legacy browsers" in md         # ACCEPTED_RISKS
     assert "CHECK-1:coverage" in md        # Solver results embedded
-
-
-def test_projection_endpoint():
-    e = _engine()
-    e.assign_task(TaskId("p"), Spec("x", (Criteria("c", "C", check=pinned("c")),)), AgentId("pm"))
-    e.wait_idle()
-    c = _client(e)
-    r = c.get("/api/tasks/p/projection")
-    assert r.status_code == 200
-    assert r.json()["node_id"] == "p"
-    assert "Decomposition under review" in r.json()["projection"]
-    assert c.get("/api/tasks/nope/projection").status_code == 404
-
-
-# === Item 6: solver split (deterministic) ===
-
-def test_solver_reports_failed_checks():
-    e = _engine()
-    # parent with a criterion but a decomposition that fails coverage
-    e.assign_task(TaskId("p"), Spec("p", (Criteria("c", "C", check=pinned("c")),), ()), AgentId("pm"))
-    e.wait_idle()
-    e.decompose_task(TaskId("p"), [(TaskId("c1"), Spec("c", (Criteria("c", "C", check=pinned("c")),)), AgentId("d"))], register=REGISTER_SPLIT)
-    e.wait_idle()
-    c = _client(e)
-    r = c.get("/api/tasks/p/solver")
-    assert r.status_code == 200
-    # all solver items are deterministic check findings
-    for item in r.json()["recommendations"]:
-        assert item["kind"] == "solver"
-        assert item["check"]

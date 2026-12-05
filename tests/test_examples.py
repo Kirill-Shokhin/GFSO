@@ -38,7 +38,7 @@ def test_human_only_runs_and_the_gate_bites():
 def test_async_precompute_runs_clean():
     out = _run_module("async_precompute")
     assert "holes after applying the precomputed structure: []" in out
-    assert "'from': 'copy'" in out and "'to': 'deploy'" in out
+    assert "'source': 'copy'" in out and "'target': 'deploy'" in out
 
 
 def test_llm_examples_compile():

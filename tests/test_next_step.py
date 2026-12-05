@@ -7,7 +7,7 @@ import json
 
 from gfso.core.types import (TaskId, AgentId, Spec, Criteria, CriterionMapping, DepEdge, Signal,
                              SignalData, Action, EXECUTOR_ACTIONS, SPAWNABLE_ACTIONS)
-from tests.support import REGISTER_SPLIT, criterion, make_engine, pinned, REGISTER
+from tests.support import REGISTER_SPLIT, criterion, make_engine, pinned, REGISTER, first_step, head_step
 from gfso import config, signin, tools as T
 from gfso.core.types import Mode
 from tests.test_the_mode_decides_who_holds_what import _RISK, _engine
@@ -22,7 +22,7 @@ def _drive(e: Engine, root: TaskId, agent: AgentId, max_steps: int = 50):
     ordered list of (action, task_id) taken."""
     order = []
     for _ in range(max_steps):
-        s = e.next_step(root)
+        s = head_step(e, root)
         if s.get("complete"):
             return order
         assert not s.get("stuck"), s
@@ -51,7 +51,7 @@ def test_next_step_drives_to_completion_children_before_parent():
 
     order = _drive(e, TaskId("root"), A)
 
-    assert e.next_step(TaskId("root"))["complete"]                    # reached COMPLETE
+    assert head_step(e, TaskId("root"))["complete"]                    # reached COMPLETE
     assert e.graph.get_state(TaskId("root")).name == "DONE"
     # children fully done BEFORE the parent aggregates (deliver)
     root_deliver = next(i for i, (a, t) in enumerate(order) if t == "root" and a == "deliver")
@@ -72,7 +72,7 @@ def test_next_step_gate_blocks_early_completion():
     e.decompose_task(TaskId("root"), [(TaskId("a"), _sp("a", ("x", "x")), A)],
                      [CriterionMapping("ra", TaskId("a"))], register=REGISTER_SPLIT); e.wait_idle()
     # child still in OFFERED → not complete, directive points at the child
-    s = e.next_step(TaskId("root"))
+    s = head_step(e, TaskId("root"))
     assert not s.get("complete")
     assert s["task_id"] == "a" and s["action"] == "accept"
 
@@ -93,10 +93,10 @@ def test_next_step_respects_dependency_order():
     for cid in ("a", "b"):  # both EXECUTING leaves now
         e.send_signal_sync(SignalData(signal=Signal.ACCEPT, task_id=TaskId(cid), source=A)); e.wait_idle()
 
-    assert e.next_step(TaskId("root"))["task_id"] == "a"              # producer first — b is dep-gated
+    assert head_step(e, TaskId("root"))["task_id"] == "a"              # producer first — b is dep-gated
     e.send_signal_sync(SignalData(signal=Signal.DELIVER, task_id=TaskId("a"), source=A, result="ok")); e.wait_idle()
     e.send_signal_sync(SignalData(signal=Signal.PASS, task_id=TaskId("a"), source=A)); e.wait_idle()
-    assert e.next_step(TaskId("root"))["task_id"] == "b"              # a PASSED → consumer b unblocked
+    assert head_step(e, TaskId("root"))["task_id"] == "b"              # a PASSED → consumer b unblocked
 
 
 def test_next_step_re_accepts_reauthored_parent_first():
@@ -111,7 +111,7 @@ def test_next_step_re_accepts_reauthored_parent_first():
                      [CriterionMapping("ra", TaskId("a"))], register=REGISTER_SPLIT); e.wait_idle()
     e.send_signal_sync(SignalData(signal=Signal.ACCEPT, task_id=TaskId("a"), source=A)); e.wait_idle()  # a EXECUTING
     e.edit_accepted_risks(TaskId("root"), (), A); e.wait_idle()               # re-author → root back to OFFERED, child kept
-    s = e.next_step(TaskId("root"))
+    s = head_step(e, TaskId("root"))
     assert s["task_id"] == "root" and s["action"] == "accept"       # re-accept parent BEFORE its child executes
 
 
@@ -133,7 +133,7 @@ def test_a_standing_offer_never_outranks_the_work_in_hand():
     e.edit_accepted_risks(TaskId("p"), (), A); e.wait_idle()           # p re-offered, nothing under way beneath it
     e.send_signal_sync(SignalData(signal=Signal.ACCEPT, task_id=TaskId("a"), source=A)); e.wait_idle()  # a in hand
     assert e.graph.get_task(TaskId("p")).state.name == "OFFERED"
-    s = e.next_step(TaskId("root"))
+    s = head_step(e, TaskId("root"))
     assert (s["task_id"], s["action"]) == ("a", "execute"), s
     p = next(x for x in e.next_steps(TaskId("root"))["steps"] if x["task_id"] == "p")
     assert p["action"] == "accept" and "split stands" in p["directive"] and "RE-ACCEPT" not in p["directive"]
@@ -142,11 +142,11 @@ def test_a_standing_offer_never_outranks_the_work_in_hand():
 def test_next_step_no_graph_and_complete():
     e = make_engine(llm=StubLLM(), validate_signals=False)
     e.start()
-    assert e.next_step()["complete"] is False                         # empty → not complete, asks to build
+    assert head_step(e)["complete"] is False                         # empty → not complete, asks to build
     A = AgentId("exec")
     e.assign_task(TaskId("solo"), _sp("solo", ("c", "c")), A); e.wait_idle()
     _drive(e, TaskId("solo"), A)                                       # a single leaf node drives to done
-    assert e.next_step(TaskId("solo"))["complete"]
+    assert head_step(e, TaskId("solo"))["complete"]
 
 
 def test_next_steps_parallel_frontier():
@@ -326,8 +326,8 @@ def test_a_step_asked_under_a_node_comes_from_beneath_it():
         T.signal(e, n, "ACCEPT", who)
     T.signal(e, "a", "DELIVER", "ua", result="did it")
     e.wait_idle()
-    assert T.next_step(e)["task_id"] != "b", "control: unscoped, a step outside b comes first"
-    s = T.next_step(e, "b")
+    assert first_step(e)["task_id"] != "b", "control: unscoped, a step outside b comes first"
+    s = first_step(e, "b")
     assert s["task_id"] == "b" and s["action"] == "execute", s
     assert {x["task_id"] for x in T.next_steps(e, "b")["steps"]} == {"b"}
     e.stop()
@@ -355,6 +355,6 @@ def test_a_signal_reply_keeps_a_next_that_names_no_node(monkeypatch):
     """A frontier answer naming no node — the graph working, stuck, joining — raised in the reply after "yours first"
     and the door swallowed it: the signal came back with no `next` at all (second critic over 3d28080)."""
     e = make_engine(check_interval=10_000)
-    monkeypatch.setattr(e, "next_step", lambda *a, **k: {"complete": False, "directive": "Nothing to take right now"})
-    monkeypatch.setattr(e, "next_steps", lambda *a, **k: {"complete": False, "steps": []})
+    monkeypatch.setattr(e, "next_steps", lambda *a, **k: {"complete": False, "steps": [],
+                                                          "directive": "Nothing to take right now"})
     assert T.next_for(e, "ub", about="b") == {"next": "Nothing to take right now"}

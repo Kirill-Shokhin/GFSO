@@ -462,7 +462,7 @@ def test_entering_a_finished_project_does_not_hear_its_own_work_finished(monkeyp
     goal that is not theirs, and reads as a done no verdict of theirs stands behind (critic, 2026-10-09)."""
     reg = ProjectRegistry(default_storage="memory", default_llm="stub", seed=False)
     e = reg.engine("old")
-    monkeypatch.setattr(e, "next_step", lambda *a, **k: {"complete": True,
+    monkeypatch.setattr(e, "next_steps", lambda *a, **k: {"complete": True,
                                                          "directive": "COMPLETE — root 'r' is DONE/PASS. Execution finished."})
     entered = T.next_for(e, "user", entering=True)["next"]
     assert entered.startswith("this project's graph is finished") and "A new goal is a fresh project" in entered

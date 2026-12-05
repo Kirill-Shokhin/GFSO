@@ -26,7 +26,7 @@ from gfso.core.types import (
     AgentId, DoneReason, GuardContext, Signal, SignalData, State, TaskId,
     TERMINAL_STATES, NON_TERMINAL_STATES,
 )
-from tests.support import criterion, make_engine, until
+from tests.support import criterion, make_engine, until, head_step
 
 
 def _shorten_the_bounds(e, seconds: float) -> None:
@@ -156,7 +156,7 @@ def test_an_escalated_parent_is_asked_for_a_decision_not_a_plan_review():
         t.state, t.done_reason = State.ESCALATED, DoneReason.FAIL
         e._graph.save_task(t)
         e.wait_idle()
-        step = e.next_step(TaskId("root"))
+        step = head_step(e, TaskId("root"))
         assert "review_decomposition" not in str(step.get("directive", ""))
         assert "ISSUER" in str(step.get("directive", ""))
         assert "CANCEL" in str(step.get("directive", ""))

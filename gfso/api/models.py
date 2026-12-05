@@ -97,19 +97,6 @@ class SuggestCriteriaRequest(BaseModel):
 class SuggestCriteriaResponse(BaseModel):
     criteria: list[CriteriaIn]
 
-class SolverItem(BaseModel):
-    kind: str
-    check: str | None = None
-    text: str
-    severity: str
-
-class SolverOut(BaseModel):
-    recommendations: list[SolverItem]
-
-class ProjectionOut(BaseModel):
-    node_id: str
-    projection: str  # readable markdown — the critic's input contract
-
 
 # === Converters (read-side: domain → typed response) ===
 

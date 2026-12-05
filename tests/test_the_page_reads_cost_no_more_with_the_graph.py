@@ -250,7 +250,7 @@ def test_the_page_reads_a_closure_only_where_it_draws_one(tmp_path):
     assert {t.id: t.state for t in e.all_tasks()}[TaskId(hand)] is State.DONE
     e.graph._storage.store_exec_verdict(TaskId(hand), json.dumps({"verdict": "PASS", "by_hand": True,
                                                                    "validator": PERSON, "failed_criteria": []}))
-    agents = {x["id"]: x for x in TestClient(create_app(e)).get("/api/graph").json()["nodes"]}
+    agents = {x["id"]: x for x in TestClient(create_app(e)).post("/api/run/get_graph", json={}).json()["nodes"]}
     page = {x["id"]: x for x in _read(e, "/api/graph?next=0")[0]["nodes"]}
     assert agents[hand]["closure"]["by_hand"] and page[hand]["closure"] == agents[hand]["closure"]
     assert agents[plain]["closure"] is not None and not agents[plain]["closure"]["by_hand"]
@@ -296,9 +296,8 @@ def test_the_graph_is_read_whatever_the_roster_holds(tmp_path, roster):
     e, n = _sqlite(tmp_path, 3)
     e.graph.roster = roster
     client = TestClient(create_app(e))
-    for url in ("/api/graph?next=0", "/api/graph"):
-        r = client.get(url)
-        assert r.status_code == 200 and len(r.json()["nodes"]) == n, r.text[:300]
+    r = client.get("/api/graph")
+    assert r.status_code == 200 and len(r.json()["nodes"]) == n, r.text[:300]
     assert len(T.get_graph(e)["nodes"]) == n
 
 

@@ -36,7 +36,6 @@ from gfso.tools import (_INDEPENDENCE, PARAM_CHOICES, _is_pure_assent, _self_che
                         available_actions,
                         dispute_finding, edit_criteria, get_review, get_verdict, map_criterion,
                         record_verdict,
-                        get_dependencies,
                         next_steps,
                         metrics as tool_metrics, reassign, record_verdict)
 from gfso.api.server import create_app
@@ -44,7 +43,7 @@ import gfso.tools as T
 from gfso.engine.validation import l2_gate_on
 from gfso.runtime import ProjectRegistry
 from gfso.validate import validate_internal_on
-from tests.support import REGISTER_SPLIT, make_engine, spec, criterion, DENIAL_ENTRY
+from tests.support import REGISTER_SPLIT, make_engine, spec, criterion, DENIAL_ENTRY, dep_edges
 from tests.test_integration import _engine
 from gfso.engine.closures import nodes_with_a_refused_report, verdict_provenance
 
@@ -674,8 +673,8 @@ def test_a_dependency_read_says_which_end_produces():
         e.add_dependency(TaskId("root.core"), TaskId("root.tests"), glue="tests import core.join()")
         e.wait_idle()
 
-        edge = get_dependencies(e)[0]
-        assert edge["producer"] == "root.core" and edge["consumer"] == "root.tests", (
+        edge = dep_edges(e)[0]
+        assert edge["source"] == "root.core" and edge["target"] == "root.tests", (
             "the read does not name which end produces and which consumes")
         assert "root.tests waits for root.core" in edge["means"], (
             "the read does not say the direction in words a reader cannot invert")
@@ -1247,9 +1246,10 @@ def test_what_the_page_reads_comes_compressed(client):
 
 
 def test_the_page_reads_the_graph_without_the_frontier_it_reads_elsewhere(client):
-    whole, read = client.get("/api/graph").json(), client.get("/api/graph?next=0")
+    whole, read = client.post("/api/run/get_graph", json={}).json(), client.get("/api/graph")
     assert read.status_code == 200 and "next" not in read.json()
-    assert read.json()["nodes"] == whole["nodes"] and read.json()["edges"] == whole["edges"]
+    assert [n["id"] for n in read.json()["nodes"]] == [n["id"] for n in whole["nodes"]]
+    assert read.json()["edges"] == whole["edges"]
 
 
 def test_no_read_a_move_starts_holds_the_later_moves(client):

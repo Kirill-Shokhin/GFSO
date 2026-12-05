@@ -12,7 +12,7 @@ import pytest
 
 from gfso import tools as T
 from gfso.core.types import TaskId
-from tests.support import criterion, make_engine, REGISTER
+from tests.support import criterion, make_engine, REGISTER, dep_edges
 
 _RISKS = REGISTER
 
@@ -33,11 +33,11 @@ def _a_producer_and_a_consumer(e):
                                    "criteria": [criterion("c", "C")]}, "assignee": "user", "covers": ["g"]}], accepted_risks=REGISTER)
     T.add_dependency(e, "root.prod", "root.cons", glue="cons reads prod's output")
     e.wait_idle()
-    assert [(d["producer"], d["consumer"]) for d in T.get_dependencies(e)] == [("root.prod", "root.cons")]
+    assert [(d["source"], d["target"]) for d in dep_edges(e)] == [("root.prod", "root.cons")]
 
 
 def _edges(e):
-    return [(d["producer"], d["consumer"]) for d in T.get_dependencies(e)]
+    return [(d["source"], d["target"]) for d in dep_edges(e)]
 
 
 def test_revise_does_not_sever_what_the_node_waits_for():

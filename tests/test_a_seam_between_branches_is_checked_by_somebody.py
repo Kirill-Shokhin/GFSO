@@ -27,7 +27,7 @@ from gfso.core.graph.model import dep_scope
 from gfso.core.handlers.structural import check_deadlines
 from gfso.engine.validation import _l0_holes
 from gfso.core.types import AgentId, Criteria, Spec, Task, TaskId
-from tests.support import criterion, make_engine, REGISTER
+from tests.support import criterion, make_engine, REGISTER, dep_edges
 
 
 def _crit(*names):
@@ -120,7 +120,7 @@ def test_a_cycle_closed_across_two_branches_is_named(two_branches):
     assert "cannot finish before it" in out.get("plan_order_refuted", ""), out
     two_branches.wait_idle()
 
-    edges = {(d["producer"], d["consumer"]) for d in T.get_dependencies(two_branches)}
+    edges = {(d["source"], d["target"]) for d in dep_edges(two_branches)}
     assert edges == {("a1", "b1"), ("b1", "a1")}, edges
 
     # NAMED at the split both branches sit in — as its ORDER refuted by contact (§15.5), not as a

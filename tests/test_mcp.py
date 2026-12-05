@@ -7,7 +7,7 @@ from gfso import tools as T
 from gfso import config, signin, tools_llm as TL, serverctl
 from gfso.mcp.server import _bind, _with_ui_link
 from gfso.runtime import ProjectRegistry
-from tests.support import REGISTER, criterion, make_engine, declare
+from tests.support import REGISTER, criterion, make_engine, declare, dep_edges
 from fastapi.testclient import TestClient
 from gfso.api.server import create_app
 
@@ -45,8 +45,8 @@ def test_agent_loop_through_tools(monkeypatch):
 
     # declared dep (criteria-content) + read back derived
     declare(e, "c1", "c2", glue="c2 uses c1 output")
-    deps = T.get_dependencies(e)
-    assert any(d["from"] == "c1" and d["to"] == "c2" for d in deps)
+    deps = dep_edges(e)
+    assert any(d["source"] == "c1" and d["target"] == "c2" and d["glue"] == "c2 uses c1 output" for d in deps)
 
     # RMW edits via tools
     T.edit_criteria(e, "c1", [criterion("x2", "tighter")], "alice")
@@ -124,7 +124,7 @@ def test_tools_registry_complete():
     is tools_llm.TOOLS (structural ∪ LLM); tools.TOOLS stays the structural subset (layer gate)."""
     for name in ("create_task", "decompose", "auto_decompose", "revise", "edit_accepted_risks", "edit_criteria",
                  "reassign", "add_dependency", "remove_dependency", "map_criterion", "signal",
-                 "review_decomposition", "project", "get_task", "next_step", "get_graph", "list_holes"):
+                 "review_decomposition", "project", "get_task", "next_steps", "get_graph", "list_holes"):
         assert name in TL.TOOLS
     for name in ("auto_decompose", "review_decomposition", "validate_result"):
         assert name not in T.TOOLS                      # the LLM verbs live OFF the structural half

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from gfso import tools as T
 from gfso.core.types import TaskId, Verdict
-from tests.support import criterion, instrument_passes, make_engine, parts_held, REGISTER
+from tests.support import criterion, instrument_passes, make_engine, parts_held, REGISTER, head_step
 
 _RISKS = REGISTER
 
@@ -73,7 +73,7 @@ def test_the_directive_names_the_repair_the_engine_will_accept():
     e.wait_idle()
     assert e.graph.get_state(TaskId("root")).name == "EXECUTING", "the live shape is an EXECUTING parent"
 
-    step = e.next_step(TaskId("root"))
+    step = head_step(e, TaskId("root"))
     refused = T.signal(e, "root", "DELIVER", "user", result="re-integrated, nothing else changed")
 
     assert refused["accepted"] is False and "refuted the DECOMPOSITION" in refused["error"], refused
@@ -97,7 +97,7 @@ def test_a_node_the_gate_would_admit_is_still_told_to_deliver():
     T.signal(e, "root", "ACCEPT", "user")
     e.wait_idle()
 
-    step = e.next_step(TaskId("root"))
+    step = head_step(e, TaskId("root"))
 
     assert step["action"] == "deliver" and "AGGREGATE" in step["directive"], step
     e.stop()
@@ -142,7 +142,7 @@ def test_it_does_not_advise_a_PASS_the_plan_gate_refuses():
     assert e.graph.get_state(TaskId("root")).name == "VALIDATING"
     assert e.pass_blocked_by(TaskId("root")) is not None
 
-    step = e.next_step(TaskId("root"))
+    step = head_step(e, TaskId("root"))
     assert "REPAIR THE PLAN" in (step.get("directive") or ""),         f"the frontier advised a signal the engine refuses by rule: {step.get('directive')}"
     assert "signal PASS if every criterion holds" not in (step.get("directive") or "")
     # …and the engine really would have refused it, so this is not a rule the frontier invented.
@@ -194,7 +194,7 @@ def test_a_recorded_verdict_is_not_hidden_behind_a_plan_repair():
     e.wait_idle()
     assert e.pass_blocked_by(TaskId("root")) is not None, "the shape needs a blocked PASS"
 
-    step = e.next_step(TaskId("root"))
+    step = head_step(e, TaskId("root"))
     assert "SIGN THE VERDICT" in (step.get("directive") or ""), \
         f"the recorded verdict was hidden behind a plan repair: {step.get('directive')}"
     # …and the engine really does accept it, so the step is executable.

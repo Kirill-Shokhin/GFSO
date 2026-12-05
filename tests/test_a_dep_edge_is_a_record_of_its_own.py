@@ -20,7 +20,7 @@ from gfso.core.graph.metrics import q_Dep
 from gfso.core.protocol.procedure import criteria_without_procedure, criterionless
 from gfso.core.types import AgentId, Criteria, CriterionMapping, Signal, SignalData, Spec, Task, TaskId
 from gfso.decompose.build import build_graph_live
-from tests.support import REGISTER, REGISTER_SPLIT, criterion, make_engine, pinned
+from tests.support import REGISTER, REGISTER_SPLIT, criterion, make_engine, pinned, dep_edges
 from tests.test_decompose_build import SPEC, _eng
 
 
@@ -115,7 +115,7 @@ def test_removing_an_edge_marks_its_record_removed_and_q_dep_still_counts_it():
     _split(e)
     T.remove_dependency(e, "root.prod", "root.cons")
     e.wait_idle()
-    assert T.get_dependencies(e) == []
+    assert dep_edges(e) == []
     assert [(str(x.from_id), x.removed) for x in e.graph.dep_edges(closed=True)] == [("root.prod", False)]
     assert q_Dep(e.graph) == 1.0
     e.stop()

@@ -63,7 +63,7 @@ def signer_arg(verb: str) -> str:
 #: EVERY VERB'S SIGNER ARGUMENTS, the one table every door reads: the name a move is signed by is the call's credential's,
 #: never the caller's word (docs/notes/SIGN_IN.md). The MCP door drops them from its schema; at every door a name the
 #: credential may not sign as is refused, and an omitted one is its default (`tools_llm._signed`). A verb's READ of
-#: "whose view" (`next_step(s).actor`, `available_actions.agent`) signs nothing and is not here.
+#: "whose view" (`next_steps.actor`, `available_actions.agent`) signs nothing and is not here.
 SIGNERS = {"signal": ("source",), "record_verdict": ("reviewer",), "stop_project": ("by",), "start_project": ("by",),
            "tech_report": ("actor",), "resolve_report": ("actor",), **{v: (a,) for v, a in SIGNED_BY.items()},
            **{v: (SIGNER,) for v in ("revise", "edit_accepted_risks", "edit_criteria", "set_mode", "reopen",
@@ -75,8 +75,8 @@ SIGNERS = {"signal": ("source",), "record_verdict": ("reviewer",), "stop_project
 #: verbs that write nothing and make no project — what a call no credential names may still call. `probe_inputs` is
 #: not one: it lays the pinned inputs down as files (a hand validator's preparation, signed like any check)
 READS = frozenset({"get_task", "project", "get_checks", "get_graph", "list_holes", "get_review", "get_verdict",
-                   "available_actions", "get_dependencies", "metrics", "usage", "claim_drift",
-                   "next_step", "next_steps", "tech_reports", "list_agents", "canon"})
+                   "available_actions", "metrics", "usage", "claim_drift", "next_steps", "tech_reports",
+                   "list_agents", "canon"})
 
 
 #: checks, not moves: anyone may run a check on a delivery (§10.2) — the signature is the issuer's signal

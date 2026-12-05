@@ -452,7 +452,7 @@ def test_a_dropped_waiting_list_turns_the_reach_check_red(graph):
 def test_nothing_out_of_reach(graph):
     e, out, page, text = graph
     assert _unreached(out, text) == []
-    assert "next_steps(root_id=<its id>)" in text and "get_task(<id>)" in text and "get_dependencies" in text
+    assert "next_steps(root_id=<its id>)" in text and "get_task(<id>)" in text and "get_graph" in text
     marked = {m for ms in re.findall(r"^\w+\[(\w+)\]", text, re.M) for m in ms}
     assert {"X", "C"} <= marked, marked
     assert re.search(r"^CHECK-3:deadlines(×\d+)?(, [^:]+)?: ", text, re.M) and "their text: get_checks(<id>)" in text
