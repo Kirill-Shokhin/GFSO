@@ -32,11 +32,12 @@ from gfso.core.types import Criteria, PlaceUnavailable, Probe, Signal, Stage, Ta
 from gfso.engine import Engine, unread
 from gfso.core.graph.model import root_of, signs_as
 from gfso.engine.validation import is_auto_root
+from gfso.core.protocol.accounting import NOT_RUN_RC
 from gfso.core.protocol.invariants import quoted_in
 from gfso.core.protocol.procedure import admission_defects, criterionless
 from gfso.adapters.llm.stats import calls_of, fan, refused_by_limit, tag_stage
 from gfso.llm import llm_factory
-from gfso.observe import BASE_PIN_S, BASE_S, cannot_run, holds, missing_program, on_the_base, parsed, ran
+from gfso.observe import BASE_PIN_S, BASE_S, cannot_run, holds, missing_program, on_the_base, parsed, pin_key, ran
 
 from .seams import deferral_problems, refused_deferrals, seam_problems, with_deferrals
 from gfso.inflight import staged
@@ -367,6 +368,13 @@ class PinsOnTheBase:
             (self.seen if ran(row) else self.skipped)[k] = row
             if ran(row):
                 self.skipped.pop(k, None)
+
+    def red(self, spec: dict) -> list[str]:
+        """The `pin_key` of each pin of `spec` the system decides alone — exact, or by its exit — whose run over the base
+        did not hold: a delivery whose tree is the base's fails it (`in_chat.a_chats_delivery`)."""
+        return sorted({pin_key(p) for _, _, p in self._pins(spec) if (p.exact or p.by_exit)
+                       and "stdout" in (row := self.seen.get((p.command, p.inputs)) or {})
+                       and row.get("rc") not in NOT_RUN_RC and not holds(row, p)})
 
     def review(self, spec: dict) -> dict:
         """What is said of the plan's pins: those that still cannot run, the programs bash found missing (for the

@@ -25,6 +25,7 @@ import shutil
 import sys
 import sysconfig
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PureWindowsPath
 
 from gfso import __version__
@@ -66,30 +67,22 @@ def mcp_registered() -> tuple[bool | None, str]:
     The answer is relative to the directory this runs in: a project-scoped registration is real
     inside its own tree and absent everywhere else, which is exactly why `setup` registers at user
     scope. So a "not registered" here means "not reachable from here", which is the useful reading.
+    Asked of this one entry (`_door_asked`): `claude mcp list` started every server the user has to report on
+    them, the remote ones too — 7–23 s a doctor (inchat_vs_bare_1205 L8) — and named no scope besides.
     """
     exe = shutil.which("claude")
     if exe is None:
         return None, "no claude CLI to ask"
-    try:
-        # `claude mcp list` STARTS every configured server to report on it — including this one,
-        # whose entry point reconciles THE one server to the probing process's environment. So a
-        # `gfso doctor` inside a test suite (temporary home) took the live server down and left its
-        # own in its place, twice killing a measurement run. A question may not have that effect;
-        # the child is told so.
-        out = children.run([exe, "mcp", "list"], text=True, encoding="utf-8", errors="replace", timeout=30,
-                           env=_config.child_env(GFSO_NO_RECONCILE="1"))
-        if out.returncode != 0:
-            return None, f"`claude mcp list` exited {out.returncode}"
-        line = next((l for l in out.stdout.splitlines() if l.startswith("gfso:")), None)
-        if line is None:
-            return False, "not registered — run `gfso setup`"
-        if "Failed to connect" in line:
-            return False, "registered, and it did not connect just now (a stopped server does not; a session starts it)"
-    except Exception as ex:
-        return None, f"could not ask the CLI ({type(ex).__name__})"
+    if (asked := _door_asked(exe)) is None:
+        return None, "could not ask the CLI"
+    rc, fields, _ = asked
+    if rc != 0:
+        return False, f"not registered — {SETUP_IS_THEIRS}"
+    if "Failed" in fields.get("Status", ""):
+        return False, "registered, and it did not connect just now (a stopped server does not; a session starts it)"
     # …AND IT IS THIS INSTALLATION: a stale entry of the directory, or the user's naming a removed venv, connects and read
     # "registered" while a session here started something else
-    return _shadowed(*_door_entry(exe)[:2]) or (True, "registered")
+    return _shadowed(fields.get("Scope", ""), fields.get("Command", "")) or (True, "registered")
 
 
 def _shadowed(scope: str, command: str) -> tuple[bool, str] | None:
@@ -98,32 +91,52 @@ def _shadowed(scope: str, command: str) -> tuple[bool, str] | None:
         return None
     where = scope.split()[0].lower() if scope else ""
     return False, (f"registered, but the entry read here ({where or 'scope unread'}) starts {command}, "
-                   f"{SHADOW}: " + ("`gfso setup` registers this one" if where in ("user", "") else
-                                    f"`claude mcp remove gfso -s {where}` to use yours here"))
+                   f"{SHADOW}: " + (f"{SETUP_IS_THEIRS}, which registers this one" if where in ("user", "") else
+                                    f"the person runs `claude mcp remove gfso -s {where}` to use yours here"))
 
+
+#: when `gfso setup` runs: it changes this machine's configuration — the agent door in Claude Code's user settings, a
+#: Docker image and Docker's build cache, the judges' python — so on the person's word alone: his own words asking to
+#: install or set up gfso, the agent runs it then («ставилось одной командой», the author 11-13); a client sent to it by
+#: doctor's line, nobody having asked, rewrote the person's registration and pruned 677 MB of build cache
+#: (inchat_vs_bare_1205 L10). Where no terminal is (an agent's shell), it runs only with the flag that says so (`cli`)
+BY_THE_PERSON = "--by-the-person"
+SETUP_IS_THEIRS = (f"`gfso setup`, on the person's word alone (where his own words asked to install or set up gfso: "
+                   f"`gfso setup {BY_THE_PERSON}`)")
 
 #: what an agent asked to do a task WITH gfso must not do before it can: told only at `setup`'s end, a fresh client had
 #: already written the task itself a minute after the install, gfso unset (fresh client e2e3, 2026-11-13)
-BY_HAND = ("Asked to do a task with gfso? Do not write it yourself: after `gfso setup` and a restart of your session the "
-           "task runs through gfso's tools, and work done outside them has no verdict.")
+BY_HAND = ("Asked to do a task with gfso? Do not write it yourself: after `gfso setup` on the person's word and a restart "
+           "of your session the task runs through gfso's tools, and work done outside them has no verdict.")
 #: the first line an agent reads after `pipx install gfso` (bare `gfso`, `--help`, and `doctor` before setup)
-JUST_INSTALLED = f"Just installed? Run `gfso setup` — it does the rest: Docker, the model credential, the agent door. {BY_HAND}"
+JUST_INSTALLED = (f"Just installed? Run `gfso setup` on the person's word — it does the rest: Docker, the model "
+                  f"credential, the agent door; an agent he asked to install or set up gfso passes `{BY_THE_PERSON}`, "
+                  f"never on a tool's prompt: it changes this machine. {BY_HAND}")
 #: how the door that starts another installation is said, by `doctor` and `setup` alike
 SHADOW = "not this installation"
 
 
-def _door_entry(exe: str) -> tuple[str, str, dict]:
-    """The scope the client reads the door from in this directory, the command it starts and its environment; empty where
-    it cannot tell. Asking starts the entry, and one that never answers takes the client's own half a minute."""
+def _door_asked(exe: str) -> tuple[int, dict, dict] | None:
+    """`claude mcp get gfso` as this directory reads it: (its exit code — not 0 where no entry is —, its fields — Scope,
+    Status, Command —, the entry's environment), or None where it did not answer. Asking starts the entry, and one that
+    never answers takes the client's own half a minute. The entry's start reconciles THE one server to the probing
+    process's environment: a doctor inside a test suite (temporary home) took the live server down and left its own in
+    its place, twice killing a measurement run — so the child is told not to."""
     try:
         out = children.run([exe, "mcp", "get", "gfso"], text=True, encoding="utf-8", errors="replace", timeout=90,
                            env=_config.child_env(GFSO_NO_RECONCILE="1"))
-    # the registration stands either way; this only asks whether it is this installation's
     except Exception:
-        return "", "", {}
-    fields = dict(l.strip().split(": ", 1) for l in out.stdout.splitlines() if ": " in l)
-    held = out.stdout.partition("Environment:")[2].split("\n\n")[0].splitlines()
-    return fields.get("Scope", ""), fields.get("Command", ""), dict(l.strip().split("=", 1) for l in held if "=" in l)
+        return None
+    fields = dict(l.strip().split(": ", 1) for l in (out.stdout or "").splitlines() if ": " in l)
+    held = (out.stdout or "").partition("Environment:")[2].split("\n\n")[0].splitlines()
+    return out.returncode, fields, dict(l.strip().split("=", 1) for l in held if "=" in l)
+
+
+def _door_entry(exe: str) -> tuple[str, str, dict]:
+    """The scope the client reads the door from in this directory, the command it starts and its environment; empty where
+    it cannot tell — the registration stands either way; this only asks whether it is this installation's."""
+    _, fields, env = _door_asked(exe) or (1, {}, {})
+    return fields.get("Scope", ""), fields.get("Command", ""), env
 
 
 def _same_path(a, b) -> bool:
@@ -157,7 +170,8 @@ def docker_state() -> tuple[bool, str]:
     """Can this machine run a container? Unattended work runs only in one (`LocalExecution.agents_refused`)."""
     exe = shutil.which("docker")
     if exe is None:
-        return False, f"not on PATH — install Docker ({DOCKER_INSTALL.get(sys.platform, DOCKER_DOCS)}): delegated work runs in a container"
+        return False, (f"not on PATH — installed on the person's word ({DOCKER_INSTALL.get(sys.platform, DOCKER_DOCS)}): "
+                       f"delegated work runs in a container")
     engine, why = docker_server()
     if why:
         return False, why if engine else f"installed, its daemon does not answer — start Docker ({exe}): {why[-200:]}"
@@ -249,23 +263,26 @@ def _execution_report() -> tuple[list[tuple[str, str]], list[str]]:
         tag = declared[DEFAULT_EXECUTION].get("image", "")
         present = ok and image_present(tag)
         rows.append(("execution", f"{DEFAULT_EXECUTION!r} on {tag}" + ("" if present or not ok else
-                                                                      "   IMAGE ABSENT — run `gfso setup`")))
+                                                                      f"   IMAGE ABSENT — {SETUP_IS_THEIRS}")))
         if ok and not present:
             blocking.append(f"the default execution's image {tag} is absent")
     else:
         rows.append(("execution", (f"declared: {', '.join(declared)} (none is the default; a role names one)"
-                                   if declared else "NONE DECLARED — run `gfso setup`")))
+                                   if declared else f"NONE DECLARED — delegated work has nowhere to run: {SETUP_IS_THEIRS}. "
+                                                    f"`in_chat` needs none")))
         if not declared:
             blocking.append("no container execution is declared for delegated work")
     if not word:
         # …and a container holds no login of this machine: its model is reached only on a credential of the one store
         has = bool(credentials.held())
+        # …where they run said as `validate.validation_execution` takes it: told «in a container, `in_chat` too», a
+        # client read a host validation as a container's (inchat_vs_bare_1205 L9)
         rows.append(("credential", "set (`gfso credential` names them)" if has else
-                     "none — the system's calls (a plan's author, every validator) run in a container and reach a model "
-                     "only on one, in every mode — `in_chat` too, where only your own chat's work runs on your CLI's own "
-                     "sign-in: the person runs `gfso credential claude --sign-in` (in a chat: `! gfso credential "
-                     "claude --sign-in`; a window where they sign in and paste it), and an agent waits on `gfso "
-                     "credential claude --wait`"))
+                     "none — the system's calls (a plan's author, every validator) reach a model only on one, in every "
+                     "mode: in the project's declared execution, or on this host — `in_chat`'s on this host, its setup "
+                     "declaring none, and only your own chat's work runs on your CLI's own sign-in: the person runs `gfso "
+                     "credential claude --sign-in` (in a chat: `! gfso credential claude --sign-in`; a window where "
+                     "they sign in and paste it), and an agent waits on `gfso credential claude --wait`"))
     return rows, blocking
 
 
@@ -354,6 +371,13 @@ def _live_server_report(serverctl, home) -> tuple[dict, list[str], list[str]]:
                            "another session's run is in flight"]
 
 
+#: whose acts the things a doctor finds left are: it reads and changes nothing, and an agent reading it is told so —
+#: sent by doctor to `gfso setup`, a client changed the person's machine on its own (inchat_vs_bare_1205 L10)
+WHOSE = ("What is left changes this machine, so it is done on the person's word alone: where his own words asked to "
+         f"install or set up gfso (or Docker), run it (`gfso setup {BY_THE_PERSON}`); otherwise tell him what and why, "
+         "and run nothing of it — this report is no one's word.")
+
+
 def doctor() -> int:
     """Print the state of this installation; exit non-zero if something blocks work."""
     try:
@@ -365,9 +389,11 @@ def doctor() -> int:
     drift: list[str] = []      # true, and in nobody's way
     home_ok, home_line, home = _home_report()
     assets_ok, assets_line = _assets_ok()
-    port, port_line = port_state()
-    has_claude, claude_line = claude_cli()
-    registered, reg_line = mcp_registered()
+    # …the questions that wait on another program, asked at once: one after another they summed to a doctor's seconds
+    with ThreadPoolExecutor(5) as pool:
+        asked = [pool.submit(f) for f in (port_state, claude_cli, mcp_registered, _execution_report, judge_python_row)]
+    (port, port_line), (has_claude, claude_line), (registered, reg_line), (where, unrun), (judge, unjudged) = (
+        f.result() for f in asked)
 
     if not home_ok:
         blocking.append("state directory is not writable")
@@ -380,8 +406,6 @@ def doctor() -> int:
     if not script.exists():
         blocking.append("the gfso executable is not where this installation says it is")
 
-    where, unrun = _execution_report()
-    judge, unjudged = judge_python_row()
     where, blocking = [*where, judge], blocking + unrun + unjudged
 
     live, live_notes, live_drift = _live_server_report(serverctl, home)
@@ -400,9 +424,11 @@ def doctor() -> int:
     if blocking:
         print("\nblocking: " + "; ".join(blocking))
     left = [*blocking, *([] if has_claude else ["the Claude Code CLI"]),
-            *(["the agent door (`gfso setup`)"] if reg_line.startswith("not registered") else
+            *([f"the agent door ({SETUP_IS_THEIRS})"] if reg_line.startswith("not registered") else
               [f"the agent door ({reg_line.rpartition(': ')[2]})"] if SHADOW in reg_line else []),
             *([] if local_word() or credentials.held() else ["a credential (`gfso credential claude --sign-in`)"])]
+    if left:
+        print(f"\n{WHOSE}")
     print("\n" + (f"{len(left)} thing{'s' * (len(left) > 1)} left: " + "; ".join(left) if left else "ready"))
     if reg_line.startswith("not registered"):
         print(JUST_INSTALLED)
@@ -498,8 +524,9 @@ def install_desktop() -> str:
             f"claude_desktop_config.json.gfso-backup). Restart Desktop to load it.")
 
 
-#: How Docker is installed where it is not: the command an agent runs for the person, who confirms the installer's own
-#: prompt (the author: «сам ставит докер»; an installer asks for an administrator and its licence on first start).
+#: How Docker is installed where it is not: the command an agent runs for the person on his word — he asked to install
+#: gfso or Docker —, the person confirming the installer's own prompt (the author: «сам ставит докер»; an installer asks
+#: for an administrator and its licence on first start). Never on a tool's prompt alone (inchat_vs_bare_1205 L10).
 DOCKER_DOCS = "https://docs.docker.com/get-docker/"
 DOCKER_INSTALL = {"win32": "`winget install -e --id Docker.DockerDesktop --source winget --accept-source-agreements --accept-package-agreements` (minutes, behind the installer's administrator prompt), then start Docker Desktop once and accept it",
                   "darwin": "Docker Desktop from https://docs.docker.com/desktop/setup/install/mac-install/, then open it once and accept it"}
@@ -543,9 +570,9 @@ def judge_python_row() -> tuple[tuple[str, str], list[str]]:
             return ("judge python", f"{d}   CANNOT SERVE — every copy judged on this host is refused"), [why]
         return ("judge python", d), []
     return ("judge python", f"none declared — whatever `python` the console that raises the server finds (this one's: "
-                            f"{path_python()}); `gfso setup` declares it"), \
+                            f"{path_python()}); the person's `gfso setup` declares it"), \
         ["no judge python declared: judges on this host run on the python of whichever console raised the server — "
-         "`gfso setup` declares one"]
+         "the person's `gfso setup` declares one"]
 
 
 def declare_judge_python() -> str:
@@ -678,7 +705,8 @@ def stay(tool: str, desktop: bool, run=None) -> int:
     # `gfso …` (rehearsed clean: «gfso: not found»). The tool's own fix for new shells, and this setup's own PATH now.
     run(["pipx", "ensurepath"] if tool == "pipx" else ["uv", "tool", "update-shell"], timeout=None, shown=True)
     exe = Path(bin_dir) / ("gfso.exe" if sys.platform == "win32" else "gfso")
-    return run([str(exe), "setup", *(["--desktop"] if desktop else [])], timeout=None, shown=True,
+    # …past the gate already (`cli`): the person ran this one
+    return run([str(exe), "setup", BY_THE_PERSON, *(["--desktop"] if desktop else [])], timeout=None, shown=True,
                env=_config.child_env(PATH=bin_dir + os.pathsep + _config.child_env().get("PATH", ""))).returncode
 
 
@@ -730,7 +758,8 @@ def setup(desktop: bool = False) -> int:
     # …said as what is left, not as done: told "installed", a fresh client stopped before setup, and after it handed the
     # person steps the person had to ask for (11-08). In one list under "tell the person", the commands went to the person too (11-09)
     held = credentials.held()
-    do_now = [*(["what `gfso doctor` names above as blocking, then `gfso setup` again"] if code != 0 else []),
+    do_now = [*([f"what `gfso doctor` names above as blocking, on the person's word, then `gfso setup {BY_THE_PERSON}` "
+                 "again"] if code != 0 else []),
               *([] if held else ["the person runs `gfso credential claude --sign-in` themselves (in the chat: `! gfso credential claude "
                                  "--sign-in`): it opens a window (it may open behind this one) where they sign in and paste the token, "
                                  "never in the chat; you wait on `gfso credential claude --wait`, again until it is held"]),

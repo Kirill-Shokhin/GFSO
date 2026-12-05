@@ -32,8 +32,10 @@ def instructions(kind: str) -> str:
 BY_KIND = {k: instructions(k) for k in CLIENT_KINDS}
 
 #: the machine's step as served where nothing of it is missing: after a client's restart for a credential, step 1 read
-#: «once: `gfso doctor`» over a state that had changed, and the client ran doctor again (s23g4) — the server knows it
-_MACHINE = re.compile(r"(?ms)^1\. \*\*The machine\*\*, once: .*?(?=^2\. )")
+#: «once: `gfso doctor`» over a state that had changed, and the client ran doctor again (s23g4) — the server knows it.
+#: Where something is, the step as written names it the person's (inchat_vs_bare_1205 L10: «No execution declared:
+#: `gfso setup`» sent a client to rewrite the person's door and prune their Docker cache)
+_MACHINE = re.compile(r"(?ms)^1\. \*\*The machine\*\* .*?(?=^2\. )")
 READY = ("1. **The machine** is set up: a model credential is held and an execution declared, read when you "
          "connected — no `gfso doctor` unless a call says something is missing.\n")
 

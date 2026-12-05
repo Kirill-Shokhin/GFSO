@@ -25,7 +25,7 @@ def test_it_installs_this_release_to_stay_then_runs_the_installed_setup(monkeypa
         return NS(returncode=0, stdout="/home/u/.local/bin\n")
     assert stay("pipx", False, run) == 0
     assert calls[0] == ["pipx", "install", "--force", f"gfso=={__version__}"]
-    assert calls[-1][1:] == ["setup"] and calls[-1][0].replace("\\", "/").startswith("/home/u/.local/bin/gfso")
+    assert calls[-1][1:] == ["setup", "--by-the-person"] and calls[-1][0].replace("\\", "/").startswith("/home/u/.local/bin/gfso")
     assert ["pipx", "ensurepath"] in calls, "a fresh shell finds the bare `gfso` the next lines name"
     calls.clear()
     assert stay("uv", True, run) == 0 and calls[0][:3] == ["uv", "tool", "install"] and calls[-1][-1] == "--desktop"

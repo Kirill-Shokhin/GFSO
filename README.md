@@ -71,7 +71,7 @@ You need Python 3.11–3.14, [pipx](https://pipx.pypa.io), [Claude Code][cc] and
 
 Or let your agent do it:
 
-> Install gfso: `pipx run gfso setup`, then `gfso credential claude --sign-in` (I will sign in in the window it opens). Do it all without asking me. Then tell me to restart with `/exit` and `claude -c`.
+> Install gfso: `pipx run gfso setup --by-the-person`, then `gfso credential claude --sign-in` (I will sign in in the window it opens). Do it all without asking me. Then tell me to restart with `/exit` and `claude -c`.
 
 A first small task takes about 10–27 minutes, much of it spent on the plan, and costs about $0.1 for the system and $0.3–0.6 for your own Claude Code session. If something is wrong later, `gfso doctor` tells you what. To upgrade, `pipx upgrade gfso`, then `gfso setup`, which says when the running server is older and how to restart it.
 

@@ -17,6 +17,7 @@ bash refuses, or whose own fixture the place cannot lay by its name, decides not
 where the checks run, a static imitation of bash's grammar having refused valid commands for five sessions."""
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import time
@@ -264,6 +265,11 @@ def on_the_base(ex, probes, base: str, budget: float = BASE_S) -> dict:
 NOT_LAID = "its inputs could not be laid"
 #: the head of a note of a pin that did not run for the round's reasons — its time, its place — retried by a later round
 NOT_RUN = "not run: "
+
+
+def pin_key(p) -> str:
+    """A pin as one string — its command and its inputs, what a run of it is of — read the same at the go and later."""
+    return json.dumps([p.command, [list(x) for x in p.inputs]])
 
 
 def ran(row: dict) -> bool:

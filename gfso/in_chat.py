@@ -15,8 +15,9 @@ from gfso import past, store
 from gfso.adapters import worktrees as W
 from gfso.adapters.execution import component
 from gfso.config import DEFAULT_PROJECT
-from gfso.core.types import Signal, State
+from gfso.core.types import HOST, Signal, State, TaskId
 from gfso.engine import Engine
+from gfso.observe import holds, on_the_base, pin_key
 from gfso.places import cheap_to_ask
 from gfso.roster import default_agents
 from gfso.executions import execution_of
@@ -52,11 +53,80 @@ def on_their_branch(engine: Engine, place) -> str:
             f"person so in one line, and switch it back to `{on or 'where it stood'}` once the work is delivered")
 
 
+def onto_the_work(engine: Engine, place) -> str:
+    """The person's checkout at `place` moved onto the work's branch by the system at the go — the person's act that
+    puts the work in his tree —, so no chat moves it: made at his HEAD where the branch is new, which changes no file;
+    switched to where it stands already, which git refuses where his uncommitted files would be overwritten. What the
+    chat hears: where his tree stands now, or, where git refused, the move left to it (`on_their_branch`); "" where it
+    stood there already or is no repository's top. The root's PASS moves it back (`back_to_their_branch`)."""
+    if not (place and W.is_repo_top(place) and (theirs := on_their_branch(engine, place))):
+        return ""
+    wb, on = work_branch(engine), W.git(place, "symbolic-ref", "-q", "--short", "HEAD").stdout.strip()
+    tip = W.git(place, "rev-parse", "--verify", "-q", f"refs/heads/{wb}").stdout.strip()
+    # …made anew at his HEAD only where nothing of it is lost: a branch an earlier goal left, its tip in his history or
+    # in what was accepted — switched to as it stood, it put his files back to that goal's (critic over this change)
+    spent = not tip or any(W.git(place, "merge-base", "--is-ancestor", tip, r).returncode == 0
+                           for r in ("HEAD", f"refs/heads/{accepted_branch(engine)}"))
+    if not spent:          # …no switch said either: the chat's would put his files back to that work's
+        return (f"`{wb}` at {place} holds work no goal accepted (at {tip[:12]}): not moved there, nor made anew. Tell "
+                f"the person: keep it, or remove that branch so the work's is made at his HEAD, and give the go again")
+    head = W.git(place, "rev-parse", "HEAD").stdout.strip()
+    if W.git(place, "switch", "-q", "-C", wb).returncode:
+        return theirs
+    return (f"{place}, the person's own working tree, stands on `{wb}` now — moved there by the system from "
+            f"{f'`{on}`' if on else 'a detached HEAD'} for the work, and back at the root's PASS (a goal ended otherwise "
+            f"leaves it there: `git switch {on or f'--detach {head[:12]}'}`): tell them so in one line")
+
+
 def _past(place, start: str, head: str) -> bool:
     """Has `head`, read in the git at `place`, moved past `start` — differs and descends from it (any head, where no start
     is recorded)?"""
     return bool(head) and head != start and (not start or W.git(
         place, "merge-base", "--is-ancestor", start, head).returncode == 0)
+
+
+#: the setting holding the pins the go ran over the base that did not hold there, with the tree they ran over
+RED_ON_THE_BASE = "red_on_the_base"
+
+
+def _red_over_the_start(engine: Engine, tid, place, start: str, commit: str) -> list:
+    """[(criterion, pin)] of `tid` a delivery of `commit` cannot pass where its tree is the start's — an empty delivery —
+    and the pin, one the system decides alone, ran over that very tree at the go and did not hold (`RED_ON_THE_BASE`):
+    the go's record alone. An unchanged tree is a delivery only where the node's checks can hold over it — the work
+    committed before the go entered as the start —: refused elsewhere, its sender's lift the work itself (§12.16 (ii)).
+    [] where nothing says so."""
+    tree = lambda rev: W.git(place, "rev-parse", "--verify", "-q", f"{rev}^{{tree}}").stdout.strip()
+    rec = json.loads(engine.graph.setting(RED_ON_THE_BASE) or "{}")
+    if not (start and rec.get("pins") and (at := tree(commit)) and at == tree(start) == rec.get("tree")):
+        return []
+    red, t = set(rec["pins"]), engine.graph.get_task(TaskId(str(tid)))
+    return [(c, p) for c in (t.spec.criteria if t else ()) for p in c.check or () if pin_key(p) in red]
+
+
+def _still_red_here(engine: Engine, place, commit: str, pins: list) -> tuple[list, bool]:
+    """(`pins` that still fail, whether they ran again): where the checks run on this host, what they read beyond the
+    tree (a program, a service) may have changed since the go, so they run again over `place` standing on `commit`'s
+    tree, and only one that fails again refuses — what the person installs meanwhile lifts it. Not run — another
+    execution, another tree there, a copy that failed, no row —: as the go saw them."""
+    ex = execution_of(engine)
+    if not (pins and ex.files is HOST and W.git(place, "rev-parse", "HEAD^{tree}").stdout.strip()
+            == W.git(place, "rev-parse", f"{commit}^{{tree}}").stdout.strip()):
+        return pins, False
+    try:
+        rows = on_the_base(ex, pins, place)
+    except OSError:
+        return pins, False
+    ran = {(p.command, p.inputs): r for _, p in pins if "rc" in (r := rows.get((p.command, p.inputs)) or {})}
+    return [(c, p) for c, p in pins if not ((r := ran.get((p.command, p.inputs))) and "stdout" in r and holds(r, p))], bool(ran)
+
+
+def _held_over_the_start(engine: Engine, tid, place, start: str) -> bool:
+    """Did the go run its checks over the start's very tree and see none of `tid`'s fail there — the work committed
+    before the go, its empty delivery admitted (`_red_over_the_start`)?"""
+    rec = json.loads(engine.graph.setting(RED_ON_THE_BASE) or "{}")
+    return bool(start and rec.get("tree") and rec["tree"] == W.git(
+        place, "rev-parse", "--verify", "-q", f"{start}^{{tree}}").stdout.strip()
+        and not _red_over_the_start(engine, tid, place, start, start))     # …the go's record: nothing runs to word a refusal
 
 
 def _trees(place) -> list:
@@ -100,7 +170,11 @@ def _unnamed(engine: Engine, tid, top, why: str = "no commit of the work is name
             + "name the work tree you committed in: place=<its path>, or the commit: place=<its id>"
             + (f". Of {W.main_worktree(top)}, these stand past where the work started ({start[:12]}): "
                + "; ".join(there) if there else "")
-            + ". If the work changed nothing, an empty commit says so. No validator was started")
+            + (f". The work committed before the go stands in the start, and none of the checks the go ran over it "
+               f"failed: an empty commit on `{wb}` delivers it, judged as any" if switches_branches(engine, tid)
+               and _held_over_the_start(engine, tid, top, start)
+               else "")
+            + ". No validator was started")
 
 
 def chat_place(engine: Engine, source, tid, named):
@@ -181,6 +255,14 @@ def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str]) -> tuple[Opti
             f"{commit[:12]} does not descend from {start[:12]}, the commit the work started from")
             + (f", and these stand uncommitted at {place}: {', '.join(left[:10])}{', …' if len(left) > 10 else ''}"
                if left else ""))}, {}
+    red, again = _still_red_here(engine, place, commit, _red_over_the_start(engine, tid, place, start, commit))
+    if red := list(dict.fromkeys(c.name for c, _ in red)):
+        return {"refused": True, "error": _unnamed(engine, tid, place, (
+            f"{commit[:12]} changes nothing of the tree the work started from ({start[:12]}), and over that tree the "
+            f"go ran checks of {', '.join(red)} that did not hold"
+            + (", nor do they on this host now: where what they lack lies outside the tree (a program, a service), the "
+               "person's own install lifts it, and the DELIVER goes again" if again else
+               ": an unchanged tree cannot pass them")))}, {}
     pack = None
     try:
         pack = store.admit(engine, execution_of(engine), commit, place)
@@ -294,7 +376,9 @@ def _handed_in(engine: Engine, tid, place, named, commit) -> tuple[Optional[dict
 
 
 def back_to_their_branch(engine: Engine, tid) -> str:
-    """What a chat hears at its root's PASS where the person's repository was left on the work's branch: switch it back."""
+    """The person's repository, left on the work's branch, moved back to the branch it stood on at the go by the
+    system at its root's PASS — his act, as the go was (`onto_the_work`) —, and what the chat hears of it: where his
+    tree stands and where the result is; where git refuses (his uncommitted files in the way), the switch left to it."""
     start = json.loads(engine.graph.setting(f"{past.CHAT_START}{tid}") or "{}")
     place = validator_workdir(engine, default_agents(), tid)
     if not (place and W.is_repo_top(place) and switches_branches(engine, tid)):
@@ -302,8 +386,11 @@ def back_to_their_branch(engine: Engine, tid) -> str:
     on = W.git(place, "symbolic-ref", "-q", "--short", "HEAD").stdout.strip()
     if on != work_branch(engine) or not (was := start.get("branch")) or was == on:
         return ""
-    return (f"{place} still stands on `{on}`: switch it back to theirs, `git switch {was}`, and tell them the result is "
-            f"`{accepted_branch(engine)}` (or tell them how, if they would rather do it)")
+    if not W.git(place, "switch", "-q", was).returncode:
+        return (f"{place} stands on `{was}` again, as before the work: tell them the result is "
+                f"`{accepted_branch(engine)}`")
+    return (f"{place} still stands on `{on}`, and git did not switch it back: switch it to theirs, `git switch {was}`, "
+            f"and tell them the result is `{accepted_branch(engine)}` (or tell them how, if they would rather do it)")
 
 
 def not_the_work(engine: Engine, place, commit: str) -> str:

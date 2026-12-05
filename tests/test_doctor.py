@@ -226,7 +226,7 @@ def test_a_directorys_own_entry_is_said_not_removed(monkeypatch, capsys):
 @of_this_installation
 @pytest.mark.parametrize("scope, command, expected, said", [
     ("Local config (private to you in this project)", "C:/old/gfso.exe", False, "claude mcp remove gfso -s local"),
-    ("User config (all projects)", "C:/old/gfso.exe", False, "`gfso setup` registers this one"),
+    ("User config (all projects)", "C:/old/gfso.exe", False, "which registers this one"),
     ("User config (all projects)", None, True, "registered"),
 ])
 def test_the_doctor_reads_the_entry_a_session_here_starts(monkeypatch, scope, command, expected, said):
@@ -240,14 +240,16 @@ def test_the_doctor_reads_the_entry_a_session_here_starts(monkeypatch, scope, co
     assert ok is expected and said in line, line
 
 
-@pytest.mark.parametrize("listing, expected", [
-    ("my-gfso-tools: python -c pass - ✓ Connected", False),
-    ("gfso: /gone/gfso.exe connect - ✘ Failed to connect", False),
-    ("other: gfso connect - ✓ Connected\ngfso: gfso.exe connect - ✓ Connected", True),
+@pytest.mark.parametrize("rc, said, expected", [
+    (1, 'No MCP server named "gfso"', False),
+    (0, "gfso:\n  Scope: User config\n  Status: ✘ Failed to connect\n  Command: {here}\n", False),
+    (0, "gfso:\n  Scope: User config\n  Status: ✓ Connected\n  Command: {here}\n", True),
 ])
-def test_the_doctor_reads_the_door_by_its_name_and_its_connection(monkeypatch, listing, expected):
+def test_the_doctor_reads_the_door_by_its_name_and_its_connection(monkeypatch, rc, said, expected):
+    """Asked of the entry by its name (`claude mcp get gfso`): none, one that did not connect, one that did."""
+    said = said.format(here=D.console_script())
     monkeypatch.setattr(D.shutil, "which", lambda name, **k: "claude")
-    monkeypatch.setattr(D.children, "run", lambda argv, **kw: type("R", (), {"returncode": 0, "stdout": listing}))
+    monkeypatch.setattr(D.children, "run", lambda argv, **kw: type("R", (), {"returncode": rc, "stdout": said}))
     assert D.mcp_registered()[0] is expected
 
 

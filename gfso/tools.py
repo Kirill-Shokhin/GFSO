@@ -542,14 +542,23 @@ def _trim_per_criterion(entries, keep: int = VERDICT_FIELD_CHARS) -> tuple:
         probes = raw if isinstance(raw, (list, tuple)) else ([raw] if isinstance(raw, dict) else None)
         if probes is not None:
             new = []
+            # …a validator's row of a run the system made is that run, its own row standing beside it with its id and
+            # what decided it: shown once (two rows of each pin, with an empty `output` invented on both, made
+            # 1.2–19.5 KB answers of a five-pin verdict — inchat_vs_bare_1205 L3). The record keeps both
+            ran = {str(p.get("command") or "").strip() for p in probes if isinstance(p, dict) and p.get("id") and p.get("system_ran")}
             for p in probes:
                 if not isinstance(p, dict):
                     new.append(p)
                     continue
+                if p.get("system_ran") and not p.get("id") and str(p.get("command") or "").strip() in ran:
+                    continue
                 p2 = dict(p)
-                p2["output"], cut = _shorten(p.get("output"), keep, name)
-                if cut and name not in trimmed:
-                    trimmed.append(name)
+                if str(p.get("output") or ""):        # …without inventing the key, as `evidence` above
+                    p2["output"], cut = _shorten(p.get("output"), keep, name)
+                    if cut and name not in trimmed:
+                        trimmed.append(name)
+                else:
+                    p2.pop("output", None)
                 new.append(p2)
             e2["probe"] = new if isinstance(raw, (list, tuple)) else new[0]
         out.append(e2)

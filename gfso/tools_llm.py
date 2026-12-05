@@ -75,7 +75,8 @@ from gfso.inflight import flight, in_flight
 from gfso.calls import timed
 from gfso.validate import validate_result, validation_execution
 from gfso.tools import answering
-from gfso.in_chat import IN_WORK, at_a_chats_place, back_to_their_branch, on_their_branch, switches_branches, work_branch
+from gfso.in_chat import (IN_WORK, RED_ON_THE_BASE, at_a_chats_place, back_to_their_branch, onto_the_work, switches_branches,
+                          work_branch)
 
 log = logging.getLogger(__name__)
 
@@ -936,6 +937,11 @@ def checks_over_the_base(engine: Engine, spec: dict, root_id, planner=None) -> d
             break
     if why := pins.refusal(spec):
         raise ValueError(why)
+    if W.is_repo_top(places[0]) and (
+            tree := W.git(places[0], "rev-parse", "--verify", "-q", "HEAD^{tree}").stdout.strip()):
+        was = json.loads(engine.graph.setting(RED_ON_THE_BASE) or "{}")
+        engine.graph.store_setting(RED_ON_THE_BASE, json.dumps(
+            {"tree": tree, "pins": sorted(set(pins.red(spec)) | set(was.get("pins", []) if was.get("tree") == tree else ()))}))
     return pins.review(spec)
 
 
@@ -1004,17 +1010,17 @@ def _built_from_a_file(engine: Engine, plan: Optional[str], root_id, user_said: 
                                            if not x.lstrip().startswith("#")))
     if holds_its_work(engine, root_id):
         place = validator_workdir(engine, default_agents(), TaskId(str(root_id)))
-        theirs = on_their_branch(engine, place) if place and switches_branches(engine, root_id) else ""
         if place and W.is_repo_top(place):
             engine.graph.store_setting(f"{past.CHAT_START}{root_id}", json.dumps({
                 "branch": W.git(place, "symbolic-ref", "-q", "--short", "HEAD").stdout.strip(),
                 "head": W.git(place, "rev-parse", "--verify", "-q", "HEAD^{commit}").stdout.strip()}))
+        theirs = onto_the_work(engine, place) if switches_branches(engine, root_id) else ""
         parts = [str(c.id) for c in engine.graph.get_active_children(TaskId(str(root_id)))]
         out["say"] = (theirs + ". " if theirs else "") + (
             (f"The split maps onto {root_id}'s contract as its issuer, the person, set it — none of it re-authored; "
              f"it changes only by his revision from his page. Do the work " if maps_onto_its_contract(engine, root_id)
              else "The checks the person agreed are the contract now, fixed in the graph before the work. Do the work ")
-            + (f"yourself on the branch `{work_branch(engine)}` and commit; " if switches_branches(engine, root_id) else
+            + (f"yourself on `{work_branch(engine)}` and commit; " if switches_branches(engine, root_id) else
                "yourself where you work, and commit there — the checkout is shared, so no branch is switched; ")
             + (f"take each part ({', '.join(parts)}) in turn — ACCEPT it, do it, DELIVER it with your self-check, and "
                f"PASS it yourself: below the root it is yours (`validate_result` has it checked when you want, "

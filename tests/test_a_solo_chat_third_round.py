@@ -55,14 +55,14 @@ def test_a_delivery_of_the_start_with_the_work_elsewhere_carries_the_work(no_mod
 
 
 def test_the_start_is_never_delivered_and_its_refusal_names_the_lifts(no_model, tmp_path):
-    """Neither a dirty tree nor a word handed in the start: the refusal names committing on the work's branch, naming
-    the place, and an empty commit for a work that changed nothing."""
+    """Neither a dirty tree nor a word handed in the start: the refusal names committing on the work's branch and naming
+    the place — never an empty commit, which walked a client past «checks fixed before the work» (inchat_vs_bare_1205 L5)."""
     e = _engine(Mode.SOLO)
     _gone(e, _filled(TL.plan(e, ASKED)["text"]))
     git, start = _repo(tmp_path)
     _started(e, start)
     no = IC._unnamed(e, TaskId("root"), str(tmp_path))
-    assert "commit it on `gfso/p/work`" in no and "place=<its path>" in no and "empty commit" in no, no
+    assert "commit it on `gfso/p/work`" in no and "place=<its path>" in no and "empty commit" not in no, no
     assert "No validator" in no and "stand past" not in no, no
 
 
@@ -84,7 +84,7 @@ def test_the_gos_own_say_survives_the_door():
     assert "Work on gfso/p/work." in out["say"] and "verbatim" in out["say"], out["say"]
 
 
-def test_the_roots_pass_says_to_switch_the_person_back(no_model, tmp_path, monkeypatch):
+def test_the_roots_pass_switches_the_person_back(no_model, tmp_path, monkeypatch):
     git = lambda *a: subprocess.run(["git", "-C", str(tmp_path), *a], capture_output=True, text=True, check=True)
     git("init", "-q", "-b", "main")
     git("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "start")
@@ -93,7 +93,8 @@ def test_the_roots_pass_says_to_switch_the_person_back(no_model, tmp_path, monke
     e.graph.store_setting("chat_start:root", json.dumps({"branch": "main", "head": ""}))
     monkeypatch.setattr(IC, "validator_workdir", lambda *a, **k: str(tmp_path))
     said = IC.back_to_their_branch(e, TaskId("root"))
-    assert "git switch main" in said and "gfso/p/accepted" in said, said
+    assert "stands on `main` again" in said and "gfso/p/accepted" in said, said
+    assert git("symbolic-ref", "--short", "HEAD").stdout.strip() == "main"
 
 
 def test_the_roots_verdict_under_solo_is_the_persons(no_model):
@@ -163,4 +164,4 @@ def test_a_root_passed_from_the_page_says_the_way_back_on_the_feed(no_model, tmp
         TL.signal(e, "root", "PASS", "user")
     finally:
         CALLER.reset(token)
-    assert any("git switch main" in m for m in told), told
+    assert any("stands on `main` again" in m for m in told), told

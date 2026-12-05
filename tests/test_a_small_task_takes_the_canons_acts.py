@@ -93,8 +93,9 @@ def _set_up(call, repo) -> dict:
 
 
 def _worked(repo) -> None:
-    """The chat's own work, on the system's branch, committed."""
-    _git(repo, "switch", "-q", "-c", "gfso/p/work")
+    """The chat's own work, committed where the go put the person's checkout: on the system's branch, no switch of the
+    chat's (inchat_vs_bare_1205 L3)."""
+    assert _git(repo, "symbolic-ref", "--short", "HEAD") == "gfso/p/work"
     (repo / "f.txt").write_text("v1\n")
     _git(repo, "add", "f.txt")
     _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "f.txt says v1")
