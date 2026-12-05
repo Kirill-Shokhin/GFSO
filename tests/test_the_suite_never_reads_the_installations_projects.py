@@ -10,6 +10,7 @@ from pathlib import Path
 import gfso.api.server as S
 import gfso.past as P
 from gfso import config
+import tests.conftest as C
 
 _LIVE = (Path(__file__).resolve().parents[1] / "data").resolve()
 
@@ -18,3 +19,9 @@ def test_the_server_modules_registry_reads_the_suites_home():
     home = Path(config.home()).resolve()
     assert Path(S._registry._dir).resolve().is_relative_to(home), S._registry._dir
     assert not any(Path(x).resolve().is_relative_to(_LIVE) for x in P.OPEN() if isinstance(x, str)), list(P.OPEN())
+
+
+def test_a_home_its_own_run_removes_under_the_sweep_is_passed_by(tmp_path):
+    """A suite's start sweeps the homes of runs cut short; a home its own run's exit removes under that read is gone,
+    not cut. Its age read there erred the session at its first test (`conftest._cut_short`)."""
+    assert C._cut_short(tmp_path / (C.HOME + "gone")) is False

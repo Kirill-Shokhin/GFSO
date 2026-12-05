@@ -165,11 +165,20 @@ def tmp_path(tmp_path_factory) -> Path:
     return tmp_path_factory.mktemp(TEST_DIR)
 
 
+def _cut_short(home: Path) -> bool:
+    """A home whose run is gone or past `CUT_RUN_S`. One its own run's exit removes under this read is gone, not cut:
+    its owner file already missing, the age read failed and erred the session at its first test (8 of 96 runs of one
+    test file, 24 at once, 2026-12-05)."""
+    try:
+        return _dead(home / OWNER) or (_dead(home / OWNER) is None and time.time() - home.stat().st_mtime > CUT_RUN_S)
+    except FileNotFoundError:
+        return False
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _own_state_home():
     """The suite's home (`MINE`, laid at import) for the whole session; the homes of runs cut short swept."""
-    _sweep(*[d for d in Path(tempfile.gettempdir()).glob(HOME + "*")
-             if _dead(d / OWNER) or (_dead(d / OWNER) is None and time.time() - d.stat().st_mtime > CUT_RUN_S)])
+    _sweep(*[d for d in Path(tempfile.gettempdir()).glob(HOME + "*") if _cut_short(d)])
     os.environ["GFSO_ALLOWED_HOSTS"] = "testserver"     # the name Starlette's TestClient sends; the door refuses others
     E.CEILING_GROUP = "gfso/suite"                      # its live containers under the machine's ceiling, never its limit
     _config.local_agents = lambda: True                 # the suite's sessions are fakes on this host, by its own word;

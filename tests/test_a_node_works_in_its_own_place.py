@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import threading
 import time
+import weakref
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,7 @@ from gfso.core.types import PlaceUnavailable, State, TaskId, nodes_root
 from gfso.delegate import Dispatcher
 from gfso.validate import auto_validate
 from gfso.engine.joins import NOT_ON_ITS_BRANCH, Joins
+from gfso.reports import SessionCalls
 from gfso.sessions import run_consent, run_executor
 from gfso.workspaces import _ensure_place, _workspace, land_accepted, left_to_merge, node_workspace
 from gfso.roster import AgentRegistry
@@ -138,7 +140,16 @@ def _drive(e, d, until, bound: float = 180.0) -> None:
         e.wait_idle()
 
 
+#: the engines a `_run` dispatched. One dispatcher an engine, as `ensure_dispatcher` keeps it in a server: a dispatcher's
+#: claims are its own, and a session its last pass started outlives its `_drive`, so a second one on the engine claimed
+#: that round again — two sessions of one node in one place, the later packet read (v0.4.0's ubuntu flake: 29 of 96
+#: loaded runs red, every recorded red with that double claim, no green one; 2026-12-05)
+_DISPATCHED: weakref.WeakSet = weakref.WeakSet()
+
+
 def _run(e, agents, sessions: dict, until, validated: dict | None = None):
+    assert e not in _DISPATCHED, "this engine has its dispatcher: drive the one `_run` returned, `_drive(e, d, until)`"
+    _DISPATCHED.add(e)
     d = Dispatcher(e, agents, poll=30,
                    runner=lambda en, t, ex, ag: run_executor(en, t, ex, ag, _llm=sessions[str(t)]),
                    validator_runner=lambda en, t, ag, **k: auto_validate(
@@ -184,6 +195,16 @@ def test_two_parts_run_at_once_each_in_its_own_tree(tmp_path):
     # the delivery is a commit, its executor's, naming the node
     assert _git(base, "log", "-1", "--format=%an|%s", "gfso/p/a") == "exec-2|gfso: a delivery"
     assert _git(base, "show", "gfso/p/a:a.c") == "A"
+
+
+def test_an_engine_here_is_dispatched_by_one_dispatcher(tmp_path):
+    """A second `_run` on an engine is refused: a session the first dispatcher's last pass started still runs, and the
+    second, knowing nothing of it, claims its round again (`_DISPATCHED`)."""
+    e, agents, _ = _plan(tmp_path)
+    _run(e, agents, {}, lambda: True)
+    with pytest.raises(AssertionError, match="has its dispatcher"):
+        _run(e, agents, {}, lambda: True)
+    e.stop()
 
 
 def test_a_delivery_from_a_place_is_kept_at_deliver_and_its_judge_keeps_nothing_again(tmp_path, monkeypatch):
@@ -359,8 +380,14 @@ def test_a_delivery_holding_a_nested_repository_is_refused_with_its_cause_until_
     e, agents, base = _plan(tmp_path)
     where: dict = {}
     sessions = {"a": _Nester("a", {"a.c": "A\n"}, inner_commit), "b": _Executor("b", {"b.c": "B\n"})}
-    _run(e, agents, sessions, lambda: "a" in where if checked else
-         any(x.signal.name == "DELIVER" for x in e.audit_log(TaskId("a"))), validated=where)
+    # …the control waits for the session's answer it reads, not for the DELIVER on the record: the move is logged inside
+    # the call, before its answer reaches the session, and one loaded run in 96 read `answers` empty between the two.
+    # The beat below holds every answer back as load did once, so a wait on the record is red in every run, not 1 in 96
+    real = SessionCalls.__call__
+    monkeypatch.setattr(SessionCalls, "__call__", lambda s, verb, *a, **k: (
+        real(s, verb, *a, **k), time.sleep(0.5 if verb == "signal" else 0))[0])
+    _run(e, agents, sessions, lambda: "a" in where if checked else getattr(sessions["a"], "answers", None),
+         validated=where)
     first = sessions["a"].answers[0]
     assert first["accepted"] is not checked
     assert checked == all(x in str(first.get("error")) for x in ("NOT delivered", cause, "(dep)")), first
