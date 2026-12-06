@@ -97,12 +97,24 @@ export async function loadRun() {
         rebuildRun();
     } catch (e) { /* the last read stands: without it the strip told what runs from the states alone, «at work» beside Stopped */ }
 }
+// THE GRAPH'S MARKS BEFORE THE WHOLE LOG, from its digest (`/api/audit?digest=1`: each node's rounds, its last state entry,
+// its first offer again — a tenth of the log): the whole log, the ledger, the narration and the verdicts, ten times the
+// bytes, came before the first frame (the author, 12-05: «по факту в пине мгновенно, у тебя все еще хреново»). It is the
+// graph's alone (`S.glance`): the deck, the header and the panel drawn from it said wrong figures (critics ×2) — they wait
+// for the whole read, `S.run`, as before.
+export async function glanceRun() {
+    try { const audit = await getJSON('/api/audit?digest=1');
+        if (!read) S.glance = buildRun({nodes: S.graph.nodes, edges: S.graph.edges, tasks: S.tasks, audit, calls: [], procs: procs(),
+            pipeline: [], verdicts: {}, waiting: S.waiting, steps: S.steps, auto: S.graph.mode?.mode === 'auto', mode: S.graph.mode});
+    } catch (e) { /* the whole read follows */ }
+}
 // TWO RUNS, two jobs. `S.run` is the PROJECT's — its log, its waits across any border, its stall, its depths: the facts
 // every view states (a run built over a part lost past rounds' records, outside waits, the stall and the holders' depths
 // — critic, f3dda06). `S.viewRun` is the PART's, in a view of one part: its own tree, log and sessions, for the figures
 // the deck's tabs and sum give (spend, models, progress, timeline) — its log keeps the whole log's positions, which a
 // verdict's history counts in.
 export const rebuildRun = () => { if (!read) return;
+    S.glance = null;
     const common = {pipeline: S.pipeline, verdicts, waiting: S.waiting, steps: S.steps,
                     auto: S.graph.mode?.mode === 'auto', mode: S.graph.mode};
     S.run = buildRun({nodes: S.graph.nodes, edges: S.graph.edges, tasks: S.tasks, ...read, procs: procs(), ...common});

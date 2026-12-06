@@ -5,7 +5,7 @@ import {PROJECT, TASK, GOAL, FOCUS, TOP, getJSON, post, singleFlight, whenMoved,
 import {S, kept, keep, takeRoster, signsAs, hereIn, mineShown, procs, inView, inside, goTo, goUp as up} from './state.js';
 import {focus, watch, point} from './store.js';
 import {loadCheckMap, terminal, FM} from './vocab.js';
-import {loadGraph, hear, loadFrontier, loadReports, loadMetrics, loadRun, rebuildRun, runIsOpen} from './model.js';
+import {loadGraph, hear, loadFrontier, loadReports, loadMetrics, loadRun, glanceRun, rebuildRun, runIsOpen} from './model.js';
 import {isHidden} from './fold.js';
 import {initGraph, drawGraph, restyle, applyMineDim, toggleMine, annotate} from './graph.js';
 import {drawHeader, drawQuality, toggleReports, resolveReport, stopRun, startRun, setMode} from './header.js';
@@ -88,7 +88,8 @@ async function firstLoad() {
     const repaint = () => { rebuildRun(); paintDeck(); }, late = () => { if (painted) repaint(); };
     // …the reserved height let go once the header itself is filled, not after the quality read too (3.8 s on this server)
     const header = refreshHeader().then(() => { heard = true; headerFilled(); late(); });
-    const run = runRead(); run.then(late);
+    // …the graph's marks from the log's digest first (`S.glance`), the whole log behind it
+    const run = glanceRun().then(annotate).then(() => runRead()); run.then(late);
     const asked = Promise.all([within(refreshQuality()), within(header).then(() => heard || drawHeader())]);
     const deck = Promise.all([within(run), asked, drawn]).then(() => { repaint(); painted = true; });
     await Promise.all([drawn, asked]);

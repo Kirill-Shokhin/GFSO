@@ -372,12 +372,12 @@ function inSight(eles) {
 const READABLE = 8;
 function nodeTip(t) {
     // what it waits on: its producers one a row — names carry commas, so joined by commas they could not be counted (D4)
-    const rs = S.run?.rounds[t.id] || [], w = S.run?.waits[t.id], last = rs.at(-1);
+    const R = S.run || S.glance, rs = R?.rounds[t.id] || [], w = R?.waits[t.id], last = rs.at(-1);
     const words = w?.deps.length ? w.deps.map(d => nameOf(taskOf(d)) || d) : w && waitWords(w, d => d, whoOwes(t, w.owes));
     const shown = readableLabel(nameOf(t)) === nameOf(t) && cy.zoom() * 11 >= READABLE;
     return TIP.node(t, !shown && nameOf(t), `<span class="tt-status state-badge b-${bucketOf(t.state)}">${stateWord(t)}</span>`,
         words !== '—' && words, rs, criteriaOf(t).length,
-        last?.verdict === 'FAIL' && failingNow(rs, t.state) && failedWords(failedOf(S.run, t.id, last.failed)),
+        last?.verdict === 'FAIL' && failingNow(rs, t.state) && failedWords(failedOf(R, t.id, last.failed)),
         foldOf(t.id).failing.map(x => nameOf(taskOf(x)) || x));
 }
 
@@ -406,7 +406,7 @@ function placeBadges() {
         return tally(n, word, w < need ? ` style="font-size:${Math.max(7, 10 * w / need).toFixed(1)}px"` : ''); };
     const html = cy.nodes().map(n => {
         // the count wears the accent only while the node is failing now: a history of FAILs behind a PASS asks for nothing
-        const id = n.id(), rs = S.run?.rounds[id] || [], failing = failingNow(rs, n.data('state') ?? taskOf(id).state);
+        const id = n.id(), rs = (S.run || S.glance)?.rounds[id] || [], failing = failingNow(rs, n.data('state') ?? taskOf(id).state);
         const b = n.boundingBox(BODY), f = foldOf(id), w = b.x2 - b.x1 - 2 * TAG_IN, hang = `left:${b.x1 + TAG_IN}px;top:${b.y2 - 1}px;width:${w}px`;
         // the folded parts hang under the node: their count, and those failing now in the accent
         // …each a count as every count on the page (`tally`: the figure at its line's size — critic 5); a click on it unfolds
