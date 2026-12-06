@@ -1316,13 +1316,13 @@ def whole_waits_for_its_parts(graph: Graph, task) -> bool:
 
 
 def parts_outside_the_delivery(graph: Graph, audit, task) -> set[str]:
-    """The active parts a machine's PASS would close this whole without: open, or — under a mode, where such a PASS is
-    the system's own — settled after its DELIVER by the log's order, for what the PASS accepts is the commit DELIVER
+    """The active parts a machine's PASS would close this whole without: open, or — such a PASS being the system's own,
+    under any record or none — settled after its DELIVER by the log's order, for what the PASS accepts is the commit DELIVER
     recorded (§11.3), which holds no such part (Thm 1). A scope's top delivers with its parts, whose signatures follow
     in its one validation: they stand in that commit."""
     kids = graph.get_active_children(task.id)
     outside = {str(k.id) for k in kids if not settled_positive(k)}
-    if mode_kind(graph) is None or audit is None:
+    if audit is None:
         return outside
     delivered = audit.last_at(task.id, signal=Signal.DELIVER)
     late = {str(k.id) for k in kids if audit.last_at(k.id, new_state=State.DONE) > delivered}

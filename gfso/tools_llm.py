@@ -706,8 +706,6 @@ def _held_as_the_mode_says(engine: Engine, root_id: str, assignee: Optional[str]
         if (by := engine.goal_issuer(assignee, issuer) if issuer is not None
                 else _tools.the_goals_issuer(engine, assignee)) is not None:
             engine.record_root_issuer(TaskId(root_id), by)
-    if engine.mode() is None:
-        return assignee, executor, author
     if _root is not None:
         assignee = str(_root.assignee)
     if executor:
@@ -1302,7 +1300,7 @@ def plan(engine: Engine, request: str = "", model: Optional[str] = None, executo
     # unknown agent, and the user's path (`plan(request)`) got a plan placed for a session it would not run in (critic)
     if (scope := engine.scope_at(root_id)) is not None:
         executor = _childrens_executor(engine, root_id, scope["holder"], executor, scope["holder"])
-    elif engine.mode() is not None:
+    else:
         try:
             root = engine.del_at(0, None)
             kid = engine.del_at(1, root)

@@ -107,13 +107,15 @@ def test_a_switch_of_the_mode_moves_no_goals_acceptor(old, new, issuer):
 
 
 def test_a_parts_holder_is_its_parents_whatever_its_depth():
-    """SEMI's goal's parts are the system's by default; below, an agent's part is split to the agent, a machine's to
-    another executor — at depth 2 as at depth 5. The depth boundary is gone, and a boundary is refused."""
+    """A goal's parts are its holder's by default under any record — SEMI's old default to the system is gone: the go
+    names a machine where it means one; below, an agent's part is split to the agent, a machine's to another executor —
+    at depth 2 as at depth 5. The depth boundary is gone, and a boundary is refused."""
     e = _engine(Mode.SEMI)
     e.set_mode(Mode.SEMI, 2, AgentId(PERSON))
     assert "boundary" not in e.mode(), "a boundary is taken and let go, never recorded"
     _go(e, assignee="engineering")
-    assert _written(e)[1] == ("exec-1",), "SEMI hands the goal's parts to the system by default"
+    assert _written(e)[1] == ("engineering",), "the goal's parts are its holder's by default, whatever the record"
+    T.reassign(e, "root.core", "exec-1")
     T.reassign(e, "root.io", "engineering")
     parent = "root.io"
     for depth in range(2, 6):

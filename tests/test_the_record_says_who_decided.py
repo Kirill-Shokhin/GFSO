@@ -257,7 +257,7 @@ def test_control_a_holders_own_auto_decompose_is_his():
 
 def test_under_semi_the_holder_is_itself_and_the_split_below_it_the_systems(monkeypatch):
     e = _engine(Mode.SEMI)
-    _goal(e)
+    _goal(e, "exec-1")                         # …the holder hands his part to a machine: no record does
     assert not _one(e, "kid", Signal.ASSIGN).by_system, "the holder's split is the holder's"
     assert str(_one(e, "kid", Signal.ASSIGN).source) == "user"
     T.signal(e, "kid", "ACCEPT", "exec-1")

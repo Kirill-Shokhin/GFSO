@@ -59,9 +59,12 @@ def _admit(e, parent, *kids):
     return out
 
 
-def _goal(e):
+def _goal(e, kid_holder=None):
+    """…the part held as its go names it (`kid_holder`), else by the default: its parent's holder's, or another
+    executor under a machine's (`Engine.del_at`) — never by a record."""
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
-    _admit(e, "root", _kid("kid", ["g"], criterion("k", "K holds"), description="a part"))
+    _admit(e, "root", {**_kid("kid", ["g"], criterion("k", "K holds"), description="a part"),
+                       **({"assignee": kid_holder} if kid_holder else {})})
     return e.graph.get_task(TaskId("root")), e.graph.get_task(TaskId("kid"))
 
 
@@ -112,7 +115,7 @@ def test_auto_refuses_the_customers_moves_below_the_goal():
 
 def test_semi_leaves_the_holder_its_issuer_moves_and_takes_the_childrens_splits():
     e = _engine(Mode.SEMI)
-    root, kid = _goal(e)
+    root, kid = _goal(e, "exec-1")              # …the go hands the part to a machine: no record does
     assert (str(root.assignee), str(kid.assignee)) == ("user", "exec-1")
     # the child's CONTRACT is the holder's (it is the child's issuer) …
     out = TL.TOOLS["edit_criteria"](e, "kid", [criterion("k", "K, stated sharper")])
@@ -223,7 +226,7 @@ def test_a_challenge_after_a_fail_questions_the_criteria_that_fail_cited():
 
 def test_under_semi_the_holder_keeps_its_discretion():
     e = _engine(Mode.SEMI)
-    _goal(e)
+    _goal(e, "exec-1")
     assert I.system_mover(e, _Roster(), TaskId("kid"), "dispute") is None, \
         "the child's issuer is the holder; answering its dispute is the holder's move"
     assert I.system_mover(e, _Roster(), TaskId("kid"), "repair") == "exec-1", \

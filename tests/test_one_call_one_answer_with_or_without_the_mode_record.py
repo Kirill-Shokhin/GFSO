@@ -6,8 +6,9 @@ it wrote: the nodes and the log.
 
 `OWED` is what the steps of the note have yet to translate, each line the step that owes it: there a difference is
 expected (xfail, not strict — a call may agree before its step). A step that translates a reading deletes its lines and
-adds the scenario its reading needs; at step 10 `OWED` is empty. Every call not owed is due: a mode read put back where
-it was translated turns it red.
+adds the scenario its reading needs; at step 10 `OWED` is empty. Every call not owed is due. A verb's answer can agree
+while a reading under it parts, so a mode read put back where it was translated turns red this test or the census of the
+readings beside it (`test_no_mode_record_decides_a_move`), each such put-back run once and seen red.
 
 Beside the comparison, the answers themselves (critic, 12-03, point 7): who accepts the goal, whose move each node waits
 on, whether its delivery needs a check not its executor's — the canon's, in both twins.

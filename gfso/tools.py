@@ -1868,7 +1868,7 @@ def metrics_read(engine: Engine) -> dict:
 def del_by_mode(engine: Engine, parent_id: Optional[str], asked: Optional[str], task_id: Optional[str] = None) -> AgentId:
     """Del of a node about to be issued: the one the caller named, else its default (`Engine.del_for`).
 
-    With no mode set it is exactly what it always was — the named party, else the caller. Under one, a goal's holder is
+    Under any record or none, a goal's holder is
     whoever its go names, and a part's whoever its parent's holder names (§10.1: Del names the role's holder; §10.4:
     switching is who occupies it) — but under a node the system moves for, only one of this project's other executors
     (`seam_keepers`): an executor under itself would verify its own work with no validator between (§10.3), so the
@@ -1879,8 +1879,7 @@ def del_by_mode(engine: Engine, parent_id: Optional[str], asked: Optional[str], 
         raise ValueError(why)
     parent = engine.graph.get_task(TaskId(parent_id)) if parent_id else None
     scope = engine.scope_at(parent_id) if parent is not None else None
-    if asked and scope is None and engine.mode() is not None and (
-            parent is None or not engine.system_moves_for(parent.assignee)):
+    if asked and scope is None and (parent is None or not engine.system_moves_for(parent.assignee)):
         return AgentId(asked)
     want = engine.del_for(TaskId(parent_id) if parent_id else None)
     if want is None:
@@ -1892,7 +1891,10 @@ def del_by_mode(engine: Engine, parent_id: Optional[str], asked: Optional[str], 
                          f"({scope['mode']}, {scope['perform']}): every node there is its holder's, {want}'s — given to "
                          f"{asked}, it would be a seam inside solo (§10.3). Leave `assignee` out, or name {want}")
     keepers = [str(a) for a in engine.seam_keepers(parent.assignee, TaskId(task_id) if task_id else None)]
-    if str(asked) in keepers:
+    # …a name outside the system is a seam too, a machine's split handing work to a party of its own (§10.4); refused
+    # are the parent's own Del (an executor under itself, no validator between, §10.3), a child's, and the person
+    if str(asked) in keepers or str(asked) not in {str(parent.assignee), *PERSONS_NAMES, *(
+            str(k.assignee) for k in engine.graph.get_active_children(TaskId(task_id)) if task_id)}:
         return AgentId(asked)
     # the lift is the caller's own (§12.16 (ii)), and `reassign` takes a name it cannot leave out (critic round 10)
     raise ValueError(

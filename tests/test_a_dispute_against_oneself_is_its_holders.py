@@ -71,6 +71,7 @@ def test_a_machine_issuing_to_itself_keeps_the_systems_answer():
     """Only the AGENT's own node is its holder's to answer: a registered executor issuing to itself has no other live
     mover, and with no answer its dispute would wait out its bound into an ESCALATED nobody moves (critic over af0d0a2)."""
     e = _engine()
+    e.workforce.publish_executor_pool({"exec-1": "p"})   # …the project's one executor: no other could make it a seam
     e.record_root_issuer(TaskId("root"), "user")
     T.TOOLS["create_task"](e, "root", {"description": "g", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     T.signal(e, "root", "ACCEPT", "exec-1")

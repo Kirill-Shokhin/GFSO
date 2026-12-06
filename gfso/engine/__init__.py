@@ -4348,8 +4348,8 @@ class Engine:
         return _split_owed(self._graph, t) if t is not None else None
 
     def del_for(self, parent_id: Optional[TaskId]) -> Optional[AgentId]:
-        """Del of a node about to be issued under `parent_id` (None: the root), by default (`del_at`) — or None when no
-        mode is set (the caller's own default stands, as before modes). Inside a mode scope's top, its holder, Del(top)
+        """Del of a node about to be issued under `parent_id` (None: the root), by default (`del_at`) — or None: the
+        caller's own default stands. Inside a mode scope's top, its holder, Del(top)
         as the top's ASSIGN installed it: the standing agent read there sent every node of the stream elsewhere."""
         parent = self._graph.get_task(parent_id) if parent_id else None
         if parent is not None and (scoped := _scope_at(self._graph, parent)) is not None:
@@ -4368,21 +4368,21 @@ class Engine:
     def del_at(self, depth: int, parent_del: Optional[AgentId]) -> Optional[AgentId]:
         """Who holds a node not issued yet, under a parent held by `parent_del` that may not exist either (the
         decomposition verb issues a root and its parts in one build), where the go or the parent's holder names no one —
-        None with no mode. Read off who holds the parent, never off the depth: the goal, under AUTO one of this
-        project's executors, else its caller; a part of a node the system moves for, one of the project's other
-        executors (`seam_keepers`: an executor under itself would verify its own work with no validator between, §10.3);
-        a part of anyone else's node, his own — his split is his (§10.1) —, but SEMI hands the goal's parts to the
-        system."""
-        if (mode := mode_kind(self._graph)) is None:
+        None: the caller's own default. A part is read off who holds its parent, never off a record or the depth: of a
+        node the system moves for, one of the project's other executors (`seam_keepers`: an executor under itself would
+        verify its own work with no validator between, §10.3); of anyone else's node, his own — his split is his
+        (§10.1). The goal itself is whom the go names; naming none, by AUTO's default (the go's preselection, as
+        `goal_issuer`'s) one of this project's executors, else its caller."""
+        if depth:
+            if not self.system_moves_for(parent_del):
+                return AgentId(parent_del) if parent_del is not None else None
+        elif mode_kind(self._graph) != Mode.AUTO:
             return None
-        if depth and not self.system_moves_for(parent_del) and not (depth == 1 and mode == Mode.SEMI):
-            return AgentId(parent_del)
-        if not depth and mode != Mode.AUTO:
-            return AgentId(caller_id())
         if not (pool := self.seam_keepers(parent_del if depth else None)):
+            if depth:
+                return None              # …no other executor to make a seam of it: the part is named, or its holder's own
             raise ValueError(
-                f"the project runs in {mode.value} and a node "
-                + (f"under {parent_del}'s is the system's" if depth else "its goal is the system's")
+                ("a node under " + f"{parent_del}'s is the system's" if depth else "the goal is the system's by AUTO's default")
                 + ", but no registered executor of this project can take it"
                 + (f" other than its parent's ({parent_del}), which would leave no seam" if depth else "")
                 + ". Register one more (`register_agent(<id>, \"llm-executor\", workdir=…)` in this project), or name "

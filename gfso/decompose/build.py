@@ -360,10 +360,8 @@ def _whose_the_children_are(engine, d: dict, rid: TaskId, parent_del, C, named: 
     parent's Del, so no seam — no validation, no wait — stands on each piece; otherwise none of them is the parent's
     (a refine round used to hand new children the parent's own Del, internal by accident), the default its holder's
     (`Engine.del_at`). A node a person or an agent holds is split as named (`named`), its own Del included, else by
-    the same default. With no mode, the caller's choice as before."""
+    the same default, under any record or none."""
     machine = engine.system_moves_for(parent_del)
-    if engine.mode() is None and not machine:
-        return C
     if machine and _fits_whole(d):
         return AgentId(parent_del)
     if str(C) != str(parent_del) or named and not machine:
