@@ -353,7 +353,7 @@ def test_a_goal_whose_own_criteria_decide_nothing_does_not_reach_execution(engin
 
     out = e.dispute_review_finding(TaskId("root"), "undecided: the engine must actually match patterns",
                                    "the matching obligation is carried by the child's criteria",
-                                   AgentId("user"))
+                                   AgentId("user"), draft=True)
     assert out["open_findings"] == []
     assert _l2_undischarged(e._graph, e.graph.get_task(TaskId("root"))) == []
 
@@ -514,7 +514,7 @@ def test_the_review_answers_with_one_number_and_what_changed(engine, monkeypatch
         "conflicts": [], "undecided_obligations": [],
         "iteration": 0, "reopens": 0, "revisions": 0}))
     root = e.graph.get_task(TaskId("root")); root.verified = True; e._graph.save_task(root)
-    assert e.open_l2_findings(TaskId("root")) == ["c1"]        # the one list the gate reads
+    assert e.open_l2_findings(TaskId("root"), draft=True) == ["c1"]        # the one list the gate reads
 
 
 def test_a_goal_that_has_not_moved_is_not_mined_again(engine):

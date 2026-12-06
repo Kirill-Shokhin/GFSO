@@ -55,7 +55,7 @@ class Authorings:
             default=str))
 
     def landed(self, node) -> None:
-        """`node`'s authoring is no longer kept: it landed."""
+        """`node`'s authoring is no longer kept: it landed, or its author withdrew it (`Engine.withdraw_a_draft`)."""
         if self.kept_record(node):
             self._storage.store_critique(TaskId(f"{KEPT}{node}"), "")
 

@@ -61,7 +61,7 @@ def test_the_number_of_calls_does_not_follow_the_number_of_children(monkeypatch)
 
 def test_a_childs_finding_is_named_with_its_part(engine, monkeypatch):
     _calls(engine, monkeypatch, 3)
-    assert "undecided: [k3] it logs its errors" in engine.open_l2_findings(ROOT)
+    assert "undecided: [k3] it logs its errors" in engine.open_l2_findings(ROOT, draft=True)
 
 
 def test_the_parents_own_criteria_are_not_read_again_at_its_split(engine, monkeypatch):
@@ -98,7 +98,7 @@ def test_a_root_created_directly_is_read_before_its_issue(bare, monkeypatch):
     assert "review_decomposition('root')" in _create_root(bare)["error"] and bare.graph.get_task(ROOT) is None
     _review(bare, monkeypatch, reader := RootReader())
     assert [p for p in reader.prompts if f"# THE NODE: {ROOT}" in p and "# GOAL\nthe goal" in p], "its own goal read"
-    left = bare.open_l2_findings(ROOT)
+    left = bare.open_l2_findings(ROOT, draft=True)
     assert left == ["undecided: it reports its result"], left
     assert "left open" in _create_root(bare)["error"]
     T.dispute_finding(bare, "root", left[0], "contact decides it, the run prints what it did", agent="user")

@@ -96,6 +96,11 @@ class Drafts:
         finally:
             _AT.reset(token)
 
+    def read(self, node, draft: bool = False):
+        """Every read of `node` here is of the act held on it (`held`) where `draft` is asked — its author acting as such —
+        else as it reads by default (`pick`)."""
+        return self.at(self.held(node) if draft else None)
+
     def pinned(self, node, kind: str) -> Optional[str]:
         """The draft a landing is at (`at`), where it is `node`'s of that kind: made again, it is the same act."""
         at = _AT.get()
@@ -137,13 +142,21 @@ class Drafts:
         return sorted(sorted(live, key=lambda i: all_[i]["at"], reverse=True),
                       key=lambda i: (i != _AT.get(), all_[i]["by"] != me))
 
-    def pick(self, node) -> Optional[str]:
-        """The draft on `node` a read without a name is of (`ids`), or None."""
+    def held(self, node) -> Optional[str]:
+        """The act held on `node` its author's acts are of (`ids`): the one named, the caller's own, else the latest."""
         return next(iter(self.ids(node)), None)
 
+    def pick(self, node) -> Optional[str]:
+        """The draft a read of `node` is of: the one named (`at`, `read`), or the act that poses a node not standing — else
+        None. A held act is the implementation's staging (§11.5), not the node: it is read where it is named."""
+        at = _AT.get()
+        if at is not None and at.startswith(f"{node}#"):
+            return at if at in self.ids(node) else None
+        return self.held(node) if self._graph.get_task(TaskId(str(node))) is None else None
+
     def record(self, node) -> dict:
-        """What is stored of the draft on `node` (`pick`), or {}."""
-        return self._all().get(self.pick(node), {})
+        """What is stored of the act held on `node` (`held`), or {}."""
+        return self._all().get(self.held(node), {})
 
     def drop(self, draft: Optional[str], why: str, by=None) -> None:
         """The draft `draft` is kept no longer — its record appended to its slot's exits (`ended`), with `why` and by whom
@@ -199,8 +212,8 @@ class Drafts:
         return self._mem.setdefault(at, (rec["kind"], _read(rec["args"]), _read(rec["act"]), None))
 
     def get(self, node) -> Optional[tuple]:
-        """The act held on `node` (`pick`), or None."""
-        return None if (at := self.pick(node)) is None else self._read(at, self._all()[at])
+        """The act held on `node` (`held`), or None."""
+        return None if (at := self.held(node)) is None else self._read(at, self._all()[at])
 
     def written(self, draft: str) -> int:
         """Where in the log the draft `draft` was written — what its writing read (`Engine.shown`)."""
@@ -208,7 +221,11 @@ class Drafts:
 
     def node_of(self, draft: str) -> str:
         """The node the draft `draft` is kept on."""
-        return self._all()[draft]["node"]
+        return self.kept_as(draft)["node"]
+
+    def kept_as(self, draft: str) -> dict:
+        """What is stored of the draft `draft`, or {}."""
+        return self._all().get(draft, {})
 
     def stamps(self) -> dict:
         """{draft: when it was kept} — what an act that was held left changed."""

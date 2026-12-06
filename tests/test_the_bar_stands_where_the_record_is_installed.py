@@ -97,12 +97,12 @@ def test_an_edit_elsewhere_wipes_no_finding_and_no_answer(engine, monkeypatch):
     with pytest.raises(DraftUnreviewed):
         _decompose(engine, _kid("1"), _kid("2"))
     _review(engine, monkeypatch, Checker())
-    assert engine.open_l2_findings(ROOT) == ["g1"], "g2's read moved and was read again; g1's stands"
-    T.dispute_finding(engine, "root", "g1", WHY, agent="user")
+    assert engine.open_l2_findings(ROOT, draft=True) == ["g1"], "g2's read moved and was read again; g1's stands"
+    T.dispute_finding(engine, "root", "g1", WHY, agent="user", draft=True)
     with pytest.raises(DraftUnreviewed):
         _decompose(engine, _kid("1"), _kid("2"), _kid("3"))
     _review(engine, monkeypatch, Checker("insufficient"))
-    assert engine.open_l2_findings(ROOT) == [] and "g1" in engine.drafts_review(ROOT)["disputes"], "its answer stands too"
+    assert engine.open_l2_findings(ROOT, draft=True) == [] and "g1" in engine.drafts_review(ROOT)["disputes"], "its answer stands too"
 
 
 def test_only_the_changed_part_is_read_again(engine, monkeypatch):
@@ -145,7 +145,7 @@ def test_a_strangers_act_is_refused_and_keeps_nothing(engine, monkeypatch, calle
     caller("mallory")
     with pytest.raises(ValueError, match="nothing is kept"):
         _decompose(engine, _kid("1"), _kid("2"))
-    assert engine.open_l2_findings(ROOT) == [] and len(engine.drafts.ids()) == 1
+    assert engine.open_l2_findings(ROOT, draft=True) == [] and len(engine.drafts.ids()) == 1
 
 
 def test_a_split_and_a_version_of_the_root_wait_apart(engine, monkeypatch):
@@ -178,10 +178,10 @@ def test_only_whoever_decomposes_or_his_person_answers(engine, monkeypatch):
         _decompose(engine, _kid("1"))
     _review(engine, monkeypatch, Checker("insufficient"))
     with pytest.raises(ValueError, match="to answer, or his person's"):
-        engine.dispute_review_finding(ROOT, "g1", WHY, AgentId("bob"))
-    assert engine.open_l2_findings(ROOT) == ["g1", "g2"]
-    engine.dispute_review_finding(ROOT, "g1", WHY, AgentId("user"))
-    assert engine.open_l2_findings(ROOT) == ["g2"]
+        engine.dispute_review_finding(ROOT, "g1", WHY, AgentId("bob"), draft=True)
+    assert engine.open_l2_findings(ROOT, draft=True) == ["g1", "g2"]
+    engine.dispute_review_finding(ROOT, "g1", WHY, AgentId("user"), draft=True)
+    assert engine.open_l2_findings(ROOT, draft=True) == ["g2"]
 
 
 # === a disputed AUTO root: the machine issuer's own version lands, or its person is asked ===
@@ -243,7 +243,7 @@ def test_what_the_machine_could_not_answer_is_its_persons_under_auto(monkeypatch
     assert step["mine"] and step["open_findings"] == ["undecided: it reports its result"], step
     assert I._its_persons(e, ROOT)["status"] == "unproductive", "the machine asks nothing while he has it"
     out = TL.TOOLS["dispute_finding"](e, task_id="root", criterion=step["open_findings"][0],
-                                      why="g1's pinned check prints the result it names")
+                                      why="g1's pinned check prints the result it names", draft=True)
     assert not out.get("error"), out
     assert I._its_persons(e, ROOT)["status"] == "applied"
     e.wait_idle()
@@ -256,7 +256,7 @@ def test_a_held_step_says_what_is_missing(engine, monkeypatch):
     with pytest.raises(DraftUnreviewed):
         _decompose(engine, _kid("1"))
     said = lambda: next(s for s in T.next_steps(engine, actor="user")["steps"] if s.get("held"))["directive"]
-    assert "no review has read it" in said() and "review_decomposition('root')" in said()
+    assert "no review has read it" in said() and "review_decomposition('root', draft=true)" in said()
     _review(engine, monkeypatch, Checker("insufficient"))
     assert "unanswered in its review: g1; g2" in said() and "land=true" in said()
 
@@ -294,7 +294,7 @@ def test_a_roots_goal_revised_over_its_split_is_read_with_the_split(engine, monk
     engine.land_a_draft(ROOT)
     engine.wait_idle()
     assert engine.graph.get_task(ROOT).spec.description == "another goal"
-    assert engine.open_l2_findings(ROOT) == [] and engine.execution_blocked_by(TaskId("k1")) is None
+    assert engine.open_l2_findings(ROOT, draft=True) == [] and engine.execution_blocked_by(TaskId("k1")) is None
 
 
 class C1(Checker):
@@ -316,7 +316,7 @@ def test_a_middle_nodes_own_contract_passes_its_own_splits_bar(engine, monkeypat
     with pytest.raises(DraftUnreviewed):
         T.decompose(engine, "k1", [kid("a")], accepted_risks=RISKS, agent="user")
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: C1())
-    TL.review_decomposition(engine, "k1")
+    TL.review_decomposition(engine, "k1", draft=True)
     T.decompose(engine, "k1", [kid("a")], accepted_risks=RISKS, agent="user")
     engine.wait_idle()
     k1 = engine.graph.get_task(TaskId("k1"))

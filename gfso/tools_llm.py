@@ -161,7 +161,7 @@ def _delta_since_the_last_review(out: dict, prev_open, prev_ts) -> None:
                          "so nothing here is new or closed.")
 
 
-def review_decomposition(engine: Engine, task_id: str, model: Optional[str] = None) -> dict:
+def review_decomposition(engine: Engine, task_id: str, model: Optional[str] = None, draft: bool = False) -> dict:
     """Validate a node's decomposition: the STRUCTURAL gate (L0/L1: coverage, DAG, glue, non-redundancy —
     fails ⇒ fix those first) + the L2 CHECKER (canon §9.1 Level 2): one zero-tool call checking, per
     parent criterion, whether the mapped children's criteria — taken as real-world facts — CAUSALLY
@@ -170,7 +170,16 @@ def review_decomposition(engine: Engine, task_id: str, model: Optional[str] = No
     declare ACCEPTED_RISKS. The hole-hunt («what's missing from the space») is NOT this verb — that is the
     DECOMPOSER's question: run auto_decompose (refine). Use this on externally-authored or hand-edited
     graphs; the UI's «AI review» button is this verb. Answers at once: a check running past a few seconds goes on in
-    the server, its verdict read by `get_review(task_id)` once it lands."""
+    the server, its verdict read by `get_review(task_id)` once it lands.
+
+    It reads the node as it stands, whatever act is held on it for its review; `draft=true` reads that act as it is kept
+    — its own review, the one its landing waits on —, as the landing of the act sent again does."""
+    with engine.drafts.read(task_id, draft):
+        return _reviewed(engine, task_id, model)
+
+
+def _reviewed(engine: Engine, task_id: str, model: Optional[str]) -> dict:
+    """The review `review_decomposition` runs, of what is read here (`Drafts.read`)."""
     _cb = emit_cb(engine, "review")
     # ONE CHECK PER VERSION OF THE PLAN. The verb spends a model run, and nothing stopped a second
     # caller (or the frontier's own directive) from starting another over the same unchanged plan —
@@ -199,7 +208,7 @@ def review_decomposition(engine: Engine, task_id: str, model: Optional[str] = No
         _prev_ts = (engine.get_critique(TaskId(task_id)) or {}).get("ts")
         out = asdict(_critic_runner.review_decomposition(engine, TaskId(task_id), llm=llm))
     except Exception as e:                      # noqa: BLE001 — no checker could be had for an act that waits on it
-        if llm is not None or engine.draft(TaskId(task_id)) is None:
+        if llm is not None or engine.drafts.pick(TaskId(task_id)) is None:
             raise
         out = asdict(_critic_runner.not_had(engine, TaskId(task_id), f"{type(e).__name__}: {e}"))
     finally:
@@ -254,7 +263,7 @@ def review_decomposition(engine: Engine, task_id: str, model: Optional[str] = No
         "the children may NOT start yet: the Level-2 review left findings open — "
         + ", ".join(_open) + " (fix the plan AND re-run this review — a fix discharges "
                               "none by itself — or `dispute_finding` in writing)")
-    if engine.draft(TaskId(task_id)) is not None:          # …the review was of an act held for it
+    if engine.drafts.pick(TaskId(task_id)) is not None:          # …the review was of an act held for it
         read = engine.drafts_review(task_id)
         out["draft"], out["cause"] = True, read.get("cause")
         out["execution_admitted"] = _open == []
@@ -496,7 +505,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
                    _progress=None, author: Optional[str] = None, open_plan: bool = False,
                    plan: Optional[str] = None, _contact: str = "", user_said: str = "",
                    writing: Optional[str] = None, dispute: str = "", land: bool = False,
-                   issuer: Optional[str] = None) -> dict:
+                   issuer: Optional[str] = None, withdraw: bool = False) -> dict:
     """THE one decomposition verb — dispatched by the target's state (one operation over graph state):
     (a) empty project / undecomposed node → authors a real GFSO subtree from `request` (the root node
     itself is created from the request — no hand create_task needed), builds INTO the live CORE through
@@ -557,9 +566,12 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     review it carries, what that leaves open answered by the goal's person; the rest by a machine decomposer's own moves
     (`issuer.machine_answers`, remaking nothing of a plan handed in closed), elsewhere, or where it could not, by the
     person or agent whose it is: the authoring is kept, and once each is answered (`dispute_finding` with his reason)
-    `land=true` lands it with no new authoring; on a node that holds an act of his it makes that act as it was sent."""
-    if writing or land:
-        return _by_handle(writing, engine.project_name) if writing else _the_kept_authoring_lands(engine, root_id)
+    `land=true` lands it with no new authoring; on a node that holds an act of his it makes that act as it was sent.
+    `withdraw=true` takes back the act he holds on `root_id` — and the authoring kept for it —, nothing of it issued: its
+    exit is on the record (`get_review` → `drafts_ended`) and the feed; no one else's act lets go what a party holds."""
+    if writing or land or withdraw:
+        return (_by_handle(writing, engine.project_name) if writing else _the_held_act_withdrawn(engine, root_id)
+                if withdraw else _the_kept_authoring_lands(engine, root_id))
     if (refused := _a_new_roots_go(engine, root_id, request, plan, spec, model, user_said, assignee, issuer)
             or _no_place_at_the_go(engine)) is not None:
         return refused
@@ -882,13 +894,14 @@ def _kept_for_its_author(engine: Engine, root_id: str, no: DraftUnreviewed) -> d
 def _the_kept_authoring_lands(engine: Engine, root_id: str) -> dict:
     """The kept authoring of `root_id` landed once its author has answered (`land`), or kept again with what is open."""
     if (kept := engine.authorings.kept.get(str(root_id))) is None:
-        return _the_held_act_lands(engine, root_id)
+        with engine.drafts.read(root_id, True):       # …its author lands his own
+            return _the_held_act_lands(engine, root_id)
     spec, request, build = kept
     act, keep = _decompose.authoring(engine, request, root_id, **build)
     if engine.authorings.kept_record(root_id).get("refused"):      # …its go was refused over its checks: they run again
         _checked_over_the_base(engine, spec, root_id)
     try:
-        with engine.drafts.at(engine.drafts.pick(root_id)):      # …the act it is kept as, whoever lands it
+        with engine.drafts.read(root_id, True):      # …the act it is kept as, whoever lands it
             _decompose.land(engine, root_id, act, _the_doors_review,
                             _the_decomposers_answers(engine, root_id, build.get("assignee")), spec, keep)
     except (DraftUnreviewed, Unread) as no:
@@ -912,6 +925,14 @@ def _the_held_act_lands(engine: Engine, node: str) -> dict:
     engine.wait_idle()
     return {"root_id": node, "landed": kind, "subtasks": [
         {"id": str(c.id), "description": c.spec.description} for c in engine.graph.get_active_children(TaskId(node))]}
+
+
+def _the_held_act_withdrawn(engine: Engine, node: str) -> dict:
+    """The caller's act held on `node` taken back by him (`Engine.withdraw_a_draft`)."""
+    try:
+        return {"root_id": node, "withdrawn": engine.withdraw_a_draft(TaskId(node)), "issued": []}
+    except ValueError as no:
+        return {"refused": True, "error": str(no)}
 
 
 def _run_its_checks(engine: Engine, draft: tuple, node) -> None:
@@ -2948,16 +2969,18 @@ def _mode_lock(name: str, fn):
         except TypeError:
             return fn(*a, **kw)                  # the door answers a malformed call in its own terms
         engine, node = args.get("engine"), args.get(key)
-        if (engine is None or args.get("writing") or args.get("land") and engine.draft(node or ROOT_ID) is not None
+        if (engine is None or args.get("writing") or (args.get("land") or args.get("withdraw"))
+                and engine.drafts.ids(node or ROOT_ID)
                 or replans_his_goal(engine, name, args)):
             return fn(*a, **kw)                  # …a read by handle moves nothing; what is held lands by its answerer's word
         # …the register an ACCEPTED_RISKS edit means is the signer's (`moves.register_meant`), so he is read first
         signer, register = args.get(signer_arg(name)) or caller_id(), args.get("register")
         lift = register_lift(engine, node, signer, register) if DOOR_KEYS[name][1] == "risks" else ""
-        if (holder := door_holder(engine, name, node, args.get("signal"), register, signer)) is None:
+        draft = bool(args.get("draft"))           # …only a call naming the draft answers what is held there
+        if (holder := door_holder(engine, name, node, args.get("signal"), register, signer, draft)) is None:
             # …AND SIGNED BY WHO HOLDS THE ROLE: an unsigned move is the door's standing identity's, and one by anyone
             # else was taken and logged as the holder's (ui's human-door critic, 2026-11-14)
-            if (due := signer_due(engine, name, node, register, signer)) and signer != due:
+            if (due := signer_due(engine, name, node, register, signer, draft)) and signer != due:
                 role = ("issuer" if door_role(engine, name, node, register=register, caller=signer) == "issuer"
                         else "executor (Del)")
                 raise ValueError(

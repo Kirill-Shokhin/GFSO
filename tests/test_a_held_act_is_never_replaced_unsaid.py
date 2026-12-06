@@ -210,7 +210,7 @@ def test_two_parties_acts_are_two_drafts_every_kind(engine, monkeypatch):
 
 def test_a_landed_act_is_on_the_record_with_who_and_why_lands(engine, monkeypatch):
     _held(engine, lambda: _decompose(engine, _kid("1", "user")))
-    at = engine.drafts.pick(ROOT)
+    at = engine.drafts.held(ROOT)
     _review(engine, monkeypatch, Checker())
     engine.land_a_draft(ROOT)
     engine.wait_idle()
@@ -223,7 +223,7 @@ def test_a_held_act_leaves_unlanded_by_its_nodes_cancellation_on_the_record_land
     """A held act leaves by landing, by its node's settlement or cancellation, or by its bound (§11.5): its node
     cancelled, it is on the record with the system as who and the node's state as why."""
     _held(engine, lambda: _decompose(engine, _kid("1", "user")))
-    at = engine.drafts.pick(ROOT)
+    at = engine.drafts.held(ROOT)
     engine.send_signal_sync(SignalData(signal=Signal.CANCEL, task_id=ROOT, source=AgentId("user"), reason="not needed"))
     engine.wait_idle()
     assert engine.graph.get_state(ROOT) == State.CANCELLING and engine.drafts.ids(ROOT) == []
@@ -237,7 +237,7 @@ def test_a_roots_creation_past_its_bound_is_no_longer_held_and_named_lapsed_boun
     try:
         assert T.create_task(e, "root", {"description": "the goal", "accepted_risks": RISKS,
                                          "criteria": [criterion("g1")]}, "user").get("held")
-        at = e.drafts.pick(ROOT)
+        at = e.drafts.held(ROOT)
         rec = e.drafts._all()[at]
         now = D.project_now(e.graph)
         monkeypatch.setattr(D, "project_now", lambda g: now + timedelta(days=3650))
@@ -349,7 +349,7 @@ def _ended(e, node="root") -> dict:
 def test_its_author_withdraws_his_held_child_and_the_held_act_is_let_go_on_the_record_withdraw(engine, monkeypatch):
     _two(engine, monkeypatch)
     _held(engine, lambda: _decompose(engine, _k3()))
-    at = engine.drafts.pick(ROOT)
+    at = engine.drafts.held(ROOT)
     out = TL.TOOLS["decompose"](engine, parent_id="root", children=[], drops=["k3"])
     assert not (isinstance(out, dict) and out.get("refused")), out
     assert engine.drafts.ids(ROOT) == [] and engine.graph.get_task(TaskId("k3")) is None
@@ -360,7 +360,7 @@ def test_its_author_withdraws_his_held_child_and_the_held_act_is_let_go_on_the_r
 def test_its_author_withdraws_his_held_pair_by_unmap_withdraw(engine, monkeypatch):
     _two(engine, monkeypatch)
     _held(engine, _map(engine, "k2", "g1"))
-    at = engine.drafts.pick(ROOT)
+    at = engine.drafts.held(ROOT)
     out = TL.TOOLS["decompose"](engine, parent_id="root", children=[], unmap=[{"criterion_name": "g1", "child_id": "k2"}])
     assert not (isinstance(out, dict) and out.get("refused")), out
     assert "mappings k2 g1 dropped" in _ended(engine)[at]["composed"]
@@ -385,7 +385,7 @@ def test_a_reassign_over_a_held_drop_of_its_child_is_sent_withdraw(engine, monke
     record, and the re-ASSIGN sent."""
     _two(engine, monkeypatch)
     _held(engine, lambda: T.decompose(engine, "root", [], drops=["k2"], agent="user"))
-    at = engine.drafts.pick(ROOT)
+    at = engine.drafts.held(ROOT)
     engine.signalled(SignalData(signal=Signal.ASSIGN, task_id=TaskId("k2"), source=AgentId("user"),
                                 assignee=AgentId("bob"), covers=("g2",)))
     engine.wait_idle()
@@ -455,7 +455,7 @@ def test_a_held_dispute_answer_replaced_by_a_plain_revision_is_named_same_item(e
 def test_another_partys_act_leaves_the_held_draft_as_it_was_other_party(engine, monkeypatch, act):
     _two(engine, monkeypatch)
     _held(engine, lambda: _decompose(engine, _k3()))
-    before = engine.drafts._all()[engine.drafts.pick(ROOT)]
+    before = engine.drafts._all()[engine.drafts.held(ROOT)]
     token = CALLER.set(SimpleNamespace(name="eve", signs_as=("eve",), via="token", a_page=False, how="a token", lift=None))
     try:
         with pytest.raises(ValueError, match="does not sign as"):
@@ -464,7 +464,7 @@ def test_another_partys_act_leaves_the_held_draft_as_it_was_other_party(engine, 
              "child": lambda: _decompose(engine, _k3("part 3 by eve"))}[act]()
     finally:
         CALLER.reset(token)
-    assert engine.drafts._all()[engine.drafts.pick(ROOT)] == before
+    assert engine.drafts._all()[engine.drafts.held(ROOT)] == before
 
 
 # === a held act leaves: its node settled, its node cancelled, a machine's move that no longer lands ===
@@ -477,7 +477,7 @@ def _held_on_k2(engine, monkeypatch):
     kid = {"task_id": "k21", "assignee": "user", "covers": ["c2"],
            "spec": {"description": "part 2.1", "accepted_risks": RISKS, "criteria": [criterion("c21")]}}
     _held(engine, lambda: T.decompose(engine, "k2", [kid], accepted_risks=RISKS, agent="user"))
-    return engine.drafts.pick(TaskId("k2"))
+    return engine.drafts.held(TaskId("k2"))
 
 
 def test_a_held_act_leaves_when_its_node_settled_on_the_record_settled(engine, monkeypatch):
@@ -504,7 +504,7 @@ def test_a_machines_held_move_that_no_longer_lands_is_dropped_on_the_record_drop
     — and the issuer lets it go: by the system, with its cause."""
     spec = engine.graph.get_task(ROOT).spec
     _held(engine, lambda: engine.revise(ROOT, dataclasses.replace(spec, description="goal A"), AgentId("user")))
-    at = engine.drafts.pick(ROOT)
+    at = engine.drafts.held(ROOT)
     _review(engine, monkeypatch, Checker())
     engine.asks_the_person(ROOT)
     monkeypatch.setenv("GFSO_L2_GATE", "0")
@@ -774,12 +774,12 @@ def test_the_packet_that_stands_restated_over_a_held_version_takes_its_place_sai
 def test_an_exit_is_never_erased_by_a_new_hold_in_its_slot_lands(engine, monkeypatch):
     """Critic (I4): exit records are appended — a new hold in the same slot keeps the last one's."""
     _held(engine, lambda: _decompose(engine, _kid("1", "user")))
-    at = engine.drafts.pick(ROOT)
+    at = engine.drafts.held(ROOT)
     _review(engine, monkeypatch, Checker())
     engine.land_a_draft(ROOT)
     engine.wait_idle()
     _held(engine, lambda: _decompose(engine, _kid("1", "user"), _kid("2", "user")))
-    assert engine.drafts.pick(ROOT) == at and _ended(engine)[at]["ended"].startswith("landed"), _ended(engine)
+    assert engine.drafts.held(ROOT) == at and _ended(engine)[at]["ended"].startswith("landed"), _ended(engine)
     _review(engine, monkeypatch, Checker())
     engine.land_a_draft(ROOT)
     engine.wait_idle()
@@ -793,7 +793,7 @@ def test_a_root_made_by_another_act_ends_the_held_creation_saying_so_lands(monke
     try:
         goal = lambda d: {"description": d, "accepted_risks": RISKS, "criteria": [criterion("g1")]}
         assert T.create_task(e, "root", goal("goal A"), "user").get("held")
-        at = e.drafts.pick(ROOT)
+        at = e.drafts.held(ROOT)
         monkeypatch.setenv("GFSO_L2_GATE", "0")
         T.create_task(e, "root", goal("goal B"), "user")
         e.wait_idle()
@@ -831,7 +831,7 @@ def test_a_version_sent_again_and_refused_after_its_bar_stays_held_lands(engine,
     spec = engine.graph.get_task(ROOT).spec
     goal = {"description": "goal A", "accepted_risks": RISKS, "criteria": [criterion("g1"), criterion("g2")]}
     assert TL.TOOLS["revise"](engine, task_id="root", spec=goal, agent="user").get("held")
-    at = engine.drafts.pick(ROOT)
+    at = engine.drafts.held(ROOT)
     _review(engine, monkeypatch, Checker())
     out = TL.TOOLS["revise"](engine, task_id="root", spec=goal, agent="user", deadline="2000-01-01T00:00:00")
     assert out.get("refused") or out.get("error"), out
@@ -846,7 +846,7 @@ def test_a_split_act_over_a_held_one_refused_at_its_write_stays_held_lands(engin
     _held(engine, lambda: _decompose(engine, _k3()))
     _held(engine, lambda: engine.signalled(SignalData(signal=Signal.ASSIGN, task_id=TaskId("k2"), source=AgentId("user"),
                                                       assignee=AgentId("bob"), covers=("g2",))))
-    at, landed = engine.drafts.pick(ROOT), E.Engine._landed
+    at, landed = engine.drafts.held(ROOT), E.Engine._landed
 
     def refused(self, sd):
         if str(sd.task_id) == "k2":
@@ -869,7 +869,7 @@ def test_a_split_held_with_its_rework_bound_leaves_once_written_lands(engine, mo
     _two(engine, monkeypatch)
     act = lambda: T.decompose(engine, "root", [_k3()], accepted_risks=RISKS, max_iterations=5, agent="user")
     _held(engine, act)
-    at = engine.drafts.pick(ROOT)
+    at = engine.drafts.held(ROOT)
     _review(engine, monkeypatch, Checker())
     engine.land_a_draft(ROOT) if how == "land_a_draft" else act()
     engine.wait_idle()
@@ -882,7 +882,7 @@ def test_a_version_made_over_a_held_one_leaves_once_sent_again_and_written_lands
     sent again over its answered review and installed, it leaves on the record."""
     spec, due = engine.graph.get_task(ROOT).spec, datetime.now().replace(microsecond=0) + timedelta(days=30)
     _held(engine, lambda: engine.revise(ROOT, dataclasses.replace(spec, description="goal A"), AgentId("user")))
-    at = engine.drafts.pick(ROOT)
+    at = engine.drafts.held(ROOT)
     _held(engine, lambda: engine.revise(ROOT, spec, AgentId("user"), deadline=due))
     _review(engine, monkeypatch, Checker())
     engine.revise(ROOT, spec, AgentId("user"), deadline=due)
@@ -913,7 +913,7 @@ def test_a_split_written_whole_with_a_drops_cancel_unknown_leaves_held_no_longer
     refused."""
     _two(engine, monkeypatch)
     _held(engine, lambda: T.decompose(engine, "root", [], drops=["k2"], agent="user"))
-    at = engine.drafts.pick(ROOT)
+    at = engine.drafts.held(ROOT)
     _review(engine, monkeypatch, Checker())
     cancel = A.cancel_the_dropped
     monkeypatch.setattr(A, "cancel_the_dropped", lambda *a: [*cancel(*a), Undecided("k2's CANCEL is not on the log yet",
@@ -933,7 +933,7 @@ def test_a_roots_creation_read_while_it_lands_is_landed_not_ended_lands(monkeypa
     try:
         goal = {"description": "the goal", "accepted_risks": RISKS, "criteria": [criterion("g1"), criterion("g2")]}
         assert T.create_task(e, "root", goal, "user").get("held")
-        at = e.drafts.pick(ROOT)
+        at = e.drafts.held(ROOT)
         _review(e, monkeypatch, Checker())
         land = AC.Act.land
 

@@ -49,7 +49,7 @@ def _reviewed_plan():
     node = e.graph.get_task(TaskId("root"))
     node.verified = True
     e._graph.save_task(node)
-    assert e.open_l2_findings(TaskId("root")) == ["c1"]
+    assert e.open_l2_findings(TaskId("root"), draft=True) == ["c1"]
     return e
 
 
@@ -62,7 +62,7 @@ def test_fixing_the_parents_own_criteria_retires_the_verdict():
     e.wait_idle()
 
     assert e.graph.get_task(TaskId("root")).verified is False, "the fix staled the review"
-    assert e.open_l2_findings(TaskId("root")) is None, (
+    assert e.open_l2_findings(TaskId("root"), draft=True) is None, (
         "NOT `[]` — the finding is not discharged, the verdict is retired: no current verdict is "
         "fail-closed, which is the whole reason a fix cannot silently admit execution")
     e.stop()
@@ -74,13 +74,13 @@ def test_fixing_a_child_discharges_nothing_and_adding_one_retires_the_verdict():
     assert not T.edit_criteria(e, "kid", [criterion("k1", "K1 and it carries C1")]
                                ).get("error")
     e.wait_idle()
-    assert e.open_l2_findings(TaskId("root")) == ["c1"], "the finding stands, answered by no revision"
+    assert e.open_l2_findings(TaskId("root"), draft=True) == ["c1"], "the finding stands, answered by no revision"
     e.stop()
 
     e = _reviewed_plan()
     T.decompose(e, "root", [{"task_id": "kid2", "spec": {"description": "k2", "criteria": [criterion("k2", "K2")]}, "assignee": "user", "covers": ["c1"]}], accepted_risks=REGISTER)
     e.wait_idle()
-    assert e.open_l2_findings(TaskId("root")) is None
+    assert e.open_l2_findings(TaskId("root"), draft=True) is None
     e.stop()
 
 

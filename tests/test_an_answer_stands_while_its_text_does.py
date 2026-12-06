@@ -270,7 +270,7 @@ WHY3 = "the store's criteria carry it"
 
 def test_rests_on_resolves_to_children_and_refuses_what_is_none(held):
     e = held
-    say = lambda names: e.dispute_review_finding(TaskId("root"), "undecided: O", WHY3, AgentId("user"), rests_on=names)
+    say = lambda names: e.dispute_review_finding(TaskId("root"), "undecided: O", WHY3, AgentId("user"), rests_on=names, draft=True)
     for bad, why in ((["counter"], "two children"), (["nothing"], "no child"), (["root"], "no child"), ([], "names none")):
         with pytest.raises(ValueError, match=why):
             say(bad)

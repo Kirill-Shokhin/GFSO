@@ -565,7 +565,7 @@ def test_the_machine_issuer_may_not_dispute_a_finding_already_disputed():
     r = e._graph.get_task(TaskId("root"))
     r.verified = True
     e._graph.save_task(r)
-    (first, *_) = e.open_l2_findings(TaskId("root"))
+    (first, *_) = e.open_l2_findings(TaskId("root"), draft=True)
     assert I.apply_move(e, TaskId("root"), "plan", "user", {"move": "dispute", "criterion": first,
                                                               "justification": "wrong"})[0]
     done, why = I.apply_move(e, TaskId("root"), "plan", "user", {"move": "dispute", "criterion": first,
@@ -586,13 +586,13 @@ def test_a_finding_already_disputed_is_not_disputed_again_under_another_spelling
     r = e._graph.get_task(TaskId("root"))
     r.verified = True
     e._graph.save_task(r)
-    f1, f2 = e.open_l2_findings(TaskId("root"))
+    f1, f2 = e.open_l2_findings(TaskId("root"), draft=True)
     assert I.apply_move(e, TaskId("root"), "plan", "user", {"move": "dispute", "criterion": f1,
                                                               "justification": "wrong"})[0]
     done, why = I.apply_move(e, TaskId("root"), "plan", "user", {"move": "dispute", "criterion": f1,
                                                                    "justification": "wrong again"})
     assert not done and "already disputed" in why, why
-    assert e.open_l2_findings(TaskId("root")) == [f2], "the other finding took a dispute written for this one"
+    assert e.open_l2_findings(TaskId("root"), draft=True) == [f2], "the other finding took a dispute written for this one"
 
 
 def test_a_reassign_the_mode_refuses_names_a_lift_the_caller_can_make():
@@ -1004,7 +1004,7 @@ def test_an_obligation_is_disputed_below_the_root_only_by_naming_a_check_that_st
     done, why = I.apply_move(e, k.id, "plan", "user", {**move, "justification": "residue of NO_SUCH_CHECK"})
     assert not done and "naming the pinned check" in why, why
     assert I.apply_move(e, k.id, "plan", "user", {**move, "justification": f"residue of {probe_id('reads', probe)}"})[0]
-    assert e.open_l2_findings(k.id) == ["undecided: no shelling out"], "a claim discharged on the machine's word"
+    assert e.open_l2_findings(k.id, draft=True) == ["undecided: no shelling out"], "a claim discharged on the machine's word"
     assert e.get_critique(k.id)["claims"]["undecided: no shelling out"]["by"] == ["reads"]
 
 

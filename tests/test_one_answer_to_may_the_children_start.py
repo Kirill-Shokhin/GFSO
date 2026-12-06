@@ -58,7 +58,7 @@ def test_an_unreadable_review_does_not_admit_execution(monkeypatch):
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     _reviewed(e, _UNREADABLE)
-    assert e.open_l2_findings(TaskId("root")) is None, \
+    assert e.open_l2_findings(TaskId("root"), draft=True) is None, \
         "the probe must be looking at ⊥ — no readable verdict — and not at a review with findings"
     assert e.execution_admitted(TaskId("root")) is False
     assert T.get_review(e, "root")["execution_admitted"] is False, \

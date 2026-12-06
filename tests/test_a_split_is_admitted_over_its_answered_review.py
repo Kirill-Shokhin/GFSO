@@ -80,13 +80,13 @@ def _decompose(e, *kids):
 
 def _review(e, monkeypatch, checker) -> dict:
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: checker)
-    return TL.review_decomposition(e, "root")
+    return TL.review_decomposition(e, "root", draft=True)
 
 
 def test_an_unreviewed_draft_is_refused_naming_the_decomposers_lift(engine):
     with pytest.raises(DraftUnreviewed) as no:
         _decompose(engine, _kid("1"))
-    assert "review_decomposition('root')" in str(no.value) and "dispute_finding" in str(no.value)
+    assert "review_decomposition('root', draft=true)" in str(no.value) and "dispute_finding" in str(no.value)
     assert engine.graph.get_task(TaskId("k1")) is None, "the executor was offered a child before its review"
 
 
@@ -98,9 +98,9 @@ def test_after_the_review_and_its_answers_the_same_call_admits_and_issues(engine
     with pytest.raises(DraftUnreviewed) as no:
         _decompose(engine, _kid("1"))
     assert "left open: g1; g2" in str(no.value)
-    T.dispute_finding(engine, "root", "g1", "c1's pinned check reads the very output g1 names", agent="user")
+    T.dispute_finding(engine, "root", "g1", "c1's pinned check reads the very output g1 names", agent="user", draft=True)
     T.dispute_finding(engine, "root", "g2", "contact decides this one, the part is small and cheap to redo",
-                      agent="user")
+                      agent="user", draft=True)
     _decompose(engine, _kid("1"))
     kid, root = engine.graph.get_task(TaskId("k1")), engine.graph.get_task(ROOT)
     assert kid is not None and kid.state == State.OFFERED
@@ -144,7 +144,7 @@ def test_nothing_stands_in_for_a_review(engine):
         _decompose(engine, _kid("1", "user"))
     for key in ("no review", "no verdict"):
         with pytest.raises(ValueError):
-            engine.dispute_review_finding(ROOT, key, "one evening of my own work, the first run shows more", AgentId("user"))
+            engine.dispute_review_finding(ROOT, key, "one evening of my own work, the first run shows more", AgentId("user"), draft=True)
     with pytest.raises(DraftUnreviewed):
         _decompose(engine, _kid("1", "user"))
 
@@ -244,12 +244,12 @@ def test_an_undecided_act_keeps_its_review_and_the_same_act_finishes_it(engine, 
     with pytest.raises(DraftUnreviewed):
         _decompose(engine, *kids)
     _review(engine, monkeypatch, Checker("insufficient"))
-    T.dispute_finding(engine, "root", ["g1", "g2"], "the pinned checks of the two parts read both outputs")
+    T.dispute_finding(engine, "root", ["g1", "g2"], "the pinned checks of the two parts read both outputs", draft=True)
     known = _undecided_at(engine, monkeypatch, cid, lands)
     with pytest.raises(Undecided):
         _decompose(engine, *kids)
     known()
-    assert engine.draft(ROOT) is not None and engine.open_l2_findings(ROOT) == []
+    assert engine.draft(ROOT) is not None and engine.open_l2_findings(ROOT, draft=True) == []
     _decompose(engine, *kids)
     assert {str(k.id) for k in engine.graph.get_active_children(ROOT)} == {"k1", "k2"}
     assert engine.draft(ROOT) is None and set(engine.get_critique(ROOT)["disputes"]) == {"g1", "g2"}
@@ -343,7 +343,7 @@ def test_a_held_hand_act_is_a_step_with_its_findings_answers_and_landing(engine,
         assert step["lifts"]["answer"]["criterion"] == ["g1", "g2"] and step["lifts"]["land"]["land"] is True
         assert step["mine"] and not out.get("stuck")
     assert "needs_you" in out
-    T.dispute_finding(engine, "root", ["g1", "g2"], "the pinned check of the part reads both outputs")
+    T.dispute_finding(engine, "root", ["g1", "g2"], "the pinned check of the part reads both outputs", draft=True)
     landed = TL.TOOLS["auto_decompose"](engine, root_id="root", land=True)
     assert landed.get("landed") and engine.graph.get_task(TaskId("k1")) is not None, landed
     assert not [s for s in TL.next_steps(engine, actor="user")["steps"] if s.get("held")]
@@ -413,9 +413,9 @@ def test_only_a_person_answers_a_review_that_could_not_be_had(monkeypatch):
     with pytest.raises(DraftUnreviewed):
         T.decompose(e, "root", [_kid("1", "exec-1")], accepted_risks=RISKS, agent="exec-1")
     _review(e, monkeypatch, _Silent())
-    assert e.open_l2_findings(ROOT) is None
+    assert e.open_l2_findings(ROOT, draft=True) is None
     with pytest.raises(ValueError, match="never by a machine"):
-        e.dispute_review_finding(ROOT, "no verdict", "contact decides", AgentId("exec-1"))
-    e.dispute_review_finding(ROOT, "no verdict", "contact decides", AgentId("user"))
-    assert e.open_l2_findings(ROOT) == []
+        e.dispute_review_finding(ROOT, "no verdict", "contact decides", AgentId("exec-1"), draft=True)
+    e.dispute_review_finding(ROOT, "no verdict", "contact decides", AgentId("user"), draft=True)
+    assert e.open_l2_findings(ROOT, draft=True) == []
     e.stop()

@@ -36,7 +36,7 @@ def test_unset_it_is_the_default_door():
 
 
 def test_the_issuer_the_plans_author_and_its_reviewer_ask_the_one_place():
-    for door in (issuer._ask, tools_llm.review_decomposition):
+    for door in (issuer._ask, tools_llm._reviewed):              # …the review verb's body, where it asks the model
         assert "engine.system_model()" in inspect.getsource(door), door.__name__
     # …the plan's author through its own setting, which falls back to the one place (`planner_model`)
     assert "engine.planner_model()" in inspect.getsource(tools_llm.auto_decompose)

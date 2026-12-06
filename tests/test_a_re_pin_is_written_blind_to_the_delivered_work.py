@@ -190,7 +190,7 @@ def test_a_held_act_lands_as_it_was_shown(monkeypatch):
     with pytest.raises(DraftUnreviewed), I.deriving([_derive(FITTED, "echo 7")]):
         T.decompose(e, "root", [_kid("kid", ["top"], {**SIX, "check": [FITTED]}, description="a part")],
                     accepted_risks=_RISK, agent=str(e.graph.issuer_of(TaskId("kid"))))
-    review = TL.review_decomposition(e, "root")
+    review = TL.review_decomposition(e, "root", draft=True)
     assert not review.get("error"), review
     e.land_a_draft("root")
     e.wait_idle()

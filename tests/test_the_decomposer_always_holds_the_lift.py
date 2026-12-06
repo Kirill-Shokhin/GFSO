@@ -45,12 +45,12 @@ def test_a_review_that_cannot_be_had_is_answered_explore_its_cause_kept(engine, 
     with pytest.raises(DraftUnreviewed):
         _decompose(engine, _kid("1"))
     monkeypatch.setattr(TL, "llm_factory", (lambda *a, **k: checker()) if checker else _none)
-    out = TL.review_decomposition(engine, "root")
+    out = TL.review_decomposition(engine, "root", draft=True)
     assert out["draft"] and cause in out["cause"] and "no verdict" in out["what_this_means"], out
     with pytest.raises(DraftUnreviewed) as no:
         _decompose(engine, _kid("1"))
     assert cause in str(no.value) and f"'{NO_VERDICT}'" in str(no.value)
-    T.dispute_finding(engine, "root", NO_VERDICT, "no checker answers here; contact decides the split", agent="user")
+    T.dispute_finding(engine, "root", NO_VERDICT, "no checker answers here; contact decides the split", agent="user", draft=True)
     _decompose(engine, _kid("1"))
     assert engine.graph.get_task(TaskId("k1")).state == State.OFFERED
     said = engine.get_critique(ROOT)["disputes"][NO_VERDICT]
@@ -65,7 +65,7 @@ def test_a_root_whose_reading_cannot_be_had_is_answered_the_same(monkeypatch):
     assert T.create_task(e, "root", packet, "user")["held"]
     monkeypatch.setattr(TL, "llm_factory", _none)
     assert "no credential" in TL.review_decomposition(e, "root")["cause"]
-    T.dispute_finding(e, "root", NO_VERDICT, "no checker is set on this machine; the first run decides", agent="user")
+    T.dispute_finding(e, "root", NO_VERDICT, "no checker is set on this machine; the first run decides", agent="user", draft=True)
     T.create_task(e, "root", packet, "user")
     assert e.graph.get_task(ROOT) is not None
     e.stop()
@@ -77,8 +77,8 @@ def test_a_round_that_could_not_be_had_answers_no_finding_of_an_earlier_one(engi
         _decompose(engine, _kid("1"))
     _review(engine, monkeypatch, Checker("insufficient"))
     _review(engine, monkeypatch, Silent())
-    assert engine.open_l2_findings(ROOT) == ["g1", "g2", NO_VERDICT]
-    T.dispute_finding(engine, "root", NO_VERDICT, "no checker answers here; contact decides the split", agent="user")
+    assert engine.open_l2_findings(ROOT, draft=True) == ["g1", "g2", NO_VERDICT]
+    T.dispute_finding(engine, "root", NO_VERDICT, "no checker answers here; contact decides the split", agent="user", draft=True)
     with pytest.raises(DraftUnreviewed):
         _decompose(engine, _kid("1"))
 

@@ -55,7 +55,7 @@ def test_a_shut_root_is_refused_before_any_review_holds_it(engine):
     out = T.answering(T.edit_criteria)(engine, "n1", [criterion("c2")], agent="boss")
     assert out.get("refused") and not out.get("held") and "spent" in out["error"], out
     assert "spent" in _logged(engine, "n1")
-    assert engine.drafts.pinned(TaskId("n1"), "goal") is None and not engine.open_l2_findings(TaskId("n1"))
+    assert engine.drafts.pinned(TaskId("n1"), "goal") is None and not engine.open_l2_findings(TaskId("n1"), draft=True)
 
 
 def test_a_new_pin_over_a_place_down_stops_the_project_and_names_the_pin_kept(engine):

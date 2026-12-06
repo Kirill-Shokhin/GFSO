@@ -107,9 +107,10 @@ SAYS = {
     "HELD_ON": "{kind} ON '{id}' IS HELD until its review is answered, nothing of it issued: ",
     "KEPT": "THE PLAN OF '{id}' IS WRITTEN AND KEPT, nothing of it issued: ",
     "REVIEW_UNANSWERED": "unanswered in its review: {listed}. Answer each with your reason — `dispute_finding('{id}', "
-                         "<key>, <why>)` —, or send the act again repaired; then",
-    "REVIEW_UNREAD": "no review has read it. Run `review_decomposition('{id}')`, answer what it names, then",
-    "LANDS_SENT": " `auto_decompose(root_id='{id}', land=true)` makes it as it was sent.",
+                         "<key>, <why>, draft=true)` —, or send the act again repaired; then",
+    "REVIEW_UNREAD": "no review has read it. Run `review_decomposition('{id}', draft=true)`, answer what it names, then",
+    "LANDS_SENT": " `auto_decompose(root_id='{id}', land=true)` makes it as it was sent; `withdraw=true` takes it back, "
+                  "nothing of it issued.",
     "LANDS_KEPT": " `auto_decompose(root_id='{id}', land=true)` lands it with no new authoring; words changed or "
                   "sharpened are a new one.",
     "UNTIL": " Until {until}: then it is let go.",

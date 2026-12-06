@@ -404,7 +404,8 @@ def get_review(engine: Engine, task_id: str) -> dict:
     free (no LLM); re-run `review_decomposition` to refresh — or for a second opinion pass a
     stronger model (review_decomposition(model="opus")). An act held on the node for its review (a split, a criteria
     edit) adds `draft_review`: that draft's own record — per-criterion verdicts with reasons, conflicts, its open
-    findings, `draft_key` — beside the live `review`, which reads the node as it stands."""
+    findings, `draft_key` — beside the live `review`, `open_findings` and `execution_admitted`, which read the node as it
+    stands."""
     t = engine.graph.get_task(TaskId(task_id))
     if t is None:
         return {"error": f"unknown task {task_id}"}
@@ -413,7 +414,7 @@ def get_review(engine: Engine, task_id: str) -> dict:
     # undecided obligation as "undecided: <obligation>" — and neither prefix appeared anywhere a
     # reader could see it, so the first dispute of each kind was rejected and the ERROR message was
     # what taught the caller the form (measured on the human door 2026-08-21).
-    open_findings = engine.open_l2_findings(TaskId(task_id))
+    open_findings, admitted = engine.open_l2_findings(TaskId(task_id)), engine.execution_admitted(t.id)
     _rec = engine.get_critique(TaskId(task_id))
     out = {"task_id": task_id, "verified": (current := review_current(engine.graph, t)),
            "review": _rec,
@@ -426,7 +427,7 @@ def get_review(engine: Engine, task_id: str) -> dict:
                                  "checker to run. It is not a verdict on the plan — that is "
                                  "`execution_admitted`, and the two disagree whenever the checker "
                                  "ran and returned findings."),
-           "execution_admitted": engine.execution_admitted(t.id),
+           "execution_admitted": admitted,
            "open_findings": open_findings,       # null = no current review to be open against
            # …said where null and [] both read as nothing (the agents' door sends no empty field)
            "open": "no current review" if open_findings is None else len(open_findings),
@@ -473,8 +474,14 @@ def held_drafts_review(engine: Engine, task_id: str) -> Optional[dict]:
     any —, beside the node's live one: a held act's findings and an `insufficient` verdict's reasons are read here, not
     only in the refusal of the act sent again. `current`: the record reads the draft as it is kept; `open_findings`
     the keys `dispute_finding` takes for it. None where nothing is held."""
-    if (at := engine.drafts.pick(task_id)) is None:
+    if (at := engine.drafts.held(task_id)) is None:
         return None
+    with engine.drafts.at(at):
+        return _held_review(engine, task_id, at)
+
+
+def _held_review(engine: Engine, task_id: str, at: str) -> dict:
+    """`held_drafts_review` of the act held as `at`, named (`Drafts.at`)."""
     held, rec, key = engine.drafts.record(task_id), engine.drafts_review(task_id, stale=True), engine.draft_key(task_id)
     return {"draft": at, "kind": held.get("kind"), "by": held.get("by"), "party": held.get("party"),
             "draft_key": key, "current": bool(rec) and rec.get("draft_key") == key,
@@ -1053,7 +1060,7 @@ def get_verdict(engine: Engine, task_id: str, criterion: str = "", _trim: bool =
 
 def dispute_finding(engine: Engine, task_id: str, criterion: Union[str, list], why: str, agent: str = "",
                     rests_on: Optional[list] = None, kind: Optional[str] = None, decided_by: Optional[list] = None,
-                    cites: Optional[str] = None) -> dict:
+                    cites: Optional[str] = None, draft: bool = False) -> dict:
     """Record why ONE Level-2 finding is wrong — the alternative to fixing the plan (which does not
     discharge a finding: `review_decomposition` must speak again). Execution is
     gated on every finding of the CURRENT review being discharged: either the plan changes (and
@@ -1083,7 +1090,16 @@ def dispute_finding(engine: Engine, task_id: str, criterion: Union[str, list], w
     — a claim, discharging nothing: the next review runs the falsifier of each of its clauses through those criteria,
     and it closes where every one fails (naming again only criteria that review found to pass, it is your judgment held
     against it, listed for the issuer above) —; or `not_demanded` with `cites`: the words that show the goal does not
-    demand it — checked where they are the person's words or the text above you, argued where only your own."""
+    demand it — checked where they are the person's words or the text above you, argued where only your own.
+
+    It answers the review of the node as it stands, whatever act is held on it; `draft=true` answers that act's own
+    review (`review_decomposition(draft=true)`)."""
+    with engine.drafts.read(task_id, draft):
+        return _disputed(engine, task_id, criterion, why, agent, rests_on, kind, decided_by, cites)
+
+
+def _disputed(engine: Engine, task_id: str, criterion, why: str, agent, rests_on, kind, decided_by, cites) -> dict:
+    """The answers `dispute_finding` records, on the review read here (`Drafts.read`)."""
     # A DISPUTE THAT SAYS NOTHING DISCHARGES NOTHING. The Level-2 gate is the product's headline
     # feature and it cost one word per finding to defeat: BOTH stranger doors, independently, opened
     # it with "nah" and "nah, its fine" — eight substantive findings on one, three on the other — and
@@ -2034,9 +2050,10 @@ def _lifts(engine: Engine, node: str, land: Optional[dict] = None) -> dict:
     """What lifts the act held on `node`: its review, the answers it takes, and how it lands once answered."""
     left = engine.open_l2_findings(TaskId(node))
     unheard = [NO_VERDICT] if left is None and engine.drafts_review(node) else []      # …a review that could not be had
-    return {"review": {"verb": "review_decomposition", "task_id": node},
-            "answer": {"verb": "dispute_finding", "task_id": node, "criterion": left or unheard},
-            "land": land or {"verb": "auto_decompose", "root_id": node, "land": True}}
+    return {"review": {"verb": "review_decomposition", "task_id": node, "draft": True},
+            "answer": {"verb": "dispute_finding", "task_id": node, "criterion": left or unheard, "draft": True},
+            "land": land or {"verb": "auto_decompose", "root_id": node, "land": True},
+            "withdraw": {"verb": "auto_decompose", "root_id": node, "withdraw": True}}
 
 
 def _deadline(raw, graph=None):
@@ -3775,8 +3792,9 @@ def with_the_kept(engine: Engine, out: dict, root_id: Optional[str], me: str) ->
             continue
         by = rec["by"] if t is None or rec["build"].get("closed") else persons_over(t.assignee)
         bound = t.deadline if t is not None else datetime.fromisoformat(rec["until"])
-        steps.append(_held_step(engine, node, by, me, said("KEPT", id=node), "LANDS_KEPT", bound, rec.get("refused", ""),
-                                assignee=rec["build"].get("assignee"), name=rec["request"][:80]))
+        with engine.drafts.read(node, True):
+            steps.append(_held_step(engine, node, by, me, said("KEPT", id=node), "LANDS_KEPT", bound,
+                                    rec.get("refused", ""), assignee=rec["build"].get("assignee"), name=rec["request"][:80]))
     for at in engine.drafts.ids():
         with engine.drafts.at(at):
             node = engine.drafts.node_of(at)
@@ -3814,8 +3832,9 @@ def _held_step(engine: Engine, node: str, by, me: str, what, lands: str, bound, 
     missing = (f"{refused}. Write the plan anew, or, the cause gone," if refused else
                said("REVIEW_UNANSWERED", id=node, **listing("; ".join(left), left, f"get_review('{node}')")) if left else
                "every finding is answered:" if left == [] else
-               f"its review could not be had ({read.get('cause')}). Run `review_decomposition('{node}')` again, or answer "
-               f"`dispute_finding('{node}', '{NO_VERDICT}', <why>)`: contact decides (§9.9); then" if read else
+               f"its review could not be had ({read.get('cause')}). Run `review_decomposition('{node}', draft=true)` "
+               f"again, or answer "
+               f"`dispute_finding('{node}', '{NO_VERDICT}', <why>, draft=true)`: contact decides (§9.9); then" if read else
                said("REVIEW_UNREAD", id=node))
     until = bound and on_the_wall(engine.graph, bound)
     return {"task_id": node, "name": t.label() if t is not None else node, "state": t.state.name if t is not None else None,

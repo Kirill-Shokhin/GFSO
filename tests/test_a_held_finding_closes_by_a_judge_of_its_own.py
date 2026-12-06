@@ -99,22 +99,22 @@ def test_a_held_finding_with_no_clauses_is_split_from_its_words_alone(engine, mo
 def test_an_owner_claim_is_checked_not_taken(engine, monkeypatch):
     _first(engine, monkeypatch)
     out = T.dispute_finding(engine, "root", KEY, "the part's pin c1 prints the error it logs", agent="user",
-                            kind="decided_by", decided_by=["c1"])
-    assert out.get("claimed") == KEY and engine.open_l2_findings(ROOT) == [KEY], "a claim discharged on its word"
+                            kind="decided_by", decided_by=["c1"], draft=True)
+    assert out.get("claimed") == KEY and engine.open_l2_findings(ROOT, draft=True) == [KEY], "a claim discharged on its word"
     _review(engine, monkeypatch, Reader(GOAL, [still(("1", "unprobed_condition"))], witness=[]))
-    assert engine.open_l2_findings(ROOT) == [KEY]
+    assert engine.open_l2_findings(ROOT, draft=True) == [KEY]
     T.dispute_finding(engine, "root", KEY, "the part's pin c1b prints the error it logs", agent="user",
-                      kind="decided_by", decided_by=["c1"])
-    assert engine.open_l2_findings(ROOT) == [], "maintained against the witness, it is the owner's answer"
+                      kind="decided_by", decided_by=["c1"], draft=True)
+    assert engine.open_l2_findings(ROOT, draft=True) == [], "maintained against the witness, it is the owner's answer"
     assert _record_disputes(engine)[KEY]["against_the_witness"] == ["c1"]
 
 
 def test_an_owner_claim_the_witness_confirms_closes(engine, monkeypatch):
     _first(engine, monkeypatch)
     T.dispute_finding(engine, "root", KEY, "the part's pin c1 prints the error it logs", agent="user",
-                      kind="decided_by", decided_by=["c1"])
+                      kind="decided_by", decided_by=["c1"], draft=True)
     _review(engine, monkeypatch, Reader(GOAL, [still(("1", "unprobed_condition"))]))
-    assert engine.open_l2_findings(ROOT) == []
+    assert engine.open_l2_findings(ROOT, draft=True) == []
     assert [g["claimed_by"] for g in _record(engine)["closed"]] == ["owner"]
 
 
@@ -125,18 +125,18 @@ def _record_disputes(e):
 def test_an_undecided_finding_is_answered_by_its_kind(engine, monkeypatch):
     _first(engine, monkeypatch)
     with pytest.raises(ValueError, match="by its kind"):
-        T.dispute_finding(engine, "root", KEY, "the part's pin c1 prints the error it logs", agent="user", kind="fine")
+        T.dispute_finding(engine, "root", KEY, "the part's pin c1 prints the error it logs", agent="user", kind="fine", draft=True)
     with pytest.raises(ValueError, match="none of the texts"):
         T.dispute_finding(engine, "root", KEY, "nobody asked for a log", agent="user", kind="not_demanded",
-                          cites="nobody ever asked for it")
+                          cites="nobody ever asked for it", draft=True)
     T.dispute_finding(engine, "root", KEY, "the split's goal asks no log of this part", agent="user",
-                      kind="not_demanded", cites="the goal")
-    assert engine.open_l2_findings(ROOT) == [] and _record_disputes(engine)[KEY]["quote_in"] == "above"
+                      kind="not_demanded", cites="the goal", draft=True)
+    assert engine.open_l2_findings(ROOT, draft=True) == [] and _record_disputes(engine)[KEY]["quote_in"] == "above"
 
 
 def test_the_persons_answer_with_no_kind_is_his_explore(engine, monkeypatch):
     _first(engine, monkeypatch)
-    T.dispute_finding(engine, "root", KEY, "contact decides it: the run prints what it logs", agent="user")
+    T.dispute_finding(engine, "root", KEY, "contact decides it: the run prints what it logs", agent="user", draft=True)
     assert _record_disputes(engine)[KEY]["kind"] == "explore"
 
 
@@ -144,7 +144,7 @@ def test_a_cite_of_the_owners_own_text_is_said_as_his_own(engine, monkeypatch):
     kid = _kid("the part writes its log and nothing else")
     assert _round(engine, monkeypatch, kid, Reader(GOAL, [FIRST])) == [KEY]
     T.dispute_finding(engine, "root", KEY, "the part's goal names only its log", agent="user", kind="not_demanded",
-                      cites="writes its log and nothing else")
+                      cites="writes its log and nothing else", draft=True)
     d = _record_disputes(engine)[KEY]
     assert d["quote_in"] == "own"
 
@@ -385,7 +385,7 @@ def test_a_machine_does_not_hold_its_claim_against_the_witness(engine):
 def test_the_validator_reads_what_the_owner_answered(engine, monkeypatch):
     _first(engine, monkeypatch)
     T.dispute_finding(engine, "root", KEY, "the split's goal asks no log of this part", agent="user",
-                      kind="not_demanded", cites="the goal")
+                      kind="not_demanded", cites="the goal", draft=True)
     _decompose(engine, _kid())
     packet = validator_packet(engine, engine.graph.get_task(TaskId("k1")), "the delivery", None)
     assert KEY in packet and "the quote «the goal» is found in the words above its owner" in packet
@@ -409,7 +409,7 @@ def test_a_parts_scope_rewritten_is_its_goal_rewritten(engine, monkeypatch):
 def test_the_verdict_step_reads_what_the_owner_answered(engine, monkeypatch):
     _first(engine, monkeypatch)
     T.dispute_finding(engine, "root", KEY, "the split's goal asks no log of this part", agent="user",
-                      kind="not_demanded", cites="the goal")
+                      kind="not_demanded", cites="the goal", draft=True)
     _decompose(engine, _kid())
     assert engine.graph.get_task(TaskId("k1")) is not None, "the split did not land"
     # …its part's own verdict, which the step would ask first, stands outside what is read here

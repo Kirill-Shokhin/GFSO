@@ -2649,7 +2649,7 @@ def _the_kept_authoring(engine, task_id: TaskId, verbs: Verbs, spec, request, bu
     silent is read again after the backoff (`Unavailable`)."""
     act, keep = authoring(engine, request, task_id, **build)
     try:
-        with engine.drafts.at(engine.drafts.pick(task_id)):
+        with engine.drafts.read(task_id, True):
             land(engine, task_id, act, lambda e, n: verbs.review(e, n), machine_answers(verbs), spec, keep)
     except DraftUnreviewed as no:
         return {"status": "refused", "move": "land", "why": str(no)}

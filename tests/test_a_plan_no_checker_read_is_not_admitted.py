@@ -52,7 +52,7 @@ def _reviewed_plan():
     root = e._graph.get_task(ROOT)
     root.verified = True
     e._graph.save_task(root)
-    assert e.open_l2_findings(ROOT) == []
+    assert e.open_l2_findings(ROOT, draft=True) == []
     return e
 
 
@@ -78,7 +78,7 @@ def test_an_unreadable_review_of_a_changed_plan_admits_nothing():
         Criteria("z", "Z", check=kid.spec.criteria[0].check),)), e.graph.issuer_of(KID))
     e.wait_idle()
     CR.review_decomposition(e, ROOT, llm=_Unreadable())
-    assert e.open_l2_findings(ROOT) is None, "the old verdict was read as the verdict on the new plan"
+    assert e.open_l2_findings(ROOT, draft=True) is None, "the old verdict was read as the verdict on the new plan"
     assert e.execution_blocked_by(KID)
 
 
@@ -93,7 +93,7 @@ def test_a_childs_contract_changed_by_an_accepted_dispute_leaves_its_parents_ver
     signal(Signal.ACCEPT_CHALLENGE, str(e.graph.issuer_of(KID)), new_spec=dataclasses.replace(
         kid.spec, criteria=(Criteria("weaker", "much less", check=kid.spec.criteria[0].check),)))
     assert [c.name for c in e.graph.get_task(KID).spec.criteria] == ["weaker"]
-    assert e.open_l2_findings(ROOT) == [] and not e.execution_blocked_by(KID)     # no re-admission (§12.10)
+    assert e.open_l2_findings(ROOT, draft=True) == [] and not e.execution_blocked_by(KID)     # no re-admission (§12.10)
 
 
 class _Checker:
@@ -136,14 +136,14 @@ def test_an_unreadable_round_does_not_erase_the_goals_undecided_obligations():
         "criteria": [criterion("kid_c", "K holds")]}}], accepted_risks=REGISTER)
     e.wait_idle()
     CR.review_decomposition(e, ROOT, llm=_Checker(True))
-    assert e.open_l2_findings(ROOT) == ["undecided: [kid] reports missing keys"]
+    assert e.open_l2_findings(ROOT, draft=True) == ["undecided: [kid] reports missing keys"]
     kid = e.graph.get_task(KID)
     e.revise(KID, dataclasses.replace(kid.spec, criteria=kid.spec.criteria + (
         Criteria("z", "Z", check=kid.spec.criteria[0].check),)), e.graph.issuer_of(KID))
     e.wait_idle()
     CR.review_decomposition(e, ROOT, llm=_Checker(False))
     CR.review_decomposition(e, ROOT, llm=_Checker(True))
-    assert e.open_l2_findings(ROOT) == ["undecided: [kid] reports missing keys"], "erased by a round that read nothing"
+    assert e.open_l2_findings(ROOT, draft=True) == ["undecided: [kid] reports missing keys"], "erased by a round that read nothing"
     assert e.execution_blocked_by(KID)
 
 
@@ -166,7 +166,7 @@ def test_a_round_that_did_not_read_the_goal_does_not_stamp_it_read(first):
     CR.review_decomposition(e, ROOT, llm=first)
     assert e.stored_review_findings(ROOT) is None, "a round that read nothing is no baseline for progress"
     CR.review_decomposition(e, ROOT, llm=_Checker(True))
-    assert e.open_l2_findings(ROOT) == ["undecided: [kid] reports missing keys"]
+    assert e.open_l2_findings(ROOT, draft=True) == ["undecided: [kid] reports missing keys"]
 
 
 def _auto_plan():
@@ -189,9 +189,9 @@ def test_a_goal_reading_that_failed_is_no_reading():
     round re-checked the empty list (critic round 9). A failed reading is ⊥: no verdict, and read next time."""
     e = _auto_plan()
     CR.review_decomposition(e, ROOT, llm=_Checker(True, goal=False))
-    assert e.open_l2_findings(ROOT) is None, "the plan verdict alone opened the gate"
+    assert e.open_l2_findings(ROOT, draft=True) is None, "the plan verdict alone opened the gate"
     CR.review_decomposition(e, ROOT, llm=_Checker(True))
-    assert e.open_l2_findings(ROOT) == ["undecided: [kid] reports missing keys"]
+    assert e.open_l2_findings(ROOT, draft=True) == ["undecided: [kid] reports missing keys"]
 
 
 def test_progress_is_counted_against_the_last_round_that_measured():
@@ -214,7 +214,7 @@ def test_a_record_from_a_round_that_read_nothing_before_the_flag_does_not_count_
                                                        "undecided_obligations": [],
                                                        "goal_text": "the goal: a config linter"}))
     CR.review_decomposition(e, ROOT, llm=_Checker(True))
-    assert e.open_l2_findings(ROOT) == ["undecided: [kid] reports missing keys"]
+    assert e.open_l2_findings(ROOT, draft=True) == ["undecided: [kid] reports missing keys"]
 
 
 class _GoalOnceThenNothing:
@@ -257,7 +257,7 @@ def test_a_record_from_before_the_flag_is_read_afresh(record):
     e = _auto_plan()
     e._graph._storage.store_critique(ROOT, json.dumps(record))
     CR.review_decomposition(e, ROOT, llm=_Checker(True))
-    assert e.open_l2_findings(ROOT) == ["undecided: [kid] reports missing keys"]
+    assert e.open_l2_findings(ROOT, draft=True) == ["undecided: [kid] reports missing keys"]
 
 
 class _Gap(_Checker):
@@ -297,7 +297,7 @@ def test_a_dispute_needs_a_verdict_that_stands():
     CR.review_decomposition(e, ROOT, llm=_Checker(True))
     CR.review_decomposition(e, ROOT, llm=_Checker(False))
     with pytest.raises(ValueError, match="no current Level-2 verdict"):
-        e.dispute_review_finding(ROOT, "undecided: [kid] reports missing keys", "wrong", AgentId("user"))
+        e.dispute_review_finding(ROOT, "undecided: [kid] reports missing keys", "wrong", AgentId("user"), draft=True)
 
 
 def test_a_node_split_with_no_request_is_split_by_its_own_contract(monkeypatch):
@@ -382,11 +382,11 @@ def test_a_review_that_raises_again_only_what_was_disputed_is_not_the_issuers_fa
     2026-09-27). The disagreement is the checker's reading, answered again by a dispute; it closes nothing."""
     e = _auto_plan()
     CR.review_decomposition(e, ROOT, llm=_Gap(True))
-    for key in e.open_l2_findings(ROOT) or ():
-        e.dispute_review_finding(ROOT, key, "the child's criterion carries it", AgentId("user"))
+    for key in e.open_l2_findings(ROOT, draft=True) or ():
+        e.dispute_review_finding(ROOT, key, "the child's criterion carries it", AgentId("user"), draft=True)
     e.edit_criteria(ROOT, spec("r", "g").criteria, AgentId("user"))
     e.wait_idle()
-    assert e.open_l2_findings(ROOT) is None                          # the plan changed: its review is stale
+    assert e.open_l2_findings(ROOT, draft=True) is None                          # the plan changed: its review is stale
     verbs = I.Verbs(llm=None, busy=None, refine=None,
                     review=lambda engine, node: (CR.review_decomposition(engine, node, llm=_Gap(True)),
                                                  {"stats": {"calls": 1}})[1])

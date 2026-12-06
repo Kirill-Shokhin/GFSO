@@ -112,7 +112,7 @@ def _round(e, monkeypatch, kid, reader):
     with pytest.raises(DraftUnreviewed):
         _decompose(e, kid)
     _review(e, monkeypatch, reader)
-    return e.open_l2_findings(ROOT)
+    return e.open_l2_findings(ROOT, draft=True)
 
 
 def _record(e):
@@ -198,7 +198,7 @@ def test_background_obliges_nothing_and_is_listed(engine, monkeypatch):
 def test_an_answer_to_a_parts_obligation_carries_over_a_criteria_only_round(engine, monkeypatch):
     _first(engine, monkeypatch)
     T.dispute_finding(engine, "root", "undecided: [k1] it logs its errors", "the split's goal asks no log of this part",
-                      agent="user", kind="not_demanded", cites="the goal")
+                      agent="user", kind="not_demanded", cites="the goal", draft=True)
     r = Reader(REWORDED, [still(("1", "unprobed_condition"))])
     assert _round(engine, monkeypatch, _kid("part 1", "c1", "c1b"), r) == []
 
@@ -222,7 +222,7 @@ class Silent(Reader):
 def test_a_deciding_call_with_no_answer_is_no_verdict_and_the_next_round_decides(engine, monkeypatch):
     assert _round(engine, monkeypatch, _kid(), Silent(GOAL, [FIRST])) is None
     _review(engine, monkeypatch, Reader(GOAL, [FIRST]))
-    assert engine.open_l2_findings(ROOT) == ["undecided: [k1] it logs its errors"], "a decided obligation stayed open"
+    assert engine.open_l2_findings(ROOT, draft=True) == ["undecided: [k1] it logs its errors"], "a decided obligation stayed open"
 
 
 def test_a_round_that_read_nothing_resets_no_parts_reading(engine, monkeypatch):
@@ -235,7 +235,7 @@ def test_a_round_that_read_nothing_resets_no_parts_reading(engine, monkeypatch):
 
 def test_an_open_finding_outlives_a_fresh_reading_of_its_standing_goal(engine, monkeypatch):
     _first(engine, monkeypatch)
-    store, key = engine._graph._storage, TaskId(draft_record_key(engine.drafts.pick(TaskId(ROOT))))
+    store, key = engine._graph._storage, TaskId(draft_record_key(engine.drafts.held(TaskId(ROOT))))
     stored = json.loads(store.get_critique(key))
     del stored["parts_obligations"]                # …a record from before the parts kept their own readings
     store.store_critique(key, json.dumps(stored))
@@ -265,7 +265,7 @@ def test_a_decided_finding_is_not_carried_back_over_a_silent_round(engine, monke
     _round(engine, monkeypatch, grown, Silent(GOAL, [FIRST], **SILENT_PLAN))
     assert _round(engine, monkeypatch, grown, Reader(REWORDED, [still(decided=["1"])])) == []
     _review(engine, monkeypatch, Reader(REWORDED, [still(decided=["1"])]))
-    assert engine.open_l2_findings(ROOT) == []
+    assert engine.open_l2_findings(ROOT, draft=True) == []
 
 
 def test_a_silent_round_writes_nothing_of_the_reading(engine, monkeypatch):

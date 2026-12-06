@@ -695,12 +695,14 @@ class Engine:
 
     def lift_of(self, node) -> str:
         """How what is held on `node` is lifted, by whoever's it is — one wording for every door."""
-        return (f"`review_decomposition('{node}')` reads it as it is kept; answer every finding — "
-                f"`dispute_finding('{node}', <key>, <your reason>)`, or the draft repaired and sent again, which keeps the "
+        drafted = ", draft=true" if self._graph.get_task(TaskId(str(node))) is not None else ""   # …else nothing stands
+        return (f"`review_decomposition('{node}'{drafted})` reads it as it is kept; answer every finding — "
+                f"`dispute_finding('{node}', <key>, <your reason>{drafted})`, or the draft repaired and sent again, which keeps the "
                 f"answers and the findings its change does not touch; a review that could not be had is run again, or "
-                f"answered EXPLORE: `dispute_finding('{node}', '{NO_VERDICT}', <your reason>)`, contact deciding (§9.9); "
+                f"answered EXPLORE: `dispute_finding('{node}', '{NO_VERDICT}', <your reason>{drafted})`, contact deciding (§9.9); "
                 f"then it lands as it was sent: send this same call again, unchanged, or call "
-                f"`auto_decompose(root_id='{node}', land=true)`")
+                f"`auto_decompose(root_id='{node}', land=true)`; or its author takes it back, nothing of it issued: "
+                f"`auto_decompose(root_id='{node}', withdraw=true)`")
 
     def answers_for(self, party, who) -> bool:
         """Does `who` answer what is `party`'s — the party itself, or its person: the one it works for where it is the
@@ -1558,7 +1560,8 @@ class Engine:
 
     def dispute_review_finding(self, node_id: TaskId, criterion: str, why: str,
                                agent: AgentId, rests_on: Optional[list] = None, kind: Optional[str] = None,
-                               decided_by: Optional[list] = None, cites: Optional[str] = None) -> dict:
+                               decided_by: Optional[list] = None, cites: Optional[str] = None,
+                               draft: bool = False) -> dict:
         """Record the issuer's justified refusal of ONE Level-2 finding — the one way to discharge
         it where it stands (fixing the plan discharges none, and needs a fresh review). The checker is an approximation over the faithfulness
         axis (§9.9) and can be wrong; what the system refuses is a SILENT skip, so the dispute is
@@ -1577,13 +1580,21 @@ class Engine:
         mode; on a node several drafts are kept on, the one that names the finding.
 
         Refused when there is no current review, or when the named criterion is not one the checker
-        actually flagged (nothing to dispute)."""
+        actually flagged (nothing to dispute).
+
+        It answers the node's own review; `draft`, the review of the act held on it (`Drafts.read`)."""
+        with self.drafts.read(node_id, draft):
+            return self._disputed(node_id, criterion, why, agent, rests_on, kind, decided_by, cites)
+
+    def _disputed(self, node_id: TaskId, criterion: str, why: str, agent: AgentId, rests_on, kind, decided_by,
+                  cites) -> dict:
+        """`dispute_review_finding` on the review read here (`Drafts.pick`)."""
         node, kept = self._graph.get_task(node_id), self.drafts.pick(node_id)
         if node is None and not kept:
             raise ValueError(f"unknown task {node_id}")
         if (other := self._named_by_another(node_id, criterion, kept)) is not None:
             with self.drafts.at(other):
-                return self.dispute_review_finding(node_id, criterion, why, agent, rests_on, kind, decided_by, cites)
+                return self._disputed(node_id, criterion, why, agent, rests_on, kind, decided_by, cites)
         party = self.drafts.record(node_id)["party"] if kept else node.assignee
         if not self.answers_for(party, agent):
             raise ValueError(f"the findings on {node_id} are {party}'s to answer, or his person's (§9.7): '{agent}' is neither")
@@ -1600,15 +1611,16 @@ class Engine:
         current = bool(rec) and (rec.get("draft_key") == self.draft_key(node_id) if kept else review_current(self._graph, node))
         if not current:
             raise ValueError(
-                f"no current Level-2 verdict on {node_id} — run review_decomposition first "
-                f"(a finding can only be disputed against the review that named it)"
-                + ("" if self.draft(node_id) is not None else
+                f"no current Level-2 verdict on {node_id} — run review_decomposition"
+                + (f"('{node_id}', draft=true) first, which reads the act held there" if kept else " first")
+                + " (a finding can only be disputed against the review that named it)"
+                + ("" if self.drafts.ids(node_id) else
                    f"; no act is held on {node_id}, so review_decomposition('{node_id}') reads the split as it stands"))
         if rec.get("semantic_covered") is None and criterion != NO_VERDICT:
             raise ValueError(
                 f"no current Level-2 verdict on {node_id}: its review could not be had, so it names no finding — "
                 f"run it again, or answer that EXPLORE with your reason — dispute_finding('{node_id}', "
-                f"'{NO_VERDICT}', <reason>), contact deciding (§9.9)")
+                f"'{NO_VERDICT}', <reason>{', draft=true' if kept else ''}), contact deciding (§9.9)")
         # …by the SAME names the gate holds the node shut on, and the same the delta baseline reads
         # (`core.graph.review.finding_keys`) — three spellings of one name is three chances for a
         # dispute to be refused as "not an open finding" against a finding that is open. Including
@@ -2749,14 +2761,15 @@ class Engine:
         # 9). The last MEASURING round's findings ride through it instead (`progress_baseline`).
         return progress_baseline(rec)
 
-    def open_l2_findings(self, task_id: TaskId) -> Optional[list[str]]:
+    def open_l2_findings(self, task_id: TaskId, draft: bool = False) -> Optional[list[str]]:
         """The Level-2 findings still open on this node's plan — `[]` discharged, `None` no current
         verdict. The EXACT strings `dispute_review_finding` accepts, so the read surface and the
         gate cannot drift apart about what is open (the tool layer used to reach into the graph for
-        this itself)."""
+        this itself). The node's own; `draft`, those of the act held on it (`Drafts.read`)."""
         node = self._graph.get_task(task_id)
-        if self.drafts.pick(task_id) is not None:
-            return open_findings(self.drafts_review(task_id))
+        with self.drafts.read(task_id, draft):
+            if self.drafts.pick(task_id) is not None:
+                return open_findings(self.drafts_review(task_id))
         return _l2_undischarged(self._graph, node) if node is not None else None
 
     def split_holes(self, task_id: TaskId) -> list:
@@ -3365,7 +3378,7 @@ class Engine:
     def review_owed(self, node_id) -> bool:
         """Will an act on `node_id` likely be held for its review — the gate on, and no answered one kept for it? Read by
         what runs only at the call that admits."""
-        return l2_gate_on(self._graph) and self._validate and self.open_l2_findings(TaskId(str(node_id))) != []
+        return l2_gate_on(self._graph) and self._validate and self.open_l2_findings(TaskId(str(node_id)), draft=True) != []
 
     def land_a_draft(self, node_id) -> str:
         """An act held on `node_id` made as it was posed, by its author's answers — the first whose every finding is
@@ -3383,17 +3396,36 @@ class Engine:
             self.admit_a_draft(d, self.drafts.written(at))
         return d[0]
 
+    def withdraw_a_draft(self, node_id) -> str:
+        """The act the caller holds on `node_id` — his own, or his machine's (`answers_for`) — taken back by him: nothing
+        of it installed, its exit on the record and the feed, an authoring kept for it with it (§12.16 (ii): his own
+        state, his own move). No one else's act lets go what a party holds."""
+        me = caller_id()
+        his = lambda at: self.answers_for(self.drafts.kept_as(at)["party"], me)
+        with self._splits:
+            at = next(filter(his, self.drafts.ids(node_id)), None)
+            if at is None:
+                raise ValueError(f"no act of {me}'s is held on {node_id}: an act held there is withdrawn only by whoever "
+                                 f"answers for it" if self.drafts.ids(node_id) else f"no act is held on {node_id}")
+            kind = self.drafts.kept_as(at)["kind"]
+            self.drafts.drop(at, "withdrawn by its author: nothing of it was issued", me)
+            by = self.authorings.kept_record(node_id).get("by")
+            if kind != VERSION_DRAFT and by and self.answers_for(by, me):    # …the authoring that makes it again goes too
+                self.authorings.landed(node_id)
+        self.emit_info("admission", f"{node_id}: {kind} held as {at} withdrawn by {me}: nothing of it was issued")
+        return kind
+
     def drafts_review(self, node_id, stale: bool = False) -> dict:
         """The record of the review of the draft kept on `node_id` where it reads that very draft — or, `stale`, one it
         read before the draft changed —, else {}."""
-        at = self.drafts.pick(node_id)
+        at = self.drafts.held(node_id)
         rec = the_drafts_review(self._storage, at) if at is not None else {}
         return rec if stale or rec.get("draft_key") == self.draft_key(node_id) else {}
 
     def asks_the_person(self, node_id) -> None:
         """The draft kept on `node_id` is one its machine could not answer: the question is its person's (`answers_for`)."""
         if rec := self.drafts_review(node_id):
-            self._storage.store_critique(TaskId(draft_record_key(self.drafts.pick(node_id))),
+            self._storage.store_critique(TaskId(draft_record_key(self.drafts.held(node_id))),
                                          json.dumps({**rec, "persons": True}))
 
     def machine_decomposes(self, decomposer) -> bool:
@@ -3412,14 +3444,14 @@ class Engine:
         who = str(t.assignee) if t is not None else kept[2].get("assignee")
         if not who or not self.machine_decomposes(who):
             return None
-        persons = self.open_l2_findings(TaskId(str(node))) and (t is None or kept[2].get("closed"))
+        persons = self.open_l2_findings(TaskId(str(node)), draft=True) and (t is None or kept[2].get("closed"))
         return None if persons else str(who)
 
     def heard_in_a_scratch(self, node_id, heard: dict, keys) -> None:
         """What a review of the draft kept on `node_id` heard where the draft was answered — an engine with it admitted
         (`issuer.carry_back`) —, its `keys`, onto the draft's own record, where it measured over the very split the
         draft reads (`read_stamp`): a claim heard there over this split is heard here, and asked again nothing is new."""
-        at = self.drafts.pick(node_id)
+        at = self.drafts.held(node_id)
         rec = the_drafts_review(self._storage, at) if at is not None else {}
         if heard.get("measured") and rec and heard.get("read_stamp") == rec.get("read_stamp"):
             self._storage.store_critique(TaskId(draft_record_key(at)),
@@ -3436,7 +3468,7 @@ class Engine:
         authoring's parts' session fits and deferrals, which its parent's review reads (`review.review_read`)."""
         if (d := self.draft(node_id)) is not None:
             rec = self.drafts.record(node_id)
-            self.drafts.keep(self.drafts.pick(node_id), node_id, (*d[:3], then), rec["by"], rec["party"])
+            self.drafts.keep(self.drafts.held(node_id), node_id, (*d[:3], then), rec["by"], rec["party"])
 
     def draft_key(self, node_id) -> Optional[str]:
         """What the kept draft leaves, over the graph as it stands now (`admission.split_key`, `root_key`)."""

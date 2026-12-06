@@ -144,11 +144,11 @@ def door_role(engine, verb: str, node, signal: Optional[str] = None, register: O
 
 
 def door_holder(engine, verb: str, node, signal: Optional[str] = None, register: Optional[str] = None,
-                caller: Optional[str] = None) -> Optional[str]:
+                caller: Optional[str] = None, draft: bool = False) -> Optional[str]:
     """The machine `verb` on `node` is a role of, where the door refuses it from anyone else — None: the door takes it."""
     if verb not in DOOR_KEYS or (verb == "auto_decompose" and not engine.all_tasks()):
         return None                              # stating the goal is the customer's one act
-    if lifts_what_is_held(engine, verb, node):
+    if lifts_what_is_held(engine, verb, node, draft):
         return None                              # …the question asked of him by what is held is his to answer
     if DOOR_KEYS[verb][0] is None and engine.nothing_left():
         return None                              # the roster outlives a goal that ended: its roles are anyone's to free
@@ -157,17 +157,19 @@ def door_holder(engine, verb: str, node, signal: Optional[str] = None, register:
     return engine.mode_holder(node, role)        # refusal speaks where that is locked, the verb's where it is open
 
 
-def lifts_what_is_held(engine, verb: str, node) -> bool:
-    """Is `verb` on `node` the lift of an act held there for its review (`LIFTS`)?"""
-    return verb in LIFTS and bool(node) and engine is not None and engine.draft(node) is not None
+def lifts_what_is_held(engine, verb: str, node, draft: bool = False) -> bool:
+    """Is `verb` on `node` the lift of an act held there for its review (`LIFTS`) — a call that names the draft? One
+    that does not reads the live node, whose owner alone answers it (Inv-8)."""
+    return draft and verb in LIFTS and bool(node) and engine is not None and bool(engine.drafts.ids(node))
 
 
-def signer_due(engine, verb: str, node, register: Optional[str] = None, caller: Optional[str] = None) -> Optional[str]:
+def signer_due(engine, verb: str, node, register: Optional[str] = None, caller: Optional[str] = None,
+               draft: bool = False) -> Optional[str]:
     """Who alone may sign `verb` on `node` at a door: the holder of the role the verb is keyed by — the node's issuer
     for its contract, its Del for its split (§10.1, Inv-8: a state moves only by its owner's moves) — or None where the
     verb is a check, a signal (its `source` is checked by the engine) or names no node that stands."""
     if verb not in DOOR_KEYS or verb in CHECKS or DOOR_KEYS[verb][1] in (None, "signal") or (
-            lifts_what_is_held(engine, verb, node)):
+            lifts_what_is_held(engine, verb, node, draft)):
         return None
     return role_holder(engine, verb, node, register=register, caller=caller)
 

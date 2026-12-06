@@ -173,7 +173,7 @@ def review_decomposition(engine, node_id: TaskId, llm=None, read=None, draft: bo
     (`Engine.draft`) is reviewed as drafted (`review_draft`) — there with `draft`: what its last review found stands where
     the change did not touch it (`review.carried_findings`), and a round that could not be had is on its record."""
     used = llm or engine._llm
-    if engine.draft(node_id) is not None:
+    if engine.drafts.pick(node_id) is not None:          # …a held act is read where it is named (`Drafts.read`)
         return review_draft(engine, node_id, used)
     n0 = len(calls_of(used))          # this round's calls only: the engine's provider carries every earlier one
     _was = engine.graph.get_task(node_id)
@@ -419,7 +419,7 @@ def review_draft(engine, node_id: TaskId, llm=None, read=None) -> NodeCritique:
     as it stands. A split is read by `critique_node`, a root as posed (`_root_reading`); `read`: a reading made elsewhere
     and taken as this one (a plan file's review). A review that could not be had — the checker refused, raised or
     unreadable — is recorded so, with its cause, its runs over the same draft counted (`no_verdict_runs`)."""
-    draft, key, at = engine.draft(node_id), engine.draft_key(node_id), engine.drafts.pick(node_id)
+    draft, key, at = engine.draft(node_id), engine.draft_key(node_id), engine.drafts.held(node_id)
     node, contract = engine.graph.get_task(node_id), draft[2].get("contract")
     split = node is not None and bool(engine.graph.get_active_children(node_id))
     read = read or (_split_and_its_root if split and (draft[0] == VERSION_DRAFT or contract is not None

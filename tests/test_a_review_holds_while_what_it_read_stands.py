@@ -110,7 +110,7 @@ def test_a_dispute_stands_while_its_finding_recurs(e):
     conflict = next(k for k in keys if k.startswith("conflict:"))
     undecided = next(k for k in keys if k.startswith("undecided:"))
     for k in ("c1", conflict, undecided):
-        e.dispute_review_finding(TaskId("root"), k, "answered: why it is wrong", AgentId("user"))
+        e.dispute_review_finding(TaskId("root"), k, "answered: why it is wrong", AgentId("user"), draft=True)
     assert finding_keys(e.get_critique(TaskId("root"))) == []
     e._llm.conflicts = [{"between": ["kid2", "kid"], "why": "  Clash "}]     # …its sides turned, its text re-spaced
     rec = _review(e)
@@ -122,7 +122,7 @@ def test_a_dispute_stands_while_its_finding_recurs(e):
 def test_a_dispute_answers_one_finding_and_leaves_with_it(e):
     rec = _review(e)
     conflict = next(k for k in finding_keys(rec) if k.startswith("conflict:"))
-    e.dispute_review_finding(TaskId("root"), conflict, "answered", AgentId("user"))
+    e.dispute_review_finding(TaskId("root"), conflict, "answered", AgentId("user"), draft=True)
     e._llm.conflicts = [{"between": ["kid", "kid2"], "why": "clash"}, {"between": ["kid", "kid2"], "why": "another"}]
     rec = _review(e)
     assert [k for k in finding_keys(rec) if k.startswith("conflict:")] == ["conflict: kid, kid2 — another"], \
@@ -140,7 +140,7 @@ def test_a_dispute_stays_on_its_own_finding_whatever_order_they_come_in(e):
     e._llm.conflicts = [{"between": ["kid", "kid2"], "why": "formats clash"},
                         {"between": ["kid", "kid2"], "why": "ordering clash"}]
     _review(e)
-    e.dispute_review_finding(TaskId("root"), "conflict: kid, kid2 — formats clash", "answered", AgentId("user"))
+    e.dispute_review_finding(TaskId("root"), "conflict: kid, kid2 — formats clash", "answered", AgentId("user"), draft=True)
     e._llm.conflicts = list(reversed(e._llm.conflicts))
     rec = _review(e)
     assert [k for k in finding_keys(rec) if k.startswith("conflict:")] == ["conflict: kid, kid2 — ordering clash"]
@@ -250,7 +250,7 @@ def test_a_dispute_leaves_with_an_edit_to_what_it_argued_about(e):
     rec = _review(e)
     conflict = next(k for k in finding_keys(rec) if k.startswith("conflict:"))
     for k in ("c1", conflict):
-        e.dispute_review_finding(TaskId("root"), k, "answered", AgentId("user"))
+        e.dispute_review_finding(TaskId("root"), k, "answered", AgentId("user"), draft=True)
     _reword(e, "root", "c2", "c2, reworded")
     assert "c1" not in finding_keys(_review(e)), "an edit to another criterion: the dispute of c1 stands"
     _reword(e, "root", "c1", "c1, now demanding more")
@@ -285,7 +285,7 @@ def test_the_childs_packet_is_read_and_its_own_splits_register_is_not(e):
 # what a finding is about is the part of the review's read its question reads — one rule, every kind
 
 def _dispute(e, key):
-    e.dispute_review_finding(TaskId("root"), key, "answered", AgentId("user"))
+    e.dispute_review_finding(TaskId("root"), key, "answered", AgentId("user"), draft=True)
 
 
 def _conflict(rec):
@@ -347,11 +347,11 @@ def test_a_finding_answered_by_a_repair_closes_at_the_review_run_again(e):
     repair of a child's leaves it open (§12.10). The review run again closes either."""
     _review(e)
     root = TaskId("root")
-    assert "c1" in e.open_l2_findings(root)
+    assert "c1" in e.open_l2_findings(root, draft=True)
     _reword(e, "kid", "k1", "k1, now carrying c1")
-    assert "c1" in e.open_l2_findings(root), "a child's revision answers nothing by itself"
+    assert "c1" in e.open_l2_findings(root, draft=True), "a child's revision answers nothing by itself"
     _reword(e, "root", "c1", "c1, narrowed")
-    assert e.open_l2_findings(root) is None, "the review read another criterion: no verdict stands"
+    assert e.open_l2_findings(root, draft=True) is None, "the review read another criterion: no verdict stands"
     e._llm.complete = lambda prompt="", context="", **k: json.dumps(
         # …and the witness finds the repaired pin refusing its falsifier (`runner._witnessed`)
         {"results": [{"n": "1", "fails": re.findall(r"^- ([\w.-]+):", prompt, re.M)}]} if R.WITNESS_MARK in prompt else
@@ -361,7 +361,7 @@ def test_a_finding_answered_by_a_repair_closes_at_the_review_run_again(e):
         {"decided": ["1"]} if "AS ITS READING NAMED THEM" in prompt else
         {"criteria": [{"criterion": c, "verdict": "sufficient", "why": "ok"} for c in ("c1", "c2")], "conflicts": []})
     _review(e)
-    assert e.open_l2_findings(root) == []
+    assert e.open_l2_findings(root, draft=True) == []
 
 
 def test_a_review_an_earlier_rule_marked_stale_is_found_standing(e):
@@ -369,7 +369,7 @@ def test_a_review_an_earlier_rule_marked_stale_is_found_standing(e):
     _review(e)
     _revised(e, "criteria")
     e._graph.update_task(TaskId("root"), verified=False)
-    assert e.open_l2_findings(TaskId("root")) is not None and tools.get_review(e, "root")["verified"]
+    assert e.open_l2_findings(TaskId("root"), draft=True) is not None and tools.get_review(e, "root")["verified"]
     e._graph.update_task(TaskId("root"), verified=False)
     _reword(e, "root", "c1", "c1, changed")
-    assert e.open_l2_findings(TaskId("root")) is None and not tools.get_review(e, "root")["verified"]
+    assert e.open_l2_findings(TaskId("root"), draft=True) is None and not tools.get_review(e, "root")["verified"]

@@ -81,8 +81,8 @@ def test_a_persons_agent_cannot_land_an_authoring_past_the_gate(monkeypatch):
     e = _engine()
     out = TL.auto_decompose(e, GOAL, spec=_plan(), assignee="user", open_plan=True)
     assert out.get("held") and "land=true" in out["say"] and not _kids(e), "an authoring landed unreviewed"
-    for key in e.open_l2_findings(ROOT):
-        T.dispute_finding(e, "root", key, "contact decides it: the parts are small", agent="user")
+    for key in e.open_l2_findings(ROOT, draft=True):
+        T.dispute_finding(e, "root", key, "contact decides it: the parts are small", agent="user", draft=True)
     out = TL.auto_decompose(e, root_id="root", land=True)
     assert _kids(e) and all(admitted_over_its_review(e.graph, k) for k in _kids(e)), out
     e.stop()
@@ -96,9 +96,9 @@ def test_a_machines_split_meets_the_same_gate_and_nothing_is_explored_for_it(mon
     out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True)
     assert out.get("held") and not _kids(e), out
     assert not (e.drafts_review("root").get("disputes") or {})
-    for key in e.open_l2_findings(ROOT):                   # …and his door is open under AUTO, for this alone
+    for key in e.open_l2_findings(ROOT, draft=True):                   # …and his door is open under AUTO, for this alone
         assert not TL.TOOLS["dispute_finding"](e, task_id="root", criterion=key,
-                                               why="core's pinned check prints the very counts it compares").get("error")
+                                               why="core's pinned check prints the very counts it compares", draft=True).get("error")
     TL.TOOLS["auto_decompose"](e, root_id="root", land=True)
     assert _kids(e) and all(admitted_over_its_review(e.graph, k) for k in _kids(e))
     e.stop()
@@ -146,7 +146,7 @@ def test_the_machines_own_moves_answer_its_draft_where_it_is_drafted(monkeypatch
     out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True)
     said = e.drafts_review("root")["disputes"]
     assert said["counts"]["why"] == "core's pinned check prints the count counts compares", said
-    assert e.open_l2_findings(ROOT) == ["errors"] and not _kids(e) and out.get("held"), out
+    assert e.open_l2_findings(ROOT, draft=True) == ["errors"] and not _kids(e) and out.get("held"), out
     assert e.lands_kept("root") is None and T.next_steps(e)["steps"][0]["open_findings"] == ["errors"]
     e.stop()
 
@@ -156,7 +156,7 @@ def test_the_machines_own_moves_answer_its_draft_where_it_is_drafted(monkeypatch
 def _held_as_refused(out: dict, node: str):
     assert out.get("refused") is True and out.get("reason"), out
     assert out["node"] == node and out["draft_key"], out
-    assert out["lifts"]["review"] == {"verb": "review_decomposition", "task_id": node}, out
+    assert out["lifts"]["review"] == {"verb": "review_decomposition", "task_id": node, "draft": True}, out
     assert out["lifts"]["answer"]["verb"] == "dispute_finding", out
 
 
@@ -178,7 +178,7 @@ def test_a_held_hand_split_answers_refused_with_its_lifts(monkeypatch):
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: Checker())
     e = _engine()
     _root(e)
-    TL.review_decomposition(e, "root")
+    TL.review_decomposition(e, "root", draft=True)
     _root(e)
     part = {"description": "a part", "criteria": [{"name": "k", "description": "k", "check": [
         {"behaviour": "b", "command": "c", "expect": "e"}]}]}
@@ -304,18 +304,18 @@ def test_a_held_act_outlives_a_restart(monkeypatch):
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: Checker())
     e = _engine()
     _root(e)
-    TL.review_decomposition(e, "root")
+    TL.review_decomposition(e, "root", draft=True)
     _root(e)
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: Checker("insufficient"))
     part = {"description": "a part", "criteria": [{"name": "k", "description": "k", "check": [
         {"behaviour": "b", "command": "c", "expect": "e"}]}]}
     TL.TOOLS["decompose"](e, "root", [{"task_id": "k", "assignee": "exec-1", "covers": ["counts", "errors"],
                                        "spec": part}], accepted_risks=RISKS)
-    TL.review_decomposition(e, "root")
+    TL.review_decomposition(e, "root", draft=True)
     e.stop()
     e = _engine(storage=e._storage)                                 # …what a restart leaves
     for c in ("counts", "errors"):
-        e.dispute_review_finding(ROOT, c, "contact decides it, the part is small", AgentId("user"))
+        e.dispute_review_finding(ROOT, c, "contact decides it, the part is small", AgentId("user"), draft=True)
     out = TL.TOOLS["auto_decompose"](e, root_id="root", land=True)
     assert out.get("landed") and [str(k.id) for k in _kids(e)] == ["k"], out
     assert admitted_over_its_review(e.graph, _kids(e)[0]) and e.draft(ROOT) is None
@@ -563,23 +563,23 @@ def test_an_abandoned_kept_draft_does_not_take_over_the_nodes_review(monkeypatch
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: Checker())
     e = _engine()
     _root(e)
-    TL.review_decomposition(e, "root")
+    TL.review_decomposition(e, "root", draft=True)
     _root(e)
     kid = {"description": "a part", "criteria": [criterion("k")]}
     TL.TOOLS["decompose"](e, "root", [{"task_id": "k", "assignee": "exec-1", "covers": ["counts", "errors"],
                                        "spec": kid}], accepted_risks=RISKS)
-    TL.review_decomposition(e, "root")
+    TL.review_decomposition(e, "root", draft=True)
     TL.TOOLS["decompose"](e, "root", [{"task_id": "k", "assignee": "exec-1", "covers": ["counts", "errors"],
                                        "spec": kid}], accepted_risks=RISKS)
     standing, verified = e.get_critique(ROOT), e.graph.get_task(ROOT).verified
     TL.TOOLS["decompose"](e, "root", [{"task_id": "k2", "assignee": "exec-1", "covers": ["counts"], "spec": kid}],
                           accepted_risks=RISKS)
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: PartGap())
-    TL.review_decomposition(e, "root")
-    assert e.open_l2_findings(ROOT) == ["undecided: [k2] it says why"], "the draft's own findings, read while it is kept"
+    TL.review_decomposition(e, "root", draft=True)
+    assert e.open_l2_findings(ROOT, draft=True) == ["undecided: [k2] it says why"], "the draft's own findings, read while it is kept"
     assert e.get_critique(ROOT) == standing and e.graph.get_task(ROOT).verified is verified, "the draft took it over"
-    e.drafts.drop(e.drafts.pick(ROOT), "let go by the test")
-    assert e.draft(ROOT) is None and e.open_l2_findings(ROOT) == [], "a draft let go still reads as the node's"
+    e.drafts.drop(e.drafts.held(ROOT), "let go by the test")
+    assert e.draft(ROOT) is None and e.open_l2_findings(ROOT, draft=True) == [], "a draft let go still reads as the node's"
     e.stop()
 
 
@@ -642,7 +642,7 @@ def test_what_the_systems_planner_authors_is_still_reviewed(monkeypatch):
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: Checker("insufficient"))
     e = _engine()
     out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True, assignee="user")
-    assert out.get("held") and not _kids(e) and e.open_l2_findings(ROOT) == ["counts", "errors"], out
+    assert out.get("held") and not _kids(e) and e.open_l2_findings(ROOT, draft=True) == ["counts", "errors"], out
     e.stop()
 
 
@@ -689,8 +689,8 @@ def test_a_held_root_is_its_persons_step_at_every_door_and_after_a_restart(monke
     assert "1 move(s) are yours" in TL.needs_its_customer(TL.next_steps(e))
     assert T.next_steps(e, actor="someone")["steps"][0]["mine"] is False
     assert I.open_questions(e) == [], "the machine has no answer to it, so it asks none"
-    for key in e.open_l2_findings(ROOT):
-        T.dispute_finding(e, "root", key, "contact decides it: an empty file is counted at the run")
+    for key in e.open_l2_findings(ROOT, draft=True):
+        T.dispute_finding(e, "root", key, "contact decides it: an empty file is counted at the run", draft=True)
     TL.auto_decompose(e, root_id="root", land=True)
     assert _kids(e) and not e.authorings.kept, T.next_steps(e)
     e.stop()
@@ -767,7 +767,7 @@ def test_an_answer_made_before_the_model_layer_cut_the_landing_is_not_asked_agai
     for _ in range(4):
         issuer_sweep(e, _Roster(), lambda k: True, lambda *a, **k: None, threading.Semaphore(1), e.issuer_verbs, ledger)
     assert Cut.turns.count("counts") == 1 and Cut.turns.count("errors") > 1, Cut.turns
-    assert e.open_l2_findings(ROOT) == ["errors"] and not _kids(e)
+    assert e.open_l2_findings(ROOT, draft=True) == ["errors"] and not _kids(e)
     e.stop()
 
 

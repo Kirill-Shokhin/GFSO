@@ -70,7 +70,7 @@ def test_a_part_added_after_the_go_meets_its_own_review(monkeypatch):
                               "criteria": [{"name": "l1", "description": "late part holds",
                                             "check": [{"behaviour": "it holds", "command": "./late_test",
                                                        "expect": "OK"}]}]})
-    assert "review_decomposition('kid')" in out["error"] and g.get_task(TaskId("kid.late")) is None, out
+    assert "review_decomposition('kid', draft=true)" in out["error"] and g.get_task(TaskId("kid.late")) is None, out
 
 
 #: a review whose checker found the parts do not secure `counts`
@@ -120,7 +120,7 @@ def test_the_planners_file_with_a_finding_waits_for_the_persons_answer(monkeypat
     e, g, root, kid, out = _go_under_the_kid(_FOUND, True, monkeypatch, said="go", mode=Mode.AUTO)
     assert out.get("held") and out["open_findings"] == ["counts"] and not _stands(e, "kid"), out
     assert "tell the person" in out["say"] and e.drafts_review("kid").get("persons"), out
-    T.dispute_finding(e, "kid", "counts", "the io part's check counts the bytes it opens", "user")
+    T.dispute_finding(e, "kid", "counts", "the io part's check counts the bytes it opens", "user", draft=True)
     out = TL.auto_decompose(e, root_id="kid", land=True)
     assert _stands(e, "kid"), out
     assert e.get_critique(kid.id)["disputes"]["counts"]["by"] == "user"

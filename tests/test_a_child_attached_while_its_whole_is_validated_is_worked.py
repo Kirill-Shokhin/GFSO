@@ -192,7 +192,7 @@ class _Run:
 
     def _review(self, e, node):
         """The record `review_decomposition` would write — the kept draft's own, where one is kept: no model here."""
-        e._graph._storage.store_critique(TaskId(draft_record_key(e.drafts.pick(node)) if e.draft(TaskId(node)) else node), json.dumps({
+        e._graph._storage.store_critique(TaskId(draft_record_key(e.drafts.held(node)) if e.draft(TaskId(node)) else node), json.dumps({
             "node_id": node, "gate_passed": True, "semantic_covered": True, "criteria_verdicts": [], "conflicts": [],
             "model": "test", "ts": "2026-07-19 00:00:00", "draft_key": e.draft_key(TaskId(node))}))
         t = e.graph.get_task(TaskId(node))
