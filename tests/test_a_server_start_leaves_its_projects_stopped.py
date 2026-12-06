@@ -225,3 +225,28 @@ def test_a_seam_the_person_issued_to_another_is_held_where_its_validator_would_c
         assert (reg.engine(name).stops.paused() or {}).get("by") == "system", f"{name}: its validator would run unattended"
     for name in ("off_x", "dlv_x"):
         assert reg.engine(name).stops.paused() is None, f"{name}: nothing of the system's runs on his seam"
+
+
+def test_a_solo_chat_with_its_own_validator_runs_on(monkeypatch, tmp_path):
+    """SOLO performed in the chat, the root the person's agent holds and issues, the project's validator registered: his
+    agent carries the work and its check is that agent's call, so nothing of the system's starts by itself and the
+    project runs on after a restart, offered or delivered (critic over the join of 12-06: it opened «Stopped»)."""
+    monkeypatch.setenv("GFSO_HOME", str(tmp_path / "home"))
+    for name in ("chat_off", "chat_dlv"):
+        e = make_engine(storage=SqliteStorage(str(tmp_path / f"{name}.db")))
+        e.graph.store_setting("mode", json.dumps({"mode": "solo", "perform": "in_chat"}))
+        e.start()
+        T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]}, assignee="user", agent="user")
+        e.wait_idle()
+        if name == "chat_dlv":
+            T.signal(e, "root", "ACCEPT", "user")
+            T.signal(e, "root", "DELIVER", "user", result="done")
+            e.wait_idle()
+        e.stop()
+        e.graph._storage.close()
+    monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path))
+    for name in ("chat_off", "chat_dlv"):
+        default_agents().register(f"{name}-val", "llm-validator", workdir=str(tmp_path), project=name)
+    reg = _registry(monkeypatch, tmp_path)
+    for name in ("chat_off", "chat_dlv"):
+        assert reg.engine(name).stops.paused() is None, f"{name}: his agent carries it in the chat"

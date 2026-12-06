@@ -4024,13 +4024,18 @@ class Engine:
         The person's own moves are never the system's (§10.1), so where none, nothing of the system's runs, and a graph
         people hold read «Stopped» after every restart (the author's root, re-offered to his page's name, 2026-11-20;
         «перезапуск ничего ломать не может»). A node the standing agent's name issues counts too where the project's
-        own validator observes its deliveries by itself: that validation starts unattended (critic over the join of 12-05:
-        a delivered seam's paid validation dispatched by a restart)."""
+        own validator observes its deliveries by itself and no person carries its work: that validation starts unattended
+        (critic over the join of 12-05: a delivered seam's paid validation dispatched by a restart). Worked in its holder's
+        chat (`held_in_chat`), the person's agent carries it and its check is that agent's call (critic over the join of
+        12-06: a SOLO chat's project read «Stopped»). `held_in_chat` still reads the project's record (`mode_at`): under a
+        SOLO in-chat record a seam the person issues to another runs on too, its validation started with no one — as on
+        main; MODE_ON_THE_NODE.md step 10."""
         machine, me = self.system_moves_for, str(_config_agent_id())
         # …a scope's instrument checks no one's seam outside it
         checks = self.workforce.has_an_instrument() and not _mode_scopes(self._graph)
         return any(machine(t.assignee) or machine(self._graph.issuer_of(t.id)) or hands_at(self._graph, t)
-                   or checks and str(self._graph.issuer_of(t.id)) == me and _observes_by_itself(self._graph, t)
+                   or checks and str(self._graph.issuer_of(t.id)) == me and not _held_in_chat(self._graph, t)
+                   and _observes_by_itself(self._graph, t)
                    for t in self.all_tasks() if t.state not in TERMINAL_STATES)
 
     def issuer_kind(self, task_id: TaskId, registered=None) -> str:
