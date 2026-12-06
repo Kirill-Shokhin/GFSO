@@ -284,8 +284,9 @@ def time_holds(graph: "Graph", tasks: Optional[list] = None) -> bool:
     where the caller holds them already."""
     if graph.carries_work is None:
         return True
-    return graph.carries_work() and not any(a_persons_wait(graph, s, t) for t in (
-        graph.active_tasks() if tasks is None else tasks) for s in _EACH_PARTYS_WAIT)
+    # …a person's wait first: one met ends the read, where who carries the work walks every live node
+    return not any(a_persons_wait(graph, s, t) for t in (graph.active_tasks() if tasks is None else tasks)
+                   for s in _EACH_PARTYS_WAIT) and graph.carries_work()
 
 
 def keep_off(graph: "Graph", seconds: float) -> None:
