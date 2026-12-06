@@ -125,3 +125,37 @@ def test_a_machines_pass_reads_a_part_settled_after_the_wholes_delivery_with_no_
             "a part settled after the whole's DELIVER is outside the commit that DELIVER recorded"
     finally:
         e.stop()
+
+
+def test_a_pass_on_a_whole_the_system_issues_is_its_signature_whoever_sends_it():
+    """The person signing as the system party on the goal it accepts signs the system's PASS: a part settled after the
+    whole's DELIVER is outside that delivery, and the whole is not closed over it (§11.3, Thm 1).
+    CONTROL: read the signer off the sender alone in `_pass_rules` and the PASS goes through."""
+    e = make_engine(validate_signals=True, state_timeout=0)
+    e.start()
+    e.workforce.publish_executor_pool({"exec-1": None, "exec-2": None})
+    try:
+        T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g", "G")],
+                                  "accepted_risks": REGISTER}, assignee="exec-1", agent=SYSTEM)
+        e.wait_idle()
+        assert str(e.graph.issuer_of(TaskId("root"))) == SYSTEM
+        T.signal(e, "root", "ACCEPT", "exec-1")
+        T.decompose(e, "root", [{"task_id": "p", "covers": ["g"], "assignee": "exec-2",
+                                 "spec": {"description": "p", "criteria": [criterion("k", "K")]}}],
+                    accepted_risks=REGISTER, agent="exec-1")
+        e.wait_idle()
+        T.signal(e, "p", "ACCEPT", "exec-2")
+        T.signal(e, "p", "DELIVER", "exec-2", result="p built")
+        T.signal(e, "root", "DELIVER", "exec-1", result="root built over p")
+        e.wait_idle()
+        instrument_passes(e, TaskId("p"))
+        T.signal(e, "p", "PASS", "exec-1")
+        e.wait_idle()
+        assert e.graph.get_state(TaskId("p")) == State.DONE
+        instrument_passes(e, TaskId("root"))
+        got = T.signal(e, "root", "PASS", PERSON)
+        e.wait_idle()
+        assert e.graph.get_state(TaskId("root")) != State.DONE, got
+        assert "signs no whole over an active part" in str(got), got
+    finally:
+        e.stop()
