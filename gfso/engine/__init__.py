@@ -63,7 +63,7 @@ from .parking import Parking
 from .unread import blocker as unread_blocker, said as unread_said
 from .stops import Stops
 from .closures import open_nodes
-from .blind import DERIVE, LANDING_A_SPEC, repins, unshown, work_stands as _work_stands
+from .blind import DERIVE, LANDING_A_SPEC, delivered as _delivered, judged as _judged_nodes, repins, unshown
 from .drafts import EDGES, Drafts
 from .undecided import Undecided, amid
 from .tech_reports import addressee as report_addressee, read as read_reports, report_id, resolution_refusal, resolved as resolved_report
@@ -2368,9 +2368,21 @@ class Engine:
         return sorted(set().union(*(s[True] | s[False] for s in _said.values() if s[True] and s[False])))
 
     def work_stands(self, task_id, upto: Optional[int] = None) -> bool:
-        """Was the work this node's check judges delivered — by it, below it, or by what it carries on (`blind`) — before
-        the log's place `upto`, where one is named?"""
-        return _work_stands(self.all_tasks(), self._audit, task_id, self._carries, upto)
+        """Was the work this node's criteria judge delivered (`blind.judged`, `_judged`) — before the log's place `upto`,
+        where one is named?"""
+        return _delivered(self.all_tasks(), self._audit, self._judged(task_id), upto)
+
+    def _judged(self, node_id, parent: Optional[Task] = None, covering=None, replaces=(), dropping=(),
+                covers: Optional[dict] = None) -> set:
+        """The nodes whose own delivery `node_id`'s criteria judge (`blind.judged`) — as the graph stands, or as an act
+        under way leaves it: `parent` (a child not yet created), `covering` (the parent criteria it covers once the act
+        stands), `replaces`, `dropping` and the act's `covers`."""
+        me, tasks = str(node_id), self.all_tasks()
+        if parent is None:
+            return _judged_nodes(tasks, me, self._carries, self._beside)
+        extra = {*map(str, replaces), *self._took_over(parent, covering, dropping)}
+        return _judged_nodes(tasks, me, lambda n: self._carries(n) | extra if str(n) == me else self._carries(n),
+                       lambda n: self._beside(n, parent, covering, covers), parent=parent.id)
 
     def _carries(self, node_id) -> set:
         """The dropped nodes whose work `node_id` carries on, read off the log, never a writer's word: those it was
@@ -2379,8 +2391,31 @@ class Engine:
         parent = t and t.parent_id and self._graph.get_task(t.parent_id)
         if not parent:                          # …a root stands in for nothing
             return set()
-        mine = {m.criterion_name for m in parent.criterion_mappings if str(m.child_id) == str(t.id)}
-        return (set(self.replaces(t.id)) | self._took_over(parent, mine)) - {str(t.id)}
+        return (set(self.replaces(t.id)) | self._took_over(parent, self._covering(parent, t.id))) - {str(t.id)}
+
+    @staticmethod
+    def _covering(parent: Task, child) -> set:
+        """The criteria of `parent` its split maps to `child`."""
+        return {m.criterion_name for m in parent.criterion_mappings if str(m.child_id) == str(child)}
+
+    def _beside(self, node_id, parent: Optional[Task] = None, covering=None, covers: Optional[dict] = None) -> set:
+        """The siblings that ever covered a parent criterion `node_id` covers — per criterion, as any admission on the log
+        recorded it, as the split stands and as an act's `covers` adds, live or not: its check of that criterion judges
+        their work as much as its own, and a delivered sibling's work does not stop being judged because its mapping
+        moved."""
+        if parent is None:
+            t = self._graph.get_task(TaskId(str(node_id)))
+            parent = t and t.parent_id and self._graph.get_task(t.parent_id)
+            if not parent:
+                return set()
+        mine = set(map(str, covering if covering is not None else self._covering(parent, node_id)))
+        pairs = self._ever_covered(parent) | {(c, str(k)) for k, cs in (covers or {}).items() for c in cs}
+        return {k for c, k in pairs if c in mine} - {str(node_id)}
+
+    def _ever_covered(self, parent: Task) -> set:
+        """(criterion, child) pairs of `parent`'s split as any admission on the log recorded them, or as it stands."""
+        return {(str(c), str(k)) for r in json.loads(self._storage.get_critique(admission_key(parent.id)) or "[]")
+                for c, k in r.get("mappings", ())} | {(m.criterion_name, str(m.child_id)) for m in parent.criterion_mappings}
 
     def _took_over(self, parent: Task, criteria, dropping=()) -> set:
         """The children of `parent` dropped — already, or by the act under way (`dropping`) — that covered one of
@@ -2388,23 +2423,24 @@ class Engine:
         work is carried."""
         if not (criteria := set(map(str, criteria or ()))):
             return set()
-        pairs = {(str(c), str(k)) for r in json.loads(self._storage.get_critique(admission_key(parent.id)) or "[]")
-                 for c, k in r.get("mappings", ())} | {(m.criterion_name, str(m.child_id)) for m in parent.criterion_mappings}
+        pairs = self._ever_covered(parent)
         gone = {str(d) for d in dropping} | {k for _, k in pairs if (d := self._graph.get_task(TaskId(k))) is not None
                                              and d.state in (State.CANCELLING, State.ABANDONED)}
         return {k for c, k in pairs if c in criteria and k in gone}
 
-    def _unblind(self, at, old: tuple, new: Optional[Spec], writer, by_system: bool, carries=()) -> Optional[str]:
-        """Why `new`, written by `writer` over the criteria `old` while the work `at` judges stands, pins an expectation
-        his derivations do not show (`blind`) — or None. Read at the act's writing; an act written before (`shown`) is
-        read again at its landing only where the work came to stand between the two — judged without it, it is never
-        installed unread. The person's own word is not held to it — the goal and what he issues are his (§2.2), and the
-        guarantee guards against a party judged by the work, not against him —: his re-pin passes, said on the feed as
-        written with the delivery in hand. A spec landed (`LANDING_A_SPEC`) is no one's own word, whatever its node's roles
-        and mode: who wrote it is not on the act, and a planner's re-plan passed as the person's (critic); his word is
-        his own act on the node. `carries`: what else the act's work stands on — the nodes a child it creates replaces."""
-        written, judged = _SHOWN.get(), (at, *carries)
-        stands = lambda upto=None: any(self.work_stands(n, upto) for n in judged)
+    def _unblind(self, at, old: tuple, new: Optional[Spec], writer, by_system: bool,
+                 judged: Optional[set] = None) -> Optional[str]:
+        """Why `new`, written by `writer` over the criteria `old` while the work `at`'s criteria judge stands, pins an
+        expectation his derivations do not show (`blind`) — or None. Read at the act's writing; an act written before
+        (`shown`) is read again at its landing only where the work came to stand between the two — judged without it, it
+        is never installed unread. The person's own word is not held to it — the goal and what he issues are his (§2.2),
+        and the guarantee guards against a party judged by the work, not against him —: his re-pin passes, said on the
+        feed as written with the delivery in hand. A spec landed (`LANDING_A_SPEC`) is no one's own word, whatever its
+        node's roles and mode: who wrote it is not on the act, and a planner's re-plan passed as the person's (critic); his
+        word is his own act on the node. `judged`: the nodes whose delivery its criteria judge once the act stands, where
+        the act moves them (`_split_unblind`) — by default as the graph stands (`_judged`)."""
+        written, judged = _SHOWN.get(), self._judged(at) if judged is None else judged
+        stands = lambda upto=None: _delivered(self.all_tasks(), self._audit, judged, upto)
         if new is None or written is _READ or not repins(old, new) or not stands() or (
                 written is not None and stands(written)):
             return None
@@ -2418,17 +2454,37 @@ class Engine:
 
     def _split_unblind(self, node: Task, children, covers: dict, act: dict, replaces: dict) -> None:
         """A split's act at its writing, before its bar and any write (`_unblind`), its decomposer the writer: the node's
-        own contract (its issuer's), each child it re-issues, and each child it creates under a node whose work stands —
-        one carrying on a dropped node's work, in this act or after it: one it names to replace, or one whose coverage it
-        takes over (`_took_over`). Refused as an admission is, so a planner reads the
-        refusal as its problem and lifts it by its own `derivations` (§12.16 (ii))."""
+        own contract (its issuer's), and every child it names, maps or leaves standing, each by the delivered work its
+        criteria judge once the act stands (`_judged`): the node's own delivery and its ancestors', a sibling's on a
+        parent criterion it covers, what it replaces or takes over. A child it creates owes a derivation for that work
+        and for nothing else — a sibling's delivery on another criterion is not its to judge, and its criteria judge its
+        own result, written before its work (§12.14). Refused as an admission is, so a planner reads the refusal as its
+        problem and lifts it by its own `derivations` (§12.16 (ii)).
+
+        A standing child — named in the act or not — the act makes judge delivered work it did not judge before — by
+        `replaces`, by coverage it is given (its spec named again or only `mappings`) or another child is given beside
+        it, by a drop whose coverage it takes over — has its standing pins, and those of every part below it, read as
+        written now (over no criteria): they were written before that work was theirs to judge, and an unchanged spec
+        re-issued, or no re-issue at all, would otherwise move a fitted pin onto it unread."""
         by = the_system_decides()
-        whys = [w for w in (
-            self._unblind(node.id, node.spec.criteria, act.get("contract"), self._graph.issuer_of(node.id), by),
-            *(self._unblind(was.id if was else node.id, was.spec.criteria if was else (), c[1], node.assignee, by,
-                            {*replaces.get(str(c[0]), ()),
-                             *self._took_over(node, covers.get(str(c[0])), act.get("drops") or ())})
-              for c in children for was in (self._graph.get_task(TaskId(str(c[0]))),))) if w]
+        specs, drops = {str(c[0]): c[1] for c in children}, {str(d) for d in act.get("drops") or ()}
+        after = lambda k: self._judged(k, node, self._covering(node, k) | set(covers.get(k) or ()), replaces.get(k, ()),
+                                       drops, covers)
+        delivered = lambda ns: {n for n in ns if _delivered(self.all_tasks(), self._audit, (n,))}
+        judge = lambda k, old, new, judged: self._unblind(k, old, new, node.assignee, by, judged)
+        whys = [self._unblind(node.id, node.spec.criteria, act.get("contract"), self._graph.issuer_of(node.id), by)]
+        standing = [str(t.id) for t in self._graph.subtree_view(node.id) if str(t.parent_id) == str(node.id)]
+        for k in dict.fromkeys([*specs, *map(str, covers), *standing]):
+            if k in drops:
+                continue
+            if (was := self._graph.get_task(TaskId(k))) is None:
+                whys.append(judge(k, (), specs.get(k), after(k)))
+            elif newly := delivered(after(k) - self._judged(k)):
+                whys += [judge(k, (), specs.get(k) or was.spec, newly)] + [
+                    judge(str(d.id), (), d.spec, newly) for d in self._graph.subtree_view(was.id) if str(d.id) != k]
+            else:
+                whys.append(judge(k, was.spec.criteria, specs.get(k), after(k)))
+        whys = [w for w in whys if w]
         if whys:
             self.record_refused_move(node.id, Signal.ASSIGN, str(node.assignee), "; ".join(whys))
             raise AdmissionRefused("; ".join(whys), tuple(whys))

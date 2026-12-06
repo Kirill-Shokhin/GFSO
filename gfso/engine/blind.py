@@ -3,9 +3,14 @@
 Pre-registration is carried by Inv-1 (§12.14): criteria are fixed before the work and change only by a logged, re-consented
 version — "before settlement with the delivery in hand", which leaves who writes the new expectation free to read it off
 the delivery: the work under test answering its own check, verifier = executor in substance (§10.3), the
-criteria-lowering before settlement the canon names a residue (§16.15). So an expectation a new version pins on a node
-whose work was delivered — a re-pinned probe, a probe the version adds, the probe it replaces, every probe of a child
-created under it, a probe its exit code decides as any other (its command states what holds) — is shown by its writer's derivation, a command run where only the probe's pinned inputs stand. One
+criteria-lowering before settlement the canon names a residue (§16.15). So a pin owes a derivation exactly for the
+delivered work its criterion judges (`judged`): its node's own and below it, each ancestor's own delivery, a sibling's on
+a parent criterion it covers, what it or an ancestor carries on. An expectation a new version pins on a node whose
+judged work was delivered — a re-pinned probe, a probe the version adds, the probe it replaces, every probe of a child
+created to judge that work (a new child judging none owes nothing: its criteria judge its own result, written before its
+work), every standing probe of a node an act newly makes judge it and of the parts below that node, a probe its exit code
+decides as any other (its command states what holds) — is shown by its writer's derivation, a command run where only
+the probe's pinned inputs stand. One
 rule, read where every act that installs a packet passes (`Engine._refuse_before_the_queue`, §12.16: what is required of
 a packet is required of `new_spec`) and where a split is written (`Engine._split_unblind`), for every node, mode and
 writer but the person, whose goal and issues are his own word (§2.2); every door that carries a writer's act carries his
@@ -45,26 +50,42 @@ PLACE_DOWN_LIFTS = ("a new pin is shown by a derivation run where the project's 
 _NO_DOOR = ("this act carries no `derivations`: send it again with them, or keep the pin")
 
 
-def work_stands(tasks, audit, node_id, carries: Callable = lambda n: (), upto: Optional[int] = None) -> bool:
-    """Was the work this node's check judges delivered — by it, by any node ever below it (a dropped one included: a
-    part's delivery dropped from the split stays in the work its parent judges), or by any node it, an ancestor of it or
-    one of those carries on (`carries`, read off the log and followed to the end of the chain: a copy, or a node that took
-    over a dropped one's coverage, carries its work). `upto`: delivered before that place in the log."""
+def judged(tasks, node_id, carries: Callable = lambda n: (), beside: Callable = lambda n: (), parent=None) -> set:
+    """The nodes whose own delivery this node's criteria judge, by id — a pin owes a derivation for exactly that work:
+    - it and every node ever below it (a dropped one included: a part's delivery dropped from the split stays in the
+      work its parent judges);
+    - each node above it, its own delivery only: the chain's criteria map down to it, its siblings' parts never do;
+    - the siblings covering a parent criterion it covers (`beside`), with every node below them — per criterion, never
+      followed on to the criteria those siblings cover besides;
+    - what it or a node above it carries on (`carries`, read off the log and followed to the end of the chain: a copy,
+      or a node that took over a dropped one's coverage, carries its work), with every node below.
+    `parent`: the parent of a node not yet created, whose id the graph does not hold."""
     by_id = {str(t.id): t for t in tasks}
     kids: dict = {}
     for t in tasks:
         kids.setdefault(str(t.parent_id), []).append(str(t.id))
-    up, at = [], by_id.get(str(node_id))
-    while at is not None:
-        up.append(str(at.id))
-        at = by_id.get(str(at.parent_id)) if at.parent_id else None
-    seen, todo = set(), [str(node_id)] + [str(r) for a in up for r in carries(a)]
-    while todo:
-        if (n := todo.pop()) not in seen:
-            seen.add(n)
-            todo += kids.get(n, []) + [str(r) for r in carries(n)]
+    me = str(node_id)
+    up, at = [], str(parent) if parent is not None else str(by_id[me].parent_id or "") if me in by_id else ""
+    while at in by_id:
+        up.append(at)
+        at = str(by_id[at].parent_id or "")
+
+    def _below(start, follow) -> set:
+        seen, todo = set(), [str(n) for n in start]
+        while todo:
+            if (n := todo.pop()) not in seen:
+                seen.add(n)
+                todo += kids.get(n, []) + [str(r) for r in follow(n)]
+        return seen
+    return (_below([me, *(r for a in (me, *up) for r in carries(a))], carries) | _below(beside(me), lambda n: ())
+            | set(up))
+
+
+def delivered(tasks, audit, nodes, upto: Optional[int] = None) -> bool:
+    """Did one of `nodes` deliver — before the log's place `upto`, where one is named?"""
+    by_id = {str(t.id): t for t in tasks}
     return any(0 <= (i := audit.first_at(by_id[n].id, signal=Signal.DELIVER)) and (upto is None or i < upto)
-               for n in seen if n in by_id)
+               for n in map(str, nodes) if n in by_id)
 
 
 #: What an exit-decided probe expects (`Probe.by_exit`): its command carries the claim, and its run holds on exit 0.
