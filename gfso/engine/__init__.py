@@ -4007,9 +4007,11 @@ class Engine:
 
     def system_carries_work(self) -> bool:
         """Do the system's own roles carry this project's work — a live node held or issued by a party the system
-        moves for, or performed by its sessions (`_machine_holds_a_live_node`)? Where none does, people hold everything and nothing of
-        the system's would run into a refusal."""
-        return self._machine_holds_a_live_node()
+        moves for, or performed by its sessions (`_machine_holds_a_live_node`), or checked by its validator (`checker`), a
+        role of the system's whoever holds the node — a SOLO chat's seam, the validator dispatched? Where none does, people
+        hold everything and nothing of the system's would run into a refusal."""
+        return self._machine_holds_a_live_node() or any(
+            self.checker(t.id) == "validator" for t in self.all_tasks() if t.state not in TERMINAL_STATES)
 
     def system_starts_sessions(self) -> bool:
         """Does the system start sessions of its own here — a live node it moves or performs, or a refuted PASS whose

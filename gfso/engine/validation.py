@@ -1361,9 +1361,11 @@ def _pass_rules(signal_data: SignalData, graph: Graph, audit) -> None:
                 f"(V=AND of children): {unaccepted}"
             )
         # …AND A MACHINE'S SIGNATURE, HERE IN THE LOG'S ONE STEP: a part's ASSIGN is serialized before this and is read,
-        # or after it and meets the issuing condition (§12.7). Under AUTO every signature is the system's. Not a refusal
+        # or after it and meets the issuing condition (§12.7). A PASS on a node a machine issues is that machine's
+        # signature whoever sends it — the person signing as the system party included (`signs_as`). Not a refusal
         # the canon's sender cannot lift (§12.16 (ii)): the system is the sender, and it presents the delivery again.
-        if (not _waits and (_a_machines(graph, signal_data.source) or str(signal_data.source or "") in graph.authorized_validators)
+        if (not _waits and (_a_machines(graph, signal_data.source) or _a_machines(graph, graph.issuer_of(_t0.id))
+                            or str(signal_data.source or "") in graph.authorized_validators)
                 and (_outside := parts_outside_the_delivery(graph, audit, _t0))):
             raise ValidationError(
                 f"cannot PASS {signal_data.task_id}: a machine signs no whole over an active part its delivery does not "

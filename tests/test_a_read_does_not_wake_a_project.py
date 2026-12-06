@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from gfso import delegate as D, roster, runtime as R
 from gfso import tools as T
+from gfso import tools_llm as TL
 from gfso.api.server import create_app
 from gfso.config import CALLER, SERVES_ENV, STANDING
 from gfso.adapters.llm import credentials
@@ -49,10 +50,11 @@ READ_VERBS = ["next_steps", "tech_reports", "get_graph", "get_task"]
 
 
 def _left(monkeypatch, tmp_path, name: str, stop: dict | None = None, overdue: bool = False, to: str | None = "x",
-          mode: str | None = None, orphan: bool = False) -> None:
+          mode: str | None = None, orphan: bool = False, checked: bool = False) -> None:
     """Project `name` with a node `t1` offered `to` (none where None), issued by the person, as an earlier server left
     it: stopped as `stop` says (`Stops.pause`'s arguments), its deadline passed where `overdue`, under `mode`; left IDLE
-    where `orphan`, as a crash between its creation and its landing leaves it (`Engine._recover_orphans`)."""
+    where `orphan`, as a crash between its creation and its landing leaves it (`Engine._recover_orphans`); its issuer
+    having appointed the validator to check `t1` where `checked`."""
     monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("GFSO_DB_PATH", str(tmp_path / "gfso_default.db"))
     monkeypatch.delenv("GFSO_STORAGE", raising=False)     # a project's record on disk, as the server keeps it
@@ -63,6 +65,8 @@ def _left(monkeypatch, tmp_path, name: str, stop: dict | None = None, overdue: b
     if to:
         T.create_task(e, "t1", {"description": "t1", "criteria": [criterion("a", "A")]}, to)
         assert e.graph.get_state(TaskId("t1")).name == "OFFERED"
+        if checked:
+            assert not TL.set_checker(e, "t1", "validator", agent="user").get("error")
     if overdue or orphan:
         t = e.graph.get_task(TaskId("t1"))
         t.deadline = datetime.now() - timedelta(hours=1) if overdue else t.deadline
@@ -281,7 +285,9 @@ def test_a_machine_time_wait_written_beside_the_server_is_neither_clocked_nor_st
     assert "a" not in reg._engines
     beside = make_engine(storage=SqliteStorage(str(tmp_path / "a.db")), clock=SystemClock())
     beside.start()
-    carried_by_the_system(beside)       # …AUTO before the goal: the system accepts it, every wait a machine's
+    # …AUTO recorded before the goal: the system accepts it, every wait a machine's (the goal's default holder under
+    # AUTO is the record's still, MODE_ON_THE_NODE.md step 10 — a stubbed reading would not reach the server's engine)
+    beside.graph.store_setting("mode", json.dumps({"mode": "auto"}))
     T.create_task(beside, "t1", {"description": "t1", "criteria": [criterion("a", "A")]}, "bob")
     beside.wait_idle()
     t = beside.graph.get_task(TaskId("t1"))
@@ -377,11 +383,12 @@ def test_a_read_before_the_first_pass_decides_no_stop(monkeypatch, tmp_path):
 
 
 def test_a_project_left_running_that_the_system_carries_runs_on_at_the_servers_start(monkeypatch, tmp_path):
-    """SOLO performed in the chat is not stopped at the start — its user-agent moves on — but its validator is the
-    system's, dispatched: the server's first pass runs it on, as a read did before reads woke nothing; a project stopped,
-    or one that stood stopped, does not run."""
-    _left(monkeypatch, tmp_path, "v", mode="solo")
-    _left(monkeypatch, tmp_path, "vx", mode="solo", stop=BY_HIM)
+    """SOLO performed in the chat is not stopped at the start — its user-agent moves on — but the validator its issuer
+    appointed to check its seam is the system's, dispatched: the server's first pass runs it on, as a read did before
+    reads woke nothing; a project stopped, or one that stood stopped, does not run. The record alone carries nothing of
+    the system's: who checks is the node's (MODE_ON_THE_NODE.md step 8)."""
+    _left(monkeypatch, tmp_path, "v", mode="solo", checked=True)
+    _left(monkeypatch, tmp_path, "vx", mode="solo", stop=BY_HIM, checked=True)
     reg, started, dispatched = _served(monkeypatch)
     try:
         reg.clocks.kept()
