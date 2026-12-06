@@ -54,8 +54,9 @@ def _fenced(payload) -> str:
     return "```json\n" + json.dumps(payload) + "\n```"
 
 
-def _project(tmp_path, fits=True, mode=Mode.AUTO):
-    """AUTO (or `mode`) over a root and two parts with a Dep between them, the split judged to fit one session."""
+def _project(tmp_path, fits=True, mode=Mode.AUTO, parts=None):
+    """AUTO (or `mode`) over a root and two parts with a Dep between them, the split judged to fit one session; the
+    parts held as the go names them (`parts`), else by the default (`Engine.del_at`), never by the record."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = "p"
@@ -77,7 +78,7 @@ def _project(tmp_path, fits=True, mode=Mode.AUTO):
                       "deps": [{"from": "a", "to": "b", "glue": "b reads what a wrote"}],
                       "accepted_risks": _RISK, "scope": [],
                       "whole_volume": "~80 lines, 5 checks", "whole_fits_one_session": fits},
-                     "the goal", e, assignee=str(e.graph.get_task(TaskId("root")).assignee))
+                     "the goal", e, assignee=str(e.graph.get_task(TaskId("root")).assignee), child_assignee=parts)
     e.wait_idle()
     return e, agents
 
@@ -445,7 +446,7 @@ def test_under_a_holder_issuer_the_split_is_still_its_executors_and_no_session_i
     holder's step while the round re-authored the node's criteria; either way no session is spent on a DELIVER that
     would be refused (critic, 2026-09-28)."""
     monkeypatch.setattr(D, "answer_open_questions", lambda *a, **k: [])
-    e, agents = _project(tmp_path, fits=False, mode=Mode.SEMI)
+    e, agents = _project(tmp_path, fits=False, mode=Mode.SEMI, parts="exec-1")
     assert str(e.graph.issuer_of(TaskId("root.a"))) == "user", "the holder issues the parts"
     per_node = []
     _drive(e, _dispatcher(e, agents, _LLM(), _LLM(), per_node), lambda: False, rounds=15)
@@ -578,8 +579,8 @@ def test_per_node_reuse_does_not_replay_a_record_that_no_longer_stands(tmp_path)
 
 
 def _semi_scope_below_the_holder(tmp_path):
-    """SEMI: the holder issues X, and X's split (x1 → x2) is one session of X's executor."""
-    e, agents = _project(tmp_path, fits=False, mode=Mode.SEMI)
+    """SEMI: the holder issues X to a system executor, and X's split (x1 → x2) is one session of X's executor."""
+    e, agents = _project(tmp_path, fits=False, mode=Mode.SEMI, parts="exec-1")
     kid = lambda i: {"id": i, "name": i, "description": f"part {i}", "volume": "~40 lines, 2 checks",
                      "fits_one_session": True, "criteria": [criterion(f"{i}_ok", f"{i} holds")]}
     a = e.graph.get_task(TaskId("root.a"))

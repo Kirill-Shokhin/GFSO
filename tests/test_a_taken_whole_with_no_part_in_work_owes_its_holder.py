@@ -18,7 +18,9 @@ from tests.support import criterion, make_engine
 from tests.test_the_mode_decides_who_holds_what import _RISK, _engine, _kid
 
 
-def _taken_whole(e, *holders, holder="exec-1"):
+def _taken_whole(e, *holders, holder="stream-1"):
+    """A whole a stream takes in its chat, its parts issued as `holders` name them: a stream is the person's agent, its
+    split its own (§10.1) — a machine executor's own part under itself is refused, no seam between (§10.3)."""
     e.record_root_issuer(TaskId("root"), "user")
     T.TOOLS["create_task"](e, "root", {"description": "g", "criteria": [criterion("g", "G holds")]}, assignee=holder)
     T.signal(e, "root", "ACCEPT", holder)
@@ -27,14 +29,14 @@ def _taken_whole(e, *holders, holder="exec-1"):
     e.wait_idle()
 
 
-def _whole(e, actor="exec-1"):
+def _whole(e, actor="stream-1"):
     out = T.next_steps(e, actor=actor)
     return [s for s in out["steps"] if s["task_id"] == "root"], hold.own_moves(out)
 
 
 def test_a_taken_whole_whose_parts_stand_offered_to_its_holder_owes_his_move():
     e = _engine()
-    _taken_whole(e, "exec-1", "exec-1")
+    _taken_whole(e, "stream-1", "stream-1")
     (step,), own = _whole(e)
     assert step["mine"] and step["state"] == "EXECUTING" and not step["parallel_ok"], step
     assert "c0" in step["directive"] and "ACCEPT" in step["directive"], step
@@ -44,9 +46,9 @@ def test_a_taken_whole_whose_parts_stand_offered_to_its_holder_owes_his_move():
 
 def test_a_mixed_split_owes_the_holder_his_own_part_whatever_another_does():
     e = _engine()
-    _taken_whole(e, "exec-1", "exec-2")
+    _taken_whole(e, "stream-1", "stream-2")
     assert _whole(e)[0], "his own offered part owes no move while another's stands offered"
-    T.signal(e, "c1", "ACCEPT", "exec-2")
+    T.signal(e, "c1", "ACCEPT", "stream-2")
     e.wait_idle()
     (step,), _ = _whole(e)
     assert "c0" in step["directive"] and "c1" not in step["directive"], step
@@ -55,8 +57,8 @@ def test_a_mixed_split_owes_the_holder_his_own_part_whatever_another_does():
 
 def test_no_part_he_can_take_leaves_the_whole_no_step():
     e = _engine()
-    _taken_whole(e, "exec-1", "exec-2")
-    T.signal(e, "c0", "ACCEPT", "exec-1")
+    _taken_whole(e, "stream-1", "stream-2")
+    T.signal(e, "c0", "ACCEPT", "stream-1")
     e.wait_idle()
     assert not _whole(e)[0], "the whole asks a move while its own part is in work and the other is another's"
     e.stop()
@@ -64,7 +66,7 @@ def test_no_part_he_can_take_leaves_the_whole_no_step():
 
 def test_parts_offered_to_another_are_theirs_to_take():
     e = _engine()
-    _taken_whole(e, "exec-2", "exec-2")
+    _taken_whole(e, "stream-2", "stream-2")
     assert not _whole(e)[0], "the whole asks its holder to move while its parts wait on another's consent"
     e.stop()
 

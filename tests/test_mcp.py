@@ -166,9 +166,9 @@ def test_unified_mcp_transport_mounts_and_handshakes():
 
 
 def test_default_assignee_is_the_calling_agent(monkeypatch):
-    """Identity is TRANSPORT-derived, zero config: this tool surface is the AGENT's door, so an omitted
-    assignee = `agent` out of the box (create_task / decompose children); a call signed by a token is its name's;
-    an explicit assignee = a real delegation and always wins."""
+    """Identity is TRANSPORT-derived, zero config: a call signed by a token is its name's — the goal it starts is no
+    go of the person's. An omitted assignee of a part is its parent's holder's, whoever calls (his split is his,
+    §10.1); an explicit assignee = a real delegation and always wins."""
     e = _eng()
     t = T.create_task(e, "self1", {"description": "x", "criteria": [criterion("a", "A")]})
     assert t["assignee"] == "user"                      # works with NO env at all
@@ -180,13 +180,16 @@ def test_default_assignee_is_the_calling_agent(monkeypatch):
                        assignee="bob", parent_id="self1", covers=["a"])
     assert t2["assignee"] == "bob"                       # explicit = real delegation, wins
     token = config.CALLER.set(signin.by_token(signin.issue("claude-main")[1]))   # a console of its own name
+    fresh = _eng()
     try:
         t3 = T.create_task(e, "named", {"description": "z", "criteria": [criterion("c", "C")]},
                            parent_id="self1", covers=["a"])
+        own = T.create_task(fresh, "own", {"description": "z", "criteria": [criterion("c", "C")]})
     finally:
         config.CALLER.reset(token)
-    assert t3["assignee"] == "claude-main"
-    e.stop()
+    assert t3["assignee"] == "user", "a part of the person's node is his split, whoever calls (§10.1)"
+    assert "signs as 'claude-main'" in own.get("error", ""), "a call signed by a token signs as its name"
+    e.stop(), fresh.stop()
 
 
 def test_entry_verbs_carry_the_local_ui_link():

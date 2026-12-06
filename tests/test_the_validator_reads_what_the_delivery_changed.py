@@ -262,7 +262,7 @@ def test_the_start_is_the_current_takes_first_accept(log, want):
     sender made. RED while it was the first commit any ACCEPT recorded: a chat handed a system's node was read from the
     system's place (its true work refused, others' shown as its change), and a re-consent named the node's own work its
     start (critics over 85ac80cd, f221b643)."""
-    e = NS(audit_log=lambda node: [NS(signal=Signal.ACCEPT, rejected=False, source=x[0], commit=x[1],
+    e = NS(audit_log=lambda node: [NS(signal=Signal.ACCEPT, rejected=False, source=x[0], commit=x[1], move=None,
                                       repository=x[2] if len(x) > 2 else None) for x in log],
-           graph=NS(setting=lambda key: None))
+           graph=NS(setting=lambda key: None), scope_at=lambda node: None)
     assert PA.start_of(e, "a") == want

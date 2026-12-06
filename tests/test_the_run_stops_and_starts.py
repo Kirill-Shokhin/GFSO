@@ -15,7 +15,7 @@ import gfso.core.graph.model as M
 import gfso.engine.loop as L
 import gfso.tools as T
 import gfso.tools_llm as TL
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import TaskId
 from gfso.delegate import Dispatcher
 from gfso.inflight import flight
 from gfso.packets import executor_packet, file_tech_reports
@@ -31,8 +31,10 @@ from tests.test_the_clock_holds_only_where_every_wait_is_a_machines import _shif
 
 
 def _carried(e):
-    """The system carries the work — the only project whose stops and gaps hold its time (`time_holds`)."""
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
+    """The system carries the work — the only project whose stops and gaps hold its time (`time_holds`): the premise set
+    as the graph reads it (`Engine.system_carries_work`, bound at the engine's making), never a mode record, which
+    decides no one's wait (docs/notes/MODE_ON_THE_NODE.md step 6)."""
+    e.graph.carries_work = lambda: True
     return e
 
 
@@ -90,7 +92,7 @@ def test_time_no_engine_ticked_over_a_project_is_left_off_its_clocks_once():
     for stopped in (False, True):
         gone = MemoryStorage()
         e = _carried(make_engine(storage=gone, llm=None, check_interval=0.1))
-        # …the gap slept under AUTO: one before the mode is set is the frame's that stood then (`before_the_frame_turns`)
+        # …the gap slept while the system carried the work (`time_holds`, read at the start)
         gone.store_setting(CLOCK_BEAT_KEY, str(time.time() - 3600))
         if stopped:
             e.stops.pause("the-user", "")
@@ -99,7 +101,7 @@ def test_time_no_engine_ticked_over_a_project_is_left_off_its_clocks_once():
         assert abs((datetime.now() - project_now(e.graph)).total_seconds() - clock_off_s(e.graph)) < 1
         e.stops.resume("the-user")
         e.stop()
-        again = make_engine(storage=gone, llm=None, check_interval=0.1)
+        again = _carried(make_engine(storage=gone, llm=None, check_interval=0.1))   # …the reopened project carries it too
         again.start()
         assert abs(clock_off_s(again.graph) - 3600) < 30, "a gap was counted twice"
         again.stop()

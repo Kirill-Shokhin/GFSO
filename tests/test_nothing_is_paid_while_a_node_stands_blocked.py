@@ -112,6 +112,10 @@ class Model:
         pass
 
 
+#: who the go names to hold `mid`, where not the default (`Engine.del_at`)
+MID = None
+
+
 class Run:
     """root → mid → {n, m} under AUTO, all at work, and the system's sweeps over it, one after another."""
 
@@ -122,7 +126,7 @@ class Run:
         self.e = _engine(Mode.AUTO)
         T.TOOLS["create_task"](self.e, "root", {"description": "the goal", "criteria": [criterion("g", "G")]})
         self.e.workforce.publish_roster({f"exec-{i}": "llm-executor" for i in (1, 2)})
-        _admit(self.e, "root", _kid("mid", ["g"], criterion("k", "K")))
+        _admit(self.e, "root", {**_kid("mid", ["g"], criterion("k", "K")), **({"assignee": MID} if MID else {})})
         self.move("root", Signal.ACCEPT), self.move("mid", Signal.ACCEPT)
         _admit(self.e, "mid", _kid("n", ["k"], criterion("kn", "KN")), _kid("m", ["k"], criterion("km", "KM")))
         self.move("n", Signal.ACCEPT), self.move("m", Signal.ACCEPT)

@@ -116,13 +116,16 @@ def test_a_solo_project_in_the_chat_survives_its_person_away_two_days(tmp_path):
 
 
 def _staffed(mode):
+    """The goal and its part under `mode`'s record, the part named a machine's as SEMI's go names it — no record hands
+    a part to anyone (docs/notes/MODE_ON_THE_NODE.md step 2); under AUTO the default does."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = "p"
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
     e.set_mode(mode, None, AgentId("user"))
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
-    T.TOOLS["decompose"](e, "root", [_kid("kid", ["g"], criterion("k", "K holds"))], accepted_risks=REGISTER)
+    T.TOOLS["decompose"](e, "root", [{**_kid("kid", ["g"], criterion("k", "K holds")),
+                                      **({"assignee": "exec-1"} if mode == Mode.SEMI else {})}], accepted_risks=REGISTER)
     e.wait_idle()
     return e
 

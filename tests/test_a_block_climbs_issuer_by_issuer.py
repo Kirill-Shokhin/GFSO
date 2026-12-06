@@ -257,7 +257,11 @@ def test_a_dispute_at_the_goal_the_system_cannot_answer_is_the_persons(run):
 # --- the other modes
 
 def _moded(run_factory, tmp_path, monkeypatch, mode):
+    """The run under `mode`'s record, its nodes held as that mode's go names them: under SEMI the goal the person's and
+    its part a machine's — named, since no record hands a part to anyone (docs/notes/MODE_ON_THE_NODE.md step 2)."""
     monkeypatch.setattr(W, "_engine", lambda m: _engine(mode))
+    if mode == Mode.SEMI:
+        monkeypatch.setattr(W, "MID", "exec-1")
     yield from run_factory(tmp_path, monkeypatch)
 
 
