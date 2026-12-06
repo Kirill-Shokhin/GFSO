@@ -30,14 +30,14 @@ def _a_node_standing_at_pass_over_its_own_fail(e, tid="leaf"):
     T.create_task(e, tid, {"description": "a leaf that claimed more than it did",
                            "criteria": [criterion("file_exists", "NEVER.txt exists")],
                            "accepted_risks": REGISTER},
-                  assignee="exec-1")
+                  assignee="user")
     e.wait_idle()
-    T.signal(e, tid, "ACCEPT", "exec-1")
-    T.signal(e, tid, "DELIVER", "exec-1", result="done, I think")
+    T.signal(e, tid, "ACCEPT", "user")
+    T.signal(e, tid, "DELIVER", "user", result="done, I think")
     T.record_verdict(e, tid, "PASS", reviewer="validator",
                      observed={"file_exists": {"note": "ran `ls NEVER.txt` and read the listing",
                                                "ran": ["check file_exists"]}})
-    T.signal(e, tid, "PASS", "exec-1")   # the issuer signs; the validator's record is what opens the gate
+    T.signal(e, tid, "PASS", "user")      # the person's own goal: he signs; the validator's record opens the gate
     e.wait_idle()
     assert e.graph.get_state(TaskId(tid)).name == "DONE"
     # The ENGINE's path, not the hand door: `record_verdict` refuses a settled node outright, and
@@ -74,14 +74,14 @@ def test_a_root_that_is_genuinely_done_still_answers_complete():
     T.create_task(e, "ok", {"description": "an honest leaf",
                             "criteria": [criterion("c", "C")],
                             "accepted_risks": REGISTER},
-                  assignee="exec-1")
+                  assignee="user")
     e.wait_idle()
-    T.signal(e, "ok", "ACCEPT", "exec-1")
-    T.signal(e, "ok", "DELIVER", "exec-1", result="built it")
+    T.signal(e, "ok", "ACCEPT", "user")
+    T.signal(e, "ok", "DELIVER", "user", result="built it")
     T.record_verdict(e, "ok", "PASS", reviewer="validator",
                      observed={"c": {"note": "ran the check, it printed OK",
                                      "ran": ["check c"]}})
-    T.signal(e, "ok", "PASS", "exec-1")
+    T.signal(e, "ok", "PASS", "user")
     e.wait_idle()
 
     assert e.next_steps(TaskId("ok"))["complete"] is True

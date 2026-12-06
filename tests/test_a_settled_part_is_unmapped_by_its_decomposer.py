@@ -49,6 +49,18 @@ from tests.support import REGISTER, committed, criterion, derivations, make_engi
 from tests.test_validate_result import _fenced
 
 ROOT, A = TaskId("root"), TaskId("root.a")
+#: the whole's issuer: a machine, `boss`, whose part of the goal the person set her the whole is — a goal the person
+#: sets is his to accept and sign (§10.1, §10.2), and the whole's FAIL here is its issuer's move
+ISSUER = "boss"
+
+
+def _alices_whole(e, criteria):
+    """alice's whole `root`: boss's part of the goal the person set her."""
+    T.create_task(e, "goal", {"description": "the goal", "criteria": [criterion("top")]}, assignee=ISSUER)
+    T.signal(e, "goal", "ACCEPT", ISSUER)
+    T.decompose(e, "goal", [{"task_id": "root", "spec": {"description": "goal", "criteria": criteria},
+                             "assignee": "alice", "covers": ["top"]}], accepted_risks=REGISTER, agent=ISSUER)
+    e.wait_idle()
 
 
 def _settled(e, tid):
@@ -74,8 +86,7 @@ def _whole(*crits, settle=True):
     """alice's root; carol's root.a covering g, settled."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
-    TL.TOOLS["create_task"](e, task_id="root", spec={"description": "goal", "criteria": [criterion(c) for c in crits or ("g",)]},
-                            assignee="alice", agent="alice")
+    _alices_whole(e, [criterion(c) for c in crits or ("g",)])
     _split(e, _kid("root.a", crits or ("g",)))
     if settle:
         _settled(e, "root.a")
@@ -180,7 +191,9 @@ def test_unmap_record_of_a_part_no_delivery_re_ran_says_so():
 
 
 def _signal(e, sig, **kw):
-    out = e.send_signal(SignalData(signal=sig, task_id=ROOT, source=AgentId("alice"), **kw))
+    """The whole's signal, its executor's or its issuer's verdict."""
+    by = ISSUER if sig in (Signal.PASS, Signal.FAIL) else "alice"
+    out = e.send_signal(SignalData(signal=sig, task_id=ROOT, source=AgentId(by), **kw))
     e.wait_idle()
     assert out is None or not out.rejected, out
     return out
@@ -275,8 +288,7 @@ def test_unmap_record_of_a_check_shown_failing_under_another_criterion_reads_fai
     holding under another one is failing on this delivery all the same (critic over b1db1bb)."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
-    TL.TOOLS["create_task"](e, task_id="root", spec={"description": "goal", "criteria": [criterion("g"), criterion("h")]},
-                            assignee="alice", agent="alice")
+    _alices_whole(e, [criterion("g"), criterion("h")])
     _split(e, _kid("root.a", ["g"]), _kid("root.c", ["h"]))
     _settled(e, "root.a")
     _verdict_on_the_whole(e, "FAIL", [{"criterion": "g", "verdict": "pass", "evidence": "ran"},
@@ -357,8 +369,7 @@ def _a_whole_over_a_broken_part(tmp_path):
     check holding on the delivery, root.a's failing."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
-    TL.TOOLS["create_task"](e, task_id="root", spec={"description": "goal", "criteria": [criterion("g", check=[WHOLE])]},
-                            assignee="alice", agent="alice")
+    _alices_whole(e, [criterion("g", check=[WHOLE])])
     _split(e, *({**_kid(cid, ["g"]), "spec": {"description": cid, "criteria": [criterion(cid[-1], check=[pin])]}}
                 for cid, pin in (("root.a", PART), ("root.b", SIBLING))))
     _settled(e, "root.a")

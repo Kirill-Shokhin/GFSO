@@ -25,7 +25,7 @@ from gfso.adapters import children, worktrees as W
 from gfso.adapters.execution import LocalExecution, scratch_of
 from gfso.adapters.llm.stub import StubLLM
 from gfso.core.protocol.procedure import probe_id
-from gfso.core.types import PlaceUnavailable, State, TaskId, nodes_root
+from gfso.core.types import AgentId, Mode, PlaceUnavailable, State, TaskId, nodes_root
 from gfso.delegate import Dispatcher
 from gfso.validate import auto_validate
 from gfso.engine.joins import NOT_ON_ITS_BRANCH, Joins
@@ -103,6 +103,12 @@ class _Validator:
         self.calls[-1]["stage"] = stage
 
 
+def _the_system_accepts(e):
+    """The person's goal set for an executor is his to accept unless a mode record has the system accept it for him
+    (§10.1, §10.4): AUTO's, so the system signs its instrument's verdict on it."""
+    e.set_mode(Mode.AUTO, None, AgentId("user"))
+
+
 def _plan(tmp_path, git=True, whole="kirill"):
     """A whole (`whole` executes it) over two parts held by two registered executors on one directory."""
     base = _repo(tmp_path / "ws") if git else (tmp_path / "ws")
@@ -114,6 +120,8 @@ def _plan(tmp_path, git=True, whole="kirill"):
     for aid, kind in (("exec-1", "llm-executor"), ("exec-2", "llm-executor"), ("exec-3", "llm-executor"),
                       ("val-1", "llm-validator")):
         agents.register(aid, kind, workdir=str(base), project="p")
+    if whole == "exec-1":                   # …a system issuer: the goal the person sets an executor, the system his acceptor
+        _the_system_accepts(e)
     T.create_task(e, "par", {"description": "the whole", "criteria": [criterion("g", "G holds")]}, assignee=whole)
     T.decompose(e, "par", [{"task_id": tid, "spec": {"description": f"part {tid}", "criteria": [criterion(f"{tid}_ok")]},
                             "assignee": ex, "covers": ["g"]} for tid, ex in (("a", "exec-2"), ("b", "exec-3"))],
@@ -515,13 +523,13 @@ def test_the_root_is_not_complete_while_its_result_is_joining_the_base():
     """`complete` is read as "the base holds the result" — the E3 arm scores the base on it (critic r2, 2026-10-04)."""
     e = make_engine()
     e.start()
-    T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]}, assignee="me")
-    T.signal(e, "root", "ACCEPT", "me")
-    T.signal(e, "root", "DELIVER", "me", result="done")
+    T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]}, assignee="user")
+    T.signal(e, "root", "ACCEPT", "user")
+    T.signal(e, "root", "DELIVER", "user", result="done")
     e.wait_idle()
     instrument_passes(e, "root", "validator")
     e.joins.mark_joining("root", True)
-    T.signal(e, "root", "PASS", "me")
+    T.signal(e, "root", "PASS", "user")
     e.wait_idle()
     assert e.graph.get_state(TaskId("root")) == State.DONE
     out = e.next_steps()
@@ -625,13 +633,13 @@ def test_a_root_is_complete_only_on_the_word_that_its_result_landed():
     mark, which a reader sees between the root's DONE and the host's mark, and after a restart (critic r4)."""
     e = make_engine()
     e.start()
-    T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]}, assignee="me")
+    T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]}, assignee="user")
     e.joins.set_join_owed(lambda t: str(t.id) == "root")
-    T.signal(e, "root", "ACCEPT", "me")
-    T.signal(e, "root", "DELIVER", "me", result="done")
+    T.signal(e, "root", "ACCEPT", "user")
+    T.signal(e, "root", "DELIVER", "user", result="done")
     e.wait_idle()
     instrument_passes(e, "root", "validator")
-    T.signal(e, "root", "PASS", "me")                   # DONE, and no host has marked anything yet
+    T.signal(e, "root", "PASS", "user")                 # DONE, and no host has marked anything yet
     e.wait_idle()
     out = e.next_steps(TaskId("root"))
     assert out["complete"] is False and out["stuck"] is False, out
@@ -730,6 +738,7 @@ def test_a_whole_a_person_holds_under_a_system_root_joins_the_roots_result_with_
     for aid, kind in (("exec-1", "llm-executor"), ("exec-2", "llm-executor"), ("exec-3", "llm-executor"),
                       ("exec-4", "llm-executor"), ("val-1", "llm-validator")):
         agents.register(aid, kind, workdir=str(base), project="p")
+    _the_system_accepts(e)
     T.create_task(e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     T.decompose(e, "root", [{"task_id": "c", "spec": {"description": "a leaf", "criteria": [criterion("c_ok")]},
                              "assignee": "exec-4", "covers": ["g"]},
@@ -798,15 +807,15 @@ def _passed(e, *tids, by="kirill"):
 def test_a_root_the_person_holds_on_this_host_lands_as_its_accepted_branch(tmp_path, door):
     """The container path names a chat root's recorded delivery `gfso/<project>/accepted`; on this host the same root
     got no branch at all, though every user is promised it (ORCHESTRATOR "Where it runs", critic)."""
-    e, agents, base = _plan(tmp_path)
-    T.signal(e, "par", "ACCEPT", "kirill")
+    e, agents, base = _plan(tmp_path, whole="user")
+    T.signal(e, "par", "ACCEPT", "user")
     d = _run(e, agents, {"a": _Executor("a", {"a.c": "A\n"}), "b": _Executor("b", {"b.c": "B\n"})}, _in(e, "a", "b"))
-    _passed(e, "a", "b")
+    _passed(e, "a", "b", by="user")
     _until(lambda: not e.joins.joining_nodes() and len(left_to_merge(e, agents, e.graph.get_task(TaskId("par")))) == 2)
     for _, why in left_to_merge(e, agents, e.graph.get_task(TaskId("par"))):
         _git(base, "merge", "-q", "--no-edit", re.search(r"`git merge (\w+)`", why).group(1))
-    sha = _by_hand(e, base, "par", "kirill", {"par.c": "the whole\n"})
-    _passed(e, "par")
+    sha = _by_hand(e, base, "par", "user", {"par.c": "the whole\n"})
+    _passed(e, "par", by="user")
     _drive(e, d, lambda: subprocess.run(["git", "rev-parse", "-q", "--verify", "gfso/p/accepted"], cwd=base,
                                         capture_output=True).returncode == 0)
     assert _git(base, "rev-parse", "gfso/p/accepted") == sha == _git(base, "rev-parse", "HEAD")
@@ -822,8 +831,8 @@ def _by_hand_alone(tmp_path, judge: Path, project="p"):
     agents = AgentRegistry(path=str(tmp_path / "agents.json"))
     agents.register("val-1", "llm-validator", workdir=str(judge), project=project)
     T.create_task(e, "par", {"description": "the whole", "criteria": [criterion("g", "G holds")],
-                             "accepted_risks": _RISK}, assignee="kirill")
-    T.signal(e, "par", "ACCEPT", "kirill")
+                             "accepted_risks": _RISK}, assignee="user")
+    T.signal(e, "par", "ACCEPT", "user")
     return e, agents
 
 
@@ -834,10 +843,10 @@ def test_a_roots_delivery_lands_in_the_repository_its_deliver_recorded_it_in(tmp
     since, and the root landed nowhere, nothing said (critic)."""
     base = _repo(tmp_path / "ws")
     e, agents = _by_hand_alone(tmp_path, base, project=None if shape == "an unscoped judge" else "p")
-    sha = _by_hand(e, base, "par", "kirill", {"par.c": "the whole\n"})
+    sha = _by_hand(e, base, "par", "user", {"par.c": "the whole\n"})
     if shape == "its judge moved after DELIVER":
         agents.register("val-1", "llm-validator", workdir=str(_repo(tmp_path / "elsewhere")), project="p")
-    _passed(e, "par")
+    _passed(e, "par", by="user")
     assert land_accepted(e, agents, e.graph.get_task(TaskId("par"))) is None
     assert _git(base, "rev-parse", "gfso/p/accepted") == sha
     e.stop()
@@ -849,8 +858,8 @@ def test_a_roots_commit_recorded_with_no_repository_is_said_never_landed_unsaid(
     base = _repo(tmp_path / "ws")
     e, agents = _by_hand_alone(tmp_path, base)
     tree, sha, _ = W.read_head(base)
-    assert T.signal(e, "par", "DELIVER", "kirill", result="done", _recorded=(tree, sha, None))["accepted"]
-    _passed(e, "par")
+    assert T.signal(e, "par", "DELIVER", "user", result="done", _recorded=(tree, sha, None))["accepted"]
+    _passed(e, "par", by="user")
     said = land_accepted(e, agents, e.graph.get_task(TaskId("par"))) or ""
     assert sha[:12] in said, "landed unsaid"
     assert NOT_ON_ITS_BRANCH in said, "…and the frontier says to deliver it again, never to merge a branch none names"

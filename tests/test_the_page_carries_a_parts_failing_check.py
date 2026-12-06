@@ -158,9 +158,9 @@ def test_his_own_check_in_words_answered_held_is_sent_held_and_the_engine_record
     e.start()
     try:
         T.create_task(e, "n", {"description": "a table of the prompt", "criteria": [
-            {"name": "c", "description": "the table covers the prompt", "check": [READ]}]}, "alice")
-        T.signal(e, "n", "ACCEPT", "alice")
-        T.signal(e, "n", "DELIVER", "alice", result="table.md")
+            {"name": "c", "description": "the table covers the prompt", "check": [READ]}]}, "user")   # his own goal
+        T.signal(e, "n", "ACCEPT", "user")
+        T.signal(e, "n", "DELIVER", "user", result="table.md")
         out = call(tmp_path, "acts.js", "verdictOf", ["c"], [[{"id": pid, "what": "read"}]],
                    {"notes": ["read the table against prompt.md: both behaviours there"], "checks": {"0": "held"}})
         assert out["verdict"] == "PASS" and out["observed"]["c"]["held"] == [pid], out
