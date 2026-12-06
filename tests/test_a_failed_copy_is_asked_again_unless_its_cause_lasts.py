@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import errno
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -90,10 +91,8 @@ def test_a_copy_that_cannot_take_its_streamed_objects_is_no_loss_of_the_store(tm
     """A pack stream cut after its header — the copy's disk full, the pipe ended, its pack side dead — is a cause a wait
     lifts: the take exits with its own code, never the missing object's 7 that `_checkout` reads as `Lost`.
     CONTROL: on 9cb8a42e (index-pack's failure exited 7) red."""
-    import subprocess, sys
-    from gfso.adapters import snapshots
     cut = b"PACK\x00\x00\x00\x02\x00\x00\x00\x05"
-    r = subprocess.run([sys.executable, "-I", "-c", snapshots._CHECKOUT, "take", str(tmp_path / "copy"), "0" * 40,
+    r = subprocess.run([sys.executable, "-I", "-c", S._CHECKOUT, "take", str(tmp_path / "copy"), "0" * 40,
                         "0" * 40], input=cut, capture_output=True)
     assert r.returncode == 8, (r.returncode, r.stdout, r.stderr)
     assert "could not be taken into the copy" in r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
