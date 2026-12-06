@@ -24,7 +24,7 @@ from typing import Optional
 from gfso.adapters import git as G, hostrepo as H, lfs
 from gfso.adapters import worktrees as W
 from gfso.adapters.execution import IMPORTED, STORE_DIR, ContainerExecution, LocalExecution, component
-from gfso.adapters.snapshots import Source, Uncopied
+from gfso.adapters.snapshots import MISSING_OBJECT, Lost, Source
 from gfso.config import DEFAULT_PROJECT, data_dir
 from gfso.core.types import PROJECT_ID, VOLUME, Signal
 
@@ -45,10 +45,13 @@ TAKE_S = 600
 REPOSITORY = "repository"
 
 
-class Absent(Uncopied):
+class Absent(Lost):
     """No store holds the commit, and no place it was made in gives it whole: no copy of the delivery and no verdict on
     it — ⊥, the node's bound then its issuer's (re-ASSIGN or CANCEL, §12.5). Never a FAIL: a missing object is the
-    system's loss, not the delivery's doing."""
+    system's loss, not the delivery's doing. Lasting where every place read said an object of it is gone
+    (`MISSING_OBJECT`, or not whole there) or none was there to read; where a keep from one failed otherwise (a Docker
+    or git error, a pack past `TAKE_S`, a full disk) a wait may lift it — retried by the next reader (`_take`), the
+    validator asked again."""
 
 
 def _where(engine, ex, make: bool = True) -> tuple:
@@ -369,7 +372,8 @@ def held(engine, ex, commit: str, *places: tuple) -> Source:
         else:
             if not _whole(store, ex, commit):
                 raise Absent(f"the delivery {commit[:12]} is in no store and no place gives it whole"
-                             + (f" ({'; '.join(why)[-600:]})" if why else ""))
+                             + (f" ({'; '.join(why)[-600:]})" if why else ""), 
+                             lasting=all(MISSING_OBJECT.search(w) or "not whole there" in w for w in why))
     rec = json.loads(engine.graph.setting(KEPT + commit) or "{}")
     return Source(store, rec.get("du_kib"), tuple(_links(engine, store, ex, commit, rec)),
                   *_credit(engine, store, ex, rec))

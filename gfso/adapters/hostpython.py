@@ -8,6 +8,7 @@ environment a command starts with, never a reading of what it says.
 """
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import os
@@ -35,7 +36,13 @@ _unchosen: set = set()
 
 class Unlent(Exception):
     """The interpreter the installation declares for its judges is not there: no copy is lent one, nor any other in its
-    place — a cause not the delivery's (`snapshots.Uncopied` where a copy is judged)."""
+    place — a cause not the delivery's (`snapshots.Uncopied` where a copy is checked). `lasting`: no wait lifts it — the
+    interpreter not there, or one that is no interpreter; a venv outrunning `VENV_S` or a full disk (its errno, or the
+    venv's own `No space left`) passes."""
+
+    def __init__(self, why: str, lasting: bool = True):
+        super().__init__(why)
+        self.lasting = lasting
 
 
 def path_python(path: Optional[str] = None) -> str:
@@ -67,8 +74,18 @@ def _unmade(at: str, base: str, why) -> None:
     declaration is against (critic, measured)."""
     if judge_python():
         raise Unlent(f"the judges' interpreter this installation declares ({JUDGE_PYTHON} = {base}) made no environment "
-                     f"for {at} ({why}): declare one that serves (`gfso setup` writes it, `data/serve.json`)")
+                     f"for {at} ({why}): declare one that serves (`gfso setup` writes it, `data/serve.json`)",
+                     lasting=_lasts(why))
     log.warning(f"no interpreter of its own for {at} ({why}): its commands run held, not apart")
+
+
+def _lasts(why) -> bool:
+    """Does no wait lift why the declared interpreter made no environment? Only what is identified as lasting: none in
+    the environment it made, the interpreter not there to run, or one without `venv`. Any other failure — a timeout, a
+    full disk, a file held by another process, an access refused — is asked again, the bound ending the wait (§12.2),
+    so an unrecognised cause never records the delivery's ⊥ for the system's own failure."""
+    return (isinstance(why, str) or isinstance(why, OSError) and why.errno == errno.ENOENT
+            or "No module named venv" in str(why))
 
 
 def lend_interpreter(at: str, execution) -> Optional[str]:

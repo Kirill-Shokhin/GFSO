@@ -46,9 +46,28 @@ class NotTheDelivery(Exception):
 
 
 class Uncopied(Exception):
-    """No copy of what was delivered could be made for a cause NOT the delivery's — a Docker error, a pack outrunning
-    its time, a full disk, the place's objects pruned: no verdict on it, the judge asked again (a FAIL is a verdict on
-    the delivery, JOINT judge-on-the-delivered-tree)."""
+    """No copy of what was delivered could be made for a cause NOT the delivery's: no verdict on it (a FAIL is a verdict
+    on the delivery, JOINT judge-on-the-delivered-tree). Passing — a Docker error, a pack outrunning its time, a full
+    disk, the memory watch: a wait lifts it, the validator asked again. `lasting` (`Lost`): only a new delivery or a
+    person's act lifts it, and the validator is not asked again — its ⊥ recorded at once, its text the cause; said where the
+    raiser alone knows which (`store.Absent`)."""
+    lasting = False
+
+    def __init__(self, *args, lasting: Optional[bool] = None):
+        super().__init__(*args)
+        if lasting is not None:
+            self.lasting = lasting
+
+
+#: what git says of an object of the delivery gone where it is read from — no wait brings it back (`Lost`)
+MISSING_OBJECT = re.compile(r"missing \w+ object|bad object|corrupt|invalid object|unable to read", re.I)
+
+
+class Lost(Uncopied):
+    """An `Uncopied` no wait lifts: no commit recorded for the delivery, an object of it missing where it is read from,
+    the installation's declared interpreter not there or no interpreter (`Unlent.lasting`), the delivery in no store and
+    no place to read it from (`store.Absent`)."""
+    lasting = True
 
 
 class BuildFailed(Exception):
@@ -108,8 +127,8 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
     unbuilt (an issuer ruling on a FAIL that build made). Whatever the build left running ends with it, and a tracked
     file it changed is put back as delivered (`_after_build`)."""
     if not (commit := delivered[1] if delivered and delivered[1] else None):
-        raise Uncopied("no commit was recorded for the delivery: no copy of it is made, and no place is judged as it "
-                       "stands — deliver it again")
+        raise Lost("no commit was recorded for the delivery: no copy of it is made, and no place is checked as it "
+                   "stands — deliver it again")
     # …read where the copy is taken, not before: a reader by id keeps what is absent first (`store.held`)
     at = Path(at)
     try:
@@ -156,12 +175,12 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
 
 def lend_to_copy(at: Path, execution) -> None:
     """A copy on this host its own interpreter (`lend_interpreter`); the installation's declared one not there is no
-    copy, for a cause not the delivery's (`Uncopied`)."""
+    copy, for a cause not the delivery's: `Lost` where no wait lifts it (`Unlent.lasting`)."""
     if on_host(execution):
         try:
             lend_interpreter(str(at), execution)
         except Unlent as e:
-            raise Uncopied(str(e)) from e
+            raise (Lost if e.lasting else Uncopied)(str(e)) from e
 
 
 @contextmanager
@@ -274,7 +293,8 @@ _PACK = 'set -o pipefail; c=$1; shift; git "$@" rev-list --objects --no-walk "$c
 #: and modes. Then EVERY object the commit needs is hashed again against its id — git does not, and an object rewritten
 #: in the executor's store would check out as a delivery nobody made —, history cut at the commit (`shallow`). Exit 3:
 #: nested repositories (their paths printed); exit 4: the tree cannot be read back as recorded; exit 7: an object of
-#: it was not there to read, or the copy could not take them (the store's or the disk's, no verdict). "checkout" (the copy,
+#: it was not there to read (the store's loss, no verdict); exit 8: the copy could not take them in (its disk or the
+#: stream: asked again). "checkout" (the copy,
 #: commit): the commit checked out from those objects alone, under the system's LFS filter where it runs one (`W.apart`),
 #: over the LFS objects carried into the copy's own store before it (`W.lfs_into_copy`). Run `-I`, as every program the
 #: system runs in an agent's tree: `python -c` imports from its cwd first, and a delivered `json.py` exiting 0 passed a
@@ -293,6 +313,9 @@ BAD = 6 if how == "kept" else 4
 # …an object not there to read when the copy is taken: the store's loss, no verdict (exit 7); in the copy after its build,
 # the build's doing (6)
 MISSING = BAD if how == "kept" else 7
+# …the objects streamed but not taken in — the copy's disk full, the stream cut, its pack side dead: a cause a wait lifts,
+# never the store's loss (exit 8, a plain `Uncopied`)
+TAKEN = 8
 # …nothing else runs in the copy's container while it is made: a reader ended past its memory's bound was ended by what
 # the delivery holds, every time it is asked — its FAIL, the cause said, never a copy to wait for again
 BOUND = "ended past the copy's memory bound (GFSO_CONTAINER_MEMORY)"
@@ -478,7 +501,7 @@ r = subprocess.run(["git", *apart, "init", "-q", "--template=", f"--object-forma
 if r.returncode:
     sys.exit(r.stderr[-300:])
 if (r := git("index-pack", "--stdin", stdin=sys.stdin.buffer)).returncode:     # …the copy's own disk or the stream
-    bad(MISSING, f"its objects could not be taken into the copy: {r.stderr.decode(errors='replace')[-300:]}")
+    bad(TAKEN, f"its objects could not be taken into the copy: {r.stderr.decode(errors='replace')[-300:]}")
 if not (verify([commit.encode()]) or b"").startswith(f"tree {tree}\n".encode()):
     bad(4, f"its commit {commit} does not carry the tree {tree}")
 ls = git("ls-tree", "-r", "-t", "-z", "--full-tree", tree)
@@ -516,10 +539,9 @@ def _checkout(src: Source, at: Path, tree: str, commit: str, execution) -> set[s
         raise NotTheDelivery(f"the delivery holds nested repositories ({', '.join(said[:5])}): their files are no part "
                              f"of the tree DELIVER recorded ({commit[:12]}), so no copy can be made of it — commit their "
                              f"files into the node's own repository instead")
-    if r.returncode == 7 or rc and re.search(r"missing \w+ object|bad object|corrupt|invalid object|unable to read",
-                                             err or "", re.I):
-        raise Uncopied(f"an object of the delivery {commit[:12]} is missing where it is read from ({src.repo}): "
-                       f"{(err or r.stdout or '').strip()[-300:]}")
+    if r.returncode == 7 or rc and MISSING_OBJECT.search(err or ""):
+        raise Lost(f"an object of the delivery {commit[:12]} is missing where it is read from ({src.repo}): "
+                   f"{(err or r.stdout or '').strip()[-300:]}")
     if rc:
         raise OSError(f"{src.repo} could not pack {commit[:12]}: {err.strip()[-300:]}")
     if r.returncode == 4 and ended_by_watch(ex):

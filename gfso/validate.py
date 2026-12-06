@@ -172,9 +172,12 @@ def _keep_a_report_that_decided_nothing(engine, task_id: str, defects: str, text
 NOT_STARTED, ASK_AGAIN, BOTTOM = "no-verdict:limit", "no-verdict", "no-verdict:spent"
 #: `STRUCTURAL` on an answer of the door: a cause that refused the validation before any model ran and that no wait
 #: lifts — an empty or absent working directory, no DELIVER on record, a base no session may run in (`AgentsRefused`), a
-#: delivery no copy could be made of. The system's door records it as the ⊥ of this delivery with its cause, for the
-#: issuer (`_refused_at_the_door`): read as «nothing was asked», each was retried for 600 s under a false «usage limit»
-#: (critic over 21d4c159)
+#: delivery with no scratch beside it to be copied into (a share). The system's door records it as the ⊥ of this delivery
+#: with its cause, for the issuer (`_refused_at_the_door`): read as «nothing was asked», each was retried for 600 s
+#: under a false «usage limit» (critic over 21d4c159). A copy that failed for a cause not the delivery's
+#: (`snapshots.Uncopied`) is one of them where that cause lasts (`Uncopied.lasting`: no commit recorded, an object or the
+#: whole delivery missing, the declared interpreter not there), and is not where a wait lifts it (a Docker error, a pack
+#: outrunning its time, a full disk): nothing was asked, the validator is asked again, VALIDATING's bound ending the wait (§12.2)
 
 
 def after_no_verdict(engine, task_id, started: bool) -> str:
@@ -208,9 +211,11 @@ def _validation_cap(task, graph) -> Optional[int]:
     return int(machine) if left is None else max(60, int(min(left, machine)))
 
 
-def _no_start(llm, ended: str, place: str, error: str) -> str:
-    """A validator run that never started, booked as its provider books one (`headless._never_started`): no answer."""
-    llm.calls.append({"duration_ms": 0, "ended": ended, "place": place, "error": error, "at": time.time()})
+def _no_start(llm, ended: str, place: str, error: str, structural: bool = False) -> str:
+    """A validator run that never started, booked as its provider books one (`headless._never_started`): no answer.
+    `structural`: for a cause no wait lifts (`STRUCTURAL`)."""
+    llm.calls.append({"duration_ms": 0, "ended": ended, "place": place, "error": error, "at": time.time(),
+                      **({STRUCTURAL: True} if structural else {})})
     return ""
 
 
@@ -420,6 +425,16 @@ def _validation_place(task_id: str, workdir, ex, graph=None, project=None):
                 ex.remove_tree(str(root / (old + LAID)))
                 ex.remove_tree(str(root / old))
     return scratch
+
+
+def _validator_place(scratch: str, ex) -> str:
+    """The validator's own writable root under its round (`execution._writable_root`), made where nothing stood: a
+    directory or a link found there is refused, never copied into."""
+    place = str(Path(scratch) / f"{BATCH}1")
+    if ex.files.exists(place):
+        raise OSError(f"{place} already stands: a validator's directory is made fresh")
+    ex.files.mkdir(place)
+    return place
 
 
 def _registered_workdir(engine: Engine, task_id: str, validator: Optional[str]) -> Optional[str]:
@@ -1022,16 +1037,12 @@ def _validator_text(engine: Engine, llm, parts: list, workdir, scratch, inside: 
     # and still judged in the tree as it went on to be (inchat-live-1113-1835)
     place = None
     if scratch and workdir and (_NODES in str(workdir) or ex.apart or delivered):
-        # …the judge's own writable root under the round (`execution._writable_root`), made where nothing stood
-        place = str(Path(scratch) / f"{BATCH}1")
-        if ex.files.exists(place):
-            raise OSError(f"{place} already stands: a judge's directory is made fresh")
-        ex.files.mkdir(place)
+        place = _validator_place(scratch, ex)
     if workdir and not place:
         # …no scratch to read the delivery into (a place on a share): never the executor's place in its stead — its
         # container, its CLI state, its tree to change (§10.3). No validator started: the never-started run
         return _no_start(llm, "uncopied", str(workdir), f"no scratch beside {workdir} to copy the delivery into: no "
-                                                         f"judge runs in the place")
+                                                         f"validator runs in the place", structural=True)
     cap = lambda: _scope_cap(parts, engine.graph)
     try:
         if not workdir:
@@ -1091,8 +1102,8 @@ def _validation_pass(engine: Engine, top_id: str, nodes: list, claims: dict, wor
         _cb(f"{top_id}: {ex}")
     except PlaceUnavailable as e:        # …the place down while copying: the stop a call that could not start makes
         text = _no_start(llm, "unavailable", e.place, str(e))
-    except Uncopied as e:                # …no copy, for a cause not the delivery's: no verdict, asked again
-        text = _no_start(llm, "uncopied", str(workdir), str(e))
+    except Uncopied as e:                # …no copy, for a cause not the delivery's: no verdict, asked again unless it lasts
+        text = _no_start(llm, "uncopied", str(workdir), str(e), structural=e.lasting)
     finally:
         _LIVE_ROUNDS.discard(scratch)                 # …its runs are over: an old round from now on
     if said := str(unbuilt) if unbuilt else built[0] if built else None:
@@ -1119,8 +1130,9 @@ def _validation_pass(engine: Engine, top_id: str, nodes: list, claims: dict, wor
             # limit window raised the node's refusal count — the next validation bought on the retry tier, the issuer
             # told to narrow the contract, the validator told "attempt 16" (critic over this fix, 2026-10-24)
             return {**out, "error": f"{_stopped}: the validator's call was refused — nothing was validated",
-                    # …a delivery no copy could be made of: no wait makes one (`STRUCTURAL`)
-                    **({STRUCTURAL: True} if any(c.get("ended") == "uncopied" for c in calls_of(llm)
+                    # …a delivery with no scratch to be copied into, a copy failed for a lasting cause: no wait makes
+                    # one (`STRUCTURAL`); a copy failed for a passing cause is not started, asked again (`Uncopied`)
+                    **({STRUCTURAL: True} if any(c.get(STRUCTURAL) for c in calls_of(llm)
                                                  if isinstance(c, dict)) else {})}, text
         if getattr(llm, "calls", None):
             llm.calls[-1]["parse_failed"] = True

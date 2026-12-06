@@ -1,19 +1,21 @@
 """A validation the system's door refuses before any model runs, for a cause no wait lifts — an empty working directory,
-no DELIVER on record, a base no session may run in, a delivery no copy could be made of — ends at once: recorded as the
-⊥ of this delivery with its cause, for the issuer (§12.2, §16.14), never «nothing was asked» (`NOT_STARTED`), under
-which each was retried for 600 s labelled a usage limit (critic over 21d4c159). A genuine not-started — the provider
-never answered — still waits. A hand ask refused at the door records nothing: its asker lifts it by asking right
-(§12.16 (ii)). And a scope's top whose own verdict stands while what it is built from is validated outside the scope is
-signed when that settles (`rejected`: the graph's next move), never recorded ⊥.
+no DELIVER on record, a base no session may run in, a delivery with no scratch to be copied into — ends at once: recorded
+as the ⊥ of this delivery with its cause, for the issuer (§12.2, §16.14), never «nothing was asked» (`NOT_STARTED`),
+under which each was retried for 600 s labelled a usage limit (critic over 21d4c159). A genuine not-started — the
+provider never answered — still waits; a failed copy of the delivery is asked again unless its cause lasts
+(tests/test_a_failed_copy_is_asked_again_unless_its_cause_lasts.py). A hand ask refused at the door records nothing: its
+asker lifts it by asking right (§12.16 (ii)). And a scope's top whose own verdict stands while what it is built from is
+validated outside the scope is signed when that settles (`rejected`: the graph's next move), never recorded ⊥.
 
-CONTROLS (run): drop the `STRUCTURAL` branch of `_classify_no_verdict` and the empty-workdir and no-copy tests go red;
-drop the `AgentsRefused` branch of `tools.answering` and the base test goes red; drop the outside-wait return of
+CONTROLS (run): drop the `STRUCTURAL` branch of `_classify_no_verdict` and the empty-workdir and no-scratch tests go
+red; drop the `AgentsRefused` branch of `tools.answering` and the base test goes red; drop the outside-wait return of
 `_sign_scope` and the scope test goes red."""
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 import gfso.tools as T
 import gfso.validate as VAL
-from gfso.adapters.snapshots import Uncopied
 from gfso.core.types import AgentsRefused, TaskId, Verdict
 from tests.support import REGISTER, criterion, make_engine
 from tests.test_a_cut_call_does_not_spend_the_nodes_retry import _a_delivery
@@ -45,14 +47,12 @@ def test_an_empty_working_directory_ends_at_once_with_its_cause(tmp_path, monkey
     e.stop()
 
 
-def test_a_delivery_no_copy_could_be_made_of_ends_at_once_with_its_cause(tmp_path, monkeypatch):
+def test_a_delivery_with_no_scratch_to_be_copied_into_ends_at_once_with_its_cause(tmp_path, monkeypatch):
     e, agents = _delivered(tmp_path)
-
-    def uncopied(*a, **k):
-        raise Uncopied("no checkout of the delivery could be made: its objects are pruned")
-    monkeypatch.setattr(VAL, "_the_build", uncopied)
+    monkeypatch.setattr(VAL, "_validation_place", lambda *a, **k: None)     # …a delivery on a share
+    monkeypatch.setattr(VAL, "_the_build", lambda *a, **k: nullcontext())
     assert VAL.auto_validate(e, "kid", agents, _llm=_LimitedProvider()) == VAL.BOTTOM
-    assert _recorded(e, "its objects are pruned"), e.rejected_report("kid")
+    assert _recorded(e, "no scratch beside"), e.rejected_report("kid")
     e.stop()
 
 

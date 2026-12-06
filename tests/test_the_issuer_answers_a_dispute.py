@@ -22,7 +22,7 @@ import pytest
 
 import gfso.issuer as I
 import gfso.tools as T
-from gfso.adapters.snapshots import BuildFailed, NotTheDelivery
+from gfso.adapters.snapshots import BuildFailed, Lost, NotTheDelivery, Uncopied
 from gfso.delegate import ISSUER_VERBS
 from gfso.issuer import Unavailable, Verbs, answer_the_challenge, settle
 from gfso.core.types import State, TaskId
@@ -58,7 +58,8 @@ class _IssuerLLM:
         return self.run_agent(context, prompt, ())
 
     def tag_last(self, stage):
-        self.calls[-1]["stage"] = stage
+        if self.calls:              # …as the port does (`base.tag_last`): a call that could not start booked nothing
+            self.calls[-1]["stage"] = stage
 
 
 def _disputed(e):
@@ -438,6 +439,33 @@ def test_a_dispute_is_ruled_only_on_the_delivery_the_fail_judged(tmp_path, monke
         answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=llm, where=a_place(place))
         assert held == [("tree", "c0ffee", None)] and [w for w, _ in llm.where] == [None], llm.where
         assert "NO COPY of this delivery" in llm.packets[-1] and "cannot be read back" in llm.packets[-1]
+    finally:
+        e.stop()
+
+
+@pytest.mark.parametrize("lasting", [True, False])
+def test_a_lasting_cause_of_no_copy_is_ruled_on_and_a_passing_one_asked_again(tmp_path, monkeypatch, lasting):
+    """No copy for a cause no wait lifts (`Lost`: no commit recorded, an object gone, a store without the delivery,
+    no lent interpreter) is ruled on at once, as the validator records it ⊥ at once — asked again, the dispute waited out
+    its whole bound for nothing; a passing cause (a Docker error) is still asked again."""
+    place = tmp_path / ".gfso-nodes-ws" / "p" / "leaf"
+    place.mkdir(parents=True)
+
+    def _uncopied(*_, **__):
+        raise (Lost if lasting else Uncopied)("no commit was recorded for the delivery" if lasting else "docker: EOF")
+    monkeypatch.setattr(I, "snapshot", _uncopied)
+    e = make_engine()
+    e.start()
+    try:
+        _disputed(e)
+        monkeypatch.setattr(e, "delivered", lambda *ids: ("tree", "c0ffee", None))
+        llm = _ContactLLM({"decision": "accept", "justification": "ran it"}, ran={"Bash": 1})
+        if lasting:
+            answer_the_challenge(e, TaskId("leaf"), "worker", _llm=llm, where=a_place(place))
+            assert "NO COPY of this delivery" in llm.packets[-1] and "no commit was recorded" in llm.packets[-1]
+        else:
+            with pytest.raises(Unavailable, match="docker: EOF"):
+                answer_the_challenge(e, TaskId("leaf"), "worker", _llm=llm, where=a_place(place))
     finally:
         e.stop()
 

@@ -1322,18 +1322,19 @@ class Dispatcher:
         self._timers.append(timer)
         timer.start()
 
-    def _wait_out_limit(self, task_id: TaskId, key: str, whose: str) -> None:
+    def _wait_out_limit(self, task_id: TaskId, key: str, whose: str, why: str = " by the account's usage limit") -> None:
         """The account's limit refused the call: nothing was answered, so neither the node's retry nor a redial is
         spent — the round comes back when the limit can have lifted, probed every LIMIT_RETRY_S as the issuer's door
         does, and the node's own clock still bounds it (§12.2). Read as an unreadable report, two limit-ended sessions
         parked a node for the 2.5 h of the window and after it (GB_c_compiler_tncfs1160, 2026-10-23). An execution place
         down is the same stop (`Engine.stop_for_the_place`): read as a cut call and then an unreadable report, a dead
-        Docker daemon parked the first leaf in 8 min (GB_sql_database_tnij0m952)."""
+        Docker daemon parked the first leaf in 8 min (GB_sql_database_tnij0m952). `why`: what refused it where no place
+        is down — a validation's not-started run names no limit it never met (its copy failed: `snapshots.Uncopied`)."""
         stop = self._engine.stops.paused() or {}
         # …a stop only a person lifts holds the dispatcher itself: no clock of the round's beside it
         wait = self._engine.stops.stop_wait_s() or (0 if stop else LIMIT_RETRY_S)
         self._give_back(key, wait)
-        why = f": {stop['why']}" if stop.get("place") or stop and not stop.get("until") else " by the account's usage limit"
+        why = f": {stop['why']}" if stop.get("place") or stop and not stop.get("until") else why
         self._engine.emit_info("delegate", f"{task_id}: {whose} call was refused{why} — asked again in {wait:.0f}s; "
                                            f"nothing was answered, so this spends none of the node's retries")
 
@@ -1385,8 +1386,8 @@ class Dispatcher:
         """The one ⊥ rule's move (`validate.after_no_verdict`), for a node's validation and a scope's alike: nothing was
         asked — the round given back after the stop's wait, counting nothing —; the one re-ask on this delivery, at once;
         or the ⊥ recorded — no further ask, VALIDATING's bound hands the node to its issuer (§12.2, §16.14)."""
-        if ret == NOT_STARTED:
-            return self._wait_out_limit(task_id, key, whose)
+        if ret == NOT_STARTED:      # …its cause said where the validation was classified (`_classify_no_verdict`)
+            return self._wait_out_limit(task_id, key, whose, " before any model ran")
         if ret == ASK_AGAIN:
             self._seen.discard(key)
             self._dirty.set()

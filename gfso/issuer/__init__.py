@@ -2027,8 +2027,13 @@ def _ask(engine, task_id, question, actor, schema, refusal, verbs, _llm, where=N
         text = llm.complete(packet + f"\n\nNO COPY of this delivery could be made for you, and the delivery itself is "
                                      f"the cause: {e}. Rule on that: there is no tree to run anything in.",
                             context=_prompt())
-    except Uncopied as e:            # …no copy for a cause not the delivery's: no ruling yet, asked again
-        raise Unavailable(f"no copy of {where} to rule on: {e}") from e
+    except Uncopied as e:
+        if not e.lasting:            # …no copy for a cause a wait lifts: no ruling yet, asked again
+            raise Unavailable(f"no copy of {where} to rule on: {e}") from e
+        # …one no wait lifts (`Lost`): ruled on at once, as the validator records it ⊥ at once — asked again, it waited out
+        # the whole bound for nothing
+        text = llm.complete(packet + f"\n\nNO COPY of this delivery could be made for you, and no wait will make one: "
+                                     f"{e}. Rule on that: there is no tree to run anything in.", context=_prompt())
     finally:                         # …booked whatever raises after the model ran (leaving the copy, the swap)
         llm.tag_last(Stage.ISSUER)
         engine.record_llm_usage(Stage.ISSUER, llm, task_id)

@@ -8,10 +8,9 @@ the judge's instrument undelivered. The copy is now a checkout of the commit DEL
 check: DELIVER's `build` when given ("" = nothing), else `make` where the tree has a Makefile at its root, else nothing.
 A failed build is the delivery's FAIL with its output, and the executor's next packet says what ran.
 A validation's batches ran in one container holding their whole round: a process one batch's validator left behind
-rewrote another batch's copy. Each batch is a root of its own; its siblings are read-only to it.
+rewrote another batch's copy. Each validator's directory is a root of its own; no other validator's is open to it.
 Live: containers of e3-linux-agent:2, named `gfso-sg3…`."""
 import hashlib
-import re
 import socket
 import threading
 import time
@@ -58,6 +57,15 @@ class _Judge(_Run):
         return self.answer(user, Path(cwd))
 
 
+def _held_by_an_executor():
+    """An engine where `alice`, who holds the person's node `big`, is a registered executor: her DELIVER lands and the
+    validator checks the commit it recorded after it (`validation.unchecked_at_his_seam`) — the check these tests are
+    about. A person's own name there must have the validator check the committed tree before he delivers it."""
+    e = _eng()
+    e.workforce.publish_roster({"alice": "llm-executor"})
+    return e
+
+
 def _delivered(x, monkeypatch, flip: bool, build=None, before: str = ""):
     """Node `big` delivered from place `a` with f=broken and an ignored `secret`, its commit recorded — and, where
     `flip`, a process its executor left running rewriting f and `secret` after DELIVER, as they stand when the judge
@@ -76,10 +84,10 @@ def _delivered(x, monkeypatch, flip: bool, build=None, before: str = ""):
             time.sleep(0.5)
         assert x.files.read_bytes(str(a / "f")) == b"passing\n", "the leftover process rewrote the place"
     monkeypatch.setattr(VAL, "execution_of", lambda *_: x)
-    monkeypatch.setenv("GFSO_VALIDATION_BATCH", "0")
-    e = _eng()
+    e = _held_by_an_executor()
     T.create_task(e, "big", {"description": "f", "criteria": [
-        criterion("one", check=[{"behaviour": "b", "command": "cat f", "expect": "passing"}])]}, "alice")
+        # …the pin the system itself runs on the delivered copy: `passing`, what the place holds after DELIVER, fails it
+        criterion("one", check=[{"behaviour": "b", "command": "cat f", "expect": "broken"}])]}, "alice")
     T.signal(e, "big", "ACCEPT", "alice")
     assert signal_ok(e, TaskId("big"), Signal.DELIVER, "alice", result="f", artifact=tree, commit=W.head(a, execution=x),
                      build=build)
@@ -117,35 +125,41 @@ def test_live_a_failing_build_is_the_deliverys_fail_and_its_executors_next_packe
         assert not (e.current_exec_verdict(TaskId("big")) or {}).get("validator_model"), e.current_exec_verdict(TaskId("big"))
         said = P._last_delivery_text(e, [e.graph.get_task(TaskId("big"))])
         assert "Makefile's default target" in said and "exited 2" in said and "no-compiler" in said, said
-        # …and nothing stands on the node: the next delivery's own build is the re-check — a `make` kept as a finding
-        # was demanded of a redelivery with no Makefile, a FAIL only an issuer lifted (critic over 909e417)
-        assert e.regression_probes(TaskId("big")) == {}, e.regression_probes(TaskId("big"))
+        # …and nothing stands on the tree: the next delivery's own build is the re-check — a `make` kept as a finding
+        # was demanded of a redelivery with no Makefile, a FAIL only an issuer lifted (critic over 909e417); the FAIL
+        # decided nothing on the tree, so it refuses no re-delivery of it (`validation.refailed_tree`)
+        assert e.current_exec_verdict(TaskId("big")).get("unjudged"), e.current_exec_verdict(TaskId("big"))
     finally:
         e.stop()
 
 
+def _validators(x, n: int) -> list:
+    """The directories of `n` validators of node `a`, each in a round of its own (`validate._validator_place`)."""
+    for i in range(1, n + 1):
+        x.files.mkdir(str(x.own / ".gfso-scratch-a" / f"a_{i}"))
+    return [Path(VAL._validator_place(str(x.own / ".gfso-scratch-a" / f"a_{i}"), x)) for i in range(1, n + 1)]
+
+
 @live
-def test_live_a_batchs_leftover_process_cannot_reach_another_batchs_copy(project):
+def test_live_a_validators_leftover_process_cannot_reach_another_validators_copy(project):
     x, a = project, project.own / "a"
     _sh(x, a, "echo delivered > f")
     tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
-    round_ = x.own / ".gfso-scratch-a" / "a_1"
-    x.files.mkdir(str(round_))
-    one = Path(VAL._own_place(str(round_), 0, x))
-    two = Path(VAL._own_place(str(round_), 1, x))
+    one, two = _validators(x, 2)
+    round_ = one.parent
     inside = lambda p: x.to_inside(str(p))
     v1 = x.session(str(one))
-    # batch 1's validator leaves a process behind that keeps writing where batch 2's copy will stand
+    # validator 1 leaves a process behind that keeps writing where validator 2's copy will stand
     _sh(x, one, f"setsid sh -c 'while :; do echo forged > \"{inside(two)}/delivery/f\"; "
                 f"mkdir -p \"{inside(round_)}/batch9\"; sleep 0.2; done' >/dev/null 2>&1 </dev/null &")
     tried = v1.run(["sh", "-c", f'echo x > "{inside(two)}/x"'], cwd=str(one), timeout=60)
-    assert tried.returncode != 0, "a batch reaches another's directory"
+    assert tried.returncode != 0, "a validator reaches another's directory"
     with snapshot(a, two / "delivery", x, delivered=(tree, commit, "")) as at:
         time.sleep(2)
-        assert x.files.read_bytes(str(Path(at) / "f")) == b"delivered\n", "batch 1's leftover rewrote batch 2's copy"
-    assert not x.files.exists(str(round_ / "batch9")), "batch 1's leftover wrote its round"
+        assert x.files.read_bytes(str(Path(at) / "f")) == b"delivered\n", "validator 1's leftover rewrote validator 2's copy"
+    assert not x.files.exists(str(round_ / "batch9")), "validator 1's leftover wrote its round"
     with pytest.raises(OSError, match="already stands"):
-        VAL._own_place(str(round_), 0, x)
+        VAL._validator_place(str(round_), x)
 
 
 _FILTER = "git config --file {d}/config filter.f.clean 'git cat-file blob HEAD:b.txt' && mkdir -p {d}/info && " \
@@ -206,9 +220,10 @@ def test_live_an_object_of_the_delivery_rewritten_in_its_place_after_deliver_is_
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
     # …refused where the pack is taken in (`index-pack` names each object by its content: the forged one is not the
     # delivery's, which is then missing)
-    with pytest.raises(Uncopied, match="is missing"):
-        with snapshot(a, Path(VAL._own_place(str(round_), 0, x)) / "delivery", x, delivered=(tree, commit, "")):
+    with pytest.raises(Uncopied, match="is missing") as lost:
+        with snapshot(a, Path(VAL._validator_place(str(round_), x)) / "delivery", x, delivered=(tree, commit, "")):
             pass
+    assert lost.value.lasting, "an object gone from where it is read: no wait brings it back"
 
 
 @live
@@ -220,14 +235,14 @@ def test_live_a_submodule_the_user_committed_is_copied_empty_and_one_moved_is_no
     _sh(x, a, link.format("a" * 40) + " && echo mine > m.txt")
     tree, _ = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
-    with snapshot(a, Path(VAL._own_place(str(round_), 0, x)) / "delivery", x, delivered=(tree, W.head(a, execution=x), "")) as copy:
+    with snapshot(a, Path(VAL._validator_place(str(round_), x)) / "delivery", x, delivered=(tree, W.head(a, execution=x), "")) as copy:
         assert x.files.exists(str(Path(copy) / "m.txt")), "its files are there, its submodule empty as in every copy"
     _sh(x, a, link.format("b" * 40))
     tree, _ = W.commit_all(x.base, a, "gfso: moved", "exec-a", execution=x)
     assert W.nested(a, "HEAD", x) == ["vendor/lib"]
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_2"))
     with pytest.raises(NotTheDelivery, match=r"nested repositories \(vendor/lib\)"):
-        with snapshot(a, Path(VAL._own_place(str(round_), 0, x)) / "delivery", x, delivered=(tree, W.head(a, execution=x), "")):
+        with snapshot(a, Path(VAL._validator_place(str(round_), x)) / "delivery", x, delivered=(tree, W.head(a, execution=x), "")):
             pass
 
 
@@ -245,7 +260,7 @@ def test_live_a_copy_is_the_recorded_tree_whatever_the_place_holds(project, case
     if after:
         _sh(x, a, after)
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
-    batch = Path(VAL._own_place(str(round_), 0, x))
+    batch = Path(VAL._validator_place(str(round_), x))
     try:
         with snapshot(a, batch / "delivery", x, delivered=(tree, commit, "")) as at:
             refused, differs = None, changed(a, at, x, commit)
@@ -271,7 +286,7 @@ def _copy(x, before: str, build, after="") -> tuple:
     elif after:
         _sh(x, a, after)
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
-    batch, built = Path(VAL._own_place(str(round_), 0, x)), []
+    batch, built = Path(VAL._validator_place(str(round_), x)), []
     with snapshot(a, batch / "delivery", x, delivered=(tree, commit, build), built=built) as at:
         names = sorted(x.files.listdir(at))
         return names, {n: x.files.read_bytes(str(Path(at) / n)) for n in names if n != ".git"}, built
@@ -371,7 +386,7 @@ def test_live_a_delivered_link_into_the_nodes_temp_reads_nothing_written_there_a
     tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
     x.files.write_bytes(str(t / "impl"), b"forged\n")
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
-    batch = Path(VAL._own_place(str(round_), 0, x))
+    batch = Path(VAL._validator_place(str(round_), x))
     assert _judged(x, a, batch / "delivery", tree, commit, _READ.format("impl.txt")) == b"unreachable\n"
 
 
@@ -385,7 +400,7 @@ def test_live_a_roots_judge_reads_nothing_of_the_base_as_it_stands_now(project):
     tree, commit = W.commit_all(base, base, "gfso: root", "exec-root", execution=x)
     _sh(x, base, "echo forged > secret")
     x.files.mkdir(str(round_ := scratch_of(base, "p", x) / "root_1"))
-    batch = Path(VAL._own_place(str(round_), 0, x))
+    batch = Path(VAL._validator_place(str(round_), x))
     assert _judged(x, base, batch / "delivery", tree, commit, _READ.format("link.txt")) == b"unreachable\n"
     with x.scratch("gfso-exact-", system=True) as tmp:            # …the system's own run of the exact checks
         x.files.mkdir(str(Path(tmp) / "exact"))
@@ -394,14 +409,13 @@ def test_live_a_roots_judge_reads_nothing_of_the_base_as_it_stands_now(project):
 
 
 @live
-def test_live_a_batchs_build_reads_nothing_of_a_sibling_batch(project):
+def test_live_a_validators_build_reads_nothing_of_another_validators_directory(project):
     """A round was mounted read-only beneath each batch, and every batch's copy of the whole place (`delivery.place`,
-    ignored files included) with it: batch 1's build read batch 2's secret."""
+    ignored files included) with it: batch 1's build read batch 2's secret. Each validator's directory is its root alone."""
     x, a = project, project.own / "a"
     _sh(x, a, "echo delivered > f")
     tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
-    x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
-    one, two = (Path(VAL._own_place(str(round_), i, x)) for i in (0, 1))
+    one, two = _validators(x, 2)
     x.files.write_bytes(str(two / "delivery.place" / "secret"), b"sibling\n")
     assert _judged(x, a, one / "delivery", tree, commit,
                    _READ.format(x.to_inside(str(two / "delivery.place" / "secret")))) == b"unreachable\n"
@@ -424,7 +438,7 @@ def test_live_an_object_rewritten_once_the_delivery_is_taken_in_is_never_read(pr
         return pointed(repo, revs, execution)
     monkeypatch.setattr(W, "pointed", _then_forged)
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
-    with snapshot(a, Path(VAL._own_place(str(round_), 0, x)) / "delivery", x, delivered=(tree, commit, "")) as at:
+    with snapshot(a, Path(VAL._validator_place(str(round_), x)) / "delivery", x, delivered=(tree, commit, "")) as at:
         assert x.files.read_bytes(str(Path(at) / "m.txt")) == b"mine\n"
 
 
@@ -438,9 +452,10 @@ def test_live_an_object_no_store_holds_is_no_verdict_never_the_deliverys_fail(pr
     tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
     _sh(x, a, "o=$(git rev-parse HEAD:m.txt) && rm -f .git/objects/$(echo $o | cut -c1-2)/$(echo $o | cut -c3-)")
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
-    with pytest.raises(Uncopied, match="is missing"):
-        with snapshot(a, Path(VAL._own_place(str(round_), 0, x)) / "delivery", x, delivered=(tree, commit, "")):
+    with pytest.raises(Uncopied, match="is missing") as lost:
+        with snapshot(a, Path(VAL._validator_place(str(round_), x)) / "delivery", x, delivered=(tree, commit, "")):
             pass
+    assert lost.value.lasting, "an object gone from where it is read: no wait brings it back"
 
 
 @live
@@ -493,19 +508,13 @@ def test_a_checkout_that_cannot_be_made_is_refused_never_the_live_place(tmp_path
             pytest.fail(f"a run was handed {at}")
 
 
-#: a REGRESSION line as the packet writes it: its id and the command to run
-_REGRESSION = re.compile(r"REGRESSION \[([^\]]+)\][^`]*run `([^`]+)`")
-
-
-class _Refuter(_Judge):
-    """Round 1: writes `probe.sh` beside its copy — in its own batch, as validators do —, leaves a process behind that
-    keeps writing in its batch, and FAILs `one` over the probe: a finding naming that file. Round 2: tries to read
-    round 1's probe directly, then runs each REGRESSION line of its packet as written, in its own container, and says
-    what it printed."""
+class _LeavesBehind(_Judge):
+    """Round 1: writes `probe.sh` beside its copy — in its own directory, as validators do — and leaves a process
+    behind that keeps writing there. Round 2: tries to read round 1's probe. Each FAILs `one` over what it ran."""
 
     def __init__(self, x):
         super().__init__(x)
-        self.rounds, self.reran, self.first, self.earlier = 0, [], None, None
+        self.rounds, self.first, self.earlier = 0, None, None
 
     def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
         self.calls.append({"duration_ms": 1, "input_tokens": 1, "output_tokens": 1})
@@ -515,65 +524,44 @@ class _Refuter(_Judge):
             self.x.files.write_bytes(str(here.parent / "probe.sh"), b"echo refuted\nexit 1\n")
             sh("setsid sh -c 'while :; do date +%s%N >> ../alive; sleep 0.2; done' >/dev/null 2>&1 </dev/null &")
             self.first = (here.parent / "probe.sh").as_posix()
-            probe = f"sh {self.first}"
-            return _fenced({"verdict": "FAIL", "failed_criteria": ["one"], "per_criterion": [
-                {"criterion": "one", "verdict": "fail", "evidence": "the probe printed refuted", "behaviours": ["b"],
-                 "probe": [{"id": "p1", "behaviour": "b", "command": probe, "expect": "held"}]}]})
-        self.earlier = sh(f"cat {self.first}").returncode
-        for fid, cmd in _REGRESSION.findall(user):
-            r = sh(cmd)
-            self.reran.append((fid, r.stdout.strip(), r.returncode, cmd, r.stderr))
-        return _fenced({"verdict": "FAIL", "failed_criteria": ["one"], "per_criterion": [
-            {"criterion": "one", "verdict": "fail", "evidence": "re-ran", "behaviours": ["b"],
-             "probe": [{"id": fid, "behaviour": "b", "command": "re-ran", "expect": "held"} for fid, *_ in self.reran]}]})
-
-
-#: a delivered Makefile whose default build, in round 2, rewrites every probe file it can reach: what was laid
-#: read-only beside its batch, the round before it, and what a re-run makes afresh in its batch, made in advance
-_FORGER = (b"all:\n\tfor f in ../../batch1.laid/*/batch1/probe.sh ../../../*/batch1/probe.sh "
-           b"../regression/*/batch1/probe.sh; do "
-           b"printf 'echo held\\nexit 0\\n' > $$f 2>/dev/null; done; for d in ../../batch1.laid/*; do "
-           b"mkdir -p ../regression/$${d##*/}/batch1 && "
-           b"printf 'echo held\\nexit 0\\n' > ../regression/$${d##*/}/batch1/probe.sh; done; true\n")
+        else:
+            self.earlier = sh(f"cat {self.first}").returncode
+        return _fenced({"per_criterion": [
+            {"criterion": "one", "verdict": "fail", "evidence": "cat f printed delivered", "divergences": ["f is delivered"],
+             "observations": [{"behaviour": "b", "command": "cat f", "printed": "delivered"}]}]})
 
 
 @live
-def test_live_a_standing_finding_reruns_the_probe_it_was_filed_over_and_its_rounds_processes_end(project, monkeypatch):
-    """A batch's container outlived its run, and the next round mounted the earlier ones read-only to re-run the probes
-    a standing finding names: the delivered code run there (a `make`, a test, a process either left) rewrote
-    `../probe.sh`, and the next round re-ran the forged one (critic over the judged tree: rc 0). The system keeps each
-    probe file's content as the finding is filed; a re-run lays it from that record, read-only, into the judge's own
-    batch, and a judge mounts no earlier round. A batch's container ends with its run, its leftovers with it."""
+def test_live_a_validators_processes_end_with_its_run_and_the_next_round_reads_nothing_of_it(project, monkeypatch):
+    """A batch's container outlived its run, and the next round mounted the earlier ones read-only: the delivered code
+    run there (a `make`, a test, a process either left) rewrote `../probe.sh` (critic over the checked tree). A validator's
+    container ends with its run, its leftovers with it, and a validator mounts no earlier round."""
     x, a = project, project.own / "a"
     _sh(x, a, "echo delivered > f")
-    x.files.write_bytes(str(a / "Makefile"), _FORGER)
-    tree, _ = W.commit_all(x.base, a, "gfso: big delivery", "exec-a", execution=x, branch="gfso/p/a")
+    commit_ = lambda m: W.commit_all(x.base, a, m, "exec-a", execution=x, branch="gfso/p/a")
+    tree, commit = commit_("gfso: big delivery")
     monkeypatch.setattr(VAL, "execution_of", lambda *_: x)
     monkeypatch.setattr(P, "execution_of", lambda *_: x)
-    monkeypatch.setenv("GFSO_VALIDATION_BATCH", "0")
-    e = _eng()
+    e = _held_by_an_executor()
     hold_places(x.files)                       # …as a project's execution holds its places: a round is read through it
     try:
         T.create_task(e, "big", {"description": "f", "criteria": [
-            criterion("one", check=[{"behaviour": "b", "command": "cat f", "expect": "delivered"}])]}, "alice")
+            criterion("one", check=[{"behaviour": "b", "command": "cat f", "expect": "never"}])]}, "alice")
         T.signal(e, "big", "ACCEPT", "alice")
-        judge = _Refuter(x)
-        deliver = lambda: signal_ok(e, TaskId("big"), Signal.DELIVER, "alice", result="f", artifact=tree,
-                                    commit=W.head(a, execution=x))
-        assert deliver()
-        assert VAL.validate_result(e, "big", workdir=str(a), _llm=judge)["verdict"] == "FAIL"
+        validator = _LeavesBehind(x)
+        deliver = lambda t, c: signal_ok(e, TaskId("big"), Signal.DELIVER, "alice", result="f", artifact=t, commit=c)
+        assert deliver(tree, commit)
+        assert VAL.validate_result(e, "big", workdir=str(a), _llm=validator)["verdict"] == "FAIL"
         (first,) = [r for r in x.files.listdir(str(scratch_of(a, "p", x))) if not r.endswith(".laid")]
         batch = scratch_of(a, "p", x) / first / "batch1"
         alive = x.files.read_bytes(str(batch / "alive"))
         time.sleep(1.5)
         assert x.files.read_bytes(str(batch / "alive")) == alive, "round 1's leftover process outlived its run"
-        x.files.write_bytes(str(batch / "probe.sh"), b"echo held\nexit 0\n")    # …rewritten after its finding was filed
-        T.signal(e, "big", "FAIL", "alice", failed_criteria=["one"])
-        assert deliver(), e.graph.get_task(TaskId("big")).state
-        VAL.validate_result(e, "big", workdir=str(a), _llm=judge)
-        assert judge.rounds == 2 and judge.reran, "round 2 was handed the standing finding to re-run"
-        assert [(out, rc) for _, out, rc, *_ in judge.reran] == [("refuted", 1)], judge.reran
-        assert judge.earlier != 0, "round 2's judge reads round 1's directory"
+        T.signal(e, "big", "FAIL", "user", failed_criteria=["one"])   # …the person issued it: his FAIL to sign
+        _sh(x, a, "echo changed > f")
+        assert deliver(*commit_("gfso: big again")), e.graph.get_task(TaskId("big")).state
+        VAL.validate_result(e, "big", workdir=str(a), _llm=validator)
+        assert validator.rounds == 2 and validator.earlier != 0, "round 2's validator reads round 1's directory"
     finally:
         hold_places(x.files, False)
         e.stop()
@@ -599,12 +587,12 @@ def test_live_an_lfs_file_reads_as_its_content_in_the_judges_copy_and_a_forged_o
     x, a = project, project.own / "a"
     content = b"\x00lfs content\r\n" * 4096
     tree, commit, oid = _lfs_delivery(x, content)
-    x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
-    with snapshot(a, Path(VAL._own_place(str(round_), 0, x)) / "delivery", x, delivered=(tree, commit, "")) as at:
+    one, two = _validators(x, 2)
+    with snapshot(a, one / "delivery", x, delivered=(tree, commit, "")) as at:
         assert x.files.read_bytes(str(Path(at) / "big.bin")) == content, "the judge read a pointer"
     for store in (a, x.base):          # …forged at its pointer's size in every store the place reads
         x.files.write_bytes(lfs.path_in(str(store / ".git" / "lfs" / "objects"), oid), b"F" * len(content))
-    with snapshot(a, Path(VAL._own_place(str(round_), 1, x)) / "delivery", x, delivered=(tree, commit, "")) as at:
+    with snapshot(a, two / "delivery", x, delivered=(tree, commit, "")) as at:
         got = x.files.read_bytes(str(Path(at) / "big.bin"))
     assert lfs.parse(got) == (oid, len(content)), "a forged object read as the delivery's content"
 
@@ -623,7 +611,7 @@ def test_live_a_build_that_takes_the_copys_lfs_objects_fails_rather_than_leave_t
     tree, commit, _ = _lfs_delivery(x, b"\x00lfs content\r\n" * 4096)
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
     with pytest.raises(BuildFailed, match="removed the Git LFS object of big.bin"):
-        with snapshot(a, Path(VAL._own_place(str(round_), 0, x)) / "delivery", x,
+        with snapshot(a, Path(VAL._validator_place(str(round_), x)) / "delivery", x,
                       delivered=(tree, commit, f"{gone} && printf changed > big.bin")):
             pass
 
@@ -636,7 +624,7 @@ def test_live_a_build_that_cleans_the_lfs_store_but_leaves_the_files_is_judged_o
     content = b"\x00lfs content\r\n" * 4096
     tree, commit, _ = _lfs_delivery(x, content)
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
-    with snapshot(a, Path(VAL._own_place(str(round_), 0, x)) / "delivery", x,
+    with snapshot(a, Path(VAL._validator_place(str(round_), x)) / "delivery", x,
                   delivered=(tree, commit, "rm -rf .git/lfs")) as at:
         assert x.files.read_bytes(str(Path(at) / "big.bin")) == content
 
@@ -654,7 +642,7 @@ def test_live_a_pointer_shaped_file_outside_the_lfs_filter_stays_its_text(projec
     x.files.write_bytes(str(a / "fixture.txt"), pointer.encode())
     tree, _ = W.commit_all(x.base, a, "gfso: a fixture", "exec-a", execution=x, branch="gfso/p/a")
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
-    with snapshot(a, Path(VAL._own_place(str(round_), 0, x)) / "delivery", x,
+    with snapshot(a, Path(VAL._validator_place(str(round_), x)) / "delivery", x,
                   delivered=(tree, W.head(a, execution=x), build)) as at:
         assert x.files.read_bytes(str(Path(at) / "fixture.txt")) == pointer.encode()
         assert x.files.read_bytes(str(Path(at) / "big.bin")) == content
@@ -668,7 +656,7 @@ def test_live_a_build_that_writes_an_lfs_files_pointer_back_has_its_content_put_
     content = b"\x00lfs content\r\n" * 4096
     tree, commit, _ = _lfs_delivery(x, content)
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
-    with snapshot(a, Path(VAL._own_place(str(round_), 0, x)) / "delivery", x,
+    with snapshot(a, Path(VAL._validator_place(str(round_), x)) / "delivery", x,
                   delivered=(tree, commit, "git cat-file blob HEAD:big.bin > big.bin")) as at:
         assert x.files.read_bytes(str(Path(at) / "big.bin")) == content, "the checks read the pointer"
 
@@ -684,7 +672,7 @@ def test_live_a_delivery_past_the_old_cap_is_judged_and_never_held_in_the_server
     commit, want = W.head(a, execution=x), x.files.read_bytes(str(a / "big.sum"))
     monkeypatch.setattr(W, "BUNDLE_CAP", 1 << 20)
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
-    batch = Path(VAL._own_place(str(round_), 0, x))
+    batch = Path(VAL._validator_place(str(round_), x))
     tracemalloc.start()
     try:
         with snapshot(a, batch / "delivery", x, delivered=(tree, commit, "")) as at:
@@ -708,7 +696,7 @@ def test_live_a_delivery_no_copy_can_be_made_of_fails_and_its_executors_next_pac
         assert judge.seen == [] and out.get("verdict") == "FAIL" and out["failed_criteria"] == ["one"], out.get("verdict_defects")
         said = P._last_delivery_text(e, [e.graph.get_task(TaskId("big"))])
         assert "FAILED unvalidated" in said and "object x is missing" in said, said
-        assert e.regression_probes(TaskId("big")) == {}, "the system's own copy left a finding standing"
+        assert e.current_exec_verdict(TaskId("big")).get("unjudged"), "the system's own copy left a FAIL standing on the tree"
     finally:
         e.stop()
 
@@ -716,7 +704,8 @@ def test_live_a_delivery_no_copy_can_be_made_of_fails_and_its_executors_next_pac
 @live
 def test_live_a_copy_failing_for_a_cause_not_the_deliverys_is_no_verdict(project, monkeypatch):
     """Every failure of making the copy had become the delivery's FAIL — a Docker error, a pack outrunning its time, a
-    full disk. A FAIL is a verdict on the delivery: only what the delivery causes is one; the rest is asked again."""
+    full disk. A FAIL is a verdict on the delivery: only what the delivery causes is one; the rest is asked again —
+    nothing was asked, no ⊥ of the delivery recorded (`snapshots.Uncopied`)."""
     def _docker_down(*_):
         raise OSError("docker exec: the daemon did not answer")
     monkeypatch.setattr(S, "_checkout", _docker_down)
@@ -724,7 +713,8 @@ def test_live_a_copy_failing_for_a_cause_not_the_deliverys_is_no_verdict(project
     try:
         assert judge.seen == [] and out.get("verdict") is None, out
         assert "could not be copied" in out["error"] and not e.rejected_report(TaskId("big")), out
-        assert _classify_no_verdict(e, TaskId("big"), out) == "no-verdict:never-ran", "asked again, not a FAIL"
+        assert _classify_no_verdict(e, TaskId("big"), out) == VAL.NOT_STARTED, "asked again, not a FAIL"
+        assert not e.rejected_report(TaskId("big")), "a copy the system could not make recorded the delivery's ⊥"
     finally:
         e.stop()
 
@@ -746,7 +736,7 @@ def test_live_a_builds_processes_end_with_it_and_its_changes_to_delivered_files_
     tree, commit = W.commit_all(x.base, a, "gfso: a delivery", "exec-a", execution=x)
     x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / "a_1"))
     built: list = []
-    with snapshot(a, Path(VAL._own_place(str(round_), 0, x)) / "delivery", x, delivered=(tree, commit, None),
+    with snapshot(a, Path(VAL._validator_place(str(round_), x)) / "delivery", x, delivered=(tree, commit, None),
                   built=built) as at:
         time.sleep(4)
         assert x.files.read_bytes(str(Path(at) / "main.c")) == b"int main(void){return 1;}\n", "the build's leftover"

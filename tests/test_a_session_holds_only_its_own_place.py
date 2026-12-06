@@ -28,6 +28,7 @@ import gfso.issuer as I
 from gfso.core.types import LAID, TaskId, laid_beside
 from gfso.issuer import CONTACT_ROUND, _contact_place
 from gfso.observe import _run
+import gfso.validate as VAL
 from gfso.validate import _observe_pins
 from tests.test_the_mode_decides_who_holds_what import _auto_goal
 
@@ -346,7 +347,7 @@ def test_the_rounds_rotation_leaves_a_running_contact_alone(project):
 
     with _contact_place(str(project.own / "a"), project) as d:
         assert Path(d).name.startswith(CONTACT_ROUND)
-    rotation = (Path(__file__).resolve().parents[1] / "gfso/tools_llm.py").read_text(encoding="utf-8")
+    rotation = inspect.getsource(VAL._validation_place)          # …the rotation's home since dd922c6c
     assert "if not d.startswith(_CONTACT)" in rotation
 
 
