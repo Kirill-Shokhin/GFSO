@@ -18,7 +18,7 @@ from gfso import tools as T
 from tests.support import criterion, make_engine, REGISTER
 
 
-def _delivered(assignee="worker"):
+def _delivered(assignee="user"):
     e = make_engine(check_interval=10_000)
     e.start()
     T.create_task(e, "n", {"description": "leaf", "criteria": [criterion("c", "C")]},
@@ -55,7 +55,7 @@ def test_a_verdict_on_a_settled_node_is_refused_and_names_the_only_route_back():
     """`recorded: true` on a DONE node, then "signal it" — which the FSM then refuses (§12.4)."""
     e = _delivered()
     T.record_verdict(e, "n", "PASS", reviewer="somebody", observed={"c": {"note": "I ran it", "ran": ["check c"]}})
-    T.signal(e, "n", "PASS", "worker")
+    T.signal(e, "n", "PASS", "user")
     assert e.graph.get_task("n").state.name == "DONE"
 
     out = T.record_verdict(e, "n", "PASS", reviewer="another", observed={"c": {"note": "I ran it too", "ran": ["check c"]}})

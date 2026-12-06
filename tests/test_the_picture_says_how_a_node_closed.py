@@ -25,7 +25,7 @@ _CRIT = [criterion("c", "C")]
 _RISKS = REGISTER
 
 
-def _leaf(e, tid, assignee="exec-1"):
+def _leaf(e, tid, assignee="user"):
     T.create_task(e, tid, {"description": "a leaf", "criteria": _CRIT, "accepted_risks": _RISKS},
                   assignee=assignee)
     e.wait_idle()
@@ -48,7 +48,8 @@ def _client(e) -> TestClient:
 
 
 def _graph_node(c, tid):
-    return next(n for n in c.post("/api/run/get_graph", json={}).json()["nodes"] if n["id"] == tid)
+    """The node as the page draws it (`/api/graph`): a closure only where one is drawn, none on the rest."""
+    return next(n for n in c.get("/api/graph").json()["nodes"] if n["id"] == tid)
 
 
 def test_a_node_closed_by_hand_says_so_on_both_reads():
@@ -57,12 +58,12 @@ def test_a_node_closed_by_hand_says_so_on_both_reads():
     _leaf(e, "leaf")
     T.record_verdict(e, "leaf", "PASS", reviewer="inspector",
                      observed={"c": {"note": "I ran the check myself and read OK", "ran": ["check c"]}})
-    T.signal(e, "leaf", "PASS", "exec-1")
+    T.signal(e, "leaf", "PASS", "user")
     e.wait_idle()
     c = _client(e)
 
     detail = c.get("/api/tasks/leaf").json()["closure"]
-    drawn = _graph_node(c, "leaf")["closure"]
+    drawn = _graph_node(c, "leaf").get("closure")
 
     assert detail["by_hand"] is True and detail["provenance"] == "by_hand", detail
     assert detail["validator"] == "inspector", detail
@@ -76,7 +77,7 @@ def test_a_node_an_instrument_validated_carries_no_qualifier():
     e.start()
     _leaf(e, "ok")
     _instrument_verdict(e, "ok")
-    T.signal(e, "ok", "PASS", "exec-1")
+    T.signal(e, "ok", "PASS", "user")
     e.wait_idle()
     c = _client(e)
 
@@ -95,7 +96,7 @@ def test_a_node_that_has_not_settled_has_no_closure():
     c = _client(e)
 
     assert c.get("/api/tasks/open").json()["closure"] is None
-    assert _graph_node(c, "open")["closure"] is None
+    assert _graph_node(c, "open").get("closure") is None
     e.stop()
 
 
@@ -108,7 +109,7 @@ def test_a_hand_verdict_cannot_displace_an_instruments_fail():
     _instrument_verdict(e, "over", "FAIL", failed=["c"])
     out = T.record_verdict(e, "over", "PASS", reviewer="me",
                            observed={"c": {"note": "I looked at it myself and it is fine", "ran": ["check c"]}})
-    T.signal(e, "over", "PASS", "exec-1")
+    T.signal(e, "over", "PASS", "user")
     e.wait_idle()
 
     assert "Inv-2" in str(out), out
@@ -123,7 +124,7 @@ def test_a_pass_its_own_record_contradicts_is_marked_on_the_node():
     e.start()
     _leaf(e, "green")
     _instrument_verdict(e, "green")
-    T.signal(e, "green", "PASS", "exec-1")
+    T.signal(e, "green", "PASS", "user")
     e.wait_idle()
     _instrument_verdict(e, "green", "FAIL", failed=["c"])   # the instrument returns after the close
 

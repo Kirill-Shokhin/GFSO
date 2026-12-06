@@ -48,7 +48,6 @@ from gfso.engine.closures import closure_of, closures, verdict_provenance
 import functools
 import inspect
 import logging
-from gfso import past
 from gfso.core.types import AgentsRefused, PlaceUnavailable, STRUCTURAL
 
 
@@ -374,7 +373,7 @@ def task_read(engine: Engine, task_id: str) -> Optional[dict]:
     out = {**task_out(t, engine), "checker": engine.checker(t.id)}   # …who checks its deliveries (`set_checker`)
     if first := engine.first_contract(t.id):                         # …and what it was first issued as (Inv-7)
         out["first_contract"] = first
-    if said := past.serves_of(engine, t.id):                        # …and what its executor says its delivery serves
+    if said := engine.serves_of(engine, t.id):                      # …and what its executor says its delivery serves
         out["serves"] = said
     if made := engine.checker_choices(t.id):                         # …and who chose it, when, on what words
         out["checker_chosen"] = made

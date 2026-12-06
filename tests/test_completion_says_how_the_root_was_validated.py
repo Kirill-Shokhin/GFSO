@@ -28,14 +28,14 @@ def _closed_by_hand(e, tid="leaf"):
     T.create_task(e, tid, {"description": "a leaf",
                            "criteria": [criterion("c", "C")],
                            "accepted_risks": REGISTER},
-                  assignee="exec-1")
+                  assignee="user")
     e.wait_idle()
-    T.signal(e, tid, "ACCEPT", "exec-1")
-    T.signal(e, tid, "DELIVER", "exec-1", result="claimed done")
+    T.signal(e, tid, "ACCEPT", "user")
+    T.signal(e, tid, "DELIVER", "user", result="claimed done")
     T.record_verdict(e, tid, "PASS", reviewer="inspector",
                      observed={"c": {"note": "I ran the check myself and read OK",
                                      "ran": ["check c"]}})
-    T.signal(e, tid, "PASS", "exec-1")
+    T.signal(e, tid, "PASS", "user")
     e.wait_idle()
     assert e.graph.get_state(TaskId(tid)).name == "DONE"
 
@@ -44,17 +44,17 @@ def _closed_by_an_instrument(e, tid="ok"):
     T.create_task(e, tid, {"description": "a leaf",
                            "criteria": [criterion("c", "C")],
                            "accepted_risks": REGISTER},
-                  assignee="exec-1")
+                  assignee="user")
     e.wait_idle()
-    T.signal(e, tid, "ACCEPT", "exec-1")
-    T.signal(e, tid, "DELIVER", "exec-1", result="built it")
+    T.signal(e, tid, "ACCEPT", "user")
+    T.signal(e, tid, "DELIVER", "user", result="built it")
     e.record_exec_verdict(TaskId(tid), "PASS", [], "val-1",
                           per_criterion=[{"criterion": "c", "verdict": "pass",
                                           "evidence": "ran the check, it printed OK",
                                           "behaviours": ["C holds"],
                                           "probe": [{"command": "check c", "expect": "OK",
                                                      "behaviour": "C holds"}]}])
-    T.signal(e, tid, "PASS", "exec-1")
+    T.signal(e, tid, "PASS", "user")
     e.wait_idle()
 
 

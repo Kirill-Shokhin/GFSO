@@ -825,6 +825,10 @@ def stamp(proc: psutil.Process) -> list:
     return [proc.pid, round(proc.create_time(), 3)]
 
 
+#: this process, as the record names who ticks a project its run woke here (`CLOCK_TICKER_KEY`)
+THIS_PROCESS = stamp(psutil.Process())
+
+
 def alive(stamped) -> bool:
     """Does the process `stamp` named still live?"""
     try:

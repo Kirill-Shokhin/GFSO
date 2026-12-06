@@ -29,6 +29,18 @@ from gfso.core.types import State, TaskId
 from tests.support import a_place, criterion, make_engine, REGISTER
 
 _RISK = REGISTER
+#: the machine that issues the disputed leaf and answers its dispute: a goal the person sets for a name is his to
+#: accept (§10.1), so the issuer a dispute's adjudication speaks for is an agent's own split
+ISSUER = "boss"
+
+
+def _issued(e, spec):
+    """`leaf`, the part ISSUER issues to `worker` under the goal the person set her."""
+    T.create_task(e, "goal", {"description": "a goal", "criteria": [criterion("g", "G")]}, assignee=ISSUER)
+    T.signal(e, "goal", "ACCEPT", ISSUER)
+    T.decompose(e, "goal", [{"task_id": "leaf", "spec": spec, "assignee": "worker", "covers": ["g"]}],
+                accepted_risks=_RISK, agent=ISSUER)
+    e.wait_idle()
 
 
 class _IssuerLLM:
@@ -50,9 +62,7 @@ class _IssuerLLM:
 
 
 def _disputed(e):
-    T.create_task(e, "leaf", {"description": "a leaf", "criteria": [criterion("c", "C")],
-                              "accepted_risks": _RISK}, assignee="worker")
-    e.wait_idle()
+    _issued(e, {"description": "a leaf", "criteria": [criterion("c", "C")]})
     T.signal(e, "leaf", "ACCEPT", "worker")
     T.signal(e, "leaf", "CHALLENGE", "worker", reason="criterion c contradicts the goal's own scope")
     e.wait_idle()
@@ -66,7 +76,7 @@ def test_a_rejected_dispute_returns_the_work_with_its_justification():
         _disputed(e)
         llm = _IssuerLLM({"decision": "reject",
                           "justification": "c is satisfiable: the goal's scope includes the parser"})
-        out = answer_the_challenge(e, TaskId("leaf"), "worker", _llm=llm)
+        out = answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=llm)
         e.wait_idle()
         assert out["status"] == "rejected"
         assert e.graph.get_state(TaskId("leaf")) == State.EXECUTING, "the contract stands, so work resumes"
@@ -84,7 +94,7 @@ def test_an_accepted_dispute_re_authors_the_contract_and_asks_for_consent():
         fixed = dict(criterion("c", "C, stated so it can be met"))
         llm = _IssuerLLM({"decision": "accept", "justification": "c was undecidable as written",
                           "criteria": [fixed]})
-        out = answer_the_challenge(e, TaskId("leaf"), "worker", _llm=llm)
+        out = answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=llm)
         e.wait_idle()
         assert out["status"] == "accepted"
         t = e.graph.get_task("leaf")
@@ -96,10 +106,7 @@ def test_an_accepted_dispute_re_authors_the_contract_and_asks_for_consent():
 
 
 def _two_criteria_disputed(e, reason):
-    T.create_task(e, "leaf", {"description": "a leaf",
-                              "criteria": [criterion("c", "C"), criterion("d", "D")],
-                              "accepted_risks": _RISK}, assignee="worker")
-    e.wait_idle()
+    _issued(e, {"description": "a leaf", "criteria": [criterion("c", "C"), criterion("d", "D")]})
     T.signal(e, "leaf", "ACCEPT", "worker")
     T.signal(e, "leaf", "CHALLENGE", "worker", reason=reason)
     e.wait_idle()
@@ -115,7 +122,7 @@ def test_an_accepted_dispute_may_not_shrink_the_goal_around_itself():
         _two_criteria_disputed(e, reason="d cannot be met as written")
         llm = _IssuerLLM({"decision": "accept", "justification": "while I am here, c goes too",
                           "criteria": [criterion("d", "D, reworded")]})
-        out = answer_the_challenge(e, TaskId("leaf"), "worker", _llm=llm)
+        out = answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=llm)
         e.wait_idle()
         assert out["status"] == "would_narrow" and out["dropped"] == ["c"]
         assert e.graph.get_state(TaskId("leaf")) == State.CHALLENGED, "the dispute still stands"
@@ -136,7 +143,7 @@ def test_it_may_drop_the_criterion_the_dispute_itself_questioned():
         llm = _IssuerLLM({"decision": "accept",
                           "justification": "d contradicts c; the goal keeps c",
                           "criteria": [criterion("c", "C")]})
-        out = answer_the_challenge(e, TaskId("leaf"), "worker", _llm=llm)
+        out = answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=llm)
         e.wait_idle()
         assert out["status"] == "accepted"
         assert {x.name for x in e.graph.get_task("leaf").spec.criteria} == {"c"}
@@ -152,7 +159,7 @@ def test_an_accept_that_names_no_contract_is_not_a_rejection():
     e.start()
     try:
         _disputed(e)
-        out = answer_the_challenge(e, TaskId("leaf"), "worker",
+        out = answer_the_challenge(e, TaskId("leaf"), ISSUER,
                                    _llm=_IssuerLLM({"decision": "accept",
                                                     "justification": "you are right"}))
         e.wait_idle()
@@ -175,7 +182,7 @@ def test_an_unparsable_adjudication_forges_no_signal():
                 self.calls.append({"duration_ms": 10, "output_tokens": 1})
                 return "I think the contract is fine, honestly"
 
-        out = answer_the_challenge(e, TaskId("leaf"), "worker", _llm=_Broken({}))
+        out = answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=_Broken({}))
         e.wait_idle()
         assert out["status"] == "unparsed"
         assert e.graph.get_state(TaskId("leaf")) == State.CHALLENGED
@@ -203,7 +210,7 @@ def test_the_issuer_answers_through_the_zero_tool_port():
                 self.calls.append({"duration_ms": 1, "output_tokens": 1})
                 return self._text
 
-        out = answer_the_challenge(e, TaskId("leaf"), "worker", _llm=_StrictLLM(
+        out = answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=_StrictLLM(
             {"decision": "reject", "justification": "c reads as written"}))
         assert out["status"] == "rejected", out
     finally:
@@ -234,7 +241,7 @@ def test_a_rejection_that_ran_nothing_is_not_an_answer(tmp_path):
     try:
         _disputed(e)
         llm = _ContactLLM({"decision": "reject", "justification": "gnulib strips the directory"}, ran={"Read": 2})
-        out = answer_the_challenge(e, TaskId("leaf"), "worker", _llm=llm, where=a_place(tmp_path))
+        out = answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=llm, where=a_place(tmp_path))
         e.wait_idle()
         assert out["status"] == "uncontacted" and "ran nothing" in out["why"], out
         assert e.graph.get_state(TaskId("leaf")) == State.CHALLENGED, "the dispute still stands"
@@ -254,7 +261,7 @@ def test_a_rejection_that_ran_the_check_lands(tmp_path):
         _disputed(e)
         llm = _ContactLLM({"decision": "reject", "justification": "ran `c`'s check: it passes on the reference"},
                           ran={"Bash": 3, "Read": 1})
-        out = answer_the_challenge(e, TaskId("leaf"), "worker", _llm=llm, where=a_place(tmp_path))
+        out = answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=llm, where=a_place(tmp_path))
         e.wait_idle()
         assert out["status"] == "rejected", out
         assert e.graph.get_state(TaskId("leaf")) == State.EXECUTING
@@ -271,7 +278,7 @@ def test_an_acceptance_needs_no_run(tmp_path):
         _disputed(e)
         llm = _ContactLLM({"decision": "accept", "justification": "c was undecidable as written",
                            "criteria": [dict(criterion("c", "C, stated so it can be met"))]}, ran={})
-        out = answer_the_challenge(e, TaskId("leaf"), "worker", _llm=llm, where=a_place(tmp_path))
+        out = answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=llm, where=a_place(tmp_path))
         e.wait_idle()
         assert out["status"] == "accepted", out
     finally:
@@ -290,7 +297,7 @@ def test_the_sweep_hands_the_dispute_its_workspace(tmp_path):
         llm = _ContactLLM({"decision": "reject", "justification": "it stands"}, ran={"Grep": 1})
         verbs = Verbs(llm=lambda model: llm, busy=lambda *a: contextlib.nullcontext(), review=None, refine=None,
                       place=lambda engine, agents, node: a_place(tmp_path))
-        out = settle(e, {}, TaskId("leaf"), "dispute", "worker", verbs)
+        out = settle(e, {}, TaskId("leaf"), "dispute", ISSUER, verbs)
         e.wait_idle()
         assert out["status"] == "uncontacted", out
         assert len(llm.where) == 2 and all(w != str(tmp_path) and w.endswith("place") for w, _ in llm.where)
@@ -311,16 +318,14 @@ def test_an_accepted_dispute_that_rewrites_a_probe_keeps_its_pinned_inputs(tmp_p
     e = make_engine()
     e.start()
     try:
-        T.create_task(e, "leaf", {"description": "a leaf", "accepted_risks": _RISK,
-                                  "criteria": [crit(old, inputs={"opts.txt": "-n 2\n-n abc\n"})]}, assignee="worker")
-        e.wait_idle()
+        _issued(e, {"description": "a leaf", "criteria": [crit(old, inputs={"opts.txt": "-n 2\n-n abc\n"})]})
         pinned = e.graph.get_task("leaf").spec.criteria[0].check[0].inputs
         assert pinned
         T.signal(e, "leaf", "ACCEPT", "worker")
         T.signal(e, "leaf", "CHALLENGE", "worker", reason="criterion c: the oracle prints /usr/bin/head as its name")
         e.wait_idle()
         llm = _ContactLLM({"decision": "accept", "justification": "ran it", "criteria": [crit(new)]}, ran={"Bash": 2})
-        out = answer_the_challenge(e, TaskId("leaf"), "worker", _llm=llm, where=a_place(tmp_path))
+        out = answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=llm, where=a_place(tmp_path))
         e.wait_idle()
         probe = e.graph.get_task("leaf").spec.criteria[0].check[0]
         assert out["status"] == "accepted" and probe.command == new, out
@@ -340,9 +345,7 @@ def test_the_issuer_runs_a_probe_over_its_pinned_inputs_and_answers_in_the_contr
     e = make_engine()
     e.start()
     try:
-        T.create_task(e, "leaf", {"description": "a leaf", "accepted_risks": _RISK, "criteria": [crit]},
-                      assignee="worker")
-        e.wait_idle()
+        _issued(e, {"description": "a leaf", "criteria": [crit]})
         T.signal(e, "leaf", "ACCEPT", "worker")
         T.signal(e, "leaf", "CHALLENGE", "worker", reason="criterion c cannot pass as written")
         e.wait_idle()
@@ -358,7 +361,7 @@ def test_the_issuer_runs_a_probe_over_its_pinned_inputs_and_answers_in_the_contr
                                         "command": f"while read l; do ./head $l 2>&1; done < {d}/opts.txt; echo ok"}]}]}) \
                     + "\n```"
 
-        out = answer_the_challenge(e, TaskId("leaf"), "worker", _llm=_Runs({}, ran={"Bash": 1}), where=a_place(tmp_path))
+        out = answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=_Runs({}, ran={"Bash": 1}), where=a_place(tmp_path))
         e.wait_idle()
         probe = e.graph.get_task("leaf").spec.criteria[0].check[0]
         assert seen["file"] == "-n 2\n", "the issuer's run read the pinned file"
@@ -384,7 +387,7 @@ def test_a_cut_contact_run_is_not_the_issuers_answer(tmp_path):
                 return "Let me run the disputed check first"
 
         with pytest.raises(Unavailable):
-            answer_the_challenge(e, TaskId("leaf"), "worker", _llm=_Cut({}, ran={"Bash": 1}), where=a_place(tmp_path))
+            answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=_Cut({}, ran={"Bash": 1}), where=a_place(tmp_path))
         assert e.graph.get_state(TaskId("leaf")) == State.CHALLENGED
     finally:
         e.stop()
@@ -401,7 +404,7 @@ def test_in_a_nodes_own_place_the_issuer_runs_in_a_copy_of_it(tmp_path):
     try:
         _disputed(e)
         llm = _ContactLLM({"decision": "accept", "justification": "ran it: the check cannot pass"}, ran={"Bash": 1})
-        answer_the_challenge(e, TaskId("leaf"), "worker", _llm=llm, where=a_place(place))
+        answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=llm, where=a_place(place))
         e.wait_idle()
         (stood, _), = llm.where
         assert stood != str(place) and stood.endswith("place") and stood in llm.packets[0]
@@ -432,7 +435,7 @@ def test_a_dispute_is_ruled_only_on_the_delivery_the_fail_judged(tmp_path, monke
         llm = _ContactLLM({"decision": "accept", "justification": "ran it"}, ran={"Bash": 1})
         # …the delivery itself the cause: told so, the issuer rules on that, in no copy and with no tools — asked
         # again as `Unavailable`, it failed again forever (critic over 909e417)
-        answer_the_challenge(e, TaskId("leaf"), "worker", _llm=llm, where=a_place(place))
+        answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=llm, where=a_place(place))
         assert held == [("tree", "c0ffee", None)] and [w for w, _ in llm.where] == [None], llm.where
         assert "NO COPY of this delivery" in llm.packets[-1] and "cannot be read back" in llm.packets[-1]
     finally:
@@ -461,7 +464,7 @@ def test_a_dispute_of_a_fail_its_build_made_is_ruled_on_the_unbuilt_copy_with_th
         _disputed(e)
         monkeypatch.setattr(e, "delivered", lambda *ids: ("tree", "c0ffee", None))
         llm = _ContactLLM({"decision": "accept", "justification": "ran it: no compiler in the image"}, ran={"Bash": 1})
-        answer_the_challenge(e, TaskId("leaf"), "worker", _llm=llm, where=a_place(place))
+        answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=llm, where=a_place(place))
         e.wait_idle()
         assert asked == [True] and llm.where and "cc: not found" in llm.packets[0]
     finally:

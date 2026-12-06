@@ -27,7 +27,7 @@ from gfso.core.types import Criteria, Mode, Probe, TaskId
 from gfso.decompose import artifact as A
 from tests.support import REGISTER, criterion
 from tests.test_an_auto_roots_dispute_is_the_systems import _challenged
-from tests.test_the_issuer_answers_a_dispute import _IssuerLLM, _disputed
+from tests.test_the_issuer_answers_a_dispute import ISSUER, _IssuerLLM, _disputed
 from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import ASKED, _filled, _gone, no_model  # noqa: F401
 from tests.test_the_mode_decides_who_holds_what import _engine, _kid
 
@@ -292,7 +292,7 @@ def test_the_machine_issuers_answer_to_a_dispute_meets_the_bar_with_its_own_witn
     _disputed(e)
     fixed = {"name": "c", "description": "C, stated so it can be met",
              "check": [{"behaviour": "the file is kept", "command": "test -e kept.txt", "expect": ""}]}
-    out = I.answer_the_challenge(e, TaskId("leaf"), "worker", _llm=Issuer({
+    out = I.answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=Issuer({
         "decision": "accept", "justification": "c was undecidable as written", "criteria": [fixed]}),
         verbs=delegate.ISSUER_VERBS)
     e.wait_idle()

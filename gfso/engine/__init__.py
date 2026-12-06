@@ -15,8 +15,6 @@ import time
 from datetime import datetime, timedelta
 from typing import Callable, Optional
 
-import psutil
-
 from gfso.core.types import (Signal, State, SignalData, SignalOutcome, Refusal, TaskId, AgentId, Verdict,
                              settled_positive, Spec, Criteria, Probe, AcceptedRiskItem, Register, register_of, Task,
                              CheckResult, CriterionMapping, DepEdge, seams_apart, LLMProviderPort, AgentPort,
@@ -104,11 +102,8 @@ from .validation import (AdmissionRefused, DraftUnreviewed, _l0_holes, _l2_undis
 from .events import EventBus, PlanWatch, TransitionCallback, ErrorCallback, RejectCallback, whole
 from .loop import (_guard_context, bound_left, event_loop, monitor_tick, record_refusal, refresh_checks, step,
                    timeout_monitor)
-from gfso.signin import stamp as process_stamp
 
 log = logging.getLogger(__name__)
-#: this process, as the record names who ticks a project its run woke here (`CLOCK_TICKER_KEY`)
-THIS_PROCESS = process_stamp(psutil.Process())
 
 #: what a project sets for itself (`set_mode`): the system's model, the Level-2 gate, the switch on the way out, the
 #: deadline nobody typed, the place's observation, the states' own bounds, the rework bound nobody typed — each in the
@@ -257,6 +252,12 @@ class Engine:
         engine.assign_task(spec, assignee)
         engine.send_signal(SignalData(...))
     """
+    #: who a run of this process ticks as on the record (`CLOCK_TICKER_KEY`): its stamp, set where the product is
+    #: composed (`runtime`, `signin.THIS_PROCESS`) — naming a process is the OS's, past this stdlib core; None: unnamed
+    process: Optional[list] = None
+    #: what a node's executor says its delivery serves (`past.serves_of`), read off the work's commits — past this core's
+    #: reach, so set by the doors' module (`tools_llm`); unset, no door reads one
+    serves_of: Callable = staticmethod(lambda engine, node: None)
 
     def __init__(
         self,
@@ -350,7 +351,7 @@ class Engine:
         # …the gap since the project's last beat, decided before anything reads a bound (§12.2) by the monitor's own rule
         # over the stored beat (`keep_the_beat`): an engine opened beside a running one finds it kept — and this process
         # its ticker from now (`CLOCK_TICKER_KEY`)
-        self.stops.keep_the_beat("the server was down", "the server's start", THIS_PROCESS)
+        self.stops.keep_the_beat("the server was down", "the server's start", self.process)
         self.read_by_this_build()
 
         self._runner.spawn(
@@ -364,7 +365,7 @@ class Engine:
                                     self._state_timeout, self._clock, self.stops.lift_the_system_stop,
                                     lambda since, before: self.stops.record_the_gap("the host slept", since, before,
                                                                                "the monitor's next tick"),
-                                    THIS_PROCESS, self._last_fired),
+                                    self.process, self._last_fired),
             name="gfso-timeout-monitor")
 
         self._the_system_party_where_auto_created()

@@ -14,7 +14,7 @@ import time
 import uuid
 from datetime import datetime
 
-from gfso.engine import THIS_PROCESS, Engine
+from gfso.engine import Engine
 from gfso.core.graph.model import CLOCK, CLOCK_BEAT_KEY, CLOCK_TICKER_KEY, NO_TICK_S, root_of, tickers, time_holds
 from gfso.adapters.records import hold_the_clock, home_served, let_the_clock_go
 from gfso.adapters.agents.human import HumanAgent
@@ -30,10 +30,12 @@ from gfso.llm import llm_factory
 from gfso.roster import AgentRegistry, default_agents, publish_the_workforce
 from gfso.delegate import _DISPATCHERS, ensure_dispatcher, probes_handed
 from gfso.decompose import kept as _kept_plans
-from gfso.signin import alive
+from gfso.signin import THIS_PROCESS, alive
 from gfso.tools import is_refusal
 from gfso.executions import drop_execution
 from gfso.workspaces import drop_host_files, drop_node_branches
+
+Engine.process = THIS_PROCESS     # …every run this process starts ticks under its name (`Engine.process`)
 
 log = logging.getLogger(__name__)
 

@@ -33,7 +33,7 @@ from gfso.adapters.snapshots import BuildFailed, NotTheDelivery, Uncopied, chang
 from gfso.core.types import Signal, TaskId, hold_places
 from gfso.issuer import signal_ok
 from tests.support import criterion, make_engine
-from tests.test_the_issuer_answers_a_dispute import _ContactLLM, _disputed
+from tests.test_the_issuer_answers_a_dispute import ISSUER, _ContactLLM, _disputed
 from tests.test_the_runs_of_a_validation_do_not_share_a_tree import _Run
 from tests.test_the_systems_git_runs_in_the_place_it_reads import _sh, live, project  # noqa: F401 — the fixture
 from tests.test_validate_result import _eng, _fenced
@@ -469,10 +469,10 @@ def test_live_an_issuer_rules_on_the_recorded_tree_of_a_place_its_rework_changed
         monkeypatch.setattr(e, "delivered", lambda *ids: (tree, commit, ""))
         llm = _Reads({"decision": "reject", "justification": "ran it: c holds on the delivered tree"}, ran={"Bash": 1})
         if question == "dispute":
-            out = I.answer_the_challenge(e, TaskId("leaf"), "worker", _llm=llm, where=str(a))
+            out = I.answer_the_challenge(e, TaskId("leaf"), ISSUER, _llm=llm, where=str(a))
             assert out["status"] == "rejected", out
         else:
-            I._ask(e, TaskId("leaf"), question, "worker", I.MOVE_SCHEMA, "", None, llm, str(a))
+            I._ask(e, TaskId("leaf"), question, ISSUER, I.MOVE_SCHEMA, "", None, llm, str(a))
         e.wait_idle()
         assert seen == [(b"delivered\n", False)], seen
     finally:
@@ -772,7 +772,7 @@ def test_live_an_issuer_rules_on_a_delivery_no_copy_can_be_made_of(project, monk
         _disputed(e)
         monkeypatch.setattr(e, "delivered", lambda *ids: delivered)
         llm = _ContactLLM({"decision": "accept", "justification": "no copy: nested repositories"}, ran={})
-        answer, _ = I._ask(e, TaskId("leaf"), "dispute", "worker", I.ISSUER_SCHEMA, "", None, llm, str(a))
+        answer, _ = I._ask(e, TaskId("leaf"), "dispute", ISSUER, I.ISSUER_SCHEMA, "", None, llm, str(a))
         assert answer and answer.get("decision") == "accept", answer
         assert "NO COPY of this delivery" in llm.packets[-1] and "nested repositories (dep)" in llm.packets[-1]
     finally:

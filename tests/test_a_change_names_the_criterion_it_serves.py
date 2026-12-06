@@ -6,6 +6,7 @@ from a range. The coherence study (12-05): a delivery said how each criterion is
 criterion its change was for over the seam."""
 import gfso.tools_llm as TL
 import gfso.validate as VAL
+from gfso.tools import task_read
 from tests.test_a_chat_delivery_is_the_tree_it_handed_in import _git, _in_chat, _repo, _take
 from tests.test_the_validator_reads_what_the_delivery_changed import _Hears
 
@@ -35,6 +36,7 @@ def test_the_delivery_is_accepted_and_its_reader_sees_what_its_executor_names(tm
     e, out, own, bare, other = _delivered(tmp_path, serves=["f"])
     assert out.get("accepted"), f"naming its criteria refused the delivery: {out}"
     said = TL.TOOLS["get_task"](e, "root").get("serves")
+    assert task_read(e, "root").get("serves") == said, "the page's door reads what the agents' door reads"
     assert said == {"commit": other, "serves": ["f"],
                     "commits": [{"commit": own, "subject": "write f", "serves": ["f"]}]}, said
     e.stop()

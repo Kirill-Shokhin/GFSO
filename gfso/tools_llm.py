@@ -2855,6 +2855,10 @@ DERIVATIONS_SAID = (
     "where it holds); a replaced one must not print its old one.")
 
 
+#: what a delivery serves is read off the work's commits (`past`), past the core's reach: the doors' module sets it on the
+#: engine every door's `task_read` reads, so the page's door and the agents' answer alike
+Engine.serves_of = staticmethod(past.serves_of)
+
 _RAW_TOOLS = {
     **_tools.TOOLS,
     "signal": _with_derivations(_with_the_persons_words(_reminded_before_a_self_pass(_its_new_contracts_checks_first(signal)))),                                                                 # a chat's delivery recorded

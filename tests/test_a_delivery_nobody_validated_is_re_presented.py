@@ -28,8 +28,12 @@ def test_the_unvalidated_delivery_comes_back_and_is_validated(monkeypatch):
     e = make_engine(check_interval=0.05)
     e.start()
     try:
-        T.create_task(e, "leaf", {"description": "a leaf", "criteria": [criterion("c", "C")],
-                                  "accepted_risks": _RISK}, assignee="worker")
+        # …a seam a machine issues: `boss`'s part of the goal the person set her — a goal the person sets is his to
+        # accept, and his wait is no machine's bound (§10.1)
+        T.create_task(e, "goal", {"description": "a goal", "criteria": [criterion("g", "G")]}, assignee="boss")
+        T.signal(e, "goal", "ACCEPT", "boss")
+        T.decompose(e, "goal", [{"task_id": "leaf", "spec": {"description": "a leaf", "criteria": [criterion("c", "C")]},
+                                 "assignee": "worker", "covers": ["g"]}], accepted_risks=_RISK, agent="boss")
         e.wait_idle()
         T.signal(e, "leaf", "ACCEPT", "worker")
         T.signal(e, "leaf", "DELIVER", "worker", result="the artifact")
@@ -44,7 +48,7 @@ def test_the_unvalidated_delivery_comes_back_and_is_validated(monkeypatch):
         # at 50 ms a loaded machine's PASS arrived after the clock (red once under -n 16, 2026-11-12)
         monkeypatch.setenv("GFSO_BOUND_VALIDATING", "60")
         # the issuer's own move: a re-ASSIGN carrying no spec re-presents the same contract
-        T.signal(e, "leaf", "ASSIGN", "worker")   # a self-assigned root: its issuer is external, here the same agent
+        T.signal(e, "leaf", "ASSIGN", "boss")
         assert _waits_for(e, "leaf", "OFFERED")
         T.signal(e, "leaf", "ACCEPT", "worker")
         out = T.signal(e, "leaf", "DELIVER", "worker", result="the artifact")
@@ -54,7 +58,7 @@ def test_the_unvalidated_delivery_comes_back_and_is_validated(monkeypatch):
             {"criterion": "c", "verdict": "pass", "evidence": "ran the pinned probe",
              "behaviours": ["c holds"],
              "probe": [{"behaviour": "c holds", "command": "check c", "expect": "it holds"}]}])
-        assert T.signal(e, "leaf", "PASS", "worker").get("accepted") is True
+        assert T.signal(e, "leaf", "PASS", "boss").get("accepted") is True
         assert e.graph.get_state(TaskId("leaf")) == State.DONE
     finally:
         e.stop()

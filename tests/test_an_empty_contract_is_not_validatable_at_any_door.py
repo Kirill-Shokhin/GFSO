@@ -23,10 +23,10 @@ def _delivered_with_no_criteria(e, tid="hollow"):
     T.create_task(e, tid, {"description": "no criteria at all",
                            "criteria": [criterion("c", "C")],
                            "accepted_risks": REGISTER},
-                  assignee="exec-1")
+                  assignee="user")
     e.wait_idle()
-    T.signal(e, tid, "ACCEPT", "exec-1")
-    T.signal(e, tid, "DELIVER", "exec-1", result="nothing to do here")
+    T.signal(e, tid, "ACCEPT", "user")
+    T.signal(e, tid, "DELIVER", "user", result="nothing to do here")
     e.wait_idle()
     emptied(e, tid)
     assert e.graph.get_state(TaskId(tid)).name == "VALIDATING"
@@ -51,7 +51,7 @@ def test_and_so_the_node_cannot_reach_DONE_on_that_verdict():
     e.start()
     _delivered_with_no_criteria(e)
 
-    out = T.signal(e, "hollow", "PASS", "exec-1")
+    out = T.signal(e, "hollow", "PASS", "user")
 
     assert out["accepted"] is False, "a root with an empty contract reached DONE/PASS"
     assert e.graph.get_state(TaskId("hollow")).name == "VALIDATING"
@@ -65,10 +65,10 @@ def test_a_node_WITH_criteria_is_validated_exactly_as_before():
     T.create_task(e, "real", {"description": "a leaf with a contract",
                               "criteria": [criterion("c", "C")],
                               "accepted_risks": REGISTER},
-                  assignee="exec-1")
+                  assignee="user")
     e.wait_idle()
-    T.signal(e, "real", "ACCEPT", "exec-1")
-    T.signal(e, "real", "DELIVER", "exec-1", result="built it")
+    T.signal(e, "real", "ACCEPT", "user")
+    T.signal(e, "real", "DELIVER", "user", result="built it")
 
     rec = e.record_exec_verdict(TaskId("real"), "PASS", [], "instrument",
                                 per_criterion=[{"criterion": "c", "verdict": "pass",
@@ -78,5 +78,5 @@ def test_a_node_WITH_criteria_is_validated_exactly_as_before():
                                                            "behaviour": "C holds"}]}])
 
     assert rec["verdict"] == "PASS"
-    assert T.signal(e, "real", "PASS", "exec-1")["accepted"] is True
+    assert T.signal(e, "real", "PASS", "user")["accepted"] is True
     e.stop()
