@@ -45,7 +45,7 @@ def test_a_resumed_conversation_in_a_new_console_signs_as_its_name_and_its_hook_
         _end(old_bridge)
         _end(old_console)                                             # …the console is gone (a reboot, `/exit`)
         _resumed(new, new_console, "X")
-        assert go(new, "act_as")["signs_as"] == ["engR"]
+        assert go(new, "act_as").get("signs_as") == "engR"
         go(new, "signal", task_id="engR-root", signal="ACCEPT")
         e.wait_idle()
         assert _accepted_via(e, "engR-root") == [("engR", _as_taken_by(old))]
@@ -69,7 +69,7 @@ def test_another_conversation_in_a_new_console_signs_as_no_one(at):
         _end(old_bridge)
         _end(old_console)
         _resumed(new, new_console, "Y")
-        assert go(new, "act_as")["signs_as"] == []
+        assert go(new, "act_as").get("signs_as") is None
         assert "signs as no one" in H.decide({}, "default", _hook(e, new)).get("systemMessage", "")
 
 
@@ -84,12 +84,12 @@ def test_while_the_old_console_lives_the_name_stays_with_it(at):
     with _procs(4) as (old_console, old_bridge, new_console, other_console):
         _took(go, old, old_console, old_bridge, "X", "engL")
         _resumed(new, new_console, "X")
-        assert go(new, "act_as")["signs_as"] == []
+        assert go(new, "act_as").get("signs_as") is None
         out = go(new, "act_as", name="engL")
         assert out.get("refused") and "held by another connection" in out["error"], out
         _end(old_bridge)                                              # …its bridge gone, the console still running
         _resumed(again, other_console, "X")
-        assert go(again, "act_as")["signs_as"] == []
+        assert go(again, "act_as").get("signs_as") is None
 
 
 def test_a_name_taken_meanwhile_reads_lost_in_the_resumed_console(at):
@@ -104,8 +104,8 @@ def test_a_name_taken_meanwhile_reads_lost_in_the_resumed_console(at):
         _took(go, theirs, their_console, their_bridge, "Z", "engT")   # …another console took it while X was away
         _resumed(new, new_console, "X")
         back = go(new, "act_as")
-        assert back["signs_as"] == [] and "another connection took it" in back["lift"], back
-        assert go(theirs, "act_as")["signs_as"] == ["engT"]
+        assert back.get("signs_as") is None and "another connection took it" in back["lift"], back
+        assert go(theirs, "act_as").get("signs_as") == "engT"
 
 
 def test_a_conversation_after_clear_joins_the_line_through_the_hook(at, monkeypatch):
@@ -122,7 +122,7 @@ def test_a_conversation_after_clear_joins_the_line_through_the_hook(at, monkeypa
         _end(old_bridge)
         _end(old_console)
         _resumed(new, new_console, "Y")
-        assert go(new, "act_as")["signs_as"] == ["engK"]
+        assert go(new, "act_as").get("signs_as") == "engK"
 
 
 def test_a_bridge_launched_after_clear_joins_the_line_with_no_hook(at):
@@ -137,4 +137,4 @@ def test_a_bridge_launched_after_clear_joins_the_line_with_no_hook(at):
         for p in (old_bridge, later_bridge, old_console):
             _end(p)
         _resumed(new, new_console, "Y")
-        assert go(new, "act_as")["signs_as"] == ["engB"]
+        assert go(new, "act_as").get("signs_as") == "engB"

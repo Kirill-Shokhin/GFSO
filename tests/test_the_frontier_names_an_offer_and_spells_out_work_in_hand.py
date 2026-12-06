@@ -55,27 +55,31 @@ def test_the_work_in_hand_keeps_its_contract_and_its_holder_is_told_how_to_take_
     e.stop()
 
 
-def _at_the_agents_door(e) -> str:
+def _at_the_agents_door(e, **a) -> str:
     """`next_steps` as an agent's MCP client receives it: the frontier's digest (`gfso.mcp.digest`)."""
-    return asyncio.run(_bind(e, TL.TOOLS["next_steps"])())
+    return asyncio.run(_bind(e, TL.TOOLS["next_steps"])(**a))
 
 
 def test_at_the_agents_door_an_offer_costs_its_id_and_name_and_a_few_bytes():
-    """Through the MCP door an offer is its id and name, or counted under its direction: the answer grows by no more
-    than that and 40 bytes per offer, and no offer is left out (Inv-8)."""
-    sizes, outs = {}, {}
+    """Through the MCP door an offer is its id and name to its holder, or counted under its direction: the answer grows
+    by no more than that and 40 bytes per offer, and no offer is left out (Inv-8). Another party reads them counted
+    under their holder, the read that lists them named."""
+    sizes, outs, others = {}, {}, {}
     for k in (2, 200):
         e = _offers(k)
-        outs[k] = _at_the_agents_door(e)
+        outs[k] = _at_the_agents_door(e, actor="w")
         sizes[k] = len(outs[k].encode())
+        others[k] = _at_the_agents_door(e)
         e.stop()
     per = (sizes[200] - sizes[2]) / 198
     assert per <= len("root.p100") * 2 + 40, per
     lines = outs[200].splitlines()
     assert all(f"p{i}  root.p{i}" in lines for i in range(1, 200)), outs[200]
-    assert "# offers (199), w's: NOT YOURS — w's to take." in lines, "the offers' holder and what each is told, once"
+    assert sum(ln.startswith("# offers (199), w's: TAKE it") for ln in lines) == 1, "the offers' holder and what each is told, once"
     steps = lines[lines.index(next(ln for ln in lines if ln.startswith("# steps"))) + 1:]
-    assert [ln.split()[1] for ln in steps[:steps.index("")]] == ["p0"], steps
+    assert [ln.split("  ")[0].split()[-1] for ln in steps[:steps.index("")]] == ["p0"], steps
+    assert "no move of yours: w 200 — a holder's listed by next_steps(actor=<holder>)" in others[200], others[200]
+    assert "root.p1" not in others[200] and len(others[200]) - len(others[2]) < 10, "counted, not listed"
 
 
 def test_at_the_agents_door_waits_on_one_producer_are_said_once():

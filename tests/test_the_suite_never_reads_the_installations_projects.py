@@ -17,7 +17,8 @@ _LIVE = (Path(__file__).resolve().parents[1] / "data").resolve()
 
 def test_the_server_modules_registry_reads_the_suites_home():
     home = Path(config.home()).resolve()
-    assert Path(S._registry._dir).resolve().is_relative_to(home), S._registry._dir
+    reg = S.app.state.registry                     # the server module's own, built as it is imported
+    assert Path(reg._dir).resolve().is_relative_to(home), reg._dir
     assert not any(Path(x).resolve().is_relative_to(_LIVE) for x in P.OPEN() if isinstance(x, str)), list(P.OPEN())
 
 
