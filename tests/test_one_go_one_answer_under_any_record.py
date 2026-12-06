@@ -398,3 +398,19 @@ def test_only_the_person_re_cuts_his_standing_goal(mode, open_plan, holder, monk
     assert _answer(out) == "refused" and cut() == was, (holder, out)
     assert _answer(_signed(STANDING, "auto_decompose", e, spec=_corrected(), open_plan=open_plan)) == "admitted"
     e.stop()
+
+
+@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI, Mode.AUTO])
+def test_a_goal_the_person_holds_himself_is_never_guarded_as_the_systems(mode):
+    """The guard reads the goal's own root (docs/notes/MODE_ON_THE_NODE.md step 5), and a root the person holds himself
+    is his own to accept (§10.1): one an old record's switch left the system as its issuer is not a goal the system
+    accepts for him — its criteria and its cut his to change, the system cancelling nothing of his on its account. (Two
+    goals in one graph the canon has not: a project has exactly one root, and the door refuses a second.)"""
+    e = _engine(mode)
+    e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor"})
+    assert not (out := _go(e, assignee=PERSON, executor="exec-1", issuer=PERSON)).get("error"), out
+    e._storage.store_setting(f"issuer:{ROOT}", SYSTEM)                # …as an old record's switch left it
+    root = e.graph.get_task(ROOT)
+    assert str(root.assignee) == PERSON and str(e.graph.issuer_of(ROOT)) == SYSTEM
+    assert not users_criteria(e.graph, root), "his own goal read as one the system accepts for him"
+    e.stop()

@@ -1670,8 +1670,10 @@ def is_auto_root(graph: Graph, task) -> bool:
     machine issuer's dispute of a review finding, its answer to a challenge, its cancel. Read off the goal's recorded
     issuer, never the project's mode (docs/notes/MODE_ON_THE_NODE.md step 5): a goal the system accepts under any record
     — named by the go, handed to it by the person, or left so by a switch out of AUTO — is guarded alike, and so is a
-    root with no issuer recorded that a machine holds, its own issuer."""
-    return task is not None and task.parent_id is None and _a_machines(graph, graph.issuer_of(task.id))
+    root with no issuer recorded that a machine holds, its own issuer. A root the person holds himself is his own to
+    accept (§10.1), whatever an old record left as its issuer: never one the system accepts for him."""
+    return (task is not None and task.parent_id is None and str(task.assignee) not in PERSONS_NAMES
+            and _a_machines(graph, graph.issuer_of(task.id)))
 
 
 def _a_machines(graph: Graph, party) -> bool:
