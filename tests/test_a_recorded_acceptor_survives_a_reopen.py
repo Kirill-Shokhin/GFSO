@@ -1,6 +1,6 @@
 """Who accepts a goal is recorded by its go or moved by the person's own act, and nothing but his act moves it again
 (docs/notes/MODE_ON_THE_NODE.md, step 2): an engine stopped and opened again on the same storage reads the same
-acceptor. The legacy reading of a stored AUTO project (`Engine._the_system_party_where_auto_created`, correction 4)
+acceptor. The legacy reading of a stored AUTO project (`Engine.read_the_old_mode_record`, correction 4)
 stays for a database no build of this kind has opened — and only there.
 
 Every root is made by a started engine, so the first start of a database by this build marks the reading done whatever

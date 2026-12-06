@@ -2749,10 +2749,10 @@ def _signal_once(engine: Engine, task_id: str, signal: str, source: str, **kw) -
     named, place = kw.pop("place", "") or None, kw.pop("_place", None)
     act.named = str(named or "")
     # …how its executor performs the version it consents to, written before its place is read and undone if it lands not
-    if perform := kw.pop("perform", "") or None:
-        if sig != "ACCEPT":
-            return {"accepted": False, "refused": True, "error": f"`perform` rides ACCEPT alone, not {sig}: how a node "
-                                                                 f"is performed is chosen with the consent to it"}, None
+    if (perform := kw.pop("perform", "") or None) and sig != "ACCEPT":
+        return {"accepted": False, "refused": True, "error": f"`perform` rides ACCEPT alone, not {sig}: how a node is "
+                                                             f"performed is chosen with the consent to it"}, None
+    if sig == "ACCEPT":
         why, undo = choose_hands(engine, tid, perform)
         if why:
             return {"accepted": False, "refused": True, "error": f"{why}: nothing was sent"}, None

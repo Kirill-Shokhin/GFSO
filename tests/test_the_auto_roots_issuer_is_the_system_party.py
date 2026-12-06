@@ -7,7 +7,7 @@ party; a root he holds himself keeps him its issuer, and its parts keep him thei
 own door, which the mode's lock no longer refuses him (Inv-8: the owner keeps a move; MODE_REDUCTION §3b).
 
 CONTROLS (each run, each red): let `goal_issuer` keep the person under AUTO — the first test; drop `party_kind`'s
-system branch — the first two; drop `_the_system_party_where_auto_created` from `start` — both stored projects' tests;
+system branch — the first two; drop `read_the_old_mode_record` from `start` — both stored projects' tests;
 drop `hand_the_goal`'s move — the AUTO→SOLO/SEMI and the no-mode→AUTO tests; drop `_his_role` from
 `mode_holder` — both cases of the held root's parts; drop `_hand_over`'s Del filter — those and the settled root's;
 read a refusal by the current mover's name alone (`refused_on_this_version`) — the refusal's test."""

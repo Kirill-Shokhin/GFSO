@@ -42,15 +42,22 @@ def performer(engine, agents: "AgentRegistry", party, task=None) -> tuple:
 IN_ITS_CHAT = "chat"
 
 
-def choose_hands(engine, task_id, perform: str):
+def choose_hands(engine, task_id, perform: str | None):
     """WRITE how the executor consenting to `task_id` performs this version — in its own chat (`IN_ITS_CHAT`) or in the
-    sessions of a registered executor (§10.4: the choice is the node's, made with each consent) — before its ACCEPT is
-    sent, so the place that consent starts from is read for it (`in_chat.at_a_chats_place`). Returns (why refused, None)
-    or (None, undo): undo puts back what stood, for an ACCEPT that did not land."""
+    sessions of a registered executor (§10.4: the choice is the node's, made with each consent); `perform` None: as its
+    name's default stands (`hands_of`), fixed for the version — a machine holder's own sessions perform its work, and
+    nothing is written for it — before its ACCEPT is sent, so the place that consent starts from is read for it
+    (`in_chat.at_a_chats_place`). Returns (why refused, None) or (None, undo): undo puts back what stood, for an ACCEPT
+    that did not land."""
     t = engine.graph.get_task(TaskId(str(task_id)))
     roster = {n: v.get("kind") if isinstance(v, dict) else v for n, v in (engine.graph.roster or {}).items()}
-    hands = None if perform == IN_ITS_CHAT else str(perform)
-    if hands is not None and (k := roster.get(hands)) != "llm-executor":
+    if perform is None:
+        if t is None or roster.get(str(t.assignee)) not in (None, "external"):
+            return None, lambda: None
+        hands = hands_at(engine.graph, t)
+    else:
+        hands = None if perform == IN_ITS_CHAT else str(perform)
+    if perform is not None and hands is not None and (k := roster.get(hands)) != "llm-executor":
         return (f"perform={perform!r}: `{IN_ITS_CHAT}`, or a registered executor whose sessions perform the node "
                 f"({', '.join(n for n, k in roster.items() if k == 'llm-executor') or 'none registered here'})"
                 + (f" — {hands} is a {k}" if k else "")), None

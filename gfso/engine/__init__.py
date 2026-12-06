@@ -26,7 +26,8 @@ from gfso.core.graph.model import (admission_key, project_max_iterations, GENERA
                                    is_its_executor, persons_over, issuer_moves_key, non_leaf_ids, TECH_KEY,
                                    WITNESS_KEY, witnessed_count, USERS_PLAN_KEY, USERS_PLAN_AT_KEY, replaces_key,
                                    checker_choices_key, critiques_key, root_of, root_issuer_key, register_log_key, stamp,
-                                   stamped_with, project_now, logged_criteria, goal_deps_key, standing_split, CLOCK)
+                                   stamped_with, project_now, logged_criteria, goal_deps_key, standing_split, CLOCK,
+                                   perform_key, consented_version, hands_of)
 from gfso.core.graph.mutations import (InvariantViolation, declare, one_per_pair, producers_of, retire_if_moved,
                                        review_current, stand_ins_index)
 from gfso.core.graph.review import digest
@@ -51,7 +52,7 @@ from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSON, PERSONS_NAMES, FOR_T
                          state_timeout as _config_state_timeout, Waited, waited)
 from .acts import ANSWER_S, Act, Acts, Outcome, SYSTEM_ANSWER_S, move_of, of_another_version, standing
 from .turns import CANNOT, CAN_BLOCK, FREE_ANSWERS, STANDING, TURN, at, counted, names, progress
-from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, begun_afresh, block_answers_heard, failed_on_current_version,
+from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, begun_afresh, consented_on_current_version, block_answers_heard, failed_on_current_version,
                     standing_block, resolved_on_current_version, on_current_version)
 from .verdicts import (store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
                        OVERRULED, REJECTED_REPORT, FAILED_THROUGH_PARTS, ever_pinned, released)
@@ -121,8 +122,11 @@ ISSUERS_WORDS: ContextVar[str] = ContextVar("issuers_words", default="")
 #: the acts whose recorded words are the person's own (`Engine.hear`) — the plan agreed at the go is the agent's text
 PERSONS_ACTS = ("request", "go", "revise", "verdict", "answer")
 #: set once the roots an earlier build created under AUTO read their issuer as the system party
-#: (`Engine._the_system_party_where_auto_created`)
+#: (`Engine.read_the_old_mode_record`)
 SYSTEM_PARTY_READ = "system_party_read"
+#: set once the rest of the old record is read into the nodes: the hands a consent of an earlier build left to the
+#: project's dispatch, and the person asked about the nodes held under his name where his agent may have worked as him
+MODE_RECORD_READ = "mode_record_read"
 
 
 # live token ticks ("<stage>: N tokens · Ss") update in place — WS-only, never persisted
@@ -369,7 +373,7 @@ class Engine:
                                     self.process, self._last_fired),
             name="gfso-timeout-monitor")
 
-        self._the_system_party_where_auto_created()
+        self.read_the_old_mode_record()
         self._recover_orphans()
 
     def read_by_this_build(self) -> None:
@@ -1164,25 +1168,48 @@ class Engine:
                     return AgentId(m["from"])
         return self._graph.issuer_of(task_id)
 
-    def _the_system_party_where_auto_created(self) -> None:
-        """THE LEGACY READING, once, under the AUTO record standing now: a root an earlier build recorded under the
-        person's name, read as a machine through the mode — every one of them gets the move a switch into AUTO makes now
-        (`_hand_over`), the same rule; only the logged reason differs, by whether its first ASSIGN is at or after where
-        the record began (`log_at`): created under it, or switched into it by an earlier build. Its logged ASSIGN keeps
-        its signer (Inv-7), and the person signs as the system party (`signs_as`). Removed when a scan finds no stored
-        project it moves.
-        Marked done at this build's first start whatever the record: every root is made by a started engine, so what
-        stands after it was recorded by this build — a go's acceptor, the person's own move — and no reading moves it."""
-        if self._storage.get_setting(SYSTEM_PARTY_READ):
-            return
-        if (rec := _project_mode(self._graph) or {}).get("mode") == Mode.AUTO.value:
-            began = rec.get("log_at") if isinstance(rec.get("log_at"), int) else 0
-            entries = self._audit.get_entries()
-            first = lambda t: next((i for i, e in enumerate(entries) if e.task_id == t.id and e.signal == Signal.ASSIGN
-                                    and not e.rejected), -1)
-            self._hand_over(True, "migration", lambda t: "created under AUTO, issued by the system party acting for the "
-                            "person" if first(t) >= began else "switched into AUTO by an earlier build")
-        self._storage.store_setting(SYSTEM_PARTY_READ, "1")
+    def read_the_old_mode_record(self) -> list[str]:
+        """THE PROJECT'S OLD MODE RECORD READ INTO ITS NODES, where an earlier build left it to answer for them (§10.4:
+        autonomy is per task and role; docs/notes/MODE_ON_THE_NODE.md step 4) — at every start, the product being
+        published and its databases not only here, and by the pass over the projects nobody opens (`gfso migrate`).
+        Each part once, marked, so a second reading moves nothing and the person's own later act is never undone:
+        - under an AUTO record, a root the person's name issues and does not hold goes to the system party, by the rule
+          a switch into AUTO had (`_hand_over`) — created under it, or switched into it by an earlier build, as its
+          first ASSIGN stands to where the record began (`log_at`); its logged ASSIGN keeps its signer (Inv-7);
+        - a node consented to on its version by a holder the record dispatched keeps those hands as its own
+          (`perform_key`): an ACCEPT of this build writes them, one of an earlier build left them to the record;
+        - the live nodes held under the person's name where the record let his agent hold them (`solo`, `semi`) are
+          named to him once: an agent of an earlier build worked as `user`, and only he tells the two apart.
+        Every move said on the feed; returns what was said."""
+        rec, said = _project_mode(self._graph) or {}, []
+        if not self._storage.get_setting(SYSTEM_PARTY_READ):
+            if rec.get("mode") == Mode.AUTO.value:
+                began = rec.get("log_at") if isinstance(rec.get("log_at"), int) else 0
+                entries = self._audit.get_entries()
+                first = lambda t: next((i for i, e in enumerate(entries) if e.task_id == t.id
+                                        and e.signal == Signal.ASSIGN and not e.rejected), -1)
+                said += [f"{r} is accepted by {SYSTEM}" for r in self._hand_over(
+                    True, "migration", lambda t: "created under AUTO, issued by the system party acting for the person"
+                    if first(t) >= began else "switched into AUTO by an earlier build")]     # …each said by its move
+            self._storage.store_setting(SYSTEM_PARTY_READ, "1")
+        if self._storage.get_setting(MODE_RECORD_READ):
+            return said
+        roster, moved = self._graph.roster or {}, len(said)
+        for t in self._graph.all_tasks():
+            if (not self._storage.get_setting(perform_key(t.id)) and (h := hands_of(self._graph, t.assignee))
+                    and party_kind(self._graph, str(t.assignee), roster) != "machine"
+                    and consented_on_current_version(self.audit_log(t.id))):
+                self._storage.store_setting(perform_key(t.id), json.dumps({"hands": h, "on": consented_version(t)}))
+                said.append(f"{t.id} is performed by {h}, as its consent under the old record left it")
+        if rec.get("mode") in (Mode.SOLO.value, Mode.SEMI.value) and (his := [
+                str(t.id) for t in self._graph.active_tasks() if str(t.assignee) in PERSONS_NAMES]):
+            said.append(f"{', '.join(his)} {'is' if len(his) == 1 else 'are'} held under your name, {PERSON}, from "
+                        f"before an agent worked under its own: if your agent holds {'it' if len(his) == 1 else 'them'}"
+                        f", `reassign` to its name; else {'it is' if len(his) == 1 else 'they are'} yours")
+        self._storage.store_setting(MODE_RECORD_READ, "1")
+        for line in said[moved:]:
+            self.emit_info("migration", line)          # …a migration's line is kept past the log's cap
+        return said
 
     def tally(self, key: str, add: int = 0) -> int:
         """A counter kept with the project (its settings), surviving a restart — `add` bumps it first."""
@@ -1282,24 +1309,27 @@ class Engine:
         self.emit_info("mode", f"mode set to {mode.value} by {author}")
         return self.mode()
 
-    def _hand_over(self, into_auto: bool, author, why: Callable[[Task], str]) -> None:
+    def _hand_over(self, into_auto: bool, author, why: Callable[[Task], str]) -> list[str]:
         """THE ONE RULE a goal changes hands by with AUTO — at a switch of mode and on the one-time reading of a stored
-        AUTO project (`_the_system_party_where_auto_created`): a root handed over, its Del not his, moves its issuer
+        AUTO project (`read_the_old_mode_record`): a root handed over, its Del not his, moves its issuer
         role — into AUTO from the person to the system party, out of it back to him (`why(root)` logged). A root he
         holds himself keeps him its issuer, its own executor (§10.1), and its parts keep him theirs, Del(root) (Inv-7;
         a stand-in from above is excluded, §12.13, and a change of Del is a revision, Inv-1, which neither act is): the
-        system makes no move of his, so they are his at his own door (`mode_holder`), said on the feed."""
-        frm, to = (PERSONS_NAMES, AgentId(SYSTEM)) if into_auto else ({SYSTEM}, AgentId(_config_agent_id()))
+        system makes no move of his, so they are his at his own door (`mode_holder`), said on the feed. Returns the roots
+        it moved."""
+        (frm, to), moved = (PERSONS_NAMES, AgentId(SYSTEM)) if into_auto else ({SYSTEM}, AgentId(_config_agent_id())), []
         for t in self._graph.all_tasks():
             if (self._graph.get_parent(t.id) is None and str(t.assignee) not in PERSONS_NAMES
                     and str(self._graph.issuer_of(t.id)) in frm):
                 self._move_root_issuer(t, to, author, why(t))
+                moved.append(str(t.id))
         if into_auto and (his := self._his_live_work()):
             one = len(his) == 1
             self.emit_info("mode", f"{', '.join(his)} {'is' if one else 'are'} yours under auto — you hold or issue "
                                    f"{'it' if one else 'them'}, and the system makes none of your moves: "
                                    f"{'it waits' if one else 'they wait'} on you, your verdict, answer or cancel at "
                                    f"your own door")
+        return moved
 
     def _his_live_work(self) -> list[str]:
         """The live nodes the person holds, or whose parts he issues (Del(parent) his, §10.1)."""

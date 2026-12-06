@@ -163,7 +163,7 @@ def root_issuer_key(task_id) -> str:
 def issuer_moves_key(task_id) -> str:
     """Where every move of a root's issuer after its creation is logged — [{log_at, from, to, by, why}] —: a switch of
     the project's mode handing its live roots' issuer role over (`Engine.set_mode`), or the one-time reading of a root
-    an earlier build created under AUTO (`Engine._the_system_party_where_auto_created`)."""
+    an earlier build created under AUTO (`Engine.read_the_old_mode_record`)."""
     return f"issuer_moves:{task_id}"
 
 

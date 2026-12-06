@@ -29,7 +29,7 @@ from gfso.adapters.storage import person
 from gfso.adapters.storage.sqlite import settings_of
 from gfso.adapters.llm import credentials, headless, registry
 from gfso.adapters.llm.conformance import assess, report
-from gfso import __version__, calls, hold, serverctl, signin, witness
+from gfso import __version__, calls, hold, old_records, serverctl, signin, witness
 from gfso.config import (LOOPBACK, PERSON, UVICORN, admit_host, bind, data_dir, db_path, install_mcp_env,
                          install_serve_env, mark_the_server)
 from gfso.doctor import (BY_HAND, BY_THE_PERSON, JUST_INSTALLED, claude_cli, throwaway, console_script, doctor, kept_where, setup, sign_in, sign_in_here,
@@ -277,7 +277,9 @@ def _add_sign_in_parsers(sub) -> None:
     agp.add_argument("name")
     agp.add_argument("--revoke", action="store_true", help="revoke every token for the name")
     sub.add_parser("migrate", help="Write the person as `user` where a database of this home from before 0.4.0 says "
-                                   "`agent`: once, recorded in each database it rewrote. `serve` does it at its start.")
+                                   "`agent`, and read a project's old mode record into its nodes: once each, recorded "
+                                   "in each database it rewrote, a copy kept of one whose record it read. Opening a "
+                                   "project does both.")
 
 
 def _ui(args) -> int:
@@ -338,7 +340,15 @@ def _migrate(args) -> int:
     n = len(done) - len(refused)
     print(f"the person is written `{PERSON}` in {n} database(s) rewritten now" if n else
           f"nothing rewritten now in {data_dir()}")
-    return 1 if refused else 0
+    read = old_records.read_them()
+    for db, said in read.items():
+        if isinstance(said, list):
+            print(f"{db}: the old mode record read into its nodes, a copy kept as {db}{old_records.BEFORE}",
+                  *(f"  {x}" for x in said), sep="\n")
+        else:
+            print(f"gfso migrate: {db} — {said['left']}", file=sys.stderr)
+    left = [db for db, said in read.items() if not isinstance(said, list)]
+    return 1 if refused or left else 0
 
 
 def _add_watch_parsers(sub) -> None:
