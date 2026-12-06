@@ -3,7 +3,7 @@
 // and BLOCKS the page — a tester's tab froze on `Deliver` and the delivery was lost (wave 26).
 import {$, esc, data} from './dom.js';
 import {task, post} from './api.js';
-import {S, taskOf, hasKids} from './state.js';
+import {S, taskOf, hasKids, signsAs} from './state.js';
 import {mark, PLAN_COST, criteriaOf} from './vocab.js';
 import {notice, clearNotice, askInPage, act} from './overlays.js';
 import {openEdit} from './author.js';
@@ -278,7 +278,10 @@ export async function aiDecompose({id}) {
 export async function aiReview({id}) {
     if (!(await askInPage('Run the L2 checker over this decomposition (L0/L1 gate + one causal-entailment call)? It spends one model call.'))) return;
     // a refusal is said like any act's: read as a review, it fell through to «structurally clean»
-    const r = post('/api/run/review_decomposition', {task_id: id});
+    // …a split of his held on the node for its review is what his press reviews: the node is read as it stands unless the
+    // draft is named (engineering, 12-06), and his held edit landed only over an answered review of it
+    const held = (await task(id, '/critique').catch(() => null))?.draft_review;
+    const r = post('/api/run/review_decomposition', {task_id: id, ...held && signsAs().includes(held.by) ? {draft: true} : {}});
     if (!(await act(r.then(x => x.clone()), {what: 'Review refused', ok: null}))) try {
         const d = await (await r).json();
         // …a check past a few seconds runs on in the server (`tools_llm._off_the_call`): its verdict lands on the panel
