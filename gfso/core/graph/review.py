@@ -12,6 +12,7 @@ an obligation of the node's own goal that none of its criteria decides — are a
 from __future__ import annotations
 
 import hashlib
+import re
 import json
 import re
 from collections import Counter
@@ -100,6 +101,24 @@ def finding_reasons(rec: dict) -> dict[str, str]:
 def digest(x) -> str:
     """`x` as a short stable digest — what a review's stamp and a draft's key are compared by."""
     return hashlib.sha256(json.dumps(x, sort_keys=True, default=str).encode()).hexdigest()[:24]
+
+
+_DIGEST = re.compile(r"[0-9a-f]{24}")
+
+
+def digested(x) -> str:
+    """`x`'s digest, or `x` where it already is one: a stamp written before its texts were digests reads as one written
+    after."""
+    return x if isinstance(x, str) and _DIGEST.fullmatch(x) else digest(x)
+
+
+def lean(about: "dict | None") -> "dict | None":
+    """What a finding's question read (`_about`) as digests: it is kept to tell whether those texts moved (`_stands`),
+    and the texts themselves stand once, in the review's `read` — one digest a part, but the context's (a conflict and
+    an obligation read its goal alone) and the deciders' (read monotonically), one an entry. A record holding the texts
+    — one written before — reads the same."""
+    return None if about is None else {k: {i: digested(x) for i, x in v.items()} if k in ("context", "deciders")
+                                       else digested(v) for k, v in about.items()}
 
 
 def _criteria(task) -> dict:
@@ -371,8 +390,8 @@ def carried_disputes(before: dict, rec: dict) -> dict:
     old = {k: (what, about, unit) for k, what, about, unit in _findings(before)}
     pool: list = []
     for k, d in disputes.items():
-        what, about, unit = ((d["what"], d["about"], d.get("unit")) if d.get("what") and isinstance(d.get("about"), dict)
-                             else old.get(k, (None, None, None)))
+        what, about, unit = ((d["what"], lean(d["about"]), d.get("unit"))
+                             if d.get("what") and isinstance(d.get("about"), dict) else old.get(k, (None, None, None)))
         unit = unit or old.get(k, (0, 0, None))[2]
         if what is not None and about is not None:
             # …an answer recorded before its children were: those of the review it stood over
@@ -396,7 +415,7 @@ def carried_disputes(before: dict, rec: dict) -> dict:
     named = {k for k, *_ in found}
     for k, d, what, about, unit in pool:
         if (unit and not unit.startswith("conflict: ") and k not in named
-                and _stands(about, _about(rec.get("read"), unit), unit, d, kids)):
+                and _stands(about, lean(_about(rec.get("read"), unit)), unit, d, kids)):
             out[k] = {**d, "what": what, "about": about, "unit": unit}
     return out
 
@@ -508,4 +527,4 @@ def _findings(rec: dict) -> list[tuple[str, str, "dict | None", str]]:
     out += [(f"{k} #{digest(what)[:6]}" if len(texts[k]) > 1 else k, what, sides) for k, what, sides in conflicts]
     out += [(undecided_key(g), undecided_key(g), f"part: {g['part']}" if g.get("part") else "goal")
             for g in rec.get("undecided_obligations") or ()]
-    return [(k, what, _about(read, unit), unit) for k, what, unit in out]
+    return [(k, what, lean(_about(read, unit)), unit) for k, what, unit in out]

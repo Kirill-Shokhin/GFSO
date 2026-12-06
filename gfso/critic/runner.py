@@ -35,8 +35,9 @@ from gfso.adapters.storage.overlay import Overlay
 from gfso.config import CHECKER_READINGS, ROOT_ID, SUFFICIENCY_READINGS
 from gfso.core.graph.model import root_of, standing_split
 from gfso.core.graph.projection import input_files, pinned_lines, probe_view
-from gfso.core.graph.review import (carried_disputes, carried_findings, digest, draft_record_key, goal_key, progress_baseline, read_stamp,
-                                    pool_named, review_read, side_id, undecided_key, undecided_line, witness_pool)
+from gfso.core.graph.review import (carried_disputes, carried_findings, digest, digested, draft_record_key, goal_key,
+                                    progress_baseline, read_stamp, pool_named, review_read, side_id, undecided_key,
+                                    undecided_line, witness_pool)
 from gfso.core.graph.review import names_in as _names_in
 from gfso.core.graph.review import EITHER, TWICE, clauses_of as _clauses_of, said as _said, untold as _untold
 from gfso import store
@@ -740,14 +741,22 @@ def _criterion_stamps(engine, task) -> dict:
     # …over the split as it stands (§12.6): a pair onto a cancelled child is history a revision keeps (§11.5), and read
     # as coverage it carried a `sufficient` forward on a child no longer in the plan
     split, kids = standing_split(engine._graph, task)
-    kids = {str(k.id): tuple(sorted((c.name, c.description, pins(c)) for c in k.spec.criteria)) for k in kids}
+    # …each text by its digest: the stamp tells whether a text moved, and the texts stand once, in the record's `read`
+    kids = {str(k.id): sorted(digest((c.name, c.description, pins(c))) for c in k.spec.criteria) for k in kids}
     out = {}
     for c in task.spec.criteria:
-        covering = tuple(sorted(str(m.child_id) for m in split.criterion_mappings
-                                if m.criterion_name == c.name))
-        out[c.name] = [f"{c.description}\n{pins(c)}", list(covering),
-                       [[k, list(kids.get(k, ()))] for k in covering]]
+        covering = sorted(str(m.child_id) for m in split.criterion_mappings if m.criterion_name == c.name)
+        out[c.name] = [digest(f"{c.description}\n{pins(c)}"), covering, [[k, kids.get(k, [])] for k in covering]]
     return out
+
+
+def _lean_stamp(s):
+    """A criterion's stamp with its texts as digests (`digested`): one stored before they were reads as one after."""
+    if not isinstance(s, (list, tuple)) or len(s) != 3:
+        return s
+    desc, cov, kids = s
+    return [digested(desc), sorted(map(str, cov or ())),
+            [[str(k), sorted(map(digested, cs or ()))] for k, cs in kids or ()]]
 
 
 def _already_decided(prior: Optional[dict], task, engine=None) -> dict:
@@ -794,6 +803,7 @@ def _still_entailed(then, now) -> bool:
     is a claim that the checker was right the first time — it is a claim about which edits can make
     an earlier `sufficient` wrong.
     """
+    then, now = _lean_stamp(then), _lean_stamp(now)
     if then == now:
         return True
     if not isinstance(then, (list, tuple)) or not isinstance(now, (list, tuple)):
@@ -802,14 +812,13 @@ def _still_entailed(then, now) -> bool:
         return False
     then_desc, then_cov, then_kids = then
     now_desc, now_cov, now_kids = now
-    if str(then_desc) != str(now_desc):          # the parent criterion itself was rewritten
+    if then_desc != now_desc:                    # the parent criterion itself was rewritten
         return False
-    if not set(map(str, then_cov or ())) <= set(map(str, now_cov or ())):
+    if not set(then_cov) <= set(now_cov):
         return False                             # a coverer was removed: fewer conjuncts, re-derive
-    _now_by_kid = {str(k): {tuple(map(str, c)) for c in (cs or ())} for k, cs in (now_kids or ())}
-    for kid, crits in (then_kids or ()):
-        held = {tuple(map(str, c)) for c in (crits or ())}
-        if not held <= _now_by_kid.get(str(kid), set()):
+    _now_by_kid = {k: set(cs) for k, cs in now_kids}
+    for kid, crits in then_kids:
+        if not set(crits) <= _now_by_kid.get(kid, set()):
             return False                         # a child's criterion was reworded or dropped
     return True
 

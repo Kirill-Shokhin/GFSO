@@ -21,7 +21,8 @@ ASKED = {
     # …the split as its reviewer read it and the stamps that decide whether the review is current: the system's
     # record of the check's input (§9.1), read by the system; the decomposer's move reads the findings and the verdicts
     "get_review": {"read": "the split as the review read it", "criteria_stamps": "what each criterion's verdict was "
-                   "read over, the system's test of currency", "plan_generation": "the plan's authorship rounds"},
+                   "read over, the system's test of currency", "plan_generation": "the plan's authorship rounds",
+                   "about": "the digests of the texts each answer was read over, the system's test that it stands"},
     # …said at the session's opening read, what a fresh agent works from (E4); a later read counts them (`digest`)
     "next_steps": {"taken": "the statements of the nodes you hold taken"},
     # …the commits made while a node of the project stood taken: its holder's work, delivered by its holder's move; the

@@ -62,16 +62,18 @@ def test_rewriting_a_child_criterion_under_the_same_name_changes_the_stamp():
 
 
 def test_the_stamp_carries_the_text_and_not_only_the_name():
-    """Stated directly, because it is the one thing the docstring already promised and did not do."""
+    """Stated directly, because it is the one thing the docstring already promised and did not do: the NAME moves the
+    stamp too (the TEXT does, above) — each by its digest, the texts standing once in the record's `read`."""
     e = make_engine()
     e.start()
     _parent_with_one_covering_child(e)
-
-    stamp = _criterion_stamps(e, e.graph.get_task(TaskId("root")))["parse_contract"]
-
-    flat = repr(stamp)
-    assert "parse_behaviour" in flat, "the child's criterion NAME is part of the question"
-    assert "missing separator" in flat, "the child's criterion TEXT is what the question is ABOUT"
+    before = _criterion_stamps(e, e.graph.get_task(TaskId("root")))["parse_contract"]
+    T.edit_criteria(e, "root.kv", [criterion("parse_rule",                 # the SAME text
+                                             "parse_kv raises ValueError on a missing separator and on an empty key")],
+                    "user")
+    e.wait_idle()
+    assert before != _criterion_stamps(e, e.graph.get_task(TaskId("root")))["parse_contract"], \
+        "the child's criterion NAME is part of the question"
     e.stop()
 
 
