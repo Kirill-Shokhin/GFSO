@@ -227,3 +227,23 @@ def test_a_delivered_part_re_issued_with_a_new_pin_owes_its_derivation(monkeypat
     with pytest.raises(ValueError, match="derived_by"):
         _split(e, _kid("a", ["ta"], PINNED_7, description="part a"))
     assert _expects(e, "a") == ["6"]
+
+
+def test_a_new_part_on_a_criterion_nobody_ever_delivered_on_owes_nothing(monkeypatch):
+    """The honest case at its widest: the parent gains a criterion `tc` nobody covered or delivered on; a new `d` on it
+    lands with a pin and no derivation — and so does a new part one level down, under the undelivered `b`."""
+    monkeypatch.setenv("GFSO_L2_GATE", "0")
+    e = _two_parts()
+    assert e.work_stands("root"), "`a` delivered under the parent"
+    out = TL.TOOLS["edit_criteria"](e, "root", [*[criterion(c.name, c.description) for c in e.graph.get_task(TaskId("root")).spec.criteria],
+                                                criterion("tc", "C")], agent="user")
+    assert not out.get("error"), out
+    _split(e, _kid("d", ["tc"], PINNED_7, description="part d"))
+    assert _expects(e, "d") == ["7"]
+    T.signal(e, "b", "ACCEPT", "exec-1")
+    e.wait_idle()
+    b_crit = e.graph.get_task(TaskId("b")).spec.criteria[0].name
+    T.decompose(e, "b", [{**_kid("b1", [b_crit], PINNED_7, description="part b1"), "assignee": "exec-1"}],
+                accepted_risks=_RISK, agent="exec-1")
+    e.wait_idle()
+    assert _expects(e, "b1") == ["7"]
