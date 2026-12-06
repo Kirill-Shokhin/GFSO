@@ -13,15 +13,28 @@ from gfso import tools as T
 from gfso.roster import default_agents
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.config import SERVES_ENV, serves, subprocess_env
+from gfso.engine import MODE_RECORD_READ, SYSTEM_PARTY_READ
+from gfso.core.types import State
 from gfso.runtime import HELD_AT_START, ProjectRegistry
 from tests.support import criterion, make_engine
 
 
 def _stood(path, mode: str | None = "auto", perform: str | None = None):
-    """A project that stood when the server started; with a mode, the system carries its work."""
+    """A project an earlier build left standing when the server started, its live root issued by the person: under AUTO
+    set for another name, else held by the standing agent. Its old record is read into the root at the opening
+    (docs/notes/MODE_ON_THE_NODE.md steps 4, 6): under AUTO the system party accepts it, under a dispatched SOLO its hands
+    perform it — the system carries its work —; held in the chat, or with no record, people hold it. No record decides
+    a start's stop by itself any more: an empty project carries nothing of the system's."""
     e = make_engine(storage=SqliteStorage(str(path)))
     if mode:
-        e.graph.store_setting("mode", json.dumps({"mode": mode, **({"perform": perform} if perform else {})}))
+        e.graph.store_setting("mode", json.dumps({"mode": mode, **({"perform": perform} if perform else {}),
+                                                  **({"hands": "exec-1"} if perform == "dispatch" else {})}))
+    e.start()
+    T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]},
+                  assignee="kirill" if mode == "auto" else "user", agent="user")
+    e.wait_idle()
+    for read in (SYSTEM_PARTY_READ, MODE_RECORD_READ):
+        e._storage.store_setting(read, "")                 # …as an earlier build left it: read at its next opening
     e.stop()
     return e
 
@@ -72,6 +85,9 @@ def test_a_project_made_again_after_the_start_runs(monkeypatch, tmp_path):
     st.close()                       # …else Windows keeps the file it then deletes
     reg = _registry(monkeypatch, tmp_path)
     assert reg.engine("old").stops.paused() is not None
+    root = reg.engine("old").graph.get_task("root")
+    root.state = State.ABANDONED                # …its work ended, as a project is deleted only then
+    reg.engine("old").graph.save_task(root)
     reg.delete("old")
     assert reg.engine("old").stops.paused() is None
 
@@ -116,14 +132,17 @@ def test_the_stop_an_earlier_start_left_on_a_people_s_graph_comes_off(monkeypatc
 def test_solo_performed_in_the_chat_runs_on_and_the_modes_the_system_works_stand(monkeypatch, tmp_path):
     """SOLO in the chat starts no session of the system's: a restart left the person's project «Stopped» over the nodes
     their agent works, for nothing (ui's critic, 2026-11-18 — the author's next project runs exactly so). Where the
-    system starts sessions — SEMI, AUTO, a dispatched SOLO — the start's stop stands as before."""
+    system starts sessions — AUTO, a dispatched SOLO — the start's stop stands as before. A SEMI root the person holds is
+    his: its parts are whoever the go names, no record's (MODE_ON_THE_NODE.md step 6), so with none a machine's it runs
+    on once opened; the list before the opening still reads the record (that note's step 10)."""
     for name, mode, perform in (("chat", "solo", "in_chat"), ("hands", "solo", "dispatch"), ("semi", "semi", "in_chat"),
                                 ("auto", "auto", None)):
         _stood(tmp_path / f"{name}.db", mode=mode, perform=perform)
     reg = _registry(monkeypatch, tmp_path)
     about = reg.about(["chat", "hands", "semi", "auto"])
     assert about["chat"]["stopped"] is None and reg.engine("chat").stops.paused() is None, "solo in the chat runs on"
-    for name in ("hands", "semi", "auto"):
+    assert reg.engine("semi").stops.paused() is None, "a semi root the person holds, no part a machine's, runs on"
+    for name in ("hands", "auto"):
         assert about[name]["stopped"]["by"] == "system", f"{name}: listed stopped before it is opened"
         assert reg.engine(name).stops.paused()["by"] == "system", f"{name}: opened stopped"
 

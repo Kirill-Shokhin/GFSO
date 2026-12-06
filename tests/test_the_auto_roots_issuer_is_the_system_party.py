@@ -194,7 +194,7 @@ KIDS = ("root.kid", "root.talk", "root.late")
 
 
 def _his_held_root(switched: bool):
-    """The critic's state: under SEMI the person holds the root, its parts went to exec-1 — `root.kid` delivered,
+    """The critic's state: under SEMI the person holds the root, its parts handed to exec-1 by the go — `root.kid` delivered,
     `root.talk` disputed, `root.late` escalated — and the project went into AUTO over it: by a switch now, or (`switched`
     False) as an earlier build stored that switch, reopened so the one-time reading runs."""
     storage = make_engine()._storage
@@ -203,8 +203,10 @@ def _his_held_root(switched: bool):
     T.create_task(e, "root", {"description": "the goal", "criteria": [
         criterion("g", "G holds"), criterion("h", "H holds"), criterion("j", "J holds")], "accepted_risks": REGISTER})
     e.wait_idle()
-    _admit(e, "root", _kid("root.kid", ["g"], criterion("k", "K holds")),
-           _kid("root.talk", ["h"], criterion("t", "T holds")), _kid("root.late", ["j"], criterion("l", "L holds")))
+    # …the go hands the parts to exec-1: no SEMI record does any more (the node's own rule, MODE_ON_THE_NODE.md)
+    _admit(e, "root", *({**k, "assignee": "exec-1"} for k in (
+        _kid("root.kid", ["g"], criterion("k", "K holds")), _kid("root.talk", ["h"], criterion("t", "T holds")),
+        _kid("root.late", ["j"], criterion("l", "L holds")))))
     assert TL.TOOLS["signal"](e, "root", "ACCEPT", "user")["accepted"]
     for kid, sig, kw in (("root.kid", "ACCEPT", {}), ("root.kid", "DELIVER", {"result": "built k"}),
                          ("root.talk", "CHALLENGE", {"reason": "T cannot hold as written"})):

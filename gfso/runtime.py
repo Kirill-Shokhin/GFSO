@@ -503,6 +503,8 @@ class Held:
         stood = self.stood(name)
         why = "the server was down" if self.names.pop(name, None) == self.since else "the run beside the server ended"
         try:
+            if stood:       # …its old record read into its nodes first: what that hands the system decides the stop, and the
+                eng.read_the_old_mode_record()       # engine's start, after this, read it only to run what it moved
             if stood and eng.system_starts_sessions():
                 eng.stops.keep_the_beat(why, "the server's start")
                 eng.stops.pause("system", HELD_AT_START)

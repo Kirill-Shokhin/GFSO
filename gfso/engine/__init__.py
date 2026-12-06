@@ -3991,9 +3991,14 @@ class Engine:
         """A live node held or issued by a machine, or one its holder had the system's sessions perform (`hands_at`).
         The person's own moves are never the system's (§10.1), so where none, nothing of the system's runs, and a graph
         people hold read «Stopped» after every restart (the author's root, re-offered to his page's name, 2026-11-20;
-        «перезапуск ничего ломать не может»)."""
-        machine = self.system_moves_for
+        «перезапуск ничего ломать не может»). A node the standing agent's name issues counts too where the project's
+        own validator observes its deliveries by itself: that validation starts unattended (critic over the join of 12-05:
+        a delivered seam's paid validation dispatched by a restart)."""
+        machine, me = self.system_moves_for, str(_config_agent_id())
+        # …a scope's instrument checks no one's seam outside it
+        checks = self.workforce.has_an_instrument() and not _mode_scopes(self._graph)
         return any(machine(t.assignee) or machine(self._graph.issuer_of(t.id)) or hands_at(self._graph, t)
+                   or checks and str(self._graph.issuer_of(t.id)) == me and _observes_by_itself(self._graph, t)
                    for t in self.all_tasks() if t.state not in TERMINAL_STATES)
 
     def issuer_kind(self, task_id: TaskId, registered=None) -> str:
