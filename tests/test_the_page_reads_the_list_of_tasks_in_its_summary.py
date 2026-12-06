@@ -19,3 +19,15 @@ def test_the_list_is_read_in_its_summary_and_the_verdict_form_keeps_its_checks(t
         own, parts = page.locator("#inline-form .vd-value").count(), page.locator("#inline-form .vd-parts").count()
     assert lists and all("summary=1" in u for u in lists), lists
     assert own >= 1 and parts == 1, (own, parts)
+
+
+def test_the_plan_is_asked_beside_the_graph_not_after_it(tmp_path):
+    e = _delivered(tmp_path)
+    with served(e) as url, browser() as b:
+        page = b.new_page(viewport={"width": 1440, "height": 900})
+        seen = []
+        page.on("request", lambda q: seen.append("ask " + q.url.split("?")[0].split("/api/")[-1]) if "/api/" in q.url else None)
+        page.on("response", lambda r: seen.append("got " + r.url.split("?")[0].split("/api/")[-1]) if "/api/" in r.url else None)
+        page.goto(url, wait_until="load")
+        page.wait_for_function("() => document.getElementById('cy')?._cyreg?.cy?.nodes().length > 0", timeout=15_000)
+    assert "ask plan" in seen and seen.index("ask plan") < seen.index("got graph"), seen

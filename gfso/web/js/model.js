@@ -19,6 +19,8 @@ export async function loadGraph() {
     try { return await readGraph(); } finally { if (!--reading) heard.clear(); }
 }
 async function readGraph() {
+    // …the plan asked beside them: asked after them, it waited on their answer for nothing (0.6 s, engineering's load)
+    const plan = getJSON('/api/plan').catch(() => ({}));
     const [gr, tr] = await Promise.all([api('/api/graph?next=0', bounded()), api('/api/tasks?summary=1', bounded())]);
     if (gr.status === 404) {
         S.missing = (await gr.json().catch(() => ({}))).detail || 'no such project';
@@ -33,7 +35,7 @@ async function readGraph() {
     // THE PLAN WRITTEN FOR THIS PROJECT (`GET /api/plan`, {} when none): before the go the person read it only in the
     // client's words, and a dropped criterion went unsaid (INSTRUCTION_AUDIT row 1); read with a goal standing too — a plan
     // for the next go stood invisible there (critic)
-    S.plan = await getJSON('/api/plan').catch(() => ({}));
+    S.plan = await plan;
     // HOW THE DONES REST: an instrument's proof and a signature are not one kind of green (§15.7)
     S.closures = g.nodes.filter(n => n.closure && (n.closure.by_hand || contested(n.closure))).map(n => ({id: n.id, ...n.closure}));
     return true;
