@@ -39,16 +39,20 @@ def _serve(app):
     return web, f"http://127.0.0.1:{port}/mcp"
 
 
-#: a token per name, issued once for the suite's person: a console of that name
+#: a token per name, issued for the suite's person while it is held: a console of that name (a test may plant one the
+#: installation never issued, `_ISSUED` keeping apart the ones it did)
 _TOKENS: dict = {}
+_ISSUED: set = set()
 
 
 def bearer(name) -> dict:
     """The header a console launched with `name`'s token sends; `None` the person's own, launched with his (`gfso agent
-    user`) — a bridge's lease alone, having taken no name, reads and signs nothing."""
+    user`) — a bridge's lease alone, having taken no name, reads and signs nothing. Issued again once revoked: another
+    module's test revokes a name's tokens (`signin.revoke`), and a cached one then signed nothing for the next reader."""
     name = name or config.PERSON
-    if name not in _TOKENS:
+    if name not in _TOKENS or _TOKENS[name] in _ISSUED and not signin.by_token(_TOKENS[name]).signs_as:
         _TOKENS[name] = signin.issue(name)[1]
+        _ISSUED.add(_TOKENS[name])
     return {"Authorization": f"Bearer {_TOKENS[name]}"}
 
 
