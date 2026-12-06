@@ -58,9 +58,9 @@ from gfso.inflight import in_flight, LISTENERS as INFLIGHT_LISTENERS  # the COMP
 
 from .models import (
     CheckResultOut,
-    AuditEntryOut,
+    AuditEntryOut, AuditDigestRowOut,
     SuggestCriteriaRequest, SuggestCriteriaResponse, CriteriaIn,
-    audit_to_out,
+    audit_to_out, audit_digest,
 )
 
 WEB_DIR = Path(__file__).parent.parent / "web"
@@ -407,13 +407,17 @@ def _mount_ledgers(app, _e, _req_project, _scope_name) -> None:
 
     # === Audit ===
 
-    @app.get("/api/audit", response_model=list[AuditEntryOut])
-    def get_audit(task_id: Optional[str] = None):
+    @app.get("/api/audit", response_model=list[AuditEntryOut] | list[AuditDigestRowOut])
+    def get_audit(task_id: Optional[str] = None, digest: bool = False):
         """The signal trail, oldest first: what was sent, who signed it, the states it moved between
         — and the attempts the FSM REFUSED, which appear here with `rejected` set and nowhere
-        else in a read. `task_id` narrows it to one node; without it, the whole project."""
+        else in a read. `task_id` narrows it to one node; without it, the whole project.
+        `digest`: only the rows a page's first frame reads (`audit_digest`), each with `pos`, its place in the whole log
+        — the whole log was 6.3 MB on a real project for three facts per node."""
         e: Engine = _e()
         tid = TaskId(task_id) if task_id else None
+        if digest:
+            return [r for r in audit_digest(e.audit_log()) if tid is None or r.task_id == tid]
         return [audit_to_out(a) for a in e.audit_log(tid)]
 
     @app.get("/api/records_say")
