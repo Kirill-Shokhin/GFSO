@@ -182,7 +182,8 @@ def test_work_in_flight_does_not_hide_a_stranded_node(engine: Engine):
     steps = {s["task_id"]: s for s in (answer.get("steps") or [])}
     assert "g2" in steps, f"the node the graph waits on is not surfaced at all: {answer}"
     assert str(steps["g2"]["action"]) == "revise", steps["g2"]
-    assert "ISSUER" in steps["g2"]["directive"], steps["g2"]
+    # …its issuer, `worker`, a machine on the roster: the decision is named as that role's, made by the system (§10.4)
+    assert "worker's, a machine's role" in steps["g2"]["directive"], steps["g2"]
     # …and it is still named among what the graph cannot move past, for a reader scanning that list.
     assert any(x["task_id"] == "g2" for x in (answer.get("stranded") or [])), answer
 

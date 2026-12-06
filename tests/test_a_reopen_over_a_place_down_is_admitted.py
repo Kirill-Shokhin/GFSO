@@ -12,7 +12,7 @@ import pytest
 import gfso.adapters.execution as X
 from gfso import tools as T
 from gfso.core.types import AgentId, CriterionMapping, Mode, PlaceUnavailable, Signal, State, TaskId, VOLUME
-from tests.support import REGISTER_SPLIT, criterion, make_engine, spec
+from tests.support import REGISTER_SPLIT, carried_by_the_system, criterion, make_engine, spec
 from tests.test_reopen import _drive_to_done, _parent_child
 
 GONE = "its volume gfso-v is gone: the project's record holds its places there"
@@ -78,8 +78,7 @@ def test_the_place_down_stop_holds_the_reopened_nodes_clock():
     try:
         e.set_settings({"bounds": json.dumps({"OFFERED": 0.3})}, AgentId("user"))
         _drive_to_done(e)
-        e.set_mode(Mode.AUTO, None, AgentId("user"))
-        assert e.system_carries_work()
+        carried_by_the_system(e)
         _place_gone(e)
         e.stops.stop_for_the_place("gfso-v", GONE)
         assert "error" not in (T.reopen(e, "n1", "boss") or {})

@@ -20,6 +20,7 @@ from gfso.engine.acts import Act, Acts, Outcome
 from gfso.engine.validation import heard_on
 from gfso.issuer import signal_ok
 from tests.support import HeldStep, REGISTER, criterion, make_engine
+from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import door
 
 ROOT = TaskId("root")
 
@@ -287,13 +288,17 @@ def test_a_verdict_said_twice_keeps_the_persons_words_once(sig, kw):
     e = make_engine(validate_signals=False, state_timeout=0)
     e.start()
     e.set_mode(Mode.SOLO, None, AgentId("user"), hands=None)
-    T.create_task(e, "root", {"description": "x", "accepted_risks": REGISTER, "criteria": [criterion("f", "c")]})
+    # …his seam: the root his agent holds under its own name (docs/notes/MODE_ON_THE_NODE.md step 7)
+    T.create_task(e, "root", {"description": "x", "accepted_risks": REGISTER, "criteria": [criterion("f", "c")]},
+                  assignee="engineering")
     e.graph.update_task(ROOT, max_iterations=0)
     for s, more in (("ACCEPT", {}), ("DELIVER", {"result": "one"})):
-        assert T.signal(e, "root", s, "user", **more)["accepted"]
+        assert T.signal(e, "root", s, "engineering", **more)["accepted"]
     feed, real = [], e.emit_info
     e.emit_info = lambda kind, msg, *a, **k: (feed.append(msg), real(kind, msg, *a, **k))[1]
-    sign = lambda: TL.TOOLS["signal"](e, "root", sig, "user", user_said="their words", confirm=True, **kw)
+    def sign():
+        with door():                     # …through a door, as his connection signs
+            return TL.TOOLS["signal"](e, "root", sig, "user", user_said="their words", confirm=True, **kw)
     assert sign()["accepted"]
     log = len(e.audit_log())
     assert sign().get("already") and len(e.audit_log()) == log

@@ -15,7 +15,8 @@ from gfso.config import CALLER, Principal
 from gfso.core.types import Mode, TaskId
 from gfso.places import same_place
 from gfso.mcp import protocol, server as S
-from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import ASKED, _filled, _gone, no_model  # noqa: F401
+from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import (ASKED, HOLDER, _filled, _gone,  # noqa: F401
+                                                                                    door, no_model)
 from tests.support import hold_a_credential
 from tests.test_the_mode_decides_who_holds_what import _engine, _goal
 import gfso.in_chat as IC
@@ -103,11 +104,12 @@ def test_the_roots_verdict_under_solo_is_the_persons(no_model):
     out = TL.TOOLS["signal"](e, "root", "PASS", "user")
     assert "user_said" not in str(out.get("error", "")), out
     e = _engine(Mode.SOLO)
-    _gone(e, _filled(TL.plan(e, ASKED)["text"]))
+    _gone(e, _filled(TL.plan(e, ASKED)["text"]), HOLDER)              # …his seam: the root his agent holds
     told = []
     real = e.emit_info
     e.emit_info = lambda kind, msg, *a, **k: (told.append(msg), real(kind, msg, *a, **k))[1]
-    out = TL.TOOLS["signal"](e, "root", "PASS", "user", user_said="да, принимаю")
+    with door():
+        out = TL.TOOLS["signal"](e, "root", "PASS", "user", user_said="да, принимаю")
     assert "user_said" not in str(out.get("error", "")) and any("да, принимаю" in m for m in told), (out, told)
 
 

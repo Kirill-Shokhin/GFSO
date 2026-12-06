@@ -19,7 +19,7 @@ from gfso.core.types import (Signal, State, SignalData, SignalOutcome, Refusal, 
                              settled_positive, Spec, Criteria, Probe, AcceptedRiskItem, Register, register_of, Task,
                              CheckResult, CriterionMapping, DepEdge, seams_apart, LLMProviderPort, AgentPort,
                              StoragePort, ClockPort, SystemClock, RunnerPort, ThreadRunner, TERMINAL_STATES,
-                             DoneReason, Mode, RevisionReason, mode_starts_sessions, the_system_decides)
+                             DoneReason, Mode, RevisionReason, the_system_decides)
 from gfso.core.graph import Graph
 from gfso.core.graph.model import (admission_key, project_max_iterations, GENERATION, cycle_children, cycle_stands_without,
                                    dep_order_refutations, dep_scope, generation_of_task, start_waits, signs_as,
@@ -27,7 +27,7 @@ from gfso.core.graph.model import (admission_key, project_max_iterations, GENERA
                                    WITNESS_KEY, witnessed_count, USERS_PLAN_KEY, USERS_PLAN_AT_KEY, replaces_key,
                                    checker_choices_key, critiques_key, root_of, root_issuer_key, register_log_key, stamp,
                                    stamped_with, project_now, logged_criteria, goal_deps_key, standing_split, CLOCK,
-                                   perform_key, consented_version, hands_of)
+                                   perform_key, consented_version, hands_at, hands_of)
 from gfso.core.graph.mutations import (InvariantViolation, declare, one_per_pair, producers_of, retire_if_moved,
                                        review_current, stand_ins_index)
 from gfso.core.graph.review import digest
@@ -56,7 +56,8 @@ from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, begun
                     standing_block, resolved_on_current_version, on_current_version)
 from .verdicts import (store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
                        OVERRULED, REJECTED_REPORT, FAILED_THROUGH_PARTS, ever_pinned, released)
-from .frontier import CHECKS_RUNNING, Frontier, listed, plain, uncovered
+from .frontier import (CHECKS_RUNNING, Frontier, listed, plain, refuted_passes, refuted_reading, reopen_is_the_systems,
+                       uncovered)
 from .authoring import Authorings
 from .claims import Claims
 from .joins import Joins
@@ -92,7 +93,7 @@ from .validation import (AdmissionRefused, DraftUnreviewed, _l0_holes, _l2_undis
                          settled_procedure as _settled_procedure, observation_binds as _observation_binds,
                          observation_standing, record_stands as _record_stands, delivered_since as _delivered_since,
                          of_this_delivery as _of_this_delivery, awaits_its_verdict as _awaits_its_verdict, redelivery_refusal,
-                         contested_parts as _contested_parts,
+                         contested_parts as _contested_parts, is_auto_root,
                          execution_admitted as _execution_admitted, hole_kind, project_mode as _project_mode,
                          depth_of as _depth_of,
                          HEARD_ON, IN_CHAT, in_chat_names as _in_chat_names,
@@ -704,8 +705,7 @@ class Engine:
     def answers_for(self, party, who) -> bool:
         """Does `who` answer what is `party`'s — the party itself, or its person: the one it works for where it is the
         system's, any of his names where it is his (§10.1, §10.4)?"""
-        machine = (str(party) == SYSTEM or mode_kind(self._graph) == Mode.AUTO
-                   or self.workforce.is_system_executor(str(party)))
+        machine = self.system_moves_for(party)
         return signs_as(party, who) or str(who) in PERSONS_NAMES and (machine or str(party) in PERSONS_NAMES)
 
     def _packet_over_its_review(self, sd: SignalData, t: Optional[Task]) -> None:
@@ -1120,15 +1120,12 @@ class Engine:
 
     def goal_issuer_refusal(self, held, to) -> Optional[str]:
         """Why the system party may not accept a goal `held` holds, or None. A root the person holds himself is
-        self-assigned, his own to accept (§10.1). And until a machine answers by its own kind, the system answers for a
-        goal only where a mode record stands (`issuer.system_mover`): with none its moves would have no mover (§12.13)."""
+        self-assigned, his own to accept (§10.1); any other the system may accept for him, its moves made by its own
+        kind under any record (`issuer.system_mover`)."""
         if str(to) != SYSTEM:
             return None
         if str(held) in PERSONS_NAMES:
             return "the person holds himself the goal the system would accept: a root he holds is his own to accept (§10.1)"
-        if self.mode() is None:
-            return ("the system accepts a goal only in a project with a mode record: with none nothing makes the "
-                    "system party's moves on it yet (§12.13) — the person accepts it")
         return None
 
     def hand_the_goal(self, task_id: TaskId, to, author) -> dict:
@@ -1434,12 +1431,12 @@ class Engine:
     def guards_his_word(self, task_id) -> bool:
         """Is `task_id` where the person's own word is heard beside a move (the door's `_the_persons_move`) and on a
         changed packet (`_the_persons_packet`)? Asked for none: every issuer move is decided by the login alone. Where his word stands (`issued_by_the_person`), or over the system party that issues it for
-        him, and the call came through a door — an agent's connection signing as his name is his agent, not him; under
-        solo or semi at his root whoever moves. A call no door served (the system's own, in process) carries no
+        him, and the call came through a door — an agent's connection signing as his name is his agent, not him. A call
+        no door served (the system's own, in process) carries no
         connection to be his agent's."""
         door = CALLER.get() is not None
         return (door if self._systems_over(task_id) else
-                self.issued_by_the_person(task_id) and (self.mode() is not None or door))
+                self.issued_by_the_person(task_id) and door)
 
     def _systems_over(self, task_id) -> bool:
         """Is `task_id`'s issuer the system party — the person over it, whose moves there the system makes for him?"""
@@ -3402,15 +3399,14 @@ class Engine:
     def machine_decomposes(self, decomposer) -> bool:
         """Is a split's decomposer a machine — the system's party under AUTO, a registered machine executor, or a move the
         system makes itself (`system_decides`) — in any mode? Whoever decomposes answers (§9.7): then the machine does."""
-        return (mode_kind(self._graph) == Mode.AUTO or the_system_decides()
-                or self.workforce.is_system_executor(str(decomposer or "")))
+        return the_system_decides() or self.system_moves_for(decomposer or "")
 
     def lands_kept(self, node) -> Optional[str]:
         """The machine that lands the authoring kept on `node` (a root's, not in the graph yet, included) — its
         decomposer, the node's executor, where a mode is set —, or None: it is a party's who decomposes, or its person's:
         what its machine could not answer (`asks_the_person`), of the goal's own words or of a plan handed in closed."""
         kept, rec = self.authorings.kept.get(str(node)), self.authorings.kept_record(node)
-        if kept is None or self.mode() is None or rec.get("refused") or self.drafts_review(node).get("persons"):
+        if kept is None or rec.get("refused") or self.drafts_review(node).get("persons"):
             return None
         t = self._graph.get_task(TaskId(str(node)))
         who = str(t.assignee) if t is not None else kept[2].get("assignee")
@@ -3978,38 +3974,26 @@ class Engine:
         return sum(1 for x in self.audit_log(task_id) if not x.rejected)
 
     def system_carries_work(self) -> bool:
-        """Do the system's own roles carry this project's work — a mode set, or a live node held or issued by a party
-        the system moves for (`_machine_holds_a_live_node`)? Where none does, people hold everything and nothing of
+        """Do the system's own roles carry this project's work — a live node held or issued by a party the system
+        moves for, or performed by its sessions (`_machine_holds_a_live_node`)? Where none does, people hold everything and nothing of
         the system's would run into a refusal."""
-        return mode_kind(self._graph) is not None or self._machine_holds_a_live_node()
+        return self._machine_holds_a_live_node()
 
     def system_starts_sessions(self) -> bool:
-        """Does the system start sessions of its own here (`mode_starts_sessions`), or hold a live node — what a server's
-        start stops until the person's Start. A SOLO performed in the chat starts none: after a restart it runs on, its
-        user-agent's next move meeting no stop the system made for nothing; nor does a scope of it (`mode_scopes`)."""
-        return (any(mode_starts_sessions(r) for r in (_project_mode(self._graph), *_mode_scopes(self._graph).values()))
-                or self._machine_holds_a_live_node())
+        """Does the system start sessions of its own here — a live node it moves or performs, or a refuted PASS whose
+        reopen is its own move (`reopen_is_the_systems`), in a project otherwise finished too — what a server's start
+        stops until the person's Start (docs/notes/MODE_ON_THE_NODE.md §8). Work held and done in chats starts none:
+        after a restart it runs on, its holder's next move meeting no stop the system made for nothing."""
+        return self._machine_holds_a_live_node() or any(
+            r.open and reopen_is_the_systems(self, r) for r in refuted_reading(self, refuted_passes(self)))
 
     def _machine_holds_a_live_node(self) -> bool:
-        """A live node held or issued by a machine, or one on the standing agent's name with no mode where the system
-        has hands here (an executor or an instrument of this project, whose sessions would start unattended). The
-        person's own moves are never the system's (§10.1), so where none, nothing of the system's runs, and a graph
+        """A live node held or issued by a machine, or one its holder had the system's sessions perform (`hands_at`).
+        The person's own moves are never the system's (§10.1), so where none, nothing of the system's runs, and a graph
         people hold read «Stopped» after every restart (the author's root, re-offered to his page's name, 2026-11-20;
-        «перезапуск ничего ломать не может»). In a project of mode scopes alone the instrument is the scopes' and is no
-        hands here: it starts only on a delivery inside one, which a solo in_chat scope's holder makes. With a scope, a
-        node on a name of the person's is his — he set it there, holding the node the scope stands at — never the
-        system's, whatever executors the project has."""
-        scoped = bool(_mode_scopes(self._graph))
-        instrument = self.workforce.has_an_instrument() and (self.mode() is not None or not scoped)
-        roster, hands = self.workforce.roster(), self.workforce.executor_pool() or instrument
-        def _moved(p, holds: bool = True) -> bool:
-            k = party_kind(self._graph, str(p), roster)
-            return k == "machine" or (holds and k == "person" and str(p) == str(_config_agent_id()) and bool(hands)
-                                      and self.mode() is None and not (scoped and str(p) in PERSONS_NAMES))
-        # …the standing agent's name counts where it HOLDS a node — its sessions start unattended —, and as a node's
-        # issuer only where the project's validator would check his seam: every root he sets for another is his, and
-        # with no instrument nothing of the system's runs on his issuer moves
-        return any(_moved(t.assignee) or _moved(self._graph.issuer_of(t.id), holds=bool(instrument))
+        «перезапуск ничего ломать не может»)."""
+        machine = self.system_moves_for
+        return any(machine(t.assignee) or machine(self._graph.issuer_of(t.id)) or hands_at(self._graph, t)
                    for t in self.all_tasks() if t.state not in TERMINAL_STATES)
 
     def issuer_kind(self, task_id: TaskId, registered=None) -> str:
@@ -4024,26 +4008,21 @@ class Engine:
         a move reads it, so none offers what the door then refuses. Locked only where the system does make that role's
         moves (`party_kind`): a role a person holds, or the system party holds for one, is at his own door (§10.4:
         «oversight at the level above») — a lock there leaves its owner no move (Inv-8)."""
-        if self.mode() is None:
-            return None
-        auto = mode_kind(self._graph) == Mode.AUTO
         t = self._graph.get_task(TaskId(node)) if node and role else None
-        if t is None:
-            return SYSTEM if auto else None
-        who = self._holder(t, role)
-        if str(who) in {*PERSONS_NAMES, SYSTEM}:
+        if role is None:
+            # …the roster names no node: it is the system's while it staffs a goal it accepts for the person (§10.1)
+            return SYSTEM if any(is_auto_root(self._graph, r) for r in self.all_tasks() if r.parent_id is None) else None
+        who = self._holder(t, role) if t is not None else None
+        if who is None or str(who) in {*PERSONS_NAMES, SYSTEM}:
             return None
-        if who is not None and AgentId(who) in self.workforce.executor_pool():
-            return str(who)
         # …a name no roster reads as a machine is a person's, the roster unpublished or not: his door is never shut on a guess
-        return (SYSTEM if auto and (who is None or party_kind(self._graph, str(who), self._graph.roster) == "machine")
-                else None)
+        return (str(who) if AgentId(who) in self.workforce.executor_pool()
+                or party_kind(self._graph, str(who), self._graph.roster) == "machine" else None)
 
     def mover(self, node, role: Optional[str]) -> Optional[str]:
         """Who makes a move on `node` without being asked — the party it is locked to (`mode_holder`), or the system party
         where it issues for the person, his door open beside it — or None: it waits on its owner."""
-        issues = (node and role == "issuer" and self.mode() is not None and self._systems_over(node)
-                  and not self.held_above(node))
+        issues = node and role == "issuer" and self._systems_over(node) and not self.held_above(node)
         return SYSTEM if issues else self.mode_holder(node, role)
 
     def owner_of(self, node, role: Optional[str]) -> Optional[str]:
@@ -4072,10 +4051,10 @@ class Engine:
                 free.append(m.say)
             else:
                 held.setdefault((h, m.unmade), {}).setdefault(f"{m.signal or m.verb} on '{m.node}'", None)
-        notes = [f"{', '.join(v)} {'is' if len(v) == 1 else 'are'} {h}'s under the project's mode "
-                 f"({self.mode()['mode']}) — the door refuses {'it' if len(v) == 1 else 'them'} from anyone else, "
-                 + (f"and nothing in the system makes {'it' if len(v) == 1 else 'them'}: no party holds this move while "
-                    f"the mode stands" if unmade else
+        notes = [f"{', '.join(v)} {'is' if len(v) == 1 else 'are'} {h}'s, a machine's role the system moves (§10.4) "
+                 f"— the door refuses {'it' if len(v) == 1 else 'them'} from anyone else, "
+                 + (f"and nothing in the system makes {'it' if len(v) == 1 else 'them'}: no party holds this move "
+                    f"here" if unmade else
                     f"so {'it is' if len(v) == 1 else 'they are'} made without you") for (h, unmade), v in held.items()]
         return "; ".join(([lead + sep.join(free)] if free else []) + notes + shut)
 
@@ -4084,7 +4063,7 @@ class Engine:
         system makes no moves for — the person, or an agent under its own name — the verdict is its decision, not the
         instrument's: the issuer decides, the validator observes (the author, 2026-09-27). The instrument still runs and
         records. The system party's and its executors' are the system's to sign."""
-        return self.mode() is not None and not self.system_moves_for(self._graph.issuer_of(task_id))
+        return not self.system_moves_for(self._graph.issuer_of(task_id))
 
     def validated_by_instrument(self, task_id: TaskId) -> bool:
         """Will a registered instrument validate this node's delivery without being asked?
@@ -4181,10 +4160,9 @@ class Engine:
                              f"his own act; his name on a connection is his agent's too, and may be the executor's (§10.3)")
         at = _mode_at(self._graph, t)
         if _his_check(self._graph, t) is None:
-            # …with no mode a validator starts at an owed node only where one is staffed and reaches it; elsewhere only a
+            # …a validator starts at an owed node by itself only where one is staffed and reaches it; elsewhere only a
             # choice starts it, so the choice is the issuer's
-            if (why := _owed_observer(self._graph, t)) is not None and (
-                    at is not None or checker != "validator" and self._observed_unchosen(t)):
+            if (why := _owed_observer(self._graph, t)) is not None and self._observed_unchosen(t):
                 raise ValueError(f"the validator checks every delivery of {task_id}, not its issuer's to choose: {why}")
         # …and no checker appointed past a FAIL binding this delivery — whoever recorded it, an appointee or the observer
         # the mode owes where none was appointed: the PASS gate reads it as that criterion's value (Inv-2), and a new
@@ -4238,8 +4216,9 @@ class Engine:
         return t is not None and _validator_chosen(self._graph, t)
 
     def validator_staffed(self) -> bool:
-        """Is there a validator to observe this project's deliveries — a mode staffs one, or one is registered?"""
-        return self.mode() is not None or self.workforce.has_an_instrument()
+        """Is there a validator to observe this project's deliveries — one registered, or the system's own sessions run
+        here (an executor of this project), which start a fresh one on the system's model as they start their own?"""
+        return self.workforce.has_an_instrument() or bool(self.workforce.executor_pool())
 
     def persons_seam(self, task_id) -> bool:
         """Is this node a seam the person issues, the validator owed at it by his check (`validation.persons_seam`)?"""
@@ -4257,12 +4236,10 @@ class Engine:
             "<project>", self.project_name or "project")
 
     def checker_choosable(self, task_id: TaskId) -> bool:
-        """Is who checks this node its issuer's to choose — nothing owing the instrument there under its mode, or, with
-        none, no staffed validator observing it unchosen — or a node the person issues, whose check is his appointment
-        at a seam too (`set_checker`)?"""
+        """Is who checks this node its issuer's to choose — no staffed validator observing it unchosen — or a node the
+        person issues, whose check is his appointment at a seam too (`set_checker`)?"""
         t = self._graph.get_task(task_id)
-        return t is not None and (_his_check(self._graph, t) is not None or not (
-            self._observed_unchosen(t) if _mode_at(self._graph, t) is None else _owed_observer(self._graph, t)))
+        return t is not None and (_his_check(self._graph, t) is not None or not self._observed_unchosen(t))
 
     def checker_choices_now(self, task_id: TaskId) -> list:
         """Who its issuer may appoint to check this node now (`validation.checker_choices`)."""

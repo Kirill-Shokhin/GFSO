@@ -117,6 +117,9 @@ def _node(e, tid="n1", assignee="exec-1", parent=None):
         T.signal(e, f"{tid}-goal", "ACCEPT", assignee)
         T.decompose(e, f"{tid}-goal", [{"task_id": tid, "spec": nail, "assignee": assignee, "covers": ["g"]}],
                     accepted_risks=REGISTER, agent=assignee)        # …its own part, as `_its_own_part`
+        e.wait_idle()
+        # …an internal node self-verifies (§10.3): the validator checks it where its issuer set it to (§10.2)
+        e.set_checker(TaskId(tid), "validator", AgentId(assignee), "")
 
 
 def run_executor(e, tid, who, agents, _llm):
@@ -546,6 +549,7 @@ def test_parent_validation_waits_for_children_and_rejected_verdict_frees_key(tmp
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))
     _its_own_part(e, "par", "exec-1")
     _children(e, "kid", assignee="exec-2")               # unregistered = human-ish, dispatcher passive
+    e.set_checker(TaskId("par"), "validator", AgentId("exec-1"), "")   # …internal: checked where its issuer set it
     T.signal(e, "par", "ACCEPT", "exec-1")
     T.signal(e, "par", "DELIVER", "exec-1", result="premature aggregate", _recorded=committed(tmp_path))
     ok = {"verdict": "PASS",
@@ -752,6 +756,8 @@ def test_autoverdict_accepted_on_child_nodes_and_human_issuer_skipped(tmp_path):
     e2 = _eng()
     _goal(e2, "hpar")
     _children(e2, "hkid", parent="hpar", assignee="kirill")
+    e2.wait_idle()
+    e2.set_checker(TaskId("hkid"), "validator", AgentId("kirill"), "")  # …internal: checked where its issuer set it
     T.signal(e2, "hkid", "ACCEPT", "kirill")
     T.signal(e2, "hkid", "DELIVER", "kirill", result="done by hand")
     started, _ = _dispatch_validate(e2, agents, {"verdict": "PASS", "per_criterion": [], "failed_criteria": []})

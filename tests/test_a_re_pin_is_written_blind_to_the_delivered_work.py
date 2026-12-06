@@ -110,20 +110,20 @@ def test_the_persons_own_re_pin_is_his_word_and_passes(mode, page):
 
 
 def _agents_part(pinned=SIX):
-    """No mode: the root handed to `exec-1`, who splits it and works the part; the part delivered. Its issuer is an agent
-    under its own name, judged by the work it re-pins over."""
+    """No mode: the root handed to `engineering`, who splits it and works the part; the part delivered. Its issuer is an
+    agent under its own name — no machine, whose roles the door locks (§10.4) —, judged by the work it re-pins over."""
     e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("top", "T holds")]},
-                           assignee="exec-1")
+                           assignee="engineering")
     e.wait_idle()
-    assert T.signal(e, "root", "ACCEPT", "exec-1").get("accepted")
+    assert T.signal(e, "root", "ACCEPT", "engineering").get("accepted")
     out = T.TOOLS["decompose"](e, "root", [{**_kid("kid", ["top"], pinned, description="a part"),
-                                            "assignee": "exec-1"}], accepted_risks=_RISK, agent="exec-1")
+                                            "assignee": "engineering"}], accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
     assert not (isinstance(out, dict) and out.get("error")), out
-    assert str(e.graph.issuer_of(TaskId("kid"))) == "exec-1"
+    assert str(e.graph.issuer_of(TaskId("kid"))) == "engineering"
     for sig, kw in (("ACCEPT", {}), ("DELIVER", {"result": "done"})):
-        assert T.signal(e, "kid", sig, "exec-1", **kw).get("accepted"), sig
+        assert T.signal(e, "kid", sig, "engineering", **kw).get("accepted"), sig
         e.wait_idle()
     return e
 
@@ -131,10 +131,10 @@ def _agents_part(pinned=SIX):
 def test_an_agent_under_its_own_name_re_pins_blind_at_its_door():
     e = _agents_part()
     pins = lambda: [p.expect for p in e.graph.get_task(TaskId("kid")).spec.criteria[0].check]
-    out = TL.TOOLS["edit_criteria"](e, "kid", [{**SIX, "check": [FITTED]}], agent="exec-1")
+    out = TL.TOOLS["edit_criteria"](e, "kid", [{**SIX, "check": [FITTED]}], agent="engineering")
     assert "derived_by" in str(out.get("error")), out
     assert pins() == ["6"]
-    out = TL.TOOLS["edit_criteria"](e, "kid", [{**SIX, "check": [FITTED]}], agent="exec-1",
+    out = TL.TOOLS["edit_criteria"](e, "kid", [{**SIX, "check": [FITTED]}], agent="engineering",
                                     derivations=[_derive(FITTED, "echo 7")])
     assert not out.get("error"), out
     assert pins() == ["7"]
@@ -145,18 +145,18 @@ def test_an_act_that_carries_no_derivations_is_refused_once_the_work_stands():
     the log — and the same revision before the delivery lands."""
     e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("top", "T holds")]},
-                           assignee="exec-1")
+                           assignee="engineering")
     e.wait_idle()
-    T.signal(e, "root", "ACCEPT", "exec-1")
-    T.TOOLS["decompose"](e, "root", [{**_kid("kid", ["top"], SIX, description="a part"), "assignee": "exec-1"}],
-                         accepted_risks=_RISK, agent="exec-1")
+    T.signal(e, "root", "ACCEPT", "engineering")
+    T.TOOLS["decompose"](e, "root", [{**_kid("kid", ["top"], SIX, description="a part"), "assignee": "engineering"}],
+                         accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
     revise = lambda c: e.revise(TaskId("kid"), I.spec_with(e.graph.get_task(TaskId("kid")), [{**SIX, "check": [c]}]),
-                                AgentId("exec-1"))
+                                AgentId("engineering"))
     assert [p.expect for p in revise(FITTED).spec.criteria[0].check] == ["7"], "before the work a re-pin is its issuer's"
     e.wait_idle()
     for sig, kw in (("ACCEPT", {}), ("DELIVER", {"result": "done"})):
-        assert T.signal(e, "kid", sig, "exec-1", **kw).get("accepted"), sig
+        assert T.signal(e, "kid", sig, "engineering", **kw).get("accepted"), sig
         e.wait_idle()
     with pytest.raises(ValueError, match="derivations"):
         revise(PIN)
@@ -230,7 +230,7 @@ def test_a_planners_spec_carries_its_derivations(monkeypatch):
                                        "criteria": [{**SIX, "check": [FITTED]}]}],
                          "mappings": [{"criterion": "top", "child_id": "kid"}], "deps": [], "accepted_risks": _RISK,
                          "scope": [], **kw}
-    build = lambda d: build_graph_live(d, "the goal", e, root_id="root", assignee="exec-1", contract_fixed=True)[2]
+    build = lambda d: build_graph_live(d, "the goal", e, root_id="root", assignee="engineering", contract_fixed=True)[2]
     problems = build(plan())
     assert any("derived_by" in p for p in problems), problems
     assert [p.expect for p in e.graph.get_task(TaskId("kid")).spec.criteria[0].check] == ["6"]
@@ -266,10 +266,10 @@ def test_a_copy_carries_the_work_it_replaces(monkeypatch):
     e = _agents_part()
     with I.deriving([_derive(PIN, PIN["command"])]):
         T.decompose(e, "root", [{**_kid("kid2", ["top"], SIX, description="a part"), "replaces": ["kid"],
-                                 "assignee": "exec-1"}], drops=["kid"], accepted_risks=_RISK, agent="exec-1")
+                                 "assignee": "engineering"}], drops=["kid"], accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
     assert e.work_stands("kid2")
-    out = TL.TOOLS["edit_criteria"](e, "kid2", [{**SIX, "check": [FITTED]}], agent="exec-1")
+    out = TL.TOOLS["edit_criteria"](e, "kid2", [{**SIX, "check": [FITTED]}], agent="engineering")
     assert "derived_by" in str(out.get("error")), out
     assert [p.expect for p in e.graph.get_task(TaskId("kid2")).spec.criteria[0].check] == ["6"]
 
@@ -301,18 +301,18 @@ def test_a_landed_spec_is_no_ones_own_word_under_every_mode(mode, monkeypatch):
 
 
 def _two_parts():
-    """No mode, everything held by `exec-1`: the root split into `a` (pinned 6) and `b`; `a` delivered."""
+    """No mode, everything held by `engineering`: the root split into `a` (pinned 6) and `b`; `a` delivered."""
     e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("ta", "A"), criterion("tb", "B")]},
-                           assignee="exec-1")
+                           assignee="engineering")
     e.wait_idle()
-    T.signal(e, "root", "ACCEPT", "exec-1")
-    T.TOOLS["decompose"](e, "root", [{**_kid("a", ["ta"], SIX, description="part a"), "assignee": "exec-1"},
-                                     {**_kid("b", ["tb"], SIX, description="part b"), "assignee": "exec-1"}],
-                         accepted_risks=_RISK, agent="exec-1")
+    T.signal(e, "root", "ACCEPT", "engineering")
+    T.TOOLS["decompose"](e, "root", [{**_kid("a", ["ta"], SIX, description="part a"), "assignee": "engineering"},
+                                     {**_kid("b", ["tb"], SIX, description="part b"), "assignee": "engineering"}],
+                         accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
     for sig, kw in (("ACCEPT", {}), ("DELIVER", {"result": "done"})):
-        assert T.signal(e, "a", sig, "exec-1", **kw).get("accepted"), sig
+        assert T.signal(e, "a", sig, "engineering", **kw).get("accepted"), sig
         e.wait_idle()
     return e
 
@@ -320,7 +320,7 @@ def _two_parts():
 def _b1(e, **kw):
     """`b` split, its one part `b1` pinning 7 where `a` was delivered under 6."""
     return T.decompose(e, "b", [{**_kid("b1", ["g"], {**SIX, "check": [FITTED]}, description="b's part"),
-                                 "assignee": "exec-1", **kw}], accepted_risks=_RISK, agent="exec-1")
+                                 "assignee": "engineering", **kw}], accepted_risks=_RISK, agent="engineering")
 
 
 def test_a_child_carries_what_it_replaces_in_the_act_that_creates_it(monkeypatch):
@@ -329,10 +329,10 @@ def test_a_child_carries_what_it_replaces_in_the_act_that_creates_it(monkeypatch
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _two_parts()
     with I.deriving([_derive(PIN, PIN["command"])]):
-        T.decompose(e, "root", [{**_kid("c", ["ta"], SIX, description="part c"), "assignee": "exec-1"}], drops=["a"],
-                    accepted_risks=_RISK, agent="exec-1")
+        T.decompose(e, "root", [{**_kid("c", ["ta"], SIX, description="part c"), "assignee": "engineering"}], drops=["a"],
+                    accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
-    T.signal(e, "b", "ACCEPT", "exec-1")
+    T.signal(e, "b", "ACCEPT", "engineering")
     e.wait_idle()
     assert not e.work_stands("b")
     with pytest.raises(ValueError, match="derived_by"):
@@ -346,11 +346,11 @@ def test_a_node_that_took_over_a_delivered_nodes_coverage_carries_its_work(monke
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _two_parts()
     with I.deriving([_derive(PIN, PIN["command"])]):
-        T.decompose(e, "root", [{**_kid("b", ["tb", "ta"], SIX, description="part b"), "assignee": "exec-1"}],
-                    drops=["a"], accepted_risks=_RISK, agent="exec-1")
+        T.decompose(e, "root", [{**_kid("b", ["tb", "ta"], SIX, description="part b"), "assignee": "engineering"}],
+                    drops=["a"], accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
     assert e.work_stands("b")
-    T.signal(e, "b", "ACCEPT", "exec-1")
+    T.signal(e, "b", "ACCEPT", "engineering")
     e.wait_idle()
     with pytest.raises(ValueError, match="derived_by"):
         _b1(e)
@@ -367,7 +367,7 @@ def test_a_planners_split_that_moves_a_delivered_nodes_coverage_is_read_in_its_a
                                              for k, c, _ in kids],
                                 "mappings": [{"criterion": t, "child_id": k} for k, _, ts in kids for t in ts],
                                 "deps": [], "accepted_risks": _RISK, "scope": [], **kw}
-    build = lambda d: build_graph_live(d, "the goal", e, root_id="root", assignee="exec-1")[2]
+    build = lambda d: build_graph_live(d, "the goal", e, root_id="root", assignee="engineering")[2]
     build(plan(("a", SIX, ["ta"]), ("b", SIX, ["tb"])))
     e.wait_idle()
     for sig, kw in (("ACCEPT", {}), ("DELIVER", {"result": "done"})):
@@ -421,7 +421,7 @@ def test_a_probe_its_exit_decides_is_a_pin_too():
     derivation prints the exit status the probe truly has; lifted by one printing 0, by restating it as command + expect
     with a derivation, or by keeping the probe."""
     e = _agents_part({**SIX, "check": [BY_EXIT(6)]})
-    edit = lambda probe, *ds: TL.TOOLS["edit_criteria"](e, "kid", [{**SIX, "check": [probe]}], agent="exec-1",
+    edit = lambda probe, *ds: TL.TOOLS["edit_criteria"](e, "kid", [{**SIX, "check": [probe]}], agent="engineering",
                                                         derivations=list(ds))
     exit_of = lambda n: {"criterion": "g", "probe": BY_EXIT(n)["command"], "derived_by": f"test 6 = {n}; echo $?"}
     assert "derived_by" in str(edit(BY_EXIT(7)).get("error"))
@@ -459,7 +459,7 @@ def test_a_splits_own_contract_is_read_with_it(monkeypatch):
     plan = {"name": "g", "root_criteria": [top],
             "subtasks": [{"id": "root.kid", "name": "kid", "description": "a part", "criteria": [SIX]}],
             "mappings": [{"criterion": "top", "child_id": "root.kid"}], "deps": [], "accepted_risks": _RISK, "scope": []}
-    problems = build_graph_live(plan, "the goal", e, root_id="root", assignee="exec-1")[2]
+    problems = build_graph_live(plan, "the goal", e, root_id="root", assignee="engineering")[2]
     assert any("derived_by" in p and "top" in p for p in problems), problems
     assert [p.expect for p in e.graph.get_task(TaskId("root")).spec.criteria[0].check] == ["it holds"]
 
@@ -471,20 +471,20 @@ def test_each_step_of_the_works_lineage():
     assert e.work_stands("root"), "delivered below"
     with I.deriving([_derive(PIN, PIN["command"])]):
         T.decompose(e, "root", [{**_kid("kid2", ["top"], SIX, description="a part"), "replaces": ["kid"],
-                                 "assignee": "exec-1"}], drops=["kid"], accepted_risks=_RISK, agent="exec-1")
+                                 "assignee": "engineering"}], drops=["kid"], accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
     assert e.work_stands("root"), "a part dropped from below stays the work its parent judges"
-    T.signal(e, "kid2", "ACCEPT", "exec-1")
+    T.signal(e, "kid2", "ACCEPT", "engineering")
     e.wait_idle()
     with pytest.raises(ValueError, match="derived_by"):
         T.decompose(e, "kid2", [{**_kid("leaf", ["g"], {**SIX, "check": [FITTED]}, description="a leaf"),
-                                 "assignee": "exec-1"}], accepted_risks=_RISK, agent="exec-1")
+                                 "assignee": "engineering"}], accepted_risks=_RISK, agent="engineering")
     assert e.graph.get_task(TaskId("leaf")) is None, "what a node carries on stands under its parts"
     with I.deriving([_derive(PIN, PIN["command"])]):
-        T.decompose(e, "kid2", [{**_kid("leaf", ["g"], SIX, description="a leaf"), "assignee": "exec-1"}],
-                    accepted_risks=_RISK, agent="exec-1")
+        T.decompose(e, "kid2", [{**_kid("leaf", ["g"], SIX, description="a leaf"), "assignee": "engineering"}],
+                    accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
-    out = TL.TOOLS["edit_criteria"](e, "leaf", [{**SIX, "check": [FITTED]}], agent="exec-1")
+    out = TL.TOOLS["edit_criteria"](e, "leaf", [{**SIX, "check": [FITTED]}], agent="engineering")
     assert "derived_by" in str(out.get("error")), "and under its parts' parts: what an ancestor carries on"
 
 
@@ -492,7 +492,7 @@ def test_an_exact_pin_turned_loose_is_a_re_pin():
     """`exact` decides the check as much as its expectation: dropped once the work stands, the system's own exact
     match of the whole output becomes a match of any part carrying the expectation."""
     e = _agents_part({**SIX, "check": [{**PIN, "exact": True}]})
-    out = TL.TOOLS["edit_criteria"](e, "kid", [{**SIX, "check": [PIN]}], agent="exec-1")
+    out = TL.TOOLS["edit_criteria"](e, "kid", [{**SIX, "check": [PIN]}], agent="engineering")
     assert "derived_by" in str(out.get("error")), out
     assert [p.exact for p in e.graph.get_task(TaskId("kid")).spec.criteria[0].check] == [True]
 
@@ -503,15 +503,15 @@ def test_a_copys_parts_carry_what_it_was_recorded_to_replace(monkeypatch):
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _two_parts()
     with I.deriving([_derive(PIN, PIN["command"])]):
-        T.decompose(e, "root", [{**_kid("c", ["ta"], SIX, description="part c"), "assignee": "exec-1"}], drops=["a"],
-                    accepted_risks=_RISK, agent="exec-1")
+        T.decompose(e, "root", [{**_kid("c", ["ta"], SIX, description="part c"), "assignee": "engineering"}], drops=["a"],
+                    accepted_risks=_RISK, agent="engineering")
         e.wait_idle()
-        T.signal(e, "b", "ACCEPT", "exec-1")
+        T.signal(e, "b", "ACCEPT", "engineering")
         e.wait_idle()
-        T.decompose(e, "b", [{**_kid("b1", ["g"], SIX, description="b's part"), "assignee": "exec-1",
-                              "replaces": ["a"]}], accepted_risks=_RISK, agent="exec-1")
+        T.decompose(e, "b", [{**_kid("b1", ["g"], SIX, description="b's part"), "assignee": "engineering",
+                              "replaces": ["a"]}], accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
-    out = TL.TOOLS["edit_criteria"](e, "b1", [{**SIX, "check": [FITTED]}], agent="exec-1")
+    out = TL.TOOLS["edit_criteria"](e, "b1", [{**SIX, "check": [FITTED]}], agent="engineering")
     assert "derived_by" in str(out.get("error")), out
 
 
@@ -520,25 +520,25 @@ def test_lineage_is_followed_along_its_chain(monkeypatch):
     coverage taken by `x2`. `x2` carries `x`, which carries `a`: its re-pin is written with `a`'s delivery in hand."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _two_parts()
-    part = lambda k, **kw: {**_kid(k, ["g"], SIX, description=f"part {k}"), "assignee": "exec-1", **kw}
+    part = lambda k, **kw: {**_kid(k, ["g"], SIX, description=f"part {k}"), "assignee": "engineering", **kw}
     with I.deriving([_derive(PIN, PIN["command"])]):
-        T.decompose(e, "root", [{**_kid("c", ["ta"], SIX, description="part c"), "assignee": "exec-1"}], drops=["a"],
-                    accepted_risks=_RISK, agent="exec-1")
+        T.decompose(e, "root", [{**_kid("c", ["ta"], SIX, description="part c"), "assignee": "engineering"}], drops=["a"],
+                    accepted_risks=_RISK, agent="engineering")
         e.wait_idle()
-        T.signal(e, "b", "ACCEPT", "exec-1")
+        T.signal(e, "b", "ACCEPT", "engineering")
         e.wait_idle()
-        T.decompose(e, "b", [part("x", replaces=["a"])], accepted_risks=_RISK, agent="exec-1")
+        T.decompose(e, "b", [part("x", replaces=["a"])], accepted_risks=_RISK, agent="engineering")
         e.wait_idle()
-        T.decompose(e, "b", [part("x2")], drops=["x"], accepted_risks=_RISK, agent="exec-1")
+        T.decompose(e, "b", [part("x2")], drops=["x"], accepted_risks=_RISK, agent="engineering")
         e.wait_idle()
-    out = TL.TOOLS["edit_criteria"](e, "x2", [{**SIX, "check": [FITTED]}], agent="exec-1")
+    out = TL.TOOLS["edit_criteria"](e, "x2", [{**SIX, "check": [FITTED]}], agent="engineering")
     assert "derived_by" in str(out.get("error")), out
 
 
 def test_the_issuers_move_carries_its_derivations():
     """The machine's `revise_child` on a delivered part (`apply_move`'s door): refused with none, landed with one."""
     e = _agents_part()
-    move = lambda *ds: I.apply_move(e, TaskId("root"), "plan", "exec-1", {
+    move = lambda *ds: I.apply_move(e, TaskId("root"), "plan", "engineering", {
         "move": "revise_child", "child_id": "kid", "justification": "the part's check", "derivations": list(ds),
         "criteria": [{**SIX, "check": [FITTED]}]})
     with system_decides():

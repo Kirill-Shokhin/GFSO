@@ -18,13 +18,13 @@ from gfso.engine.authoring import MOVED, REISSUED
 from gfso.engine.undecided import amid
 from gfso.config import ROOT_ID, caller_id
 from gfso.core.graph.model import signs_as, standing_split
-from gfso.engine.validation import depth_of, mode_kind
+from gfso.engine.validation import depth_of
 from gfso.roster import default_agents
 from gfso.workspaces import consent_start
 from gfso.core.protocol.procedure import probes_from as _checks_of
 from gfso.core.types import (
     Spec, Criteria, AcceptedRiskItem, CriterionMapping, TaskId, AgentId,
-    Mode, Signal, SignalData, State, Register, register_of, DepEdge, seams_apart, system_decides,
+    Signal, SignalData, State, Register, register_of, DepEdge, seams_apart, system_decides,
 )
 
 log = logging.getLogger(__name__)
@@ -361,9 +361,9 @@ def _whose_the_children_are(engine, d: dict, rid: TaskId, parent_del, C, named: 
     (a refine round used to hand new children the parent's own Del, internal by accident), the default its holder's
     (`Engine.del_at`). A node a person or an agent holds is split as named (`named`), its own Del included, else by
     the same default. With no mode, the caller's choice as before."""
-    if engine.mode() is None:
-        return C
     machine = engine.system_moves_for(parent_del)
+    if engine.mode() is None and not machine:
+        return C
     if machine and _fits_whole(d):
         return AgentId(parent_del)
     if str(C) != str(parent_del) or named and not machine:
@@ -526,9 +526,9 @@ def _build_graph_live(d: dict, request: str, engine: Engine, rid: TaskId,
     changed = _children_that_changed(engine, rid, children, mappings, dropped, deps)
     drops = _the_children_this_split_drops(engine, rid, children)
     changed, drops, contract = _keeping_what_moved(existing, contract, moved, changed, drops, mappings, dropped)
-    # under AUTO a plan the model authored is the system's, though the customer's call runs it: the root's first ASSIGN
-    # above is his go, and a closed plan is his too. Elsewhere a system's split comes by `settle`, a party's call is his
-    with system_decides(mode_kind(engine.graph) == Mode.AUTO and not closed), amid(
+    # a plan the model authored for a root a machine holds is that machine's decision (§9.7), though the customer's call
+    # runs it: the root's first ASSIGN above is his go, and a closed plan is his too. A party's own call is his
+    with system_decides(engine.machine_decomposes(root_actor) and not closed), amid(
             stands=[f"{rid}, issued"] * (existing is None)):
         stands = _this_round_with_its_fits(engine, d, ns, rid, changed, mappings, max_iterations, _register_of(d),
                                            drops, dropped, contract, deps, risks)

@@ -274,7 +274,9 @@ def unrun_s(graph: Optional["Graph"], holds: Optional[bool] = None) -> float:
 
 def time_holds(graph: "Graph", tasks: Optional[list] = None) -> bool:
     """Does this project run on machine time — the wall less every second nobody ran it? Only where every wait is a
-    machine's: AUTO, and no live node's assignee or issuer a person (`a_persons_wait`). For a person machine time has no
+    machine's: the system's roles carry work here (`Engine.system_carries_work` — a graph with no machine's wait, an
+    empty one too, has no machine time), and no live node's assignee or issuer a person (`a_persons_wait`), under any
+    record or none — whose wait it is decides, never a mode. For a person machine time has no
     meaning, and one clock per project keeps its deadlines comparable (§2.7, §11.5 (6)), so wherever one shares it the
     clock is the wall's — the canon's never-suspended deadline (§12.2; the author, 2026-12-02: «общие часы —
     настенные»). Read at the moment a gap is left off: a project changing frame holds from the tick it is machine-only
@@ -282,9 +284,8 @@ def time_holds(graph: "Graph", tasks: Optional[list] = None) -> bool:
     where the caller holds them already."""
     if graph.carries_work is None:
         return True
-    return (_mode(graph) or {}).get("mode") == Mode.AUTO and not any(
-        a_persons_wait(graph, s, t) for t in (graph.active_tasks() if tasks is None else tasks)
-        for s in _EACH_PARTYS_WAIT)
+    return graph.carries_work() and not any(a_persons_wait(graph, s, t) for t in (
+        graph.active_tasks() if tasks is None else tasks) for s in _EACH_PARTYS_WAIT)
 
 
 def keep_off(graph: "Graph", seconds: float) -> None:

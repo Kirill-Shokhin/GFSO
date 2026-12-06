@@ -933,9 +933,9 @@ def withheld_over(rs: list, tid) -> list:
 
 
 def reopen_is_the_systems(engine, r: Refuted, registered=None) -> bool:
-    """Is the reopen of `r.at` the system's own move — a mode set and `at`'s issuer a machine (`party_kind`)? REOPEN is
-    the issuer's re-ASSIGN (§12.14), so who makes it is read off who holds the issuer role (§10.1), never a count."""
-    return engine.mode() is not None and engine.issuer_kind(r.at.id, registered) == "machine"
+    """Is the reopen of `r.at` the system's own move — `at`'s issuer a machine (`party_kind`)? REOPEN is the issuer's
+    re-ASSIGN (§12.14), so who makes it is read off who holds the issuer role (§10.1), never a count or a mode."""
+    return engine.issuer_kind(r.at.id, registered) == "machine"
 
 
 def recovery_said(engine, r: Refuted) -> str:
@@ -966,11 +966,12 @@ WITHHOLDS = ("While it can be reopened, what rests on it waits for that — no D
 
 
 def _not_the_customers(engine, verb: str, node: str) -> bool:
-    """Under a mode, is `verb` on `node` no move of the customer's: locked at the door, or — in AUTO — held by another
-    person, whom the customer may have to tell?"""
+    """Is `verb` on `node` no move of the customer's: locked at the door, or — in a goal the system accepts for him —
+    held by another person, whom the customer may have to tell?"""
     role = door_role(engine, verb, node)
     return door_holder(engine, verb, node) is not None or (
-        mode_kind(engine.graph) == Mode.AUTO and str(engine.owner_of(node, role)) not in PERSONS_NAMES)
+        is_auto_root(engine.graph, root_of(engine.graph.all_tasks())) and str(engine.owner_of(node, role))
+        not in PERSONS_NAMES)
 
 
 def refuted_said(engine, root_id=None) -> dict:
@@ -982,7 +983,7 @@ def refuted_said(engine, root_id=None) -> dict:
     `reopen_yours`, the open reopens that are the customer's own — the goal's issuer the person — which no step offers."""
     if not (ids := refuted_passes(engine, root_id)):
         return {}
-    rs, held = refuted_reading(engine, ids), set(uncovered(engine, root_id)) if engine.mode() is not None else set()
+    rs, held = refuted_reading(engine, ids), set(uncovered(engine, root_id))
     others = [r for r in rs if r.open and not reopen_is_the_systems(engine, r)]
     unmade = [f"'{r.at.id}' for '{r.node}'" for r in others if _not_the_customers(engine, "reopen", str(r.at.id))]
     # …and the customer's own, a goal he accepts: no step offers a reopen, so unsaid it is a move of his nobody wakes him to

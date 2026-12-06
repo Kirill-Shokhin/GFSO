@@ -1,13 +1,14 @@
-"""Under AUTO the roster is the system's while the goal is worked, and anyone's once it ended.
+"""The roster is the system's while it staffs a goal it accepts for the person, and anyone's once that goal ended.
 
 The mode lock keyed the roster verbs to no node, so under AUTO they stayed the system's for good: the roles of a DONE
 project could be taken off by no door (live, 2026-11-10). The lock lapses on the engine's own reading of the end
-(`Engine.nothing_left`), not on "every task terminal": that is vacuous on an empty graph — the go's own authoring, or
-the time between `set_mode` and the go — and blind to a verdict still running and to a root's join not landed (closing
-critic over 760499c).
+(`Engine.nothing_left`), not on "every task terminal": that is blind to a verdict still running and to a root's join not
+landed (closing critic over 760499c). It is read off the goal, not a mode (§10.4: autonomy is the role's): with no goal
+stated nobody's staffing is the system's, under any record (docs/notes/MODE_ON_THE_NODE.md step 6).
 
 CONTROL: drop the `nothing_left` line from `moves.door_holder` and the last test goes red; replace the predicate by
-"no open node" and the empty-graph, in-flight-verdict and unlanded-join tests go red.
+"no open node" and the in-flight-verdict and unlanded-join tests go red; read the lock off the record and the empty-graph
+test goes red.
 """
 import pytest
 
@@ -45,9 +46,11 @@ def _sign(e):
     e.wait_idle()
 
 
-def test_an_empty_graph_under_auto_keeps_the_roster_the_systems():
+def test_an_empty_graph_under_auto_leaves_the_roster_anyones_until_the_goal_stands():
     e = _auto()
-    assert not e.nothing_left() and _locked(e)
+    assert not e.nothing_left() and not _locked(e), "no goal stated: nothing the system staffs"
+    _root(e)
+    assert _locked(e)
     e.stop()
 
 

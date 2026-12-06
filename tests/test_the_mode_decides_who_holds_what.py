@@ -102,12 +102,12 @@ def test_auto_refuses_the_customers_moves_below_the_goal():
     e = _engine(Mode.AUTO)
     _goal(e)
     out = TL.TOOLS["edit_criteria"](e, "kid", [criterion("k", "K, easier")])
-    assert out.get("error") and "AUTO" in out["error"], out
+    assert out.get("error") and "machine's role" in out["error"], out      # …the role's, not a mode's (§10.4)
     # the refusal must not hand the customer the mode as ITS way out: measured live, the AUTO customer
     # read "To take control back, set_mode(...)", switched the mode itself and held the project
     assert "set_mode" not in out["error"] and "ask" in out["error"], out
     out = TL.TOOLS["signal"](e, "kid", "CANCEL", "user", reason="I changed my mind")
-    assert out.get("error") and "AUTO" in out["error"], "the customer's own signal is a move on the work"
+    assert out.get("error") and "machine's role" in out["error"], "the customer's own signal is a move on the work"
 
 
 def test_semi_leaves_the_holder_its_issuer_moves_and_takes_the_childrens_splits():
@@ -116,11 +116,11 @@ def test_semi_leaves_the_holder_its_issuer_moves_and_takes_the_childrens_splits(
     assert (str(root.assignee), str(kid.assignee)) == ("user", "exec-1")
     # the child's CONTRACT is the holder's (it is the child's issuer) …
     out = TL.TOOLS["edit_criteria"](e, "kid", [criterion("k", "K, stated sharper")])
-    assert not out.get("error") or "SEMI" not in str(out.get("error")), out
+    assert not out.get("error") or "machine's role" not in str(out.get("error")), out
     # … its SPLIT is its executor's, the system's
     out = TL.TOOLS["create_task"](e, "grandkid", {"description": "deeper",
                                                   "criteria": [criterion("x", "X")]}, parent_id="kid")
-    assert out.get("error") and "semi" in out["error"], out
+    assert out.get("error") and "machine's role" in out["error"], out
 
 
 def test_a_name_that_breaks_a_machines_seam_is_refused_not_obeyed():

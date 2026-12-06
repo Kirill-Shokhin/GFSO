@@ -31,7 +31,7 @@ from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.config import CALLER, SERVES_ENV, Principal
 from gfso.core.types import AgentId, Criteria, Mode, Probe, Spec, TaskId
 from gfso.delegate import AgentRegistry, ensure_dispatcher
-from gfso.engine.validation import MODE_SCOPES, heard_on, in_chat_names, mode_scopes, observation_binds, owed_observer
+from gfso.engine.validation import MODE_SCOPES, heard_on, in_chat_names, mode_scopes, observation_binds, owed_observer, within_a_scope
 from gfso.runtime import ProjectRegistry
 from tests.support import REGISTER, a_repository, criterion, instrument_passes, make_engine
 from tests.test_delegate import _dispatch_validate
@@ -473,11 +473,12 @@ def test_outside_the_scope_every_reading_is_as_with_no_scope(tmp_path):
 
 
 def test_outside_the_scope_a_validation_the_stream_asks_for_is_taken(tmp_path):
-    """A stream's own request is answered as today: its node is the top of a scope no one session carries (§3.7), so
-    `validate_result` observes it — never refused as "inside the scope of one executor session"."""
+    """A stream's own request is answered as today: its internal node lies in no scope one executor session carries
+    (§3.7), so `validate_result` observes it when asked (§10.2: its holder's own check) — never refused as "inside the
+    scope of one executor session"; unasked it self-verifies (§10.3)."""
     e = _shared(tmp_path)
     _split(e, "root.ui", "root.ui.k", "ui", "ui")
-    assert e.observed_here(TaskId("root.ui.k")) and e.observed_here(TaskId("root.ui"))
+    assert not within_a_scope(e.graph, e.graph.get_task(TaskId("root.ui.k"))) and e.observed_here(TaskId("root.ui"))
     assert not e.observes_by_itself(TaskId("root.ui.k")), "and nothing starts it unasked"
     assert e.checker(TaskId("root.ui")) == "independent" and e.checker(TaskId("root.ui.k")) == "self"
 

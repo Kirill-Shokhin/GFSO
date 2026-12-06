@@ -859,7 +859,7 @@ def system_splits(engine, task) -> bool:
     the node — an AUTO root included — and only under a mode (before modes the system made no split move). Where it
     is not, the node's work goes on as before and its executor's DELIVER as a leaf is refused, the lift his split —
     the system must not stop spawning on a node whose split nobody would then make."""
-    return (engine.mode() is not None and not engine.graph.get_active_children(task.id)
+    return (not engine.graph.get_active_children(task.id)
             and engine.split_owed(task.id) is not None and not held_by_a_holder(engine, str(task.assignee)))
 
 
@@ -2489,9 +2489,6 @@ def system_mover(engine, agents, task_id: TaskId, question: str) -> Optional[str
     task = engine.graph.get_task(task_id)
     if task is None:
         return None
-    if engine.mode() is None:
-        # …a registered machine issuing to itself included: it has no other live mover
-        return _machine_issuer(engine, agents, task_id) if question in ("dispute", "unread") else None
     if question in SPLIT_QUESTIONS:
         return str(task.assignee) if agents.get(str(task.assignee)) is not None else None
     return _machine_issuer(engine, agents, task_id)

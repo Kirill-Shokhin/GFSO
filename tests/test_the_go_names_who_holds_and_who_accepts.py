@@ -4,12 +4,12 @@ issuer is the goal's issuer (§10.1), the person or the system party acting for 
 acceptor whatever mode a project recorded. Who accepts a running goal moves by the person's own act, logged where it
 moved, never by a switch of the mode. No depth boundary: a node's parts are its holder's, Del(parent), unless a machine
 holds it — then one of the project's other executors, a seam (§10.3) — and SEMI's holder does his goal's work himself
-if he so chooses. Until a machine answers by its own kind, the system accepts a goal only where a mode record stands.
+if he so chooses. A machine answers by its own kind (step 6), so the system accepts a goal under any record or none.
 
 The plan is given whole, the planner cut off: what is under test is the engine's record of the go, not a plan.
 
 CONTROLS (each run, each red): drop the go's `issuer` from `_held_as_the_mode_says` → the first; let `goal_issuer_refusal`
-admit the system party with no mode record → the second; drop the move from `tools.reassign`'s `issuer` → the third;
+refuse the system party with no mode record, or admit it at a root the person holds → the second; drop the move from `tools.reassign`'s `issuer` → the third;
 call `_hand_over` from `set_mode` again → the fourth; read the parent's depth in `Engine.del_at` (a SEMI boundary of 1)
 → the fifth; restore `held_plan_node_refusal` in `validation._rules` → the sixth."""
 from __future__ import annotations
@@ -70,13 +70,11 @@ def test_one_go_writes_the_same_holders_and_acceptor_under_every_old_record(name
     assert set(seen.values()) == {want}, seen
 
 
-def test_the_system_accepts_a_goal_only_where_a_mode_record_stands():
-    e = _engine()
-    _refused(_go(e, assignee="exec-1", issuer=SYSTEM), "mode record")
-    assert e.graph.get_task(ROOT) is None, "nothing is built on a go the system may not accept"
-    e.stop()
-    e = _engine(Mode.AUTO)
+@pytest.mark.parametrize("mode", [None, Mode.AUTO])
+def test_the_system_accepts_a_goal_under_any_record_but_never_one_the_person_holds(mode):
+    e = _engine(mode)
     _refused(_go(e, assignee=PERSON, issuer=SYSTEM), "holds himself")
+    assert e.graph.get_task(ROOT) is None, "nothing is built on a go the system may not accept"
     assert not _go(e, assignee="exec-1", issuer=SYSTEM).get("error") and _written(e)[2] == SYSTEM
     e.stop()
 
@@ -92,9 +90,10 @@ def test_who_accepts_a_running_goal_moves_by_the_persons_act_there_and_back():
     assert moves == [(SYSTEM, PERSON, PERSON), (PERSON, SYSTEM, PERSON)], moves
     assert str(e.graph.get_task(ROOT).assignee) == "exec-1", "the goal's holder stays; only who accepts it moved"
     e.stop()
-    e = _engine()
+    e = _engine()                        # …with no record alike, the system's moves made by its own kind
     _go(e, assignee="engineering", issuer=PERSON)
-    _refused(_signed(STANDING, "reassign", e, "root", issuer=SYSTEM), "mode record")
+    out = _signed(STANDING, "reassign", e, "root", issuer=SYSTEM)
+    assert not out.get("error") and str(e.graph.issuer_of(ROOT)) == SYSTEM, out
     e.stop()
 
 

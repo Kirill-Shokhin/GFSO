@@ -798,9 +798,16 @@ def owed_observer(graph: Graph, task) -> Optional[str]:
         return "it is a seam: its result crosses into another scope (§10.3)"
     if _validate_internal():
         return "this installation observes every delivery (GFSO_VALIDATE_INTERNAL=1)"
-    if not (held_in_chat(graph, task) or within_a_scope(graph, task)):
+    if not (held_in_chat(graph, task) or within_a_scope(graph, task) or _in_ones_chat(graph, task)):
         return "it is the top of a scope no one executor session carries, where the system's validation stands (§3.7)"
     return None
+
+
+def _in_ones_chat(graph: Graph, task) -> bool:
+    """Is this node INTERNAL — Del(child) = Del(parent), issued by its own holder (§10.3)? It self-verifies: an added
+    check is the implementation's (§10.2), and who checks it is its issuer's setting on the node (`set_checker`), never
+    a mode record nor what kind of party its holder is."""
+    return str(graph.issuer_of(task.id)) == str(task.assignee)
 
 
 #: the nodes whose issuer chose the validator to check them (`Engine.set_checker`)
@@ -1356,7 +1363,7 @@ def _pass_rules(signal_data: SignalData, graph: Graph, audit) -> None:
         # …AND A MACHINE'S SIGNATURE, HERE IN THE LOG'S ONE STEP: a part's ASSIGN is serialized before this and is read,
         # or after it and meets the issuing condition (§12.7). Under AUTO every signature is the system's. Not a refusal
         # the canon's sender cannot lift (§12.16 (ii)): the system is the sender, and it presents the delivery again.
-        if (not _waits and (mode_kind(graph) == Mode.AUTO or str(signal_data.source or "") in graph.authorized_validators)
+        if (not _waits and (_a_machines(graph, signal_data.source) or str(signal_data.source or "") in graph.authorized_validators)
                 and (_outside := parts_outside_the_delivery(graph, audit, _t0))):
             raise ValidationError(
                 f"cannot PASS {signal_data.task_id}: a machine signs no whole over an active part its delivery does not "
@@ -2040,13 +2047,14 @@ def mode_at(graph: Graph, task) -> Optional[tuple]:
 
 
 def outside_the_scopes(graph: Graph, task) -> bool:
-    """Does `task` lie in a project with no mode where a name works in a chat (`in_chat_names`), under no top of one?
-    There the system starts and binds nothing unasked, as in a project with no mode: a validator a top's issuer chose is the
-    project's, and read project-wide it reached every other stream — validating their deliveries unasked, binding
-    their verdicts, stopping their graph at a restart. A seam the person issues is no other stream's: the validator is
-    owed there (`persons_seam`)."""
-    return (project_mode(graph) is None and bool(in_chat_names(graph)) and mode_at(graph, task) is None
-            and not persons_seam(graph, task))
+    """Does `task` lie in another stream's work — a project where a name works in a chat (`in_chat_names`), under no top
+    of one, between two parties neither of them a machine? There the system starts and binds nothing unasked: a
+    validator a top's issuer chose is the project's, and read project-wide it reached every other stream — validating
+    their deliveries unasked, binding their verdicts, stopping their graph at a restart. Read off the seam and its sides
+    (§10.3), never a mode: a seam the person issues is no other stream's (`persons_seam`), and one with a machine on
+    either side is the system's own work, its delivery observed as the system's."""
+    return (bool(in_chat_names(graph)) and mode_at(graph, task) is None and not persons_seam(graph, task)
+            and not (_a_machines(graph, graph.issuer_of(task.id)) or _a_machines(graph, task.assignee)))
 
 
 def heard_on(graph: Graph, node) -> list[dict]:
@@ -2069,18 +2077,14 @@ def persons_goal(graph: Graph, task) -> bool:
 
 
 def persons_node(graph: Graph, task) -> bool:
-    """Is `task` where the person's word stands — the root of his project under solo or semi, or, in a project with no
-    mode, a seam he issues to another (`his_seam`), whoever holds it and however it is worked? His go, his packet and
-    his verdict are his there (§10.1, §10.2), and a connection signing as his name is his agent, not him: his words or
-    his page make his move. Every node below is issued by the holder, Del(parent), so a go, a revision or a signature
-    there is the holder's own, and his words there would sign a role he does not hold. His later asks are revisions of
-    this node's criteria. Under a mode its record answers who holds each node, his root's seam the one his word keeps."""
-    if task is None:
-        return False
-    if (kind := mode_kind(graph)) is None:
-        return his_seam(graph.issuer_of(task.id), task.assignee)
-    # …and under a mode, a node whose check he keeps himself (`his_check`): his PASS there is the check, so it is his act
-    return graph.get_parent(task.id) is None and kind in (Mode.SOLO, Mode.SEMI) or his_check(graph, task) == "self"
+    """Is `task` where the person's word stands — a seam he issues to another (`his_seam`: his name its issuer, Del
+    another's), whoever holds it and however it is worked, or a node whose check he keeps himself (`his_check`: his PASS
+    there is the check, so it is his act)? His go, his packet and his verdict are his there (§10.1, §10.2), and a
+    connection signing as his name is his agent, not him: his words or his page make his move. Every node below is
+    issued by the holder, Del(parent), so a go, a revision or a signature there is the holder's own, and his words there
+    would sign a role he does not hold. His later asks are revisions of this node's criteria. Read off the seam's sides
+    under any record: the system party is not his name (docs/notes/MODE_ON_THE_NODE.md step 7)."""
+    return task is not None and (his_seam(graph.issuer_of(task.id), task.assignee) or his_check(graph, task) == "self")
 
 
 def pause_record(graph: Graph) -> Optional[dict]:

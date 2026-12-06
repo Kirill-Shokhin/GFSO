@@ -31,7 +31,7 @@ from gfso.inflight import flight, being_rewritten, in_flight
 from gfso.core.graph.model import generation_of_task, signs_as
 from gfso.core.protocol.procedure import criterionless, probes_from as _checks_of
 from gfso.core.types import (TaskId, AgentId, Criteria, Signal, SignalData, Spec, State,
-                             Action, Mode, PlaceUnavailable,
+                             Action, Mode, PlaceUnavailable, Verdict,
                              EXECUTOR_STATES, SPAWNABLE_ACTIONS, passed, register_of, system_decides)
 from gfso.issuer import (LIMIT_RETRY_S, Verbs, answer_open_questions, answer_owed_first, signal_ok as _signal, system_issues,
                           split_has_a_mover)
@@ -526,6 +526,27 @@ class Dispatcher:
         self._engine.emit_info("delegate", msg)
         return True
 
+    def _signs_its_own_part(self, task) -> bool:
+        """Sign a machine's own part on its self-check — an INTERNAL node, Del(child) = Del(parent), its issuer a machine
+        whose moves the system makes, checked as that issuer left it (no checker appointed, nothing observing it). It
+        self-verifies (§10.3): the verdict is its executor's own, read off the check its DELIVER recorded, its guarantee
+        carried by the validation at the seam above. Unsigned, such a part sat in VALIDATING with no one to move it.
+        True where this delivery is dealt with: signed, or its self-check not recorded and said so."""
+        e = self._engine
+        if (task is None or e.observed_here(task.id) or e.named_checker(task.id) is not None
+                or str(e.graph.issuer_of(task.id)) != str(task.assignee) or not self._issuer_is_automated(task.id)):
+            return False
+        if (rec := e.current_exec_verdict(task.id)) is None or rec.get("verdict") not in (Verdict.PASS, Verdict.FAIL):
+            self._say_once(f"selfcheck:{self._round_key(task, 'v:')}",
+                           f"{task.id}: delivered with no self-check on the record — an internal node is signed on "
+                           f"its executor's own check (§10.3): deliver again with `self_validation` and a report")
+            return True
+        passed_ = rec.get("verdict") == Verdict.PASS
+        _signal(e, task.id, Signal.PASS if passed_ else Signal.FAIL, str(task.assignee),
+                **({} if passed_ else {"failed_criteria": tuple(rec.get("failed_criteria") or
+                                                                (c.name for c in task.spec.criteria))}))
+        return True
+
     def _say_it_self_verifies(self, s: dict, task) -> None:
         """Say, once per delivery, that no validator is coming and why (§10.3) — or who checks it instead."""
         if (who := self._engine.named_checker(task.id)) is not None:
@@ -575,6 +596,8 @@ class Dispatcher:
         not passed. Only the fourth spends money.
         """
         _proj = self._engine.project_name
+        if s.get("action") == Action.VALIDATE and self._signs_its_own_part(task):
+            return True
         # …none outside every mode scope of a project with none (`Engine.observes_by_itself`): the scope's validator is no
         # other stream's, so their deliveries are dispatched as in a project with no validator — nothing starts, nothing
         # is published bound, nothing is said. Save where this node's issuer chose it: his choice starts it here alone,
@@ -1007,10 +1030,9 @@ class Dispatcher:
         self._resolve_ready_blocks()
         answer_open_questions(self._engine, self._agents, self._claim, self._release_after_answer,
                               self._cap.closing, ISSUER_VERBS, self._issuer_attempts, self._issuer_owed, self._issuer_turns_ended)
-        if self._engine.mode() is not None:
-            confirm_system_cancellations(self._engine, self._agents, lambda t: str(t.id) in self._running)
-            cancel_dropped(self._engine, self._agents)
-            reopen_refuted_passes(self._engine, self._agents)
+        confirm_system_cancellations(self._engine, self._agents, lambda t: str(t.id) in self._running)
+        cancel_dropped(self._engine, self._agents)
+        reopen_refuted_passes(self._engine, self._agents)
         started = []
         out = self._engine.next_steps()
         # A NODE THE PLAN GATE HOLDS BACK IS NOT A STEP — it is in `waiting`, because offering an

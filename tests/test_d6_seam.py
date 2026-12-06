@@ -146,7 +146,7 @@ def test_seam_child_unaffected_by_d6(engine):
 def test_a_validation_stands_at_every_seam_and_at_the_top_of_every_one_session_scope(engine, monkeypatch):
     """Where κ ends (§3.7, §10.3): a seam, and the top of a scope one executor session carries. A node inside a
     scope — its parent's whole judged to fit one session — is that executor's own work, covered by the scope's
-    validation at its top; an internal node nobody judged stays observed, as it always was. The per-piece
+    validation at its top; an internal node nobody judged self-verifies, checked as its issuer set it (§10.2, §10.3). The per-piece
     validation turned a 2.6-minute task into 39 and 70 minutes. `GFSO_VALIDATE_INTERNAL=1` observes every one."""
     monkeypatch.delenv("GFSO_VALIDATE_INTERNAL", raising=False)
     reg = AgentRegistry.__new__(AgentRegistry)
@@ -159,14 +159,14 @@ def test_a_validation_stands_at_every_seam_and_at_the_top_of_every_one_session_s
         (TaskId("theirs"), spec("t", "tc"), AgentId("worker")),
     ], [CriterionMapping("rc", TaskId("mine")), CriterionMapping("rc", TaskId("theirs"))], register=REGISTER_SPLIT)
     engine.wait_idle()
-    assert d._validate_here(engine.graph.get_task(TaskId("mine")))       # internal, nobody judged: observed
+    assert not d._validate_here(engine.graph.get_task(TaskId("mine")))   # internal: self-verifies (§10.3)
     assert d._validate_here(engine.graph.get_task(TaskId("theirs")))     # seam → instrument
     assert d._validate_here(engine.graph.get_task(TaskId("root")))       # root → instrument
     for t in ("root", "mine", "theirs"):
         engine.record_session_fit(TaskId(t), "~200 lines, 6 checks", True)
-    # …a member of another executor's breaks the scope: no one session carries it (`session_scope`), mine works in a
-    # session of its own and is validated on its own — called internal, its delivery waited for nobody (tn7a14284)
-    assert d._validate_here(engine.graph.get_task(TaskId("mine")))
+    # …a member of another executor's breaks the scope: no one session carries it (`session_scope`); mine stays its
+    # holder's own part, internal, checked as its issuer set it (§10.2) — none set: self-verified
+    assert not d._validate_here(engine.graph.get_task(TaskId("mine")))
     engine.reassign(TaskId("theirs"), AgentId("user"))
     engine.wait_idle()
     assert not d._validate_here(engine.graph.get_task(TaskId("mine")))   # inside one session's scope
@@ -175,7 +175,7 @@ def test_a_validation_stands_at_every_seam_and_at_the_top_of_every_one_session_s
     engine.wait_idle()
     assert d._validate_here(engine.graph.get_task(TaskId("theirs")))     # a seam stays a seam
     engine.record_session_fit(TaskId("theirs"), "~9000 lines, 80 checks", False)
-    assert d._validate_here(engine.graph.get_task(TaskId("mine")))       # a part that does not fit: no scope
+    assert not d._validate_here(engine.graph.get_task(TaskId("mine")))   # a part that does not fit: still internal
     monkeypatch.setenv("GFSO_VALIDATE_INTERNAL", "1")
     engine.record_session_fit(TaskId("theirs"), "~200 lines", True)
     assert d._validate_here(engine.graph.get_task(TaskId("mine")))       # measurement: every delivery

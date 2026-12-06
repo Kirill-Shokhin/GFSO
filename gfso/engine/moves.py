@@ -145,8 +145,8 @@ def door_role(engine, verb: str, node, signal: Optional[str] = None, register: O
 
 def door_holder(engine, verb: str, node, signal: Optional[str] = None, register: Optional[str] = None,
                 caller: Optional[str] = None) -> Optional[str]:
-    """Who the mode gives `verb` on `node` to, where the door refuses it from anyone else — None: the door takes it."""
-    if verb not in DOOR_KEYS or engine.mode() is None or (verb == "auto_decompose" and not engine.all_tasks()):
+    """The machine `verb` on `node` is a role of, where the door refuses it from anyone else — None: the door takes it."""
+    if verb not in DOOR_KEYS or (verb == "auto_decompose" and not engine.all_tasks()):
         return None                              # stating the goal is the customer's one act
     if lifts_what_is_held(engine, verb, node):
         return None                              # …the question asked of him by what is held is his to answer

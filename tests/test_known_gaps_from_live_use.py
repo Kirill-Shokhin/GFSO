@@ -2050,7 +2050,9 @@ def test_the_delivery_says_what_becomes_of_it():
     T.record_verdict(e, "kid", "PASS", reviewer="user", observed={"k": {"note": "ran it", "ran": ["check k"]}})
     T.signal(e, "kid", "FAIL", "user", failed_criteria=["k"])       # back to REWORKING…
     out = T.signal(e, "kid", "DELIVER", "worker", result="fixed it")  # …and delivered again
-    assert "waits for a verdict" in out["awaiting_verdict"]
+    # …its issuer a person, who signs his own under any record (step 6): who observes it, and that he signs
+    said = out["awaiting_verdict"]
+    assert "validate_result kid" in said and "signs it: you cannot sign your own" in said, said
     e.stop()
 
 

@@ -14,7 +14,9 @@ from tests.test_the_pages_moves_as_the_canon_has_them import (ME, a_part, a_spli
 
 
 def a_part_split_by_its_executor(e):
-    """`n`, issued by the person to exec-1 with one pre-filled risk, split by exec-1 into one part."""
+    """`n`, issued by the person to exec-1 with one pre-filled risk, split by exec-1 into one part — exec-1 here an agent
+    under its own name, no registered machine: a machine's register is its role's, shut at every door (§10.4)."""
+    e.workforce.publish_executor_pool({"exec-2": "p"})
     a_part(e, {"description": "goal", "criteria": [criterion("c", "it holds")], "accepted_risks": REGISTER[:1]})
     T.signal(e, "n", "ACCEPT", "exec-1")
     r = T.TOOLS["decompose"](e, "n", [{"task_id": "m", "covers": ["c"], "assignee": "exec-2",

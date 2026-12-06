@@ -30,17 +30,7 @@ from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
 from tests.test_the_mode_decides_who_holds_what import _engine
 
 #: {step: [(a pattern of the call's id, the records it is owed under)]} — what each step has yet to translate
-OWED = {
-    # 8+7+6, one step. AUTO: the lock and a machine's moves; the system accepting a goal only under the record (critic,
-    # point 6); the check of every node. SEMI: the check of the parts a machine holds, and its lock on them
-    6: [(r"^(signal|dispute_finding|create_task|get_task|get_graph|next_steps|available_actions-(machine|person))-"
-         r"|^(reassign|record_verdict|reopen|revise|set_checker)-\w+-root\."
-         r"|^set_checker-person-root$|^reassign-person-root-issuer=system", {Mode.AUTO}),
-        (r"^(signal|dispute_finding|get_task|available_actions)-(agent|machine|person)-root\.|^set_checker-agent-root\."
-         r"|^get_graph", {Mode.SEMI}),
-        # the system accepting a goal with no record is not opened before its moves have a mover (critic, point 6)
-        (r"^reassign-person-root-issuer=system", {Mode.SOLO, Mode.SEMI})],
-}
+OWED: dict = {}
 
 MACHINE = Principal("exec-1", ("exec-1",), "tok-exec", "token")
 SIGNERS = {"person": STANDING, "agent": AGENT, "machine": MACHINE}

@@ -101,12 +101,12 @@ def test_the_agents_go_on_a_goal_the_person_accepts_is_refused_under_every_recor
     e.stop()
 
 
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI, Mode.AUTO])
-def test_the_system_accepts_a_goal_wherever_a_mode_record_has_it_move(mode, tmp_path):
+@pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI, Mode.AUTO])
+def test_the_system_accepts_a_goal_and_makes_its_moves_under_any_record_or_none(mode, tmp_path):
     """Named by the go, moved to it by the person's act, or left by a switch out of AUTO: one answer, and the system
-    makes the goal's moves there; with no record it is refused by every route."""
+    makes the goal's moves there by its own kind — with no record too (docs/notes/MODE_ON_THE_NODE.md step 6)."""
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("exec-2", "llm-executor"), ("val-1", "llm-validator"))
-    for route in ("go", "act", "switch"):
+    for route in ("go", "act", "switch") if mode is not None else ("go", "act"):
         e = _engine(Mode.AUTO if route == "switch" else mode)
         out = _go(e, assignee="exec-1", executor="exec-2", **({"issuer": SYSTEM} if route == "go" else
                                                                {"issuer": PERSON} if route == "act" else {}))
@@ -119,12 +119,6 @@ def test_the_system_accepts_a_goal_wherever_a_mode_record_has_it_move(mode, tmp_
         d = Dispatcher(e, agents, poll=30, runner=lambda *a, **k: None, validator_runner=lambda *a, **k: None)
         assert d._issuer_is_automated(ROOT) and I.system_mover(e, agents.list(), ROOT, "escalation") == SYSTEM, route
         e.stop()
-    e = _engine()
-    assert _answer(_go(e, assignee="exec-1", issuer=SYSTEM)) == "refused" and e.graph.get_task(ROOT) is None
-    _go(e, assignee="exec-1", issuer=PERSON)
-    with pytest.raises(ValueError, match="mode record"):
-        T.reassign(e, "root", issuer=SYSTEM)
-    e.stop()
 
 
 def test_an_agent_runs_its_own_task_through_auto(door, tmp_path):

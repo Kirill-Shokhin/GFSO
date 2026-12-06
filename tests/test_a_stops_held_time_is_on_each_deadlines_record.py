@@ -37,7 +37,7 @@ def test_a_stop_lifted_on_a_system_carried_project_records_each_live_deadlines_s
     T.create_task(e, "n", {"description": "x", "criteria": [criterion("a", "A")]}, "w")
     e.wait_idle()
     assert T.signal(e, "n", "ACCEPT", "w")["accepted"]
-    e.set_mode(Mode.AUTO, None, AgentId("user"))      # the system carries the work: the stop holds the project's time
+    e.workforce.publish_executor_pool({"w": None})    # …a machine holds it: the system carries the work, by its kind
     assert e.system_carries_work()
     was = T.get_task(e, "n")["deadline"]
     e.stops.pause("the-user", "look at a bug")

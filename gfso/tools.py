@@ -1327,11 +1327,11 @@ def _gated_out(engine: Engine, t, task_id: str, who: str, acts: list) -> tuple[l
     asides: list[str] = []
     withheld: dict[str, str] = {}
     for a in list(acts):
-        # the mode first: the door refuses by it before the machine is asked, and the machine's reason, naming the
+        # the lock first: the door refuses by it before the machine is asked, and the machine's reason, naming the
         # holder's own way out, is not the asker's to act on
         if (held := door_holder(engine, "signal", task_id, a)) is not None:
             acts.remove(a)
-            notes.append(f"{a} is {held}'s under the project's mode ({engine.mode()['mode']}): the door refuses it "
+            notes.append(f"{a} is {held}'s, a machine's role the system moves itself (§10.4): the door refuses it "
                          f"from anyone else, whatever name it is signed with")
             withheld[a] = notes[-1]
         elif (r := engine.refusal_for(TaskId(task_id), Signal[a], None if who == "*" else AgentId(who))) is not None \
@@ -3195,6 +3195,9 @@ def _what_an_ACCEPTED_signal_owes_its_sender(engine: Engine, task_id: str, sig, 
              f"it; {how_it_is_waited(engine.project_name, 'its verdict is on the record').rstrip('.')}"
              if "delivery" in engine.checks_running(TaskId(task_id)) or observed_by_itself(
                 engine, engine.graph.get_task(TaskId(task_id)))
+             # …a tree the validator checked before its DELIVER (a seam's rule): its verdict stands for this delivery
+             else "the validator's verdict on this tree is on the record already"
+             if engine.current_exec_verdict(TaskId(task_id)) is not None
              else f"`validate_result {task_id}` observes it" if engine.workforce.has_an_instrument()
              else f"no validator is registered in this project, so `validate_result {task_id}` observes it (pass "
                   f"`workdir=` if it asks where the work is)")

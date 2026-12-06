@@ -427,22 +427,23 @@ def test_at_a_seam_he_issues_who_checks_is_his_appointment():
     e.stop()
 
 
-def test_with_no_mode_the_validator_checks_where_one_is_registered(tmp_path):
-    """No mode: with no validator staffed the holder's self-check closes a node; once a validator is registered it
-    observes every delivery by itself and its FAIL holds the PASS, so the node says the validator checks it (critic over
-    the chooser: it said "self" there). There «self» is refused: the validator observes it whatever is chosen."""
+def test_with_no_mode_a_registered_validator_checks_an_internal_node_only_where_its_issuer_set_it(tmp_path):
+    """An internal node (Del(child) = Del(parent), §10.3) self-verifies: a registered validator does not observe it unasked,
+    and the node says so — who checks it is its issuer's setting on the node (§10.2), never a record nor what is
+    registered. Set to the validator, the validator observes it and its FAIL holds the PASS, the node saying so (critic
+    over the chooser: it said "self" where the validator observed)."""
     e = _solo_delivered_kid(mode=None, required=False, at=tmp_path)
-    assert T.get_task(e, "kid")["checker"] == "self"
     agents = _agents(tmp_path, ("p-val", "llm-validator"))
     agents._agents["p-val"]["project"] = "p"
+    started, _ = _dispatch_validate(e, agents, {"verdict": "FAIL", "failed_criteria": ["k"], "per_criterion": []})
+    assert T.get_task(e, "kid")["checker"] == "self" and "validate:kid" not in started, started
+    assert not TL.set_checker(e, "kid", "validator", user_said="проверяй", agent="user").get("refused")
     _dispatch_validate(e, agents, {"verdict": "FAIL", "failed_criteria": ["k"], "per_criterion": [
         {"criterion": "k", "verdict": "fail", "evidence": "ran `check k`: NO", "divergences": ["printed NO where k holds"],
          "observations": [{"behaviour": "the criterion holds", "command": "check k", "printed": "NO",
                            "refutes": True}]}]})
     assert T.get_task(e, "kid")["checker"] == "validator"
     assert not T.signal(e, "kid", "PASS", "user").get("accepted")
-    r = TL.set_checker(e, "kid", "self", user_said="сам", agent="user")
-    assert r.get("refused") and "not its issuer's to choose" in r["error"], "a choice that stops nothing"
     e.stop()
 
 

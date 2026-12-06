@@ -150,5 +150,6 @@ def test_an_auto_customer_on_an_empty_project_is_told_its_one_act():
     e = _engine(Mode.AUTO)
     said = first_step(e)["directive"]
     assert "auto_decompose" in said and "create_task" not in said, said
+    # …and stating a goal is never a machine's role: with no goal standing nothing is the system's to lock (§10.4)
     out = TL.TOOLS["create_task"](e, "goal", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
-    assert out.get("refused") and "auto_decompose" in out["error"], out
+    assert not out.get("refused") and e.graph.get_task(TaskId("goal")) is not None, out

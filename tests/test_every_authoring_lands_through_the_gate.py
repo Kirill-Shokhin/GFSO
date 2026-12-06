@@ -674,6 +674,7 @@ def _restarted(e, monkeypatch):
     again = make_engine(storage=e._storage, validate_signals=True, state_timeout=0, check_interval=10_000)
     again.start()
     again.project_name = "p"
+    again.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})   # …as its dispatcher publishes it at start
     return again
 
 

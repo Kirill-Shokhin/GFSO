@@ -187,19 +187,28 @@ def test_once_delivered_the_holder_owes_nothing_observed_or_not(tmp_path):
     """The observation of a delivery is the seam's validator's step, the system's — never the holder's move: after his
     DELIVER the console stops, a validator registered or not; the PASS left is his (`persons`, the door's own rule,
     `tools.persons_move`). CONTROL: the OBSERVE step read as the holder's — the console held on the system's step."""
-    e = _solo_root("VALIDATING")
-    with _as(STANDING):
-        assert any(str(s.get("directive")).startswith("OBSERVE THIS DELIVERY") for s in TL.next_steps(e)["steps"])
-    assert H.decide({}, "p", _asked(e, STANDING)) == {}
+    # …his seam: the root his agent holds under its own name, delivered by it (docs/notes/MODE_ON_THE_NODE.md step 7)
+    e = _engine(Mode.SOLO)
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]},
+                           assignee=CONSOLE.name)
+    e.wait_idle()
+    with _as(CONSOLE):
+        assert T.signal(e, "root", "ACCEPT", CONSOLE.name)["accepted"]
+        out = T.signal(e, "root", "DELIVER", CONSOLE.name, result="it holds", self_validation="PASS")
+    assert out.get("accepted"), out
+    e.wait_idle()
+    with _as(CONSOLE):
+        assert not any(s.get("mine") and str(s.get("directive")).startswith("OBSERVE") for s in TL.next_steps(e)["steps"])
+    assert H.decide({}, "p", _asked(e, CONSOLE)) == {}
     # …its dispatcher stopped before the validator is: the PASS is the test's own, never a live validation's in flight
     ensure_dispatcher(e).stop()
     assert not TL.register_agent(e, "p-val", "llm-validator", workdir=str(a_repository(tmp_path))).get("refused")
-    assert H.decide({}, "p", _asked(e, STANDING)) == {}
+    assert H.decide({}, "p", _asked(e, CONSOLE)) == {}
     instrument_passes(e, TaskId("root"), validator="p-val")
     with _as(STANDING):
         his = [s for s in TL.next_steps(e)["steps"] if s.get("task_id") == "root" and s.get("mine")]
     assert his and all(s.get("persons") for s in his), his
-    assert H.decide({}, "p", _asked(e, STANDING)) == {}
+    assert H.decide({}, "p", _asked(e, CONSOLE)) == {}
 
 
 def test_an_observation_owed_holds_no_issuer_whoever_it_is(tmp_path):

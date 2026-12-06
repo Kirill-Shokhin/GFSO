@@ -229,7 +229,8 @@ def test_a_switch_of_frame_takes_no_held_time_back():
         nobody_ran(e, 3600, stopped=True)
         assert held(e, 3600)
         off = clock_off_s(e.graph)
-        e.set_mode(Mode.SEMI, None, AgentId("user"))           # …the root's issuer is the person again: the wall
+        # …the root's issuer is the person again, by his act — no switch of a mode moves it: the wall
+        e._move_root_issuer(e.graph.get_task(TaskId("r")), AgentId("user"), "user", "he took the root back")
         assert clock_off_s(e.graph) == off, "the switch took held time back"
         nobody_ran(e, 3600, stopped=True)
         assert clock_off_s(e.graph) == off, f"the wall frame held {clock_off_s(e.graph) - off:.0f} s more"

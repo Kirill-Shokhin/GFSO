@@ -1,4 +1,5 @@
-"""Under `solo` and `semi` the root's issuer is the goal's issuer, the person, outside the graph (§10.1), and the moves
+"""The root the person issues to his agent is a seam of his (§10.1): its issuer is the goal's issuer, the person, outside
+the graph, and the moves
 §11.2 gives an issuer are his. Who makes one is decided by the login alone (the author, 2026-11-22: «действовать от меня
 может только агент залогиненный как user»): every issuer move is taken from a connection signed in as him with no
 word beside the signal's own content, the step saying it is his to decide; words sent with it go on the feed. The
@@ -19,16 +20,19 @@ from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go impo
 from tests.test_the_mode_decides_who_holds_what import _engine
 
 ROOT = TaskId("root")
+HOLDER = "engineering"
 WORDS = "LF, как в остальных файлах"
 
 
 def _root_in(mode, state):
-    """A root the person gave the go on in a solo chat — at work once it is taken — under `mode`, brought to `state` the
-    way its agent brings it there."""
+    """A root the person gave the go on in a solo chat, held by his agent under its own name — at work once it is taken —
+    under `mode`, brought to `state` the way its agent brings it there."""
     e = _engine(Mode.SOLO)
-    _gone(e, _filled(TL.plan(e, ASKED)["text"]))
+    # …his agent under its own name holds the root he issues: a seam of his (docs/notes/MODE_ON_THE_NODE.md step 7)
+    out = TL.auto_decompose(e, plan=_filled(TL.plan(e, ASKED)["text"]), user_said="да, делай так", assignee=HOLDER)
+    assert str(e.graph.get_task(ROOT).assignee) == HOLDER, out
     e.set_mode(mode, None, AgentId("user"))
-    move = lambda s, **k: (e.send_signal_sync(SignalData(signal=s, task_id=ROOT, source=AgentId("user"), **k)),
+    move = lambda s, **k: (e.send_signal_sync(SignalData(signal=s, task_id=ROOT, source=AgentId(HOLDER), **k)),
                            e.wait_idle())
     if e.graph.get_state(ROOT) == State.OFFERED:
         move(Signal.ACCEPT)
@@ -56,7 +60,7 @@ MOVES = [(State.CHALLENGED, lambda e, **w: TL.TOOLS["signal"](e, "root", "REJECT
          (State.CHALLENGED, lambda e, **w: TL.TOOLS["signal"](e, "root", "ACCEPT_CHALLENGE", "user", **w)),
          (State.BLOCKED, lambda e, **w: TL.TOOLS["signal"](e, "root", "RESOLVE_BLOCK", "user", external=True, **w)),
          (State.EXECUTING, lambda e, **w: TL.TOOLS["signal"](e, "root", "CANCEL", "user", **w)),
-         (State.ESCALATED, lambda e, **w: TL.TOOLS["reassign"](e, "root", "user", **w)),
+         (State.ESCALATED, lambda e, **w: TL.TOOLS["reassign"](e, "root", HOLDER, **w)),
          (State.ESCALATED, lambda e, **w: TL.TOOLS["revise"](e, "root", deadline="2099-01-01T00:00:00", **w))]
 IDS = ["reject_challenge", "accept_challenge", "resolve_block", "cancel", "reassign_escalated", "revise_escalated"]
 
@@ -98,7 +102,8 @@ def test_the_verdict_asks_his_words_no_more_than_any_move(no_model):
 def test_a_reassign_of_the_root_at_work_with_the_persons_words_is_taken(no_model):
     e = _root_in(Mode.SOLO, State.EXECUTING)
     said = _feed(e)
-    out = TL.TOOLS["reassign"](e, "root", "user", reason="other", user_said=WORDS)
+    with _agent():                       # …through a door: a call no door served is no connection of his
+        out = TL.TOOLS["reassign"](e, "root", HOLDER, reason="other", user_said=WORDS)
     e.wait_idle()
     assert not TL.is_refusal(out) and e.graph.get_state(ROOT) == State.OFFERED, out
     assert any(WORDS in m for m in said), said
@@ -108,7 +113,8 @@ def test_a_reassign_of_the_root_at_work_with_the_persons_words_is_taken(no_model
 def test_the_same_move_with_the_persons_words_is_taken_and_heard_on_the_feed(no_model, state, move):
     e = _root_in(Mode.SOLO, state)
     said = _feed(e)
-    out = move(e, user_said=WORDS)
+    with _agent():                       # …through a door: a call no door served is no connection of his
+        out = move(e, user_said=WORDS)
     e.wait_idle()
     assert not TL.is_refusal(out) and e.graph.get_state(ROOT) != state, out
     assert any(WORDS in m for m in said), said
@@ -133,6 +139,7 @@ def test_under_auto_the_system_still_answers_its_own_roots_dispute(no_model):
 @pytest.mark.parametrize("state", [State.CHALLENGED, State.BLOCKED, State.ESCALATED])
 def test_the_step_on_the_roots_issuer_move_says_it_is_the_persons(no_model, state):
     e = _root_in(Mode.SOLO, state)
-    step = next(s for s in TL.TOOLS["next_steps"](e)["steps"] if s["task_id"] == "root")
+    with _agent():                       # …read through a door, as his agent reads it
+        step = next(s for s in TL.TOOLS["next_steps"](e)["steps"] if s["task_id"] == "root")
     assert "This is YOURS" not in step["directive"] and "It is YOURS" not in step["directive"], step
     assert "the person's to answer" in step["directive"] and "user_said" not in step["directive"], step

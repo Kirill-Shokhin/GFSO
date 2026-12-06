@@ -31,12 +31,11 @@ def _no_gate(monkeypatch):
 
 
 def _validated(tmp_path, handed: bool = False):
-    """An auto root, a second goal beside it, the root delivered and checked by the instrument — where `handed`, with a
+    """An auto root, delivered and checked by the instrument — where `handed`, with a
     hand-over record on its current generation as the removed mechanism wrote it — and the system's validation over it."""
     e = _engine(Mode.AUTO)
-    for goal in ("root", "other"):
-        T.TOOLS["create_task"](e, goal, {"description": goal, "criteria": [criterion("g", "G holds")],
-                                         "accepted_risks": REGISTER})
+    T.TOOLS["create_task"](e, "root", {"description": "root", "criteria": [criterion("g", "G holds")],
+                                       "accepted_risks": REGISTER})
     e.wait_idle()
     assert str(e.graph.issuer_of(ROOT)) == SYSTEM
     T.signal(e, "root", "ACCEPT", "exec-1")
@@ -57,5 +56,7 @@ def _validated(tmp_path, handed: bool = False):
 def test_the_system_signs_its_auto_root_over_the_written_criteria(tmp_path, handed):
     e, out = _validated(tmp_path, handed)
     assert out == "pass" and e.graph.get_state(ROOT) == State.DONE, out
-    assert e.mover("other", "issuer") == SYSTEM and e.stops.paused() is None
+    # …the goal's issuer moves still the system's, read off its issuer, the old record taking none (a second goal was
+    # never built here — a project has one root — and only the mode answered SYSTEM for a node that does not exist)
+    assert e.mover("root", "issuer") == SYSTEM and e.stops.paused() is None
     e.stop()

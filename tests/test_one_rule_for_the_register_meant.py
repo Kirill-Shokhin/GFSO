@@ -79,10 +79,9 @@ def test_the_door_the_verb_and_the_list_mean_one_register_with_one_signer(mode, 
     try:
         # each register the node has, with its own signer — the packet's its issuer's, the split's its Del's (§9.2, §10.1)…
         has = {"packet": ISSUER, **({"split": dl} if kind == "split" else {})}
-        # …and THE LIST names those whose door is open: under a mode all but a machine's (§10.4)
+        # …and THE LIST names those whose door is open: all but a machine's, under any record or none (§10.4)
         listed = T.available_actions(e, "root.k", "*")["registers"]
-        assert listed == {r: s for r, s in has.items()
-                          if mode is None or s != "exec-1"}, listed
+        assert listed == {r: s for r, s in has.items() if s != "exec-1"}, listed
         # …its one signer for a call naming none — the page's interim default (a person Del's split, else the packet's)
         interim = "split" if kind == "split" and dl != "exec-1" else "packet"
         assert T.available_actions(e, "root.k", "*")["moves"].get("edit_accepted_risks") == listed.get(interim)

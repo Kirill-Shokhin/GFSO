@@ -9,6 +9,7 @@ Measured (s20g1, 2026-11-19): bare agent 0.5 min; solo in_chat 17.8 min, 10.25 o
 criteria grew from 3 asked."""
 from __future__ import annotations
 
+import contextlib
 import json
 import subprocess
 import time
@@ -16,7 +17,7 @@ import time
 import pytest
 
 from gfso import config, decompose as DEC, tools_llm as TL
-from gfso.config import Principal
+from gfso.config import CALLER, Principal
 from gfso.adapters import execution as E
 from gfso.core.types import Mode, TaskId
 from gfso.decompose import artifact as A
@@ -106,24 +107,41 @@ def test_a_chat_on_their_branch_hears_the_systems_branch(tmp_path):
     assert IC.on_their_branch(e, str(tmp_path)) == ""
 
 
-def _gone(e, text):
-    out = TL.auto_decompose(e, plan=text, user_said="да, делай так")
+def _gone(e, text, holder=None):
+    """The person's go on `text`; `holder`: the name it hands the root to — his agent's own, a seam of his (§10.1)."""
+    out = TL.auto_decompose(e, plan=text, user_said="да, делай так", **({"assignee": holder} if holder else {}))
     return e.graph.get_task(TaskId(out["root_id"])), out
+
+
+#: the name the person's agent works under in its chat (docs/notes/MODE_ON_THE_NODE.md step 1)
+HOLDER = "engineering"
+
+
+@contextlib.contextmanager
+def door(name="user"):
+    """A call through a door, signed as `name`: one no door served is no connection of his (`Engine.guards_his_word`)."""
+    token = CALLER.set(Principal(name, (name,), "tok", "token"))
+    try:
+        yield
+    finally:
+        CALLER.reset(token)
 
 
 def test_a_change_of_the_agreed_checks_is_the_logins_and_on_the_feed(no_model):
     """Who may revise is decided by the login; a change made with no words of his is said on the feed as that."""
     e = _engine(Mode.SOLO)
-    root, _ = _gone(e, _filled(TL.plan(e, ASKED)["text"]))
+    root, _ = _gone(e, _filled(TL.plan(e, ASKED)["text"]), HOLDER)
     weaker = [{"name": "counts", "description": "prints the line count",
                "check": [{"behaviour": "two", "command": "seq 2 | wc -l", "expect": "2", "exact": True}]}]
     said = []
     real = e.emit_info
     e.emit_info = lambda kind, msg, *a, **k: (said.append(msg), real(kind, msg, *a, **k))[1]
-    TL.TOOLS["edit_criteria"](e, "root", weaker)
+    with door():
+        TL.TOOLS["edit_criteria"](e, "root", weaker)
     assert e.graph.get_task(root.id).spec.criteria[0].check[0].command == "seq 2 | wc -l"
     assert any("signed in as him" in m for m in said), said
-    TL.TOOLS["edit_criteria"](e, "root", [{**weaker[0], "description": "the count"}], user_said="да, так проще")
+    with door():
+        TL.TOOLS["edit_criteria"](e, "root", [{**weaker[0], "description": "the count"}], user_said="да, так проще")
     assert any("да, так проще" in m for m in said), said
 
 

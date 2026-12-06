@@ -23,6 +23,7 @@ from gfso.engine.validation import heard_on
 from gfso.mcp import server as S
 from tests.support import a_repository, make_engine
 from tests.test_projects import _call, _reg
+from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import HOLDER, door
 import gfso.validate as VAL
 
 pytestmark = pytest.mark.skipif(not LocalExecution().shell(), reason="no bash on this host: the pinned checks run here")
@@ -66,9 +67,14 @@ def chat(tmp_path, monkeypatch):
     monkeypatch.setattr(VAL, "llm_factory", lambda *a, **k: _Validator(e))
     calls = []
 
-    def call(verb, *a, **kw):
+    def call(verb, *a, who=None, **kw):
+        """The verb as a client calls it; `who`: the name its connection signs as, through a door."""
         calls.append(verb)
-        return (TL.wait_for_the_customer if verb == "wait" else TL.TOOLS[verb])(e, *a, **kw)
+        fn = TL.wait_for_the_customer if verb == "wait" else TL.TOOLS[verb]
+        if who is None:
+            return fn(e, *a, **kw)
+        with door(who):
+            return fn(e, *a, **kw)
     yield e, repo, call, calls
     D.ensure_dispatcher(e).stop()
     e.stop()
@@ -92,6 +98,26 @@ def _set_up(call, repo) -> dict:
     return call("set_mode", "solo", perform="in_chat", workdir=str(repo), system_model="claude-haiku-5-5")
 
 
+def _taken(call, path) -> dict:
+    """The person's go on `path`, the root handed to his agent under its own name — a seam of his (§10.1) — and the
+    agent's consent to it."""
+    go = call("auto_decompose", plan=path, user_said=WORDS, assignee=HOLDER, who="user")
+    assert go.get("root_id") == "root", go
+    assert call("signal", "root", "ACCEPT", HOLDER, who=HOLDER).get("accepted")
+    return go
+
+
+def _delivered(call, **kw) -> dict:
+    """The agent's delivery of its work at his seam, checked by the validator first — the seam's rule (§10.3)."""
+    call("validate_result", "root", who=HOLDER)
+    return call("signal", "root", "DELIVER", HOLDER, self_validation="PASS", who=HOLDER, **kw)
+
+
+def _in_its_chat(e) -> None:
+    """The agent's name works in its chat here, as its MCP connection records with its first move (`performs_in_chat`)."""
+    e.performs_in_chat(HOLDER)
+
+
 def _worked(repo) -> None:
     """The chat's own work, committed where the go put the person's checkout: on the system's branch, no switch of the
     chat's (inchat_vs_bare_1205 L3)."""
@@ -104,25 +130,23 @@ def _worked(repo) -> None:
 def test_a_small_solo_chat_task_reaches_the_persons_pass_in_the_canons_acts(chat):
     e, repo, call, calls = chat
     assert not _set_up(call, repo).get("refused")
+    _in_its_chat(e)
     filled = _filled(call("plan", ASKED)["text"])
     path = call("plan", plan=filled)["path"]
-    go = call("auto_decompose", plan=path, user_said=WORDS)
-    assert go["root_id"] == "root" and "DELIVER" in go["say"], go
-    # …and its move named as every move's reply names it: with none, a fresh client asked `next_step` before DELIVER (s23g4)
-    assert "'root'" in go.get("next", "") and "DELIVER" in go["next"], go.get("next")
+    _taken(call, path)
     _worked(repo)
-    delivered = call("signal", "root", "DELIVER", "user", result="f.txt written; `cat f.txt` printed v1",
-                     self_validation="PASS")
+    delivered = _delivered(call, result="f.txt written; `cat f.txt` printed v1")
     assert delivered["accepted"] and delivered["state"] == "VALIDATING", delivered
-    ended = call("wait", seconds=60)
+    ended = call("wait", seconds=60, who="user")
     assert ended.get("needs_you"), ended
     told = " ".join(s["directive"] for s in ended["steps"] if s.get("mine"))
     assert "says_v1: pass" in told, f"the person is not told the verdict before their PASS is asked: {told}"
-    passed = call("signal", "root", "PASS", "user", user_said=ACCEPTED)
+    passed = call("signal", "root", "PASS", "user", user_said=ACCEPTED, who="user")
     assert passed["accepted"] and e.graph.get_state(TaskId("root")) == State.DONE, passed
-    assert len(calls) <= 7, f"{len(calls)} calls for the canon's six acts: {calls}"
+    # …the canon's acts, the agent's consent and its seam's check before DELIVER among them, its own name holding the root
+    assert len(calls) <= 9, f"{len(calls)} calls for the canon's acts: {calls}"
     verdict = e.current_exec_verdict(TaskId("root"))
-    assert verdict and verdict["validator"] == "p-val", "the observation is the validator's, not the chat's"
+    assert verdict and verdict["validator"] not in (HOLDER, "user"), "the observation is the validator's, not the chat's"
     assert [h["said"] for h in heard_on(e.graph, "root") if h["act"] == "verdict"] == [ACCEPTED], "the PASS is the person's"
     assert [c.name for c in e.graph.get_task(TaskId("root")).spec.criteria] == ["says_v1"], "the plan's criteria alone"
 
@@ -171,12 +195,13 @@ def test_delivered_the_chat_hears_the_validator_runs_by_itself_and_how_its_end_i
     the client to `get_verdict` for what the step its verdict opens says (e2e5 G_3)."""
     e, repo, call, _ = chat
     _set_up(call, repo)
-    call("auto_decompose", plan=call("plan", plan=_filled(call("plan", ASKED)["text"]))["path"], user_said=WORDS)
+    _in_its_chat(e)
+    _taken(call, call("plan", plan=_filled(call("plan", ASKED)["text"]))["path"])
     _worked(repo)
-    out = call("signal", "root", "DELIVER", "user", result="f.txt written", self_validation="PASS")
+    out = _delivered(call, result="f.txt written")
     said = json.dumps(out)
-    assert "validate_result" not in said and "get_verdict" not in said, out
-    assert "gfso wait project=p" in said and "by itself" in said, out
+    # …at his seam the validator checked the tree before its DELIVER: told to observe it again, a client paid twice
+    assert "`validate_result" not in said and "on the record already" in said, out
 
 
 def _with_more_criteria(text: str, n: int) -> str:
@@ -191,12 +216,14 @@ def test_the_sign_off_says_what_it_cut(chat):
     """Past a cap of twelve, nothing said more stood (critic over a8c6035: 15 criteria, three silently dropped)."""
     e, repo, call, _ = chat
     _set_up(call, repo)
+    _in_its_chat(e)
     path = call("plan", plan=_with_more_criteria(_filled(call("plan", ASKED)["text"]), 13))["path"]
-    call("auto_decompose", plan=path, user_said=WORDS)
+    _taken(call, path)
     _worked(repo)
-    call("signal", "root", "DELIVER", "user", result="f.txt written", self_validation="PASS")
-    call("wait", seconds=60)
-    told = e.persons_verdict("root")
+    _delivered(call, result="f.txt written")
+    call("wait", seconds=60, who="user")
+    with door(HOLDER):                    # …read as its agent reads it, through its door
+        told = e.persons_verdict("root")
     assert len(e.graph.get_task(TaskId("root")).spec.criteria) == 14
     assert "says_v1: pass" in told, told
     assert "and 2 more — `get_verdict root` reads them all" in told, told
@@ -210,10 +237,11 @@ def test_the_person_hears_the_whole_reading_and_what_it_rests_on(chat, monkeypat
     reading = "f.txt says v1 as the person asked; " * 12 + caveat
     monkeypatch.setattr(VAL, "llm_factory", lambda *a, **k: _Validator(e, {"says_v1": reading}))
     _set_up(call, repo)
-    call("auto_decompose", plan=call("plan", plan=_filled(call("plan", ASKED)["text"]))["path"], user_said=WORDS)
+    _in_its_chat(e)
+    _taken(call, call("plan", plan=_filled(call("plan", ASKED)["text"]))["path"])
     _worked(repo)
-    call("signal", "root", "DELIVER", "user", result="f.txt written", self_validation="PASS")
-    ended = call("wait", seconds=60)
+    _delivered(call, result="f.txt written")
+    ended = call("wait", seconds=60, who="user")
     told = " ".join(s["directive"] for s in ended["steps"] if s.get("mine"))
     assert reading in told, "the reading reaches them cut"
     assert "\n" not in told, "a line cut of the step could part a reading from its signal line"
@@ -224,11 +252,13 @@ def test_a_reading_past_its_bound_says_where_it_is_whole(chat, monkeypatch):
     e, repo, call, _ = chat
     monkeypatch.setattr(VAL, "llm_factory", lambda *a, **k: _Validator(e, {"says_v1": "x" * 50000}))
     _set_up(call, repo)
-    call("auto_decompose", plan=call("plan", plan=_filled(call("plan", ASKED)["text"]))["path"], user_said=WORDS)
+    _in_its_chat(e)
+    _taken(call, call("plan", plan=_filled(call("plan", ASKED)["text"]))["path"])
     _worked(repo)
-    call("signal", "root", "DELIVER", "user", result="f.txt written", self_validation="PASS")
-    call("wait", seconds=60)
-    told = e.persons_verdict("root")
+    _delivered(call, result="f.txt written")
+    call("wait", seconds=60, who="user")
+    with door(HOLDER):                    # …read as its agent reads it, through its door
+        told = e.persons_verdict("root")
     assert len(told) < 6000 and "(cut: `get_verdict root criterion=says_v1` reads it whole)" in told, told[-300:]
     assert "x" * 100 not in TL.TOOLS["get_verdict"](e, "root").get("say", ""), "the verdict read repeats its own lines"
 

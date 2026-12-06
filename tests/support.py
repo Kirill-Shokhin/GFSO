@@ -200,9 +200,10 @@ def written(verb, *a, **kw) -> dict:
 
 
 def carried_by_the_system(engine: Engine) -> Engine:
-    """The engine under AUTO, as the user's path sets one before `plan`: a project the system's roles carry, where a
-    refused account, a limit or a dead place stops it (a graph people hold alone is not stopped)."""
-    engine._graph._storage.store_setting("mode", json.dumps({"mode": "auto"}))
+    """A project the system's roles carry, where a refused account, a limit or a dead place stops it (a graph people
+    hold alone is not stopped) — the premise set as the engine's own reading (`Engine.system_carries_work`), which reads
+    the kind of the parties holding live nodes, never a mode record (docs/notes/MODE_ON_THE_NODE.md step 6)."""
+    engine.system_carries_work = lambda: True
     return engine
 
 

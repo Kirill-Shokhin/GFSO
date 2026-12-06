@@ -804,7 +804,7 @@ def _the_decomposers_answers(engine: Engine, root_id, assignee=None):
     who answers himself."""
     t = engine.graph.get_task(TaskId(str(root_id)))
     return (_issuer.machine_answers(engine.issuer_verbs)
-            if engine.machine_decomposes(t.assignee if t is not None else assignee or caller_id()) else None)
+            if engine.machine_decomposes(t.assignee if t is not None else _the_goals_holder(engine, assignee)) else None)
 
 
 def _not_landed(engine: Engine, root_id: str, no: Exception) -> dict:
@@ -2931,13 +2931,13 @@ def _split_author(engine: Engine, root_id: str, spec: Optional[dict], author: Op
 
 
 def _mode_lock(name: str, fn):
-    """Refuse, at a door, a move the project's mode gave to the system — checked at the doors only: the system's own
+    """Refuse, at a door, a move whose role is a machine's — checked at the doors only: the system's own
     moves (the dispatcher, the issuer function) call the verbs in-process, so the lock binds the people and agents
     outside and never the system it hands the work to. The key and the holder are `engine.moves`' (`DOOR_KEYS`,
     `door_holder`), the ones every offering sentence is built from.
 
-    Under any mode, a move whose role the system moves for is refused. The root's issuer moves are the person's under
-    AUTO too, over the system party that makes them for him (§10.4). With no mode set nothing changes."""
+    A move whose role a machine holds is refused, under any record or none (§10.4: autonomy is the role's). The root's
+    issuer moves are the person's too where the system party makes them for him."""
     if name not in DOOR_KEYS:
         return fn
     sig = inspect.signature(fn)
@@ -2966,20 +2966,9 @@ def _mode_lock(name: str, fn):
                     f"`{name}` on '{node}' is its {role}'s move: '{signer}' is not the {role} of '{node}' — "
                     f"'{due}' is. Sign it as '{due}' (`{signer_arg(name)}`), or ask '{due}' to make it{lift}.")
             return fn(*a, **kw)
-        mode = engine.mode()
-        if mode_kind(engine.graph) == Mode.AUTO:
-            raise ValueError(
-                f"this project runs in AUTO (set by {mode.get('by')}) and `{name}` here is a machine's role's "
-                f"move (§10.4), whatever name it is signed with. Yours are the goal, its status (`next_steps`, "
-                f"`get_graph`, `get_verdict`) and the moves of the root's issuer, signed in as the person. "
-                + ("Nothing is stated yet: `plan(request)` with the user's request writes the plan you read, and `auto_decompose(plan=path)` is the go. "
-                   if not engine.all_tasks() else "") +
-                f"The mode is the USER's choice, not yours: if the work seems to need another holder, "
-                f"tell the user and ask — change it only on their word{lift}.")
         raise ValueError(
-            f"this project runs in {mode['mode']} (set by {mode.get('by')}): `{name}` on '{node}' is "
-            f"{holder}'s move — a machine's role at the autonomous level of §10.4, whatever name the call is "
-            f"signed with. Who holds a node is the user's choice — ask them{lift}.")
+            f"`{name}` on '{node}' is {holder}'s move — a machine's role the system moves itself (§10.4), whatever "
+            f"name the call is signed with. Who holds a node is the person's choice — ask them{lift}.")
     return _call
 
 

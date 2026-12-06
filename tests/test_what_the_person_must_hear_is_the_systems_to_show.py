@@ -14,7 +14,7 @@ from gfso.core.types import Mode
 from gfso.decompose import artifact as A
 from gfso.mcp.server import _with_ui_link
 from gfso.runtime import ProjectRegistry
-from tests.support import carried_by_the_system, criterion, make_engine, written
+from tests.support import criterion, make_engine, written
 from tests.test_a_plan_s_answer_holds_its_text import home  # noqa: F401 — the fixture
 from tests.test_a_plan_the_go_refuses_says_so import _by_build
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan, go  # noqa: F401 — `go` is a fixture
@@ -74,7 +74,8 @@ def test_under_auto_the_page_opens_once_when_the_plan_is_written(home, opened):
     `open_the_page` in `_shown` and nothing opens; drop the `_OPENED` check and the second write opens a second tab."""
     written(TL.plan, make_engine(), GOAL)
     assert opened == [], "with no mode the go opens nothing, nor does the plan"
-    e = carried_by_the_system(make_engine())
+    e = make_engine()
+    e._graph._storage.store_setting("mode", '{"mode": "auto"}')     # …the record the page's opening still reads
     written(TL.plan, e, GOAL + "Under AUTO.\n")         # …another request: the same one answers its kept writing
     written(TL.plan, e, GOAL + "Under AUTO, again.\n")
     assert opened == [serverctl.ui_link(e.project_name)]

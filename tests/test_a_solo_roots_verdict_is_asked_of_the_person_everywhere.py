@@ -1,4 +1,4 @@
-"""Under `solo` and `semi` the root's verdict is the person's (§10.1: its issuer is them). The line saying so stood on the
+"""The root the person issues to his agent, its own name its holder, is his to sign (§10.1: its issuer is him). The line saying so stood on the
 feed alone, while the DELIVER's `awaiting_verdict`, `next_steps` and `get_verdict` all told the client "you sign" — it
 signed the root itself and was stopped as self-approval (fresh client s22). Every text the client reads says: show the
 person the validator's verdict on each criterion, with what it observed, ask, sign what they decide — no quote of theirs
@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from gfso import tools_llm as TL
 from gfso.core.types import Mode, TaskId
-from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import ASKED, _filled, _gone, no_model  # noqa: F401
+from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import (ASKED, HOLDER, _filled, _gone,
+                                                                                    door, no_model)  # noqa: F401
 from tests.test_the_mode_decides_who_holds_what import _engine
 
 NOTE = "printed 2 for two lines"
@@ -15,8 +16,12 @@ NOTE = "printed 2 for two lines"
 
 def _validating():
     e = _engine(Mode.SOLO)
-    _gone(e, _filled(TL.plan(e, ASKED)["text"]))
-    delivered = TL.TOOLS["signal"](e, "root", "DELIVER", "user", result="wc2", self_validation="PASS")
+    _gone(e, _filled(TL.plan(e, ASKED)["text"]), HOLDER)
+    with door(HOLDER):
+        if e.graph.get_state(TaskId("root")).name == "OFFERED":
+            TL.TOOLS["signal"](e, "root", "ACCEPT", HOLDER)
+            e.wait_idle()
+        delivered = TL.TOOLS["signal"](e, "root", "DELIVER", HOLDER, result="wc2", self_validation="PASS")
     e.wait_idle()
     # …every criterion of the root spoken
     e.record_exec_verdict(TaskId("root"), "PASS", [], "val", per_criterion=[
@@ -37,14 +42,16 @@ def test_the_deliver_answer_asks_the_person(no_model):
 
 def test_next_steps_asks_the_person_with_what_the_validator_saw(no_model):
     e, _ = _validating()
-    said = str(TL.TOOLS["next_steps"](e))
+    with door(HOLDER):
+        said = str(TL.TOOLS["next_steps"](e))
     _asks_the_person(said)
     assert NOTE in said, said
 
 
 def test_get_verdict_says_it_too(no_model):
     e, _ = _validating()
-    out = TL.TOOLS["get_verdict"](e, "root")
+    with door(HOLDER):
+        out = TL.TOOLS["get_verdict"](e, "root")
     _asks_the_person(out.get("say", ""))
     # …the lines in the read's own fields, its `say` the ask pointing at them: repeated whole in `say`, a reading counted
     # twice and outside the read's bound (critic over 4708aa9)

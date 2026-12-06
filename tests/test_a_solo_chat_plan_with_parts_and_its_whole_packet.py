@@ -14,7 +14,8 @@ from gfso import tools_llm as TL
 from gfso.core.types import AgentId, Mode, Signal, SignalData, TaskId
 from gfso.decompose import artifact as A
 from tests.support import UNMODELLED_FAULT
-from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import ASKED, _filled, _gone, no_model  # noqa: F401
+from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import (ASKED, HOLDER, _filled, _gone,  # noqa: F401
+                                                                                    door, no_model)
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
 from tests.test_the_mode_decides_who_holds_what import _engine
 import gfso.in_chat as IC
@@ -48,7 +49,7 @@ def test_a_plan_with_parts_the_person_read_is_admitted_by_his_go(no_model, monke
 ])
 def test_every_change_of_the_roots_packet_is_on_the_feed_with_his_words_or_without(no_model, verb, args, words):
     e = _engine(Mode.SOLO)
-    root, _ = _gone(e, _filled(TL.plan(e, ASKED)["text"]))
+    root, _ = _gone(e, _filled(TL.plan(e, ASKED)["text"]), HOLDER)       # …his seam: the root his agent holds
     if verb == "revise":
         spec = {"description": "count words instead", "criteria": [
             {"name": c.name, "description": c.description, "check": [p.to_dict() for p in c.check]}
@@ -58,7 +59,8 @@ def test_every_change_of_the_roots_packet_is_on_the_feed_with_his_words_or_witho
     said = []
     real = e.emit_info
     e.emit_info = lambda kind, msg, *a, **k: (said.append(msg), real(kind, msg, *a, **k))[1]
-    TL.TOOLS[verb](e, "root", **args, **words)
+    with door():
+        TL.TOOLS[verb](e, "root", **args, **words)
     assert e.graph.get_task(root.id).spec != before, said
     assert any(("да, меняй" if words else "signed in as him") in m for m in said), said
 

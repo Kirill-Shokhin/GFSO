@@ -29,11 +29,12 @@ def e():
 
 @pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI])
 def test_the_person_is_a_person_and_signs_his_own_under_a_mode(e, mode):
-    """The kind is the party's, never the mode's; what a mode adds is that his verdict waits on him over an observation."""
+    """The kind is the party's, never the mode's; and his verdict waits on him over an observation under any record or
+    none (docs/notes/MODE_ON_THE_NODE.md step 6: the system signs nothing of a person's)."""
     if mode is not None:
         e.set_mode(mode, None, AgentId("user"))
     assert e.issuer_kind(TaskId("root")) == "person"
-    assert e.holder_signs(TaskId("root")) is (mode is not None)
+    assert e.holder_signs(TaskId("root")) is True
 
 
 def test_no_mode_re_types_the_person_a_machine(e):

@@ -40,7 +40,7 @@ from gfso.places import cheap_to_ask
 from gfso.engine import CheckRunning, Engine, unread
 from gfso.engine.events import emit_cb
 from gfso.engine.loop import state_bound_left
-from gfso.engine.validation import StaleRun, procedure_with, whole_waits_for_its_parts
+from gfso.engine.validation import StaleRun, procedure_with, whole_waits_for_its_parts, within_a_scope
 from gfso.engine.closures import verdict_provenance
 from gfso.config import MODEL_DEFAULT, state_bound, validate_internal
 from gfso.packets import (BUILT, TECH_REPORT, UNCOPIED, last_deliver_result, scope_order,
@@ -276,9 +276,9 @@ def _refuse_validation(engine: Engine, task_id: str, deliverable, workdir, _llm,
     # A VALIDATION STANDS WHERE κ ENDS (`validation.observed_here`): at every seam and at the top of every
     # scope one executor session carries. A node inside such a scope is that executor's own work — the
     # scope's one validation at its top runs its criteria too (§10.3, §3.7).
-    # …but a node the person's agent holds in its chat it may have checked whenever it calls: its own check at any node
-    # (§10.2), as the kit's critic is called on a piece of work (the author, 2026-11-20)
-    if not engine.observed_here(TaskId(task_id)) and not engine.held_in_chat(TaskId(task_id)):
+    # …but any other node its holder may have checked whenever it calls: its own check at any node (§10.2), as the kit's
+    # critic is called on a piece of work (the author, 2026-11-20) — read off the scope, never a mode
+    if not engine.observed_here(TaskId(task_id)) and within_a_scope(engine.graph, task):
         return {"task_id": task_id, "state": task.state.name, "internal": True, "verdict": None,
                 "note": "inside the scope of one executor session (its parent's whole was judged to fit one): "
                         "self-verify by running its check yourself, put the evidence in the DELIVER "
