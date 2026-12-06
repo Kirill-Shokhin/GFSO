@@ -214,13 +214,19 @@ def _first(engine, node) -> str:
     party, or the same holder's work moved from its hands' place to its chat, begins one of its own, whose work
     descends from no commit of the one before (a system's place commit read as a chat's start refused the chat's
     true work and showed others' as its change, critics over 85ac80cd, f221b643); a re-consent of the same holder
-    continues it, its own work never its start — and a first ACCEPT that recorded none leaves none."""
+    continues it, its own work never its start — and a first ACCEPT that recorded none leaves none. In a mode scope a
+    commit is a start only where its sender named it (`acts.move_of`) or the system's place recorded it (`PLACE_START`):
+    the HEAD of a checkout the streams share, read off it for an ACCEPT naming nothing before that ACCEPT recorded none
+    (tr-9), is no one's record — no work of its sender's descends from it, and once taken no move of his lifts a
+    refusal over it (§12.16 (ii)) — so the take's first commit its sender vouched for starts it."""
     take = []
     for e in engine.audit_log(TaskId(str(node))):
         if e.signal == Signal.ACCEPT and not e.rejected:
             take = [*take, e] if take and (take[-1].source, take[-1].repository) == (e.source, e.repository) else [e]
-    return started((e.commit for e in take[:1]), json.loads(engine.graph.setting(f"{CHAT_START}{node}") or "{}").get(
-        "head"))
+    placed = json.loads(engine.graph.setting(f"{PLACE_START}{node}") or "{}")
+    unvouched = lambda e: ":" not in (e.move or "") and e.commit not in placed and engine.scope_at(node) is not None
+    return started((e.commit for e in [e for e in take if not (e.commit and unvouched(e))][:1]),
+                   json.loads(engine.graph.setting(f"{CHAT_START}{node}") or "{}").get("head"))
 
 
 def start_record(engine, node) -> tuple[str, str]:

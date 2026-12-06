@@ -23,6 +23,7 @@ import pytest
 
 import gfso.tools as T
 from gfso import past
+from gfso.adapters import worktrees as W
 import gfso.tools_llm as TL
 from gfso.adapters.execution import LocalExecution
 from gfso.adapters.storage.sqlite import SqliteStorage
@@ -371,6 +372,62 @@ def test_a_start_recorded_in_another_tree_moves_to_the_commit_a_named_accept_nam
     out = _call(CONSOLE, "signal", e, ASK, "DELIVER", HOLDER, result="f.txt written", self_validation="PASS",
                 place=str(wt))
     assert out.get("accepted") and e.delivered(TaskId(ASK))[1] == head, out
+    e.stop()
+
+
+def _taken_before_the_rule(tmp_path):
+    """ASK taken by a chat's ACCEPT naming no place, as the door recorded one before the rule above: the shared
+    checkout's HEAD put on the log as its start (tr-9 (c): `preprint` carried `pipeline`'s 54bc062)."""
+    e, repo, wt, git = _two_trees(tmp_path)
+    assert T.signal(e, ASK, "ACCEPT", HOLDER, _recorded=(None, git(repo, "rev-parse", "HEAD"),
+                                                         W.main_worktree(repo))).get("accepted")
+    assert [x.commit for x in e.audit_log(TaskId(ASK)) if x.signal.name == "ACCEPT"] == [git(repo, "rev-parse", "HEAD")]
+    return e, repo, wt, git
+
+
+@pytest.mark.parametrize("named", ["commit", "tree"])
+def test_a_start_no_one_named_in_the_shared_checkout_gates_no_delivery(tmp_path, named):
+    """A start the system read off a checkout other streams share is no record its sender made: no work of his
+    descends from it, and no move of his lifts a refusal over it — the node is taken, and an ACCEPT is no longer his
+    to send (§12.16 (ii)). It reads as what an ACCEPT naming no place there records now, no start; the commit named,
+    or the tree's HEAD with what stands uncommitted there said apart, is delivered."""
+    e, repo, wt, git = _taken_before_the_rule(tmp_path)
+    (wt / "f.txt").write_text("v1\n")
+    git(wt, "add", "f.txt"), git(wt, "commit", "-qm", "f")
+    head = git(wt, "rev-parse", "HEAD")
+    (wt / "other.txt").write_text("another node's\n")
+    out = _call(CONSOLE, "signal", e, ASK, "DELIVER", HOLDER, result="f.txt written", self_validation="PASS",
+                place=head if named == "commit" else str(wt))
+    assert out.get("accepted") and e.delivered(TaskId(ASK))[1] == head, out
+    assert ("other.txt" in out.get("not_delivered", "")) == (named == "tree"), out
+    assert past.start_of(e, ASK) == ""
+    e.stop()
+
+
+def test_a_named_start_in_the_shared_checkout_still_gates(tmp_path):
+    """A start its sender named is his record, wherever it stands: a delivery not descending from it is refused, its
+    lift his re-ACCEPT naming where the work starts (the test above it)."""
+    e, repo, wt, git = _two_trees(tmp_path)
+    assert _call(CONSOLE, "signal", e, ASK, "ACCEPT", HOLDER, place=git(repo, "rev-parse", "HEAD")).get("accepted")
+    out, _ = _work(e, wt, git)
+    assert out.get("refused") and "does not descend" in out["error"], out
+    e.stop()
+
+
+def test_a_commit_named_is_delivered_whatever_its_tree_stands_on(tmp_path):
+    """A DELIVER naming a commit hands in that commit: its work tree moved past it to another node's commit, with files
+    uncommitted there, delivers none of them."""
+    e, repo, wt, git = _two_trees(tmp_path)
+    assert _call(CONSOLE, "signal", e, ASK, "ACCEPT", HOLDER, place=str(wt)).get("accepted")
+    (wt / "f.txt").write_text("v1\n")
+    git(wt, "add", "f.txt"), git(wt, "commit", "-qm", "f")
+    mine = git(wt, "rev-parse", "HEAD")
+    (wt / "g.txt").write_text("another node's\n")
+    git(wt, "add", "g.txt"), git(wt, "commit", "-qm", "g")
+    (wt / "other.txt").write_text("another node's\n")
+    out = _call(CONSOLE, "signal", e, ASK, "DELIVER", HOLDER, result="f.txt written", self_validation="PASS",
+                place=mine)
+    assert out.get("accepted") and e.delivered(TaskId(ASK))[1] == mine and "not_delivered" not in out, out
     e.stop()
 
 

@@ -44,12 +44,13 @@ _TAKEN_BACK = {State.ESCALATED, State.CANCELLING}
 
 
 def move_of(sd: SignalData) -> str:
-    """What `sd` says, as one id: node, signal, signer and content — and, after a colon, the place or commit a DELIVER's
-    sender names. Two calls of one id are one move repeated (`repeats`)."""
+    """What `sd` says, as one id: node, signal, signer and content — and, after a colon, the place or commit an ACCEPT's
+    or a DELIVER's sender names: the log's word that a start was its sender's (`past._first`). Two calls of one id are
+    one move repeated (`repeats`)."""
     left = _CARRIED | _READ_BY_THE_SYSTEM.get(sd.signal, set())
     short = lambda said: hashlib.sha256(said.encode()).hexdigest()[:24]
     words = short(repr([(f.name, getattr(sd, f.name)) for f in dataclasses.fields(sd) if f.name not in left]))
-    return f"{words}:{short(sd.act.named)}" if sd.signal == Signal.DELIVER and sd.act and sd.act.named else words
+    return f"{words}:{short(sd.act.named)}" if sd.signal in _READ_BY_THE_SYSTEM and sd.act and sd.act.named else words
 
 
 def repeats(sd: SignalData, move: Optional[str], commit: Optional[str]) -> bool:
@@ -115,7 +116,7 @@ class Act:
 
     def __init__(self, named: str = "", patient: bool = False, under: Optional[tuple] = None,
                  session: Optional[dict] = None):
-        self.named = named                        # the place or commit its sender names for a DELIVER
+        self.named = named                        # the place or commit its sender names for an ACCEPT or a DELIVER
         self.barred: Optional[dict] = None        # why it cannot be sent, the answer's fields: it may only repeat another
         self.patient, self.under = patient, tuple(under) if under is not None else None
         self.session = session
