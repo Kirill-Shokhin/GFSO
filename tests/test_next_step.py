@@ -210,15 +210,19 @@ def test_frontier_is_del_aware(monkeypatch):
     executor signal on it anyway (source ≠ Del)."""
     e = make_engine(llm=StubLLM(), validate_signals=True)
     e.start()
+    # `mine1` is the project's one root, the person's goal set for claude-main (a goal he accepts is started by
+    # his login alone); his node hangs under it as a child with its coverage declared, so what holds `his1` back
+    # on the frontier is Del and nothing else.
+    T.create_task(e, "mine1", {"description": "agent node", "criteria": [criterion("a", "A")]},
+                  assignee="claude-main")                             # Del=claude-main
     signed = config.CALLER.set(signin.by_token(signin.issue("claude-main")[1]))
-    # `mine1` is the project's one root; his node hangs under it as a child with its coverage
-    # declared, so what holds `his1` back on the frontier is Del and nothing else.
-    T.create_task(e, "mine1", {"description": "agent node",
-                               "criteria": [criterion("a", "A")]})    # Del=claude-main
-    T.decompose(e, "mine1", [{"task_id": "his1", "spec": {"description": "human node",
-                                                         "criteria": [criterion("b", "B")]},
-                              "assignee": "kirill", "covers": ["a"]}], accepted_risks=REGISTER)
-    steps = T.next_steps(e)["steps"]
+    try:
+        T.decompose(e, "mine1", [{"task_id": "his1", "spec": {"description": "human node",
+                                                             "criteria": [criterion("b", "B")]},
+                                  "assignee": "kirill", "covers": ["a"]}], accepted_risks=REGISTER)
+        steps = T.next_steps(e)["steps"]
+    finally:
+        config.CALLER.reset(signed)
     by_id = {s["task_id"]: s for s in steps}
     assert by_id["mine1"]["mine"] is True and by_id["mine1"]["assignee"] == "claude-main"
     assert by_id["his1"]["mine"] is False and "NOT YOURS" in by_id["his1"]["directive"]
@@ -227,7 +231,6 @@ def test_frontier_is_del_aware(monkeypatch):
     assert r["accepted"] is False and "not executor" in r["error"]
     # and the rightful executor passes
     assert T.signal(e, "his1", "ACCEPT", "kirill")["state"] == "EXECUTING"
-    config.CALLER.reset(signed)
     e.stop()
 
 
@@ -244,7 +247,7 @@ def test_a_refused_signal_says_which_kind_of_refusal_it_was():
     T.create_task(e, "n", {"description": "node", "criteria": [criterion("c", "C")]},
                   assignee="human")
 
-    guard = T.signal(e, "n", "ASSIGN", "human")          # state-valid, guard says no
+    guard = T.signal(e, "n", "ASSIGN", "user")           # its issuer, the person: state-valid, guard says no
     assert guard["accepted"] is False
     assert "ASSIGN" in [s.name for s in e.available_actions(TaskId("n"))]
     assert "GUARD" in guard["error"] and "not admitted by state" not in guard["error"]
