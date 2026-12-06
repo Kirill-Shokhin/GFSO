@@ -597,6 +597,12 @@ class NodeSteps:
             cands.append((0.5, t, Action.REVISE,
                           f"DECIDE on '{t.id}' ({nm}): {self.engine.issuer_moves_on(t.id)}"))
             return True
+        # …nor a CHALLENGED one: the dispute is its issuer's to close (Inv-8, §12.13), and the contract the split is
+        # read against may change by that closure (ACCEPT_CHALLENGE installs a new packet, §11.3). Told to close its plan's
+        # gaps, the executor was held on repairs it does not owe while the issuer's step went unnamed (12-06, ten
+        # directions of the dev graph): the state's own step names the move
+        if t.state == State.CHALLENGED:
+            return False
         # …where the plan gate HOLDS a child — the decomposer's own, or one the system would start (C9-L2): a child
         # another party takes may ACCEPT, so a step "its children cannot start" there says more than the gate (r13)
         _gating = (kids and self.engine.validates and not _passed(t)
