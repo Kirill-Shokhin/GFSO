@@ -13,6 +13,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import psutil
 import pytest
 
 from gfso import delegate as D, runtime as R
@@ -50,6 +51,12 @@ def _process(code: str) -> subprocess.Popen:
 
 
 def _ended(p: subprocess.Popen) -> None:
+    """The process beside ended — the interpreter that ran `code` with it: under a venv on Windows `sys.executable` is a
+    launcher whose child runs the code, and killing the launcher alone left that child holding the clock and ticking."""
+    ran = psutil.Process(p.pid).children(recursive=True)
+    for c in ran:
+        c.kill()
+    psutil.wait_procs(ran)
     p.kill()
     p.wait()
     p.stdout.close()
