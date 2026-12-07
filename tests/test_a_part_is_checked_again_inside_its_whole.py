@@ -34,22 +34,24 @@ def _no_l2(monkeypatch):
 
 
 def _whole_delivered_over_a_passed_part(own=None, part=_RAISES):
-    """`kid` executed by `exec-1` and passed on its own delivery; then its whole, `root`, is delivered."""
+    """`kid` executed by `exec-1` and passed on its own delivery; then its whole, `root`, is delivered. `root` is the
+    person's own goal, self-assigned: he issues and executes it, so its PASS waits for its parts and a hand record by
+    another names the verdict (§10.1); a goal he set for another name would be his to accept, a seam (§10.3)."""
     e = make_engine()
     e.start()
     T.create_task(e, "root", {"description": "a JSON library", "accepted_risks": _RISK,
                               "criteria": [criterion("parses", **({"check": [own]} if own else {}))]},
-                  assignee="me")
+                  assignee="user")
     T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "the parser module",
                              "criteria": [criterion("errors", check=[part])]}, "assignee": "exec-1", "covers": ["parses"]}], accepted_risks=REGISTER)
     e.wait_idle()
-    T.signal(e, "root", "ACCEPT", "me")
+    T.signal(e, "root", "ACCEPT", "user")
     T.signal(e, "kid", "ACCEPT", "exec-1")
     T.signal(e, "kid", "DELIVER", "exec-1", result="json_parser.py written")
     e.wait_idle()
     instrument_passes(e, "kid", "validator")
-    T.signal(e, "kid", "PASS", "me")
-    T.signal(e, "root", "DELIVER", "me", result="the library, json_parser.py rewritten")
+    T.signal(e, "kid", "PASS", "user")
+    T.signal(e, "root", "DELIVER", "user", result="the library, json_parser.py rewritten")
     e.wait_idle()
     assert e.graph.get_state(TaskId("kid")) == State.DONE and e.graph.get_state(TaskId("root")) == State.VALIDATING
     return e
@@ -183,10 +185,10 @@ def test_a_part_s_probe_over_its_own_inputs_is_not_met_by_the_whole_s_same_comma
 def _refused_redelivery_after(e, entry) -> str:
     """Record `entry` as the whole's FAIL, take it into rework, and re-deliver — the refusal, or '' if admitted."""
     e.record_exec_verdict("root", "FAIL", ["parses"], "validator", per_criterion=[entry])
-    T.signal(e, "root", "FAIL", "me", failed_criteria=["parses"])
+    T.signal(e, "root", "FAIL", "user", failed_criteria=["parses"])
     e.wait_idle()
     assert e.graph.get_state(TaskId("root")) == State.REWORKING
-    out = T.signal(e, "root", "DELIVER", "me", result="the library, the part's module repaired")
+    out = T.signal(e, "root", "DELIVER", "user", result="the library, the part's module repaired")
     e.wait_idle()
     return "" if e.graph.get_state(TaskId("root")) == State.VALIDATING else str(out)
 
@@ -220,9 +222,11 @@ def test_a_part_s_failure_reported_by_its_laid_command_is_read_with_that_round_s
         {"criterion": "parses", "verdict": "fail", "evidence": "the part's program printed ValueError",
          "behaviours": ["b"], "divergences": ["ValueError"],
          "probe": [{"behaviour": own.behaviour, "command": own.command, "expect": own.expect}, laid]}])
-    T.signal(e, "root", "FAIL", "me", failed_criteria=["parses"])
+    T.signal(e, "root", "FAIL", "user", failed_criteria=["parses"])
     e.wait_idle()
-    T.signal(e, "root", "DELIVER", "me", result="repaired")
+    # …the FAIL landed: refused, the root stays VALIDATING and the re-delivery below passes over nothing
+    assert e.graph.get_state(TaskId("root")) == State.REWORKING
+    T.signal(e, "root", "DELIVER", "user", result="repaired")
     e.wait_idle()
     assert e.graph.get_state(TaskId("root")) == State.VALIDATING
     e.stop()
@@ -291,9 +295,9 @@ def test_a_fail_that_does_not_show_the_part_holding_leaves_the_repair_to_the_who
     e.record_reviewer_verdict("root", "FAIL", ["parses"], "rev", observed={
         "parses": {"note": "the part's module raises ValueError now", "ran": [own.command, _part_pid(e)],
                    "divergences": ["raises ValueError, not JSONParseError"]}})
-    T.signal(e, "root", "FAIL", "me", failed_criteria=["parses"])
+    T.signal(e, "root", "FAIL", "user", failed_criteria=["parses"])
     e.wait_idle()
-    T.signal(e, "root", "DELIVER", "me", result="repaired")
+    T.signal(e, "root", "DELIVER", "user", result="repaired")
     e.wait_idle()
     assert e.graph.get_state(TaskId("root")) == State.VALIDATING
     e.stop()
@@ -305,13 +309,13 @@ def test_a_pass_on_the_whole_made_before_its_part_was_judged_does_not_stand():
     e = make_engine()
     e.start()
     T.create_task(e, "root", {"description": "a JSON library", "accepted_risks": _RISK,
-                              "criteria": [criterion("parses")]}, assignee="me")
+                              "criteria": [criterion("parses")]}, assignee="user")
     T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "the parser module", "criteria": [criterion("errors", check=[_RAISES])]}, "assignee": "exec-1", "covers": ["parses"]}], accepted_risks=REGISTER)
     e.wait_idle()
-    T.signal(e, "root", "ACCEPT", "me")
+    T.signal(e, "root", "ACCEPT", "user")
     T.signal(e, "kid", "ACCEPT", "exec-1")
     T.signal(e, "kid", "DELIVER", "exec-1", result="json_parser.py written")
-    T.signal(e, "root", "DELIVER", "me", result="the library")
+    T.signal(e, "root", "DELIVER", "user", result="the library")
     e.wait_idle()
     own = e.graph.get_task(TaskId("root")).spec.criteria[0].check[0]
     with pytest.raises(ValueError) as ex:
@@ -319,7 +323,7 @@ def test_a_pass_on_the_whole_made_before_its_part_was_judged_does_not_stand():
                                   observed={"parses": {"note": "it holds", "ran": [own.command]}})
     assert "'kid' is VALIDATING" in str(ex.value)
     instrument_passes(e, "kid", "validator")
-    T.signal(e, "kid", "PASS", "me")
+    T.signal(e, "kid", "PASS", "user")
     e.wait_idle()
     with pytest.raises(ValueError):            # …and once it has passed, the PASS must run the part's probe
         e.record_reviewer_verdict("root", "PASS", [], "rev",

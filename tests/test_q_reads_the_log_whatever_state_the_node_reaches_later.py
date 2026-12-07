@@ -237,11 +237,11 @@ def test_qd_pass_arm_survives_reopen():
     e = _whole_delivered_over_a_passed_part()
     try:
         instrument_passes(e, "root", "validator")
-        print("PASS:", T.signal(e, "root", "PASS", "me").get("accepted"), e.graph.get_state(TaskId("root")))
+        print("PASS:", T.signal(e, "root", "PASS", "user").get("accepted"), e.graph.get_state(TaskId("root")))
         q0 = M.q_D(e.graph); print("q_D after the whole's PASS over passed children:", q0)
-        print("reopen:", str(T.reopen(e, "root", "me"))[:160]); e.wait_idle()
+        print("reopen:", str(T.reopen(e, "root", "user"))[:160]); e.wait_idle()
         print("state:", e.graph.get_state(TaskId("root")))
         q1 = M.q_D(e.graph); print("q_D after REOPEN:", q1)
-        assert q1 == q0
+        assert q0 == 1.0 and q1 == q0
     finally:
         e.stop()
