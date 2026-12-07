@@ -368,7 +368,8 @@ def test_a_delivery_is_read_in_the_store_it_is_kept_in(engine, monkeypatch, tmp_
 
 
 def test_a_machine_does_not_hold_its_claim_against_the_witness(engine):
-    rec = {"undecided_obligations": [{"obligation": "it logs", "unrefuted_by": ["c1"]}]}
+    rec = {"undecided_obligations": [{"obligation": "it logs", "unrefuted_by": ["c1"],
+                                      "clauses": [{"clause": "it logs", "admits": "nothing is logged"}]}]}
     with pytest.raises(ValueError, match="a pin that refuses them"):
         engine._answer_of(ROOT, rec, "undecided: it logs", "decided_by", ["c1"], None, "exec-1")
     for machine in ("exec-1", "system"):        # …a machine never discharges a finding by words

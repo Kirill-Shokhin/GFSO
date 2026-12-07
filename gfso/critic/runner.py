@@ -23,7 +23,6 @@ import hashlib
 import json
 import logging
 import re
-from collections import Counter
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -38,6 +37,7 @@ from gfso.core.graph.model import root_of, standing_split
 from gfso.core.graph.projection import input_files, pinned_lines, probe_view
 from gfso.core.graph.review import (carried_disputes, carried_findings, digest, draft_record_key, goal_key, progress_baseline, read_stamp,
                                     review_read, side_id, undecided_key, undecided_line)
+from gfso.core.graph.review import clauses_of as _clauses_of, repeats as _repeats, said as _said
 from gfso import store
 from gfso.core.types import CriticVerdict, PlaceUnavailable, Stage, State, TaskId
 from gfso.executions import execution_of
@@ -1327,31 +1327,8 @@ CLAUSES_SCHEMA = {"type": "object", "properties": {"items": {"type": "array", "i
 CLAUSES_MARK = "# EACH OBLIGATION, IN ITS OWN WORDS"
 
 
-def _clauses_of(g: dict) -> list:
-    """`g`'s clauses as a reading gave them, each a {clause, admits} with both said; [] where none is, or where two share
-    one falsifier: the witness reads `admits` alone, so two such cannot be told apart and no pin refuses either alone —
-    five clauses read «Not scored» held a finding no truthful pin could close (dir_operational, 2026-12-07)."""
-    cs = _said(g)
-    return [] if _repeats(cs) else cs
-
-
-def _said(g: dict) -> list:
-    return [{"clause": str(c["clause"]), "admits": str(c["admits"])} for c in g.get("clauses") or ()
-            if isinstance(c, dict) and str(c.get("clause", "")).strip() and str(c.get("admits", "")).strip()]
-
-
 #: what a retry is told of the falsifiers its last split repeated, so it is not the same draw again
 REPEATED = "a split before named these falsifiers for more than one clause"
-
-
-def _repeats(cs: list) -> list:
-    """The falsifiers `cs` gives more than one clause, each once, as first said."""
-    flat = lambda a: " ".join(a.casefold().strip(" .").split())     # …case, spacing and a closing period aside
-    n, first = Counter(flat(c["admits"]) for c in cs), {}
-    for c in cs:
-        if n[flat(c["admits"])] > 1:
-            first.setdefault(flat(c["admits"]), c["admits"])
-    return list(first.values())
 
 
 #: how many more times a finding whose split failed or repeated a falsifier is split again before it is left unsplit

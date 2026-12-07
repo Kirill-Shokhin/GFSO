@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 
 from gfso.config import SYSTEM
 from gfso.core.graph.projection import probe_view
@@ -29,6 +30,37 @@ UNDECIDED = "undecided: "
 def undecided_key(g: dict) -> str:
     """The key an undecided obligation of the node's own goal is named by (`dispute_finding` takes it)."""
     return UNDECIDED + str(g.get("obligation", ""))
+
+
+def clauses_of(g: dict) -> list:
+    """`g`'s clauses as a reading gave them, each a {clause, admits} with both said; [] where none is, or where two share
+    one falsifier: the witness reads `admits` alone, so two such cannot be told apart and no pin refuses either alone —
+    five clauses read «Not scored» held a finding no truthful pin could close (dir_operational, 2026-12-07)."""
+    cs = said(g)
+    return [] if repeats(cs) else cs
+
+
+def said(g: dict) -> list:
+    """`g`'s clauses with both their clause and its falsifier said, told apart or not."""
+    return [{"clause": str(c["clause"]), "admits": str(c["admits"])} for c in g.get("clauses") or ()
+            if isinstance(c, dict) and str(c.get("clause", "")).strip() and str(c.get("admits", "")).strip()]
+
+
+def repeats(cs: list) -> list:
+    """The falsifiers `cs` gives more than one clause, each once, as first said."""
+    flat = lambda a: " ".join(a.casefold().strip(" .").split())     # …case, spacing and a closing period aside
+    n, first = Counter(flat(c["admits"]) for c in cs), {}
+    for c in cs:
+        if n[flat(c["admits"])] > 1:
+            first.setdefault(flat(c["admits"]), c["admits"])
+    return list(first.values())
+
+
+def unrefuted_by(g: dict) -> set:
+    """The pins the witness ran the finding `g` through and none refused — none where its stored clauses are not told
+    apart (`clauses_of`): a witness over one falsifier repeated ran nothing a pin could refuse alone, and held against
+    a claim, it kept the record made before that guard binding (dir_operational/fx_exts, 2026-12-07)."""
+    return set(g.get("unrefuted_by") or ()) if clauses_of(g) else set()
 
 
 def is_undecided(key) -> bool:

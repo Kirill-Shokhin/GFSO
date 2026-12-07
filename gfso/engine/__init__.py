@@ -33,7 +33,7 @@ from gfso.core.graph.review import digest
 from gfso.core.handlers.structural import run_structural
 from gfso.core.graph.metrics import LATER_FAIL, vector
 from gfso.core.graph.review import (NO_VERDICT, SESSION_FIT, draft_record_key, finding_about, finding_keys, open_findings, rests_on as _rests_on, signs as review_signs, UNDECIDED, is_undecided,
-                                    progress_baseline)
+                                    progress_baseline, unrefuted_by)
 from gfso.core.graph.projection import build as build_projection, render as render_projection
 from gfso.core.protocol.fsm import available_signals, not_admissible_here, transition
 from gfso.core.protocol.validation import required_role, Role
@@ -1657,7 +1657,7 @@ class Engine:
             if not names:
                 raise ValueError(f"decided_by names the criteria that decide {key!r}")
             entry = next((g for g in rec.get("undecided_obligations") or () if UNDECIDED + str(g.get("obligation")) == key), {})
-            heard = set(entry.get("unrefuted_by") or ())
+            heard = unrefuted_by(entry)
             if not heard or not set(names) <= heard:
                 return {"claim": {"by": names, "ts": datetime.now().isoformat(sep=" ", timespec="microseconds")}}
             if not person:
