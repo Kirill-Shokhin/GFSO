@@ -293,12 +293,12 @@ def test_the_machine_issuers_answer_to_an_obligation_is_a_claim_its_witness_hear
     witness hears — never a discharge on its word (docs/notes/L2_CLOSING_DESIGN.md)."""
     ok, why = I._dispute(held, held.graph.get_task(TaskId("root")), "user", {"criterion": "undecided: O"}, WHY3, None)
     assert not ok and "naming the pinned check" in why
-    monkeypatch.setattr(I, "_checks_named", lambda *_: ["s1"])
+    monkeypatch.setattr(I, "_checks_named", lambda *_: ["k"])     # …a criterion its witness runs (`review.finding_pool`)
     ok, why = I._dispute(held, held.graph.get_task(TaskId("root")), "user",
                          {"criterion": "undecided: O", "rests_on": ["store"]}, WHY3, None)
     assert ok, why
     rec = json.loads(held._graph._storage.get_critique(TaskId("root")))
-    assert "undecided: O" not in (rec.get("disputes") or {}) and rec["claims"]["undecided: O"]["by"] == ["s1"]
+    assert "undecided: O" not in (rec.get("disputes") or {}) and rec["claims"]["undecided: O"]["by"] == ["k"]
 
 
 def test_an_answer_carried_back_from_the_scratch_engine_keeps_its_author_and_what_it_rests_on():

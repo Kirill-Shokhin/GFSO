@@ -33,7 +33,8 @@ from gfso.core.graph.review import digest
 from gfso.core.handlers.structural import run_structural
 from gfso.core.graph.metrics import LATER_FAIL, vector
 from gfso.core.graph.review import (NO_VERDICT, SESSION_FIT, draft_record_key, finding_about, finding_keys, open_findings, rests_on as _rests_on, signs as review_signs, UNDECIDED, is_undecided,
-                                    progress_baseline, unrefuted_by)
+                                    progress_baseline, unrefuted_by,
+                                    finding_pool, pool_named, review_read)
 from gfso.core.graph.projection import build as build_projection, render as render_projection
 from gfso.core.protocol.fsm import available_signals, not_admissible_here, transition
 from gfso.core.protocol.validation import required_role, Role
@@ -1614,6 +1615,7 @@ class Engine:
         # it" is a claim its review's witness checks, never a discharge on its word — 7 of 17 answers of one direction,
         # re-judged, were wrong (2026-12-05) —; "the goal does not demand it" quotes the words that show it, checked
         # where they are text the owner does not write
+        self._heard_by_its_witness(node, rec, criterion, kind, decided_by)
         answer = self._answer_of(node_id, rec, criterion, kind, decided_by, cites, agent) if is_undecided(criterion) else {}
         if answer.get("claim"):
             return self._claim_kept(node_id, where, rec, criterion, {**answer["claim"], "why": why, "who": str(agent)},
@@ -1630,6 +1632,21 @@ class Engine:
         self._storage.store_critique(where, json.dumps(rec))
         return {"task_id": str(node_id), "disputed": criterion,
                 "open_findings": sorted(flagged - set(rec["disputes"]))}
+
+    def _heard_by_its_witness(self, node, rec: dict, key: str, kind, decided_by) -> None:
+        """Refuse a claim (`kind` decided_by) on the undecided obligation `key` naming a criterion its witness never runs
+        — outside its pool over the split its review read (`review.witness_pool`; a record that keeps no read, the split as
+        it stands): kept, it would be answered as heard and never be (§12.16 (ii)). The refusal names what it may name."""
+        if kind != "decided_by" or not is_undecided(key):
+            return
+        part, pairs = finding_pool(rec, key, review_read(self._graph, node) if node else None)
+        pool = sorted({c for _, c in pairs})
+        if stray := [str(n) for n in decided_by or () if str(n).strip() and not pool_named(pairs, [n])]:
+            raise ValueError(f"the witness of {key!r} runs its falsifiers through "
+                             + (f"{part}'s own criteria" if part else "the node's own and its mapped children's criteria")
+                             + f" alone: {', '.join(stray)} is none of them, so a claim naming it is never heard. "
+                             + (f"It may name: {', '.join(pool)}" if pool else "It has none: pin one that refuses its "
+                                                                              "falsifiers, then run the review again"))
 
     def _claim_kept(self, node_id, where, rec: dict, key: str, claim: dict, flagged: set) -> dict:
         """A claim that the criteria decide the undecided obligation `key`, kept on the review record at `where` for its

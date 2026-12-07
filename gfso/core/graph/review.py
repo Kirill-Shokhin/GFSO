@@ -148,6 +148,45 @@ def review_read(graph, task) -> dict:
         sort_keys=True, default=str))
 
 
+def witness_pool(read: dict, part=None) -> list[tuple[str, str]]:
+    """(node, criterion) of every criterion a held finding's witness runs its falsifiers through, over the split `read`
+    (`review_read`) — `part`'s own for a part's finding, else the node's own and its mapped children's —: the only ones
+    a claim on it may name, since a name outside them is never heard (`critic.runner._pins_for`; §12.16 (ii))."""
+    if part is not None:
+        return [(str(part), c) for c in (read.get("children") or {}).get(str(part), {}).get("criteria") or {}]
+    mapped = {k for _, k in read.get("covers") or ()}
+    return [(read["node"], c) for c in read.get("criteria") or {}] + [
+        (k, c) for k, v in (read.get("children") or {}).items() if k in mapped for c in v.get("criteria") or {}]
+
+
+def finding_pool(rec: dict, key: str, read=None) -> tuple:
+    """(part, pool): the part whose held finding `key` is on the review record `rec` (None for one of the node's goal),
+    and its `witness_pool` over the split the review read — `read`, the split as it stands, where the record keeps none."""
+    part = next((g.get("part") for g in rec.get("undecided_obligations") or () if undecided_key(g) == key), None)
+    return part, witness_pool(rec.get("read") or read or {}, part)
+
+
+def pool_named(pool, said) -> list[tuple[str, str]]:
+    """Of the (node, criterion) `pool` (`witness_pool`), those the strings `said` name: one qualified by a node —
+    `node/name`, `[node] name`, the node by its id or the last segment of it — names that node's alone, a bare one any of
+    the pool's by that name (`names_in`): read by the name alone, a claim naming another part's criterion of the same
+    name was kept on a finding whose witness never runs it."""
+    out = set()
+    for x in map(str, said):
+        q = re.match(r"\s*(?:\[\s*([^\]]+?)\s*\]\s*|([\w.-]+)/)(.*)", x, re.S)
+        at = [(n, c) for n, c in pool if not q or (q[1] or q[2]) in (n, n.rsplit(".", 1)[-1])]
+        hit = names_in({c for _, c in at}, [q[3] if q else x])
+        out |= {(n, c) for n, c in at if c in hit}
+    return sorted(out)
+
+
+def names_in(names, said) -> list:
+    """Of the criteria `names`, those the strings `said` name — as `part/name`, `[part] name`, `name: its check …` or
+    the bare name, a word of its own: a model names a check its own way, and read as the whole string, every refusal
+    the witness gave fell through (measured, the six held findings of the dev graph, 2026-12-05)."""
+    return sorted({n for n in names for x in said if re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", str(x))})
+
+
 def _deferral(graph, kid):
     """The deferral of `kid`'s split its parent's plan declared — standing (`after`) or used by the split since made
     (`declared_after`, `Engine.record_session_fit`): one value either way, so a deferred split landing stales no review."""

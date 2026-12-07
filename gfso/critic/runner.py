@@ -36,7 +36,8 @@ from gfso.config import CHECKER_READINGS, ROOT_ID, SUFFICIENCY_READINGS
 from gfso.core.graph.model import root_of, standing_split
 from gfso.core.graph.projection import input_files, pinned_lines, probe_view
 from gfso.core.graph.review import (carried_disputes, carried_findings, digest, draft_record_key, goal_key, progress_baseline, read_stamp,
-                                    review_read, side_id, undecided_key, undecided_line)
+                                    pool_named, review_read, side_id, undecided_key, undecided_line, witness_pool)
+from gfso.core.graph.review import names_in as _names_in
 from gfso.core.graph.review import EITHER, TWICE, clauses_of as _clauses_of, said as _said, untold as _untold
 from gfso import store
 from gfso.core.types import CriticVerdict, PlaceUnavailable, Stage, State, TaskId
@@ -1115,7 +1116,8 @@ def _witnessed(engine, task, llm, asked: list, named: dict, claimed: set, part: 
     key = lambda g: (g.get("part"), g.get("obligation"))
     claimed = {key(g) for g in asked if key(g) in claimed}
     asked = _clauses(engine, task, llm, asked, part, stage)
-    pins = {key(g): _pins_for(engine, task, g, named.get(key(g)) or (), part) for g in asked}
+    read = review_read(engine.graph, task)
+    pins = {key(g): _pins_for(engine, task, read, g, named.get(key(g)) or (), part) for g in asked}
     rows = [(g, c) for g in asked if pins[key(g)] for c in g["clauses"]]
     for batch in [rows[i:i + DECIDE_BATCH] for i in range(0, len(rows), DECIDE_BATCH)]:
         crits = list({p.name: p for g, _ in batch for p in pins[key(g)]}.values())
@@ -1313,13 +1315,6 @@ def _bare_clauses(g: dict) -> dict:
     return {**g, "clauses": [{"clause": c["clause"], "admits": c["admits"]} for c in g.get("clauses") or ()]}
 
 
-def _names_in(names, said) -> list:
-    """Of the criteria `names`, those the strings `said` name — as `part/name`, `[part] name`, `name: its check …` or
-    the bare name, a word of its own: a model names a check its own way, and read as the whole string, every refusal
-    the witness gave fell through (measured, the six held findings of the dev graph, 2026-12-05)."""
-    return sorted({n for n in names for x in said if re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", str(x))})
-
-
 def _checks_in(criteria, said) -> list:
     """Of `criteria`, those a witness's `fails` name — by the criterion's name as a word (`_names_in`), or by a pinned
     check's own stated behaviour, which a model names a check by as often: read by its name alone, a delivery without
@@ -1330,19 +1325,17 @@ def _checks_in(criteria, said) -> list:
     return sorted(set(_names_in([c.name for c in criteria], said)) | by_pin)
 
 
-def _pins_for(engine, task, g: dict, named, part: bool) -> list:
-    """The criteria the witness runs a finding's falsifiers through: those `named` among what decides it — a part's own
-    criteria for a part's finding, else the node's own and its mapped children's —, all of them where none is named."""
-    if part:
-        k = engine.graph.get_task(TaskId(str(g.get("part"))))
-        pool = list(k.spec.criteria) if k is not None else []
-    else:
-        pool = list(task.spec.criteria) + [c for k in _mapped_kids(engine, task) for c in k.spec.criteria]
+def _pins_for(engine, task, read: dict, g: dict, named, part: bool) -> list:
+    """The criteria the witness runs a finding's falsifiers through: its pool over the split `read` (`witness_pool`), the
+    ones `named` first, all of them where none is named."""
+    nodes = {str(t.id): t for t in [task, *engine.graph.get_active_children(task.id)]}
+    pool = [(n, c) for n, name in witness_pool(read, g.get("part") if part else None) if n in nodes
+            for c in nodes[n].spec.criteria if c.name == name]
     # …every one of them, the named first: a name is what set the witness off, never a bound on it — an obligation is
     # decided by the criteria as they stand, and one the deciding call did not name refused a clause it named none for
     # (F22's equality, held by `joined_tree_holds` where `each_item_settled` was named: the dev graph, 2026-12-05)
-    hit = set(_names_in([c.name for c in pool], named or ()))
-    return [c for c in pool if c.name in hit] + [c for c in pool if c.name not in hit]
+    hit = set(pool_named([(n, c.name) for n, c in pool], named or ()))
+    return [c for n, c in sorted(pool, key=lambda p: (p[0], p[1].name) not in hit)]
 
 
 #: a held finding with no clauses on record (a record older than them, or a reading that gave none) — split once, from its

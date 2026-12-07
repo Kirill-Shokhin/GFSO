@@ -46,7 +46,8 @@ from gfso.inflight import being_split
 from gfso.config import LIMIT_RETRY_S, SYSTEM, WATCH
 from gfso.core.graph.model import on_the_wall, project_max_iterations, project_now
 from gfso.core.graph.mutations import Schedule, producers_of
-from gfso.core.graph.review import NO_VERDICT, UNDECIDED, finding_reasons, is_undecided, read_stamp, undecided_key
+from gfso.core.graph.review import (NO_VERDICT, UNDECIDED, finding_pool, finding_reasons, is_undecided, read_stamp,
+                                    review_read, undecided_key)
 from gfso.core.handlers.structural import risks_naming_own_criteria
 from gfso.core.protocol.procedure import (BOUND_TEXT, EXACT_TEXT, EXPECT_TEXT, PROCEDURE_TEXT, as_read, inputs_token,
                                           materialize_inputs, same_probe, PROBE_S, pinned_files, probe_id, probe_key,
@@ -1636,22 +1637,29 @@ def _names_a_check(engine, task, why) -> bool:
     return bool(_checks_named(engine, task, why))
 
 
-def _checks_named(engine, task, why) -> list[str]:
-    """The criteria of this node or of a child of its split whose pinned check `why` names — by the check's id, or by
-    the criterion's own name as a word."""
+def _checks_named(engine, task, why, pool=None) -> list[str]:
+    """The criteria of this node or of a child of its split — of `pool`'s (node, criterion) where given — whose pinned
+    check `why` names: by the check's id, or by the criterion's own name as a word."""
     said = str(why or "")
     return sorted({c.name for n in [task, *engine.graph.get_active_children(task.id)] for c in n.spec.criteria
-                   if c.check and (any(probe_id(c.name, p) in said for p in c.check)
-                                   or re.search(rf"(?<![\w.#-]){re.escape(c.name)}(?![\w#-])", said))})
+                   if (pool is None or (str(n.id), c.name) in pool) and c.check
+                   and (any(probe_id(c.name, p) in said for p in c.check)
+                        or re.search(rf"(?<![\w.#-]){re.escape(c.name)}(?![\w#-])", said))})
 
 
 def _dispute(engine, task, actor, answer, why, verbs):
     """A finding answered with its reason."""
     key = str(answer.get("criterion") or "")
-    # …the key as the issuer typed it, read loosely: a console mangles it, spaces around the colon included. A part's own
+    rec = engine.drafts_review(task.id) or engine.get_critique(task.id) or {}
+    # …the key as the issuer typed it, read loosely: a console mangles it, spaces around the colon included — resolved
+    # as the door resolves it (exact, else the one near-match), so every reading below is of the finding the door will
+    # answer: read off the key as typed, a near-match part key read as the goal's (critic over c45eec1d). A part's own
     # gap is its decomposer's, answered as any finding of his split
-    parts = {undecided_key(g) for g in (engine.get_critique(task.id) or {}).get("undecided_obligations") or () if g.get("part")}
-    undecided = loose_finding_key(key).replace(" ", "").startswith(UNDECIDED.replace(" ", "")) and key not in parts
+    held = [undecided_key(g) for g in rec.get("undecided_obligations") or ()]
+    near = [k for k in held if loose_finding_key(k) == loose_finding_key(key)]
+    meant = key if key in held or len(near) != 1 else near[0]
+    parts = {undecided_key(g) for g in rec.get("undecided_obligations") or () if g.get("part")}
+    undecided = loose_finding_key(key).replace(" ", "").startswith(UNDECIDED.replace(" ", "")) and meant not in parts
     if is_auto_root(engine.graph, task) and undecided:
         return False, ("under AUTO an obligation of the user's goal that no criterion decides is closed by "
                        "ADDING the criterion (`add_criterion`) — the user's goal is not argued away")
@@ -1663,9 +1671,11 @@ def _dispute(engine, task, actor, answer, why, verbs):
     # the engine resolves the key — one rule for every caller: exact, else one unambiguous near-match; a finding
     # already disputed is refused there and backs off like any answer that moved nothing
     # …an undecided obligation, a part's too, is answered as a claim of the checks it names, which the next review's
-    # witness hears (`Engine._answer_of`): never a discharge on the machine's word
-    named = _checks_named(engine, task, why)
+    # witness hears (`Engine._answer_of`): never a discharge on the machine's word — of the checks its witness runs alone
+    # (`review.finding_pool`, the pool the door refuses by): the reason's words name the criteria of every node of the
+    # split, and one outside the pool held the whole claim refused
     obligation = loose_finding_key(key).replace(" ", "").startswith(UNDECIDED.replace(" ", ""))
+    named = obligation and _checks_named(engine, task, why, finding_pool(rec, meant, review_read(engine.graph, task))[1])
     if obligation and not named:
         return False, ("an obligation no criterion decides is answered by naming the pinned check that decides it, by "
                        "its id — its falsifiers are then run through it —; with none, `add_criterion` with one")
