@@ -169,7 +169,8 @@ _DERIVED = ("ONLY where the work a node's check judges was already delivered (a 
             "its command exactly as pinned, derived_by: a command that PRINTS its true expected output WITHOUT running "
             "the work (run where only the probe's pinned inputs stand, `{inputs}` naming them), e.g. python3 with its "
             "standard library}. A probe pinned must print its `expect` (one its exit code decides: its true exit status, 0 "
-            "where it holds); a replaced one must not print its old one.")
+            "where it holds; pytest over named test files, its exit deciding, owes none); a replaced one must not print "
+            "its old one.")
 
 # AUDIT structured output: the decomposition as graph spec (the graph is the artifact; its one
 # textual read is Engine.project — the model never emits prose).

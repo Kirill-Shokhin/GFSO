@@ -10,7 +10,8 @@ judged work was delivered — a re-pinned probe, a probe the version adds, the p
 created to judge that work (a new child judging none owes nothing: its criteria judge its own result, written before its
 work), every standing probe of a node an act newly makes judge it and of the parts below that node, a probe its exit code
 decides as any other (its command states what holds) — is shown by its writer's derivation, a command run where only
-the probe's pinned inputs stand. One
+the probe's pinned inputs stand. Not the test runner over named test files, its exit deciding (`runs_tests`): a
+derivation of «they pass» could only print the constant `0`, which computes nothing and shows nothing. One
 rule, read where every act that installs a packet passes (`Engine._refuse_before_the_queue`, §12.16: what is required of
 a packet is required of `new_spec`) and where a split is written (`Engine._split_unblind`), for every node, mode and
 writer but the person, whose goal and issues are his own word (§2.2); every door that carries a writer's act carries his
@@ -25,6 +26,7 @@ statement on the log, catching the one who computes a value wrongly believed, no
 changes only a pinned input file (an expected `.out` behind `diff`) changes no (command, expect) pair and is not seen."""
 from __future__ import annotations
 
+import re
 from contextvars import ContextVar
 from typing import Callable, Optional
 
@@ -90,6 +92,15 @@ def delivered(tasks, audit, nodes, upto: Optional[int] = None) -> bool:
 
 #: What an exit-decided probe expects (`Probe.by_exit`): its command carries the claim, and its run holds on exit 0.
 EXITS_0 = "0"
+#: A last step echoing the exit status before it, `…; echo "pytest exit=$?"`: what it prints, `$?` read as 0.
+_ECHOED_EXIT = re.compile(r"(?:;|\n)\s*echo\s+(\"?)([^\"$`;&|\n]*)\$\?([^\"$`;&|\n]*)\1\s*;?\s*$")
+#: A test file or node id of the repository's own, and the runner's options that select or say nothing (`-k`, `--deselect`
+#: or a suite's own `--rows=3` can carry a value)…
+_TEST_FILE = r"[\"']?[\w./-]*test[\w./-]*\.py(?:::[\w\[\].-]+)?[\"']?"
+_QUIET = r"-[qxsv]+|-r[a-zA-Z]+|-p[ \t]+no:cacheprovider|--tb=\w+"
+#: …the test runner over them alone, on one line: no pipe, list, substitution, redirection or `{inputs}`
+_RUNNER = re.compile(rf"[ \t]*(?:python3?[ \t]+-m[ \t]+)?pytest(?:[ \t]+(?:{_QUIET}|{_TEST_FILE}))*[ \t]*")
+_NAMES_A_TEST = re.compile(rf"[ \t]{_TEST_FILE}(?=[ \t]|$)")
 
 
 def _pair(p) -> tuple:
@@ -110,6 +121,23 @@ def _pinned(probes) -> list:
     return [p for p in probes or () if not p.in_words]
 
 
+def runs_tests(p) -> bool:
+    """Is `p` the test runner over named test files, with no option but a quiet one and no pinned input, decided by its
+    exit status — `Probe.by_exit`, or that status echoed by its last step and its loose `expect` the echo of 0? A
+    derivation of «these tests pass» can only print a constant; a value written into the command (`test "$(prog)" = 7`,
+    `| grep -qx rows=3`, `--rows=3`) or a pinned file it reads, one still computes."""
+    if p.inputs:
+        return False
+    if p.by_exit:
+        run = p.command
+    elif not p.exact and (m := _ECHOED_EXIT.search(p.command)) and (
+            " ".join(p.expect.split()) == " ".join(f"{m[2]}0{m[3]}".split())):
+        run = p.command[:m.start()]
+    else:
+        return False
+    return bool(_RUNNER.fullmatch(run) and _NAMES_A_TEST.search(run))
+
+
 def repins(old: tuple, new_spec) -> bool:
     """Does `new_spec` pin, over the criteria `old`, an expectation they do not — or replace one they do?"""
     was = {c.name: {_pair(p) for p in c.check or ()} for c in old}
@@ -123,8 +151,10 @@ def unshown(old: tuple, new_spec, derive: Optional[Callable] = None) -> Optional
     pinned probe new to its criterion must print its `expect`; one it replaces must not print its old one (a new command
     can be honestly derived and still check a narrower thing: `WHERE salary > 55000.0` after a raise, the Alice row out). A
     probe its exit decides pins its command, its derivation printing the exit status it truly has: `0` where it holds —
-    or it is restated as command + expect, or kept. A check in words pins no command (`Probe.in_words`)."""
+    or it is restated as command + expect, or kept; the test runner over named test files (`runs_tests`) owes none, new
+    or replaced. A check in words pins no command (`Probe.in_words`)."""
     had, wrong = {c.name: c for c in old}, []
+    owing = lambda ps: [p for p in _pinned(ps) if not runs_tests(p)]
 
     def derived(c, p, owed: str) -> Optional[str]:
         """What the probe's derivation printed, or None with why said into `wrong`."""
@@ -140,11 +170,11 @@ def unshown(old: tuple, new_spec, derive: Optional[Callable] = None) -> Optional
     for c in new_spec.criteria:
         now, before = {_pair(p) for p in c.check or ()}, had.get(c.name)
         was = (before.check if before else None) or ()
-        for p in (p for p in _pinned(c.check) if _pair(p) not in {_pair(q) for q in was}):
+        for p in (p for p in owing(c.check) if _pair(p) not in {_pair(q) for q in was}):
             if (out := derived(c, p, "the expectation it pins")) is not None and not shows(out, _expects(p)):
                 wrong.append(f"«{c.name}» `{p.command[:80]}`: its derivation prints {out.strip()[:200]!r}, not the "
                              f"expectation {_expects(p)[:200]!r}")
-        for q in (q for q in _pinned(was) if _pair(q) not in now):
+        for q in (q for q in owing(was) if _pair(q) not in now):
             # …under the criterion that pinned it, whose inputs are the ones it runs over (the new one may lay none)
             if (out := derived(before, q, "the probe it replaces must be shown wrong")) is not None and shows(out, _expects(q)):
                 wrong.append(f"«{c.name}» `{q.command[:80]}`: the probe it replaces was right — its derivation "

@@ -2852,7 +2852,8 @@ DERIVATIONS_SAID = (
     "criteria fixed before the work): [{criterion, probe: its command exactly as pinned, "
     "derived_by: a command that PRINTS its true expected output without running the work, run where only its pinned "
     "inputs stand}]. A probe pinned must print its `expect` (one its exit code decides: its true exit status, 0 "
-    "where it holds); a replaced one must not print its old one.")
+    "where it holds; pytest over named test files, its exit deciding, owes none); a replaced one must not print its "
+    "old one.")
 
 
 #: what a delivery serves is read off the work's commits (`past`), past the core's reach: the doors' module sets it on the

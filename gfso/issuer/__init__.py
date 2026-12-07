@@ -709,7 +709,8 @@ _DERIVATIONS = {"type": "array", "items": {"type": "object", "properties": {
     "AND the one it replaces: the criterion, the probe's command, and `derived_by` — a command that PRINTS that probe's "
     "true expected output WITHOUT running the work under test (it runs where only the probe's pinned inputs are, "
     "`{inputs}` naming them), e.g. python3 with its standard library, sqlite3 included. A probe you pin must print its "
-    "`expect` (one its exit code decides: its true exit status, 0 where it holds); a replaced one's must not print its "
+    "`expect` (one its exit code decides: its true exit status, 0 where it holds; pytest over named test files, its "
+    "exit deciding, owes none); a replaced one's must not print its "
     "old one."}
 
 MOVE_SCHEMA = {

@@ -586,3 +586,14 @@ def test_a_later_act_over_a_held_split_reads_its_held_re_pin_at_its_writing(monk
         refused = no
     assert refused is not None and "written blind" in str(refused), "the held re-pin was not read against the delivered work"
     assert [p.expect for p in e.graph.get_task(TaskId("kid")).spec.criteria[0].check] == ["6"]
+
+
+def test_a_test_run_its_exit_decides_is_re_pinned_with_no_derivation():
+    """Beside it, the test runner over named test files: a derivation of «they pass» could only print `0`
+    (`blind.runs_tests`), so the re-pin lands with none."""
+    run = lambda f: {"behaviour": "b", "command": f"python -m pytest -q {f}", "expect": ""}
+    e = _agents_part({**SIX, "check": [run("tests/test_mul.py")]})
+    out = TL.TOOLS["edit_criteria"](e, "kid", [{**SIX, "check": [run("tests/test_mul.py::test_six")]}], agent="exec-1")
+    assert "error" not in out, out
+    assert [p.command for p in e.graph.get_task(TaskId("kid")).spec.criteria[0].check] == [
+        run("tests/test_mul.py::test_six")["command"]]
