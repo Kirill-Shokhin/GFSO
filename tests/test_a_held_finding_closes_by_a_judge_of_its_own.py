@@ -7,9 +7,10 @@
   a judge wrong one way is wrong that way in every sample.
 - ANSWERED by its owner, by kind: `not_demanded` with a cite — checked only in text he does not write —, or
   `decided_by` held against the witness; listed for the seam above.
-- ENDED with its part — dropped from the split or settled.
+- ENDED with its part — dropped from the split or settled —, or with the text it was read from: every reading asked of
+  its part's new text says it no longer states it (tests/test_an_obligation_leaves_with_the_text_it_was_read_from.py).
 
-No text edit, no growth of the person's words (A1), no reading that does not own it (A2) removes one.
+No criteria edit, no growth of the person's words (A1), no reading that does not own it (A2) removes one.
 
 CONTROL (each red alone):
 - close on the re-check alone (`_still_undecided` without `_witnessed`) → the witness tests;
@@ -188,12 +189,13 @@ def test_the_roots_open_finding_outlives_the_persons_words_growing(engine):
 
 def test_nothing_leaves_the_open_list_unlisted(engine, monkeypatch):
     _first(engine, monkeypatch)
-    before = {KEY}
+    before, ended = {KEY}, {}
     steps = [(_kid(*GROWN), Reader(GOAL, [still(("1", "unprobed_condition"))])),
              ("hear", None),
              (_kid(*GROWN), Reader(GOAL, [still(("1", "unprobed_condition"))])),
              (_kid("part 1, rewritten", *GROWN[1:]), Reader({"gaps": [ob("it does its work")]},
-                                                            [still(("1", "unprobed_condition"), ("2", None))])),
+                                                            [still(("1", "unprobed_condition"), ("2", None))],
+                                                            stated=lambda o: False)),
              ({**_kid(*GROWN), "task_id": "k2"}, Reader({"gaps": [ob("it does its work", part="k2")]},
                                                         [still(("1", "unprobed_condition"))]))]
     for kid, r in steps:
@@ -211,9 +213,9 @@ def test_nothing_leaves_the_open_list_unlisted(engine, monkeypatch):
         assert before <= listed, f"left unlisted: {before - listed}"
         assert not [g for g in rec["undecided_obligations"] if g.get("lost")]
         before = {R.finding_key(g) for g in rec["undecided_obligations"]}
-    ended = _record(engine)["ended"]
-    assert {R.finding_key(g) for g in ended} == {KEY, "undecided: [k1] it does its work"}
-    assert {g["why"] for g in ended} == {"its part left the split"}
+        ended.update({R.finding_key(g): g["why"] for g in rec.get("ended") or ()})
+    assert ended == {KEY: "the part's new text no longer states it, judged by 3 readings",
+                     "undecided: [k1] it does its work": "its part left the split"}
 
 
 # — A2: a split root re-checks only its own goal's findings —
@@ -393,8 +395,10 @@ def test_a_parts_scope_rewritten_is_its_goal_rewritten(engine, monkeypatch):
     _first(engine, monkeypatch)
     scoped = _kid()
     scoped["spec"]["scope"] = [{"item": "logging to stderr", "why_out": "the parent logs"}]
-    r = Reader({"gaps": [ob("it does its work")]}, [still(("1", "unprobed_condition"), ("2", "unprobed_condition"))])
-    assert _round(engine, monkeypatch, scoped, r) == [KEY, "undecided: [k1] it does its work"]
+    r = Reader({"gaps": [ob("it does its work")]}, [still(("1", "unprobed_condition"), ("2", "unprobed_condition"))],
+               stated=lambda o: False)
+    assert _round(engine, monkeypatch, scoped, r) == ["undecided: [k1] it does its work"]
+    assert [R.finding_key(g) for g in _record(engine)["ended"]] == [KEY], "the old text's finding left unlisted"
     assert [p for p in r.prompts if PARTS in p], "a part whose scope moved was not read again"
     assert _record(engine)["parts_obligations"][0]["scope"]
 
