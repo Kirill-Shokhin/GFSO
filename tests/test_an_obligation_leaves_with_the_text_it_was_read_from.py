@@ -182,7 +182,7 @@ def _read_from(e, then, goal):
     rec = _record(e)
     for p in rec["parts_obligations"]:
         p["goal"], p["open"] = goal, [{**g, "read_from": then} for g in p["open"]]
-    e._storage.store_critique(TaskId(draft_record_key(e.drafts.pick(ROOT))), json.dumps(rec))
+    e._storage.store_critique(TaskId(draft_record_key(e.drafts.held(ROOT))), json.dumps(rec))
 
 
 def test_an_obligation_carried_from_a_text_since_gone_is_asked_though_its_entry_is_current(engine, monkeypatch):
@@ -218,7 +218,7 @@ def test_a_finding_stamped_before_a_scope_line_is_asked_though_its_entry_has_it(
     assert _round(engine, monkeypatch, scoped, Decider(READ)) == [KEY]
     rec = _record(engine)
     rec["parts_obligations"][0]["open"][0]["read_from"] = R._part_text("k1", OLD, [])
-    engine._storage.store_critique(TaskId(draft_record_key(engine.drafts.pick(ROOT))), json.dumps(rec))
+    engine._storage.store_critique(TaskId(draft_record_key(engine.drafts.held(ROOT))), json.dumps(rec))
     assert _round(engine, monkeypatch, scoped, Decider(EXITS, stated=NO)) == []
     assert f"[k1] {LOGS}" in _ended(engine)
 

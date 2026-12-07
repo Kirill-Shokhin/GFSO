@@ -593,7 +593,7 @@ def test_a_test_run_its_exit_decides_is_re_pinned_with_no_derivation():
     (`blind.runs_tests`), so the re-pin lands with none."""
     run = lambda f: {"behaviour": "b", "command": f"python -m pytest -q {f}", "expect": ""}
     e = _agents_part({**SIX, "check": [run("tests/test_mul.py")]})
-    out = TL.TOOLS["edit_criteria"](e, "kid", [{**SIX, "check": [run("tests/test_mul.py::test_six")]}], agent="exec-1")
+    out = TL.TOOLS["edit_criteria"](e, "kid", [{**SIX, "check": [run("tests/test_mul.py::test_six")]}], agent="engineering")
     assert "error" not in out, out
     assert [p.command for p in e.graph.get_task(TaskId("kid")).spec.criteria[0].check] == [
         run("tests/test_mul.py::test_six")["command"]]

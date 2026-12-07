@@ -42,13 +42,13 @@ def test_a_machine_claim_over_a_witness_of_repeated_falsifiers_is_kept(engine, m
 def test_the_next_review_splits_the_claimed_finding_and_witnesses_it(engine, monkeypatch):
     before = {c["admits"] for c in _witnessed_unrefuted(engine, monkeypatch)["clauses"]}
     assert T.dispute_finding(engine, "root", KEY, "c1b scores each check", agent="user", kind="decided_by",
-                             decided_by=["c1b"]).get("claimed") == KEY
+                             decided_by=["c1b"], draft=True).get("claimed") == KEY
     r = Reader(HELD, [still(("1", "unprobed_condition"))])
     _review(engine, monkeypatch, r)
     shown = [p.split(WITNESS, 1)[1] for p in r.prompts if WITNESS in p]
     assert [p for p in r.prompts if CLAUSES in p], "the finding was not split again"
     assert shown and all(told([ln.split(". ", 1)[1] for ln in s.splitlines() if ln[:1].isdigit()]) for s in shown)
-    assert engine.open_l2_findings(ROOT) == [], "the claim was never heard"
+    assert engine.open_l2_findings(ROOT, draft=True) == [], "the claim was never heard"
     closed = _record(engine)["closed"][0]
     assert closed["claimed_by"] == "owner"
     # …lifted on this round's witness alone: the clauses it closed over are the falsifiers that witness was shown

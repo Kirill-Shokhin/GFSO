@@ -148,10 +148,10 @@ def test_a_retry_is_told_the_falsifiers_that_repeated(engine, monkeypatch):
 def test_a_claim_over_an_unsplit_finding_stays_a_claim(engine, monkeypatch):
     _held(engine, monkeypatch)
     claim = lambda: T.dispute_finding(engine, "root", KEY, "the part's pin c1 scores it", agent="user",
-                                      kind="decided_by", decided_by=["c1"])
+                                      kind="decided_by", decided_by=["c1"], draft=True)
     assert claim().get("claimed") == KEY
     _review(engine, monkeypatch, Splitter(HELD, [still(("1", "unprobed_condition"))], answers=[SAME]))
     g = _stored(engine)
     assert (g["clauses"], g["unsplit"], g["unrefuted_by"]) == ([], "repeated a falsifier", [])
-    assert claim().get("claimed") == KEY and engine.open_l2_findings(ROOT) == [KEY], "held against a witness never run"
+    assert claim().get("claimed") == KEY and engine.open_l2_findings(ROOT, draft=True) == [KEY], "held against a witness never run"
     assert "claim" in engine._answer_of(ROOT, _record(engine), KEY, "decided_by", ["c1"], None, "exec-1")
