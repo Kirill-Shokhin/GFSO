@@ -52,5 +52,9 @@ class NodeCritique:
                                              # per entry, the record's flat lists derived from these (`runner._flat`)
     goal_reading: dict | None = None         # the node's own goal reading's state, {open, residue, background, closed}:
                                              # the one list its re-check reads back — never a part's (A2)
-    ended: tuple[dict, ...] = ()             # open findings whose part left the split or settled this round, each with
-                                             # why: listed, never dropped
+    goal_whole: tuple[dict, ...] | None = None  # every obligation the node's own goal reading carries after this round,
+                                             # decided or not, where the round read it (`runner._undecided_obligations`):
+                                             # never a part's finding, never one ended. None: the record's rule
+    ended: tuple[dict, ...] = ()             # open findings that left by no decision this round — their part left the
+                                             # split or settled, or the text they were read from no longer states them —,
+                                             # each with why: listed, never dropped
