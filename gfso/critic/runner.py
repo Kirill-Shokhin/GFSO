@@ -1623,10 +1623,12 @@ def _parts_undecided(engine, task, llm) -> Optional["_Reading"]:
     list is re-checked where its criteria only grew, the whole reading where one it was decided over changed or left,
     and where only the person's words grew, what they ADD is read, every finding open on it kept (A1: one digest of all
     his words dropped them, unlisted, at his next word). A part read afresh holds its open findings beside the fresh
-    reading — where the person's words were restated, its own text unchanged, every one. Where its OWN text moved
-    (`_text_moved`), each is asked whether the new text still states it (`_still_stated`): it stands, under its own key
-    with what it carries, unless every reading says the text no longer does — then it ends, listed with why: nothing
-    truthful could close an obligation of a sentence that is gone (§12.16 (ii))."""
+    reading — where the person's words were restated, its own text unchanged, every one. A part holding a finding whose
+    text moved from the one IT was read from (`_text_moved`, by its `read_from`) is read afresh, and each such finding
+    asked whether the new text still states it (`_still_stated`): it stands, under its own key with what it carries,
+    unless every reading says the text no longer does — then it ends, listed with why: nothing truthful could close an
+    obligation of a sentence that is gone (§12.16 (ii)). The fresh reading, folded in after, returns one a false «no»
+    dropped."""
     kids = [k for k in sorted(engine.graph.get_active_children(task.id), key=lambda k: str(k.id))
             if k.state not in (State.DONE, State.ABANDONED)]
     prior = _prior_review(engine, task) or {}
@@ -1645,16 +1647,12 @@ def _parts_undecided(engine, task, llm) -> Optional["_Reading"]:
         return None
     news, back = added[0], [*back, *added[1]]
     _still_open(prior, now, read_now, set(entries), scopes)
+    verdict, gone = _asked_of_its_text(task, llm, "\n\n".join(said), kids, entries, now, scopes)
+    ended += gone
     asked = {i: s["ask"] + news.get(i, []) for i, s in stand.items()}
-    held = {i: _open_of(entries[i]) for i in read_now
-            if i in entries and entries[i].get("open") and _text_moved(entries[i], now[i], scopes[i])}
-    stated = _still_stated(task, llm, "\n\n".join(said), [k for k in fresh if str(k.id) in held], held) if held else {}
-    for i, gs in read_now.items():      # …read afresh, a part carries its open findings; moved, those it states
+    for i, gs in read_now.items():      # …read afresh, a part carries its open findings: those its text still states
         e = entries.get(i) or {}
-        kept = stated.get(i) or [True] * len(e.get("open") or ())
-        asked[i] = [{**g, "read_from": e.get("goal")} for g, s in zip(_open_of(e), kept) if s]
-        ended += tuple({**g, "why": f"the part's new text no longer states it, judged by {max(1, SUFFICIENCY_READINGS)} "
-                                    f"readings"} for g, s in zip(e.get("open") or (), kept) if not s)
+        asked[i] = _carried(verdict, i, e, _open_of(e), now[i]["goal"], scopes[i])
         for g in gs:
             _fold(asked[i], g)
     flat = tuple({**g, "part": i} for i in sorted(asked) for g in asked[i])
@@ -1711,15 +1709,54 @@ def _part_block(k) -> str:
     """A part as every reader of it is shown it — its goal and its declared scope exclusions, which bound what the goal
     obliges: one text, so the reading that names its obligations and the question whether it still states one read the
     same part."""
-    return f"## PART {k.id}\n{k.spec.description}" + "".join(
-        f"\n- declared out of scope (never an obligation): {x}" for x in k.spec.scope)
+    return _part_text(k.id, k.spec.description, k.spec.scope)
 
 
-def _text_moved(entry: dict, now: dict, scope: list) -> bool:
+def _part_text(i, goal: str, scope) -> str:
+    """Part `i`'s text from its goal and scope exclusions (`_part_block`) — also the stamp a finding stands on."""
+    return f"## PART {i}\n{goal}" + "".join(f"\n- declared out of scope (never an obligation): {x}" for x in scope)
+
+
+def _text_moved(entry: dict, now: dict, scope: list, g: Optional[dict] = None) -> bool:
     """Whether a part's text — its goal AND its scope exclusions (`goal_key` reads them for a node) — is no longer the
-    one its reading on record was read from: a scope rewritten is the goal rewritten. A record older than the scope
-    stamp keeps its scope."""
-    return entry.get("goal") != now["goal"] or entry.get("scope", scope) != scope
+    one its reading on record, or the finding `g` on it (by its own `read_from`), was read from: a scope rewritten is
+    the goal rewritten. A record older than the scope stamp keeps its scope. A finding by its own stamp, not its
+    entry's: the entry is restamped with each round's text, and findings carried over a rewrite before they were asked
+    stayed open on sentences removed days before, under an entry that called the part's text current (dev graph). A
+    stamp is the part's whole text (`_part_text`); one older, of its goal alone, is compared with the goal."""
+    r = (g or {}).get("read_from") or entry.get("goal")
+    if r and r.startswith("## PART "):
+        return r != _part_text(entry["part"], now["goal"], scope)
+    return r != now["goal"] or entry.get("scope", scope) != scope
+
+
+def _asked_of_its_text(task, llm, words: str, kids, entries: dict, now: dict, scopes: dict) -> tuple[dict, tuple]:
+    """({(part, obligation): True stated, False gone, None unanswered} for each finding open on a part `kids` whose
+    text moved from the one IT was read from (`_text_moved`), asked by `_still_stated`; the gone ones, listed with why)."""
+    held = {i: gs for k in kids if (e := entries.get(i := str(k.id)))
+            if (gs := [g for g in _open_of(e) if _text_moved(e, now[i], scopes[i], g)])}
+    stated = _still_stated(task, llm, words, [k for k in kids if str(k.id) in held], held) if held else {}
+    verdict = {(i, g["obligation"]): v for i in held for g, v in zip(held[i], stated[i])}
+    return verdict, tuple({**g, "why": f"the part's new text no longer states it, judged by "
+                                       f"{max(1, SUFFICIENCY_READINGS)} readings"}
+                          for i in held for g in entries[i]["open"] if verdict.get((i, _bare(g, i))) is False)
+
+
+def _carried(verdict: dict, i: str, entry: dict, gs, goal: str, scope: list) -> list:
+    """Of part `i`'s findings `gs`, those `verdict` did not end, each stamped with the text a reading last found it in:
+    stated, or not asked, the part's current text (`goal`, `scope`); unanswered, its own whole text — asked again. Its
+    own as a goal alone (an older stamp, or the entry's goal) is completed with the scope its entry stood on: the entry
+    takes this round's scope, and after a scope-only rewrite a goal stamp would read as unmoved, carried for good."""
+    v = lambda g: verdict.get((i, _bare(g, i)), True)
+    return [{**g, "read_from": _part_text(i, goal, scope) if v(g) else _own_text(i, entry, g, scope)}
+            for g in gs if v(g) is not False]
+
+
+def _own_text(i: str, entry: dict, g: dict, scope: list) -> str:
+    """The whole text finding `g` of part `i` was read from: its stamp, or its goal (its entry's where it has none)
+    with the scope its entry stood on (`scope` for an entry older than the scope stamp)."""
+    r = g.get("read_from") or entry.get("goal")
+    return r if r.startswith("## PART ") else _part_text(i, r, entry.get("scope", scope))
 
 
 def _open_of(entry: dict) -> list:
@@ -1749,7 +1786,8 @@ def _parts_standing(entries: dict, now: dict, heard: list, legacy: str, live: se
     was rewritten or left (`keep_residue` false: the re-check names it again)."""
     out = {}
     for i, p in entries.items():
-        if i not in live or _text_moved(p, now[i], scopes[i]):
+        # …nor one holding a finding read from a text since gone: asked, and its fresh reading folded in after
+        if i not in live or any(_text_moved(p, now[i], scopes[i], g) for g in [None, *(p.get("open") or ())]):
             continue
         was = p.get("words")
         if was == heard or was == legacy:
@@ -1830,10 +1868,11 @@ STATED_MARK = "# EACH OBLIGATION, READ FROM ITS PART'S EARLIER TEXT"
 
 
 def _still_stated(task, llm, words: str, kids, held: dict) -> dict:
-    """{part: per finding of `held[part]`, whether it stands} — each held finding of a rewritten part `kids` asked whether
-    the part's text as it now stands, with the person's words above the split, still states or implies it: every part
-    in one call, SUFFICIENCY_READINGS such calls. It stands unless EVERY reading answers no for it; a reading that did
-    not answer it is no verdict.
+    """{part: per finding of `held[part]`, True stated, False gone, None unanswered} — each finding of a part `kids`
+    whose text moved from the one it was read from (`_text_moved`) asked whether the part's text as it now stands, with
+    the person's words above the split, still states or implies it: every part in one call, SUFFICIENCY_READINGS such
+    calls. It stands unless EVERY reading answers no for it; a reading that did not answer it is no verdict, and one
+    no reading answered stands on the text it was read from, asked again the next round.
 
     ASKED, NOT RECALLED. Ended where the fresh open-ended reading did not restate it, a finding left over a one-space
     revise whose sentence still stood, and over a rewording below `_same_obligation`'s threshold its key went, the
@@ -1867,7 +1906,8 @@ def _still_stated(task, llm, words: str, kids, held: dict) -> dict:
     said = readings(llm, max(1, SUFFICIENCY_READINGS), _one, Stage.UNDECIDED_OBLIGATIONS)
     out = {i: [] for i in held}
     for n, (i, _) in enumerate(listed, 1):
-        out[i].append(not all(s.get(str(n)) is False for s in said))
+        vs = [s.get(str(n)) for s in said]
+        out[i].append(False if all(v is False for v in vs) else True if True in vs else None)
     return out
 
 

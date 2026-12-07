@@ -9,6 +9,14 @@ person's words restated) has the same text: nothing is asked, every finding stay
 «…its check decides it on the landed tree and the live graph.» revised to «…carried whole by this node.» kept «Decided
 on the landed tree and the live graph» open two more rounds.
 
+The text a finding stands on is the one IT was read from (its `read_from`), not its part's entry: the entry is
+restamped with each round's text, and findings carried over a rewrite before this question existed stayed open on the
+live graph for days on sentences long removed, their entries calling the part's text current. A part holding one is
+read afresh as a rewritten part is: the fresh reading, folded in after the question, returns what a false «no» dropped.
+The stamp is the part's whole text, goal and scope lines (`_part_block`); an older one, the goal alone, is compared
+with the goal. Asked and stated, a finding stands on the current text from then on; one no reading answered stays on
+its own, asked again.
+
 Not by recall: ended where the fresh open-ended reading did not restate it, a finding left over a one-space revise
 whose sentence still stood, and a rewording below the fold's threshold lost its key, the claim on it unheard (critic's
 probe) — a decomposer could reroll cosmetic revises until a finding was not recalled.
@@ -18,12 +26,19 @@ one-yes and no-answer tests; the fresh reading's recall instead of the question 
 finding of a rewritten part → the first; drop a finding the question kept, unlisted (`_left` keeps it as `lost`) → the
 whitespace test; ask every part read afresh, not only one whose text moved → the restated-words test; drop the person's
 words from the question → the first; drop the scope lines from the part's block, or build the deciding call's block
-without `_part_block` → the scope test."""
+without `_part_block` → the scope test; `_text_moved` by the entry's goal, the finding's `read_from` ignored → the
+gone-text test; a part holding such a finding left standing, not read afresh (only asked) → the false-no test; a
+stamp's scope lines ignored → the stamped-before-a-scope-line test; stamp a stated finding with its old text → the stands-over-a-rewrite test; an unanswered one with the
+new text → the no-answer test; an unanswered one stamped with its goal alone → the scope-rewrite no-answer test; one
+«no» among failed readings read as unanimous → the failed-readings test; a part stands on its findings' stamps alone,
+not its own text → the nothing-open test."""
 import json
 import re
 
 import gfso.critic.runner as R
 import gfso.tools as T
+from gfso.core.graph.review import draft_record_key
+from gfso.core.types import TaskId
 from tests.test_l2_converges import (PARTS, RECHECK, ROOT, Reader, _gate_on, _kid, _record, _round,  # noqa: F401
                                      engine, ob)
 
@@ -34,6 +49,7 @@ READ = {"gaps": [ob(LOGS), ob("it exits 0")]}
 EXITS = {"gaps": [ob("it exits 0")]}
 YES, NO = (lambda o: True), (lambda o: False)
 SAID = "and it prints a summary at the end"
+NOW = "part 1, now on stderr. It logs its errors. It exits 0."
 
 
 class Decider(Reader):
@@ -59,6 +75,10 @@ def _first(e, monkeypatch):
     assert _round(e, monkeypatch, _kid(OLD), Decider(READ)) == [KEY]
 
 
+def _held(e):
+    return next(g for g in _record(e)["undecided_obligations"] if g["obligation"] == f"[k1] {LOGS}")
+
+
 def _ended(e):
     return {g["obligation"]: g["why"] for g in _record(e).get("ended") or ()}
 
@@ -78,7 +98,8 @@ def test_an_obligation_whose_sentence_is_gone_leaves_the_open_list(engine, monke
 def test_an_obligation_whose_sentence_stands_stays_open_over_a_rewrite(engine, monkeypatch):
     _first(engine, monkeypatch)
     r = Decider(READ, stated=YES)
-    assert _round(engine, monkeypatch, _kid("part 1, now on stderr. It logs its errors. It exits 0."), r) == [KEY]
+    assert _round(engine, monkeypatch, _kid(NOW), r) == [KEY]
+    assert _held(engine)["read_from"] == R._part_text("k1", NOW, []),         "a finding the new text states was left on the old one, asked again every round"
 
 
 def test_a_whitespace_revise_keeps_what_the_fresh_reading_did_not_recall(engine, monkeypatch):
@@ -115,6 +136,34 @@ def test_a_question_that_did_not_answer_keeps_it(engine, monkeypatch):
     _first(engine, monkeypatch)
     assert _round(engine, monkeypatch, _kid("part 1. It exits 0."), Decider(EXITS, stated=down)) == [KEY]
     assert not _ended(engine)
+    assert _held(engine)["read_from"] == R._part_text("k1", OLD, []), "a finding no reading answered was moved onto the new text, never asked again"
+
+
+def test_one_no_among_failed_readings_keeps_it(engine, monkeypatch):
+    def down(o):
+        raise RuntimeError("the provider is down")
+    _first(engine, monkeypatch)
+    said = iter([NO, down, down])
+    r = Decider(EXITS, stated=lambda o: next(said)(o))
+    assert _round(engine, monkeypatch, _kid("part 1. It exits 0."), r) == [KEY]
+    assert not _ended(engine)
+
+
+def test_an_unanswered_question_over_a_scope_rewrite_is_asked_again(engine, monkeypatch):
+    def down(o):
+        raise RuntimeError("the provider is down")
+    _first(engine, monkeypatch)
+    scoped = _kid(OLD)
+    scoped["spec"]["scope"] = [{"item": "logging its errors", "why_out": "the parent logs"}]
+    assert _round(engine, monkeypatch, scoped, Decider(EXITS, stated=down)) == [KEY]
+    r = Decider(EXITS, stated=NO)
+    assert _round(engine, monkeypatch, scoped, r) == []
+    assert f"[k1] {LOGS}" in _ended(engine)
+
+
+def test_a_rewritten_part_with_nothing_open_is_read_afresh(engine, monkeypatch):
+    assert _round(engine, monkeypatch, _kid("part 1. It exits 0."), Decider(EXITS)) == []
+    assert _round(engine, monkeypatch, _kid(OLD), Decider(READ)) == [KEY]
 
 
 def test_a_part_whose_text_stands_keeps_its_findings_over_restated_words(engine, monkeypatch):
@@ -125,6 +174,53 @@ def test_a_part_whose_text_stands_keeps_its_findings_over_restated_words(engine,
     assert [p for p in r.prompts if PARTS in p], "the part was not read again under the restated words"
     assert not [p for p in r.prompts if R.STATED_MARK in p], "a part whose text stands was asked whether it moved"
     assert not _ended(engine)
+
+
+def _read_from(e, then, goal):
+    """The record as a round before this rule left it: the part's entry stamped with `goal`, its open findings carried
+    with the text `then` they were read from."""
+    rec = _record(e)
+    for p in rec["parts_obligations"]:
+        p["goal"], p["open"] = goal, [{**g, "read_from": then} for g in p["open"]]
+    e._storage.store_critique(TaskId(draft_record_key(e.drafts.pick(ROOT))), json.dumps(rec))
+
+
+def test_an_obligation_carried_from_a_text_since_gone_is_asked_though_its_entry_is_current(engine, monkeypatch):
+    _first(engine, monkeypatch)
+    _read_from(engine, OLD, "part 1. It exits 0.")
+    r = Decider(EXITS, stated=NO)
+    assert _round(engine, monkeypatch, _kid("part 1. It exits 0."), r) == []
+    assert f"[k1] {LOGS}" in _ended(engine)
+    assert len([p for p in r.prompts if R.STATED_MARK in p]) == 3, "a finding read from a gone text was not asked"
+
+
+def test_an_obligation_whose_own_text_is_current_is_not_asked(engine, monkeypatch):
+    _first(engine, monkeypatch)
+    _read_from(engine, OLD, OLD)
+    r = Decider(EXITS, stated=NO)
+    assert _round(engine, monkeypatch, _kid(OLD), r) == [KEY]
+    assert not [p for p in r.prompts if R.STATED_MARK in p], "a finding whose text stands was asked"
+    assert not _ended(engine)
+
+
+def test_a_false_no_on_a_standing_part_is_returned_by_its_fresh_reading(engine, monkeypatch):
+    _first(engine, monkeypatch)
+    _read_from(engine, "part 1, as first written.", OLD)
+    r = Decider(READ, stated=NO)
+    assert _round(engine, monkeypatch, _kid(OLD), r) == [KEY]
+    assert [p for p in r.prompts if R.STATED_MARK in p], "a finding read from a gone text was not asked"
+    assert [p for p in r.prompts if PARTS in p], "the part holding it was not read afresh"
+
+
+def test_a_finding_stamped_before_a_scope_line_is_asked_though_its_entry_has_it(engine, monkeypatch):
+    scoped = _kid(OLD)
+    scoped["spec"]["scope"] = [{"item": "logging its errors", "why_out": "the parent logs"}]
+    assert _round(engine, monkeypatch, scoped, Decider(READ)) == [KEY]
+    rec = _record(engine)
+    rec["parts_obligations"][0]["open"][0]["read_from"] = R._part_text("k1", OLD, [])
+    engine._storage.store_critique(TaskId(draft_record_key(engine.drafts.pick(ROOT))), json.dumps(rec))
+    assert _round(engine, monkeypatch, scoped, Decider(EXITS, stated=NO)) == []
+    assert f"[k1] {LOGS}" in _ended(engine)
 
 
 def test_a_scope_rewrite_is_a_text_change_both_readers_see(engine, monkeypatch):
