@@ -37,7 +37,7 @@ from gfso.core.graph.model import root_of, standing_split
 from gfso.core.graph.projection import input_files, pinned_lines, probe_view
 from gfso.core.graph.review import (carried_disputes, carried_findings, digest, draft_record_key, goal_key, progress_baseline, read_stamp,
                                     review_read, side_id, undecided_key, undecided_line)
-from gfso.core.graph.review import clauses_of as _clauses_of, repeats as _repeats, said as _said
+from gfso.core.graph.review import EITHER, TWICE, clauses_of as _clauses_of, said as _said, untold as _untold
 from gfso import store
 from gfso.core.types import CriticVerdict, PlaceUnavailable, Stage, State, TaskId
 from gfso.executions import execution_of
@@ -115,7 +115,10 @@ CLAUSES_ASK = (" Split each obligation into its `clauses` — one behaviour or c
                "(an obligation of one behaviour is one clause) — each with its own `admits`: a result that breaks that "
                "clause alone and keeps the others. A clause is what the RESULT must be or do — never how it is to be "
                "checked: «held by a test», «checked beyond the sample», «a test verifies it» name no behaviour of the "
-               "result, and are no clause. `admits` is read alone, without its clause: it names what it is about.")
+               "result, and are no clause. `admits` is read alone, without its clause: it names what it is about. And it names "
+               "ONE result: alternative outcomes («X, or Y» — lifted or refused, accepted or rejected) are two clauses, "
+               "each its own `admits`, for no pin refuses a result that may be either; one state named by a set of words "
+               "(«the file is missing or empty») is one result.")
 
 
 # The UNDECIDED-OBLIGATIONS contract — the question no gate asked. Named apart from
@@ -1327,26 +1330,31 @@ CLAUSES_SCHEMA = {"type": "object", "properties": {"items": {"type": "array", "i
 CLAUSES_MARK = "# EACH OBLIGATION, IN ITS OWN WORDS"
 
 
-#: what a retry is told of the falsifiers its last split repeated, so it is not the same draw again
+#: what a retry is told of the falsifiers its last split did not tell apart (`untold`), and what it is asked instead, so
+#: it is not the same draw again
 REPEATED = "a split before named these falsifiers for more than one clause"
+RETOLD = {TWICE: (REPEATED, "name what each is about"),
+          EITHER: ("a split before joined alternative results in these falsifiers",
+                   "alternative outcomes are a clause each; one state named by a list is said with no comma, semicolon "
+                   "or dash before its «or»")}
 
 
-#: how many more times a finding whose split failed or repeated a falsifier is split again before it is left unsplit
+#: how many more times a finding whose split failed or gave falsifiers not told apart is split again before it is left unsplit
 CLAUSES_RETRIES = 2
 
 
 def _clauses(engine, task, llm, gs: list, part: bool, stage) -> list:
     """`gs`, each with its clauses: those a reading gave, else split now from the obligation's words — no pin shown — in
-    one call per DECIDE_BATCH, again up to `CLAUSES_RETRIES` times. One whose split failed or still repeats a falsifier
-    keeps no clause and its `unsplit` why, so nothing closes it this round: its first reading as one clause is a
+    one call per DECIDE_BATCH, again up to `CLAUSES_RETRIES` times. One whose split failed or still gives falsifiers not
+    told apart keeps no clause and its `unsplit` why, so nothing closes it this round: its first reading as one clause is a
     disjunction, and one pin refusing one disjunct closed a seven-clause finding (critic, 2026-12-07)."""
     out = [{**{k: v for k, v in g.items() if k != "unsplit"}, "clauses": _clauses_of(g)} for g in gs]
     need = [g for g in out if not g["clauses"]]
     for _ in range(1 + CLAUSES_RETRIES):
         for batch in [need[i:i + DECIDE_BATCH] for i in range(0, len(need), DECIDE_BATCH)]:
             listed = "\n".join(f"{i + 1}. {_bare(g, str(g['part'])) if part else g.get('obligation')} — it is broken "
-                              f"by: {_first_reading(g)}" + (f" — {REPEATED}: {'; '.join(r)}; name what each is about"
-                                                           if (r := g.get("_repeated")) else "")
+                              f"by: {_first_reading(g)}" + "".join(f" — {RETOLD[w][0]}: {'; '.join(fs)}; {RETOLD[w][1]}"
+                                                                   for w, fs in (g.get("_untold") or {}).items())
                               for i, g in enumerate(batch))
             try:
                 parsed = parse_structured(llm.complete(
@@ -1365,13 +1373,13 @@ def _clauses(engine, task, llm, gs: list, part: bool, stage) -> list:
                 if g["clauses"]:
                     g.pop("unsplit", None)
                 else:
-                    g["unsplit"] = "repeated a falsifier" if said else "the split failed"
-                    g["_repeated"] = _repeats(said) or g.get("_repeated")
+                    why = _untold(said)
+                    g["unsplit"], g["_untold"] = "; ".join(why) if said else "the split failed", why or g.get("_untold")
         need = [g for g in need if not g["clauses"]]
         if not need:
             break
     for g in out:
-        g.pop("_repeated", None)
+        g.pop("_untold", None)
     return out
 
 

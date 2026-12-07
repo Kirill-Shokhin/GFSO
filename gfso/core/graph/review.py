@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import Counter
 
 from gfso.config import SYSTEM
@@ -33,11 +34,10 @@ def undecided_key(g: dict) -> str:
 
 
 def clauses_of(g: dict) -> list:
-    """`g`'s clauses as a reading gave them, each a {clause, admits} with both said; [] where none is, or where two share
-    one falsifier: the witness reads `admits` alone, so two such cannot be told apart and no pin refuses either alone —
-    five clauses read «Not scored» held a finding no truthful pin could close (dir_operational, 2026-12-07)."""
+    """`g`'s clauses as a reading gave them, each a {clause, admits} with both said; [] where none is, or where the
+    witness, reading each `admits` alone, could not tell them apart (`untold`)."""
     cs = said(g)
-    return [] if repeats(cs) else cs
+    return [] if untold(cs) else cs
 
 
 def said(g: dict) -> list:
@@ -46,19 +46,32 @@ def said(g: dict) -> list:
             if isinstance(c, dict) and str(c.get("clause", "")).strip() and str(c.get("admits", "")).strip()]
 
 
-def repeats(cs: list) -> list:
-    """The falsifiers `cs` gives more than one clause, each once, as first said."""
+#: why a split's falsifiers are not told apart (`untold`): one named for two clauses — five read «Not scored» held a
+#: finding no truthful pin could close (dir_operational, 2026-12-07) —, or one joining alternative results — «lifted, or
+#: refused a lift» names no one result, and the witness could not say which a pin refuses though a test pinned each (§1.3)
+TWICE, EITHER = "repeated a falsifier", "joined alternative results"
+
+#: alternatives of outcome as a split writes them: «X, or Y» (`,` `;` `—` ` -` before the «or»), «either X or Y». A set naming
+#: one state with no stop before its «or» («the file is missing or empty») is left as one result; what this misses — «is
+#: lifted or refused», «and/or», «one of» — the ask itself (`CLAUSES_ASK`) is to keep out
+_JOINS = re.compile(r"(?:[,;—]|\s-)\s*(?:or|или|либо)\b|\beither\b.*\bor\b", re.I)
+
+
+def untold(cs: list) -> dict:
+    """{why (`TWICE`, `EITHER`): the falsifiers of `cs` it names, each once as first said}; empty where each names one
+    result of its own."""
     flat = lambda a: " ".join(a.casefold().strip(" .").split())     # …case, spacing and a closing period aside
-    n, first = Counter(flat(c["admits"]) for c in cs), {}
-    for c in cs:
-        if n[flat(c["admits"])] > 1:
-            first.setdefault(flat(c["admits"]), c["admits"])
-    return list(first.values())
+    n, out = Counter(flat(c["admits"]) for c in cs), {}
+    for a in (c["admits"] for c in cs):
+        for why, hit in ((TWICE, n[flat(a)] > 1), (EITHER, _JOINS.search(a))):
+            if hit:
+                out.setdefault(why, {}).setdefault(flat(a), a)
+    return {w: list(v.values()) for w, v in out.items()}
 
 
 def unrefuted_by(g: dict) -> set:
     """The pins the witness ran the finding `g` through and none refused — none where its stored clauses are not told
-    apart (`clauses_of`): a witness over one falsifier repeated ran nothing a pin could refuse alone, and held against
+    apart (`clauses_of`): a witness over falsifiers not told apart ran nothing a pin could refuse alone, and held against
     a claim, it kept the record made before that guard binding (dir_operational/fx_exts, 2026-12-07)."""
     return set(g.get("unrefuted_by") or ()) if clauses_of(g) else set()
 
