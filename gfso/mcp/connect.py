@@ -34,7 +34,8 @@ from gfso.serverctl import port_state
 from mcp.client.streamable_http import streamablehttp_client
 from mcp.server.stdio import stdio_server
 from mcp.shared.message import SessionMessage
-from mcp.types import ErrorData, JSONRPCError, JSONRPCMessage, JSONRPCRequest
+from mcp.types import (ErrorData, JSONRPCError, JSONRPCMessage, JSONRPCNotification, JSONRPCRequest,
+                       JSONRPCResponse)
 
 from gfso.adapters.children import detached
 from gfso.config import (reconcile_allowed, data_dir, db_path as _db_path, home,
@@ -384,12 +385,19 @@ async def _answer_the_orphans(client_write, pending: dict, why: str) -> int:
     return answered
 
 
-async def _replay_handshake(srv_write, srv_read) -> None:
-    """Re-do the client's handshake on a freshly opened upstream session, silently.
+#: What the client is told once its session was replayed on a server it never listed: its tool list may be another one.
+_TOOLS_CHANGED = SessionMessage(JSONRPCMessage(JSONRPCNotification(jsonrpc="2.0", method="notifications/tools/list_changed")))
+
+
+async def _replay_handshake(srv_write, srv_read, client_write) -> None:
+    """Re-do the client's handshake on a freshly opened upstream session, and tell the client its tools may have changed.
 
     Its reply belongs to nobody: the client asked once, long ago, and already has an answer. So the
     reply is READ here and dropped, rather than forwarded into a session that would not know what to
-    do with a second one."""
+    do with a second one. What that answer can no longer vouch for is the tool list: a reconnect is
+    most often an upgrade, and a client that lived through one kept the old schema — it could not make
+    a move the new server's own refusal named (`dispute_finding`'s `kind`, 2026-12). So the client is
+    told, and lists again (`_declare_tools_change` is why it listens)."""
     if not _HANDSHAKE:
         return
     await srv_write.send(_HANDSHAKE[0])
@@ -397,6 +405,18 @@ async def _replay_handshake(srv_write, srv_read) -> None:
         await srv_read.receive()          # the new session's initialize result — ours, not the client's
     for note in _HANDSHAKE[1:]:
         await srv_write.send(note)
+    await client_write.send(_TOOLS_CHANGED)
+
+
+def _declare_tools_change(msg) -> None:
+    """Mark the server's answer to the client's `initialize` as one whose tool list can change.
+
+    A client acts on `notifications/tools/list_changed` only from a server that declared it may send one, and no server
+    declares it: a server's own list is fixed for its life. The bridge's is not — it outlives the server behind it —
+    so the declaration is the bridge's, made on the one answer the client reads it from."""
+    if _HANDSHAKE and _request_id(msg) == _request_id(_HANDSHAKE[0]) and isinstance(
+            root := msg.message.root, JSONRPCResponse) and "capabilities" in root.result:
+        root.result["capabilities"].setdefault("tools", {})["listChanged"] = True
 
 
 def _remember_handshake(msg) -> None:
@@ -456,6 +476,7 @@ async def _relay(url: str, client_read, client_write) -> None:
                 # call that triggered all of it was never answered.
                 if not _is_dead_session(msg):
                     pending.pop(_request_id(msg), None)
+                _declare_tools_change(msg)
             # A RESTARTED SERVER DOES NOT BREAK THE PIPE — it answers. Its new process knows
             # nothing of this session id, so every call comes back as a normal JSON-RPC error
             # reading `Session terminated`, the transport stays perfectly healthy, and the
@@ -488,7 +509,7 @@ async def _relay(url: str, client_read, client_write) -> None:
             # …on a reconnect; a no-op the first time. Bounded: a server that took the session and never answered its
             # handshake held the bridge here reading nothing of the client's, before any watch of its own (critic)
             with anyio.fail_after(_ALIVE_WAIT_S):
-                await _replay_handshake(srv_write, srv_read)
+                await _replay_handshake(srv_write, srv_read, client_write)
             async with anyio.create_task_group() as tg:
                 async def session_side() -> None:
                     """session → shared server, until the client closes its stdio: then the whole leg ends with it."""
