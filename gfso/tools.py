@@ -38,7 +38,8 @@ from gfso.engine.validation import l2_gate_on
 from gfso.engine.undecided import Undecided, amid, what_is_known
 from gfso.core.graph.mutations import review_current
 from gfso.core.graph.review import ANSWER_KINDS, NO_VERDICT
-from gfso.engine.frontier import OBSERVE, WITHHOLDS, beneath, listing, recovery_said, refuted_reading, said, step_role
+from gfso.engine.frontier import (OBSERVE, WITHHOLDS, beneath, listing, plain, recovery_said, refuted_reading, said,
+                                  step_role)
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, door_holder, register_lift, register_meant,
                                registers, role_holder, signal_role, signer_due)
 from gfso.engine.validation import (checks_it_himself as _checks_it_himself, depth_of, hands_at,
@@ -487,7 +488,10 @@ def _held_review(engine: Engine, task_id: str, at: str) -> dict:
     return {"draft": at, "kind": held.get("kind"), "by": held.get("by"), "party": held.get("party"),
             "draft_key": key, "current": bool(rec) and rec.get("draft_key") == key,
             "review": rec or None, "open_findings": engine.open_l2_findings(TaskId(task_id)),
-            "lift": engine.lift_of(task_id)}
+            "lift": engine.lift_of(task_id),
+            # …and all it states, where an act was made over another: what the act's own answer names, not says; and
+            # what it changed of the act held before it, item by item, what that answer counts where the list is long
+            "composed": held.get("composed"), "changed": held.get("changed")}
 
 
 #: How much a standing verdict is WORTH, said in words, one entry per kind the engine distinguishes.
@@ -2042,7 +2046,8 @@ def held_for_its_review(engine: Engine, no: DraftUnreviewed, land: Optional[dict
     in `reason` — with what lifts it as data (`_lifts`)."""
     with engine.drafts.at(no.draft):
         left = engine.open_l2_findings(TaskId(no.node))
-        return {"refused": True, "held": True, "error": str(no), "reason": str(no), "node": no.node, "draft": no.draft,
+        said = no.args[0]       # …as the engine said it (`frontier.Said`): the agents' door counts the list it carries
+        return {"refused": True, "held": True, "error": said, "reason": said, "node": no.node, "draft": no.draft,
                 "draft_key": engine.draft_key(TaskId(no.node)) or no.key, "open_findings": left or [],
                 "lifts": _lifts(engine, no.node, land), **({"composed": no.composed} if no.composed else {})}
 
@@ -3338,10 +3343,14 @@ def next_for(engine: Engine, me: Optional[str], about: Optional[str] = None, ent
     # …and an offer, which the frontier names by its row, not in its words, is named here (2026-12-05)
     node = nxt.get("task_id")
     other = node and about is not None and str(node) != str(about)
-    out = {"next": (f"next on the frontier is '{node}', not {about}: " if other
-                    else f"'{node}': " if node and f"'{node}'" not in nxt["directive"] else "") + nxt["directive"]}
+    # …the directive kept as said (`frontier.Said`): the agents' door counts a list it carries (`gfso.mcp.text`)
+    head = (f"next on the frontier is '{node}', not {about}: " if other
+            else f"'{node}': " if node and f"'{node}'" not in nxt["directive"] else "")
+    out = {"next": plain(head) + nxt["directive"] if head else nxt["directive"]}
     if not nxt.get("mine", True):
         out["next_is_mine"] = False
+    if other:
+        out["next_on"] = str(node)
     return out
 
 

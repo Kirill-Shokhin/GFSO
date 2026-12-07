@@ -168,14 +168,11 @@ def test_a_value_the_frontier_does_not_know_is_said_without_structure():
 
 
 def test_a_part_no_move_reads_is_named_with_its_size_and_the_call_that_answers_it_whole():
-    out = {"task_id": "p", "review": {"gate_passed": True, "semantic_findings": "f1: a child is missing",
-                                      "read": {"children": {f"c{i}": "x" * 500 for i in range(40)}},
-                                      "criteria_stamps": {"g": ["s" * 300] * 3}}}
-    said = X.answer_text("get_review", out, {"task_id": "p"})
-    assert "f1: a child is missing" in said and "x" * 500 not in said and "s" * 300 not in said, said
-    assert "review.read: <1 entries" in said and "get_review(task_id=p, whole=true)" in said, said
-    whole = X.answer_text("get_review", out, {"task_id": "p"}, whole=True)
-    assert "x" * 500 in whole and "s" * 300 in whole
+    out = {"q_T": 0.5, "in_work": {f"c{i}": "x" * 50 for i in range(40)}}
+    said = X.answer_text("metrics", out, {"root_id": "p"})
+    assert "q_T: 0.5" in said and "x" * 50 not in said, said
+    assert "in_work: <40 entries" in said and "metrics(root_id=p, whole=true)" in said, said
+    assert "x" * 50 in X.answer_text("metrics", out, {"root_id": "p"}, whole=True)
 
 
 def test_the_door_answers_text_and_declares_no_structure(graph):
@@ -305,14 +302,19 @@ def test_a_review_says_whether_there_is_one_to_be_open_against(graph):
     assert "open: no current review" in said.split("\n"), said
 
 
-def test_a_review_the_split_has_outgrown_is_named_and_a_current_one_said():
-    """No move reads a stale review's findings — none can be disputed, `review_decomposition` re-runs it —, so the door
-    names it by its size and `whole=true`; a current review's findings are the decomposer's to answer, said whole."""
-    rec = {"semantic_findings": "f1: a child is missing " * 40, "model": "m"}
-    stale = X.answer_text("get_review", {"task_id": "p", "verified": False, "review": rec}, {"task_id": "p"})
-    current = X.answer_text("get_review", {"task_id": "p", "verified": True, "review": rec}, {"task_id": "p"})
-    assert "f1: a child" not in stale and "review: <2 entries" in stale and "whole=true" in stale, stale
-    assert "f1: a child" in current and "whole=true" not in current, current
+def test_a_review_says_each_open_finding_by_its_key_and_why_and_counts_the_rest():
+    """The decomposer's move answers the open findings, each by its key (`dispute_finding` takes it verbatim): said with
+    what the review said of it; the record's other sections counted, `whole=true` answers them."""
+    rec = {"semantic_covered": False, "model": "m", "criteria_verdicts": [
+        {"criterion": "g", "verdict": "insufficient", "why": "no child pins g"},
+        {"criterion": "h", "verdict": "sufficient", "why": "h is pinned"}],
+        "read": {"children": {f"c{i}": "x" * 500 for i in range(40)}}}
+    out = {"task_id": "p", "verified": True, "review": rec, "open_findings": ["g"], "open": 1, "dispute_keys": ["g"]}
+    said = X.answer_text("get_review", out, {"task_id": "p"})
+    assert "g|insufficient: no child pins g" in said.splitlines() and "h is pinned" not in said, said
+    assert "verdicts: insufficient 1, sufficient 1" in said and "read 1" in said and "x" * 500 not in said, said
+    assert "get_review(task_id=p, whole=true)" in said, said
+    assert "read/children|40|" in X.answer_text("get_review", out, {"task_id": "p"}, whole=True)
 
 
 def _step(tid, who, mine=False, directive="", **kw):
@@ -337,18 +339,8 @@ def test_another_partys_step_is_counted_unless_it_stands_on_the_readers_own_work
     assert "# others' steps (2), no move of yours: other 1, boss 1" in said and "R.FAR" not in said, said
 
 
-def test_a_draft_review_outgrown_is_named_and_a_review_that_never_passed_its_gate_is_said():
-    rec = {"semantic_findings": "f1: a child is missing " * 40, "gate_passed": True}
-    stale_draft = {"task_id": "p", "verified": True, "draft_review": {"current": False, "review": rec}}
-    current_draft = {"task_id": "p", "verified": True, "draft_review": {"current": True, "review": rec}}
-    gate_failed = {"task_id": "p", "verified": False, "review": {**rec, "gate_passed": False}}
-    said = lambda o: X.answer_text("get_review", o, {"task_id": "p"})
-    assert "f1: a child" not in said(stale_draft) and "draft_review.review: <" in said(stale_draft)
-    assert "f1: a child" in said(current_draft) and "f1: a child" in said(gate_failed)
-
-
 def test_a_value_said_already_in_its_record_is_named_not_said_again():
-    said = X.answer_text("get_review", {"open_findings": ["k1", "k2: why"], "dispute_keys": ["k1", "k2: why"]})
+    said = X.answer_text("get_task", {"open_findings": ["k1", "k2: why"], "dispute_keys": ["k1", "k2: why"]})
     assert said.count("k2: why") == 1 and "dispute_keys: = open_findings" in said, said
 
 

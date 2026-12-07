@@ -698,7 +698,9 @@ def test_a_digest_that_grows_with_the_waits_or_the_findings_turns_it_red(monkeyp
     """Mutation controls: a `listed` list said as its words, or the bound on what is listed lifted — the size follows
     them."""
     if cut == "the findings said whole":
-        monkeypatch.setattr(D, "_counted", lambda items, call, own=None: "; ".join(map(str, items)))
+        whole = lambda items, call, own=None: "; ".join(map(str, items))
+        monkeypatch.setattr(D, "_counted", whole)
+        monkeypatch.setattr("gfso.mcp.text.counted", whole)     # …what every `Said` is counted by
         shapes, part = ((2, 10, 100), (2, 10, 900)), lambda text: text
     else:
         monkeypatch.setattr(D, "LISTED", 10 ** 9)
@@ -731,19 +733,25 @@ def _per_step(text: str, k: int, n: int, more: str) -> float:
     return (len(more.encode()) - len(text.encode())) / (n - k)
 
 
-def test_a_steps_owed_words_are_said_once_and_each_step_costs_its_own_parts():
-    """A held act's words and a plan's gaps to close are templates stated once in the legend: each such step adds its
-    action, id, name, criteria, counts and the one call — the same for its tenth as for its fortieth, and nothing of
-    the findings (red on 05adc857: every step carried the template's 400-900 characters)."""
+def test_a_readers_own_held_acts_are_counted_by_kind_each_read_by_its_review():
+    """A held act of the reader's own is counted under its kind, its id written once among them, `get_review` its read:
+    the same for its tenth as for its fortieth, nothing of its findings or its template's words (the dev graph, 12-07:
+    37 of 52 own steps, 12 KB of every read; red on 05adc857: every step carried the template's 400-900 characters)."""
     held = lambda n: frontier_digest(_held_steps(n, 50), "r", ME)
-    assert _unreached(_held_steps(10, 50), held(10), base="r") == []
-    for words in ("IS HELD until its review is answered", "Answer each with your reason", "then it is let go"):
-        assert held(40).count(words) == 1, (words, held(40))
-    assert FOUND.format(0) not in held(40) and "<50, listed by get_review(<id>)>" in held(40)
-    # …no field sent without a value: an unread review's empty findings, a step's empty criteria, are not said
-    assert not re.search(r"\w=( \||$)|  —", held(10), re.M), held(10)
-    per = _per_step(held(10), 10, 40, held(40))
-    assert per <= 200 and abs(per - _per_step(held(40), 40, 80, held(80))) <= 1, per
+    text = held(40)
+    assert "# held acts of yours (40)" in text and "get_review(<id>)" in text, text
+    assert all(f"held_{i}" in text for i in range(40)), text
+    # …each said in its directive's own words, its calls on the held act (`draft=true`), its bound kept (critic over
+    # b337fc41: a second wording sent `review_decomposition(<id>)` to the node as it stands)
+    lifted = F.said("LANDS_SENT", id="<id>") + F.said("UNTIL", until="2027-05-15T13:24")
+    unread = F.SAYS["REVIEW_UNREAD"].format(id="<id>") + lifted
+    open_ = F.SAYS["REVIEW_UNANSWERED"].format(id="<id>", listed="<its list: get_review('<id>')>") + lifted
+    assert f"{unread.strip()}, a root's version (20): area.{{" in text, text
+    assert f"{open_.strip()}, a root's version (20)" in text, text
+    assert "review_decomposition('<id>', draft=true)" in text and "<why>, draft=true)" in text, text
+    assert "Until 2027-05-15T13:24: then it is let go." in text, text
+    assert FOUND.format(0) not in text and "IS HELD" not in text, text
+    assert _per_step(held(10), 10, 40, text) <= 12, _per_step(held(10), 10, 40, text)
 
 
 def test_a_plans_gaps_to_close_cost_each_whole_its_own_parts(monkeypatch):
@@ -761,13 +769,15 @@ def test_a_plans_gaps_to_close_cost_each_whole_its_own_parts(monkeypatch):
     assert (s6 - s2) / (g6 - g2) <= 200, sizes
 
 
-@pytest.mark.parametrize("template", ["HELD_ON", "CLOSE_GAPS"])
-def test_a_template_said_in_every_step_turns_the_per_step_check_red(monkeypatch, template):
+def test_a_template_said_in_every_step_turns_the_per_step_check_red(monkeypatch):
     """Mutation control: the template no longer a mark — its words back on every step."""
-    monkeypatch.delitem(D.STANDS, template)
-    if template == "HELD_ON":
-        with pytest.raises(AssertionError):
-            test_a_steps_owed_words_are_said_once_and_each_step_costs_its_own_parts()
-    else:
-        with pytest.raises(AssertionError):
-            test_a_plans_gaps_to_close_cost_each_whole_its_own_parts(monkeypatch)
+    monkeypatch.delitem(D.STANDS, "CLOSE_GAPS")
+    with pytest.raises(AssertionError):
+        test_a_plans_gaps_to_close_cost_each_whole_its_own_parts(monkeypatch)
+
+
+def test_held_acts_said_step_by_step_turn_the_count_red(monkeypatch):
+    """Mutation control: the reader's held acts not counted by kind — each said as a step again."""
+    monkeypatch.setattr(D._Digest, "counts_held", False)
+    with pytest.raises(AssertionError):
+        test_a_readers_own_held_acts_are_counted_by_kind_each_read_by_its_review()

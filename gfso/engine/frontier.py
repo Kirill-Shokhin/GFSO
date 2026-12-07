@@ -150,15 +150,15 @@ def plain(text: str) -> Said:
     return out
 
 
-def listing(said_as: str, items, call: str) -> dict:
+def listing(said_as: str, items, call: str, outcome: bool = False) -> dict:
     """A template's variable `listed`: `items` said as `said_as`, kept with the call that lists them — the digest names
-    their count and that call."""
-    return {"listed": said_as, "_listed": list(items), "_call": call}
+    their count and that call; where they are the move's own `outcome` (what an act changed), only past what fits."""
+    return {"listed": said_as, "_listed": list(items), "_call": call, **({"_outcome": True} if outcome else {})}
 
 
-def listed(said_as: str, items, call: str) -> Said:
+def listed(said_as: str, items, call: str, outcome: bool = False) -> Said:
     """`items` said as `said_as` by no template of their own (`listing`)."""
-    return said("LISTED", **listing(said_as, items, call))
+    return said("LISTED", **listing(said_as, items, call, outcome))
 
 
 def _dep_wait_opens(engine, t, own: list, open_prod) -> "Said":
@@ -779,8 +779,10 @@ class NodeSteps:
                           + (". Re-running the same executor under the same contract reproduces the dispute and "
                              "pays for it." if held else "."))
         if unmet:
-            directive += (f" | PLAN HOLES since its admission (§12.10 — a flag, no refusal of the children's "
-                          f"moves): {unmet} — " + self.engine.offer(Move(
+            # …the holes as the frontier says a list (`listed`): the agents' door counts them, `list_holes` lists them
+            directive += (plain(" | PLAN HOLES since its admission (§12.10 — a flag, no refusal of the children's "
+                                "moves): ") + listed(str(unmet), unmet, f"list_holes(root_id='{t.id}')") + " — "
+                          + self.engine.offer(Move(
                               "decompose", str(t.id), f"the decomposer repairs them by re-admitting the split "
                                                       f"(`decompose('{t.id}', …)` with the new or changed children "
                                                       f"and their `covers`, `accepted_risks` and `drops`; a child "

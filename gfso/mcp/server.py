@@ -40,7 +40,7 @@ from gfso.runtime import ProjectRegistry
 from gfso.mcp import protocol as _PROTOCOL
 from gfso.mcp.digest import frontier_digest
 from gfso.tools import PARAM_CHOICES
-from gfso.mcp.text import ASKED, answer_text
+from gfso.mcp.text import ASKED, SECTIONED, answer_text
 from gfso import tools_llm as T                   # the COMPLETE action surface (structural + LLM verbs)
 
 
@@ -353,14 +353,16 @@ def _sdk_context():
         return None
 
 
-def _the_doors_params(params: list, multi: bool, asked: bool, Context) -> list:
+def _the_doors_params(params: list, multi: bool, asked: bool, Context, sectioned: bool = False) -> list:
     """A verb's parameters as the door offers them: `project` where a registry is bound, `whole` on a verb with parts no
-    move reads (`gfso.mcp.text`), `ctx` where the SDK injects one (Context-typed params are schema-invisible) — each
-    keyword-only, before a VAR_KEYWORD (e.g. `**payload`), or the signature is invalid."""
+    move reads and `section` on one whose record the door answers by its sections (`gfso.mcp.text`), `ctx` where the SDK
+    injects one (Context-typed params are schema-invisible) — each keyword-only, before a VAR_KEYWORD (e.g.
+    `**payload`), or the signature is invalid."""
     kw = inspect.Parameter.KEYWORD_ONLY
     added = [*([inspect.Parameter("project", kw, default=None, annotation=typing.Optional[str])]
                if multi and "project" not in {p.name for p in params} else []),
              *([inspect.Parameter("whole", kw, default=False, annotation=bool)] if asked else []),
+             *([inspect.Parameter("section", kw, default="", annotation=str)] if sectioned else []),
              *([inspect.Parameter("ctx", kw, default=None, annotation=Context)] if Context is not None else [])]
     var_kw = next((i for i, p in enumerate(params) if p.kind == inspect.Parameter.VAR_KEYWORD), len(params))
     return [*params[:var_kw], *added, *params[var_kw:]]
@@ -395,7 +397,7 @@ def _bind(engine_or_registry, fn):
     ]
     # …the frontier reads its session too: what of the taken nodes it has said there (`_an_opening`)
     Context = _sdk_context() if multi or long or fn.__name__ == "next_steps" else None
-    params = _the_doors_params(params, multi, fn.__name__ in ASKED, Context)
+    params = _the_doors_params(params, multi, fn.__name__ in ASKED, Context, fn.__name__ in SECTIONED)
 
     # ASYNC, and the body runs in a worker thread. The SDK awaits a synchronous tool INLINE on the
     # event loop, so any tool that blocks blocks the whole process: `review_decomposition` spawns a
@@ -413,6 +415,7 @@ def _bind(engine_or_registry, fn):
         ONE_CALL.set(object())     # …this call's own: its reply and its news read one walk of an unwritten graph
         # …the door's, read where the answer is said (`_Door.call_tool`) — a verb's own `whole` (get_graph's) its own
         whole = kwargs.pop("whole", None) if fn.__name__ in ASKED else kwargs.get("whole")
+        kwargs.pop("section", None) if fn.__name__ in SECTIONED else None
         engine, call = _the_call(engine_or_registry, resolve, fn, project, ctx, args, kwargs)
         if call is None:
             return engine
@@ -446,6 +449,8 @@ def _bind(engine_or_registry, fn):
         wrapper.__annotations__["project"] = typing.Optional[str]
     if fn.__name__ in ASKED:
         wrapper.__annotations__["whole"] = bool
+    if fn.__name__ in SECTIONED:
+        wrapper.__annotations__["section"] = str
     if Context is not None:
         wrapper.__annotations__["ctx"] = Context
     return wrapper
@@ -909,7 +914,8 @@ def create_server(engine_or_registry):
                 out = await self._tool_manager.call_tool(name, arguments, context=ctx, convert_result=False)
                 # …THE ONE PLACE AN AGENT'S ANSWER IS SAID: as text, what its move reads (`gfso.mcp.text`)
                 return _types.CallToolResult(content=[_types.TextContent(type="text", text=answer_text(
-                    name, out, {k: v for k, v in arguments.items() if k != "whole"}, _asked_whole(arguments)))])
+                    name, out, {k: v for k, v in arguments.items() if k not in ("whole", "section")},
+                    _asked_whole(arguments), str(arguments.get("section") or "") if name in SECTIONED else ""))])
             finally:
                 CALLER.reset(token)
                 CLIENT.reset(kind)

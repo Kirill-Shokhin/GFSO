@@ -75,7 +75,7 @@ from .admission import (admit as _admit, cancel_the_dropped, dropped_alive, admi
                         refuse_what_the_act_cannot_take, as_drafted, reads_less, split_key, standing_key,
                         root_key as _root_key, the_drafts_review,
                         ROOT_DRAFT, SPLIT_DRAFT, VERSION_DRAFT, DRAFTING,
-                        refuse_a_d_cycle, as_act, changes, child_value, dropped, flat, items_of, made_over, said as _said, split_value)
+                        refuse_a_d_cycle, as_act, added, changes, child_value, dropped, flat, items_of, made_over, said as _said, split_value)
 from .validation import (AdmissionRefused, DraftUnreviewed, _l0_holes, _l2_undischarged, l2_gate_on,
                          admitted_over_its_review, last_admission,
                          no_live_deadline, dep_cycle_closed, issuing_condition, rule_refusal, signer_refusal,
@@ -539,12 +539,12 @@ class Engine:
         if not signs:           # …and no one else's act alters, replaces or lets go what a party holds
             raise ValueError(f"{draft[0]} on {node} is {party}'s act, and '{who}' does not sign as {party}: nothing is "
                              f"kept")
-        over = "" if held is None else self._over(node, at, held, draft)
+        changed, over, items = ("", "", []) if held is None else self._over(node, at, held, draft)
         lands_held = (lambda: self._lands(at, who)) if held is not None or self.drafts.pinned(node, slot) else (
             lambda: None)
         if stands is not None and lands:    # …nothing a review reads: the act made over the held one is what is held now,
             # and it leaves once written (`_landing`)
-            self.drafts.keep(at, node, draft, by or party, party, len(self._audit), said=over)
+            self.drafts.keep(at, node, draft, by or party, party, len(self._audit), said=over, changed=items)
             lands_held()
             return stands
         rec = the_drafts_review(self._storage, at)
@@ -556,14 +556,15 @@ class Engine:
             lands_held()
             # …what it signs of the review, kept in its record (`record_admission`, `review.signs`)
             return {"reviewed": key, "draft": at, **({"signs": signed} if any((signed := review_signs(rec)).values()) else {})}
-        self.drafts.keep(at, node, draft, by or party, party, len(self._audit), said=over)
+        self.drafts.keep(at, node, draft, by or party, party, len(self._audit), said=over, changed=items)
         what, r = ("a split's admission", "the split") if draft[0] == SPLIT_DRAFT else ("a goal", "its goal and criteria")
-        raise DraftUnreviewed(over + (over and " ") +
+        # …said as the frontier says a list (`listed`): the agents' door counts it, the read named lists it
+        raise DraftUnreviewed((changed + " " if changed else plain("")) +
             f"{draft[0]} on {node} waits: {what} is installed only over a current Level-2 review of {r} as this act leaves "
             f"it, every finding answered (§11.5, §12.16), and " + (
-                f"its review left open: {'; '.join(left)}" if left else
-                f"its review could not be had ({rec.get('cause')})" if rec.get("draft_key") == key else
-                "no review of this draft stands") + f" — {self.lift_of(node)}", key, str(node), at, composed=over)
+                plain("its review left open: ") + listed("; ".join(left), left, f"get_review('{node}')") if left else
+                plain(f"its review could not be had ({rec.get('cause')})" if rec.get("draft_key") == key else
+                      "no review of this draft stands")) + f" — {self.lift_of(node)}", key, str(node), at, composed=over)
 
     def _lands(self, at: str, who) -> None:
         """`at` lands with the act being made, once it is written (`_landing`): the record held there now in flight till
@@ -617,24 +618,47 @@ class Engine:
         with self.drafts.at(at):
             return self.draft(node)
 
-    def _over(self, node, at: str, held: tuple, draft: tuple) -> str:
+    def _over(self, node, at: str, held: tuple, draft: tuple) -> tuple:
         """`draft` made over `held`, the act of the same party and kind held as `at` on `node`: the later act states what
         he holds now (§11.3: a packet is installed whole; §12.16 (ii): his own act, lifted by his own acts), so where it
         states an item the held one carries — a version's field, a criterion, a child's contract — its statement stands,
         and what of the held act it dropped or changed is said, item by item, here and on the record. A split's act came
         composed (`_over_the_held`), compared as the whole split each leaves (`admission.flat`); a packet's takes the held
         one's place. Never unsaid: what neither states is undone
-        only at a landing, which is refused (`_undone`)."""
+        only at a landing, which is refused (`_undone`). Returned three times: what the act changed of the held one, the
+        line its refusal says; that with all the held act now states, its record (`composed`) — read on request, never
+        said by every act made over it (a split's whole draft, every mapping, 76 KB in one answer, 2026-12-07); and the
+        changes item by item, the record a long list of them is read by (`changed`)."""
         if draft[0] == SPLIT_DRAFT:
             t = self._graph.get_task(TaskId(str(node)))
-            lost = changes(*(flat(self._split_value(t, d)) for d in (held, draft)))
+            was, now = (flat(self._split_value(t, d)) for d in (held, draft))
         else:
-            lost = changes(self._packet_items(node, held), self._packet_items(node, draft))
-        holds = self._holds(draft)
-        what = f"it now holds {holds}" + (f"; of the held act, by this one: {'; '.join(lost)}" if lost else "")
+            was, now = self._packet_items(node, held), self._packet_items(node, draft)
+        items = changes(was, now) + added(was, now)
+        moved = "; ".join(items)
+        what = f"it now holds {self._holds(draft)}" + (f"; of the held act, by this one: {moved}" if moved else "")
         if held[:3] != draft[:3]:
             self.emit_info("admission", f"{node}: {draft[0]} made over {at}, the act its author held there: {what}")
-        return f"Made over {at}, held on {node} by its author: {what}."
+        made = f"Made over {at}, held on {node} by its author"
+        # …what it changed is the act's own outcome (`listed`, `outcome`): said at the agents' door where it fits, past
+        # that counted and read by its own record
+        # …and what the draft now holds is its outcome too (op_a_held_act_is_never_replaced_unsaid): an agent that sent
+        # two children learns the third still stands — the children and the drops said where they fit, the rest read
+        holds = self._holds_now(draft)
+        now = plain(f"{made}: it now holds ") + listed("; ".join(holds), holds, f"get_review(task_id={node}, "
+                                                       "section=draft_review/composed)", outcome=True)
+        return (now + plain("; of the held act, by this one: ") + listed(moved, items, f"get_review(task_id={node}, "
+                                                                         "section=draft_review/changed)", outcome=True)
+                + "." if items else now + "."), f"{made}: {what}.", items
+
+    def _holds_now(self, draft: tuple) -> list[str]:
+        """What a held act now holds, as its outcome is said: a split's children and drops (its mappings and register in
+        its record); a packet's line (`_holds`)."""
+        kind, args, act, _ = draft
+        if kind != SPLIT_DRAFT:
+            return [self._holds(draft)]
+        return [f"children {', '.join(str(c[0]) for c in args[1]) or 'none'}",
+                f"drops {', '.join(map(str, act.get('drops') or ())) or 'none'}"]
 
     def _packet_items(self, node, d: Optional[tuple]) -> dict:
         """A packet act's items (`admission.items_of`) — its contract's and what it states beside it, or the goal's edges
@@ -1662,8 +1686,9 @@ class Engine:
         self._heard_by_its_witness(node, rec, criterion, kind, decided_by)
         answer = self._answer_of(node_id, rec, criterion, kind, decided_by, cites, agent) if is_undecided(criterion) else {}
         if answer.get("claim"):
-            return self._claim_kept(node_id, where, rec, criterion, {**answer["claim"], "why": why, "who": str(agent)},
-                                    flagged)
+            return {**self._claim_kept(node_id, where, rec, criterion, {**answer["claim"], "why": why,
+                                                                        "who": str(agent)}, flagged),
+                    **({"draft": kept} if kept else {})}
         about = {"explore": True, "cause": rec.get("cause")} if criterion == NO_VERDICT else finding_about(rec, criterion)
         if rests_on is not None:
             if about.get("unit") != "goal":
@@ -1674,7 +1699,7 @@ class Engine:
             "why": why, "by": str(agent), **about, **answer,
             "ts": datetime.now().isoformat(sep=" ", timespec="seconds")}
         self._storage.store_critique(where, json.dumps(rec))
-        return {"task_id": str(node_id), "disputed": criterion,
+        return {"task_id": str(node_id), "disputed": criterion, **({"draft": kept} if kept else {}),
                 "open_findings": sorted(flagged - set(rec["disputes"]))}
 
     def _heard_by_its_witness(self, node, rec: dict, key: str, kind, decided_by) -> None:

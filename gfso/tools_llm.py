@@ -67,7 +67,7 @@ from gfso import signin, tools as _tools
 from gfso.serverctl import open_the_page
 from gfso.config import CALLER, agent_id as _config_agent_id, caller_id, client_kind, how_it_is_waited, refuse_unsigned, reserved_refusal
 from gfso.config import WRITTEN_IN_THE_CALL as _config_written_in_the_call, FOR_THE_PERSON, PERSONS_NAMES, PERSON
-from gfso.engine.frontier import OBSERVE, beneath
+from gfso.engine.frontier import OBSERVE, beneath, listed, plain
 from gfso.engine.run_sum import PIPELINE_READ, run_sum
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso import config as _config_module
@@ -82,6 +82,11 @@ from gfso.in_chat import (IN_WORK, RED_ON_THE_BASE, at_a_chats_place, back_to_th
                           work_branch)
 
 log = logging.getLogger(__name__)
+
+
+def _listed_open(task_id: str, keys: list):
+    """A review's open findings as the frontier says a list (`listed`): the agents' door counts it, `get_review` lists."""
+    return listed(", ".join(keys), keys, f"get_review('{task_id}')")
 
 
 def _how_many_are_open(gate_passed: bool, open_findings, a_model_ran: bool) -> dict:
@@ -261,18 +266,18 @@ def _reviewed(engine: Engine, task_id: str, model: Optional[str]) -> dict:
         "— repair the plan, then review it" if engine.split_holes(TaskId(task_id)) else
         "the children may NOT start yet: no CURRENT Level-2 verdict covers this decomposition"
         if _open is None else
-        "the children may NOT start yet: the Level-2 review left findings open — "
-        + ", ".join(_open) + " (fix the plan AND re-run this review — a fix discharges "
+        plain("the children may NOT start yet: the Level-2 review left findings open — ")
+        + _listed_open(task_id, _open) + " (fix the plan AND re-run this review — a fix discharges "
                               "none by itself — or `dispute_finding` in writing)")
     if engine.drafts.pick(TaskId(task_id)) is not None:          # …the review was of an act held for it
         read = engine.drafts_review(task_id)
         out["draft"], out["cause"] = True, read.get("cause")
         out["execution_admitted"] = _open == []
-        out["what_this_means"] = "this reviewed the act as it is kept: " + (
+        out["what_this_means"] = plain("this reviewed the act as it is kept: ") + (
             f"every finding is answered — the same call, or `auto_decompose(root_id='{task_id}', land=true)`, makes it"
             if _open == [] else
             f"its review could not be had ({read.get('cause')}) — no verdict. " + engine.lift_of(task_id) if _open is None else
-            "open: " + ", ".join(_open) + ". " + engine.lift_of(task_id))
+            plain("open: ") + _listed_open(task_id, _open) + ". " + engine.lift_of(task_id))
     # …AND HAND BACK THE KEYS IT JUST TOLD THEM TO COPY. `dispute_finding`'s own help says the review
     # returns the exact open strings under `dispute_keys`, and this verb answered `null` for it while
     # naming those same strings in the sentence above (MCP door, 2026-09-02). The reader was told to

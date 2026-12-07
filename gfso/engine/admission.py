@@ -365,10 +365,26 @@ def said(item) -> str:
     return str(item)
 
 
+def _at_first_lacking(k, other: dict):
+    """An item's path cut at its first level under its section that `other` lacks: a child, not each field of its
+    contract."""
+    has = {*other, *(j[:i] for j in other if isinstance(j, tuple) for i in range(2, len(j)))}
+    return next((k[:i] for i in range(2, len(k)) if k[:i] not in has), k) if isinstance(k, tuple) else k
+
+
 def changes(held, later) -> list[str]:
-    """What `later`, a whole value, does to `held`: each item of it dropped or changed, named."""
+    """What `later`, a whole value, does to `held`: each item of it changed, and each it dropped named at the first
+    level of its path `later` lacks."""
     h, l = items_of(held), items_of(later)
-    return [f"{said(k)} {'dropped' if k not in l else 'changed'}" for k in h if h[k] != l.get(k, _NONE)]
+    gone = dict.fromkeys(k if k in l else _at_first_lacking(k, l) for k in h if h[k] != l.get(k, _NONE))
+    return [f"{said(k)} {'changed' if k in l else 'dropped'}" for k in gone]
+
+
+def added(held, later) -> list[str]:
+    """What `later`, a whole value, adds to `held`: each item it states that `held` does not, named at the first level
+    of its path `held` lacks."""
+    h, l = items_of(held), items_of(later)
+    return [f"{said(k)} added" for k in dict.fromkeys(_at_first_lacking(k, h) for k in l if k not in h)]
 
 
 def dropped(base, held, later) -> list:

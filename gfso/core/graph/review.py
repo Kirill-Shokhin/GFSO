@@ -375,6 +375,19 @@ def finding_keys(rec: dict, exclude_disputed: bool = True) -> list[str]:
     return [k for k, *_ in _finding_names(rec) if k not in disputed]
 
 
+def finding_texts(rec: dict) -> dict:
+    """{key: (what the review said of it, the part it sits on)} for every finding of a stored review (`_findings`): a
+    criterion's verdict and why, a conflict's text, an obligation's reading — and why a round could not be had."""
+    why = {**{f"criterion: {v.get('criterion')}": f"{v.get('verdict')}: {v.get('why')}"
+              for v in rec.get("criteria_verdicts") or ()},
+           **{undecided_key(g): g.get("admits") for g in rec.get("undecided_obligations") or ()}}
+    out = {NO_VERDICT: (rec.get("cause"), None)}
+    for k, what, _, unit in _findings({**rec, "read": None}):     # …a key and its text read nothing of what was read
+        out[k] = (why.get(unit, why.get(k)) if not unit.startswith("conflict: ") else what.partition(" — ")[2],
+                  unit.partition("part: ")[2] or None)
+    return out
+
+
 def carried_disputes(before: dict, rec: dict) -> dict:
     """The answers of the last review that stand over this one: an answer stands while the text it is about does
     (`_stands`: §9.7, §11.5 — a re-admission does not re-check what is settled) — carried onto a finding of the same kind

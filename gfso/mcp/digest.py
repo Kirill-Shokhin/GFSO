@@ -19,7 +19,8 @@ from collections import Counter, defaultdict
 from gfso import tools as T
 from gfso.config import ROOT_ID
 from gfso.engine import frontier as F
-from gfso.mcp.text import empty, inline, lines_of
+from gfso.mcp.text import (counted as _counted, empty, inline, lines_of, prose as _prose, said_counted as _text,
+                           with_counts as _listing)
 
 #: the templates a step is marked by, and the step's field each variable the line already carries stands in
 MARKS = {"EXECUTE_LEAF": "X", "CARRY_ON": "C", "TAKE_SPLIT": "T", "TAKE_LEAF": "L", "NOT_YOURS_HUMAN": "N",
@@ -38,7 +39,7 @@ STANDS = {"EXECUTE_LEAF": _NODE, "CARRY_ON": _NODE, "TAKE_SPLIT": _NODE, "TAKE_L
 CAPITALS = {("HELD_ON", "kind")}
 #: a step's fields the line says (or the legend, or `get_task`); any other field is printed as it stands
 STEP_SAID = {"complete", "task_id", "name", "state", "action", "assignee", "unmet_checks", "flags", "signed_by", "role",
-             "criteria", "directive", "parallel_ok", "performed_by", "mine"}
+             "criteria", "directive", "parallel_ok", "performed_by", "mine", "lifts"}
 #: the answer's keys the sections below render; any other is printed as it stands
 ANSWER_SAID = {"complete", "steps", "waiting", "refuted_passes", "refuted_passes_note", "say", "taken"}
 #: what a taken node's statement may add to the read, its cut said with where the whole is read
@@ -75,25 +76,6 @@ def _opens(w):
     return parts[0][1] if parts and parts[0][0] == "DEP_WAIT_OPENS" and parts[0][1]["_plain"] else None
 
 
-def _counted(items, call, own=None) -> str:
-    """`items` by their count and the call that lists them — `<id>` there where it names the line's own node."""
-    return f"<{len(items)}, listed by {call.replace(repr(str(own)), '<id>') if own else call}>"
-
-
-def _prose(name, v) -> str:
-    """A part of a text said by no mark: its words as they stand, a list said by `frontier.listed` counted."""
-    return v if name is None else F.SAYS[name].format(**_listing(v))
-
-
-def _listing(v: dict, own=None) -> dict:
-    """A template's variables, a list said by `frontier.listing` counted."""
-    return {**v, "listed": _counted(v["_listed"], v["_call"], own)} if "_listed" in v else v
-
-
-def _text(x) -> str:
-    return "".join(_prose(n, v) for n, v in x.parts) if isinstance(x, F.Said) and x.parts else str(x)
-
-
 def _run(said: str) -> list[str]:
     return [said.strip().removeprefix("| ")] if said.strip() else []
 
@@ -120,6 +102,22 @@ def _siblings(ids) -> str:
     return ", ".join(said(tree))
 
 
+#: the templates that head a held act's directive — what is held, said by the line's kind
+HELD_HEADS = ("HELD_ON", "KEPT")
+
+
+def _held_state(s) -> str:
+    """What step `s`'s held act awaits and how it is lifted: its directive past its head, in the words it was said by
+    (`tools._held_step`) — its calls as they stand, `draft=true` with them, its bound kept — the node written `<id>`
+    and the list it carries named by its read, so acts awaiting the same move read as one line."""
+    node, d = str(s["task_id"]), s.get("directive")
+    parts = d.parts if isinstance(d, F.Said) and d.parts else ((None, str(d or "")),)
+    listed = f"<its list: get_review('{node}')>"
+    text = "".join(F.SAYS[n].format(**{**v, **({"listed": listed} if "_listed" in v else {})}) if n else v
+                   for n, v in parts if n not in HELD_HEADS)
+    return text.replace(f"'{node}'", "'<id>'").strip()
+
+
 #: the templates a step on the reader's own node is said by where the mode makes its move without him
 HIS_HELD = ("HELD_BY_MODE", "MADE_FOR_HIM")
 
@@ -136,10 +134,17 @@ def _his(s, blocking: set, reader) -> bool:
 class _Digest:
     """One answer of `next_steps` rendered: ids relative to `base`, each section from its own fields."""
 
+    #: the reader's own held acts counted by kind (`render`), each read by its review
+    counts_held = True
+
     def __init__(self, out: dict, root_id, reader, taken_said=True):
         self.out, self.used, self.base, self.reader = out, {}, str(root_id or ROOT_ID), reader
         self.taken_said = taken_said
+        # …the taken nodes whose statements this session was said already: their criteria stand there, not on each step
+        self.told = {str(n["task_id"]) for n in out.get("taken") or ()
+                     if taken_said is not True and n["task_id"] not in taken_said}
         self.flagged = defaultdict(list)    # …the steps a flag stands on, by its kinds
+        self.runs: dict = {}                # …a directive's prose said on a step already, by the step it was said on
         steps = out.get("steps") or ()
         # …another party's step is no move of the reader's: counted per holder, each holder's read names them
         # …what the reader's own waiting nodes wait on, once for the read (the waits are the read's root's)
@@ -149,6 +154,10 @@ class _Digest:
         self.others = [s for s in steps if s not in his]
         self.offers = [s for s in his if T.is_offer(s)]
         self.steps = [s for s in his if not T.is_offer(s)]
+        # …an act of the reader's own held for its review: counted per kind, each said by its review (the dev graph's
+        # 37 of 52 own steps, 12 KB of a read, 2026-12-07)
+        self.held = [s for s in self.steps if s.get("held") and s.get("mine") and self.counts_held]
+        self.steps = [s for s in self.steps if s not in self.held]
         # …one holder of every step, none the reader's: said once over them
         whose = {(s.get("mine"), s.get("performed_by")) for s in self.steps}
         self.theirs = next(iter(whose))[1] if len(whose) == 1 and not next(iter(whose))[0] else None
@@ -177,6 +186,14 @@ class _Digest:
             return MARKS[name], [f"{k} {_js(x).strip()}" for k, x in shown.items()]
         return None
 
+    def once(self, s, run: str) -> list[str]:
+        """A run of a step's directive, each of its parts said once a node: one past `SHOWN` said on an earlier step of
+        the same node is named by that step (two steps on one node said its plan holes' paragraph twice, 2026-12-07)."""
+        here = (s["task_id"], s.get("action"))
+        parts = [p if len(p) <= SHOWN or (on := self.runs.setdefault((here[0], p), here)) == here
+                 else f"= as said on its {on[1]} step" for p in "".join(_run(run)).split(" | ")]
+        return [" | ".join(parts)] if any(parts) else []
+
     def step(self, s) -> str:
         """A step's line: its action, the templates its directive was said by, id, name, criteria, whose, and what
         its directive adds."""
@@ -187,11 +204,11 @@ class _Digest:
         for name, v in parts:
             verbatim += v if name is None else ""
             if name is not None and (got := self.said(s, name, v)) is not None:
-                mark, tail, run = mark + got[0], tail + _run(run) + got[1], ""
+                mark, tail, run = mark + got[0], tail + self.once(s, run) + got[1], ""
             else:                           # …prose runs on as the directive says it, a mark between its runs
                 run += _prose(name, v)
-        tail += _run(run)
-        if (unmet := s.get("unmet_checks")) and not all(u in verbatim for u in unmet):
+        tail += self.once(s, run)
+        if (unmet := s.get("unmet_checks")) and not all(u in verbatim for u in unmet) and list(unmet) not in counted:
             tail.append(f"unmet {_js(unmet)}")
         tail += [f"{k}={_counted(v, LISTS[k].format(s['task_id']), s['task_id'])}" if k in LISTS and v else _shown(k, v, "=")
                  for k, v in s.items() if k not in STEP_SAID and not empty(v) and not (k in LISTS and v in counted)]
@@ -199,7 +216,8 @@ class _Digest:
         if s.get("signed_by") and s.get("signed_by") != s.get("performed_by"):
             who += f" signs as {s['signed_by']}"
         return (f"{s.get('action')}{f'[{mark}]' if mark else ''}{' ∥' if s.get('parallel_ok') else ''} "
-                f"{self.rel(s['task_id'])}  {s.get('name')}{'  ' + ', '.join(c) if (c := s.get('criteria')) else ''}{who}"
+                f"{self.rel(s['task_id'])}  {s.get('name')}"
+                f"{'  ' + ', '.join(c) if (c := s.get('criteria')) and str(s['task_id']) not in self.told else ''}{who}"
                 + (" — " + " | ".join(tail) if tail else ""))
 
     def theirs_counted(self) -> list[str]:
@@ -316,8 +334,8 @@ class _Digest:
         nodes = self.out.get("taken") or []
         whole = [n for n in nodes if self.taken_said is True or n["task_id"] in self.taken_said]
         told = [n for n in nodes if n not in whole]
-        out = [f"\n# taken ({len(told)}): {_siblings(self.rel(n['task_id']) for n in told)} — their statements were "
-               f"said on this connection; next_steps(whole=true) says them again, get_task(<id>) one"] if told else []
+        out = [f"\n# taken ({len(told)}): {_siblings(self.rel(n['task_id']) for n in told)} — their statements, their "
+               f"criteria with them, were said on this connection; next_steps(whole=true) says them again, get_task(<id>) one"] if told else []
         if not whole:
             return out
         out += [f"\n# taken ({len(whole)}): the statement of each node you hold taken — <id>  <name>: <description>, "
@@ -362,6 +380,13 @@ class _Digest:
                     + (f"— every one {self.theirs}'s, none yours" if self.theirs else "[whose, when not yours]")
                     + " — what its directive adds"] + [
                 self.step(s) for s in self.steps]
+        if self.held:
+            kinds = defaultdict(list)
+            for s in self.held:
+                kinds[(_held_state(s), s["held"])].append(self.rel(s["task_id"]))
+            body += [f"\n# held acts of yours ({len(self.held)}), by what each awaits and its kind — get_review(<id>) "
+                     f"reads one, its findings and how it is lifted"] + [
+                f"{state}, {kind} ({len(ids)}): {_siblings(ids)}" for (state, kind), ids in kinds.items()]
         if o.get("refuted_passes"):
             body += [f"\n# refuted PASS ({len(o['refuted_passes'])}): "
                      + ", ".join(self.rel(r) for r in o["refuted_passes"]), o.get("refuted_passes_note") or ""]
