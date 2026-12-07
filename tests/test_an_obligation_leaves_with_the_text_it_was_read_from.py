@@ -113,7 +113,7 @@ def test_a_whitespace_revise_keeps_what_the_fresh_reading_did_not_recall(engine,
 def test_a_rewording_keeps_its_key_and_the_claim_on_it(engine, monkeypatch):
     _first(engine, monkeypatch)
     T.dispute_finding(engine, "root", KEY, "the part's pin c1 prints the error it logs", agent="user",
-                      kind="decided_by", decided_by=["c1"])
+                      kind="decided_by", decided_by=["c1"], draft=True)
     r = Decider({"gaps": [ob("errors are written to the log"), ob("it exits 0")]}, stated=YES, witness=[])
     assert _round(engine, monkeypatch, _kid("part 1. Errors are written to the log. It exits 0."), r) == [KEY]
     held = next(g for g in _record(engine)["undecided_obligations"] if g["obligation"] == f"[k1] {LOGS}")
