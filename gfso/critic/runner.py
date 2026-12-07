@@ -23,6 +23,7 @@ import hashlib
 import json
 import logging
 import re
+from collections import Counter
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -114,7 +115,7 @@ CLAUSES_ASK = (" Split each obligation into its `clauses` — one behaviour or c
                "(an obligation of one behaviour is one clause) — each with its own `admits`: a result that breaks that "
                "clause alone and keeps the others. A clause is what the RESULT must be or do — never how it is to be "
                "checked: «held by a test», «checked beyond the sample», «a test verifies it» name no behaviour of the "
-               "result, and are no clause.")
+               "result, and are no clause. `admits` is read alone, without its clause: it names what it is about.")
 
 
 # The UNDECIDED-OBLIGATIONS contract — the question no gate asked. Named apart from
@@ -1050,8 +1051,9 @@ def _still_undecided(engine, task, llm, prior: tuple, *, stage: Stage = Stage.UN
                                                               for g in asked}, set(claimed), part, stage)
     gone = {key(g) for g in closed}
     # …one the deciding call itself kept open says ITS counter-example; one it read decided, the witness's disagreement
-    left = ([{**g, **({k: kept[key(g)][k] for k in ("unrefuted_by", "witnessed", "clauses")} if key(g) in kept else {})}
-             for g in left if key(g) not in gone]
+    left = ([{**{k: v for k, v in g.items() if k != "unsplit"},
+              **{k: kept[key(g)][k] for k in ("unrefuted_by", "witnessed", "clauses", "unsplit") if k in kept[key(g)]}}
+             if key(g) in kept else g for g in left if key(g) not in gone]
             + [kept[key(g)] for g in asked if key(g) in kept and key(g) not in shut])
     out = _Reading(g for g in left if gates(g))
     out.residue = tuple(g for g in left if g.get("kind") == FURTHER)
@@ -1131,10 +1133,14 @@ def _witnessed(engine, task, llm, asked: list, named: dict, claimed: set, part: 
         else:
             standing = [c for c in cs if not c.get("_verdict", no)[0]]
             kept[key(g)] = {**_bare_clauses(g), "carried": True, "rechecked": True, "kind": "", "witnessed": _now(),
+                            "first_reading": _first_reading(g),
                             "witness": [{"clause": c["clause"], "fails": c.get("_verdict", no)[0],
                                          "caught_by": c.get("_verdict", no)[1]} for c in cs],
-                            "unrefuted_by": sorted(p.name for p in pins[key(g)]),
-                            "admits": (f"(READ DECIDED BY {', '.join(sorted(p.name for p in pins[key(g)])) or 'nothing named'}"
+                            # …no witness ran an unsplit finding: a claim over it stays a claim, never «against» it
+                            "unrefuted_by": sorted(p.name for p in pins[key(g)]) if cs else [],
+                            "admits": (f"(NOT SPLIT INTO CLAUSES TOLD APART — {g.get('unsplit') or 'no clause'}: "
+                                       f"nothing closes it until a split is.) {_first_reading(g)}" if not cs else
+                                       f"(READ DECIDED BY {', '.join(sorted(p.name for p in pins[key(g)])) or 'nothing named'}"
                                        f", but no pin refuses this clause's falsifier — a pin that fails it closes it.) "
                                        + "; ".join(f"{c['clause']}: {c['admits']}" for c in standing or cs))}
     return closed, kept
@@ -1322,32 +1328,73 @@ CLAUSES_MARK = "# EACH OBLIGATION, IN ITS OWN WORDS"
 
 
 def _clauses_of(g: dict) -> list:
-    """`g`'s clauses as a reading gave them, each a {clause, admits} with both said; [] where none is."""
+    """`g`'s clauses as a reading gave them, each a {clause, admits} with both said; [] where none is, or where two share
+    one falsifier: the witness reads `admits` alone, so two such cannot be told apart and no pin refuses either alone —
+    five clauses read «Not scored» held a finding no truthful pin could close (dir_operational, 2026-12-07)."""
+    cs = _said(g)
+    return [] if _repeats(cs) else cs
+
+
+def _said(g: dict) -> list:
     return [{"clause": str(c["clause"]), "admits": str(c["admits"])} for c in g.get("clauses") or ()
             if isinstance(c, dict) and str(c.get("clause", "")).strip() and str(c.get("admits", "")).strip()]
 
 
+#: what a retry is told of the falsifiers its last split repeated, so it is not the same draw again
+REPEATED = "a split before named these falsifiers for more than one clause"
+
+
+def _repeats(cs: list) -> list:
+    """The falsifiers `cs` gives more than one clause, each once, as first said."""
+    flat = lambda a: " ".join(a.casefold().strip(" .").split())     # …case, spacing and a closing period aside
+    n, first = Counter(flat(c["admits"]) for c in cs), {}
+    for c in cs:
+        if n[flat(c["admits"])] > 1:
+            first.setdefault(flat(c["admits"]), c["admits"])
+    return list(first.values())
+
+
+#: how many more times a finding whose split failed or repeated a falsifier is split again before it is left unsplit
+CLAUSES_RETRIES = 2
+
+
 def _clauses(engine, task, llm, gs: list, part: bool, stage) -> list:
     """`gs`, each with its clauses: those a reading gave, else split now from the obligation's words — no pin shown — in
-    one call per DECIDE_BATCH; one the call could not split stands as one clause, its first reading's falsifier."""
-    out = [{**g, "clauses": _clauses_of(g)} for g in gs]
+    one call per DECIDE_BATCH, again up to `CLAUSES_RETRIES` times. One whose split failed or still repeats a falsifier
+    keeps no clause and its `unsplit` why, so nothing closes it this round: its first reading as one clause is a
+    disjunction, and one pin refusing one disjunct closed a seven-clause finding (critic, 2026-12-07)."""
+    out = [{**{k: v for k, v in g.items() if k != "unsplit"}, "clauses": _clauses_of(g)} for g in gs]
     need = [g for g in out if not g["clauses"]]
-    for batch in [need[i:i + DECIDE_BATCH] for i in range(0, len(need), DECIDE_BATCH)]:
-        listed = "\n".join(f"{i + 1}. {_bare(g, str(g['part'])) if part else g.get('obligation')} — it is broken by: "
-                           f"{_first_reading(g)}" for i, g in enumerate(batch))
-        try:
-            parsed = parse_structured(llm.complete(
-                prompt=f"{CLAUSES_MARK}\n{listed}\n\n{CLAUSES_ASK.strip()} Answer per number (`n`)."
-                       + schema_instruction(CLAUSES_SCHEMA),
-                context="You split obligations into their clauses. Nothing else.") or "", CLAUSES_SCHEMA)
-        except Exception:
-            log.warning(f"splitting held findings into clauses failed on {task.id}", exc_info=True)
-            parsed = None
-        finally:
-            tag_stage(llm, stage)
-        got = {str(x.get("n", "")).strip(): _clauses_of(x) for x in (parsed or {}).get("items") or ()}
-        for i, g in enumerate(batch, 1):
-            g["clauses"] = got.get(str(i)) or [{"clause": str(g.get("obligation", "")), "admits": _first_reading(g)}]
+    for _ in range(1 + CLAUSES_RETRIES):
+        for batch in [need[i:i + DECIDE_BATCH] for i in range(0, len(need), DECIDE_BATCH)]:
+            listed = "\n".join(f"{i + 1}. {_bare(g, str(g['part'])) if part else g.get('obligation')} — it is broken "
+                              f"by: {_first_reading(g)}" + (f" — {REPEATED}: {'; '.join(r)}; name what each is about"
+                                                           if (r := g.get("_repeated")) else "")
+                              for i, g in enumerate(batch))
+            try:
+                parsed = parse_structured(llm.complete(
+                    prompt=f"{CLAUSES_MARK}\n{listed}\n\n{CLAUSES_ASK.strip()} Answer per number (`n`)."
+                           + schema_instruction(CLAUSES_SCHEMA),
+                    context="You split obligations into their clauses. Nothing else.") or "", CLAUSES_SCHEMA)
+            except Exception:
+                log.warning(f"splitting held findings into clauses failed on {task.id}", exc_info=True)
+                parsed = None
+            finally:
+                tag_stage(llm, stage)
+            got = {str(x.get("n", "")).strip(): x for x in (parsed or {}).get("items") or ()}
+            for i, g in enumerate(batch, 1):
+                x = got.get(str(i)) or {}
+                g["clauses"], said = _clauses_of(x), _said(x)
+                if g["clauses"]:
+                    g.pop("unsplit", None)
+                else:
+                    g["unsplit"] = "repeated a falsifier" if said else "the split failed"
+                    g["_repeated"] = _repeats(said) or g.get("_repeated")
+        need = [g for g in need if not g["clauses"]]
+        if not need:
+            break
+    for g in out:
+        g.pop("_repeated", None)
     return out
 
 

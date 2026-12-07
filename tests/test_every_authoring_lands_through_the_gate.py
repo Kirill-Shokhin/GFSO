@@ -724,6 +724,10 @@ class CoreGapWitnessed(CoreGap):
             names = re.findall(r"^- ([\w.-]+):", prompt.split(R.WITNESS_MARK)[0], re.M)
             n = len(re.findall(r"^\d+\. ", prompt.split(R.WITNESS_MARK)[1], re.M))
             return json.dumps({"results": [{"n": str(i + 1), "fails": names} for i in range(n)]})
+        if R.CLAUSES_MARK in prompt:        # …a split it is not about: one clause per finding, told apart
+            n = len(re.findall(r"^\d+\. ", prompt.split(R.CLAUSES_MARK)[1], re.M))
+            return json.dumps({"items": [{"n": str(i + 1), "clauses": [{"clause": "the whole", "admits": f"it breaks {i}"}]}
+                                         for i in range(n)]})
         return super().complete(prompt, context, **kw)
 
 
