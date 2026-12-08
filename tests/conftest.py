@@ -61,7 +61,7 @@ os.environ.update(TMP=str(_TMP), TEMP=str(_TMP), TMPDIR=str(_TMP), GIT_CEILING_D
 #: and erred 14 where the tree passed every one, git and a working directory past Windows' 260 (2026-11-26). A run's
 #: directory is its process's id — no two live runs share one, and a dead one's is known by it —, a worker's its number,
 #: a test's `t<n>` (`tmp_path`), a worker's home `h-<8>` (`_own_state_home`); the budget they hold is stated in
-#: tests/test_a_validated_place_holds_the_delivered_tests_depth.py
+#: tests/test_a_judged_place_holds_the_delivered_tests_depth.py
 TEST_DIR, HOME = "t", "h-"
 
 
@@ -579,7 +579,7 @@ class _NoLiveModel(subprocess.Popen):          # a subclass: callers subscript i
 #: THE LIVE TESTS, BY WHAT THEY CHECK: each file in one group, a group run alone by `--live-group <name>[,<name>]`, the
 #: group what the change is about, under the one lock. The whole of them, `--live`, is CI's at a push
 LIVE_GROUPS = {
-    "validator": ("a_validator_validates_what_was_delivered", "a_validators_pinned_inputs_are_the_systems", "the_runs_of_a_validation_do_not_share_a_tree",
+    "validator": ("a_judge_judges_what_was_delivered", "a_validators_pinned_inputs_are_the_systems", "the_runs_of_a_validation_do_not_share_a_tree",
               "a_pin_that_cannot_run_is_repaired_before_the_go"),
     "places": ("a_projects_places_stand_in_its_volume", "a_session_holds_only_its_own_place", "a_part_starts_with_no_siblings_work_but_by_an_edge"),
     "landing": ("the_base_is_imported_and_its_result_lands_as_a_branch", "lfs_files_come_in_whole_and_leave_as_pointers",

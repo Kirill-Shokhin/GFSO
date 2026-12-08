@@ -14,7 +14,7 @@ CONTROL (each red alone):
 - the retry not told the joined falsifier (`RETOLD[EITHER]` dropped) → `test_a_split_that_keeps_joining_…`;
 - the ask without its sentence → `test_the_split_is_told_a_falsifier_names_one_result`."""
 import gfso.critic.runner as R
-from tests.test_a_held_finding_closes_by_a_decider_of_its_own import _decided_by
+from tests.test_a_held_finding_closes_by_a_judge_of_its_own import _decided_by
 from tests.test_a_split_is_admitted_over_its_answered_review import engine, _gate_on  # noqa: F401
 from tests.test_a_witness_over_repeated_falsifiers_holds_no_claim import _witnessed_unrefuted
 from tests.test_l2_converges import ROOT, Reader, _record

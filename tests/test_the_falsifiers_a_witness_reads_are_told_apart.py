@@ -22,7 +22,7 @@ import re
 
 import gfso.critic.runner as R
 import gfso.tools as T
-from tests.test_a_held_finding_closes_by_a_decider_of_its_own import GROWN, _decided_by
+from tests.test_a_held_finding_closes_by_a_judge_of_its_own import GROWN, _decided_by
 from tests.test_a_split_is_admitted_over_its_answered_review import engine, _gate_on  # noqa: F401
 from tests.test_l2_converges import CLAUSES, ROOT, WITNESS, Reader, _kid, _record, _review, _round, ob, still
 
