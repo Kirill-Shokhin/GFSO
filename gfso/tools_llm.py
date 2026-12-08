@@ -67,7 +67,8 @@ from gfso import signin, tools as _tools
 from gfso.serverctl import open_the_page
 from gfso.config import CALLER, agent_id as _config_agent_id, caller_id, client_kind, how_it_is_waited, refuse_unsigned, reserved_refusal
 from gfso.config import WRITTEN_IN_THE_CALL as _config_written_in_the_call, FOR_THE_PERSON, PERSONS_NAMES, PERSON
-from gfso.engine.frontier import OBSERVE
+from gfso.engine.frontier import OBSERVE, beneath
+from gfso.engine.run_sum import PIPELINE_READ, run_sum
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso import config as _config_module
 from gfso.config import (DEFAULT_EXECUTION, DEFAULT_PROJECT, ROOT_ID, MODEL_DEFAULT, executions,
@@ -2144,13 +2145,18 @@ def _validators_of(engine: Engine, agents) -> list:
             if c.get("kind") == "llm-validator" and c.get("project") in (engine.project_name, None)]
 
 
+def _working(engine: Engine) -> list:
+    """The sessions this server runs in this project now: [{verb, task_id, since}]."""
+    return [w for w in in_flight() if w.get("project") == (engine.project_name or DEFAULT_PROJECT)]
+
+
 def run_state(engine: Engine) -> dict:
     """THE RUN'S ONE STATE — `running`; `stopping` once stopped while sessions of this project still run (`working`:
     each one's verb, node and since); `stopped` when none does. Derived from the stop as set and the work in flight,
     never a second flag."""
     if not (stop := engine.stops.paused()):
         return {"state": "running"}
-    working = [w for w in in_flight() if w.get("project") == (engine.project_name or DEFAULT_PROJECT)]
+    working = _working(engine)
     # `off_s` is the doors' own reading of the stop (`model.door_off_s`), nothing a client acts on
     return {"state": "stopping" if working else "stopped", **{k: v for k, v in stop.items() if k != "off_s"},
             "working": working}
@@ -2835,6 +2841,34 @@ def metrics_read(engine: Engine) -> dict:
             "means": {**out["means"], **{k: DIAGNOSTIC_MEANS[k] for k in ("past_the_system", "witnessed")}}}
 
 
+def usage(engine: Engine, detail: bool = False, summary: bool = False, root_id: Optional[str] = None,
+          task_id: Optional[str] = None) -> dict:
+    """`tools.usage` — or, with `summary=true`, only the run's SUM as the page's deck says it, a few hundred bytes:
+    `{spent, booked, unpriced, by_kind, worked_s, worked_from, last_at}` — the money the booked sessions cost, how many
+    were booked and how many of them reported no price, the same by kind of session (exec / val / consent / issuer /
+    plan), the time the work ran with the stretches nobody worked left out (`worked_from`: the epoch second it counts
+    from while a session runs, so it grows by itself; null when none runs), and the epoch second of the latest log entry
+    or session end; under `root_id`, of the part beneath that node. `task_id` answers instead `{task_id, calls_detail}`:
+    the calls booked on that node itself — what its panel's by-model lines are read from — and no total beside them."""
+    if task_id is not None and (summary or root_id is not None):
+        return {"error": "`task_id` answers one node's own calls, `summary` (under `root_id`) the sum of a whole part — "
+                         "ask one of them"}
+    if root_id is not None and not summary:
+        return {"error": "`root_id` scopes the summary (`summary=true`); one node's calls are `task_id`"}
+    if (node := task_id if task_id is not None else root_id) is not None and engine.graph.get_task(TaskId(node)) is None:
+        return {"error": f"unknown task {node} — `get_graph` names this graph's tops"}
+    if task_id is not None:
+        return {"task_id": task_id, "calls_detail": [{**r, "task_id": r["node_id"]} for r in engine.usage_calls()
+                                                     if r.get("node_id") == task_id]}
+    if not summary:
+        return _tools.usage(engine, detail)
+    inside = {str(t.id) for t in beneath(engine.all_tasks(), root_id)} if root_id else None
+    mine = (lambda i: True) if inside is None else (lambda i: str(i or "") in inside)
+    return run_sum([c for c in engine.usage_calls() if mine(c.get("node_id"))],
+                   [a.timestamp for a in engine.audit_log() if mine(a.task_id)], engine.pipeline_log(PIPELINE_READ),
+                   [w for w in _working(engine) if inside is None or mine(w.get("task_id"))], time.time())
+
+
 def _with_the_persons_words(fn, move: str = Signal.ASSIGN.name):
     """`fn` taking `user_said` — the person's own words on this act — carried to the engine's one door every act that
     installs a packet passes — a re-ASSIGN, an ACCEPT_CHALLENGE (`engine.PERSONS_WORDS`, read by
@@ -2895,6 +2929,7 @@ _RAW_TOOLS = {
     **_tools.TOOLS,
     "signal": _with_derivations(_with_the_persons_words(_reminded_before_a_self_pass(_its_new_contracts_checks_first(signal)))),                                                                 # a chat's delivery recorded
     "metrics": metrics,                                                               # work past the system counted
+    "usage": usage,                                                                   # its sum with what runs now
     "create_task": _with_derivations(_with_his_seams(_its_packets_checks_first(create_task))),
     "decompose": _with_derivations(_with_the_persons_words(_with_his_seams(_its_checks_first(_tools.TOOLS["decompose"])))),
     "auto_decompose": _with_the_persons_words(_tracked("auto_decompose", auto_decompose)),

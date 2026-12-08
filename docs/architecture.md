@@ -180,7 +180,10 @@ Dep edge with an owner, which is what q_Dep divides by.
 it — decomposer, Level-2 review, validator, executor — and totalled per project: tokens, dollars, and
 a per-role split (surfaced in the page's run deck — its Spend view, by role, node, tree level and assignee — not beside the quality metrics: those are
 properties of the graph, while spend is a property of one way of working it — with people at the
-nodes there are no calls to report). `costed_calls` rides beside the money because a transport that reports no price
+nodes there are no calls to report). The deck's own sum — spent, booked and unpriced sessions by kind, the time
+the work ran and its latest moment — is `usage(summary=true)`, of a part with `root_id` (`usage(task_id=<node>)` answers
+only the calls booked on that node, what its panel reads): computed on the server from the same records by the
+page's rule (`gfso/engine/run_sum.py`), a few hundred bytes where the ledger and the narration are megabytes. `costed_calls` rides beside the money because a transport that reports no price
 (any OpenAI-compatible endpoint) contributes zero, and a total that cannot tell "not reported" from
 "free" is the ⊥-as-zero error in the one column where it looks like a fact. An executor's turn budget
 is declared with its role (`register_agent(..., max_turns=N)`) for the same reason its model is: two
