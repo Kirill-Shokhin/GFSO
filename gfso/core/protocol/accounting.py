@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Iterable, Mapping, Optional, Sequence
 
-from gfso.config import JUDGE_PYTHON
+from gfso.config import VALIDATOR_PYTHON
 from gfso.core.types import INPUTS_TOKEN, Criteria, Probe
 from gfso.core.graph.model import is_its_executor
 from gfso.core.protocol.invariants import (ON_NO_DELIVERY, OVER_A_PASS, PAST_BOUND, SYSTEM_HELD, SYSTEM_RAN, SYSTEM_UNDECIDED,
@@ -367,8 +367,8 @@ def undecided_why(o: Mapping, command: str = "") -> str:
         return str(o.get("note") or "not run")
     if m := runner_absent(command, o):
         return (f"not run: the interpreter it ran under, one this installation never declared, has no module {m!r}, "
-                f"the program it runs — a cause of where it ran, not of the work; `gfso setup` declares the judges' "
-                f"interpreter ({JUDGE_PYTHON} in data/serve.json)")
+                f"the program it runs — a cause of where it ran, not of the work; `gfso setup` declares the validators' "
+                f"interpreter ({VALIDATOR_PYTHON} in data/serve.json)")
     if o.get("rc") not in NOT_RUN_RC:
         return "printed nothing"
     named = [a or b for a, b in _NOT_FOUND.findall(_printed(o))]
@@ -401,7 +401,7 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
     with its own evidence stands over it — not one naming the module the system's run lacked (`_on_the_same_lack`): a
     refutation is the text's, not the pin's. A matched pin is an observation the validator reads — never a PASS by itself: a
     PASS always has its reading of the criterion's words (§8.7 (ii)), so a `held: false` is never raised. A door with
-    no system run has no rows here, and the role stays the instrument. `edited`: the delivered files the judge changed
+    no system run has no rows here, and the role stays the instrument. `edited`: the delivered files the validator changed
     in its copy beyond what the pinned checks change — a PASS the system's run does not decide is then ⊥."""
     pinned = {probe_id(c.name, p): p for cs in [criteria or ()] + list((parts or {}).values()) for c in cs
               for p in (c.check or ()) if _norm(p.command)}
@@ -421,7 +421,7 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
                                             if the_systems_run(pinned[pid], o) is None}).items()
               if pid not in off and pid not in held
               and the_systems_run(pinned[pid], seen.get(pid)) is None}
-    # …what the system's run decides alone: a judge that changed its copy read the rest over a tree no longer the delivery
+    # …what the system's run decides alone: a validator that changed its copy read the rest over a tree no longer the delivery
     decided = held | set(off)
     # …what each run the validator may read printed, by its command: a validator's observation is that run only where
     # what it says printed is a part of what the run printed — stamped by the command alone, an invented `printed: ok`
@@ -480,7 +480,7 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
                          f"own evidence"
                          for pid in on if pid in unseen]:
                 e = {**e, "evidence": " | ".join([str(e["evidence"])] + blind if e.get("evidence") else blind)}
-        # …and where the judge changed a delivered file in its copy, its PASS stands only where the system's own run
+        # …and where the validator changed a delivered file in its copy, its PASS stands only where the system's own run
         # decided the criterion: what it observed beyond that was observed on no delivered tree
         if edited and spoken_verdict(e.get("verdict")) == "pass" and not (on and set(on) <= decided):
             e = _on_no_delivery(e, [f"the validator changed delivered file(s) in its copy that no pinned check changes "
@@ -575,9 +575,9 @@ UNDECLARED = "on_an_undeclared_python"
 def runner_absent(command: str, o: Mapping) -> str:
     """The module `command` runs by `-m` that its interpreter said it has none of (`No module named pytest`), or '' —
     only where that interpreter is not one the installation declares (`UNDECLARED`): the check did not run as its pin
-    defines it, `python` in a pin being the installation's, and its run observed nothing of the delivery. A judge's
+    defines it, `python` in a pin being the installation's, and its run observed nothing of the delivery. A validator's
     interpreter came from the console that raised the server, no pytest in it, and a delivery green on its own run was
-    FAILed by its judge (2026-11-26). On a declared one the line is an observation, decided as observed: a delivery
+    FAILed by its validator (2026-11-26). On a declared one the line is an observation, decided as observed: a delivery
     that never made its module FAILs on it (critic)."""
     if not o.get(UNDECLARED):
         return ""
@@ -589,7 +589,7 @@ def runner_absent(command: str, o: Mapping) -> str:
 def _on_the_same_lack(e: Mapping, rows: Sequence[tuple[str, Mapping]]) -> bool:
     """Does entry `e`'s evidence name a module one of `rows` [(command, the system's run)] read as its interpreter's
     lack (`runner_absent`)? — then the validator's FAIL is that lack again, a cause of where it ran, not of the work:
-    the incident's judge, its FAIL standing over the ⊥ (critic, measured)."""
+    the incident's validator, its FAIL standing over the ⊥ (critic, measured)."""
     said = re.findall(r"No module named '?([\w.]+)", " ".join(map(str, [e.get("evidence"), *(e.get("divergences") or ())])))
     return any(n == m or m.startswith(n + ".") for m in (runner_absent(c, o) for c, o in rows) if m for n in said)
 

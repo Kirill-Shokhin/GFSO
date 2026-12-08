@@ -116,7 +116,7 @@ def test_a_probe_the_system_could_not_run_is_no_verdict(tmp_path, monkeypatch):
     """Not the validator's word (N7): its run is another instrument than the system's the record names."""
 
     def _no_shell(e):
-        # …no shell for the system's own run alone: the judge's copy is made with one (`snapshots._checkout`)
+        # …no shell for the system's own run alone: the validator's copy is made with one (`snapshots._checkout`)
         real, kind = VAL._observe_pins, type(execution_of(e))
 
         def _shell_less(*a, **k):
@@ -181,7 +181,7 @@ def test_a_part_probe_held_is_overruled_only_by_a_mismatch_the_system_saw(matche
 
 # A pin that is NOT exact is run by the system too, its `expect` read as a part of what it prints, and that run decides
 # it: a run printing no part of its `expect` failed it, whatever the report cites — an `expect` in words is no reader's
-# to judge, words go in `procedure` (`accounting.the_systems_run`; wc4). CONTROLS: `contains` → `shows` in
+# to validate, words go in `procedure` (`accounting.the_systems_run`; wc4). CONTROLS: `contains` → `shows` in
 # `observe.printed` — the substring test; give `the_systems_run` back its `None` for a non-exact miss — the words tests.
 
 def test_a_pin_not_exact_whose_output_shows_its_expect_as_a_part_passes(tmp_path):

@@ -1,4 +1,4 @@
-"""The go on a plan file its issuer handed in whole admits the plan: the Level-2 review judges what the system's planner
+"""The go on a plan file its issuer handed in whole admits the plan: the Level-2 review covers what the system's planner
 writes (the author, 2026-12-04: the plan given whole is E3's input; the planner's quality is not checked there). A file
 the planner wrote is that product: it lands over the review it carries, what that leaves open answered by the goal's
 person. Nothing else is exempt: a split made after the go, a part added, meets its own review.

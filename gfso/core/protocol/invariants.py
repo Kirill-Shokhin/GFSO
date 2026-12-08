@@ -23,7 +23,7 @@ PAST_BOUND = "past_bound"
 #: …those of them whose bound was the system's default, their issuer having stated none: logged as supplied (§2.5)
 UNDER_THE_DEFAULT = "under_the_default"
 #: an entry's word the system's own run on the delivery does not stand behind — a pin's run shows neither its `expect`
-#: nor the one the report cites, the judge changed its copy where the system's own run decides nothing, or a pin it rests
+#: nor the one the report cites, the validator changed its copy where the system's own run decides nothing, or a pin it rests
 #: on the system's run did not decide short of its bound (not run, printed nothing, its program not found — N7): ⊥ for
 #: its criterion, its reasons read as `PAST_BOUND` is (`accounting.with_engine_observations`)
 ON_NO_DELIVERY = "on_no_delivery"
@@ -163,7 +163,7 @@ def probes_of(entry: Mapping) -> list:
     """A report entry's probes, as mappings — THE one reading of its `probe` field (a list, or one probe written bare);
     seven readers spelled it by hand (ortho audit, D-F6). A probe its validator says it did NOT run (`ran: false`) is no
     probe of the entry: it observed nothing (§2.3), so it meets no demand and refutes nothing — counted, a regression line
-    whose own setup failed in a later round met its demand with nothing judged (series 2 REF 2, 2026-10-29)."""
+    whose own setup failed in a later round met its demand with nothing validated (series 2 REF 2, 2026-10-29)."""
     raw = entry.get("probe")
     return [p for p in ([q for q in raw if isinstance(q, Mapping)] if isinstance(raw, (list, tuple))
                         else [raw] if isinstance(raw, Mapping) else [])

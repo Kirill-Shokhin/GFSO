@@ -62,7 +62,7 @@ def test_the_default_is_not_taken_where_the_work_is_attended_or_placed_already(h
     _declare(home, other={"image": "y"})
     assert _registered(make_engine(), home, "p-early") is None,         "no mode set: the user's agent may build nodes in its chat beside delegated ones, on this host"
     e = _dispatching()
-    assert _registered(e, home, "p-val", "llm-validator") is None, "a validator alone judges attended work"
+    assert _registered(e, home, "p-val", "llm-validator") is None, "a validator alone validates attended work"
     assert _registered(e, home, "p-x", execution="other") == "other"
     assert _registered(e, home, "p-exec") is None, "a project runs in one execution: the one it declared"
     monkeypatch.setenv("GFSO_AGENTS_PATH", str(home / "agents-q.json"))     # …a project with no role yet
@@ -82,7 +82,7 @@ def test_a_role_registered_again_keeps_the_execution_it_declares(home):
 
 def test_an_executor_beside_the_users_own_chat_works_in_the_default_container(home):
     """Under `in_chat` the parts below the holder's depth are dispatched to the project's executor — unattended work,
-    which runs in a container; the chat's own deliveries are kept in the base their judge copies (`store.keep`)."""
+    which runs in a container; the chat's own deliveries are kept in the base their validator copies (`store.keep`)."""
     _declare(home)
     e = make_engine()
     e.set_mode(Mode.SEMI, None, AgentId("user"), said="semi in my chat")
@@ -181,7 +181,7 @@ def test_a_docker_below_the_floor_stops_every_container_execution_not_only_docto
 
 def test_a_role_on_a_directory_that_is_no_repository_is_refused_and_leaves_the_roster_as_it_was(home):
     """A first run on a directory that is no repository: its executors moved into the container shut the user's other
-    choices, and no delivery from it could be judged. Refused where it is named, with the lift — the person's agent
+    choices, and no delivery from it could be validated. Refused where it is named, with the lift — the person's agent
     makes it a repository —, nothing registered nor made a repository."""
     _declare(home)
     e = make_engine()

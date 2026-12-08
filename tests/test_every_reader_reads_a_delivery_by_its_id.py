@@ -1,6 +1,6 @@
-"""Every reader of a delivery reads it BY ITS ID from the project's store, kept first if absent: the judge, a join, a
+"""Every reader of a delivery reads it BY ITS ID from the project's store, kept first if absent: the validator, a join, a
 landing — whatever became of the place it was made in. Its loss is no verdict, never a FAIL; a base with no git is given
-a repository, so no directory is judged as it stands; any git holding the commit delivers it, a plain clone too; the
+a repository, so no directory is validated as it stands; any git holding the commit delivers it, a plain clone too; the
 guards keep their comparators read from the record; and no session in a container holds the store writable.
 """
 from __future__ import annotations
@@ -57,14 +57,14 @@ def _delivered_from_a_worktree(tmp_path):
     return repo, e, head
 
 
-def test_a_removed_places_delivery_is_judged_and_landed_by_its_id(tmp_path):
+def test_a_removed_places_delivery_is_validated_and_landed_by_its_id(tmp_path):
     """Read from the place it was made in, a delivery whose place was removed was a missing object — the delivery's FAIL
     (`NotTheDelivery`) — and its landing had nothing to name."""
     repo, e, head = _delivered_from_a_worktree(tmp_path)
-    # …the judge's own read (`_validator_text`, `_observe_pins`): from the directory it stands in, by the id
-    with snapshot(VAL._read_by_id(e, e.delivered(TaskId("root")), repo, None), tmp_path / "judge",
+    # …the validator's own read (`_validator_text`, `_observe_pins`): from the directory it stands in, by the id
+    with snapshot(VAL._read_by_id(e, e.delivered(TaskId("root")), repo, None), tmp_path / "validator",
                   LocalExecution(), delivered=e.delivered(TaskId("root"))) as at:
-        assert (Path(at) / "f.txt").read_text().strip() == "v1", "the judge did not read the delivery by its id"
+        assert (Path(at) / "f.txt").read_text().strip() == "v1", "the validator did not read the delivery by its id"
     instrument_passes(e, TaskId("root"), "validator")
     assert T.signal(e, "root", "PASS", "user")["accepted"]
     landed = lambda: subprocess.run(["git", "-C", str(repo), "rev-parse", "-q", "--verify", "gfso/p/accepted"],
@@ -114,19 +114,19 @@ def test_a_delivery_no_store_holds_is_no_verdict_never_a_fail(tmp_path):
     repo, e, head = _delivered_from_a_worktree(tmp_path)
     _gone(ST._where(e, None)[0])
     with pytest.raises(Uncopied) as got:
-        with snapshot(VAL._read_by_id(e, e.delivered(TaskId("root")), repo, None), tmp_path / "judge",
+        with snapshot(VAL._read_by_id(e, e.delivered(TaskId("root")), repo, None), tmp_path / "validator",
                       LocalExecution(), delivered=e.delivered(TaskId("root"))):
             pass
     assert not isinstance(got.value, NotTheDelivery)
     # …and the same object missing where a copy is packed from: no verdict either
     with pytest.raises(Uncopied):
-        with snapshot(repo, tmp_path / "judge2", LocalExecution(), delivered=e.delivered(TaskId("root"))):
+        with snapshot(repo, tmp_path / "validator2", LocalExecution(), delivered=e.delivered(TaskId("root"))):
             pass
     e.stop()
 
 
-def test_a_judge_registered_below_a_work_trees_top_stands_in_that_directory_of_its_commit(tmp_path):
-    """The commit recorded is the whole work tree's, its judge registered in `repo/pkg`: mapped onto the checkout's top,
+def test_a_validator_registered_below_a_work_trees_top_stands_in_that_directory_of_its_commit(tmp_path):
+    """The commit recorded is the whole work tree's, its validator registered in `repo/pkg`: mapped onto the checkout's top,
     it found none of its files and FAILed true work (critic over 4ac5e3a). It stands in `pkg` of the checkout."""
     repo = _repo(tmp_path)
     (pkg := repo / "pkg").mkdir()
@@ -170,8 +170,8 @@ def test_a_host_executor_below_a_work_trees_top_is_refused_where_it_is_named_and
     assert went.get("refused") and "exec-1" in went["error"] and "not its top" in went["error"], went
 
 
-def test_a_deliver_with_no_commit_where_its_judge_has_a_directory_is_refused_and_writes_nothing(tmp_path):
-    """Accepted, no judge could read it and no verdict could ever come: refused before any write, its lift named."""
+def test_a_deliver_with_no_commit_where_its_validator_has_a_directory_is_refused_and_writes_nothing(tmp_path):
+    """Accepted, no validator could read it and no verdict could ever come: refused before any write, its lift named."""
     (plain := tmp_path / "plain").mkdir()
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
@@ -189,9 +189,9 @@ def test_a_deliver_with_no_commit_where_its_judge_has_a_directory_is_refused_and
     e.stop()
 
 
-def test_a_chat_in_an_unregistered_linked_worktree_is_told_where_its_work_is_never_judged_on_the_start(tmp_path):
+def test_a_chat_in_an_unregistered_linked_worktree_is_told_where_its_work_is_never_validated_on_the_start(tmp_path):
     """The author's own case: a chat committing in a linked worktree nobody registered delivers with no `place`, and
-    the project's repository still stands on the start — judged, the start FAILed. Refused, the work tree named."""
+    the project's repository still stands on the start — validated, the start FAILed. Refused, the work tree named."""
     repo = _repo(tmp_path)
     e = _unregistered(tmp_path, repo)
     TL.TOOLS["signal"](e, "root", "ACCEPT", "user")
@@ -314,7 +314,7 @@ def test_the_tree_bomb_guard_holds_a_checkout_to_what_its_place_held_at_deliver(
     e.graph.store_setting(ST.KEPT + head, json.dumps({**rec, "du_kib": 1}))
     monkeypatch.setattr(W, "LAY_MARGIN_KIB", 0)
     with pytest.raises(NotTheDelivery, match="past what its place held"):
-        with snapshot(ST.held(e, None, head), tmp_path / "judge", LocalExecution(), delivered=e.delivered(TaskId("root"))):
+        with snapshot(ST.held(e, None, head), tmp_path / "validator", LocalExecution(), delivered=e.delivered(TaskId("root"))):
             pass
     e.stop()
 
@@ -379,7 +379,7 @@ def test_the_one_time_migration_keeps_what_the_log_names_and_names_what_it_canno
     (plain := tmp_path / "plain").mkdir()                 # …a role's directory from before a no-git one was refused
     AgentRegistry().register("old-exec", "llm-executor", workdir=str(plain), project="p")
     agents = default_agents()
-    got = ST.migrate(e, None, WS.repository(e, agents), WS.unjudged(e, agents))
+    got = ST.migrate(e, None, WS.repository(e, agents), WS.unvalidatable(e, agents))
     assert head in got["kept"] and _keeps(e).get(f"{ST.KEEP}{head}") == head, got
     assert ("root", State.VALIDATING.name) in got["no_commit"], got
     assert [a for a, why in got["no_repository"] if "git init" in why] == ["old-exec"], got

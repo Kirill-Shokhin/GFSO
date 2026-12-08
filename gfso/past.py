@@ -270,7 +270,7 @@ def record_ranges(engine, ex, commit: str) -> None:
 
 def serves_of(engine, node, commit: str = "") -> dict | None:
     """What `node`'s executor says its delivery serves — `commit`'s, else its last DELIVER's under the version that
-    stands (never a tree a check before a delivery judges, no DELIVER's) —: {commit, serves: the names its DELIVER
+    stands (never a tree a check before a delivery validates, no DELIVER's) —: {commit, serves: the names its DELIVER
     gave, [] where it named none, None where it did not say (a DELIVER logged before `serves`, or one that left it out:
     undecided), commits: those from where its work was taken (`start_of`) whose own `Serves:` trailer names a criterion
     of this contract (`its_criterion`), with those names}. A label its executor carries over the seam, shown to its readers as its words —

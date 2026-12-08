@@ -527,7 +527,7 @@ def test_f3_a_held_block_over_a_confirmed_record_of_anothers_open_work_is_no_wai
 
 @pytest.mark.parametrize("mode", [None, Mode.AUTO], ids=["an internal node", "an AUTO root"])
 @pytest.mark.parametrize("call", [DELIVER, CHALLENGE, {"signal": "BLOCK", "reason": "no key"}], ids=["DELIVER", "CHALLENGE", "BLOCK"])
-def test_a_machine_issuer_re_issues_it_itself_and_the_redelivery_is_judged(tmp_path, stand, monkeypatch, call, mode):
+def test_a_machine_issuer_re_issues_it_itself_and_the_redelivery_is_validated(tmp_path, stand, monkeypatch, call, mode):
     """Nothing under the stop; after a Start its packet is offered as it stands, no model asked, and a clean session's
     delivery is settled on as any."""
     recorded(monkeypatch, _late(COMMANDS))

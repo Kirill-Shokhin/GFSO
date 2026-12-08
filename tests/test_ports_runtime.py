@@ -392,7 +392,7 @@ def test_setup_says_one_line_of_desktop_and_prints_no_config(monkeypatch, capsys
     monkeypatch.setattr(doctor, "desktop_config_path", lambda: tmp_path)   # Desktop "installed"
     monkeypatch.setattr("gfso.mcp.connect.ensure_correct", lambda *a, **k: {"action": "none"})
     monkeypatch.setattr(doctor, "doctor", lambda: 0)
-    monkeypatch.setattr(doctor, "declare_judge_python", lambda: "")   # …not into the session's shared serve.json
+    monkeypatch.setattr(doctor, "declare_validator_python", lambda: "")   # …not into the session's shared serve.json
 
     doctor.setup()
     out = capsys.readouterr().out

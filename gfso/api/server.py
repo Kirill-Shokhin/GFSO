@@ -696,7 +696,7 @@ def _mount_pages(app) -> None:
         files it runs on — the graph's libraries, the type faces — so the page draws with no outside host (vendor/
         LICENSES.md; the author, 12-02: «лол что значит без интернета граф не нарисуется»). One door for the page's
         files: «Ендпоинт должны быть чёткие и минимальные по количеству»."""
-        # …the name judged as text before the disk is touched: joined and resolved first, `//host/share/x.js` made Windows
+        # …the name validated as text before the disk is touched: joined and resolved first, `//host/share/x.js` made Windows
         # open a network share — the account's credentials offered, the server frozen ~21 s a request (critic, 12-02)
         m = _PAGE_FILE.fullmatch(name)
         path = WEB_DIR / "js" / name

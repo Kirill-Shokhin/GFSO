@@ -29,7 +29,7 @@ from typing import Optional, Union
 from gfso import canon as _canon, past
 from gfso.llm import llm_factory
 from gfso.executions import declaring_role, execution_of, where_it_runs
-from gfso.workspaces import choose_hands, no_repository, unjudged, record_repository, validator_workdir
+from gfso.workspaces import choose_hands, no_repository, unvalidatable, record_repository, validator_workdir
 from gfso.roster import default_agents, publish_the_workforce, staffed
 from gfso.adapters import worktrees as W
 from gfso.adapters.execution import IMPORTED, ContainerExecution
@@ -382,7 +382,7 @@ _PLACE_SCHEMA = {"type": "object", "required": ["files"],
 _PLACE_SYSTEM = ("You read the place where a goal's work will be done, before its plan is written. Name the files whose "
                  "text defines the work the request asks for: its statement or specification, the interface the "
                  "delivery must meet (how it is built and invoked, what it reads and what it prints), the stubs and "
-                 "build files it starts from. Read them to judge; write nothing. Return their paths relative to "
+                 "build files it starts from. Read them to decide; write nothing. Return their paths relative to "
                  "the place named in the request.")
 
 
@@ -607,10 +607,10 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
                              # rework rounds a node gets before the loop settles (§12.15).
                              max_iterations=max_iterations, spec=spec, author=author,
                              closed=spec is not None and not open_plan, contact=_contact,
-                             # WHICH EXECUTOR ONE SESSION IS: the fact the decomposer judges each piece's fit
+                             # WHICH EXECUTOR ONE SESSION IS: the fact the decomposer estimates each piece's fit
                              # against, so the seams move with the model rather than with a number we set
                              # …the session that DOES the parts: the user-agent's hands where it dispatches (critic:
-                             # under solo/semi-dispatch both doors judged against nobody)
+                             # under solo/semi-dispatch both doors estimated against nobody)
                              executor=engine.workforce.executor_session(hands_of(engine.graph, executor or assignee)
                                                                         or executor or assignee),
                              review=review, answer=answer, whole=whole,
@@ -1071,11 +1071,11 @@ def _built_from_a_file(engine: Engine, plan: Optional[str], root_id, user_said: 
 
 
 def _no_place_at_the_go(engine: Engine) -> Optional[dict]:
-    """The go refused where a role of the project works in a directory no delivery from it could be judged by
-    (`unjudged`): never sessions paid for with no verdict possible. None: the go goes on."""
-    if got := unjudged(engine, default_agents()):
+    """The go refused where a role of the project works in a directory no delivery from it could be validated by
+    (`unvalidatable`): never sessions paid for with no verdict possible. None: the go goes on."""
+    if got := unvalidatable(engine, default_agents()):
         return {"refused": True, "error": "the go is refused: " + "; ".join(
-            f"{aid} works in a directory no delivery is judged in — {why}" for aid, why in got)}
+            f"{aid} works in a directory no delivery is validated in — {why}" for aid, why in got)}
     return None
 
 
@@ -1300,7 +1300,7 @@ def plan(engine: Engine, request: str = "", model: Optional[str] = None, executo
     task), and `plan(writing=<handle>)` (or the same call again), once written, holds the file's whole `text` beside its
     `path`, unless it is longer than PLAN_TEXT_MAX characters. Send a note with `refine_plan`; give the go with
     `auto_decompose(plan=<path>)`, which builds the project from the file as it stands. `executor` names the registered
-    executor whose session the fit of each part is judged against. `plan` hands in a file written elsewhere — the one a
+    executor whose session the fit of each part is estimated against. `plan` hands in a file written elsewhere — the one a
     chat holding its own work filled with the person — to be shown before the go, as a file the system writes is:
     no model is called. `root_id`: the node the go will build under — in a mode scope, the node the person asks on."""
     if writing:
@@ -1316,8 +1316,8 @@ def plan(engine: Engine, request: str = "", model: Optional[str] = None, executo
     if model is None and holds_its_work(engine, root_id):
         return yours_to_write(engine, request, root_id)
     model = model or engine.planner_model()
-    # …the fit judged against WHO WILL DO the parts (§3.7: a leaf is within its holder's κ) — under a mode, the executor
-    # the go hands the root's children to, as `auto_decompose` defaults it. Unnamed, the planner judged against an
+    # …the fit estimated against WHO WILL DO the parts (§3.7: a leaf is within its holder's κ) — under a mode, the executor
+    # the go hands the root's children to, as `auto_decompose` defaults it. Unnamed, the planner estimated against an
     # unknown agent, and the user's path (`plan(request)`) got a plan placed for a session it would not run in (critic)
     if (scope := engine.scope_at(root_id)) is not None:
         executor = _childrens_executor(engine, root_id, scope["holder"], executor, scope["holder"])
@@ -1331,7 +1331,7 @@ def plan(engine: Engine, request: str = "", model: Optional[str] = None, executo
         # its parts run in another (critic)
         executor = executor or (str(kid) if kid is not None else None)
     if executor:
-        # …held by the user-agent, its parts run in its hands' session where it dispatches, as the go judges
+        # …held by the user-agent, its parts run in its hands' session where it dispatches, as the go estimates
         executor = hands_of(engine.graph, executor) or (None if str(executor) == caller_id() else executor)
     # …the goal as the project's root will hold it — with the documents it names written under it, as the go would add
     # them — so the plan and its review are written against the contract the work will run on (critic)
@@ -1546,8 +1546,8 @@ def _no_provider_answer(subtasks, stats, spec) -> dict:
 
 
 def open_at_the_go(plan: str) -> list[str]:
-    """What the plan's own review left open when the go was given: each criterion its children were judged not to
-    secure (`insufficient`), or were not judged on (`uncertain`). The go runs the plan as it stands (the gate off
+    """What the plan's own review left open when the go was given: each criterion its children were assessed not to
+    secure (`insufficient`), or were not assessed on (`uncertain`). The go runs the plan as it stands (the gate off
     under it, its review in the file), so each goes in carrying its FM-1.d (§11.5): the root's checks still decide the
     result, but a failure there names no part. Said, never silent — a tester's run started on two such criteria with
     nothing said, and its failures pointed nowhere."""
@@ -1963,7 +1963,7 @@ def register_agent(engine: Engine, agent_id: str, kind: str, model: str = MODEL_
     own = agents.get(agent_id) or {}
     kept = own.get("execution") if own.get("project") == engine.project_name else None
     execution = execution or kept or (_default_execution(engine, engine.mode(), agents) if kind == "llm-executor" else None)
-    # …a directory no delivery from it could be judged by, refused with its lift before anything is written
+    # …a directory no delivery from it could be validated by, refused with its lift before anything is written
     if workdir and (why := no_repository(workdir, executor=kind == "llm-executor" and not execution)):
         return {"refused": True, "error": f"NOT registered — {why}"}
     out = agents.register(agent_id, kind, model=model, workdir=workdir, validator=validator,
@@ -2024,11 +2024,11 @@ def register_agent(engine: Engine, agent_id: str, kind: str, model: str = MODEL_
             + (f" in {workdir}" if workdir else "")
             + ". An executor registered there binds to this instrument by workspace, in either order.")
         # …and the declared boundary of the seams the person issues: a delivery records the tree it hands in only where
-        # its judge's place is a repository's top, and a tree no delivery records no FAIL can refuse handed in again
-        # …a directory below a top delivers that tree's commit, its judge standing in it (`judged_at`)
+        # its validator's place is a repository's top, and a tree no delivery records no FAIL can refuse handed in again
+        # …a directory below a top delivers that tree's commit, its validator standing in it (`validated_at`)
         top = W.git(workdir, "rev-parse", "--show-toplevel").stdout.strip() if workdir else ""
         if kind == "llm-validator" and workdir and not (top and W.is_repo_top(top)):
-            out["seam_boundary"] = (f"{workdir} is in no git repository with a commit: a delivery judged there records "
+            out["seam_boundary"] = (f"{workdir} is in no git repository with a commit: a delivery validated there records "
                                     f"no tree, so a FAIL at a seam the person issues cannot refuse the same work handed "
                                     f"in again — it is observed after it lands. Commit the repository for his seams to "
                                     f"force rework")
@@ -2750,11 +2750,11 @@ def _signal_once(engine: Engine, task_id: str, signal: str, source: str, **kw) -
     (`_place`, `reports.SessionPlace`), never a caller's. A DELIVER whose sender performs the node in its own chat carries a commit of the project's
     repository — what its sender names (`place`: a work tree's or clone's HEAD, or a commit id), else the tip of the
     work's branch past where the work started (`_work_tip`), else refused, its lifts named (`_unnamed`): never a HEAD
-    by inference, the person's main tree's or the judge's directory's. Admitted only
+    by inference, the person's main tree's or the validator's directory's. Admitted only
     once every refusal its sender lifts has passed and the commit is taken whole into the project's store
     (`store.admit`, read only) — nothing written before —, and kept there by its id once it lands, however
     late its sender heard (`store.keep`); what is not committed is no part of it, and the answer names it (`not_delivered`). Without it the
-    judge copied that directory as it stood when it came, so what was written there after DELIVER was judged as
+    validator copied that directory as it stood when it came, so what was written there after DELIVER was validated as
     delivered (§11.3: the result as it stands at DELIVER). A party whose session the system runs records its own
     place's commit (`reports.SessionPlace`); a directory inside a work tree delivers that tree's commit, and one in
     none is refused before any write, its lift named. An ACCEPT of such a chat carries the HEAD that repository stood
@@ -2860,7 +2860,7 @@ def _with_the_persons_words(fn, move: str = Signal.ASSIGN.name):
 
 def _with_derivations(fn):
     """`fn` taking `derivations` — how the caller shows each expectation the act pins without the work — carried to the
-    rule every act installing a packet passes (`engine.blind`): once the work a check judges was delivered, a re-pin is
+    rule every act installing a packet passes (`engine.blind`): once the work a check validates was delivered, a re-pin is
     written blind to it by every writer but the person himself."""
     sig = inspect.signature(fn)
 
@@ -2877,7 +2877,7 @@ def _with_derivations(fn):
 
 #: What a door that may re-pin a check says of `derivations`.
 DERIVATIONS_SAID = (
-    "\n\n`derivations`: once the work a node's check judges was delivered (by it or below it), every expectation this act "
+    "\n\n`derivations`: once the work a node's check validates was delivered (by it or below it), every expectation this act "
     "pins on it that is not pinned already — a changed probe AND the one it replaces, a probe a criterion adds, every "
     "probe of a child created under it — is shown blind to that work, unless you sign as the person himself (§12.14: "
     "criteria fixed before the work): [{criterion, probe: its command exactly as pinned, "

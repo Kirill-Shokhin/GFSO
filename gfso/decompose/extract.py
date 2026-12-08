@@ -70,7 +70,7 @@ def _asked(cr) -> dict:
 
 
 def _fit(engine, task_id, prefix: str) -> dict:
-    """The decomposer's recorded count and judgement, under the spec's own keys — absent if never judged."""
+    """The decomposer's recorded count and judgement, under the spec's own keys — absent if never estimated."""
     f = session_fit(engine.graph, task_id)
     return {} if f is None else {f"{prefix}volume": f.get("volume", ""),
                                  f"{prefix}fits_one_session": bool(f.get("fits"))} | (

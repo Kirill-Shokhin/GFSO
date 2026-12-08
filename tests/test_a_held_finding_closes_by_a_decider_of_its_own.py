@@ -4,7 +4,7 @@
 - CLOSED: its deciders named — by the re-check's `decided_by` or its owner's claim — and the witness rules that a named
   pin refuses the falsifier of EVERY clause of it, the clauses fixed from the text alone; signed by the act that lands
   over the review (`signed:<node>`, and a split's admission record). Three samples of the deciding call are no closing:
-  a judge wrong one way is wrong that way in every sample.
+  a reader wrong one way is wrong that way in every sample.
 - ANSWERED by its owner, by kind: `not_demanded` with a cite — checked only in text he does not write —, or
   `decided_by` held against the witness; listed for the seam above.
 - ENDED with its part — dropped from the split or settled —, or with the text it was read from: every reading asked of
@@ -214,7 +214,7 @@ def test_nothing_leaves_the_open_list_unlisted(engine, monkeypatch):
         assert not [g for g in rec["undecided_obligations"] if g.get("lost")]
         before = {R.finding_key(g) for g in rec["undecided_obligations"]}
         ended.update({R.finding_key(g): g["why"] for g in rec.get("ended") or ()})
-    assert ended == {KEY: "the part's new text no longer states it, judged by 3 readings",
+    assert ended == {KEY: "the part's new text no longer states it, assessed by 3 readings",
                      "undecided: [k1] it does its work": "its part left the split"}
 
 

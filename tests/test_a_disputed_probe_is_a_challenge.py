@@ -1,5 +1,5 @@
 """A FAIL whose probe asks beyond a criterion's words leaves the executor the canon's two moves, and no text makes him
-claim more. The refusal of re-handing the very tree that FAIL judged stands: §12.16 (ii) counts a lift that changes an
+claim more. The refusal of re-handing the very tree that FAIL validated stands: §12.16 (ii) counts a lift that changes an
 artifact a standing verdict indicts as work-keeping, true FAIL or false (§16.9 exc. 1 leaves a false one to the issuer).
 The other move is a CHALLENGE that reports what was observed — the criterion, the reading the FAIL applied, the words that
 do not state it (§11.2, §11.3: a signal is a report) — never a «spec defect» the executor may believe absent.
@@ -16,7 +16,7 @@ from pathlib import Path
 from gfso import packets
 from gfso.engine import validation
 from tests.test_an_unchanged_redelivery_is_no_new_round import (  # noqa: F401 — the refusal stands, pinned here too
-    test_the_tree_a_fail_judged_is_refused_re_delivery_at_every_door as test_the_refusal_of_a_judged_tree_stands)
+    test_the_tree_a_fail_validated_is_refused_re_delivery_at_every_door as test_the_refusal_of_a_validated_tree_stands)
 
 _PROMPT = Path(packets.__file__).parent / "mcp" / "prompts" / "executor.md"
 #: what each text must name: the criterion, the reading the FAIL applied, the words that do not state it

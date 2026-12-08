@@ -1,6 +1,6 @@
-"""A plan file's parts are judged against the session of the executor that will do them (§3.7: a leaf lies within its
+"""A plan file's parts are estimated against the session of the executor that will do them (§3.7: a leaf lies within its
 holder's κ): under a mode, `plan(request)` — the user's path, no executor named — takes the one the go hands the root's
-children to, as `auto_decompose` does. Unnamed before, the planner judged against an unknown agent (critic, 2026-11-11)."""
+children to, as `auto_decompose` does. Unnamed before, the planner estimated against an unknown agent (critic, 2026-11-11)."""
 import pytest
 
 import gfso.tools_llm as TL
@@ -25,7 +25,7 @@ def _staffed(mode):
     return e
 
 
-def test_under_auto_the_plan_is_judged_against_the_executor_the_go_will_use(seen):
+def test_under_auto_the_plan_is_estimated_against_the_executor_the_go_will_use(seen):
     e = _staffed(Mode.AUTO)
     try:
         written(TL.plan, e, "sort a file")
@@ -53,7 +53,7 @@ def test_with_no_mode_nobody_is_assumed(seen):
         e.stop()
 
 
-def test_held_by_the_user_agent_and_dispatched_the_plan_is_judged_against_its_hands(seen):
+def test_held_by_the_user_agent_and_dispatched_the_plan_is_estimated_against_its_hands(seen):
     """SOLO with hands: the user-agent consents, its hands' session does the parts — the fit is that session's."""
     e = _staffed(None)
     try:
@@ -74,7 +74,7 @@ def test_held_in_its_own_chat_nobody_is_assumed(seen):
         e.stop()
 
 
-def test_the_go_judges_the_same_hands(monkeypatch):
+def test_the_go_estimates_for_the_same_hands(monkeypatch):
     got = {}
     monkeypatch.setattr(TL, "decompose_into", lambda *a, **k: got.update(executor=k.get("executor"))
                         or (_ for _ in ()).throw(RuntimeError("stop after the fit's session is chosen")))

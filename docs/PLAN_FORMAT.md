@@ -54,7 +54,7 @@ the same.
 | field | required | meaning |
 |---|---|---|
 | `name` | no | short label of the goal |
-| `root_criteria` | yes, at least one | the goal's own criteria, the contract the whole is judged by |
+| `root_criteria` | yes, at least one | the goal's own criteria, the contract the whole is validated by |
 | `subtasks` | no | the parts the goal is split into; `[]` or absent is a goal not split (the one root carries all its criteria) |
 | `mappings` | no | the split's coverage: which part carries which root criterion |
 | `deps` | no | the seams between parts |
@@ -71,7 +71,7 @@ the criterion's decision procedure fixed before the work, so that validating it 
 **Pinned checks.** A probe is `behaviour` (the conjunct of the criterion it observes), `command` (how to observe it,
 runnable by someone who was not the executor), `expect` (what the observation must show), `exact` (true: `expect` is the
 whole output the command prints on correct work and the system decides it by running the command; false: `expect`
-is a part of what a passing run prints, and a run that prints no such part fails — words a reader judges go in
+is a part of what a passing run prints, and a run that prints no such part fails — words a reader validates go in
 `procedure`) and `inputs` (the files the command reads, `{relative path: content}`,
 which the command finds under `{inputs}`). The fields are those of `Probe` (`gfso/core/types/primitives.py`); `exact` and
 `inputs` are written only when set (`Probe.to_dict`). A command with no `expect` (and not `exact`) is decided by the exit
@@ -115,15 +115,15 @@ into `item` as `item — why_out` and reads it back with `why_out` empty (`build
 
 ### `[fit]`
 
-`executor` (the session the fit was judged against; empty when none), `whole_volume` and `whole_fits_one_session` (the
+`executor` (the session the fit was estimated against; empty when none), `whole_volume` and `whole_fits_one_session` (the
 whole plan's size estimate in words and the judgement), and `parts`, an array of `{id, volume, fits_one_session}`, one per
-part judged. The marks are put back on the parts by `parse` and recorded by the build (`_record_the_session_fit`).
+part estimated. The marks are put back on the parts by `parse` and recorded by the build (`_record_the_session_fit`).
 A part may also carry `split_after = {after = [<producer ids>], why = "<what of their result the split needs>"}`: its
 split is deferred until those producers' results are accepted, then made by the system's refine round with their
 verdicts and delivered files in hand (FM-6's remedy, §8.6). Each producer must be a `deps` producer of the part in the
 same split and not yet settled, and `why` must say something; otherwise the build refuses the deferral (the planner's
 repair rounds lift it by naming such a producer or splitting the part now). A deferred part is owed its split, as one
-judged too big for a session is.
+estimated too big for a session is.
 
 ### `[review]`
 
@@ -167,7 +167,7 @@ part ids unique; criterion names unique at the root and within each part (a mapp
 naming a root criterion and a part that exist; every dep and every `depends_on` naming an existing part; every `[fit]` part
 naming an existing part; every input hash having its file; no section, no field of `[plan]` or `[fit]` and no field of a
 part, criterion, check, dep, mapping, scope entry or risk the build does not read (a misspelled `expect` or
-`[[plan.mapping]]` would otherwise vanish); `exact` true or false, never a string. It does not judge whether the
+`[[plan.mapping]]` would otherwise vanish); `exact` true or false, never a string. It does not decide whether the
 plan is good: that is the review's.
 
 ## After the go

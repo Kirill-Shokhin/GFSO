@@ -172,9 +172,9 @@ def test_an_unregistered_chat_names_the_work_tree_it_committed_in(tmp_path):
 #: the lift every refusal of a chat's DELIVER that names nothing past the start names
 _NAME = "name the work tree you committed in: place=<its path>"
 
-#: a chat with its judge registered at the person's main tree — every real project with a mode has one, so the judge's
+#: a chat with its validator registered at the person's main tree — every real project with a mode has one, so the validator's
 #: directory always answers — and one registered nowhere: neither has its delivery inferred from a HEAD
-CHATS = pytest.mark.parametrize("chat", [_in_chat, _unregistered], ids=["judge at the main tree", "registered nowhere"])
+CHATS = pytest.mark.parametrize("chat", [_in_chat, _unregistered], ids=["validator at the main tree", "registered nowhere"])
 
 
 def _work_in_a_linked_worktree(tmp_path, chat=_unregistered, branch="side"):
@@ -198,7 +198,7 @@ def _refused(e, **kw) -> str:
 @pytest.mark.parametrize("main", ["untracked", "clean"])
 def test_a_chats_work_in_a_linked_worktree_is_never_its_start_said_done(tmp_path, chat, main):
     """The work committed in an unregistered linked worktree, the main tree with a file of the person's untracked or
-    clean: refused without naming the worktree, then `nothing_to_commit` delivered the START, its judge FAILing true
+    clean: refused without naming the worktree, then `nothing_to_commit` delivered the START, its validator FAILing true
     work (critics over ac9dcaa, f96cb2b, p2 and p3). Refused, the worktree named; no word hands the start in."""
     repo, e, wt = _work_in_a_linked_worktree(tmp_path, chat)
     if main == "untracked":
@@ -330,7 +330,7 @@ def test_a_reopened_part_after_the_persons_commit_starts_from_the_work_branch(tm
 
 
 def test_a_named_place_at_the_start_is_refused(tmp_path):
-    """Named or not, the commit the work started from is never its delivery: its judge FAILs true work (s21)."""
+    """Named or not, the commit the work started from is never its delivery: its validator FAILs true work (s21)."""
     repo, e, wt = _work_in_a_linked_worktree(tmp_path, _in_chat)
     no = _refused(e, place=str(repo))
     assert "the commit the work started from" in no and f"place={wt}" in no, no

@@ -150,7 +150,7 @@ def _dispatch_validate(e, agents, verdict_payload):
     # after the fake returns, and waiting on the text alone raced that under load
     # …until the dispatcher's own threads have ended, not until the canned text is read: a validation the system's own
     # checks decide never asks the fake, and waiting on its text ran every such test to the 30 s cap (2026-11-27)
-    # …a judge's copy is read by id from the store first: seconds, not ms
+    # …a validator's copy is read by id from the store first: seconds, not ms
     assert until(lambda: not any(getattr(getattr(th, "_target", None), "__self__", None) is d
                                  for th in threading.enumerate())
                  and not any(e.claims.validation_in_flight(t.id) for t in e.all_tasks()),
@@ -191,7 +191,7 @@ def test_fail_verdict_drives_rework_loop_with_feedback(tmp_path):
     _dispatch_validate(e, agents, {"verdict": "FAIL", "per_criterion": [
         {"criterion": "flush", "verdict": "fail", "evidence": "bent", "observations": [{"behaviour": "the criterion holds", "command": "check flush", "printed": "it holds"}]}], "failed_criteria": ["flush"]})
     assert e.graph.get_state(TaskId("n1")).name == "REWORKING"       # auto-FAIL → the FSM's own rework loop
-    # the NEXT executor round carries the failed criteria as feedback — and changes the work: the tree the FAIL judged
+    # the NEXT executor round carries the failed criteria as feedback — and changes the work: the tree the FAIL validated
     # is refused re-delivery
     llm2 = _AgentLLM(_fenced({"status": "delivered", "summary": "fixed", "self_validation": "PASS"}))
     _run = llm2.run_agent

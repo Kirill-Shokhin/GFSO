@@ -8,14 +8,14 @@ take a directory a live run still holds — this server's, another server's, a t
 
 So every directory this host lends (`HostFiles.mkdtemp`, the one door — the base's import and the accepted bundle's
 landing lent theirs by `tempfile` past it, unmarked, until a critic found them) names its lender beside it (`OWNER`: the
-pid, in the core, which has no process table). Swept: this host's temp, and each judge's scratch in the rounds for a
+pid, in the core, which has no process table). Swept: this host's temp, and each validator's scratch in the rounds for a
 contact's round (`CONTACT_ROUND`) — out of the rounds' own pruning, it stood until its project closed when its reader
 was killed; a validation's round there is the pruning's, kept as the evidence a finding names. `reclaim` removes one whose lender is gone and keeps one whose lender lives,
 whatever that process is: the lender lives where a process of that pid exists and started no later than the mark was
 written (within `SLACK_S`) — a pid taken over since started after the mark, so its directory is reclaimed. It removes by
 the system's own removal (`remove`: a copied git's read-only files included; plain `rmtree` left them, and the 8.2 GB
 copy would never have gone whole — critic, measured). It takes only what carries a mark: a directory with none, lent
-before marks or by anything else under a `gfso-` name, is not its to judge.
+before marks or by anything else under a `gfso-` name, is not its to validate.
 
 The cases, each in tests/test_a_killed_runs_scratch_is_reclaimed.py: killed mid-check → reclaimed at the next start ·
 held by this process → kept · held by another live process (a second server, a suite) → kept · its pid taken by a

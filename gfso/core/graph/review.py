@@ -343,7 +343,7 @@ ANSWER_KINDS = ("decided_by", "not_demanded", "explore")
 
 def _answered_as(d: dict) -> str:
     """An owner's answer as the seam above reads it: what he said, never a word that it was verified — a quote found
-    is shown with where it was found, for the reader to judge."""
+    is shown with where it was found, for the reader to weigh."""
     if d.get("kind") == "not_demanded":
         return (f"not demanded — the quote «{d.get('cites')}» is found in "
                 + ("the words above its owner (the person's, or its issuer's)" if d.get("quote_in") == "above"

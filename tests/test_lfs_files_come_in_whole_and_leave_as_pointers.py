@@ -247,7 +247,7 @@ def test_one_filter_process_serves_a_git_call_and_the_repositorys_own_does_not_r
     assert all(_is_pointer(base, "", f"f{i}.bin") for i in range(20))
 
 
-def test_the_judges_command_line_rides_argv_on_windows(tmp_path):
+def test_the_validators_command_line_rides_argv_on_windows(tmp_path):
     at = "C:/" + "x" * 120
     line = subprocess.list2cmdline(["python3", "-I", "-c", S._CHECKOUT, "checkout", at, "a" * 40, "b" * 40,
                                     *G.APART, *L.filter_args("python3")])

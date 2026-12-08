@@ -1,4 +1,4 @@
-"""The Level-2 checker judges a parent criterion by what the children's PINNED CHECKS decide, not by their prose: shown
+"""The Level-2 checker decides a parent criterion by what the children's PINNED CHECKS decide, not by their prose: shown
 the parent's probes and only the children's `name: description`, a haiku checker named one more GCC-rejected instance of
 a universal root criterion each review and the issuer answered add_child ~28 times, though a child carried the root's
 exact probe (own-plan row 3, GB_c_compiler_tnmsd1088; docs/notes/OWN_PLAN_UNIVERSAL_CRITERION.md)."""

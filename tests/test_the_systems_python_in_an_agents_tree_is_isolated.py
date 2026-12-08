@@ -1,7 +1,7 @@
 """Every program the system hands an interpreter by `-c` runs isolated (`-I`): `python -c` imports from its cwd first,
-and the system runs such programs in an agent's tree — a judge's copy of a delivery, a validator's place — where a
+and the system runs such programs in an agent's tree — a validator's copy of a delivery, a validator's place — where a
 delivered `json.py` exiting 0 passed a changed copy as the delivery (the live case in
-`test_a_judge_judges_what_was_delivered`)."""
+`test_a_validator_validates_what_was_delivered`)."""
 import re
 from pathlib import Path
 

@@ -388,7 +388,7 @@ def task_read(engine: Engine, task_id: str) -> Optional[dict]:
         out["blocks_answered"] = [{"task_id": a.task_id, "blocked": a.asked, "by": a.by, "how": a.how, "answer": a.answer,
                                    "blocked_since": list(a.later), "reissued_since": a.reissued} for a in heard]
     if runs := engine.critiques(t.id):       # …and what its critic found, each run (`critique`)
-        now = (engine.delivered(t.id) or (None, None))[1]           # …each saying if the commit it judged is the delivery
+        now = (engine.delivered(t.id) or (None, None))[1]           # …each saying if the commit it validated is the delivery
         out["critiques"] = [{**r, "current": bool(now) and (r.get("tree") or {}).get("commit") == now} for r in runs]
     # …and the provenance of a move (§11.5: a live child moves by a drop and a copy): what it stands in for, what stands in
     # for it
@@ -3066,7 +3066,7 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
     Del == you, issuer signals require the parent's Del == you — a node delegated to someone else only
     moves on THEIR signals. DELIVER carries `result` (paths + how each criterion is met — the
     validator's input) and `build`: the command that builds the result from its committed files — where DELIVER records a
-    commit, the judge checks a checkout of it, nothing ignored or untracked, and runs this there before any check (`""` =
+    commit, the validator checks a checkout of it, nothing ignored or untracked, and runs this there before any check (`""` =
     nothing to build; left out: `make` where the tree has a Makefile at its root, else nothing), and `serves`: the names
     of the node's criteria its change serves, shown to its issuer and its validator as its executor's words beside the
     delivery (`[]` = it serves none; left out = not named).

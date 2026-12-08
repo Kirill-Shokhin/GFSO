@@ -1,4 +1,4 @@
-"""A project's own directory — its node places, its judges' rounds, its temps, its system copies, its sessions' CLI
+"""A project's own directory — its node places, its validators' rounds, its temps, its system copies, its sessions' CLI
 state — is its Docker volume, on no host file system: the system reaches it through its port alone, each session's
 container mounts exactly the subpaths it held before with the same rights, and nothing of the host is mounted into a
 door or a gateway (the author, 2026-10-28: «изоляция значит изоляция … бесшовно и одинаково в любой системе»; measured:
@@ -50,7 +50,7 @@ def _base_with_a_commit(project) -> None:
 
 @live
 def test_live_a_place_lives_its_whole_life_in_the_volume(project):
-    """Made, written, read, copied for a judge, removed — and no directory under the project's own on the host."""
+    """Made, written, read, copied for a validator, removed — and no directory under the project's own on the host."""
     _base_with_a_commit(project)
     node = project.own / "a"
     try:
@@ -60,8 +60,8 @@ def test_live_a_place_lives_its_whole_life_in_the_volume(project):
         assert project.files.read_bytes(str(node / "w.txt")) == b"work\n"
         project.files.mkdir(str(round_ := project.own / ".gfso-scratch-a" / "a_1"))
         project.copy_tree(str(node), str(round_ / "delivery"))
-        judge = project.session(str(round_ / "delivery"))
-        assert judge.run(["cat", "w.txt"], cwd=str(round_ / "delivery"), timeout=120).stdout == "work\n"
+        validator = project.session(str(round_ / "delivery"))
+        assert validator.run(["cat", "w.txt"], cwd=str(round_ / "delivery"), timeout=120).stdout == "work\n"
         project.remove_tree(str(node))
         assert not project.files.exists(str(node)) and project.files.exists(str(round_ / "delivery" / "w.txt"))
         assert not project.own.exists() and not (project.parent / ".gfso-nodes-ws").exists()
@@ -230,7 +230,7 @@ def test_live_a_flood_of_refusals_and_a_full_disk_never_cut_a_keyed_request(proj
 def test_live_an_agents_links_in_a_left_place_arrive_as_links_and_its_conversations_with_them(tmp_path, monkeypatch, request):
     """Copied in by Linux, a link reads as a link — Docker Desktop's `docker cp` skipped all three kinds and exited 0
     (critic over 71b49ad); and each place's CLI state of before the volume comes to its new name. The place left in
-    the system's short temp: Docker Desktop makes no link in a bind mount from ~17 path components, and under a judged
+    the system's short temp: Docker Desktop makes no link in a bind mount from ~17 path components, and under a validated
     copy's `.tmp` it stood 19 deep (`ln: Input/output error`, 2026-12-02)."""
     monkeypatch.setattr(E, "_SESSIONS", {})
     short = Path(tempfile.mkdtemp(prefix="gfso-l", dir=SHORT_TMP))

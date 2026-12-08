@@ -1,4 +1,4 @@
-"""A copy judged on THIS host runs on an interpreter of its own (docs/notes/HOST_JUDGE_INTERPRETER.md).
+"""A copy validated on THIS host runs on an interpreter of its own (docs/notes/HOST_VALIDATOR_INTERPRETER.md).
 
 Why a module of its own: one act — make a copy's virtual environment beside it — read by every place the system lends a
 host copy a command runs in (a validation's checkout, a pinned check's copy, a derivation's scratch), and found again by
@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from gfso.config import COPY_PYTHON, JUDGE_PYTHON, env_without_secrets, judge_python, work_env
+from gfso.config import COPY_PYTHON, VALIDATOR_PYTHON, env_without_secrets, validator_python, work_env
 log = logging.getLogger(__name__)
 
 #: the names a command reaches pip by, each a shim onto the copy's interpreter: left to PATH, `pip3` resolved to the
@@ -35,7 +35,7 @@ _unchosen: set = set()
 
 
 class Unlent(Exception):
-    """The interpreter the installation declares for its judges is not there: no copy is lent one, nor any other in its
+    """The interpreter the installation declares for its validators is not there: no copy is lent one, nor any other in its
     place — a cause not the delivery's (`snapshots.Uncopied` where a copy is checked). `lasting`: no wait lifts it — the
     interpreter not there, or one that is no interpreter; a venv outrunning `VENV_S` or a full disk (its errno, or the
     venv's own `No space left`) passes."""
@@ -53,18 +53,18 @@ def path_python(path: Optional[str] = None) -> str:
 
 
 def _base_python(env: dict) -> str:
-    """The interpreter the installation declares (`config.judge_python`), never replaced: a declared one that is not
+    """The interpreter the installation declares (`config.validator_python`), never replaced: a declared one that is not
     there refuses the copy (`Unlent`). Declared none, the one `python` on the PATH the server was raised with — the
     raising console's, said so, unchosen."""
-    if declared := judge_python():
+    if declared := validator_python():
         if not Path(declared).is_file():
-            raise Unlent(f"the judges' interpreter this installation declares ({JUDGE_PYTHON} = {declared}) is not "
-                         f"there: declare the one to judge on (`gfso setup` writes it, `data/serve.json`)")
+            raise Unlent(f"the validators' interpreter this installation declares ({VALIDATOR_PYTHON} = {declared}) is not "
+                         f"there: declare the one to validate on (`gfso setup` writes it, `data/serve.json`)")
         return declared
     if (found := path_python(env.get("PATH"))) not in _unchosen:
         _unchosen.add(found)
-        log.warning(f"judges run on {found}: the python of the console that raised this server, which this installation "
-                    f"never chose — `gfso setup` declares one ({JUDGE_PYTHON})")
+        log.warning(f"validators run on {found}: the python of the console that raised this server, which this installation "
+                    f"never chose — `gfso setup` declares one ({VALIDATOR_PYTHON})")
     return found
 
 
@@ -72,8 +72,8 @@ def _unmade(at: str, base: str, why) -> None:
     """No interpreter of its own for `at`: held as before where the installation declares none; refused (`Unlent`)
     where it declares one — run held, the copy's commands reached the raising console's python, the very one the
     declaration is against (critic, measured)."""
-    if judge_python():
-        raise Unlent(f"the judges' interpreter this installation declares ({JUDGE_PYTHON} = {base}) made no environment "
+    if validator_python():
+        raise Unlent(f"the validators' interpreter this installation declares ({VALIDATOR_PYTHON} = {base}) made no environment "
                      f"for {at} ({why}): declare one that serves (`gfso setup` writes it, `data/serve.json`)",
                      lasting=_lasts(why))
     log.warning(f"no interpreter of its own for {at} ({why}): its commands run held, not apart")
@@ -98,7 +98,7 @@ def lend_interpreter(at: str, execution) -> Optional[str]:
     base = _base_python(env_without_secrets())
     sites = []
     try:
-        if judge_python():
+        if validator_python():
             sites = own_sites(base, execution, str(Path(at).parent))
         # …through the place's own execution, as every start of the system's is (`execution_of`)
         r = execution.session(str(Path(at).parent)).run(
@@ -161,15 +161,15 @@ def _see_declared(venv: Path, dirs: list[str]) -> None:
 
 
 def cannot_serve(execution) -> str:
-    """Why the declared interpreter cannot serve a judged copy, or '': a copy lent from it as a judged copy is, and the
+    """Why the declared interpreter cannot serve a validated copy, or '': a copy lent from it as a validated copy is, and the
     declared interpreter's own site directories on that copy's `sys.path` (`gfso doctor`)."""
     same = lambda p: os.path.normcase(os.path.normpath(p))        # noqa: E731
     # …lent through the execution's own door, marked: a kill mid-probe is reclaimed
     with execution.scratch("gfso-serve-", system=True) as t:
         try:
             venv = lend_interpreter(probe := str(Path(t) / "probe"), execution)
-            dirs = own_sites(judge_python(), execution, t)
-            # …in the environment a judged copy's command starts with (`work_env`): its own user site off
+            dirs = own_sites(validator_python(), execution, t)
+            # …in the environment a validated copy's command starts with (`work_env`): its own user site off
             seen = {same(p) for p in _said(str(_python_in(Path(venv))), "import json,sys;print(json.dumps(sys.path))",
                                            execution, t, env=work_env(probe))}
         except Unlent as e:

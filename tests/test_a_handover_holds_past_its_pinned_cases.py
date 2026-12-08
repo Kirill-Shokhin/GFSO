@@ -147,11 +147,11 @@ def test_a_moved_start_reads_unread_at_once_then_its_range_from_the_new_start(tm
     e.stop()
 
 
-def test_the_changes_read_are_the_delivered_commits_while_a_check_before_a_delivery_judges_another(tmp_path):
-    """While a check of a committed tree before a delivery runs (`judging_before_delivery`), the node's changes are its
+def test_the_changes_read_are_the_delivered_commits_while_a_check_before_a_delivery_validates_another(tmp_path):
+    """While a check of a committed tree before a delivery runs (`validating_before_delivery`), the node's changes are its
     last DELIVER's under the version that stands, never that tree's. RED while the reader read `delivered()`."""
     e, _, named, bare, stray = CS._delivered(tmp_path)
-    with e.judging_before_delivery("root", "tree", named):
+    with e.validating_before_delivery("root", "tree", named):
         assert _commits(e) == [named], _commits(e)
     e.stop()
 
@@ -191,16 +191,16 @@ def test_an_auto_delivery_shows_what_its_executor_named_and_accuses_no_commit(tm
     assert all("`serves`" in (files("gfso.mcp") / "prompts" / f).read_text(encoding="utf-8")
                for f in ("executor.md", "executor_scope.md")), "an executor's instructions do not ask"
     e, agents, _ = NP._plan(tmp_path, whole="exec-1")
-    sessions, judged = {"a": _Names("a", {"a.c": "A\n"}, ["a_ok"]), "b": _Names("b", {"b.c": "B\n"}, None)}, {}
+    sessions, validated = {"a": _Names("a", {"a.c": "A\n"}, ["a_ok"]), "b": _Names("b", {"b.c": "B\n"}, None)}, {}
     d = Dispatcher(e, agents, poll=30,
                    runner=lambda en, t, ex, ag: run_executor(en, t, ex, ag, _llm=sessions[str(t)]),
-                   validator_runner=lambda en, t, ag, **k: auto_validate(en, t, ag, _llm=judged.setdefault(str(t),
+                   validator_runner=lambda en, t, ag, **k: auto_validate(en, t, ag, _llm=validated.setdefault(str(t),
                                                                                                          _Hears()), **k))
-    NP._drive(e, d, lambda: all(judged.get(t) and judged[t].packets for t in "ab"))
+    NP._drive(e, d, lambda: all(validated.get(t) and validated[t].packets for t in "ab"))
     assert (_said(e, "a")["serves"], _said(e, "b")["serves"]) == (["a_ok"], None)
-    assert "the executor says it serves: a_ok" in judged["a"].packets[0], judged["a"].packets[0]
-    assert "not named" in judged["b"].packets[0].split("What the executor says this delivery serves")[1].split("##")[0]
-    assert not any("serve no criterion" in judged[t].packets[0] for t in "ab")
+    assert "the executor says it serves: a_ok" in validated["a"].packets[0], validated["a"].packets[0]
+    assert "not named" in validated["b"].packets[0].split("What the executor says this delivery serves")[1].split("##")[0]
+    assert not any("serve no criterion" in validated[t].packets[0] for t in "ab")
     issuer = str(e.graph.issuer_of(TaskId("a")))
     assert not any(k.startswith("outside_the_contract") for s in TL.next_steps(e, actor=issuer)["steps"] for k in s)
     e.stop()

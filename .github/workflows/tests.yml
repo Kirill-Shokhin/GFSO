@@ -110,7 +110,7 @@ jobs:
           exit ${rc:-0}
 
   # THE LIVE TESTS, in Docker on the product's own image: what SECURITY.md says of a container — what a session reaches,
-  # what a judge's copy holds, what the door passes — is shown here, not only on a developer's machine. Each live test
+  # what a validator's copy holds, what the door passes — is shown here, not only on a developer's machine. Each live test
   # skips where Docker or its image is missing, so on the legs above they skip; here the image is built from the file
   # `gfso setup` builds it from, and a live test that skips names its reason in the summary.
   live:

@@ -269,7 +269,7 @@ def test_recorded_verdict_carries_the_evidence():
 
 
 def test_validate_result_noops_on_a_node_inside_one_session_s_scope(monkeypatch):
-    """A node whose parent's whole was judged to fit one executor session is that executor's own work: the
+    """A node whose parent's whole was estimated to fit one executor session is that executor's own work: the
     tool returns a self-verify directive and NEVER spawns the validator on it — the scope's validation at its
     top covers it (§3.7, §10.3)."""
     monkeypatch.delenv("GFSO_VALIDATE_INTERNAL", raising=False)
@@ -891,7 +891,7 @@ def test_a_fail_its_build_made_names_no_model_and_no_tools(monkeypatch):
     _delivered_node(e)
 
     def built_nothing(*a, **k):
-        raise BuildFailed("the judge built with `make`, and it exited 2", "make")
+        raise BuildFailed("the validator built with `make`, and it exited 2", "make")
     monkeypatch.setattr(VAL, "_validator_text", built_nothing)
     llm = _ValidatorLLM("never read")
     llm._model, llm.last_tool_calls = "claude-haiku-5-5", {"Read": 3}

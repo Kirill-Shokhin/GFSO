@@ -53,7 +53,7 @@ def test_a_throwaway_setup_hands_its_installed_one_the_persons_word():
 
 def _report(monkeypatch, capsys, **rows) -> str:
     monkeypatch.setattr(D, "_execution_report", lambda: (rows.get("where", [("docker", "ok")]), rows.get("blocking", [])))
-    monkeypatch.setattr(D, "judge_python_row", lambda: (("judge python", "x"), []))
+    monkeypatch.setattr(D, "validator_python_row", lambda: (("validator python", "x"), []))
     monkeypatch.setattr(D, "port_state", lambda: ("free", "nothing is listening"))
     monkeypatch.setattr(D, "claude_cli", lambda: (True, "present"))
     monkeypatch.setattr(D, "mcp_registered", lambda: rows.get("door", (True, "registered")))
@@ -105,7 +105,7 @@ def test_doctor_and_setup_tell_no_one_to_run_setup_but_on_his_word(monkeypatch, 
     monkeypatch.setattr(D, "open_outside", lambda url: None)
     monkeypatch.setattr(D, "desktop_config_path", lambda: None)
     monkeypatch.setattr(D, "install_execution", lambda: "agent image: x")
-    monkeypatch.setattr(D, "declare_judge_python", lambda: "judges on this host run on x (declared)")
+    monkeypatch.setattr(D, "declare_validator_python", lambda: "validators on this host run on x (declared)")
     monkeypatch.setattr(D, "doctor", lambda: 1)
     monkeypatch.setattr("gfso.mcp.connect.ensure_correct", lambda *a, **k: {"action": "none"})
     D.setup()

@@ -45,7 +45,7 @@ def _config(group):
 
 
 def test_a_group_runs_alone_and_a_name_no_group_has_is_refused():
-    items = [_Item("the_way_out_is_a_switch_set_outside", True), _Item("a_judge_judges_what_was_delivered", True), _Item("plain", False)]
+    items = [_Item("the_way_out_is_a_switch_set_outside", True), _Item("a_validator_validates_what_was_delivered", True), _Item("plain", False)]
     C.pytest_collection_modifyitems(_config("network"), items)
     assert [i.path.stem for i in items] == ["test_the_way_out_is_a_switch_set_outside"]
     with pytest.raises(pytest.UsageError):

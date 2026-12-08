@@ -39,7 +39,7 @@ BEYOND = "beyond_the_request"
 
 def author(request: str, model: str, executor: str = "", depth: int = 1, review_model: str = "",
            progress=None, execution=None, ledger=None) -> str:
-    """A plan file for `request`: authored by `model`, its fit judged against `executor`'s session, reviewed. The file
+    """A plan file for `request`: authored by `model`, its fit estimated against `executor`'s session, reviewed. The file
     holds the plan as BUILT (`extract_spec`), the shape a refine and the go read back, its pins read by bash, nothing run
     (`PinsOnTheBase`) — those that cannot run on any work repaired, what stays said in its review."""
     e, llm, back = scratch(), _decompose.default_llm(model, execution=execution), _TakenBack(progress)
@@ -150,7 +150,7 @@ def beyond_said(spec: dict, request: str, before: dict | None = None, said=()) -
     """Each criterion of `spec` the system wrote that the request (with the customer's notes) does not ask, as the plan
     file says it: its own requirement, not the person's (`decompose.beyond_the_request`). Read are the criteria written
     now — every one, or with the plan of `before`, those that differ from it; one standing as it was is said again only
-    where the plan's review `said` it, so a plan the person's agent wrote is never judged. Never a gate."""
+    where the plan's review `said` it, so a plan the person's agent wrote is never reviewed. Never a gate."""
     was = {(n, c.get("name")): _decompose.criterion_key(c) for n, x in _parts(before or {}).items()
            for c in x.get("criteria") or ()}
     kept = {x.split(":", 1)[0] for x in said}

@@ -66,7 +66,7 @@ from .parking import Parking
 from .unread import blocker as unread_blocker, said as unread_said
 from .stops import Stops
 from .closures import open_nodes
-from .blind import DERIVE, LANDING_A_SPEC, delivered as _delivered, judged as _judged_nodes, repins, unshown
+from .blind import DERIVE, LANDING_A_SPEC, delivered as _delivered, validated as _validated_nodes, repins, unshown
 from .drafts import EDGES, Drafts
 from .undecided import Undecided, amid
 from .tech_reports import addressee as report_addressee, read as read_reports, report_id, resolution_refusal, resolved as resolved_report
@@ -240,7 +240,7 @@ def second_root_refusal(tasks, task_id) -> Optional[str]:
 
 
 class CheckRunning(RuntimeError):
-    """A check of a node's committed tree before its delivery is running already (`Engine.judging_before_delivery`)."""
+    """A check of a node's committed tree before its delivery is running already (`Engine.validating_before_delivery`)."""
 
 
 class _Acting(threading.local):
@@ -309,10 +309,10 @@ class Engine:
         self._queue = self._runner.new_queue()
         self._stop = threading.Event()
         self._audit = AuditLog(storage)   # persists + hydrates when the storage carries audit methods
-        #: {node: (tree, commit, build)} a check before its delivery is judging now (`judging_before_delivery`)
-        self._judging: dict = {}
-        self._judging_lock = threading.Lock()
-        self._graph.judging = self._judging   # …and no DELIVER of that node lands meanwhile (`unchecked_at_his_seam`)
+        #: {node: (tree, commit, build)} a check before its delivery is validating now (`validating_before_delivery`)
+        self._validating: dict = {}
+        self._validating_lock = threading.Lock()
+        self._graph.validating = self._validating   # …and no DELIVER of that node lands meanwhile (`unchecked_at_his_seam`)
         self._graph.audit = self._audit   # R′'s finality reads consumption off the log (`Graph.is_consumed`)
         self._started = self._read_by_this_build = False
         # …one start of two callers at once, the home's clock and an act; the visits its clock fired — the home's clock's
@@ -500,7 +500,7 @@ class Engine:
             why = self.reopen_refusal(t.id) or not_admissible_here(sd.signal, t.state)
             self.record_refused_move(t.id, sd.signal, str(sd.source), why)
             raise ValueError(why)
-        # …and a check re-pinned once the work it judges stands is written blind to it, by every act and writer (`blind`)
+        # …and a check re-pinned once the work it validates stands is written blind to it, by every act and writer (`blind`)
         new = sd.new_spec if sd.signal == Signal.ACCEPT_CHALLENGE else sd.spec
         if t is not None and not _ADMITTING.get() and (     # …a split's writes were read at its act (`_split_unblind`)
                 why := self._unblind(t.id, t.spec.criteria, new, sd.source, sd.by_system)):
@@ -1275,7 +1275,7 @@ class Engine:
     def planner_model(self) -> str:
         """The model the plan's AUTHOR runs on — its own choice (`set_mode(planner_model=)`), else the system's: a split's
         content is its author's (§4.5), the form the apparatus's, and the two are chosen apart — a plan authored once by a
-        stronger model is executed, judged and repaired by the system's (the plan as its own artifact)."""
+        stronger model is executed, reviewed and repaired by the system's (the plan as its own artifact)."""
         return self._storage.get_setting("planner_model") or self.system_model()
 
     def set_mode(self, mode: Mode, boundary: Optional[int], author: AgentId, said: str = "",
@@ -1652,7 +1652,7 @@ class Engine:
                              f"{', '.join(sorted(flagged - set(rec['disputes']))) or '(none)'}")
         # …AN UNDECIDED OBLIGATION IS ANSWERED BY ITS KIND (§9.7; docs/notes/L2_CLOSING_DESIGN.md): "the criteria decide
         # it" is a claim its review's witness checks, never a discharge on its word — 7 of 17 answers of one direction,
-        # re-judged, were wrong (2026-12-05) —; "the goal does not demand it" quotes the words that show it, checked
+        # re-validated, were wrong (2026-12-05) —; "the goal does not demand it" quotes the words that show it, checked
         # where they are text the owner does not write
         self._heard_by_its_witness(node, rec, criterion, kind, decided_by)
         answer = self._answer_of(node_id, rec, criterion, kind, decided_by, cites, agent) if is_undecided(criterion) else {}
@@ -1939,7 +1939,7 @@ class Engine:
                             model: Optional[str] = None,
                             workdir: Optional[str] = None,
                             by_hand: bool = False, inputs_dirs: tuple = (),
-                            log_at: Optional[int] = None, tree=..., unjudged: bool = False,
+                            log_at: Optional[int] = None, tree=..., unchecked: bool = False,
                             parts: Optional[dict] = None) -> dict:
         """Store the independent validator's verdict for the node's CURRENT delivery (stamped with the
         node's GENERATION (iteration, reopens, revisions) — a rework, a reopen OR a revision
@@ -1964,8 +1964,8 @@ class Engine:
         `tree`: the tree the run read — a run hands in the one its claim named when it began (`ValidationClaim.tree`); a
         hand record, the delivery standing now. At a seam the person issues a run of an earlier round is refused here
         (`StaleRun`): its tree is no longer the one at work, and stored it stood as a check of whatever is.
-        `unjudged`: a FAIL the validation's copy or build made, no criterion decided on the tree
-        (`validate._unjudged`). `parts`: the parts' procedure the run ran — a run hands in the one its claim named when it
+        `unchecked`: a FAIL the validation's copy or build made, no criterion decided on the tree
+        (`validate._unchecked`). `parts`: the parts' procedure the run ran — a run hands in the one its claim named when it
         began (`ValidationClaim.parts`); a hand record, the node's standing now. Every reading of the parts' checks below
         is of that one procedure: read now, an unmap admitted mid-run dropped the part's failing observation and the
         whole recorded a PASS its own run refuted (the 2026-10-04 escape)."""
@@ -2177,7 +2177,7 @@ class Engine:
                       per_criterion=per_criterion, tools_used=tools_used, model=model,
                       workdir=workdir, by_hand=by_hand, validated=self._validated_versions(task_id),
                       inputs_dirs=inputs_dirs, tree=tree,
-                      of_record=seat, unjudged=unjudged,
+                      of_record=seat, unchecked=unchecked,
                       # …which parts this FAIL did not show holding on the delivered result, read now, while this
                       # round's inputs directories still name what the report ran (`_refuted_coverage_refusal`) — and
                       # which a PASS stands over shown failing: the split's denial it carries (§11.2 PASS)
@@ -2215,8 +2215,8 @@ class Engine:
 
     def awaits_its_verdict(self, task_id: TaskId) -> bool:
         """Has the node a delivery a validation would read (`validation.awaits_its_verdict`), or a check of its committed
-        tree before it (`judging_before_delivery`)?"""
-        return self.judges_before_delivery(task_id) or _awaits_its_verdict(self._audit, self._graph.get_task(task_id))
+        tree before it (`validating_before_delivery`)?"""
+        return self.validates_before_delivery(task_id) or _awaits_its_verdict(self._audit, self._graph.get_task(task_id))
 
     def _note_a_later_fail(self, task, verdict, failed_criteria, validator_id, log_at: Optional[int]) -> None:
         """A FAIL OVER A NODE STANDING DONE ON A PASS IS q_V's DISCOVERY EVENT (§15.4: «the fail of a post-hoc run, an
@@ -2424,20 +2424,20 @@ class Engine:
         return sorted(set().union(*(s[True] | s[False] for s in _said.values() if s[True] and s[False])))
 
     def work_stands(self, task_id, upto: Optional[int] = None) -> bool:
-        """Was the work this node's criteria judge delivered (`blind.judged`, `_judged`) — before the log's place `upto`,
+        """Was the work this node's criteria validate delivered (`blind.validated`, `_validated`) — before the log's place `upto`,
         where one is named?"""
-        return _delivered(self.all_tasks(), self._audit, self._judged(task_id), upto)
+        return _delivered(self.all_tasks(), self._audit, self._validated(task_id), upto)
 
-    def _judged(self, node_id, parent: Optional[Task] = None, covering=None, replaces=(), dropping=(),
+    def _validated(self, node_id, parent: Optional[Task] = None, covering=None, replaces=(), dropping=(),
                 covers: Optional[dict] = None) -> set:
-        """The nodes whose own delivery `node_id`'s criteria judge (`blind.judged`) — as the graph stands, or as an act
+        """The nodes whose own delivery `node_id`'s criteria validate (`blind.validated`) — as the graph stands, or as an act
         under way leaves it: `parent` (a child not yet created), `covering` (the parent criteria it covers once the act
         stands), `replaces`, `dropping` and the act's `covers`."""
         me, tasks = str(node_id), self.all_tasks()
         if parent is None:
-            return _judged_nodes(tasks, me, self._carries, self._beside)
+            return _validated_nodes(tasks, me, self._carries, self._beside)
         extra = {*map(str, replaces), *self._took_over(parent, covering, dropping)}
-        return _judged_nodes(tasks, me, lambda n: self._carries(n) | extra if str(n) == me else self._carries(n),
+        return _validated_nodes(tasks, me, lambda n: self._carries(n) | extra if str(n) == me else self._carries(n),
                        lambda n: self._beside(n, parent, covering, covers), parent=parent.id)
 
     def _carries(self, node_id) -> set:
@@ -2456,8 +2456,8 @@ class Engine:
 
     def _beside(self, node_id, parent: Optional[Task] = None, covering=None, covers: Optional[dict] = None) -> set:
         """The siblings that ever covered a parent criterion `node_id` covers — per criterion, as any admission on the log
-        recorded it, as the split stands and as an act's `covers` adds, live or not: its check of that criterion judges
-        their work as much as its own, and a delivered sibling's work does not stop being judged because its mapping
+        recorded it, as the split stands and as an act's `covers` adds, live or not: its check of that criterion validates
+        their work as much as its own, and a delivered sibling's work does not stop being validated because its mapping
         moved."""
         if parent is None:
             t = self._graph.get_task(TaskId(str(node_id)))
@@ -2485,18 +2485,18 @@ class Engine:
         return {k for c, k in pairs if c in criteria and k in gone}
 
     def _unblind(self, at, old: tuple, new: Optional[Spec], writer, by_system: bool,
-                 judged: Optional[set] = None) -> Optional[str]:
-        """Why `new`, written by `writer` over the criteria `old` while the work `at`'s criteria judge stands, pins an
+                 validated: Optional[set] = None) -> Optional[str]:
+        """Why `new`, written by `writer` over the criteria `old` while the work `at`'s criteria validate stands, pins an
         expectation his derivations do not show (`blind`) — or None. Read at the act's writing; an act written before
-        (`shown`) is read again at its landing only where the work came to stand between the two — judged without it, it
+        (`shown`) is read again at its landing only where the work came to stand between the two — validated without it, it
         is never installed unread. The person's own word is not held to it — the goal and what he issues are his (§2.2),
-        and the guarantee guards against a party judged by the work, not against him —: his re-pin passes, said on the
+        and the guarantee guards against a party validated by the work, not against him —: his re-pin passes, said on the
         feed as written with the delivery in hand. A spec landed (`LANDING_A_SPEC`) is no one's own word, whatever its
         node's roles and mode: who wrote it is not on the act, and a planner's re-plan passed as the person's (critic); his
-        word is his own act on the node. `judged`: the nodes whose delivery its criteria judge once the act stands, where
-        the act moves them (`_split_unblind`) — by default as the graph stands (`_judged`)."""
-        written, judged = _SHOWN.get(), self._judged(at) if judged is None else judged
-        stands = lambda upto=None: _delivered(self.all_tasks(), self._audit, judged, upto)
+        word is his own act on the node. `validated`: the nodes whose delivery its criteria validate once the act stands, where
+        the act moves them (`_split_unblind`) — by default as the graph stands (`_validated`)."""
+        written, validated = _SHOWN.get(), self._validated(at) if validated is None else validated
+        stands = lambda upto=None: _delivered(self.all_tasks(), self._audit, validated, upto)
         if new is None or written is _READ or not repins(old, new) or not stands() or (
                 written is not None and stands(written)):
             return None
@@ -2505,41 +2505,41 @@ class Engine:
                                      f"not held to a derivation")
             return None
         why = unshown(old, new, DERIVE.get())
-        return why and ((f"the work {at}'s check judges was delivered after this act was written and before it landed, "
+        return why and ((f"the work {at}'s check validates was delivered after this act was written and before it landed, "
                          f"so it is read now: " if written is not None else "") + why)
 
     def _split_unblind(self, node: Task, children, covers: dict, act: dict, replaces: dict) -> None:
         """A split's act at its writing, before its bar and any write (`_unblind`), its decomposer the writer: the node's
         own contract (its issuer's), and every child it names, maps or leaves standing, each by the delivered work its
-        criteria judge once the act stands (`_judged`): the node's own delivery and its ancestors', a sibling's on a
+        criteria validate once the act stands (`_validated`): the node's own delivery and its ancestors', a sibling's on a
         parent criterion it covers, what it replaces or takes over. A child it creates owes a derivation for that work
-        and for nothing else — a sibling's delivery on another criterion is not its to judge, and its criteria judge its
+        and for nothing else — a sibling's delivery on another criterion is not its to validate, and its criteria validate its
         own result, written before its work (§12.14). Refused as an admission is, so a planner reads the refusal as its
         problem and lifts it by its own `derivations` (§12.16 (ii)).
 
-        A standing child — named in the act or not — the act makes judge delivered work it did not judge before — by
+        A standing child — named in the act or not — the act makes validate delivered work it did not validate before — by
         `replaces`, by coverage it is given (its spec named again or only `mappings`) or another child is given beside
         it, by a drop whose coverage it takes over — has its standing pins, and those of every part below it, read as
-        written now (over no criteria): they were written before that work was theirs to judge, and an unchanged spec
+        written now (over no criteria): they were written before that work was theirs to validate, and an unchanged spec
         re-issued, or no re-issue at all, would otherwise move a fitted pin onto it unread."""
         by = the_system_decides()
         specs, drops = {str(c[0]): c[1] for c in children}, {str(d) for d in act.get("drops") or ()}
-        after = lambda k: self._judged(k, node, self._covering(node, k) | set(covers.get(k) or ()), replaces.get(k, ()),
+        after = lambda k: self._validated(k, node, self._covering(node, k) | set(covers.get(k) or ()), replaces.get(k, ()),
                                        drops, covers)
         delivered = lambda ns: {n for n in ns if _delivered(self.all_tasks(), self._audit, (n,))}
-        judge = lambda k, old, new, judged: self._unblind(k, old, new, node.assignee, by, judged)
+        unblind = lambda k, old, new, validated: self._unblind(k, old, new, node.assignee, by, validated)
         whys = [self._unblind(node.id, node.spec.criteria, act.get("contract"), self._graph.issuer_of(node.id), by)]
         standing = [str(t.id) for t in self._graph.subtree_view(node.id) if str(t.parent_id) == str(node.id)]
         for k in dict.fromkeys([*specs, *map(str, covers), *standing]):
             if k in drops:
                 continue
             if (was := self._graph.get_task(TaskId(k))) is None:
-                whys.append(judge(k, (), specs.get(k), after(k)))
-            elif newly := delivered(after(k) - self._judged(k)):
-                whys += [judge(k, (), specs.get(k) or was.spec, newly)] + [
-                    judge(str(d.id), (), d.spec, newly) for d in self._graph.subtree_view(was.id) if str(d.id) != k]
+                whys.append(unblind(k, (), specs.get(k), after(k)))
+            elif newly := delivered(after(k) - self._validated(k)):
+                whys += [unblind(k, (), specs.get(k) or was.spec, newly)] + [
+                    unblind(str(d.id), (), d.spec, newly) for d in self._graph.subtree_view(was.id) if str(d.id) != k]
             else:
-                whys.append(judge(k, was.spec.criteria, specs.get(k), after(k)))
+                whys.append(unblind(k, was.spec.criteria, specs.get(k), after(k)))
         whys = [w for w in whys if w]
         if whys:
             self.record_refused_move(node.id, Signal.ASSIGN, str(node.assignee), "; ".join(whys))
@@ -2614,7 +2614,7 @@ class Engine:
 
     def validation_input(self, task_id: TaskId) -> Optional[str]:
         """A 16-hex digest over what a validation of this node's delivery decides on: the delivered tree and the build
-        its judge runs, the contract (`procedure.decision_digest`: description, criteria words, pinned procedures), its
+        its validator runs, the contract (`procedure.decision_digest`: description, criteria words, pinned procedures), its
         issuer's standing FAILs on this version, and the procedures of the parts it runs. Not the DELIVER report's
         wording: a question stands on the criteria and the delivered result (§12.10), and an executor writes its report
         afresh each session — keyed by it, a reworded re-delivery of the same tree bought a paid run every cycle. None
@@ -4169,7 +4169,7 @@ class Engine:
         self._storage.store_setting(f"seam_claim:{task_id}", json.dumps({**claim, "probes": self._probes_of(task_id)}))
 
     def seam_claim(self, task_id: TaskId) -> dict:
-        """The recorded claim for a part, or {} — never judged. `runs` speaks of the probes it was written beside: a
+        """The recorded claim for a part, or {} — never validated. `runs` speaks of the probes it was written beside: a
         revision of the part's criteria by any door leaves it unsaid rather than stale (critic over the seam claim)."""
         try:
             got = json.loads(self._storage.get_setting(f"seam_claim:{task_id}") or "{}")
@@ -4663,7 +4663,7 @@ class Engine:
         One owner for a record three readers need: the frontier's directive, `get_verdict`, and —
         the one that pays for it — the packet handed to the validator on its next attempt. Scoped to the
         generation, because a refusal from before a rework is about a delivery nobody made, and to the tree it
-        judged (`_on_this_delivery`).
+        validated (`_on_this_delivery`).
 
         …and, past its generation, the record's READING where the validation's whole input is the one it read
         (`validation_input`): a re-issue moves the generation without moving what a run reads, and a machine issuer
@@ -4680,9 +4680,9 @@ class Engine:
         return None
 
     def _on_this_delivery(self, task_id: TaskId, rec: Optional[dict]) -> bool:
-        """Is `rec` about the delivery standing now — its generation, and the tree it judged where it names one? A
+        """Is `rec` about the delivery standing now — its generation, and the tree it validated where it names one? A
         check before a delivery moves no generation, so a report on one committed tree is no report on its repair
-        (`judging_before_delivery`): a count kept across trees refused every new tree a check (§12.16 (ii))."""
+        (`validating_before_delivery`): a count kept across trees refused every new tree a check (§12.16 (ii))."""
         task = self._graph.get_task(task_id)
         return (bool(rec) and task is not None and stamped_with(rec, generation_of_task(task))
                 and rec.get("tree") in (None, (self.delivered(task_id) or (None,))[0]))
@@ -4809,10 +4809,10 @@ class Engine:
 
     def delivered(self, *task_ids) -> "tuple | None":
         """(tree, commit, build) of the last DELIVER under this version among `task_ids` — the tree their one place stood
-        at when it was last handed in (a scope's whole is delivered after its parts), and how its judge builds it — None
-        where it recorded no commit. While a check before a delivery runs, the tree it judges (`judging_before_delivery`)."""
-        if (judged := next((self._judging[str(t)] for t in task_ids if str(t) in self._judging), None)) is not None:
-            return judged
+        at when it was last handed in (a scope's whole is delivered after its parts), and how its validator builds it — None
+        where it recorded no commit. While a check before a delivery runs, the tree it validates (`validating_before_delivery`)."""
+        if (validated := next((self._validating[str(t)] for t in task_ids if str(t) in self._validating), None)) is not None:
+            return validated
         last = max((e for t in task_ids for e in on_current_version(self._audit.get_entries(t))
                     if e.signal == Signal.DELIVER), key=lambda e: e.timestamp, default=None)
         return (last.artifact, last.commit, last.build) if last is not None and last.commit else None
@@ -4823,32 +4823,32 @@ class Engine:
         held step read. A validation of the delivery counts only where the instrument is the check (`instrument_checks`):
         where a party or the issuer himself is appointed, its run is evidence beside, and the move stays theirs."""
         t = self._graph.get_task(task_id)
-        return [c for c, on in (("tree", self.judges_before_delivery(task_id)),
+        return [c for c, on in (("tree", self.validates_before_delivery(task_id)),
                                 ("plan", self.claims.review_in_flight(task_id)),
                                 ("delivery", t is not None and t.state == State.VALIDATING
                                  and self.claims.validation_in_flight(task_id) and self.instrument_checks(task_id)))
                 if on]
 
-    def judges_before_delivery(self, task_id) -> bool:
-        """Is a check of `task_id`'s committed tree before its delivery running now (`judging_before_delivery`)?"""
-        return str(task_id) in self._judging
+    def validates_before_delivery(self, task_id) -> bool:
+        """Is a check of `task_id`'s committed tree before its delivery running now (`validating_before_delivery`)?"""
+        return str(task_id) in self._validating
 
     @contextlib.contextmanager
-    def judging_before_delivery(self, task_id, tree: str, commit: str):
-        """A check of `task_id`'s committed tree before its DELIVER: the validation judges that commit as delivered
+    def validating_before_delivery(self, task_id, tree: str, commit: str):
+        """A check of `task_id`'s committed tree before its DELIVER: the validation checks that commit as delivered
         (`delivered`), and its record names the tree (`record_exec_verdict`) — no state moves. At a seam the person
         issues, its DELIVER waits for that check to pass (`validation.unchecked_at_his_seam`). A claim: taken at once,
         `CheckRunning` where another holds it, and let go by its taker alone — two checks started together each set and
         cleared it, the second's end took the first's tree from under its run."""
-        with self._judging_lock:
-            if str(task_id) in self._judging:
+        with self._validating_lock:
+            if str(task_id) in self._validating:
                 raise CheckRunning(str(task_id))
-            self._judging[str(task_id)] = (tree, commit, None)
+            self._validating[str(task_id)] = (tree, commit, None)
         try:
             yield
         finally:
-            with self._judging_lock:
-                self._judging.pop(str(task_id), None)
+            with self._validating_lock:
+                self._validating.pop(str(task_id), None)
 
     def accepted_artifact(self, task_id: TaskId):
         """The tree of `accepted_delivery`."""

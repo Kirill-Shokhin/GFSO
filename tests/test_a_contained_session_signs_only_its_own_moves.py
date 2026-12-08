@@ -95,7 +95,7 @@ def test_no_other_verb_server_or_request_is_served_and_each_id_is_answered_once(
 
 
 def test_the_answer_carries_only_what_is_its_own(tmp_path, stand):
-    """Neither the graph's next move nor what its judge will run."""
+    """Neither the graph's next move nor what its validator will run."""
     e, agents, _ = project(tmp_path)
 
     def model(cli):

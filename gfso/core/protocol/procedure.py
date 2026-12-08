@@ -589,7 +589,7 @@ def materialize_inputs(criteria: Iterable[Criteria], base: str | Path, files) ->
                 laid[(PurePosixPath(inputs_dir_name(pid)) / input_name(path)).as_posix()] = body.encode("utf-8")
             dirs[pid] = Path(base) / inputs_dir_name(pid)
     if laid:
-        # …as the system's (`seal_files`): laid as the agent's, the judged code run beside them rewrote an expected file
+        # …as the system's (`seal_files`): laid as the agent's, the validated code run beside them rewrote an expected file
         # its own output was then compared with — inside the very command that compared them
         files.seal_files(str(base), laid)
     return dirs
@@ -740,8 +740,8 @@ _SCRATCH_ROUND = re.compile(r"[\\/](\.gfso-scratch-[^\\/]+)[\\/]+([^\\/]+)")
 def round_of(path) -> Optional[tuple[str, str]]:
     """(the round's own path, its name in the record — `.gfso-scratch-<place>/<round>`, one spelling whatever separators
     the path came in) of the validation or contact round `path` lies in; None for no round's. The outermost that does not
-    hold this installation's own data directory: a delivery that itself runs gfso — this repository, judged — lays its
-    tests' installations, their rounds and their temp below the judge's round, which is none of theirs; and to the judge,
+    hold this installation's own data directory: a delivery that itself runs gfso — this repository, validated — lays its
+    tests' installations, their rounds and their temp below the validator's round, which is none of theirs; and to the validator,
     a round its delivery's run left inside its own copy is content of that copy, never a round of its own."""
     s, home = str(path), _home()
     for m in _SCRATCH_ROUND.finditer(s):

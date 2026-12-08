@@ -1,5 +1,5 @@
 """Every container the system makes is bounded in memory and processes (`config.container_limits`): unbounded, one
-judge's probe held 9 GiB of the Docker VM's 19.5 and starved every project on the machine and the host (series 3,
+validator's probe held 9 GiB of the Docker VM's 19.5 and starved every project on the machine and the host (series 3,
 c_compiler, 2026-10-30; the author's charter: «по ошибке могут насрать соседу и вся система полетит»). A runaway dies
 as its own failure, exit 137, and the session it ran in goes on.
 """
@@ -205,7 +205,7 @@ def test_a_tree_past_what_its_place_holds_is_never_laid_and_an_honest_one_always
 
 
 @pytest.mark.parametrize("rc, said", [(6, "rewritten"), (1, "Errno 6"), (137, "memory bound")])
-def test_a_judges_copy_its_bound_ended_is_the_deliverys_fail_with_its_cause(rc, said, tmp_path):
+def test_a_validators_copy_its_bound_ended_is_the_deliverys_fail_with_its_cause(rc, said, tmp_path):
     """Nothing else runs in the copy's container while its delivered files are checked: what ends it there — the
     build's rewrite (6), a socket left at a tracked path (1), a reader past its memory's bound (137) — the delivery
     made, every time it is asked; its FAIL, the cause said, never a copy to wait for again (critic over the bounds:
@@ -462,8 +462,8 @@ def test_live_the_reader_stands_only_while_work_does(monkeypatch):
         subprocess.run(["docker", "rm", "-f", reader, *([work] if work else [])], capture_output=True)
 
 
-def test_a_judges_build_the_watch_ended_is_asked_again_not_the_deliverys_fail(monkeypatch, tmp_path):
-    """The watch ends the work furthest over its share, a judge's batches among them: ended so, a build read as the
+def test_a_validators_build_the_watch_ended_is_asked_again_not_the_deliverys_fail(monkeypatch, tmp_path):
+    """The watch ends the work furthest over its share, a validator's batches among them: ended so, a build read as the
     delivery's FAIL — a neighbour pressing on the ceiling steered another node's verdict (critic B6). Its own bound, or
     its own exit, still FAILs it."""
     (box := E.ContainerExecution.__new__(E.ContainerExecution)).container = "validator.b.b_1.batch1-x"
@@ -480,36 +480,36 @@ def test_a_judges_build_the_watch_ended_is_asked_again_not_the_deliverys_fail(mo
 def test_a_node_is_charged_with_what_it_added_and_never_with_the_systems_own_writes(monkeypatch):
     """One node filling Docker's disk stopped every project on the machine: a work that added more than its own bound
     pays — not the largest, not who grew by a fall a neighbour made, not the root for its children's commits the system
-    carried into the base (critic: a neighbour's delivery FAILed the root's judge), and nothing it wrote beside a system
+    carried into the base (critic: a neighbour's delivery FAILed the root's validator), and nothing it wrote beside a system
     write is forgiven with it (critic: a mark every 10 s forgave a node everything)."""
     GiB, L = 2 ** 30, E.DiskLedger()
-    root, judge = ("p", "root", "executor", "s"), ("p", "root", "validator", "r1")
-    works = {root: {"dirs": {("v", "base")}, "layers": {"c1": (0, 0)}}, judge: {"dirs": {("v", "round")}, "layers": {}}}
+    root, validator = ("p", "root", "executor", "s"), ("p", "root", "validator", "r1")
+    works = {root: {"dirs": {("v", "base")}, "layers": {"c1": (0, 0)}}, validator: {"dirs": {("v", "round")}, "layers": {}}}
 
     def read(base, round_=(0, 0)):
         L.begin()
         return L.added(works, {("v", "base"): base, ("v", "round"): round_})
-    assert read((80 * GiB, 10 ** 6)) == {root: (0, 0), judge: (0, 0)}, "a first reading is the baseline"
+    assert read((80 * GiB, 10 ** 6)) == {root: (0, 0), validator: (0, 0)}, "a first reading is the baseline"
     assert read((81 * GiB, 10 ** 6))[root] == (GiB, 0), "the root's own write"
     L.writing(("v", "base"), True)                      # …a child's commit carried into the base, 15 GiB
     assert read((95 * GiB, 10 ** 6))[root] == (GiB, 0), "a directory the system writes into keeps its last charge"
     L.wrote(("v", "base"), (81 * GiB, 10 ** 6), (96 * GiB, 10 ** 6))
     L.writing(("v", "base"), False)
-    assert read((97 * GiB, 10 ** 6 + 5), (GiB, 3)) == {root: (2 * GiB, 5), judge: (GiB, 3)}, \
-        "the system's 15 GiB taken out, the root's own writes beside it charged, its judge's apart"
+    assert read((97 * GiB, 10 ** 6 + 5), (GiB, 3)) == {root: (2 * GiB, 5), validator: (GiB, 3)}, \
+        "the system's 15 GiB taken out, the root's own writes beside it charged, its validator's apart"
     for _ in range(6):                                  # …a mark every reading forgives nothing of the node's own
         L.writing(("v", "base"), True)
         L.wrote(("v", "base"), (0, 0), (0, 0))
         L.writing(("v", "base"), False)
     assert read((107 * GiB, 10 ** 6 + 5), (GiB, 3))[root] == (12 * GiB, 5)
     L.writing(("v", "round"), True)
-    L.wrote(("v", "round"), (GiB, 3), (0, 0))           # …the system removed the judge's copy
+    L.wrote(("v", "round"), (GiB, 3), (0, 0))           # …the system removed the validator's copy
     L.writing(("v", "round"), False)
     L.writing(("v", "round"), True)
     L.wrote(("v", "round"), (0, 0), (5 * GiB, 9))      # …and made the next
     L.writing(("v", "round"), False)
-    assert read((107 * GiB, 10 ** 6 + 5), (5 * GiB, 9))[judge] == (GiB, 3), "a removal banks no credit"
-    assert read((107 * GiB, 10 ** 6 + 5), (6 * GiB, 9))[judge] == (2 * GiB, 3)
+    assert read((107 * GiB, 10 ** 6 + 5), (5 * GiB, 9))[validator] == (GiB, 3), "a removal banks no credit"
+    assert read((107 * GiB, 10 ** 6 + 5), (6 * GiB, 9))[validator] == (2 * GiB, 3)
     L.wrote(("v", "new"), (0, 0), (GiB, 4))            # …a directory the system made, as it left it
     works[root]["dirs"].add(("v", "new"))
     L.begin()
@@ -532,7 +532,7 @@ def test_a_node_is_charged_with_what_it_added_and_never_with_the_systems_own_wri
     assert E._bytes("12.3MB (virtual 1.2GB)") == 12_300_000 and E._bytes("") == 0
 
 
-def test_a_judges_build_its_disk_bound_ended_fails_the_delivery_with_its_cause(monkeypatch, tmp_path):
+def test_a_validators_build_its_disk_bound_ended_fails_the_delivery_with_its_cause(monkeypatch, tmp_path):
     (box := E.ContainerExecution.__new__(E.ContainerExecution)).container = "validator.b.r1-x"
     box.shell, box.run = lambda: "sh", lambda *a, **k: subprocess.CompletedProcess(a, 137, "", "Killed")
     ex = SimpleNamespace(session=lambda at: box, files=SimpleNamespace(exists=lambda p: False))
@@ -812,7 +812,7 @@ def test_an_executor_ended_past_its_disk_bound_is_said_once_by_its_place(monkeyp
     it, and taken off once said — the place's next session runs in containers of the same names."""
     (box := E.ContainerExecution.__new__(E.ContainerExecution)).container = "executor.a-f40103"
     monkeypatch.setattr(E, "_DISK_ENDED", {"executor.a-f40103-client": "past", "executor.a-f40103-client-commands":
-                                           "past", "executor.a-f40103x": "a neighbour's", "validator.a.r1-x": "its judge's"})
+                                           "past", "executor.a-f40103x": "a neighbour's", "validator.a.r1-x": "its validator's"})
     assert E.ended_past_disk(box) == "past"
     assert E.ended_past_disk(box) is None, "said once: an older end is not the place's next session's"
     assert set(E._DISK_ENDED) == {"executor.a-f40103x", "validator.a.r1-x"}, "no other place's cause taken with it"
@@ -877,7 +877,7 @@ def test_under_auto_a_node_its_disk_bound_ended_is_asked_with_its_cause_and_neve
 
 def test_laying_a_checks_inputs_spends_none_of_the_observations_time(monkeypatch, tmp_path):
     """Laying each check's inputs is the system's own write, measured twice for the disk's watch (~0.5–1.5 s): counted in
-    the observation's budget, it left a rich contract's later checks unrun, the judge's word deciding them — as the copy
+    the observation's budget, it left a rich contract's later checks unrun, the validator's word deciding them — as the copy
     did, which is already not counted."""
     monkeypatch.setattr(O, "materialize_inputs", lambda *a: (time.sleep(0.4), {})[1])
     monkeypatch.setattr(O, "_run", lambda *a: {"rc": 0, "out": "ok", "stdout": "ok", "stderr": ""})

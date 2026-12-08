@@ -5,7 +5,7 @@ one validation, one of another tree its own (the author: «любой испол
 
 CONTROLS: `_not_so` without its names, its parts or its blockers → that case; `over` ending at the first move → the second
 is not served; the place committed once for the scope → the first delivery carries the later file; one pass over all
-trees (`validate_scope`) → a judge reads what its delivery did not hold; `held` for one node → the other settles; the ⊥ of
+trees (`validate_scope`) → a validator reads what its delivery did not hold; `held` for one node → the other settles; the ⊥ of
 one tree's pass not told (`lost`) → it is asked without end."""
 from __future__ import annotations
 

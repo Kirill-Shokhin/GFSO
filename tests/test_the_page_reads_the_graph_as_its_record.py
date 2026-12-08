@@ -1,7 +1,7 @@
 """What the page says of the graph is its record's, nothing it does not hold: what is in work (taken by the log, its
 holder, since when), who a node waits on and why (a producer, its open parts, and on a delivered node the engine's own
 `awaiting`), and who checks a node (the record's `checker`). The page's modules run under node on recorded graphs and
-logs (tests/page_in_node.mjs); what only a look judges is the person's acceptance, not this."""
+logs (tests/page_in_node.mjs); what only a look validates is the person's acceptance, not this."""
 import json
 import shutil
 import subprocess

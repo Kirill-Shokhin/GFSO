@@ -226,7 +226,7 @@ def test_a_check_before_the_delivery_holds_its_holders_step_while_it_runs(tmp_pa
         refused = S._delivers(e, out["checks"]["tree"])
         assert not refused.get("accepted") and "get_verdict" in refused["error"], refused
         slow.go.set()
-        _settled(lambda: not e.judges_before_delivery(S.SEAM))
+        _settled(lambda: not e.validates_before_delivery(S.SEAM))
         with S._as(S.CONSOLE):
             back = [s for s in T.next_steps(e, actor=S.HOLDER)["steps"] if s["task_id"] == S.SEAM]
         assert back and "The last check, of tree" in back[0]["directive"], back     # …the wait woken by it says it
@@ -239,7 +239,7 @@ def test_a_check_before_the_delivery_holds_its_holders_step_while_it_runs(tmp_pa
 
 def test_a_check_before_the_delivery_is_a_claim_its_taker_alone_lets_go(tmp_path, monkeypatch):
     """Two checks of the holder's tree started together: the second is refused at the claim, says the first runs and
-    takes nothing from it — its tree stays judged until the first ends, and the first's verdict lands."""
+    takes nothing from it — its tree stays validated until the first ends, and the first's verdict lands."""
     for k, v in (("GFSO_AGENTS_PATH", str(tmp_path / "agents.json")), ("GFSO_L2_GATE", "0")):
         monkeypatch.setenv(k, v)
     monkeypatch.delenv("GFSO_VALIDATE_INTERNAL", raising=False)
@@ -250,17 +250,17 @@ def test_a_check_before_the_delivery_is_a_claim_its_taker_alone_lets_go(tmp_path
     try:
         first.start()
         assert slow.started.wait(20)
-        with pytest.raises(CheckRunning), e.judging_before_delivery(S.SEAM, "another", "c-another"):
+        with pytest.raises(CheckRunning), e.validating_before_delivery(S.SEAM, "another", "c-another"):
             pass
         # …and the door's second check, past the read that let it through, meets the claim
-        monkeypatch.setattr(e, "judges_before_delivery", lambda task_id: False)
+        monkeypatch.setattr(e, "validates_before_delivery", lambda task_id: False)
         again = VAL.validate_result(e, S.SEAM, workdir=repo, _llm=_SlowValidator())
         monkeypatch.undo()
         assert again.get("inflight") and again["verdict"] is None, again
-        assert e.judges_before_delivery(S.SEAM)
+        assert e.validates_before_delivery(S.SEAM)
         slow.go.set()
         first.join(20)
-        assert not e.judges_before_delivery(S.SEAM)
+        assert not e.validates_before_delivery(S.SEAM)
         assert (e.current_exec_verdict(TaskId(S.SEAM)) or {}).get("verdict") == "PASS"
     finally:
         slow.go.set()

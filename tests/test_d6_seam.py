@@ -145,8 +145,8 @@ def test_seam_child_unaffected_by_d6(engine):
 
 def test_a_validation_stands_at_every_seam_and_at_the_top_of_every_one_session_scope(engine, monkeypatch):
     """Where κ ends (§3.7, §10.3): a seam, and the top of a scope one executor session carries. A node inside a
-    scope — its parent's whole judged to fit one session — is that executor's own work, covered by the scope's
-    validation at its top; an internal node nobody judged self-verifies, checked as its issuer set it (§10.2, §10.3). The per-piece
+    scope — its parent's whole estimated to fit one session — is that executor's own work, covered by the scope's
+    validation at its top; an internal node nobody estimated self-verifies, checked as its issuer set it (§10.2, §10.3). The per-piece
     validation turned a 2.6-minute task into 39 and 70 minutes. `GFSO_VALIDATE_INTERNAL=1` observes every one."""
     monkeypatch.delenv("GFSO_VALIDATE_INTERNAL", raising=False)
     reg = AgentRegistry.__new__(AgentRegistry)

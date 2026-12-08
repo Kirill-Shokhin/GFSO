@@ -158,7 +158,7 @@ def test_a_round_queued_for_a_node_that_is_offered_again_waits_for_the_holder(tm
 
 
 def _scoped(tmp_path):
-    """SOLO-dispatch over a root and two parts judged to fit one session: one session of the hands carries them."""
+    """SOLO-dispatch over a root and two parts estimated to fit one session: one session of the hands carries them."""
     e, agents = _project(tmp_path)
     kid = lambda i: {"id": i, "name": i, "description": f"part {i}", "volume": "~40 lines, 2 checks",
                      "fits_one_session": True, "criteria": [criterion(f"{i}_ok", f"{i} holds")]}

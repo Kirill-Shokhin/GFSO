@@ -467,7 +467,7 @@ def delivered_since(audit, task, log_at) -> bool:
 
 def of_this_delivery(audit, task, rec: Optional[dict]) -> bool:
     """Is `rec` about the delivery of `task` that stands now: of its generation, and placed in the log after its DELIVER
-    — or, before it, a check of the very tree it handed in (`Engine.judging_before_delivery`)? The generation moves at
+    — or, before it, a check of the very tree it handed in (`Engine.validating_before_delivery`)? The generation moves at
     the FAIL: read off it alone, a run begun in rework answered the delivery made while it ran (2026-12-03)."""
     return stamped_with(rec, generation_of_task(task)) and (
         not delivered_since(audit, task, rec.get("log_at"))
@@ -564,14 +564,14 @@ def deferral_refused(graph: Graph, task_id, after: dict) -> Optional[str]:
 
 
 def split_owed(graph: Graph, task) -> Optional[dict]:
-    """Why this CHILDLESS node's work is not a leaf's because its plan's author judged it larger than one session of
+    """Why this CHILDLESS node's work is not a leaf's because its plan's author estimated it larger than one session of
     its executor — or None. A node above κ, one executor session (§3.7), is not a leaf (§3.7), and its split is owed:
     authored by its executor as part of performing it (§11.5, deferred decomposition). So the refusal falls on HIS
     act — the DELIVER — whose lift, his own split, is his own move (§12.16 (ii)); on the issuer's PASS only where he
     is the executor too. Refusing the issuer's PASS at a seam would leave its lift with the counterparty.
 
     Only under a mode: before modes the system makes no split move for a registered executor, which has no tool
-    to split with, so the refusal would have no lift at all (§12.16 (ii)) — a node judged too big then parked with
+    to split with, so the refusal would have no lift at all (§12.16 (ii)) — a node estimated too big then parked with
     nobody's move, where it had been delivered and validated (critic, 2026-09-28)."""
     fit = session_fit(graph, task.id) if task is not None else None
     if (not fit or fit.get("fits") is not False or graph.get_active_children(task.id)
@@ -583,7 +583,7 @@ def split_owed(graph: Graph, task) -> Optional[dict]:
                      f" ({after.get('why', '')}) — a split fixed before the information determining it is obtainable is "
                      f"a guess (FM-6, §8.6), so it is made once that result stands; its parts are what get delivered "
                      f"and validated") if after else
-                    "its plan's author judged it larger than one session of its executor"
+                    "its plan's author estimated it larger than one session of its executor"
                     + (f" ({fit.get('volume')})" if fit.get("volume") else "")
                     + " — a node above κ, one executor session (§3.7), is not a leaf (§3.7), and its split is owed "
                       "(§11.5, deferred decomposition): its parts are what get delivered and validated"),
@@ -803,12 +803,12 @@ def split_moved_at(graph: Graph, audit, task) -> int:
 def refailed_tree(graph: Graph, task, artifact, audit) -> Optional[str]:
     """Why a DELIVER handing in `artifact` is refused — a FAIL stands on that very tree under the criteria that stand
     (`standing_check`) — or None. V is a function of the delivered result (§2.3; §8.6: true after a move exactly when
-    true at it), and DELIVER presents the result as it stands (§11.3): the files a FAIL judged, handed in again, are that
+    true at it), and DELIVER presents the result as it stands (§11.3): the files a FAIL validated, handed in again, are that
     result, so no validation is bought for them — a second one saying otherwise would be a verdict on nothing new. The
     lifts are the executor's own truthful moves, each keeping the work (§12.16 (ii)): change the result, or CHALLENGE
     the criterion; an issuer's revision installs other criteria and none stands. One rule at every door a DELIVER comes
     through (`_deliver_rules`); a delivery that records no tree is of no known identity and passes. A FAIL that decided
-    no criterion on the tree — its copy or build failed, often for the system's own bound (`validate._unjudged`) —
+    no criterion on the tree — its copy or build failed, often for the system's own bound (`validate._unchecked`) —
     stands on it against no re-delivery: the next validation builds it again, and a build broken in the tree FAILs
     again."""
     if task is None or not artifact:
@@ -817,9 +817,9 @@ def refailed_tree(graph: Graph, task, artifact, audit) -> Optional[str]:
     if rec is None or str(rec.get("verdict")) != Verdict.FAIL:
         return None
     return (f"cannot DELIVER {task.id}: this tree stands failed on {', '.join(rec['failed_criteria'])} under the "
-            f"current criteria — these are the very files that FAIL judged, and handing them in again decides nothing "
+            f"current criteria — these are the very files that FAIL validated, and handing them in again decides nothing "
             f"new. Change the result where it failed (`get_verdict('{task.id}')` reads why) and deliver the change"
-            + (f" — `validate_result('{task.id}')` judges your committed tree before you deliver it"
+            + (f" — `validate_result('{task.id}')` validates your committed tree before you deliver it"
                if persons_seam(graph, task) else "")
             + "; where the FAIL read a criterion as asking what its words do not state, CHALLENGE it naming the "
               "criterion, that reading and those words")
@@ -1946,7 +1946,7 @@ def fails_on_this_version(audit, task) -> list[dict]:
 def unchecked_at_his_seam(graph: Graph, task, artifact, audit=None) -> Optional[str]:
     """Why a DELIVER at a seam the person issues is refused — no check stands for the very tree handed in
     (`standing_check`) — or None. The check stands before the result is brought to him (his word): a check of the
-    committed tree before the delivery (`validate_result` on the node at work, `Engine.judging_before_delivery`), or the
+    committed tree before the delivery (`validate_result` on the node at work, `Engine.validating_before_delivery`), or the
     validation of an earlier delivery of the same tree. A tree a FAIL stands on is refused at every node
     (`refailed_tree`), asked first. A delivery that records no tree, and one a registered machine makes, is observed
     after it lands, its PASS bound as at every seam of his (`observation_blocker`). While a check before the delivery
@@ -1954,14 +1954,14 @@ def unchecked_at_his_seam(graph: Graph, task, artifact, audit=None) -> Optional[
     overwrite its record."""
     if task is None or not persons_seam(graph, task):
         return None
-    if str(task.id) in graph.judging:
+    if str(task.id) in graph.validating:
         return (f"cannot DELIVER {task.id}: a check of its committed tree before the delivery is running now — wait for "
                 f"its verdict (`get_verdict` reads it once it lands; `gfso wait` waits on it), then DELIVER the tree it passed")
     if (not artifact or standing_check(graph, audit, task, artifact) is not None
             or party_kind(graph, str(task.assignee), graph.roster or {}) == "machine"):
         return None
     return (f"cannot DELIVER {task.id}: the validator has not checked this tree, and {task.id} is {HIS_WORD_ON_THE_SEAM}. "
-            f"Commit the work and have it checked before you deliver it — `validate_result('{task.id}')` judges your "
+            f"Commit the work and have it checked before you deliver it — `validate_result('{task.id}')` validates your "
             f"committed tree — then DELIVER that tree once its check passes; where a criterion is what is wrong, "
             f"CHALLENGE it")
 

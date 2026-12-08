@@ -620,7 +620,7 @@ class Counting(Checker):
 @pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI, Mode.AUTO])
 @pytest.mark.parametrize("given", ["spec", "file"])
 def test_a_plan_its_issuer_gives_whole_is_admitted_by_his_go(monkeypatch, mode, given):
-    """The Level-2 review judges what the system's planner writes; a plan handed in whole — a closed `spec` or a plan
+    """The Level-2 review covers what the system's planner writes; a plan handed in whole — a closed `spec` or a plan
     file, E3's input — is admitted by the go, in every mode and with none, and no model is asked (the author,
     2026-12-04). RED on 56d99b6f: held for a review."""
     c = Counting("insufficient")

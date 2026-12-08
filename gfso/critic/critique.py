@@ -64,7 +64,7 @@ def brief(engine, task, angle: str = "", seen: dict | None = None) -> str:
         f"\n\n# ITS TREE\nstate {task.state.name}; ",
         (f"your working directory {seen['copy']} is a copy of commit {seen['commit']} of {seen['place']}, yours to "
          f"build and run in. Open the result and run what it holds: does it hold against the goal?") if "copy" in seen
-        else f"no tree to open ({seen['unseen']}): judge the statement" if "unseen" in seen else "",
+        else f"no tree to open ({seen['unseen']}): assess the statement" if "unseen" in seen else "",
         f"\n\n# THE ANGLE\n{angle}" if angle else "", "\n\nName the findings, each with its channel.",
     ))
 

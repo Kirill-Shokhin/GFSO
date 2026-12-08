@@ -497,5 +497,5 @@ def test_a_reasoning_models_inline_thinking_is_not_its_answer(wire_server):
     """A draft verdict in the thinking won the parse over the final one: a path to a false PASS on the validator."""
     url, script, _ = wire_server
     script += [{"content": '<think>draft: {"verdict": "PASS"}\nbut test 3 printed 41</think>\n{"verdict": "FAIL"}'}]
-    t = OpenAIWire(url, "m").turn([{"role": "user", "content": "judge"}], [], timeout=60)
+    t = OpenAIWire(url, "m").turn([{"role": "user", "content": "validator"}], [], timeout=60)
     assert t.text == '{"verdict": "FAIL"}' and "<think>" not in t.raw_assistant["content"]

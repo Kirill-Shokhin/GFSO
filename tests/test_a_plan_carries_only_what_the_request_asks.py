@@ -12,7 +12,7 @@ with other quotes and spacing is flagged; drop `_beyond` from `_repaired_before_
 told; drop `agree.on` from it and a customer's plan is repaired against the request alone; read the caller's request
 there for `_reference` and a deferred split's honest parts are flagged; skip a criterion with no `asked` written now and
 the invented one passes unsaid; drop the ё fold and Russian quotes are flagged; drop `asked` from `extract_spec`
-and the file says nothing; judge every criterion of a rebuilt round, or none of the note, and the person's own words are
+and the file says nothing; check every criterion of a rebuilt round, or none of the note, and the person's own words are
 repaired away; drop `unasked` from the answer and the person is not told."""
 from types import SimpleNamespace
 
@@ -69,7 +69,7 @@ def _built(monkeypatch, spec, on):
     e.start()
     try:
         agree = D._Agreement(None, e, "root", GOAL, on, False)
-        monkeypatch.setattr(agree, "judge", lambda s: None)
+        monkeypatch.setattr(agree, "check", lambda s: None)
         _, out, _ = D._build_verified(spec, GOAL, e, "root", "user", llm=None, agree=agree)
     finally:
         e.stop()
@@ -95,7 +95,7 @@ def _told(monkeypatch, spec, task, request="", root_goal=None):
     monkeypatch.setattr(D, "root_of", lambda tasks: root_goal and SimpleNamespace(spec=SimpleNamespace(
         description=root_goal)))
     agree = D._Agreement(None, make_engine(), "root.count", task, True, False)
-    monkeypatch.setattr(agree, "judge", lambda s: None)
+    monkeypatch.setattr(agree, "check", lambda s: None)
     D._repaired_before_build(spec, request, None, "", None, False, agree)
     return [x for x in (told[0] if told else ()) if "states nothing the request asks" in x]
 
@@ -163,7 +163,7 @@ def _refined(monkeypatch, plan, added=None, patch=None):
     told = []
     monkeypatch.setattr(D, "audit_fix", lambda llm, req, sp, problems, ex: told.append(problems) or {})
     monkeypatch.setattr(D, "audit_fold", lambda *a, **k: patch or {"add_root_criteria": [added]})
-    monkeypatch.setattr(D._Agreement, "judge", lambda self, spec: None)
+    monkeypatch.setattr(D._Agreement, "check", lambda self, spec: None)
     text = planning.refine(artifact.render(GOAL, plan, {"by": "m"}), NOTE, "m")
     return [x for xs in told for x in xs if "states nothing the request asks" in x], artifact.parse(text)
 
@@ -171,7 +171,7 @@ def _refined(monkeypatch, plan, added=None, patch=None):
 def test_a_refine_round_over_a_plan_quoting_the_request_repairs_nothing_and_calls_nothing_the_systems(monkeypatch,
                                                                                                       no_model):
     """A rebuilt round reads only what it writes: the graph keeps each `asked`, and an unchanged criterion is not
-    judged again — read without it, every criterion of a refined plan was the system's, its repair told to remove the
+    checked again — read without it, every criterion of a refined plan was the system's, its repair told to remove the
     person's own words (critic)."""
     told, p = _refined(monkeypatch, _plan_of(ASKED), _crit("words", "most frequent words"))
     assert told == [] and planning.BEYOND not in p["review"], (told, p["review"])
@@ -184,7 +184,7 @@ def test_a_criterion_the_round_writes_from_the_note_is_the_persons(monkeypatch, 
     assert told == [] and planning.BEYOND not in p["review"], (told, p["review"])
 
 
-def test_a_plan_the_persons_agent_wrote_is_never_judged_by_a_refine_round(monkeypatch, no_model):
+def test_a_plan_the_persons_agent_wrote_is_never_reviewed_by_a_refine_round(monkeypatch, no_model):
     """A hand-filled plan names no `asked`: the round's own criterion is read, the person's are not."""
     told, p = _refined(monkeypatch, _plan_of(_crit("top"), _crit("labels")), _crit("words", "most frequent words"))
     assert told == [] and planning.BEYOND not in p["review"], (told, p["review"])

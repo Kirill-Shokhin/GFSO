@@ -121,7 +121,7 @@ not know simply waits for that person — which is the honest state of the graph
 
 Two levels: the engine admits a split only whole and clean at Level 0, and only over a Level-2 review of it with every
 finding answered; until then the call is held and listed in `next_steps`. A plan you hand in whole (a plan file you wrote, a closed
-`spec`) is admitted by your go: the review judges what the system's planner writes, and a plan file it wrote lands over its
+`spec`) is admitted by your go: the review covers what the system's planner writes, and a plan file it wrote lands over its
 review, what that leaves open answered by you.
 
 **Level 0 — structure.** `list_holes()` answers `{holes, count}` — every unmet structural check
@@ -217,7 +217,7 @@ into it; `execution=<name>` on `register_agent` picks another one you declared (
 must be a git repository with a commit. On your machine instead, they start only once you allow it on the page
 (the projects list: run agents on this machine; your agent cannot); without it or a container the first
 round stops the project with that cause, nothing of the node run. A validator
-judging work you do in your own chat, and the system's answer to a dispute that work raises, run on your machine either
+validating work you do in your own chat, and the system's answer to a dispute that work raises, run on your machine either
 way; so does the reader of a plan's documents for a project with no execution declared.
 
 The roster is the server's, shared by every session on it, so take your roles off when you are done:
@@ -298,7 +298,7 @@ refused while the branch is checked out in any worktree of yours. So two project
 accepted work until you merge their branches. Under `perform="in_chat"` your own agent works in your repository on this
 host, on the branch the system names for it, `gfso/<project>/work` (the go and its ACCEPT say so where the repository
 stands on a branch of yours: its commits are its own, and nothing of the system's keeps them off your branches), and its delivery is the commit it stands on at DELIVER (what is not committed is no part of it and is named): the
-system keeps that commit under `refs/gfso/<project>/delivered/<node>` and carries it into the volume, where it is judged;
+system keeps that commit under `refs/gfso/<project>/delivered/<node>` and carries it into the volume, where it is validated;
 parts a system executor did under a node your agent holds land in your repository as the branch
 `gfso/<project>/joined/<node>` for your agent to read and merge. To read the places, write them out:
 `gfso export-places <project> <dir>` puts them under `<dir>/<project>/` — the volume found by the project's
@@ -404,7 +404,7 @@ delivery.
 A node whose executor is the same as its parent's is *internal* — your own private decomposition. It
 has no seam of its own — its guarantee is carried by the seam above it, and the root is always one —
 but where it is not covered by one session's scope it is observed: the system's validator validates at
-every seam and at the top of every part of the plan larger than one session (the plan's author judges
+every seam and at the top of every part of the plan larger than one session (the plan's author estimates
 each part against the executor's model), and under a mode a PASS there stands on that observer's record,
 not on the evidence the executor put in the delivery. Inside one session's scope the scope's validation at
 its top runs every criterion of its pieces; `GFSO_VALIDATE_INTERNAL=1` observes every delivery. Under solo and

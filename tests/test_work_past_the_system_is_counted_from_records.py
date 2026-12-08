@@ -80,7 +80,7 @@ def _take(e, node="root"):
 
 
 def _deliver(e):
-    # …the node's work is what the test committed where its judge stands, named; none: an empty commit says so, on no
+    # …the node's work is what the test committed where its validator stands, named; none: an empty commit says so, on no
     # branch, so that no line of the repository moves
     at = validator_workdir(e, default_agents(), TaskId("root"))
     if (head := _git(at, "rev-parse", "HEAD")) == P.start_of(e, "root"):

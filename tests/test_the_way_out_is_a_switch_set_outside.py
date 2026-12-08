@@ -241,7 +241,7 @@ def test_a_projects_containers_stand_as_one_stack_subgrouped_by_role(tmp_path):
 @pytest.mark.skipif(not _docker(), reason=f"needs docker and {IMAGE}")
 @pytest.mark.parametrize("mode", ["off", "open"])
 def test_live_no_session_reaches_what_runs_in_another_nodes_container(tmp_path, mode):
-    """On one project network a session reached another node's judge by its name and read the server the judge was
+    """On one project network a session reached another node's validator by its name and read the server the validator was
     testing (critic F5); under an open switch, by its address on Docker's bridge. Nothing reaches in: its own loopback
     does."""
     (tmp_path / "e.env").write_text("NOTHING=1\n")
@@ -250,20 +250,20 @@ def test_live_no_session_reaches_what_runs_in_another_nodes_container(tmp_path, 
     try:
         x.run(["mkdir", "-p", str(own / "a"), str(own / ".gfso-scratch-b/b_1/batch1/delivery")], cwd=str(x.base),
               timeout=60)
-        judge = x.session(str(own / ".gfso-scratch-b/b_1/batch1/delivery"))
-        judge.popen(["python3", "-m", "http.server", "8099"], env={}, cwd=str(own / ".gfso-scratch-b/b_1/batch1/delivery"),
+        validator = x.session(str(own / ".gfso-scratch-b/b_1/batch1/delivery"))
+        validator.popen(["python3", "-m", "http.server", "8099"], env={}, cwd=str(own / ".gfso-scratch-b/b_1/batch1/delivery"),
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         ip = subprocess.run(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}",
-                             judge.container], capture_output=True, text=True).stdout.split()[0]
-        here = until(lambda: judge.run(["sh", "-c", "curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8099/"],
+                             validator.container], capture_output=True, text=True).stdout.split()[0]
+        here = until(lambda: validator.run(["sh", "-c", "curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8099/"],
                                        cwd=str(own / ".gfso-scratch-b/b_1/batch1/delivery"), timeout=60).stdout == "200",
-                     every=0.5) and "200"            # …the judge's server answers once it is up, however long that took
-        assert here == "200", f"the judge's own server does not answer it: {here!r}"
+                     every=0.5) and "200"            # …the validator's server answers once it is up, however long that took
+        assert here == "200", f"the validator's own server does not answer it: {here!r}"
         for client in (x.session(str(own / "a")), x.session(str(own / "a")).client()):
-            got = client.run(["sh", "-c", f"for h in {ip} {judge.container}; do curl -s -m 5 -o /dev/null "
+            got = client.run(["sh", "-c", f"for h in {ip} {validator.container}; do curl -s -m 5 -o /dev/null "
                                           f"-w '%{{http_code}} ' http://$h:8099/; done"],
                              cwd=str(own / "a"), timeout=60).stdout.split()
-            assert "200" not in got, f"{mode}: node a reached node b's judge: {got}"
+            assert "200" not in got, f"{mode}: node a reached node b's validator: {got}"
     finally:
         x.stop()
 

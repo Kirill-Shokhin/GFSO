@@ -753,7 +753,7 @@ class SqliteStorage(_Writing, _KeptReading, _KeyedValues, _Critiques, _Serializa
         ("audit_log", "artifact", "TEXT"),                   # §11.2: what a DELIVER handed over, by identity
         ("audit_log", "delivered_commit", "TEXT"),           # …and the commit that carried it
         ("audit_log", "delivered_repository", "TEXT"),       # …and the repository a chat's delivery was recorded in
-        ("audit_log", "delivered_build", "TEXT"),            # …and how its judge builds it
+        ("audit_log", "delivered_build", "TEXT"),            # …and how its validator builds it
         ("audit_log", "delivered_serves", "TEXT"),           # …and the criteria its sender names its change serving
         ("audit_log", "by_system", "INTEGER DEFAULT 0"),     # §11.6: the system made this issuer move
         ("audit_log", "via", "TEXT"),                        # the credential the signer came through

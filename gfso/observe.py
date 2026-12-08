@@ -29,11 +29,11 @@ from dataclasses import replace
 
 from gfso.adapters.hostpython import Unlent, lend_interpreter
 from gfso.core.protocol.accounting import UNDECLARED
-from gfso.config import host_env, judge_python, work_env
+from gfso.config import host_env, validator_python, work_env
 from gfso.core.types import HOST, IN_THE_WORKS_PATH, INPUTS_TOKEN, PlaceUnavailable
 from gfso.adapters.execution import ended_by_watch, past_disk
 from gfso import store
-from gfso.adapters.snapshots import WATCHED, NotTheDelivery, Uncopied, lend_to_copy, changed_or_unknown, judged_at, on_disk, snapshot, swap
+from gfso.adapters.snapshots import WATCHED, NotTheDelivery, Uncopied, lend_to_copy, changed_or_unknown, validated_at, on_disk, snapshot, swap
 
 from gfso.core.protocol.procedure import (PROBE_S, contains, materialize_inputs, probe_id, shows,
                                          unsafe_input_paths)
@@ -87,7 +87,7 @@ def observe_place(engine, tasks, place: Optional[str], cap: Optional[int] = None
             tree, commit, _ = standing(engine, tasks[0].id, place)
             with snapshot(lambda: store.held(engine, ex, commit, (str(place), ex)), Path(tmp) / "place", ex,
                           delivered=(tree, commit, "")) as tree:
-                for t, row in run_checks(ex, probes, place, judged_at(tree, place, ex), budget):
+                for t, row in run_checks(ex, probes, place, validated_at(tree, place, ex), budget):
                     seen.setdefault(str(t.id), []).append(row)
         except (Uncopied, NotTheDelivery):   # …an observation, no verdict: the session starts without it
             return {}
@@ -101,7 +101,7 @@ def run_checks(ex, probes, place: str, tree: Optional[str], budget: float, touch
     supplied deadline is logged, §2.5) and `budget` in all — what bounds the caller's state —, decided by `holds`. []
     where nothing can run: no copy, no shell, inputs that cannot be laid as pinned (refused at admission). The one runner of the system's own checks: before a
     session (`observe_place`) and over a fresh copy of a delivery at its validation (`validate._observe_pins`).
-    `touched`: gets the delivered files each check changed in its own copy — what a judge running it changes too."""
+    `touched`: gets the delivered files each check changed in its own copy — what a validator running it changes too."""
     if not (tree and probes and (bash := ex.shell())):
         return []
     crits = list({id(c): c for _, c, _ in probes}.values())
@@ -127,14 +127,14 @@ def run_checks(ex, probes, place: str, tree: Optional[str], budget: float, touch
         # under its bound, or one stated longer would read a run cut at another's
         if (once := (p.command, p.inputs, bound)) not in ran:
             # …the copies' time not counted: a large delivered tree spent the budget copying, and its later checks —
-            # the failing one among them — went unrun, the judge's word deciding (critic B8)
+            # the failing one among them — went unrun, the validator's word deciding (critic B8)
             left = budget - (time.monotonic() - t0 - sum(copying))
             ran[once] = (_fresh_run(ex, bash, c, p, tree, min(bound, left), place, copying, touched, base)
                          if left >= 1
                          else {"note": "not run: the observation's time ran out"})
             # …not finished in the time it was given — its own bound, or what the observation's budget left it, or none
             # left at all —: it decided nothing in finite time, and the delivery's own code spends that budget, so a
-            # looping check placed after slow honest ones fell to "the budget's cause" and the judge's word passed it
+            # looping check placed after slow honest ones fell to "the budget's cause" and the validator's word passed it
             # (critic over the first form, which marked only a check given its whole bound). `with_engine_observations`
             # reads it as ⊥ — no PASS, no FAIL —, and the next validation re-runs only the ⊥ criteria, with the whole budget
             if str(ran[once].get("note", "")).startswith(("did not finish", "not run: the observation's time")):
@@ -159,7 +159,7 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
     the next: a `GNUmakefile` beside a pinned `Makefile` (probe), a `diff` laid first on the image's PATH (critic F5);
     and a check that tidied after it was itself a switch the delivery turned to have every later check "not run"
     (critic B6). And over a copy of the built delivery of its own, gone after it: over one they shared, a check that
-    ran the delivered code changed what a later one read, and a forced FAIL turned into the judge's word (critic B7)."""
+    ran the delivered code changed what a later one read, and a forced FAIL turned into the validator's word (critic B7)."""
     ex.release(tree)
     t0 = time.monotonic()
     # …in a directory of the system's of its own, its container mounting that alone: under one the copies shared, the
@@ -177,7 +177,7 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
                 except (OSError, subprocess.TimeoutExpired) as e:
                     # …the copy is of the BUILT delivery, whose files are the delivery's to choose: one it makes impossible
                     # to copy (a path past the system's limit) is its FAIL, the cause said — as the checkout's
-                    # (`NotTheDelivery`); read as "not observed" it handed every exact check to the judge's word (critic B9)
+                    # (`NotTheDelivery`); read as "not observed" it handed every exact check to the validator's word (critic B9)
                     cause = f"the built delivery could not be copied for this check: ...{str(e)[-120:]}"
                     return {"rc": 1, "out": cause, "stdout": "", "stderr": cause}
                 if ex.files is HOST:
@@ -194,14 +194,14 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
                     raise
                 except (OSError, subprocess.TimeoutExpired, ValueError) as e:
                     return {"note": f"not run: its inputs could not be laid ({e})"}
-            # …nor their time counted: the system's own write left later checks of a rich contract unrun, the judge's word
+            # …nor their time counted: the system's own write left later checks of a rich contract unrun, the validator's word
             # deciding them, as its removal below would (critic B9)
             copying.append(time.monotonic() - t0)
             try:
                 d = dirs.get(probe_id(c.name, p))
                 got = _run(ex, bash, swap(cmd.replace(INPUTS_TOKEN, d.as_posix()) if d else cmd, place, own),
                            own, timeout, place)
-                if ex.files is HOST and not judge_python():     # …the raising console's python: not the pin's
+                if ex.files is HOST and not validator_python():     # …the raising console's python: not the pin's
                     got = {**got, UNDECLARED: True}
                 # …ended by the machine's memory watch: a neighbour's pressure is no observation of this delivery (critic B7)
                 if ended_by_watch(ex.session(own)):
@@ -408,7 +408,7 @@ def _run(ex, bash: str, cmd: str, tree: str, timeout: float, place: str) -> dict
         # SECURITY.md); there it writes its copy alone
         # …on this host with the environment a model child's commands get (`work_env`, the copy first on PYTHONPATH):
         # with the server's own, a check whose commands left the copy's root imported this host's editable install of
-        # the delivered package, and a test of this repository went red only in the judge's copy (2026-11-28) — a
+        # the delivered package, and a test of this repository went red only in the validator's copy (2026-11-28) — a
         # verdict about another tree than the one delivered (§11.3), and the server's keys and switches handed to the
         # delivery's code. A container holds nothing of this host: its own environment stands
         r = ex.session(tree).run([bash, "-c", IN_THE_WORKS_PATH + cmd], cwd=tree, timeout=timeout,
@@ -421,7 +421,7 @@ def _run(ex, bash: str, cmd: str, tree: str, timeout: float, place: str) -> dict
         return {"note": f"could not run ({e})"}
     o, e = (swap(x or "", tree, place) for x in (r.stdout, r.stderr))
     # …each stream's own tail: one tail of both read only the end of stderr — a suite's summary line, the end of its
-    # stdout, sat behind its tests' log lines, and the validator handed it judged the run «shows nothing» and re-ran
+    # stdout, sat behind its tests' log lines, and the validator handed it validated the run «shows nothing» and re-ran
     # the suite in its copy, which no record can take for the delivered tree (replay r1 on 5b3d627)
     out = "\n".join(f"{tag}{x.strip()[-TAIL:]}" for tag, x in (("", o), ("[stderr] ", e)) if x.strip())
     return {"rc": r.returncode, "out": out, "stdout": o, "stderr": e}

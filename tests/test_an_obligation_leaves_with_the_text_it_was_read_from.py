@@ -88,7 +88,7 @@ def test_an_obligation_whose_sentence_is_gone_leaves_the_open_list(engine, monke
     engine.hear(ROOT, "go", SAID)
     r = Decider(EXITS, stated=NO)
     assert _round(engine, monkeypatch, _kid("part 1. It exits 0."), r) == []
-    assert _ended(engine) == {f"[k1] {LOGS}": "the part's new text no longer states it, judged by 3 readings"}
+    assert _ended(engine) == {f"[k1] {LOGS}": "the part's new text no longer states it, assessed by 3 readings"}
     asked = [p for p in r.prompts if R.STATED_MARK in p]
     assert len(asked) == 3, "the question was not asked SUFFICIENCY_READINGS times"
     assert all(LOGS in p and "part 1. It exits 0." in p and SAID in p for p in asked), \

@@ -313,7 +313,7 @@ class AgentsRefused(PlaceUnavailable):
 
 class FilesPort(ABC):
     """THE FILES OF A PLACE, read and written where the place is — an execution's (`ExecutionPort.files`): the system
-    touches a node's place, a judge's copy, a scratch round, a temp or its own copies through these alone, since a
+    touches a node's place, a validator's copy, a scratch round, a temp or its own copies through these alone, since a
     place may stand nowhere on this host."""
 
     @abstractmethod
@@ -375,7 +375,7 @@ class FilesPort(ABC):
 
     def seal_files(self, base: str, files: dict) -> None:
         """`files` laid under `base` as the system's: what an agent's code run beside them may add to, never change, move
-        or remove — a judge's pinned inputs (`procedure.materialize_inputs`). A host's own files hold no owner apart from
+        or remove — a validator's pinned inputs (`procedure.materialize_inputs`). A host's own files hold no owner apart from
         the agent's, so here it is `write_files`."""
         self.write_files(base, files)
 
@@ -408,8 +408,8 @@ class ExecutionPort(ABC):
     files: "FilesPort"
     #: the Python a system script is run with here
     python = sys.executable
-    #: does each session stand in a place of its own (`session`)? There a judge never works in its executor's place —
-    #: a delivery it could not copy is not judged (§10.3); this host holds no place apart, and a judge without a copy
+    #: does each session stand in a place of its own (`session`)? There a validator never works in its executor's place —
+    #: a delivery it could not copy is not validated (§10.3); this host holds no place apart, and a validator without a copy
     #: works in the place, alone
     apart = False
 
@@ -587,7 +587,7 @@ class ExecutionPort(ABC):
 
     def release(self, path: str) -> None:
         """The session standing in `path` ended, and whatever its processes left running with it — its files stay: a
-        judge's round outlives its run as the record of what it ran, and nothing of its run may go on writing there.
+        validator's round outlives its run as the record of what it ran, and nothing of its run may go on writing there.
         Where it has no session of its own (this host: one place for all), nothing to end."""
         if (s := self.session(path)) is not self:
             s.stop()
@@ -650,7 +650,7 @@ class HostFiles(FilesPort):
         try:
             Path(path + OWNER).write_text(str(os.getpid()), encoding="ascii")
         except OSError:
-            pass        # …unmarked, it is no reclaim's to judge: the lending itself stands
+            pass        # …unmarked, it is no reclaim's to decide: the lending itself stands
 
     def read_tree(self, path: str) -> Optional[dict]:
         if not os.path.isdir(path):
@@ -704,8 +704,8 @@ def base_named(nodes: str) -> str:
 #: back to its base by one local read, no subprocess — the transition bus asks it.
 PLACES = "places"
 PARENT = "parent"
-#: where, on this host, the installation keeps the judges' rounds (`execution.scratch_of`): beside the places, never
-#: under a project's directory, whose path grows with the base's, the project's and the node's names — a judge's copy of
+#: where, on this host, the installation keeps the validators' rounds (`execution.scratch_of`): beside the places, never
+#: under a project's directory, whose path grows with the base's, the project's and the node's names — a validator's copy of
 #: a delivery stood 108 characters past the data directory and more, and the delivered repository's own tests, nesting
 #: ~110 of theirs below it, met Windows' 260 for a working directory and a file: 187 failed where 5042 passed (2026-11-25)
 ROUNDS = "rounds"
@@ -742,14 +742,14 @@ CONTACT_ROUND = "issuer_"
 #: what names one batch's directory in its validation's round (`<round>/batch<N>`): a session's writable root of its
 #: own, so a process one batch's validator left behind reaches no other batch's copy of the delivery
 BATCH = "batch"
-#: what names, beside a judge's round or batch (`<root>.laid`), the directory the system lays what that judge reads from
+#: what names, beside a validator's round or batch (`<root>.laid`), the directory the system lays what that validator reads from
 #: the system's record — a pinned probe's inputs: written by
-#: the system alone, mounted read-only to the judge, so nothing the delivered code it runs does rewrites them
+#: the system alone, mounted read-only to the validator, so nothing the delivered code it runs does rewrites them
 LAID = ".laid"
 
 
 def laid_beside(at) -> Path:
-    """Where the system lays what a judge working at `at` reads from its record: beside the writable root `at` lies in —
+    """Where the system lays what a validator working at `at` reads from its record: beside the writable root `at` lies in —
     one entry of a project's system directory (a validation's or a contact's round, the system's own checks' directory),
     or a round's batch (`<scratch>/<round>/batch<N>`); off a project's directories, `at` itself — as `<root>.laid`, at
     `at`'s path under it. Never under the root: a delivered program run there renames a read-only directory away as

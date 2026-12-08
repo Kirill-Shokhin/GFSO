@@ -63,7 +63,7 @@ experiments/waves/
 deltas/
 docs/notes/
 
-# Validation scratch: `validate_result` makes one directory per run INSIDE the project it judges,
+# Validation scratch: `validate_result` makes one directory per run INSIDE the project it validates,
 # so it lands in the user's repository as well as in this one. The engine prunes all but the most
 # recent; this keeps them out of the working tree in the meantime.
 .gfso-scratch/

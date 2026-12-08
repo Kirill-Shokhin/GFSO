@@ -349,13 +349,13 @@ def _keeping_what_moved(existing, contract, moved: dict, changed: list, drops: t
 
 
 def _fits_whole(d: dict) -> bool:
-    """The decomposer judged the node AND every piece of it to fit one session of the named executor."""
+    """The decomposer estimated the node AND every piece of it to fit one session of the named executor."""
     return bool(d.get("whole_fits_one_session")) and all(bool(c.get("fits_one_session"))
                                                          for c in d.get("subtasks", []))
 
 
 def _whose_the_children_are(engine, d: dict, rid: TaskId, parent_del, C, named: bool = True):
-    """The executor of the NEW children. Under a node the system holds, a split whose whole the decomposer judged to
+    """The executor of the NEW children. Under a node the system holds, a split whose whole the decomposer estimated to
     fit one session of the executor is that executor's own internal work (§10.3, below κ): its children keep the
     parent's Del, so no seam — no validation, no wait — stands on each piece; otherwise none of them is the parent's
     (a refine round used to hand new children the parent's own Del, internal by accident), the default its holder's

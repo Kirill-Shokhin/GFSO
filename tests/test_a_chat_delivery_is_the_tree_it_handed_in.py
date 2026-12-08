@@ -1,10 +1,10 @@
-"""IN_CHAT — a delivery made in the user's own chat is judged as the commit it handed in (§11.3), not as the directory
+"""IN_CHAT — a delivery made in the user's own chat is validated as the commit it handed in (§11.3), not as the directory
 goes on to be.
 
 The holder performs the node in its chat, in the user's repository; DELIVER came through the door with no commit, so the
-judge copied the live directory, and anything written there after DELIVER was judged as delivered (the torn read
+validator copied the live directory, and anything written there after DELIVER was validated as delivered (the torn read
 `snapshots` exists against). At DELIVER the system now keeps the commit the chat's repository stands on under a ref of
-its own and the judge checks that commit out; what is not committed is no part of the delivery and is named, as only
+its own and the validator checks that commit out; what is not committed is no part of the delivery and is named, as only
 what is committed enters a project.
 """
 from __future__ import annotations
@@ -97,10 +97,10 @@ def test_a_chat_delivery_is_its_committed_head_kept_and_what_is_not_committed_is
     assert "notes.txt" not in _git(repo, "ls-tree", "-r", "--name-only", head)
 
 
-def test_the_judge_reads_the_delivery_not_what_was_written_after_it(tmp_path):
+def test_the_validator_reads_the_delivery_not_what_was_written_after_it(tmp_path):
     repo, e, _, _ = _delivered_v1(tmp_path)
     (repo / "f.txt").write_text("v2 — written after DELIVER\n")
-    with snapshot(repo, tmp_path / "judge", LocalExecution(), delivered=e.delivered(TaskId("root"))) as at:
+    with snapshot(repo, tmp_path / "validator", LocalExecution(), delivered=e.delivered(TaskId("root"))) as at:
         assert (Path(at) / "f.txt").read_text().strip() == "v1"
 
 
@@ -123,7 +123,7 @@ class _Reads:
 
 def test_the_validator_of_a_chat_delivery_runs_in_its_checkout_not_in_the_users_tree(tmp_path, monkeypatch):
     """Live 2026-11-13 (inchat-live-1113-1835): the commit was recorded and the lone validator still ran in the user's
-    repository — a run alone on this host copied only a node's place — and judged the line written after DELIVER.
+    repository — a run alone on this host copied only a node's place — and validated the line written after DELIVER.
     The run observed is the product's own: a registered validator starts the project's dispatcher, which validates the
     seam's delivery by itself — a second call here raced it for the claim and lost 1 run in ~30 (measured 2026-12-01)."""
     llm, written = _Reads(), threading.Event()
@@ -138,7 +138,7 @@ def test_the_validator_of_a_chat_delivery_runs_in_its_checkout_not_in_the_users_
 
 
 def test_a_stray_repository_committed_is_refused_at_deliver_with_what_lifts_it(tmp_path):
-    """A nested repository records only its commit: no checkout holds its files, so the judge would FAIL every delivery
+    """A nested repository records only its commit: no checkout holds its files, so the validator would FAIL every delivery
     (critic over 1569a97) — refused at DELIVER instead, where the chat lifts it, nothing sent."""
     repo = _repo(tmp_path)
     e = _in_chat(tmp_path, repo)
@@ -170,8 +170,8 @@ def test_the_users_own_submodule_is_no_stray(tmp_path):
     assert out["accepted"] and e.delivered(TaskId("root")), out
 
 
-def test_a_judge_below_the_repositorys_top_delivers_its_work_trees_commit(tmp_path):
-    """No directory is judged as it stands: a judge registered in a directory of a work tree reads that tree's commit."""
+def test_a_validator_below_the_repositorys_top_delivers_its_work_trees_commit(tmp_path):
+    """No directory is validated as it stands: a validator registered in a directory of a work tree reads that tree's commit."""
     repo = _repo(tmp_path)
     (sub := repo / "sub").mkdir()
     e = _in_chat(tmp_path, sub)
@@ -192,6 +192,6 @@ def test_a_deliver_the_machine_refuses_records_nothing(tmp_path):
 @pytest.mark.parametrize("declared", ["\"\"", "''", " \"\" ", "``"])
 def test_a_build_declared_as_only_quotes_is_nothing_to_build_not_a_command(tmp_path, declared):
     """A live in_chat delivery (Haiku, 2026-11-17) declared `build` as a literal pair of quotes — its way of saying "none"
-    — and the judge ran it as a command: 127, and every criterion failed on a build nobody asked for."""
+    — and the validator ran it as a command: 127, and every criterion failed on a build nobody asked for."""
     said = S._build(tmp_path, declared, LocalExecution())
     assert said.startswith("nothing:"), said

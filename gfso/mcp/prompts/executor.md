@@ -61,7 +61,7 @@ nothing more, nothing less.
    verify every criterion from it without asking you anything. `self_validation` = your own verdict, the one word PASS or FAIL; what you
    checked per criterion goes in `result`. `build` = the shell command that builds your result
    from its committed files alone (`make`, `pip install -e .`, …), or `""` when nothing needs building:
-   the validator judges a fresh checkout of what you delivered — files your `.gitignore` hides, build
+   the validator checks a fresh checkout of what you delivered — files your `.gitignore` hides, build
    outputs and environments you made are NOT in it — and the system runs `build` there before any
    check. Left out, it runs `make` where your tree has a Makefile at its root, else nothing; a build
    that fails FAILs the delivery, its output the cause. `serves` = the names of your criteria your

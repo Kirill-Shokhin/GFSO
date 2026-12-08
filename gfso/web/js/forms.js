@@ -65,7 +65,7 @@ export function critRow(box, c = {}, opts = {}) {
     row.oninput = row.onclick = mark;
     mark();
 }
-// a row with a name is a criterion even before its description — admission must judge what is on the screen
+// a row with a name is a criterion even before its description — admission must validate what is on the screen
 // …a criterion as its drawn row reads back untouched (pure, for a test): as recorded, its checks those a row keeps. The
 // page itself measures «changed» against the drawn rows (author.js).
 const asIs = (o, keys) => ({...o, ...Object.fromEntries(keys.map(k => [k, String(o[k] ?? '')]))});

@@ -145,7 +145,7 @@ def test_what_was_laid_beside_a_lent_directory_goes_with_it(tmp_path):
 
 
 def test_a_killed_contact_round_is_reclaimed_and_a_killed_validation_round_loses_its_copies_alone(tmp_path, monkeypatch):
-    """A contact's round in a judge's scratch is out of the rounds' pruning (it removes itself): killed mid-reading it
+    """A contact's round in a validator's scratch is out of the rounds' pruning (it removes itself): killed mid-reading it
     stood until its project closed (critic). A validation round is the pruning's, kept as evidence a finding names; the
     copies of the delivery its killed run left in it went nowhere either (second critic)."""
     monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path / "data"))

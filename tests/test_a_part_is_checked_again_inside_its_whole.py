@@ -303,9 +303,9 @@ def test_a_fail_that_does_not_show_the_part_holding_leaves_the_repair_to_the_who
     e.stop()
 
 
-def test_a_pass_on_the_whole_made_before_its_part_was_judged_does_not_stand():
+def test_a_pass_on_the_whole_made_before_its_part_was_validated_does_not_stand():
     """A hand PASS on the whole while the part was still in validation demanded nothing of the part; once the part is
-    judged and passes, the whole's PASS no longer covers the procedure its validation now runs (critic r2)."""
+    validated and passes, the whole's PASS no longer covers the procedure its validation now runs (critic r2)."""
     e = make_engine()
     e.start()
     T.create_task(e, "root", {"description": "a JSON library", "accepted_risks": _RISK,

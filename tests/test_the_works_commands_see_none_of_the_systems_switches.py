@@ -4,7 +4,7 @@ the system's own switches: a check measures the work, not the server it runs und
 Measured 2026-11-26: the validator ran this repository's default suite on a delivery and got failures where the same
 commit in the tree passes; the server's own `GFSO_AGENTS_PATH`, set in the environment, failed two tests alone. Every
 `GFSO_*` the server installed had reached the work's commands by inheritance. A key `data/serve.json` declares under
-another name is declared for those commands and reaches them: an experiment's PYTHONPATH shim, without which its judge
+another name is declared for those commands and reaches them: an experiment's PYTHONPATH shim, without which its validator
 scores make-built tasks 0 on Windows.
 
 CONTROL: let `env_without_secrets` keep `GFSO_*` and the first test goes red."""
@@ -32,7 +32,7 @@ def _serve(tmp_path):
     C.select_project("p")
 
 
-def test_judge_env_withholds_the_systems_switches_and_keeps_the_persons(env, tmp_path):
+def test_validator_env_withholds_the_systems_switches_and_keeps_the_persons(env, tmp_path):
     os.environ.pop("PYTHONPATH", None)
     os.environ.update(HTTPS_PROXY="http://proxy:3128", SOMEONES_OWN="v")
     _serve(tmp_path)
@@ -43,10 +43,10 @@ def test_judge_env_withholds_the_systems_switches_and_keeps_the_persons(env, tmp
     assert (got["ANTHROPIC_API_KEY"], got["GFSO_CALL"]) == ("k", "c"), "what a child is given by name is given"
 
 
-def test_judge_env_keeps_what_the_installation_declared_for_its_runs(env, tmp_path):
+def test_validator_env_keeps_what_the_installation_declared_for_its_runs(env, tmp_path):
     os.environ.pop("PYTHONPATH", None)
     _serve(tmp_path)
-    assert C.subprocess_env()["PYTHONPATH"] == str(tmp_path / "shim"), "the declared shim does not reach the judge"
+    assert C.subprocess_env()["PYTHONPATH"] == str(tmp_path / "shim"), "the declared shim does not reach the validator"
     os.environ["PYTHONPATH"] = "his"
     _serve(tmp_path)
     assert C.subprocess_env()["PYTHONPATH"] == "his", "an export wins over the declaration"

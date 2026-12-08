@@ -531,7 +531,7 @@ class SignalData:
     # …and the repository a chat's DELIVER recorded it in (`tools_llm.signal`): where it is, a fact of the log, never
     # read back from a roster that moves; None for a place of the system's, whose base holds its branch
     repository: Optional[str] = None
-    # …and how its judge builds it before any check (a command run in the judge's copy; "" = nothing to build; None =
+    # …and how its validator builds it before any check (a command run in the validator's copy; "" = nothing to build; None =
     # not declared: `make` where the tree has a Makefile at its root, else nothing — `adapters.snapshots._build`)
     build: Optional[str] = None
     # …and the criteria of its node its change serves, as its sender names them (`past.serves_of`); () = named none,

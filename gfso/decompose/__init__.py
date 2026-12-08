@@ -165,10 +165,10 @@ def _reference(agree: "_Agreement") -> str:
 
 
 def _beyond(spec: dict, agree: "_Agreement") -> list[str]:
-    """The repairer's line for each criterion of `spec` written now (`agree.judged`) that the text it is written from
-    does not ask (`beyond_the_request`): one standing in the graph as it was is no round's to judge again — read
+    """The repairer's line for each criterion of `spec` written now (`agree.to_check`) that the text it is written from
+    does not ask (`beyond_the_request`): one standing in the graph as it was is no round's to check again — read
     without its `asked`, a refined plan's every criterion was the system's, the person's own words sent to removal."""
-    now = {(n, c.get("name")) for n, c in agree.judged(spec)}
+    now = {(n, c.get("name")) for n, c in agree.to_check(spec)}
     return [f"{node} / criterion {c.get('name')}: states nothing the request asks — its `asked` "
             f"({str(c.get('asked') or '')[:200]!r}) is not words of the request. The goal's criteria are the person's: "
             f"quote the request's words it states; or make it the form of the criterion whose words it serves; or "
@@ -452,10 +452,10 @@ class _Agreement:
     Measured (GB_coreutils_tn9t9u320, own plan, 2026-10-22): a root criterion named stdin `-` in headers while its probe
     diffed against GNU (`standard input`); the root failed five times on it, and at contact no party may reword a
     goal's text (two critic rounds found loosening doors in every such rule) — so it is asked where the system is still
-    the author, before the build. Judged: a criterion of the spec that differs from what stands in the graph — the text
+    the author, before the build. Checked: a criterion of the spec that differs from what stands in the graph — the text
     written now; never a contract held as issued, a settled child (§12.14) or a plan the caller brought (`on` false).
     Read against `task`, the contract as it stood before this authoring began, so no criterion under judgement is
-    ever the TASK it is judged by. Findings are kept per criterion: a re-judged criterion replaces its own, a failed
+    ever the TASK it is checked against. Findings are kept per criterion: a re-checked criterion replaces its own, a failed
     call (⊥) changes none. One the TASK itself demands both ways is its author's (§9.7): reported, never repaired."""
 
     def __init__(self, llm, engine: Engine, root_id: str, task: str, on: bool, contract_fixed: bool, asks: str = ""):
@@ -465,7 +465,7 @@ class _Agreement:
         self.undecided: set[tuple] = set()
         self.unplaced = 0
 
-    def judged(self, spec: dict) -> list[tuple[str, dict]]:
+    def to_check(self, spec: dict) -> list[tuple[str, dict]]:
         """(node, criterion) of `spec` with a check, whose text differs from the graph's — held root and settled out."""
         g = self.engine.graph
         def standing(sid):
@@ -479,20 +479,20 @@ class _Agreement:
                 out += [(sid, c) for c in crits if c.get("check") and was.get(c.get("name")) != criterion_key(c)]
         return out
 
-    def judge(self, spec: dict) -> None:
-        """Judge the criteria of `spec` written now; their findings replace their old ones (⊥ replaces nothing)."""
+    def check(self, spec: dict) -> None:
+        """Check the criteria of `spec` written now; their findings replace their old ones (⊥ replaces nothing)."""
         self.forget_gone(spec)
-        if not self.on or not (judged := self.judged(spec)):
+        if not self.on or not (due := self.to_check(spec)):
             return
         shown = [{"node": n, "criterion": c.get("name"), "description": c.get("description"),
                   "checks": [{**{k: p.get(k) for k in ("behaviour", "command", "expect")},
                               **({"exact": True} if p.get("exact") is True else {}),
                               **({"procedure": p["procedure"]} if p.get("procedure") else {})} for p in c.get("check") or ()]}
-                 for n, c in judged]
+                 for n, c in due]
         out = self.llm.complete_structured(AGREE_PROMPT, f"# TASK\n{self.task}\n\n# CRITERIA AND THEIR CHECKS\n```json\n"
                                            f"{__import__('json').dumps(shown, ensure_ascii=False)}\n```", AGREE_SCHEMA)
         tag_stage(self.llm, Stage.AUTHORING_AGREE)
-        shown_keys = {(n, str(c.get("name"))) for n, c in judged}
+        shown_keys = {(n, str(c.get("name"))) for n, c in due}
         if not isinstance(out, dict) or not isinstance(out.get("contradictions"), list):
             self.undecided |= shown_keys - set(self.found)      # ⊥ — said as such, never read as agreement
             return
@@ -644,9 +644,9 @@ def _repaired_before_build(spec: dict, request: str, llm, executor: str, progres
     """What the admission would refuse, a seam its files contradict, a criterion its own checks deny (`agree`), a pin
     that cannot run on any work (`pins`) and a criterion the request does not ask (`beyond_the_request`), repaired
     before anything is built (bounded by REPAIR_ROUNDS); a patch that
-    rewrote criteria is judged again. `closed`: the plan is the user's, handed in whole — refused as it stands, never
+    rewrote criteria is checked again. `closed`: the plan is the user's, handed in whole — refused as it stands, never
     rewritten by a model; a pin of it that cannot run is no refusal, said in its review."""
-    agree.judge(spec)
+    agree.check(spec)
     history = [spec]
     for r in range(REPAIR_ROUNDS):
         if not (refused := admission_refusals(spec, contract_fixed) + agree.repair()
@@ -668,7 +668,7 @@ def _repaired_before_build(spec: dict, request: str, llm, executor: str, progres
         history.append(spec)
         spec = _patched(spec, fixed, " | ".join(map(str, refused)))
         if any(k in fixed for k in _CRITERIA_FIELDS):
-            agree.judge(spec)
+            agree.check(spec)
     return spec if closed else _taken_back(history, spec, progress, contract_fixed)
 
 
@@ -736,7 +736,7 @@ def _build_verified(spec: dict, request: str, engine: Engine, root_id: str, assi
     (observed live: executors spawned on a 2-problem intermediate graph a repair was about to revise).
     `contract_fixed`: the node's contract stands as issued (`held_contract`) — every patch is read against it.
     `agree`: the authoring's `_Agreement` — whether the criteria the system writes say what their own checks deny; it
-    lives across the authoring's rounds. None: nothing is judged (a plan the caller brought). `pins`: the plan's pins run
+    lives across the authoring's rounds. None: nothing is checked (a plan the caller brought). `pins`: the plan's pins run
     over the base as it writes them (`PinsOnTheBase`); None, none run."""
     hold = (lambda d: held_contract(d, engine.graph.get_task(TaskId(root_id)))) if contract_fixed else (lambda d: d)
     agree = agree or _Agreement(llm, engine, root_id, request, False, contract_fixed)
@@ -772,7 +772,7 @@ def _build_verified(spec: dict, request: str, engine: Engine, root_id: str, assi
             patched = [k for k in fixed if k in _fields(fixed)]
             say_progress(f"{r + 1}/{REPAIR_ROUNDS} repairer {stat_line(llm)} · patched: {', '.join(patched)}", progress)
             if any(k in fixed for k in _CRITERIA_FIELDS):
-                agree.judge(spec)       # before the rebuild: what the patch rewrote still differs from the graph
+                agree.check(spec)       # before the rebuild: what the patch rewrote still differs from the graph
             eng, rid, dropped = build_graph_live(spec, request, engine, root_id=root_id, assignee=assignee,
                                                  max_iterations=max_iterations,
                                                  child_assignee=child_assignee, contract_fixed=contract_fixed)
@@ -1313,7 +1313,7 @@ def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, ma
     _refuse_what_cannot_be_built(engine, root_id, existing, request, spec)
     held = existing is not None and author is not None and not signs_as(engine.graph.issuer_of(existing.id), author)
     given = spec
-    contract = _the_request(existing, request, held)    # the contract before this authoring: what its criteria are judged by
+    contract = _the_request(existing, request, held)    # the contract before this authoring: what its criteria are checked against
     agree = _Agreement(llm, engine, root_id, contract, given is None, held)
     if given is None and existing is not None and engine.graph.get_active_children(TaskId(root_id)):
         say_progress(f"{root_id} is already decomposed → {depth} refine round(s) over the existing graph",

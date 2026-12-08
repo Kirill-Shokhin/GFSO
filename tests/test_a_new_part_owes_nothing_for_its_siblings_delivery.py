@@ -1,6 +1,6 @@
-"""A part a split creates is judged by the work it carries on, not by what a sibling delivered under its parent.
+"""A part a split creates is validated by the work it carries on, not by what a sibling delivered under its parent.
 
-Its criteria judge its own result and are written before its work — criteria fixed before the work (§12.14) — so a
+Its criteria validate its own result and are written before its work — criteria fixed before the work (§12.14) — so a
 sibling's delivery on another criterion asks no derivation of it (`Engine._split_unblind`). One that carries a
 delivered node's work on — naming it to replace, taking over its coverage, or covering a criterion beside it — is
 written with that work in hand and owes its derivation, as a delivered child re-issued with a new pin does. A standing part the act makes carry delivered
@@ -58,8 +58,8 @@ def _covers(e, node):
 @pytest.mark.parametrize("how", ["named_again", "mappings"])
 def test_a_standing_part_given_a_delivered_nodes_coverage_has_its_pins_read_as_new(monkeypatch, how):
     """Two steps (critic's): `c` lands beside the delivered `a`, carrying nothing; then the act dropping `a` gives `c`
-    its coverage — `c` named again unchanged, or only mapped. Its pin, written before `a`'s work was its to judge, now
-    judges it: read as written now, refused without a derivation."""
+    its coverage — `c` named again unchanged, or only mapped. Its pin, written before `a`'s work was its to validate, now
+    validates it: read as written now, refused without a derivation."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _two_parts()
     _split(e, _kid("c", ["tb"], PINNED_7, description="part c"))
@@ -73,7 +73,7 @@ def test_a_standing_part_given_a_delivered_nodes_coverage_has_its_pins_read_as_n
 
 
 def test_a_new_part_beside_a_delivered_sibling_on_its_criterion_owes_its_derivation(monkeypatch):
-    """Critic's finding: `c` covers `ta` beside the delivered `a`, which stays — its check of `ta` judges `a`'s work from
+    """Critic's finding: `c` covers `ta` beside the delivered `a`, which stays — its check of `ta` validates `a`'s work from
     the moment it covers it, so it is read then; dropping `a` later finds nothing new to read."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _two_parts()
@@ -84,7 +84,7 @@ def test_a_new_part_beside_a_delivered_sibling_on_its_criterion_owes_its_derivat
 
 def test_a_part_covering_beside_a_sibling_re_pins_blind_once_the_sibling_delivers(monkeypatch):
     """`c` covers `ta` beside `a` before `a`'s work exists — written blind, it lands; once `a` delivers, `c`'s check
-    of `ta` judges that work, and `c`'s own re-pin is read though `c` delivered nothing (`Engine._carries`)."""
+    of `ta` validates that work, and `c`'s own re-pin is read though `c` delivered nothing (`Engine._carries`)."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("ta", "A")]},
@@ -104,9 +104,9 @@ def test_a_part_covering_beside_a_sibling_re_pins_blind_once_the_sibling_deliver
 
 
 @pytest.mark.parametrize("state", ["validating", "reworking"])
-def test_a_part_of_a_delivered_node_judges_that_delivery(monkeypatch, state):
+def test_a_part_of_a_delivered_node_validates_that_delivery(monkeypatch, state):
     """Critic's: `a` delivered — awaiting its verdict, or reworked after a FAIL — and split: the part's criterion maps
-    down from `a`'s, so `a`'s own delivery is the work it judges (`blind.judged`, the nodes above it)."""
+    down from `a`'s, so `a`'s own delivery is the work it validates (`blind.validated`, the nodes above it)."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _two_parts()
     if state == "reworking":
@@ -139,7 +139,7 @@ def _three_parts(c_covers):
 
 @pytest.mark.parametrize("c_covers", [["ta", "tb"], ["ta"]], ids=["c_on_both", "c_on_ta"])
 def test_coverage_beside_is_read_per_criterion_never_followed_to_another(monkeypatch, c_covers):
-    """Critic's: `c` covers `ta` beside the delivered `a`, and `tb` beside `b`. `b`'s check judges `tb`, which `a` does
+    """Critic's: `c` covers `ta` beside the delivered `a`, and `tb` beside `b`. `b`'s check validates `tb`, which `a` does
     not cover: `b`'s re-pin and a new `d` on `tb` owe nothing — through `c` or without it."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _three_parts(c_covers)
@@ -159,9 +159,9 @@ def _map(e, *pairs, unmap=(), derive=False):
 
 
 @pytest.mark.parametrize("route", ["one_act", "two_acts"])
-def test_a_delivered_part_moved_off_a_criterion_is_still_judged_on_it(monkeypatch, route):
+def test_a_delivered_part_moved_off_a_criterion_is_still_validated_on_it(monkeypatch, route):
     """Critic's: the delivered `a` moved off `ta` while it stays live — in one act (`a` and `b` swap criteria) or in two
-    (`b` given `ta`, then `a` moved to `tb`). `a`'s delivery on `ta` does not stop being the work `ta` judges: a new `c`
+    (`b` given `ta`, then `a` moved to `tb`). `a`'s delivery on `ta` does not stop being the work `ta` validates: a new `c`
     on `ta`, and `b`'s re-pin, are read."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _two_parts()
@@ -180,7 +180,7 @@ def test_a_delivered_part_moved_off_a_criterion_is_still_judged_on_it(monkeypatc
 
 
 def test_a_standing_part_a_delivered_node_is_mapped_beside_carries_its_work(monkeypatch):
-    """`a`, delivered, is mapped onto `tb` beside `b`, the act naming only the mapping: `b`'s standing pin now judges
+    """`a`, delivered, is mapped onto `tb` beside `b`, the act naming only the mapping: `b`'s standing pin now validates
     `a`'s work — read as written now; derived, it lands."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _two_parts()
@@ -210,7 +210,7 @@ def test_a_cancelled_nodes_coverage_given_to_a_standing_part_reads_its_pins(monk
 
 def test_a_part_below_a_node_newly_carrying_delivered_work_is_read_as_new(monkeypatch):
     """`b1` was pinned under `b` while `b` carried nothing; `b` then takes over the delivered `a`'s coverage: `b1`'s pin
-    judges `a`'s work through its line, and is read as written now."""
+    validates `a`'s work through its line, and is read as written now."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _two_parts()
     assert T.signal(e, "b", "ACCEPT", "engineering").get("accepted")

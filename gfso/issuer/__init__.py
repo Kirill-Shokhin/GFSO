@@ -11,7 +11,7 @@ and only the canon's moves as answers, each checked by code before anything is s
 - dispute    CHALLENGED: accept with the corrected contract, or reject with the reason
 - escalation ESCALATED: re-ASSIGN (deadline, budget, criteria, executor), re-decompose the split above it, or CANCEL
 - repair     contact refuted the decomposition: revise the covering child, or add one
-- split      a childless node judged larger than one session of its executor: its split is owed (§3.7)
+- split      a childless node estimated larger than one session of its executor: its split is owed (§3.7)
 - parked     its executor's rounds ended with the node still in its hands: re-ASSIGN or CANCEL
 - external   BLOCKED and no producer still to finish clears it: resolve (confirming the named producers it needs),
              promote, re-ASSIGN, or CANCEL
@@ -38,7 +38,7 @@ from gfso import store
 from gfso.workspaces import standing
 from gfso.adapters.execution import LocalExecution, scratch_of
 
-from gfso.adapters.snapshots import NotTheDelivery, Uncopied, judged_at, snapshot, swap
+from gfso.adapters.snapshots import NotTheDelivery, Uncopied, validated_at, snapshot, swap
 from gfso.adapters.worktrees import NODES as _NODES
 from gfso.adapters.llm.stats import is_limit, refused_by_limit, the_call_was_cut, what_stopped
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
@@ -434,7 +434,7 @@ def _no_decision(engine, task, answer: dict, spec) -> str:
 
 
 def _own_split(engine, task) -> str:
-    """The node's own split with each child's WHOLE contract. Named only, a plan could not be judged: asked
+    """The node's own split with each child's WHOLE contract. Named only, a plan could not be reviewed: asked
     what a plan decision rested on, a holder named the children's criteria and checks (3 of 4 forks of one
     decision, 2026-09-25 — one run, small n) — and a criteria edit replaces the whole set, so names alone
     invite a destructive one."""
@@ -661,7 +661,7 @@ QUESTIONS = {
                       "whole, `reshape` with `unmap` takes that part's check off the node, the part staying DONE, and "
                       "gives the criterion the child that carries it.",
                "moves": ("revise_child", "split_off", "add_child", "drop_child", "reshape", "drop_dependency", "block")},
-    "split": {"ask": "this childless node was judged larger than one session of its executor, so it is not a "
+    "split": {"ask": "this childless node was estimated larger than one session of its executor, so it is not a "
                      "leaf and its split is owed (§3.7, §11.5 deferred decomposition): its DELIVER as a leaf "
                      "is refused. Split it.",
               "moves": ("refine", "block")},
@@ -1281,7 +1281,7 @@ def _observation(p) -> tuple:
 def _carry(task, criteria: list, split=()) -> tuple[list, str]:
     """The answer's criteria with each probe that names one of `task`'s own pinned probes by id (`carry`) replaced by
     that probe EXACTLY — command, expect, its inputs with their content — copied by the system. The plan gate asks a
-    child to carry the parent's very probe (its inputs judged by content), and the issuer, shown inputs by name and
+    child to carry the parent's very probe (its inputs read by content), and the issuer, shown inputs by name and
     count only, could not write it: a same-named file another child already pinned made the content ambiguous
     (own-plan row 3: 5–8 of 18 root criteria open on it). ([], why) when an id names no probe of `task`.
     …or of a child of its split (`split`): the issuer wrote those too, and a reshape moving `root.head`'s probes onto
@@ -2010,21 +2010,21 @@ def _ask(engine, task_id, question, actor, schema, refusal, verbs, _llm, where=N
                     # able to change it (§10.3); its answer reads as run in the place — and where places stand apart,
                     # never in the executor's place, its container and its CLI state (`ExecutionPort.apart`)
                     # …ruled on the delivery as DELIVER recorded it, held to it as a validator's copy is — a dispute on
-                    # the one the FAIL judged, any other question too: a copy of the live place carried what the
-                    # executor holds now, not what it handed in (critic over the judged tree)
+                    # the one the FAIL validated, any other question too: a copy of the live place carried what the
+                    # executor holds now, not what it handed in (critic over the validated tree)
                     # …BY ITS ID, never the live tree: with nothing delivered, the place's commit as it stands —
                     # a place of the system's committed whole — kept and logged
                     held = engine.delivered(task_id) or standing(engine, task_id, where)
-                    # …built as its judge built it; a build that failed is no reason to withhold the ruling on the FAIL
+                    # …built as its validator built it; a build that failed is no reason to withhold the ruling on the FAIL
                     # it made: the copy comes unbuilt, with the build's output (a dispute refused for it waited forever)
                     built: list = []
                     with snapshot(lambda: store.held(engine, at_place, held[1], (str(where), at_place)),
                                   Path(tmp) / "place", at_place, delivered=held, built=built, unbuilt_ok=True) as copy:
-                        copy = judged_at(copy, where, at_place)      # …its own directory of the commit
+                        copy = validated_at(copy, where, at_place)      # …its own directory of the commit
                         text = llm.run_agent(_prompt(),
                                              CONTACT.format(where=copy, checkout=checkout_note(copy))
                                              + swap(packet, where, copy)
-                                             + (f"\n\nBefore you, the system built this copy as its judge did: "
+                                             + (f"\n\nBefore you, the system built this copy as its validator did: "
                                                 f"{built[0]}\n" if built else ""),
                                              allowed_tools=CONTACT_TOOLS, cwd=copy, timeout=CONTACT_TIMEOUT_S)
                         text = swap(text, copy, where)
@@ -2710,7 +2710,7 @@ def _named_by_blocks(engine, task_id: TaskId) -> list[str]:
 
 def _re_issued(engine, task_id: TaskId, actor: str) -> dict:
     """A node whose move was not read clean offered again as it stands, its work delivered anew (§12.16 ii): no model's to
-    judge, its cause on the log; nothing under the stop made with that move."""
+    decide, its cause on the log; nothing under the stop made with that move."""
     if (ob := unread.blocker(engine.graph, task_id)) is None or engine.stops.paused_with_its_moves():
         return {"status": "gone"}
     engine.revise(task_id, engine.graph.get_task(task_id).spec, AgentId(actor), words=RE_ISSUED + ob["why"])

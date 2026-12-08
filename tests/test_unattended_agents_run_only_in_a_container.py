@@ -4,7 +4,7 @@ a system-held parent's consent: a model with tools whose commands nobody watches
 place — on this host all of it runs as the user, with nothing between it and the rest of the machine. Without the word
 (given on their page: `POST /api/local_agents`, a page session alone) none of it starts here: the round is its project's stop with
 the cause named, nothing of the node runs first, and the stop holds until the word is given or an execution is
-declared. Work a person does in their own chat, and the validator that judges it, run here as before."""
+declared. Work a person does in their own chat, and the validator that validates it, run here as before."""
 from __future__ import annotations
 
 import subprocess

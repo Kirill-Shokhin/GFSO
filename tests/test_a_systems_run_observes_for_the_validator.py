@@ -1,7 +1,7 @@
 """A pinned check the system ran on this delivery and recorded as holding observes for the validator that cites it, with
 or without a shell of its own: its packet hands that run and says «never run it again».
 
-Measured twice: a report judging every criterion from the system's runs was refused — «this validation run's tool ledger
+Measured twice: a report validating every criterion from the system's runs was refused — «this validation run's tool ledger
 records no shell at all» — though it carried those runs `held: true`. The packet shows no output of a run decided by its
 exit code or matched whole («it exited 0», «it MATCHED»), so the citation quoted none, and only one quoting a part of
 the output read as the system's run (`system_ran`). Read by the command and the record of this delivery's run, never by

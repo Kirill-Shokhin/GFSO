@@ -183,7 +183,7 @@ def build(
 
 def probe_view(p) -> tuple:
     """A pinned probe as the readers see it: behaviour, command, expect, and its pinned inputs named WITH a short hash of
-    their content — "a child carries the parent's probe" was judged by the file's name, and a child holding the same
+    their content — "a child carries the parent's probe" was read by the file's name, and a child holding the same
     command over another `prog.c` read as carrying it (critic over 9997bb6)."""
     return (p.behaviour, p.command, p.expect,
             [f"{x}@{hashlib.sha256(str(body).encode()).hexdigest()[:8]}" for x, body in p.inputs],
@@ -211,7 +211,7 @@ def input_files(criteria) -> str:
 
 def pinned_lines(check, indent: str) -> list[str]:
     """A criterion's pinned checks as the checker reads them — the parent's and the children's alike: a criterion IS
-    what its procedure decides (A1(i)), and a checker shown the parent's probes and only the children's prose judged the
+    what its procedure decides (A1(i)), and a checker shown the parent's probes and only the children's prose assessed the
     prose (own-plan row 3: a child carrying the root's exact probe, and the checker naming one more instance for 98 min)."""
     return [(f"{indent}- pinned check — {beh}: in words, performed by its validator: «{rest[1]}»"
              if len(rest) > 1 and not str(cmd).strip() else f"{indent}- pinned check — {beh}: `{cmd}` → expect: {exp}"

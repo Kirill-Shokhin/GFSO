@@ -41,7 +41,7 @@ class AuditEntry:
     commit: Optional[str] = None                   # …and the commit that carried it
     repository: Optional[str] = None               # …and the repository a chat's DELIVER recorded it in
     self_validation: Optional[str] = None          # …and its sender's own verdict on it (§11.2)
-    build: Optional[str] = None                    # …and how it is built: what its judge runs before any check
+    build: Optional[str] = None                    # …and how it is built: what its validator runs before any check
     # …and the criteria its sender names its change serving; None: a DELIVER logged before a delivery named them
     serves: Optional[tuple[str, ...]] = None
     # …AND WHO DECIDED, where that is not the signer: the system made this issuer move, whoever it signed as (§10.1; a

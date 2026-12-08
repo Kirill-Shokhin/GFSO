@@ -359,7 +359,7 @@ def test_no_round_is_paid_for_once_the_authored_node_is_re_issued(written, monke
     assert not out.get("error"), out
     with e.authorings.writing("root"):
         _, _, problems = D._build_verified(spec, "the goal", e, "root", "user", _Model(),
-                                           agree=SimpleNamespace(judge=lambda s: None, residue=lambda: []))
+                                           agree=SimpleNamespace(check=lambda s: None, residue=lambda: []))
     assert paid == [] and e.authorings.held().keys() == {"root.c"}, problems
 
 

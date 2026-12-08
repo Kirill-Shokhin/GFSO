@@ -206,8 +206,8 @@ def test_a_split_into_one_part_is_built_as_the_leaf_it_is(monkeypatch):
     e.stop()
 
 
-def test_a_one_part_split_of_a_node_judged_over_a_session_leaves_no_split_owed(monkeypatch):
-    """Its author judged it larger than one session and cut one part: a leaf all the same, worked over sessions. Kept
+def test_a_one_part_split_of_a_node_estimated_over_a_session_leaves_no_split_owed(monkeypatch):
+    """Its author estimated it larger than one session and cut one part: a leaf all the same, worked over sessions. Kept
     owed, no session ever started on it and the split question came back as one part again (GL_cc_light1, 6×, $0.24)."""
     (part, *_) = _PLAN["subtasks"]
     patch = {"name": _PLAN["name"], "add_root_criteria": _PLAN["root_criteria"], "add_subtasks": [part],

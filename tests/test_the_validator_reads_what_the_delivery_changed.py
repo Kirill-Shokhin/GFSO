@@ -102,15 +102,15 @@ def _system_packet(tmp_path, before=None) -> tuple[str, str, object]:
     e, agents, _ = NP._plan(tmp_path, whole="exec-1")
     if before:
         before(e, agents)
-    sessions, judged = {"a": NP._Executor("a", {"a.c": "A\n"}), "b": NP._Executor("b", {"b.c": "B\n"})}, {}
+    sessions, validated = {"a": NP._Executor("a", {"a.c": "A\n"}), "b": NP._Executor("b", {"b.c": "B\n"})}, {}
     d = Dispatcher(e, agents, poll=30,
                    runner=lambda en, t, ex, ag: run_executor(en, t, ex, ag, _llm=sessions[str(t)]),
-                   validator_runner=lambda en, t, ag, **k: auto_validate(en, t, ag, _llm=judged.setdefault(str(t),
+                   validator_runner=lambda en, t, ag, **k: auto_validate(en, t, ag, _llm=validated.setdefault(str(t),
                                                                                                          _Hears()), **k))
-    NP._drive(e, d, lambda: judged.get("a") and judged["a"].packets)
+    NP._drive(e, d, lambda: validated.get("a") and validated["a"].packets)
     accepts = [x for x in e.audit_log(TaskId("a")) if x.signal == Signal.ACCEPT and not x.rejected]
     e.stop()
-    return judged["a"].packets[0], accepts[0].commit, e
+    return validated["a"].packets[0], accepts[0].commit, e
 
 
 def test_a_part_the_system_performs_records_its_places_start_and_its_validator_reads_the_change(tmp_path):
@@ -181,7 +181,7 @@ def test_a_holders_accept_is_taken_where_its_place_cannot_be_made_and_records_no
     assert state.name != "OFFERED" and start == "", (state, start)
 
 
-def _judged(tmp_path, monkeypatch, until: str, *, whole: str, before=None) -> tuple[str, object]:
+def _validated(tmp_path, monkeypatch, until: str, *, whole: str, before=None) -> tuple[str, object]:
     """(the validator's packet of `until`, the engine) — `NP._plan`'s parts run by the dispatcher, each PASSed but
     `until`, whose validator only keeps its packet; `before(e, agents)` stages the graph first."""
     e, agents, _ = NP._plan(tmp_path, whole=whole)
@@ -190,14 +190,14 @@ def _judged(tmp_path, monkeypatch, until: str, *, whole: str, before=None) -> tu
     if before:
         before(e, agents)
     sessions = {t: NP._Executor(t, {f"{t}.c": f"{t.upper()}\n"}) for t in ("a", "b", "par")}
-    judged, passed = {}, {}
+    validated, passed = {}, {}
     d = Dispatcher(e, agents, poll=30,
                    runner=lambda en, t, ex, ag: run_executor(en, t, ex, ag, _llm=sessions[str(t)]),
-                   validator_runner=lambda en, t, ag, **k: auto_validate(en, t, ag, **k, _llm=judged.setdefault(
+                   validator_runner=lambda en, t, ag, **k: auto_validate(en, t, ag, **k, _llm=validated.setdefault(
                        str(t), _Hears()) if str(t) == until else NP._Validator(en, t, passed)))
-    NP._drive(e, d, lambda: judged.get(until) and judged[until].packets)
+    NP._drive(e, d, lambda: validated.get(until) and validated[until].packets)
     e.stop()
-    return judged[until].packets[0], e
+    return validated[until].packets[0], e
 
 
 def test_a_consumers_change_is_its_own_not_the_producers_its_place_took_in_before_its_work(tmp_path, monkeypatch):
@@ -205,7 +205,7 @@ def test_a_consumers_change_is_its_own_not_the_producers_its_place_took_in_befor
     from the ACCEPT's commit, the producer's whole change came to its validator as this delivery's (critic over
     e8c311df). The system made that merge, so it records the start after it and says so. RED while the start stayed
     at the ACCEPT."""
-    packet, _ = _judged(tmp_path, monkeypatch, "b", whole="exec-1", before=lambda e, agents: declare(e, "a", "b", glue="b reads a.c"))
+    packet, _ = _validated(tmp_path, monkeypatch, "b", whole="exec-1", before=lambda e, agents: declare(e, "a", "b", glue="b reads a.c"))
     changed = packet.split("What this delivery changed")[1].split("\n## ")[0]
     assert "b.c | 1 +" in changed, changed
     assert "a.c" not in changed, "the producer's change is read as the consumer's"
@@ -218,7 +218,7 @@ def test_a_wholes_change_still_carries_its_childrens_work(tmp_path, monkeypatch)
     def _held(e, agents):
         agents.register("exec-9", "llm-executor", workdir=str(tmp_path / "ws"), project="p")
         assert TL.TOOLS["signal"](e, "par", "ACCEPT", "exec-9")["accepted"]
-    packet, _ = _judged(tmp_path, monkeypatch, "par", whole="exec-9", before=_held)
+    packet, _ = _validated(tmp_path, monkeypatch, "par", whole="exec-9", before=_held)
     changed = packet.split("What this delivery changed")[1].split("\n## ")[0]
     assert "No commit is recorded" not in changed, changed
     assert "a.c" in changed and "b.c" in changed and "par.c" in changed, changed

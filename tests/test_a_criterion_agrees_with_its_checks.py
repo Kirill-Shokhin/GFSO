@@ -1,7 +1,7 @@
 """A criterion the system writes may not say what its own checks deny: the authoring catches it before the build, where
 the system is still the plan's author (GB_coreutils_tn9t9u320: a root criterion named stdin `-` in headers while its
-probe diffed against GNU's `standard input`; the root failed five times on it). What is judged is the text written now;
-a plan the caller brings, a contract held as issued and a settled child are not read, and the TASK it is judged by is the
+probe diffed against GNU's `standard input`; the root failed five times on it). What is checked is the text written now;
+a plan the caller brings, a contract held as issued and a settled child are not read, and the TASK it is checked against is the
 contract as it stood before the authoring."""
 import gfso.decompose as DEC
 from gfso.decompose.loop import AGREE_SCHEMA, FOLD_SCHEMA
@@ -27,7 +27,7 @@ def _hit(takes="open"):
 
 
 class _LLM:
-    """Names the contradiction while the judged criteria carry SAYS beside the GNU check; the repair writes `repair`."""
+    """Names the contradiction while the checked criteria carry SAYS beside the GNU check; the repair writes `repair`."""
     def __init__(self, takes="open", repair=FIXED, agree_fails_after=None):
         self.agree, self.repairs, self.takes, self.repair = [], [], takes, repair
         self.agree_fails_after = agree_fails_after
@@ -37,8 +37,8 @@ class _LLM:
             self.agree.append(user)
             if self.agree_fails_after is not None and len(self.agree) > self.agree_fails_after:
                 return {}
-            judged = user.split("# CRITERIA AND THEIR CHECKS", 1)[1]
-            return _hit(self.takes) if SAYS in judged else {"contradictions": []}
+            checked = user.split("# CRITERIA AND THEIR CHECKS", 1)[1]
+            return _hit(self.takes) if SAYS in checked else {"contradictions": []}
         assert schema is not FOLD_SCHEMA
         self.repairs.append(user)
         return {"root_criteria": _dash_named_plan(self.repair)["root_criteria"]} if self.repair else {}
@@ -89,9 +89,9 @@ def test_a_contradiction_the_task_demands_is_reported_never_reworded():
     assert llm.repairs == [] and any("the TASK demands both" in p for p in problems), (llm.repairs, problems)
 
 
-def test_a_repair_that_writes_the_contradiction_is_judged():
+def test_a_repair_that_writes_the_contradiction_is_checked():
     """Entered for an admission refusal (a criterion pinning no check), the repairer pins the GNU check beside the
-    prose that denies it — where the pair is born; the patch is judged, and the next round repairs it."""
+    prose that denies it — where the pair is born; the patch is checked, and the next round repairs it."""
     class _Pins(_LLM):
         def complete_structured(self, system, user, schema):
             if schema is not AGREE_SCHEMA and not self.repairs:
@@ -103,11 +103,11 @@ def test_a_repair_that_writes_the_contradiction_is_judged():
     assert SAYS not in str(spec["root_criteria"]) and problems == [], (spec["root_criteria"], problems)
 
 
-def test_only_the_text_written_now_is_judged_and_never_as_its_own_task():
-    """A rebuild over a standing plan judges only what changed; the standing root criterion is neither re-judged nor the
+def test_only_the_text_written_now_is_checked_and_never_as_its_own_task():
+    """A rebuild over a standing plan checks only what changed; the standing root criterion is neither re-checked nor the
     TASK — the TASK is the contract as it stood before the authoring."""
     e = _eng()
-    DEC._build_verified(_dash_named_plan(), "ship head", e, "root", "exec-1", _LLM(repair=None))     # stands, unjudged
+    DEC._build_verified(_dash_named_plan(), "ship head", e, "root", "exec-1", _LLM(repair=None))     # stands, unchecked
     spec = _dash_named_plan()
     spec["subtasks"][0]["criteria"] = [dict(spec["subtasks"][0]["criteria"][0], description="MARK", check=[CHECK])]
     llm = _LLM()
@@ -124,7 +124,7 @@ def test_a_held_contract_and_a_settled_child_are_not_read():
     agree = DEC._Agreement(_LLM(), type("E", (), {"graph": graph})(), "root", "ship head", True, contract_fixed=True)
     spec = _dash_named_plan()
     spec["subtasks"][0]["criteria"] = [dict(spec["subtasks"][0]["criteria"][0], check=[CHECK])]
-    assert all(n not in ("root", "a") for n, _ in agree.judged(spec)), agree.judged(spec)
+    assert all(n not in ("root", "a") for n, _ in agree.to_check(spec)), agree.to_check(spec)
 
 
 def test_a_finding_outlives_the_round_that_found_it():

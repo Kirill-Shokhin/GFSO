@@ -1,14 +1,14 @@
-"""A check re-pinned once the work it judges stands is written blind to that work.
+"""A check re-pinned once the work it validates stands is written blind to that work.
 
 Pre-registration is carried by Inv-1 (§12.14): criteria are fixed before the work and change only by a logged, re-consented
 version — "before settlement with the delivery in hand", which leaves who writes the new expectation free to read it off
 the delivery: the work under test answering its own check, verifier = executor in substance (§10.3), the
 criteria-lowering before settlement the canon names a residue (§16.15). So a pin owes a derivation exactly for the
-delivered work its criterion judges (`judged`): its node's own and below it, each ancestor's own delivery, a sibling's on
+delivered work its criterion validates (`validated`): its node's own and below it, each ancestor's own delivery, a sibling's on
 a parent criterion it covers, what it or an ancestor carries on. An expectation a new version pins on a node whose
-judged work was delivered — a re-pinned probe, a probe the version adds, the probe it replaces, every probe of a child
-created to judge that work (a new child judging none owes nothing: its criteria judge its own result, written before its
-work), every standing probe of a node an act newly makes judge it and of the parts below that node, a probe its exit code
+validated work was delivered — a re-pinned probe, a probe the version adds, the probe it replaces, every probe of a child
+created to validate that work (a new child validating none owes nothing: its criteria validate its own result, written before its
+work), every standing probe of a node an act newly makes validate it and of the parts below that node, a probe its exit code
 decides as any other (its command states what holds) — is shown by its writer's derivation, a command run where only
 the probe's pinned inputs stand. Not the test runner over named test files, its exit deciding (`runs_tests`): a
 derivation of «they pass» could only print the constant `0`, which computes nothing and shows nothing. One
@@ -52,10 +52,10 @@ PLACE_DOWN_LIFTS = ("a new pin is shown by a derivation run where the project's 
 _NO_DOOR = ("this act carries no `derivations`: send it again with them, or keep the pin")
 
 
-def judged(tasks, node_id, carries: Callable = lambda n: (), beside: Callable = lambda n: (), parent=None) -> set:
-    """The nodes whose own delivery this node's criteria judge, by id — a pin owes a derivation for exactly that work:
+def validated(tasks, node_id, carries: Callable = lambda n: (), beside: Callable = lambda n: (), parent=None) -> set:
+    """The nodes whose own delivery this node's criteria validate, by id — a pin owes a derivation for exactly that work:
     - it and every node ever below it (a dropped one included: a part's delivery dropped from the split stays in the
-      work its parent judges);
+      work its parent validates);
     - each node above it, its own delivery only: the chain's criteria map down to it, its siblings' parts never do;
     - the siblings covering a parent criterion it covers (`beside`), with every node below them — per criterion, never
       followed on to the criteria those siblings cover besides;
@@ -179,7 +179,7 @@ def unshown(old: tuple, new_spec, derive: Optional[Callable] = None) -> Optional
             if (out := derived(before, q, "the probe it replaces must be shown wrong")) is not None and shows(out, _expects(q)):
                 wrong.append(f"«{c.name}» `{q.command[:80]}`: the probe it replaces was right — its derivation "
                              f"prints its expectation {_expects(q)[:200]!r}")
-    return ("an expectation pinned once the work it judges stands, or on the user's goal under AUTO, is written blind to "
+    return ("an expectation pinned once the work it validates stands, or on the user's goal under AUTO, is written blind to "
             "that work: shown by a derivation that does not run it (`derivations`: the criterion, the probe's command, "
             "and `derived_by` — e.g. python3 with its standard library, sqlite3 included); the system runs it with only "
             "the pinned inputs and finds: " + "; ".join(wrong)) if wrong else None

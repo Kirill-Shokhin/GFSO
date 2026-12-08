@@ -1,7 +1,7 @@
-"""A judge's interpreter on this host is the one the installation declares (`config.JUDGE_PYTHON`, `data/serve.json`,
+"""A validator's interpreter on this host is the one the installation declares (`config.VALIDATOR_PYTHON`, `data/serve.json`,
 written by `gfso setup`), never the `python` on the PATH of whichever console raised the shared server: a `gfso connect`
-from a console on another conda env raised it, every judged copy's venv was made from that env's python, and a delivery
-green on its own run got «No module named pytest» from its judge (2026-11-26). Declared none, the raiser's python stays
+from a console on another conda env raised it, every validated copy's venv was made from that env's python, and a delivery
+green on its own run got «No module named pytest» from its validator (2026-11-26). Declared none, the raiser's python stays
 the fallback, said so; a declared one that is not there refuses the copy, never replaced by the PATH's.
 
 CONTROL: `_base_python` back to `path_python(env.get("PATH"))` alone (the code before this fix) — the two declared-over-
@@ -38,27 +38,27 @@ def raiser(tmp_path, monkeypatch):
     (stray / "python.cmd").write_text(f'@echo stray> "{mark}"\r\n@exit /b 3\r\n', newline="")
     monkeypatch.setenv("PATH", str(stray) + os.pathsep + os.environ.get("PATH", ""))
     monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.delenv(config.JUDGE_PYTHON, raising=False)
+    monkeypatch.delenv(config.VALIDATOR_PYTHON, raising=False)
     (tmp_path / "data").mkdir()
     (at := tmp_path / "round" / "delivery").mkdir(parents=True)
     return at, mark, tmp_path / "data" / "serve.json"
 
 
 def _declare(serve: Path, value: str) -> None:
-    serve.write_text(json.dumps({config.JUDGE_PYTHON: value}), encoding="utf-8")
+    serve.write_text(json.dumps({config.VALIDATOR_PYTHON: value}), encoding="utf-8")
 
 
-def test_a_raiser_console_s_python_is_not_the_judges_where_the_installation_declares_one(raiser):
+def test_a_raiser_console_s_python_is_not_the_validators_where_the_installation_declares_one(raiser):
     at, mark, serve = raiser
     _declare(serve, sys.executable)
     venv = lend_interpreter(str(at), LocalExecution())
-    assert venv and not mark.exists(), "the judge's interpreter was made from the raising console's python"
+    assert venv and not mark.exists(), "the validator's interpreter was made from the raising console's python"
 
 
 def test_a_raiser_console_s_export_of_the_declaration_wins_over_the_file(raiser, monkeypatch):
     at, mark, serve = raiser
     _declare(serve, str(at / "nowhere" / "python"))
-    monkeypatch.setenv(config.JUDGE_PYTHON, sys.executable)
+    monkeypatch.setenv(config.VALIDATOR_PYTHON, sys.executable)
     assert lend_interpreter(str(at), LocalExecution()) and not mark.exists()
 
 
@@ -78,19 +78,19 @@ def test_declared_none_the_raiser_s_python_is_the_fallback_said_unchosen(raiser,
 
 def test_setup_declares_its_console_s_python_once_and_doctor_names_it(raiser):
     _, _, serve = raiser
-    # …blocking: an installation that never declared one judges on whichever console raised the server
-    (row, blocking) = doctor.judge_python_row()
+    # …blocking: an installation that never declared one validators on whichever console raised the server
+    (row, blocking) = doctor.validator_python_row()
     assert "none declared" in row[1] and any("gfso setup" in b for b in blocking), (row, blocking)
-    said = doctor.declare_judge_python()
-    py = json.loads(serve.read_text(encoding="utf-8"))[config.JUDGE_PYTHON]
+    said = doctor.declare_validator_python()
+    py = json.loads(serve.read_text(encoding="utf-8"))[config.VALIDATOR_PYTHON]
     assert py in said and "declared" in said
-    assert doctor.judge_python_row()[0][1].startswith(py)          # …named; the stray one makes no venv (the test below)
+    assert doctor.validator_python_row()[0][1].startswith(py)          # …named; the stray one makes no venv (the test below)
     _declare(serve, sys.executable)
-    assert doctor.judge_python_row() == (("judge python", sys.executable), [])
+    assert doctor.validator_python_row() == (("validator python", sys.executable), [])
     _declare(serve, str(serve.parent / "gone" / "python"))
-    (row, blocking) = doctor.judge_python_row()
+    (row, blocking) = doctor.validator_python_row()
     assert "NOT THERE" in row[1] and blocking
-    assert "(declared)" in doctor.declare_judge_python()          # …never overwritten by a later console
+    assert "(declared)" in doctor.declare_validator_python()          # …never overwritten by a later console
 
 
 def test_a_declared_python_that_makes_no_environment_refuses_the_copy_never_the_raiser_s(raiser):
@@ -103,15 +103,15 @@ def test_a_declared_python_that_makes_no_environment_refuses_the_copy_never_the_
     with pytest.raises(Unlent, match="made no environment"):
         lend_interpreter(str(at), LocalExecution())
     assert not mark.exists()
-    (row, blocking) = doctor.judge_python_row()
+    (row, blocking) = doctor.validator_python_row()
     assert "CANNOT SERVE" in row[1] and blocking
 
 
-def test_a_bare_tool_name_on_a_judged_copy_reaches_the_declared_interpreter_never_the_raiser_s_path(raiser, tmp_path):
+def test_a_bare_tool_name_on_a_validated_copy_reaches_the_declared_interpreter_never_the_raiser_s_path(raiser, tmp_path):
     """The copy's venv is made without pip and holds no console scripts (no `python3` on Windows): `pytest -q` or
     `python3 -c …` went on down the inherited PATH to the raising console's env first (critic, measured). The declared
     environment is built here, its own `pytest` in its scripts: declared as the interpreter the test runs under, it
-    passed in a console whose env holds pytest and failed in a judged copy's venv, which holds none (measured)."""
+    passed in a console whose env holds pytest and failed in a validated copy's venv, which holds none (measured)."""
     at, mark, serve = raiser
     stray = Path(os.environ["PATH"].split(os.pathsep)[0])
     for name in ("pytest", "python3"):
@@ -137,7 +137,7 @@ def _purelib(py) -> Path:
 
 @pytest.fixture
 def declared_venv(raiser, tmp_path):
-    """A venv declared as the judges' interpreter — what `gfso setup` declares run in one, or a pipx install's own —
+    """A venv declared as the validators' interpreter — what `gfso setup` declares run in one, or a pipx install's own —
     holding a module its base does not: (the delivery, its site-packages)."""
     v = tmp_path / "declv"
     subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(v)], check=True, timeout=120)
@@ -148,14 +148,14 @@ def declared_venv(raiser, tmp_path):
 
 
 def _on_the_copy(at, *args, env=None):
-    """`python <args>` run on the interpreter lent to the judged copy `at`, as its commands start."""
+    """`python <args>` run on the interpreter lent to the validated copy `at`, as its commands start."""
     venv = lend_interpreter(str(at), LocalExecution())
     py = next(p for p in (Path(venv) / "Scripts" / "python.exe", Path(venv) / "bin" / "python") if p.exists())
     return subprocess.run([str(py), *args], capture_output=True, text=True, timeout=120, cwd=str(at),
                           env={**os.environ, **config.work_env(str(at)), **(env or {})})
 
 
-def test_a_declared_venv_s_own_packages_are_seen_from_a_judged_copy(declared_venv):
+def test_a_declared_venv_s_own_packages_are_seen_from_a_validated_copy(declared_venv):
     """`venv --system-site-packages` from a venv's python takes its BASE's site: the declared venv's pytest vanished in
     the copy, «No module named» read as decided on the declared interpreter — the incident back (critic, measured)."""
     r = _on_the_copy(declared_venv[0], "-m", "onlyv1")
@@ -189,9 +189,9 @@ def test_a_declared_interpreter_s_user_site_is_seen_from_the_copy_whose_own_user
     assert r.stdout.strip() == "UMOD", (r.stdout, r.stderr)
     r = _on_the_copy(at, "-m", "pip", "install", "--user", "--no-index", "nothing-at-all")
     assert r.returncode and "user" in (r.stdout + r.stderr).lower(), (r.stdout, r.stderr)
-    assert doctor.judge_python_row()[1] == []
+    assert doctor.validator_python_row()[1] == []
     monkeypatch.setattr(hostpython, "_see_declared", lambda *a: None)
-    assert "CANNOT SERVE" in doctor.judge_python_row()[0][1]
+    assert "CANNOT SERVE" in doctor.validator_python_row()[0][1]
 
 
 def test_a_declared_python_that_says_nothing_of_its_site_refuses_the_copy(raiser):
@@ -205,9 +205,9 @@ def test_a_declared_python_that_says_nothing_of_its_site_refuses_the_copy(raiser
 
 
 def test_doctor_says_a_declared_python_whose_packages_a_copy_cannot_see_cannot_serve(declared_venv, monkeypatch):
-    assert doctor.judge_python_row()[1] == []
+    assert doctor.validator_python_row()[1] == []
     monkeypatch.setattr(hostpython, "_see_declared", lambda *a: None)   # …the copy as `venv` alone makes it
-    (row, blocking) = doctor.judge_python_row()
+    (row, blocking) = doctor.validator_python_row()
     assert "CANNOT SERVE" in row[1] and blocking, (row, blocking)
 
 

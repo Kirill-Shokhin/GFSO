@@ -166,7 +166,7 @@ def canonical(body):
     return got if isinstance(got, dict) else None
 
 
-def _judged(keyed: bool, command: str, path: str, body, closed: bool) -> tuple:
+def _screened(keyed: bool, command: str, path: str, body, closed: bool) -> tuple:
     """(why it is refused or None, what goes upstream: exactly what was read, no second parse there). On `_READER`, whose
     stack is the depth a body's nesting reaches in the C parser: on a connection's thin one a million brackets ended the door
     (measured); one at a time, what parsing the largest bodies holds in memory is one body's."""
@@ -293,7 +293,7 @@ def handler(upstream: str, cred: dict, log: str, closed: bool):
 
         def _answer(self, room, n, path, keyed):
             body = room.read(self.rfile, n) if keyed and 0 < n <= MAX_BODY else None
-            status, body = (_READER.submit(_judged, keyed, self.command, path, body, closed).result() if not n or body is not None
+            status, body = (_READER.submit(_screened, keyed, self.command, path, body, closed).result() if not n or body is not None
                             else ("refused: not this door's key" if not keyed else "refused: the body is over its cap", None))
             try:
                 if status:

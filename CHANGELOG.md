@@ -218,7 +218,7 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
   only while consented work goes on beneath it, otherwise it is an offer taken when its work starts.
 - A server's start stops a project only where the system starts sessions of its own (SEMI, AUTO, a dispatched SOLO, or a
   node the system holds — the roster now read before that question, so a node a registered executor holds is stopped
-  too): a SOLO performed in the chat runs on after a restart, a delivery it left waiting judged as it was asked.
+  too): a SOLO performed in the chat runs on after a restart, a delivery it left waiting validated as it was asked.
 - Running the system's executors on this machine, outside Docker, is the person's word given on their page (the projects
   list; `POST /api/local_agents`, a page session alone) and kept in `data/host_execution.json`. `GFSO_LOCAL_AGENTS` in the
   environment or `data/serve.json` no longer gives it: both are the agent's to write. Like the mode, it holds against
@@ -261,13 +261,13 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
   name. A sign-in state from before opens under its write lock, each holding read under the console its connection's
   record names, else under its own connection — one way: an older build cannot take a name on a migrated state; a stdio server's end no longer logs its console out, and one recorded
   under no console, its own console, lets its name go as it ends.
-- A copy judged on this host gets its interpreter from the one the installation declares (`GFSO_JUDGE_PYTHON` in
+- A copy validated on this host gets its interpreter from the one the installation declares (`GFSO_JUDGE_PYTHON` in
   `data/serve.json`, or exported), no longer from the `python` on the PATH of whichever console raised the shared
-  server: raised from a console on another conda env, every judge ran that env's python and a delivery green on its own
+  server: raised from a console on another conda env, every validator ran that env's python and a delivery green on its own
   run got «No module named pytest». `gfso setup` declares the python its console finds where none is declared, and
   says so. `gfso doctor` names it and blocks where none is declared (naming `gfso setup`), where the declared one is
-  not there, where a copy lent from it as a judged copy is makes no environment, and where the declared interpreter's
-  site directories are not on that copy's `sys.path` as a judged command starts it. Declared none, the raising
+  not there, where a copy lent from it as a validated copy is makes no environment, and where the declared interpreter's
+  site directories are not on that copy's `sys.path` as a validated command starts it. Declared none, the raising
   console's python stays the fallback, logged as unchosen; a declared one that is not there, makes no environment or
   does not say its site directories, refuses the copy, a cause not the delivery's, never replaced. The copy sees the
   declared interpreter's whole environment: its site directories — purelib, platlib and its user site where it reads
@@ -279,7 +279,7 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
   command runs (`python -m pytest` → «No module named pytest»), decided nothing of the delivery, exact or not: its
   criterion is undecided (⊥), the reason saying how to declare one, instead of the output handed to the validator to
   FAIL on — a FAIL that then refused the same tree's re-delivery; a validator's FAIL whose evidence names that same
-  missing module does not stand over the ⊥. The tree is judged again: the one re-ask, then past the recorded ⊥ the
+  missing module does not stand over the ⊥. The tree is validated again: the one re-ask, then past the recorded ⊥ the
   issuer's re-ASSIGN keeping the contract and the executor's re-delivery of it. On the declared interpreter, or in a
   container, the same line is decided as observed.
 - Under `solo` and `semi` every issuer move on the root is the person's (§10.1, §10.2, §11.2): ACCEPT_CHALLENGE,

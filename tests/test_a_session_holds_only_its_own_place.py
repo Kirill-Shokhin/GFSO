@@ -4,7 +4,7 @@ node's place nor the system's own checks — so it cannot soil a neighbour's wor
 in the project's container. A validation's run — an issuer's contact with a node too — writes its own round of the
 node's scratch and reads the earlier ones, whose probes its standing findings name.
 
-Each node holds its own temp, each place its own CLI state. Not held yet: see `PlaceContainer` — a root's judges
+Each node holds its own temp, each place its own CLI state. Not held yet: see `PlaceContainer` — a root's validators
 write the base.
 """
 import contextlib
@@ -78,14 +78,14 @@ def test_a_session_writes_its_place_and_reads_the_base(project):
         a._inside_cwd(str(project.own / "b"))
     root = project.session(str(project.base))
     assert root._mounts() == [(project.base, False), (project.own / ".gfso-scratch-.ws", True), (Path(root.temp_root()), False)], \
-        "a root's validations' rounds read-only to its executor too: no judge works in the base"
+        "a root's validations' rounds read-only to its executor too: no validator works in the base"
 
 
 @pytest.mark.parametrize("scratch", [".gfso-scratch-.ws", ".gfso-scratch-a"])
 def test_a_validation_writes_its_round_and_reads_only_what_was_laid_for_it(project, scratch):
-    """The scratch stands among the project's places, by the place validated — the base's, or a node clone's (`tools_llm`). A judge mounts its
+    """The scratch stands among the project's places, by the place validated — the base's, or a node clone's (`tools_llm`). A validator mounts its
     round or batch, what the system laid for it read-only beside it, and its temp: no earlier round — the delivered
-    code run there rewrote a probe a standing finding re-ran (critic over the judged tree)."""
+    code run there rewrote a probe a standing finding re-ran (critic over the validated tree)."""
     scratch = project.own / scratch
     v = project.session(str(scratch / "root_1700000000" / "run" / "delivery"))
     assert v.rw == scratch / "root_1700000000"
@@ -99,13 +99,13 @@ def test_a_validation_writes_its_round_and_reads_only_what_was_laid_for_it(proje
 @pytest.mark.parametrize("at", [".gfso-scratch-a/root_1/run", ".gfso-scratch-a/root_1/batch2/run",
                                 ".gfso-scratch-a/root_1/batch2/a.1", ".gfso-scratch-a/root_1/a.1",
                                 ".gfso-scratch-.ws/issuer_x", ".gfso-sys/gfso-exact-x/exact"])
-def test_what_the_system_lays_for_a_judge_lies_outside_what_its_run_writes(project, at):
-    """A standing finding's files are laid beside the judge's writable root, mounted read-only: laid under it — a scope's
-    node under its batch — the delivered code the judge runs renamed them away and laid its own before the re-run read
+def test_what_the_system_lays_for_a_validator_lies_outside_what_its_run_writes(project, at):
+    """A standing finding's files are laid beside the validator's writable root, mounted read-only: laid under it — a scope's
+    node under its batch — the delivered code the validator runs renamed them away and laid its own before the re-run read
     them."""
     at = project.own / at
     s = project.session(str(at))
-    assert not laid_beside(at).is_relative_to(s.rw), "laid where the judged code writes"
+    assert not laid_beside(at).is_relative_to(s.rw), "laid where the validated code writes"
     assert any(laid_beside(at).is_relative_to(src) and ro for src, ro in s._mounts()), "not mounted read-only to it"
 
 
@@ -200,7 +200,7 @@ def test_the_systems_own_checks_stand_where_no_session_reaches(project):
 def test_an_issuers_contact_is_a_round_of_the_nodes_own_scratch(project):
     """It writes only its own round and reads the probes the node's standing findings name as the system laid them
     beside it — a root's as a node's (critic 2 over the session slice: moved to the system's scratch, a root's contact
-    could not read its inputs nor a node's run its findings); no earlier round (critic over the judged tree)."""
+    could not read its inputs nor a node's run its findings); no earlier round (critic over the validated tree)."""
     node = project.own / "a"
     with _contact_place(str(node), project) as d:
         assert Path(d).parent == node.parent / ".gfso-scratch-a"
@@ -244,7 +244,7 @@ def test_the_systems_own_copies_and_checks_take_the_systems_scratch():
         for p in prefixes:
             assert f'.scratch("{p}", system=True)' in text and f'.scratch("{p}")' not in text, (f, p)
     # …and the exact checks are handed no validation round to run in: there the delivery's own scripts shared the
-    # container a judge's copy followed into, and planted or rewrote its tree (critic 3 over the judges slice)
+    # container a validator's copy followed into, and planted or rewrote its tree (critic 3 over the validators slice)
     assert "scratch" not in inspect.signature(_observe_pins).parameters
 
 
@@ -293,8 +293,8 @@ def test_each_node_holds_its_own_temp_and_its_validations_share_it(project):
     assert a.temp_root() != b.temp_root() and Path(a.temp_root()).parent == project.own / ".gfso-tmp"
     assert not any(Path(b.temp_root()).is_relative_to(src) or src == project.own / ".gfso-tmp" for src, _ in a._mounts())
     round_of_a = project.session(str(project.own / ".gfso-scratch-a/a_1/run/delivery"))
-    # …and its judges hold one of their own: a delivered link into the node's temp read what its executor wrote there
-    # after DELIVER (critic over the judged tree)
+    # …and its validators hold one of their own: a delivered link into the node's temp read what its executor wrote there
+    # after DELIVER (critic over the validated tree)
     assert a.temp_root() == project.temp_of(str(project.own / "a")) != round_of_a.temp_root()
     assert not any(Path(a.temp_root()) == src for src, _ in round_of_a._mounts())
 

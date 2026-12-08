@@ -21,7 +21,7 @@ PROBE = [sys.executable, "-c", "import gfso, os; print(os.path.dirname(gfso.__fi
 
 
 def _tree(tmp_path) -> Path:
-    """A delivered tree holding a package of the installed one's name, the judge's copy of it."""
+    """A delivered tree holding a package of the installed one's name, the validator's copy of it."""
     (pkg := tmp_path / "delivery" / "gfso").mkdir(parents=True)
     (pkg / "__init__.py").write_text("", encoding="utf-8")
     return tmp_path / "delivery"
@@ -64,9 +64,9 @@ def test_both_routes_name_their_tree_and_their_places_separator():
 
 
 def test_the_systems_own_check_on_this_host_imports_the_trees_package(tmp_path):
-    """The system's own run of a pinned check is a judge on this host too: run with the server's environment, a check
+    """The system's own run of a pinned check is a validator on this host too: run with the server's environment, a check
     whose commands leave the copy's root imported THIS host's editable install — this file's control went red only in
-    the judge's copy of the tree that holds it (`suite_green`, 2026-11-28) — so it runs with `work_env(copy)` as a model
+    the validator's copy of the tree that holds it (`suite_green`, 2026-11-28) — so it runs with `work_env(copy)` as a model
     child's commands do. CONTROL: `_run` without `env=` → it prints the installed package."""
     tree = _tree(tmp_path)
     (tree / "sub").mkdir()

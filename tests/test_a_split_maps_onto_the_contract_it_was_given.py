@@ -2,7 +2,7 @@
 
 The refine round that authors a split re-authored the node's criteria to the set it derived, so the system could
 never make an owed split at an AUTO root (the user's criteria) nor under a holder issuer (his) — a childless AUTO root
-judged larger than one session had no mover at all (sync audit, B-F6). Authored by someone who is not the node's
+estimated larger than one session had no mover at all (sync audit, B-F6). Authored by someone who is not the node's
 issuer, the split now maps onto the contract as issued and re-authors none.
 """
 from __future__ import annotations
@@ -118,7 +118,7 @@ def test_a_held_refine_round_spends_no_repair_on_the_contract_it_does_not_author
          "criteria": [criterion("b_ok", "b holds", asked="the goal")]}],
         "add_mappings": [{"criterion": "g", "child_id": "b"}]})
     monkeypatch.setattr(DEC, "audit_fix", lambda llm, req, sp, refused, ex="": calls.append(refused) or {})
-    monkeypatch.setattr(DEC._Agreement, "judge", lambda self, spec: None)
+    monkeypatch.setattr(DEC._Agreement, "check", lambda self, spec: None)
     for n in ("enter_stage", "tag_stage"):
         monkeypatch.setattr(DEC, n, lambda *a, **k: None)
     monkeypatch.setattr(DEC, "stat_line", lambda llm: "")

@@ -160,7 +160,7 @@ def test_a_persons_edit_between_two_calls_is_no_calls(repo):
     assert e.witnessed_writes() == []
 
 
-def test_of_two_calls_at_once_the_one_that_wrote_is_judged_against_its_own_start(repo):
+def test_of_two_calls_at_once_the_one_that_wrote_is_validated_against_its_own_start(repo):
     """Claude Code runs calls in parallel: the second starts after the first wrote. CONTROL: the reading kept per
     session, not per call — the second's start overwrites the first's, and the write is unseen."""
     e = _in_chat(repo)

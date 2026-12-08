@@ -206,14 +206,14 @@ stops with that cause.
    released it), rework it THERE — or revise its contract / remap / add a covering child — then
    re-aggregate.
    An INTERNAL node (same executor as its parent — your own private decomposition) is validated where
-   κ ends: if `auto_decompose` judged its parent's whole to fit one session, the node is that session's
+   κ ends: if `auto_decompose` estimated its parent's whole to fit one session, the node is that session's
    own work and the validation at the scope's top covers it; otherwise the system's validator observes it
    too. Either way §10.3 decides who SIGNS it (you, its issuer). RUN its check yourself first (for
    code, actually run the tests), put WHAT YOU RAN AND WHAT IT PRINTED in the DELIVER's `result` —
    one line per criterion — and the WORD you conclude from it (`"PASS"` / `"FAIL"`, nothing else) in
    `self_validation`: that is your evidence and the observer's input, and it binds nothing by itself.
    Say how the result is built in DELIVER's `build` (`make`, `pip install -e .`, or `""` for nothing):
-   where the delivery is committed, its validator judges a checkout of that commit — nothing ignored or
+   where the delivery is committed, its validator checks a checkout of that commit — nothing ignored or
    untracked — and the system runs `build` there before any check (left out: `make` where the tree has a
    Makefile at its root, else nothing); a build that fails FAILs the delivery.
    Under a mode the PASS stands on the OBSERVER's record, not on your own word — and the verdict is

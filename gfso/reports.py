@@ -432,7 +432,7 @@ def _not_handed_in(engine, task_id, workspace: tuple | None, commit: str | None,
     """Why `commit` of the node's place is no delivery its executor may hand in — the cause it
     reads and lifts by its own moves (§12.16 ii) — or None."""
     # …ITS FILES IN ITS TREE: a nested repository is recorded as a commit, its files no part of the delivery, so no
-    # judge's copy could be held to it — refused here, where its executor can still lift it, not at the copy, where the
+    # validator's copy could be held to it — refused here, where its executor can still lift it, not at the copy, where the
     # node was re-asked blind until it escalated
     if commit and (inner := W.nested(workspace[1], commit, execution=execution_of(engine))):
         return W.nested_cause(inner)

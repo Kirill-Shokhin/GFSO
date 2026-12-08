@@ -61,7 +61,7 @@ def test_the_policy_allows_its_own_origin_alone(client):
 
 @pytest.mark.parametrize("path", ["%2F%2F10.255.255.1%2Fshare%2Fx.js", "%5C%5C10.255.255.1%5Cshare%5Cx.js",
                                   "C:%2FWindows%2Fwin.ini.js", "vendor/fonts.css%00.js", "vendor%5Cdagre.min.js"])
-def test_a_name_is_judged_as_text_before_the_disk_is_touched(client, path, monkeypatch):
+def test_a_name_is_validated_as_text_before_the_disk_is_touched(client, path, monkeypatch):
     """Joined and resolved first, `//host/share/x.js` had Windows open a network share — the account's credentials
     offered, the server frozen ~21 s a request (critic, 12-02); a name that is no page file's is refused before the disk
     is asked anything — what is counted is the asking, not the time it took."""

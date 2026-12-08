@@ -95,7 +95,7 @@ def test_a_plan_nobody_touched_still_keeps_its_decisions():
 
 
 def test_swapping_a_child_pin_under_the_same_name_and_text_changes_the_stamp():
-    """The checker judges the pinned checks (prompts/checker.md), so a `sufficient` resting on a child's probe must not
+    """The checker reads the pinned checks (prompts/checker.md), so a `sufficient` resting on a child's probe must not
     be carried forward once that probe is swapped for one about something else (critic over e379c65, measured on row 3)."""
     e = make_engine()
     e.start()

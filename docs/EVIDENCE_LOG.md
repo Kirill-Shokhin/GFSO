@@ -3584,7 +3584,7 @@ the first row's tree (held-out 1.0) and FAILs on the second's (0.818); no part's
 yet run.
 
 **c_compiler on haiku 4.5, plan v4 given (GB_c_compiler_tnj930660, Amendment 6): NOT DONE.** In 8 h the first part,
-`base` — eight criteria, judged by the plan's author to fit one session — never passed: 38 deliveries, 37 FAILs; the
+`base` — eight criteria, estimated by the plan's author to fit one session — never passed: 38 deliveries, 37 FAILs; the
 failing set fell from seven criteria to four by the second hour, rose back to five or six in the third, and stood at
 three in the last ninety minutes; five sampled
 deliveries through hour five read 0.07 → 0.22 on the oracle while the other ten parts waited; the tree the row scored
@@ -3647,7 +3647,7 @@ of 28 executor sessions passed 128k (peak 337k), executors 0.91 of the row's cos
   dispute after such a rework is ruled by contact in the place as it stands, retiring no finding there).
 - What remains to show: whether a budget pays where sessions grow long — the series is re-run on the fixed build.
 - **The re-run (2026-10-30) did not measure it either.** Its first attempt was voided by its pre-registered load rule:
-  one judge's container took 9 GiB of the machine, containers then having no memory bound (since bounded per
+  one validator's container took 9 GiB of the machine, containers then having no memory bound (since bounded per
   container). Its second attempt's two references were stopped short of their root: both looped on a validator's
   standing finding whose command entered the node's own place, read as a gone past round and shown without its pinned
   inputs (since fixed). No budget cell ran. The budget reading still waits (one cell was read later: §13.51); and a fresh pair of references was not
@@ -3814,7 +3814,7 @@ role but the harness's customer on Haiku 5.5, addendum served; a debugging row, 
   cannot.
 
 **The planner's speed changes against their base, E2 and a small task** (pre-registered with a hash before reading; the blind
-judge of §13.50's form; 20 plans per arm on E2's ten tasks, 3 per arm on the small task):
+reader of §13.50's form; 20 plans per arm on E2's ten tasks, 3 per arm on the small task):
 
 | reading, E2 (new − base) | mean base → new | difference, 95 % |
 |---|---|---|
@@ -3873,7 +3873,7 @@ The full plan on `c_compiler` (2026-11-06/07, same setup, `GF_cc_full1`) was a d
 
 **The earlier own-plan rows ran a route no user takes.** The harness built the system's own plan with `auto_decompose(request)` and the plan gate on during execution; the user's path, as the instructions give it, is `plan` → the go on the file, and the go turns that gate off, its review being in the file the customer read. On `c_compiler` × Haiku 5.5, every role (`GB_c_compiler_tob3mi320`, splits deferred until a producer passes), reviews during the run kept naming clauses of the goal no check decided, and the issuer added criteria and parts for them: the root went from 18 criteria to 86 in 23 revisions by the ceiling. The parts so added blocked within minutes on the parser, which never passed; the parser's own split was held by its review again and again before any of its parts could start. The parser delivered once, at 09:30, four and a half hours in, and failed three times. The row ended at its six-hour ceiling, `NOT DONE`, no false "done"; held-out 0.204 is the starter tree's: the root never passed, so no part's work reached the scored tree (bare Haiku 5.5 on the same contract: 0.74–0.95; the plan given: `DONE` at 0.987–0.997 in 71–92 min). The deferral itself cost at most the parser's wait for the producer its split waited on, 76 min, an upper bound: the wait a split made up front would have paid is not measured. The harness now takes the user's path by default.
 
-**On the user's path, the same build.** `coreutils` × Haiku 5.5, the system's own plan: the root's `PASS` 72 minutes after the plan was asked for (43 after the go), held-out 1.000, no false "done" (`GB_coreutils_tobhi4732`). On that build `plan(request)` judged each part's size against no named executor; it now judges against the one the go will hand the parts to.
+**On the user's path, the same build.** `coreutils` × Haiku 5.5, the system's own plan: the root's `PASS` 72 minutes after the plan was asked for (43 after the go), held-out 1.000, no false "done" (`GB_coreutils_tobhi4732`). On that build `plan(request)` estimated each part's size against no named executor; it now estimates against the one the go will hand the parts to.
 
 **`c_compiler` on the user's path, first attempt:** the plan took 40 minutes and the go refused the file: 22 seams that read nothing of the parts they wait on, and one part whose checks run code it does not wait on — introduced by the authoring's last repair, made after the build, which read no seam again; the plan's answer had not said so. Since then the go and the plan's answer read one function, the repair after the build is told what the go would refuse, and a refused answer asks for the one `refine_plan` the instructions allow. **Second attempt** (`GB_c_compiler_tobsku412`, a later build): the plan in 31 minutes, the go took it as written, ten parts, five of them split only once their producers pass, and those splits were made after contact. A part whose checks run the whole compiler blocked on every producer and closed a Dependency cycle with the order the plan had declared; re-issued without the cycle (§15.5's re-decomposition) it blocked again on the same producers. Then the same shape cost done work twice: the preprocessor's part (nine of its eleven parts passed) and the declarations' part (six passed) each held criteria whose checks build and run the whole compiler, so their consumers' edges closed a cycle with the declared order; the one repair the engine admits for a refuted order is to drop the parts on it and add replacements, and the replacements started from the root's tree. Stopped by the operator after 4 h 04 min, nine parts still open and no root verdict reachable before the deadline: `NOT DONE`, no false "done", the scored tree the starter's (0.204). Both `c_compiler` rows are invalid as measurements (a ceiling, an operator's stop); cost $20.24 and $6.13.
 

@@ -735,7 +735,7 @@ def _criterion_stamps(engine, task) -> dict:
     re-derivation, which was immediately correct: the checker was capable, it was simply not asked.
     A gate that re-runs and returns a lie is worse than one that does not re-run.
     """
-    # …AND THE PINNED CHECKS, since the checker judges them (prompts/checker.md): a child's pin swapped for `true`
+    # …AND THE PINNED CHECKS, since the checker reads them (prompts/checker.md): a child's pin swapped for `true`
     # under the same name and text carried `sufficient` forward on the swapped-out probe (critic over e379c65)
     pins = lambda c: json.dumps(sorted(map(probe_view, c.check or ()), key=str))
     # …over the split as it stands (§12.6): a pair onto a cancelled child is history a revision keeps (§11.5), and read
@@ -978,7 +978,7 @@ def _goal_record(engine, task, obligations, before: Optional[dict], whole=None) 
     """The goal reading's part of a node's record: every obligation the goal was read to carry — `whole`, the node's
     own reading's after its round (`_undecided_obligations`); else the fresh reading's, or the one carried while the
     goal text stands —, each with the text it was read from where that is not the goal's now (`read_from`: asked
-    again), the deciders they were last judged against, and what it was read over: one digest per utterance, so words
+    again), the deciders they were last assessed against, and what it was read over: one digest per utterance, so words
     that only grew are told apart from a goal rewritten, and the scope exclusions it read (`goal_key` reads them too)."""
     now = goal_key(task, goal_of(engine, task))
     if whole is None:
@@ -1066,11 +1066,11 @@ def _still_undecided(engine, task, llm, prior: tuple, *, stage: Stage = Stage.UN
     that gate, what is left open as a further instance under `residue` (`KINDS`), and under `closed` each held finding
     this round closed, with what closed it.
 
-    A HELD FINDING CLOSES ONLY OVER A JUDGE WHOSE ERROR IS NOT THE FINDING READER'S (docs/notes/L2_CLOSING_DESIGN.md).
+    A HELD FINDING CLOSES ONLY OVER A DECIDER WHOSE ERROR IS NOT THE FINDING READER'S (docs/notes/L2_CLOSING_DESIGN.md).
     The deciding call's "decided", and the owner's claim (`claims`: {finding key: pins}), name deciders; the finding
     closes where `_witnessed` rules that a named pin refuses EVERY clause's falsifier, and otherwise stays open with the
     disagreement said. Three samples of the deciding call closed 5 of 6 held findings of the dev graph, one of the two
-    not decided by hand among them: a judge wrong one way is wrong that way in every sample (critic over f6b8ec36)."""
+    not decided by hand among them: a reader wrong one way is wrong that way in every sample (critic over f6b8ec36)."""
     staged(f"checking what the plan decides of {len(prior)} obligation(s) of the goal")
     key, claims = (lambda g: (g.get("part"), g.get("obligation"))), claims or {}
     outs = fan(llm, [prior[i:i + DECIDE_BATCH] for i in range(0, len(prior), DECIDE_BATCH)],
@@ -1562,7 +1562,7 @@ def _split_blocks(engine, task) -> list[str]:
     """The criteria of the node's split — each MAPPED active child's, with its pinned checks. A goal obligation a child's
     pinned check probes is decided: joint sufficiency is carried by the children (§2.4, Thm 1), and the parent's
     validation re-runs the mapped parts' pins on the integrated result (`parts_procedure`); an unmapped DONE child's pins
-    it never runs (critic over fe4a6fc). Judged on the root's own pins alone, the gate opened 16–55 "undecided" findings
+    it never runs (critic over fe4a6fc). Assessed on the root's own pins alone, the gate opened 16–55 "undecided" findings
     on plans that reached held-out 1.0, 85–90 % of all it found (scratchpad/gatecal, 2026-10-31)."""
     return [b for k in _mapped_kids(engine, task) for b in criterion_blocks(k.spec.criteria, f"[{k.id}] ")]
 
@@ -1798,7 +1798,7 @@ def _asked_of_its_text(task, llm, words: str, kids, entries: dict, now: dict, sc
     held = {i: gs for k in kids if (e := entries.get(i := str(k.id)))
             if (gs := [g for g in _open_of(e) if _text_moved(e, now[i], scopes[i], g)])}
     verdict = _still_stated(task, llm, words, _split_text(task, [k for k in kids if str(k.id) in held]), held)
-    return verdict, tuple({**g, "why": f"the part's new text no longer states it, judged by "
+    return verdict, tuple({**g, "why": f"the part's new text no longer states it, assessed by "
                                        f"{max(1, SUFFICIENCY_READINGS)} readings"}
                           for i in held for g in entries[i]["open"] if verdict.get((i, _bare(g, i))) is False
                           and not _restated(fresh.get(i) or ())({"obligation": _bare(g, i)}))
@@ -1855,7 +1855,7 @@ def _new_ones(whole, got) -> list:
 
 def _parts_standing(entries: dict, now: dict, heard: list, legacy: str, live: set, claims: dict,
                     scopes: dict) -> dict:
-    """Which parts' readings stand — {part: {entry, ask, keep_residue, grown}} —, each judged against its own entry,
+    """Which parts' readings stand — {part: {entry, ask, keep_residue, grown}} —, each assessed against its own entry,
     never the record's last `read`: its goal and its scope (`scopes`) unchanged, and the person's words the same or only
     GROWN (`grown`: how many utterances it was read under; a record older than them, a one-digest `legacy`, stands only
     on the same words).
@@ -1967,7 +1967,7 @@ def _still_stated(task, llm, words: str, text: str, held: dict) -> dict:
     decomposer could reroll cosmetic revises until a finding was not recalled. Asked by name of the new text, it leaves
     only on every reading's word that the text no longer carries it.
 
-    UNANIMITY IS NOT THE NET. Three samples of one call are wrong the same way (6792583b: a judge wrong one way is
+    UNANIMITY IS NOT THE NET. Three samples of one call are wrong the same way (6792583b: a reader wrong one way is
     wrong that way in every sample), and a cosmetic revise asks this question again. What keeps an obligation a false
     «no» would end is the fresh reading (`_parts_undecided`, `_undecided_obligations`): one it restates stays under its
     key, on the new text — the question bounds what recall alone would drop, the fresh reading bounds the question."""
@@ -2088,7 +2088,7 @@ def _undecided_obligations(engine, task, llm, *, stage: Stage = Stage.UNDECIDED_
             return None
         out, back = read[0], read[1] if rewritten else back
     restated = {g["obligation"] for g in filter(_restated(out), unsure)}
-    ended = tuple({**g, "why": f"the goal's new text no longer states it, judged by {max(1, SUFFICIENCY_READINGS)} "
+    ended = tuple({**g, "why": f"the goal's new text no longer states it, assessed by {max(1, SUFFICIENCY_READINGS)} "
                                f"readings"} for g in unsure if said_[g["obligation"]] is False
                   and g["obligation"] not in restated)
     out_of, settled = {g["obligation"] for g in ended}, lambda o: said_.get(o, True) is True or o in restated

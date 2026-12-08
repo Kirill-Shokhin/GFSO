@@ -235,7 +235,7 @@ def test_docker_not_answering_is_not_every_holder_gone(data, monkeypatch):
 
 def test_only_a_server_starts_the_watches(monkeypatch):
     """Started by any process's first container they stood in two at once, each its own ledger and its own record of what it
-    ended: a judge ended by the other read as its delivery's failure, and the holder's bound was not the server's (critic, ran)."""
+    ended: a validator ended by the other read as its delivery's failure, and the holder's bound was not the server's (critic, ran)."""
     src = inspect.getsource(E._run_and_admit)
     assert "watch_disk" not in src and "watch_ceiling" not in src
 

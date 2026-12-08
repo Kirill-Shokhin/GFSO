@@ -142,7 +142,7 @@ def _trees(place) -> list:
 def _work_tip(engine: Engine, tid, top) -> Optional[tuple]:
     """(where the work's branch is checked out, else `top`; its tip) where the mode works on the system's branch
     (`work_branch`) and the work moved it past where it started — the commit a chat that names none delivers —, or
-    None. Never a HEAD by inference: the person's main tree at his own commit was judged as the agent's work, and a
+    None. Never a HEAD by inference: the person's main tree at his own commit was validated as the agent's work, and a
     linked worktree's work went unnamed until the start itself was handed in (critics over ac9dcaa, f96cb2b)."""
     wb = work_branch(engine)
     tip = W.git(top, "rev-parse", "--verify", "-q", f"refs/heads/{wb}^{{commit}}").stdout.strip()
@@ -171,14 +171,14 @@ def _unnamed(engine: Engine, tid, top, why: str = "no commit of the work is name
             + (f". Of {W.main_worktree(top)}, these stand past where the work started ({start[:12]}): "
                + "; ".join(there) if there else "")
             + (f". The work committed before the go stands in the start, and none of the checks the go ran over it "
-               f"failed: an empty commit on `{wb}` delivers it, judged as any" if switches_branches(engine, tid)
+               f"failed: an empty commit on `{wb}` delivers it, validated as any" if switches_branches(engine, tid)
                and _held_over_the_start(engine, tid, top, start)
                else "")
             + ". No validator was started")
 
 
 def chat_place(engine: Engine, source, tid, named):
-    """Where `source` performs `tid` in its own chat — the place it names (`named`), else its judge's directory, else
+    """Where `source` performs `tid` in its own chat — the place it names (`named`), else its validator's directory, else
     the project's repository —, or a falsy answer: the git a chat's ACCEPT records the HEAD of and its DELIVER reads
     the commit it names in, or the work's branch (`_work_tip`)."""
     agents = default_agents()
@@ -195,7 +195,7 @@ def _unrelated(engine: Engine, place, commit: str) -> Optional[str]:
     """Why `commit`, read in the git at `place`, is no commit of the project's repository — the repository it recorded
     holds no such object, and it shares no root commit with what the project holds: that repository, its volume's
     imported commit, the deliveries its store keeps — or None. Any git holding a commit of the project delivers it, a
-    plain clone too; an unrelated repository named by `place=` became the log's repository, its tree judged against
+    plain clone too; an unrelated repository named by `place=` became the log's repository, its tree validated against
     this project's contract (critic over 4ac5e3a). A root is no condition of its own: an orphan branch of the
     repository — a channel showing a party its tasks, not the code (tr-10) — has none to share, and no truthful move
     gives it one. Nothing the project holds to compare with: admitted, the first delivery stands as its history."""
@@ -249,7 +249,7 @@ def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str]) -> tuple[Opti
         return {"refused": True, "error": f"NOT delivered — {why}, and DELIVER again. No validator was started"}, {}
     if no := _unrelated(engine, place, commit):
         return {"refused": True, "error": no}, {}
-    if not _past(place, start := past.start_of(engine, tid), commit):   # …the start judged FAILed true work (s21)
+    if not _past(place, start := past.start_of(engine, tid), commit):   # …the start validated FAILed true work (s21)
         return {"refused": True, "error": _unnamed(engine, tid, place, (
             f"{commit[:12]} is the commit the work started from" if commit == start else
             f"{commit[:12]} does not descend from {start[:12]}, the commit the work started from")
@@ -290,7 +290,7 @@ def _no_start(place) -> str:
     committed in another tree, no move of its sender's correcting it (tr-9) —, as no DELIVER reads a HEAD by inference."""
     return (f"no start of this work was recorded: {place} is a checkout other streams share, and where your work "
             f"starts is yours to name — ACCEPT naming the work tree you commit in (`place=<its path>`) or the commit "
-            f"your work starts from (`place=<its id>`) when it is offered again; until then its judge reads the "
+            f"your work starts from (`place=<its id>`) when it is offered again; until then its validator reads the "
             f"delivery with no start")
 
 
@@ -365,15 +365,15 @@ def _handed_in(engine: Engine, tid, place, named, commit) -> tuple[Optional[dict
     """`a_chats_delivery` of what its sender names, or why `place` is none to deliver from."""
     if named and (no := not_its_repository(engine, named)):
         return {"refused": True, "error": f"NOT delivered — {no}"}, {}
-    # …a directory inside a work tree delivers that tree's commit: no directory is judged as it stands
+    # …a directory inside a work tree delivers that tree's commit: no directory is validated as it stands
     top = W.git(place, "rev-parse", "--show-toplevel").stdout.strip() if not W.is_repo_top(place) else place
     if top and W.is_repo_top(top):
         return a_chats_delivery(engine, tid, top, commit or ("HEAD" if named else None))
-    # …refused, nothing written: accepted, no judge could read it and no verdict could ever come. Only a
+    # …refused, nothing written: accepted, no validator could read it and no verdict could ever come. Only a
     # project with no directory at all — a goal acted out in the world — delivers its report alone
     return {"refused": True,
-            "error": f"NOT delivered — {place}, where this node's judge stands, is in no git work tree with a commit, "
-                     f"and no judge reads a directory as it stands: commit your work in a repository and DELIVER again, "
+            "error": f"NOT delivered — {place}, where this node's validator stands, is in no git work tree with a commit, "
+                     f"and no validator reads a directory as it stands: commit your work in a repository and DELIVER again, "
                      f"or name the work tree it is committed in (`place=`)"}, {}
 
 
@@ -398,7 +398,7 @@ def back_to_their_branch(engine: Engine, tid) -> str:
 def not_the_work(engine: Engine, place, commit: str) -> str:
     """What a chat's DELIVER hears where the commit it recorded — what `place`, the registered top, stands on — is not
     on the work's branch: an agent working in a linked worktree on `work_branch` delivered the person's start commit,
-    and its judge FAILed true work (critic over 354554c). A notice, never a refusal: the report may be true. A commit
+    and its validator FAILed true work (critic over 354554c). A notice, never a refusal: the report may be true. A commit
     named by its id is told as named, never as what `place` stands on (critic over 1d84a75). Or ""."""
     wb = work_branch(engine)
     if (there := W.git(place, "rev-parse", "--verify", "-q", f"refs/heads/{wb}^{{commit}}").stdout.strip()) == commit:
@@ -406,10 +406,10 @@ def not_the_work(engine: Engine, place, commit: str) -> str:
     if W.git(place, "rev-parse", "HEAD").stdout.strip() != commit:
         return (f"delivered: commit {commit[:12]}, named by its id, not the tip of `{wb}`"
                 + (f" ({there[:12]}): if your work is there, DELIVER naming nothing" if there else "")
-                + ". The judge reads this commit.")
+                + ". The validator reads this commit.")
     on = W.git(place, "symbolic-ref", "-q", "--short", "HEAD").stdout.strip()
     return (f"delivered: commit {commit[:12]}, what {place} stands on ({f'`{on}`' if on else 'a detached HEAD'}), not "
             f"`{wb}`" + (f", which stands at {there[:12]}: if your work is there, `git switch --detach {wb}` at {place} "
                          f"(a branch a linked worktree holds cannot be checked out twice — or remove that worktree "
                          f"first, then `git switch {wb}`), and deliver again" if there else "")
-            + ". The judge reads this commit.")
+            + ". The validator reads this commit.")

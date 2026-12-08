@@ -40,7 +40,7 @@ def test_two_parts_writing_one_file_unordered_is_a_finding():
 
 
 def test_a_plan_that_names_no_files_is_not_read():
-    """A plan written before seams named their files (the verified E3 plans) is not re-judged by this."""
+    """A plan written before seams named their files (the verified E3 plans) is not re-assessed by this."""
     s = _plan([("dml", "sel", [])])
     for k in s["subtasks"]:
         k.pop("writes")
@@ -52,9 +52,9 @@ def test_a_cycle_is_in_no_wave():
     assert all("dml" not in w and "sel" not in w for w in waves(s))
 
 
-def test_a_part_that_declared_nothing_is_not_judged_and_silences_no_other():
-    """A child an issuer's repair adds by hand carries no claim: it is not judged, and every part that declared stays
-    judged (critic over the seam claim: one such child turned the whole split's findings off)."""
+def test_a_part_that_declared_nothing_is_not_assessed_and_silences_no_other():
+    """A child an issuer's repair adds by hand carries no claim: it is not assessed, and every part that declared stays
+    assessed (critic over the seam claim: one such child turned the whole split's findings off)."""
     w = {"core": ["sql.h"], "dml": ["dml.c"], "fix": []}
     s = _plan([("fix", "dml", ["fix.c"]), ("core", "sel", ["parser.c"])], {**w, "sel": ["select.c"]})
     found = seam_problems(s)
@@ -90,7 +90,7 @@ def test_a_probe_running_what_it_waits_on_through_a_chain_is_none():
                                [("base", "lexer"), ("lexer", "parser")])) == []
 
 
-def test_runs_is_judged_where_a_part_declares_it():
+def test_runs_is_assessed_where_a_part_declares_it():
     s = _runs({"base": [], "lexer": ["parser"], "parser": []})
     del s["subtasks"][2]["runs"]
     assert len(seam_problems(s)) == 1
@@ -127,19 +127,19 @@ def test_the_whole_program_runs_what_every_other_part_probing_it_says():
     assert seam_problems({**s, "deps": s["deps"] + [{"from": "codegen", "to": "plumbing", "glue": "g"}]}) == []
 
 
-def test_the_first_of_a_chain_building_one_program_is_not_judged_by_its_successors():
+def test_the_first_of_a_chain_building_one_program_is_not_assessed_by_its_successors():
     cc = "./cc -o x m.c"
     assert seam_problems(_probing({"s1": (["lex.c"], [], cc), "s2": (["expr.c"], ["s1"], cc),
                                    "s3": (["stmt.c"], ["s1", "s2"], cc)}, [("s1", "s2"), ("s2", "s3")])) == []
 
 
-def test_a_program_no_part_claims_anything_of_is_not_judged():
+def test_a_program_no_part_claims_anything_of_is_not_assessed():
     """The base may hold it: parts each extending a program the repository already has say `runs: []`."""
     assert seam_problems(_probing({"a": (["a.c"], [], "./prog a"), "b": (["b.c"], [], "./prog b")})) == []
 
 
 def test_runs_named_by_its_namespaced_id_is_read():
-    """The c_compiler plan's float-types said `runs: ["root.lexer", …]`; read as no part, it went unjudged."""
+    """The c_compiler plan's float-types said `runs: ["root.lexer", …]`; read as no part, it went unassessed."""
     assert seam_problems(_runs({"base": [], "lexer": ["root.parser"], "parser": []}))[0].startswith(
         "lexer's probes run the code of parser")
 

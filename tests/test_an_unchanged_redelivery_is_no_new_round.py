@@ -1,4 +1,4 @@
-"""An unchanged re-delivery is no new attempt: the very tree a standing FAIL judged is refused re-delivery at every door,
+"""An unchanged re-delivery is no new attempt: the very tree a standing FAIL validated is refused re-delivery at every door,
 and the rework packet says so. V is a function of the delivered result (§2.3, §8.6), and DELIVER presents the result as
 it stands (§11.3): a second validator over the same files, saying pass, would be a verdict on nothing new — and the
 engine recorded it, PASS → DONE (critic on 6ba1476b). The lifts are the executor's own: change the work, or CHALLENGE
@@ -66,7 +66,7 @@ def _refused(e, out, tid="root.a"):
     assert e.graph.get_state(TaskId(tid)) == State.REWORKING
 
 
-def test_the_tree_a_fail_judged_is_refused_re_delivery_at_every_door(tmp_path, monkeypatch):
+def test_the_tree_a_fail_validated_is_refused_re_delivery_at_every_door(tmp_path, monkeypatch):
     e, _, _ = _leaves(tmp_path, monkeypatch)
     _fail_over(e, "root.a", "a_ok", "tree-1")
     ex = str(_leaf(e).assignee)
@@ -91,9 +91,9 @@ def test_the_tree_a_fail_judged_is_refused_re_delivery_at_every_door(tmp_path, m
 
 
 @pytest.mark.parametrize("cause", [BuildFailed("the build ended past the disk bound", "make"),
-                                   NotTheDelivery("the checkout ran past the judge's memory bound")])
+                                   NotTheDelivery("the checkout ran past the validator's memory bound")])
 def test_a_fail_that_decided_nothing_on_the_tree_does_not_refuse_it(tmp_path, monkeypatch, cause):
-    """A FAIL the validation's copy or build made (`_unjudged`) judged no criterion on the files — its cause may be
+    """A FAIL the validation's copy or build made (`_unchecked`) validated no criterion on the files — its cause may be
     the system's own bound: the same tree handed in again is validated again. A FAIL decided on the criteria still
     refuses it. CONTROLS: `refailed_tree` without `decided`, the signed FAIL kept, or the record's `unjudged` mark
     unstored, and it goes red."""

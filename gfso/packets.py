@@ -221,7 +221,7 @@ def as_shown(expect) -> str:
 
 def must_show(p, seen: Optional[dict] = None) -> str:
     """What a pinned check must show, as EVERY reader of it is told — executor, validator, issuer: one rendering, or one
-    check is judged by two rules. Shown only "must show", a validator read an exact pin as a substring and failed what the
+    check is read by two rules. Shown only "must show", a validator read an exact pin as a substring and failed what the
     system had matched (gf-cc pp-rest, six rounds), and its executor, told no comparator either, disputed the FAIL eight
     times against an issuer who ruled by it (same node, the next build)."""
     # …a run that did not hold says so only where it decided (`the_systems_run`): a program the place lacks is undecided
@@ -231,10 +231,10 @@ def must_show(p, seen: Optional[dict] = None) -> str:
             "\n      (The system ran it on this delivery: it exited 0 — decided, it holds)" if (seen or {}).get("matched")
             else f"\n      (The system ran it on this delivery: it exited {seen.get('rc')}, printing "
                  f"«{_flat(seen.get('out'))}» — it does not hold)" if failed else "")
-    return f"must show: {as_shown(p.expect)}" + _judged_as(p, seen, failed)
+    return f"must show: {as_shown(p.expect)}" + _validated_as(p, seen, failed)
 
 
-def _judged_as(p, seen: Optional[dict], failed: bool) -> str:
+def _validated_as(p, seen: Optional[dict], failed: bool) -> str:
     """Of an EXACT pinned check: that it is one, how its output is compared (`EXACT_READ`); of any — to its validator —
     what the system's own run of it on this delivery observed (`validate._observe_pins`)."""
     if not p.exact:
@@ -397,7 +397,7 @@ SHOWN_FINDINGS = 20
 def list_key(engine, task_id, *parts, at: Optional[str] = None) -> str:
     """The file a capped list goes to: one per engine — two projects' roots are both `root`, and two runs of one task
     would overwrite each other's lists — per node, criterion and kind; in the temp of the node's place, so the session
-    it is named to reads it and no other node's does (`node_temp`) — or under `at`, where the reader is a judge, which
+    it is named to reads it and no other node's does (`node_temp`) — or under `at`, where the reader is a validator, which
     holds nothing of the node's temp (`PlaceContainer._mounts`)."""
     name = "-".join(map(str, (os.getpid(), id(engine), task_id, *parts)))
     return str(Path(at or node_temp(engine, engine.graph.get_task(task_id))) / "gfso-lists"
@@ -746,8 +746,8 @@ def answered_challenges(engine: Engine, task) -> str:
         return ""
     return ("\n## Your challenges of this contract that its issuer REJECTED — each is answered\n"
             "A rejected challenge leaves the contract as written, and the next validation — of a changed delivery: the "
-            "same files are not judged again — runs what it disputed again, "
-            "judging what it prints against the criterion as written — your delivery is where that is decided. The "
+            "same files are not validated again — runs what it disputed again, "
+            "validating what it prints against the criterion as written — your delivery is where that is decided. The "
             "same ground raised again is a question already answered and gets the same answer. Challenge again only "
             "with what the answer below does not meet — a new observation, quoted; otherwise meet the criteria as "
             "written and deliver.\n"
@@ -786,11 +786,11 @@ def open_dispute(engine: Engine, task) -> str:
 
 def answers_given(engine: Engine, task) -> str:
     """For the issuer of a dispute: his own rejections of challenges on the contract that stands — the same ground
-    answered the same way, a new observation in the challenge being what is new to judge."""
+    answered the same way, a new observation in the challenge being what is new to validate."""
     got = _distinct_answers(rejected_on_current_version(engine.audit_log(task.id)))
     if not got:
         return ""
-    return ("## Challenges of this contract you already REJECTED — judge what the dispute above adds to them\n"
+    return ("## Challenges of this contract you already REJECTED — weigh what the dispute above adds to them\n"
             + "".join(f"- asked{f' ({n} times)' if n > 1 else ''}: «{a or '(no reason recorded)'}»\n"
                       f"  you answered: «{j or '(no justification)'}»\n" for a, j, n in got))
 

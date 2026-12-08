@@ -2,9 +2,9 @@
 raised the server — that says it has no module the command runs (`python -m pytest` → «No module named pytest») did
 not run as its pin defines it: the environment a check runs in is part of its definition, and `python` in a pin is the
 installation's. Its criterion is ⊥ (§2.3: not decided is V = ⊥, never a value; Inv-2, §12.8), as a bare name the shell
-did not find already was, and the same tree is judged again — the one re-ask, and past the recorded ⊥ its issuer's
+did not find already was, and the same tree is validated again — the one re-ask, and past the recorded ⊥ its issuer's
 re-ASSIGN keeping the contract, after which the executor re-delivers it unchanged (no FAIL stands on it to refuse it).
-No act rules over the check. Measured 2026-11-26: a judge's python came from the console that raised the server, and a
+No act rules over the check. Measured 2026-11-26: a validator's python came from the console that raised the server, and a
 delivery green on its own run was FAILed by «No module named pytest», the tree then locked against re-delivery. On the
 declared interpreter the same line is an observation: decided as observed, for pytest and the work's own module alike.
 
@@ -32,7 +32,7 @@ from tests.support import REGISTER, committed
 from tests.test_the_system_runs_an_exact_check_itself import _Says
 from tests.test_validate_result import _eng, _fenced
 
-TOOL = "gfsojudgetool"
+TOOL = "gfsovalidatortool"
 CMD = f"python -m {TOOL} -q"
 ABSENT = {"rc": 1, "printed": f"C:\\envs\\lancet\\python.exe: No module named {TOOL}", "out": "", "matched": False,
           UNDECLARED: True}
@@ -43,7 +43,7 @@ def test_an_unrun_check_for_a_cause_outside_the_work_leaves_its_criterion_undeci
     c = Criteria("c", "the suite passes", check=(Probe("the suite", CMD, "0 failed", exact=exact),))
     pid = probe_id("c", c.check[0])
     assert the_systems_run(c.check[0], ABSENT) is None and TOOL in (why := undecided_why(ABSENT, CMD))
-    assert "never declared" in why and config.JUDGE_PYTHON in why and "gfso setup" in why, why
+    assert "never declared" in why and config.VALIDATOR_PYTHON in why and "gfso setup" in why, why
     said = [{"criterion": "c", "verdict": "pass", "evidence": "it is green", "probe": [{"id": pid, "held": True}]}]
     (got,) = with_engine_observations(said, [c], None, {pid: ABSENT})
     assert got["verdict"] == "undecidable" and "not of the work" in got["evidence"], got
@@ -55,8 +55,8 @@ def test_an_unrun_check_outside_names_only_the_module_its_command_runs():
     assert the_systems_run(p, {**ABSENT, "printed": "E   ModuleNotFoundError: No module named 'yaml'"}) is not None
     assert the_systems_run(Probe("t", "pytest -q -m slow", "0 failed"),
                            {**ABSENT, "printed": "No module named slow"}) is not None     # …a marker, not a program
-    for cmd in ("python3 -u -m gfsojudgetool", "py -3 -m gfsojudgetool", "cd x && /usr/bin/python -m gfsojudgetool.cli",
-                "python -X utf8 -m gfsojudgetool", "python -W ignore -m gfsojudgetool"):
+    for cmd in ("python3 -u -m gfsovalidatortool", "py -3 -m gfsovalidatortool", "cd x && /usr/bin/python -m gfsovalidatortool.cli",
+                "python -X utf8 -m gfsovalidatortool", "python -W ignore -m gfsovalidatortool"):
         assert the_systems_run(Probe("t", cmd, "0 failed"), ABSENT) is None, cmd
 
 
@@ -79,7 +79,7 @@ def test_an_unrun_check_outside_is_read_from_the_interpreter_s_own_line_never_a_
 def test_on_the_declared_interpreter_a_module_it_cannot_find_is_observed_and_decided(tmp_path, monkeypatch):
     """The check ran as defined: a delivery that never made the module its pin runs — or made it where `-m` does not
     reach it — FAILs on it (critic, measured: `wcmod` never created read ⊥)."""
-    monkeypatch.setenv(config.JUDGE_PYTHON, sys.executable)
+    monkeypatch.setenv(config.VALIDATOR_PYTHON, sys.executable)
     (tree := tmp_path / "tree").mkdir()
     c = Criteria("c", "it counts words", check=(Probe("counts", "python -m wcmod", "3", exact=True),))
     ((_, o),) = run_checks(LocalExecution(), [("k", c, c.check[0])], str(tree), str(tree), 60)
@@ -88,7 +88,7 @@ def test_on_the_declared_interpreter_a_module_it_cannot_find_is_observed_and_dec
 
 class _Reads(_Says):
     """A validator that answers as its packet hands it the pin: undecided where it is told the system's run decided
-    nothing; FAIL on what that run printed where it is handed «No module named …» to decide from (the measured judge);
+    nothing; FAIL on what that run printed where it is handed «No module named …» to decide from (the measured validator);
     else PASS as `_Says`."""
     obeys = True
 
@@ -111,12 +111,12 @@ class _Ignores(_Reads):
     obeys = False
 
 
-def _validate(e, place, judge=_Reads):
-    return VAL.validate_result(e, "n", _llm=judge(CMD, "0 failed"), workdir=str(place))
+def _validate(e, place, validator=_Reads):
+    return VAL.validate_result(e, "n", _llm=validator(CMD, "0 failed"), workdir=str(place))
 
 
 def test_a_validator_s_fail_resting_on_the_same_lack_does_not_decide_over_it():
-    """Its FAIL stood over the ⊥ with a note appended: the incident's judge, read as the work's FAIL (critic,
+    """Its FAIL stood over the ⊥ with a note appended: the incident's validator, read as the work's FAIL (critic,
     measured). A FAIL on other evidence still stands."""
     c = Criteria("c", "the suite passes", check=(Probe("the suite", CMD, "0 failed"),))
     pid = probe_id("c", c.check[0])
@@ -129,12 +129,12 @@ def test_a_validator_s_fail_resting_on_the_same_lack_does_not_decide_over_it():
 
 
 def _delivered(tmp_path, monkeypatch):
-    """A node `n` delivered, its pin run on no declared interpreter (the incident), the judge's tool absent."""
+    """A node `n` delivered, its pin run on no declared interpreter (the incident), the validator's tool absent."""
     place = tmp_path / ".gfso-nodes-p" / "n"
     place.mkdir(parents=True)
     (place / "work.txt").write_text("the work\n")
     monkeypatch.delenv("PYTHONPATH", raising=False)
-    monkeypatch.delenv(config.JUDGE_PYTHON, raising=False)
+    monkeypatch.delenv(config.VALIDATOR_PYTHON, raising=False)
     e = _eng()
     # …alice's own part of the goal the person set her (internal, §10.3): a goal of her own would be his to accept
     T.create_task(e, "goal", {"description": "the goal", "criteria": [{"name": "g", "description": "the goal holds",
@@ -161,11 +161,11 @@ def test_a_validator_failing_on_the_lack_its_packet_said_decided_nothing_leaves_
         e.stop()
 
 
-def test_an_unrun_check_outside_the_work_is_judged_again_on_the_same_tree_end_to_end(tmp_path, monkeypatch):
+def test_an_unrun_check_outside_the_work_is_validated_again_on_the_same_tree_end_to_end(tmp_path, monkeypatch):
     e, place = _delivered(tmp_path, monkeypatch)
     try:
         tree = committed(place)
-        # …the judge's interpreter has no such module: undecided, never FAIL — and asked once again on the same tree
+        # …the validator's interpreter has no such module: undecided, never FAIL — and asked once again on the same tree
         for n in (1, 2):
             out = _validate(e, place)
             assert out["verdict"] is None and out["refusals_on_this_node"] == n, out
@@ -180,11 +180,11 @@ def test_an_unrun_check_outside_the_work_is_judged_again_on_the_same_tree_end_to
         assert committed(place)[0] == tree[0]
         r = T.signal(e, "n", "DELIVER", "alice", result="work.txt", _recorded=committed(place))
         assert r["state"] == "VALIDATING", r
-        # …where it runs now has the module (the installation's declared interpreter): judged, PASS
+        # …where it runs now has the module (the installation's declared interpreter): validated, PASS
         (tool := tmp_path / "tool").mkdir()
         (tool / f"{TOOL}.py").write_text("print('3 passed, 0 failed')\n")
         monkeypatch.setenv("PYTHONPATH", str(tool))
-        monkeypatch.setenv(config.JUDGE_PYTHON, sys.executable)
+        monkeypatch.setenv(config.VALIDATOR_PYTHON, sys.executable)
         out = _validate(e, place)
         assert out["verdict"] == "PASS", out
     finally:

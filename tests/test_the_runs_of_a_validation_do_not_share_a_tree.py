@@ -43,7 +43,7 @@ def _git(cwd, *args) -> str:
 @pytest.fixture
 def place(tmp_path):
     """A node's place beside its base: a delivery commit with a built binary, an ignored object file, an uncommitted
-    note — what the validator judges is all of it."""
+    note — what the validator checks is all of it."""
     base = tmp_path / "base"
     base.mkdir()
     (base / ".gitignore").write_text("*.o\n")
@@ -102,7 +102,7 @@ class _Run:
 
 
 def _task(e, n: int, cmd: str = "rm -f app; echo ok", at=None):
-    """`big` delivered as the commit `at` stands on — what every judge reads, by its id; with no `at`, no commit."""
+    """`big` delivered as the commit `at` stands on — what every validator reads, by its id; with no `at`, no commit."""
     T.create_task(e, "big", {"description": "criteria, one run each", "criteria": [
         criterion(c, check=[{"behaviour": f"b{c}", "command": cmd, "expect": "ok"}])
         for c in ("one", "two")[:n]]}, "alice")
@@ -145,7 +145,7 @@ def test_the_run_validates_its_own_copy_of_the_place_and_the_report_names_the_pl
 
 
 def test_a_single_run_validates_a_copy_too(monkeypatch, place):
-    """Nothing runs beside it, and still not in the place: the validator judges the delivery and must not be able to
+    """Nothing runs beside it, and still not in the place: the validator checks the delivery and must not be able to
     change it (§10.3) — an edit of its own, made in the place, went into the next commit as the executor's (security,
     2026-10-27). Its packet names the copy, as a batch's does."""
     _, at = place
@@ -217,7 +217,7 @@ def test_swap_keeps_every_spelling_and_takes_no_neighbour(monkeypatch):
 
 def test_the_copy_is_made_and_removed_where_the_work_runs(monkeypatch, place):
     """Host-side, a container's symlink is no link: the copy is the execution's, as a delivery's commit is. ONE checkout
-    and build of the delivery, the system's; the judge's copy is a copy of that build, made and removed by the same
+    and build of the delivery, the system's; the validator's copy is a copy of that build, made and removed by the same
     execution."""
     class _Seen(LocalExecution):
         def __init__(self):
@@ -237,10 +237,10 @@ def test_the_copy_is_made_and_removed_where_the_work_runs(monkeypatch, place):
     _, at = place
     e, out, _ = _validate(monkeypatch, at)
     (built, x), = made
-    (_, src, judged), = [o for o in ex.ops if o[0] == "copy" and Path(o[2]).parent.name.startswith("batch")]
+    (_, src, validated), = [o for o in ex.ops if o[0] == "copy" and Path(o[2]).parent.name.startswith("batch")]
     assert out["verdict"] == "PASS" and x is ex and not Path(built).parent.name.startswith("batch"), made
-    assert Path(src) == Path(built), ex.ops                      # …the judge's copy is of the one build
-    assert all(("remove", d) in ex.ops and not Path(d).exists() for d in (judged, built)), ex.ops
+    assert Path(src) == Path(built), ex.ops                      # …the validator's copy is of the one build
+    assert all(("remove", d) in ex.ops and not Path(d).exists() for d in (validated, built)), ex.ops
     e.stop()
 
 
@@ -323,8 +323,8 @@ def test_a_link_made_in_a_container_survives_its_copy_there(tmp_path):
 @pytest.mark.live
 def test_what_an_executor_made_unreadable_in_its_place_does_not_stop_its_copy(tmp_path, network):
     """Copied by the agent's user, one `chmod 000` in the executor's own place failed every copy, and where places stand
-    apart its delivery was then never judged (critic over the judges slice). By root in the project's container, under
-    every switch: the copy stands, its owner kept, so a judge — the agent's user — works in it."""
+    apart its delivery was then never validated (critic over the validators slice). By root in the project's container, under
+    every switch: the copy stands, its owner kept, so a validator — the agent's user — works in it."""
     if not (image := _image()):
         pytest.skip("no docker image")
     root = tmp_path / "w"
@@ -393,9 +393,9 @@ class _Apart(_Copies):
     apart = True
 
 
-def test_where_places_stand_apart_a_root_judged_in_one_run_is_judged_in_a_copy(monkeypatch, place):
+def test_where_places_stand_apart_a_root_validated_in_one_run_is_validated_in_a_copy(monkeypatch, place):
     """A lone run copies only a node's clone on this host; a root's base, where places stand apart, too — else it would
-    find no copy and judge nothing (critic over this slice)."""
+    find no copy and validate nothing (critic over this slice)."""
     base, _ = place
     ex = _Apart([], fail=())
     monkeypatch.setattr(VAL, "execution_of", lambda *_: ex)
@@ -421,7 +421,7 @@ def test_the_runs_cap_is_read_once_its_copy_stands(monkeypatch, place):
 
     e, out, _ = _validate(monkeypatch, at)
     # …the one checkout, then the system's own run of the pinned checks, whose budget the same remainder caps
-    # (`validate._pins_budget`), then the one judge's in a copy of that build, read once its copy stands
+    # (`validate._pins_budget`), then the one validator's in a copy of that build, read once its copy stands
     assert list(order.values()) == [["copy", "cap", "cap"]], order
     e.stop()
 
@@ -439,7 +439,7 @@ def test_an_unreadable_comparison_costs_no_finished_report(monkeypatch, place):
 
 
 def test_an_edit_in_the_copy_leaves_no_pass_the_systems_run_does_not_decide():
-    """A judge that changed a delivered file no pinned check changes observed a tree nobody delivered: where the system's
+    """A validator that changed a delivered file no pinned check changes observed a tree nobody delivered: where the system's
     own run does not decide its criterion — since N7, one with no pinned check, a pin the run did not decide being ⊥
     already — its PASS is ⊥ there, the instrument's defect, not a FAIL. CONTROL: `edited` read nowhere — red."""
     said = [{"criterion": "one", "verdict": "pass", "evidence": "read it", "probe": [{"command": "cat main.c",
@@ -449,9 +449,9 @@ def test_an_edit_in_the_copy_leaves_no_pass_the_systems_run_does_not_decide():
     assert "instrument's defect" in str(got["on_no_delivery"]), got
 
 
-def test_a_pin_that_prints_nothing_leaves_no_pass_and_is_not_the_judges_to_run(monkeypatch, place):
+def test_a_pin_that_prints_nothing_leaves_no_pass_and_is_not_the_validators_to_run(monkeypatch, place):
     """A pinned check that prints nothing printed no part of its `expect`: the system's run failed it (A1 (i),
-    `accounting.the_systems_run`), never the judge's word (N7) — and the packet hands it as that run, not to be run."""
+    `accounting.the_systems_run`), never the validator's word (N7) — and the packet hands it as that run, not to be run."""
     _, at = place
     e, out, seen = _validate(monkeypatch, at, cmd="rm -f app; true")
     assert out["verdict"] == "FAIL", out

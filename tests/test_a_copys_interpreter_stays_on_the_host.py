@@ -1,8 +1,8 @@
-"""A judged copy's lent interpreter is for a command on THIS host, never a container's (`config.work_env`). Inside a copy
-the judge made of this repository, a live test's place lay under the copy's `.tmp`, `copy_interpreter` found the copy's
+"""A validated copy's lent interpreter is for a command on THIS host, never a container's (`config.work_env`). Inside a copy
+the validator made of this repository, a live test's place lay under the copy's `.tmp`, `copy_interpreter` found the copy's
 `delivery.python` above it, and its Windows venv went first on PATH of a command run in a container — `docker exec -e
 PATH=…` (`ContainerExecution._exec_argv`), the container then finding no `ls` (exit 127): 10 tests of the `commands` live
-group failed only in a judged copy (live-diag, 2026-12-02). The depth here is the judged copy's: the place seven levels
+group failed only in a validated copy (live-diag, 2026-12-02). The depth here is the validated copy's: the place seven levels
 under the copy, as the live test's was.
 
 CONTROL: in `work_env` look the interpreter up whatever `host` says → the container tests go red.
@@ -23,7 +23,7 @@ from gfso.config import COPY_PYTHON, subprocess_env, work_env
 
 @pytest.fixture
 def place(tmp_path) -> tuple[str, str]:
-    """(a place under a judged copy at the judge's depth, the copy's lent venv)."""
+    """(a place under a validated copy at the validator's depth, the copy's lent venv)."""
     copy = tmp_path / "r" / "batch1" / "delivery"
     venv = Path(f"{copy}{COPY_PYTHON}")
     (venv / ("Scripts" if os.name == "nt" else "bin")).mkdir(parents=True)

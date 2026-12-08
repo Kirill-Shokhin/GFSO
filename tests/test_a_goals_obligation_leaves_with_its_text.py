@@ -37,7 +37,7 @@ LOGS, OLD, SORTS, KEEP = "it logs its errors", "the goal, with a sentence about 
     "it keeps its input"
 YES, NO = (lambda o: True), (lambda o: False)
 GOAL_READ, ADDED = "Name every obligation of the GOAL", "# THE CUSTOMER'S NOTES"
-WHY = "the goal's new text no longer states it, judged by 3 readings"
+WHY = "the goal's new text no longer states it, assessed by 3 readings"
 
 
 class Goal(Reader):

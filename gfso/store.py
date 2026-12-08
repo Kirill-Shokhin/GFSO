@@ -1,10 +1,10 @@
 """The project's store: a delivery is the system's from DELIVER on, kept by its commit id whatever becomes of the place
-it was made in, and read BY THAT ID by every reader of it — the judge, the issuer, a join, a landing, a rework.
+it was made in, and read BY THAT ID by every reader of it — the validator, the issuer, a join, a landing, a rework.
 
 A commit id names its content wherever its objects are, so where they are held is a question of the cache, and the
 cache must outlive the place: the person removes or moves their directory, a node's place is cleared, a session
 rewrites or prunes the base it works in, and a delivery read from there was a delivery lost. ONE STORE PER PROJECT,
-never a copy per executor or per judge, a repository of the system's that no session mounts writable: in a container
+never a copy per executor or per validator, a repository of the system's that no session mounts writable: in a container
 the volume's `.gfso-store` beside the base — the base imported into it once, at the base's import —, on this host one
 under the data home — the person's own repository is theirs to remove. Its first keep brings the history once, every
 later one its new objects alone. The acts over it: `admit` a commit's objects, `keep` it by its id, read it back
@@ -80,7 +80,7 @@ def _where(engine, ex, make: bool = True) -> tuple:
             return (str(at), None) if made() else (None, None)
         at.parent.mkdir(parents=True, exist_ok=True)
     if not made():
-        with W.one_at_a_time(at):         # …a keep and a judge both making it at once: one init, the other waits
+        with W.one_at_a_time(at):         # …a keep and a validator both making it at once: one init, the other waits
             # …no auto gc: nothing a keep names may go
             if not made() and (W.git(at.parent, "init", "-q", str(at), execution=ex).returncode
                                or W.git(at, "config", "gc.auto", "0", execution=ex).returncode):
@@ -281,7 +281,7 @@ _GUARD = threading.Lock()
 
 
 def _kept_first(engine, commit: str) -> None:
-    """The keep of `commit` running now, waited for (`keep`): the judge reads right after DELIVER, while the keep its
+    """The keep of `commit` running now, waited for (`keep`): the validator reads right after DELIVER, while the keep its
     DELIVER started still streams, and found the commit not whole — it streamed the delivery into the store a second
     time and measured its place again (measured 2026-12-01: 3 of 3 validations read with the keep still running)."""
     with _GUARD:
@@ -293,7 +293,7 @@ def _kept_first(engine, commit: str) -> None:
 def _keep(engine, ex, commit: str, src, place, at, pack: Optional[str] = None) -> None:
     """`commit` whole in the store (`_take` from `src`: done already, or done now), named `KEEP<commit>` — a name set
     once and never moved, no gc taking it while the project lives —, the LFS objects its tree's pointers name beside
-    it, and what `place` held on disk at the act, read where `at` runs (`KEPT`): the measure a judge's checkout is held
+    it, and what `place` held on disk at the act, read where `at` runs (`KEPT`): the measure a validator's checkout is held
     to once the place is gone."""
     _take(engine, ex, commit, src, at, pack)
     store, ex = _where(engine, ex)
@@ -532,19 +532,19 @@ def lay(engine, ex, commit: str, place, ref: str, at=None) -> None:
         raise OSError(f"{place} could not name {commit[:12]} `{ref}`: {got.stderr.strip()[-300:]}")
 
 
-def migrate(engine, ex, repository: Optional[str], unjudged: tuple = ()) -> dict:
+def migrate(engine, ex, repository: Optional[str], unvalidatable: tuple = ()) -> dict:
     """THE ONE-TIME MOVE of a project made before its store: every commit its log names that is still readable —
     in the repository its DELIVER logged, or the project's own (a volume's base, the repository it recorded: where the
     ref the system once kept a chat's delivery by, `refs/gfso/<p>/delivered/*`, holds it) — kept by its id; the
     volume's imported commit with them, which its guards credit. {"kept": [ids], "lost": [(node, id, why)], "no_commit":
     [(node, state)], "repository": the project's or None}: the deliveries recorded with no commit, which no copy is
     made of — one VALIDATING goes ⊥ to its bound and its issuer, and is delivered again (no verdict without contact) —,
-    and a project whose record names no repository at all, said so by name, never silently "no tree"; `unjudged`, the
-    roles whose directory no delivery is judged in (`workspaces.unjudged`: no git, or an executor below a work tree's
+    and a project whose record names no repository at all, said so by name, never silently "no tree"; `unvalidatable`, the
+    roles whose directory no delivery is validated in (`workspaces.unvalidatable`: no git, or an executor below a work tree's
     top), named under "no_repository" with the lift — the system makes no repository of the person's directory. Run
     once per project, by hand; never at import of a database."""
     out, at = {"kept": [], "lost": [], "no_commit": [], "repository": repository,
-               "no_repository": list(unjudged)}, via(ex)
+               "no_repository": list(unvalidatable)}, via(ex)
     if at is not None and (first := imported(engine)):
         try:
             _keep(engine, ex, first, str(at.base), str(at.base), at)

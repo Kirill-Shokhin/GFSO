@@ -94,8 +94,8 @@ def _fails(e):
 
 
 def _checked(e, tree, passes=True):
-    """The validator's check of the holder's committed `tree` before its delivery (`judging_before_delivery`)."""
-    with e.judging_before_delivery(SEAM, tree, f"c-{tree}"):
+    """The validator's check of the holder's committed `tree` before its delivery (`validating_before_delivery`)."""
+    with e.validating_before_delivery(SEAM, tree, f"c-{tree}"):
         instrument_passes(e, TaskId(SEAM), validator="p-val") if passes else _fails(e)
 
 
@@ -305,8 +305,8 @@ def test_the_system_signs_no_fail_of_his(tmp_path):
     assert _state(e) == "VALIDATING"
 
 
-def test_the_check_before_the_delivery_judges_the_committed_tree_and_moves_nothing(tmp_path):
-    """`validate_result` on the node at work judges the holder's HEAD as delivered (`delivered`), its record naming
+def test_the_check_before_the_delivery_validates_the_committed_tree_and_moves_nothing(tmp_path):
+    """`validate_result` on the node at work validates the holder's HEAD as delivered (`delivered`), its record naming
     that tree; a place that is no repository's top is refused naming the lift."""
     e, _ = _issued(tmp_path)
     repo = a_repository(tmp_path / "repo")
@@ -314,7 +314,7 @@ def test_the_check_before_the_delivery_judges_the_committed_tree_and_moves_nothi
     head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD", "HEAD^{tree}"], capture_output=True,
                           text=True).stdout.split()
     assert (before["commit"], before["tree"]) == tuple(head), before
-    with e.judging_before_delivery(SEAM, before["tree"], before["commit"]):
+    with e.validating_before_delivery(SEAM, before["tree"], before["commit"]):
         assert e.delivered(TaskId(SEAM))[:2] == (before["tree"], before["commit"])
         instrument_passes(e, TaskId(SEAM), validator="p-val")
     assert e.delivered(TaskId(SEAM)) is None and _state(e) == "EXECUTING"
@@ -409,7 +409,7 @@ def _refused_twice(e, tree):
                 "behaviours": [p.behaviour for p in c.check],
                 "probe": [{"behaviour": p.behaviour, "command": p.command, "expect": p.expect} for p in c.check]}
                for c in e.graph.get_task(TaskId(SEAM)).spec.criteria][:1]
-    with e.judging_before_delivery(SEAM, tree, f"c-{tree}"):
+    with e.validating_before_delivery(SEAM, tree, f"c-{tree}"):
         for _ in range(2):
             e.record_rejected_report(TaskId(SEAM), "could not decide d", entries)
         assert e.refusals_on_this_delivery(TaskId(SEAM)) == 2
@@ -419,7 +419,7 @@ def test_two_refused_reports_on_one_tree_leave_a_repaired_tree_checkable(tmp_pat
     """§12.16 (ii): the holder lifts the refusal by his own move — a new tree is a new thing to check."""
     e, _ = _issued(tmp_path)
     _refused_twice(e, "tree-1")
-    with e.judging_before_delivery(SEAM, "tree-2", "c-tree-2"):
+    with e.validating_before_delivery(SEAM, "tree-2", "c-tree-2"):
         assert e.refusals_on_this_delivery(TaskId(SEAM)) == 0
         with _as(CONSOLE):
             assert VAL._refuse_validation(e, SEAM, "the tree", str(tmp_path), object(), None)[0] is None
@@ -428,7 +428,7 @@ def test_two_refused_reports_on_one_tree_leave_a_repaired_tree_checkable(tmp_pat
 def test_the_third_run_refused_on_one_tree_names_the_holders_lift_not_validating(tmp_path):
     e, _ = _issued(tmp_path)
     _refused_twice(e, "tree-1")
-    with e.judging_before_delivery(SEAM, "tree-1", "c-tree-1"), _as(CONSOLE):
+    with e.validating_before_delivery(SEAM, "tree-1", "c-tree-1"), _as(CONSOLE):
         stop = VAL._refuse_validation(e, SEAM, "the tree", str(tmp_path), object(), None)[0]
     said = stop and stop["error"]
     assert said and "VALIDATING" not in said and "changed tree" not in said, stop
@@ -466,7 +466,7 @@ def test_his_fail_and_its_words_reach_the_next_check_and_the_rework(tmp_path):
 def test_no_delivery_lands_while_a_check_before_it_runs(tmp_path):
     e, _ = _issued(tmp_path)
     _checked(e, "tree-1")
-    with e.judging_before_delivery(SEAM, "tree-2", "c-tree-2"):
+    with e.validating_before_delivery(SEAM, "tree-2", "c-tree-2"):
         out = _delivers(e, "tree-1")
     assert not out.get("accepted") and "running now" in out["error"], out
     assert _delivers(e, "tree-1").get("accepted")
@@ -500,7 +500,7 @@ def test_a_run_of_an_earlier_round_landing_during_a_check_of_another_tree_is_no_
     stale = e.graph.generation_of(TaskId(SEAM))
     _fails(e)
     assert _call(PAGE, "signal", e, SEAM, "FAIL", "user", failed_criteria=["d"])["state"] == "REWORKING"
-    with e.judging_before_delivery(SEAM, "tree-2", "c-tree-2"), pytest.raises(V.StaleRun):
+    with e.validating_before_delivery(SEAM, "tree-2", "c-tree-2"), pytest.raises(V.StaleRun):
         instrument_passes(e, TaskId(SEAM), validator="p-val", generation=stale)
     out = _delivers(e, "tree-2")
     assert not out.get("accepted") and "has not checked this tree" in out["error"], out
@@ -563,7 +563,7 @@ def test_a_runs_record_names_the_tree_its_claim_named_when_it_began(tmp_path):
     _checked(e, "tree-1")
     _delivers(e, "tree-1")
     claim = e.claims.begin_validation(TaskId(SEAM), tree="tree-1")
-    with e.judging_before_delivery(SEAM, "tree-2", "c-tree-2"):
+    with e.validating_before_delivery(SEAM, "tree-2", "c-tree-2"):
         VAL._record_node(e, e.graph.get_task(TaskId(SEAM)), _entries(e), "p-val", object(), claim, None,
                         str(tmp_path), None)
     e.claims.end_validation(claim)
@@ -595,7 +595,7 @@ def test_under_semi_a_node_he_issues_below_his_root_is_his_seam(tmp_path):
 
 def test_a_validator_registered_where_no_commit_records_a_tree_is_told_his_seams_cannot_force_rework(tmp_path):
     """In a repository with no commit, no delivery records a tree; below a work tree's top it records the top's commit
-    and its judge stands there (`judged_at`); a directory with no git at all is refused, with its lift."""
+    and its validator stands there (`validated_at`); a directory with no git at all is refused, with its lift."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.project_name = "p"
     (plain := tmp_path / "plain").mkdir()

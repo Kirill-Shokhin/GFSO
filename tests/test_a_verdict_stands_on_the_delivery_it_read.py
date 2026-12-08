@@ -1,6 +1,6 @@
 """A verdict stands on the delivery its run read — its commit and its report — and on no other (§10.2, §11.3).
 
-Measured 2026-12-03: `validate_result` called on a node in REWORKING judged the commit that had already failed; the new
+Measured 2026-12-03: `validate_result` called on a node in REWORKING validated the commit that had already failed; the new
 DELIVER came while it ran, and its FAIL was recorded as current for that delivery, the frontier telling the issuer to
 sign it. A node's generation moves at the FAIL, not at the DELIVER after it, so the run and the new delivery shared one.
 
@@ -135,7 +135,7 @@ def _signed(monkeypatch) -> list:
 
 
 def test_the_dispatchers_validation_signs_nothing_on_a_delivery_it_did_not_read(monkeypatch):
-    """Its run judged the first delivery; the issuer FAILed it and the repair came while it ran. The old FAIL signed on
+    """Its run validated the first delivery; the issuer FAILed it and the repair came while it ran. The old FAIL signed on
     the repair sent good work back."""
     e = _eng()
     _delivered_node(e)
@@ -209,13 +209,13 @@ def test_a_bottom_of_an_earlier_delivery_counts_nothing_against_the_new_one(monk
     e.stop()
 
 
-def test_a_validation_in_rework_is_refused_naming_what_it_would_judge_and_what_is_missing():
+def test_a_validation_in_rework_is_refused_naming_what_it_would_validate_and_what_is_missing():
     e = _reworked()
     llm = _Validator()
     out = VAL.validate_result(e, "n1", _llm=llm)
-    assert not llm.calls, "a run was bought over a delivery already judged"
+    assert not llm.calls, "a run was bought over a delivery already validated"
     assert out["verdict"] is None and out["missing"] == "DELIVER", out
-    assert "wall.md:3" in out["would_judge"]["report"] and "DELIVER" in out["error"], out
+    assert "wall.md:3" in out["would_validate"]["report"] and "DELIVER" in out["error"], out
     # …nor with a report typed in: it is no delivery
     assert VAL.validate_result(e, "n1", deliverable="it is fixed", _llm=llm)["missing"] == "DELIVER" and not llm.calls
     _again(e)
@@ -223,7 +223,7 @@ def test_a_validation_in_rework_is_refused_naming_what_it_would_judge_and_what_i
     e.stop()
 
 
-def test_a_voided_delivery_is_not_judged_again_before_the_next():
+def test_a_voided_delivery_is_not_validated_again_before_the_next():
     """A revision voids the delivery (§12.10): until it is delivered again nothing awaits a verdict."""
     e = _eng()
     _delivered_node(e)

@@ -364,7 +364,7 @@ function split(r, given) {
 // The log keeps only what a FAIL named (Inv-3), so an unnamed criterion of a past verdict is read as
 // standing; a node's CURRENT verdict is read per criterion (`/verdict`), where an undecidable one is
 // ⊥, not pass. A Dep edge's bare declaration is no criterion (vocab.js `conjunct`).
-// What a FAIL named, read by that rule: the node's criteria it failed, and the bare Dep edges an older engine judged.
+// What a FAIL named, read by that rule: the node's criteria it failed, and the bare Dep edges an older engine validated.
 export const failedOf = (run, id, failed = []) => ({own: failed.filter(c => run.criteria.names[id]?.includes(c)),
                                                      edges: failed.filter(c => !run.criteria.names[id]?.includes(c))});
 const V = {pass: 'pass', fail: 'fail'};

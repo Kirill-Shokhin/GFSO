@@ -1,4 +1,4 @@
-"""A copy judged on this host runs on an interpreter of its own (docs/notes/HOST_JUDGE_INTERPRETER.md): a validation's
+"""A copy validated on this host runs on an interpreter of its own (docs/notes/HOST_VALIDATOR_INTERPRETER.md): a validation's
 `pip install -e .` from a temp copy went into the person's environment and took his installed package out of it
 (2026-11-28). Every command on a host copy the system lent starts with the copy's venv first (`config.work_env`), so an
 install by the ordinary names lands there and the person's interpreter stays as it was.
@@ -82,7 +82,7 @@ def test_a_copys_interpreter_is_reclaimed_with_the_copy(tmp_path):
 
 
 def test_with_no_interpreter_lent_a_models_commands_stay_held(tmp_path, monkeypatch):
-    # …none lent here, whatever copy this suite itself runs in (a judge's pinned run of it lies under one)
+    # …none lent here, whatever copy this suite itself runs in (a validator's pinned run of it lies under one)
     monkeypatch.setattr(config, "copy_interpreter", lambda cwd: None)
     env = work_env(str(tmp_path), host=True)
     assert env.get("PIP_REQUIRE_VIRTUALENV") == "1" and "VIRTUAL_ENV" not in env

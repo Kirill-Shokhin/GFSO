@@ -667,7 +667,7 @@ class NodeSteps:
         landed = (f" The last check, of tree {tree[:12]}, is {verdict}" + (f" on {failed}" if failed else "")
                   + f" (`get_verdict('{t.id}')`)." if tree else "")
         return (f" Its DELIVER waits for the validator's check of the tree you hand in: commit the work, have it "
-                f"checked — `validate_result('{t.id}')` judges your committed tree — and DELIVER that tree once its "
+                f"checked — `validate_result('{t.id}')` validates your committed tree — and DELIVER that tree once its "
                 f"check passes; a tree a FAIL named is not handed in again." + landed)
 
     def _bottom_attempts(self, task) -> int:

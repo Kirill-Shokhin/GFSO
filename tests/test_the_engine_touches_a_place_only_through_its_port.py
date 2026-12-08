@@ -1,6 +1,6 @@
 """The engine touches a place's files only through its execution's port.
 
-A node's place, a judge's copy, a validation's round, a node's temp and the system's own copies are the execution's
+A node's place, a validator's copy, a validation's round, a node's temp and the system's own copies are the execution's
 (`ExecutionPort`): where it runs them in a container they are its files, read and written there by the system — and
 the slice that moves them into Docker's volumes leaves them nowhere on this host. A host call over one of them reads a
 directory an agent wrote with the host's eyes (a link it made is followed on the host), or reads nothing once the place

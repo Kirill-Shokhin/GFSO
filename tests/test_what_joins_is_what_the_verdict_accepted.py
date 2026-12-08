@@ -113,7 +113,7 @@ def _pass_over(e, tid, crit, tree, commit=None):
     e.wait_idle()
 
 
-def test_the_accepted_artifact_is_the_delivery_the_pass_judged(tmp_path, monkeypatch):
+def test_the_accepted_artifact_is_the_delivery_the_pass_validated(tmp_path, monkeypatch):
     e, _, _ = _leaves(tmp_path, monkeypatch)
     assert e.accepted_artifact(TaskId("root.a")) is None
     _fail_over(e, "root.a", "a_ok", "tree-1")

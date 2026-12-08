@@ -1,9 +1,9 @@
 """What decides a node's goal obligations is what its validation runs — its own pinned checks and its MAPPED children's
-(§2.4 joint sufficiency, Thm 1, §8.3; `parts_procedure`). Judged on the node's own pins alone, the Level-2 check opened
+(§2.4 joint sufficiency, Thm 1, §8.3; `parts_procedure`). Assessed on the node's own pins alone, the Level-2 check opened
 16–55 "undecided" findings on plans that reached held-out 1.0 (scratchpad/gatecal, 2026-10-31).
 
 An obligation decided by a child's pin stays decided only while that pin stands: the reading keeps every obligation the
-goal carries and the deciders it was judged against, and re-checks the whole list once one of them is gone or changed."""
+goal carries and the deciders it was assessed against, and re-checks the whole list once one of them is gone or changed."""
 import dataclasses
 import json
 

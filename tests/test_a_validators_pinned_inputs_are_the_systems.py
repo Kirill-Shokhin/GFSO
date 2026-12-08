@@ -1,5 +1,5 @@
-"""What a judge compares the delivery with — a pinned probe's inputs, its expected output among them — is laid by the
-system as its own: the judged code run beside them may add files of its own, never change, move or remove the pinned
+"""What a validator compares the delivery with — a pinned probe's inputs, its expected output among them — is laid by the
+system as its own: the validated code run beside them may add files of its own, never change, move or remove the pinned
 ones, nor any directory above them up to the root its container writes. Laid as the agent's, the code rewrote the
 expected file inside the very command that compared it with its output, or renamed the batch away and laid a forged one
 in its place (probe, image f400b818). The system's own exact checks each start from what it laid: what an earlier one
@@ -47,7 +47,7 @@ def _a_scratch(at):
 
 
 @docker
-def test_live_the_judged_code_moves_nothing_the_system_laid_for_its_judge(project):
+def test_live_the_validated_code_moves_nothing_the_system_laid_for_its_validator(project):
     batch = project.own / ".gfso-scratch-.ws/root_1/batch1"
     made(project, ".gfso-scratch-.ws/root_1/batch1/delivery")
     d = materialize_inputs((PIN,), batch / "probe_inputs", project.files)[probe_id("c", PIN.check[0])].as_posix()
@@ -59,7 +59,7 @@ def test_live_the_judged_code_moves_nothing_the_system_laid_for_its_judge(projec
     try:
         for what, cmd in tries.items():
             r = v.run(["sh", "-c", cmd], cwd=str(batch / "delivery"), timeout=60)
-            assert r.returncode != 0, f"the judged code could {what}"
+            assert r.returncode != 0, f"the validated code could {what}"
         honest = v.run(["sh", "-c", f"cd {d} && echo mine > a.out && cat a.out expected.out"],
                        cwd=str(batch / "delivery"), timeout=60)
         assert honest.stdout.split() == ["mine", "OK"], honest
@@ -159,7 +159,7 @@ def test_an_exact_check_the_memory_watch_ended_observed_nothing(monkeypatch, tmp
 @pytest.mark.parametrize("order", ["the selftest first", "the read first"])
 def test_live_no_exact_check_changes_the_delivery_a_later_one_reads(project, order):
     """Over one shared copy, a check running the delivered code rewrote what a later check read: its order turned a
-    forced FAIL into the judge's word (critic B7). Each check reads the delivery as delivered, in either order."""
+    forced FAIL into the validator's word (critic B7). Each check reads the delivery as delivered, in either order."""
     selftest = Probe("selftest", "sh selftest.sh", "SELFTEST OK", exact=True)
     status = Probe("status", "cat status.txt", "ok", exact=True)
     c = Criteria("c", check=(selftest, status))
@@ -192,7 +192,7 @@ def test_one_command_pinned_over_two_inputs_is_run_over_each(tmp_path):
 
 @docker
 def test_live_a_delivery_that_cannot_be_copied_for_a_check_fails_it(project):
-    """A built delivery holding a path no copy can make left every exact check "not observed", the judge's word
+    """A built delivery holding a path no copy can make left every exact check "not observed", the validator's word
     deciding (critic B9): it is the delivery's FAIL, its cause said, as a checkout it makes impossible is."""
     deep = Probe("answers", "echo RIGHT", "RIGHT", exact=True)
     c = Criteria("c", check=(deep,))

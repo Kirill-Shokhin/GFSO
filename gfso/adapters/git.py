@@ -7,7 +7,7 @@ Two profiles, one question each answers: whose config the call reads.
   (`NO_CONFIG`: the system's and the user's are not the agent's to read, and an image's `safe.directory` goes with
   them), no hook, no fsmonitor. Depth, not the bound — a repository's config still names filters, drivers, commands,
   and a denylist leaks by class. Its owner is not asked (`safe.directory=*`): nothing of a stranger's config runs
-  hooked or monitored. Long paths taken where the platform bounds them (Git for Windows): a judge's copy deep in a
+  hooked or monitored. Long paths taken where the platform bounds them (Git for Windows): a validator's copy deep in a
   project's places wrote no pack ("Filename too long") and read as the delivery's own fault.
 * PLAIN — the user's own git over their own repository, as their console reads it: their config (under APART their
   CRLF checkout read as changed). Never `safe.directory=*`: with their config honoured, a repository another owner

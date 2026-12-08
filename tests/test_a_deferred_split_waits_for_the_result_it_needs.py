@@ -82,7 +82,7 @@ def test_the_split_is_asked_only_once_the_result_it_waits_on_is_accepted():
     assert _asked(e, "root.checker") == "split"
 
 
-def test_a_part_judged_only_too_big_with_no_producer_is_asked_at_once_as_before():
+def test_a_part_estimated_only_too_big_with_no_producer_is_asked_at_once_as_before():
     e = _plan()
     e.record_session_fit(TaskId("root.docs"), "four chapters", False)
     assert e.split_waits_on(TaskId("root.docs")) == [] and _asked(e, "root.docs") == "split"
@@ -97,7 +97,7 @@ def _three_parts(**checker):
 def test_a_part_too_big_for_a_session_is_deferred_on_its_producers_in_the_plan():
     """Its parts would wait for the parser and the docs anyway (φ, `start_waits`): split before they stand, it guesses.
     The system writes the deferral into the plan, where the customer reads it. Measured: Haiku 5.5's own c_compiler
-    plan judged nine parts larger than a session and deferred none (2026-11-11).
+    plan estimated nine parts larger than a session and deferred none (2026-11-11).
     CONTROL: drop the `with_deferrals` call from `decompose_into` and the wiring test goes red."""
     out = {k["id"]: k for k in with_deferrals(_three_parts(fits_one_session=False))["subtasks"]}
     assert out["checker"]["split_after"] == {"after": ["docs", "parser"], "why": DEFERRED}

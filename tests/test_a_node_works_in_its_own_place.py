@@ -133,12 +133,12 @@ def _plan(tmp_path, git=True, whole="kirill"):
 
 def _drive(e, d, until, bound: float = 180.0) -> None:
     """The dispatcher's rounds until `until` holds, bounded by wall time, not by a count of rounds. A dispatcher pass is
-    milliseconds (4 ms alone, 6 under load); what is waited for is the sessions, judges and joins it starts, and they are
+    milliseconds (4 ms alone, 6 under load); what is waited for is the sessions, validates and joins it starts, and they are
     child processes — 80-95 % of each one's time: some 60 a session, 30 a validation, 10 a join, each a git, a copy's own
     interpreter, a check's shell. Their number is the engine's work; what each costs is the machine's: 40 ms alone, 70-95
     ms under the default suite's 16 workers (measured 2026-12-01, two samples each). The longest wait here,
     a root over a person's whole over two parts, is some 300 children end to end: 17 s alone, 25 s under that load (32 s
-    while every judge kept its delivery again). The bound catches a hang, not a slow machine: past five times that and
+    while every validator kept its delivery again). The bound catches a hang, not a slow machine: past five times that and
     twice the 80 s once seen on a heavier one, and under the suite's own 300 s a test, so a hang names its states."""
     end = time.monotonic() + bound
     while not until():
@@ -215,10 +215,10 @@ def test_an_engine_here_is_dispatched_by_one_dispatcher(tmp_path):
     e.stop()
 
 
-def test_a_delivery_from_a_place_is_kept_at_deliver_and_its_judge_keeps_nothing_again(tmp_path, monkeypatch):
-    """The keep DELIVER starts records the delivery (`store.KEPT`) and its judge, reading right after, waits for it and
+def test_a_delivery_from_a_place_is_kept_at_deliver_and_its_validator_keeps_nothing_again(tmp_path, monkeypatch):
+    """The keep DELIVER starts records the delivery (`store.KEPT`) and its validator, reading right after, waits for it and
     keeps nothing again: on a Windows host the keep ran a bare `sh` no PATH there holds and failed after its commit was
-    taken, and a judge reading while it still ran found the commit absent — each kept it a second time, streamed in
+    taken, and a validator reading while it still ran found the commit absent — each kept it a second time, streamed in
     again (measured 2026-12-01: 3 of 3 rounds). The host here has no `sh` on its PATH whatever launched the suite —
     Git Bash and Linux have one, and a bare `sh` passed there."""
     real_popen = children.popen
@@ -280,7 +280,7 @@ def test_a_nodes_validator_reads_that_nodes_own_tree(tmp_path):
     sessions = {"a": _Executor("a", {"a.c": "A\n"}), "b": _Executor("b", {"b.c": "B\n"}), "par": _Executor("par", {})}
     where: dict = {}
     _run(e, agents, sessions, _in(e, "a", "b", states=(State.DONE,)), validated=where)
-    # …each in a COPY of that node's own tree (§10.3: the validator must not be able to change what it judges)
+    # …each in a COPY of that node's own tree (§10.3: the validator must not be able to change what it validates)
     assert node_workspace(e, agents, "a") == sessions["a"].cwd
     assert all(where[k].endswith("delivery") and Path(where[k]).is_relative_to(scratch_of(
         node_workspace(e, agents, k), "p", LocalExecution())) for k in ("a", "b")), where
@@ -380,9 +380,9 @@ class _Nester(_Executor):
     ids=["refused at DELIVER", "control: no check at DELIVER", "an inner repository with no commit: unstaged, held"])
 def test_a_delivery_holding_a_nested_repository_is_refused_with_its_cause_until_lifted(tmp_path, monkeypatch,
                                                                                          inner_commit, checked, cause):
-    """§12.16 (ii): refused only at the judge's copy, the node was re-asked blind until it escalated — its executor
+    """§12.16 (ii): refused only at the validator's copy, the node was re-asked blind until it escalated — its executor
     never told what to lift; with no commit inside, staging failed unread and the delivery went in without the files.
-    Refused in the call, its cause in the answer, and lifted by the same session's own moves, it is then judged."""
+    Refused in the call, its cause in the answer, and lifted by the same session's own moves, it is then validated."""
     if not checked:
         monkeypatch.setattr("gfso.reports.W.nested", lambda *a, **k: [])
     e, agents, base = _plan(tmp_path)
@@ -441,7 +441,7 @@ def test_a_whole_that_merges_its_conflicting_part_is_delivered_with_both(tmp_pat
 
 
 def test_a_directory_that_is_not_a_repository_is_refused_at_the_go(tmp_path, door):
-    """A base with no git: shared by every node, no delivery from it had a commit to be judged by, and its sessions
+    """A base with no git: shared by every node, no delivery from it had a commit to be validated by, and its sessions
     were paid for with no verdict possible. The go is refused with the lift — the person's agent makes it a
     repository —, and the system makes none of the directory."""
     e, agents, base = _plan(tmp_path, git=False, whole="exec-1")
@@ -823,28 +823,28 @@ def test_a_root_the_person_holds_on_this_host_lands_as_its_accepted_branch(tmp_p
     e.stop()
 
 
-def _by_hand_alone(tmp_path, judge: Path, project="p"):
-    """A root the person performs by hand, its judge standing in `judge` — registered under `project`."""
+def _by_hand_alone(tmp_path, validator: Path, project="p"):
+    """A root the person performs by hand, its validator standing in `validator` — registered under `project`."""
     e = make_engine(llm=StubLLM(), validate_signals=True)
     e.start()
     e.project_name = "p"
     agents = AgentRegistry(path=str(tmp_path / "agents.json"))
-    agents.register("val-1", "llm-validator", workdir=str(judge), project=project)
+    agents.register("val-1", "llm-validator", workdir=str(validator), project=project)
     T.create_task(e, "par", {"description": "the whole", "criteria": [criterion("g", "G holds")],
                              "accepted_risks": _RISK}, assignee="user")
     T.signal(e, "par", "ACCEPT", "user")
     return e, agents
 
 
-@pytest.mark.parametrize("shape", ["an unscoped judge", "its judge moved after DELIVER"])
+@pytest.mark.parametrize("shape", ["an unscoped validator", "its validator moved after DELIVER"])
 def test_a_roots_delivery_lands_in_the_repository_its_deliver_recorded_it_in(tmp_path, door, shape):
     """Where a chat's delivery was recorded is a fact of its DELIVER, kept in the log: read back from the project's
-    roles it was missed under a judge the roster falls back to (`validator_for`) and under one registered elsewhere
+    roles it was missed under a validator the roster falls back to (`validator_for`) and under one registered elsewhere
     since, and the root landed nowhere, nothing said (critic)."""
     base = _repo(tmp_path / "ws")
-    e, agents = _by_hand_alone(tmp_path, base, project=None if shape == "an unscoped judge" else "p")
+    e, agents = _by_hand_alone(tmp_path, base, project=None if shape == "an unscoped validator" else "p")
     sha = _by_hand(e, base, "par", "user", {"par.c": "the whole\n"})
-    if shape == "its judge moved after DELIVER":
+    if shape == "its validator moved after DELIVER":
         agents.register("val-1", "llm-validator", workdir=str(_repo(tmp_path / "elsewhere")), project="p")
     _passed(e, "par", by="user")
     assert land_accepted(e, agents, e.graph.get_task(TaskId("par"))) is None
@@ -867,7 +867,7 @@ def test_a_roots_commit_recorded_with_no_repository_is_said_never_landed_unsaid(
     e.stop()
 
 
-def _all_by_hand(tmp_path, judge=None, b="anna"):
+def _all_by_hand(tmp_path, validator=None, b="anna"):
     """A whole the person holds over two parts another person performs by hand: no place of the system's anywhere —
     `b` a registered executor on the base instead."""
     base = _repo(tmp_path / "ws")
@@ -875,7 +875,7 @@ def _all_by_hand(tmp_path, judge=None, b="anna"):
     e.start()
     e.project_name = "p"
     agents = AgentRegistry(path=str(tmp_path / "agents.json"))
-    agents.register("val-1", "llm-validator", workdir=str(judge or base), project="p")
+    agents.register("val-1", "llm-validator", workdir=str(validator or base), project="p")
     agents.register("exec-2", "llm-executor", workdir=str(base), project="p")
     T.create_task(e, "par", {"description": "the whole", "criteria": [criterion("g", "G holds")]}, assignee="kirill")
     T.decompose(e, "par", [{"task_id": t, "spec": {"description": f"part {t}", "criteria": [criterion(f"{t}_ok")]},
@@ -888,7 +888,7 @@ def _all_by_hand(tmp_path, judge=None, b="anna"):
 
 
 def test_a_whole_whose_parts_another_person_performed_by_hand_is_named_each(tmp_path, door):
-    """Every part is placeless, recorded under `refs/gfso/<p>/delivered/<part>` where its judge stands: the whole was told
+    """Every part is placeless, recorded under `refs/gfso/<p>/delivered/<part>` where its validator stands: the whole was told
     only "integrate them", its parts' commits read nowhere (critic)."""
     e, agents, base = _all_by_hand(tmp_path)
     shas = {t: _by_hand(e, base, t, "anna", {f"{t}.c": f"{t}\n"}, apart=True) for t in ("a", "b")}
@@ -903,7 +903,7 @@ def test_a_part_performed_by_hand_in_another_repository_is_named_there_with_no_t
     """A whole with no place has no tree the system can read: each part is named in the repository its DELIVER was
     recorded in, never told to be fetched into another part's repository taken for the whole's (critic)."""
     other = _repo(tmp_path / "other")
-    e, agents, base = _all_by_hand(tmp_path, judge=other, b="exec-2")
+    e, agents, base = _all_by_hand(tmp_path, validator=other, b="exec-2")
     sha = _by_hand(e, other, "a", "anna", {"a.c": "a\n"}, apart=True)
     _passed(e, "a")
     named = dict(left_to_merge(e, agents, e.graph.get_task(TaskId("par"))))

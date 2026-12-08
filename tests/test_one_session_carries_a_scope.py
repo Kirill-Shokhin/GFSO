@@ -55,7 +55,7 @@ def _fenced(payload) -> str:
 
 
 def _project(tmp_path, fits=True, mode=Mode.AUTO, parts=None):
-    """AUTO (or `mode`) over a root and two parts with a Dep between them, the split judged to fit one session; the
+    """AUTO (or `mode`) over a root and two parts with a Dep between them, the split estimated to fit one session; the
     parts held as the go names them (`parts`), else by the default (`Engine.del_at`), never by the record."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
@@ -328,7 +328,7 @@ def test_a_scope_run_is_not_cut_to_the_bound_of_a_node_that_waited_longest(monke
     assert VAL._scope_cap([(type("T", (), {"id": k})(), "", []) for k in ("root", "root.a", "root.b")], None) == 3599
 
 
-def test_a_split_nobody_judged_keeps_a_session_and_a_validation_per_node(tmp_path):
+def test_a_split_nobody_estimated_keeps_a_session_and_a_validation_per_node(tmp_path):
     e, agents = _project(tmp_path, fits=False)
     assert {str(e.graph.get_task(TaskId(t)).assignee) for t in ("root.a", "root.b")} == {"exec-2"}
     executor, validator, per_node = _LLM(), _LLM(), []
@@ -344,7 +344,7 @@ def test_a_split_nobody_judged_keeps_a_session_and_a_validation_per_node(tmp_pat
     e.stop()
 
 
-def test_a_node_judged_past_one_session_is_not_delivered_as_a_leaf_until_its_executor_splits_it(tmp_path):
+def test_a_node_estimated_past_one_session_is_not_delivered_as_a_leaf_until_its_executor_splits_it(tmp_path):
     """Above κ a node is not a leaf and its split is owed (§3.7, §11.5). The refusal falls on the executor's own act,
     the DELIVER, whose lift — his split — is his move (§12.16 (ii)); refusing the issuer's PASS at a seam would leave
     the lift with the counterparty."""

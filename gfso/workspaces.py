@@ -357,12 +357,12 @@ MAKE_IT_ONE = ("make it a git repository and commit what is the work (`git init`
 
 
 def no_repository(place, executor: bool) -> str | None:
-    """Why `place`, a directory a role works in on this host, gives no delivery a commit to be judged by — or None. With
+    """Why `place`, a directory a role works in on this host, gives no delivery a commit to be validated by — or None. With
     no git at all: the system never makes the person's directory a repository nor commits it blindly (the author,
     2026-11-03: the repository is made by default or the person's agent prepares it), so it is refused with its lift.
     An executor's below a work tree's top too: no place of its own is cut from it, its sessions share the live tree,
-    and no verdict could come — refused before a session is paid for. A judge there stands in that directory of the
-    commit (`snapshots.judged_at`)."""
+    and no verdict could come — refused before a session is paid for. A validator there stands in that directory of the
+    commit (`snapshots.validated_at`)."""
     p = Path(place)
     if not cheap_to_ask(place) or not p.is_dir():
         return None                       # …unread, or not made yet: said where it is made
@@ -375,7 +375,7 @@ def no_repository(place, executor: bool) -> str | None:
     return None
 
 
-def unjudged(engine, agents: "AgentRegistry") -> list[tuple]:
+def unvalidatable(engine, agents: "AgentRegistry") -> list[tuple]:
     """[(role, why)] of the project's roles whose directory `no_repository` refuses — a role registered before such a
     directory was refused: refused at the go, named by the one-time migration (`store.migrate`)."""
     return [(aid, why) for aid, c in agents.list().items() if c.get("project") == engine.project_name and c.get("workdir")
@@ -385,7 +385,7 @@ def unjudged(engine, agents: "AgentRegistry") -> list[tuple]:
 def record_repository(engine, place) -> bool:
     """The project's repository recorded once (`REPOSITORY`): the one `place` is a work tree of, where it is a
     repository's top with a commit and none is recorded yet. Whether one stands recorded now. Tree or no tree is the
-    PROJECT's record, never a sender's registration: a chat that registered nowhere delivered no commit, and its judge
+    PROJECT's record, never a sender's registration: a chat that registered nowhere delivered no commit, and its validator
     read a directory as it stood. The system never makes a repository of the person's directory: one with no git is
     refused where it is named (`no_repository`), the person's agent making it one."""
     if not engine.graph.setting(REPOSITORY) and place and W.is_repo_top(place):
@@ -505,7 +505,7 @@ def _enter_workspace(engine, agents: "AgentRegistry", top, members: list) -> tup
     if w is None:
         if wd and engine.say_once(f"shared-workdir:{wd}"):
             engine.emit_info("delegate", f"{wd} is not the top of a git repository with a commit, so the executors "
-                                         f"registered on it share its live tree, and no judge reads a directory as it "
+                                         f"registered on it share its live tree, and no validator reads a directory as it "
                                          f"stands: its deliveries get no verdict. A git base gives every node its own.")
         return wd, [], None
     base, place, branch = w
@@ -800,7 +800,7 @@ def rejected_reports_dir(project: str) -> Path:
 
 def drop_host_files(project: str) -> list[str]:
     """A deleted project's files in the installation's own state: its places on this machine under every base
-    (`<data>/places/<base's parent>/<base>/<project>`), its judges' rounds (`host_rounds`), its refused reports, its
+    (`<data>/places/<base's parent>/<base>/<project>`), its validators' rounds (`host_rounds`), its refused reports, its
     hand-laid probe inputs and its store of deliveries (`store.drop`) — a volume holds the rest. Each directory
     on its own: one a process still holds (a lock on Windows) stays, and is returned, while the rest go."""
     name, places, left, here = component(project or DEFAULT_PROJECT), data_dir() / PLACES, [], LocalExecution()
@@ -987,7 +987,7 @@ def validator_workdir(engine, agents: AgentRegistry, task_id: TaskId, named_vali
     # …and before the roster's directory, the node's OWN place when it has one: the roster names the base every
     # executor branches from, where a sibling may be mid-edit — the torn read a node workspace exists against
     # …and last the repository its last DELIVER recorded (its main worktree's top): a chat registered
-    # nowhere is validated with no workdir passed by hand, while a judge registered below that top keeps its directory
+    # nowhere is validated with no workdir passed by hand, while a validator registered below that top keeps its directory
     recorded = delivered_repository(engine.graph.audit, task)
     return (node_workspace(engine, agents, task_id)
             or (agents.get(executor or "") or {}).get("workdir")

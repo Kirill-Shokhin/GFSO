@@ -624,16 +624,16 @@ def _serve_json(key: str) -> str | None:
     return None if v is None else str(v)
 
 
-#: the interpreter every judged host copy's own is made from (`hostpython.lend_interpreter`), as the installation
+#: the interpreter every validated host copy's own is made from (`hostpython.lend_interpreter`), as the installation
 #: declares it — written by `gfso setup`: the shared server inherits the whole environment of the console that raised it,
-#: and a `gfso connect` from a console on another conda env gave every judge that env's python, no pytest in it (2026-11-26)
-JUDGE_PYTHON = "GFSO_JUDGE_PYTHON"
+#: and a `gfso connect` from a console on another conda env gave every validator that env's python, no pytest in it (2026-11-26)
+VALIDATOR_PYTHON = "GFSO_JUDGE_PYTHON"
 
 
-def judge_python() -> str | None:
-    """The interpreter the installation declares its judges run on — exported, else in `data/serve.json` —, None where
+def validator_python() -> str | None:
+    """The interpreter the installation declares its validators run on — exported, else in `data/serve.json` —, None where
     it declares none."""
-    return os.environ.get(JUDGE_PYTHON) or _serve_json(JUDGE_PYTHON) or None
+    return os.environ.get(VALIDATOR_PYTHON) or _serve_json(VALIDATOR_PYTHON) or None
 
 
 #: the person's word that this host runs dispatched work, written only from their page (`set_local_agents`)
@@ -738,9 +738,9 @@ CONTAINER_LOG = ("--log-driver", "json-file", "--log-opt", "max-size=20m", "--lo
 
 
 def container_limits() -> list[str]:
-    """`docker run`'s bounds on every container the system makes for a project, a session, a judge's batch, a check or
+    """`docker run`'s bounds on every container the system makes for a project, a session, a validator's batch, a check or
     its own copy — `GFSO_CONTAINER_MEMORY` (default 4g, no swap past it) and `GFSO_CONTAINER_PIDS` (default 4096).
-    Unbounded, one judge's probe held 9 GiB of the Docker VM's 19.5 and starved every project on the machine and the
+    Unbounded, one validator's probe held 9 GiB of the Docker VM's 19.5 and starved every project on the machine and the
     host (series 3, c_compiler, 2026-10-30). Past its memory the kernel ends the container's largest process, the
     runaway, by SIGKILL: its command exits 137 as its own failure, and the session it ran in goes on."""
     size = _size("GFSO_CONTAINER_MEMORY")
@@ -836,7 +836,7 @@ GIT_LOCATING = frozenset((
 KEEP_THE_INTERPRETER = {"PIP_REQUIRE_VIRTUALENV": "1"}
 #: where a host copy's own interpreter stands: beside the copy, `<copy>.python` (`adapters.hostpython.lend_interpreter`)
 COPY_PYTHON = ".python"
-#: how far above a command's directory its copy may stand (a judge stands in the copy's own subdirectory of a place)
+#: how far above a command's directory its copy may stand (a validator stands in the copy's own subdirectory of a place)
 _COPY_DEPTH = 8
 
 
@@ -859,7 +859,7 @@ def apart_env(venv: str, env: dict) -> dict:
     declared base's own scripts: the venv holds none, and `pytest -q` went down the inherited PATH to the raising
     console's env (critic, measured)."""
     bin_ = str(Path(venv) / ("Scripts" if os.name == "nt" else "bin"))
-    base = own_scripts(d) if (d := judge_python()) else None
+    base = own_scripts(d) if (d := validator_python()) else None
     return {"PATH": os.pathsep.join(p for p in (bin_, base, env.get("PATH")) if p), "VIRTUAL_ENV": venv,
             "PYTHONNOUSERSITE": "1", **KEEP_THE_INTERPRETER}
 
@@ -899,7 +899,7 @@ def work_env(cwd: str | None = None, sep: str = os.pathsep, host: bool | None = 
     env = env_without_secrets()
     # …on a host copy the system lent an interpreter of its own, every command ON THIS HOST runs on it — the system's own
     # build and checks too, whose `pip install -e .` now lands there instead of in the person's environment; elsewhere a
-    # model's commands are held, as before. Never a container's: inside a judged copy its place lies under the copy, and
+    # model's commands are held, as before. Never a container's: inside a validated copy its place lies under the copy, and
     # the copy's Windows PATH went in by `docker exec -e PATH`, the container finding no `ls` (live-diag, 2026-12-02)
     venv = copy_interpreter(cwd) if host is not False else None
     env.update(apart_env(venv, env) if venv else KEEP_THE_INTERPRETER if host else {})
@@ -921,7 +921,7 @@ def env_without_secrets() -> dict:
     `credential` and `extra`, `ExecutionPort.commands_env`); the system's own helpers that read its switches are started
     with its whole environment (`host_env`, `child_env`, `spawned_server_popen_env`). A key `data/serve.json` declares
     under another name stays: the installation declares it FOR its runs' commands (an experiment's PYTHONPATH shim, which
-    its judge's commands need on Windows). Nor where a git stands (`GIT_LOCATING`): every git a child runs, the
+    its validator's commands need on Windows). Nor where a git stands (`GIT_LOCATING`): every git a child runs, the
     system's own (`adapters/git`) and an agent's, finds its repository from where it is run."""
     return {k: v for k, v in os.environ.items()
             if not SECRET_ENV.search(k) and not k.startswith(SYSTEM_PREFIX) and k not in GIT_LOCATING}

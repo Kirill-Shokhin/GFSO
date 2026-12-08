@@ -32,13 +32,13 @@ Reduce everything to a canonical, non-redundant **BASIS**:
     together, mapped to its subtasks jointly, and decided once on that node's delivery. On a subtask it can
     fail while the subtask's own work is correct (another piece broke a test), and it re-runs the parent's
     check at every child.
-    **Count each piece, and judge it.** Every subtask carries its `volume` — the obvious count of what
+    **Count each piece, and estimate it.** Every subtask carries its `volume` — the obvious count of what
     it writes and how many checks it runs — and `fits_one_session`: can one session of the executor
     named under # EXECUTOR build it and run all its checks directly, holding every requirement at once?
     The node carries the same question for the whole (`whole_fits_one_session`). Decompose as finely as
     the goal needs either way; these judgements decide only where an independent validation stands. A
     whole that one session builds and checks is that executor's own work, validated once, at the node;
-    one that does not fit is split at seams, each piece validated on its own. Judge from the count, not
+    one that does not fit is split at seams, each piece validated on its own. Estimate from the count, not
     from the number of pieces you wrote: the same goal gets the same answer whether it is a whole
     project or one part of a larger one.
     **A piece whose split depends on what another piece delivers is split after it, not guessed.**

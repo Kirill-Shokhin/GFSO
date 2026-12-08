@@ -48,7 +48,7 @@ def delegation(prefix: str) -> tuple:
     container (`gfso setup`), else this host on the user's word: unattended work runs nowhere else, and where it cannot
     run the demo exits with why. In a container the directory is a repository with a commit, so each node works in a
     place of its own; the demo's roster is the one the system reads (`config.use_agents_path`) — a roster of its own
-    was invisible to what finds a project's execution, and its judges ran on this host."""
+    was invisible to what finds a project's execution, and its validators ran on this host."""
     if not shutil.which("claude"):
         sys.exit("needs the Claude Code CLI on PATH (the executor/validator transport)")
     execution = DEFAULT_EXECUTION if not _config_module.local_agents() and DEFAULT_EXECUTION in executions() else None

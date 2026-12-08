@@ -83,7 +83,7 @@ def test_a_part_admitted_after_a_join_stands_on_what_the_whole_then_held(tmp_pat
 
 
 def test_live_a_session_reads_no_delivery_through_the_base_and_a_join_brings_it(project):  # noqa: F811
-    """A delivery carried into the base as a branch was every session's to read, by its name or its id, judged or not
+    """A delivery carried into the base as a branch was every session's to read, by its name or its id, validated or not
     (critic, live). The place it joins reads it, its objects in its own store."""
     base = project.base
     W.git(base, "init", "-q", execution=project)

@@ -1,4 +1,4 @@
-"""A check re-pinned once the work it judges was delivered is written blind to that work — any node, any mode, any door.
+"""A check re-pinned once the work it validates was delivered is written blind to that work — any node, any mode, any door.
 
 Criteria are fixed before the work (pre-registration, carried by Inv-1, §12.14); a version installed "with the delivery in
 hand" leaves its writer free to read the new expectation off the delivery — the work answering its own check (§10.3). The
@@ -86,7 +86,7 @@ _PAGE = Principal("user", ("user",), "session", "his page", LOCAL_PERSON)
 @pytest.mark.parametrize("mode,page", [(Mode.SOLO, False), (Mode.SEMI, False), (None, False), (Mode.SOLO, True)])
 def test_the_persons_own_re_pin_is_his_word_and_passes(mode, page):
     """The person's own act — his agent signing as him, or his page — on a node he issues, delivered: the goal and what he
-    issues are his word (§2.2), and the guarantee guards against a party the work judges, not against him. It lands with
+    issues are his word (§2.2), and the guarantee guards against a party the work validates, not against him. It lands with
     no derivation, said on the feed as written with the delivery in hand."""
     e = _engine(mode)
     node = "kid" if mode == Mode.SEMI else "root"
@@ -111,7 +111,7 @@ def test_the_persons_own_re_pin_is_his_word_and_passes(mode, page):
 
 def _agents_part(pinned=SIX):
     """No mode: the root handed to `engineering`, who splits it and works the part; the part delivered. Its issuer is an
-    agent under its own name — no machine, whose roles the door locks (§10.4) —, judged by the work it re-pins over."""
+    agent under its own name — no machine, whose roles the door locks (§10.4) —, held to the work it re-pins over."""
     e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("top", "T holds")]},
                            assignee="engineering")
@@ -390,7 +390,7 @@ class _Reader(Checker):
 
 def test_a_delivery_between_a_held_act_and_its_landing_is_read_at_the_landing(monkeypatch):
     """A re-pin written while the part was in work owes nothing then, and is held for its reading; the part delivers
-    before it lands. Judged without the work that now stands, it is not installed unread: the landing reads it again and
+    before it lands. Read without the work that now stands, it is not installed unread: the landing reads it again and
     refuses it, naming why (critic's race, ordered here by the log, not the clock)."""
     e = _engine(Mode.AUTO)
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("top", "T holds")]})
@@ -465,7 +465,7 @@ def test_a_splits_own_contract_is_read_with_it(monkeypatch):
 
 
 def test_each_step_of_the_works_lineage():
-    """What a node's check judges, step by step: the work below it; a part dropped from below it; what an ancestor of it
+    """What a node's check validates, step by step: the work below it; a part dropped from below it; what an ancestor of it
     carries on."""
     e = _agents_part()
     assert e.work_stands("root"), "delivered below"
@@ -473,7 +473,7 @@ def test_each_step_of_the_works_lineage():
         T.decompose(e, "root", [{**_kid("kid2", ["top"], SIX, description="a part"), "replaces": ["kid"],
                                  "assignee": "engineering"}], drops=["kid"], accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
-    assert e.work_stands("root"), "a part dropped from below stays the work its parent judges"
+    assert e.work_stands("root"), "a part dropped from below stays the work its parent validates"
     T.signal(e, "kid2", "ACCEPT", "engineering")
     e.wait_idle()
     with pytest.raises(ValueError, match="derived_by"):
@@ -554,7 +554,7 @@ def test_a_later_act_over_a_held_split_reads_its_held_re_pin_at_its_writing(monk
     """A split held for its reading re-pins a part still in work; the part delivers; a later act of the same decomposer on
     another part is made over the held split (a held act is never replaced unsaid), and is written now — after the
     delivery. Its writing reads the split as it will stand, the held re-pin in it: never only the act's own children, or
-    the re-pin would land written after the work it judges (critic over the join of 12-05). CONTROL: `_split_unblind`
+    the re-pin would land written after the work it validates (critic over the join of 12-05). CONTROL: `_split_unblind`
     reading the act's own children lets the re-pin land."""
     e = _engine(Mode.AUTO)
     T.TOOLS["create_task"](e, "root", {"description": "the goal",

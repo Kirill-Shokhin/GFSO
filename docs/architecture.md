@@ -155,7 +155,7 @@ Where a registered executor holds the whole scope, the dispatcher runs it as one
 session over every open node in build order (`sessions.run_scope_executor`), then one validator run over
 every delivered node, each node's own verdict recorded and signed parts first (`validate.validate_scope`,
 `validate._sign_scope`); a failing part fails the wholes above it on the criteria mapped to it. A childless
-node judged larger than one session gets no session: its split is owed (`validation.split_owed`), and where
+node estimated larger than one session gets no session: its split is owed (`validation.split_owed`), and where
 the system moves for its executor the machine issuer's `split` question runs the refine round on it.
 Under a mode a PASS at an observed node stands on an appointed observer's record, never on the executor's
 `self_validation`. `GFSO_VALIDATE_INTERNAL=1` observes every delivery, for measurement. The ROOT is always a seam: "done" (root DONE/PASS) never
@@ -339,7 +339,7 @@ gfso/
   tools_llm.py              ← L2: the LLM verbs (auto_decompose/review_decomposition, validate_result from
                             #     validate.py); its TOOLS = the COMPLETE transport registry (structural ∪ LLM)
   in_chat.py                ← L2: the work a chat performs in the person's own repository (its branch, its DELIVER)
-  validate.py               ← L2: validation, one job — the verbs that judge a delivery and the dispatcher's
+  validate.py               ← L2: validation, one job — the verbs that validate a delivery and the dispatcher's
                             #     own validation of what it holds; imports neither delegate nor tools_llm
 
   adapters/                 ← port implementations (import core only)
@@ -987,8 +987,8 @@ encoding is where they show, or are engine gaps.)*
    began (`ValidationClaim.tree`), never the place as it stands when the run lands. A run of an earlier round is not
    recorded at his seam at all (`StaleRun`). So a DELIVER of a tree is refused while no check of it stands, or a
    FAIL does, naming the failed criteria and the lift: rework, commit, have the tree checked. `validate_result` on
-   the node at work judges the holder's committed tree (`validate._before_its_delivery`,
-   `Engine.judging_before_delivery`) and moves no state, and no DELIVER lands while it runs. A refused report counts
+   the node at work validates the holder's committed tree (`validate._before_its_delivery`,
+   `Engine.validating_before_delivery`) and moves no state, and no DELIVER lands while it runs. A refused report counts
    against the tree it was made on (`Engine._on_this_delivery`), so a repaired tree is checkable afresh and reuses
    no entry of another's. The holder's step says the check before the DELIVER (`Frontier._checked_first`). A FAIL
    its issuer signs himself carries its why in his words alone: its criteria and words reach the holder's rework and
@@ -998,7 +998,7 @@ encoding is where they show, or are engine gaps.)*
    observation, and past a FAIL his PASS is refused too. The system makes none of his moves: his FAIL is his own
    (§10.2). A delivery that records no tree, and one a registered machine makes, is observed after it lands, only by
    a check of its own generation naming no tree, and the same binding applies. That is the declared boundary: a
-   delivery judged where its place is no repository's top records no tree, and a FAIL cannot refuse the same work
+   delivery validated where its place is no repository's top records no tree, and a FAIL cannot refuse the same work
    handed in again, so registering the validator at such a place says so (`register_agent`'s `seam_boundary`). Where
    no validator is registered, his issue and the delivery name its registration (`Engine.staffs_his_seam`), and so
    does the refused

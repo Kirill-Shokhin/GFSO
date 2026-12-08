@@ -50,18 +50,18 @@ _COMMON = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-c
                          ).stdout.strip() if shutil.which("git") else ""
 _TMP = (Path(_COMMON).parent if _COMMON else _ROOT) / ".tmp"
 _TMP.mkdir(exist_ok=True)
-#: …but this system's own temp, short at whatever depth the tree is judged: for a test whose path a host limit counts the
+#: …but this system's own temp, short at whatever depth the tree is validated: for a test whose path a host limit counts the
 #: components of (Docker Desktop makes no link in a bind mount from ~17 deep, 2026-12-02), each removing what it made
 SHORT_TMP = Path(tempfile.gettempdir())
 tempfile.tempdir = str(_TMP)
 os.environ.update(TMP=str(_TMP), TEMP=str(_TMP), TMPDIR=str(_TMP), GIT_CEILING_DIRECTORIES=str(_TMP))
-#: …and short below it: a copy of this tree judged at a validator's round stands ~110 characters deep on this host, and
+#: …and short below it: a copy of this tree validated at a validator's round stands ~110 characters deep on this host, and
 #: pytest's own spelling (`pytest-of-<user>\pytest-<n>\popen-gw<k>\<the test's name, 30><n>`, repeated by every place a
-#: test lays under a base named so) put 68 between `.tmp` and a test's directory: judged there, the suite failed 68 tests
+#: test lays under a base named so) put 68 between `.tmp` and a test's directory: validated there, the suite failed 68 tests
 #: and erred 14 where the tree passed every one, git and a working directory past Windows' 260 (2026-11-26). A run's
 #: directory is its process's id — no two live runs share one, and a dead one's is known by it —, a worker's its number,
 #: a test's `t<n>` (`tmp_path`), a worker's home `h-<8>` (`_own_state_home`); the budget they hold is stated in
-#: tests/test_a_judged_place_holds_the_delivered_tests_depth.py
+#: tests/test_a_validated_place_holds_the_delivered_tests_depth.py
 TEST_DIR, HOME = "t", "h-"
 
 
@@ -259,9 +259,9 @@ def _the_suites_person(_own_state_home):
 
 @pytest.fixture(autouse=True)
 def _the_shell_it_ran_in_holds_no_interpreter_switch(monkeypatch):
-    """The suite run inside a host copy's own interpreter (`config.apart_env`: a judge's pinned check of this repository)
+    """The suite run inside a host copy's own interpreter (`config.apart_env`: a validator's pinned check of this repository)
     inherits that copy's switches; a test reading what the system's own runs start with read them as the system's
-    (aps-1, 2026-11-29: 11 red in the judge's copy, none here). Each test starts with none of them."""
+    (aps-1, 2026-11-29: 11 red in the validator's copy, none here). Each test starts with none of them."""
     for k in ("VIRTUAL_ENV", "PIP_REQUIRE_VIRTUALENV", "PYTHONNOUSERSITE"):
         monkeypatch.delenv(k, raising=False)
 
@@ -440,10 +440,10 @@ def _the_screen_is_the_tests_own(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _the_launch_is_the_tests_own(monkeypatch):
-    """Nor what its launcher set for the commands it runs: a validator judging this tree runs the suite from its CLI's
+    """Nor what its launcher set for the commands it runs: a validator validating this tree runs the suite from its CLI's
     shell, whose environment carries what the product's own launch of a model child sets (`config.subprocess_env`,
     `headless.client_env`): git's long paths, the CLI's switches, its thinking budget, a door's model URL — and the
-    tests of what a call is launched with read them as the call's: 3 failed in the judge, then 1 (the output cap the
+    tests of what a call is launched with read them as the call's: 3 failed in the validator, then 1 (the output cap the
     product sets), 0 in the tree (2026-11-26). The class, not its members one by one. A test of inheriting one sets it."""
     for k in [k for k in os.environ if k in ("GIT_CONFIG_COUNT", "MAX_THINKING_TOKENS", "ANTHROPIC_BASE_URL")
               or k.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_", "CLAUDE_CODE_"))]:
@@ -579,7 +579,7 @@ class _NoLiveModel(subprocess.Popen):          # a subclass: callers subscript i
 #: THE LIVE TESTS, BY WHAT THEY CHECK: each file in one group, a group run alone by `--live-group <name>[,<name>]`, the
 #: group what the change is about, under the one lock. The whole of them, `--live`, is CI's at a push
 LIVE_GROUPS = {
-    "judge": ("a_judge_judges_what_was_delivered", "a_judges_pinned_inputs_are_the_systems", "the_runs_of_a_validation_do_not_share_a_tree",
+    "validator": ("a_validator_validates_what_was_delivered", "a_validators_pinned_inputs_are_the_systems", "the_runs_of_a_validation_do_not_share_a_tree",
               "a_pin_that_cannot_run_is_repaired_before_the_go"),
     "places": ("a_projects_places_stand_in_its_volume", "a_session_holds_only_its_own_place", "a_part_starts_with_no_siblings_work_but_by_an_edge"),
     "landing": ("the_base_is_imported_and_its_result_lands_as_a_branch", "lfs_files_come_in_whole_and_leave_as_pointers",

@@ -1,5 +1,5 @@
 """A child carries the parent's very probe when the issuer names it by id (`carry`): the system copies its command,
-expect and pinned inputs WITH their content. The plan gate judges a probe's inputs by content, and the issuer, shown them
+expect and pinned inputs WITH their content. The plan gate reads a probe's inputs by content, and the issuer, shown them
 by name and count only, could not write the copy where another child already pinned a same-named file (own-plan row 3:
 5–8 of 18 root criteria open on "the parent's probe is carried by no child").
 

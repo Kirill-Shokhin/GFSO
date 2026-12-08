@@ -414,11 +414,11 @@ def test_in_a_nodes_own_place_the_issuer_runs_in_a_copy_of_it(tmp_path):
         e.stop()
 
 
-def test_a_dispute_is_ruled_only_on_the_delivery_the_fail_judged(tmp_path, monkeypatch):
-    """The ruling can retire findings, so it is held to the delivery the FAIL judged. When the place changed after
+def test_a_dispute_is_ruled_only_on_the_delivery_the_fail_validated(tmp_path, monkeypatch):
+    """The ruling can retire findings, so it is held to the delivery the FAIL validated. When the place changed after
     DELIVER — a rework edited it, which nothing restores — the dispute is still ruled by contact, in a copy of the place
     as it stands, but that ruling retires nothing: asked again instead, the place never came back and series 2 REF 2
-    (2026-10-29) ran nothing for 2 h 26 min; ruled with no tools, the executor would choose whether its judge runs."""
+    (2026-10-29) ran nothing for 2 h 26 min; ruled with no tools, the executor would choose whether its validator runs."""
     place = tmp_path / ".gfso-nodes-ws" / "p" / "leaf"
     (copy := tmp_path / "copy").mkdir()
     place.mkdir(parents=True)
@@ -481,8 +481,8 @@ def test_a_dispute_of_a_fail_its_build_made_is_ruled_on_the_unbuilt_copy_with_th
     def _unbuilt(where, at, ex, delivered=None, built=None, unbuilt_ok=False, **_):
         asked.append(unbuilt_ok)
         if not unbuilt_ok:
-            raise BuildFailed("the judge built with `make`, and it exited 2 — cc: not found", "make")
-        built.append("the judge built with `make`, and it exited 2 — cc: not found")
+            raise BuildFailed("the validator built with `make`, and it exited 2 — cc: not found", "make")
+        built.append("the validator built with `make`, and it exited 2 — cc: not found")
         Path(at).mkdir(parents=True)
         yield str(at)
     monkeypatch.setattr(I, "snapshot", _unbuilt)

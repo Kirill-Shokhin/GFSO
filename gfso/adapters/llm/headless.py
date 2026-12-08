@@ -584,7 +584,7 @@ class _Hooks:
         """What keeps the operator and the repository out of the call: no setting source loaded — the person's and the
         project's CLAUDE.md, skills and hooks stay out (probed on CLI 2.1.311, haiku 5.5: neither CLAUDE.md read, no skill
         listed, the handover hook's word reached the model). Not `--safe-mode`: under it the CLI still read the cwd's
-        `.claude/settings.json`, and a delivered `apiKeyHelper` ran beside a judge's client and forged its verdict
+        `.claude/settings.json`, and a delivered `apiKeyHelper` ran beside a validator's client and forged its verdict
         (critic, live)."""
         return ["--setting-sources", ""]
 

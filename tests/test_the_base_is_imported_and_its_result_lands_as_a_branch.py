@@ -3,7 +3,7 @@ HEAD imported at the root's start by the user's own git (a bundle), cloned insid
 checked out LF — and the root's accepted result lands back in their repository as the branch `gfso/<project>/accepted`,
 by `git fetch` of a bundle alone: their working tree and their branches untouched (the author, 2026-10-28: «изоляция
 значит изоляция … бесшовно и одинаково в любой системе»; measured: Docker Desktop's host file sharing threw I/O errors
-for 35 min on bind mounts, and a row died). `in_chat` work, done on the host, is carried in to its judge and its parts' work carried back out as branches."""
+for 35 min on bind mounts, and a row died). `in_chat` work, done on the host, is carried in to its validator and its parts' work carried back out as branches."""
 import json
 import subprocess
 import time
@@ -365,9 +365,9 @@ def test_live_a_project_from_before_keeps_its_clones_once_its_base_moves_in(tmp_
 
 
 def test_in_chat_is_admitted_under_a_container_execution(monkeypatch):
-    """The user's own agent works on the host; its delivery is recorded there and taken into the base its judge copies
+    """The user's own agent works on the host; its delivery is recorded there and taken into the base its validator copies
     (`store.admit`), its parts' joined work lands back as a branch (`workspaces._to_the_chat`) — so neither the mode
-    nor a role's execution is refused for it any more (it was, while nothing carried a chat's work to its judge)."""
+    nor a role's execution is refused for it any more (it was, while nothing carried a chat's work to its validator)."""
     e = make_engine()
     monkeypatch.setattr(TL, "declaring_role", lambda engine, agents=None: {"execution": "e3-linux"})
     assert "e3-linux" not in str(TL.mode_staffing(e, "solo", "in_chat").get("missing"))
@@ -448,7 +448,7 @@ def test_the_graph_says_where_the_result_lies(tmp_path, monkeypatch):
 @live
 def test_live_a_chats_delivery_is_taken_in_its_parts_land_back_and_its_pass_names_it(x, user, monkeypatch, tmp_path):
     """in_chat under a container execution (IN_CHAT_MODE §0.1): the chat's delivery, recorded in the user's repository,
-    is taken into the base its judge copies; the parts joined in the volume land back as a branch for the chat to merge;
+    is taken into the base its validator copies; the parts joined in the volume land back as a branch for the chat to merge;
     the root's PASS names the chat's own commit `accepted` — the user's branch, index and tree untouched throughout."""
     monkeypatch.setattr(WS, "execution_of", lambda engine, agents=None: x)
     monkeypatch.setattr(WS, "performer", lambda engine, agents, party: (None, None))
@@ -498,5 +498,5 @@ def test_live_a_chats_delivery_before_any_session_brings_the_place_up(x, user, m
     tree, commit, _ = W.read_head(user)
     ST.keep(e := _engine(x), x, commit, user, user).join(600)
     assert W.git(ST._where(e, x)[0], "cat-file", "-t", commit, execution=x).stdout.strip() == "commit", \
-        "the judge finds the delivery in the project's store"
+        "the validator finds the delivery in the project's store"
 

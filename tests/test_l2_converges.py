@@ -10,7 +10,7 @@ pin could decide (scratchpad/devgraph/l2_converge_design_1205.md, measured in l2
 - C3: `background` obliges nothing, and is listed.
 - C5: an answer to a part's obligation carries over a criteria-only round.
 - I1: a round that did not measure writes nothing of the reading: the record is carried as one value.
-- Closing a held finding: tests/test_a_held_finding_closes_by_a_judge_of_its_own.py.
+- Closing a held finding: tests/test_a_held_finding_closes_by_a_decider_of_its_own.py.
 - I3: nothing leaves the gate unlisted: residue stands on the record while its part's reading does.
 - EXPLORE is the issuer's answer (§9.9), by a dispute: the machine files none.
 

@@ -54,7 +54,7 @@ def _checked_by(probe):
 
 def _beside_a_done_sibling():
     """`a` and `c` co-cover `ta`, `c` pinned by a suite's exit; `a` delivered and passed: DONE, its work what `c`'s
-    check of `ta` judges. All held by `engineering`, an agent under its own name — no machine, whose roles the door
+    check of `ta` validates. All held by `engineering`, an agent under its own name — no machine, whose roles the door
     locks (§10.4) and whose parts go to another executor (§10.3)."""
     e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("ta", "A")]},

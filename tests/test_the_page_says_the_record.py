@@ -1,6 +1,6 @@
 """What the page says of a node is the record's, in words: who checks it and on which model, why no move is offered, how a
 move was signed, and how many events a filter holds. The page's own modules are run under node on recorded data
-(tests/page_in_node.mjs) — no browser runs in the suite, so what only a look judges (the frame, a press) is the person's
+(tests/page_in_node.mjs) — no browser runs in the suite, so what only a look validates (the frame, a press) is the person's
 acceptance, not this."""
 import json
 import shutil

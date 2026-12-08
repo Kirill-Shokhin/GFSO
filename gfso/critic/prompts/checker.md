@@ -24,7 +24,7 @@ at once — the semantic FM-2 residue the formal CHECK-8 cannot see. Empty list 
 Where the level lists **splits deferred until a producer delivers**, report under **deferrals** each such part
 whose split could NOT change with what its named producers deliver — the part could be split now, so it only
 waits. Name the part and say why. Empty list when every deferral waits on something its split needs. This is
-reported to the plan's customer and judges no criterion.
+reported to the plan's customer and decides no criterion.
 
 HARD RULES (a violation makes the output worthless):
 - Check ONLY the declared mapping. NEVER propose new subtasks, restructuring, wording changes or
@@ -35,13 +35,13 @@ HARD RULES (a violation makes the output worthless):
   retires a criterion (§9.2). An entry that instead states how the result will behave on an input
   a parent criterion describes ("X is accepted rather than rejected") covers nothing — it narrows the
   criterion where no check sees it (§9.2: the register holds events, never a criterion's exemption), so
-  judge that criterion as if the entry were absent.
+  assess that criterion as if the entry were absent.
 - A criterion is what its PINNED CHECKS decide. Where the parent criterion carries pinned checks, ask whether the
   mapped children's criteria — their pinned checks included — guarantee that the PARENT'S PINNED CHECKS pass on the
   integrated result. Where the parent's wording generalises a behaviour its pinned checks DO probe ("every …" or
   "any …" over finitely many probes of that behaviour), further instances of it are the criterion's own residue,
   read when the delivered work is validated — not a gap of this split: do not name them. A behaviour the parent's
-  wording names that NO pinned check probes is not residue: judge it as before.
+  wording names that NO pinned check probes is not residue: assess it as before.
 - Implementation sub-detail finer than the decomposition's granularity is NOT a gap.
 - A child that is parked or held is no gap and no conflict by that alone. A hold is timing: its criteria stand as
   written and hold when the work is done. Sentences that only report history, motive, cost or order oblige nothing.

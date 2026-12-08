@@ -24,7 +24,7 @@ PID = probe_id("c", C.check[0])
 SAID = [{"criterion": "c", "verdict": "pass", "evidence": "ran it", "probe": [{"id": PID, "held": True}]}]
 
 
-def test_past_its_own_bound_the_criterion_is_undecided_not_the_judges_word():
+def test_past_its_own_bound_the_criterion_is_undecided_not_the_validators_word():
     (got,) = with_engine_observations(SAID, [C], None, {PID: {"note": "did not finish in 60 s", "timed_out": True}})
     assert got["verdict"] == "undecidable" and got[PAST_BOUND] == [PID]
 
@@ -58,7 +58,7 @@ def test_a_validators_evidenced_fail_is_not_erased_by_the_absence():
 
 def test_a_looping_check_after_slow_honest_ones_is_no_pass(tmp_path, monkeypatch):
     """The delivery's own code spends the observation's budget: a loop placed after slow checks met a cut bound, not
-    its own, and passed on the judge's word (critic over the first form)."""
+    its own, and passed on the validator's word (critic over the first form)."""
     monkeypatch.setattr(O, "PROBE_S", 2)
     monkeypatch.setattr(VAL, "OBSERVE_S", 0, raising=False)
     monkeypatch.setattr(VAL, "FRESH_S", 1.5, raising=False)

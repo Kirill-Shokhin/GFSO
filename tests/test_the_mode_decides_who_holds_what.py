@@ -806,7 +806,7 @@ def _split(fits: bool, whole: bool = True) -> dict:
 
 def test_under_auto_a_split_one_session_carries_stays_with_its_executor_and_the_seam_is_at_its_top():
     """κ bounds executing and checking (§3.7); below it the executor presents one result (§10.3). A split the
-    decomposer judged to fit one session of the executor keeps the parent's Del — no seam, no validation and
+    decomposer estimated to fit one session of the executor keeps the parent's Del — no seam, no validation and
     no wait per piece — and the same goal as a leaf of a larger plan would get the same answer. The judgement
     is kept beside the contract and read back by a refine round."""
     e = _engine(Mode.AUTO)

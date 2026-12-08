@@ -86,8 +86,8 @@ def _owns(writes: set[str], path: str) -> bool:
 
 def seam_problems(spec: dict) -> list[SeamFinding]:
     """What the seams claim that the plan's own declarations contradict — read part by part, over what each part said: a
-    part that declared nothing (a plan written before the field, a child an issuer's repair added by hand) is not judged,
-    and leaves every other part judged as before. The declarations ride the graph (`Engine.record_seam_claim`), so a
+    part that declared nothing (a plan written before the field, a child an issuer's repair added by hand) is not assessed,
+    and leaves every other part assessed as before. The declarations ride the graph (`Engine.record_seam_claim`), so a
     plan read back for a refine or a repair is read the same way as the one first authored."""
     kids = {str(k.get("id")): k for k in spec.get("subtasks") or []}
     pre = _producers(spec)
@@ -137,11 +137,11 @@ DEFERRED = ("larger than one session: its split needs what these deliver — the
 
 
 def with_deferrals(spec: dict) -> dict:
-    """The authored spec with the deferral its author did not write, where it is owed: a part judged larger than one
+    """The authored spec with the deferral its author did not write, where it is owed: a part estimated larger than one
     session waits, through φ, for every producer of it no criterion names (`model.start_waits`), so its split is made
     after those deliver, with their results in hand (FM-6's remedy, §8.6). Written into the plan, the customer reads it
     and a refine may take it back; the split round then runs after the producers, which the run's time pays. Measured:
-    Haiku 5.5's own c_compiler plan judged nine parts larger than a session, consumers all, and deferred none."""
+    Haiku 5.5's own c_compiler plan estimated nine parts larger than a session, consumers all, and deferred none."""
     pre, kids = _producers(spec), []
     for k in spec.get("subtasks") or []:
         i = str(k.get("id"))
@@ -226,9 +226,9 @@ def _runs_of(kids: dict, upstream) -> dict[str, set[str]]:
     (§2.7); a program no part writes — the whole's, built of many — runs what EVERY other part probing through it alone
     says it runs, itself included (the c_compiler plumbing, `runs: []`, probed `./c_compiler` that codegen-core and ten
     others said runs lexer → codegen-core; it waited on none and stood BLOCKED five hours) — but never a part that waits
-    on this one: what builds on it is no part of its place, so the first of a chain building one program is not judged
+    on this one: what builds on it is no part of its place, so the first of a chain building one program is not assessed
     by its successors. One other part saying `runs: []` of it says the program runs nothing of the others — a multi-call
-    `./coreutils`, whose `sort` runs `sort-keys` and whose `cat` does not — and nothing is judged; nor is a program no
+    `./coreutils`, whose `sort` runs `sort-keys` and whose `cat` does not — and nothing is assessed; nor is a program no
     part claims anything of: the base may hold it."""
     def rid(r):
         """The part a `runs` entry names — by its id, or its id under the parent's (`root.lexer` is `lexer`)."""

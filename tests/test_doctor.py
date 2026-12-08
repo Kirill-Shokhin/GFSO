@@ -125,8 +125,8 @@ def _setup_with(monkeypatch, capsys, exe="claude", add=(0, ""), get="") -> tuple
     monkeypatch.setattr(D, "open_outside", lambda url: None)
     monkeypatch.setattr(D, "desktop_config_path", lambda: None)
     monkeypatch.setattr(D, "install_execution", lambda: "agent image: x")
-    # …not the session's shared serve.json: a declaration left there turns every later host judge's run declared
-    monkeypatch.setattr(D, "declare_judge_python", lambda: "judges on this host run on x (declared)")
+    # …not the session's shared serve.json: a declaration left there turns every later host validator's run declared
+    monkeypatch.setattr(D, "declare_validator_python", lambda: "validators on this host run on x (declared)")
     monkeypatch.setattr(D, "doctor", lambda: print("the doctor's table") or 0)
     monkeypatch.setattr("gfso.mcp.connect.ensure_correct", lambda *a, **k: {"action": "none"})
     assert D.setup() == 0
@@ -248,7 +248,7 @@ def test_the_doctor_reads_the_entry_a_session_here_starts(monkeypatch, scope, co
 def test_the_doctor_reads_the_door_by_its_name_and_its_connection(monkeypatch, rc, said, expected):
     """Asked of the entry by its name (`claude mcp get gfso`): none, one that did not connect, one that did. This
     installation's own script is pinned: with `which` answering "claude", one found by `which` alone (an interpreter
-    whose layout names no scripts directory, as a judge's venv) would read as another installation's."""
+    whose layout names no scripts directory, as a validator's venv) would read as another installation's."""
     here = D.console_script()
     said = said.format(here=here)
     monkeypatch.setattr(D, "console_script", lambda: here)
@@ -354,7 +354,7 @@ def test_doctor_ends_on_ready_or_on_what_is_left(monkeypatch, capsys):
 
 def _doctor_with(monkeypatch, held, blocking=()):
     monkeypatch.setattr(D, "_execution_report", lambda: ([("docker", "ok")], list(blocking)))
-    monkeypatch.setattr(D, "judge_python_row", lambda: (("judge python", "x"), []))
+    monkeypatch.setattr(D, "validator_python_row", lambda: (("validator python", "x"), []))
     monkeypatch.setattr(D, "port_state", lambda: ("free", "nothing is listening"))
     monkeypatch.setattr(D, "claude_cli", lambda: (True, "present"))
     monkeypatch.setattr(D, "mcp_registered", lambda: (True, "registered"))

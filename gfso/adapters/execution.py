@@ -86,7 +86,7 @@ PRIVATE_NETS = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"
 #: pools, past which a start fails closed
 NETWORK = ("open", "allowlist", "off")
 #: what root holds in a project's container, where only the system's own commands run (every agent session runs in
-#: its place's): enough to copy a place whatever modes its executor left on it, owners kept so a judge can work in the
+#: its place's): enough to copy a place whatever modes its executor left on it, owners kept so a validator can work in the
 #: copy. No agent process holds them: they run as the image's user, under no-new-privileges
 SYSTEM_CAPS = ("CHOWN", "DAC_OVERRIDE", "DAC_READ_SEARCH", "FOWNER")
 
@@ -412,7 +412,7 @@ _WATCH_ENDED: set = set()
 
 
 def ended_by_watch(ex) -> bool:
-    """Was `ex`'s container ended by the ceiling's watch (`_watch_ceiling`)? A judge's copy or build ended so is no
+    """Was `ex`'s container ended by the ceiling's watch (`_watch_ceiling`)? A validator's copy or build ended so is no
     verdict on its delivery — a neighbour near the ceiling would steer it (critic) — but a copy to make again."""
     return isinstance(ex, ContainerExecution) and ex.container in _WATCH_ENDED
 
@@ -427,7 +427,7 @@ def watch_ceiling() -> None:
 
 def _own_of(ids: list) -> list:
     """Those of the containers `ids` this installation made. Another's is its own server's to end, which reads the same
-    group: what a watch ended it remembers in its own memory alone, so a judge ended from beside would read as ended by
+    group: what a watch ended it remembers in its own memory alone, so a validator ended from beside would read as ended by
     its own bound and FAIL an honest delivery (critic). With no server of its own there, the kernel's limit holds."""
     if not ids:
         return []
@@ -510,7 +510,7 @@ def _bytes(size: str) -> int:
 
 def _disk_works(home: str) -> dict:
     """{(project, node, role, session): {"names", "running", "layers", "dirs"}} — each session's work of the installation
-    `home` — a node's executor's and each of its judges' rounds and batches apart: one validation's batches each build
+    `home` — a node's executor's and each of its validators' rounds and batches apart: one validation's batches each build
     their own copy (critic: an honest delivery's batches FAILed together) —, on Docker's disk as its containers say it: their names, whether one runs, each one's
     own layer by name, stopped ones' included (`ps -a -s`), and every directory any of them mounts writable, as (volume,
     subpath) — read from what Docker mounted, not from the system's naming: a dotted directory a name rule left out was
@@ -615,7 +615,7 @@ def _read(vol: str, subs: list, image: "str | None" = None) -> dict:
 class DiskLedger:
     """What each directory and each container's layer has ADDED: what it holds now, less its baseline, less what the
     system itself wrote or removed there — each such write measured just before and after it (`Volume.writes`), so a
-    child's commit carried into the base, a join into a parent's place, a judge's or a check's copy and its removal are
+    child's commit carried into the base, a join into a parent's place, a validator's or a check's copy and its removal are
     never a node's, and nothing a node writes beside them is forgiven with them (critic over the re-baselining ledger: a
     mark every 10 s forgave a node everything). Never below nothing. A directory the system makes is baselined as it
     leaves it, a container's layer made after the first reading from nothing; what stood before the first reading,
@@ -723,7 +723,7 @@ def _past_bound(added: dict, running: set, bound: tuple) -> list:
 
 
 _DISK_WATCH, _NO_WATCH_SAID = threading.Event(), threading.Event()
-#: the containers the disk's watch ended, by name, with what their work added: a judge's copy or build so ended is its
+#: the containers the disk's watch ended, by name, with what their work added: a validator's copy or build so ended is its
 #: delivery's FAIL, its cause said (`past_disk`)
 _DISK_ENDED: dict = {}
 
@@ -896,7 +896,7 @@ def _watch_disk(stop: threading.Event | None, every: float | None, scope: str, l
     """WHO PAYS WHEN ONE NODE FILLS DOCKER'S DISK: that node, by a bound of its own (`config.node_disk`). Docker Desktop's
     disk takes no quota and one node filling it stopped every project on the machine. Every `DISK_WATCH_S` it reads what
     each node's work of the installation `scope` added (`DiskLedger`); a work with a container running past its bound has
-    its containers removed — their layers with them, its directories kept —, said in the log. A judge's copy or build so
+    its containers removed — their layers with them, its directories kept —, said in the log. A validator's copy or build so
     ended FAILs its delivery, the bound named (`past_disk`). What its place's directories hold stays charged, so an
     executor whose place stays past it parks its node, the cause said to its issuer (`place_past_disk`); one its own
     container's layer took past it goes on, that layer gone with its container."""
@@ -1080,7 +1080,7 @@ fi
 [ -n "$(ls -A /tmp/x)" ] || { note "nothing to export"; exit 1; }
 tar -c -C /tmp/x .'''
 #: WHAT EVERY SESSION READS AS THE BASE: a copy beside it holding what the base was imported with, never a delivery. Each delivery is carried into the base as a branch, and a session mounting the base read
-#: every sibling's commit by its name or its id, judged or not, for its whole life (critic, live). Hard links: the
+#: every sibling's commit by its name or its id, validated or not, for its whole life (critic, live). Hard links: the
 #: base's files as they are, nothing doubled; git replaces a file, never writes one in place. `read_copy` makes it, or at
 #: a new root's import brings it to the commit imported by what that reaches alone (its LFS objects laid there by the import
 #: itself), and names what it holds in the base (`READ_REF`). Nothing moves it between imports: a root's next one starts from
@@ -1194,7 +1194,7 @@ def _mount_field(key: str, path: str) -> str:
 
 
 def host_rounds(project) -> Path:
-    """Where this host keeps the judges' rounds of `project` (`ROUNDS`): a directory per project, named by a digest of
+    """Where this host keeps the validators' rounds of `project` (`ROUNDS`): a directory per project, named by a digest of
     its name — spelled whole, it is as long as the person made it."""
     return (Path(os.path.realpath(_config_module.data_dir())) / ROUNDS
             / hashlib.sha1(component(project or DEFAULT_PROJECT).encode()).hexdigest()[:8])
@@ -1206,7 +1206,7 @@ def scratch_of(place, project, ex: ExecutionPort) -> Path:
     `.gfso-scratch-.<its name>` in its project's places too, so two projects on one base keep their rounds apart (the
     dot: no node's key starts with one, `component`, so no node's scratch is a base's). There where places stand apart
     (`ex.apart`): in the volume, where a session's root is read off it (`_writable_root`) and a Linux path has no 260.
-    On this host at a short spelling of that name, `host_rounds/.gfso-scratch-<its digest>`: a judge's copy at a bound
+    On this host at a short spelling of that name, `host_rounds/.gfso-scratch-<its digest>`: a validator's copy at a bound
     length past the data directory whatever the base, the project and the node are named (`ROUNDS`)."""
     p = Path(place)
     named = (p.parent / f"{SCRATCH}{p.name}" if p.parent.parent.name.startswith(NODES)
@@ -1308,7 +1308,7 @@ class LocalExecution(ExecutionPort):
         """Unattended work runs in a container; this host runs it only on its user's word, given where the server
         gives on their page (`config.local_agents`): the agent's own doors (its connection, the CLI, a token, the
         environment it starts the server with) cannot give it, and the refusal is the person's to read: it names the
-        choice, addressed to them. Work a person does in their own chat, and what judges it, runs here as before: it is attended."""
+        choice, addressed to them. Work a person does in their own chat, and what validates it, runs here as before: it is attended."""
         if _config_module.local_agents():
             return None
         return ("this host runs no dispatched work unattended: an executor's commands would run as the person, on "
@@ -1462,7 +1462,7 @@ def reclaim_lent() -> None:
 
 
 def _reclaim_all(ex: "LocalExecution") -> None:
-    """This host's temp, and each judge's scratch in its rounds (`host_rounds`): a contact's round there is lent the same
+    """This host's temp, and each validator's scratch in its rounds (`host_rounds`): a contact's round there is lent the same
     way and kept out of the rounds' pruning (it removes itself), so one killed mid-reading stood until its project
     closed; a validation's round keeps its evidence for the pruning, but the copies of the delivery its killed run left
     in it went nowhere either (critics over 688f909d)."""
@@ -1531,7 +1531,7 @@ class WayOut:
     def seal(self) -> str:
         """What root runs in the container before any call, under every switch: no connection opened TO it — its own
         loopback and the answers to what it opened aside —, so no other container reaches what runs inside: on one
-        project network a session reached another node's judge by its name and read the server the judge was testing
+        project network a session reached another node's validator by its name and read the server the validator was testing
         (critic F5). Under an open switch the host shut too — Docker Desktop's host network and the default gateway,
         Docker Engine's host, a seal finding none failing. Root alone holds the capability, at the seal: no agent's
         process runs as root."""
@@ -2651,7 +2651,7 @@ class ContainerExecution(_SystemWrites, ExecutionPort):
     def copy_tree(self, src: str, dst: str, leave_out: tuple = (), timeout: float = 1800) -> None:
         # inside, as the place was made: a symlink a session made in here is no link on the host (probe P5)
         # …by root, in the project's container (`SYSTEM_CAPS`): as the agent, one unreadable file the executor left in
-        # its place failed every copy and kept its delivery from being judged (critic over the judges slice) — and only
+        # its place failed every copy and kept its delivery from being validated (critic over the validators slice) — and only
         # where nothing stands: into a directory or a link left there, `cp -a` copies INTO it (critic 3) — made fresh
         # by the same call that copies, so nothing can stand there between a look and the copy. What is left out goes
         # on its input: a list of a big tree's ignored paths outgrows a command line
@@ -2706,8 +2706,8 @@ class ContainerExecution(_SystemWrites, ExecutionPort):
 
     def temp_of(self, place) -> str:
         """The temp of the writable root `place` stands in (`_writable_root`): a node's place's, its executor's alone;
-        a judge's round or batch, and a directory of the system's, each one of its own — a judge shared its node's, and a
-        delivered link into it read what the executor wrote there after DELIVER (critic over the judged tree). A path
+        a validator's round or batch, and a directory of the system's, each one of its own — a validator shared its node's, and a
+        delivered link into it read what the executor wrote there after DELIVER (critic over the validated tree). A path
         outside the project's places: the temp itself."""
         try:
             owner = _writable_root(_real(place), self) if place else None
@@ -2974,12 +2974,12 @@ class PlaceContainer(ContainerExecution):
     session's first call, gone with its directory, its place or its project. Its temp is its place's own (`temp_of`):
     what the system lays for the node's sessions, no other node's reads — save that whatever works in the base shares
     the base's: every node with no git base, and the reader of the places a plan is made from. Its
-    CLI's state is its place's own, under its project's. No judge shares a place with its executor: a validation and an
+    CLI's state is its place's own, under its project's. No validator shares a place with its executor: a validation and an
     issuer's contact, a root's included, work each in a round of their own, on a checkout of the delivery — a
     validation's batches each in a batch of its own —, mounting that and a temp of their own alone (`_mounts`), and a
-    delivery that could not be checked out is not judged (`apart`). The base's CLI state is its root executor's alone:
+    delivery that could not be checked out is not validated (`apart`). The base's CLI state is its root executor's alone:
     a parent consents in its own place, the plan's place reader works in a temp of its own, a base that is no git
-    repository is refused. NOT HELD YET: a tool-loop provider's issuer reads a node's inputs by its shell only. A judge's
+    repository is refused. NOT HELD YET: a tool-loop provider's issuer reads a node's inputs by its shell only. A validator's
     container ends with its run (`ExecutionPort.release`), and again with its node if a read of its round started it since; a
     node's when it passed and joined or was cancelled (`delegate.Dispatcher._released`)."""
     commands_apart = True
@@ -3008,7 +3008,7 @@ class PlaceContainer(ContainerExecution):
     def client(self) -> "PlaceContainer":
         """The container the place's model clients run in — the place's mounts and its CLI state, and no git: the
         repository's own configuration (a clean filter its agent or a delivered build wrote) ran in the client's
-        `git status` and in the system's git beside the client and its state, and forged a judge's PASS (critic, live).
+        `git status` and in the system's git beside the client and its state, and forged a validator's PASS (critic, live).
         Everything the system runs over the place — its git, a build — runs in the place's own container, which mounts
         no state; the client's commands run in their own (`Commands`)."""
         if self.paired is None:
@@ -3024,14 +3024,14 @@ class PlaceContainer(ContainerExecution):
                 "--label", f"{NODE}={self.node}", *(["--label", f"{AGENT}={self.agent}"] if self.agent else [])]
 
     def _mounts(self) -> list:
-        """(directory, read-only?) for each directory the container holds. A judge's round or batch writable with a
+        """(directory, read-only?) for each directory the container holds. A validator's round or batch writable with a
         temp of its own, and what the system laid for it from its record read-only beside it (`laid_beside`) — never
         an earlier round, whose files the delivered code run there could rewrite after its
-        judge ran them, and whose container outlived its run (critic over the judged tree: a forged `../probe.sh`
+        validator ran them, and whose container outlived its run (critic over the validated tree: a forged `../probe.sh`
         re-run, rc 0); a directory of the system's checks, writable with a temp of its own and what was laid beside it read-only. Nothing else: no base, no
-        node's temp, no place, no other round or batch. A judge runs the delivered tree it was handed, and anything more
+        node's temp, no place, no other round or batch. A validator runs the delivered tree it was handed, and anything more
         it mounts is a way for that tree to read what the executor holds now — a delivered link into the node's temp, a
-        root's base (the root's executor's live place), a sibling batch's copy (critic over the judged tree). A temp of
+        root's base (the root's executor's live place), a sibling batch's copy (critic over the validated tree). A temp of
         the system's: the base read-only and itself. A place writable, the base read-only, its validations' scratch
         read-only, its temp writable."""
         tmp, own_temp = self.tmp, (Path(self.temp_root()), False)
@@ -3044,7 +3044,7 @@ class PlaceContainer(ContainerExecution):
             return [*([] if self.rw == self.base else [(self.base, True)]), (self.rw, False)]
         # its validations' scratch read-only beside its place, a root's base as a node's clone: its rounds hold the
         # evidence of its validations, which the node's own executor must not rewrite (critic 3 over the
-        # session slice); no judge works here (`apart`)
+        # session slice); no validator works here (`apart`)
         own = [(self.rw, False), (scratch_of(self.rw, self.project_name, self), True)]
         return [*([] if self.rw == self.base else [(self.base, True)]), *own, (Path(self.temp_root()), False)]
 

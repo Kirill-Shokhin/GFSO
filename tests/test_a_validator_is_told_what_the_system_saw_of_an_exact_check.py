@@ -5,7 +5,7 @@ Told only "must show: a ok", a validator read the pin as a substring of `a` and 
 root.preprocessor.pp-rest six rounds the system's own runs had matched 39 of 39 (gf-cc, 2026-11-06). And the finding
 that FAIL recorded — the pin's own command over its laid inputs, citing the pin — is the pin's run.
 
-CONTROLS: `_judged_as` → "" — both packet tests; drop `observed` from the `_validator_text` call — the matched and
+CONTROLS: `_validated_as` → "" — both packet tests; drop `observed` from the `_validator_text` call — the matched and
 mismatch tests (the comparator line stays, the observation goes)."""
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def test_a_fail_s_run_of_a_pin_is_the_pin_s_run_and_the_validator_s_own_probe_is
 
 def test_every_reader_of_an_exact_pin_is_told_the_same_comparator():
     """Its executor, told no comparator, disputed the validator's FAIL eight times against an issuer who ruled by it
-    (gf-cc pp-rest, build 7b9e01b): one check judged by two rules. Every rendering of a pin goes through `must_show`."""
+    (gf-cc pp-rest, build 7b9e01b): one check validated by two rules. Every rendering of a pin goes through `must_show`."""
     c = Criteria("n", "nesting", check=(Probe("prints a ok", "./pp n1.c", "a ok", exact=True),))
     for shown in (_crit_line(c, {}), crit_block(c)):
         assert "EXACT" in shown and EXACT_READ in shown, shown

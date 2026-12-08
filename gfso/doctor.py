@@ -96,7 +96,7 @@ def _shadowed(scope: str, command: str) -> tuple[bool, str] | None:
 
 
 #: when `gfso setup` runs: it changes this machine's configuration — the agent door in Claude Code's user settings, a
-#: Docker image and Docker's build cache, the judges' python — so on the person's word alone: his own words asking to
+#: Docker image and Docker's build cache, the validators' python — so on the person's word alone: his own words asking to
 #: install or set up gfso, the agent runs it then («ставилось одной командой», the author 11-13); a client sent to it by
 #: doctor's line, nobody having asked, rewrote the person's registration and pruned 677 MB of build cache
 #: (inchat_vs_bare_1205 L10). Where no terminal is (an agent's shell), it runs only with the flag that says so (`cli`)
@@ -391,8 +391,8 @@ def doctor() -> int:
     assets_ok, assets_line = _assets_ok()
     # …the questions that wait on another program, asked at once: one after another they summed to a doctor's seconds
     with ThreadPoolExecutor(5) as pool:
-        asked = [pool.submit(f) for f in (port_state, claude_cli, mcp_registered, _execution_report, judge_python_row)]
-    (port, port_line), (has_claude, claude_line), (registered, reg_line), (where, unrun), (judge, unjudged) = (
+        asked = [pool.submit(f) for f in (port_state, claude_cli, mcp_registered, _execution_report, validator_python_row)]
+    (port, port_line), (has_claude, claude_line), (registered, reg_line), (where, unrun), (validator, unvalidatable) = (
         f.result() for f in asked)
 
     if not home_ok:
@@ -406,7 +406,7 @@ def doctor() -> int:
     if not script.exists():
         blocking.append("the gfso executable is not where this installation says it is")
 
-    where, blocking = [*where, judge], blocking + unrun + unjudged
+    where, blocking = [*where, validator], blocking + unrun + unvalidatable
 
     live, live_notes, live_drift = _live_server_report(serverctl, home)
     drift += live_drift
@@ -558,35 +558,35 @@ def start_docker(wait_s: int = STEP_WAIT_S) -> bool:
     return docker_state()[0]
 
 
-def judge_python_row() -> tuple[tuple[str, str], list[str]]:
-    """Which interpreter a judge's commands on this host start with (`hostpython._base_python`): (the row, blocking)."""
-    if d := _config.judge_python():
+def validator_python_row() -> tuple[tuple[str, str], list[str]]:
+    """Which interpreter a validator's commands on this host start with (`hostpython._base_python`): (the row, blocking)."""
+    if d := _config.validator_python():
         if not Path(d).is_file():
-            return ("judge python", d + "   NOT THERE — every copy judged on this host is refused"), \
-                [f"the declared judge python {d} is not there"]
-        # …a copy lent as a judged copy is, its own packages seen there: a file there that makes no environment, or one
-        # whose packages the copy does not see, serves no judge all the same
+            return ("validator python", d + "   NOT THERE — every copy validated on this host is refused"), \
+                [f"the declared validator python {d} is not there"]
+        # …a copy lent as a validated copy is, its own packages seen there: a file there that makes no environment, or one
+        # whose packages the copy does not see, serves no validator all the same
         if why := cannot_serve(LocalExecution()):
-            return ("judge python", f"{d}   CANNOT SERVE — every copy judged on this host is refused"), [why]
-        return ("judge python", d), []
-    return ("judge python", f"none declared — whatever `python` the console that raises the server finds (this one's: "
+            return ("validator python", f"{d}   CANNOT SERVE — every copy validated on this host is refused"), [why]
+        return ("validator python", d), []
+    return ("validator python", f"none declared — whatever `python` the console that raises the server finds (this one's: "
                             f"{path_python()}); the person's `gfso setup` declares it"), \
-        ["no judge python declared: judges on this host run on the python of whichever console raised the server — "
+        ["no validator python declared: validators on this host run on the python of whichever console raised the server — "
          "the person's `gfso setup` declares one"]
 
 
-def declare_judge_python() -> str:
-    """Declare, where none is, the interpreter this console finds as `python` as the one every judge on this host runs
-    on (`config.JUDGE_PYTHON`): the person's own, chosen once by the installation, never the PATH of whichever console
+def declare_validator_python() -> str:
+    """Declare, where none is, the interpreter this console finds as `python` as the one every validator on this host runs
+    on (`config.VALIDATOR_PYTHON`): the person's own, chosen once by the installation, never the PATH of whichever console
     raises the shared server later (2026-11-26). One it finds no file of is not declared."""
-    if d := _config.judge_python():
-        return f"judges on this host run on {d} (declared)"
+    if d := _config.validator_python():
+        return f"validators on this host run on {d} (declared)"
     if not Path(py := path_python()).is_file():
-        return f"no judge python declared: `python` here is {py!r}, no file — {_config.JUDGE_PYTHON} in " \
+        return f"no validator python declared: `python` here is {py!r}, no file — {_config.VALIDATOR_PYTHON} in " \
                f"{serverctl.declared_path()} names one"
-    serverctl.declare(_config.JUDGE_PYTHON, py)
-    return (f"judges on this host run on {py}: the python this console finds, now declared for this installation "
-            f"({_config.JUDGE_PYTHON} in {serverctl.declared_path()}; change it there)")
+    serverctl.declare(_config.VALIDATOR_PYTHON, py)
+    return (f"validators on this host run on {py}: the python this console finds, now declared for this installation "
+            f"({_config.VALIDATOR_PYTHON} in {serverctl.declared_path()}; change it there)")
 
 
 def install_execution() -> str:
@@ -740,7 +740,7 @@ def setup(desktop: bool = False) -> int:
         print("\nClaude Desktop not touched; `gfso setup --desktop` only if the person names it.")
 
     print("\n" + install_execution())
-    print(declare_judge_python())
+    print(declare_validator_python())
 
     # LEFT: `gfso.mcp.connect` imports the third-party `mcp` SDK at module level, and doctor is
     # the command that must still run on an installation where that dependency is missing.

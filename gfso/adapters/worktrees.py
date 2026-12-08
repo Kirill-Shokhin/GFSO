@@ -87,7 +87,7 @@ def git(cwd, *args, who: str = "gfso", execution=None, env: dict | None = None):
     """One git call in `cwd`, as `who` — a delivery is its executor's commit, and no identity needs configuring —
     where `execution` runs the project's work (this host when None): IN THE CONTAINER OF THE PLACE THE REPOSITORY
     STANDS IN (`session`, by the system's own name of the path — `_writable_root` —, never by what stands there) — a
-    node's clone in its own, a judge's copy in its round's, the base in the root's. A repository's config is its agent's
+    node's clone in its own, a validator's copy in its round's, the base in the root's. A repository's config is its agent's
     to write (`core.fsmonitor`, a filter `.gitattributes` names, a merge driver, …), and run there it gives that agent
     nothing it does not hold already; in the project's container, which mounts every place, it read and wrote the
     others' and forged a clone (critics, three times). Asking the config before use was a race."""
@@ -117,7 +117,7 @@ def one_at_a_time(base):
 def _writes_into(arg: str):
     """The system's own writes into the directory the call's `arg` names — a commit, a carry, a join, a clone —: no
     node's growth against its disk bound (`ExecutionPort.system_writes`; the root was charged with every child's
-    carried commit, a parent with its children's joins, and a neighbour's delivery FAILed the root's judge: critic)."""
+    carried commit, a parent with its children's joins, and a neighbour's delivery FAILed the root's validator: critic)."""
     def _wrap(f):
         sig = inspect.signature(f)
 
@@ -364,7 +364,7 @@ DELIVERED = (".", *(f":(exclude,glob)**/{c}" for c in CACHES),
 def stage(git):
     """THE DELIVERED TREE, staged by `git(*args)` (a CompletedProcess, text out): everything `DELIVERED` names that
     the ignore rules let in, and every `.gitignore` or `.gitattributes` there that ignore rules hide — a rule that
-    hides itself is still part of what was handed in. What `commit_all` commits at DELIVER, and so what its judge
+    hides itself is still part of what was handed in. What `commit_all` commits at DELIVER, and so what its validator
     checks out (`snapshots._checkout`). The last git call's result."""
     r = git("add", "-A", "--", *DELIVERED)
     if r.returncode:
@@ -562,7 +562,7 @@ def pointed(repo, revs: list, execution) -> dict:
     """{oid: (size, path)} of the LFS pointers in the commits `revs` names (`rev-list` arguments) in the repository
     at `repo`, read in its own container as git stores them — no filter runs to read them. By the shell its execution
     starts (`ExecutionPort.shell`): a bare `sh` is on no Windows host's PATH but Git's own, and every keep of a delivery
-    there failed after its commit was taken — its record unwritten, the judge keeping it again (measured 2026-12-01)."""
+    there failed after its commit was taken — its record unwritten, the validator keeping it again (measured 2026-12-01)."""
     s = execution.session(str(repo))
     r = s.run([s.shell() or "sh", "-c", _POINTED, "sh", " ".join(revs), *apart(execution)], cwd=str(repo),
               timeout=_SLOW, env=_env())
@@ -713,7 +713,7 @@ def move_result(base, ref: str, sha: str) -> str | None:
     return kept
 
 
-#: the lines of a repository's config whose values no git refuses (`layout`): any other line is git's to judge
+#: the lines of a repository's config whose values no git refuses (`layout`): any other line is git's to decide
 _PLAIN_CONFIG = re.compile(
     r"""\s*(?:[#;].*)?|\[(?:core|user|extensions|remote\ "[\w./-]+"|branch\ "[\w./-]+")\]
     |\s*repositoryformatversion\s=\s0

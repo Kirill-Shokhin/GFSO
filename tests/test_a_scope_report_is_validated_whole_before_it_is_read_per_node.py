@@ -1,4 +1,4 @@
-"""A report over several nodes is judged WHOLE before it is read per node; each node's failed list is its own entries'.
+"""A report over several nodes is validated WHOLE before it is read per node; each node's failed list is its own entries'.
 
 Critic V1 over the one validation pass (D-F2): reading a scope report node by node, a report that said FAIL while every
 entry passed — naming nothing, or naming what is no criterion — gave every node a PASS claim, and the project closed

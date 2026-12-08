@@ -1,6 +1,6 @@
 """The plan's AUTHOR runs on a model the project names apart from the system's (`set_mode(planner_model=)`): a split's
 content is its author's (§4.5) and the form the apparatus's — a plan authored once by a stronger model, then executed,
-judged and repaired by the system's (measured 2026-11-01: sonnet's plans lead haiku's on structure, haiku's pipeline
+reviewed and repaired by the system's (measured 2026-11-01: sonnet's plans lead haiku's on structure, haiku's pipeline
 leads on pins). Unset, the author is the system's model, as before."""
 import threading
 

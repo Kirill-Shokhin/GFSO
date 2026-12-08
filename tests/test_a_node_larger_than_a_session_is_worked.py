@@ -2,7 +2,7 @@
 compiler node a cycle's merge made — eight sessions of 2–11 turns, each a CHALLENGE or a BLOCK "beyond one sitting",
 quoting the prompt's own words ("genuinely multi-part beyond one sitting" — a defect to challenge). The engine then
 took the executor's word for κ: the issuer's `split`, the planner authoring it, six one-part splits (036b282, 45f3221,
-3b8f855) — a judge κ cannot have. κ is the issuer's forecast in the packet (§12.15 Φ3), refuted only by its log.
+3b8f855) — an assessor κ cannot have. κ is the issuer's forecast in the packet (§12.15 Φ3), refuted only by its log.
 
 Now: size is no defect in the executor's prompt or packet; such a node is worked across sessions by the handover,
 delivered and validated at its seam by its criteria. A "too large" report is answered by the move that keeps the work

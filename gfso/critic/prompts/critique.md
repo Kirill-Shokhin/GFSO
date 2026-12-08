@@ -10,7 +10,7 @@ Answer two questions, from outside:
    did not ask for, or solve it in a way that no longer serves why they wanted it.
 2. Does the result actually hold? Open it and verify — read what it rests on, and run what can be run: where the
    subject is rules or behavior, build and exercise it in your copy and report in numbers. A claim you cannot check
-   is reported as unchecked, not assumed. With no tree given, judge the statement alone and say so.
+   is reported as unchecked, not assumed. With no tree given, assess the statement alone and say so.
 
 You change nothing outside your copy: no links into live data, no network you were not asked to reach. What fails
 shows as
@@ -21,7 +21,7 @@ shows as
 - a split whose parts do not add up to the node;
 - a criterion as written that the work, where its tree is shown, does not meet.
 
-Judge the WHOLE node as it now stands. Report only what changes what its executor will do — the claim, the
+Assess the WHOLE node as it now stands. Report only what changes what its executor will do — the claim, the
 result, the decision. Wording, layout and caveats are not findings. If nothing of that kind is left, give an empty
 list: that is the answer, not a failure to find something.
 

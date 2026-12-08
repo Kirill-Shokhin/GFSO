@@ -7,9 +7,9 @@ scratch, and those copies' paths stood in the filed findings — a false root FA
 check alone. So each run gets a copy of its own, made where the work runs, and nothing registered anywhere: a crash
 leaves a directory in the run's scratch, which the scratch's own rotation clears.
 
-THE COPY OF A DELIVERY IS THE TREE DELIVER RECORDED, and nothing else (JOINT judge-on-the-delivered-tree): a copy of the
+THE COPY OF A DELIVERY IS THE TREE DELIVER RECORDED, and nothing else (JOINT validator-on-the-delivered-tree): a copy of the
 place as it stood carried whatever the executor's `.gitignore` hid — a hidden `impl.py` that `main.py` imports, a stale
-binary c_compiler's 46 probes ran — an input nobody delivered, inside the judge's instrument. A checkout of the recorded
+binary c_compiler's 46 probes ran — an input nobody delivered, inside the validator's instrument. A checkout of the recorded
 commit in a repository of the copy's own (`git init` where the copy runs: its links links, no registration a `worktree
 prune` loses — what a `git worktree add` checkout lost, critics over wip/kappa d0fc0b5), then what the result needs built
 is built there, by the system, from that tree alone (`_build`). Read BY ITS ID from the project's store
@@ -34,7 +34,7 @@ from gfso.core.types import IN_THE_WORKS_PATH, LAID, PlaceUnavailable
 log = logging.getLogger(__name__)
 
 
-#: a judge's copy or build the machine's memory watch ended near the shared ceiling: a neighbour's pressure, no verdict
+#: a validator's copy or build the machine's memory watch ended near the shared ceiling: a neighbour's pressure, no verdict
 #: on the delivery — asked again (`execution.ended_by_watch`)
 WATCHED = "the validation's copy was ended by the machine's memory watch near the shared ceiling, not by the delivery"
 
@@ -47,7 +47,7 @@ class NotTheDelivery(Exception):
 
 class Uncopied(Exception):
     """No copy of what was delivered could be made for a cause NOT the delivery's: no verdict on it (a FAIL is a verdict
-    on the delivery, JOINT judge-on-the-delivered-tree). Passing — a Docker error, a pack outrunning its time, a full
+    on the delivery, JOINT validator-on-the-delivered-tree). Passing — a Docker error, a pack outrunning its time, a full
     disk, the memory watch: a wait lifts it, the validator asked again. `lasting` (`Lost`): only a new delivery or a
     person's act lifts it, and the validator is not asked again — its ⊥ recorded at once, its text the cause; said where the
     raiser alone knows which (`store.Absent`)."""
@@ -71,7 +71,7 @@ class Lost(Uncopied):
 
 
 class BuildFailed(Exception):
-    """The judge's build of the delivered tree failed (`_build`): the delivery's FAIL, its text the cause, `command`
+    """The validator's build of the delivered tree failed (`_build`): the delivery's FAIL, its text the cause, `command`
     what ran."""
 
     def __init__(self, cause: str, command: str):
@@ -79,7 +79,7 @@ class BuildFailed(Exception):
         self.command = command
 
 
-#: how long the judge's build may run. c_compiler's `make -j4` takes seconds and a dependency install a few minutes; a
+#: how long the validator's build may run. c_compiler's `make -j4` takes seconds and a dependency install a few minutes; a
 #: build still running at 10 minutes is read as hung — it has taken a sixth of a validation's visit (an hour,
 #: `state_bound("VALIDATING")`) before any check, and every batch pays it again
 BUILD_S = 600
@@ -88,7 +88,7 @@ MAKEFILES = ("GNUmakefile", "makefile", "Makefile")
 
 
 class Source(NamedTuple):
-    """Where a judge's copy of a commit is read from, and what its guards hold it to: the git holding it whole
+    """Where a validator's copy of a commit is read from, and what its guards hold it to: the git holding it whole
     (`repo`), what the place it was made in held on disk at DELIVER (`du_kib`, None unread: not refused), the gitlinks
     allowed in its tree (`links`, "<commit> <path>"), the commit credited against the tree bomb (`credit`: (where git
     runs, repository, revision) or None), and the base whose LFS store backs `repo`'s (`base`)."""
@@ -122,7 +122,7 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
     `built`. On leaving, the tracked files the run changed in the copy go into `edits` and the copy is removed.
 
     A checkout the delivery makes impossible raises `NotTheDelivery`, one that fails for any other cause `Uncopied` —
-    so does a delivery with no recorded commit: no live place is ever judged in its stead —, a failed build
+    so does a delivery with no recorded commit: no live place is ever validated in its stead —, a failed build
     `BuildFailed`, all before anything runs in it; `unbuilt_ok`: a failed build is said in `built` and the copy yielded
     unbuilt (an issuer ruling on a FAIL that build made). Whatever the build left running ends with it, and a tracked
     file it changed is put back as delivered (`_after_build`)."""
@@ -136,7 +136,7 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
         src = source if isinstance(source, Source) else live(source, execution)
         if at.resolve().is_relative_to(Path(src.repo).resolve()):
             raise OSError(f"{at} lies inside {src.repo}")
-        # …the copy the system's own writing, no judge's growth against its disk bound (`ExecutionPort.system_writes`)
+        # …the copy the system's own writing, no validator's growth against its disk bound (`ExecutionPort.system_writes`)
         with execution.system_writes(str(at)):
             execution.files.mkdir(str(at.parent))
             smudged = _checkout(src, at, *delivered[:2], execution)
@@ -224,9 +224,9 @@ def _remove(at, execution) -> None:
             log.warning(f"the copy {d} stays for the leftovers sweep: {e}")
 
 
-def judged_at(copy: str, place, execution) -> str:
-    """Where a judge stands in `copy`, a checkout of the whole work tree `place` stands in: `place`'s own directory of
-    it. A judge registered in `repo/pkg` read the commit of `repo` with `pkg` mapped onto the checkout's top, found none
+def validated_at(copy: str, place, execution) -> str:
+    """Where a validator stands in `copy`, a checkout of the whole work tree `place` stands in: `place`'s own directory of
+    it. A validator registered in `repo/pkg` read the commit of `repo` with `pkg` mapped onto the checkout's top, found none
     of its files and FAILed true work (critic over 4ac5e3a). The copy's top where `place` is a top or unread."""
     try:
         prefix = W.git(place, "rev-parse", "--show-prefix", execution=execution).stdout.strip() if place else ""
@@ -304,7 +304,7 @@ import hashlib, json, os, subprocess, sys, threading
 from pathlib import Path
 how, at, commit, apart = sys.argv[1], Path(sys.argv[2]), sys.argv[3], sys.argv[5:]
 # …the paths its checkout wrote as their Git LFS content ("smudged"), read before any build ran (`_checkout`) and laid
-# beside the copy where its judge's container reads only (`LAID`)
+# beside the copy where its validator's container reads only (`LAID`)
 _listed = at.parent.with_name(at.parent.name + ".laid") / "smudged"
 SMUDGED = {bytes.fromhex(h) for h in _listed.read_text().split()} if how == "kept" and _listed.is_file() else set()
 algo = "sha256" if len(commit) == 64 else "sha1"
@@ -475,7 +475,7 @@ if how == "kept":
         obj = lfs_object(data) if data is not None and mode != b"120000" else None
         if obj is None and rel in SMUDGED:
             # …its checkout wrote its content: as it stands, it is kept; else the build took the object it is put back
-            # from — the delivery broke its judge's copy, and put back as its pointer every check read the pointer
+            # from — the delivery broke its validator's copy, and put back as its pointer every check read the pointer
             # (critic over the bounds)
             if path.is_file() and not path.is_symlink() and (mode == b"100755") == bool(path.stat().st_mode & 0o100) \
                     and hashed(path, hashlib.sha256()) == pointed_oid(data):
@@ -522,9 +522,9 @@ def _checkout(src: Source, at: Path, tree: str, commit: str, execution) -> set[s
     project's store in its own container, a live place in its —, where `_PACK` packs them, into the copy's, which takes
     them in — one pipe between the two (`ExecutionPort.pipe`): nothing of the pack is held by the server or laid where
     the executor's agent writes, and no cap but the disk bounds a delivery (a pack read into the server's memory, capped
-    at 512 MiB, left a larger delivery never judged). The LFS objects its pointers name are carried into the copy's own
+    at 512 MiB, left a larger delivery never validated). The LFS objects its pointers name are carried into the copy's own
     store the same way, each only where it is its pointer's (`W.lfs_into_copy`), before the checkout writes their
-    content. A judge mounts nothing of the place, the base, the store or the node's temp (`PlaceContainer._mounts`).
+    content. A validator mounts nothing of the place, the base, the store or the node's temp (`PlaceContainer._mounts`).
     `NotTheDelivery` where its tree holds nested repositories but those `src` allows — their files are no part of the
     tree DELIVER recorded: it records their commit, whose objects are their agent's to forge —, cannot be read back as
     recorded, or lays past what its place held at DELIVER (`W.tree_past_place`); `Uncopied` where an object of it is
@@ -562,7 +562,7 @@ def _checkout(src: Source, at: Path, tree: str, commit: str, execution) -> set[s
     if r.returncode == 4 and ended_by_watch(ex):
         raise Uncopied(WATCHED)
     if r.returncode == 4:
-        raise NotTheDelivery(f"the tree DELIVER recorded ({commit[:12]}) cannot be checked out within its judge's memory "
+        raise NotTheDelivery(f"the tree DELIVER recorded ({commit[:12]}) cannot be checked out within its validator's memory "
                              f"bound — a Git LFS file is read whole here; GFSO_CONTAINER_MEMORY lifts it: "
                              f"{(r.stdout or '').strip()[-300:]}")
     if r.returncode:
@@ -582,7 +582,7 @@ def _after_build(at: Path, tree: str, commit: str, execution, smudged: set = fro
     after read a tree never delivered (critic over 909e417). Put back rather than failed: an honest build may regenerate
     a tracked file (a parser's generated source, a lock file stamped with a time), and its checks then run over the
     delivered one. Objects of the copy's own repository the build rewrote leave nothing to put back from: `BuildFailed`
-    — the delivered code broke its judge's copy."""
+    — the delivered code broke its validator's copy."""
     # …which the checkout smudged, laid where the copy's container reads only: no build reaches it, and a list on the
     # command line passed Windows' 32K at some 500 files (critic over the LFS check)
     try:
@@ -590,7 +590,7 @@ def _after_build(at: Path, tree: str, commit: str, execution, smudged: set = fro
         execution.files.write_files(laid, {"smudged": "\n".join(sorted(smudged)).encode()})
     except OSError as e:          # …where it lies in the build's own root (a system check's copy), the build broke it
         raise BuildFailed(f"the build broke the directory the system lays beside its copy: {e}",
-                          "the judge's check of the delivered files") from e
+                          "the validator's check of the delivered files") from e
     finally:
         execution.release(laid)
     ex = execution.session(str(at))
@@ -599,25 +599,25 @@ def _after_build(at: Path, tree: str, commit: str, execution, smudged: set = fro
     if r.returncode == 137 and ended_by_watch(ex):
         raise Uncopied(WATCHED)
     if r.returncode == 137 and (past := past_disk(ex)):
-        raise BuildFailed(f"the build was ended: {past}", "the judge's check of the delivered files")
+        raise BuildFailed(f"the build was ended: {past}", "the validator's check of the delivered files")
     if r.returncode:
         why = ("putting them back was ended past the copy's memory bound (GFSO_CONTAINER_MEMORY)" if r.returncode == 137
                else (r.stdout or r.stderr or "").strip()[-300:])
         raise BuildFailed(f"the build changed the copy's own repository, so its delivered files cannot be put back: "
-                          f"{why}", "the judge's check of the delivered files")
+                          f"{why}", "the validator's check of the delivered files")
     put = (r.stdout or "").splitlines()
     return (f"; it changed {len(put)} delivered file(s), put back as delivered before any check: "
             f"{', '.join(put[:10])}" if put else "")
 
 
 def _put_back(at: Path, tree: str, commit: str, execution, smudged: set) -> str:
-    """`_after_build`, the system's own write: no judge's growth against its disk bound."""
+    """`_after_build`, the system's own write: no validator's growth against its disk bound."""
     with execution.system_writes(str(at)):
         return _after_build(at, tree, commit, execution, smudged)
 
 
 def _build(at: Path, declared: Optional[str], execution) -> str:
-    """The delivered tree built in its copy `at` where the copy's judge runs — its container, under its way out —
+    """The delivered tree built in its copy `at` where the copy's validator runs — its container, under its way out —
     before any check: DELIVER's `build` where it gave one (an empty one: nothing to build); else, where the tree has a
     makefile at its root, its default target (`make`); else nothing. Said back as the executor's next packet says it;
     a build that fails or outruns `BUILD_S` raises `BuildFailed`, the tail of its output the cause. What it makes stays
@@ -635,15 +635,15 @@ def _build(at: Path, declared: Optional[str], execution) -> str:
         r = ex.run([ex.shell() or "sh", "-c", "exec 2>&1\n" + IN_THE_WORKS_PATH + declared], cwd=str(at), timeout=BUILD_S,
                    env=subprocess_env(cwd=str(at)) if on_host(execution) else subprocess_env())
     except subprocess.TimeoutExpired:
-        raise BuildFailed(f"the judge built with {which}, and it was still running at {BUILD_S} s: ended, and no check "
+        raise BuildFailed(f"the validator built with {which}, and it was still running at {BUILD_S} s: ended, and no check "
                           f"was run", declared) from None
     if r.returncode == 137 and ended_by_watch(ex):
         raise Uncopied(WATCHED)
     if r.returncode == 137 and (past := past_disk(ex)):
-        raise BuildFailed(f"the judge built with {which}, and it was ended: {past}; no check was run", declared)
+        raise BuildFailed(f"the validator built with {which}, and it was ended: {past}; no check was run", declared)
     if r.returncode:
         out = f"{r.stdout or ''}{r.stderr or ''}".strip()
-        raise BuildFailed(f"the judge built with {which}, and it exited {r.returncode}, so no check was run — its "
+        raise BuildFailed(f"the validator built with {which}, and it exited {r.returncode}, so no check was run — its "
                           f"output's end: {out[-1500:] or '(nothing)'}", declared)
     return f"{which}, which succeeded"
 

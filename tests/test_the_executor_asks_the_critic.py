@@ -143,7 +143,7 @@ def test_in_rework_it_opens_the_work_as_it_now_stands(place, monkeypatch):
 
 def test_a_place_below_its_repositorys_top(tmp_path, monkeypatch):
     """A place in `repo/pkg`: at work no HEAD of its own to copy, and said so; delivered, the agent stands in `pkg` of the
-    copy, as a validator does (`judged_at`)."""
+    copy, as a validator does (`validated_at`)."""
     monkeypatch.setenv("GFSO_AGENTS_PATH", str(tmp_path / "agents.json"))
     repo = a_repository(tmp_path / "repo")
     (pkg := repo / "pkg").mkdir()
@@ -163,7 +163,7 @@ def test_a_place_below_its_repositorys_top(tmp_path, monkeypatch):
 
 
 def test_a_run_that_opened_no_tree_says_so(place, monkeypatch):
-    """A provider of one-shots opens nothing: the run judges the statement, and its record says the tree went unseen."""
+    """A provider of one-shots opens nothing: the run assesses the statement, and its record says the tree went unseen."""
     critic = _critic(monkeypatch, CriticLLM)
     e = a_solo_part(place=place)
     out = TL.SYSTEM_TOOLS["critique"](e, "root.a", agent="user")

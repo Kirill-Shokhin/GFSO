@@ -110,7 +110,7 @@ class Workforce:
     def publish_executor_pool(self, whose: dict, sessions: Optional[dict] = None, on_host=()) -> None:
         """The dispatcher's answer to "which executors exist, and whose" — `{executor id: project or
         None}`, published beside the validators' for the same reason: the roster is the layer above's —
-        and what one session of each is — its model and turn budget — the fact a decomposer judges one session's
+        and what one session of each is — its model and turn budget — the fact a decomposer estimates one session's
         capacity against."""
         self._executor_projects = dict(whose or {})
         self._executor_sessions = dict(sessions or {})

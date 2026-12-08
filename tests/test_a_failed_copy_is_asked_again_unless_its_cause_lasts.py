@@ -60,7 +60,7 @@ def test_which_causes_of_no_copy_last_is_said_where_each_is_raised(monkeypatch):
         with S.snapshot("a", "b", None, delivered=None):
             pass
     assert no_commit.value.lasting
-    monkeypatch.setattr(HP, "judge_python", lambda: "py")
+    monkeypatch.setattr(HP, "validator_python", lambda: "py")
     for why, lasting in ((subprocess.TimeoutExpired("venv", 60), False), (OSError(errno.ENOSPC, "no space"), False),
                          (OSError("venv exited 1: [Errno 28] No space left on device"), False),
                          (OSError("venv exited 1"), False), (OSError(errno.EACCES, "held by another process"), False),

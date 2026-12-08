@@ -94,7 +94,7 @@ def a_repository(base: Path) -> Path:
 
 def committed(place) -> tuple:
     """(tree, commit, None) of everything in `place` committed — a git of its own made where it has none —: what a
-    DELIVER records (`_recorded`), and what every judge reads by its id: a directory is never judged as it stands."""
+    DELIVER records (`_recorded`), and what every validator reads by its id: a directory is never validated as it stands."""
     git = lambda *a: subprocess.run(["git", "-C", str(place), "-c", "user.email=t@t", "-c", "user.name=t", *a],
                                     check=True, capture_output=True, text=True).stdout.strip()
     if not (Path(place) / ".git").exists():
@@ -416,7 +416,7 @@ def round_over(dispatcher, task_id: str, ran) -> None:
 
 def dispatch_and_wait(dispatcher, engine, runs) -> None:
     """One `dispatch_once`, each round it started RUN and ENDED (`round_over`) — `runs()` counts the runner's calls.
-    A fixed sleep after a dispatch raced the round's thread: under load it ended after the test had counted (judge)."""
+    A fixed sleep after a dispatch raced the round's thread: under load it ended after the test had counted (validator)."""
     n = runs()
     for tid in dispatcher.dispatch_once():
         round_over(dispatcher, tid, lambda: runs() > n)
@@ -503,7 +503,7 @@ def a_solo_part(delivered: bool = False, said: str = "", result: str = "a.txt", 
 def _installed_here() -> bool:
     """Is this checkout's `gfso` console script installed into the interpreter running the suite? A test of the
     installation runs only where it is: in a host copy's own interpreter or a container none is, and the test
-    would judge that environment, not the code (aps-1, 2026-11-29)."""
+    would validate that environment, not the code (aps-1, 2026-11-29)."""
     return any((Path(sysconfig.get_path("scripts")) / n).exists() for n in ("gfso", "gfso.exe"))
 
 

@@ -138,7 +138,7 @@ _NAME_DESC = {"type": "object", "properties": {
 _VOLUME = ("the obvious count of the work: roughly how much has to be written (lines, files) and how many "
            "checks run — the ground for the judgement beside it")
 _FITS = ("can ONE session of the executor named under # EXECUTOR write this subtask AND run every one of its "
-         "checks directly, holding all its requirements at once? Judged from the volume you counted, "
+         "checks directly, holding all its requirements at once? Estimated from the volume you counted, "
          "against that executor")
 # THE FILES, NAMED: a seam is the claim that the consumer's work reads the producer's output (§2.7), and the claim
 # becomes checkable once each part says which files it writes (`seams.seam_problems`)
@@ -163,7 +163,7 @@ _WHOLE_FITS = ("the same question for the WHOLE node being split — every subta
                "split for the plan either way; this decides whether its pieces are validated each on its "
                "own or once, at the node, as one executor's work")
 
-_DERIVED = ("ONLY where the work a node's check judges was already delivered (a refusal says so): for every probe this "
+_DERIVED = ("ONLY where the work a node's check validates was already delivered (a refusal says so): for every probe this "
             "plan pins there that is not pinned already — a subtask's or the node's changed probe AND the one it "
             "replaces, a probe a criterion adds, every probe of a subtask created under such a node — {criterion, probe: "
             "its command exactly as pinned, derived_by: a command that PRINTS its true expected output WITHOUT running "
@@ -354,16 +354,16 @@ def _ground(ground: str) -> str:
 
 
 def executor_line(executor: str) -> str:
-    """The input fact the fit is judged against — which executor runs one session."""
-    # …AND WHAT A SESSION IS. Named by its model alone, the haiku decomposer judged coreutils (~1900 lines) beyond one
+    """The input fact the fit is estimated against — which executor runs one session."""
+    # …AND WHAT A SESSION IS. Named by its model alone, the haiku decomposer estimated coreutils (~1900 lines) beyond one
     # session three times of three, where one bare haiku session had written 1611 lines and run its checks in 38
-    # turns; told that a session is an agent working turn by turn with files and a shell, it judged it within (probe,
+    # turns; told that a session is an agent working turn by turn with files and a shell, it estimated it within (probe,
     # 2026-10-12). The fit places the seams, so a session misdescribed puts seams below κ that the work pays for.
     return ("\n\n# EXECUTOR\nEach session is one run of " + (executor or "the user's own agent (its model is not "
-            "known to the system — judge against one session of a current coding agent)")
+            "known to the system — estimate against one session of a current coding agent)")
             + ": an agent with file-editing and shell tools working turn by turn — each turn can write or edit a "
               "whole file, or build and run any number of checks — within its turn budget where one is named. "
-              "Judge `fits_one_session` / `whole_fits_one_session` against that session.")
+              "Estimate `fits_one_session` / `whole_fits_one_session` against that session.")
 
 
 def audit_fold(llm: LLMProviderPort, request: str, state_md: str, holes: str,

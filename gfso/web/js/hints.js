@@ -265,9 +265,9 @@ export const roundsLine = rs => !rs.length ? '' : plural(rs.length, 'round')
 // …the role's holder named beside it: «the issuer» alone read as the person looking (critic, 2026-11-16)
 export const waitWords = (w, name, who = '') => !w ? '—' : w.deps.length ? w.deps.map(name).join(', ')
     : w.parts.length ? `its ${plural(w.parts.length, 'open part')}` : w.owes ? `the ${w.owes}${who ? ` (${who})` : ''}` : '—';
-// What a FAIL named (run.js failedOf): the node's own criteria, and the bare Dep edges an older engine judged — in one
+// What a FAIL named (run.js failedOf): the node's own criteria, and the bare Dep edges an older engine validated — in one
 // line, or one criterion a row for a tip (names carry commas of their own, and joined they read as more)
-export const EDGE_NOTE = 'a Dep edge with no check, judged by an older engine — no criterion now';
+export const EDGE_NOTE = 'a Dep edge with no check, validated by an older engine — no criterion now';
 export const failedWords = ({own, edges}) =>
     [own.join(' · '), edges.length && `${edges.join(', ')}: ${EDGE_NOTE}`].filter(Boolean).join('; ') || 'no criterion named';
 // what a verdict failed: one criterion in one line, several marked under a line that counts them («Failed (1): – x» read

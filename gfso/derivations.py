@@ -38,7 +38,7 @@ def _derived(command: str, criterion, probe, execution=None) -> tuple[Optional[s
         except ValueError as e:
             return None, f"could not lay down the probe's inputs ({e})"
         cmd = command.replace(INPUTS_TOKEN, laid.get(probe_id(criterion.name, probe), Path(tmp)).as_posix())
-        # …on this host a planner's command runs apart from the person's interpreter, as a judge's does (`work_env`)
+        # …on this host a planner's command runs apart from the person's interpreter, as a validator's does (`work_env`)
         try:
             here = {"env": work_env(str(Path(tmp) / "run"), host=True)} if on_host(ex) and lend_interpreter(
                 str(Path(tmp) / "run"), ex) else {}
