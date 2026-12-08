@@ -14,8 +14,10 @@ def _two_levels(mode):
     e.workforce.publish_executor_pool({"exec-1": None, "exec-2": None})
     e.set_mode(mode, None, AgentId("user"))
     T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]})
-    T.decompose(e, "root", [{"task_id": "root.a", "covers": ["g"], "spec": {"description": "a", "criteria": [criterion("a")]}}],
-                accepted_risks=REGISTER)
+    # …the person's part handed to a machine by the go that names it, never by the record (§10.1, §10.4); below a
+    # machine's node, the system's default holder is another executor (§10.3)
+    T.decompose(e, "root", [{"task_id": "root.a", "covers": ["g"], "assignee": "exec-1",
+                             "spec": {"description": "a", "criteria": [criterion("a")]}}], accepted_risks=REGISTER)
     T.decompose(e, "root.a", [{"task_id": "root.a.x", "covers": ["a"], "spec": {"description": "x", "criteria": [criterion("x")]}}],
                 accepted_risks=REGISTER, agent="exec-1")
     e.wait_idle()

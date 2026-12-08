@@ -22,7 +22,7 @@ PINNED_7 = {**SIX, "check": [FITTED]}
 
 
 def _split(e, kid, **kw):
-    return T.decompose(e, "root", [{**kid, "assignee": "exec-1"}], accepted_risks=_RISK, agent="exec-1", **kw)
+    return T.decompose(e, "root", [{**kid, "assignee": "engineering"}], accepted_risks=_RISK, agent="engineering", **kw)
 
 
 def _expects(e, node):
@@ -68,7 +68,7 @@ def test_a_standing_part_given_a_delivered_nodes_coverage_has_its_pins_read_as_n
             _split(e, _kid("c", ["ta"], PINNED_7, description="part c"), drops=["a"])
         else:
             T.decompose(e, "root", [], mappings=[{"criterion_name": "ta", "child_id": "c"}], drops=["a"],
-                        accepted_risks=_RISK, agent="exec-1")
+                        accepted_risks=_RISK, agent="engineering")
     assert _covers(e, "c") == ["tb"] and _expects(e, "a") == ["6"]
 
 
@@ -88,16 +88,17 @@ def test_a_part_covering_beside_a_sibling_re_pins_blind_once_the_sibling_deliver
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("ta", "A")]},
-                           assignee="exec-1")
+                           assignee="engineering")
     e.wait_idle()
-    T.signal(e, "root", "ACCEPT", "exec-1")
-    T.decompose(e, "root", [{**_kid(k, ["ta"], SIX, description=f"part {k}"), "assignee": "exec-1"} for k in "ac"],
-                accepted_risks=_RISK, agent="exec-1")
+    assert T.signal(e, "root", "ACCEPT", "engineering").get("accepted")
+    T.decompose(e, "root", [{**_kid(k, ["ta"], SIX, description=f"part {k}"), "assignee": "engineering"} for k in "ac"],
+                accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
+    assert _expects(e, "a") == _expects(e, "c") == ["6"]
     for sig, kw in (("ACCEPT", {}), ("DELIVER", {"result": "done"})):
-        assert T.signal(e, "a", sig, "exec-1", **kw).get("accepted"), sig
+        assert T.signal(e, "a", sig, "engineering", **kw).get("accepted"), sig
         e.wait_idle()
-    out = TL.TOOLS["edit_criteria"](e, "c", [PINNED_7], agent="exec-1")
+    out = TL.TOOLS["edit_criteria"](e, "c", [PINNED_7], agent="engineering")
     assert "derived_by" in str(out.get("error")), out
     assert _expects(e, "c") == ["6"]
 
@@ -109,27 +110,29 @@ def test_a_part_of_a_delivered_node_judges_that_delivery(monkeypatch, state):
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _two_parts()
     if state == "reworking":
-        assert T.signal(e, "a", "FAIL", "exec-1", failed_criteria=["g"]).get("accepted")
+        assert T.signal(e, "a", "FAIL", "engineering", failed_criteria=["g"]).get("accepted")
         e.wait_idle()
     with pytest.raises(ValueError, match="derived_by"):
-        T.decompose(e, "a", [{**_kid("a1", ["g"], PINNED_7, description="a's part"), "assignee": "exec-1"}],
-                    accepted_risks=_RISK, agent="exec-1")
+        T.decompose(e, "a", [{**_kid("a1", ["g"], PINNED_7, description="a's part"), "assignee": "engineering"}],
+                    accepted_risks=_RISK, agent="engineering")
     assert e.graph.get_task(TaskId("a1")) is None
 
 
 def _three_parts(c_covers):
-    """`a` on `ta`, `c` on `c_covers`, `b` on `tb`; only `a` delivered."""
+    """`a` on `ta`, `c` on `c_covers`, `b` on `tb`; only `a` delivered. All held by `engineering`, an agent under its own
+    name, as `_two_parts` — no machine, whose roles the door locks (§10.4)."""
     e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("ta", "A"), criterion("tb", "B")]},
-                           assignee="exec-1")
+                           assignee="engineering")
     e.wait_idle()
-    T.signal(e, "root", "ACCEPT", "exec-1")
-    T.decompose(e, "root", [{**_kid(k, cs, SIX, description=f"part {k}"), "assignee": "exec-1"}
+    assert T.signal(e, "root", "ACCEPT", "engineering").get("accepted")
+    T.decompose(e, "root", [{**_kid(k, cs, SIX, description=f"part {k}"), "assignee": "engineering"}
                             for k, cs in (("a", ["ta"]), ("c", c_covers), ("b", ["tb"]))],
-                accepted_risks=_RISK, agent="exec-1")
+                accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
+    assert all(_expects(e, k) == ["6"] for k in "acb")
     for sig, kw in (("ACCEPT", {}), ("DELIVER", {"result": "done"})):
-        assert T.signal(e, "a", sig, "exec-1", **kw).get("accepted"), sig
+        assert T.signal(e, "a", sig, "engineering", **kw).get("accepted"), sig
         e.wait_idle()
     return e
 
@@ -141,7 +144,7 @@ def test_coverage_beside_is_read_per_criterion_never_followed_to_another(monkeyp
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _three_parts(c_covers)
     assert e.work_stands("c") and not e.work_stands("b")
-    out = TL.TOOLS["edit_criteria"](e, "b", [PINNED_7], agent="exec-1")
+    out = TL.TOOLS["edit_criteria"](e, "b", [PINNED_7], agent="engineering")
     assert not out.get("error"), out
     _split(e, _kid("d", ["tb"], PINNED_7, description="part d"))
     assert _expects(e, "b") == ["7"] and _expects(e, "d") == ["7"]
@@ -151,7 +154,7 @@ def _map(e, *pairs, unmap=(), derive=False):
     """A mapping-only act on the root: `pairs` added, `unmap` taken out — `b`'s 6 derived where `derive`."""
     pin = lambda d: [{"criterion_name": c, "child_id": k} for c, k in d]
     with I.deriving([_derive(PIN, PIN["command"])] if derive else []):
-        T.decompose(e, "root", [], mappings=pin(pairs), unmap=pin(unmap), accepted_risks=_RISK, agent="exec-1")
+        T.decompose(e, "root", [], mappings=pin(pairs), unmap=pin(unmap), accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
 
 
@@ -171,7 +174,7 @@ def test_a_delivered_part_moved_off_a_criterion_is_still_judged_on_it(monkeypatc
     with pytest.raises(ValueError, match="derived_by"):
         _split(e, _kid("c", ["ta"], PINNED_7, description="part c"))
     assert e.graph.get_task(TaskId("c")) is None
-    out = TL.TOOLS["edit_criteria"](e, "b", [PINNED_7], agent="exec-1")
+    out = TL.TOOLS["edit_criteria"](e, "b", [PINNED_7], agent="engineering")
     assert "derived_by" in str(out.get("error")), out
     assert _expects(e, "b") == ["6"]
 
@@ -182,7 +185,7 @@ def test_a_standing_part_a_delivered_node_is_mapped_beside_carries_its_work(monk
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _two_parts()
     beside = lambda: T.decompose(e, "root", [], mappings=[{"criterion_name": "tb", "child_id": "a"}],
-                                 accepted_risks=_RISK, agent="exec-1")
+                                 accepted_risks=_RISK, agent="engineering")
     with pytest.raises(ValueError, match="derived_by"):
         beside()
     assert _covers(e, "a") == ["ta"]
@@ -201,7 +204,7 @@ def test_a_cancelled_nodes_coverage_given_to_a_standing_part_reads_its_pins(monk
     assert out.get("accepted"), out
     with pytest.raises(ValueError, match="derived_by"):
         T.decompose(e, "root", [], mappings=[{"criterion_name": "ta", "child_id": "c"}], accepted_risks=_RISK,
-                    agent="exec-1")
+                    agent="engineering")
     assert _covers(e, "c") == ["tb"]
 
 
@@ -210,14 +213,15 @@ def test_a_part_below_a_node_newly_carrying_delivered_work_is_read_as_new(monkey
     judges `a`'s work through its line, and is read as written now."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     e = _two_parts()
-    assert T.signal(e, "b", "ACCEPT", "exec-1").get("accepted")
+    assert T.signal(e, "b", "ACCEPT", "engineering").get("accepted")
     e.wait_idle()
-    T.decompose(e, "b", [{**_kid("b1", ["g"], PINNED_7, description="b's part"), "assignee": "exec-1"}],
-                accepted_risks=_RISK, agent="exec-1")
+    T.decompose(e, "b", [{**_kid("b1", ["g"], PINNED_7, description="b's part"), "assignee": "engineering"}],
+                accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
+    assert _expects(e, "b1") == ["7"]
     with I.deriving([_derive(PIN, PIN["command"])]), pytest.raises(ValueError, match="not the expectation '7'"):
         T.decompose(e, "root", [], mappings=[{"criterion_name": "ta", "child_id": "b"}], drops=["a"],
-                    accepted_risks=_RISK, agent="exec-1")       # …`b`'s 6 derived and shown, `b1`'s 7 not
+                    accepted_risks=_RISK, agent="engineering")       # …`b`'s 6 derived and shown, `b1`'s 7 not
     assert _covers(e, "b") == ["tb"]
 
 
@@ -240,10 +244,10 @@ def test_a_new_part_on_a_criterion_nobody_ever_delivered_on_owes_nothing(monkeyp
     assert not out.get("error"), out
     _split(e, _kid("d", ["tc"], PINNED_7, description="part d"))
     assert _expects(e, "d") == ["7"]
-    T.signal(e, "b", "ACCEPT", "exec-1")
+    assert T.signal(e, "b", "ACCEPT", "engineering").get("accepted")
     e.wait_idle()
     b_crit = e.graph.get_task(TaskId("b")).spec.criteria[0].name
-    T.decompose(e, "b", [{**_kid("b1", [b_crit], PINNED_7, description="part b1"), "assignee": "exec-1"}],
-                accepted_risks=_RISK, agent="exec-1")
+    T.decompose(e, "b", [{**_kid("b1", [b_crit], PINNED_7, description="part b1"), "assignee": "engineering"}],
+                accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
     assert _expects(e, "b1") == ["7"]

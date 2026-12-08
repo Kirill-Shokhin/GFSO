@@ -54,21 +54,23 @@ def _checked_by(probe):
 
 def _beside_a_done_sibling():
     """`a` and `c` co-cover `ta`, `c` pinned by a suite's exit; `a` delivered and passed: DONE, its work what `c`'s
-    check of `ta` judges."""
+    check of `ta` judges. All held by `engineering`, an agent under its own name — no machine, whose roles the door
+    locks (§10.4) and whose parts go to another executor (§10.3)."""
     e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("ta", "A")]},
-                           assignee="exec-1")
+                           assignee="engineering")
     e.wait_idle()
-    T.signal(e, "root", "ACCEPT", "exec-1")
-    T.decompose(e, "root", [{**_kid(k, ["ta"], spec, description=f"part {k}"), "assignee": "exec-1"}
-                            for k, spec in (("a", SIX), ("c", _checked_by(WAS)))], accepted_risks=_RISK, agent="exec-1")
+    assert T.signal(e, "root", "ACCEPT", "engineering").get("accepted")
+    T.decompose(e, "root", [{**_kid(k, ["ta"], spec, description=f"part {k}"), "assignee": "engineering"}
+                            for k, spec in (("a", SIX), ("c", _checked_by(WAS)))], accepted_risks=_RISK, agent="engineering")
     e.wait_idle()
+    assert _pins(e) == [WAS["command"]]
     for sig, kw in (("ACCEPT", {}), ("DELIVER", {"result": "done"})):
-        assert T.signal(e, "a", sig, "exec-1", **kw).get("accepted"), sig
+        assert T.signal(e, "a", sig, "engineering", **kw).get("accepted"), sig
         e.wait_idle()
     T.record_verdict(e, "a", "PASS", reviewer="validator", observed={"g": {"note": f"ran {SIX_RUN} and read 6",
                                                                           "ran": [SIX_RUN]}})
-    assert T.signal(e, "a", "PASS", "exec-1").get("accepted")
+    assert T.signal(e, "a", "PASS", "engineering").get("accepted")
     e.wait_idle()
     assert e.graph.get_task(TaskId("a")).state == State.DONE
     return e
@@ -76,7 +78,7 @@ def _beside_a_done_sibling():
 
 def _re_pin_c(e, probe):
     return T.decompose(e, "root", [{**_kid("c", ["ta"], _checked_by(probe), description="part c"),
-                                    "assignee": "exec-1"}], accepted_risks=_RISK, agent="exec-1")
+                                    "assignee": "engineering"}], accepted_risks=_RISK, agent="engineering")
 
 
 def _pins(e):

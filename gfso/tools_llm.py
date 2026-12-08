@@ -1323,7 +1323,7 @@ def plan(engine: Engine, request: str = "", model: Optional[str] = None, executo
         executor = _childrens_executor(engine, root_id, scope["holder"], executor, scope["holder"])
     else:
         try:
-            root = engine.del_at(0, None)
+            root = AgentId(_the_goals_holder(engine, None))
             kid = engine.del_at(1, root)
         except ValueError:          # no executor the mode could hand the parts to: the go refuses that, not the plan
             root = kid = None
