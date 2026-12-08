@@ -1,4 +1,5 @@
 import {FOCUS} from './api.js';
+import {askCalls} from './model.js';
 // The run deck under the graph: a strip that always says what is running now and what it has cost,
 // and four views of the run read from one model — its course in time, its progress by criteria, its
 // cost, its events. It replaces the observation console: the same feed, read as the run it describes.
@@ -21,7 +22,7 @@ import * as inwork from './inwork.js';
 
 // Each tab is named by the question it answers, so two views that both show money are not read as one:
 // `spend` is where the money and time went (by node, level, role), `models` is who did the work.
-const SESSIONS = new Set(['spend', 'models', 'resources']);
+const SESSIONS = new Set(['spend', 'models', 'resources']), CALLS = new Set(['spend', 'models', 'timeline', 'progress']);
 const VIEWS = {'in work': inwork, timeline, progress, spend: cost, models: work, events, resources}, KEY = 'gfso.deck';
 const isTick = m => / tokens · \d+s$/.test(m);         // live token ticks: shown in place, never persisted
 const pref = kept(KEY, JSON.parse) || {}, save = () => keep(KEY, JSON.stringify(pref));
@@ -99,13 +100,16 @@ function strip() {
 // THE RUN'S SUM, in a place of its own at the head's right — never laid over the line, which scrolls beside it. A session's
 // cost is booked when it ENDS: the running ones are said on its hover, not as «+N running» beside «N at work», which
 // counted the same sessions twice (the author, 2026-10-30)
-const sum = () => { const run = S.viewRun || S.run; if (!run) return '';   // the part's own figures in a part's view
-    const booked = Object.values(run.cost.byKind).reduce((n, p) => n + p.procs, 0);
-    return `<span${STRIP.spend(byRole(run.cost.byKind), viewProcs().filter(w => PROC_KIND[w.verb]).length)}>`
+// …the server's sum where it has one for this view (`S.usageSum`, run.js's rule on the server — engineering's run_sum.py,
+// kept equal by tests/test_the_usage_summary_sums_as_the_page_does.py), the run's own over the calls read where not
+const sum = () => { const run = S.viewRun || S.run, u = S.usageSum; if (!u && !(run && S.callsRead)) return '';   // the part's own figures in a part's view
+    const kinds = u ? u.by_kind : run.cost.byKind, booked = u ? u.booked : Object.values(kinds).reduce((n, p) => n + p.procs, 0);
+    return `<span${STRIP.spend(byRole(kinds), viewProcs().filter(w => PROC_KIND[w.verb]).length)}>`
         // …nothing booked yet is no sum: «$0.00 spent» stood under seven minutes of a plan being authored
-        + (booked ? tally(money(run.cost.total, booked, run.cost.unpriced), 'spent') : '')
+        + (booked ? tally(u ? money(u.spent, booked, u.unpriced) : money(run.cost.total, booked, run.cost.unpriced), 'spent') : '')
         // …and a run's time only where sessions ran: over a graph people hold it summed their moves' gaps (critic: «2.9h run»)
-        + (run.clock.t0 && run.sessions.length ? tally(lasting(run.clock.workedFrom, run.clock.worked), 'run') : '') + '</span>'; };
+        + (u ? (u.worked_s != null ? tally(lasting(u.worked_from && u.worked_from * 1e3, u.worked_s * 1e3), 'run') : '')
+             : run.clock.t0 && run.sessions.length ? tally(lasting(run.clock.workedFrom, run.clock.worked), 'run') : '') + '</span>'; };
 
 // THE LINE SCROLLS IN ITS OWN PLACE, its bar hidden: a soft fade at the edge where more of it lies says there is more, and
 // a mouse's wheel moves it sideways (the author, 2026-10-30: «подписи … даже не все влезают и не понятно что там дальше»)
@@ -150,11 +154,12 @@ export function paint() {
     // A TAB ABOUT SESSIONS STANDS ONCE A SESSION HAS RUN: spend, models and resources tell of sessions — their money, their
     // models, their containers — and on a graph people hold, where none ran, they were three empty tabs. The difference is
     // the operation (a session ran here), not the mode (the author, 11-14: «отличие операциональное а не выдуманное»)
-    const ran = !!(S.run?.sessions.length || viewProcs().length);
+    // …the project's sessions, as before the sum was the server's (critic: a part that ran none hid the project's tabs)
+    const ran = !!(S.usageAll?.booked || S.run?.sessions.length || viewProcs().length);
     d.querySelectorAll('.dk-tab').forEach(b => { b.hidden = SESSIONS.has(b.dataset.view) && !ran; });
     if (!ran && SESSIONS.has(view)) view = 'in work';
     d.querySelectorAll('.dk-tab').forEach(b => b.classList.toggle('on', b.dataset.view === view));
-    const run = S.viewRun || S.run, el = d.querySelector('.dk-view'), drawn = pref.closed || !run ? null : view;
+    const run = S.viewRun || S.run, el = d.querySelector('.dk-view'), drawn = pref.closed || !run || CALLS.has(view) && !S.callsRead ? null : view;   // …a view of the calls waits for them
     release(el);
     const opened = el._drawn !== drawn;
     if (opened) forgetBrought(el), el._drawn = drawn;   // a view opened brings the selection again
@@ -163,7 +168,10 @@ export function paint() {
     // a view opened starts at its top: Events opened 99 px down, its filters and the why-head above the fold (audit D11)
     if (opened) { const box = el.closest('.dk-body'); box.scrollTop = 0; box.scrollLeft = 0; }
     // …over the view's own tree: the run is built over it too (model.js), so a part's tabs are the part's
-    if (!pref.closed && run) VIEWS[view].render(el, run, viewNodes(), viewTree(), S.pipeline);
+    if (drawn) VIEWS[view].render(el, run, viewNodes(), viewTree(), S.pipeline);
+    else if (opened) el.innerHTML = '';   // …no view left standing under another's tab
+    // …a view drawing the calls one by one asks for them once: drawn again when they come
+    if (!pref.closed && CALLS.has(view)) askCalls().then(asked => asked && paint());
     // a view on the run's time opened on a phone shows its latest first, the legend with it — at its start, a run of hours
     // showed the empty first minutes (audit B11)
     // …the time axis's end at the box's right, not the view's (Progress keeps its coverage table past it)
@@ -208,6 +216,9 @@ export function onPipeline(d) {
 }
 export const onInflight = drawStrip;
 
+// a view of the calls the deck opens on asks them at the load's start
+// …drawing nothing: drawn before the sum or the run had come, the deck took the tab for one with no sessions and left it
+export const askEarly = () => { if (!pref.closed && CALLS.has(view)) askCalls(); };
 export function mountDeck() {
     const d = $('deck');
     d.innerHTML = `<div class="dk-grip"${frame('grip')}></div><div class="dk-head">

@@ -5,7 +5,7 @@ import {PROJECT, TASK, GOAL, FOCUS, TOP, getJSON, post, singleFlight, whenMoved,
 import {S, kept, keep, takeRoster, signsAs, hereIn, mineShown, procs, inView, inside, goTo, goUp as up} from './state.js';
 import {focus, watch, point} from './store.js';
 import {loadCheckMap, terminal, FM} from './vocab.js';
-import {loadGraph, hear, loadFrontier, loadReports, loadMetrics, loadRun, glanceRun, rebuildRun, runIsOpen} from './model.js';
+import {loadGraph, hear, loadFrontier, loadReports, loadMetrics, loadRun, glanceRun, loadUsageSum, rebuildRun, runIsOpen} from './model.js';
 import {isHidden} from './fold.js';
 import {initGraph, drawGraph, restyle, applyMineDim, toggleMine, annotate} from './graph.js';
 import {drawHeader, drawQuality, toggleReports, resolveReport, stopRun, startRun, setMode} from './header.js';
@@ -14,7 +14,7 @@ import {selectTask, panelOpened, closeSidebar, resign, openReader, closeReader, 
 import {sendAction, submitActionForm, closeForm, recordVerdict, submitVerdict, aiDecompose, aiReview} from './acts.js';
 import * as author from './author.js';
 import * as goal from './goal.js';
-import {mountDeck, paint as paintDeck, onPipeline, onInflight, foldDeck} from './deck.js';
+import {mountDeck, paint as paintDeck, onPipeline, onInflight, foldDeck, askEarly} from './deck.js';
 import {connectWS} from './live.js';
 import {askProjectName, clearNotice, act, askInPage} from './overlays.js';
 import {mountHints, LEAVING, PANEL} from './hints.js';
@@ -55,16 +55,18 @@ const refreshGraph = singleFlight(async () => {
 const moveTo = singleFlight(async () => {
     // …nor the node gone into: its panel stood over the part it opened, its link dead (critic)
     if (focus().select && (!inView(focus().select) || focus().select === TOP)) point('select', null);
+    S.usageSum = null;   // …the part come to has its own sum, none said before it comes (critic: the left view's stood 2 s)
     untip(); rebuildRun(); $('mine-name').value = mineShown(); await drawGraph(true, true);   // «Mine» follows the view's top
     if (focus().select && isHidden(focus().select)) point('select', null);   // …nor one folded away in the part come to (critic)
     paintDeck(); drawHeader();
     // …and the panel kept is read again in the view come to: its «Show it on the graph» stood after its own press (critic)
+    loadUsageSum().then(paintDeck);
     if (focus().select) await selectTask(focus().select); });
 whenMoved(moveTo, inside);
 const refreshHeader = singleFlight(async () => { await loadFrontier(); await loadReports(); await drawHeader(); });
 const refreshQuality = singleFlight(async () => { await loadMetrics(); drawQuality(); });
 const runRead = singleFlight(loadRun);
-const refreshDeck = singleFlight(async () => { await runRead(); paintDeck(); });
+const refreshDeck = singleFlight(async () => { await Promise.all([runRead(), loadUsageSum()]); paintDeck(); });
 const refreshAll = async () => { await refreshGraph(); goal.labelGoalButton(); await refreshQuality(); await refreshHeader(); };
 // A LOAD READS WHILE IT DRAWS: the rest needs the graph's read, not its drawing, which held every read behind it for over a
 // second on a phone. Nothing is painted over a drawing still under way: a chip pressed there would lose its unfolding.
@@ -78,6 +80,7 @@ const HEADER_KEY = `gfso.header.${PROJECT}.${innerWidth}`, headerBar = () => doc
 const headerReserved = () => { const h = kept(HEADER_KEY, Number); if (h) headerBar().style.minHeight = `${h}px`; };
 const headerFilled = () => { const b = headerBar(); b.style.minHeight = ''; keep(HEADER_KEY, String(b.offsetHeight)); };
 async function firstLoad() {
+    askEarly();   // …a deck left on a view of the calls asks them beside the log, not after the header (critic)
     const read = new Promise(go => { graphRead = go; }), drawn = refreshGraph();
     await Promise.race([read, drawn]);
     goal.labelGoalButton();
@@ -89,7 +92,7 @@ async function firstLoad() {
     // …the reserved height let go once the header itself is filled, not after the quality read too (3.8 s on this server)
     const header = refreshHeader().then(() => { heard = true; headerFilled(); late(); });
     // …the graph's marks from the log's digest first (`S.glance`), the whole log behind it
-    const run = glanceRun().then(annotate).then(() => runRead()); run.then(late);
+    const run = Promise.all([glanceRun().then(annotate).then(() => runRead()), loadUsageSum()]); run.then(late);
     const asked = Promise.all([within(refreshQuality()), within(header).then(() => heard || drawHeader())]);
     const deck = Promise.all([within(run), asked, drawn]).then(() => { repaint(); painted = true; });
     await Promise.all([drawn, asked]);

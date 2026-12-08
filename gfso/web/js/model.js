@@ -2,7 +2,7 @@
 // the ledger. Each read writes S (state.js) and draws nothing; the views render what S holds, and main.js orders the
 // reads and the drawings.
 import {S, procs, minePerformer, begun, inView, viewNodes, viewTree} from './state.js';
-import {api, getJSON, post, bounded, FOCUS} from './api.js';
+import {api, getJSON, post, bounded, FOCUS, singleFlight} from './api.js';
 import {buildRun, busyNow} from './run.js';
 import {contested, isVerdict, terminal} from './vocab.js';
 
@@ -88,14 +88,39 @@ export async function loadFrontier() {
 // failed. What was read last is kept, so the run is rebuilt from it with nothing read (`rebuildRun`).
 let read = null;
 const verdicts = {};
+// THE LEDGER'S CALLS ONE BY ONE are read only for a view that draws them — Spend, Models, Progress, the timeline — once one
+// is shown (`askCalls`): the deck's sum and the header's stall read the server's sum of them (`loadUsageSum`), ~340 B
+// against ~2 MB a load (engineering, 12-08; the author: «ранее загрузка была сотни мс … для всей страницы»). Kept apart
+// from the log's read, so a read of either never loses the other's; a failed read is asked again with the next read of
+// the run, never at once (critics ×2: a list thrown away left a view blank, a retry on failure looped 500 times a second).
+const calls = {want: false, list: null};
+const readCalls = singleFlight(async () => {
+    try { calls.list = (await getJSON('/api/usage?detail=true')).calls_detail || []; S.callsRead = true; rebuildRun(); return true; }
+    catch (e) { return false; } });
+// …true when a first read of them came: the view drawing them is drawn again
+export const askCalls = () => { if (calls.want) return Promise.resolve(false); calls.want = true; return readCalls(); };
 export async function loadRun() {
     try {
-        const [audit, usage, pl] = await Promise.all([getJSON('/api/audit'), getJSON('/api/usage?detail=true'), getJSON('/api/pipeline?limit=2000')]);
+        const [audit, pl] = await Promise.all([getJSON('/api/audit'), getJSON('/api/pipeline?limit=2000'), calls.want && readCalls()]);
         S.pipeline = pl;
         await currentVerdicts(audit);
-        read = {audit, calls: usage.calls_detail || []};
+        read = {audit};
         rebuildRun();
     } catch (e) { /* the last read stands: without it the strip told what runs from the states alone, «at work» beside Stopped */ }
+}
+// THE SUM OF THE LEDGER, the server's (`usage(summary)`, its rule run.js's): the project's, or the part's in a part's view;
+// a view of «N closed» has none of its own (the server sums a whole subtree) and the deck sums the calls there
+// …the project's too (`S.usageAll`), for the header's stall, which is the project's; an answer for a view left is dropped
+// (critic: a project's sum answering after a part's stood in the part)
+const sumOf = at => post('/api/run/usage', {summary: true, ...at ? {root_id: at} : {}}, bounded()).then(r => r.json());
+export async function loadUsageSum() {
+    const at = FOCUS;
+    if (at.startsWith('closed:')) { S.usageSum = null; await askCalls(); return; }   // …so its sum is the calls'
+    try { const [own, all] = await Promise.all([sumOf(at), at ? sumOf('') : null]);
+        if (at !== FOCUS) return;
+        S.usageSum = own; S.usageAll = all || own; }
+    // …the last sum stands; with none, the calls are read and summed here (critic: the money and its tabs were gone)
+    catch (e) { if (!S.usageSum) await askCalls(); }
 }
 // THE GRAPH'S MARKS BEFORE THE WHOLE LOG, from its digest (`/api/audit?digest=1`: each node's rounds, its last state entry,
 // its first offer again — a tenth of the log): the whole log, the ledger, the narration and the verdicts, ten times the
@@ -117,11 +142,11 @@ export const rebuildRun = () => { if (!read) return;
     S.glance = null;
     const common = {pipeline: S.pipeline, verdicts, waiting: S.waiting, steps: S.steps,
                     auto: S.graph.mode?.mode === 'auto', mode: S.graph.mode};
-    S.run = buildRun({nodes: S.graph.nodes, edges: S.graph.edges, tasks: S.tasks, ...read, procs: procs(), ...common});
+    S.run = buildRun({nodes: S.graph.nodes, edges: S.graph.edges, tasks: S.tasks, ...read, calls: calls.list || [], procs: procs(), ...common});
     const mine = id => inView(id);
     S.viewRun = !FOCUS ? S.run : buildRun({nodes: viewNodes(), edges: S.graph.edges.filter(e => mine(e.target)),   // …a part's node keeps what it waits on beyond the part
         tasks: viewTree(), audit: read.audit.map((a, pos) => ({...a, pos})).filter(a => mine(a.task_id)),
-        calls: read.calls.filter(c => c.node_id && mine(c.node_id)), procs: procs().filter(w => w.task_id && mine(w.task_id)), ...common});
+        calls: (calls.list || []).filter(c => c.node_id && mine(c.node_id)), procs: procs().filter(w => w.task_id && mine(w.task_id)), ...common});
     if (S.viewRun !== S.run) S.viewRun.name = S.run.name; };   // …a node beyond the part is named as the project names it
 // something runs, so the run's ages and open bars grow with time alone
 export const runIsOpen = () => !!read && busyNow(procs(), S.run?.sessions);

@@ -2,7 +2,10 @@
 against 2.7 MB on the development graph), and what needs a node's whole record takes it from the node's own read — the
 verdict form lists each criterion's checks as before (the author, 12-04: «страница целиком из 10 сек … ранее загрузка была
 сотни мс»). Measured in Chromium."""
+import time
+
 import gfso.tools as T
+from gfso.core.types import TaskId
 from gfso.signin import PAGE
 from tests.page_in_chromium import browser, opened, served
 from tests.support import REGISTER, a_repository, criterion, make_engine
@@ -101,3 +104,103 @@ def test_a_quiet_load_asks_the_frontier_once(tmp_path):
         page.wait_for_function("() => document.querySelector('#deck .dk-strip')?.innerText.trim()", timeout=20_000)
         page.wait_for_timeout(6000)
     assert len(asked) == 1, asked
+
+
+def test_the_decks_sum_is_the_servers_and_the_calls_are_read_for_a_view_that_draws_them(tmp_path):
+    """The deck's line «spent · run» is the server's sum (~340 B), never the ledger's calls one by one (~2 MB on the
+    development graph, engineering 12-08); the calls are read once Spend is opened, and its money is the same."""
+    e = _delivered(tmp_path)
+    e.record_llm_usage("executor", [{"at": int(time.time()) - 600, "duration_ms": 30_000, "cost_usd": 0.25,
+                                     "input_tokens": 100, "output_tokens": 10}], TaskId(SEAM))
+    with served(e) as url, browser() as b:
+        page = b.new_page(viewport={"width": 1440, "height": 900})
+        asked = []
+        page.on("request", lambda q: asked.append(q.url.split("/api/")[-1]) if "/api/usage" in q.url or "/api/run/usage" in q.url else None)
+        page.goto(url, wait_until="load")
+        page.wait_for_function("() => /spent/.test(document.querySelector('#deck .dk-sum')?.innerText || '')", timeout=20_000)
+        page.wait_for_timeout(1500)
+        sum_line, at_load = page.locator("#deck .dk-sum").inner_text(), list(asked)
+        page.locator("#deck .dk-tab[data-view='spend']").click()
+        page.wait_for_timeout(3000)
+        spend = page.locator("#deck .dk-view").inner_text()
+    assert not [u for u in at_load if "detail" in u], at_load
+    assert "$0.25" in sum_line and "$0.25" in spend, (sum_line, spend)
+    assert len([u for u in asked if "detail" in u]) == 1, asked
+
+
+def test_without_the_ledger_read_whole_the_panel_says_its_models_and_a_remembered_spend_draws_no_zeros(tmp_path):
+    """The panel's «Executed by» is read from its node's own calls; a deck left on Spend draws nothing until the calls
+    come, then their money — never «— spent» under a sum line saying $0.25 (critic, 12-08)."""
+    e = _delivered(tmp_path)
+    e.record_llm_usage("executor", [{"at": int(time.time()) - 600, "duration_ms": 30_000, "cost_usd": 0.25,
+                                     "input_tokens": 100, "output_tokens": 10}], TaskId(SEAM))
+    with served(e) as url, browser() as b:
+        page = b.new_page(viewport={"width": 1440, "height": 900})
+        page.add_init_script("""(() => { localStorage.setItem('gfso.deck', JSON.stringify({view: 'spend'}));
+            const f = window.fetch.bind(window); window.fetch = async (u, o) => {
+            if (/api\/usage\?detail/.test(String(u))) await new Promise(go => setTimeout(go, 4000)); return f(u, o); }; })()""")
+        page.goto(f"{url}&task={SEAM}", wait_until="load")
+        page.wait_for_function("() => /Executed by/.test(document.getElementById('pn-by')?.innerText || '')", timeout=15_000)
+        early = page.locator("#deck .dk-view").inner_text()
+        page.wait_for_function("() => /0\.25/.test(document.querySelector('#deck .dk-view')?.innerText || '')", timeout=20_000)
+    assert "0.25" not in early and "—" not in early, early
+
+
+def _booked(tmp_path):
+    e = _delivered(tmp_path)
+    e.record_llm_usage("executor", [{"at": int(time.time()) - 600, "duration_ms": 30_000, "cost_usd": 0.25,
+                                     "input_tokens": 100, "output_tokens": 10}], TaskId(SEAM))
+    return e
+
+
+def _deck_page(b, url, script, view):
+    page = b.new_page(viewport={"width": 1440, "height": 900})
+    asked = []
+    page.on("request", lambda q: asked.append(q.url) if "/api/usage?detail" in q.url else None)
+    page.add_init_script("(() => { localStorage.setItem('gfso.deck', JSON.stringify({view: '%s'})); %s })()" % (view, script))
+    page.goto(url, wait_until="load")
+    return page, asked
+
+
+def test_a_failed_read_of_the_calls_is_asked_again_only_with_the_next_read_of_the_run(tmp_path):
+    """A 500 on the calls asked them again at once, ~400 times a second, the view blank (critic, 12-08)."""
+    e = _booked(tmp_path)
+    with served(e) as url, browser() as b:
+        page, _ = _deck_page(b, url, """const f = window.fetch.bind(window); window.__n = 0; window.fetch = async (u, o) =>
+            /api\/usage\?detail/.test(String(u)) ? (window.__n++, new Response('no', {status: 500})) : f(u, o);""", "spend")
+        page.wait_for_timeout(6000)
+        n = page.evaluate("() => window.__n")
+    assert 1 <= n <= 3, n
+
+
+def test_a_view_of_the_calls_opened_before_the_run_is_read_is_drawn_when_both_come(tmp_path):
+    """Opened while the whole log was still being read, Timeline stayed blank until other news (critic, 12-08)."""
+    e = _booked(tmp_path)
+    with served(e) as url, browser() as b:
+        page, _ = _deck_page(b, url, """const f = window.fetch.bind(window); window.fetch = async (u, o) => {
+            if (/api\/audit/.test(String(u)) && !/digest=1/.test(String(u))) await new Promise(go => setTimeout(go, 8000));
+            return f(u, o); };""", "spend")
+        page.wait_for_function("() => /0\.25/.test(document.querySelector('#deck .dk-view')?.innerText || '')", timeout=20_000)
+
+
+def test_with_the_servers_sum_failing_the_money_and_its_tabs_stand_from_the_calls(tmp_path):
+    e = _booked(tmp_path)
+    with served(e) as url, browser() as b:
+        page, _ = _deck_page(b, url, """const f = window.fetch.bind(window); window.fetch = async (u, o) =>
+            /api\/run\/usage/.test(String(u)) ? new Response('no', {status: 500}) : f(u, o);""", "in work")
+        page.wait_for_function("() => /0\.25/.test(document.querySelector('#deck .dk-sum')?.innerText || '')", timeout=15_000)
+        tabs = page.evaluate("() => [...document.querySelectorAll('#deck .dk-tab')].filter(b => !b.hidden).map(b => b.dataset.view)")
+    assert "spend" in tabs, tabs
+
+
+def test_an_attempt_the_next_credential_carried_is_no_unanswered_session_in_the_panel(tmp_path):
+    e = _booked(tmp_path)
+    e.record_llm_usage("executor", [{"at": int(time.time()) - 500, "duration_ms": 5_000, "cost_usd": 0.0,
+                                     "ended": "moved"}], TaskId(SEAM))
+    with served(e) as url, browser() as b:
+        page = b.new_page(viewport={"width": 1440, "height": 900})
+        page.goto(f"{url}&task={SEAM}", wait_until="load")
+        page.wait_for_function("() => /Executed by/.test(document.getElementById('pn-by')?.innerText || '')", timeout=15_000)
+        by = page.locator("#pn-by").inner_text()
+    assert "Unanswered" not in by, by
+

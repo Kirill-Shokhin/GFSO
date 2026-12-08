@@ -282,7 +282,7 @@ function rollup(list, key) {
 // come back as zero tokens at zero cost under the name it was asked by (13% of the agent traces since
 // 2026-10-15): counted apart by why it ended (`ended`, kept since 2026-10-25), never signed onto a node. A session
 // that did work and still gave no answer — cut mid-stream, out of turns — is counted, and says how it ended.
-function work(calls) {
+export function work(calls) {
     const rows = {}, byNode = {}, unanswered = {}, unansweredOn = {};
     // a model's window, from any of its sessions that reported one — a cut session reports none
     const window = Object.fromEntries(calls.filter(c => c.context_window).map(c => [c.model, c.context_window]));

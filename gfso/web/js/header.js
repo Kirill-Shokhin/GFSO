@@ -224,7 +224,8 @@ function stalled(calls) {
     // end (the author, 11-15, on «stalled since» over a people's graph once its clock ran)
     if (calls || clockOnly() || !run || !root || terminal(root.state) || busyNow(procs(), run.sessions)
         || S.runState?.state !== 'running') return '';
-    const last = Math.max(...run.audit.map(a => a.t), ...run.sessions.map(s => s.end), 0);
+    // …the sessions' ends from the server's sum of the project where the calls one by one are not read (`last_at`, seconds)
+    const last = Math.max(...run.audit.map(a => a.t), ...run.sessions.map(s => s.end), (S.usageAll?.last_at || 0) * 1e3, 0);
     // a run read before the first event says nothing of a stall: it read «stalled since 1 Jan 08:00» (critic)
     if (!last) return '';
     // …the quiet turns into a stall at a moment known now, with nothing pushed then: the header is drawn again at it

@@ -5,11 +5,11 @@
 // nothing here sends anything.
 import {$, el, esc, coded, data, section, ul, rebuild, tally, due} from './dom.js';
 import {PANEL, H, frame, waitWords, KIND} from './hints.js';
-import {task, TOP} from './api.js';
+import {task, post, TOP} from './api.js';
 import {S, hasKids, whereDrawn, taskOf, whoOwes, asGiven, owns, isInstrument, signsAs, minePerformer, lift, agentName, moverOf, stateWord, inWorkOf, atTheGo} from './state.js';
 import {bucketOf, vNow, V_SYMBOL, can, look, closureNote, contested, terminal, modelName, delivered,
         byHand, mark as l2Mark, FM, fmOf, FM_NONE, FM_NO_MODE, consented, conjunct, nameOf, CARRIED, label, enteredWord} from './vocab.js';
-import {roundsOf, at, waitsOf, critAt, recordOf} from './run.js';
+import {roundsOf, at, waitsOf, critAt, recordOf, work} from './run.js';
 import {glyph, mark} from './draw.js';
 import {when as at_, stamp, trim, plural, spoken} from './fmt.js';
 import {childrenOf} from './tree.js';
@@ -272,11 +272,13 @@ const signed = pairs => [...pairs.reduce((g, [n, b]) => g.set(n, [...(g.get(n) |
 
 // who ran it, one grid row per role: «Executed by · haiku 5.5 ×12»
 const ROLE_ORDER = ['plan', 'consent', 'exec', 'issuer', 'val'];   // executed, issued, validated — one order on every node
-const signedBy = (run, id) => [
-    ...Object.entries(run?.work.byNode[id] || {}).sort(([a], [b]) => ROLE_ORDER.indexOf(a) - ROLE_ORDER.indexOf(b)).map(([kind, ms]) =>
+// a node's by-model lines: from its own calls (`nodeWork`, read with its panel) — the run's where the ledger was read whole
+const nodeWork = new Map();
+const signedBy = (run, id, w = S.callsRead ? run?.work : nodeWork.get(id)) => [
+    ...Object.entries(w?.byNode[id] || {}).sort(([a], [b]) => ROLE_ORDER.indexOf(a) - ROLE_ORDER.indexOf(b)).map(([kind, ms]) =>
         prop(KIND[kind]?.by.replace(/^./, c => c.toUpperCase()) + ' by',
              Object.entries(ms).map(([m, n]) => `<b${PANEL.model(m)}>${esc(modelName(m))}</b>${n > 1 ? `<sup>×${n}</sup>` : ''}`).join(', '))),
-    ...Object.entries(run?.work.unansweredOn[id] || {}).map(([k, n]) => prop('Unanswered', `<span class="wk-none">${tally(n, `${KIND[k].name} ${n > 1 ? 'sessions' : 'session'}`)}</span>`)),
+    ...Object.entries(w?.unansweredOn[id] || {}).map(([k, n]) => prop('Unanswered', `<span class="wk-none">${tally(n, `${KIND[k].name} ${n > 1 ? 'sessions' : 'session'}`)}</span>`)),
 ].join('');
 
 // why a node stands waiting on its issuer, while it does: a dispute's words, a block's — FIRST under the head, wrapped to a few
@@ -360,6 +362,12 @@ async function readPanel(id) {
     try {
         await S.roster;                                // who is the system's validator, before a line names a record's signer
         const soft = p => p.catch(() => null);
+        // …and the calls booked on it, for its by-model lines, written in when they come — the panel waits for none of
+        // them: the ledger's calls are read whole only for the deck's views that draw them (model.js `askCalls`), and
+        // without them the lines were gone (critic, 12-08)
+        if (!S.callsRead) soft(post('/api/run/usage', {task_id: id}).then(r => r.json())).then(c => {
+            // …an attempt the next credential carried is no session (run.js buildRun drops them; critic: «Unanswered» over it)
+            if (c?.calls_detail) { nodeWork.set(id, work(c.calls_detail.filter(x => x.ended !== 'moved'))); if ($('sidebar').dataset.key === id) resign(id); } });
         const [d, vr, cr, acts] = await Promise.all([task(id), soft(task(id, '/verdict')), soft(task(id, '/critique')),
             soft(task(id, '/actions?role=*'))]);     // every party's moves with who makes each: the page keeps those it signs
         if (mine !== panelRead) return;                // a read that came late says no more than the later one
