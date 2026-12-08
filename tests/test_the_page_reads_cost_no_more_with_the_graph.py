@@ -124,7 +124,9 @@ PRODUCT = os.path.dirname(gfso.__file__)
 #: on 3.12 Linux and 3.13 Windows). Calls, not steps: 3.11's comprehension frames uncounted, 3.12+ counts the same. The
 #: ceiling leaves room for a node to cost a field more and catches a cost the size never shows: each node's walk to its
 #: scope's top read anew is 1.4–1.9× here. A read a node repeats at a smaller cost has its own count (the chat names)
-CALLS = {None: {"/api/graph?next=0": 491, "/api/tasks": 102}, "semi": {"/api/graph?next=0": 634, "/api/tasks": 102}}
+#: …the graph's measured again 2026-12-09 (3.11), 536 → 205 and 565 → 129: it no longer asks each node who checks it or what
+#: its closure reached (test_the_graph_read_serves_the_first_frame_cold)
+CALLS = {None: {"/api/graph?next=0": 205, "/api/tasks": 102}, "semi": {"/api/graph?next=0": 129, "/api/tasks": 102}}
 CEILING = 1.3
 _INLINED = {"<listcomp>", "<dictcomp>", "<setcomp>"}
 
@@ -245,8 +247,8 @@ def test_without_the_summary_the_list_is_the_whole_shaping(tmp_path):
 
 
 def test_the_page_reads_a_closure_only_where_it_draws_one(tmp_path):
-    """A closure signed by hand, or contested (refuted, overruled), whole; every other node without one — the agent's read
-    (`get_graph`) keeps every closure."""
+    """A closure signed by hand, or contested (refuted, overruled), how it closed; every other node without one — the
+    agent's read (`get_graph`) keeps every closure, whole, and who checks each node."""
     e, _ = _sqlite(tmp_path, 4)
     hand, plain = "root.s0.d0", "root.s0.d0.o0.l0"
     assert {t.id: t.state for t in e.all_tasks()}[TaskId(hand)] is State.DONE
@@ -255,10 +257,12 @@ def test_the_page_reads_a_closure_only_where_it_draws_one(tmp_path):
     agents = {x["id"]: x for x in TestClient(create_app(e)).post("/api/run/get_graph",
                                                                   json={"root_id": "root", "whole": True}).json()["nodes"]}
     page = {x["id"]: x for x in _read(e, "/api/graph?next=0")[0]["nodes"]}
-    assert agents[hand]["closure"]["by_hand"] and page[hand]["closure"] == agents[hand]["closure"]
+    assert agents[hand]["closure"]["by_hand"] and page[hand]["closure"] == {
+        k: v for k, v in agents[hand]["closure"].items() if k != "checked_by"}
     assert agents[plain]["closure"] is not None and not agents[plain]["closure"]["by_hand"]
     assert "closure" not in page[plain]
-    assert {k: v for k, v in page[plain].items()} == {k: v for k, v in agents[plain].items() if k not in ("closure", "beneath")}
+    assert {k: v for k, v in page[plain].items()} == {k: v for k, v in agents[plain].items()
+                                                      if k not in ("closure", "beneath", "checker")}
     assert all("closure" not in x or x["closure"]["by_hand"] or x["closure"]["refuted"] or x["closure"]["overruled"]
                for x in page.values())
     # …and the agent's read of a node and its children says a closure by the same rule (`closure_told`): a node closed
@@ -271,17 +275,19 @@ def test_the_page_reads_a_closure_only_where_it_draws_one(tmp_path):
 
 def test_a_second_reader_of_the_graph_recomputes_no_nodes_closure_or_checker(tmp_path, monkeypatch):
     """Two readers between two writes: the second asks no node again who checks it or how it closed — and the first
-    after a write does."""
+    after a write does. The page's read asks how it closed; the agent's whole read who checks it too."""
     e, n = _sqlite(tmp_path, 3)
-    asked, closed, checker, closure = [], [], Engine.checker, CL.closure_of
+    asked, closed, checker, closure = [], [], Engine.checker, CL._how_closed
     monkeypatch.setattr(Engine, "checker", lambda self, *a: asked.append(a) or checker(self, *a))
-    monkeypatch.setattr(CL, "closure_of", lambda *a: closed.append(a) or closure(*a))
+    monkeypatch.setattr(CL, "_how_closed", lambda *a: closed.append(a) or closure(*a))
     client = TestClient(create_app(e))
-    first = client.get("/api/graph?next=0").json()
+    agents = lambda: client.post("/api/run/get_graph", json={"root_id": "root", "whole": True}).json()
+    first, whole = client.get("/api/graph?next=0").json(), agents()
     assert (len(asked), len(closed)) == (n, n)
-    assert client.get("/api/graph?next=0").json() == first and (len(asked), len(closed)) == (n, n)
+    assert client.get("/api/graph?next=0").json() == first and agents() == whole and (len(asked), len(closed)) == (n, n)
     e.graph.store_setting("a-write", "1")
-    assert client.get("/api/graph?next=0").json() == first and (len(asked), len(closed)) == (2 * n, 2 * n)
+    assert client.get("/api/graph?next=0").json() == first and (len(asked), len(closed)) == (n, 2 * n)
+    assert agents() == whole and (len(asked), len(closed)) == (2 * n, 2 * n)
 
 
 def test_a_signals_reply_asks_the_files_version_no_more_with_the_graph(tmp_path):

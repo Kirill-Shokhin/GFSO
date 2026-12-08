@@ -99,12 +99,30 @@ def closure_of(engine, task_id: TaskId) -> Optional[dict]:
     return engine.graph.kept(("closure", str(task_id)), lambda: _closure_of(engine, task_id))
 
 
+def how_closed(engine, task_id: TaskId) -> Optional[dict]:
+    """`closure_of` without what the closure reached (`checked_by`): who produced the standing verdict and what it displaced
+    or contradicts — every fact the graph-wide lists and a drawing of the graph read. The reach is the dear half (two
+    digests, the claim's drift, the unmapped checks a node) and is said where one node is read; built for every node of
+    the page's graph read, it was a third of that read's work on a cold server, for 213 of 1069 nodes the page kept it on.
+    Kept until the store's next write."""
+    return engine.graph.kept(("closed", str(task_id)), lambda: _how_closed(engine, task_id))
+
+
+def _closing_record(engine, task_id: TaskId) -> dict:
+    """The record it CLOSED on: a later one landed on top is evidence beside it, not who closed it (`closing_verdict`)."""
+    return engine.closing_verdict(task_id) or engine.get_exec_verdict(task_id) or {}
+
+
 def _closure_of(engine, task_id: TaskId) -> Optional[dict]:
+    how = how_closed(engine, task_id)
+    return how and {**how, **_reached(engine, engine.graph.get_task(task_id), _closing_record(engine, task_id))}
+
+
+def _how_closed(engine, task_id: TaskId) -> Optional[dict]:
     t = engine.graph.get_task(task_id)
     if t is None or not settled_positive(t):
         return None
-    # …the record it CLOSED on: a later one landed on top is evidence beside it, not who closed it (`closing_verdict`)
-    rec = engine.closing_verdict(task_id) or engine.get_exec_verdict(task_id) or {}
+    rec = _closing_record(engine, task_id)
     displaced = engine.overruled_verdict(task_id) or {}
     return {
         # by_hand / self / instrument / none — §10.3's three weights of evidence
@@ -124,6 +142,12 @@ def _closure_of(engine, task_id: TaskId) -> Optional[dict]:
         # looking at.
         "auto_accepted": t.done_reason is DoneReason.AUTO_PASS,
         "validator": rec.get("validator"),
+    }
+
+
+def _reached(engine, t, rec: dict) -> dict:
+    task_id = t.id
+    return {
         # WHAT THE CLOSURE ACTUALLY REACHED — the honest half, said at the close rather than
         # left to be inferred. A node closes on the procedure its contract pinned plus whatever
         # the validation went on to explore; everything outside that is UNCHECKED, and a criterion
@@ -187,8 +211,8 @@ def _closure_of(engine, task_id: TaskId) -> Optional[dict]:
 
 
 def closures(engine) -> dict:
-    """{id: `closure_of`} of every node, read once between two writes for every question over the whole graph."""
-    return engine.graph.kept("closures", lambda: {str(t.id): closure_of(engine, t.id) for t in engine.all_tasks()})
+    """{id: `how_closed`} of every node, read once between two writes for every question over the whole graph."""
+    return engine.graph.kept("closures", lambda: {str(t.id): how_closed(engine, t.id) for t in engine.all_tasks()})
 
 
 def closures_by_hand(engine, root_id: Optional[TaskId] = None) -> list[str]:

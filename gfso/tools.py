@@ -45,7 +45,7 @@ from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, do
 from gfso.engine.validation import (checks_it_himself as _checks_it_himself, depth_of, hands_at,
                                     no_holder_refusal as _no_holder_refusal,
                                     mode_scopes, party_kind as _party_kind)
-from gfso.engine.closures import closure_of, closures, verdict_provenance
+from gfso.engine.closures import closure_of, closures, how_closed, verdict_provenance
 import functools
 import inspect
 import logging
@@ -996,7 +996,7 @@ def get_verdict(engine: Engine, task_id: str, criterion: str = "", _trim: bool =
                      f"and did not close anything — a later record is evidence about the same "
                      f"delivery, never a replacement for the one that was acted on."),
         }
-    if (closure_of(engine, TaskId(task_id)) or {}).get("refuted"):    # this node's own: the list walks every node
+    if (how_closed(engine, TaskId(task_id)) or {}).get("refuted"):    # this node's own: the list walks every node
         out["contradicts_state"] = (
             f"{task_id} is {t.state.name} at PASS, and the verdict above — its CURRENT one — is "
             f"FAIL. The state is showing a signature that landed before this verdict did. This is "
@@ -1601,20 +1601,24 @@ def tasks_read(engine: Engine, tasks, summary: bool = False) -> list:
     return [task_summary(t, engine, off) if summary else task_out(t, engine, plan=False, off=off) for t in tasks]
 
 
-def _placed(engine: Engine, tasks) -> dict:
-    """{id: (who checks it, the mode scope it lies in)} of `tasks`, read once between two writes for every reader: what
-    neither the store nor its clock decides — the published roster, the installation's own choice — is in the key."""
+def _checkers(engine: Engine, tasks) -> dict:
+    """{id: who checks it} of `tasks`, read once between two writes for every reader: what neither the store nor its
+    clock decides — the published roster, the installation's own choice — is in the key."""
     staffed, roster = engine.validator_staffed(), engine.graph.roster
-    return engine.graph.kept(("placed", staffed, tuple(sorted((roster or {}).items())), roster is None,
-                              validate_internal()), lambda: {
-        t.id: (engine.checker(t.id, staffed), engine.scope_at(t.id)) for t in tasks})
+    return engine.graph.kept(("checkers", staffed, tuple(sorted((roster or {}).items())), roster is None,
+                              validate_internal()), lambda: {t.id: engine.checker(t.id, staffed) for t in tasks})
 
 
 @one_read
-def graph_read(engine: Engine, root_id: Optional[str] = None, depth: Optional[int] = None) -> dict:
+def graph_read(engine: Engine, root_id: Optional[str] = None, depth: Optional[int] = None, drawn: bool = False) -> dict:
     """The graph with no word on what comes next — the page's whole drawing, or with `root_id` what `get_graph` answers
     of that subtree down `depth` levels (all of it at None): its nodes, each with the nodes `beneath` it, the parent edges
-    within them, the Dep edges with an end at one of them."""
+    within them, the Dep edges with an end at one of them.
+
+    `drawn`: as the page draws it — a node's closure only where it is drawn (`closure_told`), and only how it closed
+    (`how_closed`), its reach and who checks it left to the node's own read (`task_read`), which the panel reads them
+    by: asked of all 1069 nodes of the development graph, they were three quarters of this read's work on a cold
+    server, and the page drew neither from it."""
     every = engine.all_tasks()
     tasks = beneath(every, root_id)
     if root_id and depth is not None:
@@ -1622,8 +1626,15 @@ def graph_read(engine: Engine, root_id: Optional[str] = None, depth: Optional[in
         tasks = [t for t in tasks if _levels(parent, str(t.id), str(root_id), depth)]
     inside = {str(t.id) for t in tasks} if root_id else None
     under = _beneath(every) if root_id else None
-    placed, closed = _placed(engine, every), closures(engine)   # …over every node: the reading is kept for all readers
-    of = lambda t: placed.get(t.id) or (engine.checker(t.id), engine.scope_at(t.id))   # …a node written since `tasks`
+    # …over every node: the reading is kept for all readers; a node written since `every` is asked on its own
+    scopes = engine.graph.kept("scopes", lambda: {t.id: engine.scope_at(t.id) for t in every})
+    scope = lambda t: scopes[t.id] if t.id in scopes else engine.scope_at(t.id)
+    if drawn:
+        closed, who = closures(engine), (lambda t: "self")
+        closure = lambda t: c if closure_told(c := closed.get(str(t.id))) else None
+    else:
+        checkers = _checkers(engine, every)
+        closure, who = (lambda t: closure_of(engine, t.id)), (lambda t: checkers.get(t.id) or engine.checker(t.id))
     nodes = [{"id": str(t.id), "name": t.label(), "state": t.state.name,
               "assignee": t.assignee,        # who holds this node — the graph read answered `null` for
                                              # every node while `get_task` named the executor (2026-08-21)
@@ -1639,12 +1650,12 @@ def graph_read(engine: Engine, root_id: Optional[str] = None, depth: Optional[in
               # said which were the completion answer's lists — reported when a graph is COMPLETE,
               # i.e. never while there is still work in it (wave 26, 2026-09-06). `null` until the
               # node settles positive: there is nothing to weigh about a node still in flight.
-              "closure": closed.get(str(t.id)),
-              # …and who checks its deliveries where the validator does (a seam, or its issuer's choice), as the page
-              # draws its box; absent, its holder self-verifies
-              **({"checker": c} if (c := of(t)[0]) != "self" else {}),
+              **({"closure": c} if (c := closure(t)) or not drawn else {}),
+              # …and who checks its deliveries where the validator does (a seam, or its issuer's choice); absent, its
+              # holder self-verifies
+              **({"checker": c} if (c := who(t)) != "self" else {}),
               # …and the mode scope it lies in, by the node he set it at, with the top it lies under (§10.4)
-              **({"scope": s["node"], "mode_top": s["top"]} if (s := of(t)[1]) else {}),
+              **({"scope": s["node"], "mode_top": s["top"]} if (s := scope(t)) else {}),
               "parent_id": str(t.parent_id) if t.parent_id else None,
               **({"beneath": under[str(t.id)]} if under is not None else {})} for t in tasks]
     edges = [{"source": str(t.parent_id), "target": str(t.id), "type": "parent-child"}

@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.requests import HTTPConnection, Request
 
 from gfso import __version__
-from gfso.tools import PARAM_CHOICES, admission_of, graph_read as _graph_read, task_read, closure_told
+from gfso.tools import PARAM_CHOICES, admission_of, graph_read as _graph_read, task_read
 from gfso.core.graph.mutations import review_current
 from gfso.core.handlers.recommend import suggest_criteria
 from gfso.core.handlers.structural import CHECK_TO_FM, FM_LABEL
@@ -622,9 +622,10 @@ def _mount_reads(app, _e, _req_project, _scope_name) -> None:
     def get_graph():
         """The graph as the page draws it: the `get_graph` verb's one shaping (`graph_read` — a second one here drifted:
         `label` for the verb's `name`, no `awaiting`, no mode — ortho audit, D-F16), less the frontier, which the page
-        reads by `next_steps` (it was 280 of this read's 300 ms), and less the closures nothing draws. The verb's whole
-        answer is `POST /api/run/get_graph`."""
-        return _drawn(_graph_read(_e()))
+        reads by `next_steps` (it was 280 of this read's 300 ms), and less what the panel reads off the node's own read
+        (`graph_read(drawn=True)`). The verb's whole answer is `POST /api/run/get_graph`. Answered as the JSON it already
+        is: the framework's walk of every value for one it could not write was 19 of this read's 45 ms, warm."""
+        return JSONResponse(_graph_read(_e(), drawn=True))
 
 
 def _panel_read(e: Engine, task_id: str) -> dict:
@@ -645,15 +646,6 @@ def _panel_read(e: Engine, task_id: str) -> dict:
             "recommendation": {"suggestions": list(rec.suggestions)} if rec else None,
             "audit": [audit_to_out(a).model_dump() for a in audit],
             "children": [task_out(c, e, plan=False) for c in children]}
-
-
-def _drawn(graph: dict) -> dict:
-    """The graph as the page draws it: a node's closure only where it is drawn — signed by hand, or contested (refuted,
-    overruled); the rest was 374 KB of the 871 a read of 932 nodes sent, read by nothing on the page."""
-    for n in graph["nodes"]:
-        if not closure_told(n.get("closure")):
-            n.pop("closure", None)
-    return graph
 
 
 def _mount_pages(app) -> None:

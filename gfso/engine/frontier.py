@@ -19,7 +19,7 @@ from .moves import Move, door_holder, door_role
 from .parking import USERS_WAY
 from .unread import blocker as unread_blocker
 from .validation import is_auto_root, mode_kind, users_criteria, hole_kind, l2_gate_on, observation_blocker
-from .closures import (auto_accepted_closures, closed_over_an_open_plan_review, closure_of, closures_by_hand,
+from .closures import (auto_accepted_closures, closed_over_an_open_plan_review, how_closed, closures_by_hand,
                        hand_overruled_closures, nodes_with_a_refused_report, open_nodes, passes_over_open_parts,
                        refuted_passes)
 
@@ -896,7 +896,7 @@ def re_earned_over(engine, n) -> Optional[str]:
     if audit is None or "log_at" not in rec:
         return None
     a = g.get_parent(TaskId(n))
-    while a is not None and not (settled_positive(a) and not (closure_of(engine, a.id) or {}).get("refuted")
+    while a is not None and not (settled_positive(a) and not (how_closed(engine, a.id) or {}).get("refuted")
                                  and audit.last_at(a.id, signal=Signal.DELIVER) > int(rec["log_at"])):
         a = g.get_parent(a.id)
     return str(a.id) if a is not None else None
@@ -1079,7 +1079,7 @@ def parts_said(engine, kids, _passed) -> str:
     """How a taken whole's split stands, for its TAKE: a part whose pass its own later FAIL refutes is not passed."""
     if not all(_passed(k) for k in kids):
         return PARTS_TAKEN
-    if bad := [str(k.id) for k in kids if (closure_of(engine, k.id) or {}).get("refuted")]:
+    if bad := [str(k.id) for k in kids if (how_closed(engine, k.id) or {}).get("refuted")]:
         return (f", but {', '.join(bad)} stand(s) at PASS over a later FAIL: take it to recover "
                 f"{'that part' if len(bad) == 1 else 'those parts'} before the whole is handed in.")
     return ", every part passed: take it to hand the whole in."

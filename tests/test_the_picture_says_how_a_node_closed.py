@@ -67,7 +67,8 @@ def test_a_node_closed_by_hand_says_so_on_both_reads():
 
     assert detail["by_hand"] is True and detail["provenance"] == "by_hand", detail
     assert detail["validator"] == "inspector", detail
-    assert drawn == detail, "the picture and the panel read ONE record, not two copies of a rule"
+    # …the picture how it closed, the panel that and what it reached (`how_closed`)
+    assert drawn == {k: detail[k] for k in drawn} and set(detail) - set(drawn) == {"checked_by"},         "the picture and the panel read ONE record, not two copies of a rule"
     e.stop()
 
 
