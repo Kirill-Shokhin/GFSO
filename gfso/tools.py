@@ -2291,7 +2291,14 @@ def decompose(engine: Engine, parent_id: str, children: list[dict],
     child left covering nothing stays DONE, is consumed (§12.14), and its pinned checks leave this node's procedure — how
     its decomposer re-decomposes around a settled part whose check resolves on no delivery. Each such unmap is recorded,
     signed by you, read with the part's last re-run on this node's deliveries, and every PASS over the node carries it
-    (`get_verdict`'s `checks_no_longer_run`).
+    (`get_verdict`'s `checks_no_longer_run`). To stop re-running ONE check of a settled child rather than all of them, name
+    it in the entry: `{criterion_name, child_id, check, reason}`, `check` an id this node's `get_task` lists under that
+    criterion's `part_probes` (`<child>/…`: the child's own checks, and its settled parts' below it — how a live
+    ancestor retires a nested check through a settled child whose own whole is DONE), or the child's own `probe_ids`.
+    That check alone leaves this node's procedure under that criterion; the child stays mapped, DONE and as reopenable
+    as before, its other checks keep running; recorded with your `reason` and carried the same way, until the child is
+    reopened and settled again. Refused for a pair the split does not map, a check the child does not pin, a child not
+    settled, or an entry with no reason.
 
     `user_said`: the person's own words, where a child re-issued here stood blocked and this is their answer to it.
     """
@@ -2363,7 +2370,9 @@ def decompose(engine: Engine, parent_id: str, children: list[dict],
     # verb sent unmapped what only a held draft carried, and a pair standing only there could not be taken out. Removing a
     # pair is said, never implied by omission: `unmap` (the split's own act, §11.5) or `edit_criteria`.
     maps = [CriterionMapping(m["criterion_name"], TaskId(m["child_id"])) for m in (mappings or [])] + declared
-    unmapped = tuple((str(m.get("criterion_name")), str(m.get("child_id"))) for m in unmap or ())
+    unmapped = tuple((str(m.get("criterion_name")), str(m.get("child_id"))) for m in unmap or () if not m.get("check"))
+    retire = tuple((str(m.get("criterion_name")), str(m.get("child_id")), str(m["check"]), str(m.get("reason") or ""))
+                   for m in unmap or () if m.get("check"))
     # The rework bound rides the ASSIGN of every child: §12.4 bounds the DELIVER→FAIL loop and
     # §12.15 states no failure mode pins the number, so it is a term of the CONTRACT chosen per
     # decomposition — not a property of whichever process happens to be serving.
@@ -2382,7 +2391,7 @@ def decompose(engine: Engine, parent_id: str, children: list[dict],
                                      {str(x["from"]): str(x.get("glue") or "") for x in c["deps"] or ()}.items())
             for c in children if "deps" in c}
     made, more = _admitted(engine, _parent, replaced, lambda: engine.decompose_task(
-        TaskId(parent_id), kids, maps, max_iterations, register=register, unmap=unmapped, whole=False,
+        TaskId(parent_id), kids, maps, max_iterations, register=register, unmap=unmapped, retire=retire, whole=False,
         drops=tuple(TaskId(str(d)) for d in (drops or ())), deps=deps or None, covers_risks=risks,
         replaces={c: [d for d, k in replaced.items() if k == c] for c in set(replaced.values())}))
     out = [{**o, **more.get(str(o["id"]), {})} for o in (task_out(t, engine, plan=False) for t in made)]

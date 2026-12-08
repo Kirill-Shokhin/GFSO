@@ -155,6 +155,12 @@ def unmaps_key(task_id) -> str:
     return f"unmapped:{task_id}"
 
 
+def retires_key(task_id) -> str:
+    """Where the single checks of settled parts a re-admission of this node's split stopped re-running are recorded, the
+    part kept mapped — each with its decomposer, time, place in the log and reason (Thm 11), as `unmaps_key`'s pairs are."""
+    return f"retired:{task_id}"
+
+
 def root_issuer_key(task_id) -> str:
     """The setting that records a root's issuer — the one spelling both writer and reader use."""
     return f"issuer:{task_id}"

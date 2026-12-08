@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from datetime import datetime
 from functools import lru_cache
 from typing import Optional
@@ -26,7 +27,7 @@ from gfso.core.graph import Graph
 from gfso.core.graph.mutations import producers_of, review_current, version_deadline
 from gfso.core.graph.review import HEARD_ON, SESSION_FIT, open_findings
 from gfso.core.graph.model import (chosen_checker, PAUSE_KEY, hands_of, hands_at, perform_key, consented_version, is_its_executor, party_kind, signs_as, USERS_PLAN_KEY, USERS_PLAN_AT_KEY, admission_key, on_the_wall, project_now, coverage_at, coverage_history, standing_split, dep_scope, generation_of_task, non_leaf_ids, stamped_with,
-                                   recorded_by_an_appointed_observer, logged_criteria, parent_waits, unmaps_key, GENERATION)
+                                   recorded_by_an_appointed_observer, logged_criteria, parent_waits, unmaps_key, retires_key, GENERATION)
 from gfso.engine.unread import blocker as unread_blocker
 from gfso.engine.audit import VERSION_INSTALLING, on_current_version, standing_block
 
@@ -306,20 +307,42 @@ def parts_procedure(graph: Graph, task, audit) -> dict:
     its validation ran (`settled_procedure`), so a rewrite at any depth below is read on this delivery (critic r1,
     2026-10-04: root → mid → leaf, a rewritten leaf closed the root DONE when only mid's probes were demanded)."""
     done = {str(c.id): c for c in graph.get_active_children(task.id) if settled_positive(c)}
-    out: dict = {}
+    gone, out = retired(graph, audit, task), {}
     for name in dict.fromkeys(m.criterion_name for m in task.criterion_mappings):
         kids = dict.fromkeys(str(m.child_id) for m in task.criterion_mappings
                              if m.criterion_name == name and str(m.child_id) in done)
-        if crits := tuple(c for k in kids for c in part_criteria(k, settled_procedure(graph, done[k], audit))):
+        if crits := tuple(c for k in kids for c in without(part_criteria(k, settled_procedure(graph, done[k], audit)),
+                                                           gone.get((name, k), {}))):
             out[name] = crits
     return out
 
 
+def without(crits: tuple, ids) -> tuple:
+    """`crits` less the probes `ids` names — a part's checks its whole's decomposer retired (`retired`); a criterion
+    left pinning nothing leaves with them, as `part_criteria` keeps none."""
+    kept = (replace(c, check=tuple(p for p in c.check if probe_id(c.name, p) not in ids)) for c in crits)
+    return tuple(c for c in kept if any(p.pins for p in c.check)) if ids else crits
+
+
+def retired(graph: Graph, audit, t) -> dict:
+    """{(criterion, part): {check: the act}} — each settled part's single check a re-admission of `t`'s split retired
+    from its procedure (`admission.settled_retired`), standing while the pair stays mapped and the settlement it was made
+    over stands: the part reopened and settled again, every one of its checks runs again."""
+    pairs, out = {(m.criterion_name, str(m.child_id)) for m in t.criterion_mappings}, {}
+    for r in json.loads(graph._storage.get_critique(retires_key(t.id)) or "[]"):
+        part = graph.get_task(TaskId(r["part"]))
+        if ((r["criterion"], r["part"]) in pairs and part is not None and settled_positive(part)
+                and (audit is None or audit.last_at(part.id, new_state=State.DONE) < r["log_at"])):
+            out.setdefault((r["criterion"], r["part"]), {})[r["check"]] = r
+    return out
+
+
 def checks_no_longer_run(graph: Graph, audit, task) -> list[dict]:
-    """Each settled part's check a re-admission left mapped to nothing, at `task` or anywhere below it: what its PASS,
-    and every PASS over it, no longer ran (Thm 11) — {node, criterion, check, command, expect, inputs, decided_by, at,
-    why, source, says} (`unmapped_checks`), signed by its decomposer, with the part's last re-run."""
-    return [r for t in graph.subtree(task.id) for r in unmapped_checks(graph, audit, t)]
+    """Each settled part's check a re-admission left mapped to nothing, or retired alone, at `task` or anywhere below
+    it: what its PASS, and every PASS over it, no longer ran (Thm 11) — {node, criterion, check, command, expect, inputs,
+    decided_by, at, why, source, says} (`unmapped_checks`, `retired_checks`), signed by its decomposer, with the part's
+    last re-run."""
+    return [r for t in graph.subtree(task.id) for r in unmapped_checks(graph, audit, t) + retired_checks(graph, audit, t)]
 
 
 #: a settled part's last re-run on its whole's delivery, as an unmap's row says it
@@ -378,7 +401,7 @@ def last_rerun(graph: Graph, audit, t, part_id: str, ids: list) -> dict:
                              "log_at": rec.get("log_at"), **{k: rec.get(k, 0) for k in GENERATION}} if rec else None}
 
 
-def _rerun_says(r: dict) -> str:
+def _rerun_says(r: dict, act: str = "unmapped") -> str:
     if r["rerun"] == RERUN_NEVER:
         return ", its check never re-run on the whole's delivery"
     if r["rerun"] == RERUN_UNKNOWN:
@@ -387,7 +410,7 @@ def _rerun_says(r: dict) -> str:
                 + (", on this delivery" if r["rerun_on_this_delivery"] else ", not re-run on this delivery")
                 + (f"; the whole's last record: {rec['verdict']} of {rec['ts']} (iteration {rec['iteration']})" if rec else ""))
     if r["rerun_on_this_delivery"]:
-        return " — unmapped while failing on this delivery" if r["rerun"] == RERUN_FAILING else ", its check holding on this delivery"
+        return f" — {act} while failing on this delivery" if r["rerun"] == RERUN_FAILING else ", its check holding on this delivery"
     rec = r["rerun_record"]
     return (f"; last re-run: {r['rerun']} on the whole's delivery of {rec['ts']} (iteration {rec['iteration']}), "
             f"not re-run on this delivery")
@@ -405,6 +428,22 @@ def unmapped_checks(graph: Graph, audit, t) -> list[dict]:
                  **rerun, "says": (f"this settled part's check no longer runs under the criterion {name!r} of {t.id}: its "
                                    f"decomposer {r['by']} left {part} mapped to nothing" + _rerun_says(rerun))}
                 for c in r["checks"]]
+    return out
+
+
+def retired_checks(graph: Graph, audit, t) -> list[dict]:
+    """The settled parts' single checks a re-admission of `t`'s split retired (`retired`), one row each as
+    `unmapped_checks` says an unmap's: the part stays mapped and its other checks run, this one with its reason."""
+    out = []
+    for (name, part), acts in retired(graph, audit, t).items():
+        for check, r in acts.items():
+            rerun = last_rerun(graph, audit, t, part, [check])
+            out.append({"node": str(t.id), "criterion": name, "part": part, "decided_by": r["by"], "at": r["at"],
+                        "source": "retire", **{k: r[k] for k in ("check", "command", "expect", "inputs", "why")},
+                        **({"procedure": r["procedure"]} if r.get("procedure") else {}), **rerun,
+                        "says": (f"this settled part's check no longer runs under the criterion {name!r} of {t.id}: its "
+                                 f"decomposer {r['by']} retired it, {part} staying mapped and its other checks running — "
+                                 f"{r['why']}" + _rerun_says(rerun, "retired"))})
     return out
 
 

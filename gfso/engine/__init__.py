@@ -3226,11 +3226,14 @@ class Engine:
         covers_risks: Optional[dict] = None,
         replaces: Optional[dict] = None,
         unmap: tuple = (),
+        retire: tuple = (),
         whole: Optional[bool] = None,
     ) -> list[Task]:
         """A split's admission (§11.5) — `admission.admit`, the one act every door performs. Each child is
         (task_id, spec, assignee[, deadline]); `criterion_mappings` given = the node's FULL coverage, None adds to
-        it, `whole=False` adds them; `unmap` — (criterion, child) pairs it takes out; `drops` — live children this re-admission leaves out; `contract` — the node's own contract re-authored
+        it, `whole=False` adds them; `unmap` — (criterion, child) pairs it takes out; `retire` — (criterion, child,
+        check, reason): one check of a settled child it stops re-running, the pair kept (`admission.settled_retired`);
+        `drops` — live children this re-admission leaves out; `contract` — the node's own contract re-authored
         with its split by its issuer, revised only once the act is admitted; `deps` — child → the declared Dep
         edges into it (`DepEdge`s), whole: the split's declared E_Dep (§15.1); `covers_risks` — child → the components of
         its register it is the risk node for (§9.4), that child's whole set; a child not named keeps its own; `replaces` —
@@ -3239,7 +3242,7 @@ class Engine:
         for m in (criterion_mappings or []):
             covers.setdefault(str(m.child_id), []).append(m.criterion_name)
         self._admit(parent_id, children, covers, replace=criterion_mappings is not None if whole is None else whole,
-                    unmap=tuple(unmap), register=register,
+                    unmap=tuple(unmap), retire=tuple(retire), register=register,
                     drops=drops, contract=contract, max_iterations=max_iterations, deps=deps,
                     risks=covers_risks, replaces=replaces or {})
         return [self._graph.get_task(TaskId(str(c[0]))) for c in children]
@@ -3283,7 +3286,9 @@ class Engine:
         unchecked = act.get("check", True) is False and held[2].get("check", True) is False
         # …each field of a child as it stood when an act first named it, until an act states that field anew
         stood = lambda k: child_value(self._graph.get_task(TaskId(k)))
-        return args, {**out, **({"check": False} if unchecked else {}), "over": {
+        # …the checks it retires ride beside the value: they change no pair of it
+        retire = tuple(dict.fromkeys((*map(tuple, held[2].get("retire") or ()), *act.get("retire", ()))))
+        return args, {**out, **({"check": False} if unchecked else {}), **({"retire": retire} if retire else {}), "over": {
             k: {f: o[f] if was["children"][k][f] == value["children"][k][f] else stood(k)[f] for f in o}
             for k, o in (held[2].get("over") or {}).items() if k in value["children"] and k in was["children"]}}, adds
 

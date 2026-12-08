@@ -14,7 +14,7 @@ from typing import Optional
 
 from gfso.core.graph import Graph
 from gfso.core.graph.model import (project_max_iterations, admission_key, dep_scope, drops_key, non_leaf_ids, on_the_wall, parent_waits, project_now,
-                                   register_log_key, unmaps_key)
+                                   register_log_key, retires_key, unmaps_key)
 from gfso.core.graph.mutations import InvariantViolation, Schedule, declare, one_per_pair, producers_of
 from gfso.core.protocol.procedure import admission_defects
 from gfso.core.handlers.structural import run_structural
@@ -509,8 +509,8 @@ def reads_less(old, new) -> bool:
 
 def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], covers: Optional[dict] = None, *,
           replace: bool = False, register: Optional[Register] = None, drops: tuple = (), contract=None,
-          max_iterations: Optional[int] = None, send, revise=None, reopen_refusal=None,
-          check: bool = True, deps: Optional[dict] = None, risks: Optional[dict] = None, bar=lambda split: {}) -> Split:
+          max_iterations: Optional[int] = None, send, revise=None, reopen_refusal=None, check: bool = True,
+          deps: Optional[dict] = None, risks: Optional[dict] = None, retire: tuple = (), bar=lambda split: {}) -> Split:
     """A split's admission (§11.5) — ONE act for every door: the engine's `decompose_task`, a child created into a
     split, and a host embedding the core with no `Engine`. Whole or nothing: everything the act names is classified
     and every refusal read BEFORE the first write, over the split as it will stand (`Split`); then the writes apply
@@ -539,7 +539,7 @@ def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], cover
                                       contract or parent.spec, carried)
     split = refuse_unless_syntactic(graph, parent, children, covers, register, replace, drops, contract, check,
                                     declared, risks)
-    over = bar(split)
+    retired_now, over = settled_retired(graph, parent, split, retire), bar(split)
     # …read before the act writes: what its parts stood at. Admitted while a validation of the node is in flight too: that
     # run reads the parts' procedure its claim named when it began (`ValidationClaim.parts`), so the unmap drops nothing
     # it observed — and a wait is no move of the decomposer's that could lift a refusal (§12.16 (ii))
@@ -574,7 +574,8 @@ def admit(graph: Graph, storage, log_at, parent_id, children: list[tuple], cover
         raise _half_issued(u, revised, landed, [c for c in split.issue if c in issued], moved, parent, {
             "the coverage no ASSIGN of it carries": _uncarried(parent, split, issued, covers),
             "the register": register is not None, "the drops": fresh})
-    _write_the_splits_own(graph, storage, log_at, parent, split, unmapped_now, fresh, register)
+    _write_the_splits_own(graph, storage, log_at, parent, split, {unmaps_key: unmapped_now, retires_key: retired_now},
+                          fresh, register)
     unknown = cancel_the_dropped(graph, send, parent, drops)
     _the_review_after(graph, storage, parent.id, over, bool(issued or fresh or moved), before)
     _say_unknown(unknown, parent, drops)
@@ -599,9 +600,10 @@ def _uncarried(parent, split: Split, issued: dict, covers: dict) -> bool:
             or bool((was ^ now) - {(c, k) for k in issued for c in covers.get(k, ())}))
 
 
-def _write_the_splits_own(graph: Graph, storage, log_at, parent, split: Split, unmapped_now: list, drops: tuple,
+def _write_the_splits_own(graph: Graph, storage, log_at, parent, split: Split, lifted: dict, drops: tuple,
                           register: Optional[Register]) -> None:
-    """What of the split no child's ASSIGN carries: its coverage whole, its unmaps and drops, its register."""
+    """What of the split no child's ASSIGN carries: its coverage whole, its unmaps and retired checks (`lifted`, by the
+    key each is recorded under) and drops, its register."""
     node = graph.get_task(parent.id)
     if ((set(node.criterion_mappings), set(node.risk_mappings))
             != (set(split.node.criterion_mappings), set(split.node.risk_mappings))):
@@ -609,7 +611,8 @@ def _write_the_splits_own(graph: Graph, storage, log_at, parent, split: Split, u
         # a risk node is the split's alone, written here and by no child's ASSIGN (§9.4, §11.5)
         graph.update_task(parent.id, criterion_mappings=tuple(split.node.criterion_mappings),
                           risk_mappings=split.node.risk_mappings)
-    record_unmaps(storage, log_at(), parent, unmapped_now)
+    for under, rows in lifted.items():
+        record_unmaps(storage, log_at(), parent, rows, under)
     record_drops(storage, log_at(), parent.id, drops)
     if register is not None:     # the split's register rides its admission (§9.2), and the battery has read it
         admit_register(graph, storage, log_at(), parent.id, register, AgentId(parent.assignee), validate=False)
@@ -786,14 +789,43 @@ def settled_unmapped(graph: Graph, parent, split: Split) -> list[dict]:
             if m.criterion_name in names and settled_positive(graph.get_task(m.child_id))]
 
 
-def record_unmaps(storage, log_at: int, parent, rows: list[dict]) -> None:
-    """Each unmap of a settled part, recorded with the act and signed by it: the split's decomposer, Del(parent) — the
-    re-admission is his act (§11.5, :1121), waiting on nobody's consent; his lever is his signature at the seam (§10.2)."""
+def record_unmaps(storage, log_at: int, parent, rows: list[dict], under=unmaps_key) -> None:
+    """Each unmap of a settled part — or check of one retired (`retires_key`) —, recorded with the act and signed by it:
+    the split's decomposer, Del(parent) — the re-admission is his act (§11.5, :1121), waiting on nobody's consent; his
+    lever is his signature at the seam (§10.2)."""
     if rows:
-        key = unmaps_key(parent.id)
+        key = under(parent.id)
         at = datetime.now().isoformat(sep=" ", timespec="seconds")
         storage.store_critique(key, json.dumps(json.loads(storage.get_critique(key) or "[]") + [
             {**r, "by": str(parent.assignee), "at": at, "log_at": log_at} for r in rows]))
+
+
+def settled_retired(graph: Graph, parent, split: Split, retire: tuple) -> list[dict]:
+    """Each (criterion, part, check, reason) this act retires: one pinned check of a settled part leaving the node's
+    procedure under that criterion, the pair kept mapped and the part's other checks running (`validation.retired`) — read
+    as `unmapped` reads the part's checks, the part's own spelling (`get_task`'s `probe_ids`) or the whole's. Refused,
+    naming why, where the pair does not stand in the split as it will stand, the part is not settled, the check is not
+    one it pins, or no reason is given: a check no longer run is read with its reason (Thm 11)."""
+    mapped, rows = {(m.criterion_name, str(m.child_id)) for m in split.node.criterion_mappings}, []
+    for name, cid, check, why in retire:
+        at = f"`unmap` retiring {check} of {cid} under {name}"
+        part = graph.get_task(TaskId(cid))
+        if (name, cid) not in mapped:
+            raise ValueError(f"{at}: the split of {parent.id} as it will stand does not map {cid} to {name} — a check is "
+                             f"retired from a pair that stands")
+        if part is None or not settled_positive(part):
+            raise ValueError(f"{at}: {cid} is not settled ({part.state.name if part else 'not issued'}) — a part at work "
+                             f"is held to every check of its own validation; only a settled part's check leaves its "
+                             f"whole's re-run")
+        pins = {c["check"]: c for c in unmapped(graph, graph.audit, parent, CriterionMapping(name, part.id))["checks"]}
+        if (got := pins.get(f"{cid}/{check}") or pins.get(check)) is None:
+            raise ValueError(f"{at}: {cid} pins no such check — its checks: "
+                             f"{', '.join(sorted(k.removeprefix(f'{cid}/') for k in pins)) or 'none'}")
+        if not str(why or "").strip():
+            raise ValueError(f"{at}: no `reason` — a check no longer run is carried by every PASS over {parent.id} with "
+                             f"why (Thm 11)")
+        rows.append({"criterion": name, "part": cid, **got, "why": str(why).strip()})
+    return rows
 
 
 def record_drops(storage, log_at: int, parent_id: TaskId, drops: tuple) -> None:

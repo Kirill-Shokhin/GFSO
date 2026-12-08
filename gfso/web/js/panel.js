@@ -88,11 +88,14 @@ function head({d, vr, rounds, acts}) {
 }
 
 // THE EXECUTION VERDICT in one line — what, who, when, what failed; its evidence is the reader's.
-// WHAT WAS LIFTED: the settled parts' checks a re-admission left mapped to nothing — signed by its decomposer, with the
-// part's last re-run (`checks_no_longer_run`, engine validation.py). A PASS read without them reads as wide as one still
-// held to all that once was demanded (Thm 11). Each is one command however many criteria it stood under.
+// WHAT WAS LIFTED: the settled parts' checks a re-admission left mapped to nothing, or retired one by one with the part
+// kept mapped — signed by its decomposer, with the part's last re-run (`checks_no_longer_run`, engine validation.py). A
+// PASS read without them reads as wide as one still held to all that once was demanded (Thm 11). Each is one command
+// however many criteria it stood under.
 const takenOff = vr => vr?.checks_no_longer_run || [];
-const LIFTED = [[takenOff, "part's check its decomposer unmapped", "parts' checks their decomposer unmapped", 'it no longer runs under the criterion named: its part maps to nothing in this split', 'they no longer run under the criteria named: their parts map to nothing in this split']];
+const bySource = retired => vr => takenOff(vr).filter(r => (r.source === 'retire') === retired);
+const LIFTED = [[bySource(false), "part's check its decomposer unmapped", "parts' checks their decomposer unmapped", 'it no longer runs under the criterion named: its part maps to nothing in this split', 'they no longer run under the criteria named: their parts map to nothing in this split'],
+    [bySource(true), "part's check its decomposer retired", "parts' checks their decomposer retired", 'it no longer runs under the criterion named: its part stays mapped, its other checks running', 'they no longer run under the criteria named: their parts stay mapped, their other checks running']];
 const liftedKey = r => `${r.check?.split('/')[0] ?? ''}\n${r.command || r.id || r.criterion}\n${r.expect ?? ''}`;
 export const lifted = vr => LIFTED.map(([rowsOf, one, many, it, them]) => { const by = new Map();
         for (const r of rowsOf(vr)) {
