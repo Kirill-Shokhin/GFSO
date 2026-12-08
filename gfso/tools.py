@@ -2529,13 +2529,16 @@ def revise(engine: Engine, task_id: str, spec: Optional[dict] = None, agent: str
            expect_criteria: Optional[list] = None,
            deadline: Optional[str] = None,
            max_iterations: Optional[int] = None,
-           block_sources: Optional[list] = None, block_refuted: bool = False) -> Optional[dict]:
+           block_sources: Optional[list] = None, block_refuted: bool = False,
+           justification: Optional[str] = None) -> Optional[dict]:
     """Revise a node's whole spec. Canon v3.7 Inv-1: a spec change = re-ASSIGN under the SAME id → OFFERED
     (NOT a CANCEL — no cascade, no tombstone; the executor re-ACCEPTs the new contract). The subtree is
     RETAINED (revision ≠ abandonment); if a criteria change strands a child's coverage it shows up as a
     CHECK-1/CHECK-1b failure to resolve.
     `reason` (optional, §15.4): why the revision — spec_defect (criteria were wrong; counts in q_T) |
     scope_expansion (sanctioned §15.4; never counts) | capability_mismatch | other.
+    `justification`: why, in your own words — the re-ASSIGN's reason, logged with it (§11.3). Every revision verb takes
+    it; none asks for the person's words, recorded beside it where he said them (`user_said`).
 
     **WHOLE means whole: a key you omit is a key you DELETE.** Passing `{description: …}` alone
     wipes the criteria, the ACCEPTED_RISKS, the scope and every criterion→child mapping — measured
@@ -2579,12 +2582,13 @@ def revise(engine: Engine, task_id: str, spec: Optional[dict] = None, agent: str
                                    AgentId(agent or caller_id()),
                                    reason=_reason_from(reason), deadline=_deadline(deadline, engine.graph),
                                    max_iterations=max_iterations, block_sources=tuple(block_sources or ()),
-                                   block_refuted=block_refuted, said=PERSONS_WORDS.get()), engine, plan=False)
+                                   block_refuted=block_refuted, said=PERSONS_WORDS.get(), words=justification),
+                   engine, plan=False)
 
 
 def edit_accepted_risks(engine: Engine, task_id: str, accepted_risks: list,
                         agent: str = "", risk_components: Optional[list] = None,
-                        register: Optional[str] = None) -> Optional[dict]:
+                        register: Optional[str] = None, justification: Optional[str] = None) -> Optional[dict]:
     """Replace a node's ACCEPTED_RISKS (the RISK register: events with a materialization P — a scope
     boundary has no P and belongs in `scope`, via `edit_scope`, not here). Whose word it is decides where it lands:
     the node's Del — its decomposer — writes the SPLIT's register, admitted with the split, no revision (§9.2, §11.5);
@@ -2615,7 +2619,8 @@ def edit_accepted_risks(engine: Engine, task_id: str, accepted_risks: list,
     decomposer = meant[0] == "split"
     out = task_out(engine.admit_register(TaskId(task_id), Register(items, register_of(was).components if comps is None
                                                                     else comps), AgentId(agent))
-                    if decomposer else engine.edit_accepted_risks(TaskId(task_id), items, AgentId(agent), comps),
+                    if decomposer else engine.edit_accepted_risks(TaskId(task_id), items, AgentId(agent), comps,
+                                                                   words=justification),
                    engine, plan=False)
     if isinstance(out, dict):
         # THE REGISTER AS RECORDED, not just the item texts. The node projection carries each risk's
@@ -2631,7 +2636,8 @@ def edit_accepted_risks(engine: Engine, task_id: str, accepted_risks: list,
     return out
 
 
-def edit_scope(engine: Engine, task_id: str, scope: list, agent: str = "") -> Optional[dict]:
+def edit_scope(engine: Engine, task_id: str, scope: list, agent: str = "",
+               justification: Optional[str] = None) -> Optional[dict]:
     """Replace a node's declared SCOPE BOUNDARIES — capabilities the goal deliberately does NOT
     include — carrying the rest of the spec. RMW over revise.
 
@@ -2660,7 +2666,7 @@ def edit_scope(engine: Engine, task_id: str, scope: list, agent: str = "") -> Op
         # …typed by what it does: an exclusion lifted widens the work (§15.4 scope_expansion); one added narrows it,
         # which is no expansion — typed so, a revision's cause would be false on the record (§16.9 exc. 7)
         AgentId(agent), reason=_reason_from("scope_expansion" if set(spec.scope) - set(items) and not set(items) - set(spec.scope)
-                                            else "other")), engine, plan=False)
+                                            else "other"), words=justification), engine, plan=False)
     if isinstance(out, dict):
         t = engine.graph.get_task(TaskId(task_id))
         out["scope_recorded"] = list(t.spec.scope) if t is not None else []
@@ -2670,7 +2676,7 @@ def edit_scope(engine: Engine, task_id: str, scope: list, agent: str = "") -> Op
 
 def edit_criteria(engine: Engine, task_id: str, criteria: list[dict], agent: str = "",
                   reason: Optional[str] = None, accept_coverage_loss: bool = False,
-                  expect_criteria: Optional[list] = None) -> Optional[dict]:
+                  expect_criteria: Optional[list] = None, justification: Optional[str] = None) -> Optional[dict]:
     """Replace a node's criteria, carry the rest. RMW over revise. The node's Dep edges are no criteria and stand
     (`remove_dependency` cuts one); a criterion whose check reads a producer's result names it in `depends_on`.
     `reason` (optional, §15.4): spec_defect = the criteria were WRONG (counts in q_T) |
@@ -2715,7 +2721,8 @@ def edit_criteria(engine: Engine, task_id: str, criteria: list[dict], agent: str
     # cannot take a new `covers`") read the mapping as the child's contract (critic r15). `accept_coverage_loss` is
     # accepted and no longer needed.
     out = task_out(engine.edit_criteria(TaskId(task_id), crits, AgentId(agent),
-                                         reason=_reason_from(reason), said=PERSONS_WORDS.get()), engine, plan=False)
+                                         reason=_reason_from(reason), said=PERSONS_WORDS.get(), words=justification),
+                   engine, plan=False)
     # WHAT THIS REPLACED, IN THE REPLY. The verb REPLACES the set — that is its contract — and the
     # answer showed only the new one, so five authored criteria vanished in a call whose reply said
     # nothing about them, with no history verb to recover from: the caller had to invent a contract
@@ -2815,7 +2822,8 @@ def _said_state_change(engine: Engine, task_id: str, was, out: Optional[dict]) -
 
 
 def reassign(engine: Engine, task_id: str, assignee: Optional[str] = None,
-             reason: Optional[str] = None, agent: str = "", issuer: Optional[str] = None) -> Optional[dict]:
+             reason: Optional[str] = None, agent: str = "", issuer: Optional[str] = None,
+             justification: Optional[str] = None) -> Optional[dict]:
     """Change a node's executor (Del). Canon Inv-1 fixes Del at ASSIGN → a change = revision: re-ASSIGN
     (same id) carrying the new executor (the issuer acts; the subtree is retained — no cascade).
     `reason` (optional, §15.4): capability_mismatch = the executor could not do the work (the only Del change
@@ -2842,7 +2850,7 @@ def reassign(engine: Engine, task_id: str, assignee: Optional[str] = None,
         del_by_mode(engine, str(t.parent_id) if t.parent_id else None, assignee, str(t.id))
     named = engine.named_checker(TaskId(task_id))
     out = task_out(engine.reassign(TaskId(task_id), AgentId(assignee),
-                                    reason=_reason_from(reason)), engine, plan=False)
+                                    reason=_reason_from(reason), words=justification), engine, plan=False)
     # …AND WHO CHECKS IT, WHERE THE NEW DEL MOVED IT: a named checker made its executor checks nothing of its own (§10.3),
     # and its issuer's appointment stands again once it no longer executes it — said, never silent either way
     if isinstance(out, dict) and (now := engine.named_checker(TaskId(task_id))) != named:

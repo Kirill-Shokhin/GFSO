@@ -977,7 +977,8 @@ class Engine:
         `reason` (optional RevisionReason, §15.4): the causal type of the revision — SPEC_DEFECT
         (criteria were wrong → counts in q_T) / SCOPE_EXPANSION (sanctioned §15.4 — never counts) /
         CAPABILITY_MISMATCH (Del change → counts in q_Del) / OTHER. Untyped counts in neither numerator.
-        `words`: its reason in words, logged with the ASSIGN (§11.3).
+        `words`: its reason in words, logged with the ASSIGN (§11.3) — the move's own, never a quote of the person
+        standing in for it (`said` is that).
 
         `block_sources` / `block_refuted`: a revision of a BLOCKED node may answer its block's records as RESOLVE_BLOCK
         does — the confirmed source set, or refuted (§15.5: a re-ASSIGN's reason adjudicates); unanswered, they close.
@@ -993,7 +994,7 @@ class Engine:
                             words=words)
 
     def edit_accepted_risks(self, task_id: TaskId, accepted_risks: tuple, agent: AgentId,
-                            risk_components: Optional[tuple] = None) -> Task:
+                            risk_components: Optional[tuple] = None, words: Optional[str] = None) -> Task:
         """UPPER convenience = read-modify-write over REVISE: replace a node's ACCEPTED_RISKS — and, given, its STD-3
         components, the grouping of the same register (§9.4) — keep the rest.
         Desugars to the lower signal path (no new command, no bypass). The whole packet is re-sent; the
@@ -1005,7 +1006,7 @@ class Engine:
         new_spec = dataclasses.replace(base, accepted_risks=tuple(accepted_risks),
                                        risk_components=(base.risk_components if risk_components is None
                                                         else tuple(risk_components)))
-        return self.revise(task_id, new_spec, agent)
+        return self.revise(task_id, new_spec, agent, words=words)
 
     def packet_of(self, t: Task, by) -> Spec:
         """The packet a door of `by`'s edits one field of on `t`: the version he holds there at the bar, else the one that
@@ -1029,7 +1030,8 @@ class Engine:
         self._recompute_checks(task_id)
         return t
 
-    def edit_criteria(self, task_id: TaskId, criteria: tuple, agent: AgentId, reason=None, said: str = "") -> Task:
+    def edit_criteria(self, task_id: TaskId, criteria: tuple, agent: AgentId, reason=None, said: str = "",
+                      words: Optional[str] = None) -> Task:
         """UPPER convenience = RMW over REVISE: replace a node's criteria, keep description/ACCEPTED_RISKS.
         The node's Dep edges are no part of them (§2.7) and stand as they are — `remove_dependency` cuts one.
         `reason` (§15.4): SPEC_DEFECT = the criteria were WRONG (counts in q_T); SCOPE_EXPANSION =
@@ -1053,9 +1055,9 @@ class Engine:
                                   c.composition or _had_fn.get(c.name, ""), c.asked)
                          for c in criteria)
         new_spec = dataclasses.replace(base, criteria=tuple(criteria))
-        return self.revise(task_id, new_spec, agent, reason=reason, said=said)
+        return self.revise(task_id, new_spec, agent, reason=reason, said=said, words=words)
 
-    def reassign(self, task_id: TaskId, new_assignee: AgentId, reason=None) -> Task:
+    def reassign(self, task_id: TaskId, new_assignee: AgentId, reason=None, words: Optional[str] = None) -> Task:
         """UPPER: change a node's executor (Del). Canon Inv-1 fixes Del(t) at ASSIGN too → a change is a
         revision: re-ASSIGN (same id) carrying the new executor (the issuer acts). `reason` (§15.4):
         CAPABILITY_MISMATCH alone counts in q_Del; another reason (load, handoff), or none, does not — the type is
@@ -1064,7 +1066,8 @@ class Engine:
         if t is None:
             raise ValueError(f"task {task_id} not found")
         issuer = self._graph.issuer_of(task_id)
-        return self._revise(task_id, self.packet_of(t, issuer), issuer, new_assignee=new_assignee, reason=reason)
+        return self._revise(task_id, self.packet_of(t, issuer), issuer, new_assignee=new_assignee, reason=reason,
+                            words=words)
 
     def reopen(self, task_id: TaskId, agent: AgentId) -> Task:
         """UPPER convenience over the R′ edge (§12.14): re-ASSIGN a quasi-terminal (DONE/ABANDONED)
