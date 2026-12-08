@@ -5,7 +5,7 @@ import {PROJECT, TASK, GOAL, FOCUS, TOP, getJSON, post, singleFlight, whenMoved,
 import {S, kept, keep, takeRoster, signsAs, hereIn, mineShown, procs, inView, inside, goTo, goUp as up} from './state.js';
 import {focus, watch, point} from './store.js';
 import {loadCheckMap, terminal, FM} from './vocab.js';
-import {loadGraph, hear, loadFrontier, loadReports, loadMetrics, loadRun, glanceRun, loadUsageSum, rebuildRun, runIsOpen} from './model.js';
+import {loadGraph, hear, loadFrontier, loadReports, loadMetrics, loadRun, glanceRun, askGlance, loadUsageSum, rebuildRun, runIsOpen} from './model.js';
 import {isHidden} from './fold.js';
 import {initGraph, drawGraph, restyle, applyMineDim, toggleMine, annotate} from './graph.js';
 import {drawHeader, drawQuality, toggleReports, resolveReport, stopRun, startRun, setMode} from './header.js';
@@ -63,7 +63,8 @@ const moveTo = singleFlight(async () => {
     loadUsageSum().then(paintDeck);
     if (focus().select) await selectTask(focus().select); });
 whenMoved(moveTo, inside);
-const refreshHeader = singleFlight(async () => { await loadFrontier(); await loadReports(); await drawHeader(); });
+// …the frontier and the reports asked together: one after the other they stood on the first paint's path (critic)
+const refreshHeader = singleFlight(async () => { await Promise.all([loadFrontier(), loadReports()]); await drawHeader(); });
 const refreshQuality = singleFlight(async () => { await loadMetrics(); drawQuality(); });
 const runRead = singleFlight(loadRun);
 const refreshDeck = singleFlight(async () => { await Promise.all([runRead(), loadUsageSum()]); paintDeck(); });
@@ -80,6 +81,9 @@ const HEADER_KEY = `gfso.header.${PROJECT}.${innerWidth}`, headerBar = () => doc
 const headerReserved = () => { const h = kept(HEADER_KEY, Number); if (h) headerBar().style.minHeight = `${h}px`; };
 const headerFilled = () => { const b = headerBar(); b.style.minHeight = ''; keep(HEADER_KEY, String(b.offsetHeight)); };
 async function firstLoad() {
+    // …what needs no graph is asked before it: the log's digest, the server's sum, the plan's quality — asked after the
+    // graph was drawn, they waited ~350 ms of drawing (critic, 12-09)
+    askGlance(); const sum = loadUsageSum(), metrics = loadMetrics();
     askEarly();   // …a deck left on a view of the calls asks them beside the log, not after the header (critic)
     const read = new Promise(go => { graphRead = go; }), drawn = refreshGraph();
     await Promise.race([read, drawn]);
@@ -91,10 +95,16 @@ async function firstLoad() {
     const repaint = () => { rebuildRun(); paintDeck(); }, late = () => { if (painted) repaint(); };
     // …the reserved height let go once the header itself is filled, not after the quality read too (3.8 s on this server)
     const header = refreshHeader().then(() => { heard = true; headerFilled(); late(); });
-    // …the graph's marks from the log's digest first (`S.glance`), the whole log behind it
-    const run = Promise.all([glanceRun().then(annotate).then(() => runRead()), loadUsageSum()]); run.then(late);
-    const asked = Promise.all([within(refreshQuality()), within(header).then(() => heard || drawHeader())]);
-    const deck = Promise.all([within(run), asked, drawn]).then(() => { repaint(); painted = true; });
+    // …THE FIRST FRAME FROM THE SMALL READS: the graph's marks and In work from the log's digest (`S.glance`), the money
+    // from the server's sum; the whole log, the narration and the verdicts (~12 MB on the development graph) are read
+    // after it is painted — read beside it, they held the server's one process and the paint past a second (engineering,
+    // 12-08: 1.66 s cold; the author: «ранее загрузка была сотни мс … для всей страницы»)
+    const glance = Promise.all([glanceRun().then(annotate), sum]);
+    const asked = Promise.all([within(metrics.then(drawQuality)), within(header).then(() => heard || drawHeader())]);
+    // …built again over the frontier the header brought: the engine's waits, not the page's own edges
+    const deck = Promise.all([within(glance), asked, drawn]).then(() => { repaint(); painted = true; });
+    // …and what reads the whole run drawn again over it when it comes: the deck, the marks, the header, the open panel
+    deck.then(() => runRead()).then(() => { repaint(); afterDeck(); });
     await Promise.all([drawn, asked]);
     if (TASK) point('select', TASK);                   // `?task=` makes one node linkable
     within(panelOpened()).then(() => deck).then(afterDeck);   // …the view framed on the canvas its panel leaves

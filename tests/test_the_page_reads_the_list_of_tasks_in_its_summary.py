@@ -204,3 +204,21 @@ def test_an_attempt_the_next_credential_carried_is_no_unanswered_session_in_the_
         by = page.locator("#pn-by").inner_text()
     assert "Unanswered" not in by, by
 
+
+
+def test_the_first_frame_waits_for_no_whole_log_narration_or_verdicts(tmp_path):
+    """The graph, the deck's line of what is in work and its sum are drawn from the small reads; the whole log, the
+    narration and the verdicts (~12 MB on the development graph) are read after — read before, they held the paint past a
+    second (engineering, 12-08: 1.66 s cold; the author: «ранее загрузка была сотни мс … для всей страницы»)."""
+    e = _booked(tmp_path)
+    with served(e) as url, browser() as b:
+        page = b.new_page(viewport={"width": 1440, "height": 900})
+        page.add_init_script("""(() => { const f = window.fetch.bind(window); window.fetch = async (u, o) => {
+            const s = String(u);
+            if (/api\/audit/.test(s) && !/digest=1/.test(s) || /api\/verdicts|api\/pipeline/.test(s))
+                await new Promise(go => setTimeout(go, 20000));
+            return f(u, o); }; })()""")
+        page.goto(url, wait_until="load")
+        page.wait_for_function("""() => document.getElementById('cy')?._cyreg?.cy?.nodes().length > 0
+            && /\S/.test(document.querySelector('#deck .dk-strip')?.innerText || '') && !/reading/.test(document.querySelector('#deck .dk-strip').innerText) && /0\.25/.test(document.querySelector('#deck .dk-sum')?.innerText || '')""",
+            timeout=10_000)

@@ -46,7 +46,8 @@ export const moverOf = a => {
 };
 // a node's word now, as `enteredWord` says it of the move: a contract the log shows brought back by anything but its first offer has started
 // …`audit` where the caller holds the node's own: a panel draws before the run is rebuilt (critic)
-export const stateWord = (t, audit = S.run?.audit) => t.state === 'OFFERED' && audit?.some(a => (a.task_id ?? t.id) === t.id && a.new_state === 'OFFERED' && a.old_state && a.old_state !== 'IDLE')
+// …the digest's before the whole log: it carries the offers again (critic: 270 nodes said «Not started» till the log came)
+export const stateWord = (t, audit = (S.run || S.glance)?.audit) => t.state === 'OFFERED' && audit?.some(a => (a.task_id ?? t.id) === t.id && a.new_state === 'OFFERED' && a.old_state && a.old_state !== 'IDLE')
     ? 'Offered again' : statusLabel(t.state, delivered(t) ? null : t.done_reason);
 export const S = {tasks: [], graph: {nodes: [], edges: []}, closures: [], missing: '',
                   frontier: null, runState: null, waiting: null, steps: null, mySteps: new Map(),
@@ -72,7 +73,7 @@ export const owedVerdict = (t, at = nowOf()) => t.state === 'VALIDATING' && !at.
     && (owedTo((S.graph.nodes || []).find(n => n.id === t.id) || {}) ?? issuerIsPerson(t));
 // IN WORK, the page's one reading: what the log holds in work (run.js `inWork`), less a delivery
 // owed to a person, which is on the issuer — the deck's line, its IN WORK tab and the fold tags read this and nothing else
-export const inWorkOf = (tasks = S.tasks) => { const at = nowOf(); return inWork(tasks, S.run?.audit, at, t => owedVerdict(taskOf(t.id), at)); };
+export const inWorkOf = (tasks = S.tasks) => { const at = nowOf(); return inWork(tasks, (S.run || S.glance)?.audit, at, t => owedVerdict(taskOf(t.id), at)); };
 export const issuerIsPerson = t => !t.parent_id || (S.graph.mode?.mode !== 'auto' && personHolds(taskOf(t.parent_id)));
 // what runs now is the run's one reading; before the run is read, the same rule over the registry
 export const nowOf = () => S.run?.now ?? runNow(S.tasks, procs(), []);

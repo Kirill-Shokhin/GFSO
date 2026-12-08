@@ -38,7 +38,7 @@ const ticks = new Map();                               // `source|node` → {nod
 // What runs now is the run's one reading (run.js `runNow`); before the run is read, the same rule over the registry.
 const doingOf = w => doing(w.verb, PROC_KIND[w.verb]);
 function strip() {
-    const run = S.run, at = nowOf(), mine = viewProcs();
+    const run = S.run || S.glance, at = nowOf(), mine = viewProcs();   // …the digest's before the whole log
     // …with no run read at all, only the server's processes say what runs: states alone said «at work» beside Stopped (critic)
     const work = run ? at.work : new Set(mine.map(w => w.task_id)), name = t => trim(nameOf(t), 26), runs = t => at.lit(t.id);
     // waiting on the issuer's decision — a verdict being validated is work, not a wait, so VALIDATING is left out…
@@ -159,7 +159,10 @@ export function paint() {
     d.querySelectorAll('.dk-tab').forEach(b => { b.hidden = SESSIONS.has(b.dataset.view) && !ran; });
     if (!ran && SESSIONS.has(view)) view = 'in work';
     d.querySelectorAll('.dk-tab').forEach(b => b.classList.toggle('on', b.dataset.view === view));
-    const run = S.viewRun || S.run, el = d.querySelector('.dk-view'), drawn = pref.closed || !run || CALLS.has(view) && !S.callsRead ? null : view;   // …a view of the calls waits for them
+    // …In work is drawn from the log's digest before the whole log comes (its reading equal over both, critic 12-06); every
+    // other view waits for the whole log, and a view of the calls for them
+    const run = S.viewRun || S.run || (view === 'in work' ? S.glance : null), el = d.querySelector('.dk-view'),
+          drawn = pref.closed || !run || CALLS.has(view) && !S.callsRead ? null : view;
     release(el);
     const opened = el._drawn !== drawn;
     if (opened) forgetBrought(el), el._drawn = drawn;   // a view opened brings the selection again

@@ -127,18 +127,21 @@ export async function loadUsageSum() {
 // bytes, came before the first frame (the author, 12-05: «по факту в пине мгновенно, у тебя все еще хреново»). It is the
 // graph's alone (`S.glance`): the deck, the header and the panel drawn from it said wrong figures (critics ×2) — they wait
 // for the whole read, `S.run`, as before.
-export async function glanceRun() {
-    try { const audit = await getJSON('/api/audit?digest=1');
-        if (!read) S.glance = buildRun({nodes: S.graph.nodes, edges: S.graph.edges, tasks: S.tasks, audit, calls: [], procs: procs(),
-            pipeline: [], verdicts: {}, waiting: S.waiting, steps: S.steps, auto: S.graph.mode?.mode === 'auto', mode: S.graph.mode});
-    } catch (e) { /* the whole read follows */ }
-}
+// …asked at the load's start, before the graph (`askGlance`), and built over what the page holds when asked to: built once
+// when it came, it kept the page's own Dep edges for the engine's waits the frontier brought after (critic: 35 waits wrong
+// on the development graph) — `rebuildRun` builds it again until the whole log comes
+let digest = null;
+export const askGlance = () => digest ??= getJSON('/api/audit?digest=1').catch(() => null);
+const buildGlance = audit => buildRun({nodes: S.graph.nodes, edges: S.graph.edges, tasks: S.tasks, audit, calls: [], procs: procs(),
+    pipeline: [], verdicts: {}, waiting: S.waiting, steps: S.steps, auto: S.graph.mode?.mode === 'auto', mode: S.graph.mode});
+let glanced = null;
+export async function glanceRun() { glanced = await askGlance(); if (!read && glanced) S.glance = buildGlance(glanced); }
 // TWO RUNS, two jobs. `S.run` is the PROJECT's — its log, its waits across any border, its stall, its depths: the facts
 // every view states (a run built over a part lost past rounds' records, outside waits, the stall and the holders' depths
 // — critic, f3dda06). `S.viewRun` is the PART's, in a view of one part: its own tree, log and sessions, for the figures
 // the deck's tabs and sum give (spend, models, progress, timeline) — its log keeps the whole log's positions, which a
 // verdict's history counts in.
-export const rebuildRun = () => { if (!read) return;
+export const rebuildRun = () => { if (!read) { if (glanced) S.glance = buildGlance(glanced); return; }
     S.glance = null;
     const common = {pipeline: S.pipeline, verdicts, waiting: S.waiting, steps: S.steps,
                     auto: S.graph.mode?.mode === 'auto', mode: S.graph.mode};
