@@ -10,7 +10,7 @@ import pytest
 from gfso.core.types import AgentId, CriterionMapping, Signal, SignalData, State, TaskId
 from gfso.decompose import decompose_into, refine
 from gfso.issuer import _revise_child
-from tests.support import criterion, make_engine, reviewer_passes, spec, REGISTER_SPLIT
+from tests.support import criterion, derived, make_engine, reviewer_passes, spec, REGISTER_SPLIT
 from tests.test_decompose_loop import FakeLLM, _eng, _init_patch
 
 
@@ -65,7 +65,8 @@ def test_a_co_covering_siblings_revision_consumes_nothing(engine):
     """Covered around is read off the admissions: a sibling co-covering from the first admission whose CONTRACT is
     revised is no replan (§12.14) — the ASSIGN proxy, run beside the logged admissions, called it one (critic r17)."""
     _co_covered(engine)
-    engine._revise(TaskId("co"), spec("co-cover, restated", "oc", "oc2"), AgentId("pm"))
+    with derived(engine, "co", "oc2"):         # …co judges ch's delivered work on rc: its new pin shown without it
+        engine._revise(TaskId("co"), spec("co-cover, restated", "oc", "oc2"), AgentId("pm"))
     engine.wait_idle()
     engine.reopen(TaskId("ch"), AgentId("pm"))
     assert engine.graph.get_state(TaskId("ch")) == State.OFFERED
@@ -91,7 +92,8 @@ def test_a_refuted_criterion_remapped_onto_a_finished_child_is_a_repair(engine):
     assert engine.graph.get_state(TaskId("root")) == State.REWORKING
     _send(engine, SignalData(signal=Signal.DELIVER, task_id=TaskId("root"), source=AgentId("pm"), result="agg-v2"))
     assert engine.graph.get_state(TaskId("root")) == State.REWORKING          # unrepaired: refused, as before
-    engine.map_criterion(TaskId("root"), {"co": ["rc"]})
+    with derived(engine, "root", "cc", "oc"):  # …ch and co now judge each other's delivery: their pins shown without it
+        engine.map_criterion(TaskId("root"), {"co": ["rc"]})
     _send(engine, SignalData(signal=Signal.DELIVER, task_id=TaskId("root"), source=AgentId("pm"), result="agg-v3"))
     assert engine.graph.get_state(TaskId("root")) == State.VALIDATING
 
