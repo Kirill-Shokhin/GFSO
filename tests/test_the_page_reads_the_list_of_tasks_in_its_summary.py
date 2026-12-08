@@ -88,3 +88,16 @@ def test_the_graphs_marks_come_from_the_logs_digest_and_nothing_else_does(tmp_pa
     assert early["glance"][SEAM] and early["glance"] == late["glance"], (early, late)
     # …what the person sees: the graph's round marks drawn before the whole log, the same after it; the digest's run let go
     assert "2" in early["badges"] and not late["glance_kept"], (early, late)
+
+
+def test_a_quiet_load_asks_the_frontier_once(tmp_path):
+    """A load where nothing moves asks next_steps once (engineering, 12-08: four to six times, ~1 s each)."""
+    e = _delivered(tmp_path)
+    with served(e) as url, browser() as b:
+        page = b.new_page(viewport={"width": 1440, "height": 900})
+        asked = []
+        page.on("request", lambda q: asked.append(q.url) if "/api/run/next_steps" in q.url else None)
+        page.goto(url, wait_until="load")
+        page.wait_for_function("() => document.querySelector('#deck .dk-strip')?.innerText.trim()", timeout=20_000)
+        page.wait_for_timeout(6000)
+    assert len(asked) == 1, asked

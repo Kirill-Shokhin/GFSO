@@ -130,7 +130,9 @@ const later = (o = {}) => {
     }, 1500);
 };
 // what reads the run once the deck has rebuilt it
-const afterDeck = () => { annotate(); refreshHeader(); drawPlanning(); if (focus().select) resign(focus().select); };
+// …the header drawn again over the run from the frontier it holds: read again, a load asked next_steps four to six times
+// (engineering, 12-08: 295 KB, ~1 s each); one that failed is asked again
+const afterDeck = () => { annotate(); S.frontier ? drawHeader() : refreshHeader(); drawPlanning(); if (focus().select) resign(focus().select); };
 // the open node's panel read alone, now
 const openFirst = () => selectTask(focus().select).then(() => { paneled = Date.now(); });
 // …and the transitions heard, by node: a move the page sent itself waits for its own (`S.afterMove`)
