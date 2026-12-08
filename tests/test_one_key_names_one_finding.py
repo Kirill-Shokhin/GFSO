@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from gfso.core.graph import review
 from gfso.core.graph.review import finding_keys, finding_reasons, is_undecided, undecided_key, undecided_line
 
 _TWO_CONFLICTS_ONE_PAIR = {
@@ -66,3 +67,13 @@ def test_an_undecided_obligation_is_keyed_and_said_by_one_owner():
     assert undecided_line(g) == "[undecided] the goal requires X — admits: Y"
     src = "".join(p.read_text(encoding="utf-8") for p in Path(__file__).parents[1].joinpath("gfso").rglob("*.py"))
     assert src.count('"undecided: "') == 1 and src.count("[undecided{") == 1, "an obligation's key or line spelled twice"
+
+
+def test_a_key_digests_no_text_the_review_read(monkeypatch):
+    """A key is asked at every node a frontier walks: built beside what each finding's question read, it digested every
+    text of the review's `read` to be dropped — two thirds of a 965-node walk (measured 2026-12-08)."""
+    rec = {**_TWO_CONFLICTS_ONE_PAIR, "read": {"node": "n", "context": {"writer": "w", "queue": "q"}, "children": {}}}
+    made = []
+    monkeypatch.setattr(review, "digest", lambda x, _d=review.digest: made.append(x) or _d(x))
+
+    assert len(finding_keys(rec)) == 2 and made == []

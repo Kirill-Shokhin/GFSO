@@ -3481,7 +3481,12 @@ class Engine:
             self.drafts.keep(self.drafts.held(node_id), node_id, (*d[:3], then), rec["by"], rec["party"])
 
     def draft_key(self, node_id) -> Optional[str]:
-        """What the kept draft leaves, over the graph as it stands now (`admission.split_key`, `root_key`)."""
+        """What the kept draft leaves, over the graph as it stands now (`admission.split_key`, `root_key`) — kept until the
+        store's next write, by the draft it reads: asked of each held draft four times a frontier, it was rebuilt each."""
+        at = self.drafts.held(node_id)
+        return None if at is None else self._graph.kept(("draft_key", at, str(node_id)), lambda: self._draft_key(node_id))
+
+    def _draft_key(self, node_id) -> Optional[str]:
         if (d := self.draft(node_id)) is None:
             return None
         kind, args, act, _ = d

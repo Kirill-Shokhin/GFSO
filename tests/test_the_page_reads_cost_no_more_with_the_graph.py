@@ -228,7 +228,9 @@ def test_the_summary_is_the_drawn_fields_of_each_node_as_the_whole_read_has_them
     assert len(summary) == n
     for x in summary:
         w = whole[x["id"]]
-        assert set(x) == SUMMARY | ({"description", "criterion_mappings"} if w["parent_id"] is None else set())
+        # the root carries its description; every node with a split carries its mappings (a part opened as its own view)
+        assert set(x) == (SUMMARY | ({"description"} if w["parent_id"] is None else set())
+                          | ({"criterion_mappings"} if w["parent_id"] is None or w.get("criterion_mappings") else set()))
         assert {k: v for k, v in x.items() if k != "criteria"} == {k: w[k] for k in x if k != "criteria"}
         # …its criteria by name, a bare Dep declaration not among them (the page's `conjunct`)
         assert x["criteria"] == [c["name"] for c in w["criteria"] if not c["depends_on"] or c["check"]]

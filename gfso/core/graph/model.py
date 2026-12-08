@@ -75,11 +75,11 @@ def coverage_history(storage, audit, parent_id) -> list:
     name (§12.10). Coverage is the split's (§2.4), so no child's ASSIGN is a step of it. Keyed for `coverage_at`: an
     admission logged at `log_at` L stands just before entry L, a version on its own entry. Empty where no admission was
     logged — a graph from before admissions were."""
-    steps = [((r.get("log_at", 0), -1), r) for r in json.loads(storage.get_critique(admission_key(parent_id)) or "[]")]
+    steps = [((r.get("log_at", 0), -1), r) for r in storage.kept(("admissions", str(parent_id)), lambda: json.loads(
+        storage.get_critique(admission_key(parent_id)) or "[]"))]
     if not steps:
         return []
-    steps += [((i, 0), e) for i, e in enumerate(audit.get_entries() if audit is not None else ())
-              if e.task_id == parent_id and not e.rejected and e.spec]
+    steps += [((i, 0), e) for i, e in (audit.placed(parent_id) if audit is not None else ()) if not e.rejected and e.spec]
     out, cov = [], None
     for key, x in sorted(steps, key=lambda s: s[0]):
         if isinstance(x, dict):

@@ -1133,16 +1133,12 @@ class SqliteStorage(_Writing, _KeptReading, _KeyedValues, _Critiques, _Serializa
                         *(bool(r[k]) for k in _EDGE_FIELDS[4:])) for r in rows]
 
     def store_deliver_result(self, task_id: TaskId, result: str) -> None:
-        with self._write("deliver_results") as c:
-            c.execute(
-                "INSERT OR REPLACE INTO deliver_results (task_id, result) VALUES (?, ?)",
-                (task_id, result))
+        self._keep("deliver_results", {task_id: result}, "result")
 
     def get_deliver_result(self, task_id: TaskId) -> Optional[str]:
-        with self._read() as c:
-            row = c.execute(
-                "SELECT result FROM deliver_results WHERE task_id = ?", (task_id,)).fetchone()
-        return row["result"] if row else None
+        """…read from the table kept whole (`_table`): a statement per node under the store's lock was a verdict read's
+        436 waits on every other reader."""
+        return self._table("deliver_results", "result").get(str(task_id))
 
     def store_exec_verdict(self, task_id: TaskId, verdict_json: str) -> None:
         self._keep("exec_verdicts", {task_id: verdict_json}, "verdict_json")

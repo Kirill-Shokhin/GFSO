@@ -221,6 +221,19 @@ def not_its_repository(engine: Engine, place) -> Optional[str]:
     return None if W.is_repo_top(place) else f"{place} is not the top of a git work tree with a commit"
 
 
+def _read_for_the_record(engine: Engine, place, main, tid, commit: str):
+    """The call that records, once a chat's DELIVER of `commit` is accepted, what was read of its commits where the work
+    is, before the move is sent: its range from where the work was taken (`past.range_at_delivery`) and each commit's
+    change (`past.delivered`, read in the repository's main worktree `main`). A measure's record, never the delivery's
+    refusal: what could not be read is not recorded."""
+    try:
+        kept = past.delivered(engine, main, tid, commit)
+    except OSError:
+        kept = None
+    acts = [a for a in (past.range_at_delivery(engine, place, None, tid, commit), kept) if a]
+    return lambda: [a() for a in acts]
+
+
 def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str]) -> tuple[Optional[dict], dict]:
     """(why a chat's DELIVER of `rev` — named by its sender: a place's HEAD or a commit id —, read in the git at `top`,
     a repository's top, is refused — the answer's fields — or None; what it delivers: `_recorded`, the act that `keep`s
@@ -234,22 +247,27 @@ def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str]) -> tuple[Opti
         if not (work := _work_tip(engine, tid, top)):
             return {"refused": True, "error": _unnamed(engine, tid, top)}, {}
         place, rev = work
-    elif rev != "HEAD" and not W.git(place, "rev-parse", "--verify", "-q", f"{rev}^{{commit}}").stdout.strip():
+    try:
+        tree, commit, left = W.read_head(place, rev)
+    except W.NoCommit:
         return {"refused": True, "error": f"NOT delivered — {rev} is no commit of {place}: name one of the project's "
                                           f"repository, or the work tree it is committed in (`place=<its path>`). "
                                           f"No validator was started"}, {}
-    try:
-        tree, commit, left = W.read_head(place, rev)
-        left = left if W.git(place, "rev-parse", "HEAD").stdout.strip() == commit else []   # …another tree's files
     except OSError as ex:
         return {"error": f"NOT delivered — the commit at {place} could not be recorded: {ex}"}, {}
-    if inner := W.nested(place, commit):        # …refused where its sender lifts it, not FAILed at the copy
+    start, main = past.start_of(engine, tid), W.main_worktree(place)
+    # …git reads that need nothing of each other, run together and judged in this order: what refuses, and what the
+    # accepted DELIVER records — one after another, each a git started on its answer
+    inner, why, no, ahead, records = past.at_once(
+        lambda: W.nested(place, commit), lambda: store.shallow(place), lambda: _unrelated(engine, place, commit),
+        lambda: _past(place, start, commit), lambda: _read_for_the_record(engine, place, main, tid, commit))
+    if inner:        # …refused where its sender lifts it, not FAILed at the copy
         return {"error": f"NOT delivered — {W.nested_cause(inner)}"}, {}
-    if why := store.shallow(place):     # …before its roots are read: its boundary is one, shared with nothing
+    if why:     # …before its roots are judged: its boundary is one, shared with nothing
         return {"refused": True, "error": f"NOT delivered — {why}, and DELIVER again. No validator was started"}, {}
-    if no := _unrelated(engine, place, commit):
+    if no:
         return {"refused": True, "error": no}, {}
-    if not _past(place, start := past.start_of(engine, tid), commit):   # …the start validated FAILed true work (s21)
+    if not ahead:   # …the start validated FAILed true work (s21)
         return {"refused": True, "error": _unnamed(engine, tid, place, (
             f"{commit[:12]} is the commit the work started from" if commit == start else
             f"{commit[:12]} does not descend from {start[:12]}, the commit the work started from")
@@ -271,8 +289,7 @@ def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str]) -> tuple[Opti
     except (OSError, subprocess.TimeoutExpired) as ex:   # …the system's own reading failed: no cause of the sender's
         engine.emit_info("delivery", f"{tid}: the admission read of {commit[:12]} failed on the system's side ({ex}): "
                                      f"admitted, its keep reads it again")
-    got = {"_recorded": (tree, commit, W.main_worktree(place)),
-           "range": past.range_at_delivery(engine, place, None, tid, commit),
+    got = {"_recorded": (tree, commit, main), "range": records,
            "keep": lambda: store.keep(engine, execution_of(engine), commit, place, place, pack=pack,
                                       then=lambda: past.record_ranges(engine, execution_of(engine), commit)),
            "drop": lambda: store.discard(pack)}

@@ -2804,13 +2804,6 @@ def _signal_once(engine: Engine, task_id: str, signal: str, source: str, **kw) -
         keep, drop = said.pop("keep"), said.pop("drop")
         # …once this very move's outcome is known, however late: kept, or what its admission verified gone
         act.then(lambda ok: keep() if ok else drop())
-
-    if sig == "DELIVER" and (rec := kw.get("_recorded")) and rec[2]:
-        try:
-            ranged = past.delivered(engine, rec[2], task_id, rec[1])        # …its range read while git still holds it
-            act.then(lambda ok: ok and ranged())
-        except OSError:
-            pass                                                        # …a measure's record, never the delivery's refusal
     try:
         out = _tools.signal(engine, task_id, signal, source, _act=act, **kw)
     finally:

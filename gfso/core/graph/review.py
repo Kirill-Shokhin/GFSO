@@ -305,7 +305,7 @@ def carried_findings(before: dict, rec: dict) -> None:
     # had closed stood again over the round that closed it
     raw = [(k, x) for k in _NAMED[:2] for x in before.get(k) or ()
            if k != "criteria_verdicts" or x.get("verdict") != CriticVerdict.SUFFICIENT]
-    named = {what for _, what, _, _ in _findings(rec)}
+    named = {what for _, what, _ in _finding_names(rec)}
     for (k, x), (_, what, was, unit), (*_, now, _) in zip(raw, _findings(before), _findings({**before, "read": rec["read"]})):
         # …a FINDING's deciders read exactly, never monotonically as an answer's: a pin added is what may decide it, and
         # read as "nothing moved" a part's obligation its repair's new pin decided stood after the round that closed it
@@ -372,7 +372,7 @@ def finding_keys(rec: dict, exclude_disputed: bool = True) -> list[str]:
     `exclude_disputed` drops the ones already answered in writing (what the GATE asks); pass False
     for "what did this review say at all" (what a delta baseline asks)."""
     disputed = set((rec.get("disputes") or {}).keys()) if exclude_disputed else set()
-    return [k for k, *_ in _findings(rec) if k not in disputed]
+    return [k for k, *_ in _finding_names(rec) if k not in disputed]
 
 
 def carried_disputes(before: dict, rec: dict) -> dict:
@@ -497,10 +497,17 @@ def _about(read, unit: str) -> "dict | None":
 
 
 def _findings(rec: dict) -> list[tuple[str, str, "dict | None", str]]:
-    """(key, what, about, unit) for every finding of a stored review: its key, its kind and the thing it names (a
-    criterion by name, a conflict by its sides' ids and its text, an obligation by its text), what its question reads of the review's
-    read (`_about`), and the text it is about — the criterion, the conflict's sides, the part, or the node's goal."""
+    """(key, what, about, unit) for every finding of a stored review (`_finding_names`), with what its question reads of the
+    review's read (`_about`)."""
     read = rec.get("read")
+    return [(k, what, lean(_about(read, unit)), unit) for k, what, unit in _finding_names(rec)]
+
+
+def _finding_names(rec: dict) -> list[tuple[str, str, str]]:
+    """(key, what, unit) for every finding of a stored review: its key, its kind and the thing it names (a criterion by
+    name, a conflict by its sides' ids and its text, an obligation by its text), and the text it is about — the
+    criterion, the conflict's sides, the part, or the node's goal. Apart from `_findings`: a key asked at every node a
+    frontier walks digested every text the review read to drop it (31k digests, two thirds of a 965-node walk)."""
     out = [(str(v.get("criterion")), f"criterion: {v.get('criterion')}", f"criterion: {v.get('criterion')}")
            for v in rec.get("criteria_verdicts") or () if v.get("verdict") != CriticVerdict.SUFFICIENT]
     # A KEY NAMES ONE FINDING. Keyed on the participants alone, three separately reasoned conflicts
@@ -527,4 +534,4 @@ def _findings(rec: dict) -> list[tuple[str, str, "dict | None", str]]:
     out += [(f"{k} #{digest(what)[:6]}" if len(texts[k]) > 1 else k, what, sides) for k, what, sides in conflicts]
     out += [(undecided_key(g), undecided_key(g), f"part: {g['part']}" if g.get("part") else "goal")
             for g in rec.get("undecided_obligations") or ()]
-    return [(k, what, lean(_about(read, unit)), unit) for k, what, unit in out]
+    return out

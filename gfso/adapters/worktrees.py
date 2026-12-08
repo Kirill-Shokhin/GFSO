@@ -405,19 +405,26 @@ def tree_of(place, commit: str, execution=None) -> str:
     return git(place, "rev-parse", "--verify", "-q", f"{commit}^{{tree}}", execution=execution).stdout.strip()
 
 
+class NoCommit(OSError):
+    """The revision read names no commit there (`read_head`)."""
+
+
 def read_head(place, rev: str = "HEAD") -> tuple[str, str, list]:
     """(tree, commit, left out) of the user's repository at `place` as their chat committed it — its `rev`, HEAD where
-    none is named —; left out: what `git status` names that the commit does not hold, no part of the delivery. Read
+    none is named, else `NoCommit` —; left out: what `git status` names that the commit does not hold, no part of the
+    delivery — read where `place` stands on that commit alone: another commit's tree is not its files'. Read
     only: a DELIVER refused after it writes nothing (a ref written first stood for a delivery never admitted).
     Only what is committed is delivered, as only what is committed enters a project (`hostrepo.carried_in`): a tree staged whole
-    took their uncommitted notes and local files into the volume every later session reads (critic)."""
-    commit = git(place, "rev-parse", "--verify", "-q", f"{rev}^{{commit}}").stdout.strip()
-    if not commit:
-        raise OSError(f"{place} has no commit to deliver")
+    took their uncommitted notes and local files into the volume every later session reads (critic). One `rev-parse`
+    names HEAD, the commit and its tree: asked apart, each was a git started on a DELIVER's answer."""
+    # …HEAD last: `--revs-only` stops at the first name it cannot resolve, and an unborn HEAD would hide a real commit
+    got = git(place, "rev-parse", "--revs-only", f"{rev}^{{commit}}", f"{rev}^{{tree}}", "HEAD")
+    if got.returncode or len(names := got.stdout.split()) < 2:
+        raise NoCommit(f"{rev} is no commit of {place}")
+    commit, tree, head = (*names, "")[:3]
     # …read by their own git: under the system's flags (`G.APART`) their CRLF checkout read as changed (README, live)
-    seen = G.run(place, "status", "--porcelain", "-z", plain=True).stdout
-    left = [line[3:] for line in seen.split("\0") if line[3:]]
-    return tree_of(place, commit), commit, left
+    seen = G.run(place, "status", "--porcelain", "-z", plain=True).stdout if head == commit else ""
+    return tree, commit, [line[3:] for line in seen.split("\0") if line[3:]]
 
 
 class TooLarge(OSError):
@@ -460,7 +467,7 @@ def declared_links(repo, rev: str, execution=None) -> list[str]:
     bare gitlink is its stray, which no checkout holds (critic)."""
     said = git(repo, "config", "--blob", f"{rev}:.gitmodules", "--get-regexp", r"\.path$", execution=execution).stdout.split("\n")
     declared = {line.split(" ", 1)[1] for line in said if " " in line}
-    return [link for link in links_of(repo, rev, execution) if link.split(" ", 1)[1] in declared]
+    return [link for link in links_of(repo, rev, execution) if link.split(" ", 1)[1] in declared] if declared else []
 
 
 def users_links(place, execution) -> list[str]:

@@ -92,7 +92,14 @@ def closure_of(engine, task_id: TaskId) -> Optional[dict]:
     empty dict there would read as "closed, nothing to weigh". The three list methods below
     filter on settledness and then read THIS — one predicate per fact, so a surface and a list
     cannot come to disagree about one node.
+
+    Kept until the store's next write, as `closures` keeps the whole map: a verdict read of 436 nodes, a frontier's
+    refuted parts and the graph each made the same node's closure again.
     """
+    return engine.graph.kept(("closure", str(task_id)), lambda: _closure_of(engine, task_id))
+
+
+def _closure_of(engine, task_id: TaskId) -> Optional[dict]:
     t = engine.graph.get_task(task_id)
     if t is None or not settled_positive(t):
         return None

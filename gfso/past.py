@@ -172,7 +172,7 @@ def _git(repo, *args, input: str | None = None) -> str:
     return r.stdout
 
 
-def _at_once(*calls) -> list:
+def at_once(*calls) -> list:
     """What each of `calls` — git reads that need nothing of each other — answers, run together: one after another, a
     reading after a ref moved waited for each walk of the whole history in turn."""
     with ThreadPoolExecutor(len(calls), thread_name_prefix=threading.current_thread().name) as pool:
@@ -734,8 +734,8 @@ def _asked(repo, k, at, before: _Git | None) -> _Git:
     before = before if before and before.key[1] == since else None
     theirs = _theirs(k)
     made, oldest, moves, mine = {}, None, {}, set(theirs)
-    reflogs, history = _at_once(lambda: _git(repo, "log", "-g", "--date=unix", "--format=%gD %H %gs", *theirs, "--all"),
-                                lambda: _git(repo, "log", "--no-merges", "--format=%H %ct", *theirs))
+    reflogs, history = at_once(lambda: _git(repo, "log", "-g", "--date=unix", "--format=%gD %H %gs", *theirs, "--all"),
+                               lambda: _git(repo, "log", "--no-merges", "--format=%H %ct", *theirs))
     for line in reflogs.splitlines():
         ref, sha, what = (line.split(" ", 2) + ["", ""])[:3]
         if t := re.search(r"^(.+)@\{(\d+)\}$", ref):
@@ -795,7 +795,7 @@ def _changes(repo, shas) -> dict:
     if new := [s for s in dict.fromkeys(shas) if s not in _CHANGES]:
         lines = _lines(new)
         paths, sha = {s: set() for s in new}, None
-        raw, shown = _at_once(
+        raw, shown = at_once(
             lambda: _git(repo, "log", "--no-walk=unsorted", "--stdin", "--format=commit %H", "--raw", "--no-renames", "-r",
                          "--no-abbrev", input=lines),
             lambda: _git(repo, "log", "-p", "--no-walk=unsorted", "--no-ext-diff", "--no-textconv", "--no-color", "--stdin",

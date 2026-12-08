@@ -195,6 +195,13 @@ def kill_tree(proc: subprocess.Popen) -> None:
         proc.kill()
 
 
+def on_this_console() -> dict:
+    """Extra `Popen` keywords for a child that shares this process's console where it has one — the server's hidden one
+    (`detached`), a terminal's: on Windows it starts in that console, no window made, rather than in a hidden one of its
+    own (`popen`), whose console host, started per child, doubled a git call (21 ms → 44, measured); {} elsewhere."""
+    return {"creationflags": 0} if os.name == "nt" and ctypes.WinDLL("kernel32").GetConsoleWindow() else {}
+
+
 def popen(args, shown: bool = False, **kw) -> subprocess.Popen:
     """A child this process holds while it runs (`end` takes it): adopted, in a group of its own, without the system's
     switches in its environment unless the caller gives them (`config.subprocess_env`), and with no console window — on Windows a console child of a parent with none (the server)
@@ -221,9 +228,7 @@ def run(args, *, timeout: float | None, input=None, shown: bool = False, **kw) -
     for a program the person reads or answers here (an install's progress, a sign-in) — in this console where there is
     one, no window made for it where there is none."""
     if shown:
-        kw.update(stdin=None, stdout=None, stderr=None)
-        if os.name == "nt" and ctypes.WinDLL("kernel32").GetConsoleWindow():
-            kw.setdefault("creationflags", 0)
+        kw = {**on_this_console(), **kw, "stdin": None, "stdout": None, "stderr": None}
     # under `gfso mcp` stdin is the protocol pipe
     kw.setdefault("stdin", subprocess.DEVNULL if input is None else subprocess.PIPE)
     kw.setdefault("stdout", subprocess.PIPE)

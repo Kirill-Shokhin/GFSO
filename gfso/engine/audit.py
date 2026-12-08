@@ -93,6 +93,12 @@ class AuditLog:
             return list(self._entries)
         return list(self._by_task.get(str(task_id), ()))
 
+    def placed(self, task_id: TaskId) -> list[tuple[int, AuditEntry]]:
+        """`task_id`'s entries with where each stands in the log, oldest first: its history in the log's order without
+        the whole log scanned — at every node a frontier walks, that scan was its quadratic (measured 2026-12-08)."""
+        n = len(self._entries)     # …a place is named a moment before its entry stands there
+        return [(i, self._entries[i]) for i in self._places.get(str(task_id), ()) if i < n]
+
     def last_at(self, task_id: TaskId, *, signal: Signal | None = None,
                 new_state: State | None = None) -> int:
         """Where in the log the last accepted entry on `task_id` matching stands, or -1.
@@ -120,8 +126,8 @@ class AuditLog:
         """The states `task_id` stood in from log position `at` on: the one it was in at `at`, and every one it entered
         after — "a consumer in work after the result's PASS" (§12.14) asked of the log, not of the standing state."""
         out, before = set(), None
-        for i, e in enumerate(self._entries):
-            if e.task_id != task_id or e.rejected or e.new_state is None:
+        for i, e in self.placed(task_id):
+            if e.rejected or e.new_state is None:
                 continue
             if i <= at:
                 before = e.new_state

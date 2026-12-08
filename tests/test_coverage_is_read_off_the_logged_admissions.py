@@ -3,11 +3,14 @@ coverage changed" reads the logged admissions — not a child's ASSIGN, which a 
 
 Each test names the reader it holds: R′'s consumption legs (§12.14), the refuted-coverage gate on a parent's
 re-delivery, the rebuild's round, the machine issuer's remap with a revision."""
+import json
 from datetime import datetime, timedelta
 
 import pytest
 
+from gfso.core.graph.model import coverage_history
 from gfso.core.types import AgentId, CriterionMapping, Signal, SignalData, State, TaskId
+from gfso.engine.audit import AuditEntry, AuditLog
 from gfso.decompose import decompose_into, refine
 from gfso.issuer import _revise_child
 from tests.support import criterion, derived, make_engine, reviewer_passes, spec, REGISTER_SPLIT
@@ -156,3 +159,23 @@ def test_a_remap_whose_revision_lapsed_with_its_deadline_makes_neither(engine):
     assert not ok and "nothing of this move was made" in why
     assert set(engine.graph.get_task(TaskId("root")).criterion_mappings) == before
     assert [c.name for c in engine.graph.get_task(TaskId("a")).spec.criteria] == ["ca"]
+
+
+def test_a_nodes_history_is_read_from_its_own_places_not_the_whole_log():
+    """`coverage_history` and `occupied_since` are asked at every node a frontier walks: each scanned the whole log for
+    one node's entries (measured 2026-12-08). They read the node's own places — in the log's order."""
+    log, at = AuditLog(), datetime(2026, 12, 8)
+    for i, (tid, new) in enumerate([("p", State.OFFERED), ("q", State.EXECUTING), ("p", State.EXECUTING), ("q", State.DONE)]):
+        log.record(AuditEntry(at + timedelta(seconds=i), TaskId(tid), Signal.ASSIGN, None, new, (),
+                              spec=json.dumps({"criteria": [{"name": "c"}]}) if tid == "p" else None))
+    admissions = type("Store", (), {"get_critique": lambda self, k: json.dumps([{"log_at": 0, "mappings": [["c", "k"]]}]),
+                                    "kept": lambda self, key, read: read()})()
+
+    class Whole(list):
+        def __iter__(self):
+            raise AssertionError("the whole log was scanned for one node")
+    log._entries = Whole(log._entries)
+
+    assert [i for i, _ in log.placed(TaskId("p"))] == [0, 2]
+    assert log.occupied_since(TaskId("q"), 1) == {State.EXECUTING, State.DONE}
+    assert [k for k, _ in coverage_history(admissions, log, TaskId("p"))] == [(0, -1), (0, 0), (2, 0)]

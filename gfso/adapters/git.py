@@ -48,9 +48,11 @@ def env(extra: dict | None = None, plain: bool = False) -> dict:
 
 def run(cwd, *args, plain: bool = False, extra: dict | None = None, input=None, text: bool = True,
         timeout: float = SLOW):
-    """One git call on this host in `cwd` (None: the process's): text out, or bytes where `text` is False."""
+    """One git call on this host in `cwd` (None: the process's): text out, or bytes where `text` is False — its pipes
+    alone, so on this process's console where it has one (`children.on_this_console`)."""
     return children.run(argv(*args, plain=plain), timeout=timeout, cwd=None if cwd is None else str(cwd), input=input,
-                        env=env(extra, plain), **({"text": True, "encoding": "utf-8", "errors": "replace"} if text else {}))
+                        env=env(extra, plain), **children.on_this_console(),
+                        **({"text": True, "encoding": "utf-8", "errors": "replace"} if text else {}))
 
 
 def sh(*flags) -> str:

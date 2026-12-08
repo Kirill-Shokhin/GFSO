@@ -148,15 +148,15 @@ def admit(engine, ex, commit: str, src) -> Optional[str]:
                                     f"repository (`git fsck --full` names what is broken; fetch it again from a good "
                                     f"copy)")
     held = git("-C", str(src), "rev-list", "--no-walk", "--ignore-missing", "--stdin", rows=tips).stdout.decode().split()
-    read = lambda *a: git("-C", str(src), "rev-parse", *a).stdout.decode().strip()
+    form, objects = (git("-C", str(src), "rev-parse", "--show-object-format", "--path-format=absolute", "--git-path",
+                         "objects").stdout.decode().splitlines() + ["", ""])[:2]
     host = LocalExecution()               # …the sender's git is on this host: the pack verified in its temp
     at = Path(host.files.mkdtemp("gfso-admit-", host.temp_root()))
     try:
-        if git("init", "-q", "--bare", f"--object-format={read('--show-object-format') or 'sha1'}", str(at)).returncode:
+        if git("init", "-q", "--bare", f"--object-format={form or 'sha1'}", str(at)).returncode:
             raise OSError(f"no repository could be made in {at} to verify {commit[:12]} in")
         # …the sender's objects read through, never written: what the pack leaves out (the store's tips) links to them
-        host.files.write_bytes(str(at / "objects" / "info" / "alternates"),
-                               f"{read('--path-format=absolute', '--git-path', 'objects')}\n".encode())
+        host.files.write_bytes(str(at / "objects" / "info" / "alternates"), f"{objects}\n".encode())
         if (sent := git("-C", str(src), "pack-objects", "--revs", "-q", str(at / "sent"),
                         rows=[commit, *(f"^{h}" for h in held)])).returncode:
             raise broken(_err(sent))

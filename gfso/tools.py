@@ -294,15 +294,16 @@ def _on_the_wall(engine: Engine, at, off: Optional[float]) -> Optional[str]:
 def task_summary(t, engine: Engine, off: Optional[float] = None) -> dict:
     """The node as a page draws its graph — `task_out`'s values of the fields drawn, the rest from the node's own read:
     the whole shaping of every node came to 2.8 MB for 932 nodes, nine tenths of it never drawn. Its criteria by name,
-    a bare Dep declaration left out as the page counts them (`conjunct`); a root also its goal's words and the parts
-    its criteria map to (the coverage)."""
+    a bare Dep declaration left out as the page counts them (`conjunct`); a root also its goal's words; a root and every
+    node with a split the parts its criteria map to (the coverage) — a part opened as its own view is that view's top."""
+    root = t.parent_id is None
     return {"id": t.id, "name": t.spec.name, "state": t.state.name, "assignee": t.assignee, "parent_id": t.parent_id,
             "done_reason": t.done_reason.name if t.done_reason else None,
             "state_entered_at": _on_the_wall(engine, t.state_entered_at, off),
             "criteria": [c.name for c in t.spec.criteria if not c.depends_on or c.check],
-            **({"description": t.spec.description,
-                "criterion_mappings": [{"criterion_name": m.criterion_name, "child_id": str(m.child_id)}
-                                       for m in t.criterion_mappings]} if t.parent_id is None else {})}
+            **({"description": t.spec.description} if root else {}),
+            **({"criterion_mappings": [{"criterion_name": m.criterion_name, "child_id": str(m.child_id)}
+                                       for m in t.criterion_mappings]} if root or t.criterion_mappings else {})}
 
 
 # ── READS ────────────────────────────────────────────────────────────────────
