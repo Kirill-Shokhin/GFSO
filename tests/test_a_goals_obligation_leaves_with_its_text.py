@@ -4,8 +4,8 @@ Each obligation the goal was read to carry, open or decided, stands on its own `
 read under —, the record's where it has none. Its text stands while the goal as it now is still holds it: the record's
 text, its utterances all still there in order (words said since may land before older ones: at a seam the person
 issues, his words over it come before his words above it), or any leading run of his words, the scope as it stands.
-One whose text is gone is asked of the goal as it now stands — the text its fresh reading reads —: only a unanimous
-«no» ends it, listed with why and dropped from the reading the record keeps; a unanimous «yes» stamps it with the
+One whose text is gone is asked of the goal as it now stands — the text its fresh reading reads —: a majority «no»
+the fresh reading does not answer by restating it ends it, listed with why and dropped from the reading the record keeps; a unanimous «yes» stamps it with the
 current text. Where the readings split or did not answer, or one ended, the goal is read afresh — as it is anyway where
 it was rewritten —: one that reading still states comes back, or stays, under its key on the current text, the net for
 a false «no»; one it does not keeps its own stamp, asked again, its unsettled rounds counted and named from the second
@@ -22,7 +22,7 @@ the prefix test; growth only as appended words → the seam test; the net droppe
 text stands taking the fresh reading's new ones → the stale-stamp test; decided ones not asked → the decided tests; an
 unanswered one stamped with the current text → the failures test; ended ones kept in the reading the record keeps →
 the record test; `_without_parts` keeping them → the part test; the split root's record from the flat list, not the
-goal's own reading → the split-root test; one «yes» enough → the split-vote test; a split vote not sent to the net →
+goal's own reading → the split-root test; one «yes» enough → the split-vote test (a majority «yes» kept); a split vote not sent to the net →
 the split-restated test; a record stripped to nothing kept as read → the stripped-record test."""
 import json
 import re
@@ -37,7 +37,7 @@ LOGS, OLD, SORTS, KEEP = "it logs its errors", "the goal, with a sentence about 
     "it keeps its input"
 YES, NO = (lambda o: True), (lambda o: False)
 GOAL_READ, ADDED = "Name every obligation of the GOAL", "# THE CUSTOMER'S NOTES"
-WHY = "the goal's new text no longer states it, assessed by 3 readings"
+WHY = "its text no longer states it: 3 of 3 readings and the fresh reading"
 
 
 class Goal(Reader):
@@ -272,16 +272,25 @@ def test_the_critique_carries_what_ended_on_the_goal(engine):
 
 def test_a_split_vote_keeps_its_old_stamp_asked_again_and_named_from_the_second_round(engine):
     _prior(engine, _now(engine), [{"obligation": LOGS, "read_from": _was(engine)}])
-    votes = iter([False, False, True, True, False, True])
+    votes = iter([True, True, False, True, False, True])
     r = Goal([SORTS], stated=lambda o: next(votes))
     rec = _land(engine, r)
     held = _open(rec["goal_reading"]["open"])[LOGS]
-    assert held["read_from"] == _was(engine) and held["unsettled"] == 1 and not rec["ended"], "one «yes» settled it"
+    assert held["read_from"] == _was(engine) and held["unsettled"] == 1 and not rec["ended"], "a majority «yes» settled it"
     rec = _land(engine, r)
     held = _open(rec["goal_reading"]["open"])[LOGS]
     assert len(_asked(r)) == 6 and held["read_from"] == _was(engine) and held["unsettled"] == 2
     assert f"[asked again — the readings split 2 rounds on whether the text it was read from still states it; it ends " \
-           f"only on a unanimous no] {LOGS}" in rec["semantic_findings"]
+           f"where most readings say no and the fresh reading does not restate it] {LOGS}" in rec["semantic_findings"]
+
+
+def test_a_majority_no_the_fresh_reading_does_not_restate_ends_it(engine):
+    _prior(engine, _was(engine), [{"obligation": LOGS}])
+    votes = iter([False, True, False])
+    found = R._undecided_obligations(engine, _root(engine), Goal([SORTS], stated=lambda o: next(votes)))
+    assert list(_open(found)) == [SORTS], "one «yes» of three held a removed sentence's obligation open"
+    assert {g["obligation"]: g["why"] for g in found.ended} == {
+        LOGS: "its text no longer states it: 2 of 3 readings and the fresh reading"}
 
 
 def test_a_split_vote_the_fresh_reading_restates_is_stamped_with_the_current_text(engine):

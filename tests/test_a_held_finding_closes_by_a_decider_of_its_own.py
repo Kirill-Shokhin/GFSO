@@ -214,7 +214,7 @@ def test_nothing_leaves_the_open_list_unlisted(engine, monkeypatch):
         assert not [g for g in rec["undecided_obligations"] if g.get("lost")]
         before = {R.finding_key(g) for g in rec["undecided_obligations"]}
         ended.update({R.finding_key(g): g["why"] for g in rec.get("ended") or ()})
-    assert ended == {KEY: "the part's new text no longer states it, assessed by 3 readings",
+    assert ended == {KEY: "its text no longer states it: 3 of 3 readings and the fresh reading",
                      "undecided: [k1] it does its work": "its part left the split"}
 
 

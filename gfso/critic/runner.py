@@ -698,7 +698,8 @@ def _beside_lines(short: "_Reading") -> list[str]:
                ", signed by the act that lands over this review)" for g in short.closed]
             + [f"ended: {g.get('obligation')} — {g.get('why')}" for g in short.ended]
             + [f"[asked again — the readings split {n} rounds on whether the text it was read from still states it; it "
-               f"ends only on a unanimous no] {g.get('obligation')}" for g in short if (n := g.get("unsettled", 0)) >= 2])
+               f"ends where most readings say no and the fresh reading does not restate it] {g.get('obligation')}"
+               for g in short if (n := g.get("unsettled", 0)) >= 2])
 
 
 def _settled(engine, said, nid) -> bool:
@@ -1682,7 +1683,7 @@ def _parts_undecided(engine, task, llm) -> Optional["_Reading"]:
     reading — where the person's words were restated, its own text unchanged, every one. A part holding a finding whose
     text moved from the one IT was read from (`_text_moved`, by its `read_from`) is read afresh, and each such finding
     asked whether the new text still states it (`_still_stated`): it stands, under its own key with what it carries,
-    unless every reading says the text no longer does and the part's fresh reading does not restate it — then it ends,
+    unless most readings say the text no longer does and the part's fresh reading does not restate it — then it ends,
     listed with why: nothing truthful could close an obligation of a sentence that is gone (§12.16 (ii)). It is stamped
     with the new text only where every reading says it still states it, or the part's fresh reading restates it; split,
     it keeps its own stamp and is asked again, its unsettled rounds counted (`_carried`) — one «yes» of three
@@ -1792,15 +1793,14 @@ def _text_moved(entry: dict, now: dict, scope: list, g: Optional[dict] = None) -
 
 def _asked_of_its_text(task, llm, words: str, kids, entries: dict, now: dict, scopes: dict,
                        fresh: dict) -> tuple[dict, tuple]:
-    """({(part, obligation): True stated, False gone, None unsettled} for each finding open on a part `kids` whose
+    """({(part, obligation): True stated, why gone, None unsettled} for each finding open on a part `kids` whose
     text moved from the one IT was read from (`_text_moved`), asked by `_still_stated`; the gone ones its part's fresh
     reading (`fresh`) does not restate, listed with why)."""
     held = {i: gs for k in kids if (e := entries.get(i := str(k.id)))
             if (gs := [g for g in _open_of(e) if _text_moved(e, now[i], scopes[i], g)])}
     verdict = _still_stated(task, llm, words, _split_text(task, [k for k in kids if str(k.id) in held]), held)
-    return verdict, tuple({**g, "why": f"the part's new text no longer states it, assessed by "
-                                       f"{max(1, SUFFICIENCY_READINGS)} readings"}
-                          for i in held for g in entries[i]["open"] if verdict.get((i, _bare(g, i))) is False
+    return verdict, tuple({**g, "why": verdict[(i, _bare(g, i))]}
+                          for i in held for g in entries[i]["open"] if _gone(verdict.get((i, _bare(g, i))))
                           and not _restated(fresh.get(i) or ())({"obligation": _bare(g, i)}))
 
 
@@ -1813,7 +1813,7 @@ def _carried(verdict: dict, i: str, entry: dict, gs, goal: str, scope: list, fre
     this round's scope, and after a scope-only rewrite a goal stamp would read as unmoved, carried for good."""
     v, again = lambda g: verdict.get((i, _bare(g, i)), True), _restated(fresh)
     return [_stamped(g, v(g) is True or again(g), _part_text(i, goal, scope), _own_text(i, entry, g, scope))
-            for g in gs if v(g) is not False or again(g)]
+            for g in gs if not _gone(v(g)) or again(g)]
 
 
 def _restated(fresh) -> Callable[[dict], bool]:
@@ -1953,24 +1953,31 @@ def _split_text(task, kids) -> str:
 
 
 def _still_stated(task, llm, words: str, text: str, held: dict) -> dict:
-    """{(id, obligation): True stated, False gone, None unsettled} for each finding of `held` — {id: the findings of
-    the part or node `id` read from a text of it since moved (`_text_moved`, `_undecided_obligations`)} —, each asked
+    """{(id, obligation): True stated, its why gone (`_gone`), None unsettled} for each finding of `held` — {id: the
+    findings of the part or node `id` read from a text of it since moved (`_text_moved`, `_undecided_obligations`)} —, each asked
     whether that text as it now stands (`text`, every one asked of), with the person's words (`words`, where they are
     not that text), still states or implies it: all in one call, SUFFICIENCY_READINGS such calls; {} where none is
-    held. It is gone only where EVERY reading answers no for it, stated only where every reading answers yes, and
-    else unsettled: a reading that did not answer it is no verdict. One «yes» of three stating it, a false «yes» kept a
-    removed sentence's obligation for good (haiku on the dev graph's prompts: F,F,T and T,F,T on removed sentences).
+    held. It is gone where MOST readings answer no for it — a reading that did not answer it is no «no» —, stated only
+    where every reading answers yes, and else unsettled, asked again. One «yes» of three stating it, a false «yes» kept a
+    removed sentence's obligation for good (haiku on the dev graph's prompts: F,F,T and T,F,T on removed sentences);
+    one «yes» of three holding it, the same finding gated with no lift its sender had (§12.16 (ii)): the sentence was
+    removed, `not_demanded` is the person's, and a `decided_by` witness finds no pin refusing a falsifier of a sentence
+    that is gone (dev graph, a held split re-sent, 2026-12-08). Gone ends it only where the fresh reading of the new
+    text does not restate it, at each caller: its why names both.
 
     ASKED, NOT RECALLED. Ended where the fresh open-ended reading did not restate it, a finding left over a one-space
     revise whose sentence still stood, and over a rewording below `_same_obligation`'s threshold its key went, the
     owner's claim on it unheard (critic's probe over afe1144d): recall is the reading's sampling, not the text — and a
     decomposer could reroll cosmetic revises until a finding was not recalled. Asked by name of the new text, it leaves
-    only on every reading's word that the text no longer carries it.
+    on most readings' word that the text no longer carries it, the fresh reading not restating it.
 
-    UNANIMITY IS NOT THE NET. Three samples of one call are wrong the same way (6792583b: a reader wrong one way is
-    wrong that way in every sample), and a cosmetic revise asks this question again. What keeps an obligation a false
-    «no» would end is the fresh reading (`_parts_undecided`, `_undecided_obligations`): one it restates stays under its
-    key, on the new text — the question bounds what recall alone would drop, the fresh reading bounds the question."""
+    WHY A MAJORITY. Unanimity left a sender who removed the sentence with no lift (§12.16 (ii)): a split vote held the
+    finding open and blocking, not_demanded being the person's alone. What keeps a still-stated obligation from a false
+    «no» is this vote itself: measured 12-08 on haiku-5-5, 0 «no» in 270 judgements over still-stated sentences under a
+    cosmetic revise and a full rewording. The fresh reading's restatement matches by words (`_same_obligation`) and on
+    a reworded text restated 0 of 24 held findings: it keeps a restated one under its key, it is no net of its own. An
+    obligation only implied by an edited sentence is decided near a coin flip each round and may leave under its key,
+    its substance coming back as a fresh finding — the boundary of asking a text by sampling."""
     listed = [(i, g) for i in sorted(held) for g in held[i]]
     if not listed:
         return {}
@@ -1991,8 +1998,15 @@ def _still_stated(task, llm, words: str, text: str, held: dict) -> dict:
             parsed = None
         return {str(x.get("n", "")).strip(): x.get("states") for x in (parsed or {}).get("items") or ()}
     said = readings(llm, max(1, SUFFICIENCY_READINGS), _one, Stage.UNDECIDED_OBLIGATIONS)
-    return {(i, g["obligation"]): False if all(v is False for v in vs) else True if all(v is True for v in vs) else None
-            for n, (i, g) in enumerate(listed, 1) for vs in [[s.get(str(n)) for s in said]]}
+    return {(i, g["obligation"]): (f"its text no longer states it: {no} of {len(vs)} readings and the fresh reading"
+                                   if 2 * no > len(vs) else True if all(v is True for v in vs) else None)
+            for n, (i, g) in enumerate(listed, 1) for vs in [[s.get(str(n)) for s in said]]
+            for no in [sum(v is False for v in vs)]}
+
+
+def _gone(verdict) -> bool:
+    """Whether `_still_stated`'s verdict on a finding is that its text no longer states it — the why, a string."""
+    return isinstance(verdict, str)
 
 
 def _bare(g: dict, part: str) -> str:
@@ -2042,8 +2056,8 @@ def _undecided_obligations(engine, task, llm, *, stage: Stage = Stage.UNDECIDED_
     under —, the record's where it has none. A text stands while the goal as it now is still holds it: the record's, its
     words all still there in order (`_goal_grew`), or any leading run of the person's words, the scope as it stands.
     One whose text is gone is asked, of the goal as it now stands with his words above the node, whether it is still
-    stated (`_still_stated`, as a part's finding is): only a unanimous «no» ends it, listed with why and dropped from
-    the reading the record keeps — kept there, a decider changing asked it again and opened it (`_to_recheck`). Held,
+    stated (`_still_stated`, as a part's finding is): a majority «no» the fresh reading does not answer by restating it
+    ends it, listed with why and dropped from the reading the record keeps — kept there, a decider changing asked it again and opened it (`_to_recheck`). Held,
     nothing truthful could lift it: a pin refusing the falsifier of a sentence that is gone (§12.16 (ii); five dev-graph
     directions, 2026-12-07: history, hold and order sentences removed from a goal left their obligations open). One a
     reading still finds stays under its key, stamped with the text as it stands only where every reading says so.
@@ -2088,8 +2102,7 @@ def _undecided_obligations(engine, task, llm, *, stage: Stage = Stage.UNDECIDED_
             return None
         out, back = read[0], read[1] if rewritten else back
     restated = {g["obligation"] for g in filter(_restated(out), unsure)}
-    ended = tuple({**g, "why": f"the goal's new text no longer states it, assessed by {max(1, SUFFICIENCY_READINGS)} "
-                               f"readings"} for g in unsure if said_[g["obligation"]] is False
+    ended = tuple({**g, "why": said_[g["obligation"]]} for g in unsure if _gone(said_[g["obligation"]])
                   and g["obligation"] not in restated)
     out_of, settled = {g["obligation"] for g in ended}, lambda o: said_.get(o, True) is True or o in restated
     open_, decided = ([_stamped(g, settled(g["obligation"]), now, own(g)) for g in gs if g["obligation"] not in out_of]

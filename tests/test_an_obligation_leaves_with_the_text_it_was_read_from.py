@@ -88,7 +88,7 @@ def test_an_obligation_whose_sentence_is_gone_leaves_the_open_list(engine, monke
     engine.hear(ROOT, "go", SAID)
     r = Decider(EXITS, stated=NO)
     assert _round(engine, monkeypatch, _kid("part 1. It exits 0."), r) == []
-    assert _ended(engine) == {f"[k1] {LOGS}": "the part's new text no longer states it, assessed by 3 readings"}
+    assert _ended(engine) == {f"[k1] {LOGS}": "its text no longer states it: 3 of 3 readings and the fresh reading"}
     asked = [p for p in r.prompts if R.STATED_MARK in p]
     assert len(asked) == 3, "the question was not asked SUFFICIENCY_READINGS times"
     assert all(LOGS in p and "part 1. It exits 0." in p and SAID in p for p in asked), \
@@ -122,9 +122,9 @@ def test_a_rewording_keeps_its_key_and_the_claim_on_it(engine, monkeypatch):
     assert not _ended(engine)
 
 
-def test_one_reading_that_still_finds_it_keeps_it(engine, monkeypatch):
+def test_most_readings_that_still_find_it_keep_it(engine, monkeypatch):
     _first(engine, monkeypatch)
-    said = iter([False, True, False])
+    said = iter([True, False, True])
     r = Decider(EXITS, stated=lambda o: next(said))
     assert _round(engine, monkeypatch, _kid("part 1. It exits 0."), r) == [KEY]
     assert not _ended(engine)
