@@ -106,7 +106,7 @@ def test_a_stored_row_is_in_memory_and_one_the_storage_refused_is_in_neither(e, 
     assert len(e.audit_log()) == len(kept()) == log
     seen = []
     e.on_transition(lambda *_: seen.append((len(e.audit_log()), len(kept()))))
-    assert T.signal(e, "root", "CANCEL", "me", reason="r")["accepted"]
+    assert T.signal(e, "root", "CANCEL", "user", reason="r")["accepted"]
     assert seen[0] == (log + 1, log + 1), "a listener reads the row in both"
 
 
@@ -288,7 +288,7 @@ def test_a_disputes_answer_that_lands_late_settles_the_revision(e, monkeypatch):
     assert T.signal(e, "root", "CHALLENGE", "me", reason="f is vague")["accepted"]
     monkeypatch.setattr(e, "_settled_revision", lambda tid: (settled.append(tid), done.set()))
     held = HeldStep(e, lambda sd: sd.signal == Signal.ACCEPT_CHALLENGE, monkeypatch)
-    _undecided(T.signal(e, "root", "ACCEPT_CHALLENGE", "me"), sent=True)
+    _undecided(T.signal(e, "root", "ACCEPT_CHALLENGE", "user"), sent=True)
     assert not settled
     held.release()
     assert done.wait(60) and settled == [ROOT]

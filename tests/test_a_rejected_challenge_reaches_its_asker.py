@@ -13,6 +13,7 @@ from gfso.packets import executor_packet
 from tests.support import REGISTER, REGISTER_ITEMS, criterion, make_engine, pinned
 
 W = "worker"
+I = "user"    # the person: a root set for another name is his to judge (§10.3)
 ASKED = "finding F lies outside criterion c as written"
 ANSWER = "c says missing parts are ERR; add the guard in your own file"
 
@@ -32,7 +33,7 @@ def e():
     T.signal(eng, "root", "ACCEPT", W)
     T.signal(eng, "root", "DELIVER", W, result="built it")
     eng.wait_idle()
-    T.signal(eng, "root", "FAIL", W, failed_criteria=["c"])
+    T.signal(eng, "root", "FAIL", I, failed_criteria=["c"])
     eng.wait_idle()
     yield eng
     eng.stop()
@@ -41,7 +42,7 @@ def e():
 def _rejected(e, times=1):
     for _ in range(times):
         assert T.signal(e, "root", "CHALLENGE", W, reason=ASKED)["accepted"]
-        assert T.signal(e, "root", "REJECT_CHALLENGE", W, justification=ANSWER)["accepted"]
+        assert T.signal(e, "root", "REJECT_CHALLENGE", I, justification=ANSWER)["accepted"]
     e.wait_idle()
     return e.graph.get_task(TaskId("root"))
 
@@ -63,7 +64,7 @@ def test_a_long_ruling_reaches_its_asker_whole(e):
     guessed it and failed again (GB_sql_database_tng5od544 root.parse_stmt, 05:18; its own tech report named the cut)."""
     long_answer = "a keyword is an identifier wherever a name is expected " * 40 + "THE RESERVED SET: SELECT, FROM"
     assert T.signal(e, "root", "CHALLENGE", W, reason=ASKED * 30)["accepted"]
-    assert T.signal(e, "root", "REJECT_CHALLENGE", W, justification=long_answer)["accepted"]
+    assert T.signal(e, "root", "REJECT_CHALLENGE", I, justification=long_answer)["accepted"]
     e.wait_idle()
     assert long_answer in executor_packet(e, e.graph.get_task(TaskId("root")), None)
     assert T.signal(e, "root", "CHALLENGE", W, reason="a new observation")["accepted"]
@@ -81,7 +82,7 @@ def test_the_issuer_of_a_dispute_sees_his_earlier_answers(e):
 def test_a_new_version_starts_without_them(e):
     _rejected(e)
     e._revise(TaskId("root"), Spec("a goal, revised", (Criteria("c", "C2", check=pinned("c")),),
-                                   accepted_risks=REGISTER_ITEMS), AgentId(W))
+                                   accepted_risks=REGISTER_ITEMS), AgentId(I))
     e.wait_idle()
     assert ANSWER not in executor_packet(e, e.graph.get_task(TaskId("root")), None)
 
