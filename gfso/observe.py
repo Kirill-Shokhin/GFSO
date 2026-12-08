@@ -20,13 +20,13 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-import time
 import uuid
 from pathlib import Path
 from typing import Optional
 
 from dataclasses import replace
 
+from gfso.adapters import clock
 from gfso.adapters.hostpython import Unlent, lend_interpreter
 from gfso.core.protocol.accounting import UNDECLARED
 from gfso.config import host_env, validator_python, work_env
@@ -117,7 +117,7 @@ def run_checks(ex, probes, place: str, tree: Optional[str], budget: float, touch
     # …the budget counted from here, as the copies are not: the read above is the system's, and counted it left the
     # first check short of its whole budget by its length — a check whose bound outlasts the budget was then never
     # whole, and re-asked, paid, each time (measured under load, 2026-11-27)
-    t0 = time.monotonic()
+    t0 = clock.awake()
     for key, c, p in probes:
         row = {"criterion": c.name, "behaviour": p.behaviour, "command": p.command, "expect": p.expect,
                "exact": p.exact, "decided": p.decided, "bound_s": (bound := bound_of(p)),
@@ -128,7 +128,7 @@ def run_checks(ex, probes, place: str, tree: Optional[str], budget: float, touch
         if (once := (p.command, p.inputs, bound)) not in ran:
             # …the copies' time not counted: a large delivered tree spent the budget copying, and its later checks —
             # the failing one among them — went unrun, the validator's word deciding (critic B8)
-            left = budget - (time.monotonic() - t0 - sum(copying))
+            left = budget - (clock.awake() - t0 - sum(copying))
             ran[once] = (_fresh_run(ex, bash, c, p, tree, min(bound, left), place, copying, touched, base)
                          if left >= 1
                          else {"note": "not run: the observation's time ran out"})
@@ -161,7 +161,7 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
     (critic B6). And over a copy of the built delivery of its own, gone after it: over one they shared, a check that
     ran the delivered code changed what a later one read, and a forced FAIL turned into the validator's word (critic B7)."""
     ex.release(tree)
-    t0 = time.monotonic()
+    t0 = clock.awake()
     # …in a directory of the system's of its own, its container mounting that alone: under one the copies shared, the
     # first check's code rewrote the built delivery every later one is copied from (a pinned PASS forged, critic, live),
     # and what each left beside its copy outgrew the disk's bound unread (critic, measured). One reading of the disk, by
@@ -196,7 +196,7 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
                     return {"note": f"not run: its inputs could not be laid ({e})"}
             # …nor their time counted: the system's own write left later checks of a rich contract unrun, the validator's word
             # deciding them, as its removal below would (critic B9)
-            copying.append(time.monotonic() - t0)
+            copying.append(clock.awake() - t0)
             try:
                 d = dirs.get(probe_id(c.name, p))
                 got = _run(ex, bash, swap(cmd.replace(INPUTS_TOKEN, d.as_posix()) if d else cmd, place, own),
@@ -209,11 +209,11 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
                 # …by the disk's: the delivery's own, its cause said, as a build's, where a bare 137 read as any failure
                 return {**got, "out": f"the check was ended: {past}"} if (past := past_disk(ex.session(own))) else got
             finally:
-                t0 = time.monotonic()
+                t0 = clock.awake()
                 if touched is not None:
                     touched.update(changed_or_unknown(tree, own, ex, base=base))
     finally:
-        copying.append(time.monotonic() - t0)
+        copying.append(clock.awake() - t0)
 
 
 #: Seconds one pin may run over the base before the go, and all of one authoring round's: the plan is on a person's
@@ -238,12 +238,12 @@ def on_the_base(ex, probes, base: str, budget: float = BASE_S) -> dict:
             ex.copy_base(base, own)
             lend_to_copy(own, ex)
             dirs = _laid(ex, Path(root) / f"inputs-{uuid.uuid4().hex[:12]}", todo)
-        t0 = time.monotonic()
+        t0 = clock.awake()
         try:
             for key, c in todo.items():
                 if isinstance(d := dirs[key], dict):
                     out[key] = d
-                elif (left := budget - (time.monotonic() - t0)) < 1:
+                elif (left := budget - (clock.awake() - t0)) < 1:
                     out[key] = {"note": f"{NOT_RUN}the time for the plan's pins ran out"}
                 else:
                     cmd = c.check[0].command

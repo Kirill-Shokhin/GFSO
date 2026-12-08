@@ -30,6 +30,7 @@ from .base import RecordingProvider, RoundOver
 from .stats import TIMED_OUT, is_limit, is_unauthorized, refused_by_limit
 from .structured import holds_an_object
 from gfso.config import MODEL_DEFAULT, agent_trace_dir, subprocess_env
+from gfso.adapters import clock
 from gfso.adapters.execution import LocalExecution, in_strings, on_host, path_sep, put, scrubs
 
 log = logging.getLogger(__name__)
@@ -210,19 +211,29 @@ class _Cap:
     background command") came before the cap read as answered."""
 
     def __init__(self, execution, proc, t0: float, cap: float):
-        self.fired, self._end, self._at, self._timer = False, lambda: execution.end(proc), t0 + cap, None
+        self.fired, self.cap, self._end, self._timer, self._over = False, cap, lambda: execution.end(proc), None, False
+        # …ON RUNNING TIME (`clock.awake`), what of it the call spent before its process started already off
+        self._at = clock.awake() + cap - max(0.0, time.monotonic() - t0)
         # …checked only as a line arrived, a silent child held the read past any cap (a root validation stood 340
         # minutes across a sleep of the machine, AUTO json_parser, 2026-09-28); and no cap, no timer: one over an
         # unbounded wait overflowed in its own thread (OverflowError, time_t)
         if math.isfinite(cap):
-            self._timer = threading.Timer(max(0.0, self._at - time.monotonic()), self.fire)
-            self._timer.daemon = True
-            self._timer.start()
+            self._arm()
+
+    def _arm(self) -> None:
+        # …a timer's wait counts a sleep: at its end the running time is read again, and what is left waited anew
+        self._timer = threading.Timer(max(0.0, self._at - clock.awake()), self._due)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _due(self) -> None:
+        if not self._over:
+            self.fire() if self.reached else self._arm()
 
     @property
     def reached(self) -> bool:
         """Has the session spent its time?"""
-        return time.monotonic() >= self._at
+        return clock.awake() >= self._at
 
     def fire(self) -> None:
         """The cap reached: the process ended, and that it was the cap that ended it remembered."""
@@ -231,6 +242,7 @@ class _Cap:
 
     def cancel(self) -> None:
         """The call is over before its cap: the timer goes (None, for the slot that held it)."""
+        self._over = True
         if self._timer is not None:
             self._timer.cancel()
 
@@ -1046,6 +1058,8 @@ class ClaudeCodeProvider(_Credentials, RecordingProvider):
                 # WHY A SESSION GAVE NO ANSWER, kept with it: a context grown past the window and an account
                 # limit both come back as zero tokens at zero cost, and only this layer can tell them apart
                 "ended": _ended(out, envelope is None, capped),
+                # …and which bound ended it, said with it (`stats.stat_line`)
+                **({"cap_s": cap} if capped else {}),
                 # …and when the limit that refused it lifts: the system stops the project until then (`Stops.pause`)
                 "limit_resets_at": _lifts_at(out) or self.last_lift,
                 # whether it CONTINUED a conversation (`--resume`, a round cut at its turn cap) rather than opening

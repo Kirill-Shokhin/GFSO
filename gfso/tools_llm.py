@@ -296,7 +296,7 @@ def _reviewed(engine: Engine, task_id: str, model: Optional[str]) -> dict:
                else "no checker verdict")
     # …and do not announce a checker that did not run: "gate FAILED — fix L0/L1 first · checker
     # done" was printed for a round in which the checker never spoke (measured 2026-08-22).
-    _cb(f"{task_id}: {verdict}" + (f" · checker {stat_line(llm)}" if out.get("gate_passed") and llm is not None
+    _cb(f"{task_id}: {verdict}" + (f" · checker {stat_line(llm, since=0)}" if out.get("gate_passed") and llm is not None
                                    else " · the Level-2 checker did not run"))
     return out
 

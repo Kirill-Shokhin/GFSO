@@ -47,7 +47,7 @@ from gfso.past import start_of
 from gfso.engine import Engine
 from gfso.engine.admission import DRAFTING, SPLIT_DRAFT, VERSION_DRAFT, reads_less, the_drafts_review
 from gfso.engine.validation import _EXEC_GATING_CHECKS
-from gfso.adapters.llm.stats import calls_of, fan, readings, refused_by_limit, tag_stage, what_stopped
+from gfso.adapters.llm.stats import calls_of, fan, readings, refused_by_limit, tag_stage, what_cut, what_stopped
 from gfso.inflight import staged
 from .types import NodeCritique
 
@@ -381,7 +381,7 @@ def _left(before: dict, rec: dict) -> None:
 
 def _not_measured(before: dict, critique: NodeCritique, llm, n0: int) -> dict:
     """What a round with no verdict keeps on its record: why it had none, and the last measured round's findings."""
-    return {"cause": what_stopped(calls_of(llm)[n0:]) or critique.semantic_findings or (
+    return {"cause": what_stopped(calls_of(llm)[n0:]) or what_cut(calls_of(llm)[n0:]) or critique.semantic_findings or (
                 "no checker is set here" if llm is None else "the checker gave no reply that could be read"),
             **({"baseline_findings": progress_baseline(before)} if before else {})}
 

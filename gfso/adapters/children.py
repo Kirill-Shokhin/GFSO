@@ -37,10 +37,10 @@ import signal
 import subprocess
 import sys
 import threading
-import time
 import webbrowser
 import weakref
 
+from gfso.adapters import clock
 from gfso.config import browser as _browser, mark_serving, serving, subprocess_env, windows_allowed
 
 if os.name == "nt":
@@ -281,17 +281,29 @@ def run_printing(args, *, timeout: float, encoding: str = "utf-8", errors: str =
     readers = [threading.Thread(target=_kept, args=(s, PRINTED_CAP, k), daemon=True)
                for s, k in zip((proc.stdout, proc.stderr), kept)]
     try:
-        until = time.monotonic() + timeout
+        until = clock.awake() + timeout    # …on running time (`clock.awake`): a sleep of the machine spends none of it
         for r in readers:
             r.start()
         for r in readers:
-            r.join(max(0.0, until - time.monotonic()))
+            while r.is_alive() and (left := until - clock.awake()) > 0:   # …a join's wait counts a sleep: read again
+                r.join(left)
         if any(r.is_alive() for r in readers):
             raise subprocess.TimeoutExpired(args, timeout)
-        proc.wait(max(0.0, until - time.monotonic()))
+        _waited(proc, until)
         return subprocess.CompletedProcess(args, proc.returncode, *(_said(k, encoding, errors) for k in kept))
     finally:
         end(proc)
+
+
+def _waited(proc, until: float) -> None:
+    """`proc.wait` up to `until` on the running clock: a wait the wall ended early (a sleep it counted) is waited anew."""
+    while True:
+        try:
+            proc.wait(max(0.0, until - clock.awake()))
+            return
+        except subprocess.TimeoutExpired:
+            if until - clock.awake() <= 0:
+                raise
 
 
 def release(proc: subprocess.Popen) -> None:

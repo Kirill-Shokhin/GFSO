@@ -20,10 +20,10 @@ A MECHANISM: whether and where a budget pays is measured by paired rows, not ass
 from __future__ import annotations
 
 import logging
-import time
 import uuid
 from dataclasses import dataclass, replace
 
+from gfso.adapters import clock
 from gfso.adapters.llm.session_record import SessionRecord
 
 log = logging.getLogger(__name__)
@@ -88,7 +88,7 @@ def ceiling(window) -> int:
 
 
 def _left(timeout, t0):
-    return None if timeout is None else int(timeout - (time.monotonic() - t0))
+    return None if timeout is None else int(timeout - (clock.awake() - t0))   # …on running time, as every cap
 
 
 @dataclass
@@ -198,7 +198,7 @@ def run(p, system: str, user: str, allowed_tools, cwd, timeout, max_turns, sessi
     conversation kept for the next round where one is named. A lost conversation reopens on what the session opened on,
     never on the bare "continue" (`p.resume_fallback`)."""
     sid = session or f"budget-{uuid.uuid4().hex}"
-    t0, used, handovers, s = time.monotonic(), 0, 0, _Session(p.context_budget)
+    t0, used, handovers, s = clock.awake(), 0, 0, _Session(p.context_budget)
     prompt = _opened(p, user, cwd)
     try:
         while True:
@@ -262,7 +262,7 @@ def hooked(p, system: str, user: str, allowed_tools, cwd, timeout, max_turns, se
     `run` makes between rounds is made after a tool call instead — no process per round, no blind first step, no large
     read overshooting the line unseen."""
     sid = session or f"budget-{uuid.uuid4().hex}"
-    t0, used, handovers, s = time.monotonic(), 0, 0, _Session(p.context_budget)
+    t0, used, handovers, s = clock.awake(), 0, 0, _Session(p.context_budget)
     prompt, reopened = _opened(p, user, cwd), False
     system += NOTICE if s.budget else ""
     try:

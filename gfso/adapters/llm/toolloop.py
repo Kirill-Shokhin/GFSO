@@ -22,6 +22,7 @@ import time
 import uuid
 from pathlib import Path
 
+from gfso.adapters import clock
 from gfso.adapters.execution import in_strings, on_host, path_sep
 from gfso.config import agent_trace_dir, work_env
 from gfso.core.types import PlaceUnavailable
@@ -176,7 +177,7 @@ class Place:
     def Bash(self, command, timeout=None):
         """The command run in the place's working directory through its execution, its output capped; this process's
         keys are not in its environment."""
-        left = self.deadline - time.monotonic()
+        left = self.deadline - clock.awake()
         if left <= 0:
             return "Error: the run's time is up"
         cap = max(1, int(min(int(timeout or SHELL_TIMEOUT_S), SHELL_TIMEOUT_S * 3, left)))
@@ -300,8 +301,9 @@ class ToolLoop:
         turns, (answer, ended, stop, error) = [], ("", "answered", None, None)
         trace, place, tools = _open_trace(p.stage_hint), None, None
         try:
-            tools = Place(p.execution, cwd, t0 + timeout, p.agent)
-            answer, ended, stop, error = self._turns(msgs, names, tools, turns, t0, timeout, max_turns, trace)
+            # …its cap on running time (`clock.awake`): a sleep of the machine spends none of it
+            tools = Place(p.execution, cwd, (a0 := clock.awake()) + timeout, p.agent)
+            answer, ended, stop, error = self._turns(msgs, names, tools, turns, (t0, a0), timeout, max_turns, trace)
         except PlaceUnavailable as e:
             answer, ended, stop, error, place = "", "unavailable", None, str(e), e.place
             _answer_pending(msgs, f"Error: the place went down before this ran ({e}) — run it again")
@@ -310,7 +312,7 @@ class ToolLoop:
                 trace.close()
             if tools is not None:           # …what its commands left running goes with the run, as a client's does
                 tools.exec.commands_ended()
-        p.book(turns, t0, ended=ended, resumed=resumed, stop_reason=stop, error=error, place=place)
+        p.book(turns, t0, ended=ended, resumed=resumed, stop_reason=stop, error=error, place=place, cap=timeout)
         if serves is not None:
             serves.checked = True
         if kept is not None:                # only a round cut at a cap is continued (the CLI's rule)
@@ -322,14 +324,15 @@ class ToolLoop:
                 files.remove_matching(str(Path(kept).parent), [Path(kept).name])
         return answer if ended == "answered" else ""
 
-    def _turns(self, msgs, names, place, turns, t0, timeout, max_turns, trace):
-        """Turn after turn until an answer, a failure, the time cap or the turn cap: (answer, ended, stop, error)."""
-        serves, shrunk = self.p.serves, False
+    def _turns(self, msgs, names, place, turns, since, timeout, max_turns, trace):
+        """Turn after turn until an answer, a failure, the time cap or the turn cap: (answer, ended, stop, error).
+        `since`: (its start on the wall's monotonic clock, for the ticks; on running time, for the cap)."""
+        (t0, a0), serves, shrunk = since, self.p.serves, False
         calls = {t["name"]: t for t in (serves.tools if serves is not None else ())}
         specs = ([{"name": n, **TOOLS[n]} for n in names]
                  + [{"name": n, "description": t["description"], "parameters": t["inputSchema"]} for n, t in calls.items()])
         for n in (range(max_turns) if max_turns else itertools.count()):
-            left = timeout - (time.monotonic() - t0)
+            left = timeout - (clock.awake() - a0)
             if left <= 0:
                 return "", "cut", TIMED_OUT, f"the run's cap of {timeout}s passed"
             self._elide(msgs, turns[-1].prompt_tokens if turns else None)
@@ -344,8 +347,8 @@ class ToolLoop:
                 self.p.wire.discover_window()       # a local server lists its window only once the model is loaded
             self.p.note_peak(t.prompt_tokens)
             self._tick(n, t, t0)
-            if t.failed:
-                return "", t.ended, None, t.error
+            if t.failed:            # …a wait run out is the cap's: it was given what was left of it
+                return "", t.ended, TIMED_OUT if t.stop_reason == TIMED_OUT else None, t.error
             msgs.append(t.raw_assistant or {"role": "assistant", "content": t.text})
             if not t.tool_calls:
                 return t.text, "answered", t.stop_reason or "end_turn", None

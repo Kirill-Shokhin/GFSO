@@ -87,6 +87,18 @@ def what_stopped(calls) -> "str | None":
     return "the account's usage limit" if refused_by_limit(calls) else None
 
 
+def what_cut(calls) -> "str | None":
+    """The bound that ended a call of these, said as the cause of the answer it did not give — «bound hit: N s cap» —, or
+    None where none was ended by its cap. Not a stop (`what_stopped`): nothing is down, and the next call runs. Read as
+    no cause at all, a checker cut at its bound was stored as «the checker gave no reply that could be read» (critic)."""
+    cut = [c for c in calls or () if isinstance(c, dict) and c.get("stop_reason") == TIMED_OUT]
+    if not cut:
+        return None
+    cap = cut[0].get("cap_s")
+    return (f"bound hit: {cap:.0f} s cap" if cap else "bound hit: its cap") + (
+        f" ({len(cut)} calls)" if len(cut) > 1 else "")
+
+
 def calls_of(llm) -> tuple:
     """The stat dicts this provider recorded, or nothing — the ONE place that asks a provider for
     them. Duck-typed for the reason this module exists: only a stat-collecting adapter has `calls`,
@@ -121,9 +133,10 @@ def torn_among(calls) -> "bool | None":
     return any(bool(c["transport_torn"]) for c in typed) if typed else None
 
 
-def stat_line(llm) -> str:
+def stat_line(llm, since: "int | None" = None) -> str:
     """One-line cost readout of the llm's LAST call + the running total. Duck-typed on `calls`
-    holding stat DICTS (the headless adapter); anything else (fakes, API adapter) → plain 'done'."""
+    holding stat DICTS (the headless adapter); anything else (fakes, API adapter) → plain 'done'. `since`: where the
+    calls of the reading the line reports start — a call its cap ended among them is named; None: the last call's own."""
     calls = calls_of(llm)
     if not calls or not isinstance(calls[-1], dict):
         return "done"
@@ -139,7 +152,10 @@ def stat_line(llm) -> str:
     # "done in 1466s · 13.9k tokens" read as one repairer's 25 minutes when that call took 95 s — the sum of every call
     # before it, parallel readings included (measured on GB_coreutils_tn73sy660, 2026-10-20)
     secs = sum((x.get("duration_ms") or 0) for x in dicts) / 1000
-    line = (f"done · this call {(c.get('duration_ms') or 0) / 1000:.0f}s, {(c.get('output_tokens') or 0) / 1000:.1f}k "
+    # …and a call its cap ended says so, and which cap, among the calls of the reading it reports (`since`) — never an
+    # earlier stage's of a reused llm: read as "done", a checker cut at its bound came back as «no checker verdict ·
+    # checker done», its cause in no line (L2, 2026-12-08)
+    line = (f"{what_cut(calls[-1:] if since is None else calls[since:]) or 'done'} · this call {(c.get('duration_ms') or 0) / 1000:.0f}s, {(c.get('output_tokens') or 0) / 1000:.1f}k "
             f"tokens · Σ {len(dicts)} call(s) {secs:.0f}s model time, {total / 1000:.1f}k tokens")
     return (line + (f" · ⚠ {retries} parse-retry" if retries else "")
             + (f" · ⚠ the call ended in error — {c['error']}" if c.get("error") else ""))

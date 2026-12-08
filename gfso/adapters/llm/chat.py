@@ -23,17 +23,20 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from gfso.core.types import ExecutionPort
+from gfso.adapters import clock
 from gfso.adapters.execution import LocalExecution
 from .base import RecordingProvider, record
+from .stats import TIMED_OUT
 from .toolloop import ToolLoop, transcript_path
 
 log = logging.getLogger(__name__)
 
 #: how a turn's finish reads as the call record's `ended` — the one word the engine reads (`Engine.record_llm_usage`)
 ENDED = {"stop": "answered", "tools": "answered", "length": "answered", "limit": "limit", "context": "prompt_too_long",
-         "unavailable": "unavailable", "unauthorized": "unauthorized", "cut": "cut", "error": "error"}
-#: …and as its `stop_reason`, where it has one (a cut at the output limit is asked again shorter: `base`)
-STOP = {"length": "max_tokens", "stop": "end_turn", "tools": "tool_use"}
+         "unavailable": "unavailable", "unauthorized": "unauthorized", "cut": "cut", "timeout": "cut", "error": "error"}
+#: …and as its `stop_reason`, where it has one (a cut at the output limit is asked again shorter: `base`); `timeout`, the
+#: wait the turn was given — what was left of its call's cap — run out: the cap's, as the CLI's (`stats.TIMED_OUT`)
+STOP = {"length": "max_tokens", "stop": "end_turn", "tools": "tool_use", "timeout": TIMED_OUT}
 #: THE WIRE WAITS OUT WHAT PASSES BY ITSELF, as the CLI does inside itself: a busy server (5xx), a per-minute rate
 #: limit (429 with a short or no Retry-After), a dropped connection — each turn asked again after these many seconds,
 #: then given up as `cut` (5xx, connection) or `limit` (429). A cheap API's "busy" and a local server reloading its model
@@ -74,7 +77,7 @@ class Turn:
     `finish`: `stop` (it answered), `tools` (it asks for tool calls), `length` (cut at the output limit), `limit` (the
     account's or the server's rate limit), `context` (the conversation outgrew the window), `unavailable` (nothing
     answered at the address), `unauthorized` (the key was refused), `cut` (the connection or the time ran out
-    mid-answer), `error`."""
+    mid-answer), `timeout` (the wait it was given ran out), `error`."""
     text: str = ""
     tool_calls: list = field(default_factory=list)     # [{"id", "name", "arguments": dict}]
     finish: str = "stop"
@@ -197,16 +200,21 @@ class OpenAIWire(ChatWire):
     def turn(self, messages: list, tools: list | None = None, timeout: float = 900) -> Turn:
         """`ChatWire.turn` over HTTP, what passes by itself waited out (`RETRY_DELAYS_S`); each failure that stays
         named as the Turn's finish."""
-        t0 = time.monotonic()
-        for delay in (*RETRY_DELAYS_S, None):
-            t = self._once(messages, tools, max(1.0, timeout - (time.monotonic() - t0)))
+        until, delays = clock.awake() + timeout, iter((*RETRY_DELAYS_S, None))
+        delay = next(delays)
+        while True:
+            t = self._once(messages, tools, max(1.0, until - clock.awake()))
+            # …THE TURN'S BOUND IS ON RUNNING TIME: the socket's wait is the wall's, and a sleep it counted ended it with
+            # the cap barely spent — asked again for what is left; only a wait the running clock spent is the cap's
+            if t.finish == "timeout" and until - clock.awake() >= 1:
+                continue
             passes = (t.finish == "cut" or str(t.error).startswith("HTTP 5")
                       or t.finish == "limit" and str(t.error).startswith("rate_limit")
                       and (t.resets_at is None or t.resets_at - time.time() <= RETRY_AFTER_MAX_S))
-            if not passes or delay is None or time.monotonic() - t0 + delay >= timeout:
+            if not passes or delay is None or clock.awake() + delay >= until:
                 return Turn(**{**t.__dict__, "finish": "cut"}) if t.error and t.error.startswith("HTTP 5") else t
             time.sleep(max(delay, (t.resets_at or 0) - time.time()))
-        return t
+            delay = next(delays)
 
     def _once(self, messages: list, tools: list | None, timeout: float) -> Turn:
         body = {"model": self._model, "messages": messages, **self._extra}
@@ -221,7 +229,7 @@ class OpenAIWire(ChatWire):
         except urllib.error.HTTPError as e:
             return self._refused(e)
         except (socket.timeout, TimeoutError) as e:
-            return Turn(finish="cut", error=f"timeout: {e}", model=self._model)
+            return Turn(finish="timeout", error=f"timeout: {e}", model=self._model)
         except urllib.error.URLError as e:
             if isinstance(e.reason, ConnectionRefusedError) or isinstance(e.reason, socket.gaierror):
                 return Turn(finish="unavailable", error=f"{self.address}: {e.reason}", model=self._model)
@@ -317,8 +325,9 @@ class ChatProvider(RecordingProvider):
         self._window_asked = False         # the server asked once for the window it gives (`discover_window`)
 
     def book(self, turns: list, t0: float, *, ended: str, resumed: bool = False, stop_reason=None, error=None,
-             place: Optional[str] = None) -> dict:
-        """One call's record from the turns it took — summed, the fullest turn its peak."""
+             place: Optional[str] = None, cap: Optional[float] = None) -> dict:
+        """One call's record from the turns it took — summed, the fullest turn its peak; `cap`, the bound it ran under,
+        kept where that bound ended it (`stats.stat_line`)."""
         last = turns[-1] if turns else Turn()
         rec = record(duration_ms=int((time.monotonic() - t0) * 1000), input_tokens=_total(turns, "input_tokens"),
                      output_tokens=_total(turns, "output_tokens"), cache_read_input_tokens=_total(turns, "cache_read"),
@@ -327,6 +336,8 @@ class ChatProvider(RecordingProvider):
                      peak_context=max((t.prompt_tokens or 0 for t in turns), default=0) or None,
                      turns=len(turns) or None, transport_torn=ended == "cut", ended=ended,
                      limit_resets_at=last.resets_at, resumed=resumed, stop_reason=stop_reason, error=error)
+        if stop_reason == TIMED_OUT and cap:
+            rec["cap_s"] = cap
         if ended == "unavailable":
             rec["place"] = place or self.wire.address
         if ended == "unauthorized" and self.wire.missing_key:
@@ -338,7 +349,7 @@ class ChatProvider(RecordingProvider):
         t0 = time.monotonic()
         t = self.wire.turn([{"role": "system", "content": system}, {"role": "user", "content": user}],
                            timeout=self._timeout)
-        self.book([t], t0, ended=t.ended, stop_reason=t.stop_reason, error=t.error)
+        self.book([t], t0, ended=t.ended, stop_reason=t.stop_reason, error=t.error, cap=self._timeout)
         if t.failed:
             log.warning(f"{self.wire.address} call ended {t.finish}: {t.error}")
             return ""

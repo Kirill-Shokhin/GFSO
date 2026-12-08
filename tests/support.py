@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Optional
 
 import gfso.adapters.execution as E
+from gfso.adapters import clock
 import gfso.engine.loop as loop
 import gfso.adapters.hostrepo as H
 from gfso import issuer
@@ -185,6 +186,14 @@ def held_monotonic(monkeypatch, module) -> float:
     """`module`'s `time.monotonic()` held at one reading: a wait it sets is read back as the very seconds it set, not
     those less whatever a loaded machine spent before the read."""
     return held_clock(monkeypatch, module)[0]
+
+
+def held_awake(monkeypatch) -> list:
+    """The machine's running time (`clock.awake`), every cap's clock, reading `at[0]`, held there until the test moves
+    it: a wait a cap sets passes only when the test says the machine ran its seconds."""
+    at = [clock.awake()]
+    monkeypatch.setattr(clock, "awake", lambda: at[0])
+    return at
 
 
 def reached(e, tid: str, state: str, within: float = 60.0) -> bool:

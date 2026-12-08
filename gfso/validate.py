@@ -24,7 +24,7 @@ from gfso.roster import AgentRegistry, default_agents
 from gfso.adapters import worktrees as W
 from gfso.adapters.snapshots import BuildFailed, NotTheDelivery, Uncopied, copy_of, validated_at, snapshot, swap
 from gfso.adapters.execution import NODES as _NODES, scratch_of
-from gfso.adapters.llm.stats import stat_line, calls_of, the_call_was_cut, what_stopped
+from gfso.adapters.llm.stats import stat_line, calls_of, the_call_was_cut, what_cut, what_stopped
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso.engine.acts import NO_ROW_YET
 from gfso.engine.undecided import Undecided
@@ -513,7 +513,7 @@ def _the_validators_answer(engine, task_id, out, parsed, recorded, _cb, llm) -> 
         + (" (demoted from PASS — a criterion's behaviours were never observed)"
            if verdict != parsed["verdict"] else "")
         + (f" — failed: {', '.join(failed)}" if failed else "")
-        + f" · {stat_line(llm)}")
+        + f" · {stat_line(llm, since=0)}")
     return out
 
 
@@ -720,7 +720,8 @@ def _validated(engine: Engine, task_id: str, deliverable, model, workdir, valida
                     "error": f"{out['error']} — call validate_result(task_id, workdir=…)",
                     **({STRUCTURAL: True} if out.get(STRUCTURAL) else {})}
         if "verdicts" not in out:
-            _cb(f"{task_id}: validator report did not parse (verdict=null) · {stat_line(llm)}")
+            _cb(f"{task_id}: {out.get('verdict_defects') or 'validator report did not parse'} (verdict=null) · "
+                f"{stat_line(llm, since=0)}")
             return out
         recorded, said = out.pop("verdicts")[task_id], out.pop("reports")[task_id]
         if recorded.get("stale"):        # …an earlier round's run: no verdict, and no ⊥ of the round at work either
@@ -739,7 +740,7 @@ def _validated(engine: Engine, task_id: str, deliverable, model, workdir, valida
                             f"revises what this node promises (`edit_criteria`) or records the verdict with what they "
                             f"observed (`record_verdict`); its executor CHALLENGEs the criterion no report could decide. "
                             f"`get_verdict` shows what the refused reports did manage to check.")})
-            _cb(f"{task_id}: validator report is NOT a verdict — {recorded['error']} · {stat_line(llm)}")
+            _cb(f"{task_id}: validator report is NOT a verdict — {recorded['error']} · {stat_line(llm, since=0)}")
             return out
         return _the_validators_answer(engine, task_id, out, said, recorded, _cb, llm)
     finally:
@@ -1066,6 +1067,46 @@ def _validator_text(engine: Engine, llm, parts: list, workdir, scratch, inside: 
             ex.release(place)
 
 
+def _no_report(engine: Engine, top_id: str, llm, mine: list, text: str, claim, out: dict) -> dict:
+    """A pass whose report gave no entries: the stop that refused its call, or the report kept as one that decided
+    nothing (`_keep_a_report_that_decided_nothing`), told by `mine`, the pass's own calls — one llm carries every pass
+    of a scope."""
+    # No retry here: the one ⊥ rule's re-ask is its caller's (`after_no_verdict`). The report is KEPT on the node,
+    # as a report the engine refuses is: under delegation the caller is the dispatcher, which reads a verdict and nothing else,
+    # and a validation that died with nothing kept left a user polling `get_verdict` for minutes (wave 25,
+    # 2026-09-05). And "it wrote nothing" is not "it wrote something unreadable": a call the transport cut
+    # (`the_call_was_cut`, the provider's own observation first) is a run that stopped, worth re-running on the
+    # same tier, unlike a report that parsed and decided nothing (measured 2026-09-06: fifteen minutes, one
+    # sentence, $0.00).
+    if (_stopped := what_stopped(mine)):
+        # …AND A CALL THE ACCOUNT'S LIMIT REFUSED IS NO REPORT AT ALL: booked as a refused one, every probe of a
+        # limit window raised the node's refusal count — the next validation bought on the retry tier, the issuer
+        # told to narrow the contract, the validator told "attempt 16" (critic over this fix, 2026-10-24)
+        return {**out, "error": f"{_stopped}: the validator's call was refused — nothing was validated",
+                # …a delivery with no scratch to be copied into, a copy failed for a lasting cause: no wait makes
+                # one (`STRUCTURAL`); a copy failed for a passing cause is not started, asked again (`Uncopied`)
+                **({STRUCTURAL: True} if any(c.get(STRUCTURAL) for c in mine
+                                             if isinstance(c, dict)) else {})}
+    # …AND A RUN ITS BOUND ENDED SAYS SO: stored as «did not parse», a cap hit read as a report that decided nothing.
+    # It counts toward the one re-ask as any ⊥ of the run does (`after_no_verdict`): uncounted, a capped validator was
+    # asked again every hour until VALIDATING's bound — 168 paid runs under a week's (critic)
+    _cut = what_cut(mine)
+    if getattr(llm, "calls", None) and not _cut:
+        llm.calls[-1]["parse_failed"] = True
+    _said = text.strip()
+    out.update(_keep_a_report_that_decided_nothing(
+        engine, top_id,
+        f"{_cut}: the validator's run was ended by its bound before it reported — no verdict could be read" if _cut
+        else
+        ("the validator produced NO REPORT — its run returned "
+         f"{len(_said)} characters and no structured answer at all"
+         + (f" ({_said[:120]!r})" if _said else " (nothing)")
+         + ". That is a run that stopped, not a validation"
+         if the_call_was_cut(llm, _said) else
+         "the validator's report did not parse — no verdict could be read from it"), text, claim))
+    return out
+
+
 def _validation_pass(engine: Engine, top_id: str, nodes: list, claims: dict, workdir, validator, model, llm, _cb, inside: Optional[frozenset] = None, ex=None) -> tuple:
     """ONE validation pass over deliveries — a scope's (`inside` its members), or one node's, a scope of one: the
     delivery built once (`_the_build`), the system's own run of the pinned checks on it
@@ -1082,6 +1123,7 @@ def _validation_pass(engine: Engine, top_id: str, nodes: list, claims: dict, wor
     parts = [(t, d, list(t.spec.criteria)) for t, d in nodes]
     procedure = {tid: c.parts for tid, c in claims.items()}
     ex = ex or validation_execution(engine)
+    n0 = len(calls_of(llm))          # …this pass's calls alone: one llm carries every pass of a scope (critic)
     # The validator runs WHERE THE WORK IS, with a private scratch BESIDE it (`_validation_place`): a shared scratch
     # let one run validate another's leftovers, and a scratch made the working directory opened the validator in an
     # empty tree, where it failed correct work saying nothing was there. A false FAIL at the seam is worse than none.
@@ -1118,34 +1160,7 @@ def _validation_pass(engine: Engine, top_id: str, nodes: list, claims: dict, wor
             f"only where the system's own run of the pinned checks decides the criterion")
     read = _unchecked(parts, unbuilt) if unbuilt else _entries_by_node(text, parts, _schema, inside is None)
     if read is None:
-        # No retry here: the one ⊥ rule's re-ask is its caller's (`after_no_verdict`). The report is KEPT on the node,
-        # as a report the engine refuses is: under delegation the caller is the dispatcher, which reads a verdict and nothing else,
-        # and a validation that died with nothing kept left a user polling `get_verdict` for minutes (wave 25,
-        # 2026-09-05). And "it wrote nothing" is not "it wrote something unreadable": a call the transport cut
-        # (`the_call_was_cut`, the provider's own observation first) is a run that stopped, worth re-running on the
-        # same tier, unlike a report that parsed and decided nothing (measured 2026-09-06: fifteen minutes, one
-        # sentence, $0.00).
-        if (_stopped := what_stopped(calls_of(llm))):
-            # …AND A CALL THE ACCOUNT'S LIMIT REFUSED IS NO REPORT AT ALL: booked as a refused one, every probe of a
-            # limit window raised the node's refusal count — the next validation bought on the retry tier, the issuer
-            # told to narrow the contract, the validator told "attempt 16" (critic over this fix, 2026-10-24)
-            return {**out, "error": f"{_stopped}: the validator's call was refused — nothing was validated",
-                    # …a delivery with no scratch to be copied into, a copy failed for a lasting cause: no wait makes
-                    # one (`STRUCTURAL`); a copy failed for a passing cause is not started, asked again (`Uncopied`)
-                    **({STRUCTURAL: True} if any(c.get(STRUCTURAL) for c in calls_of(llm)
-                                                 if isinstance(c, dict)) else {})}, text
-        if getattr(llm, "calls", None):
-            llm.calls[-1]["parse_failed"] = True
-        _said = text.strip()
-        out.update(_keep_a_report_that_decided_nothing(
-            engine, top_id,
-            ("the validator produced NO REPORT — its run returned "
-             f"{len(_said)} characters and no structured answer at all"
-             + (f" ({_said[:120]!r})" if _said else " (nothing)")
-             + ". That is a run that stopped, not a validation"
-             if the_call_was_cut(llm, _said) else
-             "the validator's report did not parse — no verdict could be read from it"), text, claims.get(top_id)))
-        return out, text
+        return _no_report(engine, top_id, llm, calls_of(llm)[n0:], text, claims.get(top_id), out), text
     entries, said = read
     # …over the entries what the system itself saw its pinned checks print (`_observe_pins`), laid by the engine, so the
     # record and the answer both read the same report

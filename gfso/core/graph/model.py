@@ -219,6 +219,12 @@ CLOCK = "clock"
 
 #: A gap between two of its monitor's ticks longer than this is time nobody ran the project in (a host asleep).
 NO_TICK_S = 120.0
+
+
+def nobody_ran(gap: float) -> bool:
+    """Is a gap between two ticks time nobody ran (§12.13)? THE ONE RULE of the time the system ran — a project's clock's
+    over its monitor's ticks, a process's caps' over its own (`clock.awake`): longer than any tick leaves."""
+    return gap > NO_TICK_S
 #: …and a ticker silent this long leaves the record's list: it ran nothing for ten gaps
 TICKER_KEPT_S = 10 * NO_TICK_S
 
@@ -249,7 +255,7 @@ def unrun_since_the_beat(graph: "Graph") -> float:
     if graph is None or not (beat := graph.setting(CLOCK_BEAT_KEY)):
         return 0.0
     gap = time.time() - float(beat)
-    return max(0.0, gap) if json.loads(graph.setting(PAUSE_KEY) or "null") or gap > NO_TICK_S else 0.0
+    return max(0.0, gap) if json.loads(graph.setting(PAUSE_KEY) or "null") or nobody_ran(gap) else 0.0
 
 
 def project_clock(graph: Optional["Graph"], holds: Optional[bool] = None) -> tuple[float, float]:
@@ -329,7 +335,7 @@ def keep_the_beat(graph: "Graph", wall: float, holds: Optional[bool] = None,
             return ticked
         before, gap = float(get(CLOCK_OFF_KEY) or 0), wall - float(was or wall)
         stopped = bool(json.loads(get(PAUSE_KEY) or "null"))
-        unrun = stopped or gap > NO_TICK_S
+        unrun = stopped or nobody_ran(gap)
         out = (float(was), before) if unrun and holds and not stopped else None   # …under a stop, its lift records it
         return {CLOCK_BEAT_KEY: str(wall), **ticked, **({HELD_KEY: str(_kept_held(get) + gap)} if unrun else {}),
                 **({CLOCK_OFF_KEY: str(before + gap)} if unrun and holds else {})}

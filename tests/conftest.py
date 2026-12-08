@@ -128,6 +128,7 @@ import gfso.delegate as _delegate  # noqa: E402
 import gfso.past as _past  # noqa: E402
 from gfso.engine import Engine  # noqa: E402
 from gfso import signin  # noqa: E402
+from gfso.adapters import clock as _clock  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
 
@@ -303,6 +304,9 @@ def _recorded_dispatcher(self, *a, **k):
 
 # for the life of the process, as `_no_live_model`'s Popen: what a test starts is known, a dispatcher it made directly too
 Engine.start, Dispatcher.__init__ = _recorded_start, _recorded_dispatcher
+# …and the process's running clock (`clock.awake`) started here, as a server's first cap starts it: its ticker is the
+# process's, never the thread of whichever test first set a cap
+_clock.awake()
 
 
 @pytest.hookimpl(wrapper=True)

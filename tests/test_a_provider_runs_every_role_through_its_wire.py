@@ -24,7 +24,7 @@ from gfso.adapters.llm import toolloop as TLOOP
 from gfso.adapters.llm.toolloop import transcript_path
 from gfso.core.types import PlaceUnavailable
 from gfso.llm import llm_factory
-from tests.support import held_monotonic, make_engine
+from tests.support import held_awake, make_engine
 
 
 class _Script(list):
@@ -378,7 +378,7 @@ def test_a_command_gets_only_the_time_the_run_has_left(wire_server, tmp_path, mo
     # …a command far longer than the run's time: the time it is given is read, never how long it took here — the
     # loop's clock held, the run has all its 60 s at the command, and the command records them without running
     script += [{"tools": [("Bash", {"command": "python -c \"import time; time.sleep(120)\""})]}, {"content": "ok"}]
-    held_monotonic(monkeypatch, TLOOP)
+    held_awake(monkeypatch)
     given, made = [], TLOOP.Place.__init__
 
     def place(self, *a, **k):
