@@ -43,7 +43,7 @@ def _the_part_passed(e):
 
 
 _DELIVERED = [(Signal.ACCEPT, None, {}), (Signal.DELIVER, None, {"result": "g done"})]
-_CANCELLED = [(Signal.ACCEPT, None, {}), (Signal.CANCEL, "issuer", {"reason": "not wanted"})]
+_CANCEL_SENT = [(Signal.ACCEPT, None, {}), (Signal.CANCEL, "issuer", {"reason": "not wanted"})]
 #: the goal's state and the acts that reach it from OFFERED — each the engine's own, the root's holder's or issuer's
 PATHS = {
     "OFFERED": [],
@@ -54,9 +54,9 @@ PATHS = {
     "VALIDATING": _DELIVERED,
     "REWORKING": [*_DELIVERED, (Signal.FAIL, "issuer", {"failed_criteria": ("g",)})],
     "ESCALATED": [(Signal.ACCEPT, None, {}), "lapse"],
-    "CANCELLING": _CANCELLED,
+    "CANCELLING": _CANCEL_SENT,
     "DONE": [*_DELIVERED, (Signal.PASS, "issuer", {})],
-    "ABANDONED": [*_CANCELLED, (Signal.CONFIRM_CANCEL, None, {})],
+    "ABANDONED": [*_CANCEL_SENT, (Signal.CONFIRM_CANCEL, None, {})],
 }
 
 
