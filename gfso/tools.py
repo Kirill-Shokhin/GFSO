@@ -3794,7 +3794,23 @@ def record_verdict(engine: Engine, task_id: str, verdict: str,
     # the reply they are already reading. The engine has carried the displaced verdict all along
     # (`overruled_verdict`); it simply never reached here.
     _displaced = engine.overruled_verdict(TaskId(task_id))
+    # …AND WHETHER IT TOOK THE VERDICT'S PLACE. Anyone may check a delivery (§10.2), so a record by a party the issuer
+    # did not appoint is kept — beside the verdict of record, which his signature reads (`of_record`). It answered
+    # `recorded: true` and "Signal it" while the verdict stayed empty and his PASS was then refused (critic, 2026-12-08).
+    _who = engine.appointee(TaskId(task_id))
+    # …read off the record that just landed — is it the verdict of record now? —, never off any standing record of the
+    # reviewer's: his earlier PASS beside the instrument's check read his FAIL, seated as the verdict, as beside (critic)
+    _seated = engine.get_exec_verdict(TaskId(task_id)) or {}
+    _beside = _who is not None and not (str(_seated.get("validator")) == str(reviewer)
+                                        and str(_seated.get("verdict")) == str(verdict))
+    _whose = {"validator": "the instrument's (`validate_result`)",
+              "self": f"its issuer's own ({engine.graph.issuer_of(TaskId(task_id))}, self)"}.get(_who, f"{_who}'s")
     return {"recorded": True, "task_id": task_id, "verdict": verdict, "reviewer": reviewer,
+            **({"of_record": False,
+                "beside": (f"recorded BESIDE the verdict of record, not as it: the check {task_id}'s issuer appointed is "
+                           f"{_whose}, and his signature reads that one (§10.2: the check is whoever he appoints, the "
+                           f"signature his). Yours is evidence under `others` in `get_verdict {task_id}`; it unlocks no "
+                           f"PASS.")} if _beside else {}),
             "state": _t.state.name if _t is not None else None,
             **({"overruled": _displaced,
                 "overruled_note":
@@ -3810,7 +3826,10 @@ def record_verdict(engine: Engine, task_id: str, verdict: str,
             **({"contradictory": _both,
                 "contradictory_note": "each was said both `held` and `failing` — one probe is one observation "
                                       "wherever it is cited, so it is recorded as NOT holding."} if _both else {}),
-            "next": (f"this is the RECORD, not the move: the node is still "
+            "next": (f"the node is still {_t.state.name if _t is not None else 'where it was'}: "
+                     + ("its issuer checks it himself, his PASS the check and the signature both." if _who == "self"
+                        else f"its PASS waits on {_whose} record.") if _beside else
+                     f"this is the RECORD, not the move: the node is still "
                      f"{_t.state.name if _t is not None else 'where it was'}. Signal it — "
                      f"`signal {task_id} {_sig} <issuer>` — and read the record back any time with "
                      f"`get_verdict {task_id}`.")}
