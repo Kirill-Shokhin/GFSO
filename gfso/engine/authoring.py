@@ -40,19 +40,25 @@ class Authorings:
 
     # === the authorings kept: written, their landing waiting on their draft's review answered (`build.land`) ===
 
-    def keep(self, node, spec, request: str, build: dict, by: str, refused: str = "") -> None:
+    def keep(self, node, spec, request: str, build: dict, by: str, refused: str = "", act=None) -> None:
         """Keep `node`'s authoring with the project — a restart loses none. One whose node is not in the graph has no
         clock of its own, so its answer is bounded by the deadline the node would have been given, from its first
         keeping: past it nothing lands (`kept`), and that is said (`lapsed`). `refused`: why its go was — a check that can
-        run on no work —, then its person's to land or write anew, never the sweep's (`Engine.lands_kept`)."""
+        run on no work —, then its person's to land or write anew, never the sweep's (`Engine.lands_kept`). `act`: the
+        held act its landing left (`Drafts.stamp`), what it `makes`."""
         was = self.kept_record(node)
         stands = was and was["request"] == request and not self._lapsed(node, was)
         until = project_now(self._graph) + timedelta(
             seconds=project_deadline_s(self._graph, build.get("assignee"), by))
         self._storage.store_critique(TaskId(f"{KEPT}{node}"), json.dumps(
             {"spec": spec, "request": request, "build": build, "by": was["by"] if stands else by,
-             "until": was["until"] if stands else until.isoformat(), **({"refused": refused} if refused else {})},
+             "until": was["until"] if stands else until.isoformat(), **({"refused": refused} if refused else {}),
+             **({"act": list(act)} if act else {})},
             default=str))
+
+    def makes(self, node, act: tuple) -> bool:
+        """Is `act` (`Drafts.stamp`) the one held act the authoring kept on `node` left — not one made on it since?"""
+        return self.kept_record(node).get("act") == list(act)
 
     def landed(self, node) -> None:
         """`node`'s authoring is no longer kept: it landed, or its author withdrew it (`Engine.withdraw_a_draft`)."""

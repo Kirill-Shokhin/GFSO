@@ -599,7 +599,12 @@ class Engine:
                 on_the_log.then(lambda _: self._landed_held(lands, on_the_log.outcome.accepted))
 
     def _landed_held(self, lands: list, written: bool) -> None:
-        """The acts `lands` registered, landed where `written`; in flight no longer either way."""
+        """The acts `lands` registered, landed where `written`; in flight no longer either way. A split landed here
+        supersedes the authoring kept on its node: that authoring's landing would write over the admission (its own act
+        lands through `build.land`, which ends it there)."""
+        for at, *_ in lands if written else ():
+            if (rec := self.drafts.kept_as(at)).get("kind") == SPLIT_DRAFT:
+                self.authorings.landed(rec["node"])
         for at, by in dict(x[:2] for x in lands).items() if written else ():
             self.drafts.landed(at, by)
         for *_, stamp in lands:

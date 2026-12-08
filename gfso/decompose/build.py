@@ -116,8 +116,9 @@ def land(engine: Engine, root_id, act, review, answer=None, spec=None, keep=None
             engine.authorings.landed(root_id)
             return out
         except DraftUnreviewed as no:
-            keep(spec)                       # …kept from here, whatever ends the landing — a refusal, a silence
             at, held = no.draft, no
+            with engine.drafts.at(at):
+                keep(spec)                   # …kept from here, whatever ends the landing — a refusal, a silence
         with engine.drafts.at(at):
             if engine.open_l2_findings(root_id) is None and (key := engine.draft_key(root_id)) != read:
                 review(engine, str(root_id))
@@ -137,9 +138,12 @@ def land(engine: Engine, root_id, act, review, answer=None, spec=None, keep=None
 
 def authoring(engine: Engine, request: str, root_id, **build):
     """(`act`, `keep`) of an authoring's landing (`land`): `build_graph_live` of its spec, and the authoring kept for
-    its landing to be made again (`Authorings.kept`)."""
-    return (lambda spec: build_graph_live(spec, request, engine, root_id=str(root_id), **build),
-            lambda spec, refused="": engine.authorings.keep(root_id, spec, request, build, caller_id(), refused))
+    its landing to be made again (`Authorings.kept`), with the held act its landing is at, where one is (`Drafts.pick`)."""
+    def keep(spec, refused=""):
+        """The authoring kept, and the act it left held."""
+        at = engine.drafts.pick(root_id)
+        engine.authorings.keep(root_id, spec, request, build, caller_id(), refused, at and engine.drafts.stamp(at))
+    return lambda spec: build_graph_live(spec, request, engine, root_id=str(root_id), **build), keep
 
 
 def _children_from_spec(engine, d: dict, ns, existing_kids: set, C, max_iterations):

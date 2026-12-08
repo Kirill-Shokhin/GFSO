@@ -567,7 +567,8 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     review it carries, what that leaves open answered by the goal's person; the rest by a machine decomposer's own moves
     (`issuer.machine_answers`, remaking nothing of a plan handed in closed), elsewhere, or where it could not, by the
     person or agent whose it is: the authoring is kept, and once each is answered (`dispute_finding` with his reason)
-    `land=true` lands it with no new authoring; on a node that holds an act of his it makes that act as it was sent.
+    `land=true` lands it with no new authoring; on a node that holds an act of his it makes that act as it was sent,
+    whatever authoring the node keeps.
     `withdraw=true` takes back the act he holds on `root_id` — and the authoring kept for it —, nothing of it issued: its
     exit is on the record (`get_review` → `drafts_ended`) and the feed; no one else's act lets go what a party holds."""
     if writing or land or withdraw:
@@ -893,11 +894,12 @@ def _kept_for_its_author(engine: Engine, root_id: str, no: DraftUnreviewed) -> d
 
 
 def _the_kept_authoring_lands(engine: Engine, root_id: str) -> dict:
-    """The kept authoring of `root_id` landed once its author has answered (`land`), or kept again with what is open."""
-    if (kept := engine.authorings.kept.get(str(root_id))) is None:
+    """The kept authoring of `root_id` landed once its author has answered (`land`), or kept again with what is open —
+    unless an act held there is not the one it left: then that act lands (§11.5), and no authoring is made again."""
+    if _lands_a_held_act(engine, root_id):
         with engine.drafts.read(root_id, True):       # …its author lands his own
             return _the_held_act_lands(engine, root_id)
-    spec, request, build = kept
+    spec, request, build = engine.authorings.kept[str(root_id)]
     act, keep = _decompose.authoring(engine, request, root_id, **build)
     if engine.authorings.kept_record(root_id).get("refused"):      # …its go was refused over its checks: they run again
         _checked_over_the_base(engine, spec, root_id)
@@ -911,8 +913,17 @@ def _the_kept_authoring_lands(engine: Engine, root_id: str) -> dict:
                                              for c in engine.graph.get_active_children(TaskId(root_id))]}
 
 
+def _lands_a_held_act(engine: Engine, node) -> bool:
+    """Does `land` on `node` make an act held there as it was sent — no authoring kept there, or one held that the kept
+    authoring did not leave (`Authorings.makes`): its decomposer's act made since?"""
+    at = engine.drafts.held(node)
+    return (str(node) not in engine.authorings.kept
+            or at is not None and not engine.authorings.makes(node, engine.drafts.stamp(at)))
+
+
 def _the_held_act_lands(engine: Engine, node: str) -> dict:
-    """The hand's act held on `node` made as it was sent, once its findings are answered; held again while one is open."""
+    """The hand's act held on `node` made as it was sent, once its findings are answered; held again while one is open.
+    A split landed so supersedes the authoring kept there (`Engine._landed_held`)."""
     if (d := engine.draft(node)) is None:
         return {"refused": True, "error": f"nothing is kept on {node} to land — `auto_decompose` authors a plan"}
     party, me = engine.drafts.record(node)["party"], caller_id()
@@ -1835,14 +1846,15 @@ def _written_past_its_call(fn):
     authoring's landing reads it off the log (`Authorings.landing`), and the frontier names it in flight. What it answers within
     ANSWER_WITHIN_SECONDS is the call's answer — a refusal, a short run —; past that `{writing}`. An answer that cannot be
     kept — the model's error, the run dead — is its handle's error, said on the feed. In the call: the CLI's direct path,
-    a read by handle, and the go on a plan written (`plan`, a closed `spec`), which runs no model."""
+    a read by handle, the go on a plan written (`plan`, a closed `spec`) and the landing of a held act, which run no model."""
     sig = inspect.signature(fn)
 
     @functools.wraps(fn)
     def _call(*a, **kw):
         at = sig.bind_partial(*a, **kw).arguments
         if (_config_written_in_the_call.get() or at.get("writing") or at.get("plan") is not None
-                or at.get("spec") is not None and not at.get("open_plan")):
+                or at.get("spec") is not None and not at.get("open_plan")
+                or at.get("land") and _lands_a_held_act(at["engine"], str(at.get("root_id") or ROOT_ID))):
             return fn(*a, **kw)
         engine, node = at["engine"], str(at.get("root_id") or ROOT_ID)
         key = ("auto_decompose", engine.project_name, node, os.urandom(5).hex())
