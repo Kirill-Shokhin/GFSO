@@ -35,10 +35,11 @@ def _no_plan_gate(monkeypatch):
 def _two_children():
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
+    e.workforce.publish_roster({})      # …"w" a human, whose parts the person who issues them checks himself (§10.2)
     T.create_task(e, "r", {"description": "goal",
                            "criteria": [criterion("c1", "C1"),
                                         criterion("c2", "C2")],
-                           "accepted_risks": _RISK}, assignee="me")
+                           "accepted_risks": _RISK}, assignee="user")
     T.decompose(e, "r", [
         {"task_id": "r.a", "spec": {"description": "a",
                                     "criteria": [criterion("k", "K")]},
@@ -61,22 +62,22 @@ def _pass(e, node, signer, observed):
     e.record_reviewer_verdict(
         node, "PASS", [], reviewer=signer,
         observed={k: {"note": v, "ran": pinned.get(k, [])} for k, v in observed.items()})
-    return T.signal(e, node, "PASS", "me" if node != "r" else "me")
+    return T.signal(e, node, "PASS", "user")
 
 
 def _finish(e, live):
     for n in live:
         T.signal(e, n, "DELIVER", "w", result="x")
-        _pass(e, n, "me", {"k": "ran it, green"})
+        _pass(e, n, "user", {"k": "ran it, green"})
     e.wait_idle()
-    T.signal(e, "r", "ACCEPT", "me")
-    T.signal(e, "r", "DELIVER", "me", result="aggregate")
+    T.signal(e, "r", "ACCEPT", "user")
+    T.signal(e, "r", "DELIVER", "user", result="aggregate")
     return _pass(e, "r", "validator", {c.name: "ok" for c in e.graph.get_task("r").spec.criteria})
 
 
 def test_a_cancelled_coverer_stops_the_aggregate():
     e = _two_children()
-    T.signal(e, "r.b", "CANCEL", "me")
+    T.signal(e, "r.b", "CANCEL", "user")
     T.signal(e, "r.b", "CONFIRM_CANCEL", "w")
     e.wait_idle()
 
@@ -95,15 +96,15 @@ def test_an_uncovered_criterion_added_later_stops_it_too():
     _ = _finish  # …the edit happens after the children pass, below
     for n in ("r.a", "r.b"):
         T.signal(e, n, "DELIVER", "w", result="x")
-        _pass(e, n, "me", {"k": "ran it, green"})
+        _pass(e, n, "user", {"k": "ran it, green"})
     e.wait_idle()
     with derived(e, "r", "c3"):                # …its parts delivered: the new pin shown without their work
         T.edit_criteria(e, "r", [criterion("c1", "C1"),
                                  criterion("c2", "C2"),
-                                 criterion("c3", "C3, covered by nobody")], "me")
+                                 criterion("c3", "C3, covered by nobody")], "user")
     e.wait_idle()
-    T.signal(e, "r", "ACCEPT", "me")
-    T.signal(e, "r", "DELIVER", "me", result="aggregate")
+    T.signal(e, "r", "ACCEPT", "user")
+    T.signal(e, "r", "DELIVER", "user", result="aggregate")
     out = _pass(e, "r", "validator", {c.name: "ok" for c in e.graph.get_task("r").spec.criteria})
 
     assert out.get("accepted") is False
@@ -126,13 +127,14 @@ def test_a_childless_node_has_no_plan_to_read():
     otherwise every leaf in the graph would have acquired a coverage obligation it cannot have."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
+    e.workforce.publish_roster({})      # …as above: "w" a human, its issuer's check his own
     T.create_task(e, "leaf", {"description": "the work",
                               "criteria": [criterion("k", "K")],
                               "accepted_risks": _RISK}, assignee="w")
     T.signal(e, "leaf", "ACCEPT", "w")
     T.signal(e, "leaf", "DELIVER", "w", result="did it")
-    e.record_reviewer_verdict("leaf", "PASS", [], reviewer="me",
+    e.record_reviewer_verdict("leaf", "PASS", [], reviewer="user",
                               observed={"k": {"note": "ran it, green", "ran": ["check k"]}})
-    assert T.signal(e, "leaf", "PASS", "w").get("accepted") is True
+    assert T.signal(e, "leaf", "PASS", "user").get("accepted") is True
     assert e.graph.get_state("leaf").name == "DONE"
     e.stop()

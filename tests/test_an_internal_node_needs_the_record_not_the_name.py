@@ -117,13 +117,14 @@ def test_a_seam_node_is_untouched_by_this_guard() -> None:
     """
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
+    # …the person's own goal: the one root its executor issues itself (§10.1)
     T.create_task(e, "solo", {"description": "a goal", "accepted_risks": _RISK,
                               "criteria": [criterion("g", "G holds")]},
-                  assignee="ann")
-    T.signal(e, "solo", "ACCEPT", "ann")
-    T.signal(e, "solo", "DELIVER", "ann", result="done")
+                  assignee="user")
+    T.signal(e, "solo", "ACCEPT", "user")
+    T.signal(e, "solo", "DELIVER", "user", result="done")
 
-    out = T.signal(e, "solo", "PASS", "ann")
+    out = T.signal(e, "solo", "PASS", "user")
 
     assert out.get("accepted") is False
     assert "independent verdict" in out["error"], out["error"]

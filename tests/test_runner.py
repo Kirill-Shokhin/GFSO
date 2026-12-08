@@ -367,7 +367,8 @@ def test_gfso_run_with_no_server_works_on_the_project_it_names(monkeypatch, tmp_
         monkeypatch.setenv(k, str(v))
     monkeypatch.delenv("GFSO_PROJECT", raising=False)
     # …a console launched with a name's token: the CLI with no credential reads, and signs nothing
-    monkeypatch.setenv("GFSO_TOKEN", signin.issue("w")[1])
-    driver.run_verb("create_task", "beta", "in-beta", {"description": "x", "criteria": [criterion("a", "A")]}, "w")
+    # …the person's own goal: its go is his (a goal for another name is his to accept, c7dc9251)
+    monkeypatch.setenv("GFSO_TOKEN", signin.issue("user")[1])
+    driver.run_verb("create_task", "beta", "in-beta", {"description": "x", "criteria": [criterion("a", "A")]}, "user")
     where = {f: SqliteStorage(str(data / f)).get_task(TaskId("in-beta")) is not None for f in ("beta.db", "gfso.db")}
     assert where == {"beta.db": True, "gfso.db": False}, where

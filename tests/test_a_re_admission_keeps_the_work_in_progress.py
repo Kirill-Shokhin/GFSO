@@ -51,6 +51,14 @@ def _split(who="user", kid_who=("user", "bob")):
     return e
 
 
+def _machines_split():
+    """root held by exec1 and split by it, its parts exec2's — both registered executors, whose moves the system makes
+    (`Engine.system_moves_for`); root itself is the person's goal, its contract revised by him (§10.3, §11.2)."""
+    e = _split(who="exec1", kid_who=("exec2", "exec2"))
+    e.workforce.publish_roster({"exec1": "llm-executor", "exec2": "llm-executor"})
+    return e
+
+
 def test_a_dropped_childs_settlement_does_not_stale_a_review_made_after_the_drop(monkeypatch):
     monkeypatch.setenv("GFSO_L2_GATE", "1")
     e = _split()
@@ -95,7 +103,7 @@ def test_an_empty_decompose_that_names_nothing_is_still_refused():
 
 
 def test_the_machine_issuers_reshape_does_not_dissolve_a_split():
-    e = _split(who="exec1", kid_who=("exec2", "exec2"))
+    e = _machines_split()
     ok, why = _reshape(e, e.graph.get_task(TaskId("root")), "exec1", {"drop": ["k1", "k2"]}, "no longer needed", None)
     e.wait_idle()
     assert ok is False and "replace" in why
@@ -237,13 +245,13 @@ def test_a_project_written_by_an_older_build_has_its_checks_recomputed_on_start(
 
 
 def test_the_machine_issuer_maps_a_new_criterion_onto_a_delivered_child_keeping_its_delivery():
-    e = _split(who="exec1", kid_who=("exec2", "exec2"))
+    e = _machines_split()
     for k in ("k1", "k2"):
         T.signal(e, k, "ACCEPT", "exec2")
     e.wait_idle()
     T.signal(e, "k1", "DELIVER", "exec2", result="done", self_validation="PASS")
     with derived(e, "root", "c"):          # …k1's delivery stands below the root: its new pin shown without it
-        T.edit_criteria(e, "root", [criterion("a", "A"), criterion("b", "B"), criterion("c", "C")], agent="exec1")
+        T.edit_criteria(e, "root", [criterion("a", "A"), criterion("b", "B"), criterion("c", "C")])
     e.wait_idle()
     ok, why = _revise_child(e, e.graph.get_task(TaskId("root")), "exec1", {"child_id": "k1", "covers": ["c"]}, "", None)
     e.wait_idle()
@@ -280,9 +288,8 @@ def test_a_remap_that_covers_around_a_passed_child_consumes_it():
 
 
 def test_the_machine_issuer_maps_two_holes_onto_two_children_in_one_reshape():
-    e = _split(who="exec1", kid_who=("exec2", "exec2"))
-    T.edit_criteria(e, "root", [criterion("a", "A"), criterion("b", "B"), criterion("c", "C"), criterion("d", "D")],
-                    agent="exec1")
+    e = _machines_split()
+    T.edit_criteria(e, "root", [criterion("a", "A"), criterion("b", "B"), criterion("c", "C"), criterion("d", "D")])
     e.wait_idle()
     root = e.graph.get_task(TaskId("root"))
     ok, why = _revise_child(e, root, "exec1", {"child_id": "k1", "covers": ["c"]}, "", None)
@@ -297,9 +304,8 @@ def test_the_machine_issuer_maps_two_holes_onto_two_children_in_one_reshape():
 def test_the_machine_issuer_maps_a_child_its_reshape_adds_in_the_same_act():
     # AUTO haiku coreutils (GB_coreutils_tn73sy660): `children: [root.build_and_dispatcher]` with `map` naming it, refused
     # four times as "not a child standing in root's split" — the plan held at the gate for an hour
-    e = _split(who="exec1", kid_who=("exec2", "exec2"))
-    T.edit_criteria(e, "root", [criterion("a", "A"), criterion("b", "B"), criterion("c", "C"), criterion("d", "D")],
-                    agent="exec1")
+    e = _machines_split()
+    T.edit_criteria(e, "root", [criterion("a", "A"), criterion("b", "B"), criterion("c", "C"), criterion("d", "D")])
     e.wait_idle()
     root = e.graph.get_task(TaskId("root"))
     new = {"name": "root.build", "criteria": [criterion("built", "B")], "covers": ["c"]}

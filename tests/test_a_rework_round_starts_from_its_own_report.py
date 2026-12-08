@@ -27,7 +27,7 @@ def _failed_after(report: str):
     T.signal(e, "root", "ACCEPT", "me")
     T.signal(e, "root", "DELIVER", "me", result=report)
     e.wait_idle()
-    T.signal(e, "root", "FAIL", "me", failed_criteria=["conf"])
+    T.signal(e, "root", "FAIL", "user", failed_criteria=["conf"])   # …its issuer, the person who set it for "me"
     e.wait_idle()
     return e
 

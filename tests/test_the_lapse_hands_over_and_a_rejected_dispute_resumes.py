@@ -30,7 +30,7 @@ from gfso.engine.audit import AuditEntry, AuditLog, consented_on_current_version
 from tests.support import criterion, make_engine, pinned, REGISTER_ITEMS, REGISTER
 
 _RISK = REGISTER
-W = "worker"                       # a root's executor is its own issuer
+W = "user"                         # the person's own goal: the one root whose executor is its issuer (§10.1)
 
 
 @pytest.fixture(autouse=True)

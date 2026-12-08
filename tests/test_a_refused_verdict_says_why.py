@@ -40,15 +40,15 @@ def test_the_refusal_reaches_the_reader_with_its_reason(monkeypatch):
                      ("val-1", "llm-validator"))
     T.create_task(e, "par", {"description": "parent",
                              "criteria": [criterion("g", "G")],
-                             "accepted_risks": _RISK}, assignee="a-human")
+                             "accepted_risks": _RISK}, assignee="user")   # …his own: a whole that waits for its parts
     T.decompose(e, "par", [{"task_id": "kid", "spec": {"description": "the work",
                              "criteria": [criterion("k", "K")]}, "assignee": "exec-1", "covers": ["g"]}], accepted_risks=REGISTER)
     T.signal(e, "kid", "ACCEPT", "exec-1")
     T.signal(e, "kid", "DELIVER", "exec-1", result="did it")
     # …and the PARENT is delivered too, or the refusal under test is about the STATE rather than
     # about the children — which the first cut of this test measured instead, greenly.
-    T.signal(e, "par", "ACCEPT", "a-human")
-    T.signal(e, "par", "DELIVER", "a-human", result="aggregate")
+    T.signal(e, "par", "ACCEPT", "user")
+    T.signal(e, "par", "DELIVER", "user", result="aggregate")
     e.wait_idle()
 
     said: list = []

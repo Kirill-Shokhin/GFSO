@@ -38,7 +38,7 @@ def test_a_stop_and_a_start_in_one_tick_of_the_files_stamp_list_it_as_it_stands(
     monkeypatch.delenv("GFSO_PROJECT", raising=False)
     reg = ProjectRegistry()
     eng = reg.engine("p")
-    monkeypatch.setattr(reg, "_stamp", lambda name: "one tick")
+    monkeypatch.setattr(reg, "stamp", lambda name: "one tick")
     eng.stops.pause("someone", "")
     assert reg.about(["p"])["p"]["stopped"]["by"] == "someone"
     eng.stops.resume("someone")

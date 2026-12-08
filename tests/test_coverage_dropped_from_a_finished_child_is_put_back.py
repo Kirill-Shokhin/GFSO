@@ -38,7 +38,7 @@ def test_an_edit_that_drops_a_finished_childs_coverage_says_so_and_is_not_refuse
     e = make_engine()
     e.start()
     _finished_child_covering_its_parent(e)
-    out = T.edit_criteria(e, "par", [criterion("h", "H holds")], "exec-1")
+    out = T.edit_criteria(e, "par", [criterion("h", "H holds")], "user")
     assert out.get("refused") is not True, out
     assert out["coverage_dropped"] == ["g -> par.kid"] and "can re-make them" in out["coverage_dropped_note"]
     e.stop()
@@ -49,8 +49,8 @@ def test_the_dropped_coverage_is_put_back_on_the_finished_child_keeping_its_pass
     e.start()
     _finished_child_covering_its_parent(e)
     with derived(e, "par", "g", "h"):          # …its kid delivered: the pins it puts back shown without that work
-        T.edit_criteria(e, "par", [criterion("h", "H holds")], "exec-1")
-        T.edit_criteria(e, "par", [criterion("g", "G holds"), criterion("h", "H holds")], "exec-1")
+        T.edit_criteria(e, "par", [criterion("h", "H holds")], "user")
+        T.edit_criteria(e, "par", [criterion("g", "G holds"), criterion("h", "H holds")], "user")
     e.wait_idle()
     assert [h["check"] for h in T.list_holes(e)["holes"]] == ["CHECK-1:coverage"]
     out = T.map_criterion(e, "par", "par.kid", "g")

@@ -47,11 +47,11 @@ def _delivered():
 def _fail(e, names):
     """The signal alone: Inv-3 is a rule about the FAIL PAYLOAD, checked before anything is validated.
 
-    Signed by the node's ISSUER, which for a root is its own assignee. The first cut of this sent it
+    Signed by the node's ISSUER: the person, who sets a root for another name (§10.3). The first cut of this sent it
     as `validator` and every negative assertion here went green — on "validator is not issuer for n", a
     refusal that never reached the rule under test.
     """
-    out = T.signal(e, "n", "FAIL", "worker", failed_criteria=list(names))
+    out = T.signal(e, "n", "FAIL", "user", failed_criteria=list(names))
     assert "not issuer" not in str(out.get("error") or ""), "the probe never reached the rule"
     return out
 

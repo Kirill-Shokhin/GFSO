@@ -41,8 +41,9 @@ def _no_l2(monkeypatch):
 def _engine(*criteria):
     e = make_engine()
     e.start()
+    # …the person's own goal: the one root its executor issues itself (§10.1), its issuer moves his
     T.create_task(e, "root", {"description": "goal", "criteria": list(criteria),
-                              "accepted_risks": _RISK}, assignee="me")
+                              "accepted_risks": _RISK}, assignee="user")
     e.wait_idle()
     return e
 
@@ -57,7 +58,7 @@ def _engine_holding(*criteria):
     e = make_engine()
     e.start()
     T.create_task(e, "root", {"description": "goal", "criteria": [criterion("placeholder")],
-                              "accepted_risks": _RISK}, assignee="me")
+                              "accepted_risks": _RISK}, assignee="user")
     e.wait_idle()
     t = e._graph.get_task("root")
     t.spec = Spec(t.spec.description, tuple(
@@ -139,8 +140,8 @@ def test_the_same_contract_is_admitted_once_the_procedure_is_written():
 # === the verdict: a pass that skipped the pinned probe is not a verdict ===
 
 def _delivered(e):
-    T.signal(e, "root", "ACCEPT", "me")
-    T.signal(e, "root", "DELIVER", "me", result="built it")
+    T.signal(e, "root", "ACCEPT", "user")
+    T.signal(e, "root", "DELIVER", "user", result="built it")
     e.wait_idle()
 
 
@@ -279,7 +280,7 @@ def test_a_procedure_that_cannot_fail_is_refused_and_a_constant_beside_a_real_pr
                  "check": [hollow, {"behaviour": "it builds", "command": "make -q all; echo exit=$?", "expect": "exit=0"}]})
     said = [c for c in T.get_checks(e, "root") if c["check"] == "A1:procedure"][0]
     assert said["verdict"] in ("met", "met_vacuously") and "cannot come out false" in (said.get("details") or "")
-    assert T.signal(e, "root", "ACCEPT", "me").get("accepted") is True
+    assert T.signal(e, "root", "ACCEPT", "user").get("accepted") is True
     e.stop()
 
 
@@ -319,7 +320,7 @@ def _narrowed_and_delivered(e):
     T.edit_accepted_risks(e, "root", [
         {"item": "vector types are not implemented", "predictability": "EXTRAORDINARY",
          "justification": "out of the goal", "invalidation_condition": "the goal names them"}],
-        agent="me")
+        agent="user")
     e.wait_idle()
     _delivered(e)
     return e.graph.get_task("root").spec.criteria[0]
@@ -340,7 +341,7 @@ def test_a_narrowing_after_authoring_is_named_on_the_node():
                                     "goal as stated and does not bear on this criterion",
                         "probe": [{"command": c.check[0].command, "expect": "it holds",
                                    "behaviour": c.check[0].behaviour}]}])
-    assert T.signal(e, "root", "PASS", "me").get("accepted") is True
+    assert T.signal(e, "root", "PASS", "user").get("accepted") is True
     cb = (closure_of(e, "root") or {}).get("checked_by") or {}
     assert cb.get("claim_moved_since_authoring") is True
     assert "vector types" in str(cb.get("narrowed_after_authoring")), (
@@ -376,9 +377,9 @@ def test_a_criterion_rewritten_after_it_was_refuted_leaves_the_narrowing_undecid
                                                   "probe": [{"behaviour": "exit code",
                                                              "command": "./x; echo $?",
                                                              "expect": "0"}]}])
-            T.signal(e, "root", "FAIL", "me", failed_criteria=["exits_zero"])
+            T.signal(e, "root", "FAIL", "user", failed_criteria=["exits_zero"])
             e.wait_idle()
-        T.edit_criteria(e, "root", [criterion("exits_zero", "exits zero or one")], agent="me",
+        T.edit_criteria(e, "root", [criterion("exits_zero", "exits zero or one")], agent="user",
                         reason="spec_defect")
         e.wait_idle()
         d = e.claim_drift("root")
@@ -407,7 +408,7 @@ def test_the_narrowing_is_undecided_on_every_door_a_refutation_arrives_by():
     e = _engine(criterion("exits_zero"))
     _delivered(e)
     _fail_by_verdict(e)                                    # no FSM FAIL: the node stays VALIDATING
-    T.edit_criteria(e, "root", [criterion("exits_zero", "exits zero or one")], agent="me",
+    T.edit_criteria(e, "root", [criterion("exits_zero", "exits zero or one")], agent="user",
                     reason="spec_defect")
     e.wait_idle()
     d = e.claim_drift("root")
@@ -416,14 +417,14 @@ def test_the_narrowing_is_undecided_on_every_door_a_refutation_arrives_by():
     # launder the first refutation: it validated the old wording, and that wording is gone.
     _delivered(e)
     _fail_by_verdict(e)
-    T.signal(e, "root", "FAIL", "me", failed_criteria=["exits_zero"])
+    T.signal(e, "root", "FAIL", "user", failed_criteria=["exits_zero"])
     e.wait_idle()
     assert e.claim_drift("root")["narrowed"] is None, "a later FAIL hid the earlier refutation"
     e.stop()
 
     # A rewrite made before any work, then a refutation of the rewritten text: nothing moved after.
     e = _engine(criterion("exits_zero"))
-    T.edit_criteria(e, "root", [criterion("exits_zero", "exits zero or one")], agent="me")
+    T.edit_criteria(e, "root", [criterion("exits_zero", "exits zero or one")], agent="user")
     e.wait_idle()
     _delivered(e)
     _fail_by_verdict(e)
@@ -434,12 +435,12 @@ def test_the_narrowing_is_undecided_on_every_door_a_refutation_arrives_by():
     e = _engine(criterion("exits_zero"))
     _delivered(e)
     _fail_by_verdict(e)
-    T.signal(e, "root", "FAIL", "me", failed_criteria=["exits_zero"])
+    T.signal(e, "root", "FAIL", "user", failed_criteria=["exits_zero"])
     e.wait_idle()
     loose = criterion("exits_zero")
     loose["check"] = [dict(loose["check"][0], expect="it holds, or nearly")]
     with derived(e, "root", "exits_zero", prints="it holds, or nearly"):
-        T.edit_criteria(e, "root", [loose], agent="me", reason="spec_defect")
+        T.edit_criteria(e, "root", [loose], agent="user", reason="spec_defect")
     e.wait_idle()
     d = e.claim_drift("root")
     assert d["reworded_after_refutation"] == ["exits_zero"] and d["narrowed"] is None, (
@@ -447,12 +448,12 @@ def test_the_narrowing_is_undecided_on_every_door_a_refutation_arrives_by():
     e.stop()
 
     e = _engine(criterion("exits_zero"))
-    T.edit_criteria(e, "root", [criterion("exits_zero", "exits zero or one")], agent="me")
+    T.edit_criteria(e, "root", [criterion("exits_zero", "exits zero or one")], agent="user")
     e.wait_idle()
     _delivered(e)
-    T.signal(e, "root", "FAIL", "me", failed_criteria=["exits_zero"])
+    T.signal(e, "root", "FAIL", "user", failed_criteria=["exits_zero"])
     e.wait_idle()
-    T.revise(e, "root", max_iterations=9, agent="me")     # a re-ASSIGN that copies the contract
+    T.revise(e, "root", max_iterations=9, agent="user")     # a re-ASSIGN that copies the contract
     e.wait_idle()
     d = e.claim_drift("root")
     assert d["reworded_after_refutation"] == [], "a rewrite before the refutation was dated after it"
@@ -466,7 +467,7 @@ def test_a_verdict_records_the_version_it_validated_not_the_one_standing_when_it
     e = _engine(criterion("exits_zero"))
     _delivered(e)
     g = e.graph.generation_of("root")
-    T.edit_criteria(e, "root", [criterion("exits_zero", "v2 text")], agent="me")
+    T.edit_criteria(e, "root", [criterion("exits_zero", "v2 text")], agent="user")
     e.wait_idle()
     e.record_exec_verdict("root", "FAIL", ["exits_zero"], "validator", generation=g,
                           per_criterion=[{"criterion": "exits_zero", "verdict": "fail",
@@ -517,14 +518,14 @@ def test_a_holder_who_issues_his_own_node_lifts_a_withdrawn_probe_s_refutation_a
     _delivered(e)
     pid = probe_id("conf", Probe.of(_BAD))
     _refuted(e, "root", f"python {_laid(pid)}/t.py", dirs=((pid, _laid(pid)),))
-    T.signal(e, "root", "FAIL", "me", failed_criteria=["conf"])
-    T.signal(e, "root", "CHALLENGE", "me", reason="I would rather check something else")
+    T.signal(e, "root", "FAIL", "user", failed_criteria=["conf"])
+    T.signal(e, "root", "CHALLENGE", "user", reason="I would rather check something else")
     t = e.graph.get_task("root")
     ok = Probe.of({"behaviour": "escapes", "command": "test -d . && echo ok", "expect": "ok"})
     with deriving_at(e, TaskId("root"), [{"criterion": "conf", "probe": ok.command, "derived_by": "echo ok"},    # …the new
                                          {"criterion": "conf", "probe": _BAD["command"],                    # …the old, wrong
                                           "derived_by": _BAD["command"]}]):
-        e.send_signal_sync(SignalData(signal=Signal.ACCEPT_CHALLENGE, task_id=TaskId("root"), source=AgentId("me"),
+        e.send_signal_sync(SignalData(signal=Signal.ACCEPT_CHALLENGE, task_id=TaskId("root"), source=AgentId("user"),
                                       new_spec=Spec(t.spec.description, (Criteria("conf", "c", check=(ok,)),),
                                                     accepted_risks=t.spec.accepted_risks)))
     assert "conf" in e.claim_drift(TaskId("root"))["reworded_after_refutation"]

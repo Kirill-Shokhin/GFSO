@@ -28,16 +28,17 @@ from tests.support import criterion, make_engine, REGISTER
 
 def _reworking(e, tid="leaf"):
     """A node whose first delivery was refused — the state the exploit needs."""
+    # …the person's own goal: the one root its executor issues itself (§10.1)
     T.create_task(e, tid, {"description": "a leaf",
                            "criteria": [criterion("c", "C")],
                            "accepted_risks": REGISTER},
-                  assignee="exec-1")
+                  assignee="user")
     e.wait_idle()
-    T.signal(e, tid, "ACCEPT", "exec-1")
-    T.signal(e, tid, "DELIVER", "exec-1", result="first try")
+    T.signal(e, tid, "ACCEPT", "user")
+    T.signal(e, tid, "DELIVER", "user", result="first try")
     T.record_verdict(e, tid, "FAIL", reviewer="validator", failed_criteria=["c"],
                      observed={"c": {"note": "ran the check, it printed NOT-OK", "ran": ["check c"]}})
-    T.signal(e, tid, "FAIL", "exec-1", failed_criteria=["c"])
+    T.signal(e, tid, "FAIL", "user", failed_criteria=["c"])
     e.wait_idle()
     assert e.graph.get_state(TaskId(tid)).name == "REWORKING"
 
@@ -65,8 +66,8 @@ def test_and_the_next_delivery_does_not_inherit_one():
                      observed={"c": {"note": "I checked it and the content was there as required",
                                      "ran": ["check c"]}})
 
-    delivered = T.signal(e, "leaf", "DELIVER", "exec-1", result="same delivery, nothing changed")
-    signed = T.signal(e, "leaf", "PASS", "exec-1")
+    delivered = T.signal(e, "leaf", "DELIVER", "user", result="same delivery, nothing changed")
+    signed = T.signal(e, "leaf", "PASS", "user")
 
     assert "already on the record" not in (delivered.get("awaiting_verdict") or "")
     assert signed["accepted"] is False, "the executor closed its own node on a verdict from before"
@@ -81,14 +82,14 @@ def test_a_verdict_on_the_delivery_being_validated_is_recorded_exactly_as_before
     T.create_task(e, "ok", {"description": "a leaf",
                             "criteria": [criterion("c", "C")],
                             "accepted_risks": REGISTER},
-                  assignee="exec-1")
+                  assignee="user")
     e.wait_idle()
-    T.signal(e, "ok", "ACCEPT", "exec-1")
-    T.signal(e, "ok", "DELIVER", "exec-1", result="built it")
+    T.signal(e, "ok", "ACCEPT", "user")
+    T.signal(e, "ok", "DELIVER", "user", result="built it")
 
     out = T.record_verdict(e, "ok", "PASS", reviewer="validator",
                            observed={"c": {"note": "ran the check, it printed OK", "ran": ["check c"]}})
 
     assert out.get("recorded") is True, out
-    assert T.signal(e, "ok", "PASS", "exec-1")["accepted"] is True
+    assert T.signal(e, "ok", "PASS", "user")["accepted"] is True
     e.stop()

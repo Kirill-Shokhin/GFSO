@@ -30,17 +30,17 @@ def split(engine, monkeypatch):
     with pytest.raises(DraftUnreviewed):
         _decompose(engine, _kid(), {**_kid("part 2", "c2"), "task_id": "k2", "covers": ["g2"]})
     _review(engine, monkeypatch, Reader(GOAL, [FIRST]))
-    at = TaskId(draft_record_key(engine.drafts.pick(ROOT)))
+    at = TaskId(draft_record_key(engine.drafts.held(ROOT)))
     rec = json.loads(engine._storage.get_critique(at))
     rec["undecided_obligations"].append({"obligation": "it holds", "admits": "it breaks"})
     engine._storage.store_critique(at, json.dumps(rec))
-    assert engine.open_l2_findings(ROOT) == [PART, OWN]
+    assert engine.open_l2_findings(ROOT, draft=True) == [PART, OWN]
     return engine
 
 
 def _claim(e, key, *names):
     return T.dispute_finding(e, "root", key, "the pinned check prints the error it logs", agent="user",
-                             kind="decided_by", decided_by=list(names))
+                             kind="decided_by", decided_by=list(names), draft=True)
 
 
 def _claims(e):
