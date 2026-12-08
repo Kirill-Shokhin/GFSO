@@ -18,7 +18,7 @@ from gfso.core.types import (Mode, Signal, SignalData, Stage, State, CriticVerdi
                              TERMINAL_STATES, Verdict, passed, settled_positive)
 from gfso.core.protocol.fsm import available_signals, not_admissible_here
 from gfso.core.protocol.validation import Role, required_role
-from gfso.core.protocol.invariants import (validate_fail_has_criteria,
+from gfso.core.protocol.invariants import (validate_fail_has_criteria, validate_reject_has_justification,
                                            fail_names_this_contract, verdict_word)
 from gfso.core.handlers.structural import run_structural
 from gfso.core.protocol.procedure import criteria_without_procedure, part_criteria, probe_id
@@ -2406,6 +2406,11 @@ def _rules(signal_data: SignalData, graph: Graph, audit=None) -> None:
     if not validate_fail_has_criteria(signal_data):
         raise ValidationError(
             f"FAIL signal for {signal_data.task_id} must specify failed_criteria"
+        )
+    if not validate_reject_has_justification(signal_data):
+        raise ValidationError(
+            f"REJECT_CHALLENGE on {signal_data.task_id} carries its justification (§11.2: "
+            f"REJECT_CHALLENGE(justification)): say why the contract stands, in your own words"
         )
     # …AND THEY MUST BE THIS NODE'S. The rule above counted them; nothing asked what they were, so a
     # FAIL naming "the tests" or a typo was admitted, moved the node to REWORKING and spent one of

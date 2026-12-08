@@ -4605,7 +4605,8 @@ class Engine:
                         # node's own kept — a live one invented here approved what the revision then refused (critic C1)
                         deadline=project_now(self._graph) + timedelta(hours=1) if signal == Signal.ASSIGN and spec is None else None,
                         failed_criteria=tuple(c.name for c in t.spec.criteria[:1]) if signal == Signal.FAIL else (),
-                        result="the delivered result" if signal == Signal.DELIVER else None)
+                        result="the delivered result" if signal == Signal.DELIVER else None,
+                        justification="why the contract stands" if signal == Signal.REJECT_CHALLENGE else None)
         if why := signer_refusal(self._graph, task_id, signal, source):
             return Refusal(kind="role", why=why)
         if spec is not None and signal == Signal.ASSIGN:

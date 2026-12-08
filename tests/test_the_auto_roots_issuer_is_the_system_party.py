@@ -245,7 +245,7 @@ def test_under_auto_every_move_owed_on_his_held_roots_parts_is_made_by_him(tmp_p
     for kid in KIDS:
         assert (steps[kid]["performed_by"], steps[kid]["mine"]) == ("user", True), steps[kid]
         assert "NOT YOURS" not in steps[kid]["directive"], steps[kid]["directive"]
-    out = TL.TOOLS["signal"](e, "root.talk", "REJECT_CHALLENGE", "user", reason="T holds as written")
+    out = TL.TOOLS["signal"](e, "root.talk", "REJECT_CHALLENGE", "user", justification="T holds as written")
     assert out.get("accepted"), out
     out = TL.TOOLS["signal"](e, "root.late", "CANCEL", "user", reason="J is not needed")
     assert out.get("accepted"), out

@@ -549,7 +549,7 @@ class NodeSteps:
                     # …AND WHERE THE ISSUER IS THE PERSON, THE ANSWER IS THEIRS: told "This is YOURS", their agent
                     # answered the question it had put to them by its own CHALLENGE, in their name (critic, in-process)
                        f"{theirs}; nothing moves until it is closed: ACCEPT_CHALLENGE with the new spec if they find "
-                       f"the dispute right, or REJECT_CHALLENGE with their reason if the contract stands."
+                       f"the dispute right, or REJECT_CHALLENGE with their justification if the contract stands."
                        if (theirs := self.engine.persons_answer(t.id)) else
                        f"This is YOURS and nothing moves until you close it: ACCEPT_CHALLENGE with the new spec if "
                        f"the dispute is right (the node returns to OFFERED and its executor consents afresh), or "

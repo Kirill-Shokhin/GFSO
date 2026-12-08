@@ -140,6 +140,12 @@ def validate_fail_has_criteria(signal_data: SignalData) -> bool:
     return len(signal_data.failed_criteria) > 0
 
 
+def validate_reject_has_justification(signal_data: SignalData) -> bool:
+    """REJECT_CHALLENGE(justification) (§11.2): the issuer's feature against ignoring feedback (§16.10) — a rejection
+    carrying no words of why is the dismissal it exists to price."""
+    return signal_data.signal != Signal.REJECT_CHALLENGE or bool(str(signal_data.justification or "").strip())
+
+
 def fail_names_this_contract(failed_criteria: Sequence[str],
                              criteria: Sequence[str]) -> list[str]:
     """The names in a FAIL payload that are not criteria of this node.

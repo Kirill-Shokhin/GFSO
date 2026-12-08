@@ -277,7 +277,7 @@ def test_a_refuted_challenge_is_off_q_T_and_an_answered_one_is_on_it():
         e.send_signal(SignalData(signal=sig, task_id=TaskId("root.x"), source=AgentId(src), reason="unclear"))
         e.wait_idle()
     e.send_signal(SignalData(signal=Signal.REJECT_CHALLENGE, task_id=TaskId("root.x"), source=AgentId("lead"),
-                             reason="it is clear: see the criterion"))
+                             justification="it is clear: see the criterion"))
     e.wait_idle()
     assert q_T(e._graph) == 1.0, "a refuted challenge counted"
     assert "q_T_from" not in T.metrics(e), "the explanation names a node the metric does not count (critic r7, B1)"

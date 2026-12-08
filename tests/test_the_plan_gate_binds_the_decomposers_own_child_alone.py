@@ -44,7 +44,7 @@ def test_the_issuer_rejects_a_challenge_on_another_executors_child_with_no_revie
     e = _split("bob")
     _send(e, Signal.ACCEPT, "bob")
     _send(e, Signal.CHALLENGE, "bob", reason="k1 is ambiguous")
-    r = _send(e, Signal.REJECT_CHALLENGE, "user", reason="k1 is clear")
+    r = _send(e, Signal.REJECT_CHALLENGE, "user", justification="k1 is clear")
     assert e.graph.get_task(KID).state == State.EXECUTING, r and r.error
     e.stop()
 

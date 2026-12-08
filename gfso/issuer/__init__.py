@@ -2120,7 +2120,7 @@ def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb
                    "quoting each command and its output"})
     if decision == "reject":
         ok, why = _signalled(engine, task_id, Signal.REJECT_CHALLENGE, issuer_id,
-                             justification=str(answer.get("justification", "")) or "the contract stands")
+                             justification=str(answer.get("justification") or "").strip())   # …its own, or refused
         engine.emit_info("issuer", f"{task_id}: dispute {'REJECTED' if ok else 'reject REFUSED'} by {issuer_id}")
         return {"task_id": str(task_id), "status": "rejected" if ok else "refused", "why": why}
     try:
