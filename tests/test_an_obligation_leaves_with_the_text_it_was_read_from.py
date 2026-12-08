@@ -13,7 +13,7 @@ The text a finding stands on is the one IT was read from (its `read_from`), not 
 restamped with each round's text, and findings carried over a rewrite before this question existed stayed open on the
 live graph for days on sentences long removed, their entries calling the part's text current. A part holding one is
 read afresh as a rewritten part is: the fresh reading, folded in after the question, returns what a false «no» dropped.
-The stamp is the part's whole text, goal and scope lines (`_part_block`); an older one, the goal alone, is compared
+The stamp is the part's own text, goal and scope lines (`_part_text`); an older one, the goal alone, is compared
 with the goal. Asked and stated, a finding stands on the current text from then on; one no reading answered stays on
 its own, asked again.
 
@@ -24,8 +24,8 @@ probe) — a decomposer could reroll cosmetic revises until a finding was not re
 CONTROL (`runner._parts_undecided`, `_still_stated`, `_part_block`): every finding absent → the whitespace, rewording,
 one-yes and no-answer tests; the fresh reading's recall instead of the question → those and the first; keep every open
 finding of a rewritten part → the first; drop a finding the question kept, unlisted (`_left` keeps it as `lost`) → the
-whitespace test; ask every part read afresh, not only one whose text moved → the restated-words test; drop the person's
-words from the question → the first; drop the scope lines from the part's block, or build the deciding call's block
+whitespace test; ask every part read afresh, not only one whose text moved → the restated-words test; show the person's
+words in the question → the first; drop the scope lines from the part's block, or build the deciding call's block
 without `_part_block` → the scope test; `_text_moved` by the entry's goal, the finding's `read_from` ignored → the
 gone-text test; a part holding such a finding left standing, not read afresh (only asked) → the false-no test; a
 stamp's scope lines ignored → the stamped-before-a-scope-line test; stamp a stated finding with its old text → the stands-over-a-rewrite test; an unanswered one with the
@@ -91,15 +91,15 @@ def test_an_obligation_whose_sentence_is_gone_leaves_the_open_list(engine, monke
     assert _ended(engine) == {f"[k1] {LOGS}": "its text no longer states it: 3 of 3 readings and the fresh reading"}
     asked = [p for p in r.prompts if R.STATED_MARK in p]
     assert len(asked) == 3, "the question was not asked SUFFICIENCY_READINGS times"
-    assert all(LOGS in p and "part 1. It exits 0." in p and SAID in p for p in asked), \
-        "the question was not shown the finding, the new text and the person's words"
+    assert all(LOGS in p and "part 1. It exits 0." in p and SAID not in p for p in asked), \
+        "the question was not shown the finding and the new text alone (tests/test_a_part_is_read_for_its_own_goal.py)"
 
 
 def test_an_obligation_whose_sentence_stands_stays_open_over_a_rewrite(engine, monkeypatch):
     _first(engine, monkeypatch)
     r = Decider(READ, stated=YES)
     assert _round(engine, monkeypatch, _kid(NOW), r) == [KEY]
-    assert _held(engine)["read_from"] == R._part_text("k1", NOW, []),         "a finding the new text states was left on the old one, asked again every round"
+    assert _held(engine)["read_from"] == R._part_text(NOW, []),         "a finding the new text states was left on the old one, asked again every round"
 
 
 def test_a_whitespace_revise_keeps_what_the_fresh_reading_did_not_recall(engine, monkeypatch):
@@ -136,7 +136,7 @@ def test_a_question_that_did_not_answer_keeps_it(engine, monkeypatch):
     _first(engine, monkeypatch)
     assert _round(engine, monkeypatch, _kid("part 1. It exits 0."), Decider(EXITS, stated=down)) == [KEY]
     assert not _ended(engine)
-    assert _held(engine)["read_from"] == R._part_text("k1", OLD, []), "a finding no reading answered was moved onto the new text, never asked again"
+    assert _held(engine)["read_from"] == R._part_text(OLD, []), "a finding no reading answered was moved onto the new text, never asked again"
 
 
 def test_one_no_among_failed_readings_keeps_it(engine, monkeypatch):
@@ -217,7 +217,7 @@ def test_a_finding_stamped_before_a_scope_line_is_asked_though_its_entry_has_it(
     scoped["spec"]["scope"] = [{"item": "logging its errors", "why_out": "the parent logs"}]
     assert _round(engine, monkeypatch, scoped, Decider(READ)) == [KEY]
     rec = _record(engine)
-    rec["parts_obligations"][0]["open"][0]["read_from"] = R._part_text("k1", OLD, [])
+    rec["parts_obligations"][0]["open"][0]["read_from"] = R._part_text(OLD, [])
     engine._storage.store_critique(TaskId(draft_record_key(engine.drafts.held(ROOT))), json.dumps(rec))
     assert _round(engine, monkeypatch, scoped, Decider(EXITS, stated=NO)) == []
     assert f"[k1] {LOGS}" in _ended(engine)

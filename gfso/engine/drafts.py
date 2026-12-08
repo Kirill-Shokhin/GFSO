@@ -16,6 +16,7 @@ from typing import Optional
 from gfso.config import SYSTEM, caller_id
 from gfso.core.graph import Graph
 from gfso.core.graph.model import project_deadline_s, project_now
+from gfso.core.graph.review import draft_record_key
 from gfso.core.types import (TERMINAL_STATES, AcceptedRiskItem, Criteria, DepEdge, Predictability, Probe, Register,
                              RevisionReason, Spec, State, TaskId)
 
@@ -167,6 +168,11 @@ class Drafts:
                 **json.loads(raw), "draft": draft, "ended": why, "ended_by": str(by or caller_id()),
                 "ended_at": project_now(self._graph).isoformat()}]))
             self._storage.store_critique(TaskId(f"{HELD}{draft}"), "")
+            # …and its review leaves with it but the answers it carried: the slot's next act is another act, and seeded
+            # with the whole record it took a withdrawn act's reading as its own prior
+            if rec := json.loads(self._storage.get_critique(TaskId(draft_record_key(draft))) or "null"):
+                answers = {k: rec[k] for k in ("disputes", "claims") if rec.get(k)}
+                self._storage.store_critique(TaskId(draft_record_key(draft)), json.dumps(answers) if answers else "")
         self._mem.pop(draft, None)
 
     def stamp(self, at: str) -> tuple:

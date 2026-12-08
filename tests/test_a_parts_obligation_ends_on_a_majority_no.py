@@ -46,7 +46,7 @@ def test_a_majority_yes_keeps_its_old_stamp_and_is_asked_again(engine, monkeypat
     _first(engine, monkeypatch)
     assert _round(engine, monkeypatch, _kid(NEW), Decider(EXITS, stated=_votes(True, False, True))) == [KEY]
     held = _held(engine)
-    assert held["read_from"] == R._part_text("k1", OLD, []), "two «yes» of three moved it onto the new text"
+    assert held["read_from"] == R._part_text(OLD, []), "two «yes» of three moved it onto the new text"
     assert held["unsettled"] == 1 and not _ended(engine)
 
 
@@ -56,7 +56,7 @@ def test_a_second_split_round_asks_it_again_and_names_it(engine, monkeypatch):
     r = Decider(EXITS, stated=_votes(True, False, True))
     assert _round(engine, monkeypatch, _kid(NEW), r) == [KEY]
     assert len(_asked(r)) == 3, "a finding left on its old text was not asked again"
-    assert _held(engine)["unsettled"] == 2 and _held(engine)["read_from"] == R._part_text("k1", OLD, [])
+    assert _held(engine)["unsettled"] == 2 and _held(engine)["read_from"] == R._part_text(OLD, [])
     assert (f"[asked again — the readings split 2 rounds on whether the text it was read from still states it; it ends "
             f"where most readings say no and the fresh reading does not restate it] [k1] {LOGS}") in _record(engine)["semantic_findings"]
 
@@ -73,7 +73,7 @@ def test_a_split_vote_the_fresh_reading_restates_is_stamped_with_the_current_tex
     now = "part 1, now on stderr. It logs its errors. It exits 0."
     assert _round(engine, monkeypatch, _kid(now), Decider(READ, stated=_votes(False, True, False))) == [KEY]
     held = _held(engine)
-    assert held["read_from"] == R._part_text("k1", now, []) and "unsettled" not in held, \
+    assert held["read_from"] == R._part_text(now, []) and "unsettled" not in held, \
         "a split vote the fresh reading restates was left on its old text"
 
 
@@ -84,4 +84,4 @@ def test_a_false_no_the_fresh_reading_restates_keeps_its_key_and_its_witness(eng
     assert _round(engine, monkeypatch, _kid(now), r) == [KEY], "read decided, it closed with no witness"
     assert not _ended(engine), "a finding the fresh reading restates was ended"
     assert any(R.WITNESS_MARK in p for p in r.prompts), "no witness ran over a finding it carried"
-    assert _held(engine)["read_from"] == R._part_text("k1", now, [])
+    assert _held(engine)["read_from"] == R._part_text(now, [])
