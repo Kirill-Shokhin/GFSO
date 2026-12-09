@@ -414,10 +414,9 @@ class _Critiques:
         return self._table("critiques", "critique_json").get(str(task_id))
 
     def critiques_under(self, prefix: str) -> dict:
-        with self._read() as c:
-            rows = c.execute("SELECT task_id, critique_json FROM critiques WHERE substr(task_id, 1, ?) = ?",
-                             (len(prefix), prefix)).fetchall()
-        return {r["task_id"]: r["critique_json"] for r in rows}
+        # …off the table kept whole (`get_critique`): a scan of the file under the store's lock at each ask, it was a
+        # dispatcher pass's every question about a held act or a kept authoring (~170 ms of its passes after a move)
+        return {k: v for k, v in self._table("critiques", "critique_json").items() if k.startswith(prefix)}
 
 
 #: a Dep record's columns, in `DepEdge`'s field order
