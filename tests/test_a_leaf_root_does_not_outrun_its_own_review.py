@@ -24,8 +24,22 @@ from __future__ import annotations
 import json
 
 from gfso import tools as T
+from gfso import tools_llm as TL
+from gfso.config import CALLER
 from gfso.core.types import TaskId
+from gfso.signin import PAGE
 from tests.support import criterion, make_engine, REGISTER
+
+
+def _checked_by_its_issuer(e, tid):
+    """A root the person sets for an agent is his seam (§10.3), its PASS his: he keeps its check himself (§10.2), so his
+    PASS is the check and the signature — what this file is about is the review, not who observes the delivery. Taking
+    the check off the validator at his seam is his own act, made on his page."""
+    token = CALLER.set(PAGE)
+    try:
+        assert not TL.set_checker(e, tid, "self", user_said="сам", agent="user").get("refused")
+    finally:
+        CALLER.reset(token)
 
 
 def _a_leaf_that_passed_with_its_review_unanswered(e):
@@ -35,6 +49,7 @@ def _a_leaf_that_passed_with_its_review_unanswered(e):
                               "accepted_risks": REGISTER},
                   assignee="exec-1")
     e.wait_idle()
+    _checked_by_its_issuer(e, "leaf")
     # A review that RAN and named a gap — the shape `review_decomposition` stores for a leaf.
     e._graph._storage.store_critique(TaskId("leaf"), json.dumps({
         "gate_passed": True, "semantic_covered": False, "criteria_verdicts": [],
@@ -46,10 +61,7 @@ def _a_leaf_that_passed_with_its_review_unanswered(e):
     e._graph.save_task(t)
     T.signal(e, "leaf", "ACCEPT", "exec-1")
     T.signal(e, "leaf", "DELIVER", "exec-1", result="400 tests, all passing")
-    T.record_verdict(e, "leaf", "PASS", reviewer="validator",
-                     observed={"suite_green": {"note": "ran `pytest -q`: 400 passed, exit 0",
-                                               "ran": ["check suite_green"]}})
-    T.signal(e, "leaf", "PASS", "exec-1")
+    T.signal(e, "leaf", "PASS", "user")
     e.wait_idle()
     assert e.graph.get_state(TaskId("leaf")).name == "DONE"
     # …ASSERTED ON THE FINDINGS, not on the gate's answer. `execution_admitted` says whether the
@@ -82,12 +94,10 @@ def test_a_leaf_whose_review_was_answered_carries_nothing():
                             "accepted_risks": REGISTER},
                   assignee="exec-1")
     e.wait_idle()
+    _checked_by_its_issuer(e, "ok")
     T.signal(e, "ok", "ACCEPT", "exec-1")
     T.signal(e, "ok", "DELIVER", "exec-1", result="built it")
-    T.record_verdict(e, "ok", "PASS", reviewer="validator",
-                     observed={"c": {"note": "ran the check, it printed OK",
-                                     "ran": ["check c"]}})
-    T.signal(e, "ok", "PASS", "exec-1")
+    T.signal(e, "ok", "PASS", "user")
     e.wait_idle()
 
     out = e.next_steps()
