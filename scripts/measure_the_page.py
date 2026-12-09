@@ -2,6 +2,7 @@
 «сотни мс … для всей страницы», the signal not «5 секунд на запись сигнала» — under 1 s each.
 
     python scripts/measure_the_page.py --db <data>/<project>.db [--tree <checkout>] [--node <id>] [--rounds 3]
+    python scripts/measure_the_page.py --url http://127.0.0.1:8000 --project <name> (--node <id> | --no-move) [--rounds 3]
 
 It serves `--tree`'s code (default: this checkout) from a child process of its own, on an ephemeral port, over a copy of
 `--db` it makes in a temporary home and removes once the child is gone — the live server and its graph are never touched,
@@ -14,7 +15,12 @@ warm the next in the same browser; one pair a round, the bound on their medians.
 
 Each round opens with moves, so the page is read in the state a move leaves: the person's BLOCK of `--node` (default: the
 first EXECUTING node the page's door lets him block) and the RESOLVE_BLOCK returning it, sent through the page's own door
-(`/api/run/signal`), each timed from send to answer — the median of them all against the bound."""
+(`/api/run/signal`), each timed from send to answer — the median of them all against the bound.
+
+`--url` measures a server already RUNNING there, in the state the person meets it: no child, no copy, its graph's own
+project (`--project`). A move there is a move in the person's graph, so it is sent only on the node `--node` names —
+never one picked by the script (on the development graph the pick was the person's own stream node) — and `--no-move`
+times the loads alone."""
 import argparse
 import contextlib
 import os
@@ -137,28 +143,48 @@ def moves_ms(browser_ctx, base: str, project: str, node: str | None) -> tuple:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--db", required=True, type=Path, help="the project's graph, copied: its name is the project's")
+    ap.add_argument("--db", type=Path, help="the project's graph, copied: its name is the project's")
     ap.add_argument("--tree", default=str(Path(__file__).resolve().parents[1]), help="the checkout whose code serves")
+    ap.add_argument("--url", help="a running server to measure as it stands, instead of a copy served here")
+    ap.add_argument("--project", help="with --url: the project whose page is loaded")
     ap.add_argument("--node", help="an EXECUTING node the person holds and issues: BLOCKed and resolved each round")
+    ap.add_argument("--no-move", action="store_true", help="the loads alone, no move before them")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--home", help=argparse.SUPPRESS)   # the copy's home: the child that serves it is handed it
     a = ap.parse_args()
+    if a.url:
+        if not a.project:
+            ap.error("--url needs --project: a running server holds many")
+        if not (a.node or a.no_move):
+            ap.error("--url moves only on a node named: give --node, or --no-move for the loads alone")
+        measure(a.url.rstrip("/"), a.project, a.node, not a.no_move, a.rounds)
+        return
+    if not a.db:
+        ap.error("--db or --url is required")
     if not a.home:
         # …served by a child process, so every handle on the copy is gone with it before the copy is removed
         with copied(a.db.resolve()) as home:
             code = subprocess.run([sys.executable, __file__, *sys.argv[1:], "--home", home]).returncode
         sys.exit(code)
-    project, runs, sig = a.db.stem, {"cold": [], "warm": []}, []
-    with served(a.tree, a.home) as base, sync_playwright() as p:
+    with served(a.tree, a.home) as base:
+        measure(base, a.db.stem, a.node, not a.no_move, a.rounds)
+
+
+def measure(base: str, project: str, node: str | None, move: bool, rounds: int) -> None:
+    """`rounds` pairs of loads of `project`'s page at `base` — each after a move of `node`'s where `move` —, and their
+    medians against the bound."""
+    runs, sig = {"cold": [], "warm": []}, []
+    with sync_playwright() as p:
         url = f"{base}/?project={project}"
-        for _ in range(a.rounds):
+        for _ in range(rounds):
             browser = p.chromium.launch(headless=True)
-            ctx = browser.new_context()
-            a.node, moved = moves_ms(ctx, base, project, a.node)
-            for name, ms in moved:
-                sig.append(ms)
-                print(f"signal {name} of {a.node}: {ms} ms")
-            ctx.close()
+            if move:
+                ctx = browser.new_context()
+                node, moved = moves_ms(ctx, base, project, node)
+                for name, ms in moved:
+                    sig.append(ms)
+                    print(f"signal {name} of {node}: {ms} ms")
+                ctx.close()
             ctx = browser.new_context()
             for kind in runs:
                 runs[kind].append(r := load(ctx, url))
@@ -173,9 +199,10 @@ def main() -> None:
     print(f"  ...and after it was drawn {len(after)} requests, {sum(q['bytes'] for q in after)} bytes")
     med = {k: statistics.median(r["ms"] for r in v) for k, v in runs.items()}
     print(f"median cold {med['cold']:.0f} ms, warm {med['warm']:.0f} ms; bytes a load {median_cold['bytes']}")
-    print(f"median signal {statistics.median(sig):.0f} ms, slowest {max(sig)} ms")
     print(f"page_under_1s={max(med.values()) < BOUND_MS}")
-    print(f"signal_under_1s={statistics.median(sig) < BOUND_MS}")
+    if sig:
+        print(f"median signal {statistics.median(sig):.0f} ms, slowest {max(sig)} ms")
+        print(f"signal_under_1s={statistics.median(sig) < BOUND_MS}")
 
 
 if __name__ == "__main__":
