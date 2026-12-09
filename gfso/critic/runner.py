@@ -740,13 +740,18 @@ def _read_goal(short: "_Reading") -> dict:
     return {"goal_read": True, "goal_reading": _own_reading(short), "goal_whole": short.whole, **_beside(short)}
 
 
+def residue_line(g: dict) -> str:
+    """An obligation a reading left to contact (§8.3), as the record says it: shown, gating nothing."""
+    return f"[residue — read at contact, not gating] {g.get('obligation')} — {g.get('admits')}"
+
+
 def _beside_lines(short: "_Reading") -> list[str]:
     """What a reading left open as a further instance of what a pin runs: shown, read at contact, gating nothing. No
     finding key: a condition misfiled here gates again only when the part's goal or a pin it was decided over is
     rewritten (the whole reading re-checked), or the issuer pins it. And how many sentences it set aside as background, each on the
     record: a convergence that cannot see what was dropped cannot show it converged, and a demand misfiled as background
     is caught only where it is listed."""
-    return ([f"[residue — read at contact, not gating] {g.get('obligation')} — {g.get('admits')}" for g in short.residue]
+    return ([*map(residue_line, short.residue)]
             + [f"[background — obliges nothing, not gating] {len(short.background)} sentence(s) set aside, listed under "
                "`background` on the record"] * bool(short.background)
             + [f"closed: {g.get('obligation')} — by {', '.join(g.get('by') or ()) or 'the criteria as they stand'}"

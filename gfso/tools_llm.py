@@ -795,23 +795,29 @@ def _the_files_review(plan: str, heard: tuple = (), why: str = ""):
     criteria its parts leave unsecured and their conflicts, with the obligations where no root's creation read them.
     `heard`: what the go's words oblige that no criterion carries, on every reading, each answered by the person's `why`
     for running the plan as it stands."""
-    r, rooted = _artifact.parse(_planning.text_of(plan))["review"], set()
-    owed = tuple(r.get("undecided_obligations") or ())
+    doc, rooted = _artifact.parse(_planning.text_of(plan)), set()
+    r, leaf = doc["review"], not (doc["spec"] or {}).get("subtasks")
+    # …A LEAF HAS NO SPLIT TO SECURE: an obligation of the goal no criterion writes is no failure of an atomic root's
+    # validation but of the goal's setting, read at contact (§8.3) — residue, never the go's hold; a note's ask stays his
+    left = tuple(g for g in r.get("undecided_obligations") or () if leaf and g.get("of") != "note")
+    owed = tuple(g for g in r.get("undecided_obligations") or () if g not in left)
 
     def read(engine: Engine, node: str) -> None:
         """The draft on `node` read by the file's review."""
         root = engine.draft(TaskId(node))[0] == _ROOT
         if root:
             rooted.add(node)
-        undecided = (owed if root or node not in rooted else ()) + tuple(heard)
+        undecided, residue = (owed if root or node not in rooted else ()) + tuple(heard), left if root else ()
         verdicts = () if root else tuple(r.get("criteria_verdicts") or ())
         conflicts = () if root else tuple(r.get("conflicts") or ())
         gaps = undecided or conflicts or any(v.get("verdict") != "sufficient" for v in verdicts)
-        found = "\n".join(map(undecided_line, undecided)) if root else str(r.get("semantic_findings") or "")
+        found = ("\n".join([*map(undecided_line, undecided), *map(_critic_runner.residue_line, residue)]) if root else
+                 str(r.get("semantic_findings") or ""))
         _critic_runner.review_draft(engine, TaskId(node), read=lambda *_: NodeCritique(
             node, gate_passed=bool(r.get("gate_passed", True)),
             semantic_covered=None if r.get("semantic_covered") is None else not gaps, semantic_findings=found,
-            criteria_verdicts=verdicts, conflicts=conflicts, undecided_obligations=undecided, goal_read=bool(undecided)))
+            criteria_verdicts=verdicts, conflicts=conflicts, undecided_obligations=undecided, residue=residue,
+            goal_read=bool(undecided or residue)))
         # …only what this draft leaves open: an answer given on the root's creation is carried onto its split's reading
         # of the same words (`carried_disputes`), and answering it again is refused
         still = set(open_findings(engine.drafts_review(TaskId(node))) or ())
