@@ -5,7 +5,7 @@ import {PROJECT, TASK, GOAL, FOCUS, TOP, getJSON, post, singleFlight, whenMoved,
 import {S, kept, keep, takeRoster, signsAs, hereIn, mineShown, procs, inView, inside, goTo, goUp as up} from './state.js';
 import {focus, watch, point} from './store.js';
 import {loadCheckMap, terminal, FM} from './vocab.js';
-import {loadGraph, hear, loadFrontier, loadReports, loadMetrics, loadRun, glanceRun, askGlance, loadUsageSum, rebuildRun, runIsOpen} from './model.js';
+import {loadGraph, hear, loadFrontier, loadReports, loadMetrics, loadRun, glanceRun, askGlance, askHeaderEarly, loadUsageSum, rebuildRun, runIsOpen} from './model.js';
 import {isHidden} from './fold.js';
 import {initGraph, drawGraph, restyle, applyMineDim, toggleMine, annotate} from './graph.js';
 import {drawHeader, drawQuality, toggleReports, resolveReport, stopRun, startRun, setMode} from './header.js';
@@ -83,7 +83,7 @@ const headerFilled = () => { const b = headerBar(); b.style.minHeight = ''; keep
 async function firstLoad() {
     // …what needs no graph is asked before it: the log's digest, the server's sum, the plan's quality — asked after the
     // graph was drawn, they waited ~350 ms of drawing (critic, 12-09)
-    askGlance(); const sum = loadUsageSum(), metrics = loadMetrics();
+    askGlance(); askHeaderEarly(); const sum = loadUsageSum(), metrics = loadMetrics();
     askEarly();   // …a deck left on a view of the calls asks them beside the log, not after the header (critic)
     const read = new Promise(go => { graphRead = go; }), drawn = refreshGraph();
     await Promise.race([read, drawn]);

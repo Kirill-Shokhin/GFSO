@@ -42,8 +42,16 @@ async function readGraph() {
 }
 
 // The system's reports about itself and the plan's quality metrics: reads, kept in S until the next one answers.
+// THE FIRST LOAD ASKS THE HEADER'S READS WITH THE GRAPH'S: asked once the graph was read, their answer waited for the graph's
+// drawing (~370 ms cold) on the first paint's path (engineering, 12-09: cold 1.17 s, the frontier asked when the graph
+// appeared). Each early answer is taken once, by the first read that wants it; a later read asks again.
+const early = {};
+export const askHeaderEarly = () => { early.frontier = post('/api/run/next_steps', {}, bounded());
+    early.reports = post('/api/run/tech_reports', {}, bounded()); };
+const answer = (k, ask) => { const a = early[k] || ask(); early[k] = null; return a; };
 export async function loadReports() {
-    try { S.reports = S.tasks.length ? (await (await post('/api/run/tech_reports', {}, bounded())).json()).reports || [] : []; }
+    const r = answer('reports', () => post('/api/run/tech_reports', {}, bounded()));
+    try { S.reports = S.tasks.length ? (await (await r).json()).reports || [] : []; }
     catch (e) { /* a read: the last answer stands */ }
     // what the system's own records say of a run, where a run's end is read: a session that hid where it went cannot hide that
     // it did (SECURITY.md). A server before this read says nothing.
@@ -58,9 +66,10 @@ export async function loadMetrics() { try { S.metrics = await getJSON('/api/metr
 export async function loadFrontier() {
     const mySteps = new Map();       // node → the steps next_steps names as this person's, with their directives
     // the last answer stands while this one is out: a header drawn in the gap read the system's move as a person's (critic)
+    const asked = answer('frontier', () => post('/api/run/next_steps', {}, bounded()));
     if (!begun()) S.frontier = null;
     else try {
-        const r = await post('/api/run/next_steps', {}, bounded());
+        const r = await asked;
         if (!r.ok) throw r.status;
         const f = await r.json();
         // …anyone's step (no performer named) is the page's only where it signs as someone at all
