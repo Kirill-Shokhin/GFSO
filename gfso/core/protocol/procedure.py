@@ -29,6 +29,7 @@ from typing import Iterable, Mapping, Optional
 from gfso import config as _config
 from gfso.core.graph.model import MAX_BOUND_S, bound_seconds
 from gfso.core.types import INPUTS_TOKEN, Criteria, Probe, files_at
+from gfso.core.protocol.bash_grammar import bash_refuses
 from gfso.core.protocol.probe_runs import (OFF_THE_WORKDIR, UNITTEST_UNIMPORTABLE, probes_off_the_workdir,
                                            probes_unittest_cannot_import)
 from gfso.core.protocol.invariants import emits_a_constant, exits_0_always, pipes_its_exit
@@ -189,6 +190,17 @@ def misformed_checks(criteria: Iterable[Criteria]) -> dict[str, list[str]]:
                                                          ("exact", p.exact), ("bound_s", p.bound_s is not None)) if v]):
                 out.setdefault(c.name, []).append(f"«{label}» is a procedure in words and carries {', '.join(got)}")
     return out
+
+
+def unparsed_commands(criteria: Iterable[Criteria]) -> list[tuple[str, str, str]]:
+    """[(criterion, command, bash's words)] for each command check whose text bash cannot parse (`bash_refuses`) — a
+    pin no delivery can pass, whoever checks the node (form item (1), §20.10): the field filled says who performs a
+    check, and a `command` is run by the system wherever the validator is appointed, now or later. Words written there
+    with a parenthesis (`прочитать запись итогов (PM)`) ran and FAILED a held meeting's delivery. Only bash's own
+    refusal is read: words bash parses run, and a program it would not find may be one the work puts there
+    (`observe.missing_program`) — refused, a truthful sender's one lift would be a misfiled check (§12.16 (ii))."""
+    return [(c.name, p.command, why) for c in criteria or () for p in (c.check or ())
+            if p.command.strip() and not p.procedure.strip() and (why := bash_refuses(p.command))]
 
 
 def inputs_unpinned(criteria: Iterable[Criteria]) -> dict[str, list[str]]:
@@ -459,6 +471,9 @@ def admission_defects(criteria: Iterable[Criteria]) -> list[str]:
     out += [f"{k}: {'; '.join(v)} — a check is EITHER a `command` the system runs (with its `expect`, `inputs`, `exact`, "
             f"`bound_s`) OR a `procedure` in words for the checker to perform, its issuer's choice by the field filled; "
             f"give each exactly one" for k, v in sorted(misformed_checks(crit).items())]
+    out += [f"{k}: its check `{cmd[:200]}` is text bash cannot parse ({why}) — a `command` is what the system runs, "
+            f"and no delivery makes this one run; write a command bash reads, or give the check in words as its "
+            f"`procedure` for its checker to perform" for k, cmd, why in unparsed_commands(crit)]
     out += [w for k, v in sorted(twin_probes(crit).items()) if (w := _twins_said(k, v, crit))]
     out += [f"{k}: its probe reads {INPUTS_TOKEN} and pins nothing there ({', '.join(v)}) — it would run over an empty "
             f"directory; pin the files it reads in its `inputs`" for k, v in sorted(inputs_unpinned(crit).items())]

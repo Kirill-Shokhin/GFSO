@@ -28,6 +28,7 @@ import time
 import uuid
 from pathlib import Path
 
+from gfso.core.protocol.bash_grammar import host_bash
 from gfso.core.types import (BATCH, CONTACT_ROUND, HOST, IN_THE_WORKS_PATH, THIS_HOST, LAID, MADE, NODES, OWNER, PROJECT_ID, ROUNDS, SCRATCH, VOLUME, WORK_PATH, ExecutionPort,
                              FilesPort, PlaceUnavailable, RecordUnread, base_named, base_of_nodes, nodes_dir, nodes_root, place_name)
 from gfso import config as _config_module
@@ -1375,11 +1376,7 @@ class LocalExecution(ExecutionPort):
             raise OSError(f"{base} could not be cloned: {(r.stderr or '').strip()[-300:]}")
 
     def shell(self):
-        """On Windows Git's own bash (the one Claude Code runs), never WSL's `bash.exe`, where a `C:/…` inputs path does
-        not resolve."""
-        if (git := shutil.which("git")) and (b := Path(git).resolve().parents[1] / "bin" / "bash.exe").is_file():
-            return str(b)
-        return shutil.which("bash")
+        return host_bash()
 
 
 def _own(path: str) -> None:

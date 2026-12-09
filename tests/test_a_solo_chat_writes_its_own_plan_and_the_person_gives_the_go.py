@@ -242,11 +242,12 @@ needs_bash = pytest.mark.skipif(not E.LocalExecution().shell(), reason="no bash 
 
 @needs_bash
 def test_on_this_host_a_check_bash_refuses_refuses_the_go_naming_it(no_model, monkeypatch, tmp_path):
-    """The same code at the go in every place: a check that can run on no work refuses it, and nothing is built."""
+    """A check that can run on no work refuses the go, and nothing is built — said already as the plan is read: bash
+    cannot parse its text, the admission's own ladder (`procedure.unparsed_commands`)."""
     e = _over_a_base(monkeypatch, tmp_path)
     text = _plan_file(e, "command = \"printf 'x | ./wc2\"")
-    assert TL.plan(e, plan=text)["refused_by_the_go"] == []
-    with pytest.raises(ValueError, match="the go is refused: .*counts.*cannot run on any work"):
+    assert any("counts" in r and "bash cannot parse" in r for r in TL.plan(e, plan=text)["refused_by_the_go"])
+    with pytest.raises(ValueError, match="counts.*bash cannot parse"):
         _gone(e, text)
     assert e.graph.get_task(TaskId("root")) is None
 
@@ -275,5 +276,5 @@ def test_a_hand_splits_new_check_meets_the_same_go(no_model, monkeypatch, tmp_pa
     bad = {"task_id": "k", "covers": [c.name for c in root.spec.criteria], "spec": {"description": "k", "criteria": [
         {"name": "k", "description": "k", "check": [{"behaviour": "b", "command": "printf 'x | ./k", "expect": "e"}]}]}}
     out = TL.TOOLS["decompose"](e, str(root.id), [bad])
-    assert out.get("refused") and "the go is refused" in out["error"], out
+    assert out.get("refused") and "bash cannot parse" in out["error"], out
     assert not e.graph.get_active_children(root.id)

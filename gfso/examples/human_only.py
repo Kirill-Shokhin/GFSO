@@ -31,17 +31,18 @@ def main() -> None:
     T.create_task(e, "report", {
         "description": "Quarterly report",
         # Each criterion carries the procedure that decides it (A1, §2) — written with the
-        # criterion and before the work, so nobody has to invent one while validating. A human-grade
-        # procedure is still a procedure: it says what to open and what it must show.
+        # criterion and before the work, so nobody has to invent one while validating. A check a
+        # person performs is a `procedure` in words: what to open and what it must show. A `command`
+        # is what the system runs, whoever is appointed to check.
         "criteria": [{"name": "numbers", "description": "figures match the ledger",
                       "check": [{"behaviour": "every figure ties to the ledger export",
-                                 "command": "open report.pdf beside the Q3 ledger export and "
-                                            "compare each total row by row",
-                                 "expect": "every row matches; no unexplained difference"}]},
+                                 "procedure": "open report.pdf beside the Q3 ledger export and compare "
+                                              "each total row by row: every row matches, no unexplained "
+                                              "difference"}]},
                      {"name": "sent", "description": "mailed to the board",
                       "check": [{"behaviour": "the board received it",
-                                 "command": "search the sent folder for the board thread",
-                                 "expect": "a sent message to the board list with report.pdf"}]}],
+                                 "procedure": "search the sent folder for the board thread: a sent "
+                                              "message to the board list with report.pdf"}]}],
     }, assignee="user")
 
     T.signal(e, "report", "ACCEPT", "user")
@@ -54,13 +55,12 @@ def main() -> None:
     # the human door asks for the same thing as the machine one — at human grade: a sentence rather
     # than a re-runnable command. With no seam above, this record IS the check his signature reads (§10.3).
     print(T.record_verdict(e, "report", "PASS", reviewer="bob", observed={
-        # …and WHICH of the pinned checks he actually ran. Not a command he had to invent: the
-        # contract already said what to do, and he names the one he did.
+        # …and WHICH of the pinned checks he performed and saw hold, by its behaviour. Not a check he
+        # had to invent: the contract already said what to do, and he names the one he did.
         "numbers": {"note": "totals tie to the ledger export, row by row",
-                    "ran": ["open report.pdf beside the Q3 ledger export and compare each total "
-                            "row by row"]},
+                    "held": ["every figure ties to the ledger export"]},
         "sent": {"note": "board thread shows it delivered at 09:02",
-                 "ran": ["search the sent folder for the board thread"]}}))
+                 "held": ["the board received it"]}}))
     print("his PASS after bob's record:", T.signal(e, "report", "PASS", "user"))  # his own signature, over bob's check
 
     print("final:", e.graph.get_state(T.TaskId("report")).name)

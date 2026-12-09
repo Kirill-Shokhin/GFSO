@@ -342,8 +342,9 @@ def the_systems_run(p: Probe, o: Mapping | None) -> str | None:
     DECIDED (it matched; or it did not, the delivery's FAIL — a pin not exact too: its `expect` is a part a passing run
     prints, so a run that printed no such part, or nothing, failed it, and no reader guesses (wc4, 12-05: a pin whose
     `expect` said in words what its own `2>/dev/null` threw away went ⊥ twice and the validation gave up; the executor's
-    move against a crooked check is CHALLENGE), or None (no run, past its bound, a program not found: nothing decided)."""
-    if not o or o.get("matched") not in (True, False):
+    move against a crooked check is CHALLENGE), or None (no run, past its bound, a program not found, a text bash cannot
+    parse: nothing decided)."""
+    if not o or o.get("matched") not in (True, False) or o.get(UNPARSED):
         return None
     if o["matched"] is True:
         return DECIDED
@@ -365,6 +366,9 @@ def undecided_why(o: Mapping, command: str = "") -> str:
     reason, one wording for the record and the packet."""
     if "matched" not in o:
         return str(o.get("note") or "not run")
+    if why := o.get(UNPARSED):
+        return (f"not run: bash cannot parse its text ({why}) — no delivery makes it run, a defect of the check as "
+                f"written, not of the work; its issuer re-pins it as a command bash reads, or in words as its `procedure`")
     if m := runner_absent(command, o):
         return (f"not run: the interpreter it ran under, one this installation never declared, has no module {m!r}, "
                 f"the program it runs — a cause of where it ran, not of the work; `gfso setup` declares the validators' "
@@ -466,12 +470,16 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
             why = [f"the system ran {'exact ' * pinned[pid].exact}pinned check {pid} itself and it "
                    f"{unseen[pid].get('note')}: undecided" for pid in late]
             other = [f"the system's own run of {'exact ' * pinned[pid].exact}pinned check {pid} did not decide it "
-                     f"({undecided_why(unseen[pid], pinned[pid].command)}): undecided — the system re-runs it or its "
-                     f"issuer re-bounds or re-pins it" for pid in blind if pid not in late]
+                     f"({undecided_why(unseen[pid], pinned[pid].command)}): undecided — "
+                     + ("its issuer re-pins it" if unseen[pid].get(UNPARSED) else
+                        "the system re-runs it or its issuer re-bounds or re-pins it") for pid in blind if pid not in late]
+            # …a text bash cannot parse is the check's own: no run of the system's lifts it, so the report is a reading
+            # of the input, never re-presented for a fresh run (`Engine.input_spent`, §12.16 (ii))
+            transient = [pid for pid in blind if pid not in late and not unseen[pid].get(UNPARSED)]
             e = {**e, "verdict": "undecidable", "probe": probes,
                  **({PAST_BOUND: late, PAST_WHOLE: all(unseen[pid].get("whole") for pid in late)} if late else {}),
                  **({UNDER_THE_DEFAULT: d} if (d := [pid for pid in late if unseen[pid].get("bound_supplied")]) else {}),
-                 **({ON_NO_DELIVERY: other, SYSTEM_UNDECIDED: [pid for pid in blind if pid not in late]} if other else {}),
+                 **({ON_NO_DELIVERY: other} if other else {}), **({SYSTEM_UNDECIDED: transient} if transient else {}),
                  "evidence": " | ".join(why + other + [str(e["evidence"])] if e.get("evidence") else why + other)}
         else:
             e = {**e, "probe": probes} if probes or "probe" in e else e
@@ -513,15 +521,21 @@ def _held(pinned: Mapping[str, Probe], seen: Mapping[str, Mapping]) -> set[str]:
     pinned with a longer one."""
     rows: dict = {}
     for pid, o in seen.items():
-        rows.setdefault(same_probe(pinned[pid]), []).append(o.get("matched") is True)
+        rows.setdefault(same_probe(pinned[pid]), []).append(_ran_held(o))
     return {pid for pid, p in pinned.items()
-            if (seen[pid].get("matched") is True if pid in seen else all(rows.get(same_probe(p), [False])))}
+            if (_ran_held(seen[pid]) if pid in seen else all(rows.get(same_probe(p), [False])))}
+
+
+def _ran_held(o: Mapping) -> bool:
+    """Did the system's run `o` hold? Never one whose text bash could not parse: run line by line, a line before the one it
+    refused printed what it pins, and the pin's whole text never ran."""
+    return o.get("matched") is True and not o.get(UNPARSED)
 
 
 def _held_commands(pinned: Mapping[str, Probe], seen: Mapping[str, Mapping], rowless: set) -> dict[str, str]:
     """{command the system ran on this delivery, every row of it held and no pin of it without one: the outcome recorded}
     — pinned under two expectations, bounds or inputs, one of them not held or not run, it did not hold."""
-    not_held = rowless | {_as_run(pinned[pid]) for pid, o in seen.items() if o.get("matched") is not True}
+    not_held = rowless | {_as_run(pinned[pid]) for pid, o in seen.items() if not _ran_held(o)}
     return {cmd: pinned[pid].outcome for pid in seen if (cmd := _as_run(pinned[pid])) not in not_held}
 
 
@@ -570,6 +584,8 @@ _NO_MODULE = re.compile(r"^(?:.*[\\/])?(?:python[\w.-]*|py)(?:\.exe)?: (?:No mod
 
 #: a run of a check on a host copy whose interpreter the installation never declared (`observe._fresh_run`)
 UNDECLARED = "on_an_undeclared_python"
+#: a run of a check whose own text bash could not parse, its words (`observe._unparsed`): no delivery makes it run
+UNPARSED = "text_bash_cannot_parse"
 
 
 def runner_absent(command: str, o: Mapping) -> str:

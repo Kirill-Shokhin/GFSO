@@ -224,8 +224,10 @@ def must_show(p, seen: Optional[dict] = None) -> str:
     check is read by two rules. Shown only "must show", a validator read an exact pin as a substring and failed what the
     system had matched (gf-cc pp-rest, six rounds), and its executor, told no comparator either, disputed the FAIL eight
     times against an issuer who ruled by it (same node, the next build)."""
-    # …a run that did not hold says so only where it decided (`the_systems_run`): a program the place lacks is undecided
-    failed = bool(seen) and seen.get("matched") is False and the_systems_run(p, seen) == DECIDED
+    # …a run says it held or did not only where it decided (`the_systems_run`): a program the place lacks is undecided,
+    # and a text bash could not parse held nothing, whatever a line before its refused one printed
+    seen = seen if the_systems_run(p, seen) == DECIDED else None
+    failed = bool(seen) and seen.get("matched") is False
     if p.by_exit:
         return EXIT_DECIDES + (
             "\n      (The system ran it on this delivery: it exited 0 — decided, it holds)" if (seen or {}).get("matched")

@@ -28,7 +28,8 @@ from dataclasses import replace
 
 from gfso.adapters import clock
 from gfso.adapters.hostpython import Unlent, lend_interpreter
-from gfso.core.protocol.accounting import UNDECLARED
+from gfso.core.protocol.accounting import UNDECLARED, UNPARSED
+from gfso.core.protocol.bash_grammar import ITSELF as _ITSELF, SYNTAX as _SYNTAX, said
 from gfso.config import host_env, validator_python, work_env
 from gfso.core.types import HOST, IN_THE_WORKS_PATH, INPUTS_TOKEN, PlaceUnavailable
 from gfso.adapters.execution import ended_by_watch, past_disk
@@ -199,8 +200,8 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
             copying.append(clock.awake() - t0)
             try:
                 d = dirs.get(probe_id(c.name, p))
-                got = _run(ex, bash, swap(cmd.replace(INPUTS_TOKEN, d.as_posix()) if d else cmd, place, own),
-                           own, timeout, place)
+                text = swap(cmd.replace(INPUTS_TOKEN, d.as_posix()) if d else cmd, place, own)
+                got = _unparsed(ex, bash, text, own, _run(ex, bash, text, own, timeout, place))
                 if ex.files is HOST and not validator_python():     # …the raising console's python: not the pin's
                     got = {**got, UNDECLARED: True}
                 # …ended by the machine's memory watch: a neighbour's pressure is no observation of this delivery (critic B7)
@@ -248,12 +249,7 @@ def on_the_base(ex, probes, base: str, budget: float = BASE_S) -> dict:
                 else:
                     cmd = c.check[0].command
                     text = swap(cmd.replace(INPUTS_TOKEN, d.as_posix()) if d else cmd, base, own)
-                    got = _run(ex, bash, text, own, min(BASE_PIN_S, left), base)
-                    if "stderr" in got:             # …this host's bash names itself by its path (`parsed`)
-                        got["stderr"] = _ITSELF.sub("bash: -c: ", got["stderr"])
-                    if got.get("rc") == 2 and _SYNTAX.search(got.get("stderr") or ""):
-                        # …whose words: the pin's own text, or a shell the pin started (`bash -c "[[ $(…) == a ]]"`)
-                        got["bash_n"] = _parsed(ex, bash, text, own)
+                    got = _unparsed(ex, bash, text, own, _run(ex, bash, text, own, min(BASE_PIN_S, left), base))
                     out[key] = {k: v.replace(d.as_posix(), INPUTS_TOKEN) if d and isinstance(v, str) else v
                                 for k, v in got.items()}
         finally:
@@ -300,9 +296,6 @@ def parsed(ex, probes) -> dict:
     return out
 
 
-_ITSELF = re.compile(r"^[^\n]*?bash(?:\.exe)?: -c: ", re.M)
-
-
 def _laid(ex, at: Path, todo: dict) -> dict:
     """{key: its inputs' directory, None where it pins none, or {note} where they could not be laid} — every pin's in one
     write (one call into the container: laid apart, 20 pins took 25 s, together 17 s, measured), each apart only where that
@@ -339,6 +332,18 @@ def _laid(ex, at: Path, todo: dict) -> dict:
 _NAME = re.compile(r"File name too long|ENAMETOOLONG")
 
 
+def _unparsed(ex, bash: str, text: str, tree: str, got: dict) -> dict:
+    """A run `got` of a pin's `text` with bash's own word on that text where it ended 2 on bash's syntax line (`bash_n`)
+    — whose words: the pin's own text, or a shell the pin started (`bash -c "[[ $(…) == a ]]"`) — and, where they are the
+    pin's own (`cannot_run`), `UNPARSED`: no delivery makes it run, so it observed nothing of one (FM-3) — at the go over
+    the base and at a validation alike."""
+    if "stderr" in got:                      # …this host's bash names itself by its path (`parsed`)
+        got = {**got, "stderr": _ITSELF.sub("bash: -c: ", got["stderr"])}
+    if got.get("rc") == 2 and _SYNTAX.search(got.get("stderr") or ""):
+        got = {**got, "bash_n": _parsed(ex, bash, text, tree)}
+    return {**got, UNPARSED: why} if (why := cannot_run(got)) else got
+
+
 def _parsed(ex, bash: str, cmd: str, tree: str) -> Optional[int]:
     """`bash -n`'s exit over the pin's text where it ran: 2 when bash refuses the text itself; None where it gave none.
     extglob is on for the parse: a `shopt -s extglob` the run takes is off while bash -n reads the whole text, and a
@@ -349,10 +354,6 @@ def _parsed(ex, bash: str, cmd: str, tree: str) -> Optional[int]:
         return None
 
 
-#: bash's own refusal of a command's text — before any of it runs, whatever the work built
-_SYNTAX = re.compile(r"^bash: -c: line \d+: (?:syntax error|unexpected EOF)", re.M)
-#: …said in all bash's lines about the text: the error, and the line it was in
-_SAID = re.compile(r"^bash: -c: line \d+: .*$", re.M)
 #: bash's own word that a program it was told to start is not there or not runnable
 _NOT_FOUND = re.compile(r"^bash: (?:line \d+: )?(?P<program>[^:\n]+): (?:command not found|Permission denied)$", re.M)
 def cannot_run(row: dict) -> Optional[str]:
@@ -368,7 +369,7 @@ def cannot_run(row: dict) -> Optional[str]:
     if note.startswith(NOT_LAID):
         return note
     if row.get("rc", 2) == 2 and row.get("bash_n") == 2 and _SYNTAX.search(err):
-        return " ".join(_SAID.findall(err))[:400]
+        return said(err)
     return None
 
 

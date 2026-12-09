@@ -31,6 +31,7 @@ import gfso.adapters.execution as E
 import gfso.decompose as D
 import gfso.observe as O
 import gfso.tools_llm as TL
+from gfso.core.protocol import procedure
 from gfso.core.types import HOST, PlaceUnavailable
 from gfso.decompose import artifact, planning
 from gfso.observe import cannot_run, missing_program
@@ -41,6 +42,14 @@ S16B = "D=$(mktemp -d) && touch $D/z $D/y.(none)"
 SYNTAX = {"rc": 2, "stdout": "", "stderr": "bash: -c: line 1: syntax error near unexpected token `('\n"
                                            f"bash: -c: line 1: `{S16B}'", "bash_n": 2}
 LONG = "bash: line 1: aaaa: File name too long"
+
+
+@pytest.fixture(autouse=True)
+def the_place_reads_the_text(monkeypatch):
+    """The route these tests pin: where this host holds no bash of its own, the admission's ladder leaves a text's
+    grammar undecided (`bash_refuses` None) and the go reads it in the place. On a host with one, a text bash cannot
+    parse is refused before (`test_a_command_bash_cannot_parse_is_not_admitted.py`)."""
+    monkeypatch.setattr(procedure, "bash_refuses", lambda command: None)
 
 #: the critic's pins and s16b's, as bash said them in the product's image (e3-linux-agent:2): over no work
 #: (`none`) and over a program that runs (`work`), with `bash -n`'s exit over the same text
