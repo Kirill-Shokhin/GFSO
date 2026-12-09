@@ -222,7 +222,7 @@ def test_a_folded_parts_frame_is_its_nodes_line_and_the_way_to_a_view_is_a_butto
     monkeypatch.setenv("GFSO_AGENTS_PATH", str(tmp_path / "agents.json"))
     e = _wide_plan()
     with served(e) as url, browser() as b:
-        page = opened(b, f"{url}&task=root.1.0")
+        page = opened(b, f"{url}&task=root.1")   # a part that has parts: a link to a folded grandchild opens its part (the link seam)
         page.wait_for_timeout(3000)
         seen = page.evaluate(f"""() => [...document.querySelectorAll('.cy-fold:not(.kf)')].map(t => {{
             const bc = {CY}.getElementById(t.dataset.node).data('bc'), p = document.createElement('i');
