@@ -114,8 +114,9 @@ def _engine(x, *roots):
     e = SimpleNamespace(graph=SimpleNamespace(setting=x.volume.record[0], store_setting=x.volume.record[1],
                                               get_task=lambda i: next((t for t in tasks + kept if t.id == i), None)),
                         project_name="p", all_tasks=lambda: tasks, tasks=tasks, kept=kept,
-                        emit_info=lambda who, text: said.append(text), said=said, accepted=[None])
-    e.accepted_delivery, e.accepted_repository = (lambda task_id: (e.accepted[0], None)), (lambda task_id: None)
+                        emit_info=lambda who, text: said.append(text), said=said, accepted=[None, None])
+    # …(tree, commit), as the engine answers: a landing reads the accepted delivery by its commit id
+    e.accepted_delivery, e.accepted_repository = (lambda task_id: tuple(e.accepted)), (lambda task_id: None)
     x.volume.root, x.volume.said = (lambda: X.root_key(e)), (lambda text: said.append(text))
     return e
 
@@ -266,7 +267,7 @@ def test_live_a_roots_pass_lands_on_the_accepted_branch_and_the_users_tree_and_b
     monkeypatch.setattr(WS, "execution_of", lambda engine, agents=None: x)
     e = _engine(x)
     # …the PASS accepted another tree than the base's HEAD holds now (a leftover moved it): nothing lands (critic)
-    e.accepted[0] = _inside(x, "rev-parse", "HEAD~1^{tree}")
+    e.accepted[:] = _inside(x, "rev-parse", "HEAD~1^{tree}"), accepted
     stood = subprocess.run(["git", "rev-parse", "--verify", "-q", "gfso/p/accepted"], cwd=user, capture_output=True,
                            text=True).stdout
     assert "not the" in WS.land_accepted(e, None, SimpleNamespace(id="root"))
@@ -306,14 +307,14 @@ def test_live_a_root_reopened_lands_its_new_tree_on_the_accepted_branch_and_the_
     monkeypatch.setattr(WS, "execution_of", lambda engine, agents=None: x)
     e, root = _engine(x), SimpleNamespace(id="root")
     first = _joined(x)
-    e.accepted[0] = _inside(x, "rev-parse", "HEAD^{tree}")
+    e.accepted[:] = _inside(x, "rev-parse", "HEAD^{tree}"), first
     assert WS.land_accepted(e, None, root) is None, e.said
     assert _git(user, "rev-parse", "gfso/p/accepted") == first
     x.session(str(x.base)).run(["sh", "-c", "echo late > late.txt && git add late.txt && "
                                             "git -c user.name=g -c user.email=g@g commit -qm 'its second delivery'"],
                                cwd=str(x.base), timeout=120).check_returncode()
     second = _inside(x, "rev-parse", "HEAD")
-    e.accepted[0] = _inside(x, "rev-parse", "HEAD^{tree}")
+    e.accepted[:] = _inside(x, "rev-parse", "HEAD^{tree}"), second
     assert WS.land_accepted(e, None, root) is None, e.said
     assert second != first and _git(user, "rev-parse", "gfso/p/accepted") == second
     assert _git(user, "rev-parse", "gfso/p/accepted^{tree}") == e.accepted[0], "the new tree, as its PASS accepted it"
@@ -406,7 +407,7 @@ def test_a_commit_left_without_its_blobs_is_fetched_again_never_landed(tmp_path,
     assert g(user, "commit-tree", tree, "-m", "c").stdout.strip() == sha
     bundle = g(full, "bundle", "create", str(tmp_path / "b"), "HEAD")
     monkeypatch.setattr(W, "git", lambda *a, **kw: subprocess.CompletedProcess(a, 0, sha + "\n", ""))
-    monkeypatch.setattr(W, "_bundled", lambda *a: (tmp_path / "b").read_bytes())
+    monkeypatch.setattr(W, "_bundled", lambda *a: ((tmp_path / "b").read_bytes(), "HEAD"))  # …the ref it was made under
     g(user, "update-ref", "refs/heads/gfso/q/accepted", sha)          # …as the old landing left one: a ref on it
     with pytest.raises(OSError, match="could not be fetched"):        # git's own fetch trusts that ref: refused,
         W.land(user, "refs/heads/gfso/p/accepted", None, None, tree)  # never said landed

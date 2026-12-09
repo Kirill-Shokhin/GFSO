@@ -543,7 +543,7 @@ def carry(base, src, dst, rev: str, execution) -> str:
     tips = _not_carried(base, dst, execution)
     with _held(execution, b.parent):         # …the bundle in the target's temp: no node's growth
         try:
-            ex.files.write_bytes(str(b), _bundled(src, rev, tips, execution))
+            ex.files.write_bytes(str(b), _bundled(src, rev, tips, execution)[0])
             got = git(dst, "bundle", "unbundle", str(b), execution=execution)
             if got.returncode or git(dst, "cat-file", "-e", f"{sha}^{{commit}}", execution=execution).returncode:
                 raise OSError(f"{dst} could not take {rev} of {src}: {got.stderr.strip()[-300:]}")
@@ -659,10 +659,12 @@ def land_lfs(base, sha: str, since: str | None, execution) -> list[str]:
     return H.stored(Path(base), want, lambda oid, size: lfs_object(base, base, oid, size, execution))
 
 
-def _bundled(src, rev: str, nots: list, execution) -> bytes:
+def _bundled(src, rev: str, nots: list, execution) -> tuple[bytes, str]:
     """A bundle of `rev` of the repository at `src` but what `nots` hold, made in its own container and read out of its
     temp — to a cap, not whole: the source's agent holds its temp, and a bundle swapped for a huge sparse file filled
-    the server's memory, every project's with it (critic over 61bf915) — past the cap, an `OSError`."""
+    the server's memory, every project's with it (critic over 61bf915) — past the cap, an `OSError`; with the ref the
+    bundle holds it under, the one to fetch: a bare commit travels under a name of its own, and fetched as `HEAD` every
+    landing by commit id was refused while its root stood at PASS."""
     ex, name = _fs(execution), f"gfso-{uuid.uuid4().hex}.bundle"
     a = Path(ex.temp_of(str(src))) / name
     with _held(execution, a.parent):         # …the bundle in the source's temp: no node's growth
@@ -680,7 +682,7 @@ def _bundled(src, rev: str, nots: list, execution) -> bytes:
                 raise OSError(f"{src} could not bundle {rev}: {got.stderr.strip()[-300:]}")
             if len(data) > BUNDLE_CAP:
                 raise TooLarge(f"{src}'s bundle of {rev} passes {BUNDLE_CAP >> 20} MiB: not carried")
-            return data
+            return data, ref
         finally:
             ex.files.remove_matching(str(a.parent), [name])
 
@@ -689,7 +691,7 @@ def to_host(src, ref: str, to, execution) -> str:
     """The commit `ref` names in the repository at `src`, where `execution` runs (a container), taken into the user's
     repository at `to` on this host by their own git (`hostrepo.fetched`) — a bundle made in `src`'s own container,
     every object checked; git's words where it refused, else ''."""
-    return H.fetched(Path(to), _bundled(src, ref, [], execution), ref)
+    return H.fetched(Path(to), *_bundled(src, ref, [], execution))
 
 
 class CheckedOut(OSError):
@@ -811,7 +813,7 @@ def land(base, ref: str, execution, since: str | None, tree: str | None = None, 
     for nots in ([since] if since and since != sha else [], []):
         if whole():
             break
-        if not (why := H.fetched(base, _bundled(base, rev, nots, execution))):
+        if not (why := H.fetched(base, *_bundled(base, rev, nots, execution))):
             break
     # …a fetch that said an error is no landing, whatever it took in: it went past the bundle (a submodule's remote)
     if why or not whole():
