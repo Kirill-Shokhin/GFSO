@@ -259,6 +259,12 @@ def review_decomposition(engine, node_id: TaskId, llm=None, read=None, draft: bo
     # it cost twenty runs to assemble one graph (tr-4, rdl) and ~125 repairs of the dev graph that never landed
     if _carried := carried_disputes(_before, rec):
         rec["disputes"] = _carried
+    if rec.get("measured"):
+        # …COVERED IS THE RECORD'S, NOT THE ROUND'S: a reading this round did not make — the node's own goal's, carried
+        # over a split read as it stands — holds the admission with every finding it leaves open and unanswered, as a
+        # fresh one would (§11.5); one answered holds nothing, and the record says so to every reader (the page)
+        rec["semantic_covered"] = rec["semantic_covered"] and not [
+            g for g in rec["undecided_obligations"] if undecided_key(g) not in (rec.get("disputes") or {})]
     # …and a round the account's limit refused read nothing: stored, it erased the verdicts carried on an unchanged plan
     stored = bool(critique.gate_passed or critique.criteria_verdicts or critique.undecided_obligations
                   or not _before) and not refused_by_limit(calls_of(used)[n0:]) or draft      # …its findings carried

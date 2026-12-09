@@ -166,13 +166,17 @@ def test_his_new_words_stating_it_take_it_back_quoted(engine, monkeypatch):
 
 
 def test_an_answer_naming_deciders_goes_with_one_rewritten(engine, monkeypatch):
-    """decided_by rests on the criteria it names, not on the text: one rewritten, it goes, asked again with why."""
+    """decided_by rests on the criteria it names, not on the text: one rewritten, it goes, asked again with why — at
+    the act that rewrites it, whose admission the goal's finding, open again, holds (§11.5)."""
     _answered(engine, monkeypatch, kind="decided_by", decided_by=["g1"])
-    _act(engine, monkeypatch, _criteria_rewritten)
-    R.review_decomposition(engine, ROOT, Person(witness=[]), read=R._root_reading)
-    assert "undecided: " + O not in (_record(engine, ROOT).get("disputes") or {})
-    assert "undecided: " + O in engine.open_l2_findings(ROOT)
-    assert _lapsed(engine, "undecided: " + O), "it went with no word of why"
+    with pytest.raises(DraftUnreviewed):
+        _criteria_rewritten(engine)
+    _review(engine, monkeypatch, Checker())
+    assert "undecided: " + O not in (_record(engine, ROOT, draft=True).get("disputes") or {})
+    assert "undecided: " + O in engine.open_l2_findings(ROOT, draft=True)
+    assert _lapsed(engine, "undecided: " + O, draft=True), "it went with no word of why"
+    with pytest.raises(DraftUnreviewed, match="re-asked because"):
+        engine.land_a_draft(ROOT)
 
 
 def test_a_not_demanded_answer_rests_on_no_child(engine, monkeypatch):
