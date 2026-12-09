@@ -78,8 +78,10 @@ def test_the_first_thing_the_readme_tells_a_newcomer_to_run_actually_runs():
                        capture_output=True, text=True, timeout=180, cwd=str(ROOT))
     assert r.returncode == 0, f"the README's first command failed:\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}"
     out = r.stdout
-    assert "ann" in out and "bob" in out, "the two people the README describes are not in the output"
-    assert "DONE" in out, "the node the README says reaches DONE did not"
+    # README: one person's PASS refused while it reads no check, a second records what he checked, the same PASS lands
+    assert "accepted? False" in out, "the self-signed PASS the README says is refused was not refused"
+    assert "'reviewer': 'bob'" in out, "the second person's record the README describes is not in the output"
+    assert "final: DONE" in out, "the node the README says reaches DONE did not"
     assert "validation failed" not in r.stderr, "the expected refusal read as a failure, in red"
 
 
