@@ -90,9 +90,9 @@ def test_unconsumed_the_parent_does_not_aggregate_over_it_and_its_reopen_is_one_
     assert not _on(out, "root", "deliver", "validate"), (
         "the parent's aggregate stood on the frontier over a part its own record refutes — its DELIVER consumes it")
     recovery = _on(out, "root", "revise")
-    assert len(recovery) == 1 and "reopen('root.c1')" in recovery[0]["directive"]
+    assert len(recovery) == 1 and "reopen(task_id=root.c1)" in recovery[0]["directive"]
     assert recovery[0]["signed_by"] == "boss", "the recovery is the refuted part's issuer's, Del(parent)"
-    assert "reopen('root.c1')" in out["refuted_passes_note"]
+    assert "reopen(task_id=root.c1)" in out["refuted_passes_note"]
     scoped = e.next_steps(TaskId("root"))
     assert scoped["refuted_passes"] == ["root.c1"] and not _on(scoped, "root", "deliver", "validate")
     assert [s["task_id"] for s in _held_on(e, "boss")] == ["root"], "the hold let its console go with the reopen owed"
@@ -135,8 +135,8 @@ def test_unconsumed_a_dep_consumer_waits_on_its_recovery(e):
         "the consumer of a refuted pass was offered its start — its ACCEPT consumes the pass, and the reopen is refused")
     wait = [w for w in out.get("waiting", ()) if w["task_id"] == "root.c1"]
     assert wait and list(wait[0]["waits_on"]) == ["root.c0"], "a consumer held back is said as a wait, never silence"
-    assert "reopen('root.c0')" in wait[0]["opens_with"]
-    assert "reopen('root.c0')" in _on(out, "root", "revise")[0]["directive"]
+    assert "reopen(task_id=root.c0)" in wait[0]["opens_with"]
+    assert "reopen(task_id=root.c0)" in _on(out, "root", "revise")[0]["directive"]
     assert not _held_on(e, "w"), "the consumer's holder was held on a start the frontier withholds"
     assert [s["task_id"] for s in _held_on(e, "boss")] == ["root"]
 
@@ -199,7 +199,7 @@ def test_under_settled_parents_the_reopen_is_the_nearest_live_holders(e):
     out = e.next_steps()
     assert not _on(out, "root.x"), "the recovery stood on a settled whole, offering its holder moves the doors refuse"
     on_root = _on(out, "root", "revise")
-    assert on_root and "reopen('root.x')" in on_root[0]["directive"] and on_root[0]["signed_by"] == "boss"
+    assert on_root and "reopen(task_id=root.x)" in on_root[0]["directive"] and on_root[0]["signed_by"] == "boss"
     assert not _held_on(e, "mid") and [s["task_id"] for s in _held_on(e, "boss")] == ["root"]
 
     e.reopen(TaskId("root.x"), AgentId("boss"))
@@ -224,13 +224,13 @@ def test_a_whole_validating_over_a_refuted_part_is_offered_its_fail_not_its_pass
     out = e.next_steps()
     verdict = _on(out, "root", "validate")
     assert len(verdict) == 1 and verdict[0]["directive"].startswith("SIGN NO PASS")
-    assert "'FAIL', failed_criteria=['b']" in verdict[0]["directive"]
-    assert "reopen('root.c1')" in _on(out, "root", "revise")[0]["directive"]
+    assert "signal=FAIL, failed_criteria=['b']" in verdict[0]["directive"]
+    assert "reopen(task_id=root.c1)" in _on(out, "root", "revise")[0]["directive"]
 
     T.signal(e, "root", "FAIL", e.graph.issuer_of(TaskId("root")), failed_criteria=["b"])
     e.wait_idle()
     assert e.graph.get_state(TaskId("root")) == State.REWORKING
-    assert "reopen('root.c1')" in _on(e.next_steps(), "root", "revise")[0]["directive"], "its FAIL shut the reopen"
+    assert "reopen(task_id=root.c1)" in _on(e.next_steps(), "root", "revise")[0]["directive"], "its FAIL shut the reopen"
 
 
 def test_status_reads_a_refuted_pass_below_an_open_root_and_over_a_settled_one(e):
@@ -256,7 +256,7 @@ def test_complete_is_never_answered_over_an_uncovered_refuted_pass_and_is_over_o
 
     for out in (e.next_steps(), e.next_steps(TaskId("root"))):
         assert out["complete"] is False and out["refuted_passes"] == ["root.c1"] and not out["steps"]
-        assert "reopen('root')" in out["directive"], "the settled goal's own reopen is the recovery"
+        assert "reopen(task_id=root)" in out["directive"], "the settled goal's own reopen is the recovery"
     assert _frontier_line(e.next_steps()).startswith("frontier: NOT COMPLETE")
 
     e.reopen(TaskId("root"), AgentId(str(e.graph.issuer_of(TaskId("root")))))

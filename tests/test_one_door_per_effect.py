@@ -72,17 +72,18 @@ def test_the_removed_doors_are_not_served():
 
 
 def test_a_moves_next_is_the_frontiers_own_first_step_for_its_caller():
-    """The `next` a move's reply carries reads `next_steps`' answer — the caller's first step, else the head — so the
-    two cannot disagree; the whole graph carries no frontier of its own."""
+    """The `next` a caller is told reads `next_steps`' answer — his first step, as the call that makes it, else whose
+    the graph waits on — so the two cannot disagree; the whole graph carries no frontier of its own."""
     e = make_engine()
     e.start()
     _split(e)
 
     def agree(me):
         steps = T.next_steps(e, None, me).get("steps") or []
-        head = next((s for s in steps if s.get("mine", True)), steps[0] if steps else None)
+        mine = next((s for s in steps if s.get("mine") and s.get("call")), None)
         said = T.next_for(e, me)["next"]
-        assert said.endswith(head["directive"]) and f"'{head['task_id']}'" in said, (me, said, steps)
+        assert said == T.lift_call(mine["call"]) if mine else said.startswith("none of yours: waiting on"), (me, said,
+                                                                                                           steps)
 
     for me in ("user", "cons-x", "stranger"):
         agree(me)

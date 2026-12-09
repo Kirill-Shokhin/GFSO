@@ -7,9 +7,13 @@ The person (12-07): «это одна срочная которая мешает
 (every child's whole record said back) and 58 KB by `auto_decompose(land=true)` (every description); a held
 `create_task` said its 1 KB directive twice, as `error` and `reason` (2 KB). Red on 974850da.
 
-Mutation controls: `decompose`/`auto_decompose` dropped from `text.DIGESTS` (the bounds red); `description` kept among
-`text.NAMES` (the bound reds); a held act's `reason` said again (the once-check reds);
-`replaces`/`readers_of_dropped` put into `text.NODE` (the drop+replace check reds)."""
+Since the regulation of the door's answers (`docs/door_answers.md`, 12-09) a landing counts the parts it made, their
+ids read by `get_task(<parent>, section=parts)` (the ids of an admission ran to 6,000 characters): the checks below
+that asked each id said in the landing read it there now, and the check that every field of a node's record was
+named or said went with the generic layout it checked.
+
+Mutation controls: a held act's `reason` said again (the once-check reds); what a move says of a node besides its
+record left out (the drop+replace check reds)."""
 from __future__ import annotations
 
 import inspect
@@ -23,7 +27,7 @@ import gfso.mcp.server as S
 from gfso import tools as T, tools_llm as TL
 from gfso.config import Principal
 from gfso.engine.validation import DraftUnreviewed
-from gfso.mcp import text as X
+from gfso.mcp.text import answer_text
 from gfso.mcp.server import create_server
 from tests.support import DENIAL_ENTRY, criterion, make_engine
 from tests.test_a_live_child_moves_under_a_new_level_by_replacement import _copy, _level, tree  # noqa: F401
@@ -98,29 +102,21 @@ def test_a_split_landing_names_each_node_and_reads_its_contract_by_get_task(held
     assert len([t for t in held.all_tasks() if str(t.id).startswith("k")]) == N, said[:500]
     assert DESC[:40] not in said, "a child's contract was said back"
     assert len(said) <= bound, len(said)
-    assert all(f"k{i}" in said for i in range(N)) and "get_task(task_id=<id>)" in said, said
-    if verb == "decompose":
-        assert "k7|part 7|OFFERED|user" in said, said
-    assert DESC in _call(held, "get_task", {"task_id": "k7"}), "the read named does not answer the contract"
-
-
-def test_every_field_of_a_nodes_record_is_named_or_said(held):
-    """A field `task_out` gains is placed: said as what names the node, or read by `get_task` — never unplaced."""
-    _call(held, "auto_decompose", {"root_id": "root", "land": True})
-    held.wait_idle()
-    for t in (held.graph.get_task("root"), held.graph.get_task("k0")):
-        assert set(T.task_out(t, held, plan=True)) <= set(X.NAMES) | X.NODE, t.id
+    assert f"parts {N}" in said, said
+    parts = _call(held, "get_task", {"task_id": "root", "section": "parts"})
+    assert all(f"k{i} · " in parts for i in range(N)) and "k7 · OFFERED · user" in parts, parts
+    assert DESC in _call(held, "get_task", {"task_id": "k7", "section": "spec"}), "the read named does not answer it"
 
 
 def test_what_a_landing_says_of_a_node_besides_its_record_reaches_the_agent(tree):
     """What a move says of a node that is no field of its record — the node it replaces, the readers a drop left
     waiting, a consumer elsewhere named to its issuer — exists in this answer alone: said, never named away (critic over
     b337fc41: a field put into `NODE` would vanish unread)."""
-    dropped = X.answer_text("decompose", _level(tree), {"parent_id": "root"})
-    assert "dropped|reads|task_id" in dropped and "root.k2|root.k2|root.k3" in dropped, dropped
-    copied = X.answer_text("decompose", _copy(tree), {"parent_id": "root.grp"})
-    assert "replaces" in copied and "root.k2" in copied, copied
-    assert "task_id|reads|issuer" in copied and "root.b.x|root.k2" in copied, copied
+    dropped = answer_text("decompose", _level(tree), {"parent_id": "root"})
+    assert "readers of dropped: dropped root.k2" in dropped and "root.k3" in dropped, dropped
+    copied = answer_text("decompose", _copy(tree), {"parent_id": "root.grp"})
+    assert "replaces root.k2" in copied, copied
+    assert "readers elsewhere: task_id root.b.x" in copied and "root.k2" in copied, copied
 
 
 def test_a_held_refusal_says_its_directive_once(held, monkeypatch):
@@ -130,6 +126,6 @@ def test_a_held_refusal_says_its_directive_once(held, monkeypatch):
     said = _call(held, "create_task", {"task_id": f"k{N}", "parent_id": "root", "covers": [G[0]],
                                        "spec": {"name": "one more", "description": DESC, "accepted_risks": RISKS,
                                                 "criteria": [criterion(f"c{N}")]}})
-    assert "held: true" in said, said
-    assert said.count("a split's admission on root waits") == 1, said
+    assert said.startswith("held · "), said
+    assert said.count("review_decomposition") == 1, said
     assert len(said) <= 1_500, len(said)

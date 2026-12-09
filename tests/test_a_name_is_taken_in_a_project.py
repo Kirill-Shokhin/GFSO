@@ -125,7 +125,7 @@ def test_a_fresh_session_lands_where_its_console_last_worked_and_reads_where_ano
     assert _make(reg, go, dev, "probe", "q0")[0] and "x0" in str(go(dev, "get_graph", project="dev"))
     reg.use("rdl")          # …dev, probe, dev: a fresh session lands where it worked last, not where it came first
     out = go(dev, "get_task", task_id="x0")
-    assert out.get("id") == "x0", out           # …x0 is dev's alone, the server's active project rdl
+    assert out["raw"].startswith("x0 · "), out    # …x0 is dev's alone, the server's active project rdl
     go(dev, "get_graph", project="typo")        # …a typo read: no project a fresh session lands in, nor makes
     go(dev, "create_task", task_id="t9", spec={"description": "a goal", "criteria": [HUMAN]})
     assert not reg.exists("typo")

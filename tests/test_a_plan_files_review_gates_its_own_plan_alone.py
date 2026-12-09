@@ -70,7 +70,7 @@ def test_a_part_added_after_the_go_meets_its_own_review(monkeypatch):
                               "criteria": [{"name": "l1", "description": "late part holds",
                                             "check": [{"behaviour": "it holds", "command": "./late_test",
                                                        "expect": "OK"}]}]})
-    assert "review_decomposition('kid', draft=true)" in out["error"] and g.get_task(TaskId("kid.late")) is None, out
+    assert "review_decomposition(task_id=kid, draft=true)" in out["error"] and g.get_task(TaskId("kid.late")) is None, out
 
 
 #: a review whose checker found the parts do not secure `counts`

@@ -9,7 +9,14 @@ from typing import NamedTuple, Optional
 
 from gfso.core.graph.model import persons_over
 from gfso.core.protocol.validation import SIGNAL_ROLES, Role
-from gfso.core.types import AgentId, TaskId
+from gfso.core.types import AgentId, Signal, TaskId, Verdict
+
+#: a re-ASSIGN that hands the node to an executor (`reassign`): its packet unchanged, so no packet gate asks for it
+REASSIGN = "REASSIGN"
+#: the issuer's moves on a node (§11.2) — its verdict, its answer to a dispute or a block, its cancel, its re-issue: where
+#: the person issues it, his (`tools.persons_move`, `frontier.NodeSteps._whose`); a check's run is none of them
+PERSONS_MOVES = (Verdict.PASS.value, Verdict.FAIL.value, Signal.ACCEPT_CHALLENGE.name, Signal.REJECT_CHALLENGE.name,
+                 Signal.RESOLVE_BLOCK.name, Signal.CANCEL.name, Signal.ASSIGN.name, REASSIGN)
 
 #: the executor's signals, read off the one table of who sends what (§11.2) — a hand copy was the second list (D-F18)
 EXECUTOR_SIGNALS = frozenset(s.name for s, r in SIGNAL_ROLES.items() if r is Role.EXECUTOR)

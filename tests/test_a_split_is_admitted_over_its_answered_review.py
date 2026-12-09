@@ -55,7 +55,7 @@ def engine(monkeypatch):
     """A root created over the reading of its criteria (`Engine._over_its_review`), issued and accepted."""
     e = make_engine(llm=None, check_interval=10_000, state_timeout=0)
     e.start()
-    assert "review_decomposition('root')" in _create_root(e)["error"]
+    assert "review_decomposition(task_id=root)" in _create_root(e)["error"]
     _review(e, monkeypatch, Checker())
     _create_root(e)
     _accept(e, ROOT)
@@ -86,7 +86,7 @@ def _review(e, monkeypatch, checker) -> dict:
 def test_an_unreviewed_draft_is_refused_naming_the_decomposers_lift(engine):
     with pytest.raises(DraftUnreviewed) as no:
         _decompose(engine, _kid("1"))
-    assert "review_decomposition('root', draft=true)" in str(no.value) and "dispute_finding" in str(no.value)
+    assert "review_decomposition(task_id=root, draft=true)" in str(no.value) and "dispute_finding" in str(no.value)
     assert engine.graph.get_task(TaskId("k1")) is None, "the executor was offered a child before its review"
 
 
@@ -384,7 +384,7 @@ def test_a_child_cancelled_out_of_the_split_holds_the_rest_until_the_review_runs
     engine.wait_idle()
     assert engine.graph.get_state(TaskId("k2")) == State.ABANDONED
     held = engine.execution_blocked_by(TaskId("k1"))
-    assert held and held["opens_with"] == "review_decomposition('root')", held
+    assert held and held["opens_with"] == "review_decomposition(task_id=root)", held
     _review(engine, monkeypatch, Checker())
     assert engine.execution_blocked_by(TaskId("k1")) is None
 

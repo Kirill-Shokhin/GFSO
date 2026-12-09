@@ -6,11 +6,11 @@ his move (Inv-8: the offer is named, with its holder), and its contract is one `
 The bound: an offer costs its id and name plus a fixed frame, whatever its contract holds."""
 import asyncio
 import json
-import re
 
 from gfso import tools as T, tools_llm as TL
 from gfso.core.types import AgentId, CriterionMapping, Spec, TaskId
 from gfso.mcp.server import _bind
+from gfso.mcp.text import answer
 from tests.support import REGISTER_SPLIT, declare, make_engine
 
 HUMAN = {"name": "c", "description": "holds " * 40,
@@ -42,6 +42,8 @@ def test_an_offer_is_named_with_its_holder_and_costs_a_fixed_frame():
     assert {s["task_id"] for s in offers} == {f"root.p{i}" for i in range(1, 200)}
     for s in offers:
         assert s["performed_by"] == "w" and s["mine"] is False and s["state"] == "OFFERED", s
+        # …its call, the ACCEPT it asks, is data of its own beside the frame (`frontier.call`)
+        assert s.pop("call") == {"verb": "signal", "task_id": s["task_id"], "signal": "ACCEPT"}, s
         assert len(json.dumps(s)) <= len(s["task_id"]) + len(s["name"]) + FRAME, s
     e.stop()
 
@@ -55,44 +57,35 @@ def test_the_work_in_hand_keeps_its_contract_and_its_holder_is_told_how_to_take_
     e.stop()
 
 
-def _at_the_agents_door(e, **a) -> str:
-    """`next_steps` as an agent's MCP client receives it: the frontier's digest (`gfso.mcp.digest`)."""
-    return asyncio.run(_bind(e, TL.TOOLS["next_steps"])(**a))
-
-
 def test_at_the_agents_door_an_offer_costs_its_id_and_name_and_a_few_bytes():
-    """Through the MCP door an offer is its id and name to its holder, or counted under its direction: the answer grows
-    by no more than that and 40 bytes per offer, and no offer is left out (Inv-8). Another party reads them counted
-    under their holder, the read that lists them named."""
-    sizes, outs, others = {}, {}, {}
+    """Through the MCP door an offer is counted in its holder's first read, each listed by its id under its holder by
+    `section=offered` — no offer is left out (Inv-8); another party reads them counted (`others`). The regulation
+    (`docs/door_answers.md`, 12-09) took the offers out of the first read: its earlier form listed each there."""
+    sizes, lists, others = {}, {}, {}
     for k in (2, 200):
         e = _offers(k)
-        outs[k] = _at_the_agents_door(e, actor="w")
-        sizes[k] = len(outs[k].encode())
+        sizes[k] = len(_at_the_agents_door(e, actor="w"))
+        lists[k] = _at_the_agents_door(e, "offered", actor="w")
         others[k] = _at_the_agents_door(e)
         e.stop()
-    per = (sizes[200] - sizes[2]) / 198
-    assert per <= len("root.p100") * 2 + 40, per
-    lines = outs[200].splitlines()
-    assert all(f"p{i}  root.p{i}" in lines for i in range(1, 200)), outs[200]
-    assert sum(ln.startswith("# offers (199), w's: TAKE it") for ln in lines) == 1, "the offers' holder and what each is told, once"
-    steps = lines[lines.index(next(ln for ln in lines if ln.startswith("# steps"))) + 1:]
-    assert [ln.split("  ")[0].split()[-1] for ln in steps[:steps.index("")]] == ["p0"], steps
-    assert "no move of yours: w 200 — a holder's listed by next_steps(actor=<holder>)" in others[200], others[200]
+    assert sizes[200] - sizes[2] <= 4, sizes
+    assert lists[200].count("w's 199: ") == 1 and all(f"p{i}," in lists[200] or lists[200].endswith(f"p{i}")
+                                                       for i in range(1, 200)), lists[200]
     assert "root.p1" not in others[200] and len(others[200]) - len(others[2]) < 10, "counted, not listed"
 
 
 def test_at_the_agents_door_waits_on_one_producer_are_said_once():
-    """Three waits on one producer are one line, counted under whose move their retraction is: the reason they share
-    said once, the waiting nodes listed under it once each, the producer not repeated per wait."""
+    """Three waits on one producer, for one reason: the reason said once, each waiting node listed under it."""
     e = _offers(4)
     for i in (1, 2, 3):
         declare(e, "root.p0", f"root.p{i}")
     e.wait_idle()
-    out = _at_the_agents_door(e)
-    assert re.search(r"^3 wait on 1 over 3, 3 their own — \S+'s", out, re.M), out
-    assert "\n3 on producers not passed, because " in out and "remove_dependency" in out, out
-    assert out.count("it consumes what those nodes produce") == 1
-    waits = out.split("# waiting")[1]
-    assert re.search(r"^  .*\bp1\b.*\bp2\b.*\bp3\b", waits, re.M) and not re.search(r"\bp0\b", waits), waits
+    out = _at_the_agents_door(e, "waiting")
+    assert out.count("it consumes what those nodes produce") == 1, out
+    assert all(f"p{i} ← p0" in out for i in (1, 2, 3)), out
     e.stop()
+
+
+def _at_the_agents_door(e, section: str = "", **a) -> str:
+    """`next_steps` as an agent's MCP client receives it, read as `actor` — `section` one part of it."""
+    return answer("next_steps", asyncio.run(_bind(e, TL.TOOLS["next_steps"])(**a)), a, section, a.get("actor") or "me").text()

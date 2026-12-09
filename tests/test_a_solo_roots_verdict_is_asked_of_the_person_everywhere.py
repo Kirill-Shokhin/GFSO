@@ -14,7 +14,8 @@ from tests.test_the_mode_decides_who_holds_what import _engine
 NOTE = "printed 2 for two lines"
 
 
-def _validating():
+def _delivered():
+    """The root delivered by its holder at the door, no validator registered, no check run yet."""
     e = _engine(Mode.SOLO)
     _gone(e, _filled(TL.plan(e, ASKED)["text"]), HOLDER)
     with door(HOLDER):
@@ -23,6 +24,11 @@ def _validating():
             e.wait_idle()
         delivered = TL.TOOLS["signal"](e, "root", "DELIVER", HOLDER, result="wc2", self_validation="PASS")
     e.wait_idle()
+    return e, delivered
+
+
+def _validating():
+    e, delivered = _delivered()
     # …every criterion of the root spoken
     e.record_exec_verdict(TaskId("root"), "PASS", [], "val", per_criterion=[
         {"criterion": c.name, "verdict": "pass", "evidence": NOTE,
@@ -33,11 +39,6 @@ def _validating():
 
 def _asks_the_person(said: str) -> None:
     assert "the person's" in said and "user_said" not in said and "YOU sign" not in said, said
-
-
-def test_the_deliver_answer_asks_the_person(no_model):
-    _, delivered = _validating()
-    _asks_the_person(delivered["awaiting_verdict"])
 
 
 def test_next_steps_asks_the_person_with_what_the_validator_saw(no_model):
@@ -56,6 +57,21 @@ def test_get_verdict_says_it_too(no_model):
     # …the lines in the read's own fields, its `say` the ask pointing at them: repeated whole in `say`, a reading counted
     # twice and outside the read's bound (critic over 4708aa9)
     assert "`per_criterion`" in out["say"] and all(NOTE in p["evidence"] for p in out["per_criterion"])
+
+
+def test_the_check_run_is_the_agents_and_the_verdict_the_persons(no_model):
+    """Solo, in chat, no validator registered: after the DELIVER the move owed is the check's run, the agent's own — its
+    step is `validate_result` with no person's mark and the DELIVER answers that the turn is the agent's; once the verdict
+    is on the record, signing it is the person's (critic over a3bda3a1: the run was labelled «the person's»)."""
+    e, delivered = _delivered()
+    with door(HOLDER):
+        step = next(s for s in TL.TOOLS["next_steps"](e)["steps"] if s["task_id"] == "root")
+    assert step["call"]["verb"] == "validate_result" and "by" not in step["call"], step["call"]
+    assert delivered.get("turn") == HOLDER, delivered
+    e, _ = _validating()
+    with door(HOLDER):
+        step = next(s for s in TL.TOOLS["next_steps"](e)["steps"] if s["task_id"] == "root")
+    assert step["call"]["signal"] in ("PASS", "FAIL", "PASS|FAIL") and step["call"]["by"] == "user", step["call"]
 
 
 def test_an_auto_root_is_not_the_persons_to_sign_here():

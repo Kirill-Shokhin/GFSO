@@ -12,14 +12,14 @@ come, and the same sentence warns them off `validate_result`, which is the thing
 worked. The reply's own `next` field said the opposite in the same object.
 
 The scope rule already existed one layer over, in `validator_for`: this project's roles, then UNSCOPED
-ones (shared by design), never another project's. This says it in the place the promise is made.
+ones (shared by design), never another project's. The DELIVER reply's promise itself left the answer with the
+regulation of the door's answers (`docs/door_answers.md`): what stands here is the roster's own reading of it.
 """
 from __future__ import annotations
 
 import pytest
 
-import gfso.tools as T
-from tests.support import criterion, make_engine, REGISTER
+from tests.support import make_engine, REGISTER
 
 _RISK = REGISTER
 
@@ -27,44 +27,6 @@ _RISK = REGISTER
 @pytest.fixture(autouse=True)
 def _no_plan_gate(monkeypatch):
     monkeypatch.setenv("GFSO_L2_GATE", "0")
-
-
-def _delivered_internal_node(whose: dict):
-    """An INTERNAL node (Del == its parent's) a machine issued, delivered while `whose` is the published roster. A
-    machine's, since only there is the instrument's verdict the signal: a person signs his own (§10.1)."""
-    e = make_engine()
-    e.start()
-    e.project_name = "mine"
-    e.workforce.publish_roster({"exec-1": "llm-executor"})
-    T.create_task(e, "p", {"description": "parent",
-                           "criteria": [criterion("g", "G")],
-                           "accepted_risks": _RISK}, assignee="exec-1")
-    T.decompose(e, "p", [{"task_id": "k", "spec": {"description": "kid",
-                           "criteria": [criterion("c", "C")]}, "assignee": "exec-1", "covers": ["g"]}],
-                accepted_risks=REGISTER, agent="exec-1")
-    T.signal(e, "k", "ACCEPT", "exec-1")
-    e._graph.authorized_validators = set(whose)
-    e.workforce.publish_validator_projects(whose)
-    said = T.signal(e, "k", "DELIVER", "exec-1", result="v1").get("awaiting_verdict") or ""
-    e.stop()
-    return said
-
-
-def test_another_projects_validator_is_not_a_promise():
-    said = _delivered_internal_node({"other-val": "someone-elses-project"})
-    assert "an independent validator is bound" not in said, said
-    assert "self-verify" in said, "the honest instruction for an internal node is what belongs here"
-
-
-def test_this_projects_validator_is():
-    """The control: without it the rule above is satisfied by never promising anything."""
-    assert "an independent validator is bound" in _delivered_internal_node({"my-val": "mine"})
-
-
-def test_an_unscoped_validator_still_is():
-    """Unscoped roles are shared BY DESIGN — the measurement arm registers through the library and
-    carries no project. Excluding them once ended a run in `validation_stalled`."""
-    assert "an independent validator is bound" in _delivered_internal_node({"shared-val": None})
 
 
 def test_nothing_published_yet_falls_back_to_what_is_known():

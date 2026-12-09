@@ -319,16 +319,11 @@ def _refuse_validation(engine: Engine, task_id: str, deliverable, workdir, _llm,
         # to read "`list_agents` shows where this node's executor works" in both cases — advice that
         # is a dead end for a node held by a person, and homework the server has already done for a
         # registered one (the caller reaches here only after `_registered_workdir` came back empty).
-        _out = ("Point `workdir` at the delivery and run it again." if workdir else
-                f"{task.assignee or 'this node'} has no registered workdir (the roster was asked "
-                f"first), so name the delivery's directory yourself: "
-                f"validate_result('{task_id}', workdir='…').")
+        _out = "point `workdir` at the delivery" if workdir else f"validate_result(task_id={task_id}, workdir='…')"
         return {"task_id": task_id, "state": task.state.name, "verdict": None, STRUCTURAL: True,
-                "error": f"nothing to validate: the working directory {workdir!r} is empty (or absent), "
-                         f"so any verdict from here would be about the DIRECTORY, not the work. "
-                         f"{_out} This is the instrument's gap, not the "
-                         f"executor's: do not send the node to rework over it (§2.3, ⊥ is not a "
-                         f"verdict)."}, None, None
+                "error": f"nothing to validate: the working directory {workdir!r} is empty or absent, a verdict there of "
+                         f"the DIRECTORY, not the work — {_out}; the instrument's gap, not the executor's: do not send "
+                         f"the node to rework over it (§2.3)"}, None, None
     # …NOR AN ASK PAST THE ONE ⊥ RULE, whoever asks — a door or the system (`after_no_verdict`): its ⊥ is recorded, and
     # what lifts it is a move on the contract, not another run (measured 2026-08-21: three ⊥ in a row, four runs, ~$0.5)
     if after_no_verdict(engine, task_id, False) == BOTTOM:
@@ -359,7 +354,7 @@ def _refuse_validation(engine: Engine, task_id: str, deliverable, workdir, _llm,
                          f"validator opened anywhere else validates an empty tree and fails correct "
                          f"work (measured). {task_id} is {task.state.name}; pass the workdir of the "
                          f"role that executed it (`list_agents` shows it), e.g. "
-                         f"validate_result('{task_id}', workdir='…')."}, None, None
+                         f"validate_result(task_id={task_id}, workdir='…')."}, None, None
 
 
     return None, task, deliverable
@@ -503,10 +498,10 @@ def _the_validators_answer(engine, task_id, out, parsed, recorded, _cb, llm) -> 
             f"may already be settled). Read it as a RECORD, not as an instruction; check the "
             f"node before acting.")
     elif verdict == Verdict.PASS:
-        out["next"] = (f"Now sign it: signal('{task_id}','PASS'). This recorded verdict is what "
+        out["next"] = (f"Now sign it: signal(task_id={task_id}, signal=PASS). This recorded verdict is what "
                        f"unlocks your PASS at the seam (verifier ≠ executor, §10.3).")
     else:
-        out["next"] = (f"Now sign it: signal('{task_id}','FAIL', failed_criteria={failed}). "
+        out["next"] = (f"Now sign it: signal(task_id={task_id}, signal=FAIL, failed_criteria={failed}). "
                        f"The node returns to REWORKING; then fix EXACTLY those criteria and DELIVER again "
                        f"(do NOT send PASS from REWORKING — re-deliver, and the next validation decides).")
     _cb(f"{task_id}: validator verdict {verdict}"
@@ -655,7 +650,7 @@ def validate_result(engine: Engine, task_id: str, deliverable: Optional[str] = N
     against the node's criteria + the executor's DELIVER report, recording per-criterion verdicts and
     `failed_criteria`. Call it while the node is VALIDATING, after every delivery. Answers at once: a refusal or a
     run already in flight as itself, else `{running, checks: {tree, commit}}` while the validator runs on in the
-    server (minutes) — its verdict lands on the record, `get_verdict(task_id)` reads it, the node is in flight on
+    server (minutes) — its verdict lands on the record, `get_verdict(task_id=task_id)` reads it, the node is in flight on
     `next_steps` meanwhile, and a second call starts no other; the one wait on it is the server's (`gfso wait`). This tool is the
     EVIDENCE INSTRUMENT — it never signals ITSELF: you (the issuer) read the report and send PASS or
     FAIL(failed_criteria=...) (verifier = issuer, §10.3; the validator is a fresh context, never the
@@ -695,7 +690,7 @@ def _a_check_running(engine: Engine, task_id: str) -> dict:
     tree, commit = (engine.delivered(TaskId(task_id)) or (None, None))[:2]
     return {"task_id": task_id, "inflight": True, "verdict": None, "checks": {"tree": tree, "commit": commit},
             "note": f"a check of {task_id}'s committed tree before its delivery is running now: this call started "
-                    f"nothing, and its verdict lands by itself — `get_verdict('{task_id}')` reads it"}
+                    f"nothing, and its verdict lands by itself — `get_verdict(task_id={task_id})` reads it"}
 
 
 def _validated(engine: Engine, task_id: str, deliverable, model, workdir, validator, _llm, _progress) -> dict:
@@ -717,7 +712,7 @@ def _validated(engine: Engine, task_id: str, deliverable, model, workdir, valida
             # and validate artifacts it cannot see — a WRONG verdict, not a missing one). Reported as a result
             # rather than raised, because the caller is an agent session.
             return {"task_id": task_id, "state": task.state.name, "verdict": None,
-                    "error": f"{out['error']} — call validate_result(task_id, workdir=…)",
+                    "error": f"{out['error']} — call validate_result(task_id=task_id, workdir=…)",
                     **({STRUCTURAL: True} if out.get(STRUCTURAL) else {})}
         if "verdicts" not in out:
             _cb(f"{task_id}: {out.get('verdict_defects') or 'validator report did not parse'} (verdict=null) · "
@@ -817,7 +812,7 @@ def _what_is_missing(engine: Engine, task) -> str:
     """The move that brings `task` a delivery to validate, and whose it is, read off its state."""
     deliver = f"{task.assignee}'s DELIVER of the work as it now stands; its validation reads that commit and that report"
     issuer = engine.graph.issuer_of(task.id)
-    return (f"it stands at its issuer's decision: {issuer}'s re-ASSIGN (`revise('{task.id}', …)`) comes first, then "
+    return (f"it stands at its issuer's decision: {issuer}'s re-ASSIGN (`revise(task_id={task.id}, spec=<the corrected contract>)`) comes first, then "
             f"{deliver}" if task.state == State.ESCALATED else
             f"{issuer}'s answer comes first, then {deliver}" if task.state in (State.CHALLENGED, State.BLOCKED) else
             f"it is closed, and no DELIVER follows" if task.state in (State.CANCELLING, State.ABANDONED) else
@@ -1433,7 +1428,7 @@ def _which_instrument_validates(engine, task, task_id: TaskId, agents: AgentRegi
                     f"{task_id}: validated by '{validator_id}', which belongs to NO project — the roster "
                     f"is shared by every project of this server, and this role"
                     + (f" works in {_vcfg['workdir']}" if _vcfg.get("workdir") else " has no workdir")
-                    + f". Register your own (`register_agent('<id>', 'llm-validator', workdir=…)`) to "
+                    + f". Register your own (`register_agent(agent_id=<id>, kind=llm-validator, workdir=…)`) to "
                       f"be validated by an instrument standing in YOUR work.")
     return validator_id or chosen_instrument(engine, task_id)
 
@@ -1582,9 +1577,9 @@ def auto_validate(engine, task_id: TaskId, agents: AgentRegistry, _llm=None, sig
             engine.emit_info(
                 "delegate",
                 f"{task_id}: validated for you — the verdict is {verdict}, on the record "
-                f"(`get_verdict {task_id}`). " + (
+                f"(`get_verdict(task_id={task_id})`). " + (
                     f"{theirs}." if (theirs := engine.persons_verdict(task_id)) else
-                    f"Signing is yours: `signal {task_id} {verdict} <you>` when you agree with it."))
+                    f"Signing is yours: `signal(task_id={task_id}, signal={verdict})` when you agree with it."))
         return "recorded" if verdict else _classify_no_verdict(engine, task_id, out)
     _why: list = []
     if verdict == Verdict.PASS:

@@ -86,9 +86,9 @@ def test_a_connection_that_took_no_name_reads_and_signs_nothing(go):
     e, go = go
     one = _lease()
     who = go(one, "act_as")
-    assert who.get("signs_as") is None and who["kind"] == "none" and "act_as('user')" in who["lift"], who
+    assert who.get("signs_as") is None and who["kind"] == "none" and "act_as(name=user)" in who["lift"], who
     out = go(one, "create_task", task_id="n0", spec={"description": "a goal", "criteria": [HUMAN]})
-    assert e.graph.get_task(TaskId("n0")) is None and "act_as('user')" in str(out), out   # …the refusal its lift
+    assert e.graph.get_task(TaskId("n0")) is None and "act_as(name=user)" in str(out), out   # …the refusal its lift
 
 
 def test_act_as_user_logs_the_connection_in_as_the_person_and_empty_logs_it_out(go):
@@ -122,13 +122,13 @@ def test_a_name_owing_a_move_is_left_freely_with_the_moves_named_and_the_fact_re
     go(one, "signal", task_id="root.eng9", signal="ACCEPT")      # …taken: its DELIVER is owed now
     e.wait_idle()
     ask = go(one, "act_as", name="")
-    assert ask["confirm_needed"] and "root.eng9 DELIVER" in ask["reminder"] and "confirm=true" in ask["reminder"], ask
-    assert ask.get("signs_as") == "eng9" and not ask.get("refused") and records() == [], "the first call left or logged"
+    assert ask["undecided"] and "root.eng9 DELIVER" in ask["why"] and "confirm=true" in ask["why"], ask
+    assert not ask.get("refused") and records() == [], "the first call left or logged"
     out = go(one, "act_as", name="", confirm=True)
     assert out.get("signs_as") is None and "root.eng9 DELIVER" in out["advice"] and "next holder" in out["advice"], out
     assert records() == ["eng9 was left by its connection with 1 owed move(s): default/root.eng9 DELIVER"], records()
     assert go(one, "act_as", name="eng9")["name"] == "eng9"
-    assert go(one, "act_as", name="ui9")["confirm_needed"]
+    assert go(one, "act_as", name="ui9")["undecided"]
     out = go(one, "act_as", name="ui9", confirm=True)    # …a log-in under another name leaves it as freely
     assert out.get("signs_as") == "ui9" and "root.eng9 DELIVER" in out["advice"], out
     out = go(one, "act_as", name="")                     # …`ui9` owed nothing

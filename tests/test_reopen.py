@@ -140,12 +140,12 @@ def test_next_steps_offers_a_reopen_only_where_its_gate_admits_it(engine, monkey
     engine.wait_idle()
     _cancel(engine, "root", "boss")
     open_ = T.next_steps(engine)["directive"]
-    assert "`reopen('root')` (1 of 1 reopens left)" in open_ and "is refused" not in open_, open_
+    assert "`reopen(task_id=root)` (1 of 1 reopens left)" in open_ and "is refused" not in open_, open_
     t = engine.graph.get_task(TaskId("root"))
     t.reopens = t.max_reopens
     engine.graph.save_task(t)
     shut = T.next_steps(engine)["directive"]
-    assert "`reopen('root')`" not in shut and "reopens are spent" in shut, shut
+    assert "`reopen(task_id=root)`" not in shut and "reopens are spent" in shut, shut
 
 
 def test_a_finished_goal_offers_no_reopen_its_spent_counter_shuts(engine):
@@ -441,29 +441,6 @@ def test_reopen_is_offered_and_audited(engine):
         engine.reopen(TaskId("n1"), AgentId("boss"))  # exhausted → FSM guard rejects
     rejected = [a for a in engine.audit_log(TaskId("n1")) if a.rejected and a.signal == Signal.ASSIGN]
     assert rejected, "the refused reopen must be audit-visible (Thm 11)"
-
-
-def test_passing_a_leaf_says_what_it_freezes():
-    """The finality rule is right and it was learnt at the wrong moment.
-
-    Once a parent stakes its aggregate on a child, that child is CONSUMED and cannot be reopened
-    (§12.14) — so a defect later found in the code that leaf's contract owns is repaired by
-    re-decomposing AROUND it. A tester met that rule only when the root's validator refuted a shared
-    function, four round trips after the leaf had passed (CLI door, 2026-09-02). Said at the PASS it
-    is something to plan around; said at the reopen it is only a wall.
-    """
-    e = make_engine(check_interval=10_000)
-    e.start()
-    T.create_task(e, "root", {"description": "r", "criteria": [criterion("c", "C")]}, assignee="boss")
-    T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "k", "criteria": [criterion("k1", "K")]},
-                             "assignee": "boss", "covers": ["c"]}], accepted_risks=REGISTER)
-    T.signal(e, "kid", "ACCEPT", "boss")
-    T.signal(e, "kid", "DELIVER", "boss", result="wrote the leaf; ran its check, it printed OK", self_validation="PASS")
-
-    out = T.signal(e, "kid", "PASS", "boss")
-    assert out["state"] == "DONE"
-    assert "CONSUMED" in out["frozen_now"] and "re-decomposing around it" in out["frozen_now"]
-    e.stop()
 
 
 def test_a_reopen_keeps_the_pair_onto_a_gone_child_and_covers_nothing_through_it():

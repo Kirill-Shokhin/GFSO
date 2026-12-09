@@ -222,14 +222,15 @@ def test_the_persons_commit_on_main_is_never_a_chats_delivery(tmp_path, chat):
 @CHATS
 def test_the_refusal_names_no_tree_nor_branch_of_the_persons(tmp_path, chat):
     """The refusal listed the main tree at the person's commit as where the work may be (critic over f96cb2b, p9): it
-    names the linked worktree and a branch past the start nobody has checked out — never the main tree nor his
+    names the linked worktree, and counts a branch past the start nobody has checked out (a refusal names one place,
+    the rest counted: listed, a repository of many streams made one 20,451 characters) — never the main tree nor his
     branch."""
     repo, e, wt = _work_in_a_linked_worktree(tmp_path, chat)
     (repo / "README").write_text("his\n")
     his = _commit(repo, "README")
     _git(wt, "branch", "loose", _git(wt, "rev-parse", "HEAD"))
     no = _refused(e)
-    assert f"place={wt}" in no and "branch `loose`" in no, no
+    assert f"place={wt}" in no and "; and 1 more." in no, no
     assert f"`place={repo}`" not in no and his[:12] not in no, no
     e.stop()
 

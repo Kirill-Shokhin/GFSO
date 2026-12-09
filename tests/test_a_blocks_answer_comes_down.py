@@ -713,7 +713,7 @@ def test_the_reply_says_which_of_the_goals_criteria_were_not_taken(planned, root
         out = TL.TOOLS["auto_decompose"](planned, spec=corrected)
     planned.wait_idle()
     assert "error" not in out and out.get("goal_criteria_kept") == kept, out
-    assert ("edit_criteria('root'" in str(out.get("note"))) is (kept is not None)
+    assert ("edit_criteria(task_id=root" in str(out.get("note"))) is (kept is not None)
     assert _task(planned, "root.p").spec.criteria[0].description == "cp holds, by the key", "the part is re-issued"
 
 

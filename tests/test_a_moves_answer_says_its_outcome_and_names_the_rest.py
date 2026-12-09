@@ -20,6 +20,11 @@ by …>` for a one-item change, pointing at the whole draft; `dir_operational`'s
 reason said 11 times; a section page 16-17.6 KB, its long keys said again as headings; a key `#1` hid the entry at
 place 1.
 
+Since the regulation of the door's answers (`docs/door_answers.md`, 12-09) a move answers its outcome alone — no
+other party's move, no `next` —, an act held for its review answers in the held act's form with what it changed on a
+line of its own, and a review's first read is its count: the checks of the review's digest (its reasons keyed, then
+counted) and of a holder's frontier went with them; the checks of a section read by its path stand.
+
 Red on 862d692a. Mutation controls: `READ` emptied; the refusal's line carrying the whole composed draft; `added` left
 out of what an act changed; the caller's own move named rather than said; the review read whole at this door; a part
 named whatever its size; the bound lifted; a section read as the whole record; a finding's reason matched by the prefix
@@ -39,13 +44,11 @@ from mcp.shared.memory import create_connected_server_and_client_session
 import gfso.mcp.server as S
 from gfso import tools as T, tools_llm as TL
 from gfso.config import Principal
-from gfso.core.graph.review import draft_record_key, finding_keys
+from gfso.core.graph.review import draft_record_key
 from gfso.core.types import TaskId
 from gfso.engine.moves import READS
 from gfso.engine.validation import DraftUnreviewed
-from gfso.engine import frontier as F
 from gfso.mcp import text as X
-from gfso.mcp.digest import frontier_digest
 from gfso.mcp.server import create_server
 from tests.support import DENIAL_ENTRY, criterion, make_engine
 
@@ -127,13 +130,10 @@ def _call(e, verb, args) -> str:
 def test_a_held_decompose_says_its_refusal_once_what_it_added_and_names_the_draft_it_composed(engine):
     _held(lambda: T.decompose(engine, "root", _kids(N), accepted_risks=RISKS))
     said = _call(engine, "decompose", {"parent_id": "root", "children": _kids(N + 1), "accepted_risks": RISKS})
-    assert "held: true" in said and "review_decomposition('root'" in said, said
+    assert said.startswith("held · ") and said.count("review_decomposition(task_id=root, draft=true)") == 1, said
     assert "by this one: children k12 added; mappings k12 added." in said, said
     assert f"{G[0]}→k0" not in said and "→k12" not in said, "the composed draft was said"
-    assert said.count("a split's admission on root waits") == 1 and "lifts" not in said, said
-    assert re.search(r"^composed: <\d+ chars> — get_review\(task_id=root, section=draft_review/composed\)$", said,
-                     re.M), said
-    assert len(said) < 1500, len(said)
+    assert "lifts" not in said and len(said) < 1500, said
     read = _call(engine, "get_review", {"task_id": "root", "section": "draft_review/composed"})
     assert f"{G[0]}→k0" in read and "children k12 added" in read, "the read named does not answer the draft"
 
@@ -164,26 +164,22 @@ def test_a_long_list_of_changes_is_counted_and_read_by_itself(engine, monkeypatc
     assert "by this one: <4, listed by get_review(task_id=root, section=draft_review/changed)>" in said, said
     read = _call(engine, "get_review", {"task_id": "root", "section": "draft_review/changed"})
     assert "children k13 added" in read and f"{G[0]}→k0" not in read, read
-    review = _call(engine, "get_review", {"task_id": "root"})
-    assert "changed: <4> — get_review(task_id=root, section=draft_review/changed)" in review, review
 
 
 def test_a_dispute_says_what_it_disputed_and_names_the_drafts_list_left(engine, monkeypatch):
     _held(lambda: T.decompose(engine, "root", _kids(N), accepted_risks=RISKS))
     assert len(_review(engine, monkeypatch, "insufficient")["open_findings"]) == N
     again = _call(engine, "decompose", {"parent_id": "root", "children": _kids(N), "accepted_risks": RISKS})
-    assert f"left open: <{N}, listed by get_review('root')>" in again and G[5] not in again, again
+    assert f"awaits answers to {N}" in again and G[5] not in again, again
     said = _call(engine, "dispute_finding", {"task_id": "root", "criterion": G[0],
                                              "why": "the pinned check of c0 reads the very output g0 names", **ON_DRAFT})
-    assert f"disputed: {G[0]}" in said, said
+    assert said == f"accepted · review: open {N - 1}", said
     assert G[5] not in said, "the open findings were listed"
-    assert f"open_findings: <{N - 1} entries" in said and \
-        "get_review(task_id=root, section=draft_review/open_findings)" in said, said
     for g in G[1:-2]:
         T.dispute_finding(engine, "root", g, "the pinned check of c0 reads the very output it names", **ON_DRAFT)
     last = _call(engine, "dispute_finding", {"task_id": "root", "criterion": G[-2],
                                              "why": "the pinned check of c0 reads the very output it names", **ON_DRAFT})
-    assert f"open_findings: {G[-1]}" in last and "get_review" not in last, "a list shorter than its name was named"
+    assert last == "accepted · review: open 1", last
 
 
 def test_a_signal_says_the_callers_own_move_and_names_another_partys(engine, monkeypatch):
@@ -198,13 +194,12 @@ def test_a_signal_says_the_callers_own_move_and_names_another_partys(engine, mon
     _held(lambda: T.decompose(engine, "k0", _kids(3, "k0", ["c0"]), accepted_risks=RISKS))
     _review(engine, monkeypatch, "insufficient", "k0")
     mine = _call(engine, "signal", {"task_id": "k1", "signal": "ACCEPT"})
-    assert "accepted: true" in mine and "next_on: k0" in mine, mine
-    assert "IS HELD" in mine and "<1, listed by get_review('k0')>" in mine and "next_steps()" not in mine, mine
+    assert mine == "accepted · EXECUTING", mine
     monkeypatch.setattr(S, "_principal_of", lambda ctx: Principal("bob", ("bob",), "test", "test"))
     T.signal(engine, "k3", "ACCEPT", "bob")
     engine.wait_idle()
     theirs = _call(engine, "signal", {"task_id": "k3", "signal": "DELIVER", "result": "done", "self_validation": "PASS"})
-    assert "next_is_mine: false" in theirs and re.search(r"^next: <\d+ chars> — next_steps\(\)$", theirs, re.M), theirs
+    assert theirs.startswith("accepted · VALIDATING") and "k0" not in theirs and "next" not in theirs, theirs
 
 
 #: what an answer at the agents' door is read within (the author's bound, 12-07) — a check, not a cut
@@ -306,56 +301,11 @@ def test_every_verb_answers_a_dev_shaped_graph_within_the_bound(graph, monkeypat
     assert len(said) <= LIMIT, (verb, len(said), [(ln[:60], len(ln)) for ln in said.splitlines() if len(ln) > 300])
 
 
-def test_the_review_read_says_each_open_finding_its_reason_and_part_and_each_answer(dev_shaped):
-    """A held act's answers are its author's own words: said by key and author, their reasons by their section; the
-    open findings with theirs."""
-    e, keys = dev_shaped
-    said = _call(e, "get_review", {"task_id": "root"})
-    assert all(k in said for k in keys) and "admits 3:" in said and "answered 11|user" in said, said
-    assert "a fact " not in said and "reasons: get_review(task_id=root, section=draft_review/review/disputes)" in said
-    assert "a fact 3:" in _call(e, "get_review", {"task_id": "root", "section": "draft_review/review/disputes"})
-    assert "reads it as it is kept" in said and "parts_obligations 41" in said and WORDS * 4 not in said, said
-    assert re.search(r"^composed: <\d+ chars> — get_review\(task_id=root, section=draft_review/composed\)$", said,
-                     re.M), said
-
-
-def test_with_no_act_held_each_reason_is_said_once_with_the_keys_it_answers(unheld):
-    said = _call(unheld[0], "get_review", {"task_id": "root"})
-    assert all(f"answered {i}" in said for i in range(30)), said
-    assert all(said.count(f"a fact {i}:") == 1 for i in range(4)) and len(said) <= LIMIT, (len(said), said)
-
-
-@pytest.mark.parametrize("n, said_as", [(12, "reasons: get_review(task_id=p, section=review/disputes)"),
-                                         (30, "answered: <30> — get_review(task_id=p, section=review/disputes)")])
-def test_answers_past_the_bound_are_keyed_then_counted_their_reasons_read_by_their_section(n, said_as):
-    """Answers each of its own reason beside 10 open findings: past the bound each answer is said by its key and author,
-    the reasons by their section; past that, counted; the findings said with theirs."""
-    keys = [f"undecided: [k0] {WORDS[:120]} {i}" for i in range(10)]
-    rec = _record(3, keys, n, reasons=n)
-    for verb, out in (("get_review", {"task_id": "p", "review": rec, "open_findings": keys}),
-                      ("review_decomposition", {**rec, "open_findings": keys, "execution_admitted": False})):
-        said = X.answer_text(verb, out, {"task_id": "p"})
-        assert said_as in said and "a fact " not in said, said
-        assert n > 12 or all(f"answered {i}|{ME}" in said for i in range(n)), said
-        assert all(k in said for k in keys) and "admits 3:" in said and len(said) <= LIMIT, (verb, len(said))
-
-
-def test_open_findings_past_the_bound_say_the_reasons_that_fit_and_name_the_rest():
-    """23 open findings of ~550 chars each on the dev graph's `dir_dev_on_gfso`: every key said, the reasons as far as
-    half the bound holds them, the rest read by their sections."""
-    keys = [f"undecided: [k0] {WORDS[:120]} {i}" for i in range(30)]
-    out = {"task_id": "p", "review": _record(3, keys, 30, reasons=30), "open_findings": keys}
-    said = X.answer_text("get_review", out, {"task_id": "p"})
-    assert all(k in said for k in keys) and "admits 0:" in said and "admits 29:" not in said, said
-    left = "get_review(task_id=p, section=review/criteria_verdicts), get_review(task_id=p, section=review/undecided_"
-    assert f"reasons_left: {left}obligations)" in said and len(said) <= LIMIT, (len(said), said)
-
-
 def test_whole_lists_the_sections_and_a_section_is_read_by_itself_paged(dev_shaped):
     e, _ = dev_shaped
     whole = _call(e, "get_review", {"task_id": "root", "whole": True})
-    assert len(whole) <= LIMIT and "# sections" in whole, whole
-    assert re.search(r"^draft_review/review/parts_obligations\|41\|\d+$", whole, re.M), whole
+    assert len(whole) <= LIMIT, whole
+    assert re.search(r"^draft_review/review/parts_obligations · 41 entries · \d+ chars$", whole, re.M), whole
     one = _call(e, "get_review", {"task_id": "root", "section": "draft_review/review/parts_obligations"})
     at = re.search(r"section=(draft_review/review/parts_obligations:(\d+))\)$", one, re.M)
     assert at and "part: k1" in one and "part: k40" not in one and len(one) <= LIMIT, one
@@ -365,103 +315,12 @@ def test_whole_lists_the_sections_and_a_section_is_read_by_itself_paged(dev_shap
     assert "Made over" in _call(e, "get_review", {"task_id": "root", "section": "draft_review/composed"})
 
 
-def test_an_answer_with_no_act_held_is_said_with_its_reason():
-    rec = {"semantic_covered": False, "disputes": {"g": {"why": "a fact the plan carries", "by": "user"}}}
-    said = X.answer_text("get_review", {"task_id": "p", "verified": True, "review": rec}, {"task_id": "p"})
-    assert "g|a fact the plan carries|user" in said, said
-
-
-@pytest.fixture(scope="module")
-def holder(tmp_path_factory):
-    """A holder as the development graph's `engineering` (2026-12-07): nodes taken, each stated in paragraphs with a
-    dozen criteria, 27 of them with a split of his held for its review, and 133 more offered to him."""
-    mp = pytest.MonkeyPatch()
-    mp.setenv("GFSO_L2_GATE", "1")
-    mp.setenv("GFSO_DATA_DIR", str(tmp_path_factory.mktemp("data")))
-    mp.setattr(S, "_principal_of", lambda ctx: Principal(ME, (ME,), "test", "test"))
-    mp.setattr(TL, "llm_factory", lambda *a, **k: Checker("sufficient", {"g"}))
-    e = make_engine(llm=None, check_interval=10_000, state_timeout=0)
-    e.start()
-    root = lambda: (T.create_task(e, "root", {"description": "the goal", "accepted_risks": RISKS,
-                                              "criteria": [criterion("g")]}, ME), e.wait_idle())
-    root()
-    TL.review_decomposition(e, "root", **ON_DRAFT)
-    root()
-    T.signal(e, "root", "ACCEPT", ME)
-    e.wait_idle()
-    said = lambda i: chr(10).join([f"His request {i}: «{WORDS}»"] + [WORDS] * 3)
-    parts = [{"task_id": f"root.d{i}", "assignee": ME, "covers": ["g"],
-              "spec": {"description": said(i), "accepted_risks": RISKS,
-                       "criteria": [criterion(f"c{i}_{j}", WORDS) for j in range(12)]}} for i in range(172)]
-    with pytest.raises(DraftUnreviewed):
-        T.decompose(e, "root", parts, accepted_risks=RISKS)
-    TL.review_decomposition(e, "root", **ON_DRAFT)
-    T.decompose(e, "root", parts, accepted_risks=RISKS)
-    e.wait_idle()
-    for i in range(12 + 27):
-        T.signal(e, f"root.d{i}", "ACCEPT", ME)
-    e.wait_idle()
-    for i in range(12, 12 + 27):    # …27 splits of his held for their review, as the dev graph's 27 held acts
-        with pytest.raises(DraftUnreviewed):
-            T.decompose(e, f"root.d{i}", [{"task_id": f"root.d{i}.p", "assignee": ME, "covers": [f"c{i}_{j}"
-                                                                                                for j in range(12)],
-                                           "spec": {"description": "a part", "accepted_risks": RISKS,
-                                                    "criteria": [criterion("p")]}}], accepted_risks=RISKS)
-    yield e
-    e.stop()
-    mp.undo()
-
-
-def _reads(e, verb, *calls) -> list[str]:
-    """`verb` called in one session, once per arguments given — the conversation an agent reads it in."""
-    async def go():
-        async with create_connected_server_and_client_session(create_server(e)._mcp_server) as c:
-            return ["".join(x.text for x in (await c.call_tool(verb, args)).content) for args in calls]
-    return anyio.run(go)
-
-
-def test_a_holders_frontier_past_its_opening_is_read_within_the_bound(holder):
-    """The taken statements are said once a conversation, at its opening; every later read is within the bound, its
-    own held acts counted by kind, its other steps said."""
-    _, later = _reads(holder, "next_steps", {}, {})
-    assert len(later) <= LIMIT, (len(later), [(ln[:60], len(ln)) for ln in later.splitlines() if len(ln) > 300])
-    assert "# taken (40): " in later and "# offers (133)" in later and "# held acts of yours (27)" in later, later
-
-
-def test_the_opening_read_says_every_taken_nodes_statement(holder):
-    """12-05: the opening carries what the taken nodes answer to — each description and criterion text."""
-    opening, _ = _reads(holder, "next_steps", {}, {})
-    assert all(f"His request {i}:" in opening for i in range(12)) and "c11_0: " in opening, opening[:3000]
-
-
 def test_a_key_no_path_can_write_is_read_by_its_place():
     out = {"task_id": "p", "review": {"disputes": {"a/b": {"why": "x" * 9000}, "c:12": {"why": "y" * 9000}}}}
     listed = X.answer_text("get_review", out, {"task_id": "p"}, whole=True)
-    assert "review/disputes/#0|" in listed and "review/disputes/#1|" in listed, listed
+    assert "review/disputes/#0 · " in listed and "review/disputes/#1 · " in listed, listed
     assert "x" * 9000 in X.answer_text("get_review", out, {"task_id": "p"}, section="review/disputes/#0")
     assert "y" * 9000 in X.answer_text("get_review", out, {"task_id": "p"}, section="review/disputes/#1")
-
-
-def test_a_findings_reason_is_its_own_whatever_was_answered_before_it():
-    """Each finding's text is read off the record's own findings (`review.finding_texts`), never paired by its place:
-    an answered finding before an open one leaves the open one its own reason."""
-    rec = {"semantic_covered": False, "disputes": {"g": {"why": "answered"}},
-           "criteria_verdicts": [{"criterion": "g", "verdict": "insufficient", "why": "g is not pinned"},
-                                 {"criterion": "h", "verdict": "insufficient", "why": "h is not pinned"}],
-           "undecided_obligations": [{"obligation": "[k1] it holds", "admits": "nothing pins it", "part": "k1"}]}
-    said = X.answer_text("get_review", {"task_id": "p", "review": rec, "open_findings": finding_keys(rec)},
-                         {"task_id": "p"})
-    assert "h|insufficient: h is not pinned" in said and "undecided: [k1] it holds|nothing pins it" in said, said
-    assert "g|insufficient" not in said, said
-
-
-def test_each_conflict_is_said_with_its_own_reason():
-    """Two conflicts between the same sides are two findings, each keyed by its reason (`review.finding_keys`)."""
-    rec = {"semantic_covered": False, "conflicts": [{"between": ["a", "b"], "why": "a writes what b deletes"},
-                                                    {"between": ["a", "b"], "why": "b reads before a writes"}]}
-    keys = finding_keys(rec)
-    said = X.answer_text("get_review", {"task_id": "p", "review": rec, "open_findings": keys}, {"task_id": "p"})
-    assert len(keys) == 2 and all(f"{k}|{c['why']}" in said for k, c in zip(keys, rec["conflicts"])), said
 
 
 def test_a_chapter_of_the_canon_is_answered_whole(engine):
@@ -516,21 +375,8 @@ def test_a_key_written_as_a_place_hides_no_entry():
 def test_a_key_that_does_not_come_back_as_written_is_read_by_its_place():
     out = {"task_id": "p", "review": {"disputes": {"a\\b": {"why": "x" * 9000}, " padded ": {"why": "y" * 9000}}}}
     listed = X.answer_text("get_review", out, {"task_id": "p"}, whole=True)
-    assert "review/disputes/#0|" in listed and "review/disputes/#1|" in listed, listed
+    assert "review/disputes/#0 · " in listed and "review/disputes/#1 · " in listed, listed
     assert "x" * 8000 in "".join(_pages(out, "review/disputes/#0").values())
     assert "y" * 8000 in "".join(_pages(out, "review/disputes/#1").values())
 
 
-def test_held_acts_are_counted_by_what_each_awaits():
-    """Each held act's next move is seen: no review read it, or its findings stand open — counted apart, ids listed."""
-    def step(i, unread):
-        tid = f"r.h{i}"
-        missing = F.said("REVIEW_UNREAD", id=tid) if unread else F.said(
-            "REVIEW_UNANSWERED", id=tid, **F.listing("k", ["k"], f"get_review('{tid}')"))
-        return {"task_id": tid, "name": f"H{i}", "action": "review", "mine": True, "performed_by": ME,
-                "held": "a split's admission", "directive": F.said("HELD_ON", kind="A SPLIT'S ADMISSION", id=tid)
-                + missing + F.said("LANDS_SENT", id=tid)}
-    said = frontier_digest({"complete": False, "steps": [step(i, i < 3) for i in range(7)]}, "r", ME)
-    assert "a split's admission (3): h0, h1, h2" in said and "a split's admission (4): h3, h4, h5, h6" in said, said
-    assert "Run `review_decomposition('<id>', draft=true)`" in said, said
-    assert "`dispute_finding('<id>', <key>, <why>, draft=true)`" in said, said

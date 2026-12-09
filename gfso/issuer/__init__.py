@@ -1503,7 +1503,7 @@ def _promote(engine, task, actor, answer, why, verbs):
     parent = engine.graph.get_task(task.parent_id) if task.parent_id else None
     if parent is None:
         return False, (f"{task.id} is a root: where its prerequisite goes is the goal's issuer's (§15.2) — a child of "
-                       f"its own split (`decompose('{task.id}', …)`, or `create_task(parent_id='{task.id}', …)` once "
+                       f"its own split (`decompose(parent_id={task.id}, children=<children>)`, or `create_task(task_id=<task_id>, parent_id={task.id}, spec=<spec>, covers=<covers>)` once "
                        f"a split stands), or a goal of its own in another project, which no Dep joins to this one; "
                        f"resolve_block, reassign or cancel")
     covers = [m.criterion_name for m in parent.criterion_mappings if str(m.child_id) == str(task.id)]
@@ -1775,7 +1775,7 @@ def moves_for(engine, task, question: str) -> tuple:
 def _his_way(task) -> str:
     """The user's act that changes a criterion of his: a part's by a new cut of his plan (`REPLAN`); the goal's own by
     his re-ASSIGN, which a corrected plan does not touch (`_criteria_kept`)."""
-    return REPLAN if task.parent_id else (f"`edit_criteria('{task.id}', …)`, his re-ASSIGN of the goal, which ends "
+    return REPLAN if task.parent_id else (f"`edit_criteria(task_id={task.id}, criteria=<criteria>)`, his re-ASSIGN of the goal, which ends "
                                           f"its block")
 
 

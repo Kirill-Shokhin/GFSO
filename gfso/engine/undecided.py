@@ -38,7 +38,7 @@ class Undecided(Exception):
         return cls(what_is_known(
             f"{sd.signal.name} of {sd.task_id}", got, reported, "",
             "It lands when the engine takes it" if sd.signal == Signal.CANCEL else
-            f"Read `get_task('{sd.task_id}')` before it is sent again, and send it under this same id: under another it "
+            f"Read `get_task(task_id={sd.task_id})` before it is sent again, and send it under this same id: under another it "
             f"makes a second copy"), not got.withdrawn, sd.task_id, got.failed)
 
     def amid(self, stands: Sequence[str] = (), left: Sequence[str] = (), then: str = "") -> "Undecided":

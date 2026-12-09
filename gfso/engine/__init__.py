@@ -231,12 +231,9 @@ def second_root_refusal(tasks, task_id) -> Optional[str]:
     r = root_of(tasks)
     if r is None or str(r.id) == str(task_id):
         return None
-    return (f"this project already has its root, '{r.id}' ({r.label(60)}), and a project has exactly one: the root "
-            f"carries the goal's criteria, so a second one is a second verdict with no rule composing them. If "
-            f"'{task_id}' is part of that goal, it enters the root's split: `decompose('{r.id}', children=[…], "
-            f"accepted_risks=[…])` admits the split whole, each child's `covers` naming the criteria it is responsible "
-            f"for; once that split stands, `create_task(parent_id='{r.id}', covers=[…], …)` adds one child to it. If it "
-            f"is a different goal, it belongs in a different project: `use_project('<name>')`.")
+    return (f"this project already has its root, '{r.id}', and a project has exactly one (one verdict): a part of its "
+            f"goal enters its split, `decompose(parent_id={r.id}, children=[…])` — once it stands, `create_task(parent_id="
+            f"'{r.id}', covers=[…])`; another goal is another project, `use_project(name=<name>)`")
 
 
 class CheckRunning(RuntimeError):
@@ -563,9 +560,10 @@ class Engine:
             f"{draft[0]} on {node} waits: {what} is installed only over a current Level-2 review of {r} as this act leaves "
             f"it, every finding answered (§11.5, §12.16), and " + (
                 plain("its review left open: ") + listed("; ".join(asked_again(rec, left).get(k, k) for k in left),
-                                                         left, f"get_review('{node}')") if left else
+                                                         left, f"get_review(task_id={node})") if left else
                 plain(f"its review could not be had ({rec.get('cause')})" if rec.get("draft_key") == key else
-                      "no review of this draft stands")) + f" — {self.lift_of(node)}", key, str(node), at, composed=over)
+                      "no review of this draft stands")) + f" — {self.lift_of(node)}", key, str(node), at, composed=over,
+                              changed=changed)
 
     def _lands(self, at: str, who) -> None:
         """`at` lands with the act being made, once it is written (`_landing`): the record held there now in flight till
@@ -726,10 +724,10 @@ class Engine:
     def lift_of(self, node) -> str:
         """How what is held on `node` is lifted, by whoever's it is — one wording for every door."""
         drafted = ", draft=true" if self._graph.get_task(TaskId(str(node))) is not None else ""   # …else nothing stands
-        return (f"`review_decomposition('{node}'{drafted})` reads it as it is kept; answer every finding — "
-                f"`dispute_finding('{node}', <key>, <your reason>{drafted})`, or the draft repaired and sent again, which keeps the "
+        return (f"`review_decomposition(task_id={node}{drafted})` reads it as it is kept; answer every finding — "
+                f"`dispute_finding(task_id={node}, criterion=<key>, why=<your reason>{drafted})`, or the draft repaired and sent again, which keeps the "
                 f"answers and the findings its change does not touch; a review that could not be had is run again, or "
-                f"answered EXPLORE: `dispute_finding('{node}', '{NO_VERDICT}', <your reason>{drafted})`, contact deciding (§9.9); "
+                f"answered EXPLORE: `dispute_finding(task_id={node}, criterion={NO_VERDICT}, why=<your reason>{drafted})`, contact deciding (§9.9); "
                 f"then it lands as it was sent: send this same call again, unchanged, or call "
                 f"`auto_decompose(root_id='{node}', land=true)`; or its author takes it back, nothing of it issued: "
                 f"`auto_decompose(root_id='{node}', withdraw=true)`")
@@ -910,7 +908,7 @@ class Engine:
             raise ValueError(
                 f"parent {parent_id!r} does not exist, so {task_id} cannot hang under it — D is a "
                 f"DAG over NODES (§15.3), and an edge to something that is not one is not an edge in "
-                f"it. Create the parent first (`create_task {parent_id} …`), or — only while this "
+                f"it. Create the parent first (`create_task(task_id={parent_id}, spec=<spec>)`), or — only while this "
                 f"project has no root yet — leave `parent_id` out and this node becomes it: a "
                 f"project has exactly one.")
         if why := issuing_condition(parent, task_id):
@@ -922,7 +920,7 @@ class Engine:
                 f"{issuer}: below a root the issuer is Del(parent) by definition (§10.1).")
         if parent is not None and self._graph.get_task(task_id) is None:
             # a child created into a split is an admission of it (§11.5): the same act `decompose_task` performs
-            with amid(then=f"Once `get_task('{task_id}')` shows it, it is whole and nothing is to be sent: the same call is "
+            with amid(then=f"Once `get_task(task_id={task_id})` shows it, it is whole and nothing is to be sent: the same call is "
                            f"refused as of a node that exists. Not shown once the engine is done with it: the same call makes it"):
                 self._admit(parent_id, [(task_id, spec, assignee, deadline)], {str(task_id): tuple(covers)},
                             max_iterations=max_iterations, deps={str(task_id): seams} if seams else None)
@@ -1512,15 +1510,15 @@ class Engine:
         for e in rows:
             name, said = e.get("criterion"), e.get("evidence")
             seen.append(f"{name}: {e.get('verdict')}"
-                        + (f" ({one(said, f'`get_verdict {t.id} criterion={name}`')})" if said else ""))
-        more = lambda n, cap: f"; and {n - cap} more — `get_verdict {t.id}` reads them all" if n > cap else ""
+                        + (f" ({one(said, f'`get_verdict(task_id={t.id}, criterion={name})`')})" if said else ""))
+        more = lambda n, cap: f"; and {n - cap} more — `get_verdict(task_id={t.id})` reads them all" if n > cap else ""
         if not lines:      # …where the read carries the lines itself (`get_verdict`): the ask alone, not them twice
             seen = []
         return (f"The verdict on '{t.id}' is the person's: show them {self.named_checker(t.id) or 'the validator'}'s "
                 f"verdict on each criterion"
                 + (f" — {'; '.join(seen[:12])}{more(len(seen), 12)}" if seen else
                    " (`per_criterion` here)" if not lines else " (the step that asks for it names each)")
-                + f" — ask them, and sign what they decide: `signal {t.id} PASS|FAIL`, or they sign on their page")
+                + f" — ask them, and sign what they decide: `signal(task_id={t.id}, signal=<PASS or FAIL>)`, or they sign on their page")
 
     def give_users_plan(self, root_id, closed: bool = True) -> None:
         """Record that the plan just built under `root_id` was the user's, handed in whole — or, not `closed`, its cut
@@ -1650,12 +1648,12 @@ class Engine:
                 + (f"('{node_id}', draft=true) first, which reads the act held there" if kept else " first")
                 + " (a finding can only be disputed against the review that named it)"
                 + ("" if self.drafts.ids(node_id) else
-                   f"; no act is held on {node_id}, so review_decomposition('{node_id}') reads the split as it stands"))
+                   f"; no act is held on {node_id}, so review_decomposition(task_id={node_id}) reads the split as it stands"))
         if rec.get("semantic_covered") is None and criterion != NO_VERDICT:
             raise ValueError(
                 f"no current Level-2 verdict on {node_id}: its review could not be had, so it names no finding — "
-                f"run it again, or answer that EXPLORE with your reason — dispute_finding('{node_id}', "
-                f"'{NO_VERDICT}', <reason>{', draft=true' if kept else ''}), contact deciding (§9.9)")
+                f"run it again, or answer that EXPLORE with your reason — dispute_finding(task_id={node_id}, "
+                f"criterion={NO_VERDICT}, why=<reason>{', draft=true' if kept else ''}), contact deciding (§9.9)")
         # …by the SAME names the gate holds the node shut on, and the same the delta baseline reads
         # (`core.graph.review.finding_keys`) — three spellings of one name is three chances for a
         # dispute to be refused as "not an open finding" against a finding that is open. Including
@@ -2387,12 +2385,8 @@ class Engine:
         # it moves at the rework, so a verdict written AFTER the move looks fresh.
         if task.state != State.VALIDATING:
             raise ValueError(
-                f"{task_id} is {task.state.name} — there is no delivery standing to be validated, so "
-                f"there is nothing this verdict could be ABOUT. A verdict belongs to a DELIVERY "
-                f"(§10.2): it is recorded while the node is VALIDATING, between the DELIVER that "
-                f"offers the work and the PASS/FAIL that settles it. In REWORKING the previous "
-                f"delivery was refused and the work is being redone — wait for the next DELIVER and "
-                f"validate that.")
+                f"{task_id} is {task.state.name} — there is no delivery standing to be validated: a verdict "
+                f"belongs to a DELIVERY (§10.2), recorded while the node is VALIDATING — wait for its next DELIVER")
         # THE SEAM IS WHERE INDEPENDENCE IS OWED — §10.3, and only there. On an INTERNAL node
         # (its Del is its parent's) the canon says the executor self-verifies, and its guarantee is
         # carried by the validation of the public result above it. This refused that everywhere, and
@@ -2718,7 +2712,7 @@ class Engine:
                             "(Thm 1): "
                             + "; ".join(f"{h.check_name}: {h.details}" for h in holes)),
                     "opens_with": (f"repair the plan — map the criterion to a child, add a coverer, "
-                                   f"or revise the contract; `list_holes('{task_id}')` lists it"),
+                                   f"or revise the contract; `list_holes(root_id={task_id})` lists it"),
                     "unpassed": []}
         if (ob := (_split_owed(self._graph, t) if _observation_binds(self._graph, t) else None)
                   or observation_blocker(self._graph, t, self._audit)):
@@ -2778,12 +2772,12 @@ class Engine:
                                  "close: ") + listed("; ".join(f"{h.check_name}: {h.details}" for h in holes), holes,
                                                      "list_holes"),
                     "opens_with": f"repair the split of '{parent.id}' by its re-admission (`decompose`; `list_holes` "
-                                  f"names the holes), then review_decomposition('{parent.id}')"}
+                                  f"names the holes), then review_decomposition(task_id={parent.id})"}
         return {"parent_id": str(parent.id),
                 "why": ("no CURRENT Level-2 verdict covers its decomposition" if gaps is None else
                         plain("the Level-2 review left findings open: ")
-                        + listed(str(gaps), gaps, f"get_review('{parent.id}')")),
-                "opens_with": f"review_decomposition('{parent.id}')"}
+                        + listed(str(gaps), gaps, f"get_review(task_id={parent.id})")),
+                "opens_with": f"review_decomposition(task_id={parent.id})"}
 
     def is_seam(self, task) -> bool:
         """Is this node a delegation SEAM (§10.3) — a root, or Del(child) ≠ Del(parent)?
@@ -3079,8 +3073,8 @@ class Engine:
         """Where an issuer who cannot answer `t` takes its question, for the step that asks him; "" where nowhere."""
         up = self.climbs_to(t.id)
         return ("" if up is None or up.state not in CAN_BLOCK or self.mode_holder(up.id, "split") is not None else
-                f" If you cannot answer it, BLOCK '{up.id}', the node you execute, with its words (`signal('{up.id}', "
-                f"'BLOCK', reason=…)`): its issuer is asked then.")
+                f" If you cannot answer it, BLOCK '{up.id}', the node you execute, with its words (`signal(task_id={up.id}, "
+                f"signal=BLOCK, reason=<its words>)`): its issuer is asked then.")
 
     def above(self, task_id) -> list[str]:
         """The nodes over `task_id`, nearest first."""
@@ -4456,7 +4450,7 @@ class Engine:
             "beside the check its issuer appointed, " + "; ".join(
                 f"{r.get('validator')} recorded FAIL on {', '.join(map(str, r.get('failed_criteria') or ['its verdict']))}"
                 for r in fails) + f" — evidence, not that check: a PASS here is signed over it, and "
-            f"`get_verdict('{task_id}')` shows it under `others`")
+            f"`get_verdict(task_id={task_id})` shows it under `others`")
 
     def others_records(self, task_id: TaskId) -> list:
         """The standing records beside the verdict of record where a checker is appointed (`validation.others_records`)."""
@@ -4573,7 +4567,7 @@ class Engine:
                 ("a node under " + f"{parent_del}'s is the system's" if depth else "the goal is the system's by AUTO's default")
                 + ", but no registered executor of this project can take it"
                 + (f" other than its parent's ({parent_del}), which would leave no seam" if depth else "")
-                + ". Register one more (`register_agent(<id>, \"llm-executor\", workdir=…)` in this project), or name "
+                + ". Register one more (`register_agent(agent_id=<id>, kind=llm-executor, workdir=<workdir>)` in this project), or name "
                   "its holder.")
         return pool[0]
 
@@ -4736,7 +4730,7 @@ class Engine:
         # door that carries no deadline answers in words instead of raising (critic over session 475ba784)
         if why := no_live_deadline(self._graph, t):
             return (f"reopening {task_id} under its standing contract: {why} — `reopen` carries none; "
-                    f"`revise('{task_id}', …, deadline=…)` reopens it with one")
+                    f"`revise(task_id={task_id}, deadline=<deadline>)` reopens it with one")
         return None
 
     def available_actions(self, task_id: TaskId, agent_id: Optional[AgentId] = None) -> list[Signal]:
@@ -4875,25 +4869,28 @@ class Engine:
         — a fresh run; rewrite what could not be decided or state what its check needs; appoint who checks it and
         re-present it; or close it. A re-presentation of the same whole input is admitted too (§12.10) and not offered:
         it buys no run (`input_spent`)."""
+        return self.offer(*self.undecided_lifts(task_id), sep="; ", lead=lead)
+
+    def undecided_lifts(self, task_id) -> list:
+        """The moves `undecided_moves` offers, in its order — its first, the one lift a reader is named (`Move`)."""
         n, t = str(task_id), self._graph.get_task(task_id)
         here = t is not None and t.state == State.VALIDATING
         # …his own record only where its door takes it from him: not on a seam he also executes (`reviewer_refused`)
         signs = here and self.reviewer_refused(t, persons_over(self._graph.issuer_of(t.id))) is None
-        return self.offer(
+        return [
             *([Move("record_verdict", n, f"record the verdict yourself with what you observed "
-                                         f"(`record_verdict('{n}', …)`), then sign it")] if signs else []),
+                                         f"(`record_verdict(task_id={n}, verdict=<verdict>, observed=<what you observed>)`), then sign it")] if signs else []),
             *([] if self.input_spent(task_id) else
-              [Move("revise", n, f"re-present it under its contract unchanged (`revise('{n}', …)`): what was read "
+              [Move("revise", n, f"re-present it under its contract unchanged (`revise(task_id={n})`): what was read "
                                  f"decided nothing yet, and a re-presentation buys a fresh run of the validator")]),
             Move("edit_criteria", n, f"rewrite a criterion its delivery could not decide, or state what its check needs "
-                                     f"— the bound it runs within (`bound_s`), what it reads (`edit_criteria('{n}', …)`)"),
-            *([Move("set_checker", n, f"re-assign its check — appoint who checks it (`set_checker('{n}', 'self' or a "
+                                     f"— the bound it runs within (`bound_s`), what it reads (`edit_criteria(task_id={n}, criteria=<criteria>)`)"),
+            *([Move("set_checker", n, f"re-assign its check — appoint who checks it (`set_checker(task_id={n}, checker=self or a "
                                       f"party)`, on the person's page where the seam is his)"
-                                      + ("" if here else f", then re-present it (`revise('{n}', …)`)"))]
+                                      + ("" if here else f", then re-present it (`revise(task_id={n})`)"))]
               if self.checker_choosable(TaskId(n)) else []),
-            Move("signal", n, f"or close it (`signal('{n}', 'CANCEL')`, which cascades the live subtree)",
-                 Signal.CANCEL.name),
-            sep="; ", lead=lead)
+            Move("signal", n, f"or close it (`signal(task_id={n}, signal=CANCEL)`, which cascades the live subtree)",
+                 Signal.CANCEL.name)]
 
     def undecided_at_the_lapse(self, task_id) -> bool:
         """Did VALIDATING's bound hand this node on over a ⊥ standing on its delivery (§12.2) — its re-ask spent or still
@@ -5075,13 +5072,13 @@ class Engine:
                             # …where a party or he himself is the check, the move is theirs (`instrument_checks`)
                             **dict(zip(("why", "opens_with"), (
                                 ("is delivered and waits on its issuer, who checks it himself",
-                                 f"its issuer checks it and signs (`signal('{t.id}', 'PASS' or 'FAIL')`)")
+                                 f"its issuer checks it and signs (`signal(task_id={t.id}, signal=<PASS or FAIL>)`)")
                                 if (who := self.appointee(t.id)) == "self" else
                                 ("is delivered and waits on the record of the party its issuer appointed to check it",
-                                 f"{who} records its check (`record_verdict('{t.id}', …)`), whom its issuer appointed; "
+                                 f"{who} records its check (`record_verdict(task_id={t.id}, verdict=<verdict>, observed=<what you observed>)`), whom its issuer appointed; "
                                  f"then he signs") if not self.instrument_checks(t.id) else
                                 ("is delivered and waits for its issuer's verdict",
-                                 f"the issuer validates it (`validate_result('{t.id}')` runs the instrument)"))))})
+                                 f"the issuer validates it (`validate_result(task_id={t.id})` runs the instrument)"))))})
             elif (t.state in (State.EXECUTING, State.REWORKING)
                   and self.workforce.kind_of(t.assignee) == "llm-executor"
                   and not self.parking.is_execution_parked(t)):
@@ -5123,12 +5120,12 @@ class Engine:
                        "not —, the recorded ⊥ stands and no validator runs."
                        if self.input_spent(task_id) else "")
                     + " Silence closes it too, by the state's own timeout — it never drifts to PASS.")
-        first = (f"raise the rework bound (`revise('{task_id}', max_iterations=N)`; "
+        first = (f"raise the rework bound (`revise(task_id={task_id}, max_iterations=N)`; "
                  f"{t.iteration}/{t.max_iterations} spent) if the forecast was short rather than "
                  f"the plan wrong"
                  if spent else
                  f"re-issue it: its deadline did not run out, {bound[6:]}'s own bound did (§12.2), and any revision — "
-                 f"`revise('{task_id}', deadline=…)` with the same or a later deadline, a changed contract, or "
+                 f"`revise(task_id={task_id}, deadline=<deadline>)` with the same or a later deadline, a changed contract, or "
                  f"`reassign` to another executor — is a new version that enters OFFERED with that bound afresh (§12.3)"
                  + (f"; a BLOCKER nobody cleared stays uncleared by it: RESOLVE_BLOCK is not admissible here, so "
                               f"clear it outside the graph or revise the contract around it "
@@ -5136,15 +5133,15 @@ class Engine:
                               if bound == "state:BLOCKED" else "")
                  if (bound := self.lapse_bound(task_id) or "").startswith("state:")
                  and not (t.deadline is not None and t.deadline <= project_now(self._graph)) else
-                 f"give it more time (`revise('{task_id}', deadline=…)`) if the clock is what ran "
+                 f"give it more time (`revise(task_id={task_id}, deadline=<deadline>)`) if the clock is what ran "
                  f"out — but if what ran out was a BLOCKER nobody cleared, more time alone will not "
                  f"help: RESOLVE_BLOCK is not admissible here, so clear it outside the graph and "
                  f"revise, or revise the contract around it (`get_graph(deps=true)`: the edges into "
                  f"'{task_id}' name what it was waiting on)")
         return (self.offer(Move("revise", n, first),
-                           Move("revise", n, f"change or narrow the criteria (`revise('{n}', …)`) if the plan is what "
+                           Move("revise", n, f"change or narrow the criteria (`revise(task_id={n}, spec=<the corrected contract>)`) if the plan is what "
                                              f"is wrong"),
-                           Move("signal", n, f"or close it (`signal('{n}', 'CANCEL')`, which cascades the live "
+                           Move("signal", n, f"or close it (`signal(task_id={n}, signal=CANCEL)`, which cascades the live "
                                              f"subtree)", Signal.CANCEL.name),
                            sep="; ", lead=unread + (f"{theirs}; the three moves: " if (theirs := self.persons_answer(n))
                                                     else "the ISSUER decides, and has three moves: "))

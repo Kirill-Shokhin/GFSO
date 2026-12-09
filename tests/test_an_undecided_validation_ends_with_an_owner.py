@@ -269,7 +269,7 @@ def _every_offered_move_is_admitted(mode, tmp_path, lapse):
     assert "more time" not in said and "ran out of time" not in said, said
     assert e.input_spent(TaskId(tid)), "a reading of a committed tree spent by its one re-ask"
     assert "re-present it" not in said.replace("then re-present it", ""), said
-    verbs = set(re.findall(r"`(\w+)\('", said))
+    verbs = set(re.findall(r"`(\w+)\(task_id=", said)) - {"get_verdict", "get_task", "get_review"}    # …the moves
     assert {"edit_criteria", "set_checker", "signal"} <= verbs, verbs
     assert ("record_verdict" in verbs) == (not lapse and mode == Mode.SEMI), verbs
     e.stop()
@@ -305,7 +305,7 @@ def test_a_lapse_before_the_re_ask_is_told_why_not_that_time_ran_out(tmp_path):
     e, tid = _persons(Mode.SOLO, tmp_path, refusals=1)
     said = e.issuer_moves_on(TaskId(tid))
     assert UNREACHED in said and "ka — undecidable" in said, said
-    assert "more time" not in said and f"`revise('{tid}'" in said, said
+    assert "more time" not in said and f"`revise(task_id={tid}" in said, said
     assert "ran out of time" not in e.why_escalated(TaskId(tid))
     assert UNREACHED in next(s["directive"] for s in T.next_steps(e)["steps"] if s["task_id"] == tid)
     e.stop()

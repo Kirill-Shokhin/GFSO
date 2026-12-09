@@ -44,7 +44,7 @@ def resolution_refusal(rec: Optional[dict], rid, how: str, by: str) -> Optional[
     acts on it, or the one who wrote it, who knows when it no longer holds: anyone else closing it would close a letter
     that was not theirs to read as answered."""
     if rec is None:
-        return f"no tech report {rid} — `tech_reports resolved=true` lists every id"
+        return f"no tech report {rid} — `tech_reports(resolved=true)` lists every id"
     if rec.get("resolved_at"):
         return f"{rid} was resolved at {rec['resolved_at']} by {rec.get('resolved_by')}: {rec.get('how')}"
     if not how:

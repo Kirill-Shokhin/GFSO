@@ -95,7 +95,7 @@ def bare(monkeypatch):
 
 
 def test_a_root_created_directly_is_read_before_its_issue(bare, monkeypatch):
-    assert "review_decomposition('root')" in _create_root(bare)["error"] and bare.graph.get_task(ROOT) is None
+    assert "review_decomposition(task_id=root)" in _create_root(bare)["error"] and bare.graph.get_task(ROOT) is None
     _review(bare, monkeypatch, reader := RootReader())
     assert [p for p in reader.prompts if f"# THE NODE: {ROOT}" in p and "# GOAL\nthe goal" in p], "its own goal read"
     left = bare.open_l2_findings(ROOT, draft=True)

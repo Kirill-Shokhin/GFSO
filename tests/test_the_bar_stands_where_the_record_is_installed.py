@@ -256,7 +256,7 @@ def test_a_held_step_says_what_is_missing(engine, monkeypatch):
     with pytest.raises(DraftUnreviewed):
         _decompose(engine, _kid("1"))
     said = lambda: next(s for s in T.next_steps(engine, actor="user")["steps"] if s.get("held"))["directive"]
-    assert "no review has read it" in said() and "review_decomposition('root', draft=true)" in said()
+    assert "no review has read it" in said() and "review_decomposition(task_id=root, draft=true)" in said()
     _review(engine, monkeypatch, Checker("insufficient"))
     assert "unanswered in its review: g1; g2" in said() and "land=true" in said()
 

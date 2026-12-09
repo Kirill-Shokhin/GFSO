@@ -116,7 +116,7 @@ def test_a_lost_holding_logs_in_again_by_the_same_door():
         db.execute("INSERT INTO holds (lease, name, person, via, since, lost, console) VALUES (?, ?, ?, ?, ?, ?, ?)",
                    (h, "eng-lost", "local", "claim", 1.0, 2.0, h))
     p = signin.held(lease)
-    assert not p.signs_as and "act_as('eng-lost')" in p.lift and "act_as('')" in p.lift, p.lift
+    assert not p.signs_as and "act_as(name=eng-lost)" in p.lift and "act_as(name='')" in p.lift, p.lift
 
 
 def test_the_cli_with_no_server_reads_and_signs_nothing(door, monkeypatch):

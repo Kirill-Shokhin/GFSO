@@ -54,11 +54,11 @@ class DraftUnreviewed(AdmissionRefused):
     """An act no current review of exactly what it leaves covers, or whose review stands unanswered — refused where its
     record is installed, its author's own act, lifted by his own acts (§11.5, §12.16); `node`, what it is an act on,
     `draft`, the act as kept (`Drafts.id`), `key`, what it leaves; `composed`, where it was made over its author's act held
-    there, what the kept one now holds."""
+    there, what the kept one now holds; `changed`, what this act changed of it, as its outcome is said."""
 
-    def __init__(self, message: str, key: str, node: str, draft: str, composed: str = ""):
+    def __init__(self, message: str, key: str, node: str, draft: str, composed: str = "", changed: str = ""):
         super().__init__(message, (message,))
-        self.key, self.node, self.draft, self.composed = key, str(node), draft, composed
+        self.key, self.node, self.draft, self.composed, self.changed = key, str(node), draft, composed, changed
 
 
 # THE SYNTACTIC LEVEL, whole: §9.5 lists CHECK-1, 1b, 2, 3, 4, 5, 6 at Level 0 and §11.5 states, in
@@ -621,7 +621,7 @@ HIS_WORD_ON_THE_SEAM = ("a seam the person issued whose check is the project's v
                         "валидатора и точка»)")
 #: the lift where no validator is registered to observe his seams (`Engine.staffs_his_seam`)
 STAFF_HIS_SEAMS = ("registering the project's validator makes it observe each delivery by itself — "
-                   "`register_agent(\"<project>-val\", \"llm-validator\", workdir=<the repository>)`")
+                   "`register_agent(agent_id=<project>-val, kind=llm-validator, workdir=<the repository>)`")
 
 
 def chat_seam(graph: Graph, task) -> bool:
@@ -818,8 +818,8 @@ def refailed_tree(graph: Graph, task, artifact, audit) -> Optional[str]:
         return None
     return (f"cannot DELIVER {task.id}: this tree stands failed on {', '.join(rec['failed_criteria'])} under the "
             f"current criteria — these are the very files that FAIL validated, and handing them in again decides nothing "
-            f"new. Change the result where it failed (`get_verdict('{task.id}')` reads why) and deliver the change"
-            + (f" — `validate_result('{task.id}')` validates your committed tree before you deliver it"
+            f"new. Change the result where it failed (`get_verdict(task_id={task.id})` reads why) and deliver the change"
+            + (f" — `validate_result(task_id={task.id})` validates your committed tree before you deliver it"
                if persons_seam(graph, task) else "")
             + "; where the FAIL read a criterion as asking what its words do not state, CHALLENGE it naming the "
               "criterion, that reading and those words")
@@ -1109,14 +1109,14 @@ def observation_blocker(graph: Graph, task, audit) -> Optional[dict]:
                             f"§12.8): no later record turns it into a pass"),
                     "opens_with": (f"signal FAIL with those criteria — its holder repairs and re-delivers (§12.16 "
                                    f"(ii)) — or, where the criterion itself is what is wrong, revise it "
-                                   f"(`edit_criteria('{task.id}', …)`)")}
+                                   f"(`edit_criteria(task_id={task.id}, criteria=<criteria>)`)")}
         if not st["pass"]:
             return {"kind": "unobserved", "fails": [],
                     "why": (f"its issuer appointed {who} to check {task.id} (§10.2: the check is whoever he appoints, "
                             f"the signature his), and {who} has recorded no PASS on this delivery; another's record "
                             f"stands beside it and does not stand for {who}'s"),
-                    "opens_with": (f"{who} records its verdict, by its own credential — `record_verdict('{task.id}', "
-                                   f"'PASS' or 'FAIL', …)` —; or its issuer appoints another (`set_checker`)")}
+                    "opens_with": (f"{who} records its verdict, by its own credential — `record_verdict(task_id={task.id}, "
+                                   f"verdict=PASS or FAIL, observed=<what it observed>)` —; or its issuer appoints another (`set_checker`)")}
         return None
     st, his = observation_standing(graph, task, audit), persons_seam(graph, task)
     if st["fails"] and his:
@@ -1125,7 +1125,7 @@ def observation_blocker(graph: Graph, task, audit) -> Optional[dict]:
                         f"is {HIS_WORD_ON_THE_SEAM}; no later record of his hand turns it into a pass"),
                 "opens_with": (f"signal FAIL with those criteria — its holder repairs and re-delivers what the FAIL "
                                f"indicts (§12.16 (ii)) — or, where the validator's own pinned probe is what is wrong, "
-                               f"revise the criterion (`edit_criteria('{task.id}', …)`)")}
+                               f"revise the criterion (`edit_criteria(task_id={task.id}, criteria=<criteria>)`)")}
     if st["fails"] and observation_binds(graph, task):
         return {"kind": "observed_fail", "fails": st["fails"],
                 "why": (f"an appointed observer recorded this delivery FAIL on {', '.join(st['fails'])}, and "
@@ -1133,13 +1133,13 @@ def observation_blocker(graph: Graph, task, audit) -> Optional[dict]:
                         f"value (Inv-2, §12.8) — no later record turns it into a pass"),
                 "opens_with": (f"signal FAIL with those criteria and re-deliver the repair, or, where the "
                                f"observer's own pinned probe is what is wrong, revise the criterion "
-                               f"(`edit_criteria('{task.id}', …)`)")}
+                               f"(`edit_criteria(task_id={task.id}, criteria=<criteria>)`)")}
     if st["fails"]:
         return {"kind": "observed_fail", "fails": st["fails"],
                 "why": (f"an appointed observer recorded this delivery FAIL on {', '.join(st['fails'])} — the "
                         f"check a PASS signature would read does not pass (Inv-2, §10.2)"),
                 "opens_with": (f"signal FAIL with those criteria, or, if you observe otherwise, record your own "
-                               f"observation (`record_verdict('{task.id}', 'PASS', …)`) — it stands beside the "
+                               f"observation (`record_verdict(task_id={task.id}, verdict=PASS, observed=<what you observed>)`) — it stands beside the "
                                f"earlier one as a logged disagreement — then sign. Another run of the instrument "
                                f"does not undo a refutation")}
     chosen = by_his_choice(graph, task)
@@ -1156,9 +1156,9 @@ def observation_blocker(graph: Graph, task, audit) -> Optional[dict]:
                           "record binds only from the node's issuer where he is not its executor"),
                 # …the validator first: told "observes it now", a client whose validator was already running paid twice
                 "opens_with": (f"the validator checks this delivery by itself — wait for its verdict (`gfso wait`), no call starts "
-                               f"it; where none came, `validate_result('{task.id}')` asks it" if validator_chosen(graph, task) else
+                               f"it; where none came, `validate_result(task_id={task.id})` asks it" if validator_chosen(graph, task) else
                                f"where the project has a validator it observes this delivery by itself — wait for "
-                               f"its verdict (`gfso wait`), no call starts it; with none, `validate_result('{task.id}')` "
+                               f"its verdict (`gfso wait`), no call starts it; with none, `validate_result(task_id={task.id})` "
                                f"observes it now" + (f", and {STAFF_HIS_SEAMS}" if his else ""))}
     return None
 
@@ -1257,13 +1257,13 @@ def _refuted_coverage_refusal(graph: Graph, task, rec: dict, audit) -> Optional[
             return (f"cannot re-DELIVER {task.id}: its criteria were revised after contact refuted "
                     f"them ({', '.join(edited)}) and no CURRENT Level-2 verdict covers the revision — "
                     f"a lowered criterion and an added coverage look alike until CHECK-7 speaks "
-                    f"(§9.6). Run review_decomposition({task.id}) first")
+                    f"(§9.6). Run review_decomposition(task_id={task.id}) first")
         if gaps:
             return (f"cannot re-DELIVER {task.id}: the Level-2 review of the revised plan names gaps "
                     f"that are still open — the mapped children's criteria do not carry these parent "
                     f"criteria (§9.1). TWO EXITS, and the first one takes two steps: fix the "
                     f"plan (edit_criteria / map_criterion / add a child) AND re-run "
-                    f"review_decomposition({task.id}) — a fix discharges no finding by itself; or record why the finding is wrong (dispute_finding({task.id}, "
+                    f"review_decomposition(task_id={task.id}) — a fix discharges no finding by itself; or record why the finding is wrong (dispute_finding({task.id}, "
                     f"<criterion>, <why>)), which discharges it in one. Open: " + "; ".join(gaps))
     if unrepaired:
         return (f"cannot re-DELIVER {task.id}: the FAILed criteria are covered by children untouched "
@@ -1494,8 +1494,8 @@ def _pass_rules(signal_data: SignalData, graph: Graph, audit) -> None:
                 + f" carries no "
                 f"self-check for this delivery. An INTERNAL node (same Del as its parent) self-verifies "
                 f"rather than being validated independently (§10.3) — but a verdict with no check behind "
-                f"it is ⊥, not a pass (§2.3). Say what you checked: `record_verdict({signal_data.task_id}, "
-                f"\"PASS\", observed={{<criterion>: <what you ran and what it printed>}})` — that IS the "
+                f"it is ⊥, not a pass (§2.3). Say what you checked: `record_verdict(task_id={signal_data.task_id}, "
+                f"verdict=PASS, observed={{<criterion>: <what you ran and what it printed>}})` — that IS the "
                 f"record this node is validated on — and then signal PASS. (From the next delivery on, "
                 f"carrying `self_validation` in the DELIVER packet records it for you.)")
         # A SEAM NEEDS A VERDICT, NOT A SIGNER WHO IS NOT THE EXECUTOR. This condition used to read
@@ -1579,7 +1579,7 @@ def _pass_rules(signal_data: SignalData, graph: Graph, audit) -> None:
                     f"PASS on {signal_data.task_id} {_who} needs an independent verdict for THIS "
                     f"delivery ({why}) — this node is a SEAM (a root, or its Del differs from its "
                     f"parent's), where the result crosses into another scope and is validated there "
-                    f"(§10.3). Run `validate_result({signal_data.task_id}, workdir=…)`, which spawns "
+                    f"(§10.3). Run `validate_result(task_id={signal_data.task_id}, workdir=<workdir>)`, which spawns "
                     f"an independent validator and records what it observed"
                     # …AND ONLY OFFER THE OTHER DOOR TO SOMEONE IT WOULD LET THROUGH. Told to sign,
                     # the executor was sent to `record_verdict` — which refuses them by the same
@@ -1588,7 +1588,7 @@ def _pass_rules(signal_data: SignalData, graph: Graph, audit) -> None:
                     # exit is the instrument, or a party who is not the executor.
                     + (f". Your own observation is not that record here: verifier ≠ executor "
                        f"(§10.3), so the verdict has to come from the instrument or from someone "
-                       f"else — `register_agent(<id>, \"llm-validator\", workdir=…)` gives this "
+                       f"else — `register_agent(agent_id=<id>, kind=llm-validator, workdir=<workdir>)` gives this "
                        f"project a standing one, under an id that is NOT this node's executor."
                        # …AND SAY IT WHEN THE CALLER HAS ALREADY DONE THE THING THIS ADVICE MEANT.
                        # The sentence above, unqualified, is what a tester read before registering
@@ -1603,8 +1603,8 @@ def _pass_rules(signal_data: SignalData, graph: Graph, audit) -> None:
                           f"instrument validate this node."
                           if _on_roster else "")
                        if _self else
-                       f", or record what YOU observed — `record_verdict({signal_data.task_id}, "
-                       f"\"PASS\", observed={{<criterion>: <what you ran and what it printed>}})` "
+                       f", or record what YOU observed — `record_verdict(task_id={signal_data.task_id}, "
+                       f"verdict=PASS, observed={{<criterion>: <what you ran and what it printed>}})` "
                        f"— and then signal PASS."))
 
 
@@ -1687,17 +1687,17 @@ def _accept_rules(signal_data: SignalData, graph: Graph) -> None:
                             f"admission (" + "; ".join(f"{h.check_name}: {h.details}" for h in _holes)
                             + f"), and no Level-2 review runs over it until they close — repair the split by its "
                               f"re-admission (`decompose`; `list_holes` names them), then "
-                              f"review_decomposition({parent.id})")
+                              f"review_decomposition(task_id={parent.id})")
                     raise ValidationError(
                         f"cannot execute {signal_data.task_id}: its parent's plan has no CURRENT "
                         f"Level-2 verdict — the causal check has not been run over this version of the "
-                        f"decomposition (§9.1). Run review_decomposition({parent.id}) first (a re-admission "
+                        f"decomposition (§9.1). Run review_decomposition(task_id={parent.id}) first (a re-admission "
                         f"of the split stales an earlier review; an unreadable verdict is not a verdict)"
                         + (f". A review of THIS version was run and returned no readable verdict: run it "
                            f"again — a reply that could not be read may not recur. If every run comes back "
                            f"like this, give the server a checker "
                            f"(the Claude CLI on PATH, signed in), or take the canon's EXPLORE branch "
-                           f"(`set_mode(..., l2_gate=False)` for this project, or `GFSO_L2_GATE=0` for the "
+                           f"(`set_mode(l2_gate=False)` for this project, or `GFSO_L2_GATE=0` for the "
                            f"server), where the plan's verification is bought with "
                            f"contact instead (§9.9) — a deployment decision, not a skipped step"
                            if _ran_and_said_nothing else ""))
@@ -1707,11 +1707,11 @@ def _accept_rules(signal_data: SignalData, graph: Graph) -> None:
                         f"that are still open — the mapped children's criteria do not carry these parent "
                         f"criteria (§9.1). TWO EXITS, and the first takes two steps: fix the plan "
                         f"(edit_criteria / map_criterion / add a child) AND re-run "
-                        f"review_decomposition({parent.id}) — a fix discharges no finding by itself, so this "
+                        f"review_decomposition(task_id={parent.id}) — a fix discharges no finding by itself, so this "
                         f"stays shut until the fresh review speaks; or record why the finding is wrong "
-                        f"(dispute_finding({parent.id}, <criterion>, <why>)), which discharges it "
+                        f"(dispute_finding(task_id={parent.id}, criterion=<criterion>, why=<why>)), which discharges it "
                         f"where it stands. Open: " + "; ".join(gaps)
-                        + f" — read the reasons with get_review({parent.id})")
+                        + f" — read the reasons with get_review(task_id={parent.id})")
 
 #: The signals that carry the issuer's answer to a block's records (§15.5: "RESOLVE_BLOCK's action or a re-ASSIGN's or
 #: CANCEL's reason"), and the states a re-ASSIGN or CANCEL ends a block from — BLOCKED, or ESCALATED its lapse entered.
@@ -1968,7 +1968,7 @@ def unchecked_at_his_seam(graph: Graph, task, artifact, audit=None) -> Optional[
             or party_kind(graph, str(task.assignee), graph.roster or {}) == "machine"):
         return None
     return (f"cannot DELIVER {task.id}: the validator has not checked this tree, and {task.id} is {HIS_WORD_ON_THE_SEAM}. "
-            f"Commit the work and have it checked before you deliver it — `validate_result('{task.id}')` validates your "
+            f"Commit the work and have it checked before you deliver it — `validate_result(task_id={task.id})` validates your "
             f"committed tree — then DELIVER that tree once its check passes; where a criterion is what is wrong, "
             f"CHALLENGE it")
 

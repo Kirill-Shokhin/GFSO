@@ -247,7 +247,7 @@ def test_a_console_with_no_gfso_connection_is_said_not_held(tmp_path, monkeypatc
     as `user`."""
     e = _solo_root()
     out = H.decide({}, "p", _asked(e, signin.BARE))
-    assert "decision" not in out and "act_as('user')" in out["systemMessage"], out
+    assert "decision" not in out and "act_as(name=user)" in out["systemMessage"], out
     c = TestClient(create_app(e), base_url="http://127.0.0.1:8000")
     c.cookies.clear()
     monkeypatch.setattr(signin, "LIVE_LEASES", lambda: [])

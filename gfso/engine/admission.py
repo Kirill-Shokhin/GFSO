@@ -137,12 +137,9 @@ def refuse_unless_syntactic(graph: Graph, parent, children: list[tuple], covers:
         for c in run_structural(split.node, kids, list(split.edges), non_leaf_ids(graph, kids), split.deadlines)
         if not c.passed and not c.skipped and hole_kind(c.check_name) == "gate")
     if holes:
-        raise AdmissionRefused(f"the split of {parent.id} as it would stand fails the Syntactic level, and a split "
-                               f"is admitted to execution only if it passes (§11.5): " + "; ".join(holes)
-                               + " — admit it whole in one `decompose`: every criterion covered (`covers`), the "
-                               "split's register (`accepted_risks`), a child the split no longer has dropped (`drops`); "
-                               "a standing child named unchanged keeps its contract and its work",
-                               holes)
+        raise AdmissionRefused(f"the split of {parent.id} as it would stand fails the Syntactic level (§11.5): "
+                               + "; ".join(holes) + " — send it whole in one `decompose` (`covers`, `accepted_risks`, "
+                               "`drops`); a standing child named unchanged keeps its contract and its work", holes)
     return split
 
 
@@ -606,7 +603,7 @@ def _say_unknown(unknown: list[Undecided], parent, drops: tuple) -> None:
     u.said, u.whole = ". ".join(x.said for x in unknown), True
     raise u.amid([f"{parent.id}'s split, whole, without {', '.join(map(str, drops))}"],
                   then="The split drops them already. One that `get_task` still shows neither CANCELLING nor settled: name "
-                       "it in `drops` again, or `signal(<id>, 'CANCEL')` — a CANCEL still with the engine gets no second")
+                       "it in `drops` again, or `signal(task_id=<id>, signal=CANCEL)` — a CANCEL still with the engine gets no second")
 
 
 def _uncarried(parent, split: Split, issued: dict, covers: dict) -> bool:
@@ -872,7 +869,7 @@ def admit_register(graph: Graph, storage, log_at: int, task_id: TaskId, register
                          f"(§11.5, §12.7)")
     if not graph.get_active_children(task_id):
         raise ValueError(f"{task_id} has no split: a leaf's register is vacuous (§9.2) — the register is admitted "
-                         f"with the split it qualifies (`decompose(…, accepted_risks=…)`); the executor's word on a "
+                         f"with the split it qualifies (`decompose(parent_id=<parent_id>, children=<children>, accepted_risks=<accepted_risks>)`); the executor's word on a "
                          f"leaf's risks is no register, and its issuer's is the packet's pre-fill")
     over = {}
     if validate:

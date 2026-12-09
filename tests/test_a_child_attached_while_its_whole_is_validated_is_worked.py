@@ -658,7 +658,7 @@ def test_a_holder_keeps_his_moves_and_is_named_them(tmp_path):
         assert e.graph.get_state(TaskId("kid")) == State.DONE and e.graph.get_task(TaskId("kid")).reopens == 0
         assert e.graph.get_state(TaskId("kid.a")) != State.CANCELLING
         out = e.next_steps(TaskId("kid"))
-        assert out["complete"] is False and out["open_nodes"] == ["kid.a"] and "reopen('kid')" in out["directive"], out
+        assert out["complete"] is False and out["open_nodes"] == ["kid.a"] and "reopen(task_id=kid)" in out["directive"], out
     finally:
         e.stop()
 

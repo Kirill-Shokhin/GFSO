@@ -67,6 +67,22 @@ def test_the_start_is_never_delivered_and_its_refusal_names_the_lifts(no_model, 
     assert "No validator" in no and "stand past" not in no, no
 
 
+def test_a_refused_delivery_counts_the_trees_past_the_start_it_does_not_list_them(no_model, tmp_path):
+    """A repository of many streams: the refusal of a DELIVER naming no place is what refuses it and its lift within the
+    refusal's 400 characters — listing every tree and branch past the start made one 20,451 (dev graph, 12-10)."""
+    e = _engine(Mode.SOLO)
+    _gone(e, _filled(TL.plan(e, ASKED)["text"]))
+    git, start = _repo(tmp_path)
+    _started(e, start)
+    for i in range(40):
+        git("branch", f"stream/the_page_reads_only_what_it_draws_first_{i}", start)
+        git("checkout", "-q", f"stream/the_page_reads_only_what_it_draws_first_{i}")
+        git(*IDENT, "commit", "-q", "--allow-empty", "-m", f"work {i}")
+    git("checkout", "-q", "main")
+    no = IC._unnamed(e, TaskId("root"), str(tmp_path))
+    assert len(no) <= 400 and "place=<its path>" in no and "; and 39 more" in no, (len(no), no)
+
+
 def test_the_root_is_signed_with_no_words_from_his_page_or_his_agent(no_model):
     """The issuer accepts by the criteria, who signs is the login: no quote of the person is asked at either door."""
     e = _engine(Mode.SOLO)

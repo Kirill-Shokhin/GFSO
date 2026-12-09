@@ -109,6 +109,8 @@ def test_an_old_stamp_stands_while_its_texts_do_and_goes_when_a_childs_moves():
 
 def test_get_review_answers_an_answers_reason_and_not_what_it_was_read_over():
     rec = _old(_review(_read(20)))
-    said = answer_text("get_review", {"task_id": "root", "verified": True, "review": rec})
-    assert "a fact" in said and "criterion text" not in said and lean(rec["disputes"]["g0"]["about"])["children"] \
-        not in said, "get_review read back the texts an answer was read over, which no move of the caller reads"
+    out = {"task_id": "root", "verified": True, "review": rec}
+    said = answer_text("get_review", out)
+    assert "criterion text" not in said and lean(rec["disputes"]["g0"]["about"])["children"] not in said, \
+        "get_review read back the texts an answer was read over, which no move of the caller reads"
+    assert "a fact" in answer_text("get_review", out, section="review/disputes/g0/why"), "an answer's reason is unread"

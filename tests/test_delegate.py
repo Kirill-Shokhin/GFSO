@@ -969,7 +969,7 @@ def test_a_node_the_plan_gate_holds_back_is_said_out_loud(tmp_path, monkeypatch)
     assert d.dispatch_once() == []                       # the plan has no Level-2 verdict yet
     gate = [m for m in said if m.startswith("kid: not started")]
     assert gate, f"the dispatcher said nothing about holding 'kid' back: {said}"
-    assert "review_decomposition('par')" in gate[0]      # …and names the step that opens it
+    assert "review_decomposition(task_id=par)" in gate[0]      # …and names the step that opens it
     d.dispatch_once()
     assert len([m for m in said if m.startswith("kid: not started")]) == 1   # once, not per poll
     e.stop()

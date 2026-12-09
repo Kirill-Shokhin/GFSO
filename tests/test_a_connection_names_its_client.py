@@ -132,7 +132,7 @@ def _replies(monkeypatch, tmp_path, name, *verbs):
             await c.call_tool("act_as", {"name": "user"})      # …the person's agent, logged in as him
             await c.call_tool("use_project", {"project": "p1"})
             reg.engine("p1").stops.pause("user", "held")
-            # …every verb answers an agent text (`gfso.mcp.text`), `next_steps` its digest (`gfso.mcp.digest`)
+            # …every verb answers an agent text (`gfso.mcp.text`), each in the form of its type
             said = [(await c.call_tool(v, {})).content[0].text for v in verbs]
             return [t if v == "next_steps" else said_back(t) for v, t in zip(verbs, said)]
     try:

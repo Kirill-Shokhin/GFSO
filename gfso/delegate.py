@@ -561,7 +561,7 @@ class Dispatcher:
                 f"result above it. Its issuer ({self._engine.graph.issuer_of(TaskId(s['task_id']))}) "
                 f"signs PASS/FAIL"
                 + ("; `validate_result` checks it first when asked" if self._engine.held_in_chat(task.id) else "")
-                + (f"; `set_checker('{s['task_id']}', 'validator')` at the person's choice has the validator "
+                + (f"; `set_checker(task_id={s['task_id']}, checker=validator)` at the person's choice has the validator "
                    f"check every delivery" if self._engine.checker_choosable(task.id)
                    and signs_as(self._engine.graph.issuer_of(task.id), _config_agent_id()) else "") + ".")
 
@@ -755,7 +755,7 @@ class Dispatcher:
                         f"gate:{s['task_id']}",
                         f"{s['task_id']}: not started — its parent's plan ('{_p.id}') is not "
                         f"admitted to execution yet (§11.5). `next_steps` names the step that opens "
-                        f"it: review_decomposition('{_p.id}'), or closing the holes it lists. "
+                        f"it: review_decomposition(task_id={_p.id}), or closing the holes it lists. "
                         f"Nothing is lost; dispatch resumes the moment the plan passes.")
                 continue
             hands, cfg = performer(self._engine, self._agents, s.get("assignee"), task)

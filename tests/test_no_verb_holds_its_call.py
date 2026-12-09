@@ -155,7 +155,7 @@ def test_validate_result_answers_before_its_validator_ends(monkeypatch):
         assert waits == [TL.ANSWER_WITHIN_SECONDS], f"the call waited on its run by {waits}, not its answer's bound"
         assert slow.started.wait(60), "it started its validator"
         assert out["running"] == "validate_result" and out["task_id"] == "n1" and "verdict" not in out, out
-        assert "get_verdict('n1')" in out["say"] and "checks" in out, out
+        assert "get_verdict(task_id=n1)" in out["say"] and "checks" in out, out
         assert e.claims.validation_in_flight(TaskId("n1"))
         assert any(w["task_id"] == "n1" for w in T.next_steps(e).get("in_flight") or ()), T.next_steps(e)
         again = TL.TOOLS["validate_result"](e, "n1", _llm=_SlowValidator())
@@ -311,7 +311,7 @@ def test_one_authoring_per_node_on_every_path(writing):
     e, h = writing
     assert e.authorings.held() == {"root.core": h}
     out = _asked(e, request="again", root_id="root.core")
-    assert out.get("refused") and out["being_rewritten"] == h and "writing root.core's split now" in out["error"]         and "decompose('root.core'" in out["error"], out
+    assert out.get("refused") and out["being_rewritten"] == h and "writing root.core's split now" in out["error"]         and "decompose(parent_id=root.core" in out["error"], out
     assert TL.SYSTEM_TOOLS["auto_decompose"](e, request="the system's split", root_id="root.core").get("refused")
     OPEN.set()
     _settled(lambda: not e.authorings.held())
@@ -575,7 +575,7 @@ def test_a_new_project_whose_authoring_fails_past_its_call_stays_and_its_failure
         _settled(lambda: not e.authorings.held())
         assert reg.exists("brand_new")
         said = TL.TOOLS["auto_decompose"](e, writing=h)["error"]
-        assert "project brand_new holds nothing: `delete_project('brand_new')` removes it" in said, said
+        assert "project brand_new holds nothing: `delete_project(name=brand_new)` removes it" in said, said
     finally:
         gates["root"].set()
         e.stop()

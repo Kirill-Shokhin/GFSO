@@ -65,26 +65,3 @@ def test_the_engine_survives_the_step_that_actually_killed_it():
     e.wait_idle()
     assert e.graph.get_task("kid").state.name == "EXECUTING"
     e.stop()
-
-
-def test_taking_a_node_says_what_it_still_waits_for():
-    """§12.4 admits ACCEPT whatever the seams say, and the engine is not narrower than the canon.
-
-    What the reply owed and did not give was the rest of the truth: two testers watched a graph show
-    EXECUTING for nodes that provably could not start, and their executor found out by hitting a
-    missing input and BLOCKing (2026-09-02, CLI and HTTP doors).
-    """
-    # …on a sibling: a node waiting on its own ancestor waits on its own parent's pass, which no order ends, and that
-    # wait is not taken (`start_waits`)
-    e = make_engine(check_interval=10_000)
-    e.start()
-    T.create_task(e, "root", {"description": "r", "criteria": [criterion("c", "C")], "accepted_risks": REGISTER},
-                  assignee="user")
-    T.decompose(e, "root", [{"task_id": k, "spec": {"description": k, "criteria": [criterion(k, k.upper())]},
-                             "assignee": "user", "covers": ["c"]} for k in ("prod", "kid")], accepted_risks=REGISTER)
-    T.add_dependency(e, "prod", "kid", glue="kid reads what prod writes")
-    out = T.signal(e, "kid", "ACCEPT", "user")
-    assert out["accepted"] and out["state"] == "EXECUTING"      # taking it is allowed
-    assert out["cannot_start_yet"] == ["prod"]
-    assert "BLOCK" in out["cannot_start_note"]
-    e.stop()

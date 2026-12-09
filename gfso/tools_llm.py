@@ -88,7 +88,7 @@ def _listed_open(task_id: str, keys: list, rec=None):
     """A review's open findings as the frontier says a list (`listed`): the agents' door counts it, `get_review` lists —
     each one its owner had answered said with why it is asked again (`asked_again`, of the review `rec`)."""
     why = asked_again(rec, keys)
-    return listed(", ".join(why.get(k, k) for k in keys), keys, f"get_review('{task_id}')")
+    return listed(", ".join(why.get(k, k) for k in keys), keys, f"get_review(task_id={task_id})")
 
 
 def _how_many_are_open(gate_passed: bool, open_findings, a_model_ran: bool) -> dict:
@@ -129,7 +129,7 @@ def _nothing_was_validated(a_model_ran: bool) -> str:
             + ". No verdict is never read as clean (§9.5 fail-closed), so execution stays shut. Run this "
               "again — a reply that could not be read may not recur. If every run comes back like this, two "
               "supported ways on: make a checker available and run this again, or take the canon's "
-              "EXPLORE branch — `set_mode(..., l2_gate=False)` for this project (`GFSO_L2_GATE=0` for the "
+              "EXPLORE branch — `set_mode(l2_gate=false)` for this project (`GFSO_L2_GATE=0` for the "
               "server), where the plan's causal check is "
               "bought with contact instead of with the checker (§9.9). The second is a deployment "
               "decision, not a workaround: it is what a system with no checker honestly is.")
@@ -178,7 +178,7 @@ def review_decomposition(engine: Engine, task_id: str, model: Optional[str] = No
     declare ACCEPTED_RISKS. The hole-hunt («what's missing from the space») is NOT this verb — that is the
     DECOMPOSER's question: run auto_decompose (refine). Use this on externally-authored or hand-edited
     graphs; the UI's «AI review» button is this verb. Answers at once: a check running past a few seconds goes on in
-    the server, its verdict read by `get_review(task_id)` once it lands.
+    the server, its verdict read by `get_review(task_id=task_id)` once it lands.
 
     It reads the node as it stands, whatever act is held on it for its review; `draft=true` reads that act as it is kept
     — its own review, the one its landing waits on —, as the landing of the act sent again does."""
@@ -235,7 +235,7 @@ def _reviewed(engine: Engine, task_id: str, model: Optional[str]) -> dict:
     # agent door 2026-08-22). `get_review` reads the stored one and costs nothing; it was never
     # mentioned where the money is spent.
     out["reread_free"] = (f"this ran the checker ({len(calls)} model call(s)) — `get_review("
-                          f"'{task_id}')` reads the SAME record again for free; re-run this verb "
+                          f"task_id={task_id})` reads the SAME record again for free; re-run this verb "
                           f"only after the plan changed.")
     # WHAT IT MEANS FOR EXECUTION, said in the reply. `gate_passed` is about Level 0/1 only, and a
     # reader took `gate_passed: true` for "the plan is good" while the checker was saying a criterion
@@ -443,13 +443,13 @@ def _what_the_gate_does(engine: Engine, root_id, kids: list, n: int) -> str:
     said = f"{n} obligation(s) of the goal are decided by no criterion (`undecided_obligations`)"
     if any(k.state == State.OFFERED and engine.execution_blocked_by(k.id) for k in kids):
         return (f"{said}, so the gate refuses execution of its children — fix the criteria they name and run "
-                f"`review_decomposition('{root_id}')`.")
+                f"`review_decomposition(task_id={root_id})`.")
     if not kids:
         return (f"{said}, and '{root_id}' has no split, so no plan gate stands before its execution: an "
                 f"obligation its own criteria do not write is a defect of the goal's setting, read only at "
-                f"contact (§8.3) — its issuer lifts it by revising the criteria (`edit_criteria('{root_id}')`).")
+                f"contact (§8.3) — its issuer lifts it by revising the criteria (`edit_criteria(task_id={root_id}, criteria=<criteria>)`).")
     return (f"{said}; the gate does not hold these children here (the Level-2 gate is off, or another party "
-            f"takes them — EXPLORE, §9.9) — fix the criteria they name and run `review_decomposition('{root_id}')`.")
+            f"takes them — EXPLORE, §9.9) — fix the criteria they name and run `review_decomposition(task_id={root_id})`.")
 
 
 def _no_plan(no, verb: str = "auto_decompose") -> str:
@@ -482,7 +482,7 @@ def _refused_while_written(engine: Engine, node: str, other: tuple) -> dict:
     return {"refused": True, "task_id": node, "being_rewritten": h or node,
             "error": f"being_rewritten: an authoring is writing {node}'s split now, and one split has one writer — this "
                      f"call started nothing. A split of {node} by hand lands now, and that authoring's landing keeps "
-                     f"it rather than writing over it: `decompose('{node}', …)` (or `map_criterion` for coverage). An "
+                     f"it rather than writing over it: `decompose(parent_id={node}, children=<children>)` (or `map_criterion` for coverage). An "
                      f"authoring of it may be asked again once that one has ended, "
                      + (f"`auto_decompose(writing=\"{h}\")` answering it then and `gfso wait` waking on it" if h
                         else "`next_steps` naming it in flight meanwhile")}
@@ -548,7 +548,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     **`issuer` names who ACCEPTS the new goal** — `user`, the person, or `system`, the system party acting for him
     (the AUTO record only, and never over a goal he holds himself). Unnamed: with no mode the caller; under one the
     person, under AUTO the system party. An agent the go names as the goal's holder never accepts it: it is the
-    goal's executor (§10.3). On a running goal it moves by the person's `reassign(root, issuer=…)`.
+    goal's executor (§10.3). On a running goal it moves by the person's `reassign(task_id=root, issuer=…)`.
 
     `spec` builds a plan already authored — the shape `extract_spec` reads off a graph — as it
     stands, with no search: the way to execute ONE plan twice and compare the executions. A plan handed in is the
@@ -675,7 +675,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
             + (_what_the_gate_does(engine, res.root_id, kids, len(res.undecided_obligations))
                if res.undecided_obligations else
                f"whether the criteria DECIDE the goal is the Level-2 question, and "
-               f"`review_decomposition('{res.root_id}')` is what answers it."))
+               f"`review_decomposition(task_id={res.root_id})` is what answers it."))
     if res.note:
         out["note"] = res.note     # e.g. refine over a decomposed node IGNORED the request text
     # No children AND not one completed model call: the provider never answered — unreachable, or
@@ -721,7 +721,7 @@ def _held_as_the_mode_says(engine: Engine, root_id: str, assignee: Optional[str]
     _root = engine.graph.get_task(TaskId(root_id))
     if issuer is not None and _root is not None:
         raise ValueError(f"'{root_id}' stands, and who accepts it is the person's own act on it: "
-                         f"`reassign('{root_id}', issuer=…)`")
+                         f"`reassign(task_id={root_id}, issuer=…)`")
     if (scope := engine.scope_at(root_id)) is not None:
         assignee = str(_root.assignee)
         return (assignee, _childrens_executor(engine, root_id, assignee, executor, scope["holder"]),
@@ -906,7 +906,7 @@ def _kept_for_its_author(engine: Engine, root_id: str, no: DraftUnreviewed) -> d
         read, lift = engine.drafts_review(root_id), engine.lift_of(root_id)
     return {**_tools.held_for_its_review(engine, no, {"verb": "auto_decompose", "root_id": root_id, "land": True}),
             "root_id": root_id, "subtasks": [],
-            "say": (f"The plan is authored and kept, nothing of it issued: its review (`get_review('{root_id}')`) has findings "
+            "say": (f"The plan is authored and kept, nothing of it issued: its review (`get_review(task_id={root_id})`) has findings "
                     + ("its decomposer, the system, could not answer by its own moves: tell the person, whose goal it is — "
                        "their goal sharpened is a new authoring, or they lift it here: " if read.get("persons") else
                        "only its author answers: ") + lift + ".")}
@@ -1479,7 +1479,7 @@ def off_its_contract(engine: Engine, spec: dict, node) -> Optional[str]:
     if key(spec.get("root_criteria") or ()) == key(its_contract(engine, node)):
         return None
     return (f"{node}'s criteria are its issuer's contract — the person's — and a split at it maps onto them as issued: "
-            f"the file's root criteria must be exactly them (`plan(request, root_id='{node}')` hands them); they change "
+            f"the file's root criteria must be exactly them (`plan(request=request, root_id='{node}')` hands them); they change "
             f"only by the person's revision from his page")
 
 
@@ -1515,7 +1515,7 @@ def yours_to_write(engine: Engine, request: str, node=ROOT_ID) -> dict:
                    "the person's page and says what the go would refuse. Show them the criteria and checks; once they "
                    "agree, give the go: `auto_decompose(plan=<its path>)`. "
                    "The system then fixes those checks in the graph before any work, and a validator other than you "
-                   "signs the root against them. `plan(request, model=...)` has the system write it instead."}
+                   "signs the root against them. `plan(request=request, model=...)` has the system write it instead."}
 
 
 def refine_plan(engine: Engine, plan: str = "", note: str = "", model: Optional[str] = None,
@@ -1564,7 +1564,7 @@ def _answered(plan: str) -> Optional[dict]:
         return None
     return {"refused": True, "error": "this plan already carries an answered note, and the go takes it as it stands: "
                                       "give the go (`auto_decompose(plan=path)`) and tell the person in one line what "
-                                      "stays open; a point of their own goes into a new plan, `plan(request)` with "
+                                      "stays open; a point of their own goes into a new plan, `plan(request=request)` with "
                                       "their words"}
 
 
@@ -1670,7 +1670,7 @@ def _plan_written(text: str) -> dict:
             "how_to_read": "read `text` whole, the file at `path` if there is none (the [inputs] at its end are the "
                            "checks' files, named by hash); "
                            "a check whose `expect` its command cannot print will fail correct work: that is a note. "
-                           "A note → refine_plan(plan=path, note); the go → auto_decompose(plan=path)",
+                           "A note → refine_plan(plan=path, note=note); the go → auto_decompose(plan=path)",
             "say": "Write to the person now, before any other call: it splits into "
                    f"{', '.join(s['id'] for s in p['spec'].get('subtasks') or ()) or 'one piece of work'}; "
                    f"{undecided} of what the goal asks no check decides yet; "
@@ -1889,7 +1889,7 @@ def _written_past_its_call(fn):
                 out = answering(fn)(*a, **kw)
             if out.get("error") and not engine.all_tasks():
                 out["error"] = (f"{out['error']} — project {engine.project_name} holds nothing: "
-                                f"`delete_project('{engine.project_name}')` removes it")
+                                f"`delete_project(name={engine.project_name})` removes it")
             if gone.is_set() and (why := out.get("error")):
                 engine.emit_info("auto_decompose", f"{node}: the authoring {handle} ended with no plan: {str(why)[:400]}")
             if gone.is_set() and out.get("undecided"):
@@ -1919,7 +1919,7 @@ def _validation_runs(engine, node) -> dict:
     """What a validation running past its call checks, and where its verdict lands."""
     tree, commit = ((engine.delivered(TaskId(node)) if engine is not None else None) or (None, None))[:2]
     return {"checks": {"tree": tree, "commit": commit},
-            "lands": f"its verdict lands on the record, `get_verdict('{node}')` reads it; while it runs `next_steps` "
+            "lands": f"its verdict lands on the record, `get_verdict(task_id={node})` reads it; while it runs `next_steps` "
                      f"names the node waiting on it, and validate_result again starts no other"}
 
 
@@ -1929,8 +1929,8 @@ def _validation_runs(engine, node) -> dict:
 OFF_THE_CALL = {
     "validate_result": _validation_runs,
     "review_decomposition": lambda engine, node: {
-        "lands": f"its verdict lands on the record, `get_review('{node}')` reads it, and the plan's gate opens on it"},
-    "critique": lambda engine, node: {"lands": f"its findings land on the node's record, `get_task('{node}')` → `critiques`"},
+        "lands": f"its verdict lands on the record, `get_review(task_id={node})` reads it, and the plan's gate opens on it"},
+    "critique": lambda engine, node: {"lands": f"its findings land on the node's record, `get_task(task_id={node})` → `critiques`"},
 }
 
 
@@ -2027,12 +2027,12 @@ def register_agent(engine: Engine, agent_id: str, kind: str, model: str = MODEL_
         if who and cfg is None:
             out["will_be_validated_by"] = (
                 f"{who} — NOT REGISTERED YET, so nothing will validate this role's work until it is. "
-                f"`register_agent('{who}', 'llm-validator', workdir='{workdir}')` completes the "
+                f"`register_agent(agent_id={who}, kind=llm-validator, workdir='{workdir}')` completes the "
                 f"binding; the name is kept either way.")
             return out
         out["will_be_validated_by"] = who or (
             f"nobody YET — no validator stands in {workdir} at this moment. Register one there "
-            f"(`register_agent(<id>, 'llm-validator', workdir='{workdir}')`) and it binds to this "
+            f"(`register_agent(agent_id=<id>, kind=llm-validator, workdir='{workdir}')`) and it binds to this "
             f"role by workspace, in either order; until then the deliveries of this role wait for "
             f"you to validate them; under a project, its own validator binds wherever it works." if workdir else
             "nobody yet — register an llm-validator")
@@ -2164,7 +2164,7 @@ def mode_staffing(engine: Engine, mode: str, perform: str = "dispatch") -> dict:
         f"{m.value} needs {need} registered executor(s) of this project and a validator; it "
         f"has {len(pool)} executor(s) ({', '.join(pool) or 'none'}) and {len(validators)} validator(s)"
         + (" — dispatch performs your nodes in a session of this project's executor" if dispatch else "")
-        + ". Register them with `register_agent(<id>, \"llm-executor\" | \"llm-validator\", "
+        + ". Register them with `register_agent(agent_id=<id>, kind=llm-executor or llm-validator, "
         "workdir=<the work's directory>)` in this project, then set the mode.")
     return {"mode": m.value, "perform": perform, "dispatch": dispatch, "needs_executors": need,
             "executors": pool, "validators": validators, "ready": ready, "missing": missing}
@@ -2347,9 +2347,9 @@ def _settings_given(system_model, planner_model, l2_gate, deadline_s, observe, n
 #: what `set_mode(node=…)` answers since the scope was retired: the level a seam is held at is its executor's own act
 _NOTHING_AT_A_NODE = {"refused": True, "error": "nothing is set at a node: a seam the person issues to a name that works "
                                                 "in a chat is held solo there by that name's own act — its connection "
-                                                "taking it (`act_as('<name>')`) — and its verdict and contract are his "
+                                                "taking it (`act_as(name=<name>)`) — and its verdict and contract are his "
                                                 "wherever he issues it. Who checks it is his choice: "
-                                                "`set_checker('<seam>', …)`"}
+                                                "`set_checker(task_id=<seam>, checker=<checker>)`"}
 
 
 def set_mode(engine: Engine, mode: Optional[str] = None, boundary: Optional[int] = None,
@@ -2432,7 +2432,7 @@ ceiling), `declared` to follow that alone again; a turn ends the project's runni
     # …asked of the roster, not of the declaration: an unreadable declaration still names a container, whose switch the
     # user must be able to store (it holds the way out shut meanwhile, `execution_of`)
     no_container = {"refused": True, "error": "this project's sessions run on this host — no execution is declared for its "
-                                              "roles (`register_agent(..., execution=)`) — so there is no container whose "
+                                              "roles (`register_agent(agent_id=<agent_id>, kind=<kind>, execution=<execution>)`) — so there is no container whose "
                                               "network a switch could turn"}
     if m is None and network is not None and declaring_role(engine) is None:
         return no_container
@@ -2553,7 +2553,7 @@ def _short_supplied(engine: Engine) -> dict:
     return {"short_deadlines": short,
             "say": (f"Tell the person: {len(short)} live node(s) ({', '.join(short[:10])}{', …' if len(short) > 10 else ''}) "
                     f"keep the deadline written before this choice, under half of the {days} day(s) now written for such "
-                    f"work. A deadline changes only by its issuer's revision — `revise(id, deadline=…)`, which re-offers "
+                    f"work. A deadline changes only by its issuer's revision — `revise(task_id=<id>, deadline=<deadline>)`, which re-offers "
                     f"the node — so the system leaves them as they are.")}
 
 
@@ -2572,7 +2572,7 @@ def _not_the_persons(engine: Engine, m: Optional[Mode]) -> Optional[dict]:
     if not signed_by_the_person():
         return {"refused": True, "error": f"this project already has work in it, and its settings are the person's: "
                                           f"this call signs as {caller_id()!r} — they change from his page or by his "
-                                          f"agent logged in as him (`act_as('user')`)"}
+                                          f"agent logged in as him (`act_as(name=user)`)"}
     return None
 
 
@@ -2745,7 +2745,7 @@ def unchecked_self_pass(engine: Engine, tid, source) -> str:
     if (rec := engine.current_exec_verdict(tid)) and str(rec.get("validator") or "") not in ("", str(source)):
         return ""
     return (f"no external check was made of {tid} — sign anyway? Repeat with confirm=true, or call "
-            f"validate_result('{tid}') first")
+            f"validate_result(task_id={tid}) first")
 
 
 def _reminded_before_a_self_pass(fn):
@@ -2987,7 +2987,7 @@ def _said_of_the_criteria_kept(engine: Engine, root_id: str, spec: dict, note: O
         return {}
     return {"goal_criteria_kept": kept, "note": " ".join(filter(None, (note, (
         f"the plan writes the goal's own criteria otherwise ({', '.join(kept)}) and none of that was taken: they are "
-        f"changed by the goal's re-ASSIGN, `edit_criteria('{root_id}', …)`, the person's own move."))))}
+        f"changed by the goal's re-ASSIGN, `edit_criteria(task_id={root_id}, criteria=<criteria>)`, the person's own move."))))}
 
 
 def _criteria_kept(engine: Engine, root_id: str, spec: dict) -> list[str]:
@@ -3083,7 +3083,7 @@ def _signed(name: str, fn):
         if (stranger := next((n for n in named if n not in p.signs_as), None)) is not None:
             raise ValueError(
                 f"`{name}` signed as '{stranger}': this call ({p.how}) signs only as {', '.join(p.signs_as)}. A name is "
-                f"signed by its credential, never typed: take it on this connection (`act_as('{stranger}')`, a console "
+                f"signed by its credential, never typed: take it on this connection (`act_as(name={stranger})`, a console "
                 f"of its own), sign in on the page (`gfso ui`) to sign as any name you own, or launch with that name's "
                 f"token (`gfso agent {stranger}`, then GFSO_TOKEN=<token>)")
         holder = _holder_of(ba.arguments.get("engine"), name, ba.arguments) if p.a_page else None

@@ -334,30 +334,3 @@ def test_a_step_asked_under_a_node_comes_from_beneath_it():
     assert s["task_id"] == "b" and s["action"] == "execute", s
     assert {x["task_id"] for x in T.next_steps(e, "b")["steps"]} == {"b"}
     e.stop()
-
-
-def test_a_signal_reply_names_the_signers_own_step_before_anothers():
-    """On a graph several parties move, the reply to a signal named another's verdict first while the signer's own
-    taken work stood unnamed (the dev graph, 2026-11-20); another's step is named only when none is the signer's."""
-    e = make_engine(check_interval=10_000)
-    e.start()
-    T.create_task(e, "root", {"description": "r", "criteria": [criterion("c", "C"), criterion("d", "D")]},
-                  assignee="boss")
-    T.decompose(e, "root", [{"task_id": "a", "spec": {"description": "a", "criteria": [criterion("a1", "A")]},
-                             "assignee": "ua", "covers": ["c"]},
-                            {"task_id": "b", "spec": {"description": "b", "criteria": [criterion("b1", "B")]},
-                             "assignee": "ub", "covers": ["d"]}], accepted_risks=REGISTER)
-    T.signal(e, "a", "ACCEPT", "ua")
-    T.signal(e, "a", "DELIVER", "ua", result="did it")
-    out = T.signal(e, "b", "ACCEPT", "ub")
-    assert "'b'" in out["next"] and "EXECUTE" in out["next"] and "next_is_mine" not in out, out
-    e.stop()
-
-
-def test_a_signal_reply_keeps_a_next_that_names_no_node(monkeypatch):
-    """A frontier answer naming no node — the graph working, stuck, joining — raised in the reply after "yours first"
-    and the door swallowed it: the signal came back with no `next` at all (second critic over 3d28080)."""
-    e = make_engine(check_interval=10_000)
-    monkeypatch.setattr(e, "next_steps", lambda *a, **k: {"complete": False, "steps": [],
-                                                          "directive": "Nothing to take right now"})
-    assert T.next_for(e, "ub", about="b") == {"next": "Nothing to take right now"}

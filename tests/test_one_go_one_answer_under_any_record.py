@@ -320,7 +320,7 @@ def test_a_part_of_his_plan_only_he_rewrites_blocks_until_his_plan(mode, questio
     assert _answer(_signed(STANDING, "auto_decompose", e, spec=_corrected())) == "admitted"
     assert _answer(_his_words(e)) == "admitted" and e.graph.get_state(ROOT) == State.EXECUTING
     assert REPLAN in I._his_way(e.graph.get_task(TaskId("root.core")))
-    assert "edit_criteria('root'" in I._his_way(e.graph.get_task(ROOT))
+    assert "edit_criteria(task_id=root" in I._his_way(e.graph.get_task(ROOT))
     e.stop()
 
 

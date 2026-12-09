@@ -181,7 +181,7 @@ def test_at_a_door_a_run_past_its_answer_lands_on_the_record(place, monkeypatch)
     e = a_solo_part(place=place)
     head = committed(place)[1]          # …the place's HEAD as the critic will find it
     out = TL.TOOLS["critique"](e, "root.a", agent="user")
-    assert out.get("running") == "critique" and "`get_task('root.a')` → `critiques`" in out["lands"], out
+    assert out.get("running") == "critique" and "`get_task(task_id=root.a)` → `critiques`" in out["lands"], out
     runs = until(lambda: T.get_task(e, "root.a").get("critiques"))
     assert runs and runs[0]["tree"]["commit"] == head, runs
     e.stop()

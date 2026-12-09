@@ -609,24 +609,38 @@ class TickedClock:
         self.ev.acquire()
 
 
-def said_back(text: str) -> dict:
-    """An answer of the agents' door (`gfso.mcp.text`) read back by its fields: a top-level `key: value` line its value
-    — `true`/`false` a truth, a list its words as said, joined by commas —, a heading over a text alone that text, its
-    lines unescaped (`text.lines_of`). A field with no value is not said, so it reads absent. Tables and nested records
-    stay in `raw`."""
-    out, head, body = {"raw": text}, None, []
+#: an answer's outcome, the first field of its first line (`docs/door_answers.md`), as the record's fields it stands for
+OUTCOMES = {"refused": {"refused": True, "accepted": False}, "accepted": {"accepted": True},
+            "already": {"accepted": True}, "not recorded": {"undecided": True}, "held": {"held": True, "refused": True},
+            "writing": {"writing": True}}
+#: a field said `<word> <value>` in a line, and the key it reads back as
+WORDS = {"you": "name", "kind": "kind", "signs as": "signs_as", "project": "active", "turn": "turn",
+         "held by": "assignee"}
 
-    def close():
-        if head is not None and body and not any(ln.startswith("#") for ln in body):
-            out[head] = "\n".join(ln[1:] if ln[:2] in ("\\#", "\\\\") else ln for ln in body)
-    for ln in text.split("\n"):
-        if ln.startswith("# "):
-            close()
-            head, body = ln[2:].split(" (")[0].split(":")[0], []
-        elif head is None and ": " in ln:
-            k, v = ln.split(": ", 1)
-            out[k] = {"true": True, "false": False}.get(v, v)
-        elif head is not None:
-            body.append(ln)
-    close()
+
+def said_back(text: str) -> dict:
+    """An answer of the agents' door (`gfso.mcp.text`) read back by its fields: its outcome (`OUTCOMES`) and what it
+    says of it (`error`, `why`), a field said `<word> <value>` (`WORDS`), a `key: value` part or line its value — a
+    list its words as said, joined by commas. A field with no value is not said, so it reads absent; the whole in `raw`."""
+    out, first = {"raw": text}, 0
+    for i, ln in enumerate(text.split("\n")):
+        if ln == "text:":           # …a plan's text, whole, last
+            out["text"] = text.split("\n", i + 1)[i + 1]
+            break
+        parts = ln.split(" · ")
+        if parts[0] == "plan" and len(parts) > 1:
+            out["path"] = parts[1]
+        if ln.startswith("say: "):      # …the person's lines first, the answer's outcome after them
+            first = i + 1
+        if i == first and parts[0] in OUTCOMES:
+            out.update(OUTCOMES[parts[0]])
+            if len(parts) > 1 and parts[0] in ("refused", "not recorded"):
+                out["error" if parts[0] == "refused" else "why"] = " · ".join(parts[1:])
+                continue
+        for p in parts:
+            if word := next((w for w in WORDS if p.startswith(w + " ")), None):
+                out[WORDS[word]] = p[len(word) + 1:]
+            elif ": " in p:
+                k, v = p.split(": ", 1)
+                out.setdefault(k.replace(" ", "_"), v)
     return out

@@ -466,7 +466,7 @@ def test_entering_a_finished_project_does_not_hear_its_own_work_finished(monkeyp
                                                          "directive": "COMPLETE — root 'r' is DONE/PASS. Execution finished."})
     entered = T.next_for(e, "user", entering=True)["next"]
     assert entered.startswith("this project's graph is finished") and "A new goal is a fresh project" in entered
-    assert T.next_for(e, "user", about="r")["next"].startswith("COMPLETE"), "a signal's reply is unchanged"
+    assert T.next_for(e, "user")["next"].startswith("COMPLETE"), "the go's reply is unchanged"
     e.stop()
 
 

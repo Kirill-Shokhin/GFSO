@@ -598,7 +598,7 @@ def test_a_person_can_ask_the_frontier_as_themselves():
     assert as_person["mine"] is True
     assert "NOT YOURS" not in as_person["directive"]
     assert as_person["directive"].startswith("TAKE it")          # the real instruction, not a suffix
-    assert T.next_for(e, "kirill")["next"].startswith("'mine': TAKE it"), "…and the reply names the node it is about"
+    assert T.next_for(e, "kirill")["next"] == "signal(task_id=mine, signal=ACCEPT)", "…the call that makes it"
     assert T.next_steps(e, actor="kirill")["steps"][0]["mine"] is True
     e.stop()
 
@@ -1270,24 +1270,6 @@ def test_a_second_refused_report_says_not_to_run_it_again():
     e.stop()
 
 
-def test_a_signal_reply_does_not_tell_you_to_do_someone_elses_work():
-    """The `next` a signal hands back skipped the ownership filter the frontier applies.
-
-    Measured on the MCP door 2026-08-21: signalling on the parent answered "EXECUTE leaf 'X' … do
-    the actual work", where X's Del was a running executor — while `next_steps` on the same node
-    said "NOT YOURS (Del=…) — do NOT execute or signal for it". The tester nearly duplicated an
-    executor's work on it. Del is load-bearing in every surface that speaks about a node, or in
-    none."""
-    e = _engine()
-    _root(e)
-    T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "child", "criteria": [criterion("k", "K")]}, "assignee": "someone-else", "covers": ["c1"]}], accepted_risks=REGISTER)
-    out = T.signal(e, "root", "ACCEPT", "user")
-    assert out["accepted"] is True
-    assert "'kid'" in out["next"] and "NOT YOURS" in out["next"] and "someone-else" in out["next"]
-    assert out["next_is_mine"] is False
-    e.stop()
-
-
 def test_the_frontier_does_not_offer_an_accept_the_plan_gate_refuses(monkeypatch):
     """`next_steps` listed a child as takeable, `mine: true`, while the engine refused its ACCEPT.
 
@@ -1303,7 +1285,7 @@ def test_the_frontier_does_not_offer_an_accept_the_plan_gate_refuses(monkeypatch
     steps = T.next_steps(e)
     assert not [s for s in steps["steps"] if s["task_id"] == "kid" and s["action"] == "accept"]
     held = [w for w in steps.get("waiting", []) if w["task_id"] == "kid"]
-    assert held and "review_decomposition('root')" in held[0]["opens_with"]
+    assert held and "review_decomposition(task_id=root)" in held[0]["opens_with"]
     # …and the engine agrees in the other direction: the offer would have been refused
     refused = T.signal(e, "kid", "ACCEPT", "user")
     assert refused["accepted"] is False and "Level-2" in refused["error"]
@@ -1403,25 +1385,6 @@ def test_the_roster_verbs_are_on_every_door(tmp_path, monkeypatch):
     out = TL.TOOLS["register_agent"](e, "w-exec-1", "llm-executor", workdir=workdir(tmp_path))   # …a repository, as every directory a role is named in
     assert out["will_be_validated_by"]                      # …and it says who would validate its work
     assert "w-exec-1" in TL.TOOLS["list_agents"](e)["agents"]
-    e.stop()
-
-
-def test_the_signal_that_finishes_a_node_still_answers_with_a_next():
-    """The one signal in the protocol whose reply carried nothing.
-
-    Measured on the human door 2026-08-21: `PASS` on a leaf came back as
-    `{"accepted": true, "state": "DONE"}` — every other signal hands back the next step — and the
-    person had to call `next_steps` to find out where they were. A node finishing is exactly the
-    moment to say where the work goes on."""
-    e = _engine()
-    _root(e)
-    T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "internal child",
-                             "criteria": [criterion("k", "K")]}, "assignee": "user", "covers": ["c1"]}], accepted_risks=REGISTER)
-    T.signal(e, "kid", "ACCEPT", "user")
-    T.signal(e, "kid", "DELIVER", "user", result="ran it: K holds", self_validation="PASS")
-    done = T.signal(e, "kid", "PASS", "user")
-    assert done["state"] == "DONE" and done["next"]          # …it says something
-    assert "next_steps" in done["next"] or "root" in done["next"]
     e.stop()
 
 
@@ -2031,28 +1994,6 @@ def test_the_step_asks_for_a_signature_when_the_validation_is_done():
     assert "SIGN THE VERDICT" in step["directive"], step["directive"]
     assert "FAIL on k" in step["directive"] and "get_verdict" in step["directive"]
     assert "check the deliverable" not in step["directive"]
-    e.stop()
-
-
-def test_the_delivery_says_what_becomes_of_it():
-    """DELIVER answered with a directive about another node, and said nothing about the delivery.
-
-    The executor could not tell whether a verdict was already coming or whether it had to ask for
-    one: one tester waited, another ran a second instrument over the artifact an in-flight validator
-    was already validating (measured on the human door 2026-08-22)."""
-    e = _engine()
-    _root(e)
-    T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "leaf", "criteria": [criterion("k", "K")]}, "assignee": "worker", "covers": ["c1"]}], accepted_risks=REGISTER)
-    T.signal(e, "kid", "ACCEPT", "worker")
-    out = T.signal(e, "kid", "DELIVER", "worker", result="made it")
-    assert "validate_result kid" in out["awaiting_verdict"]
-
-    T.record_verdict(e, "kid", "PASS", reviewer="user", observed={"k": {"note": "ran it", "ran": ["check k"]}})
-    T.signal(e, "kid", "FAIL", "user", failed_criteria=["k"])       # back to REWORKING…
-    out = T.signal(e, "kid", "DELIVER", "worker", result="fixed it")  # …and delivered again
-    # …its issuer a person, who signs his own under any record (step 6): who observes it, and that he signs
-    said = out["awaiting_verdict"]
-    assert "validate_result kid" in said and "signs it: you cannot sign your own" in said, said
     e.stop()
 
 

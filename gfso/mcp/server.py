@@ -38,9 +38,9 @@ from gfso.adapters.storage.sqlite import holds_a_live_node
 from gfso.hold import own_moves
 from gfso.runtime import ProjectRegistry
 from gfso.mcp import protocol as _PROTOCOL
-from gfso.mcp.digest import frontier_digest
 from gfso.tools import PARAM_CHOICES
-from gfso.mcp.text import ASKED, SECTIONED, answer_text
+from gfso.mcp.text import answer_text
+from gfso.mcp.text import ASKED, SECTIONED
 from gfso import tools_llm as T                   # the COMPLETE action surface (structural + LLM verbs)
 
 
@@ -362,7 +362,8 @@ def _the_doors_params(params: list, multi: bool, asked: bool, Context, sectioned
     added = [*([inspect.Parameter("project", kw, default=None, annotation=typing.Optional[str])]
                if multi and "project" not in {p.name for p in params} else []),
              *([inspect.Parameter("whole", kw, default=False, annotation=bool)] if asked else []),
-             *([inspect.Parameter("section", kw, default="", annotation=str)] if sectioned else []),
+             *([inspect.Parameter("section", kw, default="", annotation=str)]
+               if sectioned and "section" not in {p.name for p in params} else []),
              *([inspect.Parameter("ctx", kw, default=None, annotation=Context)] if Context is not None else [])]
     var_kw = next((i for i, p in enumerate(params) if p.kind == inspect.Parameter.VAR_KEYWORD), len(params))
     return [*params[:var_kw], *added, *params[var_kw:]]
@@ -395,8 +396,7 @@ def _bind(engine_or_registry, fn):
         if not p.name.startswith("_")               # underscore params are transport-internal (e.g. _progress)
         and p.name not in pinned                    # actor identity is the door's, not the caller's claim
     ]
-    # …the frontier reads its session too: what of the taken nodes it has said there (`_an_opening`)
-    Context = _sdk_context() if multi or long or fn.__name__ == "next_steps" else None
+    Context = _sdk_context() if multi or long else None
     params = _the_doors_params(params, multi, fn.__name__ in ASKED, Context, fn.__name__ in SECTIONED)
 
     # ASYNC, and the body runs in a worker thread. The SDK awaits a synchronous tool INLINE on the
@@ -414,8 +414,8 @@ def _bind(engine_or_registry, fn):
         """
         ONE_CALL.set(object())     # …this call's own: its reply and its news read one walk of an unwritten graph
         # …the door's, read where the answer is said (`_Door.call_tool`) — a verb's own `whole` (get_graph's) its own
-        whole = kwargs.pop("whole", None) if fn.__name__ in ASKED else kwargs.get("whole")
-        kwargs.pop("section", None) if fn.__name__ in SECTIONED else None
+        kwargs.pop("whole", None) if fn.__name__ in ASKED else None
+        kwargs.pop("section", None) if fn.__name__ in SECTIONED and not own_section else None
         engine, call = _the_call(engine_or_registry, resolve, fn, project, ctx, args, kwargs)
         if call is None:
             return engine
@@ -433,18 +433,15 @@ def _bind(engine_or_registry, fn):
             return calls.worked(out)   # …a refused call unmade the project it made (`kept_if_done`): its engine is closed, no news to read
         # …and the news read off the loop too: it reads the frontier under the storage's lock, as a verb does
         out = await anyio.to_thread.run_sync(contextvars.copy_context().run, _with_news, ctx, fn.__name__, out, engine)
-        # …the reply's reads — its news, its digest — are this door's work on the call, not its answer (`calls.worked`)
-        return calls.worked(frontier_digest(out, kwargs.get("root_id"), caller_id(),
-                                            taken_said=_an_opening(ctx, whole, engine.project_name, out))
-                            if digested else out)
+        # …the reply's reads — its news — are this door's work on the call, not its answer (`calls.worked`)
+        return calls.worked(out)
 
-    # …the frontier an agent reads is its digest, text, and a refusal stays a dict: undeclared, the SDK says either as
-    # it is (a declared `str | dict` would answer each twice, once wrapped as structured content)
-    digested = fn.__name__ == "next_steps"
-    wrapper.__signature__ = sig.replace(parameters=params, return_annotation=inspect.Signature.empty if digested
-                                        else _with_refusal(hints.get("return", sig.return_annotation)))
+    # …a verb that reads its own section (`get_task`'s log) is given it; any other's is the door's (`answer_text`)
+    own_section = "section" in sig.parameters
+    wrapper.__signature__ = sig.replace(parameters=params,
+                                        return_annotation=_with_refusal(hints.get("return", sig.return_annotation)))
     wrapper.__annotations__ = {k: _with_refusal(v) if k == "return" else v for k, v in hints.items()
-                               if k != "engine" and k not in pinned and not (digested and k == "return")}
+                               if k != "engine" and k not in pinned}
     if multi:
         wrapper.__annotations__["project"] = typing.Optional[str]
     if fn.__name__ in ASKED:
@@ -458,26 +455,6 @@ def _bind(engine_or_registry, fn):
 
 #: what each session of a chat client was last told its run needs of it, by session: the news rides once
 _TOLD = _SessionProjects()
-#: per session, the taken nodes (project, id, statement) whose statements its reads of the frontier have said
-_OPENED = _SessionProjects()
-
-
-def _an_opening(ctx, whole, project, out) -> set:
-    """The taken nodes whose statements this read of the frontier says whole: those not yet said to its session — the
-    opening (E4: what a fresh agent works from), whatever root it read first, whatever it took since, in whichever
-    project —, every one on `whole`; any other is counted. A `/clear` keeps its bridge's session, and the server hears
-    of the new conversation only at its first Stop, after its opening read: the count says the statements were said
-    on this connection and names `whole=true`. A call outside a session says them all."""
-    # …keyed by what is said, so a contract re-issued under its id is said again (Inv-1: the version binds)
-    taken = {(project, n["task_id"], json.dumps(n, sort_keys=True, default=str))
-             for n in (out.get("taken") or ())} if isinstance(out, dict) else set()
-    key = _session_key(ctx)
-    said = taken if key is None or _asked_whole({"whole": whole}) else taken - _OPENED.get(key, set())
-    if key is not None:
-        _OPENED[key] = _OPENED.get(key, set()) | taken
-    return {n for _, n, _ in said}
-
-
 def _with_news(ctx, name: str, out, engine):
     """A chat client's reply carries what its run needs of its customer (`needs_its_customer`), once, since its session
     was last told: no call of a chat client is held and nothing wakes it, so it learns at its next call, whatever it is."""
@@ -588,9 +565,9 @@ def _act_as(where, _Ctx):
     def act_as(name: Optional[str] = None, token: str = "", project: str = "", confirm: bool = False,
                ctx: _Ctx = None) -> dict:
         """WHO THIS CONNECTION SIGNS AS, and its log-in. No `name`: `{name, kind, how, signs_as}` of this connection.
-        A connection that has taken no name reads and signs nothing. `act_as('user')` logs it in as the person;
-        `act_as('<name>')` as a stream you opened (a node you assigned to it) or a name issued to you — taken again,
-        another name re-logs it in under that one; `act_as('')` logs it out. The name is your console's: every gfso
+        A connection that has taken no name reads and signs nothing. `act_as(name=user)` logs it in as the person;
+        `act_as(name=<name>)` as a stream you opened (a node you assigned to it) or a name issued to you — taken again,
+        another name re-logs it in under that one; `act_as(name='')` logs it out. The name is your console's: every gfso
         connection of it signs as it — after `/clear`, a new connection (`/mcp`), a second one, a resumed conversation
         alike — until the console ends or logs out. A name is held per project, never across the server: the console
         holds it in each project it works in, and in a project another live console holds it in, this one reads and
@@ -599,10 +576,6 @@ def _act_as(where, _Ctx):
         moves of its own in any project, the first call leaves
         nothing and names them (`reminder`, `confirm_needed`); repeated with `confirm=true` it leaves, the reply naming
         them (`advice`) — the next holder of the name picks them up — and the project's feed recording it."""
-        if name is not None and (key := _session_key(ctx)) is not None and key in _OPENED:
-            # …taking a name opens a conversation (a fresh agent after `/clear` keeps its bridge's session): its first
-            # read of the frontier says the taken statements again
-            del _OPENED[key]
         if name is not None:
             try:
                 req = ctx.request_context.request
@@ -623,7 +596,7 @@ def _act_as(where, _Ctx):
                 engine = None
             # …the project the call names — `project`, or its session's —, made: the name is held there from now
             # (`signin.within`); never the server's active one by default, where a log-in would take a project it
-            # never worked in (critic: #108's `act_as('user')` refused wherever the active project was held)
+            # never worked in (critic: #108's `act_as(name=user)` refused wherever the active project was held)
             key = _session_key(ctx)
             named = project or (_SESSION_PROJECTS.get(key) if key is not None else None)
             there = (_named(where) if isinstance(where, Engine) else named) if engine is not None else None

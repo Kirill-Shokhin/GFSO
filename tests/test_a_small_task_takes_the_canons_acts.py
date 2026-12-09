@@ -201,7 +201,7 @@ def test_delivered_the_chat_hears_the_validator_runs_by_itself_and_how_its_end_i
     out = _delivered(call, result="f.txt written")
     said = json.dumps(out)
     # …at his seam the validator checked the tree before its DELIVER: told to observe it again, a client paid twice
-    assert "`validate_result" not in said and "on the record already" in said, out
+    assert "`validate_result" not in said and out["state"] == "VALIDATING", out
 
 
 def _with_more_criteria(text: str, n: int) -> str:
@@ -226,7 +226,7 @@ def test_the_sign_off_says_what_it_cut(chat):
         told = e.persons_verdict("root")
     assert len(e.graph.get_task(TaskId("root")).spec.criteria) == 14
     assert "says_v1: pass" in told, told
-    assert "and 2 more — `get_verdict root` reads them all" in told, told
+    assert "and 2 more — `get_verdict(task_id=root)` reads them all" in told, told
 
 
 def test_the_person_hears_the_whole_reading_and_what_it_rests_on(chat, monkeypatch):
@@ -259,7 +259,7 @@ def test_a_reading_past_its_bound_says_where_it_is_whole(chat, monkeypatch):
     call("wait", seconds=60, who="user")
     with door(HOLDER):                    # …read as its agent reads it, through its door
         told = e.persons_verdict("root")
-    assert len(told) < 6000 and "(cut: `get_verdict root criterion=says_v1` reads it whole)" in told, told[-300:]
+    assert len(told) < 6000 and "(cut: `get_verdict(task_id=root, criterion=says_v1)` reads it whole)" in told, told[-300:]
     assert "x" * 100 not in TL.TOOLS["get_verdict"](e, "root").get("say", ""), "the verdict read repeats its own lines"
 
 

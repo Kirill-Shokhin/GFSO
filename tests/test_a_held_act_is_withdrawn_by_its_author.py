@@ -76,7 +76,7 @@ def test_a_held_acts_lift_names_its_review_and_its_withdrawal(engine, monkeypatc
     _two(engine, monkeypatch)
     with pytest.raises(DraftUnreviewed) as no:
         T.edit_criteria(engine, "root", [criterion("g1"), criterion("g2"), criterion("g3")], agent="user")
-    assert "review_decomposition('root', draft=true)" in str(no.value) and "withdraw=true" in str(no.value), no.value
+    assert "review_decomposition(task_id=root, draft=true)" in str(no.value) and "withdraw=true" in str(no.value), no.value
 
 
 def test_get_review_reads_the_live_nodes_findings_beside_a_held_acts(engine, monkeypatch):

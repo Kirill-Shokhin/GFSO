@@ -1298,7 +1298,7 @@ def _refuse_what_cannot_be_built(engine: Engine, root_id: str, existing, request
     # measured `c_compiler` run followed, twice.
     if existing is not None and existing.state.name in ("DONE", "ABANDONED"):
         raise ValueError(f"auto_decompose: {root_id!r} is {existing.state.name} — a settled goal is "
-                         f"frozen. `reopen({root_id!r})` puts it back under its standing contract "
+                         f"frozen. `reopen(task_id={root_id})` puts it back under its standing contract "
                          f"while nothing has been staked on it and reopens remain (§12.14); a goal "
                          f"that is genuinely different belongs in its own project (`use_project`).")
     # …AND A TARGET THAT CANNOT BE BUILT IS REFUSED BEFORE ANYTHING IS SPENT. A missing `root_id` means
@@ -1311,7 +1311,7 @@ def _refuse_what_cannot_be_built(engine: Engine, root_id: str, existing, request
             raise ValueError(f"auto_decompose: {root_id!r} is not a node of this project, and a new root "
                              f"cannot be authored — the project's root is {str(_root.id)!r}, and a project "
                              f"has exactly one. "
-                             + (f"It is {_root.state.name}: `reopen({str(_root.id)!r})` puts it back under its "
+                             + (f"It is {_root.state.name}: `reopen(task_id={_root.id})` puts it back under its "
                                 f"contract while reopens remain (§12.14)."
                                 if _root.state.name in ("DONE", "ABANDONED") else
                                 f"To refine the plan pass root_id={str(_root.id)!r}; to split a child, pass "

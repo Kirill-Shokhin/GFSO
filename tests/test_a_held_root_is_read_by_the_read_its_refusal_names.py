@@ -23,7 +23,7 @@ def test_the_held_roots_review_is_read_by_the_read_its_refusal_names(monkeypatch
                                     "undecided_obligations": [OPEN]})
     TL._planning.mark_reviewed(text)
     out = TL.auto_decompose(e, plan=text)
-    assert out.get("held") and "get_review('root')" in out["say"] and e.graph.get_task(TaskId("root")) is None, out
+    assert out.get("held") and "get_review(task_id=root)" in out["say"] and e.graph.get_task(TaskId("root")) is None, out
     got = T.get_review(e, "root")
     assert "error" not in got, got
     assert got["draft_review"]["open_findings"] == [undecided_key(OPEN)], got

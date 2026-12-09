@@ -114,7 +114,7 @@ def decide(event: dict, project: str, ask=_ask, ceiling: float = CEILING, window
         return {"systemMessage": f"seam not held: this console's gfso connection signs as no one — {out['refused']}"}
     if out.get("unsigned"):
         return {"systemMessage": "seam not held: this console signs as no one — no gfso connection, or one that has "
-                                 "taken no name (`act_as('user')` logs it in)"}
+                                 "taken no name (`act_as(name=user)` logs it in)"}
     run, own = (out.get("run") or {}).get("state"), own_moves(out)
     if out.get("complete") or run in ("stopping", "stopped") or not own:
         return {}
@@ -140,7 +140,7 @@ def decide(event: dict, project: str, ask=_ask, ceiling: float = CEILING, window
 def own_moves(out: dict) -> list:
     """The steps of a frontier (`next_steps`) that are its reader's own moves: its own, not optional, not the person's
     (`persons`), not the system's observation of a delivery, not an offer — what holds its stop, and its log-out
-    (`act_as('')`). An offer binds no one until ACCEPT (Inv-1) and abstention discharges it, the offer lapsing to its
+    (`act_as(name='')`). An offer binds no one until ACCEPT (Inv-1) and abstention discharges it, the offer lapsing to its
     issuer (§12.9's named exception): 243 standing offers held a stream's console in a loop (the author, 2026-11-21:
     «это жду по кругу не должно ходить»)."""
     return [s for s in out.get("steps") or () if s.get("mine") and not s.get("optional") and not s.get("persons")
@@ -162,7 +162,7 @@ def reminder(own: list, current, project: str) -> str:
     tail += [f"and {len(rest)} more open: {', '.join(rest[:SHOWN])}{' …' if len(rest) > SHOWN else ''}"] if rest else []
     d, room = str(first.get("directive") or ""), CAP - len(top) - len(lead) - sum(len(x) + 1 for x in tail) - 1
     if len(d) > room:                 # …the one directive whole where it fits, else its head and where it is whole
-        d = d[:max(room - 60, 0)] + f"… — `get_task('{first.get('task_id')}')` holds it whole"
+        d = d[:max(room - 60, 0)] + f"… — `get_task(task_id={first.get('task_id')})` holds it whole"
     return "\n".join([top, lead + d, *tail])
 
 

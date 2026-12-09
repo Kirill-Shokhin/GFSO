@@ -203,6 +203,11 @@ def _work_seen(engine: Engine, tid, top, start: str, head: bool = True) -> list:
                if (ch := _changed(top)) else []))
 
 
+#: the place past the start a refusal names — the rest counted: every tree and branch of a repository of many streams,
+#: listed, made one refusal 20,451 characters (12-10); git lists them to whoever needs the list
+SEEN = 1
+
+
 def _unnamed(engine: Engine, tid, top, why: str = "no commit of the work is named", offer: bool = True) -> str:
     """The refusal of a chat's DELIVER that names no commit past where its work started, before any write (§12.16
     (ii)): its lifts — commit on the work's branch where the mode works on one, or name the place or commit —, and
@@ -213,8 +218,8 @@ def _unnamed(engine: Engine, tid, top, why: str = "no commit of the work is name
     return (f"NOT delivered — {why}: "
             + (f"commit it on `{wb}` and DELIVER again, or " if switches_branches(engine, tid) else "")
             + "name the work tree you committed in: place=<its path>, or the commit: place=<its id>"
-            + (f". Of {W.main_worktree(top)}, these stand past where the work started ({start[:12]}): "
-               + "; ".join(there) if there else "")
+            + (f". Past where the work started ({start[:12]}): " + "; ".join(there[:SEEN])
+               + (f"; and {len(there) - SEEN} more" if len(there) > SEEN else "") if there else "")
             + (f". The work committed before the go stands in the start, and none of the checks the go ran over it "
                f"failed: an empty commit on `{wb}` delivers it, validated as any" if switches_branches(engine, tid)
                and _held_over_the_start(engine, tid, top, start)

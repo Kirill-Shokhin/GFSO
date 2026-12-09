@@ -29,7 +29,7 @@ from gfso.core.protocol.invariants import PURE_ASSENT, content_words, is_pure_as
 from gfso.core.protocol.procedure import (EXIT_DECIDES, admission_defects, materialize_inputs, probe_id,
                                           probes_from as _checks_of)
 from gfso.core.protocol.validation import P2P_SIGNALS, Role
-from gfso.config import (DEFAULT_PROJECT, PERSON, SYSTEM, data_dir as _data_dir, for_the_hands, how_it_is_waited,
+from gfso.config import (DEFAULT_PROJECT, PERSON, SYSTEM, data_dir as _data_dir, how_it_is_waited,
                          VERDICT_FIELD_CHARS, VERDICT_RESPONSE_MULTIPLE, unsigned, CALLER, PERSONS_NAMES,
                          caller_id, signed_by_the_person, validate_internal)
 from gfso.engine import PERSONS_WORDS, DraftUnreviewed, Engine, second_root_refusal, unread
@@ -38,9 +38,12 @@ from gfso.engine.validation import l2_gate_on
 from gfso.engine.undecided import Undecided, amid, what_is_known
 from gfso.core.graph.mutations import review_current
 from gfso.core.graph.review import ANSWER_KINDS, NO_VERDICT, asked_again
-from gfso.engine.frontier import (OBSERVE, WITHHOLDS, beneath, listing, plain, recovery_said, refuted_reading, said,
-                                  step_role)
-from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, door_holder, register_lift, register_meant,
+from gfso.engine.frontier import (OBSERVE, VERDICT, WITHHOLDS, beneath, listing, persons, recovery_said, refuted_reading,
+                                  said, step_role)
+from gfso.engine.frontier import call as move_call_of
+from gfso.engine.moves import (CHECKS, DOOR_KEYS, PERSONS_MOVES, READS, REASSIGN, REGISTER_SAID, SIGNERS, Move, door_holder,
+                               register_lift,
+                               register_meant,
                                registers, role_holder, signal_role, signer_due)
 from gfso.engine.validation import (checks_it_himself as _checks_it_himself, depth_of, hands_at,
                                     no_holder_refusal as _no_holder_refusal,
@@ -148,7 +151,7 @@ def _dep_of(c: dict) -> Optional[TaskId]:
 #: `MutateGraph(APPLY_SPEC)` has nowhere to put it — which is why this names the absence instead of
 #: papering over it: half the canon's clocks (CHECK-3, §4.5 item 6) are vacuous without it.
 _NOT_IN_A_SPEC = {
-    "deadline": "pass it as the verb's own `deadline` argument — `revise(..., deadline=…)` moves "
+    "deadline": "pass it as the verb's own `deadline` argument — `revise(task_id=<task_id>, deadline=<deadline>)` moves "
                 "it (Inv-1), a spec dict does not",
     "assignee": "use `reassign` — a Del change is its own revision (§12.3, counted by q_Del)",
     "del": "use `reassign`",
@@ -352,14 +355,54 @@ def _my_record(engine: Engine, t, who: str) -> dict:
 
 
 @one_read
-def get_task(engine: Engine, task_id: str) -> Optional[dict]:
-    """Read a task node (spec, state, assignee, criteria, ACCEPTED_RISKS). A criterion of a split names the pinned
-    checks of the DONE parts it rests on by id — `<part>/<criterion>#…` —, each check's text read by `get_task(<part>)`."""
+def get_task(engine: Engine, task_id: str, section: str = "") -> Optional[dict]:
+    """Read a node as its page shows it before any click: name, state, holder, whose turn, each criterion by name with
+    its verdict (✓ pass, ✗ fail, ⊥ none), its parts by state. Each part the page opens on a click is its own `section`:
+    `spec` (description, deadline, scope), `criteria` (all of them whole with their pinned checks — read this before
+    `edit_criteria`), `criteria/<name>`, `criteria/<name>/checks`, `parts`, `deps`, `register`, `history` (the log),
+    `history/<n>` (one entry whole), `challenge`, `block`. A criterion of a split names the pinned checks of the DONE
+    parts it rests on by id — `<part>/<criterion>#…` —, each check's text read by `get_task(task_id=<part>)`."""
     out = task_read(engine, task_id)
-    if "criteria" in out:
-        out["criteria"] = [{**c, "part_probes": [p["id"] for p in c["part_probes"]]} if c.get("part_probes") else c
-                           for c in out["criteria"]]
+    if "criteria" not in out:
+        return out
+    out["criteria"] = [{**c, "part_probes": [p["id"] for p in c["part_probes"]]} if c.get("part_probes") else c
+                       for c in out["criteria"]]
+    t = engine.graph.get_task(TaskId(task_id))
+    rec = engine.current_exec_verdict(t.id) or {}
+    out.update(turn=whose_turn(engine, t), verdicts={str(p.get("criterion")): str(p.get("verdict"))
+                                                     for p in rec.get("per_criterion") or ()},
+               parts=[{"id": str(c.id), "state": c.state.name, "assignee": str(c.assignee),
+                       "turn": whose_turn(engine, c)} for c in engine.graph.get_active_children(t.id)],
+               deps_met={d["from"]: engine.graph.get_state(TaskId(d["from"])) == State.DONE for d in out["deps"]})
+    if section.startswith(("history", "challenge")):    # …the log, read where it is asked: one line an entry
+        out["history"] = [{"at": a.timestamp.isoformat(timespec="minutes"), "signal": a.signal.name,
+                           "by": str(a.source or ""), "to": a.new_state.name if a.new_state else None,
+                           "refused": a.rejected, "reason": a.reason or a.error, "result": a.result}
+                          for a in engine.audit_log(t.id)]
     return out
+
+
+def whose_turn(engine: Engine, t) -> Optional[str]:
+    """The party whose move the node's state waits on (§12.13): its holder, whoever's record a delivery owes
+    (`_awaiting`), its issuer on a block or a challenge; nobody once it is ended."""
+    if t.state in (State.OFFERED, State.EXECUTING, State.REWORKING, State.CANCELLING):
+        return str(t.assignee)
+    issuer = str(engine.graph.issuer_of(t.id) or "")
+    if t.state == State.VALIDATING:
+        who = _awaiting(engine, t)
+        return issuer if who in (None, "issuer", "verdict") else who
+    return issuer if t.state in (State.BLOCKED, State.CHALLENGED) else None
+
+
+def turn_after(engine: Engine, t) -> Optional[str]:
+    """Whose move a node waits on after a move on it, by the rule the frontier names its step by: a delivery owed its
+    check's run (`validate_result`, no move of the person's — `frontier.NodeSteps._whose`) waits on the agent that holds
+    the work, not on the person — told «turn user», the agent waited on him for a run that was its own (over a3bda3a1)."""
+    if t.state == State.VALIDATING and not engine.staffs_his_seam(t.id):     # …his seam with no checker: his to staff
+        step = next((s for s in engine.next_steps(t.id).get("steps") or () if s["task_id"] == str(t.id)), {})
+        if (step.get("call") or {}).get("verb") == "validate_result" and not step["call"].get("by"):
+            return str(t.assignee)
+    return whose_turn(engine, t)
 
 
 @one_read
@@ -407,7 +450,8 @@ def get_review(engine: Engine, task_id: str) -> dict:
     stronger model (review_decomposition(model="opus")). An act held on the node for its review (a split, a criteria
     edit) adds `draft_review`: that draft's own record — per-criterion verdicts with reasons, conflicts, its open
     findings, `draft_key` — beside the live `review`, `open_findings` and `execution_admitted`, which read the node as it
-    stands."""
+    stands. At the agents' door it reads `review · open N of M` and a held act's state; `section=findings` lists the open
+    findings by the key `dispute_finding` takes, `section=<path>` any part of the record, `whole=true` those parts."""
     t = engine.graph.get_task(TaskId(task_id))
     if t is None:       # …a root's creation held for its review: the node is that act's, read where its refusal says
         held = held_drafts_review(engine, task_id)
@@ -464,7 +508,7 @@ def get_review(engine: Engine, task_id: str) -> dict:
         out["dispute_keys_note"] = (
             f"the review below is STALE — the decomposition changed after it was made, so its "
             f"findings are about an earlier plan and nothing can be disputed against them. "
-            f"`review_decomposition('{task_id}')` re-runs it; what is still true comes back.")
+            f"`review_decomposition(task_id={task_id})` re-runs it; what is still true comes back.")
     if held := held_drafts_review(engine, task_id):
         out["draft_review"] = held
     # …and each act held here that left, on its record: why, by whom, when (`Drafts.ended`)
@@ -492,6 +536,7 @@ def _held_review(engine: Engine, task_id: str, at: str) -> dict:
     return {"draft": at, "kind": held.get("kind"), "by": held.get("by"), "party": held.get("party"),
             "draft_key": key, "current": bool(rec) and rec.get("draft_key") == key,
             "review": rec or None, "open_findings": (left := engine.open_l2_findings(TaskId(task_id))),
+            "awaits": awaits(rec, left),
             **({"answers_lapsed": list(why.values())} if (why := asked_again(rec, left)) else {}),
             "lift": engine.lift_of(task_id),
             # …and all it states, where an act was made over another: what the act's own answer names, not says; and
@@ -535,7 +580,7 @@ def _shorten(text, keep: int, where: str) -> tuple:
     if keep <= 0 or len(s) <= keep:      # keep <= 0 = no bound (the human page, `trim=False`)
         return s, False
     return (s[:keep] + f"\n… [{len(s) - keep} more characters — this field was shortened for the "
-                       f"read; `get_verdict(task_id, criterion={where!r})` returns it whole]"), True
+                       f"read; `get_verdict(task_id=task_id, criterion={where!r})` returns it whole]"), True
 
 
 def _shorten_into(text, keep: int, trimmed: list, label: str):
@@ -790,7 +835,7 @@ def _fold_the_detail(out: dict, task_id: str, budget: int, weigh) -> set:
             f"this node's record is larger than one read can carry, so the per-criterion DETAIL of "
             f"{', '.join(folded_detail)} was replaced by the criterion NAMES — their verdicts, "
             f"evidence and probes are not in this response. Read them one at a time with "
-            f"`get_verdict {task_id} criterion=<name>`, which is never folded.")
+            f"`get_verdict(task_id={task_id}, criterion=<name>)`, which is never folded.")
     return folded_lists
 
 
@@ -814,7 +859,7 @@ def _bound_the_read(out: dict, task_id: str, trimmed: list, keep: int) -> None:
             f"prose was shortened to fit this read (config.VERDICT_FIELD_CHARS): "
             + (_labels if len(_labels) <= _MARKER_CHARS else
                _labels[:_MARKER_CHARS] + f"… and {len(trimmed)} entries in all")
-            + f". For one criterion in full: `get_verdict {task_id} criterion=<name>`.")
+            + f". For one criterion in full: `get_verdict(task_id={task_id}, criterion=<name>)`.")
     if keep <= 0:
         return
     budget = keep * VERDICT_RESPONSE_MULTIPLE
@@ -866,7 +911,16 @@ def _bound_the_read(out: dict, task_id: str, trimmed: list, keep: int) -> None:
         out["still_over_budget"] = (
             f"even after that, this read is at least {_final} bytes against a {budget}-byte "
             f"budget: what is left is structure rather than prose. Read one criterion at a time "
-            f"(`get_verdict {task_id} criterion=<name>`).")
+            f"(`get_verdict(task_id={task_id}, criterion=<name>)`).")
+
+
+def _lift_of_bottom(engine: Engine, t, refused) -> Optional[str]:
+    """The one move that lifts a ⊥: the first its record offers (`undecided_lifts`); a delivery no report reached, a
+    run of the validator; a node never delivered, none."""
+    if refused:
+        first = engine.undecided_lifts(t.id)[0]
+        return move_call(first.verb, task_id=str(t.id), **({"signal": first.signal} if first.signal else {}))
+    return move_call("validate_result", task_id=str(t.id)) if t.state == State.VALIDATING else None
 
 
 def _beside_the_record(engine: Engine, task_id: str) -> dict:
@@ -1039,6 +1093,7 @@ def get_verdict(engine: Engine, task_id: str, criterion: str = "", _trim: bool =
         # not been validated while the refused report sat further down the same object, and a
         # tester polled for fifteen minutes before scrolling into it (agent door, 2026-09-02).
         _ref = engine.rejected_report(TaskId(task_id))
+        out.update({"lift": lift} if (lift := _lift_of_bottom(engine, t, _ref)) else {})
         out["note"] = (
             (f"a validator DID report on {task_id} and the engine REFUSED the report as ⊥ — "
              f"{engine.refusals_on_this_delivery(TaskId(task_id))} time(s) on this delivery; see `refused_report` below for what it "
@@ -1194,8 +1249,13 @@ def project(engine: Engine, task_id: str) -> dict:
     Answers `{task_id, markdown}` — the text is under `markdown`. It used to be a BARE STRING, the
     only verb in the registry that answered one, so a client written against any other verb crashed
     on it (`d.get('markdown')` on a `str`; HTTP door, wave 27, 2026-09-06). Nothing is published yet,
-    so the shape is fixed now rather than kept for compatibility with nobody."""
-    return {"task_id": str(task_id), "markdown": engine.project(TaskId(task_id))}
+    so the shape is fixed now rather than kept for compatibility with nobody. The node's own read beside it
+    (`get_task`): the agents' door answers the node and each of its parts in a line, the markdown by `get_task`'s
+    sections."""
+    node = get_task(engine, task_id)
+    return {**({k: v for k, v in node.items() if k in ("name", "state", "assignee", "turn", "criteria", "verdicts",
+                                                       "parts")} if "error" not in node else {}),
+            "task_id": str(task_id), "markdown": engine.project(TaskId(task_id))}
 
 
 def get_checks(engine: Engine, task_id: str) -> list[dict]:
@@ -1402,7 +1462,7 @@ def _gated_out(engine: Engine, t, task_id: str, who: str, acts: list) -> tuple[l
         asides.append(f"ASSIGN on {task_id} is a REVISION (a re-ASSIGN under the same id, Inv-1): it "
                       f"returns the node to OFFERED with a NEW contract, which the executor then "
                       f"re-consents to. It carries that contract, so `signal` cannot send it — "
-                      f"`revise('{task_id}', …)` is its door for criteria, deadline and "
+                      f"`revise(task_id={task_id}, spec=<the corrected contract>)` is its door for criteria, deadline and "
                       f"accepted_risks; a Del change is `reassign` (its own revision, §12.3, counted "
                       f"by q_Del). Either way a revision does not cascade and the subtree is kept.")
     return acts, ("  ·  ".join(notes + asides) or None), withheld
@@ -1501,10 +1561,10 @@ def available_actions(engine: Engine, task_id: str, agent: Optional[str] = None)
                 out["recovery"] = f"'{task_id}' is waiting: {engine.issuer_moves_on(TaskId(task_id))}"
             elif t.state in (State.DONE, State.ABANDONED):
                 out["recovery"] = f"'{task_id}' is finished. " + engine.offer(
-                    Move("reopen", task_id, f"`reopen('{task_id}')` puts it back to OFFERED under its standing "
+                    Move("reopen", task_id, f"`reopen(task_id={task_id})` puts it back to OFFERED under its standing "
                                             f"contract (R′, §12.14) unless the graph has CONSUMED it — the refusal "
                                             f"says which gate stopped it", unmade=True),
-                    Move("revise", task_id, f"`revise('{task_id}', …)` reopens it WITH a new contract", unmade=True),
+                    Move("revise", task_id, f"`revise(task_id={task_id}, spec=<the corrected contract>)` reopens it WITH a new contract", unmade=True),
                     sep="; ") + "."
         elif role is None:
             out["why_none"] = (f"{who} holds no role on {task_id}: its executor is "
@@ -1843,7 +1903,8 @@ def metrics(engine: Engine, root_id: Optional[str] = None) -> dict:
     count of the nodes each numerator holds; `root_id` names those of them under that node.
 
     A null is ⊥ — an empty population, not a zero (§15.4): no event of that kind has happened yet, and
-    the difference matters when the number is read as a health score."""
+    the difference matters when the number is read as a health score. At the agents' door the values alone;
+    `section=<path>` reads a part — `means`, `q_T_from`, `grades`."""
     return metrics_named(engine, metrics_read(engine), root_id)
 
 
@@ -1963,7 +2024,7 @@ def not_the_persons_go(verb: str) -> str:
     forms the packet), given from his page or by his agent logged in as him — one answer by every verb that starts a
     goal."""
     return (f"{verb}: on a goal the person accepts the go is the person's, and this call signs as {caller_id()!r} — it "
-            f"is given from his page or by his agent logged in as him (`act_as('user')`); a goal the system accepts for "
+            f"is given from his page or by his agent logged in as him (`act_as(name=user)`); a goal the system accepts for "
             f"him (`issuer='system'`, under a mode) is started under your own name")
 
 
@@ -2002,7 +2063,7 @@ def create_task(engine: Engine, task_id: str = "", spec: Optional[dict] = None,
     models).
     `parent_id` + `covers` ADD ONE CHILD to a split that already stands; `covers` names the parent's criteria
     this child is responsible for (§2.4). A NEW split — a parent's first children — is admitted whole by
-    `decompose(parent, children, accepted_risks=…)`: one child alone carries no split register, so its
+    `decompose(parent_id=parent, children=children, accepted_risks=…)`: one child alone carries no split register, so its
     admission is refused (§11.5, CHECK-4).
     `assignee` (Del) defaults to `user` = YOU (this tool surface is the agent's door; the UI is the
     human's and always names its user) — omit it when you will execute the node yourself; name someone
@@ -2068,9 +2129,20 @@ def held_for_its_review(engine: Engine, no: DraftUnreviewed, land: Optional[dict
     with engine.drafts.at(no.draft):
         left = engine.open_l2_findings(TaskId(no.node))
         said = no.args[0]       # …as the engine said it (`frontier.Said`): the agents' door counts the list it carries
+        rec = engine.drafts.record(no.node) or {}
         return {"refused": True, "held": True, "error": said, "reason": said, "node": no.node, "draft": no.draft,
+                "kind": rec.get("kind"), "until": rec.get("until"),
+                "awaits": awaits(engine.drafts_review(no.node), left),
                 "draft_key": engine.draft_key(TaskId(no.node)) or no.key, "open_findings": left or [],
-                "lifts": _lifts(engine, no.node, land), **({"composed": no.composed} if no.composed else {})}
+                "lifts": _lifts(engine, no.node, land), **({"composed": no.composed} if no.composed else {}),
+                **({"changed": no.changed} if no.changed else {})}
+
+
+def awaits(read, left) -> str:
+    """What an act held for its review waits on, by its review `read` and the findings `left` open: the review itself,
+    the answers to what it found, or nothing — answered, it lands by its author's move."""
+    return (f"answers to {len(left)}" if left else "answered" if left == [] else "the review again" if read
+            else "review")
 
 
 def _lifts(engine: Engine, node: str, land: Optional[dict] = None) -> dict:
@@ -2336,7 +2408,7 @@ def decompose(engine: Engine, parent_id: str, children: list[dict],
         # only way the caller had found out of a dangling mapping, which is a different defect, now
         # closed (measured on the human door 2026-08-21).
         return {"error": f"decompose needs children, `mappings`, `drops` or a register: with none it changes no "
-                         f"split. `decompose('{parent_id}', [], mappings=[…])` binds existing children to criteria, "
+                         f"split. `decompose(parent_id={parent_id}, children=[], mappings=[…])` binds existing children to criteria, "
                          f"`drops=[…]` re-admits the split without children it no longer needs — the ones at work "
                          f"untouched either way — and `edit_criteria` re-authors the contract.",
                 "refused": True}
@@ -2508,10 +2580,8 @@ def _contract_moved_under_you(before, expect_criteria) -> Optional[dict]:
                         f"carries now, and re-send with the new `expect_criteria`.")}
 
 
-_CARRY_THE_REST = ("— or use the verb that carries the rest: `edit_criteria` for criteria, `edit_accepted_risks` for the "
-                   "register and its STD-3 components (the packet's from its issuer, the split's from its decomposer — "
-                   "`register=\"packet\"` where he is both), "
-                   "`edit_scope` for the scope, `reassign` for the executor")
+_CARRY_THE_REST = ("(unchanged is fine), or the verb that carries one: `edit_criteria`, `edit_accepted_risks`, "
+                   "`edit_scope`, `reassign`")
 
 
 def _would_delete(t, spec: dict, verb: str, rest: str = _CARRY_THE_REST, absent_only: bool = False) -> Optional[dict]:
@@ -2523,11 +2593,9 @@ def _would_delete(t, spec: dict, verb: str, rest: str = _CARRY_THE_REST, absent_
                        if getattr(t.spec, key, ())
                        and (key not in spec if absent_only and key != "criteria" else not spec.get(key))]):
         return None
-    return {"error": f"this would DELETE {', '.join(_loses)} from {t.id}: {verb} installs the WHOLE contract, and a "
-                     f"key you omit is a key you remove. Pass them (unchanged is fine) if you mean to keep them, as the node "
-                     f"read serves the packet's own: `prefilled_accepted_risks`, `packet_risk_components`, `scope` — its "
-                     f"`accepted_risks` and `risk_components` are the split's register {rest}. "
-                     f"Its criterion→child mappings go with the criteria.",
+    return {"error": f"this would DELETE {', '.join(_loses)} from {t.id}: {verb} installs the WHOLE contract, a key "
+                     f"omitted removed — pass them as `get_task` reads them, the packet's as `prefilled_accepted_"
+                     f"risks` and `packet_risk_components` {rest}",
             # `refused` = the verb did not act (the marker the HTTP door reads for its status). A verb's other
             # `{error: …}` answers report an OUTCOME — `signal` reaching the FSM and being told no is a successful
             # call — and stay 200.
@@ -2776,7 +2844,7 @@ def edit_criteria(engine: Engine, task_id: str, criteria: list[dict], agent: str
                 out["still_uncovered_note"] = (
                     f"{len(_uncovered)} criterion(s) of this node are covered by no child now — "
                     f"replacing the set dangles the mappings it does not re-name. One `decompose("
-                    f"'{task_id}', [], mappings=[…])` binds them all (`map_criterion` binds one where it is the "
+                    f"parent_id={task_id}, children=[], mappings=[…])` binds them all (`map_criterion` binds one where it is the "
                     f"only hole); until then CHECK-1 holds the "
                     f"plan and execution is not admitted.")
     if (_gone := [f"{n}: {d}" for n, d in _had if n not in _kept]) and isinstance(out, dict):
@@ -2826,7 +2894,7 @@ def _said_state_change(engine: Engine, task_id: str, was, out: Optional[dict]) -
             f"reopen is spent.")
     if engine.graph.get_active_children(TaskId(task_id)):
         out["state_changed"] += (" The edit also STALES the plan's Level-2 verdict — "
-                                 f"review_decomposition('{task_id}') before its children can start "
+                                 f"review_decomposition(task_id={task_id}) before its children can start "
                                  "(§9.1).")
     return out
 
@@ -2999,7 +3067,7 @@ def map_criterion(engine: Engine, parent_id: str, child_id: str, criterion_name:
     """Bind an EXISTING child to a parent criterion (add/repair the coverage mapping) — a re-admission of the parent's
     split, the child's contract and work untouched, whatever its state. Use this when a child covers a parent criterion
     but wasn't mapped at decompose time, or when a re-authored parent criterion left the coverage short (CHECK-1).
-    Several holes at once are bound in one act: `decompose(parent, [], mappings=[…])`.
+    Several holes at once are bound in one act: `decompose(parent_id=parent, children=[], mappings=[…])`.
 
     Answers with the BINDING it made and what is still uncovered: echoing the whole parent made eleven
     successive calls indistinguishable from eleven no-ops (measured on the human door 2026-08-21)."""
@@ -3014,7 +3082,7 @@ def map_criterion(engine: Engine, parent_id: str, child_id: str, criterion_name:
     except ValueError as ex:
         # …WHOLE OR NOTHING, as any re-admission: with another hole standing, this one binding leaves the split short
         # of the Syntactic level, and the act that lifts both is one `decompose` naming every pair
-        return {"error": f"{ex} — to bind several at once: `decompose('{parent_id}', [], mappings=[{{criterion_name, "
+        return {"error": f"{ex} — to bind several at once: `decompose(parent_id={parent_id}, children=[], mappings=[{{criterion_name, "
                          f"child_id}}, …])`, one re-admission", "refused": True}
     covered = {m.criterion_name for m in parent.criterion_mappings}
     uncovered = [c.name for c in parent.spec.criteria if c.name not in covered]
@@ -3028,7 +3096,7 @@ def map_criterion(engine: Engine, parent_id: str, child_id: str, criterion_name:
             "still_uncovered": uncovered,          # empty = CHECK-1 (coverage) has nothing left to hold
             # …and NOT the whole parent node. Seven calls came to 33.9 KB of echoed criteria text
             # (measured on the human door 2026-08-21) for a verb whose whole answer is which
-            # criterion is now carried by which child. `get_task('<parent>')` is one call away.
+            # criterion is now carried by which child. `get_task(task_id=<parent>)` is one call away.
             "parent_state": parent.state.name}
 
 
@@ -3169,6 +3237,8 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
     got = act.outcome                             # …one reading, and the whole answer from it
     st = engine.graph.get_state(TaskId(task_id))
     out = {"accepted": None if got.undecided else got.accepted, "state": st.name if st else None}
+    if got.accepted and (t := engine.graph.get_task(TaskId(task_id))) is not None and (who := turn_after(engine, t)):
+        out["turn"] = who                         # …whose move the node now waits on
     if got.barred is not None:
         out.update(got.barred)
     elif got.undecided:
@@ -3218,108 +3288,10 @@ def _what_an_ACCEPTED_signal_owes_its_sender(engine: Engine, task_id: str, sig, 
     # …and a delivery at a seam the person issued with no validator to check it: his PASS waits for one
     if sig in (Signal.ASSIGN, Signal.DELIVER) and (_lift := engine.staffs_his_seam(task_id)):
         out["staff"] = _lift
-    # …AND WHAT AN ACCEPTED NODE IS STILL WAITING FOR. §12.4 admits ACCEPT from OFFERED whatever the
-    # seams say, and the engine is not narrower than the canon — but the reply said nothing, so a
-    # graph showed EXECUTING for nodes that provably could not start, and their executor found out by
-    # hitting a missing input and BLOCKing (CLI and HTTP doors, 2026-09-02). Taking it is fine;
-    # starting it is what waits.
-    # …AND WHAT A PASS ON A LEAF FREEZES. Once a parent stakes its aggregate on a child, that child
-    # is CONSUMED and cannot be reopened (§12.14 finality) — so a defect later found in the code that
-    # leaf's contract owns has to be repaired by re-decomposing AROUND it. That is the right rule and
-    # it was learnt at the wrong moment: a tester met it only when the root's validator refuted the
-    # shared function, four round trips after the leaf had passed (CLI door, 2026-09-02). Said at the
-    # PASS, it is a fact someone can plan around; said at the reopen, it is only a wall.
-    if sig == Signal.PASS and st is not None and st.name == "DONE":
-        _t = engine.graph.get_task(TaskId(task_id))
-        if _t is not None and _t.parent_id and not engine.graph.get_active_children(TaskId(task_id)):
-            out["frozen_now"] = (
-                f"this leaf has passed, so the concern its criteria own is settled for the rest of "
-                f"the run: once '{_t.parent_id}' stakes its aggregate on it the node is CONSUMED and "
-                f"cannot be reopened (§12.14). A defect found later in the code this contract covers "
-                f"is repaired by re-decomposing around it, not by re-working this node.")
+    # …AND WHAT AN ACCEPTED NODE IS STILL WAITING FOR: §12.4 admits ACCEPT from OFFERED whatever the seams say, and the
+    # reply said nothing, so a graph showed EXECUTING for nodes that provably could not start (2026-09-02)
     if sig == Signal.ACCEPT and (_open := engine.unmet_producers(TaskId(task_id))):
         out["cannot_start_yet"] = _open
-        out["cannot_start_note"] = (
-            f"taken — but it consumes {', '.join(_open)}, and they have not passed (§2: a Dep is "
-            f"criteria content). Starting now hits a missing input and ends in BLOCK; the dispatcher "
-            f"holds spawns until they pass. `next_steps` lists this node under `waiting`.")
-    if st is not None and st.name == "VALIDATING":
-        # WHAT HAPPENS TO THE DELIVERY NOW, said to the one who just made it. A DELIVER answered with
-        # a directive about some OTHER node (the frontier's next move, correctly), and the executor
-        # was left not knowing whether a verdict was coming or whether it had to ask for one — one
-        # tester waited, another called `validate_result` on a node an instrument was already
-        # holding, paying twice for the same artifact (measured on the human door 2026-08-22).
-        out["awaiting_verdict"] = (
-            # …AND WHERE THE USER'S AGENT HOLDS THE NODE, the observation is the instrument's and the
-            # verdict is the agent's: the issuer decides, the validator observes (SOLO/SEMI).
-            # …started by this DELIVER, no call of the chat's: told "or `validate_result` observes it now", a client paid
-            # the same observation twice (e2e5 G_3)
-            (f"the project's validator observes this delivery by itself, from this DELIVER — no call of yours starts "
-             f"it; {how_it_is_waited(engine.project_name, 'its verdict is on the record').rstrip('.')}"
-             if "delivery" in engine.checks_running(TaskId(task_id)) or observed_by_itself(
-                engine, engine.graph.get_task(TaskId(task_id)))
-             # …a tree the validator checked before its DELIVER (a seam's rule): its verdict stands for this delivery
-             else "the validator's verdict on this tree is on the record already"
-             if engine.current_exec_verdict(TaskId(task_id)) is not None
-             else f"`validate_result {task_id}` observes it" if engine.workforce.has_an_instrument()
-             else f"no validator is registered in this project, so `validate_result {task_id}` observes it (pass "
-                  f"`workdir=` if it asks where the work is)")
-            + (f"; then {theirs}" if (theirs := engine.persons_verdict(TaskId(task_id))) else
-               f"; then its issuer {issuer} signs it: you cannot sign your own (§10.3)"
-               if not signs_as(issuer := engine.graph.issuer_of(TaskId(task_id)), source) else
-               f"; then YOU sign it as its issuer: read `get_verdict {task_id}` and signal PASS or FAIL")
-            + ". A PASS over a divergence the observer recorded is refused (Inv-2); if it is held wrong, FAIL "
-              "saying why, and where its pinned probe is what is wrong, revise the criterion"
-            if engine.holder_signs(TaskId(task_id)) or observed_by_itself(
-                engine, engine.graph.get_task(TaskId(task_id))) else
-            "an INDEPENDENT validation of this delivery is already running — its verdict arrives by "
-            "itself; do not start a second one"
-            if "delivery" in engine.checks_running(TaskId(task_id)) else
-            "a verdict is on the record for this delivery — `get_verdict` reads it; the signal is the "
-            "issuer's to give"
-            if engine.current_exec_verdict(TaskId(task_id)) is not None else
-            f"this node now waits for a verdict from its issuer; you cannot sign your own (§10.3). "
-            f"`validate_result {task_id}` runs an independent validator on it."
-            if engine.is_seam(engine.graph.get_task(TaskId(task_id))) else
-            # …AND THE OPPOSITE IS TRUE ON AN INTERNAL NODE, where three surfaces said three things.
-            # §10.3: a node whose Del is its parent's SELF-verifies, and the reply that told its
-            # executor "you cannot sign your own" was contradicted in the same object by the `next`
-            # line telling them to signal PASS, and by `available_actions`, which alone was right
-            # (agent door, 2026-09-02). The rule is about the SEAM, so the sentence has to be too.
-            # …AND ONLY WHEN NOBODY IS ABOUT TO VALIDATE IT FOR YOU. This sentence was added earlier
-            # today and immediately sent a user down a path the dispatcher had already closed: an
-            # instrument was bound to the node, took it to DONE while they were writing their own
-            # observations, and eight calls came back refused (CLI door, 2026-09-02). Which of the
-            # two is happening is not visible from outside — so the reply has to say which one it is.
-            # …AND WHICH VALIDATOR IT IS, AND WHERE IT STANDS. The roster is one server-wide fact, so
-            # "an independent validator" can be a role somebody else registered for another project,
-            # working in a directory that holds none of this delivery — which then fails twice per
-            # node and blocks it. FIVE testers across three waves reported the same thing, and every
-            # one of them had to go read `gfso log` to find out: the sentence that announced the
-            # validator did not name it (waves 23–25). Naming it is not the isolation fix — the roster is
-            # server-wide by design — it is the difference between a wait you can diagnose and one
-            # you cannot.
-            f"an independent validator is bound to this node and validates this delivery by itself — "
-            + _bound_validator_note(engine, task_id)
-            + f"wait for it (`get_verdict {task_id}` reads the result; to see it running, {for_the_hands('gfso log')}). "
-            f"Recording your own verdict here would race it."
-            if engine.validated_by_instrument(TaskId(task_id)) else
-            f"this node is INTERNAL (its Del is its parent's), so §10.3 lets it self-verify: put "
-            f"what you checked on the record — `record_verdict {task_id} PASS observed={{...}}` — "
-            f"and then signal. A DELIVER carrying `self_validation` records it for you.")
-    # Carry the NEXT directive back in the signal's own response. Agents drive by sending signals,
-    # not by polling next_steps between them (observed live: ACCEPT → write code → DELIVER with no
-    # frontier call in between — so a directive that only lives in next_steps never reaches them).
-    # Returning it here puts the next step — e.g. "before DELIVER, self-check by running" — at the
-    # one point the agent always reads: the reply to what it just did. (Enforcement of discipline
-    # rides where the agent LOOKS, not where we hope it polls.)
-    # The signal is already accepted and recorded; a failure to compute the NEXT step must not
-    # come back as a refusal of the one that landed — an agent reading that re-sends a signal it
-    # already sent.
-    try:
-        out.update(next_for(engine, source, about=task_id))
-    except Exception:   # gives up only the hint; the signal stands
-        pass
 
 
 def observed_by_itself(engine: Engine, t) -> bool:
@@ -3334,53 +3306,48 @@ def observed_by_itself(engine: Engine, t) -> bool:
             and (engine.pass_blocked_by(t.id) or {}).get("kind") == "unobserved")
 
 
+#: the lift of an act held for its review that advances it, by what it awaits (`awaits`)
+ADVANCES = {"answered": "land", "answers": "answer"}
+
+
+def move_call(verb: str, **given) -> str:
+    """`verb(k=v, …)` as the door takes it — every argument by its name, the given ones, each other one it requires
+    written `<its name>`; a truth as `true`/`false`, a list of keys as `<key>`."""
+    fn, pinned = globals().get(verb), SIGNERS.get(verb, ())
+    need = [p.name for p in list(inspect.signature(fn).parameters.values())[1:] if p.default is p.empty
+            and p.kind == p.POSITIONAL_OR_KEYWORD and p.name not in pinned] if callable(fn) else []
+    said = {**{k: "<key>" if isinstance(v, list) else str(v).lower() if isinstance(v, bool) else v
+               for k, v in given.items()}, **{k: f"<{k}>" for k in need if k not in given}}
+    return f"{verb}({', '.join(f'{k}={v}' for k, v in said.items())})"
+
+
+def lift_call(lift: dict) -> str:
+    """A lift (`_lifts`), or a step's call (`frontier.call`), as the call that makes it (`move_call`) — and whose it is,
+    where it is the person's (`by`)."""
+    said = move_call(lift["verb"], **{k: v for k, v in lift.items() if k not in ("verb", "by")})
+    return f"{said} · {persons(lift['by'])}" if lift.get("by") else said
+
+
 @one_read
-def next_for(engine: Engine, me: Optional[str], about: Optional[str] = None, entering: bool = False) -> dict:
-    """{next[, next_is_mine]}: the move the graph waits on, said to `me` — carried in the reply to what the caller just
-    did (a signal on `about`, or entering a project), where it always reads, not only in `next_steps` it may never
-    poll: an agent on claude-sonnet-5-5 switched into an empty project, heard no next move, and did the whole task
-    outside the graph (GB_coreutils_tmlowg001, 2026-10-09)."""
-    # …ASKED OF THE WHOLE GRAPH, not of the node just signalled. Scoped to that node,
-    # `next_step` answers about ITS subtree — so a leaf reaching DONE came back "COMPLETE —
-    # root 'x.core' is DONE/PASS. Execution finished." while four sibling nodes were still
-    # open, on every child in the run. A reader who trusted the reply instead of re-reading
-    # the graph ships a half-built package (measured on the agent door 2026-08-21, and it is
-    # the one message in this product that could cause that).
-    # …BY THE FRONTIER'S ONE STANDARD: `next_steps`' own answer, yours first — a single step of the engine's left out
-    # what `next_steps` puts first (an authoring kept, an act held), and the two disagreed.
+def next_for(engine: Engine, me: Optional[str], entering: bool = False) -> dict:
+    """{next}: the move the graph waits on of `me`'s — the first of the frontier that is his, said as the call that
+    makes it; else whose the graph waits on; on a graph with no step, what starts it. Carried where the caller always
+    reads it, not only in `next_steps` it may never poll: an agent on claude-sonnet-5-5 switched into an empty project,
+    heard no next move, and did the whole task outside the graph (GB_coreutils_tmlowg001, 2026-10-09). Asked of the
+    whole graph by the frontier's one standard, his first: a node's own subtree answered "Execution finished" while its
+    siblings stood open (2026-08-21)."""
     out = next_steps(engine, None, me)
-    if out.get("complete") and entering:
-        # "Execution finished" is about work just done; said to one ENTERING the project it is about a goal that is
-        # not theirs, and reads as the very "done" no verdict of theirs stands behind (critic, 2026-10-09)
-        return {"next": "this project's graph is finished — " + (out.get("directive") or "its root is settled")
-                        + ". A new goal is a fresh project: `use_project(\"<name>\")`, then `plan` and its go."}
     if out.get("complete"):
-        return {"next": out.get("directive") or "the graph is complete."}
-    # SAY WHICH NODE IT IS ABOUT. The step that follows a signal is often on a DIFFERENT
-    # node — the one just signalled may be waiting on a producer, or done — and the bare
-    # directive read as a statement about the node the caller had in hand. Measured:
-    # accepting one leaf answered with an instruction about another, which reads as a
-    # defect even when it is the honest next move.
-    # …THROUGH THE SAME OWNERSHIP FILTER THE FRONTIER USES: a reply's raw directive once told a tester to execute a node
-    # whose Del was another's registered executor (MCP door, 2026-08-21) — Del is load-bearing in every surface or none.
-    # …AND YOURS FIRST. On a graph several parties move, the frontier's head was often another's verdict to sign while
-    # the caller's own taken work stood unnamed (the dev graph, 2026-11-20); theirs is named only when none is yours
-    steps = out.get("steps") or []
-    nxt = next((s for s in steps if s.get("mine", True)), steps[0] if steps else out)
-    if not nxt.get("directive"):
-        return {}
-    # …and an offer, which the frontier names by its row, not in its words, is named here (2026-12-05)
-    node = nxt.get("task_id")
-    other = node and about is not None and str(node) != str(about)
-    # …the directive kept as said (`frontier.Said`): the agents' door counts a list it carries (`gfso.mcp.text`)
-    head = (f"next on the frontier is '{node}', not {about}: " if other
-            else f"'{node}': " if node and f"'{node}'" not in nxt["directive"] else "")
-    out = {"next": plain(head) + nxt["directive"] if head else nxt["directive"]}
-    if not nxt.get("mine", True):
-        out["next_is_mine"] = False
-    if other:
-        out["next_on"] = str(node)
-    return out
+        # …said to one ENTERING the project it is about a goal not his, the very "done" no verdict of his stands behind
+        return {"next": "this project's graph is finished — " + (out.get("directive") or "its root is settled")
+                        + ". A new goal is a fresh project: `use_project(\"<name>\")`, then `plan` and its go."
+                if entering else out.get("directive") or "the graph is complete."}
+    steps = out.get("steps") or ()
+    if mine := next((s for s in steps if s.get("mine") and s.get("call")), None):
+        return {"next": lift_call(mine["call"])}
+    if whose := sorted({str(s.get("performed_by")) for s in steps}):
+        return {"next": f"none of yours: waiting on {', '.join(whose)}"}
+    return {"next": out["directive"]} if out.get("directive") else {}
 
 
 def _off_the_log(engine: Engine, task_id: str) -> str:
@@ -3435,36 +3402,6 @@ def _what_a_REFUSED_signal_owes_its_sender(engine: Engine, task_id: str, sig, en
         out["failing_checks"] = fails
 
 
-def _bound_validator_note(engine: Engine, task_id: str) -> str:
-    """Who the bound instrument IS, and where it works — said where the binding is announced.
-
-    Read off what the DISPATCHER published for this node, never composed here. The first spelling of
-    this asked the registry directly and the layer gate refused it in the same words its neighbour
-    `validated_by_instrument` already carries: a door that composes this for itself reaches into the
-    delegation layer. The gate was right, and the fact was already being computed one layer down.
-
-    Empty when there is nothing surprising to say. What is surprising, and what five strangers across
-    three waves had to dig out of `gfso log`: the roster is server-wide, so the validator can belong to
-    another project and stand in a directory holding none of this work.
-    """
-    who = (engine.workforce.bound_validator(TaskId(task_id)) or {})
-    if not who.get("id"):
-        return ""
-    _mine = who.get("project") == engine.project_name
-    _whose = ("registered for THIS project" if _mine
-              else f"registered for project '{who['project']}'" if who.get("project")
-              else "registered for NO project — the roster is shared by every project of this server")
-    return (f"it is '{who['id']}', {_whose}, and it validates in `{who.get('workdir') or '?'}`. "
-            + ("" if _mine else
-               "If that directory does not hold this delivery, its report will be about the wrong "
-               "tree: register your own (`register_agent(<id>, \"llm-validator\", workdir=…)`). "))
-
-
-#: a re-ASSIGN that hands the node to an executor (`reassign`): its packet unchanged, so no packet gate asks for it
-REASSIGN = "REASSIGN"
-#: the issuer's moves on a node (§11.2) — its verdict, its answer to a dispute or a block, its cancel, its re-issue
-PERSONS_MOVES = (Verdict.PASS.value, Verdict.FAIL.value, Signal.ACCEPT_CHALLENGE.name, Signal.REJECT_CHALLENGE.name,
-                 Signal.RESOLVE_BLOCK.name, Signal.CANCEL.name, Signal.ASSIGN.name, REASSIGN)
 #: the signal a frontier step's move is, where it is one: a split is none
 _STEP_SIGNAL = {Action.VALIDATE: Verdict.PASS.value, Action.RESOLVE: Signal.RESOLVE_BLOCK.name,
                 Action.REVISE: Signal.ASSIGN.name}
@@ -3496,11 +3433,12 @@ def _named_checkers_wait(engine: Engine, s: dict, t, me: str) -> bool:
     if t is None or not str(s.get("directive", "")).startswith(OBSERVE) or not (who := engine.named_checker(t.id)):
         return False
     s.pop("persons", None)
-    s.update(parallel_ok=False, **({"performed_by": who, "mine": True, "directive": (
+    s.update(parallel_ok=False, **({"performed_by": who, "mine": True, "call": move_call_of(
+        "record_verdict", task_id=str(t.id), verdict=VERDICT), "directive": (
         f"CHECK '{t.id}' ({s.get('name', '')}): its issuer appointed you to check this delivery — run each criterion "
-        f"and record what you observed, `record_verdict('{t.id}', 'PASS', observed={{'<criterion>': 'what you ran and "
+        f"and record what you observed, `record_verdict(task_id={t.id}, verdict=PASS, observed={{'<criterion>': 'what you ran and "
         f"what it showed'}})`, or 'FAIL' with `failed_criteria`; his PASS waits on it")} if who == me else {
-        "optional": True, "directive": (
+        "optional": True, "call": None, "directive": (
             f"{OBSERVE} of '{t.id}' waits on {who}'s record — {who} checks it, appointed by its issuer, and no move here "
             f"is anyone else's until it lands (`record_verdict` by {who}); the verdict is signed on it")}))
     return True
@@ -3547,7 +3485,7 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
         # blocker stands, and the state's bound hands the decision back at ESCALATED (§12.5) — named the holder's own, it
         # held a console on a question to the person nine stops in a row (2026-11-29)
         if s["mine"] and _t is not None and _t.state == State.BLOCKED and (waits := _waits_on_others(engine, _t, me)):
-            s["optional"] = True
+            s["optional"], s["call"] = True, None
             s["directive"] = (f"WAITING — '{_t.id}' is BLOCKED on {', '.join(waits)}, open and held by others: an honest "
                               f"wait, no move of yours until they pass (then RESOLVE_BLOCK, or the system lifts it where "
                               f"it issues) or the state's bound hands you the decision at ESCALATED (§12.5).")
@@ -3557,7 +3495,7 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
         # dispatcher takes it off the engine's frontier, and said "`validate_result` observes it now" here, a client paid
         # it twice and its `gfso wait` woke with nothing to sign (e2e5 G_3)
         if s["mine"] and str(s.get("directive", "")).startswith(OBSERVE) and observed_by_itself(engine, _t):
-            s["optional"], s["parallel_ok"] = True, False
+            s["optional"], s["parallel_ok"], s["call"] = True, False, None
             s["directive"] = (f"OBSERVED BY ITSELF — '{_t.id}' is the project's validator's to observe, no call of "
                               f"yours; {how_it_is_waited(engine.project_name, 'its verdict is on the record')}")
             continue
@@ -3584,6 +3522,7 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
             # …and the work its hands do is no move of the holder's until they report: as an observation the
             # instrument makes by itself, not a step its wait wakes on, nor one its stop is held on (`gfso.hold`)
             s["parallel_ok"], s["optional"] = False, s.get("optional") or s.get("action") != Action.ACCEPT
+            s["call"] = s.get("call") if s.get("action") == Action.ACCEPT else None
             continue
         if not s["mine"]:
             # …AND IT IS NOT A STEP TO FAN OUT EITHER. `parallel_ok` is documented as "delegate each
@@ -3628,7 +3567,8 @@ def claim_drift(engine: Engine, task_id: str) -> dict:
     now — criteria added / dropped / reworded, procedures changed, with the recorded revision
     reasons. Nothing here refuses anything: an agent MAY sharpen a criterion or record what contact
     revealed (a criterion can be a false mock, and only contact shows it), and must never leave the
-    plan worse. This is the record that makes the movement readable instead of anecdotal."""
+    plan worse. This is the record that makes the movement readable instead of anecdotal. To an agent's MCP client each
+    kind is counted with its first items by name; `section=<kind>` reads its records."""
     return engine.claim_drift(TaskId(task_id))
 
 
@@ -3732,7 +3672,7 @@ def record_verdict(engine: Engine, task_id: str, verdict: str,
                 "error": f"an instrument is validating {task_id} right now — recording a verdict here "
                          f"would race it, and the loser of that race is whichever arrives second: "
                          f"a verdict landing on a node the other one already closed is refused as a "
-                         f"signal and kept only as evidence. Wait for it (`get_verdict {task_id}` "
+                         f"signal and kept only as evidence. Wait for it (`get_verdict(task_id={task_id})` "
                          f"shows it when it lands), or validate a different node meanwhile.",
                 "validation_in_flight": True}
     if _t is not None and not _t.spec.criteria:
@@ -3819,7 +3759,7 @@ def record_verdict(engine: Engine, task_id: str, verdict: str,
             **({"of_record": False,
                 "beside": (f"recorded BESIDE the verdict of record, not as it: the check {task_id}'s issuer appointed is "
                            f"{_whose}, and his signature reads that one (§10.2: the check is whoever he appoints, the "
-                           f"signature his). Yours is evidence under `others` in `get_verdict {task_id}`; it unlocks no "
+                           f"signature his). Yours is evidence under `others` in `get_verdict(task_id={task_id})`; it unlocks no "
                            f"PASS.")} if _beside else {}),
             "state": _t.state.name if _t is not None else None,
             **({"overruled": _displaced,
@@ -3841,8 +3781,8 @@ def record_verdict(engine: Engine, task_id: str, verdict: str,
                         else f"its PASS waits on {_whose} record.") if _beside else
                      f"this is the RECORD, not the move: the node is still "
                      f"{_t.state.name if _t is not None else 'where it was'}. Signal it — "
-                     f"`signal {task_id} {_sig} <issuer>` — and read the record back any time with "
-                     f"`get_verdict {task_id}`.")}
+                     f"`signal(task_id={task_id}, signal={_sig})` signed by <issuer> — and read the record back any time with "
+                     f"`get_verdict(task_id={task_id})`.")}
 
 
 def with_the_kept(engine: Engine, out: dict, root_id: Optional[str], me: str) -> dict:
@@ -3899,17 +3839,19 @@ def _held_step(engine: Engine, node: str, by, me: str, what, lands: str, bound, 
     why = asked_again(read, left)
     missing = (f"{refused}. Write the plan anew, or, the cause gone," if refused else
                said("REVIEW_UNANSWERED", id=node, **listing("; ".join(why.get(k, k) for k in left), left,
-                                                             f"get_review('{node}')")) if left else
+                                                             f"get_review(task_id={node})")) if left else
                "every finding is answered:" if left == [] else
-               f"its review could not be had ({read.get('cause')}). Run `review_decomposition('{node}', draft=true)` "
+               f"its review could not be had ({read.get('cause')}). Run `review_decomposition(task_id={node}, draft=true)` "
                f"again, or answer "
-               f"`dispute_finding('{node}', '{NO_VERDICT}', <why>, draft=true)`: contact decides (§9.9); then" if read else
+               f"`dispute_finding(task_id={node}, criterion={NO_VERDICT}, why=<why>, draft=true)`: contact decides (§9.9); then" if read else
                said("REVIEW_UNREAD", id=node))
     until = bound and on_the_wall(engine.graph, bound)
     return {"task_id": node, "name": t.label() if t is not None else node, "state": t.state.name if t is not None else None,
             "action": Action.CHECK_PLAN.value, "assignee": str(t.assignee) if t is not None else None, "criteria": [],
             "performed_by": str(by), "mine": str(by) == me, "persons": not engine.workforce.is_system_executor(str(by)),
-            "parallel_ok": False, "open_findings": left or [], "lifts": _lifts(engine, node),
+            "parallel_ok": False, "open_findings": left or [], "lifts": (lifts := _lifts(engine, node)),
+            "call": lifts[ADVANCES.get((aw := "a new plan" if refused else awaits(read, left)).split()[0], "review")],
+            "awaits": aw, "until": until and until.isoformat(timespec="minutes"),
             "directive": what + missing + said(lands, id=node)
                          + (said("UNTIL", until=until.isoformat(timespec="minutes")) if until else ""), **more}
 
@@ -3921,8 +3863,9 @@ def next_steps(engine: Engine, root_id: Optional[str] = None, actor: Optional[st
     its own executor subagent CONCURRENTLY and do the non-parallel steps (accept/validate/rework/resolve/deliver)
     yourself in the returned order; `mine=false` steps are another party's (`performed_by`) — visible
     but hands-off. complete=True only at the root's DONE/PASS. Returns {complete, steps, waiting} — to an agent's MCP
-    client as a text digest of the same frontier: a legend, a line per step, offers counted per direction and waits per
-    what they wait on, each with the call that lists them.
+    client as each move of yours once over the ids it is owed on, your held acts by what they await, the rest counted;
+    `section=` opens one part: `steps` (each with its name and what its check left unmet), `held`, `taken`, `offered`, `waiting`,
+    `person`, `challenge`, `refuted`, `flags`, `others`.
     `actor=<name>` asks as someone else — for a person driving their own graph from the CLI. Answers at once: the one
     wait on a run is the server's (`POST /api/wait`), never a verb's, for a call held for minutes holds its client's
     turn. An offer (an OFFERED node awaiting ACCEPT) is named with its holder, not spelled out: `get_task` holds its
@@ -3933,7 +3876,6 @@ def next_steps(engine: Engine, root_id: Optional[str] = None, actor: Optional[st
     steps = out.get("steps") or []
     if any(is_offer(s) for s in steps):
         out["steps"] = [_named_offer(engine, s) if is_offer(s) else s for s in steps]
-        out["offers"] = OFFERS_SAID
     return {**out, **_taken_by(engine, root_id, me), **the_gate_said(engine)}
 
 
@@ -3956,11 +3898,7 @@ def the_gate_said(engine: Engine) -> dict:
     """The Level-2 gate's being off, said wherever the project's state is read, in any mode; nothing while it is on."""
     return {} if l2_gate_on(engine.graph) else {"l2_gate": False, "l2_gate_off": (
         "The plan review is OFF for this project: splits and goals start unreviewed, contact alone checks them (§9.9). "
-        "`set_mode(..., l2_gate=True)` turns it on.")}
-
-
-OFFERS_SAID = ("an `accept` step is an offer: named with its holder (`performed_by`), not spelled out — "
-               "`get_task(<task_id>)` holds its contract")
+        "`set_mode(l2_gate=true)` turns it on.")}
 
 
 def is_offer(s: dict) -> bool:
@@ -3980,7 +3918,8 @@ def _named_offer(engine: Engine, s: dict) -> dict:
            f"`get_task` holds its contract." if hands else
            "TAKE it when you start its work: signal ACCEPT (or CHALLENGE if its spec is wrong). `get_task` holds its "
            "contract.")
-    keep = ("task_id", "name", "state", "action", "assignee", "performed_by", "signed_by", "mine", "role", "optional")
+    keep = ("task_id", "name", "state", "action", "assignee", "performed_by", "signed_by", "mine", "role", "optional",
+            "call")
     return {**{k: s[k] for k in keep if k in s}, "directive": how,
             **({"deadline": t.deadline.isoformat()} if t is not None and t.deadline and not t.deadline_supplied else {})}
 
@@ -4001,7 +3940,7 @@ def tech_reports(engine: Engine, resolved: bool = False) -> dict:
 
 def resolve_report(engine: Engine, report_id: str, how: str, actor: Optional[str] = None) -> dict:
     """Resolve a tech report you were sent or wrote (`tech_reports` names each one's `addressee` and `actor`): say `how`
-    it was dealt with. It leaves every open count and stays in the log (`tech_reports resolved=true`)."""
+    it was dealt with. It leaves every open count and stays in the log (`tech_reports(resolved=true)`)."""
     out = engine.resolve_report(report_id, how, actor or caller_id())
     return {"error": out} if isinstance(out, str) else {"resolved": out}
 

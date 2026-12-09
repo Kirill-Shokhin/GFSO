@@ -287,7 +287,7 @@ def test_a_second_authoring_of_the_same_node_is_refused_naming_the_hand_route(wr
     split by hand lands at once and the running authoring's landing keeps it."""
     e, h, gate = written
     again = _asked(e, request="again", root_id="root")
-    assert again.get("refused") and again["being_rewritten"] == h and "decompose('root'" in again["error"], again
+    assert again.get("refused") and again["being_rewritten"] == h and "decompose(parent_id=root" in again["error"], again
 
 
 def test_a_slow_place_start_holds_no_signal_behind_the_landing(written, monkeypatch):

@@ -56,7 +56,7 @@ def walks_of_a_move(path, k: int) -> int:
         leaf = next(s["task_id"] for s in T.next_steps(e, actor="user")["steps"] if s["task_id"].count(".") == 2)
         Counted.walks = 0
         out = T.signal(e, leaf, "ACCEPT", "user")
-        assert out["accepted"] and out.get("next"), out
+        assert out["accepted"], out
         return Counted.walks
     finally:
         e.stop()

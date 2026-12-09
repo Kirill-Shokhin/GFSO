@@ -58,7 +58,7 @@ def test_a_self_signed_pass_with_no_external_check_is_reminded_and_confirmed():
     e = _part_delivered()
     out = _pass(e)
     assert out.get("confirm_needed") and "no external check was made of root.a" in out["reminder"] \
-        and "validate_result('root.a')" in out["reminder"] and not out.get("refused") and not out.get("error"), out
+        and "validate_result(task_id=root.a)" in out["reminder"] and not out.get("refused") and not out.get("error"), out
     assert e.graph.get_task(TaskId("root.a")).state.name == "VALIDATING", "the reminder wrote"
     out = _pass(e, confirm=True)
     assert out.get("accepted") and not out.get("confirm_needed"), out

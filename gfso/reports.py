@@ -100,7 +100,7 @@ def _settle_internal(engine, task_id: TaskId, self_check, _cb, observed: bool = 
         _cb(f"{task_id}: its executor FAILED its own delivery (§11.2 self_validation). The node "
             f"stays in VALIDATING and its ISSUER decides: a FAIL must name the criteria it is "
             f"about (Inv-3), and a one-word self-check names none. The report is on the record "
-            f"(`get_verdict {task_id}`).")
+            f"(`get_verdict(task_id={task_id})`).")
         return
     if _signal(engine, task_id, Signal.PASS, issuer):
         _cb(f"{task_id}: internal node — PASSED on its own self-check (§10.3: its guarantee is "

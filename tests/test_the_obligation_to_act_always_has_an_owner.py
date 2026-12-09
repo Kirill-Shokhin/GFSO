@@ -181,7 +181,7 @@ def test_a_settled_goal_is_not_reported_as_a_structural_block():
         e.wait_idle()
         said = str(e.next_steps(TaskId("root")).get("directive", ""))
         assert "structural" not in said
-        assert "reopen('root')" in said
+        assert "reopen(task_id=root)" in said
     finally:
         e.stop()
 
@@ -257,7 +257,7 @@ def test_a_lapsed_node_names_its_owner_too():
         assert e.graph.get_state(TaskId("root")) == State.ESCALATED
         said = str(e.next_steps(TaskId("root")))
         assert "structural" not in said, said
-        assert "the ISSUER decides" in said and "revise('root'" in said, said
+        assert "the ISSUER decides" in said and "revise(task_id=root" in said, said
         av = T.available_actions(e, "root")
         assert av.get("waiting_on") == "issuer", av
         assert set(av.get("actions") or ()) >= {"ASSIGN", "CANCEL"}, av

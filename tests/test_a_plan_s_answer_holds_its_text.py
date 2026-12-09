@@ -376,7 +376,6 @@ def test_the_door_sends_ampersands_and_brackets_as_they_are_and_says_what_a_clie
     assert "&amp;" not in r.content[0].text and "a && b > c < d" in r.content[0].text
     out = said_back(r.content[0].text)
     assert out["text"].encode() == _bytes(out)
-    assert "&" not in out["how_to_read"]
 
 
 def test_the_listing_declares_the_room_for_a_plan_and_for_no_other_verb(home):
@@ -436,7 +435,7 @@ def test_under_auto_the_door_refuses_a_go_with_no_plan_read_and_takes_the_plan_f
     e = make_engine()
     monkeypatch.setattr(e, "mode", lambda: {"mode": "auto"})
     (no,) = _by_mcp(e, ("auto_decompose", {"request": GOAL}))
-    assert said_back(no.content[0].text)["refused"] == "the plan unread" and not list(e.all_tasks())
+    assert "plan(request)" in said_back(no.content[0].text)["error"] and not list(e.all_tasks())
     assert MS._unread_go("auto_decompose", e, {"plan": "p.gfso"}) is None
     assert MS._unread_go("auto_decompose", make_engine(), {"request": GOAL}) is None
     # …and a second goal: a request making a new root in a project already holding one is refused the same way (critic,

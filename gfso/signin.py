@@ -61,12 +61,12 @@ PAGE = Principal(STANDING.name, (STANDING.name,), "local-peer", "local-peer", LO
 #: который залогинился под именем user может писать в граф»; 11-21: «взятие имени и есть логининг агента в системе»
 BARE = Principal(STANDING.name, (), "bare", "no credential", LOCAL_PERSON,
                  "a move signs as someone, and this call carries no credential: as the person, on his page (`gfso ui`) "
-                 "or through an MCP connection logged in as him (`act_as('user')`); as a stream, with its token "
+                 "or through an MCP connection logged in as him (`act_as(name=user)`); as a stream, with its token "
                  "(`gfso agent <name>`, then GFSO_TOKEN=<token>)")
 #: …an MCP connection that has taken no name: it reads, and logs in by taking one (`take`)
 UNTAKEN = Principal(STANDING.name, (), BARE.via, "no name taken", LOCAL_PERSON,
-                    "this gfso connection has taken no name, so it reads and signs nothing: `act_as('user')` logs it in "
-                    "as the person, `act_as('<name>')` as a stream of his")
+                    "this gfso connection has taken no name, so it reads and signs nothing: `act_as(name=user)` logs it in "
+                    "as the person, `act_as(name=<name>)` as a stream of his")
 #: where an MCP client's bridge reaches the server: the door a lease logs in at
 MCP_PATH = "/mcp"
 #: a stdio server's own lease, its connection's for the life of its process: it logs in by it as a bridge does by its own
@@ -514,15 +514,15 @@ def held(lease: str | None) -> Principal | None:
     name, person, via, since, lost, took = row
     if lost:
         return _refused(f"this console took `{name}` at {_when(since)}, and another connection took it at "
-                        f"{_when(lost)} while this one was silent: log in again (`act_as('{name}')`, or another name), "
-                        f"or out (`act_as('')`)")
+                        f"{_when(lost)} while this one was silent: log in again (`act_as(name={name})`, or another name), "
+                        f"or out (`act_as(name='')`)")
     if via == "claim" and protected():
-        return _refused(f"under --protected a name is taken with its own credential: `act_as('{name}', token=…)`, "
+        return _refused(f"under --protected a name is taken with its own credential: `act_as(name={name}, token=<token>)`, "
                         f"the token `gfso agent {name}` prints")
     if (kind := systems_name(name)) or (via != "claim" and not _held("SELECT 1 FROM tokens WHERE id = ?", via)):
         what = f"now the system's ({kind})" if kind else "no longer issued: its token was revoked"
         return _refused(f"`{name}` is {what}: this connection signs as nothing. Log it in under a name of yours "
-                        f"(`act_as('user')`, `act_as('<name>')`), or out (`act_as('')`)")
+                        f"(`act_as(name=user)`, `act_as(name=<name>)`), or out (`act_as(name='')`)")
     carried = _held("SELECT at, conversation FROM carries WHERE dest = ? AND name = ? AND at >= ? ORDER BY at DESC "
                     "LIMIT 1", _console(lease), name, since)
     how = f"acting as {name} since {_when(since)}" + "".join(
@@ -650,7 +650,7 @@ def take(lease: str | None, name: str, token: str = "", issued: bool = False, pr
             raise ValueError(f"this token does not sign as `{name}`: " + (by.lift or f"it signs as `{by.name}`"))
         via = by.via
     elif protected():
-        raise ValueError(f"under --protected a name is taken with its own credential: `act_as('{name}', token=…)`, "
+        raise ValueError(f"under --protected a name is taken with its own credential: `act_as(name={name}, token=<token>)`, "
                          f"the token `gfso agent {name}` prints at your shell")
     elif name == PERSON:
         via = "claim"
@@ -789,7 +789,7 @@ def launch_refusal() -> str | None:
     the standing agent would sign its moves as someone it was not launched as."""
     if (name := closed_launch_name()) and not launch_token():
         return (f"GFSO_AGENT_ID names a console no more: launch this console without it, and take the name in it — "
-                f"`act_as('{name}')` over its gfso connection — or launch it with the token `gfso agent {name}` prints "
+                f"`act_as(name={name})` over its gfso connection — or launch it with the token `gfso agent {name}` prints "
                 f"(GFSO_TOKEN=<token>).")
     return None
 
