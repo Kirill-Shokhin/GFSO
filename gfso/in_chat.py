@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Optional
 
 from gfso import past, store
-from gfso.adapters import worktrees as W
+from gfso.adapters import git as G, worktrees as W
 from gfso.adapters.execution import component
 from gfso.config import DEFAULT_PROJECT
 from gfso.core.types import HOST, Signal, State, TaskId
@@ -129,6 +129,15 @@ def _held_over_the_start(engine: Engine, tid, place, start: str) -> bool:
         and not _red_over_the_start(engine, tid, place, start, start))     # …the go's record: nothing runs to word a refusal
 
 
+def _decided_by_no_tree(engine: Engine, tid) -> bool:
+    """Is every criterion of `tid` pinned, and only in words — a reader's check (`Probe.in_words`), no command the
+    system runs over a tree deciding any of it? Its result may then be an event observed at contact (§3.5) — a call
+    held —, which no commit holds: its DELIVER of the start (`serves=[]`, its sender's word that its change serves none)
+    is the report of what happened, refused only by a bar whose lift is a commit made for the bar (§12.16 (ii))."""
+    t = engine.graph.get_task(TaskId(str(tid)))
+    return bool(t and t.spec.criteria) and all(c.check and all(p.in_words for p in c.check) for c in t.spec.criteria)
+
+
 def _trees(place) -> list:
     """[(path, HEAD, branch or "")] of the work trees of `place`'s repository, its main one first."""
     out = []
@@ -151,20 +160,56 @@ def _work_tip(engine: Engine, tid, top) -> Optional[tuple]:
     return next((p for p, _, b in _trees(top) if b == wb), top), tip
 
 
-def _unnamed(engine: Engine, tid, top, why: str = "no commit of the work is named") -> str:
-    """The refusal of a chat's DELIVER that names no commit past where its work started, before any write (§12.16
-    (ii)): its lifts — commit on the work's branch where the mode works on one, or name the place or commit — and the
-    linked work trees and branches of the repository standing past the start, never the person's main tree nor his
-    branches: only the sender knows where its work is committed."""
-    start, wb = past.start_of(engine, tid), work_branch(engine)
-    trees = _trees(top)
+def _past_the_start(engine: Engine, tid, top, start: str) -> list:
+    """The work trees and branches of `top`'s repository standing past `start` — the linked ones, and the work's branch
+    wherever it stands —, as the places a DELIVER names: never the person's main tree on his own branch nor his
+    branches, which only the sender knows to be the work."""
+    wb, trees = work_branch(engine), _trees(top)
     theirs = {json.loads(engine.graph.setting(f"{past.CHAT_START}{tid}") or "{}").get("branch"),
-              *(b for *_, b in trees[:1])}
-    there = [f"`place={p}` (at {h[:12]})" for p, h, _ in trees[1:] if _past(top, start, h)]
+              *(b for *_, b in trees[:1] if b != wb)}
+    there = [f"`place={p}` (at {h[:12]})" for i, (p, h, b) in enumerate(trees) if (i or b == wb) and _past(top, start, h)]
     held = {b for *_, b in trees}
-    there += [f"`place={h}` (branch `{b}`)" for b, h in (ln.split(" ", 1) for ln in W.git(
+    return there + [f"`place={h}` (branch `{b}`)" for b, h in (ln.split(" ", 1) for ln in W.git(
         top, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads").stdout.splitlines() if " " in ln)
         if b not in held | theirs and _past(top, start, h)]
+
+
+def _changed(place) -> list:
+    """The tracked files changed and not committed at `place` — work its sender did there; never an untracked file, which
+    may be anyone's (another stream's, the person's)."""
+    seen = G.run(place, "status", "--porcelain", "-z", "--untracked-files=no", plain=True).stdout
+    return [line[3:] for line in seen.split("\0") if line[3:]]
+
+
+def _head_past(top, start: str) -> str:
+    """`top`'s HEAD where it stands past `start`, on whatever branch or none, else ""."""
+    head = W.git(top, "rev-parse", "HEAD").stdout.strip()
+    return head if start and _past(top, start, head) else ""
+
+
+def _work_seen(engine: Engine, tid, top, start: str, head: bool = True) -> list:
+    """What the system sees at `top` that may be work past `start`, each with its lift: the trees and branches past it
+    (`_past_the_start`), `top`'s HEAD past it (`_head_past`; `head`), a stash, tracked files changed. [] where none, and
+    no HEAD past it — only then is `serves=[]` suggested. A suggestion's guard, never a bar: no scan sees every work (a
+    clone linked to nothing), so a bar refuses the honest sender and stops no other; a false `serves=[]` is a false
+    self-check (§16.9, 8). A refusal names no HEAD: the person's main tree at his own commit is never offered as the
+    work (critic over f96cb2b, p9) — its HEAD past the start only withholds the suggestion."""
+    there, at = _past_the_start(engine, tid, top, start), head and _head_past(top, start)
+    return (there
+            + ([f"`place={top}` (its HEAD, at {at[:12]})"] if at and not any(at[:12] in t for t in there) else [])
+            + ([f"a stash at {top} (`git stash list`): commit it and name that commit"]
+               if W.git(top, "rev-parse", "--verify", "-q", "refs/stash").returncode == 0 else [])
+            + ([f"tracked files changed at {top}, not committed: {', '.join(ch[:10])}{', …' if len(ch) > 10 else ''}"]
+               if (ch := _changed(top)) else []))
+
+
+def _unnamed(engine: Engine, tid, top, why: str = "no commit of the work is named", offer: bool = True) -> str:
+    """The refusal of a chat's DELIVER that names no commit past where its work started, before any write (§12.16
+    (ii)): its lifts — commit on the work's branch where the mode works on one, or name the place or commit —, and
+    what the system sees that may be the work (`_work_seen`); the report `serves=[]` suggested only where it sees none,
+    and never over a commit its sender named that is not the start (`offer`): he named his work."""
+    start, wb = past.start_of(engine, tid), work_branch(engine)
+    there = _work_seen(engine, tid, top, start, head=False)
     return (f"NOT delivered — {why}: "
             + (f"commit it on `{wb}` and DELIVER again, or " if switches_branches(engine, tid) else "")
             + "name the work tree you committed in: place=<its path>, or the commit: place=<its id>"
@@ -173,6 +218,10 @@ def _unnamed(engine: Engine, tid, top, why: str = "no commit of the work is name
             + (f". The work committed before the go stands in the start, and none of the checks the go ran over it "
                f"failed: an empty commit on `{wb}` delivers it, validated as any" if switches_branches(engine, tid)
                and _held_over_the_start(engine, tid, top, start)
+               else "")
+            + (". Every check of this node is in words: where its result is no file — an event observed, as a call "
+               "held —, `serves=[]` on the DELIVER says its change serves none, and the start is delivered"
+               if offer and start and not there and _decided_by_no_tree(engine, tid) and not _head_past(top, start)
                else "")
             + ". No validator was started")
 
@@ -234,19 +283,25 @@ def _read_for_the_record(engine: Engine, place, main, tid, commit: str):
     return lambda: [a() for a in acts]
 
 
-def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str]) -> tuple[Optional[dict], dict]:
+def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str], serves=None) -> tuple[Optional[dict], dict]:
     """(why a chat's DELIVER of `rev` — named by its sender: a place's HEAD or a commit id —, read in the git at `top`,
     a repository's top, is refused — the answer's fields — or None; what it delivers: `_recorded`, the act that `keep`s
     it once accepted, and what its answer says besides). Named nothing (`rev` None): the work's branch past the start
     (`_work_tip`), else refused, its lifts named (`_unnamed`). REFUSED ONLY ON WHAT ITS SENDER LIFTS, EVERY REFUSAL
     BEFORE ANY WRITE (§12.16 (ii)): the admission test reads the commit whole in the sender's git and writes nothing
     (`store.admit`); a system's failure is no refusal — its keep, the system's act once the DELIVER is accepted, is
-    retried by the first reader (`store.held`)."""
-    place = top
+    retried by the first reader (`store.held`). `serves`, the criteria its sender says its change serves: `[]` on a
+    node no tree decides (`_decided_by_no_tree`) delivers the start, named or not: an event no tree holds is delivered
+    on its sender's report, and what the system sees that may be work past the start is said beside it (`_work_seen`)."""
+    place, start = top, past.start_of(engine, tid)
+    event = bool(start) and serves is not None and not serves and _decided_by_no_tree(engine, tid)
     if rev is None:
-        if not (work := _work_tip(engine, tid, top)):
+        if work := _work_tip(engine, tid, top):
+            place, rev = work
+        elif event:
+            rev = start
+        else:
             return {"refused": True, "error": _unnamed(engine, tid, top)}, {}
-        place, rev = work
     try:
         tree, commit, left = W.read_head(place, rev)
     except W.NoCommit:
@@ -255,7 +310,7 @@ def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str]) -> tuple[Opti
                                           f"No validator was started"}, {}
     except OSError as ex:
         return {"error": f"NOT delivered — the commit at {place} could not be recorded: {ex}"}, {}
-    start, main = past.start_of(engine, tid), W.main_worktree(place)
+    main = W.main_worktree(place)
     # …git reads that need nothing of each other, run together and judged in this order: what refuses, and what the
     # accepted DELIVER records — one after another, each a git started on its answer
     inner, why, no, ahead, records = past.at_once(
@@ -267,12 +322,12 @@ def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str]) -> tuple[Opti
         return {"refused": True, "error": f"NOT delivered — {why}, and DELIVER again. No validator was started"}, {}
     if no:
         return {"refused": True, "error": no}, {}
-    if not ahead:   # …the start validated FAILed true work (s21)
+    if not (ahead or event and commit == start):   # …the start validated FAILed true work (s21)
         return {"refused": True, "error": _unnamed(engine, tid, place, (
             f"{commit[:12]} is the commit the work started from" if commit == start else
             f"{commit[:12]} does not descend from {start[:12]}, the commit the work started from")
             + (f", and these stand uncommitted at {place}: {', '.join(left[:10])}{', …' if len(left) > 10 else ''}"
-               if left else ""))}, {}
+               if left else ""), offer=commit == start)}, {}
     red, again = _still_red_here(engine, place, commit, _red_over_the_start(engine, tid, place, start, commit))
     if red := list(dict.fromkeys(c.name for c, _ in red)):
         return {"refused": True, "error": _unnamed(engine, tid, place, (
@@ -293,8 +348,12 @@ def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str]) -> tuple[Opti
            "keep": lambda: store.keep(engine, execution_of(engine), commit, place, place, pack=pack,
                                       then=lambda: past.record_ranges(engine, execution_of(engine), commit)),
            "drop": lambda: store.discard(pack)}
-    if switches_branches(engine, tid) and (notice := not_the_work(engine, place, commit)):
-        got["notice"] = notice
+    said = [notice] if switches_branches(engine, tid) and (notice := not_the_work(engine, place, commit)) else []
+    if not ahead and (seen := _work_seen(engine, tid, place, start)):
+        said.append(f"delivered: the start {commit[:12]}, on your report that no change serves (`serves=[]`); the system "
+                    f"sees what may be work past it, no part of this delivery: {'; '.join(seen)}")
+    if said:
+        got["notice"] = ". ".join(said)
     if left:
         got["not_delivered"] = (f"delivered: commit {commit[:12]}; not committed, so no part of it: "
                                 f"{', '.join(left[:10])}{', …' if len(left) > 10 else ''}")
@@ -320,10 +379,12 @@ def _restarted(engine: Engine, tid, place, head: str) -> None:
                                                    f"from {start[:12]}, the start recorded before it")
 
 
-def at_a_chats_place(engine: Engine, source, tid, sig: str, named: Optional[str]) -> tuple[Optional[dict], dict]:
+def at_a_chats_place(engine: Engine, source, tid, sig: str, named: Optional[str],
+                     serves=None) -> tuple[Optional[dict], dict]:
     """What `signal` asks the place of a chat's move (`reports.SessionPlace` answers it for a session the system runs):
     (why it is refused — the answer's fields — or None; what is recorded, the acts that keep or drop it, what the answer
-    says besides). `named`: the work tree, clone or commit id its sender names. An ACCEPT records where the work starts,
+    says besides). `named`: the work tree, clone or commit id its sender names; `serves`, what its DELIVER says its change
+    serves (`a_chats_delivery`). An ACCEPT records where the work starts,
     a DELIVER the commit it hands in; any other move asks the place nothing."""
     commit = named if named and re.fullmatch(r"[0-9a-fA-F]{7,40}", named) else None   # …read in the git the place stands in
     named, got = None if commit else named, {}
@@ -351,14 +412,14 @@ def at_a_chats_place(engine: Engine, source, tid, sig: str, named: Optional[str]
               and (start := consent_start(engine, default_agents(), t))):
             got["_recorded"] = (None, start["commit"], None)
         return None, got
-    return _read_for_a_deliver(engine, tid, source, named, commit) if sig == "DELIVER" else (None, {})
+    return _read_for_a_deliver(engine, tid, source, named, commit, serves) if sig == "DELIVER" else (None, {})
 
 
 #: the states a node is worked in
 IN_WORK = (State.EXECUTING, State.REWORKING)
 
 
-def _read_for_a_deliver(engine: Engine, tid, source, named, commit) -> tuple[Optional[dict], dict]:
+def _read_for_a_deliver(engine: Engine, tid, source, named, commit, serves) -> tuple[Optional[dict], dict]:
     """(why a chat's DELIVER can hand nothing in — the answer's fields — or None; what it hands in, read in its git:
     `a_chats_delivery`). A place that cannot be read — none there, no git, gone since — holds back a new delivery and
     nothing else: the call may still repeat one that stands or is undecided (`Act.barred`). Out of the work the state's
@@ -371,21 +432,21 @@ def _read_for_a_deliver(engine: Engine, tid, source, named, commit) -> tuple[Opt
     if not (taken or st in (State.VALIDATING, State.DONE)):      # …nothing is read before the work starts, or while it is held
         return engine.refusal_of(tid, Signal.DELIVER).as_dict(), {}
     try:
-        no, got = _handed_in(engine, tid, place, named, commit)
+        no, got = _handed_in(engine, tid, place, named, commit, serves)
     except (OSError, subprocess.SubprocessError) as ex:
         no, got = {"refused": True, "error": f"NOT delivered — {place} could not be read ({ex}): name the work tree or "
                                              f"the commit of your work (`place=`)"}, {}
     return no if taken or not no else engine.refusal_of(tid, Signal.DELIVER).as_dict(), got
 
 
-def _handed_in(engine: Engine, tid, place, named, commit) -> tuple[Optional[dict], dict]:
+def _handed_in(engine: Engine, tid, place, named, commit, serves) -> tuple[Optional[dict], dict]:
     """`a_chats_delivery` of what its sender names, or why `place` is none to deliver from."""
     if named and (no := not_its_repository(engine, named)):
         return {"refused": True, "error": f"NOT delivered — {no}"}, {}
     # …a directory inside a work tree delivers that tree's commit: no directory is validated as it stands
     top = W.git(place, "rev-parse", "--show-toplevel").stdout.strip() if not W.is_repo_top(place) else place
     if top and W.is_repo_top(top):
-        return a_chats_delivery(engine, tid, top, commit or ("HEAD" if named else None))
+        return a_chats_delivery(engine, tid, top, commit or ("HEAD" if named else None), serves)
     # …refused, nothing written: accepted, no validator could read it and no verdict could ever come. Only a
     # project with no directory at all — a goal acted out in the world — delivers its report alone
     return {"refused": True,

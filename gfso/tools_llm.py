@@ -2806,7 +2806,7 @@ def _signal_once(engine: Engine, task_id: str, signal: str, source: str, **kw) -
             return {"accepted": False, "refused": True, "error": f"{why}: nothing was sent"}, None
         act.then(lambda ok: ok or undo())
     # …what its place refuses bars a new move alone: a repeat of one that stands, or is undecided, is that one's outcome
-    act.barred, said = place(sig) if place else at_a_chats_place(engine, source, tid, sig, named)
+    act.barred, said = place(sig) if place else at_a_chats_place(engine, source, tid, sig, named, kw.get("serves"))
     if "_recorded" in said:
         kw["_recorded"] = said.pop("_recorded")
     if its_range := said.pop("range", None):       # …its commits as the delivering side read them, with the move
