@@ -152,10 +152,10 @@ def named_unchanged(graph: Graph, parent, child: tuple) -> bool:
     re-admission changes the split, a revision changes a child's contract (§11.5, §12.10), and re-ASSIGNing it re-offered
     work in progress, dropped its delivery and reopened a passed child (critic r14). The criteria it covers are no part
     of it: "a split maps each child to the criteria of t it is responsible for" (§2.4) — a remap is the split's
-    (critic r15)."""
+    (critic r15). An ABANDONED child stands in no split (§12.6): named, it returns to one — a reopen (§12.14), issued."""
     cid, spec, assignee, *rest = child
     t = graph.get_task(TaskId(str(cid)))
-    return (t is not None and str(t.parent_id) == str(parent.id) and t.spec == spec
+    return (t is not None and t.state != State.ABANDONED and str(t.parent_id) == str(parent.id) and t.spec == spec
             and str(t.assignee) == str(assignee) and (not rest or rest[0] is None or rest[0] == t.deadline))
 
 
