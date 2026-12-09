@@ -2397,7 +2397,13 @@ def open_questions(engine) -> list[tuple[TaskId, str]]:
     """Every node the graph waits on an issuer for, with its most pressing question — a read only. None is asked on a
     move nothing is settled on yet (`unread.blocker`); once its session is over unread, the move is re-issued (`settle`).
     Not one that waits on who is above the machine it is asked of (`Engine.held_above`): another of the same node is
-    asked."""
+    asked. The store's version is asked once for it (`Engine.one_read`), as for any read of the whole graph."""
+    with engine.one_read():
+        return _open_questions(engine)
+
+
+def _open_questions(engine) -> list[tuple[TaskId, str]]:
+    """`open_questions`, read."""
     found: dict = {}
     parked, drafting = engine.parking.parked_executions(), bool(engine.graph.setting(DRAFTING))
     by_state = {State.CHALLENGED: "dispute", State.ESCALATED: "escalation"}

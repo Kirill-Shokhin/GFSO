@@ -4965,8 +4965,10 @@ class Engine:
                 for c in rec.get("failed_criteria") or []], {c: list(dict.fromkeys(v)) for c, v in settled.items() if v}
 
     def next_steps(self, root_id: Optional[TaskId] = None) -> dict:
-        """The parallel frontier: every currently actionable node, priority-ordered (`Frontier.next_steps`)."""
-        return self.frontier.next_steps(root_id)
+        """The parallel frontier: every currently actionable node, priority-ordered (`Frontier.next_steps`) — a read, the
+        store's version asked once for it (`one_read`): asked at each kept answer, a dispatcher's walk was ~10k statements."""
+        with self.one_read():
+            return self.frontier.next_steps(root_id)
 
     def in_flight_nodes(self) -> list[dict]:
         """The nodes that are BUSY right now — being validated, or being worked on by a machine.
