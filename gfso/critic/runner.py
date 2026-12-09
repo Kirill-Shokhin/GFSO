@@ -19,6 +19,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import dataclasses
+import functools
 import hashlib
 import json
 import logging
@@ -453,8 +454,8 @@ def review_draft(engine, node_id: TaskId, llm=None, read=None) -> NodeCritique:
     draft, key, at = engine.draft(node_id), engine.draft_key(node_id), engine.drafts.held(node_id)
     node, contract = engine.graph.get_task(node_id), draft[2].get("contract")
     split = node is not None and bool(engine.graph.get_active_children(node_id))
-    read = read or (_split_and_its_root if split and (draft[0] == VERSION_DRAFT or contract is not None
-                                                      and reads_less(node.spec, contract)) else
+    read = read or (functools.partial(critique_node, root=True) if split and (
+                        draft[0] == VERSION_DRAFT or contract is not None and reads_less(node.spec, contract)) else
                     critique_node if draft[0] == SPLIT_DRAFT else _root_reading)
     was = the_drafts_review(engine._storage, at)
 
@@ -511,9 +512,8 @@ def _root_reading(engine, node_id: TaskId, llm=None) -> NodeCritique:
                         semantic_findings="\n".join([*map(undecided_line, short), *_beside_lines(short)]))
 
 
-def _split_and_its_root(engine, node_id: TaskId, llm=None) -> NodeCritique:
-    """A split whose root's contract it re-authors (§12.16): the split read, and the root's criteria with it."""
-    split, root = critique_node(engine, node_id, llm), _root_reading(engine, node_id, llm)
+def _with_its_root(split: NodeCritique, root: NodeCritique) -> NodeCritique:
+    """A split's reading with its node's own goal's (`_root_reading`) made beside it: one reading of the two."""
     none = None in (split.semantic_covered, root.semantic_covered)
     return dataclasses.replace(
         split, semantic_covered=None if none else split.semantic_covered and root.semantic_covered,
@@ -604,7 +604,31 @@ def _critique_leaf(engine, node_id: TaskId, llm=None) -> NodeCritique:
                             "why": f"{parsed.get('why', '')}" + (f" Concerns: {named}" if named else "")},))
 
 
-def critique_node(engine, node_id: TaskId, llm=None) -> NodeCritique:
+def critique_node(engine, node_id: TaskId, llm=None, root: bool = False) -> NodeCritique:
+    """The node's split read (`_split_reading`) — and its own goal with it where `root` (a split whose root's contract
+    it re-authors, §12.16), or where the reading of that goal on its record is of a text that no longer stands
+    (`_read_of_another_text`): carried unread, a goal re-authored by its parent's split kept the old text's obligations
+    open over the new one (§8.3). Each node's goal is read once: where its record holds no reading of its own, its
+    parent's split read it as a part. A split that could not be read is no verdict, and the goal is not read beside it."""
+    split, task = _split_reading(engine, node_id, llm), engine.graph.get_task(node_id)
+    if split.goal_read or split.semantic_covered is None or task is None:
+        return split
+    if root or _read_of_another_text(engine, task, _prior_review(engine, task) or {}):
+        return _with_its_root(split, _root_reading(engine, node_id, llm))
+    return split
+
+
+def _read_of_another_text(engine, task, prior: dict) -> bool:
+    """Does `prior` hold a reading of `task`'s own goal — whole, or a record older than the whole reading whose open list
+    still holds — whose text no longer stands? Words that only grew over it leave it standing: what they add is read by
+    the added-words reading (`_words_added`), the rest standing (`_goal_grew`). `_goal_changed` matters only for a record
+    without `goal_words`, whose growth `_goal_grew` cannot tell: there an unchanged goal is not read again."""
+    return bool((_goal_read_in(prior) is not None or _goal_reading_in(prior).get("open"))
+                and _goal_changed(prior, task, goal_of(engine, task))
+                and _goal_grew(prior, task, [digest(u) for u in utterances(engine, task)]) is None)
+
+
+def _split_reading(engine, node_id: TaskId, llm=None) -> NodeCritique:
     """The L0/L1 STRUCTURAL gate (cached, O(1)) + the L2 CHECKER. A leaf or a structural CORRECTNESS
     failure ⇒ gate_passed=False (checker gated out — L2 presupposes structure). A structurally-clean
     non-leaf with an `llm` ⇒ ONE zero-tool call over the node's projection (the one canonical
@@ -2263,7 +2287,7 @@ def _undecided_obligations(engine, task, llm, *, stage: Stage = Stage.UNDECIDED_
 
 def _without_parts(engine, task, prior: Optional[dict]) -> tuple[Optional[dict], tuple]:
     """`prior` without the parts' findings its goal reading holds — named `[part] …` for a part `task` was split into
-    —, and those of them open, ended with why. A split root read with its parts (`_split_and_its_root`) recorded theirs
+    —, and those of them open, ended with why. A split root read with its parts (`critique_node`, `root`) recorded theirs
     among its goal's obligations, their part dropped; a decider changing asked them of the goal's own (`_to_recheck`),
     and one its part's reading had ended came back, keyed to no part (dev graph, 2026-12-07). A record whose reading
     held nothing of the goal's own but theirs is taken as unread (`goal_read`), so the goal is read afresh once: that

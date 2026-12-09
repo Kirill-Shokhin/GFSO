@@ -181,7 +181,7 @@ def test_the_nodes_own_reading_lists_its_background(engine):
 
 
 def test_a_round_that_read_the_goal_but_not_the_parts_keeps_their_reading(engine):
-    """A split root's round that read its own goal and not its parts (`_split_and_its_root`) carries the parts' reading."""
+    """A split root's round that read its own goal and not its parts (`critique_node`, `root`) carries the parts' reading."""
     store, part = engine._graph._storage, {"part": "kid", "obligations": [{"obligation": "o", "admits": "a"}]}
     store.store_critique(TaskId("root"), json.dumps({"parts_obligations": [part], "background": [],
                                                      "residue": [{"obligation": "r", "part": "kid"}]}))

@@ -16,7 +16,7 @@ goal is held without being asked. Measured on five dev-graph directions (2026-12
 sentences removed from a goal left their obligations open beside the new reading, closable only by a pin or the
 person's answer — no truthful lift (§12.16 (ii)) — and a part's finding already ended came back through the goal.
 
-CONTROL (`runner._undecided_obligations`, `_goal_grew`, `_without_parts`, `_goal_record`, `_split_and_its_root`):
+CONTROL (`runner._undecided_obligations`, `_goal_grew`, `_without_parts`, `_goal_record`, `critique_node` with `root`):
 nothing asked (`moved` empty) → the rewrite, stale-stamp and decided tests; the leading runs dropped from what stands →
 the prefix test; growth only as appended words → the seam test; the net dropped → both false-no tests; a goal whose
 text stands taking the fresh reading's new ones → the stale-stamp test; decided ones not asked → the decided tests; an
@@ -24,6 +24,7 @@ unanswered one stamped with the current text → the failures test; ended ones k
 the record test; `_without_parts` keeping them → the part test; the split root's record from the flat list, not the
 goal's own reading → the split-root test; one «yes» enough → the split-vote test (a majority «yes» kept); a split vote not sent to the net →
 the split-restated test; a record stripped to nothing kept as read → the stripped-record test."""
+import functools
 import json
 import re
 
@@ -149,10 +150,10 @@ def test_a_parts_finding_the_goal_holds_never_comes_back_through_it(engine):
 
 def test_a_split_roots_record_keeps_its_goals_own_reading_never_its_parts(engine, monkeypatch):
     part = {"part": "kid", "obligation": "[kid] it prints a summary", "admits": "a"}
-    monkeypatch.setattr(R, "critique_node", lambda e, n, llm=None: NodeCritique(
+    monkeypatch.setattr(R, "_split_reading", lambda e, n, llm=None: NodeCritique(
         str(n), gate_passed=True, semantic_covered=False, undecided_obligations=(part,), parts_read=True,
         parts_obligations=({"part": "kid", "open": [part]},)))
-    rec = _land(engine, Goal([SORTS, KEEP]), read=R._split_and_its_root)
+    rec = _land(engine, Goal([SORTS, KEEP]), read=functools.partial(R.critique_node, root=True))
     assert _names(rec["goal_obligations"]) == [SORTS, KEEP], "the goal's record took a part's finding as its own"
     assert "goal_whole" not in rec
 

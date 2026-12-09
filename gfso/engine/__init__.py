@@ -760,7 +760,7 @@ class Engine:
     def _version_over_its_review(self, sd: SignalData, t: Task, new: Optional[Spec]) -> None:
         """A node's new version at its own bar: a root's that changes its goal or a criterion (`reads_less`); any node's
         that changes the goal or criteria its split carries (§9.6: the right side of the split's entailment) — read with
-        that split (`critic.runner._split_and_its_root`)."""
+        that split (`critic.runner.critique_node`, `root`)."""
         with self._splits:      # …whether one of his is held, read in the section that keeps
             split = bool(self._graph.get_active_children(t.id))
             moved = new is not None and (reads_less(t.spec, new) if t.parent_id is None and not split else split and (
