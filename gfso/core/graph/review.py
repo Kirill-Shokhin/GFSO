@@ -169,11 +169,11 @@ def review_read(graph, task) -> dict:
 
 def witness_pool(read: dict, part=None) -> list[tuple[str, str]]:
     """(node, criterion) of every criterion a held finding's witness runs its falsifiers through, over the split `read`
-    (`review_read`) — `part`'s own for a part's finding, else the node's own and its mapped children's —: the only ones
-    a claim on it may name, since a name outside them is never heard (`critic.runner._pins_for`; §12.16 (ii))."""
-    if part is not None:
-        return [(str(part), c) for c in (read.get("children") or {}).get(str(part), {}).get("criteria") or {}]
-    mapped = {k for _, k in read.get("covers") or ()}
+    (`review_read`) — the node's own and its mapped children's, `part`'s own with them for a part's finding —: the only
+    ones a claim on it may name, since a name outside them is never heard (`critic.runner._pins_for`; §12.16 (ii)).
+    A part's obligation is read from the words above the split, so it is the split's to carry (§2.4, §8.3): heard by the
+    part's own criteria alone, one a sibling carries was liftable only by copying that criterion into the part (FM-1.e)."""
+    mapped = {k for _, k in read.get("covers") or ()} | ({str(part)} if part is not None else set())
     return [(read["node"], c) for c in read.get("criteria") or {}] + [
         (k, c) for k, v in (read.get("children") or {}).items() if k in mapped for c in v.get("criteria") or {}]
 
@@ -185,18 +185,28 @@ def finding_pool(rec: dict, key: str, read=None) -> tuple:
     return part, witness_pool(rec.get("read") or read or {}, part)
 
 
-def pool_named(pool, said) -> list[tuple[str, str]]:
+def pool_named(pool, said, paths: bool = False) -> list[tuple[str, str]]:
     """Of the (node, criterion) `pool` (`witness_pool`), those the strings `said` name: one qualified by a node —
-    `node/name`, `[node] name`, the node by its id or the last segment of it — names that node's alone, a bare one any of
-    the pool's by that name (`names_in`): read by the name alone, a claim naming another part's criterion of the same
-    name was kept on a finding whose witness never runs it."""
-    out = set()
+    `node/name`, `[node] name`, the node by its id or the last segment of it — names that node's alone, so one naming
+    a node outside the pool names nothing; a bare one any of the pool's by that name (`names_in`): read by the name
+    alone, a claim naming another part's criterion of the same name was kept on a finding whose witness never runs it.
+    With `paths` — a witness's `fails`, never a claim —, a `x/` naming no node of the pool is a path
+    (`tests/test_logs.py::test_it - c2`), the string read bare: read as a node, the witness's refusal was lost."""
+    out, nodes = set(), {m for n, _ in pool for m in (n, n.rsplit(".", 1)[-1])}
     for x in map(str, said):
         q = re.match(r"\s*(?:\[\s*([^\]]+?)\s*\]\s*|([\w.-]+)/)(.*)", x, re.S)
+        q = None if q and paths and q[2] and q[2] not in nodes else q
         at = [(n, c) for n, c in pool if not q or (q[1] or q[2]) in (n, n.rsplit(".", 1)[-1])]
         hit = names_in({c for _, c in at}, [q[3] if q else x])
         out |= {(n, c) for n, c in at if c in hit}
     return sorted(out)
+
+
+def pool_labels(pool) -> dict:
+    """{(node, criterion): its name as a record says it} of the `pool` — bare, `node/name` where another node's is named
+    alike: said bare, a sibling's `tests_pass` read back (`pool_named`) as the part's own."""
+    n = Counter(c for _, c in pool)
+    return {(k, c): c if n[c] < 2 else f"{k}/{c}" for k, c in pool}
 
 
 def names_in(names, said) -> list:
@@ -570,31 +580,43 @@ def _stands(then, now, unit="", d=None, kids=()) -> bool:
     """Does what a finding's question read (`then`) stand in what it reads now? A criterion's with the node's whole
     context — a register entry may answer a criterion's gap (§9.7), never a conflict or an obligation, which read the goal
     alone —; its deciders read monotonically: every one it was read over stands unchanged, and one added since moves
-    nothing. An answer `d` to an obligation of the node's goal rests on what its record says, never on its prose: the
-    children its author narrowed it to (`rests_on`), while each is among the split's `kids` with its criteria unchanged;
-    else every decider; with none, a child it was argued over (`children`) still in the split."""
+    nothing. An answer `d` rests on what its record says, never on its prose: a decided_by one on the deciders it
+    names; else on the children its author narrowed it to (`rests_on`), while each is among the split's `kids` with its
+    criteria unchanged; else, a part's, on that part's own criteria, and one of the node's goal on every decider — with
+    none, a child it was argued over (`children`) still in the split. A set resolved to nothing is every decider."""
     own = lambda a: a if str(unit).startswith("criterion: ") else {**a, "context": (a.get("context") or {}).get("goal")}
     if then is None or now is None:
         return False
     then, now = own(then), own(now)
     if {k: v for k, v in then.items() if k != "deciders"} != {k: v for k, v in now.items() if k != "deciders"}:
         return False
-    deciders, d = then.get("deciders") or {}, d if unit == "goal" and d else {}
-    if d.get("rests_on") is not None:
-        if not set(d["rests_on"]) <= set(kids):
-            return False
-        deciders = {k: v for k, v in deciders.items() if any(k.startswith(c + "/") for c in d["rests_on"])}
+    deciders, d, part = then.get("deciders") or {}, d or {}, str(unit).partition("part: ")[2]
+    of = lambda ids: {k: v for k, v in deciders.items() if k.split("/", 1)[0] in ids}
+    if d.get("rests_on") is not None and not set(d["rests_on"]) <= set(kids):
+        return False
+    # …a decided_by answer on the criteria it names, what it says decides it: resting on every decider, it went with a
+    # rewrite of a sibling it never named
+    if d.get("kind") == "decided_by" and (named := pool_named([tuple(k.split("/", 1)) for k in deciders],
+                                                              d.get("decided_by") or ())):
+        rest = {k: deciders[k] for k in map("/".join, named)}
+    elif d.get("rests_on") is not None:
+        rest = of(d["rests_on"])
+    elif part:          # …a part's on its own: answers on the others went with one child's repair (dev graph, 2026-12-04)
+        rest = of({part})
     elif not deciders and d.get("children"):
         return bool(set(d["children"]) & set(kids))
-    return all(now.get("deciders", {}).get(k) == v for k, v in deciders.items())
+    else:
+        rest = deciders
+    # …a set resolved to nothing rests on nothing, and would stand over any rewrite: it rests on every decider
+    return all(now.get("deciders", {}).get(k) == v for k, v in (rest or deciders).items())
 
 
 def _about(read, unit: str) -> "dict | None":
     """What a finding on `unit` — `criterion: <name>`, `conflict: <side ids>`, `part: <child id>`, `goal` — reads of a
     review's `read` (`review_read`): the node's context with, for a criterion, its text and pins and each child mapped
     to it, that child's criteria and pre-fill; for a conflict, each side's criteria — the node's own where the side is
-    the node; for a part's obligation, its goal and its own criteria; for one of the node's goal, the criteria that can
-    decide it, the node's own and its mapped children's. None with no read on record."""
+    the node; for an obligation, the criteria that can decide it — its witness's pool, the node's own and its mapped
+    children's, a part's own with them —, and for a part's its goal. None with no read on record."""
     if read is None:
         return None
     kids = read.get("children") or {}
@@ -606,12 +628,17 @@ def _about(read, unit: str) -> "dict | None":
                 "children": {i: [criteria_of(i), (kids.get(i) or {}).get("prefill")] for i in mapped(thing)}}
     if kind == "conflict":
         return {"context": read["context"], "sides": {i: criteria_of(i) for i in thing.split(", ") if i}}
-    # …a part's obligation is its own goal's, decided by its own criteria alone (`critic.runner._parts_undecided`)
-    if kind == "part":
-        return {"context": read["context"], "part": (kids.get(thing) or {}).get("goal"),
-                "deciders": {f"{thing}/{n}": v for n, v in (criteria_of(thing) or {}).items()}}
-    return {"context": read["context"],
-            "deciders": {f"{i}/{n}": v for i in [read["node"], *mapped(None)] for n, v in (criteria_of(i) or {}).items()}}
+    # …an obligation's deciders are its witness's pool: what decided it, which its answer rests on
+    return {"context": read["context"], **({"part": (kids.get(thing) or {}).get("goal")} if kind == "part" else {}),
+            "deciders": deciders(read, thing if kind == "part" else None)}
+
+
+def deciders(read: dict, part=None) -> dict:
+    """{`node/criterion`: its text and pins} of the split `read`'s `witness_pool` for `part` — what an obligation is
+    decided over (`critic.runner._decide`), what an answer to it rests on (`_about`) and what its part's reading is
+    re-checked over (`critic.runner._parts_undecided`)."""
+    of = lambda n: read["criteria"] if n == read["node"] else read["children"][n]["criteria"]
+    return {f"{n}/{c}": of(n)[c] for n, c in witness_pool(read, part)}
 
 
 def _findings(rec: dict) -> list[tuple[str, str, "dict | None", str]]:

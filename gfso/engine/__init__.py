@@ -35,7 +35,7 @@ from gfso.core.handlers.structural import run_structural
 from gfso.core.graph.metrics import LATER_FAIL, vector
 from gfso.core.graph.review import (NO_VERDICT, SESSION_FIT, asked_again, draft_record_key, finding_about, finding_keys, open_findings, rests_on as _rests_on, signs as review_signs, UNDECIDED, is_undecided,
                                     progress_baseline, unrefuted_by,
-                                    finding_pool, pool_named, review_read)
+                                    finding_pool, pool_labels, pool_named, review_read)
 from gfso.core.graph.projection import build as build_projection, render as render_projection
 from gfso.core.protocol.fsm import available_signals, not_admissible_here, transition
 from gfso.core.protocol.validation import required_role, Role
@@ -1602,10 +1602,10 @@ class Engine:
         instead of an unstated one). It stands while the text it is about does — the criterion with its children, the
         conflict's sides, the part, the node's goal (`core.graph.review.carried_disputes`): the next `review_decomposition`
         carries it onto the finding about the same thing, one dispute to one finding, keeps it where none is named (a
-        conflict's excepted), and drops it with a change of the text. An answer to an obligation of the node's goal rests
-        on every criterion its finding was decided over, or on the children `rests_on` narrows it to — each by its id or
-        the last segment of it naming one child (`core.graph.review.rests_on`): what it rests on is recorded, never read
-        out of its words. A `not_demanded` one rests on no child: it carries the text its obligation was read from
+        conflict's excepted), and drops it with a change of the text. An answer to an obligation rests on every criterion
+        its finding was decided over — a part's, on that part's own —, or on the children `rests_on` narrows it to —
+        each by its id or the last segment of it naming one child (`core.graph.review.rests_on`) —, or, decided_by, on
+        the criteria it names: what it rests on is recorded, never read out of its words. A `not_demanded` one rests on no child: it carries the text its obligation was read from
         (`review.text_of`) and stands while that text does, going with it rewritten or where his words added since state
         it — listed with why (`core.graph.review._moved`, `answers_lapsed`).
 
@@ -1689,8 +1689,8 @@ class Engine:
         # it" is a claim its review's witness checks, never a discharge on its word — 7 of 17 answers of one direction,
         # re-validated, were wrong (2026-12-05) —; "the goal does not demand it" quotes the words that show it, checked
         # where they are text the owner does not write
-        self._heard_by_its_witness(node, rec, criterion, kind, decided_by)
-        answer = (self._answer_of(node_id, rec, criterion, kind, decided_by, cites, agent, rests_on)
+        pool = self._heard_by_its_witness(node, rec, criterion, kind, decided_by)
+        answer = (self._answer_of(node_id, rec, criterion, kind, decided_by, cites, agent, rests_on, pool)
                   if is_undecided(criterion) else {})
         if answer.get("claim"):
             return {**self._claim_kept(node_id, where, rec, criterion, {**answer["claim"], "why": why,
@@ -1698,9 +1698,9 @@ class Engine:
                     **({"draft": kept} if kept else {})}
         about = {"explore": True, "cause": rec.get("cause")} if criterion == NO_VERDICT else finding_about(rec, criterion)
         if rests_on is not None:
-            if about.get("unit") != "goal":
-                raise ValueError(f"rests_on narrows an answer to an obligation of {node_id}'s own goal: {criterion!r} is "
-                                 f"none — an answer to it stands while the text it is about does")
+            if about.get("unit") != "goal" and not str(about.get("unit") or "").startswith("part: "):
+                raise ValueError(f"rests_on narrows an answer to an obligation, of {node_id}'s own goal or of a part: "
+                                 f"{criterion!r} is none — an answer to it stands while the text it is about does")
             about["rests_on"] = _rests_on(rec.get("read"), rests_on)
         rec.setdefault("disputes", {})[criterion] = {
             "why": why, "by": str(agent), **about, **answer,
@@ -1709,20 +1709,24 @@ class Engine:
         return {"task_id": str(node_id), "disputed": criterion, **({"draft": kept} if kept else {}),
                 "open_findings": sorted(flagged - set(rec["disputes"]))}
 
-    def _heard_by_its_witness(self, node, rec: dict, key: str, kind, decided_by) -> None:
-        """Refuse a claim (`kind` decided_by) on the undecided obligation `key` naming a criterion its witness never runs
-        — outside its pool over the split its review read (`review.witness_pool`; a record that keeps no read, the split as
-        it stands): kept, it would be answered as heard and never be (§12.16 (ii)). The refusal names what it may name."""
+    def _heard_by_its_witness(self, node, rec: dict, key: str, kind, decided_by) -> list:
+        """The (node, criterion) pool a claim (`kind` decided_by) on the undecided obligation `key` may name; refused, one
+        naming a criterion its witness never runs — outside its pool over the split its review read
+        (`review.witness_pool`; a record that keeps no read, the split as it stands): kept, it would be answered as heard
+        and never be (§12.16 (ii)). The refusal names what it may name, a name two nodes hold qualified by its node
+        (`review.pool_labels`)."""
         if kind != "decided_by" or not is_undecided(key):
-            return
+            return []
         part, pairs = finding_pool(rec, key, review_read(self._graph, node) if node else None)
-        pool = sorted({c for _, c in pairs})
+        pool = sorted(pool_labels(pairs).values())
         if stray := [str(n) for n in decided_by or () if str(n).strip() and not pool_named(pairs, [n])]:
             raise ValueError(f"the witness of {key!r} runs its falsifiers through "
-                             + (f"{part}'s own criteria" if part else "the node's own and its mapped children's criteria")
+                             + "the criteria of its split, the node's own and its mapped children's"
+                             + (f" with {part}'s" if part else "")
                              + f" alone: {', '.join(stray)} is none of them, so a claim naming it is never heard. "
                              + (f"It may name: {', '.join(pool)}" if pool else "It has none: pin one that refuses its "
                                                                               "falsifiers, then run the review again"))
+        return pairs
 
     def _claim_kept(self, node_id, where, rec: dict, key: str, claim: dict, flagged: set) -> dict:
         """A claim that the criteria decide the undecided obligation `key`, kept on the review record at `where` for its
@@ -1733,7 +1737,8 @@ class Engine:
                 "note": "a claim discharges nothing: the next review_decomposition runs the falsifiers of its clauses "
                         "through the criteria named, and it closes where every one fails"}
 
-    def _answer_of(self, node_id, rec: dict, key: str, kind, decided_by, cites, agent=None, rests_on=None) -> dict:
+    def _answer_of(self, node_id, rec: dict, key: str, kind, decided_by, cites, agent=None, rests_on=None,
+                   pool=()) -> dict:
         """An answer to the undecided obligation `key`, by its kind (`review.ANSWER_KINDS`). A MACHINE NEVER DISCHARGES A
         FINDING BY WORDS: it answers only by a claim the witness hears, or by a repair — a sharper pin, a truthful move
         (§12.16 (ii)); every answer in words is the person's. `decided_by` — a claim ({claim}) the next review's witness
@@ -1746,12 +1751,18 @@ class Engine:
         person = str(agent) in PERSONS_NAMES
         kind = kind or ("explore" if person else None)
         if kind == "decided_by":
+            if rests_on is not None:
+                raise ValueError(f"a decided_by answer rests on the criteria it names — they say what decides {key!r} —: "
+                                 f"leave rests_on out")
             names = sorted({str(n).strip() for n in decided_by or () if str(n).strip()})
             if not names:
                 raise ValueError(f"decided_by names the criteria that decide {key!r}")
             entry = next((g for g in rec.get("undecided_obligations") or () if UNDECIDED + str(g.get("obligation")) == key), {})
+            # …each name read into the claim's `pool`, as what the witness ran is: a sibling's `k2/tests_pass` is not the
+            # part's `tests_pass` it found unrefuted
             heard = unrefuted_by(entry)
-            if not heard or not set(names) <= heard:
+            ran = set(pool_named(pool, heard))
+            if not all((at := set(pool_named(pool, [n]))) and at <= ran for n in names):
                 return {"claim": {"by": names, "ts": datetime.now().isoformat(sep=" ", timespec="microseconds")}}
             if not person:
                 raise ValueError(f"the witness ran {key!r}'s falsifiers through {', '.join(names)} and none refused "

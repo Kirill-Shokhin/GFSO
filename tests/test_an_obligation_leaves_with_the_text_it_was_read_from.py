@@ -118,7 +118,7 @@ def test_a_rewording_keeps_its_key_and_the_claim_on_it(engine, monkeypatch):
     assert _round(engine, monkeypatch, _kid("part 1. Errors are written to the log. It exits 0."), r) == [KEY]
     held = next(g for g in _record(engine)["undecided_obligations"] if g["obligation"] == f"[k1] {LOGS}")
     assert held["first_reading"] == "a result that breaks it"
-    assert held["unrefuted_by"] == ["c1"], "the owner's claim on it went unheard"
+    assert held["unrefuted_by"] == ["c1", "g1", "g2"], "the owner's claim on it went unheard"
     assert not _ended(engine)
 
 

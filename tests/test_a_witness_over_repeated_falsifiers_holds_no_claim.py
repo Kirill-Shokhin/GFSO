@@ -14,6 +14,7 @@ import pytest
 
 import gfso.critic.runner as R
 import gfso.tools as T
+from gfso.core.graph.review import finding_pool
 from tests.test_a_held_finding_closes_by_a_judge_of_its_own import GROWN, _decided_by
 from tests.test_a_split_is_admitted_over_its_answered_review import engine, _gate_on  # noqa: F401
 from tests.test_l2_converges import CLAUSES, ROOT, WITNESS, Reader, _kid, _record, _review, _round, still
@@ -29,7 +30,7 @@ def _witnessed_unrefuted(engine, monkeypatch, gaps=HELD):
         assert _round(engine, monkeypatch, _kid(), Reader(gaps, [still(("1", "unprobed_condition"))])) == [KEY]
         assert _round(engine, monkeypatch, _kid(*GROWN), Reader(gaps, [_decided_by("c1b")], witness=[])) == [KEY]
     g = _stored(engine)
-    assert g["unrefuted_by"] == ["c1", "c1b"] and g["clauses"] == gaps["gaps"][0]["clauses"]
+    assert g["unrefuted_by"] == ["c1", "c1b", "g1", "g2"] and g["clauses"] == gaps["gaps"][0]["clauses"]
     return g
 
 
@@ -60,4 +61,5 @@ def test_the_next_review_splits_the_claimed_finding_and_witnesses_it(engine, mon
 def test_a_witness_over_clauses_told_apart_still_refuses(engine, monkeypatch):
     _witnessed_unrefuted(engine, monkeypatch, TOLD)
     with pytest.raises(ValueError, match="a machine does not hold its claim against it"):
-        engine._answer_of(ROOT, _record(engine), KEY, "decided_by", ["c1b"], None, "exec-1")
+        engine._answer_of(ROOT, _record(engine), KEY, "decided_by", ["c1b"], None, "exec-1",
+                          pool=finding_pool(_record(engine), KEY)[1])

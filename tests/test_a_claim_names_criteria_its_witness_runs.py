@@ -1,22 +1,27 @@
 """A claim that criteria decide an undecided obligation (`dispute_finding(kind="decided_by")`) names only criteria its
-finding's witness runs (`review.witness_pool`, the one pool `critic.runner._pins_for` reads): a part's own criteria for a
-part's finding, the node's own and its mapped children's for one of the node's goal. Kept naming another, it was answered
-"the next review runs its falsifiers through the criteria named" and never was — no truthful lift (§12.16 (ii)); it is
-refused before anything is recorded, the refusal naming what it may name.
+finding's witness runs (`review.witness_pool`, the one pool `critic.runner._pins_for` reads): the split's — the node's
+own and its mapped children's —, a part's own among them for a part's finding (its obligation is the split's:
+tests/test_an_obligation_read_into_a_part_is_heard_by_its_split.py). Kept naming another, it was answered "the next review
+runs its falsifiers through the criteria named" and never was — no truthful lift (§12.16 (ii)); it is refused before
+anything is recorded, the refusal naming what it may name.
 
-CONTROL: `Engine._heard_by_its_witness` returning at once → the refusal tests are red (4); a part's pool read as the goal's
-(`witness_pool`) → the part refusals (3); a name read bare whatever node qualifies it (`review.pool_named`) → the qualified
-refusals (3); the machine issuer naming every criterion its reason's words name (`issuer._dispute`) → its landing held."""
+CONTROL: `Engine._heard_by_its_witness` returning at once → the refusal tests are red; a name read bare whatever node
+qualifies it (`review.pool_named`) → the qualified refusals (3); the machine issuer naming every criterion its reason's
+words name (`issuer._dispute`) → the outside-its-split test, its claim refused whole. Over a fresh split every criterion
+the issuer can name (the node's and its active children's) is in its pool; one outside it is an active child's mapped to
+nothing, a settled part its decomposer unmapped."""
 import json
 
 import pytest
 
+import gfso.issuer as I
 import gfso.tools as T
 import gfso.tools_llm as TL
-from gfso.core.graph.review import draft_record_key
-from gfso.core.types import TaskId
+from gfso.core.graph.review import draft_record_key, review_read
+from gfso.core.types import AgentId, CriterionMapping, TaskId
 from gfso.engine.validation import DraftUnreviewed
 import tests.test_every_authoring_lands_through_the_gate as EW
+from tests.support import REGISTER_SPLIT, make_engine, spec
 from tests.test_a_split_is_admitted_over_its_answered_review import _decompose, engine, _gate_on  # noqa: F401
 from tests.test_l2_converges import FIRST, GOAL, ROOT, Reader, _kid, _review
 
@@ -47,9 +52,9 @@ def _claims(e):
     return e.drafts_review(ROOT).get("claims") or {}
 
 
-@pytest.mark.parametrize("names", [("c2",), ("g1",), ("c1", "c2")])
-def test_a_claim_on_a_parts_finding_naming_another_is_refused_naming_its_own(split, names):
-    with pytest.raises(ValueError, match=r"k1's own criteria .* It may name: c1$"):
+@pytest.mark.parametrize("names", [("zz",), ("c1", "zz")])
+def test_a_claim_on_a_parts_finding_naming_one_outside_the_split_is_refused_naming_the_splits(split, names):
+    with pytest.raises(ValueError, match=r"the criteria of its split.* It may name: c1, c2, g1, g2$"):
         _claim(split, PART, *names)
     assert _claims(split) == {}, "a claim never heard was recorded"
 
@@ -67,8 +72,8 @@ def test_a_claim_on_the_goals_finding_names_the_node_and_its_mapped_parts(split)
     assert _claims(split)[OWN]["by"] == ["g2", "k1/c1"]
 @pytest.mark.parametrize("name", ["k2/c1", "[k2] c1", "root/c1"])
 def test_a_name_qualified_by_another_node_is_refused_on_a_parts_finding(split, name):
-    """A bare name is the finding's own part's; one qualified by another node names that node's criterion, never run."""
-    with pytest.raises(ValueError, match=r"k1's own criteria .* It may name: c1$"):
+    """A bare name is any of the split's by that name; one qualified by a node names that node's criterion alone."""
+    with pytest.raises(ValueError, match=r"the criteria of its split.* It may name: c1, c2, g1, g2$"):
         _claim(split, PART, name)
     assert _claims(split) == {}
     assert _claim(split, PART, "[k1] c1").get("claimed") == PART
@@ -76,7 +81,7 @@ def test_a_name_qualified_by_another_node_is_refused_on_a_parts_finding(split, n
 
 class NamesAStrayCheck(EW.NamesItsCheck):
     """The system's issuer answering a part's gap by its check `c1`, its reason naming besides the root's `errors` —
-    a criterion of the split its witness never runs."""
+    a criterion of the split, which its witness runs."""
 
     def complete(self, prompt, context=None, **kw):
         out = super().complete(prompt, context, **kw)
@@ -93,12 +98,47 @@ class NamesAStrayCheckByANearKey(NamesAStrayCheck):
 
 @pytest.mark.parametrize("issuer", [NamesAStrayCheck, NamesAStrayCheckByANearKey])
 def test_the_machines_claim_names_only_what_its_witness_runs(monkeypatch, issuer):
-    """The machine's claim is read off its reason's words, which name criteria of every node of the split: of them it
-    names the finding's pool alone, so a stray word holds no landing."""
+    """The machine's claim is read off its reason's words: of them it names the finding's pool alone — the split's —, so
+    a part's gap a sibling or the node's own criterion carries closes by them and holds no landing."""
     e = EW._with_the_machine(monkeypatch, issuer())
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: EW.CoreGapWitnessed())
     out = TL.auto_decompose(e, EW.GOAL, spec=EW._plan(), open_plan=True)
     assert EW._kids(e) and not out.get("held"), out
     closed = {g["obligation"]: g for g in e.get_critique(ROOT)["closed"]}["[root.core] it counts empty input"]
-    assert closed["by"] == ["c1"], closed
+    assert closed["claimed_by"] == "owner" and closed["by"] == ["c1", "counts", "errors", "i1"], closed
     e.stop()
+
+
+@pytest.fixture
+def unmapped(monkeypatch):
+    """root (c1) over root.a (a1) and root.b (b1), root.b mapped to nothing — as a settled part its decomposer unmapped
+    stands: active, its pins never run (`critic.runner._mapped_kids`) —, its current review naming an obligation of
+    root.a. The split is stood up under no gate: the review is the one written here."""
+    monkeypatch.setenv("GFSO_L2_GATE", "0")
+    e = make_engine(llm=None, check_interval=10_000)
+    e.start()
+    e.assign_task(TaskId("root"), spec("goal", "c1"), AgentId("user"))
+    e.wait_idle()
+    e.decompose_task(TaskId("root"), [(TaskId(k), spec(k, c), AgentId("user")) for k, c in (("root.a", "a1"),
+                                                                                             ("root.b", "b1"))],
+                     [CriterionMapping("c1", TaskId(k)) for k in ("root.a", "root.b")], register=REGISTER_SPLIT)
+    e.wait_idle()
+    node = e.graph.get_task(ROOT)
+    node.criterion_mappings = [m for m in node.criterion_mappings if str(m.child_id) != "root.b"]
+    node.verified = True
+    e._graph.save_task(node)
+    e._graph._storage.store_critique(ROOT, json.dumps({
+        "node_id": "root", "gate_passed": True, "semantic_covered": False, "criteria_verdicts": [], "conflicts": [],
+        "undecided_obligations": [{"part": "root.a", "obligation": "[root.a] it logs", "admits": "x"}],
+        "read": review_read(e._graph, node)}))
+    yield e
+    e.stop()
+
+
+def test_the_machines_claim_leaves_out_a_criterion_outside_its_split(unmapped):
+    """Its reason names root.b's b1 beside root.a's a1: b1 is a criterion of a child its witness never runs, so the
+    claim names a1 alone — naming b1 too, the door refused the whole claim."""
+    ok, why = I._dispute(unmapped, unmapped.graph.get_task(ROOT), "user", {"criterion": "undecided: [root.a] it logs"},
+                         "root.a's pinned check a1 decides it, as b1 does", None)
+    assert ok, why
+    assert json.loads(unmapped._graph._storage.get_critique(ROOT))["claims"]["undecided: [root.a] it logs"]["by"] == ["a1"]

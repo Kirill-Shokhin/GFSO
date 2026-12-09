@@ -722,7 +722,7 @@ class CoreGapWitnessed(CoreGap):
 
     def complete(self, prompt, context=None, **kw):
         if R.WITNESS_MARK in prompt:
-            names = re.findall(r"^- ([\w.-]+):", prompt.split(R.WITNESS_MARK)[0], re.M)
+            names = re.findall(r"^- ((?:\[[\w.-]+\] )?[\w.-]+):", prompt.split(R.WITNESS_MARK)[0], re.M)
             n = len(re.findall(r"^\d+\. ", prompt.split(R.WITNESS_MARK)[1], re.M))
             return json.dumps({"results": [{"n": str(i + 1), "fails": names} for i in range(n)]})
         if R.CLAUSES_MARK in prompt:        # …a split it is not about: one clause per finding, told apart
@@ -741,7 +741,7 @@ def test_a_parts_gap_of_the_machines_own_split_is_answered_by_its_turn(monkeypat
     out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True)
     assert _kids(e) and not out.get("held"), out
     closed = {g["obligation"]: g for g in e.get_critique(ROOT)["closed"]}["[root.core] it counts empty input"]
-    assert (closed["by"], closed["claimed_by"]) == (["c1"], "owner"), closed
+    assert (closed["by"], closed["claimed_by"]) == (["c1", "counts", "errors", "i1"], "owner"), closed
     assert not e.authorings.kept and all(s.get("action") != "review" for s in T.next_steps(e)["steps"])
     e.stop()
 

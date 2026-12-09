@@ -1683,7 +1683,9 @@ def _dispute(engine, task, actor, answer, why, verbs):
         return False, ("an obligation no criterion decides is answered by naming the pinned check that decides it, by "
                        "its id — its falsifiers are then run through it —; with none, `add_criterion` with one")
     try:
-        out = engine.dispute_review_finding(task.id, key, why, AgentId(actor), answer.get("rests_on"),
+        # …a claim rests on the checks it names, which say what decides it: the door takes no rests_on beside them
+        out = engine.dispute_review_finding(task.id, key, why, AgentId(actor),
+                                            None if obligation else answer.get("rests_on"),
                                             *(("decided_by", named) if obligation else ()))
     except ValueError as e:
         return False, str(e)
@@ -2574,8 +2576,10 @@ def carry_back(s, engine, tid) -> None:
     engine.heard_in_a_scratch(tid, s.get_critique(tid) or {}, _HEARD)
     for key, d in ((s.get_critique(tid) or {}).get("disputes") or {}).items():
         if key in (engine.open_l2_findings(tid) or ()):
+            # …a decided_by one rests on what it names: one recorded with rests_on beside them, before the door refused it
             engine.dispute_review_finding(tid, key, d.get("why", ""), AgentId((d.get("carried_from") or d).get("by")),
-                                          d.get("rests_on"), d.get("kind"), d.get("decided_by"), d.get("cites"))
+                                          None if d.get("kind") == "decided_by" else d.get("rests_on"), d.get("kind"),
+                                          d.get("decided_by"), d.get("cites"))
     for key, c in ((s.get_critique(tid) or {}).get("claims") or {}).items():     # …and a claim, still to be heard
         if key in (engine.open_l2_findings(tid) or ()):
             engine.dispute_review_finding(tid, key, c.get("why", ""), AgentId(c.get("who")), None, "decided_by", c.get("by"))

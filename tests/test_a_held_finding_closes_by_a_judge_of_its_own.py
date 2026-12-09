@@ -29,7 +29,7 @@ import pytest
 import gfso.critic.runner as R
 import gfso.store as S
 import gfso.tools as T
-from gfso.core.graph.review import digest, goal_key, open_findings
+from gfso.core.graph.review import digest, goal_key, names_in, open_findings
 from gfso.core.types import TaskId
 from gfso.engine.frontier import NodeSteps
 from gfso.engine.validation import last_admission
@@ -52,11 +52,11 @@ def test_a_held_finding_ruled_decided_closes_only_when_its_falsifier_fails_a_pin
     _first(engine, monkeypatch)
     assert _round(engine, monkeypatch, _kid(*GROWN), Reader(GOAL, [_decided_by("c1b")], witness=[])) == [KEY]
     held = next(g for g in _record(engine)["undecided_obligations"] if g["obligation"] == "[k1] it logs its errors")
-    assert held["unrefuted_by"] == ["c1", "c1b"] and "no pin refuses" in held["admits"]
+    assert held["unrefuted_by"] == ["c1", "c1b", "g1", "g2"] and "no pin refuses" in held["admits"]
     assert _round(engine, monkeypatch, _kid("part 1", "c1", "c1b", "c1c"), Reader(GOAL, [_decided_by("c1b")])) == []
     closed = _record(engine)["closed"]
-    assert [(g["obligation"], g["by"], g["claimed_by"]) for g in closed] == [("[k1] it logs its errors", ["c1", "c1b", "c1c"], "reading")]
-    assert closed[0]["witness"] and closed[0]["witness"][0]["fails"] == ["c1", "c1b", "c1c"]
+    assert [(g["obligation"], g["by"], g["claimed_by"]) for g in closed] == [("[k1] it logs its errors", ["c1", "c1b", "c1c", "g1", "g2"], "reading")]
+    assert closed[0]["witness"] and closed[0]["witness"][0]["fails"] == ["c1", "c1b", "c1c", "g1", "g2"]
 
 
 def test_closing_asks_one_deciding_call_and_one_witness(engine, monkeypatch):
@@ -106,7 +106,7 @@ def test_an_owner_claim_is_checked_not_taken(engine, monkeypatch):
     T.dispute_finding(engine, "root", KEY, "the part's pin c1b prints the error it logs", agent="user",
                       kind="decided_by", decided_by=["c1"], draft=True)
     assert engine.open_l2_findings(ROOT, draft=True) == [], "maintained against the witness, it is the owner's answer"
-    assert _record_disputes(engine)[KEY]["against_the_witness"] == ["c1"]
+    assert _record_disputes(engine)[KEY]["against_the_witness"] == ["c1", "g1", "g2"]
 
 
 def test_an_owner_claim_the_witness_confirms_closes(engine, monkeypatch):
@@ -253,13 +253,21 @@ def test_a_finding_that_left_by_no_move_is_kept_open_and_marked():
 
 def test_a_check_the_witness_names_its_own_way_is_read_by_its_name():
     said = ["each_item_settled: pinned check in words — the other items", "[k1] c1b", "k1/c1", "c1bx", "not a check"]
-    assert R._names_in(["c1", "c1b", "each_item_settled", "c2"], said) == ["c1", "c1b", "each_item_settled"]
+    assert names_in(["c1", "c1b", "each_item_settled", "c2"], said) == ["c1", "c1b", "each_item_settled"]
 
 
 def test_a_check_the_witness_names_by_its_pins_behaviour_is_read():
     c1 = N(name="c1", check=(N(behaviour="the delivery is the PASS, by commit"),))
     c2 = N(name="c2", check=(N(behaviour="it opens files"),))
-    assert R._checks_in([c1, c2], ["pinned check — the delivery is the PASS, by commit (tests/t.py)"]) == ["c1"]
+    assert R._checks_in([("k1", c1), ("k1", c2)], ["pinned check — the delivery is the PASS, by commit (tests/t.py)"]) \
+        == [("k1", "c1")]
+
+
+def test_a_check_named_after_a_path_is_read_by_its_name():
+    """A qualifier that names no node of the pool is no node's: `tests/…` read as one, the refusal was lost."""
+    c1, c2 = N(name="c1", check=()), N(name="c2", check=())
+    assert R._checks_in([("k1", c1), ("k2", c2)], ["tests/test_logs.py::test_it - c2"]) == [("k2", "c2")]
+    assert R._checks_in([("k1", c1), ("k2", c2)], ["k1/c2"]) == [], "a node's qualifier read as no node's"
 
 
 # — the witness reads the test a pin runs, as the base committed it —
@@ -367,19 +375,22 @@ def test_a_delivery_is_read_in_the_store_it_is_kept_in(engine, monkeypatch, tmp_
     assert R.reopened(engine, k1) == [] and asked == [("f" * 40, "tests/test_logs.py")]
 
 
+POOL = [("root", "c1"), ("root", "c2")]
+
+
 def test_a_machine_does_not_hold_its_claim_against_the_witness(engine):
     rec = {"undecided_obligations": [{"obligation": "it logs", "unrefuted_by": ["c1"],
                                       "clauses": [{"clause": "it logs", "admits": "nothing is logged"}]}]}
     with pytest.raises(ValueError, match="a pin that refuses them"):
-        engine._answer_of(ROOT, rec, "undecided: it logs", "decided_by", ["c1"], None, "exec-1")
+        engine._answer_of(ROOT, rec, "undecided: it logs", "decided_by", ["c1"], None, "exec-1", pool=POOL)
     for machine in ("exec-1", "system"):        # …a machine never discharges a finding by words
         with pytest.raises(ValueError, match="never a machine"):
             engine._answer_of(ROOT, rec, "undecided: it logs", "not_demanded", None, "the goal", machine)
         with pytest.raises(ValueError, match="the person's choice"):
             engine._answer_of(ROOT, rec, "undecided: it logs", "explore", None, None, machine)
-    held = engine._answer_of(ROOT, rec, "undecided: it logs", "decided_by", ["c1"], None, "user")
+    held = engine._answer_of(ROOT, rec, "undecided: it logs", "decided_by", ["c1"], None, "user", pool=POOL)
     assert held["against_the_witness"] == ["c1"]
-    assert "claim" in engine._answer_of(ROOT, rec, "undecided: it logs", "decided_by", ["c2"], None, "exec-1")
+    assert "claim" in engine._answer_of(ROOT, rec, "undecided: it logs", "decided_by", ["c2"], None, "exec-1", pool=POOL)
 
 
 def test_the_validator_reads_what_the_owner_answered(engine, monkeypatch):

@@ -75,7 +75,7 @@ class Reader(Checker):
             return json.dumps({"items": [{"n": n, "states": self.stated(o)} for n, o in listed]})
         if WITNESS in prompt:
             self.calls.append({"cost_usd": 0.0})
-            shown = re.findall(r"^- ([\w.-]+):", prompt.split(WITNESS, 1)[0], re.M)
+            shown = re.findall(r"^- ((?:\[[\w.-]+\] )?[\w.-]+):", prompt.split(WITNESS, 1)[0], re.M)
             fails = lambda i: shown if self.witness is None else self.witness(i) if callable(self.witness) else self.witness
             return json.dumps({"results": [{"n": str(i + 1), "fails": list(fails(i)), "clause": "its command"}
                                            for i in range(_numbered(prompt, WITNESS))]})

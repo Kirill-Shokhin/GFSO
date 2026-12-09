@@ -168,9 +168,9 @@ def test_his_new_words_stating_it_take_it_back_quoted(engine, monkeypatch):
 def test_an_answer_naming_deciders_goes_with_one_rewritten(engine, monkeypatch):
     """decided_by rests on the criteria it names, not on the text: one rewritten, it goes, asked again with why — at
     the act that rewrites it, whose admission the goal's finding, open again, holds (§11.5)."""
-    _answered(engine, monkeypatch, kind="decided_by", decided_by=["g1"])
+    _answered(engine, monkeypatch, kind="decided_by", decided_by=["c1"])
     with pytest.raises(DraftUnreviewed):
-        _criteria_rewritten(engine)
+        _criteria_rewritten(engine)                     # …k1's c1 rewritten as c1b: the one it names is gone
     _review(engine, monkeypatch, Checker())
     assert "undecided: " + O not in (_record(engine, ROOT, draft=True).get("disputes") or {})
     assert "undecided: " + O in engine.open_l2_findings(ROOT, draft=True)

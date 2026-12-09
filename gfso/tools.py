@@ -1091,9 +1091,10 @@ def dispute_finding(engine: Engine, task_id: str, criterion: Union[str, list], w
     answered under the key "no verdict", your reason beside its cause: EXPLORE, contact decides (§9.9). Nothing stands in
     for a review that can be had. Only whoever decomposes the node, or issues the goal, answers — or his person (§9.7).
 
-    An answer to an obligation of the node's goal rests on every criterion its finding was decided over: a rewrite of any
-    reopens it. `rests_on` narrows it to the children your reason rests on — each by its id or the last segment of it,
-    naming one child —, and it then stands while those children do with their criteria unchanged. A `not_demanded`
+    An answer to an obligation of the node's goal rests on every criterion its finding was decided over, one to a part's
+    on that part's own: a rewrite of any reopens it. `rests_on` narrows it to the children your reason rests on — each by
+    its id or the last segment of it, naming one child —, and it then stands while those children do with their criteria
+    unchanged; a `decided_by` one rests on the criteria it names, and takes no `rests_on`. A `not_demanded`
     one is the person's judgment of the text its obligation was read from — the node's goal and scope; for a part's,
     the part's goal and scope with his words above the split — and takes no `rests_on`: it stands while that text does,
     over any rewrite of the criteria, a re-split, his words that only add, and goes with it rewritten or where his new
