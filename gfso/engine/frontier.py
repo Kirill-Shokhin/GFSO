@@ -1118,6 +1118,29 @@ def _held_by_check(t, check: str, held: list) -> bool:
     return True
 
 
+def _waits_on_a_question_above(engine, t, held) -> bool:
+    """Whether `t`'s BLOCK waits on an open question it names (`Engine.asked_above`): recorded in `held` with whose
+    answer it is and the issuer's own moves, never a RESOLVE_BLOCK step."""
+    if not (asked := engine.asked_above(t)):
+        return False
+    # …told to RESOLVE_BLOCK, its issuer was held on every stop to say gone a blocker that is not (12-09)
+    n = str(t.id)
+    held.append(Wait(task_id=n, state=t.state.name, assignee=t.assignee, kind="blocker",
+                     waits_on=tuple(str(u.id) for u, _ in asked),
+                     why=("its BLOCK names the open question it waits on — " + ", ".join(
+                         f"'{u.id}' {u.state.name}, whose answer is {who}'s" for u, who in asked)
+                          + ": the blocker is that question, and a RESOLVE_BLOCK would say it gone (§12.9 (3))"),
+                     opens_with=("that answer, after which RESOLVE_BLOCK is the step again. Nothing holds him on "
+                                 "the wait: " + engine.offer(
+                                     Move("signal", n, "RESOLVE_BLOCK(external=true) if he works around it",
+                                          Signal.RESOLVE_BLOCK.name),
+                                     Move("revise", n, f"re-issue it under a contract that no longer needs "
+                                                       f"that answer (`revise('{n}', …)`)"),
+                                     Move("signal", n, f"or close it (`signal('{n}', 'CANCEL')`)",
+                                          Signal.CANCEL.name), sep="; ") + ".")).as_dict())
+    return True
+
+
 def _waits_for_its_session(engine, t, nm, held, cands) -> bool:
     """Is nothing settled on this node's move yet (`unread`)? A wait while its session runs; after it, its issuer's step."""
     ob = unread_blocker(engine.graph, t.id)
@@ -1642,6 +1665,8 @@ class Frontier:
                                          f"verdict is signed on it; VALIDATING's bound hands it to its issuer "
                                          f"meanwhile (§12.2). Nothing holds him on the wait: "
                                          + self.engine.undecided_moves(t.id) + ".")).as_dict())
+            return True
+        if _waits_on_a_question_above(self.engine, t, held):
             return True
         # …and a check of the holder's committed tree before its delivery: its DELIVER is refused while it runs, so the
         # step is no move, and the server's wait waits on the verdict rather than answering this step again

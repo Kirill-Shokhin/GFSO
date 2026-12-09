@@ -50,6 +50,15 @@ def names(words, what: str) -> bool:
     return re.search(rf"(?<![\w.-]){re.escape(what)}(?![\w-]|\.\w)", words or "") is not None
 
 
+def cites(words, node_id: str) -> bool:
+    """Do `words` name `node_id` as a node: dotted, an id no word of prose is, or one word quoted as a name ("'root'",
+    "`build`", «root») — a root named `root` is not cited by «the root cause»."""
+    if "." in node_id:
+        return names(words, node_id)
+    q = re.escape(node_id)
+    return re.search(rf"['\"`«]{q}['\"`»]", words or "") is not None
+
+
 def progress(entries: list[AuditEntry], node: str, inside: set, above: Iterable[str], machine: Callable,
              goal: bool = False) -> int:
     """Where in the log the last progress under `node` stands, or -1 — its first version at least: a node of its split (`inside`) passed, a tree
