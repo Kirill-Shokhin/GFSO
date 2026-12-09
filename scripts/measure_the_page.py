@@ -61,6 +61,11 @@ def copied(db: Path):
         (data / "active_project").write_text(db.stem, encoding="utf-8")
         if (agents := db.parent / "agents_e3.json").exists():
             shutil.copy(agents, data / "agents.json")
+        # …and the plan file last written for it, as the page reads it (`GET /api/plan`): without it the copy answered {}
+        # in 23 ms where the live server took 412
+        if (plan := db.parent / "plans" / "kept" / "written" / f"{db.stem}.json").exists():
+            (kept := data / "plans" / "kept" / "written").mkdir(parents=True)
+            shutil.copy(plan, kept)
         yield home
     print(f"the copy {'is LEFT at ' + home if os.path.exists(home) else 'is removed'}")
 
@@ -93,16 +98,48 @@ def served(tree: str, home: str):
         run.join(30)
 
 
-def load(browser_ctx, url: str) -> dict:
-    """One load: ms to the page drawn, and each response the load carried (path, start and duration ms, bytes)."""
+def profiled(prof: dict, drawn_ms: int) -> None:
+    """Where the page's main thread went until it was drawn: busy ms by script and by function (self time), from a CPU
+    profile of the load."""
+    nodes = {n["id"]: n for n in prof["nodes"]}
+    by_fn, by_url, t, idle = {}, {}, prof["startTime"], 0.0
+    for nid, dt in zip(prof["samples"], prof["timeDeltas"]):
+        t += dt
+        cf = nodes[nid]["callFrame"]
+        if cf["functionName"] in ("(idle)", "(program)", "(garbage collector)") and not cf["url"]:
+            if cf["functionName"] == "(idle)":
+                idle += dt
+            key = cf["functionName"]
+        else:
+            key = f"{cf['url'].rsplit('/', 1)[-1]}:{cf['functionName'] or '(anon)'}:{cf['lineNumber'] + 1}"
+        by_fn[key] = by_fn.get(key, 0) + dt
+        by_url[key.split(":")[0]] = by_url.get(key.split(":")[0], 0) + dt
+    span = (prof["endTime"] - prof["startTime"]) / 1000
+    print(f"  profile of {span:.0f} ms (drawn at {drawn_ms}): idle {idle / 1000:.0f} ms")
+    for name, us in sorted(by_url.items(), key=lambda x: -x[1])[:8]:
+        print(f"    {name or '(native)':<40} {us / 1000:>6.0f} ms")
+    for name, us in sorted(by_fn.items(), key=lambda x: -x[1])[:25]:
+        print(f"      {name:<60} {us / 1000:>6.0f} ms")
+
+
+def load(browser_ctx, url: str, profile: bool = False) -> dict:
+    """One load: ms to the page drawn, and each response the load carried (path, start and duration ms, bytes); with
+    `profile`, the main thread's CPU profile until drawn, printed."""
     page, seen, done = browser_ctx.new_page(), [], {}
     page.set_viewport_size({"width": 1600, "height": 1000})
     page.on("request", lambda r: seen.append((r, time.perf_counter())))
     page.on("requestfinished", lambda r: done.__setitem__(r, time.perf_counter()))
+    if profile:
+        cdp = browser_ctx.new_cdp_session(page)
+        cdp.send("Profiler.enable")
+        cdp.send("Profiler.setSamplingInterval", {"interval": 200})
+        cdp.send("Profiler.start")
     t0 = time.perf_counter()
     page.goto(url, wait_until="commit")
     page.wait_for_function(DRAWN, timeout=120_000, polling=20)
     drawn = time.perf_counter() - t0
+    if profile:
+        profiled(cdp.send("Profiler.stop")["profile"], round(drawn * 1000))
     while time.perf_counter() - max([t for _, t in seen] + list(done.values())) < QUIET_S:
         page.wait_for_timeout(100)
     base = url.split("/?")[0]
@@ -150,6 +187,7 @@ def main() -> None:
     ap.add_argument("--node", help="an EXECUTING node the person holds and issues: BLOCKed and resolved each round")
     ap.add_argument("--no-move", action="store_true", help="the loads alone, no move before them")
     ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--profile", action="store_true", help="each cold load's main thread profiled: where its time went")
     ap.add_argument("--home", help=argparse.SUPPRESS)   # the copy's home: the child that serves it is handed it
     a = ap.parse_args()
     if a.url:
@@ -157,7 +195,7 @@ def main() -> None:
             ap.error("--url needs --project: a running server holds many")
         if not (a.node or a.no_move):
             ap.error("--url moves only on a node named: give --node, or --no-move for the loads alone")
-        measure(a.url.rstrip("/"), a.project, a.node, not a.no_move, a.rounds)
+        measure(a.url.rstrip("/"), a.project, a.node, not a.no_move, a.rounds, a.profile)
         return
     if not a.db:
         ap.error("--db or --url is required")
@@ -167,10 +205,10 @@ def main() -> None:
             code = subprocess.run([sys.executable, __file__, *sys.argv[1:], "--home", home]).returncode
         sys.exit(code)
     with served(a.tree, a.home) as base:
-        measure(base, a.db.stem, a.node, not a.no_move, a.rounds)
+        measure(base, a.db.stem, a.node, not a.no_move, a.rounds, a.profile)
 
 
-def measure(base: str, project: str, node: str | None, move: bool, rounds: int) -> None:
+def measure(base: str, project: str, node: str | None, move: bool, rounds: int, profile: bool = False) -> None:
     """`rounds` pairs of loads of `project`'s page at `base` — each after a move of `node`'s where `move` —, and their
     medians against the bound."""
     runs, sig = {"cold": [], "warm": []}, []
@@ -187,7 +225,7 @@ def measure(base: str, project: str, node: str | None, move: bool, rounds: int) 
                 ctx.close()
             ctx = browser.new_context()
             for kind in runs:
-                runs[kind].append(r := load(ctx, url))
+                runs[kind].append(r := load(ctx, url, profile and kind == "cold"))
                 print(f"{kind} {r['ms']} ms {r['bytes']} bytes {len(r['reqs'])} requests")
             browser.close()
     median_cold = sorted(runs["cold"], key=lambda r: r["ms"])[len(runs["cold"]) // 2]
