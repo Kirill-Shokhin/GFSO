@@ -129,11 +129,12 @@ def audit_to_out(e: AuditEntry) -> AuditEntryOut:
     )
 
 
-def audit_digest(log: list[AuditEntry]) -> list[AuditDigestRowOut]:
+def audit_digest(log: list[AuditEntry]) -> list[dict]:
     """The rows of the log the page's first frame reads, in one pass (gfso/web/js/run.js `rounds`, `inWork`; state.js
     `stateWord`): every accepted DELIVER/PASS/FAIL, each node's last accepted state entry, and its first offer again from a
     state other than IDLE — so the page's readings over them equal its readings over the whole log, at a size that follows
-    nodes × rounds. "Last" is the page's order: the stamp to the millisecond it parses, then the place in the log."""
+    nodes × rounds. "Last" is the page's order: the stamp to the millisecond it parses, then the place in the log. Each row
+    `AuditDigestRowOut`'s fields as plain values: built and checked as models, 0.5 MB of them cost the read 40 of its 60 ms."""
     keep, last, again = set(), {}, {}
     ms = lambda i: (log[i].timestamp.replace(microsecond=log[i].timestamp.microsecond // 1000 * 1000), i)
     for i, e in enumerate(log):
@@ -146,7 +147,8 @@ def audit_digest(log: list[AuditEntry]) -> list[AuditDigestRowOut]:
                 last[e.task_id] = i
             if e.new_state == State.OFFERED and e.old_state and e.old_state != State.IDLE:
                 again.setdefault(e.task_id, i)
-    return [AuditDigestRowOut(
-        pos=i, timestamp=(e := log[i]).timestamp.isoformat(), task_id=e.task_id, signal=e.signal.name, source=e.source,
-        failed_criteria=list(e.failed_criteria), old_state=e.old_state.name if e.old_state else None,
+    return [dict(
+        pos=i, timestamp=(e := log[i]).timestamp.isoformat(), task_id=str(e.task_id), signal=e.signal.name,
+        source=None if e.source is None else str(e.source), failed_criteria=list(e.failed_criteria),
+        old_state=e.old_state.name if e.old_state else None,
         new_state=e.new_state.name if e.new_state else None) for i in sorted(keep | {*last.values(), *again.values()})]

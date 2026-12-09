@@ -417,7 +417,7 @@ def _mount_ledgers(app, _e, _req_project, _scope_name) -> None:
         e: Engine = _e()
         tid = TaskId(task_id) if task_id else None
         if digest:
-            return [r for r in audit_digest(e.audit_log()) if tid is None or r.task_id == tid]
+            return JSONResponse([r for r in audit_digest(e.audit_log()) if tid is None or r["task_id"] == tid])
         return [audit_to_out(a) for a in e.audit_log(tid)]
 
     @app.get("/api/records_say")
@@ -576,7 +576,9 @@ def _mount_reads(app, _e, _req_project, _scope_name) -> None:
             tasks = e.tasks_by_assignee(AgentId(assignee))
         else:
             tasks = e.all_tasks()
-        return tasks_read(e, tasks, summary)
+        # …the summary answered as the JSON it already is, as the graph's read is: the framework's walk of 0.5 MB for a
+        # value it could not write was half of this read
+        return JSONResponse(tasks_read(e, tasks, True)) if summary else tasks_read(e, tasks)
 
     @app.get("/api/tasks/{task_id}")
     def get_task(task_id: str):
