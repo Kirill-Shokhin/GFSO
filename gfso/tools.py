@@ -409,8 +409,9 @@ def get_review(engine: Engine, task_id: str) -> dict:
     findings, `draft_key` — beside the live `review`, `open_findings` and `execution_admitted`, which read the node as it
     stands."""
     t = engine.graph.get_task(TaskId(task_id))
-    if t is None:
-        return {"error": f"unknown task {task_id}"}
+    if t is None:       # …a root's creation held for its review: the node is that act's, read where its refusal says
+        held = held_drafts_review(engine, task_id)
+        return {"task_id": task_id, "review": None, "draft_review": held} if held else {"error": f"unknown task {task_id}"}
     # …and the EXACT strings `dispute_finding(criterion=)` accepts for what is still open. The key
     # is not always the finding's own text — a conflict is disputed as "conflict: <a>, <b>" and an
     # undecided obligation as "undecided: <obligation>" — and neither prefix appeared anywhere a
