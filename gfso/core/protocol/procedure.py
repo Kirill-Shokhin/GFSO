@@ -273,6 +273,30 @@ def twin_probes(criteria: Iterable[Criteria]) -> dict[str, list[str]]:
     return out
 
 
+def _twins_said(name: str, ids: list[str], criteria: list) -> str:
+    """The refusal of `twin_probes`, each repeated id told as its checks are written, all of what lifts it at once: a
+    command run twice is laid down over itself and never run; checks in words are named by their `procedure` text, so
+    equal texts are one record entry, and one equal to a command's text is one entry with a run. A check pinning nothing
+    is `misformed_checks`' to refuse, and not counted here: "" where only such checks repeat."""
+    c, said = next(c for c in criteria if c.name == name), []
+    for i in ids:
+        kinds = [not p.in_words for p in map(Probe.of, c.check or ()) if p.pins and probe_id(name, p) == i]
+        runs, words = kinds.count(True), kinds.count(False)
+        if runs > 1:
+            said.append(f"two probes of one criterion run one command ({i}) — a probe is named by its command, so the "
+                        f"second would be laid down over the first and never run; give each its own (its own file name "
+                        f"under {{inputs}})")
+        if words and runs:
+            said.append(f"{'each check' if words > 1 else 'a check'} in words says the very text a command check runs "
+                        f"({i}) — one record entry for a statement and a run; reword "
+                        f"{'each, each to a text of its own' if words > 1 else 'it'}")
+        elif words > 1:
+            said.append(f"{words} checks in words say the same `procedure` text ({i}) — a check in words is named by that "
+                        f"text, so the record would hold one entry for all; give each its own `procedure` text, or keep "
+                        f"one")
+    return f"{name}: " + "; ".join(said) if said else ""
+
+
 def unsafe_input_paths(criteria: Iterable[Criteria]) -> dict[str, list[str]]:
     """{criterion: [input paths that cannot be materialized inside the probe's own directory]}.
 
@@ -435,9 +459,7 @@ def admission_defects(criteria: Iterable[Criteria]) -> list[str]:
     out += [f"{k}: {'; '.join(v)} — a check is EITHER a `command` the system runs (with its `expect`, `inputs`, `exact`, "
             f"`bound_s`) OR a `procedure` in words for the checker to perform, its issuer's choice by the field filled; "
             f"give each exactly one" for k, v in sorted(misformed_checks(crit).items())]
-    out += [f"{k}: two probes of one criterion run one command ({', '.join(v)}) — a probe is named by its command, so "
-            f"the second would be laid down over the first and never run; give each its own (its own file name under "
-            f"{{inputs}})" for k, v in sorted(twin_probes(crit).items())]
+    out += [w for k, v in sorted(twin_probes(crit).items()) if (w := _twins_said(k, v, crit))]
     out += [f"{k}: its probe reads {INPUTS_TOKEN} and pins nothing there ({', '.join(v)}) — it would run over an empty "
             f"directory; pin the files it reads in its `inputs`" for k, v in sorted(inputs_unpinned(crit).items())]
     out += [f"{k}: its probe carries {', '.join(v)}, which no run fills — the system fills {INPUTS_TOKEN} alone, so the "

@@ -562,6 +562,52 @@ def test_two_probes_of_one_criterion_on_one_command_are_refused_at_admission():
     e.stop()
 
 
+def test_two_checks_in_one_s_words_are_refused_as_words_not_as_a_command():
+    """Two checks in words with one text are one record entry; the refusal says so, never «run one command»."""
+    twin = [{"behaviour": "a", "procedure": "read the minutes of the call"},
+            {"behaviour": "b", "procedure": "read the minutes of the call"}]
+    e = make_engine()
+    e.start()
+    out = T.create_task(e, "root", {"description": "goal", "criteria": [criterion("met", check=twin)],
+                                    "accepted_risks": _RISK}, assignee="me")
+    err = out.get("error", "")
+    assert "2 checks in words say the same `procedure` text" in err and "command" not in err.split("met:")[1]
+    assert e.graph.get_task("root") is None
+    e.stop()
+
+
+@pytest.mark.parametrize("checks, said, unsaid", [
+    ([{"behaviour": "a", "procedure": "read it"}, {"behaviour": "b", "procedure": "read it"},
+      {"behaviour": "c", "command": "make test", "expect": "ok"}, {"behaviour": "d", "command": "make test", "expect": "ok"}],
+     ["checks in words say the same", "two probes of one criterion run one command"], []),
+    ([{"behaviour": "a", "command": "make test", "expect": "ok"}, {"behaviour": "b", "procedure": "make test"}],
+     ["a check in words says the very text", "reword it"], ["{inputs}", "say the same"]),
+    ([{"behaviour": "a", "command": "make test", "expect": "ok"}, {"behaviour": "b", "command": "make test", "expect": "o"},
+      {"behaviour": "c", "procedure": "make test"}],
+     ["two probes of one criterion run one command", "a check in words says the very text"], ["say the same"]),
+    ([{"behaviour": "a", "command": "make test", "expect": "ok"}, {"behaviour": "b", "procedure": "make test"},
+      {"behaviour": "c", "procedure": "make test"}],
+     ["each check in words says the very text", "each to a text of its own"], ["{inputs}", "say the same"]),
+    ([{"behaviour": "x"}, {"behaviour": "x"}], ["neither"], ["say the same", "very text", "one command"]),
+    ([{"behaviour": "a", "command": " ", "procedure": "read it"}, {"behaviour": "b", "command": " ", "procedure": "read it"}],
+     ["2 checks in words say the same"], ["one command"]),
+], ids=["a pair of each kind", "words saying a command's text", "two runs and words", "a run and two words",
+        "checks pinning nothing", "a blank command is words"])
+def test_each_repeated_check_is_refused_in_its_own_terms(checks, said, unsaid):
+    """One criterion's repeated ids are each told as they are written (critic, 12-09: a criterion with a pair of each got
+    the command wording for both)."""
+    e = make_engine()
+    e.start()
+    out = T.create_task(e, "root", {"description": "goal", "criteria": [criterion("met", check=checks)],
+                                    "accepted_risks": _RISK}, assignee="me")
+    err = out.get("error", "")
+    words = err.split("checks in words say the same")[-1].split(";")[0] if "say the same" in err else ""
+    assert all(x in err for x in said) and not any(x in err for x in unsaid) and "{inputs}" not in words, err
+    assert "met: ;" not in err and not err.rstrip().endswith("met:"), err      # …no empty refusal line
+    assert e.graph.get_task("root") is None
+    e.stop()
+
+
 def test_the_record_counts_what_the_gate_accepted_through_the_inputs_directory():
     """A pinned probe reported by its laid-down command and no id is accepted at the seam, and the stored record
     must say it ran: recorded "0 of 1" it read as a broken promise the engine had kept (GB_c_compiler_tmokgz344)."""
