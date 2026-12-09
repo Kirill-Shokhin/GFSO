@@ -6,6 +6,7 @@ door is issued by its signer (§15.2: the root is created by the goal's issuer),
 
 CONTROL: drop the signer check from `tools_llm._mode_lock` and the refusals below pass through."""
 from gfso import tools_llm as TL
+from gfso.config import PERSON
 from gfso.core.types import TaskId
 from tests.support import REGISTER, criterion, make_engine
 
@@ -59,9 +60,13 @@ def test_a_goal_set_for_another_is_issued_by_its_signer():
 
 
 def test_the_offer_names_who_signs_each_move():
+    """The split is its Del's admission (§11.5): alice's. The criteria are the issuer's re-ASSIGN (§12.3 Inv-1), and a
+    root's issuer is the goal's (§10.1): a goal an agent name holds is accepted by the person, never by its executor
+    (§10.3; `tools.the_goals_issuer`) — only the person's own goal is self-assigned. CONTROL: let `the_goals_issuer`
+    return None where the signer holds the goal (self-assigned) and `edit_criteria` names alice."""
     e = _people()
     got = TL.TOOLS["available_actions"](e, task_id="root", agent="*").get("moves", {})
-    assert got.get("decompose") == "alice" and got.get("edit_criteria") == "alice", got
+    assert got.get("decompose") == "alice" and got.get("edit_criteria") == PERSON, got
     e.stop()
 
 
