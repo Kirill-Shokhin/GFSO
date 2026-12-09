@@ -83,3 +83,27 @@ def test_a_held_reopen_of_an_abandoned_child_lands_it_offered(engine):
     k2 = engine.graph.get_task(TaskId("k2"))
     assert (k2.state, k2.reopens) == (State.OFFERED, 1), "the landed admission left the reopened child where it was"
     assert ("g2", "k2") in {(m.criterion_name, str(m.child_id)) for m in engine.graph.get_task(ROOT).criterion_mappings}
+
+
+def test_a_reopen_of_a_final_abandoned_child_is_refused_naming_why(engine):
+    """Reopened once and cancelled again, `k2` has spent its reopens: it is final (§12.14), and a re-admission naming it
+    — by `reopen` or a split naming it as it stands — is refused naming that, never «landed» with it unchanged."""
+    with pytest.raises(ValueError):
+        T.reopen(engine, "k2", "user")
+    TL.review_decomposition(engine, "root", draft=True)
+    engine.land_a_draft(ROOT)
+    engine.wait_idle()
+    _sig(engine, Signal.CANCEL, "k2", "user")
+    _sig(engine, Signal.CONFIRM_CANCEL, "k2", "bob")
+    k2 = engine.graph.get_task(TaskId("k2"))
+    assert (k2.state, k2.reopens) == (State.ABANDONED, 1) and "spent" in (engine.reopen_refusal(TaskId("k2")) or "")
+    out = T.reopen(engine, "k2", "user")
+    assert "spent" in str(out.get("error", "")), out
+    named = {"task_id": "k2", "assignee": "bob", "covers": ["g2"],
+             "spec": {"description": "part 2", "accepted_risks": RISKS, "criteria": [criterion("c2")]}}
+    try:
+        said = str(T.decompose(engine, "root", [named], accepted_risks=RISKS, agent="user"))
+    except Exception as ex:      # …the admission refuses by raising at this door
+        said = str(ex)
+    assert "spent" in said, said
+    assert engine.graph.get_state(TaskId("k2")) == State.ABANDONED
