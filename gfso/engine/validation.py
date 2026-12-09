@@ -1325,7 +1325,14 @@ def _contact_reading(graph: Graph, task, rec: dict, audit) -> tuple[list, list, 
 
 def _l0_holes(graph: Graph, parent) -> list:
     """The FAILING plan-correctness checks of `parent`'s decomposition (coverage / non-redundancy /
-    DAG / deadlines). Computed live so a stale cache never gates. Empty = the plan is admissible."""
+    DAG / deadlines). Computed live so a stale cache never gates — kept only until the store's next write
+    (`Graph.kept`): asked at every node a frontier walks, it was 85 of next_steps' 214 ms on a 400-node graph. Empty = the
+    plan is admissible."""
+    return list(graph.kept(("l0_holes", str(parent.id)), lambda: _l0_holes_now(graph, parent)))
+
+
+def _l0_holes_now(graph: Graph, parent) -> list:
+    """`_l0_holes`, computed."""
     parent, children = standing_split(graph, parent)
     if not children:
         return []
