@@ -37,7 +37,7 @@ from gfso.engine.acts import NO_ROW_YET, Act, Outcome
 from gfso.engine.validation import l2_gate_on
 from gfso.engine.undecided import Undecided, amid, what_is_known
 from gfso.core.graph.mutations import review_current
-from gfso.core.graph.review import ANSWER_KINDS, NO_VERDICT
+from gfso.core.graph.review import ANSWER_KINDS, NO_VERDICT, asked_again
 from gfso.engine.frontier import (OBSERVE, WITHHOLDS, beneath, listing, plain, recovery_said, refuted_reading, said,
                                   step_role)
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, REGISTER_SAID, Move, door_holder, register_lift, register_meant,
@@ -449,6 +449,9 @@ def get_review(engine: Engine, task_id: str) -> dict:
     _all = (_rec or {}).get("disputes") or {}
     if _carried := sorted(k for k, d in _all.items() if d.get("carried_from")):
         out["carried_answers"] = _carried      # …an answer to an earlier key the system carried onto this one
+    # …and the answers that went with their text, each with what moved: asked again, he is told why
+    if _lapsed := asked_again(_rec, open_findings):
+        out["answers_lapsed"] = list(_lapsed.values())
     if _disputes := {k: d for k, d in _all.items() if not d.get("carried_from")}:
         out["discharged_by_dispute"] = sorted(_disputes)
         out["discharged_by_dispute_note"] = (
@@ -487,7 +490,8 @@ def _held_review(engine: Engine, task_id: str, at: str) -> dict:
     held, rec, key = engine.drafts.record(task_id), engine.drafts_review(task_id, stale=True), engine.draft_key(task_id)
     return {"draft": at, "kind": held.get("kind"), "by": held.get("by"), "party": held.get("party"),
             "draft_key": key, "current": bool(rec) and rec.get("draft_key") == key,
-            "review": rec or None, "open_findings": engine.open_l2_findings(TaskId(task_id)),
+            "review": rec or None, "open_findings": (left := engine.open_l2_findings(TaskId(task_id))),
+            **({"answers_lapsed": list(why.values())} if (why := asked_again(rec, left)) else {}),
             "lift": engine.lift_of(task_id),
             # …and all it states, where an act was made over another: what the act's own answer names, not says; and
             # what it changed of the act held before it, item by item, what that answer counts where the list is long
@@ -1089,7 +1093,11 @@ def dispute_finding(engine: Engine, task_id: str, criterion: Union[str, list], w
 
     An answer to an obligation of the node's goal rests on every criterion its finding was decided over: a rewrite of any
     reopens it. `rests_on` narrows it to the children your reason rests on — each by its id or the last segment of it,
-    naming one child —, and it then stands while those children do with their criteria unchanged.
+    naming one child —, and it then stands while those children do with their criteria unchanged. A `not_demanded`
+    one is the person's judgment of the text its obligation was read from — the node's goal and scope; for a part's,
+    the part's goal and scope with his words above the split — and takes no `rests_on`: it stands while that text does,
+    over any rewrite of the criteria, a re-split, his words that only add, and goes with it rewritten or where his new
+    words are read to state it; the finding then says why (`answers_lapsed`).
 
     An UNDECIDED obligation (`undecided: …`) is answered by its `kind` (§9.7): `decided_by` with `decided_by=[criteria]`
     — a claim, discharging nothing: the next review runs the falsifier of each of its clauses through those criteria,
@@ -3886,8 +3894,10 @@ def _held_step(engine: Engine, node: str, by, me: str, what, lands: str, bound, 
     lifted — its landing said by the template `lands`."""
     t, left = engine.graph.get_task(TaskId(node)), engine.open_l2_findings(TaskId(node))
     read = engine.drafts_review(node)
+    why = asked_again(read, left)
     missing = (f"{refused}. Write the plan anew, or, the cause gone," if refused else
-               said("REVIEW_UNANSWERED", id=node, **listing("; ".join(left), left, f"get_review('{node}')")) if left else
+               said("REVIEW_UNANSWERED", id=node, **listing("; ".join(why.get(k, k) for k in left), left,
+                                                             f"get_review('{node}')")) if left else
                "every finding is answered:" if left == [] else
                f"its review could not be had ({read.get('cause')}). Run `review_decomposition('{node}', draft=true)` "
                f"again, or answer "

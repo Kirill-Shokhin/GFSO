@@ -33,7 +33,7 @@ from gfso.core.graph.mutations import (InvariantViolation, declare, one_per_pair
 from gfso.core.graph.review import digest
 from gfso.core.handlers.structural import run_structural
 from gfso.core.graph.metrics import LATER_FAIL, vector
-from gfso.core.graph.review import (NO_VERDICT, SESSION_FIT, draft_record_key, finding_about, finding_keys, open_findings, rests_on as _rests_on, signs as review_signs, UNDECIDED, is_undecided,
+from gfso.core.graph.review import (NO_VERDICT, SESSION_FIT, asked_again, draft_record_key, finding_about, finding_keys, open_findings, rests_on as _rests_on, signs as review_signs, UNDECIDED, is_undecided,
                                     progress_baseline, unrefuted_by,
                                     finding_pool, pool_named, review_read)
 from gfso.core.graph.projection import build as build_projection, render as render_projection
@@ -562,7 +562,8 @@ class Engine:
         raise DraftUnreviewed((changed + " " if changed else plain("")) +
             f"{draft[0]} on {node} waits: {what} is installed only over a current Level-2 review of {r} as this act leaves "
             f"it, every finding answered (§11.5, §12.16), and " + (
-                plain("its review left open: ") + listed("; ".join(left), left, f"get_review('{node}')") if left else
+                plain("its review left open: ") + listed("; ".join(asked_again(rec, left).get(k, k) for k in left),
+                                                         left, f"get_review('{node}')") if left else
                 plain(f"its review could not be had ({rec.get('cause')})" if rec.get("draft_key") == key else
                       "no review of this draft stands")) + f" — {self.lift_of(node)}", key, str(node), at, composed=over)
 
@@ -1604,7 +1605,9 @@ class Engine:
         conflict's excepted), and drops it with a change of the text. An answer to an obligation of the node's goal rests
         on every criterion its finding was decided over, or on the children `rests_on` narrows it to — each by its id or
         the last segment of it naming one child (`core.graph.review.rests_on`): what it rests on is recorded, never read
-        out of its words.
+        out of its words. A `not_demanded` one rests on no child: it carries the text its obligation was read from
+        (`review.text_of`) and stands while that text does, going with it rewritten or where his words added since state
+        it — listed with why (`core.graph.review._moved`, `answers_lapsed`).
 
         A review that could not be had names no finding: it is run again, or answered EXPLORE under `NO_VERDICT` by a person,
         never a machine — contact decides, its reason and the review's cause on the record (§9.9). A kept draft's review (`draft`) is answered as one
@@ -1687,7 +1690,8 @@ class Engine:
         # re-validated, were wrong (2026-12-05) —; "the goal does not demand it" quotes the words that show it, checked
         # where they are text the owner does not write
         self._heard_by_its_witness(node, rec, criterion, kind, decided_by)
-        answer = self._answer_of(node_id, rec, criterion, kind, decided_by, cites, agent) if is_undecided(criterion) else {}
+        answer = (self._answer_of(node_id, rec, criterion, kind, decided_by, cites, agent, rests_on)
+                  if is_undecided(criterion) else {})
         if answer.get("claim"):
             return {**self._claim_kept(node_id, where, rec, criterion, {**answer["claim"], "why": why,
                                                                         "who": str(agent)}, flagged),
@@ -1729,7 +1733,7 @@ class Engine:
                 "note": "a claim discharges nothing: the next review_decomposition runs the falsifiers of its clauses "
                         "through the criteria named, and it closes where every one fails"}
 
-    def _answer_of(self, node_id, rec: dict, key: str, kind, decided_by, cites, agent=None) -> dict:
+    def _answer_of(self, node_id, rec: dict, key: str, kind, decided_by, cites, agent=None, rests_on=None) -> dict:
         """An answer to the undecided obligation `key`, by its kind (`review.ANSWER_KINDS`). A MACHINE NEVER DISCHARGES A
         FINDING BY WORDS: it answers only by a claim the witness hears, or by a repair — a sharper pin, a truthful move
         (§12.16 (ii)); every answer in words is the person's. `decided_by` — a claim ({claim}) the next review's witness
@@ -1764,6 +1768,10 @@ class Engine:
                 raise ValueError(f"that {key!r} is not demanded is the person's word, never a machine's: '{agent}' "
                                  f"answers it decided_by — a claim its review's witness hears — or by a pin that "
                                  f"refuses its falsifiers")
+            if rests_on is not None:
+                raise ValueError(f"rests_on narrows an answer to the children it rests on, and a not_demanded one "
+                                 f"rests on no child: it is the person's judgment of the text {key!r} was read from, "
+                                 f"and stands while that text does — leave rests_on out")
             quote = " ".join(str(cites or "").split())
             if len(quote) < 8:
                 raise ValueError(f"not_demanded quotes, under `cites`, the words that show {key!r} is not demanded")

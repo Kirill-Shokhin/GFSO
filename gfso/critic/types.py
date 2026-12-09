@@ -58,3 +58,6 @@ class NodeCritique:
     ended: tuple[dict, ...] = ()             # open findings that left by no decision this round — their part left the
                                              # split or settled, or the text they were read from no longer states them —,
                                              # each with why: listed, never dropped
+    answers_read: tuple[tuple[str, str], ...] = ()  # (finding key, why) of each not_demanded answer whose text grew by
+                                             # the person's words since it was given, those words read for it: why it
+                                             # goes where they state it, '' where they do not (`review._moved`)

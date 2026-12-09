@@ -44,7 +44,7 @@ from gfso.decompose import NoPlan, decompose_into, artifact as _artifact, planni
 from gfso.engine import unread
 from gfso.engine.acts import Act
 from gfso.decompose.build import build_graph_live
-from gfso.core.graph.review import NO_VERDICT, open_findings, undecided_key, undecided_line
+from gfso.core.graph.review import NO_VERDICT, asked_again, open_findings, undecided_key, undecided_line
 from gfso.core.protocol.procedure import probes_from
 from gfso.engine.events import emit_cb
 from gfso.engine.workforce import pool_of
@@ -84,9 +84,11 @@ from gfso.in_chat import (IN_WORK, RED_ON_THE_BASE, at_a_chats_place, back_to_th
 log = logging.getLogger(__name__)
 
 
-def _listed_open(task_id: str, keys: list):
-    """A review's open findings as the frontier says a list (`listed`): the agents' door counts it, `get_review` lists."""
-    return listed(", ".join(keys), keys, f"get_review('{task_id}')")
+def _listed_open(task_id: str, keys: list, rec=None):
+    """A review's open findings as the frontier says a list (`listed`): the agents' door counts it, `get_review` lists —
+    each one its owner had answered said with why it is asked again (`asked_again`, of the review `rec`)."""
+    why = asked_again(rec, keys)
+    return listed(", ".join(why.get(k, k) for k in keys), keys, f"get_review('{task_id}')")
 
 
 def _how_many_are_open(gate_passed: bool, open_findings, a_model_ran: bool) -> dict:
@@ -267,7 +269,8 @@ def _reviewed(engine: Engine, task_id: str, model: Optional[str]) -> dict:
         "the children may NOT start yet: no CURRENT Level-2 verdict covers this decomposition"
         if _open is None else
         plain("the children may NOT start yet: the Level-2 review left findings open — ")
-        + _listed_open(task_id, _open) + " (fix the plan AND re-run this review — a fix discharges "
+        + _listed_open(task_id, _open, engine.get_critique(TaskId(task_id)))
+        + " (fix the plan AND re-run this review — a fix discharges "
                               "none by itself — or `dispute_finding` in writing)")
     if engine.drafts.pick(TaskId(task_id)) is not None:          # …the review was of an act held for it
         read = engine.drafts_review(task_id)
@@ -277,13 +280,16 @@ def _reviewed(engine: Engine, task_id: str, model: Optional[str]) -> dict:
             f"every finding is answered — the same call, or `auto_decompose(root_id='{task_id}', land=true)`, makes it"
             if _open == [] else
             f"its review could not be had ({read.get('cause')}) — no verdict. " + engine.lift_of(task_id) if _open is None else
-            plain("open: ") + _listed_open(task_id, _open) + ". " + engine.lift_of(task_id))
+            plain("open: ") + _listed_open(task_id, _open, read) + ". " + engine.lift_of(task_id))
     # …AND HAND BACK THE KEYS IT JUST TOLD THEM TO COPY. `dispute_finding`'s own help says the review
     # returns the exact open strings under `dispute_keys`, and this verb answered `null` for it while
     # naming those same strings in the sentence above (MCP door, 2026-09-02). The reader was told to
     # copy one from a field that was empty, with the values sitting in prose a line away.
     if _open:
         out["dispute_keys"] = list(_open)
+    # …and each answered one back, with why it is asked again
+    out |= {"answers_lapsed": list(w.values())} if (w := asked_again(
+        engine.drafts_review(task_id) if out.get("draft") else engine.get_critique(TaskId(task_id)), _open)) else {}
     # WHAT THE LINE SAYS MUST MATCH WHAT THE GATE DID. "advisory" was written when the checker only
     # advised; it now GATES, and a reader took "gaps/conflicts returned (advisory)" for something
     # they could ignore while the same call was answering `execution_admitted: false` (measured on

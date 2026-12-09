@@ -396,21 +396,30 @@ def carried_disputes(before: dict, rec: dict) -> dict:
     obligation that no finding of this round names is kept while its text stands: a round silent on it is no change to
     it; a conflict's goes with its finding — two contradictions may share their sides. One whose text moved goes: it
     answered the old text. One carried onto a finding keyed otherwise is the system's carrying (`carried_from`), not its
-    author's answer to that key. A round that measured nothing names no finding, and carries every dispute as it stood."""
+    author's answer to that key. A round that measured nothing names no finding, and carries every dispute as it stood.
+
+    Whether one stands is `_moved`'s, alone. One that goes because what it stood on moved is listed on `rec`
+    (`answers_lapsed`, in place) with why, so its owner asked again is told; kept while its finding is open and not
+    answered again. One older than its text's stamp takes it from `before`'s own readings (`text_on`): it stood on
+    them."""
     disputes = (before or {}).get("disputes") or {}
     if not measured(rec):
         return {k: d for k, d in disputes.items() if k != NO_VERDICT}     # …the silence answered was that round's
     old = {k: (what, about, unit) for k, what, about, unit in _findings(before)}
+    heard = dict(map(tuple, rec.get("answers_read") or ()))
     pool: list = []
     for k, d in disputes.items():
         what, about, unit = ((d["what"], lean(d["about"]), d.get("unit"))
                              if d.get("what") and isinstance(d.get("about"), dict) else old.get(k, (None, None, None)))
         unit = unit or old.get(k, (0, 0, None))[2]
+        if d.get("kind") == "not_demanded" and not d.get("text") and unit and (text := text_on(before, unit)):
+            d = {**d, "text": text}
         if what is not None and about is not None:
             # …an answer recorded before its children were: those of the review it stood over
             pool.append((k, {**d, "children": sorted((before.get("read") or {}).get("children") or ())}
                          if unit == "goal" and "children" not in d else d, what, about, unit))
     out, found, kids = {}, _findings(rec), set((rec.get("read") or {}).get("children") or ())
+    moved = lambda k, d, then, now, unit: _moved(heard.get(k), d, then, now, unit, kids, rec.get("texts"))
     # …every finding's own key first, then what is about the same thing: in one greedy pass two conflicts between the
     # same sides traded disputes by the order the checker listed them in (critic over bf9efb4)
     for same_key in (True, False):
@@ -418,26 +427,122 @@ def carried_disputes(before: dict, rec: dict) -> dict:
             if k in out:
                 continue
             hit = next((x for x in pool if (x[0] == k or not same_key) and x[2] == what
-                        and _stands(x[3], about, unit, x[1], kids)), None)
+                        and not moved(x[0], x[1], x[3], about, unit)), None)
             if hit is not None:
                 pool.remove(hit)
-                was, d = hit[0], hit[1]
+                was, d = hit[0], _heard_through(hit[1], hit[0], heard, rec)
                 out[k] = {**d, "what": what, "about": hit[3], "unit": unit, **({} if was == k else {
                     "was": was, "by": SYSTEM, "carried_from": d.get("carried_from") or {
                         "key": was, "by": d.get("by"), "ts": d.get("ts")}})}
-    named = {k for k, *_ in found}
+    named, lapsed = {k for k, *_ in found}, {}
     for k, d, what, about, unit in pool:
-        if (unit and not unit.startswith("conflict: ") and k not in named
-                and _stands(about, lean(_about(rec.get("read"), unit)), unit, d, kids)):
-            out[k] = {**d, "what": what, "about": about, "unit": unit}
+        if not unit or unit.startswith("conflict: "):
+            continue                        # …a conflict's answer goes with its finding, not with a text
+        if not (why := moved(k, d, about, lean(_about(rec.get("read"), unit)), unit)):
+            if k not in named:
+                out[k] = {**_heard_through(d, k, heard, rec), "what": what, "about": about, "unit": unit}
+        else:
+            lapsed[k] = {"kind": d.get("kind"), "by": d.get("by"), "answered": d.get("ts"), "moved": why}
+    lapsed = {**{k: v for k, v in ((before or {}).get("answers_lapsed") or {}).items() if k in named}, **lapsed}
+    if lapsed := {k: v for k, v in lapsed.items() if k not in out}:
+        rec["answers_lapsed"] = lapsed
+    else:
+        rec.pop("answers_lapsed", None)
     return out
+
+
+#: what a finding's question reads (`_about`), and the text a not_demanded answer judged (`text_of`), each part as a
+#: change of it is named
+_READ_AS = {"context": "the node's goal", "criterion": "the criterion", "children": "its children's criteria",
+            "sides": "the sides' criteria", "part": "the part's goal", "deciders": "a criterion that decides it"}
+_TEXT_AS = {"goal": {"words": "its goal", "scope": "its scope"},
+            "part": {"words": "the person's words above it", "goal": "the part's goal", "scope": "the part's scope"}}
+
+
+def text_of(texts: "dict | None", unit: str) -> "dict | None":
+    """The text a finding on `unit` was read from, of a review's `texts` (`critic.runner.review_decomposition`): for an
+    obligation of the node's goal, its words (one digest per utterance) and scope; for a part's, the person's words
+    above the split with the part's goal and scope. None where the record keeps none, or the part left the split."""
+    if not texts:
+        return None
+    if unit == "goal":
+        return dict(texts["goal"])
+    part = str(unit).partition("part: ")[2]
+    return {"words": texts["above"], **texts["parts"][part]} if part in (texts.get("parts") or {}) else None
+
+
+def grown(was, now) -> "list[int] | None":
+    """The positions of `now` said since `was` — every utterance of `was` still there, in order —: [] where none were;
+    None where one of `was` is gone (rewritten). Words are kept, never rewritten (`Engine.persons_words`), but not only
+    appended: at a seam the person issues, his words over it come before his words above it, and one said there since
+    lands among them."""
+    at, added = 0, []
+    for k, h in enumerate(now):
+        if at < len(was) and h == was[at]:
+            at += 1
+        else:
+            added.append(k)
+    return added if at == len(was) else None
+
+
+def _moved(heard: "str | None", d: dict, then, now, unit: str, kids, texts) -> list[str]:
+    """THE ONE RULE an answer stands by: why the answer `d` no longer stands — [] where it does. A `not_demanded` one is
+    its owner's judgment of the text its obligation was read from, never of the criteria: they are written for the goal,
+    not what it demands (§2.2, FM-1.f), and a question stands on the fields it concerns (§12.10). So it stands on the
+    text it carries (`text`, `text_of` as the review he answered read it) while that text does — over a rewrite of any
+    criterion, a re-split, a round silent on it, words that only add (`grown`) — and goes with it rewritten, its part
+    gone from the split, or where his words added since it was given are read to state it (`heard`: why, '' where
+    they do not — `critic.runner._answers_read`). Any other answer — and one, or a round, older than the texts — rests
+    on what its finding was read over (`_stands`): the deciders."""
+    if d.get("kind") != "not_demanded" or not d.get("text") or not texts:
+        return [] if _stands(then, now, unit, d, kids) else [
+            f"{_READ_AS.get(k, k)} changed" for k in sorted({*(then or {}), *(now or {})})
+            if (then or {}).get(k) != (now or {}).get(k)] or ["a child it was argued over left the split"]
+    was, is_ = d["text"], text_of(texts, unit)
+    if is_ is None:
+        return ["its part left the split"]
+    names = _TEXT_AS["goal" if unit == "goal" else "part"]
+    gone = [names[k] for k in names if (grown(was[k], is_[k]) is None if k == "words" else was.get(k) != is_.get(k))]
+    return ([f"{' and '.join(gone)} {'were' if len(gone) > 1 else 'was'} rewritten"] if gone
+            else [heard] if heard else [])
+
+
+def text_on(before: dict, unit: str) -> "dict | None":
+    """The text `before`'s own readings read for a finding on `unit` (`text_of`'s shape): the goal reading's words and
+    scope; a part's entry's words, goal and scope. What an answer recorded before answers carried their text stood on;
+    None where the record keeps it not."""
+    if unit == "goal":
+        words, scope = before.get("goal_words"), before.get("goal_scope")
+        return {"words": words, "scope": scope} if isinstance(words, list) and scope is not None else None
+    part = str(unit).partition("part: ")[2]
+    p = next((p for p in before.get("parts_obligations") or () if part and str(p.get("part")) == part), {})
+    return ({"words": p["words"], "goal": digest(p["goal"]), "scope": p["scope"]}
+            if isinstance(p.get("words"), list) and p.get("goal") is not None and "scope" in p else None)
+
+
+def _heard_through(d: dict, key: str, heard: dict, rec: dict) -> dict:
+    """The standing answer `d`, its text taken up to the words now said where his words added since it was given were
+    read and do not state it (`heard`): read once, they are no longer new to it."""
+    if key not in heard or not d.get("text") or (now := text_of(rec.get("texts"), d.get("unit") or "")) is None:
+        return d
+    return {**d, "text": {**d["text"], "words": now["words"]}}
+
+
+def asked_again(rec: "dict | None", keys) -> dict:
+    """{finding: the line naming why it is asked again} for each of `keys` its owner had answered and whose answer went
+    (`answers_lapsed`): wherever his open findings are named, he is told why one is back."""
+    gone = (rec or {}).get("answers_lapsed") or {}
+    return {k: f"{k} — re-asked because {'; '.join(gone[k].get('moved') or ())}" for k in keys or () if k in gone}
 
 
 def finding_about(rec: dict, key: str) -> dict:
     """The finding `key` of a stored review as a dispute records it: {what: its kind and the thing it names, about: what
-    its question read, unit: the text it is about}, and for an obligation of the node's goal the children it was argued
-    over (`carried_disputes`)."""
+    its question read, unit: the text it is about}, for an obligation the text it was read from (`text`: what a
+    not_demanded answer judged, and stands on — `_moved`) — as its reading read it (`text_on`), never words heard since
+    that a round reading no goal stamped (`text_of`), which are read for the answer at the next reading —, and for one
+    of the node's goal the children it was argued over (`carried_disputes`)."""
     return next(({"what": what, "about": about, "unit": unit,
+                  **({"text": text} if (text := text_on(rec, unit) or text_of(rec.get("texts"), unit)) else {}),
                   **({"children": sorted((rec.get("read") or {}).get("children") or ())} if unit == "goal" else {})}
                  for k, what, about, unit in _findings(rec) if k == key), {})
 

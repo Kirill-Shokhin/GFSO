@@ -11,7 +11,7 @@ from typing import NamedTuple, Optional
 from gfso.engine.joins import NOT_ON_ITS_BRANCH
 from gfso.config import ONE_CALL, PERSONS_NAMES, how_it_is_waited
 from gfso.core.graph.model import is_its_executor, party_kind, root_of
-from gfso.core.graph.review import is_undecided, owners_answers
+from gfso.core.graph.review import asked_again, is_undecided, owners_answers
 from gfso.core.protocol.fsm import CHALLENGE_FROM_SAID
 from gfso.core.types import (Action, DoneReason, Mode, Signal, State, TERMINAL_STATES, WORK_STATES, Task, TaskId,
                              Verdict, Wait, settled_positive)
@@ -628,7 +628,7 @@ class NodeSteps:
                               said("CHECK_PLAN", id=str(t.id), name=nm, criteria=crits)))
                 return True
             if open_l2:
-                _own = [g for g in open_l2 if is_undecided(g)]
+                _own, why = [g for g in open_l2 if is_undecided(g)], asked_again(self.engine.get_critique(t.id), open_l2)
                 cands.append((2.5, t, Action.CHECK_PLAN,
                               # …AS A COUNT AND A LIST, not as a paragraph of interpolated
                               # findings. Eleven were pasted into one wall of text and a reader
@@ -636,7 +636,7 @@ class NodeSteps:
                               # fold had already marked some as one obligation in several
                               # wordings (agent door, 2026-09-02).
                               said("CLOSE_GAPS", id=str(t.id), name=nm, n=len(open_l2),
-                                   **listing("; ".join(f"({i + 1}) {g}" for i, g in enumerate(open_l2)), open_l2,
+                                   **listing("; ".join(f"({i + 1}) {why.get(g, g)}" for i, g in enumerate(open_l2)), open_l2,
                                               f"get_review('{t.id}')"))
                               + (said("UNDECIDED_NOTE", undecided=len(_own), id=str(t.id)) if _own else "")))
                 return True
