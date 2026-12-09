@@ -5,7 +5,7 @@ import {PROJECT, TASK, GOAL, FOCUS, TOP, getJSON, post, singleFlight, whenMoved,
 import {S, kept, keep, takeRoster, signsAs, hereIn, mineShown, procs, inView, inside, goTo, goUp as up} from './state.js';
 import {focus, watch, point} from './store.js';
 import {loadCheckMap, terminal, FM} from './vocab.js';
-import {loadGraph, hear, loadFrontier, loadReports, loadMetrics, loadRun, glanceRun, askGlance, askHeaderEarly, loadUsageSum, rebuildRun, runIsOpen} from './model.js';
+import {loadGraph, hear, loadFrontier, loadReports, loadMetrics, loadRun, glanceRun, askGlance, askHeaderEarly, loadUsageSum, rebuildRun, runIsOpen, planned} from './model.js';
 import {isHidden} from './fold.js';
 import {initGraph, drawGraph, restyle, applyMineDim, toggleMine, annotate} from './graph.js';
 import {drawHeader, drawQuality, toggleReports, resolveReport, stopRun, startRun, setMode} from './header.js';
@@ -64,7 +64,7 @@ const moveTo = singleFlight(async () => {
     if (focus().select) await selectTask(focus().select); });
 whenMoved(moveTo, inside);
 // …the frontier and the reports asked together: one after the other they stood on the first paint's path (critic)
-const refreshHeader = singleFlight(async () => { await Promise.all([loadFrontier(), loadReports()]); await drawHeader(); });
+const refreshHeader = singleFlight(async () => { await Promise.all([loadFrontier(), loadReports(), planned()]); await drawHeader(); });
 const refreshQuality = singleFlight(async () => { await loadMetrics(); drawQuality(); });
 const runRead = singleFlight(loadRun);
 const refreshDeck = singleFlight(async () => { await Promise.all([runRead(), loadUsageSum()]); paintDeck(); });

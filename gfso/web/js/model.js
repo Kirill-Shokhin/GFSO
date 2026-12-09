@@ -5,6 +5,7 @@ import {S, procs, minePerformer, begun, inView, viewNodes, viewTree} from './sta
 import {api, getJSON, post, bounded, FOCUS, singleFlight} from './api.js';
 import {buildRun, busyNow} from './run.js';
 import {contested, isVerdict, terminal} from './vocab.js';
+import {isRoot} from './tree.js';
 
 // A STATE THE FEED PUSHED WHILE A READ WAS OUT outlives that read: the read may have left before the transition and come
 // back after it — a node BLOCKED at 05:21:20 read EXECUTING for three minutes (a live row). The feed is the order of events.
@@ -18,9 +19,16 @@ export async function loadGraph() {
     reading++;
     try { return await readGraph(); } finally { if (!--reading) heard.clear(); }
 }
+// THE PLAN WRITTEN FOR THIS PROJECT (`GET /api/plan`, {} when none): before the go the person read it only in the
+// client's words, and a dropped criterion went unsaid (INSTRUCTION_AUDIT row 1); read with a goal standing too — a plan
+// for the next go stood invisible there (critic). Asked beside the graph's reads: asked after them, it waited on their
+// answer for nothing (0.6 s, engineering's load). With a goal standing only the header shows it, so the header waits on
+// it (`planned`), not the graph: awaited here, the graph's drawing waited ~300 ms on a 20 ms read queued behind the
+// server's others (engineering, 12-09)
+let planRead = Promise.resolve();
+export const planned = () => planRead;
 async function readGraph() {
-    // …the plan asked beside them: asked after them, it waited on their answer for nothing (0.6 s, engineering's load)
-    const plan = getJSON('/api/plan').catch(() => ({}));
+    planRead = getJSON('/api/plan').catch(() => ({})).then(p => { S.plan = p; });
     const [gr, tr] = await Promise.all([api('/api/graph?next=0', bounded()), api('/api/tasks?summary=1', bounded())]);
     if (gr.status === 404) {
         S.missing = (await gr.json().catch(() => ({}))).detail || 'no such project';
@@ -32,10 +40,7 @@ async function readGraph() {
     S.tasks = tasks;
     S.graph = g;
     S.missing = '';
-    // THE PLAN WRITTEN FOR THIS PROJECT (`GET /api/plan`, {} when none): before the go the person read it only in the
-    // client's words, and a dropped criterion went unsaid (INSTRUCTION_AUDIT row 1); read with a goal standing too — a plan
-    // for the next go stood invisible there (critic)
-    S.plan = await plan;
+    if (!tasks.some(isRoot)) await planRead;     // …with none, the plan is the page (planning.js)
     // HOW THE DONES REST: an instrument's proof and a signature are not one kind of green (§15.7)
     S.closures = g.nodes.filter(n => n.closure && (n.closure.by_hand || contested(n.closure))).map(n => ({id: n.id, ...n.closure}));
     return true;
