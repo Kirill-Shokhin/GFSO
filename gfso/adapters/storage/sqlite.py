@@ -1191,11 +1191,11 @@ class SqliteStorage(_Writing, _KeptReading, _KeyedValues, _Critiques, _Serializa
                       for c in self._USAGE_COLS))
 
     def get_usage(self, limit: int = USAGE_PAGE) -> list[dict]:
-        with self._read() as conn:
-            rows = conn.execute(
+        # …kept until the ledger's next write: the deck's sum, the metrics and a node's panel each read it whole
+        return [dict(r) for r in self._kept.get(("usage", limit), lambda: [
+            {c: r[c] for c in self._USAGE_COLS} for r in self._conn.execute(
                 f"SELECT {', '.join(self._USAGE_COLS)} FROM "
-                f"(SELECT * FROM llm_usage ORDER BY id DESC LIMIT ?) ORDER BY id ASC", (limit,)).fetchall()
-        return [{c: r[c] for c in self._USAGE_COLS} for r in rows]
+                f"(SELECT * FROM llm_usage ORDER BY id DESC LIMIT ?) ORDER BY id ASC", (limit,))], "llm_usage")]
 
     # === Audit log (Thm 11/Inv-7): APPEND-ONLY — insert + full ordered read, no update/delete path ===
 

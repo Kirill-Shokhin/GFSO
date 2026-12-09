@@ -11,6 +11,7 @@ on the records this reads and holds the two equal.
 """
 from __future__ import annotations
 
+import functools
 import re
 from datetime import datetime
 from typing import Optional
@@ -27,8 +28,10 @@ PROC_KIND = {"delegated_execution": "exec", "delegated_consent": "consent", "val
 _SAID = re.compile(r"^([\w.\-]+):\s*(.*)$", re.S | re.A)
 
 
+@functools.lru_cache(maxsize=1 << 16)
 def _at(ts) -> float:
-    """A record's moment in ms, as the page's `Date.parse` reads it: a naive stamp is local time, cut to the ms."""
+    """A record's moment in ms, as the page's `Date.parse` reads it: a naive stamp is local time, cut to the ms — each
+    stamp parsed once: 12k parses were a third of the sum's read."""
     t = ts if isinstance(ts, datetime) else datetime.fromisoformat(str(ts).replace(" ", "T"))
     return round(t.replace(microsecond=t.microsecond // 1000 * 1000).timestamp() * 1e3)
 
