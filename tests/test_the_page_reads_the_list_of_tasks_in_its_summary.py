@@ -129,7 +129,7 @@ def test_the_decks_sum_is_the_servers_and_the_calls_are_read_for_a_view_that_dra
 
 
 def test_without_the_ledger_read_whole_the_panel_says_its_models_and_a_remembered_spend_draws_no_zeros(tmp_path):
-    """The panel's «Executed by» is read from its node's own calls; a deck left on Spend draws nothing until the calls
+    """The panel's «Model calls» are read from its node's own calls; a deck left on Spend draws nothing until the calls
     come, then their money — never «— spent» under a sum line saying $0.25 (critic, 12-08)."""
     e = _delivered(tmp_path)
     e.record_llm_usage("executor", [{"at": int(time.time()) - 600, "duration_ms": 30_000, "cost_usd": 0.25,
@@ -140,7 +140,7 @@ def test_without_the_ledger_read_whole_the_panel_says_its_models_and_a_remembere
             const f = window.fetch.bind(window); window.fetch = async (u, o) => {
             if (/api\/usage\?detail/.test(String(u))) await new Promise(go => setTimeout(go, 4000)); return f(u, o); }; })()""")
         page.goto(f"{url}&task={SEAM}", wait_until="load")
-        page.wait_for_function("() => /Executed by/.test(document.getElementById('pn-by')?.innerText || '')", timeout=15_000)
+        page.wait_for_function("() => /Model calls/.test(document.getElementById('pn-by')?.innerText || '')", timeout=15_000)
         early = page.locator("#deck .dk-view").inner_text()
         page.wait_for_function("() => /0\.25/.test(document.querySelector('#deck .dk-view')?.innerText || '')", timeout=20_000)
     assert "0.25" not in early and "—" not in early, early
@@ -200,7 +200,7 @@ def test_an_attempt_the_next_credential_carried_is_no_unanswered_session_in_the_
     with served(e) as url, browser() as b:
         page = b.new_page(viewport={"width": 1440, "height": 900})
         page.goto(f"{url}&task={SEAM}", wait_until="load")
-        page.wait_for_function("() => /Executed by/.test(document.getElementById('pn-by')?.innerText || '')", timeout=15_000)
+        page.wait_for_function("() => /Model calls/.test(document.getElementById('pn-by')?.innerText || '')", timeout=15_000)
         by = page.locator("#pn-by").inner_text()
     assert "Unanswered" not in by, by
 
