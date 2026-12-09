@@ -153,6 +153,13 @@ class _ReadAt(threading.local):
     version = None
 
 
+#: the tables no reading derived from the graph rests on (`KeptReads._since`): `readings`, what `past` kept of the
+#: repositories' git — written by its reading off the request path, it staled every derivation of the graph, and the next
+#: read of the metrics took the store as moved and started another reading: 2.2 s of git a page load, the frontier and
+#: every kept walk made again beside it (measured on a 400-node graph, 12-09)
+ASIDE = frozenset({"readings"})
+
+
 class KeptReads:
     """Whole-table reads kept until the next write (`SqliteStorage._write` marks them stale), or across it where each row
     it writes is written through (`rows`): one question about the frontier read the whole task table 690 times and its
@@ -161,6 +168,7 @@ class KeptReads:
 
     def __init__(self, lock, version, writing):
         self._gen, self._whole, self._of, self._kept, self._lock, self._version = 0, 0, {}, {}, lock, version
+        self._graph = 0             # the last write a derived reading rests on: any but to a table `ASIDE`
         self._writing = writing
         self._at = _ReadAt()
         self._over: dict = {}       # {table: {row key: row}} the open write wrote through (`put`), not yet committed
@@ -170,6 +178,8 @@ class KeptReads:
     def stale(self, table: str | None = None) -> None:
         """Every read kept so far is out of date — of the tables read whole, only `table`'s where a write names it."""
         self._gen += 1
+        if table not in ASIDE:
+            self._graph = self._gen
         if table is None:
             self._whole = self._gen
         else:
@@ -200,8 +210,8 @@ class KeptReads:
                 self._kept[table] = (hit[0], {**hit[1], **rows})   # …a new map: a reading holds the old one with no lock
 
     def _since(self, table: str | None) -> int:
-        """The last write that moved what a read rests on: `table` alone, or (None) anything."""
-        return self._gen if table is None else max(self._whole, self._of.get(table, 0))
+        """The last write that moved what a read rests on: `table` alone, or (None) anything of the graph's."""
+        return self._graph if table is None else max(self._whole, self._of.get(table, 0))
 
     @contextmanager
     def one_read(self):
@@ -231,7 +241,7 @@ class KeptReads:
             now = (self._since(table), v if (v := self._at.version) is not None else self._version())
             mine = self._over.get(key)          # …only the writer, holding the lock, reaches here while it stands
             if (hit := self._kept.get(key)) is None or hit[0] != now:
-                if mine or self._dirty and (table is None or {None, table} & self._dirty):
+                if mine or (self._dirty - ASIDE if table is None else {None, table} & self._dirty):
                     return read()               # …the open write's own rows: kept, a reading would be served them with no lock
                 self._kept[key] = hit = (now, read())
             return {**hit[1], **mine} if mine else hit[1]

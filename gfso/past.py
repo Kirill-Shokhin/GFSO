@@ -325,7 +325,7 @@ def _work_of(x) -> dict:
     (`READ_IN`)} of one project: from its engine where open, else peeked at in its record (`peek_work`), never opened as
     a store, as building an engine starts its dispatcher."""
     if not isinstance(x, (str, os.PathLike)):
-        return x.graph.kept("past_work", lambda: _engines_work(x))
+        return {**x.graph.kept("past_work", lambda: _engines_work(x)), **_readings_of(x)}
     stamp = tuple((st.st_mtime_ns, st.st_size) if (st := _stat(f)) else None for f in (x, f"{x}-wal"))
     if (hit := _PEEKED.get(x)) is None or hit[0] != stamp:
         got = peek_work(str(x), (DELIVERED, READ_IN), CONSENTED) or {
@@ -348,9 +348,14 @@ def _engines_work(x) -> dict:
                      e.source and str(e.source), math.floor(e.timestamp.timestamp())) for e in x.audit_log()
                     if not e.rejected and (e.signal in (Signal.ACCEPT, Signal.DELIVER)
                                            or {named(e.old_state), named(e.new_state)} & CONSENTED)],
-            "landed": json.loads(x.graph.setting(LANDED) or "{}").get("sha"),
-            **{f: json.loads(x.graph.setting(key, readings=True) or "{}") for f, key in (("delivered", DELIVERED),
-                                                                                           ("read_in", READ_IN))}}
+            "landed": json.loads(x.graph.setting(LANDED) or "{}").get("sha")}
+
+
+def _readings_of(x) -> dict:
+    """{"delivered", "read_in"} of an open project, read at each ask: its readings are no derivation of the graph's
+    (`sqlite.ASIDE`), so a reading kept with it would stand over their next write."""
+    return {f: json.loads(x.graph.setting(key, readings=True) or "{}") for f, key in (("delivered", DELIVERED),
+                                                                                     ("read_in", READ_IN))}
 
 
 def _stat(f):
@@ -599,7 +604,9 @@ def _over(engine, agents) -> tuple:
     """What a reading of `engine`'s project rests on that a read can tell without git: the files its repositories'
     refs are written in (`_stamp`), every project held here as written (a write of its store, its file), the roster
     and the witness's installations."""
-    held = [x.graph.kept("past_written", object) if not isinstance(x, (str, os.PathLike)) else
+    # …its graph's writes, and a delivery's range kept beside them (`delivered`), which is no write of the graph's
+    held = [(x.graph.kept("past_written", object), hash(x.graph.setting(DELIVERED, readings=True)))
+            if not isinstance(x, (str, os.PathLike)) else
             tuple((st.st_mtime_ns, st.st_size) if (st := _stat(f)) else None for f in (x, f"{x}-wal"))
             for x in (engine, *OPEN())]
     repos = json.loads(engine.graph.setting(READ_IN, readings=True) or "{}")
