@@ -1,0 +1,182 @@
+"""The whole page's load and a signal's answer, timed as the person meets them, against the bound his words set: the page
+«сотни мс … для всей страницы», the signal not «5 секунд на запись сигнала» — under 1 s each.
+
+    python scripts/measure_the_page.py --db <data>/<project>.db [--tree <checkout>] [--node <id>] [--rounds 3]
+
+It serves `--tree`'s code (default: this checkout) from a child process of its own, on an ephemeral port, over a copy of
+`--db` it makes in a temporary home and removes once the child is gone — the live server and its graph are never touched,
+and nothing of it outlives the run. No credential is in that home: nothing it wakes can call a model.
+
+A load is timed from navigation until the graph holds its nodes, the header its goal and the run deck its strip and sum;
+then the network is let fall quiet and every response it carried is counted. Cold is the first load in a fresh browser
+(Playwright's bundled Chromium, headless, a throwaway profile — never a branded one, which locks the person's account),
+warm the next in the same browser; one pair a round, the bound on their medians.
+
+Each round opens with moves, so the page is read in the state a move leaves: the person's BLOCK of `--node` (default: the
+first EXECUTING node the page's door lets him block) and the RESOLVE_BLOCK returning it, sent through the page's own door
+(`/api/run/signal`), each timed from send to answer — the median of them all against the bound."""
+import argparse
+import contextlib
+import os
+import shutil
+import socket
+import sqlite3
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+BOUND_MS = 1000
+DRAWN = """() => { const q = s => document.querySelector(s)?.innerHTML.trim(), cy = document.getElementById('cy')?._cyreg?.cy;
+    return !!(cy && cy.nodes().length && q('#hd-goal') && q('#deck .dk-strip') && q('#deck .dk-sum')) }"""
+QUIET_S = 1.0
+SIGNAL = """async ([project, node, body]) => {
+    const t = performance.now(), r = await fetch('/api/run/signal?project=' + encodeURIComponent(project), {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({task_id: node, ...body})});
+    return [Math.round(performance.now() - t), await r.json()] }"""
+BLOCK = {"signal": "BLOCK", "reason": "page measure: a wait outside the graph"}
+RESOLVE = {"signal": "RESOLVE_BLOCK", "action": "page measure: the wait answered", "external": True}
+
+
+@contextlib.contextmanager
+def copied(db: Path):
+    """A temporary home holding a copy of `db` (its WAL's pages with it, the live file only read) — gone on exit."""
+    with tempfile.TemporaryDirectory(prefix="gfso-measure-") as home:
+        data = Path(home, "data")
+        data.mkdir()
+        src, dst = sqlite3.connect(f"file:{db}?mode=ro", uri=True), sqlite3.connect(data / db.name)
+        src.backup(dst)
+        src.close(), dst.close()
+        (data / "active_project").write_text(db.stem, encoding="utf-8")
+        if (agents := db.parent / "agents_e3.json").exists():
+            shutil.copy(agents, data / "agents.json")
+        yield home
+    print(f"the copy {'is LEFT at ' + home if os.path.exists(home) else 'is removed'}")
+
+
+@contextlib.contextmanager
+def served(tree: str, home: str):
+    """`tree`'s server app over `home`, in this process on an ephemeral port: yields its base url."""
+    for k in [k for k in os.environ if k.startswith("GFSO_")]:
+        del os.environ[k]
+    data = Path(home, "data")
+    os.environ.update(GFSO_HOME=home, GFSO_DATA_DIR=str(data), GFSO_AGENTS_PATH=str(data / "agents.json"),
+                      GFSO_STORAGE="sqlite", GFSO_AUTOEXIT="0", GFSO_VALIDATE_INTERNAL="0", GFSO_L2_GATE="1")
+    sys.path.insert(0, tree)
+    import uvicorn
+    from gfso import config
+    from gfso.api.server import app
+    assert Path(sys.modules["gfso"].__file__).is_relative_to(Path(tree).resolve()), sys.modules["gfso"].__file__
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    web = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error", **config.UVICORN))
+    run = threading.Thread(target=web.run, daemon=True)
+    run.start()
+    try:
+        while not web.started:
+            time.sleep(0.02)
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        web.should_exit = True
+        run.join(30)
+
+
+def load(browser_ctx, url: str) -> dict:
+    """One load: ms to the page drawn, and each response the load carried (path, start and duration ms, bytes)."""
+    page, seen, done = browser_ctx.new_page(), [], {}
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    page.on("request", lambda r: seen.append((r, time.perf_counter())))
+    page.on("requestfinished", lambda r: done.__setitem__(r, time.perf_counter()))
+    t0 = time.perf_counter()
+    page.goto(url, wait_until="commit")
+    page.wait_for_function(DRAWN, timeout=120_000, polling=20)
+    drawn = time.perf_counter() - t0
+    while time.perf_counter() - max([t for _, t in seen] + list(done.values())) < QUIET_S:
+        page.wait_for_timeout(100)
+    base = url.split("/?")[0]
+    reqs = [{"path": r.url[len(base):][:80], "start": round((s - t0) * 1000), "ms": round((done[r] - s) * 1000),
+             "bytes": len(r.response().body())} for r, s in seen if r in done]
+    page.close()
+    return {"ms": round(drawn * 1000), "bytes": sum(q["bytes"] for q in reqs), "reqs": reqs}
+
+
+def signal(page, project: str, node: str, body: dict) -> tuple:
+    return page.evaluate(SIGNAL, [project, node, body])
+
+
+def the_node(page, project: str) -> str:
+    """The first EXECUTING node its own issuer holds (so one party both blocks and resolves it) whose BLOCK the page's door
+    takes, returned where it stood."""
+    nodes = page.evaluate("async p => (await (await fetch('/api/graph?project=' + p)).json()).nodes", project)
+    held = {x["id"]: x.get("assignee") for x in nodes}
+    for n in (x["id"] for x in nodes if x.get("state") == "EXECUTING" and held.get(x.get("parent_id")) == x.get("assignee")):
+        if signal(page, project, n, BLOCK)[1].get("accepted"):
+            signal(page, project, n, RESOLVE)
+            return n
+    raise SystemExit("no EXECUTING node takes the person's BLOCK: name one with --node")
+
+
+def moves_ms(browser_ctx, base: str, project: str, node: str | None) -> tuple:
+    """(node, [(signal, ms)]): a BLOCK of `node` and the RESOLVE_BLOCK that returns it, through the page's own door."""
+    page = browser_ctx.new_page()
+    page.goto(f"{base}/", wait_until="domcontentloaded")
+    node = node or the_node(page, project)
+    got = [(b["signal"], *signal(page, project, node, b)) for b in (BLOCK, RESOLVE)]
+    page.close()
+    for sig, _, answer in got:
+        if not answer.get("accepted"):
+            raise SystemExit(f"the {sig} of {node} was refused: {answer}")
+    return node, [(sig, ms) for sig, ms, _ in got]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--db", required=True, type=Path, help="the project's graph, copied: its name is the project's")
+    ap.add_argument("--tree", default=str(Path(__file__).resolve().parents[1]), help="the checkout whose code serves")
+    ap.add_argument("--node", help="an EXECUTING node the person holds and issues: BLOCKed and resolved each round")
+    ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--home", help=argparse.SUPPRESS)   # the copy's home: the child that serves it is handed it
+    a = ap.parse_args()
+    if not a.home:
+        # …served by a child process, so every handle on the copy is gone with it before the copy is removed
+        with copied(a.db.resolve()) as home:
+            code = subprocess.run([sys.executable, __file__, *sys.argv[1:], "--home", home]).returncode
+        sys.exit(code)
+    project, runs, sig = a.db.stem, {"cold": [], "warm": []}, []
+    with served(a.tree, a.home) as base, sync_playwright() as p:
+        url = f"{base}/?project={project}"
+        for _ in range(a.rounds):
+            browser = p.chromium.launch(headless=True)
+            ctx = browser.new_context()
+            a.node, moved = moves_ms(ctx, base, project, a.node)
+            for name, ms in moved:
+                sig.append(ms)
+                print(f"signal {name} of {a.node}: {ms} ms")
+            ctx.close()
+            ctx = browser.new_context()
+            for kind in runs:
+                runs[kind].append(r := load(ctx, url))
+                print(f"{kind} {r['ms']} ms {r['bytes']} bytes {len(r['reqs'])} requests")
+            browser.close()
+    median_cold = sorted(runs["cold"], key=lambda r: r["ms"])[len(runs["cold"]) // 2]
+    before = [q for q in median_cold["reqs"] if q["start"] + q["ms"] <= median_cold["ms"]]
+    after = [q for q in median_cold["reqs"] if q not in before]
+    print(f"the median cold load drawn at {median_cold['ms']} ms waited on, last to end (path, start ms, ms, bytes):")
+    for q in sorted(before, key=lambda q: -q["start"] - q["ms"])[:10]:
+        print(f"  {q['path']:<70} {q['start']:>6} {q['ms']:>6} {q['bytes']:>9}")
+    print(f"  ...and after it was drawn {len(after)} requests, {sum(q['bytes'] for q in after)} bytes")
+    med = {k: statistics.median(r["ms"] for r in v) for k, v in runs.items()}
+    print(f"median cold {med['cold']:.0f} ms, warm {med['warm']:.0f} ms; bytes a load {median_cold['bytes']}")
+    print(f"median signal {statistics.median(sig):.0f} ms, slowest {max(sig)} ms")
+    print(f"page_under_1s={max(med.values()) < BOUND_MS}")
+    print(f"signal_under_1s={statistics.median(sig) < BOUND_MS}")
+
+
+if __name__ == "__main__":
+    main()
