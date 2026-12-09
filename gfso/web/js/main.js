@@ -10,7 +10,7 @@ import {isHidden} from './fold.js';
 import {initGraph, drawGraph, restyle, applyMineDim, toggleMine, annotate} from './graph.js';
 import {drawHeader, drawQuality, toggleReports, resolveReport, stopRun, startRun, setMode} from './header.js';
 import {refreshProjects, offerNew, busyByProject, toggleProjects, closeProjects, moreProjects, searchProjects, deleteProject, listOnly, switchHostRuns, rereadHostRuns} from './projects.js';
-import {selectTask, panelOpened, closeSidebar, resign, openReader, closeReader, appointed} from './panel.js';
+import {selectTask, redrawPanel, panelOpened, closeSidebar, resign, openReader, closeReader, appointed} from './panel.js';
 import {sendAction, submitActionForm, closeForm, recordVerdict, submitVerdict, aiDecompose, aiReview} from './acts.js';
 import * as author from './author.js';
 import * as goal from './goal.js';
@@ -48,8 +48,10 @@ async function whoAmI() {
     offerNew();
     pick.closest('.mine-as').hidden = names.length < 2;
 }
+// when the last read of the graph began: news that came before it is in it
+let graphReadAt = 0;
 const refreshGraph = singleFlight(async () => {
-    try { const ok = await loadGraph(); $('mine-name').value = mineShown(); graphRead(); rebuildRun(); await drawGraph(ok); } catch (e) { console.error('refreshGraph:', e); } });
+    try { graphReadAt = Date.now(); const ok = await loadGraph(); $('mine-name').value = mineShown(); graphRead(); rebuildRun(); await drawGraph(ok); } catch (e) { console.error('refreshGraph:', e); } });
 // A MOVE DOWN OR UP is drawn from what the page holds, no read: the new part's graph framed anew, its figures, its header;
 // a chosen node outside the new part lets its panel go
 const moveTo = singleFlight(async () => {
@@ -65,10 +67,11 @@ const moveTo = singleFlight(async () => {
 whenMoved(moveTo, inside);
 // …the frontier and the reports asked together: one after the other they stood on the first paint's path (critic)
 const refreshHeader = singleFlight(async () => { await Promise.all([loadFrontier(), loadReports(), planned()]); await drawHeader(); });
-const refreshQuality = singleFlight(async () => { await loadMetrics(); drawQuality(); });
+// …the metrics hold up nothing (5–8 s on a large graph, measured): the header's one line that reads them is drawn again when they come
+const refreshQuality = singleFlight(async () => { await loadMetrics(); drawQuality(); if (S.frontier) drawHeader(); });
 const runRead = singleFlight(loadRun);
 const refreshDeck = singleFlight(async () => { await Promise.all([runRead(), loadUsageSum()]); paintDeck(); });
-const refreshAll = async () => { await refreshGraph(); goal.labelGoalButton(); await refreshQuality(); await refreshHeader(); };
+const refreshAll = async () => { await refreshGraph(); goal.labelGoalButton(); refreshQuality(); await refreshHeader(); };
 // A LOAD READS WHILE IT DRAWS: the rest needs the graph's read, not its drawing, which held every read behind it for over a
 // second on a phone. Nothing is painted over a drawing still under way: a chip pressed there would lose its unfolding.
 // THE HEADER'S HEIGHT, RESERVED BEFORE THE FIRST FRAME: on a phone it wraps to three rows once the project's reads fill it,
@@ -102,7 +105,9 @@ async function firstLoad() {
     // after it is painted — read beside it, they held the server's one process and the paint past a second (engineering,
     // 12-08: 1.66 s cold; the author: «ранее загрузка была сотни мс … для всей страницы»)
     const glance = Promise.all([glanceRun().then(annotate), sum]);
-    const asked = Promise.all([within(metrics.then(drawQuality)), within(header).then(() => heard || drawHeader())]);
+    // …the metrics hold up nothing: their line is drawn when they come, the header's again over them once it stands
+    metrics.then(() => { drawQuality(); if (S.frontier) drawHeader(); });
+    const asked = within(header).then(() => heard || drawHeader());
     // …built again over the frontier the header brought: the engine's waits, not the page's own edges
     const deck = Promise.all([within(glance), asked, drawn]).then(() => { repaint(); painted = true; });
     // …and what reads the whole run drawn again over it when it comes: the deck, the marks, the header, the open panel
@@ -115,32 +120,50 @@ async function firstLoad() {
 const readRoster = () => S.roster = Promise.all([getJSON('/api/runtime'), getJSON('/api/agents')])
     .then(([r, a]) => takeRoster(a.agents, r.system_model)).catch(() => { /* the rows say «the validator» bare */ });
 S.reload = async () => { await Promise.all([refreshAll(), readRoster()]); if (focus().select) await selectTask(focus().select); };
-// AFTER A MOVE THIS PAGE SENT: its node's panel at once; the rest is the transition's to read (settle, one read) — the whole
+// AFTER A MOVE THIS PAGE SENT: all of it, its node's panel first, is the transition's to read (settle, one read) — the whole
 // reload beside it read the graph and the list twice per move, 1–3 s each on a large graph (measured). A move that moves no
 // state, or a feed that is down, hears no transition: the whole is read after a moment then.
 // …`sent` taken before the request: the transition is heard before the signal's own answer comes back (1.6 s against 5.2 s)
+// a node this page's last move made or moved: its node, and the parts a split made
+const ownOf = id => id === S.ownMove || (S.ownParts || []).includes(id);
+const ownMovedSince = t => [S.ownMove, ...S.ownParts || []].some(x => movedAt.get(x) >= t);
 S.afterMove = async (id, sent = Date.now()) => {
-    if (id && id === focus().select) await openFirst();
+    await new Promise(go => setTimeout(go, 300));
+    // …a move no transition is heard of is shown by its panel at once, as it was
+    // …a transition of a part it made has read the open panel already (`settle`)
+    if (id && id === focus().select && !ownMovedSince(sent)) await openFirst();
     await new Promise(go => setTimeout(go, 1500));
-    if (!(movedAt.get(id) >= sent)) await S.reload(); };
+    if (ownMovedSince(sent)) return;
+    // …its panel was read above: the rest is read, and the panel drawn again over it
+    if (id && id === focus().select) { await Promise.all([refreshAll(), readRoster()]); if (!redrawPanel(id)) await openFirst(); } else await S.reload(); };
+// …and the move ends with its reads: a node's news after it is anyone's (critic: kept until the next move, another party's
+// change to a node once moved here was never shown)
+const afterMove = S.afterMove;
+S.afterMove = async (...a) => { try { await afterMove(...a); } finally { S.ownMove = null; S.ownParts = []; } };
 const projects = () => refreshProjects().then(onInflight);
 // NEWS ON THE NARRATION re-reads, once a burst of it has settled, as much as its widest line asked: the run always; the
 // header; the open node's panel when a line names it (a dispute, a verdict, a validation change it with no transition);
 // all of it — plan, header, panel, the goal form — for a mode or a plan changed. Each line read at once read the panel
 // twice and the plan ten times over a burst of ten (critic 6)
-let soon = null, paneled = 0;
+let soon = null, paneled = 0, newsAt = 0, ownAt = 0;
 const want = {header: false, panel: false, all: false};
 const later = (o = {}) => {
     for (const k in o) want[k] ||= o[k];
+    if (o.panel) newsAt = Date.now();
+    if (o.own) ownAt = Date.now();
     clearTimeout(soon);
     soon = setTimeout(async () => {
         const w = {...want};
         for (const k in want) want[k] = false;
+        // …«the plan changed» of this page's own move: its transition, where one was heard, has read the graph and the panel already
+        // …only where a read of the graph began after its last line came: one begun before may miss what the line says (critic)
+        if (w.own && !(graphReadAt >= ownAt)) w.all = true;
         if (w.all) { await S.reload(); goal.recheckHolds(); w.header = true; }   // …and the header again over the run read below
-        if (w.quality) await refreshQuality();   // …the metrics first: the header's line on work past the system reads them
+        if (w.quality) refreshQuality();
         if (!w.all && w.header) await refreshHeader();
-        // …a transition read the panel just now: the line narrating it adds nothing
-        if (!w.all && w.panel && focus().select && Date.now() - paneled > 3e3) await selectTask(focus().select);
+        // …a read begun with the news (the line narrates the transition that was read) covers it; one begun before it does not (critic)
+        // …and the panel by the graph's rule where the line was of a move made here: a read begun before it may miss it (critic)
+        if (!w.all && focus().select && (w.panel && paneled < newsAt - 300 || w.own && !(paneled >= ownAt))) await openFirst();
         refreshDeck().then(drawPlanning);
     }, 1500);
 };
@@ -149,7 +172,7 @@ const later = (o = {}) => {
 // (engineering, 12-08: 295 KB, ~1 s each); one that failed is asked again
 const afterDeck = () => { annotate(); S.frontier ? drawHeader() : refreshHeader(); drawPlanning(); if (focus().select) resign(focus().select); };
 // the open node's panel read alone, now
-const openFirst = () => selectTask(focus().select).then(() => { paneled = Date.now(); });
+const openFirst = (at = Date.now()) => selectTask(focus().select).then(() => { paneled = at; });
 // …and the transitions heard, by node: a move the page sent itself waits for its own (`S.afterMove`)
 const movedAt = new Map();
 // A MOVE IS READ AT ONCE; moves arriving meanwhile share one more read: five at once read 21 times, a move every second never caught up (measured)
@@ -165,9 +188,10 @@ const settle = async o => {
         // author: «после нажатия сигнала как будто секунда задержки … ui не рефрешится пока не нажмешь»
         if (cur.id && cur.id === focus().select) await within(openFirst());
         if (cur.graph) await within(refreshGraph());
-        await within(refreshQuality()); await within(refreshHeader());
+        refreshQuality(); await within(refreshHeader());
         // …AND THE OPEN PANEL IS RE-READ ON ANY TRANSITION: its checks are computed from the CHILDREN.
-        if (focus().select) { await within(selectTask(focus().select)); paneled = Date.now(); }
+        // …once: the open node's own move was read above, and is drawn again here over the graph and the frontier just read
+        if (focus().select && !(cur.id === focus().select && redrawPanel(focus().select))) await within(openFirst());
         // …the run read, the header drawn over it from the frontier just read, whenever it lands: the bound holds only the queue
         await within(refreshDeck().then(() => {
             annotate(); S.frontier ? drawHeader() : refreshHeader(); drawPlanning();   // a frontier read that failed is asked again
@@ -324,17 +348,19 @@ const NEWS = {
     tech_report: () => ({header: true}),
     // a console's witness saw a write past the system: its count is the metrics' (engineering's push, 11-19)
     witnessed: () => ({quality: true, header: true}),
+    // …and a background reading of it that came out different (engineering, 12-05: the git reading refreshes behind the read)
+    past_read: () => ({quality: true, header: true}),
     // a call booked: a project that "never ran" has run now, and its Delete goes
     usage: () => { if (!$('project-delete').hidden) projects(); },
     // the plan changed with no transition — a Dep edge, an assignee, a criterion, a node created, an agent registered
-    graph: () => ({all: true}),
+    graph: d => ownOf(said(d.msg).node) ? {own: true} : {all: true},
     // the accepted result reached the user's repository, a moment after the verdict that closed the goal
     landed: () => ({all: true}),
 };
 const LIVE = {
     // NEWS ON THE NARRATION re-reads what it changed — no reload is ever needed to see what the server holds (the author,
     // 2026-10-31: «если пользователю требуется руками нажать обновление страницы - это либо перезапущен сервер, либо баг»)
-    pipeline: d => { if (onPipeline(d)) later({panel: said(d.msg).node === focus().select, ...NEWS[d.source]?.()}); },
+    pipeline: d => { if (onPipeline(d)) later({panel: said(d.msg).node === focus().select, ...NEWS[d.source]?.(d)}); },
     reject: d => later({panel: d.task_id === focus().select}),   // a refused move is in the run's log: its row comes in
     projects,                                          // a project appeared
     resources: onReading,                              // the server took a new reading of Docker
@@ -358,7 +384,7 @@ const LIVE = {
         // transitions take the long way round, which is one read.
         // …and a move made here is read with its graph, once and after its panel: what it changes beside the state (who owes the
         // verdict, the round) stayed as before the move (critic)
-        settle({id: d.task_id, graph: !restyle(d.task_id, d.new_state) || d.task_id === S.ownMove || terminal(d.new_state) || d.new_state === 'ESCALATED'});
+        settle({id: d.task_id, graph: !restyle(d.task_id, d.new_state) || ownOf(d.task_id) || terminal(d.new_state) || d.new_state === 'ESCALATED'});
     },
 };
 

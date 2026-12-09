@@ -113,7 +113,7 @@ export function submitActionForm(a) {
 
 async function send(url, body, what) {
     clearNotice();
-    const sent = Date.now(); S.ownMove = body.task_id;
+    const sent = Date.now(); S.ownMove = body.task_id; S.ownParts = [];
     await act(post(url, body), {what, ok: async () => { closeForm(); await S.afterMove(body.task_id, sent); }});
 }
 const submitAction = (id, signal, extra) => signal === 'REOPEN'

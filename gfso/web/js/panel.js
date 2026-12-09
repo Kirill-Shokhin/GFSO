@@ -368,23 +368,39 @@ function modeScope({d}) {
 }
 const PARTS = [head, dispute, verdict, facets, criteria, modeScope, actions];   // the prose chips above the list, always on screen
 
-let panelRead = 0, opening = Promise.resolve();
+let panelRead = 0, reading = 0, heldAnswers = null, opening = Promise.resolve();
 export const panelOpened = () => opening;
 export const selectTask = id => opening = readPanel(id);
 async function readPanel(id) {
-    const mine = ++panelRead;
+    const mine = reading = ++panelRead;
     try {
         await S.roster;                                // who is the system's validator, before a line names a record's signer
-        const soft = p => p.catch(() => null);
+        let lost = false;                              // …a part of it not heard is drawn without, and is no read to draw again from
+        const soft = p => p.catch(() => { lost = true; return null; });
         // …and the calls booked on it, for its by-model lines, written in when they come — the panel waits for none of
         // them: the ledger's calls are read whole only for the deck's views that draw them (model.js `askCalls`), and
         // without them the lines were gone (critic, 12-08)
-        if (!S.callsRead) soft(post('/api/run/usage', {task_id: id}).then(r => r.json())).then(c => {
+        if (!S.callsRead) post('/api/run/usage', {task_id: id}).then(r => r.json()).catch(() => null).then(c => {   // …its loss is no lost panel read
             // …an attempt the next credential carried is no session (run.js buildRun drops them; critic: «Unanswered» over it)
             if (c?.calls_detail) { nodeWork.set(id, work(c.calls_detail.filter(x => x.ended !== 'moved'))); if ($('sidebar').dataset.key === id) resign(id); } });
         const [d, vr, cr, acts] = await Promise.all([task(id), soft(task(id, '/verdict')), soft(task(id, '/critique')),
             soft(task(id, '/actions?role=*'))]);     // every party's moves with who makes each: the page keeps those it signs
         if (mine !== panelRead) return;                // a read that came late says no more than the later one
+        heldAnswers = {id, mine, lost, answers: [d, vr, cr, acts]};
+        drawPanel(d, vr, cr, acts);
+    } catch (e) { console.error('selectTask:', e); }
+    finally { if (reading === mine) reading = 0; }
+}
+// THE OPEN PANEL DRAWN AGAIN FROM THE ANSWERS IT WAS READ WITH, once what it joins them to has come (the frontier's step and wait, the
+// graph, the roster): what it says is one state's, and no read is made for it. False: the last read of it was lost, and it is to be read again
+// (critic: a panel whose one read was lost stood on the old state); one still out draws itself when it lands
+export const redrawPanel = id => {
+    if ($('sidebar').classList.contains('hidden') || reading) return true;
+    if (heldAnswers?.id !== id || heldAnswers.mine !== panelRead || heldAnswers.lost) return false;
+    try { drawPanel(...heldAnswers.answers); } catch (e) { console.error('redrawPanel:', e); }
+    return true;
+};
+function drawPanel(d, vr, cr, acts) {
         // a round's per-criterion record is the node's verdict history, which the deck's run has joined to the log
         // …else, for the last verdict, the node's current record when it is that verdict's — even after a rework made it
         // not current — as Progress reads it (critic: the strip said «not kept» beside the current line drawing it)
@@ -409,7 +425,6 @@ async function readPanel(id) {
             if (typing) { typing.focus(); if (at[0] != null) typing.setSelectionRange(...at); }
         }
         showReader(ctx);
-    } catch (e) { console.error('selectTask:', e); }
 }
 
 // …and again once the run is read: the panel can open before the deck has built it — its signer, and the per-criterion

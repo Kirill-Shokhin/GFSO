@@ -150,11 +150,13 @@ export async function submitEdit() {
     if (form.block.others.some(x => x === null)) return notice('a node named is not in this graph — name each by its id or its exact name', 'bad');
     const sends = edit.answer ? answerActs(edit, form) : editActs(edit, form);
     if (!sends.length) notice('Nothing changed — no revision sent.', 'ok');
+    // …a move as a signal is (main.js S.afterMove): its node's panel and the graph read once
+    const sent = Date.now(); S.ownMove = edit.id; S.ownParts = [];
     // the first refusal stops the rest
     for (const [tool, body] of sends)
         if (await act(post(`/api/run/${tool}`, {task_id: edit.id, ...body}), {what: 'Edit rejected', ok: null})) break;
     modal('edit-modal', false);
-    await S.reload();
+    await S.afterMove(edit.id, sent);
 }
 
 // ── Decompose: children, each with its own criteria and risks, and the parent's criteria mapped onto them ──
@@ -282,5 +284,7 @@ export async function submitDecompose() {
         {yes: 'Move it'}))) return;
     // …AND THE ENGINE'S OWN REFUSAL REACHES THE USER — a rejected plan closed the modal like an accepted one.
     // …signed by the session as the split's holder (§11.5), never by a name sent
-    await act(post('/api/run/decompose', out.body), {ok: async () => { modal('decompose-modal', false); await S.reload(); }});
+    // …its new parts' own lines and transitions are this move's too: each read the graph again (critic, 12-04)
+    const sent = Date.now(); S.ownMove = dec.id; S.ownParts = out.body.children.map(c => c.task_id);
+    await act(post('/api/run/decompose', out.body), {ok: async () => { modal('decompose-modal', false); await S.afterMove(dec.id, sent); }});
 }
