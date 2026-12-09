@@ -2941,18 +2941,27 @@ class Engine:
             return None
         return self.named_above(t)
 
-    def asked_above(self, t: Task) -> list[tuple[Task, str]]:
+    def asked_above(self, t: Task, memo: Optional[dict] = None) -> list[tuple[Task, str]]:
         """[(node, whose answer it waits on)] for each open question holding this node's BLOCK — or [].
 
         BLOCKED's owner is the issuer, his moves RESOLVE_BLOCK, re-ASSIGN and CANCEL (Inv-8). Where the BLOCK's sender is
         its own issuer (an internal node, §10.3) and its words name a node (`_cited`) standing CHALLENGED or BLOCKED on
         another party's answer (§11.3), the blocker is that question: a RESOLVE_BLOCK would say gone what is not, and no
         state leaves its owner only untrue moves (§12.9 (3)). His move is the wait. On a seam the issuer answers as ever; a
-        question that is his own to answer holds nothing."""
+        question that is his own to answer holds nothing. `memo`, one frontier read's (`Frontier._frontier`), settles each
+        node's wait and each party once in it — per call the walks re-read every log on their way, ~N³ a read over N
+        BLOCKs naming each other (critic, 12-09); never kept across reads, the log moves."""
+        memo = {} if memo is None else memo
         mine = self._graph.issuer_of(t.id)
-        block = standing_block(self.audit_log(t.id)) if t.state == State.BLOCKED and is_its_executor(t, mine) else None
-        return [(u, who) for u in (self._cited(t, block) if block is not None else ())
-                if (who := self._answered_by(u, mine))]
+        return [(u, who) for u in self._waits_on(t, memo) if (who := self._answered_by(u, mine, memo))]
+
+    def _waits_on(self, n: Task, memo: dict) -> list[Task]:
+        """The questions `n`'s standing BLOCK by its own executor names (`_cited`) — [] where no such BLOCK stands."""
+        if (k := str(n.id)) not in memo:
+            b = (standing_block(self.audit_log(n.id))
+                 if n.state == State.BLOCKED and is_its_executor(n, self._graph.issuer_of(n.id)) else None)
+            memo[k] = self._cited(n, b) if b is not None else []
+        return memo[k]
 
     def _cited(self, t: Task, block) -> list[Task]:
         """The nodes standing CHALLENGED or BLOCKED that `t`'s BLOCK names (`cites`): its ancestors, and any other node
@@ -2967,24 +2976,25 @@ class Engine:
         return [u for u in ups + beside
                 if u.state in (State.CHALLENGED, State.BLOCKED) and cites(block.reason, str(u.id))]
 
-    def _answered_by(self, u: Task, mine) -> Optional[str]:
+    def _answered_by(self, u: Task, mine, memo: dict) -> Optional[str]:
         """Whose answer `u`'s question waits on, where not `mine`: walking through every node BLOCKed by its own executor
         on questions its BLOCK names (whoever's), to the questions that are no such wait — a CHALLENGE, a BLOCK across a
         seam, one naming none —, each its issuer's to answer; the first not `mine`. None where every way ends on `mine`
         or comes back on itself: BLOCKs naming each other wait on no one. One walk, each node read once."""
-        seen, todo = set(), [u]
+        if (k := (str(u.id), str(mine))) in memo:
+            return memo[k]
+        seen, todo, memo[k] = set(), [u], None
         while todo:
             n = todo.pop(0)
             if str(n.id) in seen:
                 continue
             seen.add(str(n.id))
-            who = self._graph.issuer_of(n.id)
-            b = standing_block(self.audit_log(n.id)) if n.state == State.BLOCKED and is_its_executor(n, who) else None
-            if b is not None and (on := self._cited(n, b)):
+            if on := self._waits_on(n, memo):
                 todo += on      # …a wait itself: its answer is where its own BLOCK points
-            elif str(who) != str(mine):
-                return str(who)
-        return None
+            elif str(who := self._graph.issuer_of(n.id)) != str(mine):
+                memo[k] = str(who)
+                break
+        return memo[k]
 
     def held_above(self, task_id, split: bool = False) -> bool:
         """Does this question about `task_id` (its own split's, or its issuer's) wait on who is above the machine it is

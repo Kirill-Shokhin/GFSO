@@ -1118,10 +1118,10 @@ def _held_by_check(t, check: str, held: list) -> bool:
     return True
 
 
-def _waits_on_a_question_above(engine, t, held) -> bool:
+def _waits_on_a_question_above(engine, t, held, memo: dict) -> bool:
     """Whether `t`'s BLOCK waits on an open question it names (`Engine.asked_above`): recorded in `held` with whose
     answer it is and the issuer's own moves, never a RESOLVE_BLOCK step."""
-    if not (asked := engine.asked_above(t)):
+    if not (asked := engine.asked_above(t, memo)):
         return False
     # …told to RESOLVE_BLOCK, its issuer was held on every stop to say gone a blocker that is not (12-09)
     n = str(t.id)
@@ -1565,6 +1565,7 @@ class Frontier:
         # frontier so `next_steps` can say what they wait on and the dispatcher can say it once per
         # node, without either of them offering an ACCEPT the engine would refuse. Reset per call.
         self._held_by_plan = held = []
+        asked = {}     # …each node's wait and party settled once a walk (`Engine.asked_above`), never kept past it
 
         tasks = self.engine.all_tasks()
         terminal, root = self._frontier_terminal(tasks, root_id)
@@ -1590,7 +1591,7 @@ class Frontier:
             unread = _waits_for_its_session(self.engine, t, nm, held, cands)
             if self.steps.plan_gate_step(t, kids, crits, nm, cands, held, _passed) or unread:
                 continue
-            if self._waits_on_work_in_progress(t, kids, held, _passed):
+            if self._waits_on_work_in_progress(t, kids, held, _passed, asked):
                 continue
             _c = self.steps.step_for(t, kids, crits, nm, cands, held, _deps_ready, _passed,
                                       str(t.id) in under_way)
@@ -1602,7 +1603,7 @@ class Frontier:
         cands.sort(key=lambda c: (c[0], str(c[1].id)))
         return cands
 
-    def _waits_on_work_in_progress(self, t, kids, held, _passed) -> bool:
+    def _waits_on_work_in_progress(self, t, kids, held, _passed, asked: dict) -> bool:
         """Whether this node can take no step because something else must finish first.
 
         Two cases, both of which a verdict here would be refused for: children of its own have
@@ -1615,7 +1616,6 @@ class Frontier:
             # parent early watched it sit in VALIDATING for an hour, absent from `steps` and from
             # `waiting`, with the frontier that exists to say what to do never mentioning it
             # (measured on the human door 2026-08-21).
-            _open = [k for k in kids if not _passed(k)]
             if self.steps.fails_through_parts(t):
                 return False           # not a wait: its FAIL is true now and is the step (`_step_for_a_delivered_node`)
             # A WAIT WHOSE OBJECT CAN NEVER ARRIVE IS NOT A WAIT. A child that settled without
@@ -1638,7 +1638,7 @@ class Frontier:
                 return True
             held.append(Wait(task_id=str(t.id), state=t.state.name, assignee=t.assignee,
                              kind="children",
-                             waits_on=tuple(str(k.id) for k in _open),
+                             waits_on=tuple(str(k.id) for k in kids if not _passed(k)),
                              why=("it was delivered while children of its own have not passed, "
                                   "and a parent's verdict is the AND over them (Thm 1) — so no "
                                   "verdict can be given here yet"),
@@ -1666,7 +1666,7 @@ class Frontier:
                                          f"meanwhile (§12.2). Nothing holds him on the wait: "
                                          + self.engine.undecided_moves(t.id) + ".")).as_dict())
             return True
-        if _waits_on_a_question_above(self.engine, t, held):
+        if _waits_on_a_question_above(self.engine, t, held, asked):
             return True
         # …and a check of the holder's committed tree before its delivery: its DELIVER is refused while it runs, so the
         # step is no move, and the server's wait waits on the verdict rather than answering this step again

@@ -11,7 +11,8 @@ one owed by the same party leaves the RESOLVE step his.
 CONTROLS (run): `Engine.asked_above` returning [] — (a), (b) and (c) go red; its ancestor-state condition dropped
 — (d) does; its internal-node condition dropped — (e) does; its other-party condition dropped — (f) does; `cites` out
 of it — (g) does; `cites` reading a one-word id unquoted (`names`) — (h) does; the chain clause dropped — (i) does; the nodes beside out of it — (j) does; (i) also pins the party named at a chain's end; (l) a
-descendant's id citing its ancestor; (m) the walk reading each node once.
+descendant's id citing its ancestor; (m) the walk reading each node once; (p) one frontier read settling
+each node's wait and each party once (its memo off — red).
 """
 from __future__ import annotations
 
@@ -163,11 +164,11 @@ def test_l_a_descendant_s_id_does_not_cite_its_ancestor():
     _resolve_stays(_held(how="BLOCK", above=A, about="r.a.zz"))
 
 
-def test_m_blocks_naming_each_other_are_read_each_once(monkeypatch):
-    """Eight parts BLOCKed by `me`, each naming all the others: one frontier reads each node's log a bounded number of
-    times — a walk per path grew factorially (8 such nodes: 767 210 reads, 5 s a stop; critic, 12-09)."""
+def _naming_each_other(monkeypatch, n: int) -> int:
+    """`n` parts BLOCKed by `me`, each naming all the others; the node logs one frontier read reads, every RESOLVE step
+    present — none of them waits on anyone."""
     e = _held(how=None, about="the vendor's build")
-    ids = [f"{A}.p{i}" for i in range(8)]
+    ids = [f"{A}.p{i}" for i in range(n)]
     _admit(e, A, *({**_kid(i, ["a1"], criterion(f"c{k}", "P holds")), "assignee": "me"} for k, i in enumerate(ids)))
     for i in ids:
         assert T.signal(e, i, "ACCEPT", "me")["accepted"]
@@ -178,7 +179,21 @@ def test_m_blocks_naming_each_other_are_read_each_once(monkeypatch):
     monkeypatch.setattr(e, "audit_log", lambda tid, *a, **k: (reads.__setitem__(0, reads[0] + 1), log(tid, *a, **k))[1])
     steps = _frontier(e)["steps"]
     assert all(any(s["task_id"] == i and "RESOLVE_BLOCK" in s["directive"] for s in steps) for i in ids), steps
-    assert reads[0] < 2000, reads[0]
+    return reads[0]
+
+
+def test_m_blocks_naming_each_other_are_read_each_once(monkeypatch):
+    """Eight parts BLOCKed by `me`, each naming all the others: one frontier reads each node's log a bounded number of
+    times — a walk per path grew factorially (8 such nodes: 767 210 reads, 5 s a stop; critic, 12-09)."""
+    assert (reads := _naming_each_other(monkeypatch, 8)) < 2000, reads
+
+
+def test_p_a_read_grows_no_faster_than_the_blocks_times_their_citations(monkeypatch):
+    """Thirty parts each naming all the others: a walk per cited node per BLOCK re-read every log on its way — ~N³
+    reads a frontier (30: 26 135, 2.9 s a stop; critic, 12-09). One read settles each node's wait once: its log read a
+    bounded number of times, far under the BLOCKs times their citations (30 · 29) — a memo kept per question, not per
+    read, still reads ~that (905)."""
+    assert (reads := _naming_each_other(monkeypatch, 30)) <= 2 * 30, reads
 
 
 def test_n_two_parties_blocking_on_each_other_wait_on_no_one():
