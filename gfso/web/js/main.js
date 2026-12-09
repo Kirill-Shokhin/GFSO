@@ -83,9 +83,11 @@ const headerFilled = () => { const b = headerBar(); b.style.minHeight = ''; keep
 async function firstLoad() {
     // …what needs no graph is asked before it: the log's digest, the server's sum, the plan's quality — asked after the
     // graph was drawn, they waited ~350 ms of drawing (critic, 12-09)
+    // …the graph's own reads asked first of all: the browser keeps six requests to a server at once, and queued behind the
+    // header's they reached it ~100 ms late, then were laid out after the header's had answered (engineering, 12-09)
+    const read = new Promise(go => { graphRead = go; }), drawn = refreshGraph();
     askGlance(); askHeaderEarly(); const sum = loadUsageSum(), metrics = loadMetrics();
     askEarly();   // …a deck left on a view of the calls asks them beside the log, not after the header (critic)
-    const read = new Promise(go => { graphRead = go; }), drawn = refreshGraph();
     await Promise.race([read, drawn]);
     goal.labelGoalButton();
     // …the run is built on the frontier (what waits on what), so it is painted once both have answered
