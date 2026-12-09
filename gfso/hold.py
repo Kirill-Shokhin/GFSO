@@ -48,7 +48,8 @@ SHOWN, CAP, GIST = 3, 800, 100
 #: fresh for 120 s against the watchdog's 600, a file 2–10 min old let both hooks block, or both let go (critic, 11-23)
 STATUSLINE, FRESH_S = Path.home() / ".claude" / "ctx", 600
 #: the fill, in percent, past which a stop goes through so a session can close — the person's number; 0 turns it off
-CEILING = 60.0         # …where the session kit's watchdog demands the closing: one number, or the two pull apart
+ENDED = {"completed", "failed", "killed", "stopped", "cancelled", "canceled", "done", "error"}  # a task's own end
+CEILING = 60.0        # …where the session kit's watchdog demands the closing: one number, or the two pull apart
 
 
 def _ask(project: str) -> dict:
@@ -122,12 +123,17 @@ def decide(event: dict, project: str, ask=_ask, ceiling: float = CEILING, window
     # (the author, 2026-11-21: «работа агентов и есть твоя работа … стояние это когда ничего реально не запущено»). But
     # a run can hang and never wake it, so that wait needs a bound as every wait does (Inv-5, §12.12): a monitor (it
     # expires and wakes) or a scheduled wakeup (`session_crons`); with none the one move asked is to set one.
-    if (tasks := event.get("background_tasks")):
+    # A task the event still lists after it ended is no work in flight: only its own `status` tells (12-06: 4 counted
+    # while every subagent had reported), and what is counted is named, so the console can see which it is.
+    if (tasks := [t for t in event.get("background_tasks") or () if str(t.get("status", "")).lower() not in ENDED]):
         if event.get("session_crons") or any(t.get("type") == "monitor" for t in tasks):
             return {}
+        named = "; ".join(f"{t.get('id')} ({t.get('type')}, {t.get('status')}): {str(t.get('description') or '')[:60]}"
+                          for t in tasks)
         return {"decision": "block", "reason": (
             f"{len(tasks)} task(s) of yours run in the background, and nothing bounds the wait on them: a hung one would "
-            "never wake you. Set a fallback wake (ScheduleWakeup of 20–30 min, or a Monitor with a timeout), then stop.")}
+            "never wake you. Set a fallback wake (ScheduleWakeup of 20–30 min, or a Monitor with a timeout), then stop. "
+            f"Counted: {named}")}
     return {"decision": "block", "reason": reminder(own, out.get("current"), project)}
 
 

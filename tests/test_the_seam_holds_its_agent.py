@@ -100,6 +100,25 @@ def test_a_console_whose_own_work_runs_in_the_background_is_not_held(tmp_path):
     assert H.decide({}, "p", _asked(e))["decision"] == "block"
 
 
+def test_only_live_background_work_is_counted_and_each_is_named(tmp_path):
+    """A task the event still lists after it ended — a subagent that reported, a command that exited — is no work in
+    flight: counted, it asked a wake for nothing and the console could not tell which task it meant (measured 12-06: 4
+    «running» while every subagent had reported). The count reads each task's own `status`; what it counts it names.
+    CONTROLS: status unread — red; the reason without the task's id — red."""
+    e = _held(tmp_path)
+    done = [{"id": "a1", "type": "subagent", "status": "completed", "description": "a build"},
+            {"id": "b1", "type": "shell", "status": "failed", "command": "pytest"}]
+    assert H.decide({"background_tasks": done}, "p", _asked(e)) == H.decide({}, "p", _asked(e)), \
+        "ended tasks were read as work in flight"
+    live = [*done, {"id": "a2", "type": "subagent", "status": "running", "description": "a measure"}]
+    out = H.decide({"background_tasks": live}, "p", _asked(e))
+    assert out["decision"] == "block" and out["reason"].startswith("1 task(s)") and "a2" in out["reason"], out
+    assert "a1" not in out["reason"] and "b1" not in out["reason"], out
+    ended_monitor = [*live, {"id": "m1", "type": "monitor", "status": "completed"}]
+    assert H.decide({"background_tasks": ended_monitor}, "p", _asked(e))["decision"] == "block", \
+        "a monitor that ended was read as the bound on work still running"
+
+
 def test_background_work_asks_a_bound_only_of_a_console_that_owes_a_move_and_never_past_the_ceiling(tmp_path):
     """The bound on background work is asked where the console's name owes a move — its wait is the one that must end
     (Inv-5); a console owing nothing stops whatever runs beside it, and at the window's ceiling a stop goes through first,
