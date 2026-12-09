@@ -309,6 +309,11 @@ class NodeSteps:
                     + (f" by {_rec['validator']}" if _rec.get("validator") else "")
                     + " — " + (f"{Verdict.FAIL} on {', '.join(map(str, _f))}" if _f
                                 else str(Verdict.PASS))
+                    # …and a check of the same delivery that decided nothing stands beside a self-check, never under
+                    # it: ⊥ is no verdict and does not displace the record (§11.3, §12.2), nor is it a pass (§2.3)
+                    + (f" — beside it, a check of THIS delivery left it {self.engine.undecided_said(t.id)} (⊥)"
+                       if is_its_executor(t, _rec.get("validator"))
+                       and self.engine.refused_report_for_this_delivery(t.id) is not None else "")
                     + (f". {theirs}." if (theirs := self.engine.persons_verdict(t.id)) else
                        f". Read it with `get_verdict {t.id}`, then signal "
                        + (f"{Verdict.FAIL} with those criteria." if _f else f"{Verdict.PASS}."))
@@ -1623,6 +1628,20 @@ class Frontier:
             # while that child's `accept` step sat below it on the same frontier. Skipping the
             # parent surfaces the children — and if they cannot move either, the stuck branch
             # below names them.
+            return True
+        if (up := self.engine.owed_above(t)) is not None:
+            # …and a delivery whose check left a clause ⊥ while its issuer's own BLOCK above carries the observation:
+            # told to sign the self-check, he was held on every stop to a PASS that would be untrue (12-09)
+            who = self.engine.graph.issuer_of(up.id)
+            held.append(Wait(task_id=str(t.id), state=t.state.name, assignee=t.assignee, kind="blocker",
+                             waits_on=(str(up.id),),
+                             why=(f"its delivery is {self.engine.undecided_said(t.id)} (⊥, §2.3), and the observation "
+                                  f"it waits on is carried by the BLOCK standing on '{up.id}', whose move is {who}'s: "
+                                  f"a PASS would sign what nobody observed and a FAIL what nobody refuted (§12.9 (3))"),
+                             opens_with=(f"{who}'s answer to the BLOCK on '{up.id}' — the observation made, the "
+                                         f"verdict is signed on it; VALIDATING's bound hands it to its issuer "
+                                         f"meanwhile (§12.2). Nothing holds him on the wait: "
+                                         + self.engine.undecided_moves(t.id) + ".")).as_dict())
             return True
         # …and a check of the holder's committed tree before its delivery: its DELIVER is refused while it runs, so the
         # step is no move, and the server's wait waits on the verdict rather than answering this step again

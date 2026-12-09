@@ -2914,9 +2914,32 @@ class Engine:
     def carried_up(self, t: Task) -> bool:
         """Does the standing BLOCK of the node above already carry this one's question — raised after it, its words naming
         it (a machine's say every part that stands, `issuer.block_up`)? A block about something else carries nobody's."""
+        up = self.named_above(t)
+        return up is not None and self._wait_began(t) < self._wait_began(up)
+
+    def named_above(self, t: Task) -> Optional[Task]:
+        """The node `t`'s issuer carries his questions up to (`climbs_to`), where a BLOCK stands whose words name `t` —
+        else None. When it was raised is its reader's question."""
         up = self.climbs_to(t.id)
-        return (up is not None and (block := standing_block(self.audit_log(up.id))) is not None
-                and self._wait_began(t) < self._wait_began(up) and names(block.reason, str(t.id)))
+        block = standing_block(self.audit_log(up.id)) if up is not None else None
+        return up if block is not None and names(block.reason, str(t.id)) else None
+
+    def owed_above(self, t: Task) -> Optional[Task]:
+        """The node above whose standing BLOCK carries the observation this delivery's verdict waits on — or None.
+
+        VALIDATING's owner is the issuer, his moves PASS and FAIL (Inv-8); where a check of the delivery left a clause ⊥
+        (§2.3) and nothing but its executor's own PASS stands beside it, and he has since carried the wait up as his own
+        BLOCK naming the node (`named_above`, §11.3), a PASS would sign what nobody observed and a FAIL what nobody
+        refuted. No state leaves its owner only dishonest moves (§12.9 (3)): his move is the wait, bounded by
+        VALIDATING's clock (§12.2), answered by that BLOCK's owner. A FAIL on the record, or another's PASS, decided the
+        clause, and it is signed as ever; a BLOCK above that names another node carries nothing of this one. Whenever the
+        BLOCK was raised — at work, or on an earlier visit it outlived — it carries this wait while it stands: the node
+        above admits no second BLOCK."""
+        rec = self.current_exec_verdict(t.id)
+        if t.state != State.VALIDATING or self.refused_report_for_this_delivery(t.id) is None or rec is not None and (
+                str(rec.get("verdict")) != Verdict.PASS or not is_its_executor(t, rec.get("validator"))):
+            return None
+        return self.named_above(t)
 
     def held_above(self, task_id, split: bool = False) -> bool:
         """Does this question about `task_id` (its own split's, or its issuer's) wait on who is above the machine it is
