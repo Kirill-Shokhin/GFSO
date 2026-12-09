@@ -76,12 +76,18 @@ export const owedVerdict = (t, at = nowOf()) => t.state === 'VALIDATING' && !at.
 export const inWorkOf = (tasks = S.tasks) => { const at = nowOf(); return inWork(tasks, (S.run || S.glance)?.audit, at, t => owedVerdict(taskOf(t.id), at)); };
 export const issuerIsPerson = t => !t.parent_id || (S.graph.mode?.mode !== 'auto' && personHolds(taskOf(t.parent_id)));
 // what runs now is the run's one reading; before the run is read, the same rule over the registry
-export const nowOf = () => S.run?.now ?? runNow(S.tasks, procs(), []);
+// …the digest's run before it, built by the same rule: built afresh each call, a fold's test per node spent ~70 ms of the
+// first frame (engineering, 12-09)
+export const nowOf = () => (S.run || S.glance)?.now ?? runNow(S.tasks, procs(), []);
 // the project's work has begun: a node exists, or a process runs here — the goal's own plan authored before its root
 // exists is work; read as «nothing yet», the page offered «Pose the goal» and no Stop over a planning run (a live row)
 export const begun = () => S.tasks.length > 0 || procs().length > 0;
 
-export const taskOf = id => S.tasks.find(t => t.id === id) || {};
+// …by an index kept per list read, which is never changed under it: a scan a call was quadratic over a view (~60 ms a load)
+const byId = new WeakMap();
+export const taskOf = id => { let m = byId.get(S.tasks);
+    if (!m) byId.set(S.tasks, m = new Map(S.tasks.map(t => [t.id, t])));
+    return m.get(id) || {}; };
 // THE GOAL AS THE PERSON GAVE IT (`mode.goal_as_given`), beside the root's own words where those are the client's
 // restatement (INSTRUCTION_AUDIT row 8): '' where they say the same, the documents the goal names left to the root
 // WHAT THE GO HEARD (`graph.heard`: where the work runs, what its copy lacks, the goal as given), whatever the mode —
