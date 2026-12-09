@@ -70,9 +70,10 @@ class Authorings:
         return json.loads(self._storage.get_critique(TaskId(f"{KEPT}{node}")) or "{}")
 
     def _all_kept(self) -> dict:
-        # …none in a draft engine: it reads the project's records through, and a draft lands nothing
-        return {} if self._graph.setting(DRAFTING) else {
-            str(k)[len(KEPT):]: json.loads(v) for k, v in self._storage.critiques_under(KEPT).items() if v}
+        # …none in a draft engine: it reads the project's records through, and a draft lands nothing; kept until the next
+        # write, as the held drafts are (`Drafts._all`): parsed at each ask, a dispatcher pass parsed them 60 times
+        return {} if self._graph.setting(DRAFTING) else self._graph.kept(("kept authorings",), lambda: {
+            str(k)[len(KEPT):]: json.loads(v) for k, v in self._storage.critiques_under(KEPT).items() if v})
 
     def _lapsed(self, node, rec: dict) -> bool:
         """Is what is kept on `node` past answering: its node settled, or, not in the graph, past its bound?"""
