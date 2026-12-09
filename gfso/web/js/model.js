@@ -28,7 +28,8 @@ export async function loadGraph() {
 let planRead = Promise.resolve();
 export const planned = () => planRead;
 async function readGraph() {
-    planRead = getJSON('/api/plan').catch(() => ({})).then(p => { S.plan = p; });
+    // …only the latest read's answer is kept: an older one landing after it would put back the plan it replaced (critic)
+    const r = planRead = getJSON('/api/plan').catch(() => ({})).then(p => { if (planRead === r) S.plan = p; });
     const [gr, tr] = await Promise.all([api('/api/graph?next=0', bounded()), api('/api/tasks?summary=1', bounded())]);
     if (gr.status === 404) {
         S.missing = (await gr.json().catch(() => ({}))).detail || 'no such project';
