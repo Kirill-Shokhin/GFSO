@@ -101,7 +101,7 @@ def test_a_second_round_over_an_answered_note_is_refused_unless_the_go_refuses_t
     CONTROL: return None first in `_answered` and the first assertion is red."""
     e = make_engine()
     no = TL.TOOLS["refine_plan"](e, _noted("what changed"), "another point")
-    assert no.get("refused") and "answered note" in no["error"] and "plan(request)" in no["error"], no
+    assert no.get("refused") and "answered note" in no["error"] and "plan(request=" in no["error"], no
     assert "path" in written(TL.refine_plan, e, _noted("x\nNOT ANSWERED — still open: y"), "sharper"), "not spent"
     assert "path" in written(TL.refine_plan, e, _noted("what changed", _by_build()), "the go's points"), "go refuses"
 

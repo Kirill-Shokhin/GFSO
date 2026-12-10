@@ -585,7 +585,7 @@ verified: false
 execution_admitted: false
 open: no current review
 gate_passed_means · 213 chars
-draft_review · 12 entries · 3619 chars
+draft_review · 12 entries · 3621 chars
 ```
 
 ### Party, project, text

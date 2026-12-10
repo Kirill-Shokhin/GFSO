@@ -43,7 +43,7 @@ def test_an_empty_working_directory_ends_at_once_with_its_cause(tmp_path, monkey
     (empty := tmp_path / "elsewhere").mkdir()
     monkeypatch.setattr(VAL, "validator_workdir", lambda *a, **k: str(empty))
     assert VAL.auto_validate(e, "kid", agents) == VAL.BOTTOM
-    assert _recorded(e, "is empty (or absent)"), e.rejected_report("kid")
+    assert _recorded(e, "is empty or absent"), e.rejected_report("kid")
     e.stop()
 
 

@@ -367,18 +367,11 @@ def get_task(engine: Engine, task_id: str, section: str = "") -> Optional[dict]:
         return out
     out["criteria"] = [{**c, "part_probes": [p["id"] for p in c["part_probes"]]} if c.get("part_probes") else c
                        for c in out["criteria"]]
-    t = engine.graph.get_task(TaskId(task_id))
-    rec = engine.current_exec_verdict(t.id) or {}
-    out.update(turn=whose_turn(engine, t), verdicts={str(p.get("criterion")): str(p.get("verdict"))
-                                                     for p in rec.get("per_criterion") or ()},
-               parts=[{"id": str(c.id), "state": c.state.name, "assignee": str(c.assignee),
-                       "turn": whose_turn(engine, c)} for c in engine.graph.get_active_children(t.id)],
-               deps_met={d["from"]: engine.graph.get_state(TaskId(d["from"])) == State.DONE for d in out["deps"]})
     if section.startswith(("history", "challenge")):    # …the log, read where it is asked: one line an entry
         out["history"] = [{"at": a.timestamp.isoformat(timespec="minutes"), "signal": a.signal.name,
                            "by": str(a.source or ""), "to": a.new_state.name if a.new_state else None,
                            "refused": a.rejected, "reason": a.reason or a.error, "result": a.result}
-                          for a in engine.audit_log(t.id)]
+                          for a in engine.audit_log(TaskId(task_id))]
     return out
 
 
@@ -438,6 +431,14 @@ def task_read(engine: Engine, task_id: str) -> Optional[dict]:
     # …and the provenance of a move (§11.5: a live child moves by a drop and a copy): what it stands in for, what stands in
     # for it
     out.update({k: v for k, v in (("replaces", engine.replaces(t.id)), ("replaced_by", engine.replaced_by(t.id))) if v})
+    # …and what the page shows before any click — whose turn, each criterion's verdict, the parts, which deps are met —
+    # derived here once, so the panel and the agents' door read it from one place
+    rec = engine.current_exec_verdict(t.id) or {}
+    out.update(turn=whose_turn(engine, t), verdicts={str(p.get("criterion")): str(p.get("verdict"))
+                                                     for p in rec.get("per_criterion") or ()},
+               parts=[{"id": str(c.id), "state": c.state.name, "assignee": str(c.assignee),
+                       "turn": whose_turn(engine, c)} for c in engine.graph.get_active_children(t.id)],
+               deps_met={d["from"]: engine.graph.get_state(TaskId(d["from"])) == State.DONE for d in out["deps"]})
     return out
 
 
