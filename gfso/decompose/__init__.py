@@ -33,7 +33,7 @@ from gfso.engine import Engine, unread
 from gfso.core.graph.model import root_of, signs_as
 from gfso.engine.validation import is_auto_root, replan_refusal
 from gfso.core.protocol.accounting import NOT_RUN_RC
-from gfso.core.protocol.invariants import quoted_in
+from gfso.core.protocol.invariants import quoted_in, word_normal
 from gfso.core.protocol.procedure import admission_defects, criterionless
 from gfso.adapters.llm.stats import calls_of, fan, refused_by_limit, tag_stage
 from gfso.llm import llm_factory
@@ -1166,14 +1166,30 @@ def _pin_by_part(engine, request, rid, assignee, llm, gaps, progress, executor, 
 
 def _one_part_is_the_whole(spec: dict) -> dict:
     """A split into one part splits nothing (§3.7, the leaf test): its criteria are the node's own. Kept, a small utility
-    ran as a whole over a part of it, each validated apart, its leaf's shorter path missed (wordtop, 31 min, 2026-11-03)."""
+    ran as a whole over a part of it, each validated apart, its leaf's shorter path missed (wordtop, 31 min, 2026-11-03).
+    ONE CONTRACT, THE PART'S: the root restates «as the goal states» what the part decides concretely (audit.md asks
+    both), and unioned by name the two stood side by side for the same words — 13 near-duplicates of a small utility's
+    plan, each pinned and validated twice (12-09). The part's criteria stand as written; a root criterion gives each pin
+    it lacks to ONE of them — the one of its name, else the one quoting its words (`asked`), else the only one whose
+    words hold its — and any other stands as written: given to two, its pin ran twice and its own demand had no name.
+    Each part criterion stays its own: a failing one names what failed (§7.4)."""
     parts = spec.get("subtasks") or []
     if len(parts) != 1:
         return spec
-    own = list(spec.get("root_criteria") or [])
-    names = {c.get("name") for c in own}
-    return {**spec, "root_criteria": own + [c for c in parts[0].get("criteria") or [] if c.get("name") not in names],
-            "subtasks": [], "mappings": [], "deps": [], "accepted_risks": []}
+    own = [dict(c) for c in parts[0].get("criteria") or []]
+    words = lambda c: word_normal(c.get("asked")) if str(c.get("asked") or "").strip() else None
+    kept = []
+    for r in spec.get("root_criteria") or []:
+        w = words(r)
+        into = next((c for c in own if c.get("name") == r.get("name")), None) or next(
+            (c for c in own if w is not None and words(c) == w), None)
+        if into is None and len(hit := [c for c in own if None not in (w, words(c)) and w in words(c)]) == 1:
+            into = hit[0]
+        if into is None:
+            kept.append(r)
+        else:
+            into["check"] = [*(pins := into.get("check") or []), *(p for p in r.get("check") or [] if p not in pins)]
+    return {**spec, "root_criteria": own + kept, "subtasks": [], "mappings": [], "deps": [], "accepted_risks": []}
 
 
 def _close_the_goals_obligations(engine, request, rid, assignee, llm, spec, holes, progress, executor="",
