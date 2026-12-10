@@ -79,10 +79,11 @@ class Reader(Checker):
             fails = lambda i: shown if self.witness is None else self.witness(i) if callable(self.witness) else self.witness
             return json.dumps({"results": [{"n": str(i + 1), "fails": list(fails(i)), "clause": "its command"}
                                            for i in range(_numbered(prompt, WITNESS))]})
-        if CLAUSES in prompt:
+        if CLAUSES in prompt:       # …an obligation's, never a criterion's own words: theirs have a test of their own
             self.calls.append({"cost_usd": 0.0})
-            return json.dumps({"items": [{"n": str(i + 1), "clauses": [{"clause": "the whole", "admits": "it breaks"}]}
-                                         for i in range(_numbered(prompt, CLAUSES))]})
+            listed = re.findall(r"^(\d+)\. .* it is broken by: ", prompt.split(CLAUSES, 1)[1], re.M)
+            return json.dumps({"items": [{"n": n, "clauses": [{"clause": "the whole", "admits": "it breaks"}]}
+                                         for n in listed]})
         if "# THE PERSON'S NEW WORDS" in prompt or "CUSTOMER'S NOTES" in prompt:
             self.calls.append({"cost_usd": 0.0})
             return json.dumps(self.added or {"gaps": []})

@@ -118,7 +118,7 @@ def test_a_held_refine_round_spends_no_repair_on_the_contract_it_does_not_author
          "criteria": [criterion("b_ok", "b holds", asked="the goal")]}],
         "add_mappings": [{"criterion": "g", "child_id": "b"}]})
     monkeypatch.setattr(DEC, "audit_fix", lambda llm, req, sp, refused, ex="": calls.append(refused) or {})
-    monkeypatch.setattr(DEC._Agreement, "check", lambda self, spec: None)
+    monkeypatch.setattr(DEC._Agreement, "check", lambda self, spec: spec)
     for n in ("enter_stage", "tag_stage"):
         monkeypatch.setattr(DEC, n, lambda *a, **k: None)
     monkeypatch.setattr(DEC, "stat_line", lambda llm: "")

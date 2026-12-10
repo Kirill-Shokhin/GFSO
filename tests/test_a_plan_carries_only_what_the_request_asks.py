@@ -69,7 +69,7 @@ def _built(monkeypatch, spec, on):
     e.start()
     try:
         agree = D._Agreement(None, e, "root", GOAL, on, False)
-        monkeypatch.setattr(agree, "check", lambda s: None)
+        monkeypatch.setattr(agree, "check", lambda s: s)
         _, out, _ = D._build_verified(spec, GOAL, e, "root", "user", llm=None, agree=agree)
     finally:
         e.stop()
@@ -95,7 +95,7 @@ def _told(monkeypatch, spec, task, request="", root_goal=None):
     monkeypatch.setattr(D, "root_of", lambda tasks: root_goal and SimpleNamespace(spec=SimpleNamespace(
         description=root_goal)))
     agree = D._Agreement(None, make_engine(), "root.count", task, True, False)
-    monkeypatch.setattr(agree, "check", lambda s: None)
+    monkeypatch.setattr(agree, "check", lambda s: s)
     D._repaired_before_build(spec, request, None, "", None, False, agree)
     return [x for x in (told[0] if told else ()) if "states nothing the request asks" in x]
 
@@ -163,7 +163,7 @@ def _refined(monkeypatch, plan, added=None, patch=None):
     told = []
     monkeypatch.setattr(D, "audit_fix", lambda llm, req, sp, problems, ex: told.append(problems) or {})
     monkeypatch.setattr(D, "audit_fold", lambda *a, **k: patch or {"add_root_criteria": [added]})
-    monkeypatch.setattr(D._Agreement, "check", lambda self, spec: None)
+    monkeypatch.setattr(D._Agreement, "check", lambda self, spec: spec)
     text = planning.refine(artifact.render(GOAL, plan, {"by": "m"}), NOTE, "m")
     return [x for xs in told for x in xs if "states nothing the request asks" in x], artifact.parse(text)
 

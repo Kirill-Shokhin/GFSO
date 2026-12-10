@@ -30,7 +30,7 @@ from gfso.engine import Engine
 from gfso.llm import llm_factory
 
 _REVIEW_KEYS = ("gate_passed", "l0l1_failures", "semantic_covered", "semantic_findings", "criteria_verdicts",
-                "conflicts", "undecided_obligations")
+                "conflicts", "undecided_obligations", "residue")
 #: the key of what is said of a plan's pins: read before the go, in its review; run over the base, in the go's answer
 PINS = "pins_on_the_base"
 #: the review's key for the criteria the request does not ask (`decompose.beyond_the_request`)

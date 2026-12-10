@@ -61,3 +61,6 @@ class NodeCritique:
     answers_read: tuple[tuple[str, str], ...] = ()  # (finding key, why) of each not_demanded answer whose text grew by
                                              # the person's words since it was given, those words read for it: why it
                                              # goes where they state it, '' where they do not (`review._moved`)
+    clauses_read: dict | None = None         # {criterion digest: its description's clauses, each `pinned` or not by a pin
+                                             # of its own} of the criteria read (`runner.unpinned_clauses`): what a criterion whose text
+                                             # stands is not read for again

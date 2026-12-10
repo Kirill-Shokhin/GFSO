@@ -798,8 +798,10 @@ def _the_files_review(plan: str, heard: tuple = (), why: str = ""):
     doc, rooted = _artifact.parse(_planning.text_of(plan)), set()
     r, leaf = doc["review"], not (doc["spec"] or {}).get("subtasks")
     # …A LEAF HAS NO SPLIT TO SECURE: an obligation of the goal no criterion writes is no failure of an atomic root's
-    # validation but of the goal's setting, read at contact (§8.3) — residue, never the go's hold; a note's ask stays his
-    left = tuple(g for g in r.get("undecided_obligations") or () if leaf and g.get("of") != "note")
+    # validation but of the goal's setting, read at contact (§8.3) — residue, never the go's hold, with what the review
+    # left there (a clause of a criterion no pin of it refuses); a note's ask stays his
+    left = tuple(g for g in [*(r.get("undecided_obligations") or ()), *(r.get("residue") or ())]
+                 if leaf and g.get("of") != "note")
     owed = tuple(g for g in r.get("undecided_obligations") or () if g not in left)
 
     def read(engine: Engine, node: str) -> None:

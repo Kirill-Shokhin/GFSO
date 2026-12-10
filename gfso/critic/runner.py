@@ -182,7 +182,8 @@ def review_decomposition(engine, node_id: TaskId, llm=None, read=None, draft: bo
              "goal_key": goal_key(_was, goal_of(engine, _was)),
              "parts_words": digest(persons_words_above(engine, _was)),
              "texts": _texts(engine, _was)} if _was is not None else {}
-    critique = _with_goal_answers(engine, _was, (read or critique_node)(engine, node_id, used), used)
+    critique = _with_clauses_pinned(engine, _was, _with_goal_answers(engine, _was, (read or critique_node)(
+        engine, node_id, used), used), used)
     _node = engine.graph.get_task(node_id)
     rec = {**asdict(critique),   # + review provenance: re-validation UX needs "who reviewed, when"
            # …and the GOAL the obligations were mined out of. The sufficiency check asks a question
@@ -306,6 +307,40 @@ def _with_goal_answers(engine, task, critique: NodeCritique, llm) -> NodeCritiqu
     return (dataclasses.replace(critique, answers_read=critique.answers_read + heard) if heard is not None else
             NodeCritique(critique.node_id, gate_passed=critique.gate_passed,
                          semantic_findings="the person's words added since an answer could not be read — no verdict"))
+
+
+def _with_clauses_pinned(engine, task, critique: NodeCritique, llm) -> NodeCritique:
+    """`critique` with what the node's own criteria state that no pin of their own refuses (`unpinned_clauses`): at a
+    split each such criterion found insufficient, the clauses named — the split's to secure; at an atomic goal each clause
+    residue read at contact (§8.3), as the goal's own unchecked words are; a criterion whose clauses gave no answer said
+    so, read again next round. What was read is kept (`clauses_read`): a criterion whose text stands is not read again.
+    A round with no verdict reads nothing here."""
+    if task is None or llm is None or critique.semantic_covered is None:
+        return critique
+    read = unpinned_clauses(engine, task, llm, [(str(task.id), c) for c in task.spec.criteria],
+                            {**((_prior_review(engine, task) or {}).get("clauses_read") or {}), **(critique.clauses_read or {})},
+                            Stage.L2_CHECKER)
+    unread = [f"[not read — its clauses gave no answer; read again next review] {c.name}" for c in task.spec.criteria
+              if c.check and c.description.strip() and criterion_digest(c) not in read]
+    left = {c.name: xs for c in task.spec.criteria if (xs := [x for x in read.get(criterion_digest(c)) or ()
+                                                             if not x["pinned"]])}
+    if not engine.graph.get_active_children(task.id):
+        residue = tuple({"obligation": f"criterion {n}: {x['clause']}", "admits": x["admits"], "kind": FURTHER}
+                        for n, xs in left.items() for x in xs)
+        return dataclasses.replace(critique, clauses_read=read, residue=critique.residue + residue,
+                                   semantic_findings="\n".join(filter(None, [critique.semantic_findings,
+                                                                             *map(residue_line, residue), *unread])))
+    found = {n: "its description states what no pin of its own refuses — " + "; ".join(
+        f"«{x['clause']}» (a result that {x['admits']} passes every pin of it)" for x in xs)
+        + ": pin each where the words it states ask it, else cut it from the description" for n, xs in left.items()}
+    was = {v.get("criterion"): v for v in critique.criteria_verdicts}
+    verdicts = [{**v, "verdict": "insufficient", "why": f"{v.get('why', '')} {found[n]}".strip()} if (n := v.get("criterion")) in found
+                else v for v in critique.criteria_verdicts] + [
+        {"criterion": n, "verdict": "insufficient", "why": why} for n, why in found.items() if n not in was]
+    return dataclasses.replace(critique, semantic_covered=critique.semantic_covered and not found,
+                               criteria_verdicts=tuple(verdicts), clauses_read=read,
+                               semantic_findings="\n".join(filter(None, [critique.semantic_findings, *(
+                                   f"[insufficient] {n} — {why}" for n, why in found.items()), *unread])))
 
 
 #: what a round that did not measure writes over the record it carries: that it was silent, why, and when
@@ -495,7 +530,7 @@ def the_authorings_reading(rec: Optional[dict], left):
             return _root_reading(engine, node_id, llm)
         short = tuple(g for g in rec.get("undecided_obligations") or () if g.get("obligation") in set(left))
         return NodeCritique(str(node_id), gate_passed=True, semantic_covered=not short, undecided_obligations=short,
-                            goal_read=True, goal_reading=_own_reading(_Reading(short)),
+                            goal_read=True, goal_reading=_own_reading(_Reading(short)), clauses_read=rec.get("clauses_read"),
                             semantic_findings="\n".join(map(undecided_line, short)))
     return read
 
@@ -1179,43 +1214,12 @@ def _witnessed(engine, task, llm, asked: list, named: dict, claimed: set, part: 
     never the obligation's words nor the goal: the measured wrong closing was a pin read as deciding a clause because
     its words were near, and here words have nothing to be near to (A1(i): a pin decides what it refuses). A ⊥ closes
     nothing."""
-    key = lambda g: (g.get("part"), g.get("obligation"))
+    key = _held
     claimed = {key(g) for g in asked if key(g) in claimed}
     asked = _clauses(engine, task, llm, asked, part, stage)
     read = review_read(engine.graph, task)
     pins = {key(g): _pins_for(engine, task, read, g, named.get(key(g)) or (), part) for g in asked}
-    rows = [(g, c) for g in asked if pins[key(g)] for c in g["clauses"]]
-    said = {key(g): pool_labels([(n, c.name) for n, c in pins[key(g)]]) for g in asked}
-    for batch in [rows[i:i + DECIDE_BATCH] for i in range(0, len(rows), DECIDE_BATCH)]:
-        # …each by its node: by its name alone, a sibling's `tests_pass` claimed was shadowed by the part's own, never run
-        shown = list({(n, c.name): (n, c) for g, _ in batch for n, c in pins[key(g)]}.values())
-        crits = [c for _, c in shown]
-        listed = "\n".join(f"{i + 1}. {c['admits']}" for i, (_, c) in enumerate(batch))
-        user = ("# THE CHECKS\n" + "\n".join(_pins_only(shown))
-                + (f"\n\n# THE FILES THOSE CHECKS FEED (`{{inputs}}`)\n{files}" if (files := input_files(crits)) else "")
-                + (f"\n\n# THE TESTS THOSE CHECKS RUN, as the base holds them\n{tests}"
-                   if (tests := _tests_run(engine, task, crits)) else "")
-                + f"\n\n{WITNESS_MARK}\n{listed}\n\nFor EACH numbered result: run it, in your reading, through each "
-                "check above exactly as the check is written — its pinned commands, or its words where it has none; a "
-                "pin that runs a test runs what that test's body, shown below, asserts — where the base does not hold "
-                "it, the behaviour its pin states, and a result that behaviour forbids fails it. "
-                "Name under `fails` every check the result would FAIL, and under `clause` the part of that check that "
-                "catches it. A result every check would pass, or one you cannot tell from what the checks run, names "
-                "none." + schema_instruction(WITNESS_SCHEMA))
-        try:
-            parsed = parse_structured(llm.complete(prompt=user, context="You run a stated result through stated checks. "
-                                                   "Nothing else.") or "", WITNESS_SCHEMA)
-        except Exception:
-            log.warning(f"the witness failed on {task.id}", exc_info=True)
-            parsed = None
-        finally:
-            tag_stage(llm, stage)
-        for r in (parsed or {}).get("results") or ():
-            i = str(r.get("n", "")).strip()
-            if i.isdigit() and 0 < int(i) <= len(batch):     # …a check of its own pins only: a name it was not shown fails nothing
-                g, c = batch[int(i) - 1]
-                c["_verdict"] = (sorted(said[key(g)][p] for p in _checks_in(pins[key(g)], r.get("fails") or ())),
-                                 str(r.get("clause") or ""))
+    said = _witness(engine, task, llm, asked, pins, stage)
     no = ([], "")
     closed, kept = [], {}
     for g in asked:
@@ -1241,6 +1245,77 @@ def _witnessed(engine, task, llm, asked: list, named: dict, claimed: set, part: 
                                        f", but no pin refuses this clause's falsifier — a pin that fails it closes it.) "
                                        + "; ".join(f"{c['clause']}: {c['admits']}" for c in standing or cs))}
     return closed, kept
+
+
+def _held(g: dict) -> tuple:
+    """A held finding as the witness keys it: its part and its words."""
+    return g.get("part"), g.get("obligation")
+
+
+def _witness(engine, task, llm, asked: list, pins: dict, stage) -> dict:
+    """Each clause of `asked` run through its finding's pins (`pins`, by `_held`): on it, where the witness answered for
+    it, `_verdict` — the pins it fails, by their labels, and the part of a check that catches it; a clause the witness
+    gave no answer for has none (⊥). {key: {(node, name): label}} of the pins each was run through."""
+    key = _held
+    rows = [(g, c) for g in asked if pins[key(g)] for c in g["clauses"]]
+    said = {key(g): pool_labels([(n, c.name) for n, c in pins[key(g)]]) for g in asked}
+    for batch in [rows[i:i + DECIDE_BATCH] for i in range(0, len(rows), DECIDE_BATCH)]:
+        # …each by its node: by its name alone, a sibling's `tests_pass` claimed was shadowed by the part's own, never run
+        shown = list({(n, c.name): (n, c) for g, _ in batch for n, c in pins[key(g)]}.values())
+        crits = [c for _, c in shown]
+        listed = "\n".join(f"{i + 1}. {c['admits']}" for i, (_, c) in enumerate(batch))
+        user = ("# THE CHECKS\n" + "\n".join(_pins_only(shown))
+                + (f"\n\n# THE FILES THOSE CHECKS FEED (`{{inputs}}`)\n{files}" if (files := input_files(crits)) else "")
+                + (f"\n\n# THE TESTS THOSE CHECKS RUN, as the base holds them\n{tests}"
+                   if (tests := _tests_run(engine, task, crits)) else "")
+                + f"\n\n{WITNESS_MARK}\n{listed}\n\nFor EACH numbered result: run it, in your reading, through each "
+                "check above exactly as the check is written — its pinned commands, or its words where it has none; a "
+                "pin that runs a test runs what that test's body, shown below, asserts — where the base does not hold "
+                "it, the behaviour its pin states, and a result that behaviour forbids fails it. "
+                "Name under `fails` every check the result would FAIL, and under `clause` the part of that check that "
+                "catches it. A result every check would pass, or one you cannot tell from what the checks run, names "
+                "none." + schema_instruction(WITNESS_SCHEMA))
+        try:
+            parsed = parse_structured(llm.complete(prompt=user, context="You run a stated result through stated checks. "
+                                                   "Nothing else.") or "", WITNESS_SCHEMA)
+        except Exception:
+            log.warning(f"the witness failed on {task and task.id}", exc_info=True)
+            parsed = None
+        finally:
+            tag_stage(llm, stage)
+        for r in (parsed or {}).get("results") or ():
+            i = str(r.get("n", "")).strip()
+            if i.isdigit() and 0 < int(i) <= len(batch):     # …a check of its own pins only: a name it was not shown fails nothing
+                g, c = batch[int(i) - 1]
+                c["_verdict"] = (sorted(said[key(g)][p] for p in _checks_in(pins[key(g)], r.get("fails") or ())),
+                                 str(r.get("clause") or ""))
+    return said
+
+
+def criterion_digest(c) -> str:
+    """A criterion as its clauses are read (`unpinned_clauses`): its text, its words asked and its pins."""
+    return digest(criterion_blocks([c])[0])
+
+
+def unpinned_clauses(engine, task, llm, criteria, read: dict, stage) -> dict:
+    """{`criterion_digest`: the clauses [{clause, admits, pinned}] of its description, `pinned` where a pin of its own
+    refuses the clause's falsifier} for each (node,
+    criterion) of `criteria` with pins: one `read` holds, as it stands; else its description split into clauses alone
+    (`_clauses`), each clause's falsifier run through that criterion's pins (`_witness`). One whose split or witness gave
+    no answer is absent — ⊥, never read as pinned.
+
+    A CRITERION SAYS ONLY WHAT ITS PINS DECIDE (A1(i)): a clause of its words no pin refuses is a demand nobody can decide —
+    the validator read it, could not, and recorded ⊥ (12-09: «the path is resolved once: the check and the scan are one
+    path» under pins of counts alone, two idle 55-minute waits on a small utility). The plan's author and its review ask
+    this one question (`decompose._Agreement`, `_with_clauses_pinned`)."""
+    out = {d: read[d] for _, c in criteria if c.check and (d := criterion_digest(c)) in read}
+    gs = list({d: {"obligation": c.description, "part": d, "pins": [(n, c)]} for n, c in criteria
+               if c.check and c.description.strip() and (d := criterion_digest(c)) not in out}.values())
+    gs = _clauses(engine, task, llm, gs, False, stage, retries=CRITERION_RETRIES)
+    _witness(engine, task, llm, gs, {_held(g): g["pins"] for g in gs}, stage)
+    return {**out, **{g["part"]: [{"clause": c["clause"], "admits": c["admits"], "pinned": bool(c["_verdict"][0])}
+                                  for c in g["clauses"]]
+                      for g in gs if g["clauses"] and all("_verdict" in c for c in g["clauses"])}}
 
 
 #: what a pin runs, named in its command: a test file, and the function where `::` names one
@@ -1432,19 +1507,21 @@ RETOLD = {TWICE: (REPEATED, "name what each is about"),
 
 #: how many more times a finding whose split failed or gave falsifiers not told apart is split again before it is left unsplit
 CLAUSES_RETRIES = 2
+#: …and a criterion's description: one more, its unread said on the review and read again at the next
+CRITERION_RETRIES = 1
 
 
-def _clauses(engine, task, llm, gs: list, part: bool, stage) -> list:
+def _clauses(engine, task, llm, gs: list, part: bool, stage, retries: int = 0) -> list:
     """`gs`, each with its clauses: those a reading gave, else split now from the obligation's words — no pin shown — in
-    one call per DECIDE_BATCH, again up to `CLAUSES_RETRIES` times. One whose split failed or still gives falsifiers not
+    one call per DECIDE_BATCH, again up to `CLAUSES_RETRIES` times (`retries`, where given). One whose split failed or still gives falsifiers not
     told apart keeps no clause and its `unsplit` why, so nothing closes it this round: its first reading as one clause is a
     disjunction, and one pin refusing one disjunct closed a seven-clause finding (critic, 2026-12-07)."""
     out = [{**{k: v for k, v in g.items() if k != "unsplit"}, "clauses": _clauses_of(g)} for g in gs]
     need = [g for g in out if not g["clauses"]]
-    for _ in range(1 + CLAUSES_RETRIES):
+    for _ in range(1 + (retries or CLAUSES_RETRIES)):
         for batch in [need[i:i + DECIDE_BATCH] for i in range(0, len(need), DECIDE_BATCH)]:
-            listed = "\n".join(f"{i + 1}. {_bare(g, str(g['part'])) if part else g.get('obligation')} — it is broken "
-                              f"by: {_first_reading(g)}" + "".join(f" — {RETOLD[w][0]}: {'; '.join(fs)}; {RETOLD[w][1]}"
+            listed = "\n".join(f"{i + 1}. {_bare(g, str(g['part'])) if part else g.get('obligation')}"
+                              + (f" — it is broken by: {r}" if (r := _first_reading(g)) else "") + "".join(f" — {RETOLD[w][0]}: {'; '.join(fs)}; {RETOLD[w][1]}"
                                                                    for w, fs in (g.get("_untold") or {}).items())
                               for i, g in enumerate(batch))
             try:
@@ -1453,7 +1530,7 @@ def _clauses(engine, task, llm, gs: list, part: bool, stage) -> list:
                            + schema_instruction(CLAUSES_SCHEMA),
                     context="You split obligations into their clauses. Nothing else.") or "", CLAUSES_SCHEMA)
             except Exception:
-                log.warning(f"splitting held findings into clauses failed on {task.id}", exc_info=True)
+                log.warning(f"splitting held findings into clauses failed on {task and task.id}", exc_info=True)
                 parsed = None
             finally:
                 tag_stage(llm, stage)

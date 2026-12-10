@@ -46,7 +46,7 @@ class Splitter(Reader):
         self.answers = list(answers)
 
     def complete(self, prompt, context=None, **kw):
-        if CLAUSES in prompt and self.answers:
+        if CLAUSES in prompt and self.answers and "it is broken by: " in prompt:     # …an obligation's, as `Reader`'s
             self.prompts.append(prompt)
             self.calls.append({"cost_usd": 0.0})
             x = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
@@ -65,7 +65,7 @@ def _witness_round(engine, monkeypatch, r):
     out = _round(engine, monkeypatch, _kid(*GROWN), r)
     shown = [re.findall(r"^\d+\. (.*)$", p.split(WITNESS, 1)[1], re.M) for p in r.prompts if WITNESS in p]
     assert all(told(s) for s in shown), f"the witness was shown one falsifier twice: {shown}"
-    return out, [p for p in r.prompts if CLAUSES in p]
+    return out, [p for p in r.prompts if CLAUSES in p and "it is broken by: " in p]     # …the held findings' splits
 
 
 def _stored(e):
