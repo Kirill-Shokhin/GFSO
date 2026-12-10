@@ -163,6 +163,8 @@ ATOMICITY_SCHEMA = {
     },
     "required": ["verdict", "why"],
 }
+#: …and its question, asked of a written leaf here and of a goal's words before its plan (`loop._reads_as_a_leaf`)
+ATOMICITY_PROMPT = Path(__file__).parent / "prompts" / "atomicity.md"
 
 
 def review_decomposition(engine, node_id: TaskId, llm=None, read=None, draft: bool = False) -> NodeCritique:

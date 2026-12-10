@@ -24,12 +24,13 @@ import sys
 from pathlib import Path
 
 from gfso.adapters.llm.stats import _hint, stat_line, calls_of, refused_by_limit, tag_stage
+from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso.inflight import staged
 from gfso.core.protocol.procedure import (BOUND_TEXT, EXACT_TEXT, EXPECT_TEXT, MUTATION_TEXT, PROBE_S, PROCEDURE_TEXT, pinned_files,
                                           with_named_files)
 from gfso.core.types import LLMProviderPort, Stage
 from gfso.config import MODEL_DEFAULT, sufficiency_at_authoring
-from gfso.critic.runner import goal_obligations
+from gfso.critic.runner import ATOMICITY_PROMPT, ATOMICITY_SCHEMA, goal_obligations
 from gfso.llm import llm_factory
 from gfso.decompose.seams import critical_path, waves
 
@@ -367,11 +368,12 @@ def executor_line(executor: str) -> str:
 
 
 def audit_fold(llm: LLMProviderPort, request: str, state_md: str, holes: str,
-                fast: bool = False, executor: str = "", ground: str = "") -> dict:
+                fast: bool = False, executor: str = "", ground: str = "", leaf: bool = False) -> dict:
     """THE audit call — every round is the same operation (state, findings) → fold-patch; round 1 is
     just the empty-state case (the whole enumeration reduces to the canonical basis as adds). The
     orchestrator carries the full state and merges deterministically — the audit emits ONLY what
-    changes, so converged content physically cannot be dropped or compressed by re-emission."""
+    changes, so converged content physically cannot be dropped or compressed by re-emission. `leaf`: the goal
+    read as one executor's whole (`_reads_as_a_leaf`), its findings only the obligations of its words."""
     user = (f"# TASK\n{request}\n\n# CURRENT CANONICAL DECOMPOSITION (carried by the orchestrator)\n"
             f"{state_md or '(empty — first round)'}\n\n# NEW FINDINGS TO FOLD IN\n{holes}\n\n"
             "Fold: classify each finding against the current basis — a true duplicate of an existing "
@@ -382,7 +384,7 @@ def audit_fold(llm: LLMProviderPort, request: str, state_md: str, holes: str,
             "fold-patch — omitted content is kept verbatim by the orchestrator. Keep the state "
             "well-formed: an added root criterion or subtask carries its coverage (add_mappings); an "
             "added seam names existing subtask ids. If nothing new carries a distinct falsifier, emit "
-            "an empty patch.") + _ground(ground) + executor_line(executor)
+            "an empty patch.") + _ground(ground) + executor_line(executor) + (LEAF_FOLD if leaf else "")
     if fast:
         user += "\n\n" + AUDIT_FAST
     patch = llm.complete_structured(AUDIT_PROMPT, user, FOLD_SCHEMA)
@@ -595,11 +597,61 @@ def _obligations_first(llm, request: str) -> str:
             + "\n".join(f"- {g.get('obligation', '')}\n  breaks it: {g.get('admits', '')}" for g in gaps))
 
 
+# THE LEAF TEST BEFORE THE SEARCH. A node may be a leaf when its goal is within its holder's κ to execute-and-check
+# directly (§3.7); at a leaf a requirement no criterion writes is read only at contact (§8.3, §8.10), so an exhaustive
+# falsifier search there prevents no FORM risk (§9.9). A small utility's plan paid a full split search, a fold of nine
+# criteria for a three-sentence goal and an agreement scaling with them — 606–676 s — and landed atomic (12-10, twice).
+LEAF_SCHEMA = {**ATOMICITY_SCHEMA, "properties": {**ATOMICITY_SCHEMA["properties"], "fits_one_session": {
+    "type": "boolean", "description": _WHOLE_FITS}}, "required": [*ATOMICITY_SCHEMA["required"], "fits_one_session"]}
+LEAF_FOLD = ("\n\n# THIS GOAL IS A LEAF (D = ∅)\nIt was read as one executor's whole with no independently deliverable "
+             "parts, and the findings are only the obligations of its words. Emit NO subtasks, mappings, seams or "
+             "deferrals, no risk register and no denial — a leaf has no split. Emit `name`, the root criteria — ONE per "
+             "obligation listed, its `asked` quoting the words it comes from, each decided by its pinned checks — any "
+             "`scope` the words exclude, and `whole_volume` / `whole_fits_one_session`. Only where the goal proves to "
+             "hold a part another agent could deliver and have accepted on its own, emit the parts as `add_subtasks`: "
+             "the plan is then authored by the full path.")
+
+
+def _reads_as_a_leaf(llm, request: str, executor: str, criteria: list | None = None) -> bool:
+    """The leaf test of `request` — before any criterion, of its words; after the leaf fold, of the `criteria` it wrote:
+    one session of the executor writes and checks it all (the fold's own fit question) AND no part of it is
+    independently deliverable (the atomicity checker's question). A reading that does not run or parse is no leaf."""
+    written = "\n".join(f"- {c.get('name', '')}: {c.get('description', '')}" for c in criteria or ())
+    user = (f"# GOAL\n{request}\n\n## Acceptance criteria\n"
+            + (written or "(none written yet: the goal's words are its whole contract — decide on them)")
+            + "\n\nDecide: one unit of work, or separable parts? And `fits_one_session`, for the WHOLE goal."
+            + executor_line(executor) + schema_instruction(LEAF_SCHEMA))
+    try:
+        read = parse_structured(llm.complete(prompt=user, context=ATOMICITY_PROMPT.read_text(encoding="utf-8")) or "",
+                                LEAF_SCHEMA)
+    except Exception:
+        return False
+    tag_stage(llm, Stage.AUTHORING_LEAF)
+    return bool(read) and read.get("verdict") == "atomic" and read.get("fits_one_session") is True
+
+
+def _leaf_spec(llm, request: str, owed: str, label: str, progress, executor: str) -> dict:
+    """The plan of a goal read as a leaf: one fold over only the obligations of its words — {} where it is no leaf after
+    all (the fold wrote parts, or its criteria read as separable), the full path then authoring it."""
+    say_progress(f"{label} auditor (leaf: the goal's obligations only)…", progress)
+    enter_stage(llm, f"{label} auditor")
+    spec, _ = fold_merge({}, audit_fold(llm, request, "", owed, executor=executor, leaf=True) or {})
+    tag_stage(llm, Stage.AUDIT_FOLD)
+    if spec.get("subtasks") or not spec.get("root_criteria") or not _reads_as_a_leaf(
+            llm, request, executor, spec["root_criteria"]):
+        say_progress(f"{label} the leaf holds parts → the full path", progress)
+        return {}
+    say_progress(f"{label} leaf {stat_line(llm)} · |V|={len(spec['root_criteria'])}", progress)
+    return spec
+
+
 def decompose_spec(request: str, model: str = MODEL_DEFAULT,
                    llm: LLMProviderPort | None = None, progress=None,
-                   fast: bool = False, label: str = "1/1", executor: str = "", ground: str = "") -> dict:
+                   fast: bool = False, label: str = "1/1", executor: str = "", ground: str = "",
+                   new_goal: bool = False) -> dict:
     """THE INIT ROUND — one search + one fold over the EMPTY state: the exhaustive enumeration reduces
-    to the canonical basis (spec form). This is the single spec-space operation; every further
+    to the canonical basis (spec form) — or, for a goal read as a leaf, one fold over only the obligations of its words
+    (`_leaf_spec`, a `new_goal` only), the search never asked. This is the single spec-space operation; every further
     refinement is the SAME operation applied to the BUILT GRAPH as the state (`refine` in
     gfso.decompose — extract → search over the projection → fold → rebuild as revision), so
     decompose(depth=N) ≡ init + build + (N−1) × refine — one monadic operation over graph state.
@@ -616,6 +668,18 @@ def decompose_spec(request: str, model: str = MODEL_DEFAULT,
         llm = llm_factory(model)
     if getattr(llm, "on_tick", "absent") is None:  # adapter streams live ticks and none wired yet
         llm.on_tick = lambda msg: say_progress(msg, progress)
+    # …the leaf's findings are the obligations of the goal's words, so the test is asked only where they are read, and only
+    # of a goal no node holds yet (`new_goal`): a node's own split is owed by its parent's estimate (`split_owed`), and one
+    # leaf reading overturning it landed no parts and cleared the debt (critic over the leaf path)
+    owed = None
+    if new_goal and sufficiency_at_authoring() and _reads_as_a_leaf(llm, request, executor):
+        owed = _obligations_first(llm, request)
+        if owed:
+            tag_stage(llm, Stage.AUTHORING_OBLIGATIONS)
+            if refused_by_limit(calls_of(llm)):
+                return {}
+            if spec := _leaf_spec(llm, request, owed, label, progress, executor):
+                return spec
     say_progress(f"{label} searcher…", progress)
     enter_stage(llm, f"{label} searcher")
     # …the search gives the split its structure (components, seams, failure modes), the goal's obligations its coverage:
@@ -627,9 +691,10 @@ def decompose_spec(request: str, model: str = MODEL_DEFAULT,
     tag_stage(llm, Stage.SEARCH)
     # …the gate's own question asked of the goal only where the authoring answers it at all: the measurement arm's
     # switch exists so a plan the gate has NOT pre-repaired can still be authored (critic over the first fold)
-    owed = _obligations_first(llm, request) if sufficiency_at_authoring() else ""
-    if owed:
-        tag_stage(llm, Stage.AUTHORING_OBLIGATIONS)
+    if owed is None:
+        owed = _obligations_first(llm, request) if sufficiency_at_authoring() else ""
+        if owed:
+            tag_stage(llm, Stage.AUTHORING_OBLIGATIONS)
     holes = "\n\n".join(x for x in (found, owed) if x)
     say_progress(f"{label} searcher {stat_line(llm)} · +{len(holes) / 1000:.1f}k chars findings", progress)
     if refused_by_limit(calls_of(llm)):

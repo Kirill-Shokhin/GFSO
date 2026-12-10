@@ -183,6 +183,8 @@ class Stage(StrEnum):
     # which made the authoring pass unmeasurable: it was justified as the most expensive open item
     # and its cost was indistinguishable in the ledger from the gate's own check.
     AUTHORING_OBLIGATIONS = "authoring-obligations"
+    # The leaf test (§3.7) asked of the goal before any split is searched for, and of the leaf plan's criteria after.
+    AUTHORING_LEAF = "authoring-leaf"
     # Whether a criterion the system just wrote says what its own checks deny — asked before the build.
     AUTHORING_AGREE = "authoring-agree"
     # The system's planner at the go, writing a witness for each of its checks that already holds over the base.
