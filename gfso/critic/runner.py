@@ -1068,7 +1068,8 @@ def _to_recheck(engine, task, prior: dict) -> tuple[tuple, tuple]:
     open with the residue on record — or, where something that stood when the rest were decided is gone or changed
     (`_deciders`), every obligation the goal was read to carry, since what decided one may be what left, and no residue,
     for the re-check names it again. Kept to the open ones for good, an obligation a dropped child's pin had decided
-    never came back while the goal text stood (critic over fe4a6fc, hole C). The open ones go as carried: one leaves
+    never came back while the goal text stood (critic over fe4a6fc, hole C). Of the decided ones, only those whose own
+    witnessed deciders moved (`_rests_moved`). The open ones go as carried: one leaves
     only by being decided, never relabelled a further instance (`_decide`). Only the node's own goal reading's: a split
     root's record holds its parts' findings too, which its deciders cannot decide (A2, `_flat`)."""
     mine = _goal_reading_in(prior)
@@ -1077,7 +1078,9 @@ def _to_recheck(engine, task, prior: dict) -> tuple[tuple, tuple]:
     if whole and not set(prior.get("deciders") or ()) <= set(_deciders(engine, task)):
         still = {g.get("obligation"): g for g in open_}
         read = {w.get("obligation") for w in whole}
-        return (tuple({**still[g.get("obligation")], "carried": True} if g.get("obligation") in still else g for g in whole)
+        now = _blocks(engine, task, review_read(engine.graph, task))
+        return (tuple({**still[o], "carried": True} if o in still else g for g in whole
+                      if (o := g.get("obligation")) in still or _rests_moved(g, now))
                 + tuple({**g, "carried": True} for o, g in still.items() if o not in read)), ()
     return open_, tuple(mine.get("residue") or ())
 
@@ -1096,7 +1099,8 @@ def _goal_record(engine, task, obligations, before: Optional[dict], whole=None) 
     return {"goal_obligations": [{"obligation": g.get("obligation", ""), "admits": _first_reading(g),
                                   **({"clauses": c} if (c := _clauses_of(g)) else {}),
                                   **({"read_from": r} if (r := g.get("read_from")) and r != now else {}),
-                                  **({"unsettled": n} if (n := g.get("unsettled")) else {})} for g in whole],
+                                  **({"unsettled": n} if (n := g.get("unsettled")) else {}),
+                                  **({"over": b} if (b := g.get("over")) else {})} for g in whole],
             "deciders": _deciders(engine, task), "goal_words": [digest(u) for u in utterances(engine, task)],
             "goal_scope": list(task.spec.scope)}
 
@@ -1175,6 +1179,7 @@ def _still_undecided(engine, task, llm, prior: tuple, *, stage: Stage = Stage.UN
     disagreement said. Three samples of the deciding call closed 5 of 6 held findings of the dev graph, one of the two
     not decided by hand among them: a reader wrong one way is wrong that way in every sample (critic over f6b8ec36)."""
     staged(f"checking what the plan decides of {len(prior)} obligation(s) of the goal")
+    prior = tuple({k: v for k, v in g.items() if k != "over"} for g in prior)
     key, claims = (lambda g: (g.get("part"), g.get("obligation"))), claims or {}
     outs = fan(llm, [prior[i:i + DECIDE_BATCH] for i in range(0, len(prior), DECIDE_BATCH)],
                lambda b: _decide(engine, task, llm, b, part=part), stage)
@@ -1199,7 +1204,30 @@ def _still_undecided(engine, task, llm, prior: tuple, *, stage: Stage = Stage.UN
     out = _Reading(g for g in left if gates(g))
     out.residue = tuple(g for g in left if g.get("kind") == FURTHER)
     out.closed = tuple(closed)
+    # …each asked with what decided it: only what the witness upheld (`over`), never the deciding call's word — a
+    # `decided_by` is a claim, and one naming the wrong criterion kept a pass over a rewrite of the one that held it
+    out.decided = {key(g): {} for g in prior} | {key(g): g["over"] for g in closed}
     return out
+
+
+def _blocks(engine, task, read: dict, part=None) -> dict:
+    """{`node/criterion`: `criterion_digest`} of the split `read`'s pool for `part` (`_pool`): each criterion as the
+    re-check's trigger reads it (`_deciders`) — its text, its words `asked` and its pins."""
+    return {f"{n}/{c.name}": criterion_digest(c) for n, c in _pool(engine, task, read, part)}
+
+
+def _rests_moved(g: dict, now: dict) -> bool:
+    """Whether what decided the obligation `g` moved: a criterion the witness upheld it by (`over`) rewritten or gone
+    from `now` (`_blocks`) — or, decided by the deciding call's word alone, any decider."""
+    return not g.get("over") or any(now.get(k) != v for k, v in g["over"].items())
+
+
+def _with_over(gs, decided: dict, part=None) -> list:
+    """`gs`, each asked this round (`decided`, by part and words) stamped with what the witness upheld it by, unstamped
+    where it stayed open or only the deciding call's word decided it; the rest as they stood."""
+    at = lambda g: (part, g.get("obligation"))
+    return [g if at(g) not in decided else {**{k: v for k, v in g.items() if k != "over"},
+                                             **({"over": decided[at(g)]} if decided[at(g)] else {})} for g in gs]
 
 
 def finding_key(g: dict) -> str:
@@ -1239,7 +1267,10 @@ def _witnessed(engine, task, llm, asked: list, named: dict, claimed: set, part: 
     for g in asked:
         cs = g["clauses"]
         if pins[key(g)] and cs and all(c.get("_verdict", no)[0] for c in cs):
-            closed.append({**_bare_clauses(g), "by": sorted({p for c in cs for p in c["_verdict"][0]}),
+            by = {p for c in cs for p in c["_verdict"][0]}
+            closed.append({**_bare_clauses(g), "by": sorted(by),
+                           "over": {f"{n}/{c.name}": criterion_digest(c) for n, c in pins[key(g)]
+                                    if said[key(g)][(n, c.name)] in by},
                            "witness": [{"clause": c["clause"], "admits": c["admits"], "fails": c["_verdict"][0],
                                         "caught_by": c["_verdict"][1]} for c in cs],
                            "claimed_by": "owner" if key(g) in claimed else "reading",
@@ -1891,7 +1922,8 @@ def _parts_undecided(engine, task, llm) -> Optional["_Reading"]:
     ended = tuple({**g, "why": "its part left the split" if i not in now else "its part is settled: contact decides"}
                   for i, p in entries.items() if i not in live for g in p.get("open") or ())
     scopes = {str(k.id): [str(x) for x in k.spec.scope] for k in kids}
-    stand = _parts_standing(entries, now, heard, digest("\n\n".join(said)), live, prior.get("claims") or {}, scopes)
+    stand = _parts_standing(entries, now, heard, digest("\n\n".join(said)), live, prior.get("claims") or {}, scopes,
+                            {i: _blocks(engine, task, read, i) for i in live})
     fresh = [k for k in kids if str(k.id) not in stand]
     read_now, back = _parts_read(engine, task, "\n\n".join(said), fresh, llm) if fresh else ({}, ())
     if read_now is None:
@@ -1998,7 +2030,7 @@ def _part_state(i: str, s: Optional[dict], now: dict, scope: list, heard: list, 
     open_ = [*((e.get("open") or ()) if s and not s["ask"] else ()), *mine(left)]
     still = {g["obligation"] for g in open_}
     return {"part": i, "goal": now["goal"], "scope": scope, "criteria": now["criteria"], "words": heard,
-            "obligations": [*(e.get("obligations") or ()), *news] if s else list(read_now or ()),
+            "obligations": _with_over([*(e.get("obligations") or ()), *news] if s else list(read_now or ()), left.decided, i),
             "open": open_,
             "residue": [*((e.get("residue") or ()) if s and s["keep_residue"] else ()), *mine(left.residue)],
             "background": [*((e.get("background") or ()) if s else ()), *(g for g in back if g["part"] == i)],
@@ -2113,14 +2145,16 @@ def _new_ones(whole, got) -> list:
 
 
 def _parts_standing(entries: dict, now: dict, heard: list, legacy: str, live: set, claims: dict,
-                    scopes: dict) -> dict:
+                    scopes: dict, blocks: dict) -> dict:
     """Which parts' readings stand — {part: {entry, ask, keep_residue, grown}} —, each assessed against its own entry,
     never the record's last `read`: its goal and its scope (`scopes`) unchanged, and the person's words the same or only
     GROWN (`grown`: the positions of those said since it was read, `review.grown` — at a seam he issues they land among
     his others; a record older than them, a one-digest `legacy`, stands only on the same words).
-    `ask`: what its re-check asks — nothing where its criteria stand (but the open list where its owner claimed one
-    decided), the open list where they only grew, the whole reading and every open one where one it was decided over
-    was rewritten or left (`keep_residue` false: the re-check names it again)."""
+    `ask`: what its re-check asks — the open list where its criteria moved (or its owner claimed one decided) and,
+    of the decided, each whose own witnessed deciders moved (`_rests_moved` over `blocks`, the part's pool as the
+    trigger reads it), or, decided by the deciding call's word alone, every one where a criterion it was decided over
+    was rewritten or left (`keep_residue` false: the re-check names it again). A sibling's rewrite asked again what
+    nothing of it had decided."""
     out = {}
     for i, p in entries.items():
         # …nor one holding a finding read from a text since gone: asked, and its fresh reading folded in after
@@ -2134,15 +2168,15 @@ def _parts_standing(entries: dict, now: dict, heard: list, legacy: str, live: se
         # …a record that stamped the texts reads as one that stamped their digests
         opened, crit = _open_of(p), now[i]["criteria"]
         crit_was = {n: digested(v) for n, v in (p.get("criteria") or {}).items()}
-        if crit == crit_was:
-            ask, keep = (opened if any(finding_key(g) in claims for g in p.get("open") or ()) else []), True
-        elif all(crit.get(n) == v for n, v in crit_was.items()):
-            ask, keep = opened, True
-        else:
-            by, read = {g["obligation"]: g for g in opened}, {g.get("obligation") for g in p.get("obligations") or ()}
-            ask = [by.get(g["obligation"], g) for g in p.get("obligations") or ()] + [g for o, g in by.items() if o not in read]
-            keep = False
-        out[i] = {"entry": p, "ask": ask, "keep_residue": keep, "grown": more}
+        grew = all(crit.get(n) == v for n, v in crit_was.items())
+        by, read = {g["obligation"]: g for g in opened}, {g.get("obligation") for g in p.get("obligations") or ()}
+        moved = lambda g: _rests_moved(g, blocks[i]) if g.get("over") else not grew
+        again = [g for g in p.get("obligations") or () if g["obligation"] not in by and moved(g)]
+        # …and the open list wherever anything is asked: `_part_state` keeps it as it stood only where nothing is
+        held = crit != crit_was or bool(again) or any(finding_key(g) in claims for g in p.get("open") or ())
+        ask = [by[o] if o in by else g for g in p.get("obligations") or ()
+               if (o := g["obligation"]) in by and held or g in again] + [g for o, g in by.items() if o not in read and held]
+        out[i] = {"entry": p, "ask": ask, "keep_residue": grew, "grown": more}
     return out
 
 
@@ -2402,7 +2436,7 @@ def _undecided_obligations(engine, task, llm, *, stage: Stage = Stage.UNDECIDED_
                                                 "goal_reading": {**mine, "open": open_}})
     still = _still_undecided(engine, task, llm, (*asked, *new), stage=stage, claims=rec.get("claims"))
     found = _Reading(still)
-    found.whole, found.background, found.closed = tuple(whole + new), tuple(back), still.closed
+    found.whole, found.background, found.closed = tuple(_with_over(whole + new, still.decided)), tuple(back), still.closed
     found.residue = tuple(g for g in residue if g.get("obligation") not in out_of) + still.residue
     found.closed_before = tuple(g for g in _closed_standing(mine, found) if g.get("obligation") not in out_of)
     found.ended, found.answers_read = theirs + ended, answers
@@ -2504,6 +2538,7 @@ class _Reading(tuple):
     ended: tuple = ()
     answers_read: tuple = ()
     by: dict = {}
+    decided: dict = {}
 
 
 # Words that carry no obligation on their own — dropped before two findings are compared, so
