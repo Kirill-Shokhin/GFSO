@@ -1765,7 +1765,8 @@ class Engine:
             if not person:
                 raise ValueError(f"the witness ran {key!r}'s falsifiers through {', '.join(names)} and none refused "
                                  f"them: a machine does not hold its claim against it — a pin that refuses them, a "
-                                 f"repair, is the lift (§12.16 (ii)); `{', '.join(sorted(heard))}` was read")
+                                 f"repair, is the lift (§12.16 (ii)); `{', '.join(sorted(heard))}` was read"
+                                 + "".join(f"; {u}" for u in entry.get("unpinned") or ()))
             return {"kind": "decided_by", "decided_by": names, "against_the_witness": sorted(heard)}
         if kind == "explore":     # …the person's own choice, over his goal, to let contact decide (§9.9) — never a machine's
             if not person:

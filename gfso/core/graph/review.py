@@ -117,8 +117,13 @@ def lean(about: "dict | None") -> "dict | None":
     and the texts themselves stand once, in the review's `read` — one digest a part, but the context's (a conflict and
     an obligation read its goal alone) and the deciders' (read monotonically), one an entry. A record holding the texts
     — one written before — reads the same."""
-    return None if about is None else {k: {i: digested(x) for i, x in v.items()} if k in ("context", "deciders")
-                                       else digested(v) for k, v in about.items()}
+    return None if about is None else {k: {i: digested(x) for i, x in v.items()}
+                                       if k in _ENTRIES and isinstance(v, dict) else digested(v) for k, v in about.items()}
+
+
+#: what a finding's question reads entry by entry: the context, and the deciders and a criterion's mapped children, which
+#: an answer reads monotonically (`_stands`)
+_ENTRIES = ("context", "deciders", "children")
 
 
 def _criteria(task) -> dict:
@@ -317,9 +322,10 @@ def carried_findings(before: dict, rec: dict) -> None:
            if k != "criteria_verdicts" or x.get("verdict") != CriticVerdict.SUFFICIENT]
     named = {what for _, what, _ in _finding_names(rec)}
     for (k, x), (_, what, was, unit), (*_, now, _) in zip(raw, _findings(before), _findings({**before, "read": rec["read"]})):
-        # …a FINDING's deciders read exactly, never monotonically as an answer's: a pin added is what may decide it, and
-        # read as "nothing moved" a part's obligation its repair's new pin decided stood after the round that closed it
-        if what in named or not _stands(was, now, unit) or (was or {}).get("deciders") != (now or {}).get("deciders"):
+        # …a FINDING's deciders and children read exactly, never monotonically as an answer's: a pin added is what may
+        # decide it, and read as "nothing moved" a part's obligation its repair's new pin decided stood after the round that closed it
+        if what in named or not _stands(was, now, unit) or any((was or {}).get(k) != (now or {}).get(k)
+                                                                for k in ("deciders", "children")):
             continue
         if k != "criteria_verdicts":
             rec[k] = [*(rec.get(k) or ()), x]
@@ -422,6 +428,7 @@ def carried_disputes(before: dict, rec: dict) -> dict:
         what, about, unit = ((d["what"], lean(d["about"]), d.get("unit"))
                              if d.get("what") and isinstance(d.get("about"), dict) else old.get(k, (None, None, None)))
         unit = unit or old.get(k, (0, 0, None))[2]
+        about = _children_apart(about, before, unit)
         if d.get("kind") == "not_demanded" and not d.get("text") and unit and (text := text_on(before, unit)):
             d = {**d, "text": text}
         if what is not None and about is not None:
@@ -576,19 +583,33 @@ def rests_on(read: "dict | None", names) -> list[str]:
     return sorted(out)
 
 
+def _children_apart(about: "dict | None", before: dict, unit) -> "dict | None":
+    """A criterion answer's `about` recorded when its children were one digest (before they were read one by one,
+    `_stands`) with a digest a child: those of the children the review it stood over read, where that one digest is
+    theirs; else as it was — moved, it lapses."""
+    if not isinstance((about or {}).get("children"), str) or not (was := _about((before or {}).get("read"), unit)):
+        return about
+    return {**about, "children": lean(was)["children"]} if digest(was.get("children")) == about["children"] else about
+
+
 def _stands(then, now, unit="", d=None, kids=()) -> bool:
     """Does what a finding's question read (`then`) stand in what it reads now? A criterion's with the node's whole
     context — a register entry may answer a criterion's gap (§9.7), never a conflict or an obligation, which read the goal
-    alone —; its deciders read monotonically: every one it was read over stands unchanged, and one added since moves
-    nothing. An answer `d` rests on what its record says, never on its prose: a decided_by one on the deciders it
-    names; else on the children its author narrowed it to (`rests_on`), while each is among the split's `kids` with its
+    alone —; its deciders and a criterion's children read monotonically: every one it was read over stands unchanged,
+    and one added since moves nothing. An answer `d` rests on what its record says, never on its prose: a decided_by one
+    on the deciders it names; else on the children its author narrowed it to (`rests_on`), while each is among the split's `kids` with its
     criteria unchanged; else, a part's, on that part's own criteria, and one of the node's goal on every decider — with
     none, a child it was argued over (`children`) still in the split. A set resolved to nothing is every decider."""
     own = lambda a: a if str(unit).startswith("criterion: ") else {**a, "context": (a.get("context") or {}).get("goal")}
     if then is None or now is None:
         return False
     then, now = own(then), own(now)
-    if {k: v for k, v in then.items() if k != "deciders"} != {k: v for k, v in now.items() if k != "deciders"}:
+    grows = lambda k: k in ("deciders", "children") and isinstance(then.get(k), dict) and isinstance(now.get(k), dict)
+    if {k: v for k, v in then.items() if not grows(k)} != {k: v for k, v in now.items() if not grows(k)}:
+        return False
+    # …a criterion's children as its deciders: a child added under it moves nothing it was read over (12-10: three
+    # children added under a direction re-opened every answer to its criteria)
+    if grows("children") and any(now["children"].get(k) != v for k, v in then["children"].items()):
         return False
     deciders, d, part = then.get("deciders") or {}, d or {}, str(unit).partition("part: ")[2]
     of = lambda ids: {k: v for k, v in deciders.items() if k.split("/", 1)[0] in ids}

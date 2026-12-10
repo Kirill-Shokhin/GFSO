@@ -1188,9 +1188,12 @@ def _still_undecided(engine, task, llm, prior: tuple, *, stage: Stage = Stage.UN
         closed, kept = _witnessed(engine, task, llm, asked, {key(g): claimed.get(key(g)) or by.get(key(g)) or ()
                                                               for g in asked}, set(claimed), part, stage)
     gone = {key(g) for g in closed}
-    # …one the deciding call itself kept open says ITS counter-example; one it read decided, the witness's disagreement
+    # …one the deciding call itself kept open says ITS counter-example, and the lift a claim on it was told
+    # (`_unpinned_named`); one it read decided, the witness's disagreement
     left = ([{**{k: v for k, v in g.items() if k != "unsplit"},
-              **{k: kept[key(g)][k] for k in ("unrefuted_by", "witnessed", "clauses", "unsplit") if k in kept[key(g)]}}
+              **{k: kept[key(g)][k] for k in ("unrefuted_by", "witnessed", "clauses", "unsplit", "unpinned")
+                 if k in kept[key(g)]},
+              **({"admits": f"{g.get('admits', '')} {'; '.join(u)}."} if (u := kept[key(g)].get("unpinned")) else {})}
              if key(g) in kept else g for g in left if key(g) not in gone]
             + [kept[key(g)] for g in asked if key(g) in kept and key(g) not in shut])
     out = _Reading(g for g in left if gates(g))
@@ -1255,7 +1258,27 @@ def _witnessed(engine, task, llm, asked: list, named: dict, claimed: set, part: 
                                        f"(READ DECIDED BY {', '.join(run) or 'nothing named'}"
                                        f", but no pin refuses this clause's falsifier — a pin that fails it closes it.) "
                                        + "; ".join(f"{c['clause']}: {c['admits']}" for c in standing or cs))}
-    return closed, kept
+    return closed, _unpinned_named(engine, task, llm, {k: g for k, g in kept.items() if k in claimed}, pins, named,
+                                   said, stage) | {k: g for k, g in kept.items() if k not in claimed}
+
+
+def _unpinned_named(engine, task, llm, held: dict, pins: dict, named: dict, said: dict, stage) -> dict:
+    """The findings `held` its owner claimed decided and the witness did not uphold, each naming what the criteria its
+    claim names state that no pin of their own refuses (`unpinned_clauses`, read once per criterion's text through the
+    record's `clauses_read`): a criterion is what its pins decide (§2.2), and a refusal naming no clause left its owner no
+    lift but the person's word (12-10)."""
+    if not held:
+        return {}
+    crit = {k: [(n, c) for n, c in pins[k] if (n, c.name) in set(pool_named([(m, x.name) for m, x in pins[k]],
+                                                                         named.get(k) or ()))] for k in held}
+    read = unpinned_clauses(engine, task, llm, list({(n, c.name): (n, c) for ps in crit.values() for n, c in ps}.values()),
+                            (_prior_review(engine, task) or {}).get("clauses_read") or {}, stage)
+    out = {}
+    for k, g in held.items():
+        gaps = [f"{said[k][(n, c.name)]} states «{x['clause']}» that no pin of it refuses — pin it there"
+                for n, c in crit[k] for x in read.get(criterion_digest(c)) or () if not x["pinned"]]
+        out[k] = {**g, "unpinned": gaps, "admits": f"{g['admits']} {'; '.join(gaps)}."} if gaps else g
+    return out
 
 
 def _held(g: dict) -> tuple:
@@ -1275,7 +1298,8 @@ def _witness(engine, task, llm, asked: list, pins: dict, stage) -> dict:
         shown = list({(n, c.name): (n, c) for g, _ in batch for n, c in pins[key(g)]}.values())
         crits = [c for _, c in shown]
         listed = "\n".join(f"{i + 1}. {c['admits']}" for i, (_, c) in enumerate(batch))
-        user = ("# THE CHECKS\n" + "\n".join(_pins_only(shown))
+        labels = {(n, c.name): f"P{j}" for j, (n, c) in enumerate(shown, 1)}
+        user = ("# THE CHECKS\n" + "\n".join(_pins_only(shown, labels))
                 + (f"\n\n# THE FILES THOSE CHECKS FEED (`{{inputs}}`)\n{files}" if (files := input_files(crits)) else "")
                 + (f"\n\n# THE TESTS THOSE CHECKS RUN, as the base holds them\n{tests}"
                    if (tests := _tests_run(engine, task, crits)) else "")
@@ -1298,7 +1322,7 @@ def _witness(engine, task, llm, asked: list, pins: dict, stage) -> dict:
             i = str(r.get("n", "")).strip()
             if i.isdigit() and 0 < int(i) <= len(batch):     # …a check of its own pins only: a name it was not shown fails nothing
                 g, c = batch[int(i) - 1]
-                c["_verdict"] = (sorted(said[key(g)][p] for p in _checks_in(pins[key(g)], r.get("fails") or ())),
+                c["_verdict"] = (sorted(said[key(g)][p] for p in _checks_in(pins[key(g)], r.get("fails") or (), labels)),
                                  str(r.get("clause") or ""))
     return said
 
@@ -1453,12 +1477,13 @@ def bodies_of(engine, task, criteria) -> dict:
     return {k: digest(b) for k, b, _ in tests_read(engine, task, criteria) if b is not None}
 
 
-def _pins_only(pins) -> list[str]:
-    """Each (node, criterion) as the witness runs it: `[node] name` and its PINNED CHECKS, never its prose. A criterion decides what
+def _pins_only(pins, labels: dict) -> list[str]:
+    """Each (node, criterion) as the witness runs it: its neutral label (`labels`) and its PINNED CHECKS, never its prose —
+    nor its name, which carries prose (`the_path_is_resolved_once`) a witness reads as what it checks. A criterion decides what
     its pins probe (A1(i), `PINS_DECIDE`); shown its description, the witness read «revise answers a refusal with a reply
     carrying it» as what a test checking only that revise does not raise checks, and closed what by hand is not decided
     (the six held findings of the dev graph, 2026-12-05)."""
-    return [f"- [{n}] {c.name}:" + "".join("\n" + line for line in pinned_lines(map(probe_view, c.check or ()), "    "))
+    return [f"- {labels[(n, c.name)]}:" + "".join("\n" + line for line in pinned_lines(map(probe_view, c.check or ()), "    "))
             for n, c in pins]
 
 
@@ -1471,15 +1496,18 @@ def _bare_clauses(g: dict) -> dict:
     return {**g, "clauses": [{"clause": c["clause"], "admits": c["admits"]} for c in g.get("clauses") or ()]}
 
 
-def _checks_in(pins, said) -> list:
-    """(node, name) of the (node, criterion) `pins` a witness's `fails` name — as `[node] name`, or by the name as a
-    word, every one so named (`pool_named`) —, or by a pinned check's own stated behaviour, which a model names a check
-    by as often: read by its name alone, a delivery without the commit it must carry passed every pin the witness had
-    said it fails (the dev graph, 2026-12-05)."""
+def _checks_in(pins, said, labels: "dict | None" = None) -> list:
+    """(node, name) of the (node, criterion) `pins` a witness's `fails` name — by the label it was shown (`labels`), as
+    `[node] name` or by the name as a word, every one so named (`pool_named`) —, or by a pinned check's own stated
+    behaviour, which a model names a check by as often: read by its name alone, a delivery without the commit it must
+    carry passed every pin the witness had said it fails (the dev graph, 2026-12-05)."""
     flat = lambda t: " ".join(str(t).split()).lower()
+    shown = {l: k for k, l in (labels or {}).items() if k in {(n, c.name) for n, c in pins}}
+    by_label = {shown[m[1]] for x in said if (m := re.match(r"\s*(P\d+)\b", str(x))) and m[1] in shown}
+    said = [x for x in said if not re.match(r"\s*P\d+\b", str(x))]
     by_pin = {(n, c.name) for n, c in pins for p in c.check or () if (b := flat(p.behaviour))
               and any(b in flat(x) or (len(flat(x)) > 12 and flat(x) in b) for x in said)}
-    return sorted(set(pool_named([(n, c.name) for n, c in pins], said, paths=True)) | by_pin)
+    return sorted(set(pool_named([(n, c.name) for n, c in pins], said, paths=True)) | by_pin | by_label)
 
 
 def _pool(engine, task, read: dict, part=None) -> list:
@@ -1855,8 +1883,9 @@ def _parts_undecided(engine, task, llm) -> Optional["_Reading"]:
     heard, read = [digest(u) for u in said], review_read(engine._graph, task)
     # …each part stamped with what its obligations are decided over, the split's pool (`review.deciders`): a sibling's
     # pin rewritten re-checks what it decided. Its own keep their bare names, so a record stamped with them alone reads
-    # the pool as grown, its open list re-checked — never its goal read again
-    now = {i: {**c, "criteria": {k.removeprefix(f"{i}/"): v for k, v in deciders(read, i).items()}}
+    # the pool as grown, its open list re-checked — never its goal read again. By digest: the texts stand once, in `read`,
+    # and a split of 40 parts holding its 255-criterion pool in each part's entry was a 9.75 MB record (12-10)
+    now = {i: {**c, "criteria": {k.removeprefix(f"{i}/"): digest(v) for k, v in deciders(read, i).items()}}
            for i, c in read["children"].items()}
     live, entries = {str(k.id) for k in kids}, {str(p["part"]): p for p in _parts_in(prior)}
     ended = tuple({**g, "why": "its part left the split" if i not in now else "its part is settled: contact decides"}
@@ -2102,7 +2131,9 @@ def _parts_standing(entries: dict, now: dict, heard: list, legacy: str, live: se
                 tuple(grown(was, heard) or ()) if isinstance(was, list) else ())
         if more == ():
             continue
-        opened, crit_was, crit = _open_of(p), p.get("criteria") or {}, now[i]["criteria"]
+        # …a record that stamped the texts reads as one that stamped their digests
+        opened, crit = _open_of(p), now[i]["criteria"]
+        crit_was = {n: digested(v) for n, v in (p.get("criteria") or {}).items()}
         if crit == crit_was:
             ask, keep = (opened if any(finding_key(g) in claims for g in p.get("open") or ()) else []), True
         elif all(crit.get(n) == v for n, v in crit_was.items()):

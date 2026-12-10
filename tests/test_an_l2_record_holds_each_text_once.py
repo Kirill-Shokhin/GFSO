@@ -39,8 +39,9 @@ def test_a_split_answered_k_times_holds_each_childs_text_once():
     rec = _review(_read(20))
     flat = json.dumps(rec)
     assert flat.count("child k7 criterion text") == 1, "a child's criterion text is copied beside the read it stands in"
-    grown = len(json.dumps(rec["disputes"])) / len(json.dumps(_review(_read(20), False)))
-    assert grown < 0.5, f"three answers grew the record by {grown:.0%} of it: each copies what the split read"
+    # …an answer holds a digest per child it was read over, which it reads monotonically (`_stands`), never its texts
+    big = {k: n for k, d in rec["disputes"].items() if (n := len(json.dumps(d["about"]))) > 40 * (20 + 5)}
+    assert not big, f"an answer holds more than a digest per child it read: each copies what the split read ({big})"
 
 
 def test_an_answer_goes_when_a_childs_criterion_text_moves():
@@ -111,6 +112,6 @@ def test_get_review_answers_an_answers_reason_and_not_what_it_was_read_over():
     rec = _old(_review(_read(20)))
     out = {"task_id": "root", "verified": True, "review": rec}
     said = answer_text("get_review", out)
-    assert "criterion text" not in said and lean(rec["disputes"]["g0"]["about"])["children"] not in said, \
+    assert "criterion text" not in said and lean(rec["disputes"]["g0"]["about"])["criterion"] not in said, \
         "get_review read back the texts an answer was read over, which no move of the caller reads"
     assert "a fact" in answer_text("get_review", out, section="review/disputes/g0/why"), "an answer's reason is unread"

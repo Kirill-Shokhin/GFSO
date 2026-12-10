@@ -51,8 +51,8 @@ class Model(Checker):
                 {"clause": o, "admits": f"breaks: {o}"}]} for n, o in listed]})
         if R.WITNESS_MARK in prompt:
             checks, results = prompt.split(R.WITNESS_MARK, 1)
-            names = re.findall(r"^- \[[^\]]+\] (\S+):", checks, re.M)
-            once = [n for n in names if re.search(rf"^- \[[^\]]+\] {n}:(?:\n    .*)*strace", checks, re.M)]
+            names = re.findall(r"^- (\S+):", checks, re.M)      # …each check by the label it is shown under
+            once = [n for n in names if re.search(rf"^- {n}:(?:\n    .*)*strace", checks, re.M)]
             listed = re.findall(r"^(\d+)\. (.*)$", results.split("\n\n", 1)[0], re.M)
             return json.dumps({"results": [{"n": n, "fails": once if r == TWICE else names, "clause": "its expect"}
                                            for n, r in listed]})
