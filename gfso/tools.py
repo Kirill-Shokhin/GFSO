@@ -3843,7 +3843,7 @@ def _held_step(engine: Engine, node: str, by, me: str, what, lands: str, bound, 
                "every finding is answered:" if left == [] else
                f"its review could not be had ({read.get('cause')}). Run `review_decomposition(task_id={node}, draft=true)` "
                f"again, or answer "
-               f"`dispute_finding(task_id={node}, criterion={NO_VERDICT}, why=<why>, draft=true)`: contact decides (§9.9); then" if read else
+               f"`dispute_finding(task_id={node}, criterion={NO_VERDICT!r}, why=<why>, draft=true)`: contact decides (§9.9); then" if read else
                said("REVIEW_UNREAD", id=node))
     until = bound and on_the_wall(engine.graph, bound)
     return {"task_id": node, "name": t.label() if t is not None else node, "state": t.state.name if t is not None else None,

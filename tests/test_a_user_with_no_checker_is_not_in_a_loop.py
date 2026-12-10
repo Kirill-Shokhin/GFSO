@@ -6,7 +6,7 @@ never read as clean. But every way out was addressed to someone who already has 
 the graph without a model:
 
     review_decomposition(site)  ->  gate_passed: true, open_count: 0, execution_admitted: false
-    signal site.r ACCEPT        ->  "Run review_decomposition(site) first"
+    signal site.r ACCEPT        ->  "Run review_decomposition(task_id=site) first"
 
 Zero findings, execution refused, and the fix offered is the verb that just ran. Nothing anywhere
 named `GFSO_L2_GATE=0` -- the canon's own EXPLORE branch (§9.9), where the plan's verification is
@@ -72,7 +72,7 @@ def test_before_any_review_the_advice_is_still_to_run_it():
     printed the escape hatch every time would teach people to turn the gate off first."""
     e = _a_plan()
     err = str(T.signal(e, "site.r", "ACCEPT", "me").get("error") or "")
-    assert "Run review_decomposition(site) first" in err
+    assert "Run review_decomposition(task_id=site) first" in err
     assert "GFSO_L2_GATE=0" not in err
     e.stop()
 

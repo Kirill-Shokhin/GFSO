@@ -683,7 +683,7 @@ def test_a_held_root_is_its_persons_step_at_every_door_and_after_a_restart(monke
     for out in (T.next_steps(e), TL.next_steps(e), TL.held_steps(e)):
         s = out["steps"][0]
         assert s["task_id"] == "root" and s["mine"] and s["persons"], out
-        for lift in ("undecided: it counts empty input", "dispute_finding('root'", "land=true", "Until 20"):
+        for lift in ("undecided: it counts empty input", "dispute_finding(task_id=root", "land=true", "Until 20"):
             assert lift in s["directive"], (lift, s["directive"])
     assert first_step(e)["task_id"] == "root"
     assert "1 move(s) are yours" in TL.needs_its_customer(TL.next_steps(e))

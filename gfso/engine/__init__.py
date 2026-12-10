@@ -727,7 +727,7 @@ class Engine:
         return (f"`review_decomposition(task_id={node}{drafted})` reads it as it is kept; answer every finding — "
                 f"`dispute_finding(task_id={node}, criterion=<key>, why=<your reason>{drafted})`, or the draft repaired and sent again, which keeps the "
                 f"answers and the findings its change does not touch; a review that could not be had is run again, or "
-                f"answered EXPLORE: `dispute_finding(task_id={node}, criterion={NO_VERDICT}, why=<your reason>{drafted})`, contact deciding (§9.9); "
+                f"answered EXPLORE: `dispute_finding(task_id={node}, criterion={NO_VERDICT!r}, why=<your reason>{drafted})`, contact deciding (§9.9); "
                 f"then it lands as it was sent: send this same call again, unchanged, or call "
                 f"`auto_decompose(root_id='{node}', land=true)`; or its author takes it back, nothing of it issued: "
                 f"`auto_decompose(root_id='{node}', withdraw=true)`")
@@ -1653,7 +1653,7 @@ class Engine:
             raise ValueError(
                 f"no current Level-2 verdict on {node_id}: its review could not be had, so it names no finding — "
                 f"run it again, or answer that EXPLORE with your reason — dispute_finding(task_id={node_id}, "
-                f"criterion={NO_VERDICT}, why=<reason>{', draft=true' if kept else ''}), contact deciding (§9.9)")
+                f"criterion={NO_VERDICT!r}, why=<reason>{', draft=true' if kept else ''}), contact deciding (§9.9)")
         # …by the SAME names the gate holds the node shut on, and the same the delta baseline reads
         # (`core.graph.review.finding_keys`) — three spellings of one name is three chances for a
         # dispute to be refused as "not an open finding" against a finding that is open. Including
