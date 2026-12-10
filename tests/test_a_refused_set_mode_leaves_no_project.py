@@ -67,8 +67,8 @@ def test_an_accepted_set_mode_still_makes_the_project(monkeypatch, tmp_path):
         with TestClient(create_app(reg.engine(), registry=reg)) as c:
             for a, k in (("p-val", "llm-validator"), ("p-exec-1", "llm-executor"), ("p-exec-2", "llm-executor")):
                 c.post("/api/run/register_agent?project=made", json={"agent_id": a, "kind": k, "workdir": str(tmp_path)})
-            out = c.post("/api/run/set_mode?project=made", json={"mode": "auto"}).json()
-            assert out.get("mode") == "auto", out
+            out = c.post("/api/run/set_mode?project=made", json={"system_model": "claude-haiku-5-5"}).json()
+            assert out["settings"]["system_model"] == "claude-haiku-5-5", out
             assert "made" in c.get("/api/projects").json()["projects"]
     finally:
         _stop(reg)

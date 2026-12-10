@@ -10,7 +10,7 @@ from gfso.core.types import Signal, SignalData, State, TaskId
 from gfso.issuer import answer_the_challenge
 from tests.support import make_engine
 from tests.test_the_issuer_answers_a_dispute import ISSUER, _disputed, _IssuerLLM
-from tests.test_the_mode_decides_who_holds_what import _engine, _goal
+from tests.engines import _engine, _goal
 
 
 @pytest.fixture(autouse=True)

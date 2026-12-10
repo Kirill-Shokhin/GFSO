@@ -16,9 +16,9 @@ from __future__ import annotations
 import pytest
 
 from gfso import issuer as I, tools as T
-from gfso.core.types import Mode, RevisionReason, State, TaskId
+from gfso.core.types import RevisionReason, State, TaskId
 from tests.support import criterion, declare
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
+from tests.engines import _admit, _engine, _kid
 
 _BLOCKED = ("The end-to-end pinned checks for macros-and-conditionals and include-resolution need the parser and "
             "codegen of root.b")
@@ -26,9 +26,9 @@ _BLOCKED = ("The end-to-end pinned checks for macros-and-conditionals and includ
 
 def _cycle(on_its_parent: bool = False, glue: str = _BLOCKED, own: bool = True):
     """root.a (its parts DONE) carries two whole-compiler checks; root.b reads a; contact confirmed a needs b."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the compiler", "criteria": [
-        criterion("g", "G holds"), criterion("h", "H holds")]})
+        criterion("g", "G holds"), criterion("h", "H holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.a", ["g"], *([criterion("macros", "it expands macros")] if own else []),
                            criterion("macros-and-conditionals", "the whole expands them"),
                            criterion("include-resolution", "the whole includes")),
@@ -160,8 +160,8 @@ def test_a_cycle_that_stands_without_the_waits_from_its_consumers_is_left_to_a_r
 def test_a_child_blocked_on_its_consumers_again_after_an_answer_is_re_issued_in_place():
     """The live path: the BLOCK answered once (worked around), raised again on the same contract — held to, it refutes
     the order (§15.5). The move answers it: the child is OFFERED anew, the discovery closed, still counted."""
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "c", "criteria": [criterion("g", "G"), criterion("h", "H")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "c", "criteria": [criterion("g", "G"), criterion("h", "H")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.a", ["g"], criterion("ka", "a"), criterion("c-whole", "w")),
            _kid("root.b", ["h"], criterion("kb", "b")))
     declare(e, "root.a", "root.b")
@@ -196,8 +196,8 @@ def test_the_criteria_are_read_from_the_blocks_of_the_contract_in_force_round_af
     """A repeated BLOCK reopens its record with the FIRST reason, so the move read the first: a later BLOCK naming the
     criteria, and a second round after a split_off, both read as naming none, and only a reshape was left (critic
     over 01ac2c7). Read from the BLOCKs of the version in force, both rounds move what was named."""
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "c", "criteria": [criterion("g", "G"), criterion("h", "H")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "c", "criteria": [criterion("g", "G"), criterion("h", "H")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.a", ["g"], criterion("ka", "a"), criterion("c-whole", "w")),
            _kid("root.b", ["h"], criterion("kb", "b")))
     declare(e, "root.a", "root.b")
@@ -225,8 +225,8 @@ def test_the_criteria_are_read_from_the_blocks_of_the_contract_in_force_round_af
 def test_a_second_split_off_adds_a_new_sibling_and_overwrites_none(second):
     """Round 2 under the default name, the first sibling's, or another sibling's must not revise that node in place:
     its criteria would leave the plan (critic over 996b1f0)."""
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "c", "criteria": [criterion("g", "G"), criterion("h", "H")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "c", "criteria": [criterion("g", "G"), criterion("h", "H")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.a", ["g"], criterion("ka", "a"), criterion("c-whole", "w")),
            _kid("root.b", ["h"], criterion("kb", "b")), _kid("root.c", ["h"], criterion("kc", "c")))
     declare(e, "root.a", "root.b")

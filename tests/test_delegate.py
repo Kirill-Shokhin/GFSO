@@ -9,12 +9,12 @@ import time
 
 import pytest
 
+from tests.engines import old_record
 from tests.support import splits_before_the_draft_gate
 
 from gfso.adapters.llm.stub import StubLLM
 import gfso.tools_llm as TL
-from gfso.core.types import (TaskId, AgentId, Mode, Spec, Criteria, CriterionMapping, Verdict,
-                             DepEdge, Signal)
+from gfso.core.types import (TaskId, AgentId, Spec, Criteria, CriterionMapping, Verdict, DepEdge, Signal)
 from gfso import tools as T
 import gfso.delegate as D
 from gfso.delegate import Dispatcher
@@ -1616,7 +1616,7 @@ def test_under_auto_the_system_validates_its_own_executors_delivery(tmp_path):
     e.project_name = "p"
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
     T.signal(e, "goal", "ACCEPT", "exec-1")      # consented already: no consent round to run here
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
+    old_record(e, "auto")
     T.signal(e, "kid", "ACCEPT", "exec-2")
     T.signal(e, "kid", "DELIVER", "exec-2", result="nail hammered", _recorded=committed(tmp_path))
     e.wait_idle()

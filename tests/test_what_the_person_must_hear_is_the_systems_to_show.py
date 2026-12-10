@@ -10,7 +10,6 @@ import pytest
 
 from gfso import config, serverctl, signin, tools_llm as TL
 from gfso.api.server import create_app
-from gfso.core.types import Mode
 from gfso.decompose import artifact as A
 from gfso.mcp.server import _with_ui_link
 from gfso.runtime import ProjectRegistry
@@ -18,7 +17,7 @@ from tests.support import criterion, make_engine, written
 from tests.test_a_plan_s_answer_holds_its_text import home  # noqa: F401 — the fixture
 from tests.test_a_plan_the_go_refuses_says_so import _by_build
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan, go  # noqa: F401 — `go` is a fixture
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 from gfso.roster import publish_the_workforce
 
 KEYS = {"path", "written_at", "given_at", "goal", "executor", "parts", "root_criteria", "deps", "open", "taken_back",
@@ -68,17 +67,16 @@ def opened(monkeypatch):
     return got
 
 
-def test_under_auto_the_page_opens_once_when_the_plan_is_written(home, opened):
-    """The go opens the page under AUTO; the plan before it is the person's to read, so its write opens it too, through
-    the same door — once: the page re-reads itself, and a plan, its note and the go opened three tabs. CONTROL: drop
-    `open_the_page` in `_shown` and nothing opens; drop the `_OPENED` check and the second write opens a second tab."""
-    written(TL.plan, make_engine(), GOAL)
-    assert opened == [], "with no mode the go opens nothing, nor does the plan"
+def test_the_page_opens_once_when_the_plan_is_written(home, opened):
+    """The plan the system writes is the person's to read, so its write opens the page, as the go on a goal the system
+    accepts does — once: the page re-reads itself, and a plan, its note and the go opened three tabs. A chat's own plan
+    is the person's in that chat. CONTROL: drop `open_the_page` in `_shown` and nothing opens; drop the `_OPENED` check
+    and the second write opens a second tab."""
     e = make_engine()
-    e._graph._storage.store_setting("mode", '{"mode": "auto"}')     # …the record the page's opening still reads
-    written(TL.plan, e, GOAL + "Under AUTO.\n")         # …another request: the same one answers its kept writing
-    written(TL.plan, e, GOAL + "Under AUTO, again.\n")
+    written(TL.plan, e, GOAL)
+    written(TL.plan, e, GOAL + "Again.\n")         # …another request: the same one answers its kept writing
     assert opened == [serverctl.ui_link(e.project_name)]
+    e.graph.issuer_of = lambda t: "system"                  # …the go on a goal the system accepts: no second tab
     out = _with_ui_link("auto_decompose", {"root_id": "root", "goal_as_given": GOAL}, e.project_name, e)
     assert "page_opened" not in out and "open in their browser" not in out["say"] and out["ui"] in out["say"]
 
@@ -88,7 +86,7 @@ def test_with_no_windows_the_page_is_not_said_open(opened, monkeypatch):
     `windows_allowed()` in `open_the_page` and it is said open."""
     monkeypatch.setenv("GFSO_NO_WINDOWS", "1")
     assert serverctl.open_the_page("p") is False
-    out = _with_ui_link("auto_decompose", {"root_id": "root", "goal_as_given": GOAL}, "p", _engine(Mode.AUTO))
+    out = _with_ui_link("auto_decompose", {"root_id": "root", "goal_as_given": GOAL}, "p", _engine())
     assert "page_opened" not in out and "open in their browser" not in out["say"] and opened == []
 
 
@@ -104,26 +102,6 @@ def test_a_second_round_over_an_answered_note_is_refused_unless_the_go_refuses_t
     assert no.get("refused") and "answered note" in no["error"] and "plan(request=" in no["error"], no
     assert "path" in written(TL.refine_plan, e, _noted("x\nNOT ANSWERED — still open: y"), "sharper"), "not spent"
     assert "path" in written(TL.refine_plan, e, _noted("what changed", _by_build()), "the go's points"), "go refuses"
-
-
-def _worked(caller):
-    e = _engine()
-    TL.TOOLS["create_task"](e, "root", {"description": "goal", "criteria": [criterion("a", "A")]}, assignee="user")
-    assert e.all_tasks()
-    token = config.CALLER.set(caller)
-    try:
-        return e, TL.TOOLS["set_mode"](e, mode="solo", user_said="the person wants solo")
-    finally:
-        config.CALLER.reset(token)
-
-
-def test_once_there_is_work_the_mode_is_the_persons_page_move_not_the_agents():
-    """An AUTO customer that met a stall passed the person's words itself and took the nodes (measured live).
-    CONTROL: return None first in `_not_the_persons` and the standing agent's switch goes through."""
-    _, out = _worked(config.STANDING)
-    assert out.get("refused") and "the person's own choice" in out["error"] and "gfso ui" in out["error"], out
-    _, out = _worked(signin.PAGE)
-    assert "the person's own choice" not in str(out.get("error")), out
 
 
 def test_once_there_is_work_a_setting_is_signed_by_the_persons_login_not_by_his_words():
@@ -148,23 +126,23 @@ def test_the_go_records_where_it_runs_what_is_left_out_and_the_goal_as_given(go)
     """Said only if the client read `list_agents` and named `not_imported`: the go's answer and the graph read now carry
     both, and the goal verbatim, by the same reading; the go's `say` leads with the host. CONTROL: publish no `on_host`
     in `publish_the_workforce` and every assertion on it is red."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     publish_the_workforce(e, {f"exec-{n}": {"kind": "llm-executor", "project": "p"} for n in (1, 2)})
     out = TL.auto_decompose(e, plan=A.render(GOAL, _plan(), {"by": "m", "gate_passed": True}))
     said = {"runs_on_host": True, "not_imported": [], "goal_as_given": GOAL}
     assert {k: out[k] for k in said} == said
-    assert {k: TL.TOOLS["get_graph"](e)["mode"][k] for k in said} == said
+    assert {k: TL.TOOLS["get_graph"](e)["heard"][k] for k in said} == said
     assert _with_ui_link("auto_decompose", out, "p", e)["say"].startswith("First: this project's work runs on this machine")
 
 
 def test_where_the_work_runs_is_on_the_graph_before_the_go():
     """The page says the work runs on this machine as soon as the roster says so, not only from the go's record.
     CONTROL: publish no `on_host` in `publish_the_workforce` and the first assertion is red."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     for execution, on_host in ((None, True), ("default", False)):
         publish_the_workforce(e, {"exec-1": {"kind": "llm-executor", "project": "p",
                                                               **({"execution": execution} if execution else {})}})
-        assert TL._tools.graph_read(e)["mode"]["runs_on_host"] is on_host
+        assert TL._tools.graph_read(e)["heard"]["runs_on_host"] is on_host
 
 
 def test_where_the_work_runs_is_said_with_no_mode_too():
@@ -175,7 +153,7 @@ def test_where_the_work_runs_is_said_with_no_mode_too():
     assert TL._tools.graph_read(e)["mode"] is None and TL._tools.graph_read(e)["heard"]["runs_on_host"] is True
 
 
-@pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", [None, "solo", "semi", "auto"])
 def test_every_fresh_go_says_where_it_runs_and_what_its_copy_lacks(mode):
     """Outside AUTO the go said nothing, and the struck instruction was the only carrier of both lines (critic).
     CONTROL: drop the `elif` branch in `_link_and_say` and every mode but AUTO is red."""

@@ -41,10 +41,11 @@ from gfso import tools_llm as TL
 from gfso import validate as VAL
 from gfso.adapters.execution import LocalExecution
 from gfso.core.protocol.procedure import probe_id
-from gfso.core.types import AgentId, CriterionMapping, DoneReason, Mode, Signal, SignalData, State, TaskId
+from gfso.core.types import AgentId, CriterionMapping, DoneReason, Signal, SignalData, State, TaskId
 from gfso.engine.closures import closure_of
 from gfso.engine.verdicts import OBSERVATIONS, ledger_write, observations
 from gfso.mcp.server import _bind
+from tests.engines import old_record
 from tests.support import REGISTER, committed, criterion, derivations, make_engine
 from tests.test_validate_result import _fenced
 
@@ -306,7 +307,7 @@ def _appointed():
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = "p"
-    e.set_mode(Mode.SOLO, None, AgentId("user"))
+    old_record(e, "solo")
     e.workforce.publish_roster({"ann": "external"})
     T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]})
     T.decompose(e, "root", [{"task_id": "root.a", "spec": {"description": "a", "criteria": [criterion("a")]},

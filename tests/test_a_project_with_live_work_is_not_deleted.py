@@ -10,8 +10,9 @@ import pytest
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.config import CALLER, Principal
-from gfso.core.types import AgentId, Mode, State, TaskId
+from gfso.core.types import AgentId, State, TaskId
 from gfso.runtime import ProjectRegistry
+from tests.engines import old_record
 from tests.support import criterion
 
 
@@ -34,7 +35,7 @@ def test_a_project_with_an_issued_node_is_not_deleted_until_its_work_has_ended(t
     assert "doomed" not in reg.names()
 
 
-@pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", [None, "solo", "semi", "auto"])
 def test_the_refusals_own_route_ends_in_a_deletion(tmp_path, monkeypatch, mode):
     """The refusal's own words, walked at the doors, delete it in every mode: under AUTO too the root's CANCEL is the
     person's at his own door."""
@@ -43,7 +44,7 @@ def test_the_refusals_own_route_ends_in_a_deletion(tmp_path, monkeypatch, mode):
     reg = ProjectRegistry(default_storage="sqlite", default_llm="stub", seed=False)
     e = reg.engine("doomed")
     if mode is not None:
-        e.set_mode(mode, None, AgentId("user"))
+        old_record(e, mode)
     e.workforce.publish_executor_pool({"exec-1": "doomed", "exec-2": "doomed"})   # …after: setting it reads the roster
     T.create_task(e, "root", {"description": "a goal", "criteria": [criterion("c1", "C1 holds")]},
                   **({} if mode else {"assignee": "user"}))

@@ -14,20 +14,20 @@ from types import SimpleNamespace
 
 import gfso.delegate as D
 from gfso import issuer as I, tools as T, tools_llm as TL
-from gfso.core.types import Mode, Signal, SignalData, State, TaskId
+from gfso.core.types import Signal, SignalData, State, TaskId
 from gfso.delegate import Dispatcher
 from gfso.engine.audit import standing_block
 from gfso.engine.validation import users_criteria, users_plan, users_split
 from gfso.inflight import in_flight
 from tests.support import criterion
 from tests.test_delegate import _agents
-from tests.test_the_mode_decides_who_holds_what import _FakeLLM, _admit, _engine, _kid
+from tests.engines import _FakeLLM, _admit, _engine, _kid
 import gfso.validate as VAL
 
 
 def _users_part():
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")))
     return e, e.graph.get_task(TaskId("root.part"))
 
@@ -36,12 +36,13 @@ def test_a_plan_handed_in_open_is_a_draft_not_the_users_plan(monkeypatch):
     """`open_plan` hands a spec in as a draft the system may repair (the run that polishes a plan); without it the plan
     is the user's. The author, 2026-10-25: «пока план полируется оставлять открытым возможность менять»."""
     def built(engine, request, root_id, **kw):
-        T.TOOLS["create_task"](engine, root_id, {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+        T.TOOLS["create_task"](engine, root_id, {"description": "the goal", "criteria": [criterion("g", "G holds")]},
+                               assignee=kw["assignee"])
         return SimpleNamespace(root_id=TaskId(root_id), holes=[], stats={}, d_md="", undecided_obligations=[], note="")
     monkeypatch.setattr(TL, "decompose_into", built)
     for open_plan, users in ((False, True), (True, False)):
-        e = _engine(Mode.AUTO)
-        TL.auto_decompose(e, "the goal", spec={"name": "p"}, open_plan=open_plan)
+        e = _engine()
+        TL.auto_decompose(e, "the goal", spec={"name": "p"}, open_plan=open_plan, assignee="exec-1")
         assert users_plan(e.graph) is users, (open_plan, users_plan(e.graph))
 
 
@@ -195,8 +196,8 @@ def test_a_part_whose_offer_lapsed_is_continued_never_cancelled():
     """GB_c_compiler_tnj930660: parts' offers lapsed while their producer worked and the issuer cancelled one — on the
     user's plan a close that is theirs. A lapse is an abstention recorded without its reason (§12.9) and shows nothing
     infeasible: the engine reads the route off the log, offers no `cancel` there, and the packet says why."""
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.a", ["g"], criterion("ka", "A holds")),
            _kid("root.b", ["g"], criterion("kb", "B holds"), {"name": "dep__a", "description": "a's result",
                                                                "depends_on": "root.a"}))
@@ -218,8 +219,8 @@ def test_a_part_whose_offer_lapsed_is_continued_never_cancelled():
 def _below_a_part(monkeypatch):
     """The user's goal and its two parts, one split further by its own holder: root → {part → leaf, whole}."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("part", ["g"], criterion("k", "K holds")), _kid("whole", ["g"], criterion("w", "W holds")))
     e.give_users_plan("root")
     assert T.signal(e, "part", "ACCEPT", str(e.graph.get_task(TaskId("part")).assignee))["accepted"]

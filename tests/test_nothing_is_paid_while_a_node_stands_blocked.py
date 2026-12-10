@@ -21,12 +21,12 @@ import pytest
 from gfso import issuer as I, tools as T, tools_llm as TL
 from gfso.config import CALLER, Principal
 from gfso.adapters.storage.sqlite import SqliteStorage
-from gfso.core.types import TERMINAL_STATES, AgentId, Mode, Signal, SignalData, State, TaskId
+from gfso.core.types import TERMINAL_STATES, AgentId, Signal, SignalData, State, TaskId
 from gfso.core.types.primitives import system_decides
 from gfso.engine.audit import standing_block
-from tests.support import REGISTER, criterion, make_engine, reviewer_passes
+from tests.support import REGISTER, criterion, instrument_passes, make_engine, reviewer_passes
 from tests.test_delegate import _agents
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
+from tests.engines import _admit, _engine, _kid
 
 HELD = {"root": "boss", "mid": "ann", "n": "bob", "m": "bob"}
 
@@ -114,17 +114,20 @@ class Model:
 
 #: who the go names to hold `mid`, where not the default (`Engine.del_at`)
 MID = None
+#: who holds the goal: a machine, so the system accepts it for the person
+ROOT = "exec-1"
 
 
 class Run:
-    """root → mid → {n, m} under AUTO, all at work, and the system's sweeps over it, one after another."""
+    """root → mid → {n, m}, the goal a machine's (`ROOT`), all at work, and the system's sweeps over it, one after another."""
 
     def __init__(self, tmp_path, monkeypatch):
         self.agents, self.model = _agents(tmp_path, *((f"exec-{i}", "llm-executor") for i in (1, 2))), Model()
         sync = type("T", (), {"__init__": lambda s, target, **k: setattr(s, "go", target), "start": lambda s: s.go()})
         monkeypatch.setattr(I, "threading", type("M", (), {"Thread": sync}))
-        self.e = _engine(Mode.AUTO)
-        T.TOOLS["create_task"](self.e, "root", {"description": "the goal", "criteria": [criterion("g", "G")]})
+        self.e = _engine()
+        T.TOOLS["create_task"](self.e, "root", {"description": "the goal", "criteria": [criterion("g", "G")]},
+                               assignee=ROOT)
         self.e.workforce.publish_roster({f"exec-{i}": "llm-executor" for i in (1, 2)})
         _admit(self.e, "root", {**_kid("mid", ["g"], criterion("k", "K")), **({"assignee": MID} if MID else {})})
         self.move("root", Signal.ACCEPT), self.move("mid", Signal.ACCEPT)
@@ -302,6 +305,7 @@ def test_what_is_progress_and_what_is_not(e):
     _turns(e, 3)
     assert e.turns("n") == 3
     reviewer_passes(e, TaskId("n"))
+    instrument_passes(e, TaskId("n"))      # …a seam between machines: the validator observed it (§10.3)
     move(e, "n", Signal.PASS, "ann")
     assert state(e, "n") == State.DONE and e.turns("m") == 0, "a part's PASS"
 

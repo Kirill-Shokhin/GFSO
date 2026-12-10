@@ -12,11 +12,11 @@ from __future__ import annotations
 
 from gfso import tools as T, tools_llm as TL
 from gfso.core.graph.review import undecided_key
-from gfso.core.types import Mode, TaskId
+from gfso.core.types import TaskId
 from gfso.decompose import artifact as A
 from gfso.packets import validator_packet
 from tests.test_the_go_only_adds_to_the_plan import _plan
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 GOAL = "Сделай маленькую утилиту ./wc2: она считает строки, слова и байты.\n"
 SMALL = {"obligation": "the program stays small and simple", "admits": "a 5000-line wc2 passes every check"}
@@ -29,7 +29,7 @@ def _atomic() -> dict:
 def _go(monkeypatch, spec: dict):
     """The go on a plan file whose review left `SMALL` open, under AUTO."""
     monkeypatch.setenv("GFSO_L2_GATE", "1")
-    e = _engine(Mode.AUTO)
+    e = _engine()
     text = A.render(GOAL, spec, {"by": "m", "gate_passed": True, "semantic_covered": False,
                                  "undecided_obligations": [SMALL]})
     TL._planning.mark_reviewed(text)

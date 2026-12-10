@@ -9,9 +9,9 @@ from gfso import issuer as I, packets as P, tools_llm as TL
 from gfso.adapters.llm import headless as H
 from gfso.adapters.llm.stats import stat_line
 from gfso.core.protocol.procedure import admission_defects
-from gfso.core.types import Criteria, Mode, Probe, TaskId
+from gfso.core.types import Criteria, Probe, TaskId
 from tests.support import hold_a_credential
-from tests.test_the_mode_decides_who_holds_what import _engine, _goal
+from tests.engines import _engine, _goal
 
 
 def test_a_list_past_the_shown_count_is_in_a_file_the_text_names_none_withheld(tmp_path):
@@ -42,8 +42,8 @@ def test_a_call_that_ended_in_error_says_why():
 
 
 def test_the_issuer_reads_why_its_nodes_sessions_stopped():
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     e.emit_info("delegate", "root: the session ended with nothing moved — it called nothing · ⚠ the call ended in error — "
                             "prompt_too_long: Prompt is too long")
     e.wait_idle()

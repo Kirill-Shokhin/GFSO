@@ -1,9 +1,6 @@
 """Tests for SQLite StoragePort adapter."""
 from datetime import datetime, timedelta
-from gfso.core.types import (
-    TaskId, AgentId, Task, State, DoneReason, Spec, Criteria,
-    CriterionMapping, CheckResult, Recommendation, DepEdge,
-)
+from gfso.core.types import (TaskId, AgentId, Task, State, DoneReason, Spec, Criteria, CriterionMapping, CheckResult, Recommendation, DepEdge)
 from gfso.adapters.storage.sqlite import SqliteStorage
 import pytest
 import sqlite3

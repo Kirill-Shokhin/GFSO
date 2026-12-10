@@ -20,7 +20,7 @@ import gfso.tools as T
 import gfso.tools_llm as TL
 from datetime import timedelta
 
-from gfso.core.types import AgentId, Mode, State, TaskId, system_decides
+from gfso.core.types import AgentId, State, TaskId, system_decides
 from gfso.critic import runner as R
 from gfso.decompose import artifact as A
 from gfso.decompose.build import authoring, land
@@ -29,13 +29,14 @@ from gfso import issuer as I
 from gfso.core.graph.review import is_undecided
 from gfso.inflight import flight
 import gfso.decompose as D
+from tests.engines import old_record
 from tests.support import criterion, issuer_sweep, make_engine, splits_before_the_draft_gate, first_step
 from tests.test_a_re_issued_dependency_does_not_stall_the_plan import _plan as _reissue_plan
 from tests.test_an_escalated_node_is_re_decomposed_by_its_issuer import _escalated
 from tests.test_a_packet_over_no_criteria_is_not_one import _Model, _PLAN
 from tests.test_a_split_is_admitted_over_its_answered_review import RISKS
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
-from tests.test_the_mode_decides_who_holds_what import _Roster
+from tests.engines import _Roster
 
 ROOT = TaskId("root")
 
@@ -68,7 +69,7 @@ def _engine(mode=None, storage=None):
     e.project_name = "p"
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
     if mode is not None:
-        e.set_mode(mode, None, AgentId("user"))
+        old_record(e, mode)
     return e
 
 
@@ -92,8 +93,8 @@ def test_a_machines_split_meets_the_same_gate_and_nothing_is_explored_for_it(mon
     """A plan handed in closed is remade by no model, so its findings are its person's: the machine's blanket EXPLORE is
     gone. RED on 68003baa: it landed, every finding explored."""
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: Checker("insufficient"))
-    e = _engine(Mode.AUTO)
-    out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True)
+    e = _engine()
+    out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True, assignee="exec-1")
     assert out.get("held") and not _kids(e), out
     assert not (e.drafts_review("root").get("disputes") or {})
     for key in e.open_l2_findings(ROOT, draft=True):                   # …and his door is open under AUTO, for this alone
@@ -140,10 +141,10 @@ def test_the_machines_own_moves_answer_its_draft_where_it_is_drafted(monkeypatch
     """Under AUTO, a plan the system may repair: the issuer's plan moves answer the draft in a draft engine over the
     project (`issuer.settle`), their dispute carried onto the draft's record; what they leave open stays open."""
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: Checker("insufficient"))
-    e = _engine(Mode.AUTO)
+    e = _engine()
     e.issuer_verbs = I.Verbs(llm=lambda *a, **k: Issuer("insufficient"), busy=flight,     # …as its dispatcher publishes
                              review=lambda en, n: TL.review_decomposition(en, n), refine=None)
-    out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True)
+    out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True, assignee="exec-1")
     said = e.drafts_review("root")["disputes"]
     assert said["counts"]["why"] == "core's pinned check prints the count counts compares", said
     assert e.open_l2_findings(ROOT, draft=True) == ["errors"] and not _kids(e) and out.get("held"), out
@@ -212,7 +213,7 @@ class Reviser(Checker):
         return super().complete(prompt, context, **kw)
 
 
-def _with_the_machine(monkeypatch, issuer, mode=Mode.AUTO):
+def _with_the_machine(monkeypatch, issuer, mode="auto"):
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: Checker("insufficient"))
     e = _engine(mode)
     e.issuer_verbs = I.Verbs(llm=lambda *a, **k: issuer, busy=flight,
@@ -236,7 +237,7 @@ def test_under_auto_a_repairing_answer_still_lands_and_nothing_is_handed_to_the_
     user-agent, a root standing with no children — under AUTO nobody intervenes (critic over 6cbab15a, 1)."""
     e = _with_the_machine(monkeypatch, Reviser("insufficient"))
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: Repaired())
-    out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True)
+    out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True, assignee="exec-1")
     assert "held" not in out and not out.get("refused"), out
     assert {"c1", "c1b"} <= {c.name for c in e.graph.get_task(TaskId("root.core")).spec.criteria}, "the repair landed"
     assert _kids(e) and all(admitted_over_its_review(e.graph, k) for k in _kids(e))
@@ -246,7 +247,7 @@ def test_under_auto_a_repairing_answer_still_lands_and_nothing_is_handed_to_the_
 def test_what_the_machine_spends_in_the_draft_is_on_the_projects_ledger(monkeypatch):
     """The issuer's turn runs over the draft (an Overlay): its usage rows were written there and lost (critic, 3)."""
     e = _with_the_machine(monkeypatch, Issuer("insufficient"))
-    TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True)
+    TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True, assignee="exec-1")
     assert [r for r in e.usage_calls() if str(r.get("stage")) == "issuer"], e.usage_calls()
     e.stop()
 
@@ -270,7 +271,7 @@ def _reads_of_the_roots_goal(monkeypatch, gate: str) -> int:
                                "add_accepted_risks": _PLAN["accepted_risks"], "denial": _PLAN["denial"]}})
     monkeypatch.setattr(D, "_default_llm", lambda m, **_: model)
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: model)
-    e = _engine(Mode.AUTO)
+    e = _engine()
     TL.auto_decompose(e, "ship the spreadsheet engine")
     assert e.graph.get_task(ROOT) is not None
     e.stop()
@@ -431,7 +432,7 @@ def test_a_machine_split_nothing_holds_is_repaired_not_explored(monkeypatch):
 def test_a_semi_machine_executors_refine_lands_over_its_own_answers(monkeypatch):
     """Under SEMI the system's refine of a node its machine executor holds is a machine's split: its own moves answer
     its draft, as under AUTO — answered only `mode == AUTO`, it went back to the person as held (critic over 2ceba196)."""
-    e = _with_the_machine(monkeypatch, Reviser("insufficient"), Mode.SEMI)
+    e = _with_the_machine(monkeypatch, Reviser("insufficient"), "semi")
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: Repaired())
     with monkeypatch.context() as m:          # …the node its executor holds, made before (not this test's subject)
         splits_before_the_draft_gate(m)
@@ -524,7 +525,7 @@ def test_a_review_the_machine_cannot_have_is_read_again_then_goes_to_the_person(
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: Silent())
     monkeypatch.setattr(I, "backoff", lambda w: 0.0)      # …the rounds are this test's subject, not their wait
     monkeypatch.setattr(I, "PACE_S", 0)
-    out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True)
+    out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True, assignee="exec-1")
     assert out.get("kept") and "could not be had" in out["reason"] and not _kids(e), out
     assert "read again by the system's issuer" in out["say"], out
     ledger = {}
@@ -542,7 +543,7 @@ def test_a_review_that_records_nothing_keeps_the_authoring(monkeypatch):
     and no refusal out of it (critic over 2ceba196)."""
     e = _with_the_machine(monkeypatch, Issuer())
     monkeypatch.setattr(TL, "review_decomposition", lambda *a, **k: {"inflight": True})
-    out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True)
+    out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True, assignee="exec-1")
     assert out.get("kept") and "recorded nothing" in out["reason"] and not out.get("error"), out
     assert "root" in e.authorings.kept and not _kids(e)
     e.stop()
@@ -607,7 +608,7 @@ class EachFinding(Checker):
 
 def test_each_finding_gets_its_own_turn(monkeypatch):
     e = _with_the_machine(monkeypatch, EachFinding("insufficient"))
-    TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True)
+    TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True, assignee="exec-1")
     said = e.get_critique(ROOT)["disputes"]
     assert set(said) == {"counts", "errors"}, said
     e.stop()
@@ -617,7 +618,7 @@ class Counting(Checker):
     """Counts every model call, whoever makes it."""
 
 
-@pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", [None, "solo", "semi", "auto"])
 @pytest.mark.parametrize("given", ["spec", "file"])
 def test_a_plan_its_issuer_gives_whole_is_admitted_by_his_go(monkeypatch, mode, given):
     """The Level-2 review covers what the system's planner writes; a plan handed in whole — a closed `spec` or a plan
@@ -662,8 +663,8 @@ class GoalGap(Checker):
 def _held_root(monkeypatch, storage=None):
     """Under AUTO: a root's creation held over its goal's own gap."""
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: GoalGap())
-    e = _engine(Mode.AUTO) if storage is None else make_engine(storage, validate_signals=True, state_timeout=0)
-    out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True)
+    e = _engine() if storage is None else make_engine(storage, validate_signals=True, state_timeout=0)
+    out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True, assignee="exec-1")
     assert e.graph.get_task(ROOT) is None and out.get("held"), out
     return e
 
@@ -738,7 +739,7 @@ def test_a_parts_gap_of_the_machines_own_split_is_answered_by_its_turn(monkeypat
     issuer = NamesItsCheck()
     e = _with_the_machine(monkeypatch, issuer)
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: CoreGapWitnessed())
-    out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True)
+    out = TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True, assignee="exec-1")
     assert _kids(e) and not out.get("held"), out
     closed = {g["obligation"]: g for g in e.get_critique(ROOT)["closed"]}["[root.core] it counts empty input"]
     assert (closed["by"], closed["claimed_by"]) == (["c1", "counts", "errors", "i1"], "owner"), closed
@@ -761,7 +762,7 @@ def test_an_answer_made_before_the_model_layer_cut_the_landing_is_not_asked_agai
     e = _with_the_machine(monkeypatch, Cut("insufficient"))
     monkeypatch.setattr(I, "backoff", lambda w: 0.0)
     monkeypatch.setattr(I, "PACE_S", 0)
-    TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True)
+    TL.auto_decompose(e, GOAL, spec=_plan(), open_plan=True, assignee="exec-1")
     assert "has its plan written and kept" in str(T.next_steps(e).get("in_flight")), T.next_steps(e)
     ledger = {}
     for _ in range(4):
@@ -775,7 +776,7 @@ def test_a_go_refused_over_a_check_keeps_the_authoring(monkeypatch):
     """The plan was written and paid for: refused, it is kept as its person's step, no sweep lands it past its refusal, and
     `land` runs its checks again. CONTROL: run the go before `keep` → nothing is kept, red."""
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: Checker())
-    e, bad = _engine(Mode.AUTO), ["the go is refused: a check of `core` cannot run on any work"]
+    e, bad = _engine(), ["the go is refused: a check of `core` cannot run on any work"]
     monkeypatch.setattr(TL, "checks_over_the_base", lambda *a: (_ for _ in ()).throw(ValueError(bad[0])) if bad else {})
     out = TL.TOOLS["auto_decompose"](e, GOAL, spec=_plan(), assignee="exec-1", executor="exec-2")
     assert "cannot run" in out["error"] and "root" in e.authorings.kept, out

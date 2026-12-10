@@ -15,11 +15,11 @@ import pytest
 import gfso.tools as T
 from gfso import issuer as I
 from gfso.config import CALLER, SYSTEM, Principal
-from gfso.core.types import Mode, TaskId
+from gfso.core.types import TaskId
 from gfso.tools_llm import TOOLS as LOCKED
 from tests.support import a_place, criterion
 from tests.test_the_issuer_answers_a_dispute import _ContactLLM
-from tests.test_the_mode_decides_who_holds_what import _Roster, _engine
+from tests.engines import _Roster, _engine
 
 
 @pytest.fixture(autouse=True)
@@ -37,14 +37,15 @@ def _challenged(e, tid: str, reason: str = "the criterion asks for what the goal
 
 
 def _auto_root(e):
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]},
+                           assignee="exec-1")
     e.wait_idle()
 
 
 def test_the_system_rejects_an_auto_roots_dispute_the_goal_answers(tmp_path):
     """G13's shape: "this cannot be fixed without JOIN support"; the goal asks for it, so the system's answer is the
     rejection, and the root goes back to work instead of waiting on a user who is not there."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     _auto_root(e)
     _challenged(e, "root", reason="g cannot be met without JOIN support")
     assert I.system_mover(e, _Roster(), TaskId("root"), "dispute") == SYSTEM, "the system left the dispute to no one"
@@ -56,7 +57,7 @@ def test_the_system_rejects_an_auto_roots_dispute_the_goal_answers(tmp_path):
 
 
 def test_the_person_may_answer_the_systems_dispute_himself():
-    e = _engine(Mode.AUTO)
+    e = _engine()
     _auto_root(e)
     _challenged(e, "root", reason="g cannot be decided as written")
     token = CALLER.set(Principal("user", ("user",), "tok", "token"))
@@ -71,7 +72,7 @@ def test_the_person_may_answer_the_systems_dispute_himself():
 def test_a_customer_waits_on_the_systems_answer_only_while_the_run_runs():
     """Running, the system answers and the client goes on waiting (it stopped a run to ask, fresh install, 2026-11-04);
     stopped, nothing moves but by the person, and "keep waiting" beside `run: stopped` was untrue."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     _auto_root(e)
     _challenged(e, "root")
     (step,) = [s for s in T.next_steps(e)["steps"] if s["task_id"] == "root"]

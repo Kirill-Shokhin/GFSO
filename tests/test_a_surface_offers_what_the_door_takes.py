@@ -16,11 +16,11 @@ from __future__ import annotations
 import pytest
 
 import gfso.tools as T
-from gfso.core.types import Action, DoneReason, Mode, State, TaskId
+from gfso.core.types import Action, DoneReason, State, TaskId
 from gfso.tools_llm import _mode_lock
 from tests.support import criterion
 from tests.test_an_auto_roots_dispute_is_the_systems import _auto_root, _challenged
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
+from tests.engines import _admit, _engine, _kid
 
 
 @pytest.fixture(autouse=True)
@@ -42,7 +42,7 @@ def _offered(e, tid, who):
 
 
 def test_under_auto_the_systems_dispute_is_offered_to_no_one_outside():
-    e = _engine(Mode.AUTO)
+    e = _engine()
     _auto_root(e)
     _challenged(e, "root", reason="g cannot be decided as written")
     steps = [s for s in T.next_steps(e, actor="user")["steps"] if s["task_id"] == "root"]

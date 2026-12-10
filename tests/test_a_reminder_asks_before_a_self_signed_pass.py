@@ -13,7 +13,8 @@ import gfso.tools as T
 from gfso import signin
 import gfso.tools_llm as TL
 from gfso.config import CALLER, STANDING
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
+from tests.engines import old_record
 from tests.support import REGISTER, criterion, instrument_passes, make_engine
 
 
@@ -31,7 +32,7 @@ def _part_delivered():
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = "p"
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands=None)
+    old_record(e, "solo", hands=None)
     T.create_task(e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     e.wait_idle()
     T.signal(e, "root", "ACCEPT", "user")

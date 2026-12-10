@@ -10,7 +10,7 @@ import pytest
 
 import gfso.tools as T
 import gfso.tools_llm as TL
-from gfso.core.types import Mode, TaskId
+from gfso.core.types import TaskId
 from gfso.engine.validation import DraftUnreviewed, admitted_over_its_review
 from tests.support import criterion
 from tests.test_a_split_is_admitted_over_its_answered_review import (  # noqa: F401 — `engine`, its fixture
@@ -101,7 +101,7 @@ def test_an_authorings_own_held_act_lands_through_the_authoring(monkeypatch, aut
 def test_a_kept_authoring_with_no_act_held_lands_as_before(monkeypatch, authored):
     """Its go refused over a check, nothing held: `land` runs its checks again and the authoring lands."""
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: PlanChecker())
-    e, bad = _engine(Mode.AUTO), ["the go is refused: a check of `core` cannot run on any work"]
+    e, bad = _engine(), ["the go is refused: a check of `core` cannot run on any work"]
     monkeypatch.setattr(TL, "checks_over_the_base", lambda *a: (_ for _ in ()).throw(ValueError(bad[0])) if bad else {})
     TL.TOOLS["auto_decompose"](e, GOAL, spec=_plan(), assignee="exec-1", executor="exec-2")
     assert "root" in e.authorings.kept and not e.drafts.ids("root")

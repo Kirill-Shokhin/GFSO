@@ -13,16 +13,16 @@ root filter in `moves_for` and the root test goes red; drop the user's-plan filt
 from __future__ import annotations
 
 from gfso import issuer as I, tools as T
-from gfso.core.types import DoneReason, Mode, State, TaskId
+from gfso.core.types import DoneReason, State, TaskId
 from tests.support import criterion, declare
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
+from tests.engines import _admit, _engine, _kid
 
 
-def _escalated(mode=Mode.AUTO):
+def _escalated(mode="auto"):
     """root: part (covers g) → other (covers h, reads part); part's rework bound spent without a PASS."""
-    e = _engine(mode)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the compiler", "criteria": [
-        criterion("g", "G holds"), criterion("h", "H holds")]})
+        criterion("g", "G holds"), criterion("h", "H holds")]}, **({"assignee": "exec-1"} if mode == "auto" else {}))
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")),
            _kid("root.other", ["h"], criterion("o", "O holds")))
     declare(e, "root.part", "root.other")
@@ -79,7 +79,7 @@ def test_a_roots_escalation_has_no_split_above_it_to_re_make():
     e, _ = _escalated()
     root = e.graph.get_task(TaskId("root"))
     assert "redecompose" not in I.moves_for(e, root, "escalation")
-    held = _engine(Mode.SOLO)
+    held = _engine()
     T.TOOLS["create_task"](held, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     assert I.moves_for(held, held.graph.get_task(TaskId("root")), "escalation") == ("reassign", "cancel")
     e.stop()

@@ -12,12 +12,12 @@ import gfso.delegate as D
 import gfso.sessions as S
 import gfso.tools as T
 import gfso.tools_llm as TL
-from gfso.core.types import Mode, TaskId, system_decides
+from gfso.core.types import TaskId, system_decides
 from tests.cli_stand import DELIVER, project, stand  # noqa: F401 — a fixture
 from tests.support import REGISTER, criterion, make_engine, round_over
 
 ROOT = TaskId("root")
-MODES = pytest.mark.parametrize("mode", [None, Mode.AUTO], ids=["no mode", "AUTO"])
+MODES = pytest.mark.parametrize("mode", [None, "auto"], ids=["no mode", "AUTO"])
 
 
 def _boom(*a, **k):

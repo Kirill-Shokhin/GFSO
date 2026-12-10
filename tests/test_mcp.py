@@ -216,13 +216,13 @@ def test_a_verb_that_starts_the_work_answers_with_its_projects_link(monkeypatch,
     reg = ProjectRegistry()
     reg.use("demo")
 
-    def auto_decompose(engine, author=None) -> dict:
+    def auto_decompose(engine, author=None, plan=None) -> dict:
         return {"root_id": "root"}
 
     try:
-        for fn in (auto_decompose, TL.TOOLS["start_project"]):
-            assert asyncio.run(_bind(reg, fn)())["ui"] == f"{serverctl.BASE}/?project=demo", fn.__name__
-        assert asyncio.run(_bind(reg, auto_decompose)(project="other"))["ui"].endswith("?project=other")
+        for fn, kw in ((auto_decompose, {"plan": "p.gfso"}), (TL.TOOLS["start_project"], {})):   # …the go on a plan read
+            assert asyncio.run(_bind(reg, fn)(**kw))["ui"] == f"{serverctl.BASE}/?project=demo", fn.__name__
+        assert asyncio.run(_bind(reg, auto_decompose)(plan="p.gfso", project="other"))["ui"].endswith("?project=other")
         assert serverctl.BASE.startswith("http")
     finally:
         for e in list(reg._engines.values()):

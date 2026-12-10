@@ -24,7 +24,7 @@ from gfso.core.handlers.structural import check_procedure
 from gfso.core.types import AgentId, Criteria, Probe, Signal, SignalData, State, TaskId
 from tests.test_a_dispute_against_oneself_is_its_holders import _root
 from tests.test_an_auto_roots_dispute_is_the_systems import _challenged
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 UNPARSED = "прочитать запись итогов созвона (фоллоуап PM)"
 BEHAVIOUR = "созвон прошёл, его итог записан"

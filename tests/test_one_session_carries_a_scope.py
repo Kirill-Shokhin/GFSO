@@ -17,7 +17,7 @@ from pathlib import Path
 import gfso.delegate as D
 import gfso.tools as T
 import gfso.tools_llm as TL
-from gfso.core.types import AgentId, Mode, Signal, State, TaskId
+from gfso.core.types import AgentId, Signal, State, TaskId
 from gfso.decompose.build import build_graph_live
 from gfso.delegate import Dispatcher
 from gfso.roster import AgentRegistry
@@ -54,9 +54,10 @@ def _fenced(payload) -> str:
     return "```json\n" + json.dumps(payload) + "\n```"
 
 
-def _project(tmp_path, fits=True, mode=Mode.AUTO, parts=None):
-    """AUTO (or `mode`) over a root and two parts with a Dep between them, the split estimated to fit one session; the
-    parts held as the go names them (`parts`), else by the default (`Engine.del_at`), never by the record."""
+def _project(tmp_path, fits=True, mode="auto", parts=None):
+    """A root and two parts with a Dep between them, the split estimated to fit one session: the root a machine's under
+    `"auto"`, his agent's working in its chat under `"solo"`, else the person's — named, no record decides it;
+    the parts held as the go names them (`parts`), else by the default (`Engine.del_at`)."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = "p"
@@ -66,9 +67,10 @@ def _project(tmp_path, fits=True, mode=Mode.AUTO, parts=None):
     for aid, kind in (("exec-1", "llm-executor"), ("exec-2", "llm-executor"), ("val-1", "llm-validator")):
         agents.register(aid, kind, workdir=str(tmp_path), project="p")
     publish_the_workforce(e, agents.list())
-    e.set_mode(mode, None, AgentId("user"))
-    T.create_task(e, "root", {"description": "the goal", "accepted_risks": _RISK,
-                              "criteria": [criterion("g", "G holds")]})
+    if mode == "solo":
+        e.performs_in_chat("engineering")          # …the person's agent, working in its own chat, holds it all
+    T.create_task(e, "root", {"description": "the goal", "accepted_risks": _RISK, "criteria": [criterion("g", "G holds")]},
+                  {"auto": "exec-1", "solo": "engineering"}.get(mode))
     e.wait_idle()
     kid = lambda i: {"id": i, "name": i, "description": f"part {i}", "volume": "~40 lines, 2 checks",
                      "fits_one_session": fits, "criteria": [criterion(f"{i}_ok", f"{i} holds")]}
@@ -446,7 +448,7 @@ def test_under_a_holder_issuer_the_split_is_still_its_executors_and_no_session_i
     holder's step while the round re-authored the node's criteria; either way no session is spent on a DELIVER that
     would be refused (critic, 2026-09-28)."""
     monkeypatch.setattr(D, "answer_open_questions", lambda *a, **k: [])
-    e, agents = _project(tmp_path, fits=False, mode=Mode.SEMI, parts="exec-1")
+    e, agents = _project(tmp_path, fits=False, mode="semi", parts="exec-1")
     assert str(e.graph.issuer_of(TaskId("root.a"))) == "user", "the holder issues the parts"
     per_node = []
     _drive(e, _dispatcher(e, agents, _LLM(), _LLM(), per_node), lambda: False, rounds=15)
@@ -538,7 +540,7 @@ class _NeverAnswers(_LLM):
 def test_a_delivered_node_whose_split_became_owed_is_told_to_split_not_to_be_observed(tmp_path):
     """Its PASS is refused while the split is owed; advising the observation first bought a paid validation and then
     the refusal (critic, 2026-09-28)."""
-    e, _ = _project(tmp_path, mode=Mode.SOLO)
+    e, _ = _project(tmp_path, mode="solo")
     kid = e.graph.get_task(TaskId("root.a"))
     assert str(e.graph.issuer_of(kid.id)) == str(kid.assignee), "internal under SOLO: the divergence binds its signer"
     for sig, kw in ((Signal.ACCEPT, {}), (Signal.DELIVER, {"result": "a.py", "self_validation": "PASS"})):
@@ -580,7 +582,7 @@ def test_per_node_reuse_does_not_replay_a_record_that_no_longer_stands(tmp_path)
 
 def _semi_scope_below_the_holder(tmp_path):
     """SEMI: the holder issues X to a system executor, and X's split (x1 → x2) is one session of X's executor."""
-    e, agents = _project(tmp_path, fits=False, mode=Mode.SEMI, parts="exec-1")
+    e, agents = _project(tmp_path, fits=False, mode="semi", parts="exec-1")
     kid = lambda i: {"id": i, "name": i, "description": f"part {i}", "volume": "~40 lines, 2 checks",
                      "fits_one_session": True, "criteria": [criterion(f"{i}_ok", f"{i} holds")]}
     a = e.graph.get_task(TaskId("root.a"))

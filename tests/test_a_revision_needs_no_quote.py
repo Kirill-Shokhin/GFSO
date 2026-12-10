@@ -9,9 +9,9 @@ import pytest
 
 import gfso.tools_llm as TL
 from gfso.config import CALLER, Principal
-from gfso.core.types import Mode, Signal, SignalData, TaskId
+from gfso.core.types import Signal, SignalData, TaskId
 from tests.support import criterion
-from tests.test_the_mode_decides_who_holds_what import _engine, _goal
+from tests.engines import _engine, _goal
 
 #: the person's own agent, signed in as him, no page: the door of `gfso solo, in chat`
 AGENT = Principal("user", ("user",), "default", "default", "local")
@@ -40,7 +40,7 @@ def _last(e, tid, sig):
     return [a for a in e.audit_log(TaskId(tid)) if a.signal == sig and not a.rejected][-1]
 
 
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI])
+@pytest.mark.parametrize("mode", ["solo", "semi"])
 @pytest.mark.parametrize("verb, tid, a, kw", [
     ("revise", "kid", (), {"max_iterations": 5}),
     ("edit_criteria", "root", ([criterion("g", "G holds"), criterion("g2", "G2 holds")],), {"reason": "spec_defect"}),
@@ -59,7 +59,7 @@ def test_a_revision_without_his_words_is_admitted_with_its_reason(mode, verb, ti
 
 
 def test_a_dispute_is_answered_by_its_justification_alone():
-    e = _engine(Mode.SOLO)
+    e = _engine("solo")
     _goal(e, "exec-1")
     _executor(e, Signal.ACCEPT)
     _executor(e, Signal.CHALLENGE, reason="K cannot be checked")
@@ -71,7 +71,7 @@ def test_a_dispute_is_answered_by_its_justification_alone():
 
 
 def test_his_words_given_are_recorded_beside_its_reason():
-    e = _engine(Mode.SOLO)
+    e = _engine("solo")
     _goal(e, "exec-1")
     out = _door("edit_criteria", e, "root", [criterion("g", "G holds"), criterion("g3", "G3 holds")],
                 justification=WHY, user_said="и тесты зелёные")
@@ -84,7 +84,7 @@ def test_his_words_given_are_recorded_beside_its_reason():
 @pytest.mark.parametrize("given", [{"justification": WHY}, {"user_said": "дай ему ключ"}])
 def test_a_blocks_answer_is_logged_with_the_reason_it_brings(given):
     """A re-ASSIGN ending a block: its justification is its reason; with none of its own, the person's words are."""
-    e = _engine(Mode.SOLO)
+    e = _engine("solo")
     _goal(e, "exec-1")
     _executor(e, Signal.ACCEPT)
     _executor(e, Signal.BLOCK, reason="needs a key")

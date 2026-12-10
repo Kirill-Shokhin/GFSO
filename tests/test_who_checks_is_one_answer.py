@@ -8,10 +8,11 @@ import pytest
 
 import gfso.tools as T
 import gfso.tools_llm as TL
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
 from gfso.delegate import ensure_dispatcher
 from gfso.engine.validation import VALIDATOR_CHOSEN
 from gfso.signin import PAGE
+from tests.engines import old_record
 from tests.support import REGISTER, a_repository, criterion, instrument_passes, make_engine
 from tests.test_a_named_party_checks_a_seam import _call
 
@@ -65,7 +66,7 @@ def _internal_kid(chosen, mode=True):
     e.start()
     e.project_name = "p"
     if mode:
-        e.set_mode(Mode.SOLO, None, AgentId("user"))
+        old_record(e, "solo")
     T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]})
     T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "part", "criteria": [criterion("k")]},
                              "assignee": "user", "covers": ["g"]}], accepted_risks=REGISTER)

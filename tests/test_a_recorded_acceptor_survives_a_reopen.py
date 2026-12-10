@@ -15,7 +15,8 @@ import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.config import PERSON, STANDING
 from gfso.core.graph.model import issuer_moves_key
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
+from tests.engines import old_record
 from tests.support import make_engine
 from tests.test_a_mode_holds_on_a_subtree import _call as _signed
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
@@ -46,7 +47,7 @@ def _reopened(e):
 
 def test_the_acceptor_a_go_names_under_auto_survives_a_reopen():
     e = _opened(make_engine()._storage)
-    e.set_mode(Mode.AUTO, None, AgentId(PERSON))
+    old_record(e, "auto")
     out = _signed(STANDING, "auto_decompose", e, GOAL, spec=_plan(), assignee="exec-1", executor="exec-2", issuer=PERSON)
     assert not out.get("error") and str(e.graph.issuer_of(ROOT)) == PERSON, out
     e = _reopened(e)
@@ -57,7 +58,7 @@ def test_the_acceptor_a_go_names_under_auto_survives_a_reopen():
 
 def test_the_persons_own_move_of_the_acceptor_survives_a_reopen():
     e = _opened(make_engine()._storage)
-    e.set_mode(Mode.AUTO, None, AgentId(PERSON))
+    old_record(e, "auto")
     _signed(STANDING, "auto_decompose", e, GOAL, spec=_plan(), assignee="exec-1", executor="exec-2")
     T.reassign(e, "root", issuer=PERSON)
     assert str(e.graph.issuer_of(ROOT)) == PERSON

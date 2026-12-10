@@ -14,8 +14,9 @@ import pytest
 
 import gfso.tools as T
 import gfso.tools_llm as TL
-from gfso.core.types import AgentId, Mode, Register, State, TaskId, register_of
+from gfso.core.types import AgentId, Register, State, TaskId, register_of
 from gfso.engine.validation import AdmissionRefused
+from tests.engines import old_record
 from tests.support import DENIAL_ENTRY, REGISTER, criterion, make_engine
 
 _RISK = {"item": "the host restarts mid-run", "predictability": "EXTRAORDINARY", "p": 0.01,
@@ -137,7 +138,7 @@ def test_under_semi_the_issuers_pre_fill_is_his_move_on_a_node_held_below():
     e.start()
     e.project_name = "p"
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
-    e.set_mode(Mode.SEMI, None, AgentId("user"))
+    old_record(e, "semi")
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G")]})
     T.TOOLS["decompose"](e, "root", [{"task_id": "kid", "covers": ["g"],
                                       "spec": {"description": "a part", "criteria": [criterion("k", "K")]}}],

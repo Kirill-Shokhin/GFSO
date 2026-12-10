@@ -22,8 +22,7 @@ from fastapi.testclient import TestClient
 import gfso.tools as T
 from gfso.api.server import create_app
 from gfso.adapters.storage.sqlite import SqliteStorage
-from gfso.core.types import (Action, AgentId, Criteria, Signal, SignalData, Spec, State, Task,
-                             TaskId)
+from gfso.core.types import (Action, AgentId, Criteria, Signal, SignalData, Spec, State, Task, TaskId)
 from gfso.packets import executor_packet
 from gfso.engine import Engine, audit
 from gfso.engine.audit import AuditEntry, AuditLog, consented_on_current_version

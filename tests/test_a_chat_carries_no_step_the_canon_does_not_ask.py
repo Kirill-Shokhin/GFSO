@@ -19,19 +19,19 @@ import subprocess
 import pytest
 
 from gfso import decompose as DEC, tools as T, tools_llm as TL, validate as VAL
-from gfso.core.types import HOST, Mode, TaskId
+from gfso.core.types import HOST, TaskId
 from gfso.observe import pin_key
 from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import ASKED, _filled, _gone, no_model  # noqa: F401
 from tests.test_a_solo_chat_third_round import IDENT, _repo, _started
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _chat, _engine, its_plan
 from tests.test_a_small_task_takes_the_canons_acts import _set_up, chat  # noqa: F401
 import gfso.in_chat as IC
 
 
 def _root_at_work(tmp_path):
     """A solo in_chat root gone, its repository started on `main` and its work's branch made with an empty commit."""
-    e = _engine(Mode.SOLO)
-    root, _ = _gone(e, _filled(TL.plan(e, ASKED)["text"]))
+    e = _chat()
+    root, _ = _gone(e, _filled(its_plan(e, ASKED)["text"]))
     git, start = _repo(tmp_path)
     _started(e, start)
     git("switch", "-q", "-c", "gfso/p/work")
@@ -63,8 +63,8 @@ def test_the_start_refused_names_the_empty_commit_only_where_the_go_saw_its_chec
     """Work committed before the go: the start is refused (s21: the start delivered FAILed true work), and its lift is
     the empty commit only where the go ran the checks over that tree and none failed. CONTROL: drop the condition and
     the first refusal offers it."""
-    e = _engine(Mode.SOLO)
-    root, _ = _gone(e, _filled(TL.plan(e, ASKED)["text"]))
+    e = _chat()
+    root, _ = _gone(e, _filled(its_plan(e, ASKED)["text"]))
     git, start = _repo(tmp_path)
     _started(e, start)
     refused = lambda: IC.a_chats_delivery(e, TaskId("root"), str(tmp_path), start)[0]["error"]
@@ -92,7 +92,7 @@ def test_the_go_keeps_the_checks_that_failed_over_the_base(monkeypatch):
 
 def test_the_go_moves_the_checkout_onto_the_works_branch_and_the_pass_moves_it_back(tmp_path, monkeypatch):
     git, _ = _repo(tmp_path)
-    e = _engine(Mode.SOLO)
+    e = _chat()
     said = IC.onto_the_work(e, str(tmp_path))
     assert git("symbolic-ref", "--short", "HEAD") == "gfso/p/work" and "stands on `gfso/p/work` now" in said, said
     assert IC.onto_the_work(e, str(tmp_path)) == "", "standing there already: nothing to say"
@@ -112,7 +112,7 @@ def test_a_work_branch_an_earlier_goal_left_is_made_anew_at_his_head_only_where_
     git("branch", "gfso/p/work")
     (tmp_path / "a").write_text("v2\n")
     git(*IDENT, "commit", "-q", "-am", "v2")
-    e = _engine(Mode.SOLO)
+    e = _chat()
     assert "stands on `gfso/p/work` now" in IC.onto_the_work(e, str(tmp_path))
     assert (tmp_path / "a").read_text() == "v2\n" and git("rev-parse", "gfso/p/work") == git("rev-parse", "main")
     git(*IDENT, "commit", "-q", "--allow-empty", "-m", "work of its own")
@@ -132,7 +132,7 @@ def test_a_branch_holding_unaccepted_work_moves_none_of_his_files(tmp_path):
     git(*IDENT, "commit", "-q", "-m", "work")
     git("switch", "-q", "main")
     (tmp_path / "f").write_text("theirs\n")
-    said = IC.onto_the_work(_engine(Mode.SOLO), str(tmp_path))
+    said = IC.onto_the_work(_chat(), str(tmp_path))
     assert "holds work no goal accepted" in said and (tmp_path / "f").read_text() == "theirs\n", said
     assert subprocess.run(["git", "-C", str(tmp_path), "symbolic-ref", "--short", "HEAD"], capture_output=True,
                           text=True).stdout.strip() == "main"
@@ -153,7 +153,7 @@ def test_a_verdict_shows_each_pins_run_once():
 def test_the_go_records_its_red_with_the_tree_it_ran_over(monkeypatch, tmp_path):
     """CONTROL: drop the record in `checks_over_the_base` and nothing is kept for the delivery to read."""
     git, start = _repo(tmp_path)
-    e = _engine(Mode.SOLO)
+    e = _chat()
     monkeypatch.setattr(TL, "_work_places", lambda engine, ex: [str(tmp_path)])
     monkeypatch.setattr(TL._decompose, "PinsOnTheBase", lambda *a, **k: type("Pins", (), {
         "refusal": lambda self, spec: None, "red": lambda self, spec: ["k"], "review": lambda self, spec: {}})())
@@ -192,8 +192,8 @@ def test_the_empty_commit_is_offered_on_the_gos_record_not_on_a_rerun(no_model, 
     """The go saw a check fail over the start: a host where it passes now does not make the start's refusal offer the
     empty commit — that lift rests on what the go saw, and nothing runs to word a refusal. CONTROL: let the start's
     refusal rerun the pins and it offers it."""
-    e = _engine(Mode.SOLO)
-    root, _ = _gone(e, _filled(TL.plan(e, ASKED)["text"]))
+    e = _chat()
+    root, _ = _gone(e, _filled(its_plan(e, ASKED)["text"]))
     git, start = _repo(tmp_path)
     _started(e, start)
     e.graph.store_setting(IC.RED_ON_THE_BASE, json.dumps({"tree": git("rev-parse", f"{start}^{{tree}}"), "pins": [

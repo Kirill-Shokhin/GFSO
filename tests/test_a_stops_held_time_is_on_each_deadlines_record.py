@@ -13,8 +13,9 @@ import gfso.tools as T
 from gfso.adapters.storage.memory import MemoryStorage
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.roster import AgentRegistry
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
 from gfso.core.graph.model import CLOCK_BEAT_KEY, clock_off_s, keep_off, project_clock
+from tests.engines import old_record
 from tests.support import criterion, make_engine, until
 from tests.support import TickedClock as _Gate
 
@@ -63,7 +64,7 @@ def test_the_systems_own_stop_lifting_by_itself_records_it_too_and_a_stop_that_h
     e.start()
     T.create_task(e, "n", {"description": "x", "criteria": [criterion("a", "A")]}, "w")
     e.wait_idle()
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
+    old_record(e, "auto")
     e.stops.pause("the-user", "")
     e.stops.resume("the-user")
     assert e.stops.deadline_moves("n") == [], "a stop that held no time moves no deadline"
@@ -82,7 +83,7 @@ def _consented(storage=None, **kw):
     T.create_task(e, "n", {"description": "x", "criteria": [criterion("a", "A")]}, "w")
     e.wait_idle()
     assert T.signal(e, "n", "ACCEPT", "w")["accepted"]
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
+    old_record(e, "auto")
     T.reassign(e, "n", issuer="system")         # …the person hands his goal to the system party: no wait of his left on it
     return e
 

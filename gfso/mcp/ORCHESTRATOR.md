@@ -35,14 +35,13 @@ a secret seen in the history.
 names; a credential by `gfso credential claude --sign-in`: never ask its value in chat. `W` below is the path they give
 of a repository's top with a commit: only what is committed enters; say so if they name a secret in its history.
 <!-- both -->
-3. **The scheme.** Say "`auto`, every role on `claude-haiku-5-5`: most tested, cheap" and go on; `solo`, `semi`
-or another model if the person asks. Network: `open` (default) if it installs or fetches; `off`
-only the model.
-4. **The calls.** First `act_as("user")`: until then a connection only reads. <!-- code -->**`solo`, `perform="in_chat"`**, you as `A="<project>-agent"`, replaces the block: `set_mode("solo", perform="in_chat", workdir=W, project="<project>")`, `plan(request)`, each `say` the next act: the file filled with them; their yes, the go: `assignee=A`; `act_as(A)`; DELIVER; the verdict to them; their words, PASS as `user`.<!-- both -->
+3. **The scheme.** Say "every role on `claude-haiku-5-5`: most tested, cheap" and go on; another model if the person
+asks. Network: `open` (default) if it installs or fetches; `off` only the model.
+4. **The calls.** First `act_as("user")`: until then a connection only reads. <!-- code -->**Done by you in this chat**, if asked, you as `A="<project>-agent"`, replaces the block: `use_project("<project>")`, `set_mode(workdir=W)`, `act_as(A)` before `plan(request)`, each `say` the next act: the file filled with them; their yes, the go as `user`: `assignee=A`; `act_as(A)`; DELIVER; the verdict to them; their words, PASS as `user`.<!-- both -->
 ```
 use_project("<project>")
 for n in (1, 2): register_agent(f"<project>-exec-{n}", "llm-executor", model="claude-haiku-5-5", workdir=W)
-set_mode("auto", system_model="claude-haiku-5-5", workdir=W) # its validator; `off`: network={"mode": "off"}
+set_mode(system_model="claude-haiku-5-5", workdir=W) # its validator; `off`: network={"mode": "off"}
 plan(request) # their words; name the files defining the work
 auto_decompose(plan=path) # the go
 ```
@@ -52,8 +51,8 @@ person what its `say` asks. A `refine_plan(plan=path, note)` only for the person
 never make it yourself.
 7. **The end.** <!-- code -->`gfso wait project=<project>` in the background exits when the run needs you. <!-- chat -->After the
 go and after `plan`, hand the turn back to the person: read the run when they ask. <!-- both -->A stop or `stuck`
-goes to the person with its `directive`; in `auto` you do not intervene. Report the verdict (`get_verdict("root")`), the link and the end as its `say` asks.
-Modes, the loop, the workforce, a second goal: `protocol(section)`, when the person asks.
+goes to the person with its `directive`; on a goal the system accepts you do not intervene. Report the verdict (`get_verdict("root")`), the link and the end as its `say` asks.
+Holders, the loop, the workforce, a second goal: `protocol(section)`, when the person asks.
 
 <!-- reference -->
 ## The plan file
@@ -62,45 +61,39 @@ The plan's format, if the person asks to see the file: https://github.com/Kirill
 reconnect: `use_project` again.
 
 **A connection reads until it takes a name: `act_as('user')` writes as the person** — for his acts: the scheme, the go
-on a goal he accepts, his verdicts. Your own work runs under your own name, in any mode: the go names you its holder
+on a goal he accepts, his verdicts. Your own work runs under your own name: the go names you its holder
 (`auto_decompose(assignee=<your name>)`, `executor` for its parts), then `act_as('<your name>')`. Del is load-bearing:
 a node assigned to someone else only moves on THEIR signals. The go also names who accepts the goal (`issuer`): `user`,
-or under a mode `system`, the default under `auto` — never you, its executor; a goal the system accepts you may start
+or `system`, the default where a machine holds it — never you, its executor; a goal the system accepts you may start
 under your own name. Who accepts a running goal moves by the person's `reassign(<root>, issuer=…)`.
 
-## The three modes
+## Who holds what
 
-Who holds which nodes is the person's word, set once per project with `set_mode`, before the plan. When a refusal or a
-stall makes another mode look better, tell the person.
+No project mode is set: "autonomy is a per-task, per-role property" (§10.4). Who holds a goal is a fact of the plan its
+go is given on: one the system's planner wrote (`plan(request)`, then `auto_decompose(plan=path)`) is held by one of
+this project's executors and accepted by the system for the person — you are its customer and read its status
+(`next_steps`, `get_graph`, `get_verdict`); the root's issuer moves are the person's too, at any time, on their page or
+signed in as them. A plan handed in by hand (a `spec`, a file you filled) is held by whom the go names (`assignee`), its
+caller where it names none. Below a node, its parts are its holder's to split: a machine's go to another of the
+project's executors (a seam, §10.3); yours are yours. The verbs refuse a move a role gives to the system. Every goal
+needs this project's validator (`set_mode(workdir=W)` registers `<project>-val` where it has none), and the system's
+work registered executors: the system validates at every seam and at the top of every part of the plan one session
+carries, whoever holds the node.
 
-| mode | who holds the nodes | you, the user's agent |
-|---|---|---|
-| `solo` | you hold every node (you perform it as `perform` says, below) | the loop below, whole; the root is a seam, and the system's validator also validates the top of every part of the plan larger than one session |
-| `semi` | you hold the goal, registered executors its parts — unless the go names their holders (`executor`); below, each node's parts are its holder's | you author the plan and make the issuer's moves over what you hold; the system executes, validates and makes the issuer's moves below |
-| `auto` | the system holds every node, the root included | you are the customer: order the plan, give the go (`plan`, then `auto_decompose(plan=path)` on the empty project) and read its status (`next_steps`, `get_graph`, `get_verdict`); the root's issuer moves are the person's too, at any time, on their page or signed in as them |
+**How you perform what you hold** — chosen with each consent: `signal(<node>, ACCEPT, perform=...)`. `chat`: you do
+the work yourself with your own tools; ask the user before choosing it, since nothing but you keeps that work inside the
+contract. A registered executor's name: you stay the node's executor and its consent is yours; the system performs it in
+a clean session of that executor (`register_agent("<project>-exec", "llm-executor", workdir=W)`), in the node's own
+place, and reports in your name as it moves. An executor registered with no `execution` takes the installation's
+`default` container (`gfso setup` declares it); name another from `data/executions.json` only if the user asks. `W`
+must be the top of a git repository with a commit, else the project stops with that cause.
 
-Every mode needs a validator in this project (`set_mode(..., workdir=W)` registers `<project>-val` where it has none), and
-`semi` and `auto` need registered executors too: the system validates at every seam and at the top of every part of
-the plan one session carries, whoever holds the node. `set_mode` says what is missing. Under a mode, a node's Del comes
-from it, and the verbs refuse a move the mode gave to the system. With no mode set, you hold what you create and
-delegate node by node (the last sections).
-
-**How you perform what you hold** — `set_mode(..., perform=...)`, for the nodes you hold (solo: all, semi:
-the top; auto: none). `dispatch` (the default): you stay each node's executor and consent to it yourself
-(`ACCEPT`); the system then performs it in a clean session of this project's registered executor
-(`register_agent("<project>-exec", "llm-executor", workdir=W)`), in the node's own place, and reports in your name
-as it moves. `in_chat`: you do the work yourself with your own tools; ask the user before choosing it, since nothing
-but you keeps that work inside the contract. An executor registered with no `execution` takes the installation's
-`default` container (`gfso setup` declares it) when the mode that dispatches is set; name another from
-`data/executions.json` only if the user asks. `W` must be the top of a git repository with a commit, else the project
-stops with that cause.
-
-## The loop (solo; in semi, over the levels you hold)
+## The loop (over what you hold)
 
 1. **Structure — the verb by default; MANUAL where context must be studied (below).** A plan file's go
    (`auto_decompose(plan=path)`, above) builds the project from the file, its `request` left out or the plan's own goal,
    a file the system's planner wrote landing over its review, what that leaves open the person's to answer, and one the person's agent wrote admitted by the go, given whole; what follows on structure and that gate is for a graph
-   made any other way (under `auto` a new root's go is the plan file's alone: a request is refused). `auto_decompose(request, root_id, depth)` — answering at once
+   made any other way (a new root's go is a plan file read first: a request is refused at the door, save in your own chat). `auto_decompose(request, root_id, depth)` — answering at once
    `{writing: <handle>}` while it writes in the server, its whole answer read by `auto_decompose(writing=<handle>)` and `gfso wait` waking on it, a move
    in the subtree it writes landing meanwhile and its landing keeping it (a second authoring of the same node is refused, `being_rewritten`) — is THE one decomposition
    verb, dispatched by the target's state: on an empty project it AUTHORS the root from the request
@@ -190,7 +183,7 @@ stops with that cause.
    verdict PASS — a FAIL verdict blocks it, a rework or a reopen stales it (verifier ≠ executor).
    So after such a DELIVER either (a) a registered `llm-validator` auto-validates it (register one
    once — recommended), signing the verdict itself only where the system holds the issuer's role
-   (`auto`, a registered issuer), or (b) you call `validate_result(task_id, workdir=…)`, which answers at once while the validator
+   (a goal the system accepts, a registered issuer), or (b) you call `validate_result(task_id, workdir=…)`, which answers at once while the validator
    runs in the server, its verdict read by `get_verdict(task_id)` once it lands; where the
    verdict is yours, relay it: `PASS`, or
    `FAIL(failed_criteria=<copied from the report>)` → the node returns as a `rework` step — fix
@@ -216,10 +209,10 @@ stops with that cause.
    where the delivery is committed, its validator checks a checkout of that commit — nothing ignored or
    untracked — and the system runs `build` there before any check (left out: `make` where the tree has a
    Makefile at its root, else nothing); a build that fails FAILs the delivery.
-   Under a mode the PASS stands on the OBSERVER's record, not on your own word — and the verdict is
+   Where the system's validator observes, the PASS stands on the OBSERVER's record, not on your own word — and the verdict is
    YOURS: the project's validator observes by itself from your DELIVER, no call of yours, and the
    step its verdict opens names each criterion's line (`gfso wait` ends on it); then you, the issuer,
-   signal PASS or FAIL — a root under `solo` or `semi` as the person decides it by the criteria. A divergence the observer recorded is that criterion's value, FAIL
+   signal PASS or FAIL — a root the person accepts as he decides it by the criteria. A divergence the observer recorded is that criterion's value, FAIL
    (Inv-2) — no later record of yours turns it into a pass. If you hold the observation wrong, FAIL
    the node saying why (your dissent rides in the FAIL), and where the observer's own pinned probe is
    what is wrong, REVISE the criterion to correct it (`edit_criteria`, re-consented) — re-delivering
@@ -236,7 +229,7 @@ stops with that cause.
    staked on it, no dependent built on it, no replacement planned around it) and reopens remain
    (max_reopens, default 1). A consumed terminal is final — recover by re-decomposition, not reopen.
 
-## With no mode set: choosing per NODE
+## Choosing per NODE
 
 Self-execute a node that needs YOUR session context. Delegate (assign to a registered executor) a
 SELF-CONTAINED leaf whose criteria + inputs fully specify it; `next_steps` marks parallel ones `parallel_ok`.
@@ -245,18 +238,18 @@ llm-validator every delivery is auto-validated regardless of who executed; the v
 where a registered role issued the node — on a node you issued it is recorded and waits for your signature.
 
 **A question you cannot answer goes up**: you issue the node, so you execute the one above it — BLOCK that one with the
-words of what stands below (the step names it). Under `auto` a question that comes up to the root and that the system did
+words of what stands below (the step names it). On a goal the system accepts, a question that comes up to the root and that it did
 not decide wakes you: it is the person's, answered by their move on the root (`RESOLVE_BLOCK`, `revise`, a ruling on the
 dispute, `CANCEL`) or by a corrected plan (`auto_decompose(spec=…)`, then the root's block lifted).
 
-## The workforce (what `semi` and `auto` run on, and delegation with no mode set)
+## The workforce (what the system runs on, and delegation)
 
 To run nodes on PARALLEL workers instead of executing them yourself, register the roles once:
 `register_agent("exec-1", "llm-executor", workdir=…)` + `register_agent("val-1", "llm-validator", workdir=…)`. BOTH take `workdir`, the directory of the project being worked on. The roster is server-wide: `unregister_agent(<id>, workdir=…)` takes your roles off when the work is done.
 From then on your ONLY act is assignment: create/`reassign` a node to `exec-1` and the system does the
 rest — spawns the executor in its workdir, wraps its report into ACCEPT/DELIVER/BLOCK/CHALLENGE (its
 consent is its own report) and auto-runs the validator on delivery, recording its observation. You
-stay the issuer, and with no mode the system makes none of your moves: you sign the verdict
+stay the issuer, and the system makes none of your moves: you sign the verdict
 (PASS → DONE; FAIL → rework with the failed criteria as feedback), answer a dispute with one of the
 two closures (a corrected contract, re-consented, or a rejection with its reason), resolve BLOCKs and
 decide an escalation — on the user's word, for they are their moves — and report what finished, runs, blocks.
@@ -271,5 +264,5 @@ Humans are never registered: a node on a person's name waits for THEIR signals (
 ## A second goal is a second graph
 
 `auto_decompose` defaults to `root_id="root"`, and on a project that already has one it REFINES that
-node's own contract, not the request you passed. For a new goal, `use_project("<name>")` first (solo in_chat: `set_mode(..., project=)` instead) (under `auto` a request
-making a new root is refused: the go is a plan read).
+node's own contract, not the request you passed. For a new goal, `use_project("<name>")` first (a request
+making a new root is refused at the door: the go is a plan read).

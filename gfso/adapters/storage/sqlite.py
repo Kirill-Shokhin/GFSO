@@ -19,9 +19,9 @@ from gfso.core.types import (
     TaskId, AgentId, Task, State, DoneReason, AutonomyLevel,
     Spec, Criteria, Probe, CriterionMapping, RiskMapping, AcceptedRiskItem, Register,
     CheckResult, Recommendation, DepEdge, seams_apart,
-    StoragePort, TERMINAL_STATES, RETIRED_STATES, state_named, mode_starts_sessions,
+    StoragePort, TERMINAL_STATES, RETIRED_STATES, state_named,
 )
-from gfso.config import PIPELINE_PAGE, USAGE_PAGE, Waited
+from gfso.config import PERSONS_NAMES, PIPELINE_PAGE, USAGE_PAGE, Waited, agent_id
 from gfso.core.graph.model import LANDED, PAUSE_KEY
 from gfso.adapters.storage import person
 
@@ -70,6 +70,37 @@ def _mode_named(value: str) -> Optional[str]:
         return json.loads(value).get("mode")
     except (ValueError, AttributeError):
         return value or None
+
+
+#: the settings an earlier build's mode record is read into the nodes by, once (`Engine.read_the_old_mode_record`)
+_OLD_RECORD_READ = ("system_party_read", "mode_record_read")
+
+
+def _live_parties(c) -> list[str]:
+    """Who holds or issues a live node of a project's file — its holders, its roots' recorded issuers — with the system
+    party where its sessions perform one (the hands a consent named), or where an earlier build's mode record not read
+    into the nodes yet will hand one to it as its reading does (`Engine.read_the_old_mode_record`): under AUTO a root the
+    person issues to another, under a dispatched record a node the standing agent holds. What decides whether the system
+    starts sessions there (`Engine.system_starts_sessions`), read without opening it."""
+    ended = ", ".join(f"'{s.name}'" for s in TERMINAL_STATES)
+    rows = _all(c, f"SELECT id, assignee, parent_id FROM tasks WHERE state NOT IN ({ended})")
+    live, roots = {r[0]: r[1] for r in rows}, [r[0] for r in rows if r[2] is None]
+    kept = dict(_all(c, "SELECT key, value FROM settings WHERE key LIKE 'issuer:%' OR key LIKE 'perform:%' OR key IN "
+                        "('mode', " + ", ".join(f"'{k}'" for k in _OLD_RECORD_READ) + ")"))
+    out = {*filter(None, live.values())}
+    for k, v in kept.items():
+        node = k.partition(":")[2]
+        if k.startswith("issuer:") and node in live:
+            out.add(v)
+        elif k.startswith("perform:") and node in live:
+            out.add((_json_or_none(v) or {}).get("hands") and "system")
+    old = _json_or_none(kept.get("mode")) or {}
+    if not all(kept.get(k) for k in _OLD_RECORD_READ):
+        handed = old.get("mode") == "auto" and any(
+            str(live[r]) not in PERSONS_NAMES and str(kept.get(f"issuer:{r}") or live[r]) in PERSONS_NAMES for r in roots)
+        dispatched = old.get("perform") == "dispatch" and str(agent_id()) in map(str, live.values())
+        out.add("system" if handed or dispatched else None)
+    return sorted(filter(None, map(str, out)))
 
 
 def _looked_at(db_path: str):
@@ -319,6 +350,7 @@ def peek_project(db_path: str) -> Optional[dict]:
             acted = ((_one(c, "SELECT MAX(ts) FROM audit_log WHERE source IS NOT NULL") or (None,))[0]
                      or (_one(c, "SELECT MAX(ts) FROM audit_log") or (None,))[0])
             mode = _one(c, "SELECT value FROM settings WHERE key = 'mode'")
+            parties = _live_parties(c)
             stop = _one(c, f"SELECT value FROM settings WHERE key = '{PAUSE_KEY}'")
             # …the moves its parties made beyond giving the work out: a graph people hold calls no model, and "never
             # ran" by spend alone offered a 400-node development graph for deletion (the author, 2026-11-13)
@@ -330,7 +362,7 @@ def peek_project(db_path: str) -> Optional[dict]:
                                      default=None),
            "cost": round(spent[1] or 0.0, 2) if spent else 0.0,
            "mode": mode and _mode_named(mode[0]), "models": models, "moves": moves,
-           "starts_sessions": bool(mode) and mode_starts_sessions(_json_or_none(mode[0])),
+           "parties": parties,
            # the stop as set — {by, at, why} — the one record `Stops.paused` reads; None while it runs
            "stopped": _json_or_none(stop and stop[0])}
     if root is not None:

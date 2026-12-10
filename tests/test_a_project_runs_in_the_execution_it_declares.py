@@ -15,10 +15,12 @@ import pytest
 import gfso.adapters.execution as E
 import gfso.workspaces as WS
 import gfso.executions as X
+from gfso.engine.validation import project_mode
 from gfso.adapters.execution import ContainerExecution, LocalExecution
 from gfso.roster import AgentRegistry
 import gfso.tools_llm as TL
-from gfso.core.types import AgentId, Mode
+from gfso.core.types import AgentId
+from tests.engines import old_record
 from tests.support import make_engine, a_repository, carry_nothing_in
 
 
@@ -149,13 +151,13 @@ def test_the_projects_switch_can_only_close_what_the_declaration_opens(declared,
     assert held.way.network == ("off", ()), "a switch that does not read shuts the way out"
 
 
-def test_set_mode_turns_the_switch_alone_in_the_mode_record_and_at_once(monkeypatch):
-    """Turned mid-run: the switch alone, carried in the mode record (numbered, the user's words on it), no staffing to
-    close it, at once; refused where nothing could be switched or the value is no switch (critics)."""
+def test_set_mode_turns_the_switch_alone_and_at_once(monkeypatch):
+    """Turned mid-run: the switch alone, the user's words on it, no staffing to close it, at once; refused where nothing
+    could be switched or the value is no switch (critics)."""
     e = make_engine()
     turned = []
     monkeypatch.setattr(TL, "declaring_role", lambda engine, agents=None: None)
-    assert "no container" in TL.set_mode(e, "auto", network="off")["error"]
+    assert "no container" in TL.set_mode(e, network="off")["error"]
     monkeypatch.setattr(TL, "declaring_role", lambda engine, agents=None: {"execution": "t"})
     monkeypatch.setattr(E, "_SWITCH", {})
     container = ContainerExecution("t", "img", "e.env", "state", ".", "p")
@@ -167,37 +169,18 @@ def test_set_mode_turns_the_switch_alone_in_the_mode_record_and_at_once(monkeypa
         return container
     monkeypatch.setattr(TL, "where_it_runs", lookup)
     got = TL.set_mode(e, network="off")
-    assert e.mode() is None and got["network_in_force"] == {"mode": "off", "hosts": []},         "a project with no mode could not close its network without choosing who holds it"
-    e.set_mode(Mode.SEMI, None, AgentId("user"), said="semi please")
-    before = e.mode()
+    assert project_mode(e.graph) is None and got["network_in_force"] == {"mode": "off", "hosts": []}
     for bad in ({"mode": "allowlist", "hosts": ["not a host"]}, "sideways", False, [], {}, 0, {"hosts": ["a.b"]}):
         assert TL.set_mode(e, network=bad)["refused"], bad
-    assert TL.set_mode(e, network="off", boundary=3)["refused"], "a boundary without its mode was dropped silently"
-    monkeypatch.setattr(TL, "mode_staffing", lambda *a: {"ready": False, "missing": "no executor registered"})
     turned.clear()
     got = TL.set_mode(e, network="off", user_said="close it")
-    now = e.mode()
-    assert now["mode"] == "semi" and now["by"] == before["by"], "the switch re-recorded who holds what"
-    assert now["seq"] == before["seq"] + 1 and now["settings"]["network"] == '{"mode": "off"}' and now["user_said"] == "close it"
-    assert {k: v for k, v in got.items() if k != "network_in_force"} == now and json.loads(e.graph.setting("network")) == {"mode": "off"}
+    assert got["settings"]["network"] == '{"mode": "off"}' and got["user_said"] == "close it", got
+    assert project_mode(e.graph) is None and json.loads(e.graph.setting("network")) == {"mode": "off"}
     assert turned[-1] == '{"mode": "off"}', "a turn waited for the next session's lookup"
     assert got["network_in_force"] == {"mode": "off", "hosts": []}
-    assert "user_said" not in TL.set_mode(e, network="off"), "the record carried an earlier change's words"
-    e.set_mode(Mode.SOLO, None, AgentId("user"), said="solo")
-    assert e.mode()["settings"]["network"] == '{"mode": "off"}', "a mode change dropped the switch from the record"
+    assert "user_said" not in TL.set_mode(e, network="off"), "the answer carried an earlier change's words"
     TL.set_mode(e, network="declared")
-    assert not e.graph.setting("network") and "network" not in (e.mode().get("settings") or {})
-
-
-def test_a_switch_turned_before_any_mode_stands_in_the_mode_set_after(monkeypatch):
-    """D1: the mode record copied settings only from the previous record, so a switch turned while no mode stood went
-    missing from it while `off` held — the settings table is the one carrier, the record reads it."""
-    e = make_engine()
-    monkeypatch.setattr(TL, "declaring_role", lambda engine, agents=None: {"execution": "t"})
-    monkeypatch.setattr(TL, "where_it_runs", lambda engine, agents=None: (_ for _ in ()).throw(ValueError("no read")))
-    TL.set_mode(e, network="off")
-    e.set_mode(Mode.SEMI, None, AgentId("user"), said="semi please")
-    assert json.loads(e.mode()["settings"]["network"]) == {"mode": "off"}
+    assert not e.graph.setting("network") and "network" not in e.settings()
 
 
 def test_a_switch_is_stored_where_the_declaration_does_not_read(monkeypatch):

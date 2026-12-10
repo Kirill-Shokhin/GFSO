@@ -18,9 +18,9 @@ import pytest
 import gfso.tools as T
 from gfso import issuer as I
 from gfso.core.protocol.procedure import probe_id
-from gfso.core.types import AgentId, DoneReason, Mode, Signal, SignalData, State, TaskId
+from gfso.core.types import AgentId, DoneReason, Signal, SignalData, State, TaskId
 from tests.support import REGISTER, criterion
-from tests.test_the_mode_decides_who_holds_what import _Roster, _engine
+from tests.engines import _Roster, _engine
 
 CAT = {"behaviour": "cat is not built yet", "command": "./cat </dev/null; echo rc=$?",
        "expect": "cat: not implemented\nrc=1"}
@@ -39,7 +39,8 @@ def _whole(e, wid, parent=None):
     """`wid` split into a part whose pin holds only while its sibling is a stub, and that sibling — both covering g, both
     settled."""
     if parent is None:
-        T.TOOLS["create_task"](e, wid, {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+        T.TOOLS["create_task"](e, wid, {"description": "the goal", "criteria": [criterion("g", "G holds")]},
+                               assignee="exec-1")
     part = {"task_id": f"{wid}.part", "covers": ["g"], "spec": {"description": "the stub", "criteria": [
         {"name": "stub", "description": "cat answers as a stub", "check": [CAT]}]}}
     sib = {"task_id": f"{wid}.sib", "covers": ["g"], "spec": {"description": "cat", "criteria": [criterion("cat")]}}
@@ -101,7 +102,7 @@ def _recut(e, wid):
 
 
 def test_an_auto_root_failing_on_a_stubs_pin_is_re_cut_by_its_decomposer_and_then_passes():
-    e = _engine(Mode.AUTO)
+    e = _engine()
     _whole(e, "root")
     assert _the_stubs_pin(e, "root")
     _delivered(e, "root")
@@ -116,8 +117,8 @@ def test_an_auto_root_failing_on_a_stubs_pin_is_re_cut_by_its_decomposer_and_the
 def test_below_the_root_the_contested_whole_is_re_cut_by_its_own_decomposer():
     """The same question one level down: the contested whole's split is its executor's, asked on the whole itself — not
     an escalation's `redecompose` to the parent's issuer, which drops the whole and keeps no stub's check to lift."""
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     out = T.TOOLS["decompose"](e, "root", [{"task_id": "root.w", "covers": ["g"], "spec": {
         "description": "the whole", "criteria": [criterion("g", "G holds")]}}], accepted_risks=REGISTER)
     e.wait_idle()

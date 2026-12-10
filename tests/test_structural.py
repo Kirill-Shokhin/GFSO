@@ -1,10 +1,7 @@
 ﻿"""Tests for handlers/structural.py — CHECK-1 through CHECK-6."""
 from datetime import datetime, timedelta
 from gfso.engine.validation import hole_kind
-from gfso.core.types import (Register,
-    Task, TaskId, AgentId, Spec, Criteria, CriterionMapping, RiskMapping,
-    AcceptedRiskItem, Predictability,
-)
+from gfso.core.types import (Register, Task, TaskId, AgentId, Spec, Criteria, CriterionMapping, RiskMapping, AcceptedRiskItem, Predictability)
 from gfso.core.handlers.structural import (check_vertical_deadlines,
                                             
     check_coverage, check_dag, check_deadlines,

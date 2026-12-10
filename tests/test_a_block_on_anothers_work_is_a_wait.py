@@ -10,7 +10,7 @@ import gfso.tools as T
 from gfso import hold as H
 from gfso.core.types import TaskId
 from tests.support import criterion, instrument_passes
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
+from tests.engines import _admit, _engine, _kid
 
 
 @pytest.fixture(autouse=True)

@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import gfso.delegate as D
 import gfso.tools as T
-from gfso.core.types import AgentId, Mode, Signal, TaskId
+from gfso.core.types import AgentId, Signal, TaskId
 import gfso.decompose as DEC
 from gfso.decompose import decompose_into
 from gfso.roster import AgentRegistry
 from gfso.issuer import open_questions, system_splits
 from gfso.engine.moves import SIGNERS
+from tests.engines import old_record
 from tests.support import REGISTER, criterion, make_engine
 from gfso.roster import publish_the_workforce
 
@@ -34,7 +35,7 @@ def _goal(tmp_path=None):
         agents = AgentRegistry(path=str(tmp_path / "agents.json"))
         agents.register("exec-1", "llm-executor", workdir=str(tmp_path), project="p")
         publish_the_workforce(e, agents.list())
-        e.set_mode(Mode.AUTO, None, AgentId("user"))
+        old_record(e, "auto")
     else:
         e.record_root_issuer(TaskId("root"), AgentId("user"))
     T.create_task(e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, "exec-1")

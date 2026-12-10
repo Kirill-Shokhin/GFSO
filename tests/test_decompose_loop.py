@@ -19,7 +19,7 @@ from gfso.decompose import decompose_into, decompose_spec, refine, extract_spec
 from gfso.issuer import issuer_context
 from gfso.decompose.loop import (SEARCH_PROMPT, FOLD_SCHEMA, AGREE_SCHEMA, fold_merge, shape,
                                  SEARCH_FAST, AUDIT_FAST)
-from tests.support import criterion as _criterion, make_engine, pinned, procedure_under
+from tests.support import criterion as _criterion, instrument_passes, make_engine, pinned, procedure_under
 
 
 def criterion(name: str, description: str = "", **kw) -> dict:
@@ -300,6 +300,7 @@ def test_refine_on_terminal_target_refused():
                                   observed={c.name: {"note": "ran it, it printed what it should",
                                                      "ran": [p.command for p in procedure_under(e, tid, c)]}
                                             for c in t.spec.criteria})
+        instrument_passes(e, TaskId(tid), validator="vx")      # …a machine's seam: the instrument observed it (§10.3)
         e.send_signal_sync(SignalData(signal=Signal.PASS, task_id=TaskId(tid), source=AgentId("vx")))
 
     for tid in ("root.a", "root.b"):
@@ -605,6 +606,7 @@ def test_what_the_plan_spent_is_on_the_record_when_the_build_raises(monkeypatch)
     monkeypatch.setattr(_D, "_default_llm", lambda model, **_: Spent())
     monkeypatch.setattr(_TL, "decompose_into", boom)
     e = make_engine()
+    e.workforce.publish_executor_pool({"exec-1": None})      # …an executor to hold the goal its planner writes
     seen = []
     monkeypatch.setattr(e, "record_llm_usage", lambda stage, llm, node=None: seen.extend(getattr(llm, "calls", ())))
     with pytest.raises(ValueError):

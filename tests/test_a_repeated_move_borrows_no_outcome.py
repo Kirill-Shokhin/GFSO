@@ -15,10 +15,11 @@ import gfso.engine as engine
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.adapters.storage.sqlite import SqliteStorage
-from gfso.core.types import AgentId, Mode, Signal, SignalData, State, TaskId
+from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from gfso.engine.acts import Act, Acts, Outcome
 from gfso.engine.validation import heard_on
 from gfso.issuer import signal_ok
+from tests.engines import old_record
 from tests.support import HeldStep, REGISTER, criterion, make_engine
 from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import door
 
@@ -287,7 +288,7 @@ def test_repeats_of_a_standing_move_at_once_are_each_answered_whole(e):
 def test_a_verdict_said_twice_keeps_the_persons_words_once(sig, kw):
     e = make_engine(validate_signals=False, state_timeout=0)
     e.start()
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands=None)
+    old_record(e, "solo", hands=None)
     # …his seam: the root his agent holds under its own name (docs/notes/MODE_ON_THE_NODE.md step 7)
     T.create_task(e, "root", {"description": "x", "accepted_risks": REGISTER, "criteria": [criterion("f", "c")]},
                   assignee="engineering")

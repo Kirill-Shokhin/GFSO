@@ -2,12 +2,7 @@
 import pytest
 
 from gfso import tools
-from gfso.core.types import (
-    AcceptedRiskItem, Predictability, DoneReason,
-    State, Signal, TaskId, AgentId, SignalData,
-    Spec, Criteria, Task, CriterionMapping, DepEdge,
-    DispatchPayload, AgentPort, Verdict,
-)
+from gfso.core.types import (AcceptedRiskItem, Predictability, DoneReason, State, Signal, TaskId, AgentId, SignalData, Spec, Criteria, Task, CriterionMapping, DepEdge, DispatchPayload, AgentPort, Verdict)
 from gfso.core.graph.metrics import false_fail_share
 from gfso.decompose import _dep_contradictions
 from gfso.engine import Engine

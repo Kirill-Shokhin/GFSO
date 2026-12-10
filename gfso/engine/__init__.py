@@ -19,7 +19,7 @@ from gfso.core.types import (Signal, State, SignalData, SignalOutcome, Refusal, 
                              settled_positive, Spec, Criteria, Probe, AcceptedRiskItem, Register, register_of, Task,
                              CheckResult, CriterionMapping, DepEdge, seams_apart, LLMProviderPort, AgentPort,
                              StoragePort, ClockPort, SystemClock, RunnerPort, ThreadRunner, TERMINAL_STATES,
-                             DoneReason, Mode, RevisionReason, the_system_decides)
+                             DoneReason, RevisionReason, the_system_decides)
 from gfso.core.graph import Graph
 from gfso.core.graph.model import (admission_key, project_max_iterations, GENERATION, cycle_children, cycle_stands_without,
                                    dep_order_refutations, dep_scope, generation_of_task, start_waits, signs_as,
@@ -27,7 +27,7 @@ from gfso.core.graph.model import (admission_key, project_max_iterations, GENERA
                                    WITNESS_KEY, witnessed_count, USERS_PLAN_KEY, USERS_PLAN_AT_KEY, replaces_key,
                                    checker_choices_key, critiques_key, root_of, root_issuer_key, register_log_key, stamp,
                                    stamped_with, project_now, logged_criteria, goal_deps_key, standing_split, CLOCK,
-                                   perform_key, consented_version, hands_at, hands_of)
+                                   perform_key, consented_version, hands_at)
 from gfso.core.graph.mutations import (InvariantViolation, declare, one_per_pair, producers_of, retire_if_moved,
                                        review_current, stand_ins_index)
 from gfso.core.graph.review import digest
@@ -49,10 +49,10 @@ from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read a
 
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSON, PERSONS_NAMES, FOR_THE_PERSON, SYSTEM, CALLER, MODEL_DEFAULT,
                          VERDICT_FIELD_CHARS, agent_id as _config_agent_id, caller_id,
-                         state_timeout as _config_state_timeout, Waited, waited)
+                         signed_by_the_person, state_timeout as _config_state_timeout, Waited, waited)
 from .acts import ANSWER_S, Act, Acts, Outcome, SYSTEM_ANSWER_S, move_of, of_another_version, standing
 from .turns import CANNOT, CAN_BLOCK, FREE_ANSWERS, STANDING, TURN, at, cites, counted, names, progress
-from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, begun_afresh, consented_on_current_version, block_answers_heard, failed_on_current_version,
+from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, begun_afresh, block_answers_heard, failed_on_current_version,
                     standing_block, resolved_on_current_version, on_current_version)
 from .verdicts import (store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
                        OVERRULED, REJECTED_REPORT, FAILED_THROUGH_PARTS, ever_pinned, released)
@@ -80,7 +80,7 @@ from .validation import (AdmissionRefused, DraftUnreviewed, _l0_holes, _l2_undis
                          admitted_over_its_review, last_admission,
                          no_live_deadline, dep_cycle_closed, issuing_condition, rule_refusal, signer_refusal,
                          whole_waits_for_its_parts, parts_outside_the_delivery as _parts_outside_the_delivery,
-                         mode_kind, party_kind, displaces_a_refutation, observation_blocker, observation_refusal,
+                         party_kind, displaces_a_refutation, observation_blocker, observation_refusal,
                          observed_here as _observed_here, validator_chosen as _validator_chosen, held_in_chat as _held_in_chat,
                          owed_observer as _owed_observer, VALIDATOR_CHOSEN, named_checker as _named_checker,
                          checker_refused as _checker_refused, checker_choices as _checker_choices,
@@ -97,7 +97,7 @@ from .validation import (AdmissionRefused, DraftUnreviewed, _l0_holes, _l2_undis
                          execution_admitted as _execution_admitted, hole_kind, project_mode as _project_mode,
                          depth_of as _depth_of,
                          HEARD_ON, IN_CHAT, in_chat_names as _in_chat_names,
-                         mode_scopes as _mode_scopes, mode_at as _mode_at, scope_at as _scope_at, outside_the_scopes,
+                         mode_scopes as _mode_scopes, under_a_role as _under_a_role, scope_at as _scope_at, outside_the_scopes,
                          heard_on as _heard_on, goal_top as _goal_top, persons_node as _persons_node,
                          observes_by_itself as _observes_by_itself, would_be_a_top as _would_be_a_top, checks_it_himself,
                          persons_seam as _persons_seam, persons_goal as _persons_goal, his_check as _his_check,
@@ -734,9 +734,9 @@ class Engine:
 
     def answers_for(self, party, who) -> bool:
         """Does `who` answer what is `party`'s — the party itself, or its person: the one it works for where it is the
-        system's, any of his names where it is his (§10.1, §10.4)?"""
-        machine = self.system_moves_for(party)
-        return signs_as(party, who) or str(who) in PERSONS_NAMES and (machine or str(party) in PERSONS_NAMES)
+        system's or his agent working in its chat (`in_chat_names`), any of his names where it is his (§10.1, §10.4)?"""
+        his = self.system_moves_for(party) or str(party) in PERSONS_NAMES or str(party) in _in_chat_names(self._graph)
+        return signs_as(party, who) or str(who) in PERSONS_NAMES and his
 
     def _packet_over_its_review(self, sd: SignalData, t: Optional[Task]) -> None:
         """A signal at the bar, whoever sends it (`_over_its_review`): a root's packet — its creation, or a version that
@@ -1138,9 +1138,9 @@ class Engine:
 
     def goal_issuer(self, held, asked=None) -> AgentId:
         """Who accepts a goal about to be started and held by `held` — the one its go names (`asked`: the person or the
-        system party acting for him), else by one rule under any record: the person — so an agent holding it under its
-        own name never accepts its own goal (§10.3) — or, by AUTO's default, the system party for him (§10.4's
-        autonomous level) where he does not hold the goal himself."""
+        system party acting for him), else by its holder's kind: a goal a machine holds the system party accepts for him
+        (§10.4's autonomous level), any other the person — so an agent holding it under its own name never accepts its
+        own goal (§10.3)."""
         if asked is not None:
             to = PERSON if str(asked) in PERSONS_NAMES else str(asked)
             if to not in (PERSON, SYSTEM):
@@ -1149,7 +1149,7 @@ class Engine:
             if why := self.goal_issuer_refusal(held, to):
                 raise ValueError(why)
             return AgentId(to)
-        return AgentId(SYSTEM if mode_kind(self._graph) == Mode.AUTO and str(held) not in PERSONS_NAMES else PERSON)
+        return AgentId(SYSTEM if str(held) not in PERSONS_NAMES and self.system_moves_for(held) else PERSON)
 
     def goal_issuer_refusal(self, held, to) -> Optional[str]:
         """Why the system party may not accept a goal `held` holds, or None. A root the person holds himself is
@@ -1206,14 +1206,15 @@ class Engine:
         - under an AUTO record, a root the person's name issues and does not hold goes to the system party, by the rule
           a switch into AUTO had (`_hand_over`) — created under it, or switched into it by an earlier build, as its
           first ASSIGN stands to where the record began (`log_at`); its logged ASSIGN keeps its signer (Inv-7);
-        - a node consented to on its version by a holder the record dispatched keeps those hands as its own
-          (`perform_key`): an ACCEPT of this build writes them, one of an earlier build left them to the record;
+        - each live node the standing agent holds under a record that dispatched it is performed by those hands
+          (`perform_key`), consented or not: an ACCEPT of this build writes them, an earlier build left them to the
+          record, which no reading keeps after; a node already ended is left as it closed;
         - the live nodes held under the person's name where the record let his agent hold them (`solo`, `semi`) are
           named to him once: an agent of an earlier build worked as `user`, and only he tells the two apart.
         Every move said on the feed; returns what was said."""
         rec, said = _project_mode(self._graph) or {}, []
         if not self._storage.get_setting(SYSTEM_PARTY_READ):
-            if rec.get("mode") == Mode.AUTO.value:
+            if rec.get("mode") == "auto":
                 began = rec.get("log_at") if isinstance(rec.get("log_at"), int) else 0
                 entries = self._audit.get_entries()
                 first = lambda t: next((i for i, e in enumerate(entries) if e.task_id == t.id
@@ -1225,13 +1226,14 @@ class Engine:
         if self._storage.get_setting(MODE_RECORD_READ):
             return said
         roster, moved = self._graph.roster or {}, len(said)
+        h = rec.get("hands") if rec.get("perform") == "dispatch" else None
         for t in self._graph.all_tasks():
-            if (not self._storage.get_setting(perform_key(t.id)) and (h := hands_of(self._graph, t.assignee))
-                    and party_kind(self._graph, str(t.assignee), roster) != "machine"
-                    and consented_on_current_version(self.audit_log(t.id))):
+            if (h and t.state not in TERMINAL_STATES and not self._storage.get_setting(perform_key(t.id))
+                    and str(t.assignee) == str(_config_agent_id())
+                    and party_kind(self._graph, str(t.assignee), roster) != "machine"):
                 self._storage.store_setting(perform_key(t.id), json.dumps({"hands": h, "on": consented_version(t)}))
-                said.append(f"{t.id} is performed by {h}, as its consent under the old record left it")
-        if rec.get("mode") in (Mode.SOLO.value, Mode.SEMI.value) and (his := [
+                said.append(f"{t.id} is performed by {h}, as the old record dispatched it")
+        if rec.get("mode") in ("solo", "semi") and (his := [
                 str(t.id) for t in self._graph.active_tasks() if str(t.assignee) in PERSONS_NAMES]):
             said.append(f"{', '.join(his)} {'is' if len(his) == 1 else 'are'} held under your name, {PERSON}, from "
                         f"before an agent worked under its own: if your agent holds {'it' if len(his) == 1 else 'them'}"
@@ -1248,22 +1250,9 @@ class Engine:
             self._storage.store_setting(f"tally:{key}", str(n))
         return n
 
-    def mode(self) -> Optional[dict]:
-        """The project's mode as set — {mode, boundary, by} — or None: no mode set, and every rule
-        that reads it behaves as it did before modes existed. Its `settings` are read from their one carrier, the
-        settings table, as they stand: a copy kept in the record went stale (no mode → a switch → a mode)."""
-        rec = _project_mode(self._graph)
-        return rec and {**{k: v for k, v in rec.items() if k != "settings"},
-                        **({"settings": s} if (s := self.settings()) else {})}
-
-    def mode_at(self, node=None) -> Optional[dict]:
-        """The record of the mode `node` lies under — its scope's, else the project's (`validation.mode_at`); with no
-        node standing, the project's."""
-        t = self._graph.get_task(TaskId(str(node))) if node is not None else None
-        if t is None:
-            return _project_mode(self._graph)
-        at = _mode_at(self._graph, t)
-        return at[0] if at else None
+    def under_a_role(self, node) -> bool:
+        """Does `node` lie where a role's holding answers how it is worked (`validation.under_a_role`)?"""
+        return _under_a_role(self._graph, self._graph.get_task(TaskId(str(node))))
 
     def scope_at(self, node) -> Optional[dict]:
         """The record of the mode scope `node` lies in, with its `top` and that top's `holder`, Del(top) — or None
@@ -1309,36 +1298,6 @@ class Engine:
         stronger model is executed, reviewed and repaired by the system's (the plan as its own artifact)."""
         return self._storage.get_setting("planner_model") or self.system_model()
 
-    def set_mode(self, mode: Mode, boundary: Optional[int], author: AgentId, said: str = "",
-                 hands: Optional[str] = None, settings: Optional[dict] = None) -> dict:
-        """Record the user's choice. It governs nodes issued AFTER it: an issued node keeps its Del,
-        which only a logged re-ASSIGN changes (Inv-1), and a goal its acceptor, which only the person's own act moves
-        (`hand_the_goal`). `hands`: the executor whose session performs the nodes the user-agent holds (dispatch,
-        `hands_of`); None — it performs them in its own chat. `boundary` is no longer a rule and is not recorded: no depth
-        decides who holds a node — the go names the goal's holders, and below it a node's parts are its holder's
-        (`del_at`). Taken and let go, so a page that sends a legacy SEMI record's own back keeps changing the mode."""
-        if scopes := _mode_scopes(self._graph):
-            raise ValueError(f"seams the person issued here are held in their holders' chats (under "
-                             f"{', '.join(scopes)}): a project mode beside them would answer who holds a node twice")
-        self.stops.before_the_frame_turns("the mode")
-        # numbered and stamped: a mode switched and switched back leaves a DIFFERENT record, so a reader
-        # comparing records (an experiment's validity check, an audit) sees that it moved at all
-        rec = {"mode": mode.value, "by": str(author),
-               "seq": ((self.mode() or {}).get("seq") or 0) + 1, "at": datetime.now().isoformat(),
-               # where in the log THIS MODE began — a re-record of the same mode does not move it: the legacy reading
-               # of an AUTO record tells a root created under it from one an earlier build switched into it
-               "log_at": (prev.get("log_at", len(self._audit)) if (prev := self.mode() or {}).get("mode")
-                          == mode.value else len(self._audit)),
-               # HOW the user-agent performs what it holds — nothing to say under AUTO, where it holds nothing
-               **({} if mode == Mode.AUTO else {"perform": "dispatch" if hands else "in_chat"}),
-               **({"hands": str(hands)} if hands else {}),
-               **({"user_said": said} if said else {})}
-        for k, v in (settings or {}).items():
-            self._storage.store_setting(k, str(v))
-        self._storage.store_setting("mode", json.dumps(rec))
-        self.emit_info("mode", f"mode set to {mode.value} by {author}")
-        return self.mode()
-
     def _hand_over(self, into_auto: bool, author, why: Callable[[Task], str]) -> list[str]:
         """THE ONE RULE a goal changes hands by with AUTO — at a switch of mode and on the one-time reading of a stored
         AUTO project (`read_the_old_mode_record`): a root handed over, its Del not his, moves its issuer
@@ -1371,17 +1330,25 @@ class Engine:
         """The words recorded over the goal `root_id` on an act of it — the person's request, their words at each go, on
         a revision of its packet, on its verdict; the plan agreed at the go — kept whole with the project, where the feed
         shows them cut: where he sets the goal, what its Level-2 reading reads (`persons_words`). `with_it`: what the
-        act wrote with those words (a checker's appointment). Said twice, kept once."""
+        act wrote with those words (a checker's appointment). Said twice, kept once. A word is heard as his only where the
+        person signs the call himself — his page, or a connection logged in as his name (§10.1: the goal's words are his
+        act): what any other name says, an agent issuing a node included, is no word of his."""
+        if act in PERSONS_ACTS and not signed_by_the_person():
+            return
         if (said := str(said or "").strip()) and (h := {"act": act, "said": said, **with_it}) not in (
                 was := _heard_on(self._graph, root_id)):
             self._storage.store_setting(f"{HEARD_ON}{root_id}", json.dumps([*was, h]))
 
     def heard_back(self, root_id, kept: int) -> None:
-        """The words heard over `root_id` back to its first `kept` where no node stands under it: a go whose build made no
-        root heard nothing over it, and words left on an id no node holds would be read as the goal of the next root
-        built under it."""
-        if self._graph.get_task(TaskId(str(root_id))) is None and len(was := _heard_on(self._graph, root_id)) > kept:
+        """The words heard over `root_id` back to its first `kept`, and the acceptor its go recorded let go unless its
+        authoring is kept to land, where no node stands under it: a go whose build made no root heard nothing and named no acceptor, and either left on an id no
+        node holds would be read as the next root's built under it — its goal, or who accepts it (§10.1)."""
+        if self._graph.get_task(TaskId(str(root_id))) is not None:
+            return
+        if len(was := _heard_on(self._graph, root_id)) > kept:
             self._storage.store_setting(f"{HEARD_ON}{root_id}", json.dumps(was[:kept]))
+        if self._storage.get_setting(root_issuer_key(TaskId(str(root_id)))) and not self.authorings.kept_record(root_id):
+            self._storage.store_setting(root_issuer_key(TaskId(str(root_id))), "")       # …kept, it lands with it
 
     def heard_count(self, root_id) -> int:
         """How many utterances are heard over `root_id` (`heard_back`)."""
@@ -1397,26 +1364,19 @@ class Engine:
         issuer's words."""
         if not _persons_goal(self._graph, task):
             return None
-        seam = self.mode() is None and self.issued_by_the_person(task.id)
+        seam = self.issued_by_the_person(task.id)
         over, t = [task], self._graph.get_parent(task.id) if seam else None
         while t is not None:
             over, t = [*over, t], self._graph.get_parent(t.id)
         return [task.spec.description, *(h["said"] for n in over for h in _heard_on(self._graph, n.id) if h["act"] in PERSONS_ACTS)]
 
     def set_settings(self, settings: dict, author: AgentId, said: str = "") -> dict:
-        """Change only what the project sets for itself (`set_mode`'s settings), leaving who holds what as recorded — a
-        user turning one switch mid-run had re-recorded the mode, its boundary and how its nodes are performed reset to
-        their defaults (critic over the network switch). An empty value returns the setting to the server's."""
-        prev = {k: v for k, v in (_project_mode(self._graph) or {}).items() if k not in ("user_said", "settings")}
-        # …numbered and stamped in the mode record where there is one, so a reader comparing records sees it move; the
-        # values themselves stay in the settings table alone (`mode`) — words are the change's own (critic)
-        rec = {**prev, "by": str(author), "seq": (prev.get("seq") or 0) + 1, "at": datetime.now().isoformat(),
-               **({"user_said": said} if said else {})}
+        """Change what the project sets for itself (`set_mode`'s settings), choosing no holder by it. An empty value
+        returns the setting to the server's."""
         for k, v in settings.items():
             self._storage.store_setting(k, str(v))
-        if prev.get("mode"):               # a project with no mode turns its settings too, choosing no holder by it
-            self._storage.store_setting("mode", json.dumps(rec))
-        rec = self.mode() or {**rec, "settings": self.settings()}
+        rec = {"by": str(author), "at": datetime.now().isoformat(), **({"user_said": said} if said else {}),
+               "settings": self.settings()}
         self.emit_info("mode", f"settings {', '.join(f'{k}={v or chr(8709)}' for k, v in settings.items())} by {author}"
                        + (f" — «{said}»" if said else ""))
         return rec
@@ -4341,7 +4301,7 @@ class Engine:
         if checker != "validator" and not on_his_page and _his_check(self._graph, t) is not None:
             raise ValueError(f"{task_id} is a seam the person issues: the validator stops checking it only on his page — "
                              f"his own act; his name on a connection is his agent's too, and may be the executor's (§10.3)")
-        at = _mode_at(self._graph, t)
+        at = _scope_at(self._graph, t)
         if _his_check(self._graph, t) is None:
             # …a validator starts at an owed node by itself only where one is staffed and reaches it; elsewhere only a
             # choice starts it, so the choice is the issuer's
@@ -4551,25 +4511,19 @@ class Engine:
     def del_at(self, depth: int, parent_del: Optional[AgentId]) -> Optional[AgentId]:
         """Who holds a node not issued yet, under a parent held by `parent_del` that may not exist either (the
         decomposition verb issues a root and its parts in one build), where the go or the parent's holder names no one —
-        None: the caller's own default. A part is read off who holds its parent, never off a record or the depth: of a
-        node the system moves for, one of the project's other executors (`seam_keepers`: an executor under itself would
-        verify its own work with no validator between, §10.3); of anyone else's node, his own — his split is his
-        (§10.1). The goal itself is whom the go names; naming none, by AUTO's default (the go's preselection, as
-        `goal_issuer`'s) one of this project's executors, else its caller."""
-        if depth:
-            if not self.system_moves_for(parent_del):
-                return AgentId(parent_del) if parent_del is not None else None
-        elif mode_kind(self._graph) != Mode.AUTO:
-            return None
-        if not (pool := self.seam_keepers(parent_del if depth else None)):
+        None: the caller's own default. Read off who holds its parent, never off a record or the depth: of a node the
+        system moves for, one of the project's other executors (`seam_keepers`: an executor under itself would verify
+        its own work with no validator between, §10.3); of anyone else's node, his own — his split is his (§10.1). A
+        goal stands under its plan's author (`depth` 0): one the system's planner wrote is the system party's
+        (`tools_llm._the_goals_holder`), so one of the executors holds it."""
+        if not self.system_moves_for(parent_del):
+            return AgentId(parent_del) if parent_del is not None else None
+        if not (pool := self.seam_keepers(parent_del)):
             if depth:
                 return None              # …no other executor to make a seam of it: the part is named, or its holder's own
-            raise ValueError(
-                ("a node under " + f"{parent_del}'s is the system's" if depth else "the goal is the system's by AUTO's default")
-                + ", but no registered executor of this project can take it"
-                + (f" other than its parent's ({parent_del}), which would leave no seam" if depth else "")
-                + ". Register one more (`register_agent(agent_id=<id>, kind=llm-executor, workdir=<workdir>)` in this project), or name "
-                  "its holder.")
+            raise ValueError("the system's planner wrote the plan, so the goal is the system's, but no registered "
+                             "executor of this project can take it. Register one (`register_agent(agent_id=<id>, "
+                             "kind=llm-executor, workdir=<workdir>)` in this project), or name its holder.")
         return pool[0]
 
     def system_moves_for(self, party) -> bool:

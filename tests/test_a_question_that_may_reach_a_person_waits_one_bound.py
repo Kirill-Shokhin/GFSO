@@ -12,8 +12,9 @@ from datetime import datetime
 import pytest
 
 from gfso import tools as T
-from gfso.core.types import AgentId, Mode, State, TaskId
+from gfso.core.types import AgentId, State, TaskId
 from gfso.engine.loop import state_bound_left
+from tests.engines import old_record
 from tests.support import REGISTER, criterion, make_engine
 
 DAY = 86_400
@@ -30,8 +31,8 @@ def _tree(mode):
     e.start()
     e.project_name = "p"
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
-    e.set_mode(mode, None, AgentId("user"))
-    T.create_task(e, "root", {"description": "g", "criteria": [criterion("g", "G")]})
+    T.create_task(e, "root", {"description": "g", "criteria": [criterion("g", "G")]},
+                  "exec-1" if mode == "auto" else None)        # …a machine's goal under AUTO's go, else the person's
     T.TOOLS["decompose"](e, "root", [{"task_id": "kid", "covers": ["g"], "spec": {
         "description": "kid", "criteria": [criterion("k", "K")]}}], accepted_risks=REGISTER)
     e.wait_idle()
@@ -45,7 +46,7 @@ def _left(e, tid, state):
     return state_bound_left(t, now.timestamp(), e.graph)
 
 
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", ["solo", "semi", "auto"])
 @pytest.mark.parametrize("tid", ["root", "kid"])
 def test_every_node_in_every_mode_waits_the_same(mode, tid):
     e = _tree(mode)
@@ -57,11 +58,11 @@ def test_every_node_in_every_mode_waits_the_same(mode, tid):
 
 def test_the_bound_does_not_switch_inside_a_visit():
     """AUTO's part, its mode switched to SEMI and back under the wait: who answers changes, the bound does not."""
-    e = _tree(Mode.AUTO)
+    e = _tree("auto")
     try:
         seen = []
-        for mode in (Mode.AUTO, Mode.SEMI, Mode.AUTO):
-            e.set_mode(mode, None, AgentId("user"))
+        for mode in ("auto", "semi", "auto"):
+            old_record(e, mode)
             seen.append(_left(e, "kid", "BLOCKED"))
         assert seen == [180 * DAY] * 3
     finally:
@@ -71,7 +72,7 @@ def test_the_bound_does_not_switch_inside_a_visit():
 def test_the_servers_variable_moves_none_of_them(monkeypatch):
     for s in WANT:
         monkeypatch.setenv(f"GFSO_BOUND_{s}", "60")
-    e = _tree(Mode.AUTO)
+    e = _tree("auto")
     try:
         assert {s: _left(e, "kid", s) for s in WANT} == WANT
     finally:
@@ -79,7 +80,7 @@ def test_the_servers_variable_moves_none_of_them(monkeypatch):
 
 
 def test_the_projects_own_bound_wins():
-    e = _tree(Mode.AUTO)
+    e = _tree("auto")
     try:
         e.graph.store_setting("bounds", '{"BLOCKED": 600}')
         assert _left(e, "kid", "BLOCKED") == 600 and _left(e, "kid", "ESCALATED") == 30 * DAY
@@ -88,7 +89,7 @@ def test_the_projects_own_bound_wins():
 
 
 def test_the_other_waits_of_a_machine_keep_the_servers():
-    e = _tree(Mode.AUTO)
+    e = _tree("auto")
     try:
         assert [_left(e, "kid", s) for s in ("OFFERED", "VALIDATING", "CANCELLING")] == [DAY, 3600, 120]
     finally:

@@ -31,7 +31,7 @@ from gfso.inflight import flight, being_rewritten, in_flight
 from gfso.core.graph.model import generation_of_task, signs_as
 from gfso.core.protocol.procedure import criterionless, probes_from as _checks_of
 from gfso.core.types import (TaskId, AgentId, Criteria, Signal, SignalData, Spec, State,
-                             Action, Mode, PlaceUnavailable, Verdict,
+                             Action, PlaceUnavailable, Verdict,
                              EXECUTOR_STATES, SPAWNABLE_ACTIONS, passed, register_of, system_decides)
 from gfso.issuer import (LIMIT_RETRY_S, Verbs, answer_open_questions, answer_owed_first, signal_ok as _signal, system_issues,
                           split_has_a_mover)

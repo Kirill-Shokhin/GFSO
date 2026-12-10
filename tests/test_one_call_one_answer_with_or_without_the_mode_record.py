@@ -24,11 +24,13 @@ import pytest
 
 import gfso.tools_llm as TL
 from gfso.config import PERSON, STANDING, SYSTEM, Principal
-from gfso.core.types import Mode, TaskId
+from gfso.core.types import TaskId
 from tests.test_a_mode_holds_on_a_subtree import _as
 from tests.test_an_agent_works_under_its_own_name import AGENT
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
-from tests.test_the_mode_decides_who_holds_what import _engine
+from gfso.decompose import artifact as A
+from tests.engines import _engine, old_record
+from tests.support import written
 
 #: {step: [(a pattern of the call's id, the records it is owed under)]} — what each step has yet to translate
 OWED: dict = {}
@@ -36,10 +38,11 @@ OWED: dict = {}
 MACHINE = Principal("exec-1", ("exec-1",), "tok-exec", "token")
 SIGNERS = {"person": STANDING, "agent": AGENT, "machine": MACHINE}
 #: each record with the goal its go shapes: who holds the goal, who its parts, who accepts it
-SHAPES = {Mode.SOLO: {"assignee": "engineering", "executor": "engineering", "issuer": PERSON},
-          Mode.SEMI: {"assignee": "engineering", "executor": "exec-1", "issuer": PERSON},
-          Mode.AUTO: {"assignee": "exec-1", "executor": "exec-2", "issuer": SYSTEM}}
+SHAPES = {"solo": {"assignee": "engineering", "executor": "engineering", "issuer": PERSON},
+          "semi": {"assignee": "engineering", "executor": "exec-1", "issuer": PERSON},
+          "auto": {"assignee": "exec-1", "executor": "exec-2", "issuer": SYSTEM}}
 NODES = ("root", "root.core", "root.io")
+ROOT = TaskId("root")
 
 
 @pytest.fixture(autouse=True)
@@ -89,6 +92,8 @@ def _pair(record) -> tuple:
     twins = []
     for _ in range(2):
         e = _engine(record)
+        if SHAPES[record]["assignee"] == AGENT.name:
+            e.performs_in_chat(AGENT.name)         # …the person's agent works in its own chat, its own fact
         with _as(STANDING):
             out = TL.TOOLS["auto_decompose"](e, GOAL, spec=_plan(), **SHAPES[record])
         assert not out.get("error") and not out.get("refused"), out
@@ -199,3 +204,31 @@ def test_who_accepts_whose_move_and_which_check_are_the_canons_in_both_twins(rec
                 assert (e.checker(t.id) != "self") == g.is_public(t), (str(t.id), e.checker(t.id))
         finally:
             e.stop()
+
+
+@pytest.mark.parametrize("record", list(SHAPES), ids=str)
+def test_who_plans_who_holds_whether_a_start_runs_and_who_works_in_a_chat_is_one_answer(record, monkeypatch):
+    """The plan verb, the go's holder and acceptor, whether a start starts the system's sessions, and whether the goal
+    is worked in a chat — asked of twins built by the same calls, one carrying an earlier build's record and one not."""
+    monkeypatch.setattr(TL._planning, "author", lambda *a, **k: A.render(GOAL, _plan()))
+    monkeypatch.setattr(TL, "checks_over_the_base", lambda *a, **k: {})
+
+    def asked(with_record: bool) -> dict:
+        e = _engine()
+        if with_record:
+            old_record(e, record)
+        e.performs_in_chat(AGENT.name)
+        with _as(AGENT):
+            its_own = bool(TL.plan(e, GOAL).get("yours"))
+        with _as(STANDING):
+            out = TL.auto_decompose(e, plan=written(TL.plan, e, GOAL)["path"])
+        assert not out.get("error") and not out.get("refused"), out
+        e.wait_idle()
+        root = e.graph.get_task(ROOT)
+        got = {"the chat's plan is its own": its_own, "holder": str(root.assignee),
+               "acceptor": str(e.graph.issuer_of(ROOT)), "a start runs it": e.system_starts_sessions(),
+               "worked in a chat": TL.holds_its_work(e, ROOT)}
+        e.stop()
+        return got
+    assert asked(True) == asked(False) == {"the chat's plan is its own": True, "holder": "exec-1", "acceptor": SYSTEM,
+                                           "a start runs it": True, "worked in a chat": False}

@@ -45,17 +45,6 @@ def test_two_nodes_of_one_holder_one_in_its_chat_the_other_by_a_session_signed_b
     assert "PERFORMED BY" not in steps["root.a"]["directive"]
 
 
-def test_an_accept_overrides_the_names_default_and_its_absence_keeps_it(tmp_path):
-    e, agents = _project(tmp_path, hands="exec-1")
-    _two_parts(e)
-    assert _hands(e, "root.a") == "exec-1", "before consent the name gives the default"
-    TL.TOOLS["signal"](e, "root.a", "ACCEPT", "user", perform="chat")
-    TL.TOOLS["signal"](e, "root.b", "ACCEPT", "user")
-    e.wait_idle()
-    assert (_hands(e, "root.a"), _hands(e, "root.b")) == (None, "exec-1")
-    ran = []
-    _pass(e, _dispatcher(e, agents, ran))
-    assert set(ran) == {("root.b", "user")}, ran
 
 
 def test_a_new_version_is_a_new_accept_and_the_choice_is_made_again(tmp_path):

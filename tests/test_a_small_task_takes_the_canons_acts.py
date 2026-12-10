@@ -94,8 +94,8 @@ def _filled(text: str) -> str:
 
 
 def _set_up(call, repo) -> dict:
-    """The setup in one call: the mode, and the validator registered where the work is."""
-    return call("set_mode", "solo", perform="in_chat", workdir=str(repo), system_model="claude-haiku-5-5")
+    """The setup in one call: the validator registered where the work is, on the system's model."""
+    return call("set_mode", workdir=str(repo), system_model="claude-haiku-5-5")
 
 
 def _taken(call, path) -> dict:
@@ -131,7 +131,7 @@ def test_a_small_solo_chat_task_reaches_the_persons_pass_in_the_canons_acts(chat
     e, repo, call, calls = chat
     assert not _set_up(call, repo).get("refused")
     _in_its_chat(e)
-    filled = _filled(call("plan", ASKED)["text"])
+    filled = _filled(call("plan", ASKED, who=HOLDER)["text"])
     path = call("plan", plan=filled)["path"]
     _taken(call, path)
     _worked(repo)
@@ -154,16 +154,9 @@ def test_a_small_solo_chat_task_reaches_the_persons_pass_in_the_canons_acts(chat
 def test_the_setup_registers_the_validator_where_the_work_is(chat):
     e, repo, call, _ = chat
     out = _set_up(call, repo)
-    assert out["mode"] == "solo" and out["validator"]["registered"] == "p-val", out
+    assert out["validator"]["registered"] == "p-val" and "modes" not in out, out
     role = TL.TOOLS["list_agents"](e)["agents"]["p-val"]
     assert role["kind"] == "llm-validator" and role["project"] == "p" and role["model"] == "claude-haiku-5-5", role
-
-
-def test_a_refused_setup_registers_nothing(chat):
-    e, repo, call, _ = chat
-    out = call("set_mode", "semi", perform="in_chat", workdir=str(repo))
-    assert out.get("refused") and "executor" in out["error"], out
-    assert "p-val" not in TL.TOOLS["list_agents"](e)["agents"], "a refused mode left its validator on the roster"
 
 
 def test_on_the_agent_door_the_setup_enters_its_project_and_says_its_page(monkeypatch, tmp_path):
@@ -178,9 +171,8 @@ def test_on_the_agent_door_the_setup_enters_its_project_and_says_its_page(monkey
             self.request_context = RC()
     ctx = _Ctx()
     try:
-        out = _call(S._bind(reg, TL.TOOLS["set_mode"]), "solo", perform="in_chat", workdir=str(repo), project="small",
-                    ctx=ctx)
-        assert out["mode"] == "solo" and out["validator"]["registered"] == "small-val", out
+        out = _call(S._bind(reg, TL.TOOLS["set_mode"]), workdir=str(repo), project="small", ctx=ctx)
+        assert out["validator"]["registered"] == "small-val", out
         assert "?project=small" in out["say"] and out["say"].startswith("The person does not see"), out
         assert S._resolver(reg)(None, ctx).project_name == "small", "the session does not stand in its project"
     finally:
@@ -196,7 +188,7 @@ def test_delivered_the_chat_hears_the_validator_runs_by_itself_and_how_its_end_i
     e, repo, call, _ = chat
     _set_up(call, repo)
     _in_its_chat(e)
-    _taken(call, call("plan", plan=_filled(call("plan", ASKED)["text"]))["path"])
+    _taken(call, call("plan", plan=_filled(call("plan", ASKED, who=HOLDER)["text"]))["path"])
     _worked(repo)
     out = _delivered(call, result="f.txt written")
     said = json.dumps(out)
@@ -217,7 +209,7 @@ def test_the_sign_off_says_what_it_cut(chat):
     e, repo, call, _ = chat
     _set_up(call, repo)
     _in_its_chat(e)
-    path = call("plan", plan=_with_more_criteria(_filled(call("plan", ASKED)["text"]), 13))["path"]
+    path = call("plan", plan=_with_more_criteria(_filled(call("plan", ASKED, who=HOLDER)["text"]), 13))["path"]
     _taken(call, path)
     _worked(repo)
     _delivered(call, result="f.txt written")
@@ -238,7 +230,7 @@ def test_the_person_hears_the_whole_reading_and_what_it_rests_on(chat, monkeypat
     monkeypatch.setattr(VAL, "llm_factory", lambda *a, **k: _Validator(e, {"says_v1": reading}))
     _set_up(call, repo)
     _in_its_chat(e)
-    _taken(call, call("plan", plan=_filled(call("plan", ASKED)["text"]))["path"])
+    _taken(call, call("plan", plan=_filled(call("plan", ASKED, who=HOLDER)["text"]))["path"])
     _worked(repo)
     _delivered(call, result="f.txt written")
     ended = call("wait", seconds=60, who="user")
@@ -253,7 +245,7 @@ def test_a_reading_past_its_bound_says_where_it_is_whole(chat, monkeypatch):
     monkeypatch.setattr(VAL, "llm_factory", lambda *a, **k: _Validator(e, {"says_v1": "x" * 50000}))
     _set_up(call, repo)
     _in_its_chat(e)
-    _taken(call, call("plan", plan=_filled(call("plan", ASKED)["text"]))["path"])
+    _taken(call, call("plan", plan=_filled(call("plan", ASKED, who=HOLDER)["text"]))["path"])
     _worked(repo)
     _delivered(call, result="f.txt written")
     call("wait", seconds=60, who="user")
@@ -269,28 +261,31 @@ def test_a_solo_chats_parts_self_verify_and_the_root_alone_is_observed(chat):
     (the author, 2026-11-20: «У соло все задачи кроме корня без шва»)."""
     e, repo, call, _ = chat
     _set_up(call, repo)
-    call("auto_decompose", plan=call("plan", plan=_filled(call("plan", ASKED)["text"]))["path"], user_said=WORDS)
+    _in_its_chat(e)
+    call("auto_decompose", plan=call("plan", plan=_filled(call("plan", ASKED, who=HOLDER)["text"]))["path"], user_said=WORDS,
+         assignee=HOLDER, who="user")
+    call("signal", "root", "ACCEPT", HOLDER, who=HOLDER)
     crit = e.graph.get_task(TaskId("root")).spec.criteria
     check = [{"behaviour": "f.txt read", "command": "cat f.txt", "expect": "v1"}]
-    TL.TOOLS["decompose"](e, "root", [
-        {"task_id": "root.a", "assignee": "user", "covers": [c.name for c in crit],
+    call("decompose", "root", [
+        {"task_id": "root.a", "assignee": HOLDER, "covers": [c.name for c in crit],
          "spec": {"description": "write f.txt", "criteria": [{"name": "a1", "description": "f.txt says v1", "check": check}]}}],
         accepted_risks=[{"item": "the split's claim", "justification": "one part", "p": 0.1, "impact": "re-split",
-                         "invalidation_condition": "the root fails over it", "denial": True}])
+                         "invalidation_condition": "the root fails over it", "denial": True}], who=HOLDER)
     e.wait_idle()
     assert not e.observed_here(TaskId("root.a")) and e.observed_here(TaskId("root")), "a part of the chat's is observed apart"
-    call("signal", "root.a", "ACCEPT", "user")
+    call("signal", "root.a", "ACCEPT", HOLDER, who=HOLDER)
     _worked(repo)                         # …the part's work, committed once it is taken
-    call("signal", "root.a", "DELIVER", "user", result="f.txt written; `cat f.txt` printed v1", self_validation="PASS")
+    call("signal", "root.a", "DELIVER", HOLDER, result="f.txt written; `cat f.txt` printed v1", self_validation="PASS", who=HOLDER)
     e.wait_idle()
     assert e.current_exec_verdict(TaskId("root.a")) is None or e.current_exec_verdict(TaskId("root.a"))["validator"] != "p-val"
-    asked = call("signal", "root.a", "PASS", "user")       # …self-verified, reminded: no external check was made
+    asked = call("signal", "root.a", "PASS", HOLDER, who=HOLDER)       # …self-verified, reminded: no external check was made
     assert asked.get("confirm_needed") and not asked.get("accepted"), asked
-    passed = call("signal", "root.a", "PASS", "user", confirm=True)
+    passed = call("signal", "root.a", "PASS", HOLDER, confirm=True, who=HOLDER)
     assert passed["accepted"], passed
-    call("signal", "root", "DELIVER", "user", result="f.txt written", self_validation="PASS")
+    _delivered(call, result="f.txt written")              # …the seam's check first, as at any seam of his
     ended = call("wait", seconds=60)
-    assert ended.get("needs_you") and e.current_exec_verdict(TaskId("root"))["validator"] == "p-val", ended
+    assert ended.get("needs_you") and e.current_exec_verdict(TaskId("root"))["validator"] not in (HOLDER, "user"), ended
     assert call("signal", "root", "PASS", "user", user_said=ACCEPTED)["accepted"]
 
 
@@ -298,17 +293,20 @@ def test_the_chat_calls_the_check_of_its_own_part_whenever_it_wants(chat):
     """As the kit's critic is called on a piece of work: the chat's own check of a part with no seam (§10.2)."""
     e, repo, call, _ = chat
     _set_up(call, repo)
-    call("auto_decompose", plan=call("plan", plan=_filled(call("plan", ASKED)["text"]))["path"], user_said=WORDS)
+    _in_its_chat(e)
+    call("auto_decompose", plan=call("plan", plan=_filled(call("plan", ASKED, who=HOLDER)["text"]))["path"], user_said=WORDS,
+         assignee=HOLDER, who="user")
+    call("signal", "root", "ACCEPT", HOLDER, who=HOLDER)
     crit = e.graph.get_task(TaskId("root")).spec.criteria
-    TL.TOOLS["decompose"](e, "root", [
-        {"task_id": "root.a", "assignee": "user", "covers": [c.name for c in crit],
+    call("decompose", "root", [
+        {"task_id": "root.a", "assignee": HOLDER, "covers": [c.name for c in crit],
          "spec": {"description": "write f.txt", "criteria": [{"name": "a1", "description": "f.txt says v1",
                                                               "check": [{"behaviour": "f.txt read", "command": "cat f.txt", "expect": "v1"}]}]}}],
         accepted_risks=[{"item": "the split's claim", "justification": "one part", "p": 0.1, "impact": "re-split",
-                         "invalidation_condition": "the root fails over it", "denial": True}])
-    call("signal", "root.a", "ACCEPT", "user")
+                         "invalidation_condition": "the root fails over it", "denial": True}], who=HOLDER)
+    call("signal", "root.a", "ACCEPT", HOLDER, who=HOLDER)
     _worked(repo)                         # …the part's work, committed once it is taken
-    call("signal", "root.a", "DELIVER", "user", result="f.txt written", self_validation="PASS")
+    call("signal", "root.a", "DELIVER", HOLDER, result="f.txt written", self_validation="PASS", who=HOLDER)
     e.wait_idle()
     out = TL.TOOLS["validate_result"](e, "root.a")
     assert not out.get("internal") and (e.current_exec_verdict(TaskId("root.a")) or {}).get("validator"), out

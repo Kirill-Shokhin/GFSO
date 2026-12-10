@@ -21,7 +21,9 @@ import gfso.tools_llm as TL
 from gfso.config import CLIMBING_STATES, PERSON_BOUNDS, PERSON_DEADLINE_S, default_deadline_s, state_bound
 from gfso.sessions import _session_cap
 from gfso.engine.loop import state_bound_left
-from gfso.core.types import AgentId, Mode, Signal, SignalData, State, TaskId
+from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
+from tests.engines import old_record
+from gfso.workspaces import choose_hands
 from tests.support import criterion, make_engine, REGISTER
 
 DAY = 86_400
@@ -47,7 +49,7 @@ def _kid(task_id, covers, *criteria):
 
 
 def _solo_in_chat(tmp_path, **settings):
-    """A person's own project, made the product's way: a validator, SOLO performed in the chat, the goal and its split."""
+    """A person's own project, made the product's way: a validator, its settings, the goal and its split held by him."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q")
@@ -56,8 +58,9 @@ def _solo_in_chat(tmp_path, **settings):
     e.start()
     e.project_name = "p"
     assert not TL.TOOLS["register_agent"](e, "val-1", "llm-validator", workdir=str(repo)).get("refused")
-    got = TL.TOOLS["set_mode"](e, "solo", perform="in_chat", **settings)
-    assert not got.get("refused") and got.get("perform") == "in_chat", got
+    if settings:
+        got = TL.TOOLS["set_mode"](e, **settings)
+        assert not got.get("refused"), got
     T.create_task(e, "root", {"description": "the goal", "accepted_risks": REGISTER,
                               "criteria": [criterion("a", "A holds"), criterion("b", "B holds")]})
     e.wait_idle()
@@ -122,15 +125,15 @@ def _staffed(mode):
     e.start()
     e.project_name = "p"
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
-    e.set_mode(mode, None, AgentId("user"))
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]},
+                           **({"assignee": "exec-1"} if mode == "auto" else {}))
     T.TOOLS["decompose"](e, "root", [{**_kid("kid", ["g"], criterion("k", "K holds")),
-                                      **({"assignee": "exec-1"} if mode == Mode.SEMI else {})}], accepted_risks=REGISTER)
+                                      **({"assignee": "exec-1"} if mode == "semi" else {})}], accepted_risks=REGISTER)
     e.wait_idle()
     return e
 
 
-@pytest.mark.parametrize("mode", [Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", ["semi", "auto"])
 def test_the_systems_waits_keep_the_servers_and_the_holders_go_to_a_persons(mode):
     """SEMI: the user-agent holds the root and issues the child — the root's waits and the child's issuer waits are a
     person's, the child's own consent and its work the system's. AUTO: every wait the system's, as before."""
@@ -138,7 +141,7 @@ def test_the_systems_waits_keep_the_servers_and_the_holders_go_to_a_persons(mode
     try:
         g = e.graph
         root, kid = g.get_task(TaskId("root")), g.get_task(TaskId("kid"))
-        person = mode == Mode.SEMI
+        person = mode == "semi"
         want = lambda state, p: PERSON_BOUNDS[state] if p or state in CLIMBING_STATES else state_bound(state)
         assert _bound(g, "OFFERED", root) == want("OFFERED", person)
         assert _bound(g, "ESCALATED", root) == want("ESCALATED", person), "it may reach a person in any mode"
@@ -184,6 +187,7 @@ def test_a_reassign_to_another_performer_chooses_the_supplied_deadline_for_the_n
     issuer, it is chosen anew."""
     e = _plain(**{"p-exec-0": "llm-executor", "p-exec-1": "llm-executor"})
     try:
+        e.record_root_issuer(TaskId("root"), AgentId("user"))      # …the person accepts the goal his machine holds
         T.TOOLS["create_task"](e, "root", {"description": "g", "accepted_risks": REGISTER,
                                            "criteria": [criterion("a", "A"), criterion("b", "B")]}, assignee="p-exec-0")
         e.wait_idle()
@@ -223,7 +227,7 @@ def test_a_tree_made_before_the_mode_keeps_its_deadlines_and_the_answer_names_th
             t.deadline = datetime.now() + timedelta(hours=hours)
             e._graph.save_task(t)
         was = {t: e.graph.get_task(TaskId(t)).deadline for t in ("root", "kid")}
-        got = TL.TOOLS["set_mode"](e, "solo", perform="in_chat", user_said="mine")
+        got = TL.TOOLS["set_mode"](e, observe=True, user_said="mine")
         assert not got.get("refused"), got
         assert {t: e.graph.get_task(TaskId(t)).deadline for t in ("root", "kid")} == was, "no deadline is rewritten"
         assert got.get("short_deadlines") == ["kid", "root"], got
@@ -252,15 +256,17 @@ def _dispatched():
     e.start()
     e.project_name = "p"
     e.workforce.publish_executor_pool({"exec-1": "p"})
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands="exec-1")
+    e.workforce.publish_roster({"exec-1": "llm-executor"})
     T.TOOLS["create_task"](e, "root", {"description": "g", "criteria": [criterion("g", "G")]})
     T.TOOLS["decompose"](e, "root", [_kid("kid", ["g"], criterion("k", "K"))], accepted_risks=REGISTER)
     e.wait_idle()
+    for t in ("root", "kid"):
+        assert choose_hands(e, t, "exec-1")[0] is None      # …performed by its hands, as each ACCEPT chooses
     return e
 
 
 def test_dispatched_hands_the_persons_consent_waits_and_the_session_is_cut_on_the_servers_clock():
-    """SOLO performed by dispatch: the holder consents and signs, the system's session does the work. The deadline is
+    """Performed by dispatch: the holder consents and signs, the system's session does the work. The deadline is
     the contract's — OFFERED ends at it, and the consent is the person's — so a person's; the session's process is cut
     by the server's own bound, never by a deadline chosen short (`sessions._session_cap`)."""
     e = _dispatched()
@@ -286,7 +292,7 @@ def test_a_semi_childs_challenge_waits_for_the_person_who_answers_it():
     e.project_name = "p"
     try:
         e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
-        e.set_mode(Mode.SEMI, None, AgentId("user"))
+        old_record(e, "semi")
         T.TOOLS["create_task"](e, "root", {"description": "g", "criteria": [criterion("g", "G")]})
         T.TOOLS["decompose"](e, "root", [_kid("kid", ["g"], criterion("k", "K"))], accepted_risks=REGISTER)
         e.wait_idle()
@@ -307,7 +313,9 @@ def test_after_in_chat_turns_to_dispatch_a_hung_session_is_still_cut_on_the_serv
         kid = e.graph.get_task(TaskId("root.b"))
         assert (kid.deadline - datetime.now()).total_seconds() > 100 * DAY
         e.workforce.publish_executor_pool({"exec-1": "p"})
-        e.set_mode(Mode.SOLO, None, AgentId("user"), hands="exec-1")
+        e.workforce.publish_roster({**e.workforce.roster(), "exec-1": "llm-executor"})
+        assert choose_hands(e, "root.b", "exec-1")[0] is None
+        kid = e.graph.get_task(TaskId("root.b"))
         assert _session_cap(e, [kid]) <= default_deadline_s(), "a hung session runs to the person's deadline"
     finally:
         e.stop()

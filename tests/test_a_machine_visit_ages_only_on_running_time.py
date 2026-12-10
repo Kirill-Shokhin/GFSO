@@ -24,7 +24,9 @@ from gfso.adapters.storage.memory import MemoryStorage
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.core.graph.model import CLOCK_BEAT_KEY, unrun_s
 from gfso.engine import loop
-from gfso.core.types import AgentId, Mode, Signal, SignalData, TaskId
+from gfso.core.types import AgentId, Signal, SignalData, TaskId
+from tests.engines import old_record
+from gfso.workspaces import choose_hands
 from tests.support import REGISTER
 from tests.test_the_clock_holds_only_where_every_wait_is_a_machines import (
     DAY, _shift, a_tree, done, engine, framed, held, lapse, nobody_ran, ran, spec, state, tick)
@@ -94,13 +96,13 @@ def test_repeated_stops_renew_nothing():
 
 
 def _dispatched():
-    """SOLO performed by dispatch: `kid` is the person's, and the system's session answers its cancel in his name."""
+    """Performed by dispatch: `kid` is the person's, and the system's session answers its cancel in his name."""
     e = engine()
     e.workforce.publish_executor_pool({"exec-1": "p"})
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands="exec-1")
     T.TOOLS["create_task"](e, "root", spec("root"))
     T.TOOLS["decompose"](e, "root", [{"task_id": "kid", "covers": ["a"], "spec": spec("kid")}], accepted_risks=REGISTER)
     e.wait_idle()
+    assert choose_hands(e, "kid", "exec-1")[0] is None      # …its hands, as its ACCEPT chooses them
     assert str(e.graph.get_task(TaskId("kid")).assignee) == "user"
     cancelled(e, "kid", "user")
     return e, "kid"
@@ -131,7 +133,7 @@ def test_a_visit_entered_under_auto_is_not_held_twice_after_the_hand_over():
     try:
         ran(e, 0.5 * DAY)
         nobody_ran(e, 2 * DAY, stopped=True)             # …held by AUTO's clock already
-        e.set_mode(Mode.SEMI, None, AgentId("user"))
+        old_record(e, "semi")
         ran(e, 0.4 * DAY)
         assert state(e, "gk") == "ESCALATED"
         ran(e, 0.2 * DAY)

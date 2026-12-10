@@ -21,7 +21,7 @@ import gfso.tools as T
 from gfso import hold as H
 from gfso.core.types import Signal, SignalData, State, TaskId
 from tests.support import criterion, instrument_passes
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
+from tests.engines import _admit, _engine, _kid
 
 W = TaskId("r.w")
 UNOBSERVED = "a signal is answered in under 1 s: unobserved — only the person's own move shows it"

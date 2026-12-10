@@ -9,11 +9,11 @@ import tomllib
 import pytest
 
 from gfso import tools_llm as TL
-from gfso.core.types import Mode, TaskId
+from gfso.core.types import TaskId
 from gfso.decompose import artifact as A, extract_spec
 from gfso.engine.validation import users_plan
 from tests.support import UNMODELLED_FAULT
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 GOAL = "Build ./wc2.\nIt counts lines, words and bytes; a missing file exits 1.\n"
 SRC = "int main(void) {\n\treturn 0;\n}\n"
@@ -62,7 +62,7 @@ def go(monkeypatch):
     monkeypatch.setattr(TL._decompose, "default_llm", lambda *a, **k: NoModel())
 
     def run(text):
-        e = _engine(Mode.AUTO)
+        e = _engine()
         out = TL.auto_decompose(e, plan=text)
         assert not out.get("error") and not out["holes"], out
         return e
@@ -99,7 +99,7 @@ def test_a_plan_the_admission_refuses_is_refused_not_repaired(go, monkeypatch):
     read. Closed, it is refused as it stands, naming why; the model is never asked (`go`'s NoModel)."""
     spec = _plan()
     spec["root_criteria"][0]["check"].append(_probe("make && ./wc2 {inputs}/a.c", "1 3 30", exact=True, inputs={"a.c": SRC}))
-    e = _engine(Mode.AUTO)
+    e = _engine()
     with pytest.raises(ValueError, match="refused as it stands"):
         TL.auto_decompose(e, plan=A.render(GOAL, spec, {"by": "m", "gate_passed": True}))
 
@@ -109,7 +109,7 @@ def test_a_plan_whose_split_the_admission_refuses_is_refused_before_anything_is_
     customer's two-part plan rewritten by removal (critic over the closed go). Refused, and the project stays empty."""
     spec = _plan()
     spec["mappings"] = spec["mappings"][:1]
-    e = _engine(Mode.AUTO)
+    e = _engine()
     with pytest.raises(ValueError, match="refused as it stands"):
         TL.auto_decompose(e, plan=A.render(GOAL, spec, {"by": "m", "gate_passed": True}))
     assert not e.all_tasks(), "nothing of the refused plan stands in the project"
@@ -120,7 +120,7 @@ def test_a_plan_handed_in_on_a_root_that_stands_unsplit_is_closed_too(go):
     recorded the plan as the user's (critic): the plan handed in is closed whatever stands of the project."""
     spec = _plan()
     spec["root_criteria"][0]["check"].append(_probe("make && ./wc {inputs}/zz.c", "1 3 30", exact=True))
-    e = _engine(Mode.AUTO)
+    e = _engine()
     made = TL.create_task(e, "root", {"name": "wc", "description": GOAL, "criteria": [
         {"name": "c", "description": "prints ok",
          "check": [{"behaviour": "ok", "command": "make -s && ./wc --ok", "expect": "ok"}]}]})

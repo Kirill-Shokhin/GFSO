@@ -14,8 +14,9 @@ import pytest
 
 import gfso.tools_llm as TL
 from gfso import tools as T
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
 from gfso.engine.moves import door_holder
+from tests.engines import old_record
 from tests.support import criterion, instrument_passes, make_engine
 from gfso.roster import default_agents
 from gfso.engine.closures import open_nodes
@@ -25,7 +26,7 @@ def _auto():
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.workforce.publish_executor_pool({"exec-1": None})
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
+    old_record(e, "auto")
     return e
 
 

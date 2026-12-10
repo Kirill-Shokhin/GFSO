@@ -10,8 +10,7 @@ import pytest
 from gfso.engine import Engine
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.adapters.llm.stub import StubLLM
-from gfso.core.types import (TaskId, AgentId, Spec, Criteria, CriterionMapping, AcceptedRiskItem, Predictability, State,
-                             Register)
+from gfso.core.types import (TaskId, AgentId, Spec, Criteria, CriterionMapping, AcceptedRiskItem, Predictability, State, Register)
 from gfso.critic.runner import _named, _numbered, critique_node, review_decomposition
 from tests.support import DENIAL, criterion, make_engine, pinned
 from gfso import tools as T, driver, serverctl, signin

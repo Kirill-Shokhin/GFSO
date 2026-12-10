@@ -13,12 +13,12 @@ from gfso.config import ONE_CALL, PERSONS_NAMES, how_it_is_waited
 from gfso.core.graph.model import is_its_executor, party_kind, root_of
 from gfso.core.graph.review import asked_again, is_undecided, owners_answers
 from gfso.core.protocol.fsm import CHALLENGE_FROM_SAID
-from gfso.core.types import (Action, DoneReason, Mode, Signal, State, TERMINAL_STATES, WORK_STATES, Task, TaskId,
+from gfso.core.types import (Action, DoneReason, Signal, State, TERMINAL_STATES, WORK_STATES, Task, TaskId,
                              Verdict, Wait, settled_positive)
 from .moves import PERSONS_MOVES, REASSIGN, Move, door_holder, door_role
 from .parking import USERS_WAY
 from .unread import blocker as unread_blocker
-from .validation import is_auto_root, mode_kind, users_criteria, hole_kind, l2_gate_on, observation_blocker
+from .validation import is_auto_root, users_criteria, hole_kind, l2_gate_on, observation_blocker
 from .closures import (auto_accepted_closures, closed_over_an_open_plan_review, how_closed, closures_by_hand,
                        hand_overruled_closures, nodes_with_a_refused_report, open_nodes, passes_over_open_parts,
                        refuted_passes)
@@ -85,8 +85,8 @@ SAYS = {
                          "(a registered {kind} — the dispatcher starts it by itself, so this node is in hand, not "
                          "stuck). Work your `mine` steps; surface this one to the user if the wait blocks you. | "
                          "contract was: ",
-    "HELD_BY_MODE": "NOT YOURS — the project's mode gives this move to {held}, and the door refuses it from anyone "
-                    "else; it is made without you. | contract was: ",
+    "HELD_BY_MODE": "NOT YOURS — {held} holds this move by the role it holds on this node, and the door refuses it "
+                    "from anyone else; it is made without you. | contract was: ",
     "MADE_FOR_HIM": "NOT YOURS — {held} makes this move for the person, without you; he may make it himself, on his page "
                     "or through an agent signed in as him. | contract was: ",
     # …and what opens a consumer's wait on its producers
@@ -402,6 +402,12 @@ class NodeSteps:
                         "on it again. Its delivery is "
                         + self.engine.undecided_said(t.id) + " — " + self.engine.undecided_moves(t.id) + ".")
                      if _bot else "")
+        if seam and self.engine.validation_spent(t.id):
+            # …the seam's validation spent: no check is left to run or sign on, and the step names the lift its call
+            # makes — one move, its head and its call (§12.16 (ii))
+            return (1, t, Action.REVISE, f"DECIDE on '{t.id}' ({nm}): its delivery is {self.engine.undecided_said(t.id)}"
+                    f" — {self.engine.undecided_moves(t.id)}." + _stuck_note + self._answered_note(t),
+                    first_call(self.engine, self.engine.undecided_lifts(t.id)))
         cand = (1, t, Action.VALIDATE,
                 f"VALIDATE '{t.id}' ({nm}): check the deliverable against criteria {crits}; signal "
                 f"PASS if every criterion holds, else FAIL with the failed criteria."
@@ -416,8 +422,7 @@ class NodeSteps:
                    f"accepted from them as usual." if seam else "")
                 + self._answered_note(t),
                 # …at a seam no PASS stands before an independent verdict on the record (§10.3): that is the move
-                (first_call(self.engine, self.engine.undecided_lifts(t.id)) if self.engine.validation_spent(t.id)
-                 else call("validate_result", task_id=str(t.id))) if seam else signal(t.id, VERDICT))
+                call("validate_result", task_id=str(t.id)) if seam else signal(t.id, VERDICT))
         return cand
 
     def _answered_note(self, t) -> str:
@@ -1530,28 +1535,18 @@ class Frontier:
         # answer says HOW it closed; it must not deny that it did.
         _passed = settled_positive
         if not tasks:
-            # …AND THE MODE BEFORE THE PLAN, as the protocol orders it: who holds the work is the user's choice, and
-            # once there is work `set_mode` needs the user's own words. Entering a project now says this first, so a
-            # directive naming only `auto_decompose` sent the plan ahead of the choice (critic, 2026-10-09).
-            first = ("" if self.engine.mode() else
-                     "No mode set — say which you recommend (`auto` on `claude-haiku-5-5`, the most tested; `solo` "
-                     "and `semi` if the person asks) and `set_mode`; then: ")
             # …and a root being written: no graph yet, and no plan to ask for
             return (_at_work(self.engine, running, self._held_by_plan) if (running := self.engine.in_flight_nodes()) else
                     {"complete": False,
                     # The protocol handed to an agent says `auto_decompose` authors the root from
                     # the request itself, with no hand-made `create_task` — so this directive, the
                     # first thing a session is told on an empty project, contradicted it.
-                    # …AND UNDER AUTO ONLY THE ONE ACT: the manual path offered there is refused at its door, and an AUTO
-                    # customer that took it, refused, set about writing the code itself and quit (GB_spreadsheet_engine_
-                    # tmpekc132, 2026-10-11)
-                    "directive": first + ("No graph yet — `plan(request=request)` with the user's request writes the plan, you "
-                                          "read it whole, and `auto_decompose(plan=path)` is the go: the system does "
-                                          "the work and validates it, and you read its status."
-                                          if mode_kind(self.engine.graph) == Mode.AUTO else
-                                          "No graph yet — `plan(request=request)` writes the plan and `auto_decompose(plan=path)` "
-                                          "builds it; `create_task` + `decompose` is the manual path when you want "
-                                          "to build the structure yourself.")}, None)
+                    # …AND THE ONE ACT: no mode is asked first (§10.4: autonomy is per task and role), and the manual
+                    # path offered beside it was taken by a customer, refused, who set about writing the code itself and
+                    # quit (GB_spreadsheet_engine_tmpekc132, 2026-10-11)
+                    "directive": "No graph yet — `plan(request=request)` with the user's request writes the plan, you "
+                                 "read it whole, and `auto_decompose(plan=path)` is the go: the system does the work and "
+                                 "validates it, and you read its status."}, None)
         if root_id:
             root = self.engine.graph.get_task(root_id)
             if root is not None and _passed(root):

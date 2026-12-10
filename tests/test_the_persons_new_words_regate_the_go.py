@@ -24,14 +24,14 @@ import pytest
 
 from gfso import issuer as I, tools as T, tools_llm as TL
 from gfso.core.graph.review import goal_key, read_stamp, undecided_key
-from gfso.core.types import Mode, TaskId
+from gfso.core.types import TaskId
 from gfso.critic import runner as R
 from gfso.decompose import artifact as A
 from gfso.engine.validation import admitted_over_its_review, persons_goal
 from tests.support import REGISTER, criterion, make_engine
 from tests.test_a_validator_signs_only_for_a_machine_issuer import _RISK
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 SAID = "да, всё так — и пусть ещё считает пустые строки"
 ASKED_WORDS = "it prints the number of lines it reads"
@@ -103,7 +103,7 @@ def _a_files_go(said: str, monkeypatch, found=(), dispute: str = ""):
         asked.append((str(task.id), words))
         return tuple(found)
     monkeypatch.setattr(R, "heard_obligations", reader)
-    e = _engine(Mode.AUTO)
+    e = _engine()
     # …a review with its verdict: a silent one is named to nobody at the go, so the go does not answer it
     text = A.render(GOAL, _plan(), {"by": "m", "gate_passed": True, "semantic_covered": True})
     TL._planning.mark_reviewed(text)                # …the review `plan` ran over this file, in its scratch engine
@@ -155,7 +155,7 @@ def test_a_go_with_no_words_reads_nothing(monkeypatch):
 # === (c) a failed build leaves no words on an unbuilt root ===
 
 def test_words_heard_at_a_go_whose_build_failed_are_not_kept(monkeypatch):
-    e = _engine(Mode.AUTO)
+    e = _engine()
 
     def no_plan(*a, **k):
         raise TL.NoPlan("no plan", [])
@@ -200,7 +200,7 @@ def test_a_goal_changed_by_his_words_is_read_again():
 def test_the_go_words_are_read_during_the_build_on_the_request_route(monkeypatch):
     """The request route: the root's goal reading runs inside the build (`_close_the_goals_obligations`), so the go's
     words must be heard before it — heard after, the reading read the goal without them."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     seen = []
     real = R.goal_of
     monkeypatch.setattr(R, "goal_of", lambda en, t: seen.append(real(en, t)) or real(en, t))

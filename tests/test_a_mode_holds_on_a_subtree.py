@@ -14,6 +14,7 @@ choice. Nothing switches the person's branch: the checkout is shared with the ot
 Outside it NOTHING changes, though the scope's validator is registered in the project: what the system starts, binds
 and says, and what a restart stops, read as in a project with no mode — what can be asked stays askable."""
 from __future__ import annotations
+from gfso.engine.validation import project_mode
 
 import contextlib
 import json
@@ -29,9 +30,10 @@ import gfso.tools_llm as TL
 from gfso.adapters.execution import LocalExecution
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.config import CALLER, SERVES_ENV, Principal
-from gfso.core.types import AgentId, Criteria, Mode, Probe, Spec, TaskId
+from gfso.core.types import AgentId, Criteria, Probe, Spec, TaskId
 from gfso.delegate import AgentRegistry, ensure_dispatcher
 from gfso.engine.validation import MODE_SCOPES, heard_on, in_chat_names, mode_scopes, observation_binds, owed_observer, within_a_scope
+from gfso.decompose import artifact as A
 from gfso.runtime import ProjectRegistry
 from tests.support import REGISTER, a_repository, criterion, instrument_passes, make_engine
 from tests.test_delegate import _dispatch_validate
@@ -153,7 +155,7 @@ def test_the_name_taken_in_a_chat_makes_each_seam_he_issues_to_it_a_top_and_the_
     e = _shared(tmp_path)
     rec = mode_scopes(e.graph)[Y]
     assert (rec["mode"], rec["perform"], rec["by"]) == ("solo", "in_chat", HOLDER), rec
-    assert e.mode() is None and e.mode_at(TaskId("root.ui")) is None
+    assert project_mode(e.graph) is None and e.scope_at("root.ui") is None
     graph = T.get_graph(e, "root", whole=True)
     assert list(graph["scopes"]) == [Y]
     nodes = {n["id"]: n for n in graph["nodes"]}
@@ -168,19 +170,6 @@ def test_no_one_sets_a_mode_at_a_node_his_page_included(tmp_path):
         out = _call(p, "set_mode", e, "solo", perform="in_chat", node=Y, workdir=str(tmp_path))
         assert out.get("refused") and "act_as" in out["error"], out
     assert not mode_scopes(e.graph)
-
-
-def test_a_project_mode_is_refused_while_a_top_stands_and_answers_alone_where_set(tmp_path):
-    """Two carriers of who holds a node would answer it twice: a project mode is refused over a standing top; set
-    before, it answers alone and no seam is a top."""
-    e = _shared(tmp_path)
-    assert _call(PAGE, "set_mode", e, "solo", perform="in_chat").get("refused"), "a project mode over a standing top"
-    with pytest.raises(ValueError):
-        e.set_mode(Mode.SOLO, None, AgentId("user"))
-    bare = _shared(tmp_path / "bare", scoped=False)
-    bare.set_mode(Mode.SOLO, None, AgentId("user"))
-    bare.performs_in_chat(HOLDER)
-    assert bare.scope_at(X) is None and not mode_scopes(bare.graph)
 
 
 # ── inside the scope ──────────────────────────────────────────────────────────
@@ -574,7 +563,7 @@ def test_each_seam_he_issues_under_the_node_is_a_top_and_his_node_has_none(tmp_p
     e = _stream(tmp_path)
     assert [_top(e, d) for d in DIRS] == list(DIRS)
     assert _top(e, TASK) == DIRS[0]
-    assert e.mode_at(TaskId(Y)) is None and e.scope_at(Y) is None
+    assert e.scope_at(Y) is None
     assert [e.issued_by_the_person(TaskId(d)) for d in DIRS] == [True] * 3
     assert not e.issued_by_the_person(TaskId(Y)) and not e.issued_by_the_person(TaskId(TASK))
 
@@ -690,8 +679,9 @@ def _his(e, n, held):
 
 
 def test_his_revision_of_the_node_he_holds_is_heard_there_and_read_at_each_top(tmp_path):
-    """His redirections are revisions of Y's criteria (his decision of 11-12): made from his page, or with his words,
-    they are heard over Y, so the Level-2 reading at a top reads them (§6.1 point 3)."""
+    """His redirections are revisions of Y's criteria (his decision of 11-12): made from his page they are heard over Y,
+    so the Level-2 reading at a top reads them (§6.1 point 3). The same revision signed by an agent's own credential is
+    no word of his, whoever issued the node (§10.1: the goal's words are the person's act)."""
     e = _stream(tmp_path)
     _his(e, "root.stream.d", HOLDER)
     y = e.graph.get_task(TaskId(Y))
@@ -702,8 +692,9 @@ def test_his_revision_of_the_node_he_holds_is_heard_there_and_read_at_each_top(t
     y = e.graph.get_task(TaskId(Y))
     authors = Principal(AUTHOR, (AUTHOR,), "tok-author", "token")
     assert not _call(authors, "edit_criteria", e, Y, TL.its_criteria(y) + [criterion("second")], agent=AUTHOR,
-                     user_said="и тесты зелёные").get("refused")
-    assert "и тесты зелёные" in e.persons_words(e.graph.get_task(TaskId("root.stream.d")))
+                     user_said="AGENT-SAYS").get("refused")
+    assert "AGENT-SAYS" not in e.persons_words(e.graph.get_task(TaskId("root.stream.d")))
+    assert not any(h["said"] == "AGENT-SAYS" for h in heard_on(e.graph, Y)), "an agent's words heard as his"
 
 
 def test_a_reassign_that_makes_a_top_makes_his_words_its_goal(tmp_path):
@@ -775,11 +766,10 @@ def test_his_page_moves_a_tops_deadline(tmp_path):
 
 
 def test_his_page_revises_his_solo_root_as_its_edit_form_sends_it(tmp_path):
-    """The same guard at the root of his solo project: the page is his act there too."""
+    """The same guard at the root of his own project: the page is his act there too."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = "p"
-    e.set_mode(Mode.SOLO, None, AgentId("user"))
     _took(_page(e, "create_task", spec={"name": "g", "description": "the goal", "criteria": [criterion("g")],
                                         "scope": [], "accepted_risks": []}, deadline=None))
     root = e.all_tasks()[0]
@@ -819,3 +809,22 @@ def test_a_scope_an_earlier_build_recorded_reads_its_holders_as_working_in_a_cha
     e._storage.store_setting(MODE_SCOPES, json.dumps({Y: {"node": Y, "mode": "solo", "perform": "in_chat",
                                                           "by": "user", "at": "2026-11-20T17:00:00"}}))
     assert [_top(e, d) for d in DIRS] == list(DIRS) and HOLDER in in_chat_names(e.graph)
+
+
+def test_at_a_top_that_stands_the_holders_hand_in_names_its_own_go_under_it(tmp_path):
+    """At a top already issued to it, the holder's split is its own go under that top (`root_id`): followed as its answer
+    says it, the parts are built under the top and nothing is heard on the person's root."""
+    e = _shared(tmp_path)
+    contract = [{"name": c.name, "description": c.description, "check": [p.to_dict() for p in c.check]}
+                for c in e.graph.get_task(TaskId(X)).spec.criteria]
+    spec = {"name": "x", "root_criteria": contract,
+            "subtasks": [{"id": "a", "name": "a", "description": "a part", "criteria": [criterion("a1")]}],
+            "mappings": [{"criterion": c["name"], "child_id": "a"} for c in contract], "deps": [],
+            "accepted_risks": REGISTER, "scope": []}
+    with _as(CONSOLE):
+        handed = TL.plan(e, plan=A.render("the direction", spec), root_id=X)
+        assert f"root_id='{X}'" in handed["say"] and 'act_as("user")' not in handed["say"], handed["say"]
+        out = TL.auto_decompose(e, plan=handed["path"], root_id=X)
+    assert not out.get("error") and not out.get("refused"), out
+    assert [str(k.id) for k in e.graph.get_active_children(TaskId(X))] == [f"{X}.a"]
+    assert not heard_on(e.graph, "root"), "the holder's plan heard on the person's root"

@@ -31,10 +31,11 @@ def work_branch(engine: Engine) -> str:
 
 
 def switches_branches(engine: Engine, node) -> bool:
-    """Does a chat performing `node` switch the person's checkout to the work's branch and back? Not in a mode scope:
-    its checkout is shared with the other streams' holders, so a switch would move their work under them — the holder
-    commits where it works, and its ask's PASS lands nothing (slice 1's boundary)."""
-    return engine.scope_at(node) is None
+    """Does a chat performing `node` switch the person's checkout to the work's branch and back? Not in a stream below
+    the goal: its checkout is shared with the other streams' holders, so a switch would move their work under them — the
+    holder commits where it works, and its ask's PASS lands nothing (slice 1's boundary). A stream whose top is the goal
+    itself is the project's one."""
+    return (s := engine.scope_at(node)) is None or engine.graph.get_parent(TaskId(s["top"])) is None
 
 
 def on_their_branch(engine: Engine, place) -> str:

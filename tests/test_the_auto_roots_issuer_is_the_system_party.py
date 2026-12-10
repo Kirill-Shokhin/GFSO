@@ -22,13 +22,14 @@ import gfso.tools_llm as TL
 from gfso import issuer as I
 from gfso.config import SYSTEM
 from gfso.core.graph.model import issuer_moves_key, root_issuer_key
-from gfso.core.types import AgentId, DoneReason, Mode, Signal, State, TaskId
+from gfso.core.types import AgentId, DoneReason, Signal, State, TaskId
 from gfso.delegate import Dispatcher
 from gfso.engine import SYSTEM_PARTY_READ
 from gfso.engine.validation import party_kind, signer_refusal
+from tests.engines import old_record
 from tests.support import REGISTER, criterion, make_engine, pinned
 from tests.test_delegate import _agents
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
+from tests.engines import _admit, _engine, _kid
 
 ROOT = TaskId("root")
 SPEC = {"description": "the goal", "criteria": [criterion("g", "G holds")], "accepted_risks": REGISTER}
@@ -41,8 +42,8 @@ def _no_l2(monkeypatch):
 
 
 def _new_auto():
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", SPEC)
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", SPEC, assignee="exec-1")
     e.wait_idle()
     return e
 
@@ -76,7 +77,7 @@ def _runs_unattended(e, tmp_path):
 def _the_persons_again(e, tmp_path, mode):
     """A switch out of AUTO leaves the live root's issuer as it stands; the person's own act takes it back: his to sign,
     the system's no longer, the move logged."""
-    e.set_mode(mode, None, AgentId("user"))
+    old_record(e, mode)
     assert str(e.graph.issuer_of(ROOT)) == SYSTEM, "the switch moved the goal's issuer"
     T.reassign(e, "root", issuer="user")
     agents, d = _dispatcher(e, tmp_path)
@@ -101,7 +102,7 @@ def test_a_new_auto_roots_issuer_is_the_system_party(tmp_path):
 def test_the_kind_is_the_partys_not_the_modes():
     bare = make_engine()
     assert party_kind(bare.graph, SYSTEM) == "machine", "the system party read as a machine only through a mode"
-    for mode in (None, Mode.SOLO, Mode.SEMI, Mode.AUTO):
+    for mode in (None, "solo", "semi", "auto"):
         g = _engine(mode)
         assert party_kind(g.graph, "user") == "person", mode
         assert party_kind(g.graph, SYSTEM) == "machine", mode
@@ -130,12 +131,12 @@ def _stored(created_under_auto: bool, refused: str = ""):
     storage = make_engine()._storage
     e = _opened(storage)
     if created_under_auto:
-        e.set_mode(Mode.AUTO, None, AgentId("user"))
+        old_record(e, "auto")
     e._storage.store_setting(root_issuer_key(ROOT), "user")
     e.assign_task(ROOT, T._spec_from(SPEC), AgentId("exec-1"))
     e.wait_idle()
     if not created_under_auto:
-        e.set_mode(Mode.AUTO, None, AgentId("user"))
+        old_record(e, "auto")
         e._storage.store_setting(root_issuer_key(ROOT), "user")       # …as the earlier switch left it
         e._storage.store_setting(issuer_moves_key(ROOT), "")
     if refused:
@@ -166,7 +167,7 @@ def test_a_stored_root_an_earlier_build_switched_into_auto_runs_to_its_verdict_u
     e.stop()
 
 
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI])
+@pytest.mark.parametrize("mode", ["solo", "semi"])
 def test_a_switch_out_of_auto_hands_the_root_back_to_the_person(tmp_path, mode):
     e = _new_auto()
     _the_persons_again(e, tmp_path, mode)
@@ -180,7 +181,7 @@ def test_his_act_under_auto_hands_his_root_held_by_another_to_the_system_party(t
     T.create_task(e, "root", SPEC, assignee="exec-1", agent="user")
     e.wait_idle()
     assert str(e.graph.issuer_of(ROOT)) == "user"
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
+    old_record(e, "auto")
     assert str(e.graph.issuer_of(ROOT)) == "user", "the switch moved the goal's issuer"
     T.reassign(e, "root", issuer=SYSTEM)
     assert str(e.graph.issuer_of(ROOT)) == SYSTEM
@@ -199,7 +200,7 @@ def _his_held_root(switched: bool):
     False) as an earlier build stored that switch, reopened so the one-time reading runs."""
     storage = make_engine()._storage
     e = _opened(storage)
-    e.set_mode(Mode.SEMI, None, AgentId("user"))
+    old_record(e, "semi")
     T.create_task(e, "root", {"description": "the goal", "criteria": [
         criterion("g", "G holds"), criterion("h", "H holds"), criterion("j", "J holds")], "accepted_risks": REGISTER})
     e.wait_idle()
@@ -216,7 +217,7 @@ def _his_held_root(switched: bool):
     late.state, late.done_reason = State.ESCALATED, DoneReason.FAIL
     e.graph.save_task(late)
     if switched:
-        e.set_mode(Mode.AUTO, None, AgentId("user"))
+        old_record(e, "auto")
         return e
     e._storage.store_setting("mode", json.dumps({"mode": "auto", "boundary": None, "by": "user", "seq": 2,
                                                  "log_at": len(e._audit)}))
@@ -266,7 +267,7 @@ def test_a_settled_root_he_held_himself_stays_his_by_either_act(switched):
     self-assigned root its own executor), settled or not — the switch moved a settled one, the reading did not."""
     storage = make_engine()._storage
     e = _opened(storage)
-    e.set_mode(Mode.SOLO, None, AgentId("user"))
+    old_record(e, "solo")
     T.create_task(e, "root", SPEC)
     e.wait_idle()
     T.signal(e, "root", "CANCEL", "user", reason="not wanted")
@@ -274,7 +275,7 @@ def test_a_settled_root_he_held_himself_stays_his_by_either_act(switched):
     T.signal(e, "root", "CONFIRM_CANCEL", "user")
     e.wait_idle()
     if switched:
-        e.set_mode(Mode.AUTO, None, AgentId("user"))
+        old_record(e, "auto")
     else:
         e._storage.store_setting("mode", json.dumps({"mode": "auto", "boundary": None, "by": "user", "seq": 2,
                                                      "log_at": len(e._audit)}))

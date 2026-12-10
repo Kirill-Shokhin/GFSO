@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import gfso.tools as T
 import tests.test_one_session_carries_a_scope as S
-from gfso.core.types import AgentId, Mode, State, TaskId
+from gfso.core.types import State, TaskId
 from gfso.decompose.build import build_graph_live
 from gfso.roster import AgentRegistry
 from tests.support import REGISTER, criterion, make_engine
@@ -42,8 +42,8 @@ def _two_consumers_of_one_producer(tmp_path):
     for aid, kind in (("exec-1", "llm-executor"), ("exec-2", "llm-executor"), ("val-1", "llm-validator")):
         agents.register(aid, kind, workdir=str(tmp_path), project="p")
     publish_the_workforce(e, agents.list())
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
-    T.create_task(e, "root", {"description": "the goal", "accepted_risks": REGISTER, "criteria": [criterion("g", "G holds")]})
+    T.create_task(e, "root", {"description": "the goal", "accepted_risks": REGISTER, "criteria": [criterion("g", "G holds")]},
+                  assignee="exec-1")
     e.wait_idle()
     kid = lambda i: {"id": i, "name": i, "description": f"part {i}", "volume": "~40 lines, 2 checks",
                      "fits_one_session": True, "criteria": [criterion(f"{i}_ok", f"{i} holds")]}

@@ -21,7 +21,7 @@ from gfso import delegate as DG, issuer as I, tools as T
 from gfso.adapters.llm import budget as B
 from gfso.adapters.llm.stub import StubLLM
 from gfso.engine.audit import standing_block
-from gfso.core.types import AgentId, Mode, State, TaskId
+from gfso.core.types import AgentId, State, TaskId
 from gfso.delegate import Dispatcher
 from gfso.engine.validation import session_fit
 from gfso.validate import auto_validate
@@ -62,9 +62,8 @@ def _ring(tmp_path, cycle=False):
     for a, kind in (("exec-1", "llm-executor"), ("exec-2", "llm-executor"), ("val-1", "llm-validator")):
         agents.register(a, kind, workdir=str(base), project="p")
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
     T.TOOLS["create_task"](e, "root", {"description": "the compiler", "criteria": [
-        criterion("g", "G"), criterion("h", "H"), criterion("i", "I")]})
+        criterion("g", "G"), criterion("h", "H"), criterion("i", "I")]}, assignee="exec-1")
     T.TOOLS["decompose"](e, "root", [{"task_id": f"root.{n}", "covers": [c], "spec": {
         "description": f"the {n}", "criteria": [criterion(f"{n}_ok", f"{n} holds")]}} for n, c in (("pp", "g"), ("fe", "h"), ("cg", "i"))],
         accepted_risks=REGISTER)

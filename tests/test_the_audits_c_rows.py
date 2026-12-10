@@ -9,7 +9,7 @@ import gfso.tools as T
 from gfso.adapters.verifiers.subprocess_verifier import SubprocessVerifier
 from gfso.core.types import Criteria, TaskId
 from tests.test_a_dispute_against_oneself_is_its_holders import _root
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 PKG = Path(gfso.__file__).parent
 

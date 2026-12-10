@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime
 
 from gfso.engine import Engine
-from gfso.core.graph.model import CLOCK, CLOCK_BEAT_KEY, CLOCK_TICKER_KEY, NO_TICK_S, root_of, tickers, time_holds
+from gfso.core.graph.model import CLOCK, CLOCK_BEAT_KEY, CLOCK_TICKER_KEY, NO_TICK_S, party_kind, root_of, tickers, time_holds
 from gfso.adapters.records import hold_the_clock, home_served, let_the_clock_go
 from gfso.adapters.agents.human import HumanAgent
 from gfso.adapters.llm.stub import StubLLM
@@ -437,11 +437,16 @@ class ProjectRegistry:
         A loaded project's root state answers from its engine; everything else is PEEKED at on disk,
         because building an engine starts its dispatcher, and looking at a list must not set a graph
         running."""
+        registered = default_agents().list()
+
         def _about(name: str):
             p = self._peek(name)[1]
+            if p is not None:     # …by who holds its live work, as its opening reads it (`Engine.system_starts_sessions`)
+                p = {**{k: v for k, v in p.items() if k != "parties"},
+                     "starts_sessions": any(party_kind(None, x, registered) == "machine" for x in p["parties"])}
             # …a project that stood at the server's start and is not opened yet is stopped as its first opening will
             # stop it — its file does not say so until then (PROJECT_CLOCK.md case 16), and the list read it running
-            # — where a mode says the system carries it; a no-mode one is stopped only if its opening finds a machine's node
+            # — where a machine holds, issues or performs a node of its live work
             if p is not None and name in self.held.names and not p["stopped"] and p.get("starts_sessions"):
                 p = {**p, "stopped": {"by": "system", "at": datetime.fromtimestamp(self.held.names[name]).isoformat(
                     timespec="seconds"), "why": HELD_AT_START}}

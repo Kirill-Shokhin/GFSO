@@ -21,8 +21,9 @@ import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.api.server import create_app
 from gfso.config import CALLER, Principal
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
 from gfso.engine.verdicts import observations
+from tests.engines import old_record
 from tests.support import committed, criterion, instrument_passes, make_engine, parts_held, REGISTER
 from tests.test_delegate import _agents, _dispatch_validate
 
@@ -42,14 +43,14 @@ def _observed(monkeypatch):
     monkeypatch.delenv("GFSO_VALIDATE_INTERNAL", raising=False)
 
 
-def _solo_delivered_kid(mode=Mode.SOLO, required=True, at=None):
+def _solo_delivered_kid(mode="solo", required=True, at=None):
     """…the validator chosen by its issuer to check it where `required`: under solo the person's agent holds every node,
     so below the root's seam a part self-verifies unless its issuer chooses the validator (the author, 2026-11-20)."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = "p"
     if mode is not None:
-        e.set_mode(mode, None, AgentId("user"))
+        old_record(e, mode)
     _split(e)
     e.wait_idle()
     if required:
@@ -230,19 +231,6 @@ def test_a_later_hand_fail_does_not_launder_the_instruments_fail_away():
     e.stop()
 
 
-def test_under_solo_the_root_does_not_close_on_a_hand_pass_nobody_appointed():
-    e = _solo_delivered_kid()
-    instrument_passes(e, TaskId("kid"), validator="val-1")
-    T.signal(e, "kid", "PASS", "user")
-    T.signal(e, "root", "DELIVER", "user", result="aggregate: ran `check g`: it printed OK")
-    e.record_reviewer_verdict(TaskId("root"), "PASS", [], reviewer="bob",
-                              observed={"g": {"note": "ran `check g`, it printed OK", "ran": ["check g", "check k"]}})
-    assert not T.signal(e, "root", "PASS", "user").get("accepted")
-    step = next((s for s in e.next_steps()["steps"] if s["task_id"] == "root"), None)
-    assert step and "validate_result" in step["directive"], step        # the surface says what the gate says
-    instrument_passes(e, TaskId("root"), validator="val-1")
-    assert T.signal(e, "root", "PASS", "user")["state"] == "DONE"
-    e.stop()
 
 
 def test_where_the_system_signs_a_binding_fail_is_signed_not_left_standing(tmp_path):
@@ -387,16 +375,6 @@ def test_who_checks_is_the_issuers_act_signed_by_his_name_not_by_words():
     e.stop()
 
 
-def test_who_checks_is_read_on_the_node():
-    """The page draws the box from the node: a setting it could not read redrew it unticked (ui, 64ef46d) — and the
-    root, a seam, reads the validator, which it always has."""
-    e = _solo_delivered_kid(required=True)
-    assert T.get_task(e, "kid")["checker"] == "validator" and T.get_task(e, "root")["checker"] == "validator"
-    nodes = {n["id"]: n for n in T.get_graph(e, "root", whole=True)["nodes"]}
-    assert nodes["kid"].get("checker") == "validator" and nodes["root"].get("checker") == "validator"
-    TL.set_checker(e, "kid", "self", user_said="сам", agent="user")
-    assert T.get_task(e, "kid")["checker"] == "self" and "checker" not in {n["id"]: n for n in T.get_graph(e, "root", whole=True)["nodes"]}["kid"]
-    e.stop()
 
 
 def test_at_a_seam_he_issues_who_checks_is_his_appointment():
@@ -452,16 +430,3 @@ def test_the_choice_is_offered_where_it_exists():
     assert T.available_actions(e, "kid", agent="user")["moves"].get("set_checker") == "user"
     e.stop()
 
-
-def test_the_sign_off_offers_a_check_only_where_the_check_is_taken():
-    """`validate_result` checks a part the person's chat holds; inside a scope one session carries it is refused, and
-    the sign-off offered it there on every self-verified delivery (second critic over 3d28080)."""
-    def _step(e):
-        return next(s for s in T.next_steps(e)["steps"] if s["task_id"] == "kid")["directive"]
-    chat = _solo_delivered_kid(required=False)
-    assert "validate_result" in _step(chat)
-    chat.stop()
-    bare = _solo_delivered_kid(mode=None, required=False)
-    assert "SIGN THE VERDICT" in _step(bare), "control: the sign-off step it is about"
-    assert "validate_result" not in _step(bare)
-    bare.stop()

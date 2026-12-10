@@ -9,13 +9,13 @@ import pytest
 
 from gfso import sessions as S, tools as T
 from gfso.adapters import git as G, worktrees as W
-from gfso.core.types import Mode, State, TaskId
+from gfso.core.types import State, TaskId
 from gfso.delegate import AgentRegistry
 from gfso.packets import executor_packet
 from gfso.workspaces import _enter_workspace, _ensure_place, _workspace, parts_not_there
 from tests.support import criterion, make_engine
 from tests.test_a_node_works_in_its_own_place import _repo as _repo_of
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
+from tests.engines import _admit, _engine, _kid
 
 
 def _git(d, *a):
@@ -85,8 +85,8 @@ def test_the_wholes_packet_names_a_joined_part_whose_work_is_gone(tmp_path):
     """Through the session's own entry: the part joins the whole's place, the whole's tree loses its line, the packet
     and the person's line say which part and which file — and nothing while the part's work stands."""
     base = _repo_of(tmp_path / "ws")
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")), _kid("root.other", ["g"], criterion("o", "O")))
     e.wait_idle()
     agents = AgentRegistry(path=str(tmp_path / "agents.json"))

@@ -1,10 +1,6 @@
 """Tests for protocol/fsm.py — every row of THE TABLE."""
 import pytest
-from gfso.core.types import (
-    State, Signal, DoneReason, GuardContext, SignalData, TaskId,
-    MutateGraph, RunChecks, Recommend, Dispatch,
-    NON_TERMINAL_STATES, state_named,
-)
+from gfso.core.types import (State, Signal, DoneReason, GuardContext, SignalData, TaskId, MutateGraph, RunChecks, Recommend, Dispatch, NON_TERMINAL_STATES, state_named)
 from gfso.core.protocol.fsm import transition, _LOOKUP
 
 

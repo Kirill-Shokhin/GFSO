@@ -9,13 +9,12 @@ from fastapi.testclient import TestClient
 
 import gfso.tools as T
 from gfso.api.server import create_app
-from gfso.core.types import Mode
 from tests.test_an_auto_roots_dispute_is_the_systems import _auto_root, _challenged, _no_l2  # noqa: F401
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 
 def test_the_panel_reads_what_the_tool_door_reads():
-    e = _engine(Mode.AUTO)
+    e = _engine()
     _auto_root(e)
     _challenged(e, "root")
     body, tool = TestClient(create_app(e)).get("/api/tasks/root").json(), T.get_task(e, "root")

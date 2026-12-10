@@ -30,7 +30,7 @@ from gfso.issuer import CONTACT_ROUND, _contact_place
 from gfso.observe import _run
 import gfso.validate as VAL
 from gfso.validate import _observe_pins
-from tests.test_the_mode_decides_who_holds_what import _auto_goal
+from tests.engines import _auto_goal
 
 IMAGE = os.environ.get("GFSO_TEST_IMAGE", "e3-linux-agent:2")   # CI: the product's own image
 

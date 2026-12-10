@@ -19,7 +19,7 @@ from gfso.adapters import worktrees as W
 from gfso.adapters.llm.stub import StubLLM
 from gfso.core.graph.metrics import q_V_reversed
 from gfso.core.protocol.procedure import probe_id
-from gfso.core.types import AgentId, Mode, Signal, SignalData, State, TaskId
+from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from gfso.core.graph.model import admission_key
 from gfso.core.graph.mutations import InvariantViolation
 from gfso.core.types import settled_positive
@@ -107,8 +107,8 @@ def _goal(e, tmp_path, split=True):
         agents.register(aid, kind, workdir=str(tmp_path), project="p")
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
     e.place = tmp_path                                       # …where its roles work: what a delivery commits (`_deliver`)
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]},
+                           assignee="exec-1")
     if split:
         T.TOOLS["decompose"](e, "root", [{"task_id": "root.kid", "covers": ["g"], "spec": {
             "description": "a part", "criteria": [criterion("k", "K holds")]}}], accepted_risks=REGISTER)

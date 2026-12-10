@@ -90,16 +90,6 @@ def test_the_refusal_is_the_projects_stop_until_the_word_is_given(no_word, monke
     e.stop()
 
 
-def test_a_mode_that_dispatches_is_not_ready_where_its_work_would_be_refused(no_word, monkeypatch, tmp_path):
-    e = make_engine(validate_signals=True, state_timeout=0)
-    monkeypatch.setattr(TL, "staffed", lambda engine: _agents(tmp_path, ("exec-1", "llm-executor"),
-                                                              ("exec-2", "llm-executor"), ("val-1", "llm-validator")))
-    for mode, perform in (("solo", "dispatch"), ("semi", "dispatch"), ("auto", "dispatch")):
-        got = TL.mode_staffing(e, mode, perform)
-        assert not got["ready"] and "their page" in got["missing"], (mode, got)
-    assert TL.mode_staffing(e, "solo", "in_chat")["ready"], "work done in the chat is attended"
-    monkeypatch.setattr(config, "local_agents", lambda: True)
-    assert TL.mode_staffing(e, "auto", "dispatch")["ready"]
 
 
 def test_a_container_execution_over_a_repository_needs_no_word(no_word, tmp_path):

@@ -191,17 +191,13 @@ def test_the_header_names_the_kind_of_the_instructions_too():
         e.stop()
 
 
-def test_a_chat_client_is_refused_the_work_by_its_own_tools_and_told_who_runs_a_command():
-    """A chat client has only the gfso verbs: `in_chat` had it do the work by tools it lacks."""
-    e = make_engine()
+def test_a_chat_client_is_told_who_runs_a_command():
+    """A chat client has only the gfso verbs: a command is the person's to run in a terminal."""
     token = config.CLIENT.set("chat")
     try:
-        out = TL.TOOLS["set_mode"](e, mode="solo", perform="in_chat")
-        assert out.get("refused") and "only the gfso verbs" in out["error"], out
         assert config.for_the_hands("gfso log") == "the person runs `gfso log` in a terminal"
     finally:
         config.CLIENT.reset(token)
-        e.stop()
     assert config.for_the_hands("gfso log") == "run `gfso log`"
 
 

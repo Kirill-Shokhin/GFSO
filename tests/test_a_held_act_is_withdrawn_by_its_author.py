@@ -17,9 +17,10 @@ import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso import issuer as I
 from gfso.config import CALLER
-from gfso.core.types import AgentId, Mode, Signal, SignalData, TaskId
+from gfso.core.types import AgentId, Signal, SignalData, TaskId
 from gfso.engine.admission import the_drafts_review
 from gfso.engine.validation import DraftUnreviewed
+from tests.engines import old_record
 from tests.support import criterion
 from tests.test_a_split_is_admitted_over_its_answered_review import (Checker, RISKS, ROOT, _admitted, _kid, _two,
                                                                      engine, _gate_on)  # noqa: F401
@@ -208,7 +209,7 @@ def test_a_draft_held_opens_no_door_to_the_live_nodes_review(engine, monkeypatch
     """A draft standing on a machine's node lets its author answer the DRAFT, never the owner's live review: the door's
     lift of what is held applies only to a call naming the draft (Inv-8: the live node moves by its owner alone)."""
     key, _ = _bobs_node_beside_the_users_draft(engine, monkeypatch, True)
-    engine.set_mode(Mode.AUTO, None, AgentId("user"))
+    old_record(engine, "auto")
     out = TL.TOOLS["dispute_finding"](engine, task_id="k1", criterion=key, why=WHY)
     assert "error" in out or out.get("refused"), out
     assert key not in ((engine.get_critique(TaskId("k1")) or {}).get("disputes") or {})

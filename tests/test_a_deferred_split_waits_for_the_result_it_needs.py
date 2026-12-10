@@ -23,7 +23,7 @@ from gfso import delegate as DG
 from gfso import issuer as I
 from gfso import tools as T
 from gfso import workspaces as WS
-from gfso.core.types import AgentId, Mode, Signal, SignalData, TaskId
+from gfso.core.types import AgentId, Signal, SignalData, TaskId
 from gfso.decompose import artifact
 from gfso.decompose.build import _record_the_session_fit
 from gfso.decompose.extract import extract_spec
@@ -41,9 +41,9 @@ def _plan():
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.workforce.publish_executor_pool({"exec-1": None, "exec-2": None})
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
+    e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor"})
     T.create_task(e, "root", {"description": "a compiler", "criteria": [criterion("g", "G"), criterion("h", "H"),
-                                                                         criterion("d", "D")]})
+                                                                         criterion("d", "D")]}, assignee="exec-1")
     T.decompose(e, "root", [{"task_id": f"root.{k}", "covers": [c], "spec": {
         "description": k, "criteria": [criterion(f"{k}_ok", k)]}} for k, c in (("parser", "g"), ("checker", "h"),
                                                                                   ("docs", "d"))],

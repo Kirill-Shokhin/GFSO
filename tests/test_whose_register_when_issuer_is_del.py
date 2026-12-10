@@ -15,7 +15,7 @@ import gfso.tools as T
 from gfso import config, tools_llm as D
 from gfso.core.types import TaskId, register_of
 from tests.support import DENIAL_ENTRY, REGISTER, criterion
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 _PREFILL = {"item": "the host restarts mid-run", "predictability": "EXTRAORDINARY", "p": 0.01,
             "impact": "the run resumes", "justification": "no precedent here", "invalidation_condition": "one occurs",

@@ -15,7 +15,8 @@ import pytest
 
 import gfso.tools as T
 from gfso.core.graph.model import CLOCK_BEAT_KEY, clock_off_s, project_now
-from gfso.core.types import AgentId, Mode, Signal, SignalData, TaskId
+from gfso.core.types import AgentId, Signal, SignalData, TaskId
+from tests.engines import old_record
 from tests.support import REGISTER, criterion, make_engine, until
 from tests.support import TickedClock as _Gate
 
@@ -109,6 +110,7 @@ def spec(name):
 def a_tree(e, deadline_s=None):
     """`r`, the root a machine performs — its issuer the person, or the system party under AUTO — consented to, and
     `gk` under it: issued by that machine (Del(r)), performed by another, `deadline_s` ahead where given."""
+    e.record_root_issuer(TaskId("r"), AgentId("user"))     # …the person accepts it: the system only by his hand-over
     T.create_task(e, "r", spec("r"), "exec-1")
     e.wait_idle()
     assert T.signal(e, "r", "ACCEPT", "exec-1")["accepted"]
@@ -126,11 +128,11 @@ WALL = ["semi", "solo", "no mode", "auto, the root handed back"]
 def framed(e, frame):
     """The project put in `frame`: a mode, none, or AUTO after the person took the root's issuer role back."""
     if frame in ("semi", "solo", "auto"):
-        e.set_mode(Mode(frame), None, AgentId("user"))
+        old_record(e, str(frame))
         if frame == "auto" and str(e.graph.issuer_of(TaskId("r"))) == "user":
             e.hand_the_goal(TaskId("r"), "system", "user")      # …his act, which no switch of mode makes for him
     elif frame == "auto, the root handed back":
-        e.set_mode(Mode.AUTO, None, AgentId("user"))
+        old_record(e, "auto")
         e._move_root_issuer(e.graph.get_task(TaskId("r")), AgentId("user"), "user", "he took the root by the hand-over")
 
 
@@ -192,7 +194,7 @@ def _a_strangers_cancel(e):
 #: beat first, under the frame that stood
 TURNS = {
     "a hand-over": (lambda e: framed(e, "auto"), lambda e: framed(e, "auto, the root handed back"), 2 * DAY),
-    "a mode set": (lambda e: framed(e, "auto"), lambda e: e.set_mode(Mode.SEMI, None, AgentId("user")), 2 * DAY),
+    "a mode set": (lambda e: framed(e, "auto"), lambda e: old_record(e, "semi"), 2 * DAY),
     "a roster that drops a machine": (lambda e: framed(e, "auto"),
                                       lambda e: e.workforce.publish_roster({"exec-1": "llm-executor"}), 2 * DAY),
     "a signal settling a person's last wait": (_a_strangers_cancel, lambda e: e.send_signal_sync(SignalData(

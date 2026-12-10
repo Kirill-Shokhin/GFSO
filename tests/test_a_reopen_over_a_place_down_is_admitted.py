@@ -11,7 +11,7 @@ import pytest
 
 import gfso.adapters.execution as X
 from gfso import tools as T
-from gfso.core.types import AgentId, CriterionMapping, Mode, PlaceUnavailable, Signal, State, TaskId, VOLUME
+from gfso.core.types import AgentId, CriterionMapping, PlaceUnavailable, Signal, State, TaskId, VOLUME
 from tests.support import REGISTER_SPLIT, carried_by_the_system, criterion, make_engine, spec
 from tests.test_reopen import _drive_to_done, _parent_child
 

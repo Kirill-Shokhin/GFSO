@@ -12,6 +12,7 @@ import gfso.tools_llm as TL
 from gfso import issuer as I
 from gfso.decompose import planning
 from gfso.engine.validation import l2_gate_on
+from tests.engines import _engine
 from tests.support import make_engine, written
 
 
@@ -33,7 +34,7 @@ def test_named_the_author_runs_on_it_and_the_rest_stays_the_systems():
 
 
 def test_the_authoring_verb_asks_the_authors_model(monkeypatch):
-    e = _e()
+    e = _engine()                         # …executors to hold the goal its planner writes
     TL.set_mode(e, system_model="claude-haiku-5-5", planner_model="claude-sonnet-5-5")
     asked = []
     monkeypatch.setattr(TL._decompose, "default_llm", lambda model, **k: asked.append(model) or (_ for _ in ()).throw(

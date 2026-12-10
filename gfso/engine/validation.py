@@ -14,7 +14,7 @@ from gfso.config import validate_internal as _validate_internal
 from gfso.engine.verdicts import criterion_version, observations, refuted_versions
 
 
-from gfso.core.types import (Mode, Signal, SignalData, Stage, State, CriticVerdict, DoneReason, TaskId,
+from gfso.core.types import (Signal, SignalData, Stage, State, CriticVerdict, DoneReason, TaskId,
                              TERMINAL_STATES, Verdict, passed, settled_positive)
 from gfso.core.protocol.fsm import available_signals, not_admissible_here
 from gfso.core.protocol.validation import Role, required_role
@@ -26,7 +26,7 @@ from gfso.core.handlers.constraint import _parse_numeric_bound
 from gfso.core.graph import Graph
 from gfso.core.graph.mutations import producers_of, review_current, version_deadline
 from gfso.core.graph.review import HEARD_ON, SESSION_FIT, open_findings
-from gfso.core.graph.model import (chosen_checker, PAUSE_KEY, hands_of, hands_at, perform_key, consented_version, is_its_executor, party_kind, signs_as, USERS_PLAN_KEY, USERS_PLAN_AT_KEY, admission_key, on_the_wall, project_now, coverage_at, coverage_history, standing_split, dep_scope, generation_of_task, non_leaf_ids, stamped_with,
+from gfso.core.graph.model import (chosen_checker, PAUSE_KEY, hands_at, perform_key, consented_version, is_its_executor, party_kind, signs_as, USERS_PLAN_KEY, USERS_PLAN_AT_KEY, admission_key, on_the_wall, project_now, coverage_at, coverage_history, standing_split, dep_scope, generation_of_task, non_leaf_ids, stamped_with,
                                    recorded_by_an_appointed_observer, logged_criteria, parent_waits, unmaps_key, retires_key, GENERATION)
 from gfso.engine.unread import blocker as unread_blocker
 from gfso.engine.audit import VERSION_INSTALLING, on_current_version, standing_block
@@ -570,12 +570,12 @@ def split_owed(graph: Graph, task) -> Optional[dict]:
     act — the DELIVER — whose lift, his own split, is his own move (§12.16 (ii)); on the issuer's PASS only where he
     is the executor too. Refusing the issuer's PASS at a seam would leave its lift with the counterparty.
 
-    Only under a mode: before modes the system makes no split move for a registered executor, which has no tool
-    to split with, so the refusal would have no lift at all (§12.16 (ii)) — a node estimated too big then parked with
-    nobody's move, where it had been delivered and validated (critic, 2026-09-28)."""
+    Only where a role's holding answers it (`under_a_role`): elsewhere the system makes no split move for a registered
+    executor, which has no tool to split with, so the refusal would have no lift at all (§12.16 (ii)) — a node estimated
+    too big then parked with nobody's move, where it had been delivered and validated (critic, 2026-09-28)."""
     fit = session_fit(graph, task.id) if task is not None else None
     if (not fit or fit.get("fits") is not False or graph.get_active_children(task.id)
-            or mode_at(graph, task) is None):
+            or not under_a_role(graph, task)):
         return None
     after, waits = fit.get("after") or {}, split_waits_on(graph, task)
     return {"kind": "split_owed", "fails": [],
@@ -627,7 +627,7 @@ STAFF_HIS_SEAMS = ("registering the project's validator makes it observe each de
 def chat_seam(graph: Graph, task) -> bool:
     """Is `task` the seam between the person and his own agent working in his chat — the top of the `in_chat` mode it
     lies under (`held_in_chat`: his root under solo/semi, a scope's top), issued by a name of his?"""
-    return (task is not None and held_in_chat(graph, task) and str(mode_at(graph, task)[1].id) == str(task.id)
+    return (task is not None and held_in_chat(graph, task) and str(scope_at(graph, task)[1].id) == str(task.id)
             and str(graph.issuer_of(task.id) or "") in PERSONS_NAMES)
 
 
@@ -887,7 +887,7 @@ def by_his_choice(graph: Graph, task) -> bool:
     records gates only under a mode, as it did."""
     if chat_seam(graph, task) or his_seam(graph.issuer_of(task.id), task.assignee):
         return False
-    if mode_at(graph, task) is None:
+    if not under_a_role(graph, task):
         return chosen_checker(graph._storage, task.id) == "validator"
     return owed_observer(graph, task) is None and validator_chosen(graph, task)
 
@@ -997,8 +997,8 @@ def held_in_chat(graph: Graph, task) -> bool:
     the root's seam its nodes self-verify (§10.3), the root's validation running their pinned checks over the result
     (`parts_procedure`). Read as a scope of sessions, every part of a solo chat's plan was observed apart — a seam at
     every node where the canon has one at the root (the author, 2026-11-20: «У соло все задачи кроме корня без шва»).
-    Under a mode scoped to a subtree its top stands for the root (`mode_at`)."""
-    at = mode_at(graph, task)
+    Its scope's top stands for the root (`scope_at`)."""
+    at = scope_at(graph, task)
     if at is None or at[0].get("perform") != "in_chat" or at[1] is None:
         return False
     return str(task.assignee or "") == str(at[1].assignee or "")
@@ -1143,7 +1143,7 @@ def observation_blocker(graph: Graph, task, audit) -> Optional[dict]:
                                f"earlier one as a logged disagreement — then sign. Another run of the instrument "
                                f"does not undo a refutation")}
     chosen = by_his_choice(graph, task)
-    must = his or chosen or mode_at(graph, task) is not None and observed_here(graph, task)
+    must = his or chosen or under_a_role(graph, task) and observed_here(graph, task)
     if must and not st["pass"]:
         return {"kind": "unobserved", "fails": [],
                 "why": ("no appointed observer has observed this delivery — "
@@ -1974,7 +1974,8 @@ def unchecked_at_his_seam(graph: Graph, task, artifact, audit=None) -> Optional[
 
 
 def project_mode(graph: Graph) -> Optional[dict]:
-    """The project's mode as set — {mode, boundary, by} — or None."""
+    """An earlier build's mode record as it left it — {mode, perform, hands, log_at, by} — or None: read only to
+    translate it into the nodes once (`Engine.read_the_old_mode_record`), never to decide a move."""
     raw = graph._storage.get_setting("mode")
     return json.loads(raw) if raw else None
 
@@ -2016,7 +2017,7 @@ def _in_chat_names(graph: Graph) -> dict:
 def _scope_of(graph: Graph, top, names: dict) -> dict:
     """The record a top is held under: solo, performed in its holder's chat, from the node above it, his."""
     y = graph.get_parent(top.id)
-    return {"node": str((y or top).id), "mode": Mode.SOLO.value, "perform": "in_chat", "by": str(top.assignee),
+    return {"node": str((y or top).id), "mode": "solo", "perform": "in_chat", "by": str(top.assignee),
             "at": names[str(top.assignee)].get("since")}
 
 
@@ -2024,9 +2025,8 @@ def scope_at(graph: Graph, task) -> Optional[tuple]:
     """(record, top) of the mode `task` lies under as a seam's holder works it, or None: "autonomy is a per-task, per-role
     property, not a global mode" (§10.4). A seam the person issues to a name that performs in a chat (`in_chat_names`)
     is a top held as his own solo agent holds his project — the level the executor's own fact sets, with no act of
-    anyone else's; his nodes above every seam are his own work, under none. A project's mode answers it whole where one
-    is set. A top under another is impossible: below a top every node is issued by its holder (`del_by_mode`)."""
-    if task is None or project_mode(graph) is not None or not (names := in_chat_names(graph)):
+    anyone else's; his nodes above every seam are his own work, under none. A top under another is impossible: below a top every node is issued by its holder (`del_by_mode`)."""
+    if task is None or not (names := in_chat_names(graph)):
         return None
     # …the names read again inside the kept read, after its memo is taken: read before it, a write between the two
     # left a memo of the new generation built from the old names, served until the next write
@@ -2067,31 +2067,27 @@ def _node(graph: Graph, task, node_id: str):
 
 def would_be_a_top(graph: Graph, parent, held) -> Optional[dict]:
     """The record a node issued under `parent` to `held` would be a top under — or None."""
-    if parent is None or project_mode(graph) is not None or scope_at(graph, parent) is not None or not (
+    if parent is None or scope_at(graph, parent) is not None or not (
             his_seam(parent.assignee, held) and str(held) in (names := in_chat_names(graph))):
         return None
-    return {"node": str(parent.id), "mode": Mode.SOLO.value, "perform": "in_chat", "by": str(held),
+    return {"node": str(parent.id), "mode": "solo", "perform": "in_chat", "by": str(held),
             "at": names[str(held)].get("since")}
 
 
 def mode_scopes(graph: Graph) -> dict:
     """{the node above a top: its record} over the live tops of this project (`scope_at`)."""
-    if project_mode(graph) is not None or not (names := in_chat_names(graph)):
+    if not (names := in_chat_names(graph)):
         return {}
     return {(r := _scope_of(graph, t, names))["node"]: r for t in graph.all_tasks()
             if t.state not in TERMINAL_STATES and str(t.assignee) in names and his_seam(graph.issuer_of(t.id), t.assignee)}
 
 
-def mode_at(graph: Graph, task) -> Optional[tuple]:
-    """(record, top) of the mode `task` lies under — its scope's, else the project's over the graph's root (None where no
-    node stands yet) — or None under neither. THE reading of who holds a node: every rule that read the project's mode
-    alone read the author's stream as holding nothing, or every other stream as held by it."""
-    if task is not None and (scoped := scope_at(graph, task)) is not None:
-        return scoped
-    if (rec := project_mode(graph)) is None:
-        return None
-    return rec, task and _node(graph, task, _kept_at(graph, "root_above", task,
-                                                     lambda: str(_root_above(graph, task).id)))
+def under_a_role(graph: Graph, task) -> bool:
+    """Does `task` lie where a role's holding answers how it is worked — under a stream's top (`scope_at`), or the
+    system's own work, a machine holding or issuing it? "Autonomy is a per-task, per-role property, not a global mode"
+    (§10.4): what a project's mode once answered whole is read off the node and its sides."""
+    return task is not None and (scope_at(graph, task) is not None or _a_machines(graph, task.assignee)
+                                 or _a_machines(graph, graph.issuer_of(task.id)))
 
 
 def outside_the_scopes(graph: Graph, task) -> bool:
@@ -2101,7 +2097,7 @@ def outside_the_scopes(graph: Graph, task) -> bool:
     their deliveries unasked, binding their verdicts, stopping their graph at a restart. Read off the seam and its sides
     (§10.3), never a mode: a seam the person issues is no other stream's (`persons_seam`), and one with a machine on
     either side is the system's own work, its delivery observed as the system's."""
-    return (bool(in_chat_names(graph)) and mode_at(graph, task) is None and not persons_seam(graph, task)
+    return (bool(in_chat_names(graph)) and scope_at(graph, task) is None and not persons_seam(graph, task)
             and not (_a_machines(graph, graph.issuer_of(task.id)) or _a_machines(graph, task.assignee)))
 
 
@@ -2140,13 +2136,6 @@ def pause_record(graph: Graph) -> Optional[dict]:
     clock share (`Stops.pause`)."""
     raw = graph._storage.get_setting(PAUSE_KEY)
     return json.loads(raw) if raw else None
-
-
-def mode_kind(graph: Graph) -> Optional[Mode]:
-    """The project's mode, typed — None with no mode set. A rule branching on the mode reads this, never the stored
-    string (ortho audit, D-F9: raw `"semi"` / `"auto"` compares in eight places)."""
-    m = project_mode(graph)
-    return Mode(m["mode"]) if m else None
 
 
 def depth_of(graph: Graph, task_id: TaskId) -> int:

@@ -28,8 +28,7 @@ import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso import driver, runtime as _rt, serverctl
 from gfso.adapters.storage.sqlite import SqliteStorage
-from gfso.core.types import (DoneReason, Signal, SignalData, State, TaskId, passed,
-                             settled_positive)
+from gfso.core.types import (DoneReason, Signal, SignalData, State, TaskId, passed, settled_positive)
 from gfso.critic import runner as _runner
 from gfso.decompose.build import build_graph_live
 from gfso.delegate import Dispatcher

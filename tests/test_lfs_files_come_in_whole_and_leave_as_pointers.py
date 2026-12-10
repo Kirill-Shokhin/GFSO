@@ -23,7 +23,6 @@ import gfso.adapters.worktrees as W
 import gfso.decompose as DEC
 import gfso.tools_llm as TL
 from gfso.adapters.execution import ContainerExecution
-from gfso.core.types import Mode
 from tests.test_a_session_holds_only_its_own_place import IMAGE, _docker
 from tests.support import REGISTER, criterion, make_engine
 from tests.test_the_users_plan_and_the_stop_hold_in_every_door import _engine
@@ -192,9 +191,9 @@ def test_the_call_that_starts_the_work_says_what_the_agents_copy_lacks(tmp_path,
     monkeypatch.setattr(TL._decompose, "default_llm", lambda *a, **k: None)
     monkeypatch.setattr(TL, "decompose_into", lambda engine, request, root_id, **kw: SimpleNamespace(
         root_id=root_id, holes=[], stats={"calls": 1}, d_md="", undecided_obligations=[], note=""))
-    e = _engine(Mode.AUTO)
+    e = _engine()
     e.record_llm_usage = lambda *a: None
-    got = TL.auto_decompose(e, "the goal", spec={"name": "p"})
+    got = TL.auto_decompose(e, "the goal", spec={"name": "p"}, assignee="exec-1")
     assert got["not_imported"] == H.left_out(base) and "1 changed or untracked files" in got["not_imported"][0]
     assert "not_imported" in TL.start_project(e), "no import yet: said where the work starts again"
     e.graph.store_setting("volume:imported", '{"for": "root@1", "commit": "c"}')

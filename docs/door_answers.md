@@ -591,7 +591,7 @@ draft_review · 12 entries · 3621 chars
 ### Party, project, text
 
 ```answer enter
-say: The person does not see this tool's answer: write this link in your reply's text now, on a line of its own with nothing else on it, not in thinking: http://127.0.0.1:8000/?project=doc — then, on other lines: it shows the work; the scheme is `auto`, every role on claude-haiku-5-5, the most tested and cheap, say if another suits; only what is committed enters; their branch is not touched and the result comes as branch `gfso/doc/accepted`.
+say: The person does not see this tool's answer: write this link in your reply's text now, on a line of its own with nothing else on it, not in thinking: http://127.0.0.1:8000/?project=doc — then, on other lines: it shows the work; every role runs on claude-haiku-5-5, the most tested and cheap, say if another suits; only what is committed enters; their branch is not touched and the result comes as branch `gfso/doc/accepted`.
 you user · project doc · http://127.0.0.1:8000/?project=doc · next: signal(task_id=op.pg_n1, signal=ACCEPT)
 ```
 

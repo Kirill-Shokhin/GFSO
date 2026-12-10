@@ -16,7 +16,7 @@ from gfso.core.types import State, TaskId
 from tests.support import criterion
 from tests.test_a_refuted_order_is_re_split_by_its_decomposer import _deps
 from tests.test_an_auto_roots_dispute_is_the_systems import _challenged
-from tests.test_the_mode_decides_who_holds_what import _RISK, _admit, _engine, _kid
+from tests.engines import _RISK, _admit, _engine, _kid
 
 
 @pytest.fixture

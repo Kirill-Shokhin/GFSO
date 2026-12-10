@@ -352,7 +352,7 @@ def _keeping_what_moved(existing, contract, moved: dict, changed: list, drops: t
     return [c for c in changed if str(c[0]) not in moved], tuple(d for d in drops if str(d) not in kept), contract
 
 
-def _fits_whole(d: dict) -> bool:
+def fits_whole(d: dict) -> bool:
     """The decomposer estimated the node AND every piece of it to fit one session of the named executor."""
     return bool(d.get("whole_fits_one_session")) and all(bool(c.get("fits_one_session"))
                                                          for c in d.get("subtasks", []))
@@ -366,7 +366,7 @@ def _whose_the_children_are(engine, d: dict, rid: TaskId, parent_del, C, named: 
     (`Engine.del_at`). A node a person or an agent holds is split as named (`named`), its own Del included, else by
     the same default, under any record or none."""
     machine = engine.system_moves_for(parent_del)
-    if machine and _fits_whole(d):
+    if machine and fits_whole(d):
         return AgentId(parent_del)
     if str(C) != str(parent_del) or named and not machine:
         return C

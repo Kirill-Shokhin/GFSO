@@ -23,13 +23,13 @@ import gfso.tools_llm as TL
 from gfso import delegate, issuer as I
 from gfso.adapters import execution as E
 from gfso.core.protocol.procedure import probe_id, procedure_digest
-from gfso.core.types import Criteria, Mode, Probe, TaskId
+from gfso.core.types import Criteria, Probe, TaskId
 from gfso.decompose import artifact as A
 from tests.support import REGISTER, criterion
 from tests.test_an_auto_roots_dispute_is_the_systems import _challenged
 from tests.test_the_issuer_answers_a_dispute import ISSUER, _IssuerLLM, _disputed
 from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import ASKED, _filled, _gone, no_model  # noqa: F401
-from tests.test_the_mode_decides_who_holds_what import _engine, _kid
+from tests.engines import _chat, _engine, _kid, its_plan
 
 APART = SimpleNamespace(files=object())
 GREEN = {"rc": 0, "stdout": "", "stderr": ""}
@@ -143,19 +143,19 @@ def test_the_mutation_is_carried_and_moves_no_identity_of_the_check():
 needs_bash = pytest.mark.skipif(not E.LocalExecution().shell(), reason="no bash on this host")
 
 
-def _over(monkeypatch, at, mode=Mode.SOLO):
-    """A project whose committed base holds `kept.txt`."""
+def _over(monkeypatch, at, chat=True):
+    """A project whose committed base holds `kept.txt`; `chat`: its agent works in its own chat."""
     at.mkdir()
     (at / "kept.txt").write_text("x")
     for a in (["init", "-q"], ["add", "."], ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "s"]):
         subprocess.run(["git", "-C", str(at), *a], check=True, capture_output=True)
     monkeypatch.setattr(TL, "execution_of", lambda *a, **k: E.LocalExecution())
     monkeypatch.setattr(TL, "_work_places", lambda *a: [at])
-    return _engine(mode)
+    return _chat() if chat else _engine()
 
 
 def _file(e, mutation=None):
-    text = _filled(TL.plan(e, ASKED)["text"]).replace("command = 'seq 2 | ./wc2'", "command = 'test -e kept.txt'", 1)
+    text = _filled(its_plan(e, ASKED)["text"]).replace("command = 'seq 2 | ./wc2'", "command = 'test -e kept.txt'", 1)
     text = text.replace('expect = "2"\nexact = true', 'expect = ""\nexact = false', 1)
     assert "test -e kept.txt" in text and 'expect = ""' in text
     return text.replace("command = 'test -e kept.txt'", "command = 'test -e kept.txt'\nmutation = " + repr(mutation), 1) \
@@ -288,7 +288,7 @@ def test_the_machine_issuers_answer_to_a_dispute_meets_the_bar_with_its_own_witn
         def complete_structured(self, prompt, user, schema):
             return _Planner(mutation).complete_structured(prompt, user, schema)
 
-    e = _over(monkeypatch, tmp_path / "w", mode=None)
+    e = _over(monkeypatch, tmp_path / "w", chat=False)
     _disputed(e)
     fixed = {"name": "c", "description": "C, stated so it can be met",
              "check": [{"behaviour": "the file is kept", "command": "test -e kept.txt", "expect": ""}]}
@@ -308,7 +308,7 @@ def test_the_machine_issuers_answer_to_a_dispute_meets_the_bar_with_its_own_witn
 def test_on_this_host_a_revision_of_a_leaf_meets_the_bar_with_the_level_2_gate_on(monkeypatch, tmp_path):
     """The gate on (the default), a leaf with no review read as owing one, and a plain revision of it never held for
     it: the bar was skipped and the check installed with nothing shown to fail it (critic over 45d85e8c)."""
-    e = _over(monkeypatch, tmp_path / "w", mode=None)
+    e = _over(monkeypatch, tmp_path / "w", chat=False)
     T.create_task(e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     e.wait_idle()
     out = T.decompose(e, "root", [_kid("root.a", ["g"], criterion("k", "K holds"))], accepted_risks=REGISTER)
@@ -342,7 +342,7 @@ def test_a_child_the_machine_issuer_adds_meets_the_bar_with_its_own_witness_step
     """One bar for every new contract (§12.16): a child the issuer adds itself (`add_child`; a reshape and
     `split_off`'s sibling take the same `_decompose_errors`) carrying a check that holds over the base gets its witness
     from the issuer's own model first, or the move is refused, the refusal its next turn reads."""
-    e = _over(monkeypatch, tmp_path / "w", mode=None)
+    e = _over(monkeypatch, tmp_path / "w", chat=False)
     T.create_task(e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="me")
     T.decompose(e, "root", [_kid("root.a", ["g"], criterion("k", "K holds"))], accepted_risks=REGISTER)
     e.wait_idle()

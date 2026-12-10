@@ -8,7 +8,7 @@ from __future__ import annotations
 import gfso.tools as T
 from gfso.core.types import TaskId
 from tests.support import criterion
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 SPEC = {"description": "the goal", "criteria": [criterion("g", "G holds")], "risk_components": ["comp-A"]}
 SHARPER = {"description": "the goal", "criteria": [criterion("g", "G holds, sharper")]}

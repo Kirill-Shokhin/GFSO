@@ -1,13 +1,7 @@
 """Tests for types/ module."""
 import pytest
 
-from gfso.core.types import (
-    State, Signal, DoneReason, Verdict, FM, AutonomyLevel, MutationType,
-    TERMINAL_STATES, NON_TERMINAL_STATES,
-    TaskId, AgentId, Criteria, Spec, Task, GuardContext,
-    CheckResult, Recommendation, GraphContext, SignalData,
-    MutateGraph, RunChecks, Recommend, Dispatch, EmitSignal,
-)
+from gfso.core.types import (State, Signal, DoneReason, Verdict, FM, AutonomyLevel, MutationType, TERMINAL_STATES, NON_TERMINAL_STATES, TaskId, AgentId, Criteria, Spec, Task, GuardContext, CheckResult, Recommendation, GraphContext, SignalData, MutateGraph, RunChecks, Recommend, Dispatch, EmitSignal)
 
 
 def test_state_count():

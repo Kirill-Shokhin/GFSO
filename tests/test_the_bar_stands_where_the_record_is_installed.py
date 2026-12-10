@@ -18,7 +18,7 @@ import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso import issuer as I
 from gfso.config import CALLER
-from gfso.core.types import AgentId, Mode, Signal, SignalData, State, TaskId
+from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from gfso.engine.validation import DraftUnreviewed
 from tests.support import criterion, make_engine
 from tests.test_a_split_is_admitted_over_its_answered_review import (Checker, RISKS, ROOT, _a_mapping, _accept, _admitted,
@@ -202,7 +202,7 @@ class RootReader(Checker):
 
 
 def _disputed(monkeypatch, gap=""):
-    e = _project(Mode.AUTO)
+    e = _project("auto")
     monkeypatch.setenv("GFSO_L2_GATE", "0")
     T.create_task(e, "root", {"description": "the goal", "accepted_risks": RISKS, "criteria": [criterion("g1")]}, "exec-1")
     e.wait_idle()

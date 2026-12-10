@@ -19,7 +19,7 @@ import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.core.graph.model import project_now
-from gfso.core.types import AgentId, Mode, Signal, SignalData, State, TaskId
+from gfso.core.types import Signal, SignalData, State, TaskId
 from gfso.delegate import Dispatcher
 from gfso.issuer import issuer_context
 from gfso.packets import executor_packet, scope_packet
@@ -30,7 +30,7 @@ from tests.test_a_cycle_closed_by_checks_keeps_the_work import _BLOCKED, _cycle,
 from tests.test_the_issuer_confirms_what_a_block_named import _Answers
 from tests import test_nothing_is_paid_while_a_node_stands_blocked as CHAIN
 from tests.test_the_clock_holds_only_where_every_wait_is_a_machines import _Gate, _shift, tick
-from tests.test_the_mode_decides_who_holds_what import _auto_goal, _engine, _goal
+from tests.engines import _auto_goal, _engine, _goal
 
 W = "worker"
 ASKED = "which database does the service write to?"
@@ -443,8 +443,8 @@ def test_the_machines_revision_of_a_blocked_part_sends_its_words_down(tmp_path):
 
 
 def test_the_machines_promotion_for_a_block_sends_its_words_down():
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     try:
         _machine_blocked(e)
         llm = _Answers({"move": "promote", "justification": ANSWER, "child": {
@@ -489,9 +489,9 @@ def test_the_machines_split_off_from_a_blocked_part_sends_its_words_down():
 
 def test_the_machines_reshape_re_issuing_a_blocked_consumer_sends_its_words_down(tmp_path):
     """A re-admission replacing the producer hands its blocked consumer on in the same act: that re-ASSIGN ends the block."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     try:
-        T.TOOLS["create_task"](e, "root", {"description": "g", "criteria": [criterion("g", "G"), criterion("h", "H")]})
+        T.TOOLS["create_task"](e, "root", {"description": "g", "criteria": [criterion("g", "G"), criterion("h", "H")]}, assignee="exec-1")
         T.TOOLS["decompose"](e, "root", [
             {"task_id": "root.part", "covers": ["g"], "spec": {"description": "p", "criteria": [criterion("k", "K")]}},
             {"task_id": "root.other", "covers": ["h"], "spec": {"description": "o", "criteria": [
@@ -541,11 +541,11 @@ def _as_the_person(page: bool):
         C.CALLER.reset(token)
 
 
-def _goal_in(state, mode=Mode.AUTO):
+def _goal_in(state, mode="auto"):
     """The goal in `state`: under AUTO held by the system's executor, its issuer the system party; under SEMI and
     SOLO held by the person, who issues it."""
-    e = _engine(mode)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1" if mode == "auto" else None)
     e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor"})
     move = lambda s, **k: (e.send_signal_sync(SignalData(signal=s, task_id=TaskId("root"),
                                                          source=_task(e, "root").assignee, **k)), e.wait_idle())
@@ -571,7 +571,7 @@ HIS = [(State.EXECUTING, "signal", ("root", "CANCEL", "user"), {"reason": "not w
 
 @pytest.mark.parametrize("page", [True, False], ids=["page", "agent"])
 @pytest.mark.parametrize("state,verb,a,kw,then", HIS, ids=lambda x: str(x)[:30])
-@pytest.mark.parametrize("mode", [Mode.AUTO, Mode.SEMI, Mode.SOLO], ids=str)
+@pytest.mark.parametrize("mode", ["auto", "semi", "solo"], ids=str)
 def test_in_every_mode_the_goals_every_issuer_move_is_the_persons_at_his_own_door(mode, state, verb, a, kw, then, page):
     """§12.4's issuer moves at the goal: offered him (`may`, or the structural `moves`) and admitted at his page and
     his agent's door alike — the mode decides who holds the goal (a re-ASSIGN goes to its holder), never his door."""
@@ -630,8 +630,8 @@ def test_the_door_taking_his_move_does_not_make_it_owed_by_him():
 @pytest.mark.parametrize("who,open_", [("ann", True), ("exec-1", False)])
 def test_a_role_is_locked_only_where_the_system_makes_its_moves(who, open_, roster):
     """A person in the middle of the chain under AUTO keeps his door: the system makes no move of his (Inv-8)."""
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     if roster:
         e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor"})
     kid = next(t for t in e.all_tasks() if t.parent_id)
@@ -658,10 +658,10 @@ def _spec_of(*parts, root=("g",)):
 @pytest.fixture
 def planned(monkeypatch):
     """AUTO on the person's plan: root → {p, q}, p split further by its holder, the goal BLOCKED."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor"})
     with _as_the_person(page=False):
-        out = TL.TOOLS["auto_decompose"](e, "the goal", spec=_spec_of(("p", _crit("cp")), ("q", _crit("cq"))))
+        out = TL.TOOLS["auto_decompose"](e, "the goal", spec=_spec_of(("p", _crit("cp")), ("q", _crit("cq"))), assignee="exec-1")
     e.wait_idle()
     assert "error" not in out, out
     mine = lambda tid, sig, **k: (e.send_signal_sync(SignalData(signal=sig, task_id=TaskId(tid),
@@ -746,7 +746,7 @@ def test_only_the_goals_person_hands_it_in(planned):
 def test_an_answer_after_a_day_finds_the_node_alive(tmp_path, monkeypatch):
     """AUTO, the deadlines a day: the waits lapse into the issuer's decision, and that waits 30 days for the person."""
     gate = _Gate()
-    monkeypatch.setattr(CHAIN, "_engine", lambda m: _on_a_gate(gate, m))
+    monkeypatch.setattr(CHAIN, "_engine", lambda: _on_a_gate(gate))
     for run in CHAIN.a_run(tmp_path, monkeypatch):
         run.e.gate = gate
         run.move("n", Signal.BLOCK, reason=ASKED)
@@ -773,10 +773,9 @@ def test_an_answer_after_a_day_finds_the_node_alive(tmp_path, monkeypatch):
         assert ANSWER in "".join(run.model.prompts[paid:]), "his words reach the issuer who re-issues it"
 
 
-def _on_a_gate(gate, mode):
+def _on_a_gate(gate):
     e = make_engine(validate_signals=True, state_timeout=0, clock=gate)
     e.start()
     e.project_name = "p"
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
-    e.set_mode(mode, None, AgentId("user"))
     return e

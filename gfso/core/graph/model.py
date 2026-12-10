@@ -15,7 +15,7 @@ from gfso.config import (BOUNDED_STATES, CLIMBING_STATES, PERSON_BOUNDS, PERSON_
                          default_deadline_s, state_bound)
 
 from gfso.core.types import (
-    TaskId, AgentId, Mode, Task, State, Signal, Verdict,
+    TaskId, AgentId, Task, State, Signal, Verdict,
     GuardContext, GraphContext, CheckResult, Recommendation,
     DispatchPayload, DepEdge, StoragePort, DEFAULT_MAX_ITERATIONS, TERMINAL_STATES,
 )
@@ -421,20 +421,6 @@ def persons_over(party):
     return AgentId(agent_id()) if str(party) == SYSTEM else party
 
 
-def _mode(graph: Optional["Graph"]) -> Optional[dict]:
-    """The project's mode record as set (`Engine.set_mode`), or None."""
-    return json.loads(graph.setting("mode") or "null") if graph is not None else None
-
-
-def hands_of(graph: Optional["Graph"], party) -> Optional[str]:
-    """THE NAME'S DEFAULT of who performs the nodes `party` holds before it consents to one (`hands_at`): the registered
-    executor whose session would, or None — the party itself. Only the standing agent preselected to dispatch has one
-    (the project's old record, `perform`/`hands`): every other name performs in its own chat until its ACCEPT says
-    otherwise."""
-    m = _mode(graph)
-    return m.get("hands") if m and m.get("perform") == "dispatch" and str(party) == str(agent_id()) else None
-
-
 def perform_key(task_id) -> str:
     """The setting that records how a node's executor performs the version it consented to (`Engine.performs`)."""
     return f"perform:{task_id}"
@@ -451,11 +437,11 @@ def hands_at(graph: Optional["Graph"], task) -> Optional[str]:
     signal its own (§10.1), and the work runs in a clean session the system starts after that consent — no seam inside
     one agent (§10.3), so how it performs is its own choice, made again with each version it consents to. In its own chat
     nothing structural keeps the work inside the contract (§16.9 exception 11); a session started only after consent
-    does. Before an ACCEPT of the version in force, the holder's name gives the default (`hands_of`)."""
+    does. Before an ACCEPT of the version in force, the holder performs it in its own chat."""
     if graph is None or task is None:
         return None
     rec = json.loads(graph.setting(perform_key(task.id)) or "null")
-    return rec["hands"] if rec and rec.get("on") == consented_version(task) else hands_of(graph, task.assignee)
+    return rec["hands"] if rec and rec.get("on") == consented_version(task) else None
 
 
 #: the states the PERFORMER owns (§12.13: consented work binds the executor; the cancel's handshake is his) — under

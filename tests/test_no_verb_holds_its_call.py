@@ -25,6 +25,7 @@ from gfso.mcp import server as M
 from gfso.runtime import ProjectRegistry
 from tests.test_every_verb_answers import _GOOD, _engine, _seeded
 from tests.test_validate_result import _delivered_node, _eng, _fenced
+from gfso.roster import default_agents
 from tests.support import REGISTER, a_repository, criterion
 import tests.test_a_seam_he_issues_is_checked_by_the_validator as S
 import tests.test_the_go_only_adds_to_the_plan as Go
@@ -400,6 +401,7 @@ def test_a_root_being_written_is_in_flight_before_the_graph_exists(monkeypatch):
     """On an empty project the frontier names the root's authoring in flight, not «no graph yet — plan it»."""
     monkeypatch.setattr(TL, "ANSWER_WITHIN_SECONDS", 0.3)
     e = _engine()
+    e.workforce.publish_executor_pool({"exec-1": None})      # …an executor to hold the goal its planner writes
     OPEN.clear()
     try:
         h = _asked(e, request="a goal")["writing"]
@@ -542,17 +544,18 @@ def test_a_claim_with_no_writing_behind_it_is_let_go(monkeypatch):
         e.stop()
 
 
-def test_every_node_a_move_names_is_told_and_a_switch_of_mode_waits(monkeypatch):
-    """An edge from the node being written to a sibling lands; a switch of mode — no move on a node (§12.16), it hands
-    roots between the person and the system party — waits for the authoring."""
+def test_every_node_a_move_names_is_told_and_a_setting_lands_while_it_writes(monkeypatch):
+    """An edge from the node being written to a sibling lands; so does a setting of the project sent with a mode's name,
+    which changes nothing of who holds what (§10.4) and waits on no authoring."""
     gates = _dying_at(monkeypatch, "root.core")
     e = _split(("root.core", "root.side"))
     try:
         h = _asked(e, request="the core", root_id="root.core")["writing"]
         edge = TL.TOOLS["add_dependency"](e, "root.core", "root.side", glue="its output")
         assert not edge.get("refused") and not edge.get("error"), edge
-        switch = TL.TOOLS["set_mode"](e, "solo", user_said="solo, please")
-        assert switch.get("refused") and switch["being_rewritten"] == [h] and h in switch["error"], switch
+        switch = TL.TOOLS["set_mode"](e, "solo", l2_gate=False, user_said="solo, please")
+        assert not switch.get("refused") and "modes" in switch and e.graph.setting("l2_gate") == "0", switch
+        assert e.authorings.held(), h
         gates["root.core"].set()
         _settled(lambda: not e.authorings.held())
     finally:
@@ -568,6 +571,8 @@ def test_a_new_project_whose_authoring_fails_past_its_call_stays_and_its_failure
     monkeypatch.delenv("GFSO_PROJECT", raising=False)
     gates = _dying_at(monkeypatch, "root")
     reg = ProjectRegistry()
+    monkeypatch.setenv("GFSO_AGENTS_PATH", str(tmp_path / "agents.json"))
+    default_agents().register("exec-1", "llm-executor", workdir=str(a_repository(tmp_path / "w")), project="brand_new")
     e = reg.engine("brand_new")
     try:
         h = reg.kept_if_done(True, e, lambda: TL.TOOLS["auto_decompose"](e, request="a goal"))["writing"]
@@ -635,11 +640,11 @@ def test_a_failed_writing_someone_else_read_wakes_the_wait_as_not_written(monkey
         e.stop()
 
 
-def test_under_auto_the_writings_say_names_its_handle_at_the_mcp_door(monkeypatch):
-    """The MCP door's say for the go under `auto` must not replace an authoring's `{writing}` say: its handle is the one
+def test_the_writings_say_names_its_handle_at_the_mcp_door(monkeypatch):
+    """The MCP door's say for the go on a goal the system accepts must not replace an authoring's `{writing}` say: its handle is the one
     way to its answer."""
     e = _engine()
-    monkeypatch.setattr(e, "mode", lambda *a: {"mode": "auto"})
+    monkeypatch.setattr(e.graph, "issuer_of", lambda t: "system")      # …a goal the system accepts runs unattended
     out = {"writing": "auto_decompose-0123456789", "root_id": "root", "running": "auto_decompose",
            "say": 'The plan is being written: `auto_decompose(writing="auto_decompose-0123456789")` answers it'}
     try:

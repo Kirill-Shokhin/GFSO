@@ -28,7 +28,7 @@ import gfso.sessions as S
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.core.graph.review import review_read
-from gfso.core.types import AgentId, Mode, Signal, SignalData, State, TaskId
+from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from gfso.delegate import Dispatcher
 from gfso.engine import unread as U
 from gfso.engine.audit import block_answers_heard
@@ -525,7 +525,7 @@ def test_f3_a_held_block_over_a_confirmed_record_of_anothers_open_work_is_no_wai
     e.stop()
 
 
-@pytest.mark.parametrize("mode", [None, Mode.AUTO], ids=["an internal node", "an AUTO root"])
+@pytest.mark.parametrize("mode", [None, "auto"], ids=["an internal node", "an AUTO root"])
 @pytest.mark.parametrize("call", [DELIVER, CHALLENGE, {"signal": "BLOCK", "reason": "no key"}], ids=["DELIVER", "CHALLENGE", "BLOCK"])
 def test_a_machine_issuer_re_issues_it_itself_and_the_redelivery_is_validated(tmp_path, stand, monkeypatch, call, mode):
     """Nothing under the stop; after a Start its packet is offered as it stands, no model asked, and a clean session's
@@ -592,7 +592,7 @@ def _until_stopped(e, d, started, n):
     return len(started)
 
 
-@pytest.mark.parametrize("mode", [None, Mode.AUTO], ids=["no mode", "AUTO"])
+@pytest.mark.parametrize("mode", [None, "auto"], ids=["no mode", "AUTO"])
 @pytest.mark.parametrize("call", [DELIVER, CHALLENGE, {"signal": "BLOCK", "reason": "no key"}], ids=["DELIVER", "CHALLENGE", "BLOCK"])
 def test_a_fault_that_repeats_stops_for_a_person_and_each_start_buys_one_round(tmp_path, stand, monkeypatch, mode, call):
     llm, started, state = stand
@@ -608,7 +608,7 @@ def test_a_fault_that_repeats_stops_for_a_person_and_each_start_buys_one_round(t
     e.stop()
 
 
-@pytest.mark.parametrize("mode", [None, Mode.AUTO], ids=["no mode", "AUTO"])
+@pytest.mark.parametrize("mode", [None, "auto"], ids=["no mode", "AUTO"])
 def test_a_restart_between_the_faults_is_no_first_one_again(tmp_path, stand, monkeypatch, mode):
     """The free round taken, its re-issue on the log, the server started anew, and the next fault stops."""
     llm, started, state = stand

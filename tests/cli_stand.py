@@ -24,9 +24,11 @@ import gfso.tools as T
 from gfso.adapters import children as CH
 from gfso.adapters import execution as E
 from gfso.adapters.llm import headless as H
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
 from gfso.decompose.build import build_graph_live
 from gfso.roster import AgentRegistry, publish_the_workforce
+from tests.engines import old_record
+from gfso.workspaces import choose_hands
 from tests.support import LIMIT, REGISTER, criterion, hold_a_credential, make_engine, until
 
 
@@ -216,21 +218,25 @@ def project(tmp_path, mode=None, validator=False, parent=False, issuer=""):
         agents.register("val-1", "llm-validator", workdir=str(base), project="p")
     publish_the_workforce(e, agents.list())
     if mode is not None:
-        e.set_mode(mode, None, AgentId("user"), hands="exec-1")
+        old_record(e, mode, hands="exec-1")
     spec = {"description": "the work", "accepted_risks": REGISTER, "criteria": [criterion("g", "G holds")]}
-    who = {} if mode in (Mode.SOLO, Mode.SEMI) else {"assignee": "exec-1"}
+    who = {} if mode in ("solo", "semi") else {"assignee": "exec-1"}
+    if mode is None and not issuer:      # …the person accepts the goal his machine holds; the system only by AUTO's go
+        e.record_root_issuer(TaskId("root"), AgentId("user"))
     if parent:
         kids = [{"id": k, "name": k, "description": f"part {k}", "criteria": [criterion(f"{k}_ok", f"{k} holds")]}
                 for k in "ab"[:int(parent)]]
         build_graph_live({"name": "g", "root_criteria": [criterion("g", "G holds")], "subtasks": kids,
                           "mappings": [{"criterion": "g", "child_id": k["id"]} for k in kids], "deps": [], "accepted_risks": REGISTER,
                           "scope": []}, "the goal", e,
-                         assignee="user" if mode == Mode.SEMI else "exec-1")
+                         assignee="user" if mode == "semi" else "exec-1")
         e.wait_idle()
     else:
         T.create_task(e, "root", spec, agent=issuer, **who)
     tid = TaskId("root.a" if parent else "root")
     holder = str(e.graph.get_task(tid).assignee)
+    if mode in ("solo", "semi"):          # …the standing agent's node performed by its hands, as its ACCEPT chooses
+        assert choose_hands(e, tid, "exec-1")[0] is None
     assert T.signal(e, str(tid), "ACCEPT", holder)["accepted"]
     return e, agents, base
 

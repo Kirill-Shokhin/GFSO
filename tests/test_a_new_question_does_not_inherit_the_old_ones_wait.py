@@ -6,7 +6,7 @@ import threading
 
 import gfso.issuer as I
 from gfso.core.types import TaskId
-from tests.test_the_mode_decides_who_holds_what import _auto_goal
+from tests.engines import _auto_goal
 from tests.support import held_monotonic, issuer_sweep
 
 

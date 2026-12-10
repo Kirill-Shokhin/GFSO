@@ -19,13 +19,13 @@ import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso import issuer as I
 from gfso.config import CALLER, LOCAL_PERSON, Principal
-from gfso.core.types import AgentId, Mode, State, TaskId, system_decides
+from gfso.core.types import AgentId, State, TaskId, system_decides
 from gfso.decompose.build import build_graph_live, land
 from gfso.engine import _SHOWN, Engine
 from gfso.engine.validation import DraftUnreviewed
 from tests.support import criterion
 from tests.test_a_split_is_admitted_over_its_answered_review import Checker
-from tests.test_the_mode_decides_who_holds_what import _RISK, _FakeLLM, _admit, _engine, _kid
+from tests.engines import _RISK, _FakeLLM, _admit, _engine, _kid
 
 PIN = {"behaviour": "b", "command": "expr 2 \\* 3", "expect": "6"}
 FITTED = {"behaviour": "b", "command": "expr 2 \\* 3", "expect": "7"}      # …what a wrong build printed
@@ -38,8 +38,8 @@ def _derive(probe, how):
 
 def _delivered_part():
     """AUTO: the part delivered, failed, and disputed in its rework (§11.2: a CHALLENGE as the repair after a FAIL)."""
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("top", "T holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("top", "T holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("kid", ["top"], SIX, description="a part"))
     kid = e.graph.get_task(TaskId("kid"))
     exe, issuer = str(kid.assignee), str(e.graph.issuer_of(kid.id))
@@ -83,13 +83,13 @@ def test_an_honest_re_pin_after_the_delivery_lands():
 _PAGE = Principal("user", ("user",), "session", "his page", LOCAL_PERSON)
 
 
-@pytest.mark.parametrize("mode,page", [(Mode.SOLO, False), (Mode.SEMI, False), (None, False), (Mode.SOLO, True)])
+@pytest.mark.parametrize("mode,page", [("solo", False), ("semi", False), (None, False), ("solo", True)])
 def test_the_persons_own_re_pin_is_his_word_and_passes(mode, page):
     """The person's own act — his agent signing as him, or his page — on a node he issues, delivered: the goal and what he
     issues are his word (§2.2), and the guarantee guards against a party the work validates, not against him. It lands with
     no derivation, said on the feed as written with the delivery in hand."""
     e = _engine(mode)
-    node = "kid" if mode == Mode.SEMI else "root"
+    node = "kid" if mode == "semi" else "root"
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [
         criterion("top", "T holds") if node == "kid" else SIX]})
     if node == "kid":
@@ -274,7 +274,7 @@ def test_a_copy_carries_the_work_it_replaces(monkeypatch):
     assert [p.expect for p in e.graph.get_task(TaskId("kid2")).spec.criteria[0].check] == ["6"]
 
 
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI])
+@pytest.mark.parametrize("mode", ["solo", "semi"])
 def test_a_landed_spec_is_no_ones_own_word_under_every_mode(mode, monkeypatch):
     """A spec's writer is not on it — a planner's re-plan and a plan file the system wrote both come to the go as a
     spec, and taking a handed-in one as the person's let the planner's pass (critic). Under SOLO and SEMI the root is the
@@ -392,8 +392,8 @@ def test_a_delivery_between_a_held_act_and_its_landing_is_read_at_the_landing(mo
     """A re-pin written while the part was in work owes nothing then, and is held for its reading; the part delivers
     before it lands. Read without the work that now stands, it is not installed unread: the landing reads it again and
     refuses it, naming why (critic's race, ordered here by the log, not the clock)."""
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("top", "T holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("top", "T holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("kid", ["top"], SIX, description="a part"))
     kid = e.graph.get_task(TaskId("kid"))
     assert T.signal(e, "kid", "ACCEPT", str(kid.assignee)).get("accepted")
@@ -433,7 +433,7 @@ def test_a_probe_its_exit_decides_is_a_pin_too():
 def test_the_machine_moving_for_the_person_is_held_to_the_rule(monkeypatch):
     """SEMI: the part is issued by the person, and the machine answering its dispute for him signs as him — the system
     decides, so it is no word of his (`by_system`), and a re-pin with no derivation is refused."""
-    e = _engine(Mode.SEMI)
+    e = _engine("semi")
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("top", "T holds")]})
     _admit(e, "root", _kid("kid", ["top"], SIX, description="a part"))
     kid = e.graph.get_task(TaskId("kid"))
@@ -556,9 +556,9 @@ def test_a_later_act_over_a_held_split_reads_its_held_re_pin_at_its_writing(monk
     delivery. Its writing reads the split as it will stand, the held re-pin in it: never only the act's own children, or
     the re-pin would land written after the work it validates (critic over the join of 12-05). CONTROL: `_split_unblind`
     reading the act's own children lets the re-pin land."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal",
-                                       "criteria": [criterion("top", "T holds"), criterion("top2", "U holds")]})
+                                       "criteria": [criterion("top", "T holds"), criterion("top2", "U holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("kid", ["top"], SIX, description="a part"), _kid("kid2", ["top2"], SIX, description="b part"))
     kid = e.graph.get_task(TaskId("kid"))
     issuer = str(e.graph.issuer_of(kid.id))

@@ -21,11 +21,12 @@ from fastapi.testclient import TestClient
 from gfso.api.server import create_app, _start_reaper
 from gfso.mcp.server import create_server, _bind
 from gfso.runtime import ProjectRegistry
-from gfso.core.types import AgentId, Mode, State, TaskId
+from gfso.core.types import AgentId, State, TaskId
 from gfso.delegate import _DISPATCHERS
 from gfso import tools as T, tools_llm as TL
 from gfso.config import CALLER, STANDING
 from gfso.adapters.llm.stub import StubLLM
+from tests.engines import old_record
 from tests.support import a_repository, criterion, make_engine, until
 from gfso.mcp import server as S
 
@@ -442,12 +443,8 @@ def test_entering_a_project_says_the_move_the_graph_waits_on():
     reg = ProjectRegistry(default_storage="memory", default_llm="stub", seed=False)
     use = next(t for t in create_server(reg)._tool_manager.list_tools() if t.name == "use_project")
     empty = use.fn(project="fresh")
-    assert empty["active"] == "fresh" and empty["mode"] is None
-    # the mode before the plan: who holds the work is the user's choice, asked first
-    assert empty["next"].index("set_mode") < empty["next"].index("auto_decompose"), empty["next"]
-    reg.engine("fresh").set_mode(Mode.SOLO, None, AgentId("user"))
-    chosen = use.fn(project="fresh")
-    assert chosen["mode"]["mode"] == "solo" and "set_mode" not in chosen["next"] and "auto_decompose" in chosen["next"]
+    assert empty["active"] == "fresh" and "mode" not in empty
+    assert "set_mode" not in empty["next"] and "auto_decompose" in empty["next"], "no mode asked before the plan"
     T.create_task(reg.engine("fresh"), "root", {"description": "a goal", "criteria": [criterion("c1", "holds")]},
                   assignee="user")
     reg.engine("fresh").wait_idle()
@@ -512,30 +509,6 @@ def test_a_scoped_act_names_the_scope_it_was_given(monkeypatch, tmp_path):
         e.stop()
 
 
-def test_the_mode_is_set_before_the_plan_on_every_door(monkeypatch, tmp_path):
-    """The mode is the user's choice made BEFORE the plan (ORCHESTRATOR: `set_mode`, then `plan`), and once a
-    project has work in it a change needs the user's own words. The MCP door creates a project on
-    `use_project`; the HTTP and CLI doors answered `set_mode` on a new name with "no such project", so a
-    caller there could set a mode only AFTER authoring — measured 2026-09-27: the E3 harness's solo arm
-    never started (`use_project` is not on the HTTP door, `set_mode` 404)."""
-    reg = _reg(monkeypatch, tmp_path)
-    app = create_app(reg.engine(), registry=reg)
-    a_repository(tmp_path)                # …a repository, as every directory a role is named in
-    with TestClient(app) as c:
-        refused = c.post("/api/run/set_mode?project=fresh_one", json={"mode": "solo"}).json()
-        assert refused.get("refused") and "validator" in refused["error"], refused   # observed in every mode
-        c.post("/api/run/register_agent?project=fresh_one",
-               json={"agent_id": "fresh-val", "kind": "llm-validator", "workdir": str(tmp_path)})
-        # …and solo DISPATCHES by default: the holder's nodes run in a session of this project's executor
-        refused = c.post("/api/run/set_mode?project=fresh_one", json={"mode": "solo"}).json()
-        assert refused.get("refused") and "dispatch" in refused["error"], refused
-        c.post("/api/run/register_agent?project=fresh_one",
-               json={"agent_id": "fresh-exec", "kind": "llm-executor", "workdir": str(tmp_path)})
-        out = c.post("/api/run/set_mode?project=fresh_one", json={"mode": "solo"}).json()
-        assert (out.get("mode"), out.get("perform"), out.get("hands")) == ("solo", "dispatch", "fresh-exec"), out
-        assert "fresh_one" in c.get("/api/projects").json()["projects"]
-    for e in list(reg._engines.values()):
-        e.stop()
 
 
 def test_a_session_that_names_no_project_is_told_the_projects_where_none_was_ever_chosen(monkeypatch, tmp_path):

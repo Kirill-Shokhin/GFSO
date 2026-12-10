@@ -160,6 +160,7 @@ def test_a_node_a_registered_executor_holds_stops_its_project_at_the_start(monke
     monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path))
     default_agents().register("bob", "llm-executor", workdir=str(tmp_path))   # …on the roster the server starts over
     reg = _registry(monkeypatch, tmp_path)
+    assert reg.about(["bobs"])["bobs"]["stopped"]["by"] == "system", "listed stopped before it is opened, with no record"
     assert reg.engine("bobs").stops.paused()["by"] == "system", "a machine holds its node: stopped until the person's Start"
 
 
@@ -228,19 +229,20 @@ def test_a_seam_the_person_issued_to_another_is_held_where_its_validator_would_c
 
 
 def test_a_solo_chat_with_its_own_validator_runs_on(monkeypatch, tmp_path):
-    """SOLO performed in the chat, the root the person's agent holds and issues, the project's validator registered: his
+    """The root the person issues to his agent working in its chat, the project's validator registered: his
     agent carries the work and its check is that agent's call, so nothing of the system's starts by itself and the
     project runs on after a restart, offered or delivered (critic over the join of 12-06: it opened «Stopped»)."""
     monkeypatch.setenv("GFSO_HOME", str(tmp_path / "home"))
     for name in ("chat_off", "chat_dlv"):
         e = make_engine(storage=SqliteStorage(str(tmp_path / f"{name}.db")))
-        e.graph.store_setting("mode", json.dumps({"mode": "solo", "perform": "in_chat"}))
         e.start()
-        T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]}, assignee="user", agent="user")
+        e.performs_in_chat("engineering")          # …his agent, its own connection taking its name
+        T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]}, assignee="engineering",
+                      agent="user")
         e.wait_idle()
         if name == "chat_dlv":
-            T.signal(e, "root", "ACCEPT", "user")
-            T.signal(e, "root", "DELIVER", "user", result="done")
+            T.signal(e, "root", "ACCEPT", "engineering")
+            T.signal(e, "root", "DELIVER", "engineering", result="done")
             e.wait_idle()
         e.stop()
         e.graph._storage.close()
@@ -250,3 +252,21 @@ def test_a_solo_chat_with_its_own_validator_runs_on(monkeypatch, tmp_path):
     reg = _registry(monkeypatch, tmp_path)
     for name in ("chat_off", "chat_dlv"):
         assert reg.engine(name).stops.paused() is None, f"{name}: his agent carries it in the chat"
+
+
+def test_an_unread_auto_record_over_a_root_the_person_holds_himself_lists_it_running(monkeypatch, tmp_path):
+    """An earlier build's AUTO record hands to the system only a root the person issues to another (its one-time
+    reading, `Engine.read_the_old_mode_record`): over his own root it hands nothing, so the list says what the opening
+    will — running, nothing of the system's to start."""
+    e = make_engine(storage=SqliteStorage(str(tmp_path / "own.db")))
+    e.graph.store_setting("mode", json.dumps({"mode": "auto"}))
+    e.start()
+    T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]}, assignee="user", agent="user")
+    e.wait_idle()
+    for read in (SYSTEM_PARTY_READ, MODE_RECORD_READ):
+        e._storage.store_setting(read, "")
+    e.stop()
+    e.graph._storage.close()
+    reg = _registry(monkeypatch, tmp_path)
+    assert reg.about(["own"])["own"]["stopped"] is None, "listed stopped over a root the person holds"
+    assert reg.engine("own").stops.paused() is None, "opened stopped"

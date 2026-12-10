@@ -8,7 +8,7 @@ import pytest
 
 import gfso.issuer as I
 from gfso.core.types import TaskId
-from tests.test_the_mode_decides_who_holds_what import _auto_goal, _sweeps
+from tests.engines import _auto_goal, _sweeps
 from tests.support import issuer_sweep, held_monotonic
 
 LIMIT = "rate_limit: You've hit your org's monthly spend limit · resets 3:50pm (UTC)"

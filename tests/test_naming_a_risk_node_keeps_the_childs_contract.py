@@ -28,8 +28,7 @@ import pytest
 from gfso import tools as T
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.core.handlers.structural import check_risk_nodes
-from gfso.core.types import (AgentId, Criteria, CriterionMapping, Register, RiskMapping, Signal, SignalData, State,
-                             Task, TaskId)
+from gfso.core.types import (AgentId, Criteria, CriterionMapping, Register, RiskMapping, Signal, SignalData, State, Task, TaskId)
 from gfso.engine import AdmissionRefused
 from tests.support import REGISTER, REGISTER_ITEMS, criterion, make_engine, spec
 

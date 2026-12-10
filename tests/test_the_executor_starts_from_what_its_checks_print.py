@@ -14,9 +14,10 @@ import pytest
 
 import gfso.tools as T
 from gfso import observe, sessions as S
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
 from gfso.observe import observe_place
 from gfso.packets import executor_packet
+from tests.engines import old_record
 from tests.support import DENIAL_ENTRY, UNMODELLED_FAULT, committed, make_engine
 
 _RISK = [{"item": UNMODELLED_FAULT.item, "predictability": "EXTRAORDINARY", "justification": "no precedent",
@@ -90,7 +91,7 @@ def test_a_check_past_its_time_is_named_and_the_rest_of_the_time_is_bounded(tmp_
 def test_a_project_that_says_no_observes_nothing_and_no_place_nothing(tmp_path):
     e, t = _node({"behaviour": "b", "command": "cat note.txt", "expect": "hi"})
     assert observe_place(e, [t], None) == {}
-    e.set_mode(Mode.SOLO, None, AgentId("user"), settings={"observe": "0"})
+    old_record(e, "solo")
     assert observe_place(e, [t], str(tmp_path)) == {}
     assert "Your place as the system found it" not in executor_packet(e, t, str(tmp_path), seen={})
 

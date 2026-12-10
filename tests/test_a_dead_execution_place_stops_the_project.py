@@ -18,12 +18,12 @@ from gfso import decompose as DEC, delegate as D, issuer as I, sessions as S
 from gfso.adapters import execution as E
 from gfso.adapters.llm.headless import ClaudeCodeProvider
 from gfso.adapters.storage.sqlite import SqliteStorage
-from gfso.core.types import Mode, PlaceUnavailable, TaskId
+from gfso.core.types import PlaceUnavailable, TaskId
 from gfso.delegate import Dispatcher
 from tests.support import carried_by_the_system, criterion, hold_a_credential, make_engine, carry_nothing_in, until
 from tests.test_a_cut_call_does_not_spend_the_nodes_retry import _an_offer
 from tests.test_delegate import _agents
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
+from tests.engines import _admit, _engine, _kid
 import gfso.validate as VAL
 
 #: What the docker CLI says when Docker Desktop is not running (probed 2026-10-26 on a pipe nobody serves).
@@ -122,9 +122,9 @@ def test_a_parked_node_s_machine_issuer_meets_the_dead_place_as_the_stop_and_is_
     nothing, and backed off 120 s doubling with the project running. Now the turn stops the project, the line is said,
     and its question is due again a second past the start."""
     ex, docker = _place(tmp_path, monkeypatch)
-    e = _engine(Mode.AUTO)
+    e = _engine()
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("exec-2", "llm-executor"), ("val-1", "llm-validator"))
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")))
     said = []
     e.emit_info = lambda src, msg, _s=said: _s.append(msg)
@@ -258,7 +258,7 @@ def test_the_planning_door_says_no_plan_was_written_not_that_it_was_unreadable(t
     _dead_place(tmp_path, monkeypatch)
     monkeypatch.setattr(DEC, "_default_llm", lambda model, execution=None: ClaudeCodeProvider(model, execution=execution))
     monkeypatch.setattr(TL, "_work_place_documents", lambda *a, **k: "")
-    e = make_engine(llm=None)
+    e = _engine()                         # …executors to hold the goal its planner writes
     out = TL.TOOLS["auto_decompose"](e, request="build a calculator", root_id="root", depth=1)
     assert out.get("root_id") is None and "execution place e3-linux" in str(out.get("error")), out
     assert "parseable" not in str(out.get("error"))
@@ -271,9 +271,9 @@ def test_an_issuer_answer_that_moved_nothing_is_said(tmp_path, monkeypatch):
     answer is said, with what refused it, as an unanswered turn already was."""
     ex, docker = _place(tmp_path, monkeypatch)
     docker.up = True
-    e = _engine(Mode.AUTO)
+    e = _engine()
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("exec-2", "llm-executor"), ("val-1", "llm-validator"))
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")))
     said = []
     e.emit_info = lambda src, msg, _s=said: _s.append(msg)

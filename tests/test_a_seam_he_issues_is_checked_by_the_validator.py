@@ -22,12 +22,13 @@ import gfso.packets as P
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.config import CALLER, STANDING, Principal
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
 from gfso.delegate import Dispatcher, ensure_dispatcher
 from gfso.engine import validation as V
 from gfso.engine.verdicts import observations
 from gfso.roster import AgentRegistry
 from gfso.signin import PAGE
+from tests.engines import old_record
 from tests.support import REGISTER, a_repository, criterion, instrument_passes, make_engine
 import gfso.validate as VAL
 
@@ -68,7 +69,7 @@ def _issued(tmp_path, staffed: bool = True, mode=None, checker: str = "validator
     e.start()
     e.project_name = "p"
     if mode is not None:      # …a mode's seams below his root are held by a registered executor
-        e.set_mode(mode, None, AgentId("user"))
+        old_record(e, mode)
         assert not TL.register_agent(e, HOLDER, "llm-executor", workdir=str(tmp_path)).get("refused")
         ensure_dispatcher(e).stop()
     if staffed:
@@ -176,7 +177,7 @@ def test_a_human_that_became_an_agent_stays_one_after_it_is_unregistered(tmp_pat
 def test_a_node_from_before_the_record_that_an_agent_worked_reads_as_an_agents(tmp_path):
     """No record, its executor since dropped from the roster: a session of the system's on its ledger shows an agent
     worked it, so the validator checks it."""
-    e, _ = _issued(tmp_path, mode=Mode.SEMI, checker=None)
+    e, _ = _issued(tmp_path, mode="semi", checker=None)
     _delivers(e)
     e._storage.log_usage({"ts": "2026-11-20T10:00:00", "stage": "executor", "model": "m", "node_id": SEAM})
     e._storage.store_critique(V.executes_key(SEAM), "[]")          # …as a node handed over before this record
@@ -226,7 +227,7 @@ def test_with_no_roster_a_read_records_nothing_and_takes_no_one_for_a_human(tmp_
 
 
 def test_an_agent_of_the_system_unregistered_after_its_delivery_is_still_checked_by_the_validator(tmp_path):
-    e, _ = _issued(tmp_path, mode=Mode.SEMI, checker=None)
+    e, _ = _issued(tmp_path, mode="semi", checker=None)
     _delivers(e)
     e.workforce.publish_roster({k: v for k, v in e.workforce.roster().items() if k != HOLDER})
     assert e.persons_seam(SEAM)
@@ -539,7 +540,7 @@ def test_a_seam_is_its_parents_holders_and_moves_with_him(tmp_path):
 def test_under_semi_his_agent_lifts_no_validator_and_signs_no_bare_pass(tmp_path):
     """His chat connection signs as his name: a node it gives a registered executor is checked by the validator, and
     from that connection neither `set_checker('self')` nor a PASS stands for his act — only his page does."""
-    e, _ = _issued(tmp_path, mode=Mode.SEMI, checker=None)
+    e, _ = _issued(tmp_path, mode="semi", checker=None)
     assert e.persons_seam(SEAM)
     off = _call(STANDING, "set_checker", e, SEAM, "self", user_said="сам", agent="user")
     assert off.get("refused") and "page" in off["error"], off
@@ -573,7 +574,7 @@ def test_a_runs_record_names_the_tree_its_claim_named_when_it_began(tmp_path):
 def test_a_mode_set_after_his_seam_was_issued_leaves_it_his(tmp_path):
     """His seam is his by who issued it, not by the mode now."""
     e, _ = _issued(tmp_path)
-    e.set_mode(Mode.SEMI, None, AgentId("user"))
+    old_record(e, "semi")
     assert not _delivers(e, "tree-1").get("accepted")
     _checked(e, "tree-1")
     assert _delivers(e, "tree-1").get("accepted")
@@ -583,7 +584,7 @@ def test_a_mode_set_after_his_seam_was_issued_leaves_it_his(tmp_path):
 
 def test_under_semi_a_node_he_issues_below_his_root_is_his_seam(tmp_path):
     """Every seam he issues, at any depth: past the validator's FAIL his own hand does not turn it into a pass."""
-    e, _ = _issued(tmp_path, mode=Mode.SEMI)
+    e, _ = _issued(tmp_path, mode="semi")
     assert e.persons_seam(SEAM) and e.checker(TaskId(SEAM)) == "validator"
     assert _delivers(e).get("accepted")
     _fails(e)
@@ -639,7 +640,7 @@ def test_a_humans_node_he_fails_goes_to_rework_on_his_criteria(tmp_path):
 def test_a_registered_role_he_issues_to_is_checked_by_the_validator_by_default(tmp_path):
     """Any agent of the system — his own in his chat, a registered role — is checked by the system's validator unless he
     appoints himself; a semi delivery does not wait on his hand."""
-    e, _ = _issued(tmp_path, mode=Mode.SEMI, checker=None)
+    e, _ = _issued(tmp_path, mode="semi", checker=None)
     assert e.persons_seam(SEAM) and e.checker(TaskId(SEAM)) == "validator"
     assert not _call(PAGE, "set_checker", e, SEAM, "self", agent="user").get("refused")
     assert not e.persons_seam(SEAM)
@@ -657,15 +658,17 @@ def test_a_validator_he_appoints_on_a_humans_node_is_owed_before_his_pass(tmp_pa
     assert _call(PAGE, "signal", e, SEAM, "PASS", "user")["state"] == "DONE"
 
 
-def _solo_root_delivered(mode=Mode.SOLO):
-    """His own root under `mode`, held and worked by his agent in his chat, delivered."""
+def _solo_root_delivered(mode="solo"):
+    """His own root, held and worked by his agent in his chat, delivered — whatever an earlier build's record said."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = "p"
-    e.set_mode(mode, None, AgentId("user"))
-    T.create_task(e, "root", {"description": "his goal", "criteria": [criterion("g")]})
-    T.signal(e, "root", "ACCEPT", "user")
-    T.signal(e, "root", "DELIVER", "user", result="ran g: it holds", self_validation="PASS")
+    old_record(e, mode)
+    e.performs_in_chat(HOLDER)
+    T.create_task(e, "root", {"description": "his goal", "criteria": [criterion("g")]}, assignee=HOLDER, agent="user")
+    T.signal(e, "root", "ACCEPT", HOLDER)
+    out = T.signal(e, "root", "DELIVER", HOLDER, result="ran g: it holds", self_validation="PASS")
+    assert out.get("accepted"), out
     e.wait_idle()
     return e
 
@@ -678,7 +681,7 @@ def test_between_him_and_his_agent_in_his_chat_the_validator_checks_by_default()
     e.stop()
 
 
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI])
+@pytest.mark.parametrize("mode", ["solo", "semi"])
 def test_between_him_and_his_agent_in_his_chat_his_own_check_suffices_where_he_appoints_himself_on_his_page(mode):
     """His agent signs as his name there: lifting the validator from its connection would be the executor choosing its
     own checker (§10.3), so it is his hand alone — his page; the validator back is admitted from anywhere."""
@@ -686,12 +689,12 @@ def test_between_him_and_his_agent_in_his_chat_his_own_check_suffices_where_he_a
     off = _call(STANDING, "set_checker", e, "root", "self", user_said="сам проверю", agent="user")
     assert off.get("refused") and "page" in off["error"], off
     assert not e.checker_choices(TaskId("root")), "a refused choice wrote it"
-    if mode == Mode.SOLO:     # …under semi his root waits for its split before any delivery
+    if mode == "solo":     # …under semi his root waits for its split before any delivery
         assert not _call(PAGE, "signal", e, "root", "PASS", "user").get("accepted")
     assert not _call(STANDING, "set_checker", e, "root", "validator", user_said="проверяй", agent="user").get("refused")
     assert not _call(PAGE, "set_checker", e, "root", "self", agent="user").get("refused")
     assert V.his_check(e.graph, e.graph.get_task(TaskId("root"))) == "self"
-    if mode == Mode.SOLO:
+    if mode == "solo":
         assert _call(PAGE, "signal", e, "root", "PASS", "user")["state"] == "DONE"
     e.stop()
 

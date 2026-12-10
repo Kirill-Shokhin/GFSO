@@ -7,16 +7,16 @@ from __future__ import annotations
 from gfso import issuer as I, tools as T, tools_llm as TL
 from gfso.core.protocol.procedure import admission_defects
 from gfso.engine.audit import standing_block
-from gfso.core.types import AgentId, Criteria, Mode, Probe, Signal, SignalData, State, TaskId
+from gfso.core.types import AgentId, Criteria, Probe, Signal, SignalData, State, TaskId
 from gfso.delegate import AgentRegistry
 from tests.support import criterion, declare, first_step
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _goal, _kid
+from tests.engines import _admit, _engine, _goal, _kid
 
 
 def test_below_the_root_the_machine_issuers_cancel_lands(tmp_path):
     """The `cancel` move the escalation, parked and external questions offer a machine issuer must land under AUTO."""
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")), _kid("root.other", ["g"], criterion("o", "O")))
     T.signal(e, "root", "ACCEPT", str(e.graph.get_task(TaskId("root")).assignee))
     e.wait_idle()
@@ -31,8 +31,8 @@ def test_the_system_does_not_cancel_the_users_goal_under_auto():
     """CANCEL is the refusal of the task (§11.2): at an AUTO root the machine moving for the customer is offered only the
     continuation, and its `cancel` answer is refused — one cancelled a root "all 22 criteria pass" over the standing FAIL
     that escalated it (GB_sql_database_tncfrm404). Below the root, and at a root the user holds, `cancel` stays."""
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")))
     root, part = e.graph.get_task(TaskId("root")), e.graph.get_task(TaskId("root.part"))
     for q in ("escalation", "parked", "external"):
@@ -41,7 +41,7 @@ def test_the_system_does_not_cancel_the_users_goal_under_auto():
     ok, why = I.apply_move(e, TaskId("root"), "escalation", str(e.graph.issuer_of(root.id)), {"move": "cancel"})
     assert not ok and "not a move for this question" in why
     assert "closing it is theirs" in I.issuer_context(e, TaskId("root"), "escalation")
-    held = _engine(Mode.SOLO)
+    held = _engine()
     T.TOOLS["create_task"](held, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     assert "cancel" in I.moves_for(held, held.graph.get_task(TaskId("root")), "escalation")
 
@@ -50,8 +50,8 @@ def test_a_refuted_split_of_the_users_plan_is_the_goals_block_instead_of_being_r
     """A plan the user handed in whole is theirs under AUTO, as the root's criteria are: where contact refutes its split
     the system does not re-split it — a weak model doing so turned "plan given" into its own plan (2, 9 and 16 nodes
     added on the sql × haiku 4.5 rows) — its holder BLOCKs on the goal with the reason; no model is asked."""
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")))
     monkeypatch.setattr(I, "_still_open", lambda *a: True)
     asked = []
@@ -85,8 +85,8 @@ def test_a_refuted_split_of_the_users_plan_is_the_goals_block_instead_of_being_r
 def test_a_reshape_replaces_a_child_under_its_own_name_in_one_act():
     """The re-decomposition §15.5 leaves as the only repair must be able to land: a child the same act drops is gone
     when the replacement's id is chosen (a dropped child keeps its id, Inv-7, so the replacement takes a fresh one)."""
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")), _kid("root.other", ["g"], criterion("o", "O")))
     root = e.graph.get_task(TaskId("root"))
     ok, why = I._readmit(e, root, {"drop": ["root.part"], "children": [
@@ -98,8 +98,8 @@ def test_a_reshape_replaces_a_child_under_its_own_name_in_one_act():
 
 
 def _two_parts():
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")), _kid("root.other", ["g"], criterion("o", "O")))
     declare(e, "root.other", "root.part")
     e.wait_idle()
@@ -147,7 +147,7 @@ def test_a_probe_reading_inputs_it_does_not_pin_is_refused_at_admission():
 def test_an_auto_customer_on_an_empty_project_is_told_its_one_act():
     """Offered the manual path on an empty AUTO project, a customer took `create_task`, was refused without the verb
     that states a goal, set about writing the code itself and quit (GB_spreadsheet_engine_tmpekc132)."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     said = first_step(e)["directive"]
     assert "auto_decompose" in said and "create_task" not in said, said
     # …and stating a goal is never a machine's role: with no goal standing nothing is the system's to lock (§10.4)

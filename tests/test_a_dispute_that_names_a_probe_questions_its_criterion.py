@@ -15,9 +15,9 @@ import pytest
 from gfso import issuer as I
 import gfso.tools as T
 from gfso.core.protocol.procedure import probe_id
-from gfso.core.types import Mode, State, TaskId
+from gfso.core.types import State, TaskId
 from tests.support import criterion
-from tests.test_the_mode_decides_who_holds_what import _FakeLLM, _admit, _engine, _kid
+from tests.engines import _FakeLLM, _admit, _engine, _kid
 
 CWD = "runs-from-any-cwd-and-safe-imports"
 SAID = "run from inside DIR, planted os.py and argparse.py there are not imported; the count is correct"
@@ -29,11 +29,11 @@ QUOTED = f"Criterion runtime-cwd-safe-imports, check '{SAID}', expects `1 a`"
 
 
 def _disputed(reason, other="other holds", cwd=(OLD,)):
-    e = _engine(Mode.AUTO)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [
         {"name": CWD, "description": "runs from any directory", "check": list(cwd)},
         {"name": "other", "description": "O holds", "check": [{"behaviour": other, "command": "check other",
-                                                              "expect": "it holds"}]}]})
+                                                              "expect": "it holds"}]}]}, assignee="exec-1")
     _admit(e, "root", _kid("kid", [CWD, "other"], criterion("k", "K holds"), description="a part"))
     T.signal(e, "root", "ACCEPT", "exec-1")
     T.signal(e, "root", "CHALLENGE", "exec-1", reason=reason)
@@ -134,8 +134,8 @@ def test_a_re_pin_not_taken_refuses_the_acceptance_whole_beside_an_addition(case
 def test_an_unchanged_answer_in_another_order_below_the_root_is_no_re_pin():
     """S10: below the root a system plan's child takes the answer's order; read by position, the same criteria in
     another order were "re-pinned" and told the node takes additions only. CONTROL: compared by position, red."""
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("kid", ["g"], criterion("k1", "K1 holds"), criterion("k2", "K2 holds")))
     T.signal(e, "kid", "ACCEPT", "exec-2")
     T.signal(e, "kid", "CHALLENGE", "exec-2", reason="k1 and k2 cannot both hold")

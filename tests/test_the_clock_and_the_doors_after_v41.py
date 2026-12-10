@@ -14,8 +14,7 @@ import pytest
 
 import gfso.tools as T
 from gfso.core.graph.model import project_now
-from gfso.core.types import (AgentId, Criteria, CriterionMapping, Signal, SignalData,
-                             Spec, State, TaskId)
+from gfso.core.types import (AgentId, Criteria, CriterionMapping, Signal, SignalData, Spec, State, TaskId)
 from tests.support import REGISTER_SPLIT, criterion, make_engine, pinned, REGISTER, reached
 
 _RISK = REGISTER

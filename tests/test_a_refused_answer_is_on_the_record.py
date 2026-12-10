@@ -13,10 +13,10 @@ from __future__ import annotations
 
 from tests.support import a_place
 from gfso import issuer as I
-from gfso.core.types import Mode, Signal, TaskId
+from gfso.core.types import Signal, TaskId
 from tests.test_an_auto_roots_dispute_is_the_systems import _auto_root, _challenged, _no_l2  # noqa: F401
 from tests.test_the_issuer_answers_a_dispute import _ContactLLM
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 
 def _refusals(e, tid="root"):
@@ -24,7 +24,7 @@ def _refusals(e, tid="root"):
 
 
 def test_an_acceptance_refused_before_the_signal_is_read_by_the_next_turn(tmp_path):
-    e = _engine(Mode.AUTO)
+    e = _engine()
     _auto_root(e)
     _challenged(e, "root")
     llm = _ContactLLM({"decision": "accept", "justification": "the dispute is right"}, ran={"Bash": 1})
@@ -38,7 +38,7 @@ def test_an_acceptance_refused_before_the_signal_is_read_by_the_next_turn(tmp_pa
 
 
 def test_a_rejection_that_ran_nothing_is_read_by_the_next_turn(tmp_path):
-    e = _engine(Mode.AUTO)
+    e = _engine()
     _auto_root(e)
     _challenged(e, "root")
     llm = _ContactLLM({"decision": "reject", "justification": "it stands"}, ran={})

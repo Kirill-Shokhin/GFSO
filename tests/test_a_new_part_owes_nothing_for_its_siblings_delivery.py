@@ -16,7 +16,7 @@ from gfso import issuer as I
 from gfso.core.types import TaskId
 from tests.support import criterion
 from tests.test_a_re_pin_is_written_blind_to_the_delivered_work import FITTED, PIN, SIX, _derive, _two_parts
-from tests.test_the_mode_decides_who_holds_what import _RISK, _engine, _kid
+from tests.engines import _RISK, _engine, _kid
 
 PINNED_7 = {**SIX, "check": [FITTED]}
 

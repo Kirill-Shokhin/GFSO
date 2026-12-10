@@ -7,10 +7,10 @@ import threading
 import pytest
 
 import gfso.issuer as I
-import tests.test_the_mode_decides_who_holds_what as M
-from gfso.core.types import Mode, TaskId
+import tests.engines as M
+from gfso.core.types import TaskId
 from gfso.roster import AgentRegistry
-from tests.test_the_mode_decides_who_holds_what import _auto_goal
+from tests.engines import _auto_goal
 from tests.support import issuer_sweep
 
 
@@ -61,10 +61,10 @@ def test_a_question_owed_past_its_bound_is_reported(tmp_path, monkeypatch):
 
 
 def _plan_question(tmp_path, monkeypatch, mode):
-    """A root whose plan question is open (a criterion no child carries, §12.10) — the person's with no mode, the
-    system's under AUTO (`system_mover`)."""
-    e = M._engine(mode)
-    M._goal(e)
+    """A root whose plan question is open (a criterion no child carries, §12.10) — the person's where he holds the root,
+    the system's where a machine does (`system_mover`)."""
+    e = M._engine()
+    M._goal(e, holder="exec-1" if mode == "auto" else None)
     monkeypatch.setattr(e, "split_holes", lambda t: ["h"] if str(t) == "root" else [])
     assert (TaskId("root"), "plan") in I.open_questions(e)
     agents = AgentRegistry(path=str(tmp_path / "agents.json"))
@@ -89,7 +89,7 @@ def test_a_persons_move_is_never_reported_as_the_systems_stall(tmp_path, monkeyp
 
 
 def test_control_the_systems_own_plan_question_past_its_bound_is_reported(tmp_path, monkeypatch):
-    e, agents = _plan_question(tmp_path, monkeypatch, Mode.AUTO)
+    e, agents = _plan_question(tmp_path, monkeypatch, "auto")
     assert I.system_mover(e, agents, TaskId("root"), "plan") is not None
     reports = _owed_past_the_bound(e, agents, monkeypatch)
     assert len(reports) == 1 and "plan" in reports[0]["text"] and reports[0]["node"] == "root"

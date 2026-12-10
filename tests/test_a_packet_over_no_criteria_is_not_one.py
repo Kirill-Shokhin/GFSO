@@ -17,10 +17,11 @@ import pytest
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso import decompose as D
-from gfso.core.types import AgentId, Criteria, Mode, Signal, SignalData, Spec, TaskId
+from gfso.core.types import AgentId, Criteria, Signal, SignalData, Spec, TaskId
 from gfso.core.handlers.structural import check_procedure
 from gfso.decompose.extract import extract_spec
 from gfso.engine.validation import session_fit
+from tests.engines import old_record
 from tests.support import REGISTER, criterion, emptied, instrument_passes, make_engine, pinned
 from tests.test_an_edge_is_not_deleted_by_omission import _a_producer_and_a_consumer
 
@@ -31,7 +32,7 @@ def _engine(mode=None):
     e.project_name = "p"
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
     if mode is not None:
-        e.set_mode(mode, None, AgentId("user"))
+        old_record(e, mode)
     return e
 
 
@@ -165,7 +166,7 @@ class _Reads(_Model):
 
 def _auto(monkeypatch, model, request="ship the spreadsheet engine"):
     monkeypatch.setattr(D, "_default_llm", lambda m, **_: model)
-    e = _engine(Mode.AUTO)
+    e = _engine()
     return e, TL.auto_decompose(e, request)
 
 

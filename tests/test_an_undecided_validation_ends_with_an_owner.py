@@ -23,13 +23,14 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from gfso.engine.validation import project_mode
 from gfso import issuer as I, tools as T
 import gfso.validate as VAL
-from gfso.core.types import AgentId, Mode, Signal, SignalData, State, TaskId
+from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from gfso.engine import PERSONS_WORDS
 from tests.support import committed, criterion
 from tests.test_delegate import _agents
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
+from tests.engines import _admit, _engine, _kid
 
 UNREACHED = "could not observe it: make fails in the copy, ./prog was never built"
 _REPORT = "```json\n" + json.dumps({"per_criterion": [{"criterion": "ka", "verdict": "undecidable",
@@ -76,7 +77,8 @@ def _part(tmp_path, mode):
     e = _engine(mode)
     agents = _agents(tmp_path, *_ROLES)
     e.workforce.publish_roster(dict(_ROLES))
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]},
+                           **({"assignee": "exec-1"} if mode == "auto" else {}))    # …a machine's goal under AUTO's go
     _admit(e, "root", _kid("root.a", ["g"], criterion("ka", "A holds")))
     (tmp_path / "a.py").write_text("x = 1\n")
     tree = committed(tmp_path)
@@ -84,7 +86,7 @@ def _part(tmp_path, mode):
     return e, agents, tree
 
 
-def _spent(tmp_path, *answers, mode=Mode.AUTO):
+def _spent(tmp_path, *answers, mode="auto"):
     """The part validated by the dispatcher's own path until its ⊥ is recorded — the first ask and its one re-ask —,
     then handed to its issuer by VALIDATING's bound."""
     e, agents, tree = _part(tmp_path, mode)
@@ -99,7 +101,7 @@ def _re_issued(e, answer):
     `revise` / `edit_criteria` with his words."""
     a = e.graph.get_task(A)
     who = str(e.graph.issuer_of(a.id))
-    if e.mode()["mode"] == Mode.AUTO.value:
+    if project_mode(e.graph)["mode"] == "auto":
         return I._reassign(e, a, who, answer, "re-present the unvalidated delivery", None)
     token = PERSONS_WORDS.set(_WORDS)
     try:
@@ -120,11 +122,11 @@ def _re_presented(e, tree, answer=None, said="a.py written", build=None):
 
 def _told(e) -> str:
     """What the issuer reads at the lapse: the machine issuer's packet, or the person's moves."""
-    return (I.issuer_context(e, "root.a", "escalation") if e.mode()["mode"] == Mode.AUTO.value
+    return (I.issuer_context(e, "root.a", "escalation") if project_mode(e.graph)["mode"] == "auto"
             else e.issuer_moves_on(A))
 
 
-MODES = pytest.mark.parametrize("mode", [Mode.AUTO, Mode.SEMI], ids=["auto", "semi"])
+MODES = pytest.mark.parametrize("mode", ["auto", "semi"], ids=["auto", "semi"])
 
 
 @MODES
@@ -197,7 +199,7 @@ def test_a_bottom_that_read_nothing_buys_a_fresh_run_then_a_reading_is_kept(tmp_
 def _persons(mode, tmp_path, refusals=2, lapse=True):
     """A node the person issues, delivered on a committed tree, its ⊥ recorded: SEMI's part, delivered by a registered
     executor, SOLO's root, his own."""
-    if mode == Mode.SEMI:
+    if mode == "semi":
         e, _, _ = _part(tmp_path, mode)
         tid, crit = "root.a", "ka"
     else:
@@ -271,7 +273,7 @@ def _every_offered_move_is_admitted(mode, tmp_path, lapse):
     assert "re-present it" not in said.replace("then re-present it", ""), said
     verbs = set(re.findall(r"`(\w+)\(task_id=", said)) - {"get_verdict", "get_task", "get_review"}    # …the moves
     assert {"edit_criteria", "set_checker", "signal"} <= verbs, verbs
-    assert ("record_verdict" in verbs) == (not lapse and mode == Mode.SEMI), verbs
+    assert ("record_verdict" in verbs) == (not lapse and mode == "semi"), verbs
     e.stop()
     for verb in sorted(verbs):
         d = tmp_path / verb
@@ -282,7 +284,7 @@ def _every_offered_move_is_admitted(mode, tmp_path, lapse):
         e.stop()
 
 
-PERSONS = pytest.mark.parametrize("mode", [Mode.SEMI, Mode.SOLO], ids=["semi", "solo"])
+PERSONS = pytest.mark.parametrize("mode", ["semi"], ids=["semi"])
 
 
 @PERSONS
@@ -298,14 +300,3 @@ def test_every_move_offered_while_the_spent_delivery_waits_is_admitted_by_its_do
     record is offered only where its door takes it from him — not on a seam he executes himself (SOLO's root)."""
     _every_offered_move_is_admitted(mode, tmp_path, lapse=False)
 
-
-def test_a_lapse_before_the_re_ask_is_told_why_not_that_time_ran_out(tmp_path):
-    """(f) SOLO: VALIDATING's bound fired with ONE ⊥ on record — its re-ask still owed. The person is told per
-    criterion why, offered the re-presentation that buys that re-ask, and never «ran out of time» / «more time»."""
-    e, tid = _persons(Mode.SOLO, tmp_path, refusals=1)
-    said = e.issuer_moves_on(TaskId(tid))
-    assert UNREACHED in said and "ka — undecidable" in said, said
-    assert "more time" not in said and f"`revise(task_id={tid}" in said, said
-    assert "ran out of time" not in e.why_escalated(TaskId(tid))
-    assert UNREACHED in next(s["directive"] for s in T.next_steps(e)["steps"] if s["task_id"] == tid)
-    e.stop()

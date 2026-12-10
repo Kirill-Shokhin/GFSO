@@ -21,7 +21,7 @@ from gfso.core.types import Signal, State, TaskId
 from tests.support import issuer_sweep, criterion
 from tests.test_an_auto_roots_dispute_is_the_systems import _challenged
 from tests.test_the_issuer_answers_a_dispute import _ContactLLM
-from tests.test_the_mode_decides_who_holds_what import _RISK, _Roster, _engine, _kid
+from tests.engines import _RISK, _Roster, _engine, _kid
 
 
 def _sweep(e, tmp_path):

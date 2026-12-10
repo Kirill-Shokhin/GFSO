@@ -7,7 +7,7 @@ import gfso.tools_llm as TL
 from gfso import issuer as I
 from gfso.core.types import AgentId, State, TaskId
 from tests.support import criterion
-from tests.test_the_mode_decides_who_holds_what import _RISK, _Roster, _engine
+from tests.engines import _RISK, _Roster, _engine
 
 
 def _goal(e, **kw):

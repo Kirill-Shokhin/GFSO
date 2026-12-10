@@ -13,7 +13,7 @@ from __future__ import annotations
 import gfso.packets as P
 import gfso.validate as VAL
 from gfso.core.types import TaskId
-from tests.test_a_small_task_takes_the_canons_acts import ASKED, WORDS, _filled, _set_up, chat, pytestmark
+from tests.test_a_small_task_takes_the_canons_acts import ASKED, HOLDER, WORDS, _filled, _in_its_chat, _set_up, chat, pytestmark
 
 __all__ = ["chat", "pytestmark"]
 
@@ -27,14 +27,16 @@ def test_the_validators_prompt_asks_the_written_criteria_alone():
         assert gone not in prompt, gone
 
 
-def _the_go(call, repo):
+def _the_go(e, call, repo):
     _set_up(call, repo)
-    call("auto_decompose", plan=call("plan", plan=_filled(call("plan", ASKED)["text"]))["path"], user_said=WORDS)
+    _in_its_chat(e)
+    call("auto_decompose", plan=call("plan", plan=_filled(call("plan", ASKED, who=HOLDER)["text"]))["path"],
+         user_said=WORDS, assignee=HOLDER, who="user")
 
 
 def test_the_validators_packet_holds_the_criteria_the_claim_and_the_diff(chat):
     e, repo, call, _ = chat
-    _the_go(call, repo)
+    _the_go(e, call, repo)
     task = e.graph.get_task(TaskId("root"))
     changed = P.change_text("c" * 40, "b" * 40, ("f.txt | 1 +", "+v1"))
     text = P.validator_packet(e, task, "f.txt written", str(repo), changes={"root": changed})

@@ -20,7 +20,7 @@ from gfso import delegate as D, roster, runtime as R
 from gfso import tools as T
 from gfso import tools_llm as TL
 from gfso.api.server import create_app
-from gfso.config import CALLER, SERVES_ENV, STANDING
+from gfso.config import CALLER, SERVES_ENV, STANDING, SYSTEM
 from gfso.adapters.llm import credentials
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.api import server as S
@@ -39,7 +39,7 @@ from tests.support import TickedClock, carried_by_the_system, criterion, make_en
 READS = ["/api/graph", "/api/tasks", "/api/tasks/t1", "/api/tasks/t1/verdict", "/api/tasks/t1/verdicts",
          "/api/tasks/t1/actions", "/api/tasks/t1/projection", "/api/tasks/t1/critique", "/api/tasks/t1/solver",
          "/api/metrics", "/api/runtime", "/api/usage", "/api/pipeline", "/api/audit", "/api/check_map",
-         "/api/records_say", "/api/plan", "/api/holes", "/api/modes", "/api/steps", "/api/whoami", "/api/projects",
+         "/api/records_say", "/api/plan", "/api/holes", "/api/steps", "/api/whoami", "/api/projects",
          "/api/agents"]
 #: a person's own stop, which only his Start lifts
 BY_HIM = {"by": "x", "why": "lunch"}
@@ -60,10 +60,12 @@ def _left(monkeypatch, tmp_path, name: str, stop: dict | None = None, overdue: b
     monkeypatch.delenv("GFSO_STORAGE", raising=False)     # a project's record on disk, as the server keeps it
     monkeypatch.delenv("GFSO_PROJECT", raising=False)
     e = ProjectRegistry().engine(name)
-    if mode:            # …recorded before the goal: under AUTO the system accepts it for the person (machine time)
+    if mode:            # …an earlier build's record, which decides nothing
         e.graph.store_setting("mode", json.dumps({"mode": mode, **({"perform": "in_chat"} if mode == "solo" else {})}))
     if to:
         T.create_task(e, "t1", {"description": "t1", "criteria": [criterion("a", "A")]}, to)
+        if mode == "auto":   # …the person hands its acceptance to the system party (machine time); no record does
+            e.hand_the_goal(TaskId("t1"), SYSTEM, "user")
         assert e.graph.get_state(TaskId("t1")).name == "OFFERED"
         if checked:
             assert not TL.set_checker(e, "t1", "validator", agent="user").get("error")
@@ -228,7 +230,6 @@ def test_a_roster_changed_elsewhere_moves_no_held_project_off_machine_time(serve
     default_agents().register("carol", "llm-executor", workdir=str(tmp_path), project="q")
     default_agents().unregister("bob")
     client = TestClient(create_app(reg.engine(wake=False), registry=reg))
-    assert client.get("/api/modes", params={"project": "m"}).status_code == 200     # …nor does the page's read of it
     reg.clocks.kept()
     assert time_holds(reg._engines["m"].graph) and "m" not in reg.clocks.armed, "another project's roster moved its frame"
 
@@ -285,10 +286,9 @@ def test_a_machine_time_wait_written_beside_the_server_is_neither_clocked_nor_st
     assert "a" not in reg._engines
     beside = make_engine(storage=SqliteStorage(str(tmp_path / "a.db")), clock=SystemClock())
     beside.start()
-    # …AUTO recorded before the goal: the system accepts it, every wait a machine's (the goal's default holder under
-    # AUTO is the record's still, MODE_ON_THE_NODE.md step 10 — a stubbed reading would not reach the server's engine)
-    beside.graph.store_setting("mode", json.dumps({"mode": "auto"}))
+    # …the system accepts it for the person, every wait a machine's
     T.create_task(beside, "t1", {"description": "t1", "criteria": [criterion("a", "A")]}, "bob")
+    beside.hand_the_goal(TaskId("t1"), SYSTEM, "user")
     beside.wait_idle()
     t = beside.graph.get_task(TaskId("t1"))
     t.deadline = datetime.now() - timedelta(hours=1)

@@ -13,15 +13,16 @@ import inspect
 import json
 import re
 
+from gfso.engine.validation import project_mode
 from gfso import tools as T, tools_llm as TL
 from gfso.critic import runner as R
-from gfso.core.types import Mode, TaskId
+from gfso.core.types import TaskId
 from gfso.decompose import artifact as A
 from gfso.packets import validator_packet
 from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import (ASKED, HOLDER, _filled, door,  # noqa: F401
                                                                                     no_model)
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _chat, _engine, its_plan
 
 SAID = "да, всё так — и пусть ещё считает пустые строки"
 #: the request as the person asked it, wider than the plan's goal (ASKED)
@@ -29,11 +30,13 @@ WIDER = "Build ./wc2: it prints the number of lines it reads, and it counts the 
 
 
 def _gone(text=None, said=SAID, asked=None, holder=None):
-    e = _engine(Mode.SOLO)
-    text = text or _filled(TL.plan(e, asked or ASKED)["text"])
+    e = _chat()
+    text = text or _filled(its_plan(e, asked or ASKED)["text"])
     if asked:       # …the plan's goal narrowed to ASKED: the file is the agent's
         text = text.replace(f'goal = "{asked}"', f'goal = "{ASKED}"')
-    out = TL.auto_decompose(e, plan=text, user_said=said, **({"assignee": holder} if holder else {}))
+    # …his request in his own words at his go: his agent's call on it is no word of his (`Engine.hear`)
+    out = TL.auto_decompose(e, plan=text, user_said=f"{asked}\n{said}" if asked else said,
+                            **({"assignee": holder} if holder else {}))
     return e, e.graph.get_task(TaskId(out["root_id"]))
 
 
@@ -50,20 +53,20 @@ def test_the_go_writes_the_plans_criteria_alone(no_model):
 
 
 def test_the_plans_answer_adds_nothing(no_model):
-    e = _engine(Mode.SOLO)
-    out = TL.plan(e, plan=_filled(TL.plan(e, ASKED)["text"]))
+    e = _chat()
+    out = TL.plan(e, plan=_filled(its_plan(e, ASKED)["text"]))
     assert "added_at_the_go" not in out, out
     assert all(set(c) == {"name", "description", "check"} for c in TL.written_plan(e.project_name, e)["root_criteria"])
 
 
 def test_no_switch_turns_a_words_criterion(no_model):
-    e = _engine(Mode.SOLO)
+    e = _chat()
     assert "intent_check" not in inspect.signature(TL.set_mode).parameters
-    assert "intent_check" not in e.mode() and "intent_check" not in T.TOOLS["get_graph"](e)["heard"]
+    assert "intent_check" not in (project_mode(e.graph) or {}) and "intent_check" not in T.TOOLS["get_graph"](e)["heard"]
 
 
 def test_a_root_made_by_hand_carries_its_own_criteria(no_model):
-    e = _engine(Mode.SOLO)
+    e = _chat()
     TL.TOOLS["create_task"](e, "root", {"description": ASKED, "criteria": [
         {"name": "counts", "description": "prints the line count",
          "check": [{"behaviour": "two lines", "command": "seq 2 | ./wc2", "expect": "2", "exact": True}]}]})
@@ -86,7 +89,8 @@ def test_the_roots_reading_reads_the_request_and_his_words_not_the_narrowed_goal
     assert "format = " not in goal, "the plan is the agent's text, never the goal"
     # …and his words at a second go, and on a revision of the criteria (§12.10), through his door
     with door():
-        TL.TOOLS["auto_decompose"](e, plan=_filled(TL.plan(e, ASKED)["text"]), user_said="да, ещё раз, и слова тоже")
+        TL.TOOLS["auto_decompose"](e, plan=_filled(TL.YOURS.format(goal=json.dumps(ASKED))),
+                                   user_said="да, ещё раз, и слова тоже")
         crits = [{"name": c.name, "description": c.description, "check": [p.to_dict() for p in c.check]}
                  for c in root.spec.criteria]
         TL.TOOLS["edit_criteria"](e, "root", [{**crits[0], "description": "prints the count of lines"}],
@@ -144,13 +148,13 @@ class _Reader:
 
 
 def test_an_obligation_of_the_request_no_criterion_asks_holds_the_go(no_model, monkeypatch):
-    e = _engine(Mode.SOLO)
+    e = _chat()
     one = 'description = "prints the line count"'
-    spec = A.parse(_filled(TL.plan(e, WIDER)["text"]).replace(
+    spec = A.parse(_filled(its_plan(e, WIDER)["text"]).replace(
         one, f'{one}\nasked = "it prints the number of lines it reads"', 1))["spec"]
     # …a plan given as a closed spec: admitted by its go, no Level-2 review run over it (`_admitted_by_its_go`);
-    # its goal narrowed to ASKED, the request heard as he asked it (`plan`)
-    root = e.graph.get_task(TaskId(TL.auto_decompose(e, ASKED, spec=spec, user_said=SAID)["root_id"]))
+    # its goal narrowed to ASKED, his request heard as he asked it at his go
+    root = e.graph.get_task(TaskId(TL.auto_decompose(e, ASKED, spec=spec, user_said=f"{WIDER}\n{SAID}")["root_id"]))
     assert root.spec.criteria[0].asked == "it prints the number of lines it reads"
     assert "empty lines" not in root.spec.description
     R.review_decomposition(e, root.id, llm=_Reader())

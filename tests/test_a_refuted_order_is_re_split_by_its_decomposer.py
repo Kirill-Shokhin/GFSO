@@ -24,10 +24,10 @@ import pytest
 from gfso import issuer as I, tools as T
 from gfso.adapters import worktrees as W
 from gfso.workspaces import _enter_workspace, _ensure_place, _workspace
-from gfso.core.types import Mode, State, TaskId
+from gfso.core.types import State, TaskId
 from gfso.delegate import AgentRegistry
 from tests.support import criterion, declare
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
+from tests.engines import _admit, _engine, _kid
 from tests.test_a_node_works_in_its_own_place import _repo
 
 
@@ -45,11 +45,12 @@ def _terms(kid: dict, due, bound: int, risk: str) -> dict:
     return {**kid, "deadline": due.isoformat(), "max_iterations": bound}
 
 
-def _ring(mode=Mode.AUTO):
+def _ring(mode="auto"):
     """pp covers g, libc (reading pp) covers h, cc (reading both) covers i — and contact confirmed pp needs libc."""
-    e = _engine(mode)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the compiler", "criteria": [
-        criterion("g", "G holds"), criterion("h", "H holds"), criterion("i", "I holds")]})
+        criterion("g", "G holds"), criterion("h", "H holds"), criterion("i", "I holds")]},
+                           **({"assignee": "exec-1"} if mode == "auto" else {}))
     _admit(e, "root", _terms(_kid("root.pp", ["g"], criterion("builds", "pp builds"), criterion("kp", "macros expand")),
                              _DUE[0], 2, "the host has no <wchar.h>"),
            _terms(_kid("root.libc", ["h"], criterion("builds", "libc builds"), criterion("kl", "headers parse")),
@@ -145,8 +146,8 @@ def test_the_re_split_starts_from_its_members_work_and_their_passed_parts(tmp_pa
 
 
 def _two():
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")), _kid("root.other", ["g"], criterion("o", "O")))
     declare(e, "root.part", "root.other")
     e.wait_idle()

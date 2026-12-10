@@ -34,7 +34,7 @@ from gfso.roster import default_agents, publish_the_workforce, staffed
 from gfso.adapters import worktrees as W
 from gfso.adapters.execution import IMPORTED, ContainerExecution
 from gfso.adapters.hostrepo import committed, left_out
-from gfso.core.types import (HOST, TERMINAL_STATES, VOLUME, AgentId, Mode, Signal, State, TaskId, Stage,
+from gfso.core.types import (HOST, TERMINAL_STATES, VOLUME, AgentId, Signal, State, TaskId, Stage,
                              Verdict, passed)
 from gfso.places import cheap_to_ask
 from gfso.critic import critique as _critic_critique, runner as _critic_runner
@@ -43,15 +43,14 @@ from gfso.adapters.execution import network_of, node_key
 from gfso.decompose import NoPlan, decompose_into, artifact as _artifact, planning as _planning, kept as _kept
 from gfso.engine import unread
 from gfso.engine.acts import Act
-from gfso.decompose.build import build_graph_live
+from gfso.decompose.build import build_graph_live, fits_whole
 from gfso.core.graph.review import NO_VERDICT, asked_again, open_findings, undecided_key, undecided_line
 from gfso.core.protocol.procedure import probes_from
 from gfso.engine.events import emit_cb
-from gfso.engine.workforce import pool_of
 from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
                                signer_due)
-from gfso.engine.validation import (depth_of, hands_of, heard_on, is_auto_root, replan_refusal,
-                                   in_chat_names, mode_kind)
+from gfso.engine.validation import (depth_of, heard_on, is_auto_root, replan_refusal,
+                                   in_chat_names)
 from gfso.core.graph.metrics import DIAGNOSTIC_MEANS
 from gfso.core.graph.model import (MAX_ITERATIONS_CEILING, signs_as, bounds_refusal, project_deadline_s, project_now,
                                    witnessed_count)
@@ -66,7 +65,7 @@ from gfso import issuer as _issuer
 from gfso import signin, tools as _tools
 from gfso.serverctl import open_the_page
 from gfso.config import CALLER, agent_id as _config_agent_id, caller_id, client_kind, how_it_is_waited, refuse_unsigned, reserved_refusal
-from gfso.config import WRITTEN_IN_THE_CALL as _config_written_in_the_call, FOR_THE_PERSON, PERSONS_NAMES, PERSON
+from gfso.config import WRITTEN_IN_THE_CALL as _config_written_in_the_call, FOR_THE_PERSON, PERSONS_NAMES, PERSON, SYSTEM
 from gfso.engine.frontier import OBSERVE, beneath, listed, plain
 from gfso.engine.run_sum import PIPELINE_READ, run_sum
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
@@ -468,9 +467,9 @@ def _childrens_executor(engine: Engine, root_id: str, assignee: str, executor: O
         # the lift is the caller's own call without the name (§12.16 (ii)); naming `set_mode` as the way
         # out handed it the user's choice — measured, a semi holder read it, asked to switch, and stopped
         raise ValueError(
-            f"this project runs in {(engine.mode_at(root_id) or {}).get('mode')}: the children of '{root_id}' are held "
+            f"'{root_id}' lies in a stream its holder works in its own chat: the children of '{root_id}' are held "
             f"by {'the system' if str(kid) != caller_id() else 'you'}, so they cannot go to "
-            f"{executor}. Call it again without `executor` — the mode assigns them.")
+            f"{executor}. Call it again without `executor` — its holder's rule assigns them.")
     return executor or str(kid)
 
 
@@ -546,8 +545,8 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     questions (whose the goal is, whose the work is).
 
     **`issuer` names who ACCEPTS the new goal** — `user`, the person, or `system`, the system party acting for him
-    (the AUTO record only, and never over a goal he holds himself). Unnamed: with no mode the caller; under one the
-    person, under AUTO the system party. An agent the go names as the goal's holder never accepts it: it is the
+    (never over a goal he holds himself). Unnamed: by its holder's kind — the system party where a machine holds it,
+    else the person. An agent the go names as the goal's holder never accepts it: it is the
     goal's executor (§10.3). On a running goal it moves by the person's `reassign(task_id=root, issuer=…)`.
 
     `spec` builds a plan already authored — the shape `extract_spec` reads off a graph — as it
@@ -559,8 +558,10 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     `export_plan` then reads back as the plan to hand in closed.
 
     `plan` is THE GO on a plan file (`plan` / `refine_plan`, a path or the text): the project is built from the goal
-    and the plan the file holds, exactly or refused; from then on contact may repair it, for the system wrote it. Under
-    `solo` and `semi` the go is the person's, signed by his name; his words with it (`user_said`) are recorded, if given.
+    and the plan the file holds, exactly or refused; from then on contact may repair it, for the system wrote it. Who
+    holds the goal is the plan's fact: a file the system's planner wrote, one of this project's executors, accepted by
+    the system for the person; one handed in, whom the go names, its caller by default. The go on a goal the person
+    accepts is his, signed by his name; his words with it (`user_said`) are recorded, if given.
     One authoring per node: while one writes a node's split, another of that node is refused (`being_rewritten`); one
     above or below it runs, and every other move in the subtree it writes lands — its landing keeps what each did
     (`Authorings.landing`).
@@ -590,7 +591,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
         return refused
     # …the system wrote the plan — now, a file its review ran over, or a draft handed in to be repaired: its planner
     # writes the witnesses its checks need at the go; a plan handed in as it stands meets the refusal, its own lift
-    systems = open_plan or spec is None and (plan is None or reviewed(plan))
+    systems = (planners := by_the_planner(plan, spec)) or open_plan     # …the goal's holder by default (`_the_goals_holder`)
     request, spec = (_the_go(engine, plan, request, spec, root_id) if plan is not None
                      else (request, spec))
     review, answer, held, whole = _the_landings_readers(engine, plan, request, spec, root_id, user_said, dispute,
@@ -602,8 +603,6 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     _cb = emit_cb(engine, "decompose", _progress)
     _say_who_issues(_cb, root_id, assignee, executor)
     his = replans_his_goal(engine, "auto_decompose", {"root_id": root_id, "spec": spec, "author": author})
-    assignee, executor, author = _held_as_the_mode_says(engine, root_id, assignee, executor,
-                                                        _split_author(engine, root_id, spec, author), issuer)
     if fresh := engine.graph.get_task(TaskId(root_id)) is None:
         # the place is read for the plan's author; a plan handed in (`spec`) has none
         found = "" if spec is not None else _work_place_documents(engine, request, model)
@@ -612,7 +611,9 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     # …his words at the go heard before the build: the root's Level-2 reading, run with it, reads them (`persons_words`)
     heard = _heard_at_the_go(engine, user_said, root_id)
     planner = _decompose.default_llm(model, execution=execution_of(engine))   # the one door to the plan's transport
-    try:
+    try:        # …the acceptor recorded inside: whatever ends the go short, `heard_back` lets it go with the words
+        assignee, executor, author = _held_as_the_mode_says(engine, root_id, assignee, executor,
+                                                            _split_author(engine, root_id, spec, author), issuer, planners, spec)
         res = decompose_into(engine, request, root_id=root_id, assignee=assignee or caller_id(),
                              child_assignee=executor, llm=planner,
                              depth=depth, model=model, fast=fast, progress=_cb,
@@ -622,10 +623,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
                              closed=spec is not None and not open_plan, contact=_contact,
                              # WHICH EXECUTOR ONE SESSION IS: the fact the decomposer estimates each piece's fit
                              # against, so the seams move with the model rather than with a number we set
-                             # …the session that DOES the parts: the user-agent's hands where it dispatches (critic:
-                             # under solo/semi-dispatch both doors estimated against nobody)
-                             executor=engine.workforce.executor_session(hands_of(engine.graph, executor or assignee)
-                                                                        or executor or assignee),
+                             executor=engine.workforce.executor_session(executor or assignee),
                              review=review, answer=answer, whole=whole,
                              go=lambda s: pinned.update(checks_over_the_base(engine, s, root_id,
                                                                                   planner if systems else None)),
@@ -709,7 +707,8 @@ def _say_who_issues(say, root_id: str, assignee: Optional[str], executor: Option
 
 
 def _held_as_the_mode_says(engine: Engine, root_id: str, assignee: Optional[str], executor: Optional[str],
-                           author: Optional[str], issuer: Optional[str] = None) -> tuple:
+                           author: Optional[str], issuer: Optional[str] = None, planners: bool = False,
+                           spec: Optional[dict] = None) -> tuple:
     """(the root's Del, its children's, the split's author) as the go names them, its holders' defaults where it names
     none (`Engine.del_at`) — and, at a new root, who accepts the goal recorded before anything is built: the person or
     the system party for him (`issuer`, `Engine.goal_issuer`). One go writes the same holders and the same acceptor
@@ -726,16 +725,19 @@ def _held_as_the_mode_says(engine: Engine, root_id: str, assignee: Optional[str]
         assignee = str(_root.assignee)
         return (assignee, _childrens_executor(engine, root_id, assignee, executor, scope["holder"]),
                 author or scope["holder"])
+    by = None
     if _root is None:
-        assignee = _the_goals_holder(engine, assignee)
-        if (by := engine.goal_issuer(assignee, issuer) if issuer is not None
-                else _tools.the_goals_issuer(engine, assignee)) is not None:
-            engine.record_root_issuer(TaskId(root_id), by)
-    if _root is not None:
+        assignee = _the_goals_holder(engine, assignee, planners)
+        by = engine.goal_issuer(assignee, issuer) if issuer is not None else _tools.the_goals_issuer(engine, assignee)
+    else:
         assignee = str(_root.assignee)
-    if executor:
-        return assignee, executor, author
-    kid = engine.del_at(depth_of(engine.graph, TaskId(root_id)) + 1 if _root else 1, AgentId(assignee))
+    kid = executor or engine.del_at(depth_of(engine.graph, TaskId(root_id)) + 1 if _root else 1, AgentId(assignee))
+    if kid is None and (spec or {}).get("subtasks") and engine.system_moves_for(assignee) and not fits_whole(spec):
+        raise ValueError(f"the goal's parts would be held and issued by its one executor, {assignee}: no seam between "
+                         f"them (§10.3). Register a second executor (`register_agent(agent_id=<id>, kind=llm-executor, "
+                         f"workdir=<workdir>)` in this project), or name the parts' holder (`executor=<id>`)")
+    if by is not None:              # …recorded only once the go stands: a refused go leaves no acceptor behind
+        engine.record_root_issuer(TaskId(root_id), by)
     return assignee, str(kid) if kid is not None else None, author
 
 
@@ -780,7 +782,7 @@ def _the_landings_readers(engine: Engine, plan, goal: str, spec, root_id, said: 
     if plan is not None:
         return (_the_files_review(plan, beyond, dispute.strip()),
                 _the_persons if _the_decomposers_answers(engine, root_id, assignee) else None, None, True)
-    return _the_doors_review, _the_decomposers_answers(engine, root_id, assignee), None, False
+    return _the_doors_review, _the_decomposers_answers(engine, root_id, assignee, spec is None), None, False
 
 
 def _the_persons(engine: Engine, node: str, spec):
@@ -829,13 +831,14 @@ def _the_files_review(plan: str, heard: tuple = (), why: str = ""):
     return read
 
 
-def _the_decomposers_answers(engine: Engine, root_id, assignee=None):
+def _the_decomposers_answers(engine: Engine, root_id, assignee=None, planners: bool = True):
     """The answers to an authoring's draft where its decomposer — the node's executor — is a machine
     (`issuer.machine_answers`), with the verbs its dispatcher published (`Engine.issuer_verbs`); None where he is a party,
     who answers himself."""
     t = engine.graph.get_task(TaskId(str(root_id)))
     return (_issuer.machine_answers(engine.issuer_verbs)
-            if engine.machine_decomposes(t.assignee if t is not None else _the_goals_holder(engine, assignee)) else None)
+            if engine.machine_decomposes(t.assignee if t is not None else _the_goals_holder(engine, assignee, planners))
+            else None)
 
 
 def _not_landed(engine: Engine, root_id: str, no: Exception) -> dict:
@@ -1121,18 +1124,27 @@ def _a_new_roots_go(engine: Engine, root_id: str, request: str, plan, spec, mode
     такого шага в каноне нет»). None: the go goes on."""
     if engine.graph.get_task(TaskId(root_id)) is not None:
         return None
-    if plan is None and spec is None and model is None and holds_its_work(engine, root_id) and str(request or "").strip():
+    if (plan is None and spec is None and model is None and holds_its_work(engine, root_id, assignee)
+            and str(request or "").strip()):
         engine.hear(root_id, "request", request)
         return yours_to_write(engine, request)
-    if not signed_by_the_person() and engine.goal_issuer(_the_goals_holder(engine, assignee), issuer) == PERSON:
+    if not signed_by_the_person() and engine.goal_issuer(
+            _the_goals_holder(engine, assignee, by_the_planner(plan, spec)), issuer) == PERSON:
         raise ValueError(_tools.not_the_persons_go("auto_decompose"))
     return None
 
 
-def _the_goals_holder(engine: Engine, assignee: Optional[str]) -> str:
-    """Who holds a goal about to be started: the one the go names, else the record's default (`Engine.del_at`), else
-    its caller."""
-    return str(assignee or engine.del_at(0, None) or caller_id())
+def _the_goals_holder(engine: Engine, assignee: Optional[str], planners: bool) -> str:
+    """Who holds a goal about to be started: the one the go names, else by the plan's author — the system's planner
+    (`planners`): one of the project's executors, the system party issuing it (`Engine.del_at`); a plan handed in by
+    hand: its caller."""
+    return str(assignee or (engine.del_at(0, AgentId(SYSTEM)) if planners else None) or caller_id())
+
+
+def by_the_planner(plan, spec) -> bool:
+    """Is the plan a go is given on the system planner's — written by it now, from the request, or a file its review ran
+    over (`reviewed`)? A spec or a file handed in is its caller's."""
+    return spec is None and (plan is None or reviewed(plan))
 
 
 REASSIGN, persons_move, signed_by_the_person = _tools.REASSIGN, _tools.persons_move, _tools.signed_by_the_person
@@ -1153,12 +1165,10 @@ def _the_persons_move(engine: Engine, tid, sig: str) -> None:
 
 
 def _heard_at_the_go(engine: Engine, user_said: str, root_id) -> int:
-    """Every go's words kept over its root (`Engine.hear`) — a second go's too (critic over 677b376). None in a mode
-    scope: a go there is its holder's own split, and words heard with it would be read as the person's
-    (`persons_words`). Returns how many were heard over it before (`Engine.heard_back`)."""
+    """Every go's words kept over its root (`Engine.hear`, the person's own act alone) — a second go's too (critic over
+    677b376). Returns how many were heard over it before (`Engine.heard_back`)."""
     before = engine.heard_count(root_id)
-    if engine.scope_at(root_id) is None:
-        engine.hear(root_id, "go", user_said)
+    engine.hear(root_id, "go", user_said)
     return before
 
 
@@ -1340,21 +1350,19 @@ def plan(engine: Engine, request: str = "", model: Optional[str] = None, executo
         return handed_in(engine, plan, root_id)
     if not str(request or "").strip():
         return {"refused": True, "error": "plan needs the request, or `writing=<handle>` to read one being written"}
-    # …the person's request as they asked it, quotable whatever the plan's `goal` comes to say: the file is the agent's —
-    # never in a mode scope, where the request is its holder's, not the person's
-    if engine.scope_at(root_id) is None:
-        engine.hear(root_id, "request", request)
+    # …the person's request as they asked it, quotable whatever the plan's `goal` comes to say: the file is the agent's
+    # (`Engine.hear` keeps it only where he signs it)
+    engine.hear(root_id, "request", request)
     if model is None and holds_its_work(engine, root_id):
         return yours_to_write(engine, request, root_id)
     model = model or engine.planner_model()
-    # …the fit estimated against WHO WILL DO the parts (§3.7: a leaf is within its holder's κ) — under a mode, the executor
-    # the go hands the root's children to, as `auto_decompose` defaults it. Unnamed, the planner estimated against an
-    # unknown agent, and the user's path (`plan(request)`) got a plan placed for a session it would not run in (critic)
+    # …the fit estimated against WHO WILL DO the parts (§3.7: a leaf is within its holder's κ): the executor the go hands
+    # the root's children to, as `auto_decompose` defaults it, or no one's but a chat's own (critic)
     if (scope := engine.scope_at(root_id)) is not None:
         executor = _childrens_executor(engine, root_id, scope["holder"], executor, scope["holder"])
-    else:
+    elif not holds_its_work(engine, root_id):
         try:
-            root = AgentId(_the_goals_holder(engine, None))
+            root = AgentId(_the_goals_holder(engine, None, True))
             kid = engine.del_at(1, root)
         except ValueError:          # no executor the mode could hand the parts to: the go refuses that, not the plan
             root = kid = None
@@ -1363,7 +1371,7 @@ def plan(engine: Engine, request: str = "", model: Optional[str] = None, executo
         executor = executor or (str(kid) if kid is not None else None)
     if executor:
         # …held by the user-agent, its parts run in its hands' session where it dispatches, as the go estimates
-        executor = hands_of(engine.graph, executor) or (None if str(executor) == caller_id() else executor)
+        executor = None if str(executor) == caller_id() else executor
     # …the goal as the project's root will hold it — with the documents it names written under it, as the go would add
     # them — so the plan and its review are written against the contract the work will run on (critic)
     docs = _documents_named(engine, request or "")
@@ -1399,19 +1407,20 @@ def handed_in(engine: Engine, plan: str, root_id: str = ROOT_ID) -> dict:
            "refused_by_the_go": refused,
            "say": ("The go refuses this file as it stands: repair the points of refused_by_the_go in it and hand it in "
                    "again." if refused else
-                   "It is on the person's page now. Show them its criteria and checks too; once they agree, give the "
-                   "go: `auto_decompose(plan=path)`.")}
+                   "It is on the person's page now. Show them its criteria and checks too; once they agree, "
+                   + _the_go_on_it(engine, root_id, "path"))}
     return _shown(engine, out)
 
 
-def holds_its_work(engine: Engine, node=None) -> bool:
-    """Does the person's own agent hold and perform this project's work in its chat — `solo`, `in_chat`? Then the plan's
-    content is its own, written with the person (§4.5: a split's content is its author's; §11.5: its executor may author
-    it in performing it), and the system's planner is not asked: on a fresh solo run it wrote for 10 of 18 minutes,
-    turning 3 asked requirements into 9 criteria and a suite nobody asked for (s20g1). On `node`, the mode it lies under
-    (`mode_at`): a stream holding its scope solo in_chat holds its work so."""
-    rec = engine.mode_at(node) or {}
-    return rec.get("mode") == Mode.SOLO and rec.get("perform") == "in_chat"
+def holds_its_work(engine: Engine, node=None, holder: Optional[str] = None) -> bool:
+    """Does an agent hold and perform this work in its own chat? Then the plan's content is its own, written with the
+    person (§4.5: a split's content is its author's; §11.5: its executor may author it in performing it), and the
+    system's planner is not asked: on a fresh solo run it wrote for 10 of 18 minutes, turning 3 asked requirements into 9
+    criteria and a suite nobody asked for (s20g1). Read off the work's holder — `node`'s, else the one the go names
+    (`holder`), else the caller — working in a chat (`in_chat_names`: its own connection took its name, §10.4), never
+    off a record."""
+    t = engine.graph.get_task(TaskId(str(node))) if node is not None else None
+    return str(t.assignee if t is not None else holder or caller_id()) in in_chat_names(engine.graph)
 
 
 #: the plan file a scope's holder fills at its top (`yours_to_write`): the contract its issuer set, and the parts to add
@@ -1458,9 +1467,9 @@ exact = true
 
 
 def maps_onto_its_contract(engine: Engine, node) -> bool:
-    """Does a go on `node` map onto a contract it was given — a mode scope's top, whose packet its issuer, the person,
-    formed (§10.1)? Its holder's split there re-authors none of it (`held_contract`); it moves by his revision alone."""
-    return engine.scope_at(node) is not None and engine.goal_top(node)
+    """Does a go on `node` map onto a contract it was given — a top whose packet its issuer, the person, formed (§10.1),
+    the go not his own? Its holder's split there re-authors none of it (`held_contract`); it moves by his revision alone."""
+    return engine.scope_at(node) is not None and engine.goal_top(node) and not signed_by_the_person()
 
 
 def its_contract(engine: Engine, node) -> list[dict]:
@@ -1496,6 +1505,16 @@ def _criteria_text(crits: list[dict]) -> str:
                      for c in crits)
 
 
+def _the_go_on_it(engine: Engine, node, path: str) -> str:
+    """The go on a plan file at `node`, as its answer tells the caller: at a node that stands, the holder's own split under
+    it (`root_id`); for a new goal, the person's act — or, where the caller works in no chat, its own go."""
+    if engine.graph.get_task(TaskId(str(node))) is not None:
+        return f"give the go under it: `auto_decompose(plan={path}, root_id='{node}')`."
+    if holds_its_work(engine, node):
+        return f"the go is theirs: {_tools.his_go()}."
+    return f"give the go: `auto_decompose(plan={path})`."
+
+
 def yours_to_write(engine: Engine, request: str, node=ROOT_ID) -> dict:
     """The answer of `plan` where the person's own agent holds the work (`holds_its_work`): no model is called — the file
     to fill with the person, the goal in their words, and how its go goes. At a contract given (`maps_onto_its_contract`)
@@ -1513,7 +1532,7 @@ def yours_to_write(engine: Engine, request: str, node=ROOT_ID) -> dict:
                    "Fill `text`: each thing they asked for as a criterion with its check, nothing they did not ask; a "
                    "piece one session carries has no parts. Hand it in, `plan(plan=<the filled text>)`: it goes on "
                    "the person's page and says what the go would refuse. Show them the criteria and checks; once they "
-                   "agree, give the go: `auto_decompose(plan=<its path>)`. "
+                   f"agree, {_the_go_on_it(engine, node, '<its path>')} "
                    "The system then fixes those checks in the graph before any work, and a validator other than you "
                    "signs the root against them. `plan(request=request, model=...)` has the system write it instead."}
 
@@ -1689,14 +1708,14 @@ ON_HOST = ("First: this project's work runs on this machine, outside Docker, as 
 
 def _shown(engine: Engine, out: dict) -> dict:
     """A plan file written is its project's to show: kept as the one its page shows (`written_plan`), told on its feed,
-    and under AUTO its page opened, as the go opens it — the person read a plan only in the client's words, and the go
-    under AUTO is the client's too (s17b: the core criterion left the plan unsaid)."""
+    and its page opened, as the go opens it — the person read a plan only in the client's words (s17b: the core
+    criterion left the plan unsaid) — save in a chat that holds its work, whose file the person fills in it."""
     if path := out.get("path"):
         if engine.workforce.runs_on_host():
             out["say"] = ON_HOST + out.get("say", "")
         _kept.wrote(engine.project_name, path)
         engine.emit_info("plan_written", f"the plan is written: {path}")
-        if mode_kind(engine.graph) == Mode.AUTO:
+        if not holds_its_work(engine):
             open_the_page(engine.project_name)
     return out
 
@@ -1994,7 +2013,7 @@ def register_agent(engine: Engine, agent_id: str, kind: str, model: str = MODEL_
     # with none, the project on the host and its validations there, said nowhere (critic, ran)
     own = agents.get(agent_id) or {}
     kept = own.get("execution") if own.get("project") == engine.project_name else None
-    execution = execution or kept or (_default_execution(engine, engine.mode(), agents) if kind == "llm-executor" else None)
+    execution = execution or kept or (_default_execution(engine, agents) if kind == "llm-executor" else None)
     # …a directory no delivery from it could be validated by, refused with its lift before anything is written
     if workdir and (why := no_repository(workdir, executor=kind == "llm-executor" and not execution)):
         return {"refused": True, "error": f"NOT registered — {why}"}
@@ -2104,17 +2123,14 @@ def unregister_agent(engine: Engine, agent_id: str, workdir: Optional[str] = Non
     return out
 
 
-_MODE_STAFF = {Mode.AUTO: 2, Mode.SEMI: 1, Mode.SOLO: 0}
 
 
-def _default_execution(engine: Engine, mode: Optional[dict], agents) -> Optional[str]:
+def _default_execution(engine: Engine, agents) -> Optional[str]:
     """WHERE A PROJECT'S EXECUTORS NAMING NO EXECUTION WORK: the installation's "default" (`gfso setup` declares it), so
-    delegation on a new install runs in a container with no hand step — once a mode is set: with none, the user's agent
-    builds nodes in its own chat beside delegated ones, and the whole project moved into a volume that does not hold
-    that work (critic). `in_chat` too: its chat's deliveries are kept in the volume (`store.keep`) and its parts' work
-    lands back (`workspaces._to_the_chat`). Not where the project already runs somewhere, nor where the user said
-    unattended work may run on this host."""
-    if not mode or _config_module.local_agents() or declaring_role(engine, agents) is not None:
+    delegation on a new install runs in a container with no hand step. A chat working in it too: its deliveries are kept
+    in the volume (`store.keep`) and its parts' work lands back (`workspaces._to_the_chat`). Not where the project
+    already runs somewhere, nor where the user said unattended work may run on this host."""
+    if _config_module.local_agents() or declaring_role(engine, agents) is not None:
         return None
     try:
         return DEFAULT_EXECUTION if DEFAULT_EXECUTION in executions() else None
@@ -2138,36 +2154,6 @@ def _movable(engine: Engine, agents, which: Optional[list] = None) -> dict:
     return {aid: c for aid, c in agents.list().items()
             if c.get("kind") == "llm-executor" and c.get("project") == engine.project_name
             and (aid in which if which is not None else not c.get("execution"))}
-
-
-def mode_staffing(engine: Engine, mode: str, perform: str = "dispatch") -> dict:
-    """What a mode needs registered in this project, and whether it has it — the one rule `set_mode`
-    enforces, readable before anyone asks for the mode (the page shows it; a copy of the rule in the
-    page had already drifted from this one). Executors: auto two (the root and its children must be
-    different executors, or the children would self-verify), semi one, solo none — and one in any mode
-    whose held nodes are DISPATCHED to a session of this project's executor. A validator in every mode:
-    the system validates wherever κ ends, whoever holds the node, so solo needs the instrument as much
-    as auto does — without one, the agent is its own only verifier."""
-    m = Mode(str(mode).strip().lower())
-    # …A READ: the page asks it on a project view — attaching a dispatcher woke the project, and publishing the roster
-    # turned its frame (`time_holds`) with no act in it (critic); `set_mode` publishes before it asks
-    agents = staffed(None)        # …the roster alone: with an engine named it attaches its dispatcher
-    pool = [str(a) for a in pool_of({a: c.get("project") for a, c in agents.list().items()
-                                     if c.get("kind") == "llm-executor"}, engine.project_name)]
-    validators = _validators_of(engine, agents)
-    dispatch = perform == "dispatch" and m != Mode.AUTO          # under AUTO the user-agent holds nothing
-    need = max(_MODE_STAFF[m], int(dispatch))
-    # …and work dispatched runs unattended: where the project runs refuses it, no count of roles makes the mode ready
-    refused = execution_of(engine).agents_refused() if need else None
-    ready = len(pool) >= need and bool(validators) and not refused
-    missing = "" if ready else refused or (
-        f"{m.value} needs {need} registered executor(s) of this project and a validator; it "
-        f"has {len(pool)} executor(s) ({', '.join(pool) or 'none'}) and {len(validators)} validator(s)"
-        + (" — dispatch performs your nodes in a session of this project's executor" if dispatch else "")
-        + ". Register them with `register_agent(agent_id=<id>, kind=llm-executor or llm-validator, "
-        "workdir=<the work's directory>)` in this project, then set the mode.")
-    return {"mode": m.value, "perform": perform, "dispatch": dispatch, "needs_executors": need,
-            "executors": pool, "validators": validators, "ready": ready, "missing": missing}
 
 
 def _validators_of(engine: Engine, agents) -> list:
@@ -2345,6 +2331,10 @@ def _settings_given(system_model, planner_model, l2_gate, deadline_s, observe, n
 
 
 #: what `set_mode(node=…)` answers since the scope was retired: the level a seam is held at is its executor's own act
+#: what `set_mode` answers an older client that names a mode: none is set (§10.4)
+PER_NODE = ("no mode is set: who holds a node is read off the node — a goal the system's planner wrote is held by this "
+            "project's executors and accepted by the system for the person, a plan handed in by whom its go names, and a "
+            "name working in its own chat (`act_as`) holds what it is given there")
 _NOTHING_AT_A_NODE = {"refused": True, "error": "nothing is set at a node: a seam the person issues to a name that works "
                                                 "in a chat is held solo there by that name's own act — its connection "
                                                 "taking it (`act_as(name=<name>)`) — and its verdict and contract are his "
@@ -2359,112 +2349,58 @@ def set_mode(engine: Engine, mode: Optional[str] = None, boundary: Optional[int]
              network: Optional[Union[str, dict]] = None, bounds: Optional[dict] = None,
              max_iterations: Optional[int] = None,
              workdir: Optional[str] = None, node: Optional[str] = None) -> dict:
-    """Set WHO HOLDS WHICH NODES in this project — the user's choice, made once, before the plan.
+    """Set what this project sets for itself — the models of the system's roles, the plan review, deadlines and bounds,
+    the container's network — and register its validator where the work is (`workdir`). No mode is set here: who holds a
+    node is read off the node (§10.4: "autonomy is a per-task, per-role property, not a global mode") — a goal the
+    system's planner wrote is held by this project's executors and accepted by the system for the person, a plan handed
+    in by whom its go names, and a name working in its own chat (`act_as`) holds what it is given there. `mode`,
+    `boundary` and `perform`, sent by an older client, change nothing and the answer says so.
 
-    - `solo` — you (the user-agent) hold and execute every node; the one seam is the root.
-    - `semi` — you hold the goal and registered executors of this project its parts, unless the go names their holders;
-      below, each node's parts are its holder's; you make the issuer's moves over what you hold, the system makes them
-      below. `boundary` is no longer a rule, taken and not recorded: no depth decides who holds a node.
-    - `auto` — the system holds every node, the root included; the person is the customer. You state the goal and
-      read its status: the system makes every move. The root's issuer moves are the person's too, at any time, on his
-      page or signed in as him; the project refuses a move on the nodes below.
+    Once the project has work in it, a setting changed is signed by the person's name — his page, or his agent logged in
+    as him; `user_said`, his words asking for it, is recorded with it where given.
 
-    The choice is the USER's: recommend `auto` and go on, unless they ask for another. It governs nodes
-    issued AFTER it (an issued node keeps its Del). A mode that needs executors is refused until this
-    project has them: auto needs two (the root and its children must be different executors, or the
-    children would self-verify with no validator between them), semi needs one, and every mode — solo
-    included — needs a validator: the system validates at every seam and at the top of every part of the
-    plan larger than one session, whoever holds the node.
-
-    `perform` — HOW you perform the nodes you hold (solo: all, semi: the top; auto: none): `dispatch` (default) —
-    you consent and stay their executor, and the system performs each in a clean session of this project's
-    registered executor, started only after your ACCEPT, in the node's own place; `in_chat` — you do the work
-    yourself, with your own tools, and nothing keeps it inside the contract but you.
-
-    Once the project has work in it, a change of mode is the person's own, from their page; a setting changed then is
-    signed by his name — his page, or his agent logged in as him; `user_said`, his words asking for it, is recorded
-    with it where given.
-
-    What the project sets for itself, recorded with the mode (unset = the server's): `system_model` — the model the
-    system's own roles run on here (its issuer, its plan's reviewer, and its author unless named apart); `planner_model`
-    — the model that AUTHORS the plan (`auto_decompose`, `plan`, `refine_plan`), when it is to be another than the
-    system's: a stronger author once, the system's roles after it; `l2_gate` — whether the plan's
-    Level-2 review gates execution (off: the plan was verified where it was authored); `deadline_s` — how far ahead a
-    deadline nobody typed is written; `bounds` — each waiting state's own bound here, `{STATE: seconds}` over
+    `system_model` — the model the system's own roles run on here (its issuer, its plan's reviewer, and its author unless
+    named apart); `planner_model` — the model that AUTHORS the plan (`auto_decompose`, `plan`, `refine_plan`), when it
+    is to be another than the system's: a stronger author once, the system's roles after it; `l2_gate` — whether the
+    plan's Level-2 review gates execution (off: the plan was verified where it was authored); `deadline_s` — how far
+    ahead a deadline nobody typed is written; `bounds` — each waiting state's own bound here, `{STATE: seconds}` over
     OFFERED, CHALLENGED, BLOCKED, VALIDATING, ESCALATED, CANCELLING (a person who signs answers in days, a run's
     validator in minutes), replacing the project's previous `bounds` whole, `{}` = the defaults — days to months where
-    a person owns the wait (you under solo, or over what you hold under semi), the server's where the system does; OFFERED, CHALLENGED and
-    BLOCKED also end at the packet deadline, whichever comes first (§12.2), so a long wait the system owns needs `deadline_s` too; `max_iterations` — the rework rounds a node issued here
-    without its own bound gets; `observe` — whether the system runs a node's pinned checks once on its
-    place before an executor session and hands it what they printed (on unless set off; `observe.observe_place`);
-    `network` — how far this project's container reaches out, where its execution is a container: `open` (everything but
-    your host), `off` (nothing), or `{"mode": "allowlist", "hosts": [...]}` (only the named hosts, on 443, through one
-    gateway) — it only narrows the execution's own declaration, the more closed of the two holding (the operator's is a
-ceiling), `declared` to follow that alone again; a turn ends the project's running container at once. Under
-    `allowlist` and `off` a session still reaches its model through the project's model door — list no provider host
-    for it (SECURITY.md); the answer names the switch in force, `network_in_force`.
+    a person owns the wait, the server's where the system does; OFFERED, CHALLENGED and BLOCKED also end at the packet
+    deadline, whichever comes first (§12.2), so a long wait the system owns needs `deadline_s` too; `max_iterations` —
+    the rework rounds a node issued here without its own bound gets; `observe` — whether the system runs a node's
+    pinned checks once on its place before an executor session and hands it what they printed (on unless set off;
+    `observe.observe_place`); `network` — how far this project's container reaches out, where its execution is a
+    container: `open` (everything but your host), `off` (nothing), or `{"mode": "allowlist", "hosts": [...]}` (only the
+    named hosts, on 443, through one gateway) — it only narrows the execution's own declaration, the more closed of the
+    two holding (the operator's is a ceiling), `declared` to follow that alone again; a turn ends the project's running
+    container at once. Under `allowlist` and `off` a session still reaches its model through the project's model door
+    — list no provider host for it (SECURITY.md); the answer names the switch in force, `network_in_force`.
 
     `workdir` — the top of the repository the work is in: where this project has no validator yet, `<project>-val` is
-    registered there (`register_agent`, on `system_model`), so the setup of a small task is this one call; refused,
-    the mode leaves none registered.
+    registered there (`register_agent`, on `system_model`), so the setup of a small task is this one call.
 
     `node` — refused, kept so an older page is told why: a seam the person issues to a name that works in a chat is held
-    solo there by that name's own act (`act_as`), with nothing set at a node (§10.4: autonomy per task and role).
-
-    Without `mode`, only the settings named change — who holds what stays as recorded (a switch turned mid-run)."""
-    try:
-        m = None if mode is None else Mode(str(mode).strip().lower())
-    except ValueError:
-        return {"refused": True, "error": f"mode must be one of solo | semi | auto, got {mode!r}"}
-    if no := (_NOTHING_AT_A_NODE if node is not None else _not_the_persons(engine, m)):
+    there by that name's own act (`act_as`), with nothing set at a node."""
+    if node is not None:
+        return _NOTHING_AT_A_NODE
+    if no := _not_the_persons(engine):
         return no
-    if m is None and (boundary is not None or perform is not None or workdir is not None):
-        return {"refused": True, "error": "boundary, perform and workdir belong to a mode: name the mode with them"}
-    perform = perform or "dispatch"
-    if perform not in ("dispatch", "in_chat"):
-        return {"refused": True, "error": f"perform must be dispatch | in_chat, got {perform!r}"}
-    if perform == "in_chat" and client_kind() == "chat":
-        return {"refused": True, "error": "`in_chat` is the work done by your own tools, and this client has only the "
-                                          "gfso verbs: `dispatch` has the system perform in your name what you hold"}
     settings = _settings_given(system_model, planner_model, l2_gate, deadline_s, observe, network, bounds, max_iterations)
     if isinstance(settings, str):
         return {"refused": True, "error": settings}
     # …asked of the roster, not of the declaration: an unreadable declaration still names a container, whose switch the
     # user must be able to store (it holds the way out shut meanwhile, `execution_of`)
-    no_container = {"refused": True, "error": "this project's sessions run on this host — no execution is declared for its "
-                                              "roles (`register_agent(agent_id=<agent_id>, kind=<kind>, execution=<execution>)`) — so there is no container whose "
-                                              "network a switch could turn"}
-    if m is None and network is not None and declaring_role(engine) is None:
-        return no_container
-    if m is None:
-        if not settings:
-            return {"refused": True, "error": "name a mode, or a setting of this project to change"}
-        rec = engine.set_settings(settings, AgentId(agent or caller_id()), said=str(user_said).strip())
-        return {**rec, **(_turn_the_way_out(engine) if network is not None else {}), **_short_supplied(engine)}
-    # …the project's executors that name no execution placed in the default as the mode is set — the door registers
-    # first and sets the mode after, and a registration saw no mode (critic); moved back where the mode is refused, or
-    # a refusal shut the user's other choices — in their chat, on this host (critic)
-    def held() -> dict:
-        """The mode recorded, its staffing read once the default holds the executors — or the refusal."""
-        if network is not None and declaring_role(engine) is None:      # …asked here: the default has placed them by now
-            return no_container
-        publish_the_workforce(engine, default_agents().list())
-        staff = mode_staffing(engine, m.value, perform)
-        pool, dispatch = [AgentId(a) for a in staff["executors"]], staff["dispatch"]
-        if not staff["ready"]:
-            return {"refused": True, "error": staff["missing"], "executors": staff["executors"]}
-        try:
-            rec = engine.set_mode(m, boundary, AgentId(agent or caller_id()), said=str(user_said).strip(),
-                                  hands=str(pool[0]) if dispatch else None, settings=settings)
-        except ValueError as e:
-            return {"refused": True, "error": str(e)}
-        return {**rec, "executors": [str(a) for a in pool],
-                "holds": {"solo": "you hold every node",
-                          "semi": "you hold the goal; the system its parts, unless the go names their holders",
-                          "auto": "the system holds every node; you are the customer"}[m.value]}
-    out = _with_its_validator(engine, workdir, system_model, lambda: _in_the_default(
-        engine, {"mode": m.value, **({} if m == Mode.AUTO else {"perform": perform})}, held))
-    return {**out, **(_turn_the_way_out(engine) if network is not None and not out.get("refused") else {}),
+    if network is not None and declaring_role(engine) is None:
+        return {"refused": True, "error": "this project's sessions run on this host — no execution is declared for its "
+                                          "roles (`register_agent(agent_id=<agent_id>, kind=<kind>, execution=<execution>)`) "
+                                          "— so there is no container whose network a switch could turn"}
+    said = {"modes": PER_NODE} if any(x is not None for x in (mode, boundary, perform)) else {}
+    if not settings and workdir is None:
+        return {"refused": True, "error": "name a setting of this project to change, or `workdir` for its validator", **said}
+    out = _with_its_validator(engine, workdir, system_model, lambda: engine.set_settings(
+        settings, AgentId(agent or caller_id()), said=str(user_said).strip()) if settings else {"settings": engine.settings()})
+    return {**out, **said, **(_turn_the_way_out(engine) if network is not None and not out.get("refused") else {}),
             **({} if out.get("refused") else _short_supplied(engine))}
 
 
@@ -2522,10 +2458,9 @@ def its_criteria(t) -> list[dict]:
 
 
 def _with_its_validator(engine: Engine, workdir: Optional[str], model: Optional[str], held) -> dict:
-    """`held()` — the mode recorded, or its refusal — with the project's validator registered at `workdir` before it
+    """`held()` — the settings recorded, or their refusal — with the project's validator registered at `workdir` before it
     where the project has none (`register_agent`, the roster's one door; `validator` in the answer), and taken off again
-    where the mode is refused: every mode needs one (`mode_staffing`), and the setup of a small task was three calls
-    for one choice (e2e5 G_3)."""
+    where they are refused: every goal needs one, and the setup of a small task was three calls (e2e5 G_3)."""
     if workdir is None or _validators_of(engine, staffed(engine)):
         return held()
     val = register_agent(engine, f"{engine.project_name or DEFAULT_PROJECT}-val", "llm-validator",
@@ -2557,44 +2492,15 @@ def _short_supplied(engine: Engine) -> dict:
                     f"the node — so the system leaves them as they are.")}
 
 
-def _not_the_persons(engine: Engine, m: Optional[Mode]) -> Optional[dict]:
-    """The refusal of a change to a project with work in it that is not the person's: a mode (`in_chat` with it) only
-    from their page, signed by it, never the standing agent's connection — an AUTO customer that met a stall passed
-    `user_said="the person wants solo"` and took the nodes (measured live); a setting signed by his name
-    (`signed_by_the_person`), his words with it recorded where given, never demanded. A call no door served is the
-    system's own."""
-    if not engine.all_tasks() or (p := CALLER.get()) is not None and p.a_page:
+def _not_the_persons(engine: Engine) -> Optional[dict]:
+    """The refusal of a setting of a project with work in it that is not the person's: signed by his name
+    (`signed_by_the_person`), his page or his agent logged in as him, his words with it recorded where given, never
+    demanded. A call no door served is the system's own."""
+    if not engine.all_tasks() or (p := CALLER.get()) is not None and p.a_page or signed_by_the_person():
         return None
-    if m is not None and p is not None:
-        return {"refused": True, "error": "who holds this project's work, once it has work, is the person's own choice, "
-                                          "made from their page (`gfso ui` signs it in), not by an agent's connection: "
-                                          "tell them what you would change and why"}
-    if not signed_by_the_person():
-        return {"refused": True, "error": f"this project already has work in it, and its settings are the person's: "
-                                          f"this call signs as {caller_id()!r} — they change from his page or by his "
-                                          f"agent logged in as him (`act_as(name=user)`)"}
-    return None
-
-
-def _in_the_default(engine: Engine, mode: dict, held) -> dict:
-    """`held()` — the mode recorded, or its refusal — with the project's executors that name no execution placed in the
-    default meanwhile (`_default_execution`), and moved back on any way out but the mode recorded: one that raised past
-    the refusals left them in the container and the user with no choice left (critic: a moved executor's workdir gone
-    made the move itself raise half done)."""
-    agents = staffed(engine)
-    default = _default_execution(engine, mode, agents)
-    if default and (gone := [a for a, c in _movable(engine, agents).items() if not os.path.isdir(c.get("workdir") or "")]):
-        return {"refused": True, "error": f"executor(s) {', '.join(gone)} of this project name a workdir that no longer "
-                                          f"exists: `unregister_agent` them, or register them again on an existing one"}
-    moved, out = [], {"refused": True}
-    try:
-        if default:
-            _executors_into(engine, default, agents, moved=moved)
-        out = held()
-        return out
-    finally:
-        if out.get("refused"):
-            _executors_into(engine, None, agents, moved)
+    return {"refused": True, "error": f"this project already has work in it, and its settings are the person's: "
+                                      f"this call signs as {caller_id()!r} — they change from his page or by his "
+                                      f"agent logged in as him (`act_as(name=user)`)"}
 
 
 def _turn_the_way_out(engine: Engine) -> dict:
@@ -3112,38 +3018,10 @@ def _signed(name: str, fn):
 
 # The COMPLETE transport registry the doors bind — every verb wrapped so none of them can raise
 # into one (`answering`, above), each signed by its call's credential (`_signed`).
-def _mode_waits_for_the_authorings(name: str, fn):
-    """A switch of mode waits for every authoring of the project. It is no move (§12.16: a move is a signal with its
-    payload), so no refusal clause governs it: it re-seats the roles — who holds the go and the roots' issuer roles,
-    autonomy being per task and role (§10.4, `Engine._hand_over`) —, and an authoring in flight carries a go given under
-    the mode it was asked in, which its landing would sign under another. The wait is the authoring's own finite run.
-    Every move on a node lands as any move does while an authoring writes there, and the authoring's landing reads it
-    off the log and keeps it (`Authorings.landing`)."""
-    if name != "set_mode":
-        return fn
-    sig = inspect.signature(fn)
-
-    @functools.wraps(fn)
-    def _call(*a, **kw):
-        try:
-            at = sig.bind_partial(*a, **kw).arguments
-        except TypeError:
-            return fn(*a, **kw)                  # the door answers a malformed call in its own terms
-        if not at.get("mode") or not (held := at["engine"].authorings.held()):
-            return fn(*a, **kw)
-        return {"refused": True, "being_rewritten": [h or n for n, h in held.items()],
-                "error": "being_rewritten: a switch of mode hands roots between the person and the system party, "
-                         "and it waits for every authoring of the project — " + "; ".join(
-                             f"{n}" + (f" (`auto_decompose(writing=\"{h}\")`)" if h else "") for n, h in held.items())
-                         + " — this call started nothing; it may be made once they have ended (`gfso wait` wakes "
-                           "on each); a move on a node lands meanwhile"}
-    return _call
-
-
 def _at_a_door(name: str, fn):
-    """`fn` as a door calls it: a switch of mode waiting for the authorings, off its call where it runs a model."""
-    return _mode_waits_for_the_authorings(name, _written_past_its_call(fn) if name == "auto_decompose" else
-                               _off_the_call(name, fn, OFF_THE_CALL[name]) if name in OFF_THE_CALL else fn)
+    """`fn` as a door calls it: off its call where it runs a model."""
+    return (_written_past_its_call(fn) if name == "auto_decompose" else
+            _off_the_call(name, fn, OFF_THE_CALL[name]) if name in OFF_THE_CALL else fn)
 
 
 TOOLS = {name: answering(_signed(name, timed(name, _mode_lock(name, _at_a_door(name, fn))))) for name, fn in _RAW_TOOLS.items()}

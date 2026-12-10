@@ -6,18 +6,18 @@ asked (their word, 2026-12-04)."""
 from __future__ import annotations
 
 from gfso import tools_llm as TL
-from gfso.core.types import Mode, TaskId
+from gfso.core.types import TaskId
 from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import (ASKED, HOLDER, _filled, _gone,
                                                                                     door, no_model)  # noqa: F401
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _chat, _engine, its_plan
 
 NOTE = "printed 2 for two lines"
 
 
 def _delivered():
     """The root delivered by its holder at the door, no validator registered, no check run yet."""
-    e = _engine(Mode.SOLO)
-    _gone(e, _filled(TL.plan(e, ASKED)["text"]), HOLDER)
+    e = _chat()
+    _gone(e, _filled(its_plan(e, ASKED)["text"]), HOLDER)
     with door(HOLDER):
         if e.graph.get_state(TaskId("root")).name == "OFFERED":
             TL.TOOLS["signal"](e, "root", "ACCEPT", HOLDER)
@@ -75,5 +75,5 @@ def test_the_check_run_is_the_agents_and_the_verdict_the_persons(no_model):
 
 
 def test_an_auto_root_is_not_the_persons_to_sign_here():
-    e = _engine(Mode.AUTO)
+    e = _engine()
     assert e.persons_verdict(TaskId("root")) == ""

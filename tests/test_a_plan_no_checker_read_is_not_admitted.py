@@ -13,6 +13,7 @@ import json
 
 import pytest
 
+from tests.engines import old_record
 from tests.support import splits_before_the_draft_gate
 
 import gfso.decompose as D
@@ -20,7 +21,7 @@ import gfso.issuer as I
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.core.graph.review import measured
-from gfso.core.types import AgentId, Criteria, Mode, Signal, SignalData, TaskId
+from gfso.core.types import AgentId, Criteria, Signal, SignalData, TaskId
 from gfso.critic import runner as CR
 from tests.support import criterion, make_engine, REGISTER, spec
 
@@ -39,7 +40,7 @@ def _reviewed_plan():
     e.start()
     e.project_name = "p"
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
+    old_record(e, "auto")
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "accepted_risks": _RISK,
                                        "criteria": [criterion("g", "g holds")]})
     T.decompose(e, "root", [{"task_id": "kid", "covers": ["g"], "spec": {
@@ -128,7 +129,7 @@ def test_an_unreadable_round_does_not_erase_the_goals_undecided_obligations():
     e.start()
     e.project_name = "p"
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
+    old_record(e, "auto")
     T.TOOLS["create_task"](e, "root", {"description": "the goal: a config linter", "accepted_risks": _RISK,
                                        "criteria": [criterion("g", "g holds")]})
     T.decompose(e, "root", [{"task_id": "kid", "covers": ["g"], "spec": {
@@ -156,7 +157,7 @@ def test_a_round_that_did_not_read_the_goal_does_not_stamp_it_read(first):
     e.start()
     e.project_name = "p"
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
+    old_record(e, "auto")
     T.TOOLS["create_task"](e, "root", {"description": "the goal: a config linter", "accepted_risks": _RISK,
                                        "criteria": [criterion("g", "g holds")]})
     T.decompose(e, "root", [{"task_id": "kid", "covers": ["g"], "spec": {
@@ -174,7 +175,7 @@ def _auto_plan():
     e.start()
     e.project_name = "p"
     e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p"})
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
+    old_record(e, "auto")
     T.TOOLS["create_task"](e, "root", {"description": "the goal: a config linter", "accepted_risks": _RISK,
                                        "criteria": [criterion("g", "g holds")]})
     T.decompose(e, "root", [{"task_id": "kid", "covers": ["g"], "spec": {

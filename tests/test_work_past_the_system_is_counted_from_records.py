@@ -24,7 +24,8 @@ import gfso.past as P
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.adapters import worktrees as W
-from gfso.core.types import AgentId, Mode, Signal, SignalData, TaskId
+from gfso.core.types import AgentId, Signal, SignalData, TaskId
+from tests.engines import old_record
 from tests.support import REGISTER, criterion, make_engine, until
 from gfso.roster import default_agents
 from gfso.workspaces import validator_workdir
@@ -66,7 +67,7 @@ def _in_chat(place: Path, project="p", take=True, storage=None):
     e.start()
     e.project_name = project
     assert not TL.TOOLS["register_agent"](e, f"val-{project}", "llm-validator", workdir=str(place)).get("refused")
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands=None)
+    old_record(e, "solo", hands=None)
     T.create_task(e, "root", {"description": "write f", "accepted_risks": REGISTER,
                               "criteria": [criterion("f", "f.txt says v1")]})
     e.wait_idle()

@@ -1,11 +1,7 @@
-"""The MODE is the user's one choice of who holds which nodes — and a lock, not a default.
-
-SOLO: the user-agent holds everything. SEMI: it holds the goal, the system its parts. AUTO: the system holds every
-node, the root included, and the user-agent is the goal's customer — the root's ISSUER — who does not intervene. What a
-mode decides is a default the go may override (docs/notes/MODE_ON_THE_NODE.md): no depth boundary — below the go each
-node's parts are its holder's, a machine's going to another executor — and the doors refuse a move the mode gave to the
-system.
-"""
+"""Who holds which nodes is read off each node's holder, never a project mode (§10.4: "autonomy is a per-task, per-role
+property, not a global mode"): a goal a machine holds is accepted by the system party for the customer, who does not
+intervene, and its parts go to another executor; a person's or an agent's node is split as its holder names. The doors
+refuse a move the role gives the system."""
 from __future__ import annotations
 
 import contextlib
@@ -29,58 +25,10 @@ from gfso.roster import AgentRegistry
 from gfso.core.protocol.procedure import probe_id
 from gfso.engine.validation import fits_one_session
 from gfso.core.handlers.structural import risks_naming_own_criteria
-from gfso.core.types import register_of, AgentId, Criteria, Mode, Probe, Register, Signal, SignalData, State, TaskId
-from tests.support import (first_step, signalled, issuer_sweep, DENIAL_ENTRY, criterion, instrument_passes, make_engine, REGISTER,
-                           held_monotonic)
-
-_RISK = REGISTER
-
-
-def _engine(mode=None, boundary=None):
-    e = make_engine(validate_signals=True, state_timeout=0)
-    e.start()
-    e.project_name = "p"
-    e.workforce.publish_executor_pool({"exec-1": "p", "exec-2": "p", "elsewhere": "other-project"})
-    if mode is not None:
-        e.set_mode(mode, boundary, AgentId("user"))
-    return e
-
-
-def _kid(task_id, covers, *criteria, description=""):
-    """A child as `decompose` takes it: its contract and the parent criteria it carries."""
-    return {"task_id": task_id, "covers": list(covers),
-            "spec": {"description": description or task_id, "criteria": list(criteria)}}
-
-
-def _admit(e, parent, *kids):
-    """The split admitted whole (§11.5), its register written with it by its decomposer (§9.2)."""
-    out = T.TOOLS["decompose"](e, parent, list(kids), accepted_risks=_RISK)
-    e.wait_idle()
-    return out
-
-
-def _goal(e, kid_holder=None):
-    """…the part held as its go names it (`kid_holder`), else by the default: its parent's holder's, or another
-    executor under a machine's (`Engine.del_at`) — never by a record."""
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
-    _admit(e, "root", {**_kid("kid", ["g"], criterion("k", "K holds"), description="a part"),
-                       **({"assignee": kid_holder} if kid_holder else {})})
-    return e.graph.get_task(TaskId("root")), e.graph.get_task(TaskId("kid"))
-
-
-#: `h`'s pin (`pinned("h")`) shown without the work.
-_DERIVED_H = {"criterion": "h", "probe": "check h", "derived_by": "echo it holds"}
-
-
-def _uncarried(e, issuer):
-    """A plan question the canon's way: the admitted root revised by its plan's issuer to add `h`, which no child
-    carries — a hole after admission is a flag on the plan (§12.10), never a refused admission (§11.5). Under AUTO its
-    pin is derived without the work (`off_the_goal`)."""
-    ok, why = I.apply_move(e, TaskId("root"), "plan", issuer, {"move": "add_criterion", "justification": "goal",
-                                                                "criteria": [criterion("h", "H holds")],
-                                                                "derivations": [_DERIVED_H]})
-    assert ok, why
-    e.wait_idle()
+from gfso.core.types import register_of, AgentId, Criteria, Probe, Register, Signal, SignalData, State, TaskId
+from tests.engines import (_DERIVED_H, _RISK, _FakeLLM, _Roster, _admit, _auto_goal, _engine, _goal, _kid, _split,
+                           _sweeps, _uncarried)
+from tests.support import issuer_sweep, DENIAL_ENTRY, criterion, instrument_passes, held_monotonic
 
 
 def test_with_no_mode_nothing_changes():
@@ -92,8 +40,8 @@ def test_with_no_mode_nothing_changes():
 
 def test_auto_hands_every_node_to_the_system_and_keeps_the_customer_as_the_roots_issuer():
     """…the root's issuer is the system party acting for the customer (§10.4's autonomous level), never its executor."""
-    e = _engine(Mode.AUTO)
-    root, kid = _goal(e)
+    e = _engine()
+    root, kid = _goal(e, holder="exec-1")
     assert str(root.assignee) == "exec-1"
     assert str(kid.assignee) == "exec-2", "a child under its own parent's executor would have no seam"
     assert str(e.graph.issuer_of(TaskId("root"))) == SYSTEM, \
@@ -102,8 +50,8 @@ def test_auto_hands_every_node_to_the_system_and_keeps_the_customer_as_the_roots
 
 
 def test_auto_refuses_the_customers_moves_below_the_goal():
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     out = TL.TOOLS["edit_criteria"](e, "kid", [criterion("k", "K, easier")])
     assert out.get("error") and "machine's role" in out["error"], out      # …the role's, not a mode's (§10.4)
     # the refusal must not hand the customer the mode as ITS way out: measured live, the AUTO customer
@@ -114,7 +62,7 @@ def test_auto_refuses_the_customers_moves_below_the_goal():
 
 
 def test_semi_leaves_the_holder_its_issuer_moves_and_takes_the_childrens_splits():
-    e = _engine(Mode.SEMI)
+    e = _engine()
     root, kid = _goal(e, "exec-1")              # …the go hands the part to a machine: no record does
     assert (str(root.assignee), str(kid.assignee)) == ("user", "exec-1")
     # the child's CONTRACT is the holder's (it is the child's issuer) …
@@ -130,38 +78,21 @@ def test_a_name_that_breaks_a_machines_seam_is_refused_not_obeyed():
     """Under a node the system holds, its parts go to another of the project's executors — never the person, never the
     parent's own Del: an executor under itself would verify its own work (§10.3). A person's or an agent's node is
     split as its holder names, whatever the depth."""
-    e = _engine(Mode.AUTO)
-    root, kid = _goal(e)
+    e = _engine()
+    root, kid = _goal(e, holder="exec-1")
     assert (str(root.assignee), str(kid.assignee)) == ("exec-1", "exec-2")
     for name in ("user", "exec-2"):
         with pytest.raises(ValueError, match="exec-1"):
             T.del_by_mode(e, "kid", name)
     assert str(T.del_by_mode(e, "kid", None)) == "exec-1"
-    solo = _engine(Mode.SOLO)
+    solo = _engine()
     _goal(solo)
     assert str(T.del_by_mode(solo, "kid", "exec-2")) == "exec-2" and str(T.del_by_mode(solo, "kid", None)) == "user"
 
 
-class _FakeLLM:
-    def __init__(self, payload):
-        self._text = "```json\n" + json.dumps(payload) + "\n```"
-        self.calls, self.packets = [], []
-
-    def run_agent(self, system, user, allowed_tools, cwd=None, timeout=None):
-        self.packets.append(user)
-        self.calls.append({"duration_ms": 1, "output_tokens": 1})
-        return signalled(self, self._text)
-
-    def complete(self, prompt, context=""):
-        return self.run_agent(context, prompt, ())
-
-    def tag_last(self, stage):
-        self.calls[-1]["stage"] = stage
-
-
 def test_under_auto_the_system_answers_the_roots_questions_and_may_not_narrow_its_criteria():
-    e = _engine(Mode.AUTO)
-    root, _ = _goal(e)
+    e = _engine()
+    root, _ = _goal(e, holder="exec-1")
     assert I.system_mover(e, _Roster(), TaskId("root"), "escalation") == SYSTEM, \
         "under AUTO the system moves for the customer"
     spec = I.spec_with(root, [{"name": "g", "description": "G, loosened", "check": [
@@ -180,10 +111,10 @@ def test_under_auto_an_accepted_dispute_re_pins_a_root_probe_and_keeps_the_users
     """The root's probe of «Comment handling» expected 5 tokens where its own text gives 6; the machine issuer accepted
     with the probe corrected eight times, the answer was cut to additions and read as «changed nothing», and the root
     closed by count (AUTO haiku sql_database, 2026-10-14). The text is the user's word; the probe is the issuer's."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     two = {"name": "h", "description": "H holds", "check": criterion("h")["check"] * 2}
     two["check"] = [{**p, "command": f"{p['command']} # {i}"} for i, p in enumerate(two["check"])]
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds"), two]})
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds"), two]}, assignee="exec-1")
     _admit(e, "root", _kid("kid", ["g", "h"], criterion("k", "K holds"), description="a part"))
     stored_h = [p.command for p in e.graph.get_task("root").spec.criteria[1].check]
     T.signal(e, "root", "ACCEPT", "exec-1")
@@ -212,9 +143,9 @@ def test_under_auto_an_accepted_dispute_re_pins_a_root_probe_and_keeps_the_users
 
 
 def test_a_challenge_after_a_fail_questions_the_criteria_that_fail_cited():
-    e = _engine(Mode.AUTO)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [
-        criterion("Comment handling in lexical analysis", "comments skipped"), criterion("other", "O")]})
+        criterion("Comment handling in lexical analysis", "comments skipped"), criterion("other", "O")]}, assignee="exec-1")
     _admit(e, "root", _kid("kid", ["Comment handling in lexical analysis", "other"], criterion("k", "K")))
     T.signal(e, "root", "ACCEPT", "exec-1")
     T.signal(e, "root", "DELIVER", "exec-1", result="r")
@@ -225,7 +156,7 @@ def test_a_challenge_after_a_fail_questions_the_criteria_that_fail_cited():
 
 
 def test_under_semi_the_holder_keeps_its_discretion():
-    e = _engine(Mode.SEMI)
+    e = _engine()
     _goal(e, "exec-1")
     assert I.system_mover(e, _Roster(), TaskId("kid"), "dispute") is None, \
         "the child's issuer is the holder; answering its dispute is the holder's move"
@@ -238,8 +169,8 @@ def test_no_re_issue_out_of_escalated_is_counted_at_the_auto_root(monkeypatch):
     the owner of a live goal only CANCEL or silence". The AUTO root included: each version ends by its deadline and the
     bounds (Φ2), spend by the account's limit. A contract changing only the date stands at every visit, and the issuer is
     never told a count."""
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     monkeypatch.setattr(I, "seam_keeping_executor", lambda engine, task, other: task.assignee)
     for n in range(4):
         root = e.graph.get_task(TaskId("root"))
@@ -256,8 +187,8 @@ def test_the_issuers_questions_are_answered_from_contact_and_the_splits_are_not(
     """What failed or what blocks is a fact of the workspace, so the issuer's questions — the dispute, the escalation,
     the external block, the parked node — are asked where the node's work is; the split's questions are the
     executor's planning over the map and are asked as before."""
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     monkeypatch.setattr(I, "_still_open", lambda *a: True)
     asked = []
     monkeypatch.setattr(I, "issuer_turn", lambda *a, where=None, **k: asked.append(where) or {"status": "applied"})
@@ -269,8 +200,8 @@ def test_the_issuers_questions_are_answered_from_contact_and_the_splits_are_not(
 
 
 def test_a_system_held_parent_gives_its_own_consent(tmp_path):
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     assert e.graph.get_state(TaskId("root")) == State.OFFERED
     roster = _Roster()
     roster._ids = {k: {**v, "workdir": str(tmp_path)} for k, v in roster._ids.items()}   # …no repository: its consent makes no place
@@ -292,14 +223,6 @@ def test_with_no_mode_the_system_answers_none_of_the_persons_disputes():
     assert I.system_mover(e, _Roster(), TaskId("seam"), "escalation") is None,         "a solo user's escalation is theirs to decide; the system must not write or close their contract"
 
 
-def test_a_switched_and_restored_mode_leaves_a_different_record():
-    e = _engine(Mode.AUTO)
-    first = e.mode()
-    e.set_mode(Mode.SOLO, None, AgentId("user"))
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
-    assert e.mode() != first and e.mode()["seq"] == first["seq"] + 2
-
-
 def test_a_restated_criterion_keeps_what_the_answer_did_not_speak_to():
     e = _engine()
     root, _ = _goal(e)
@@ -312,16 +235,16 @@ def test_a_restated_criterion_keeps_what_the_answer_did_not_speak_to():
 
 
 def test_one_node_is_asked_one_question_at_a_time():
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     nodes = [str(n) for n, _ in I.open_questions(e)]
     assert len(nodes) == len(set(nodes))
 
 
 def test_a_review_that_left_no_verdict_is_not_progress(monkeypatch):
     monkeypatch.setenv("GFSO_L2_GATE", "1")                          # the gate this question is about
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     e.wait_idle()
     assert not e.split_holes(TaskId("root")), "precondition: only the Level-2 verdict is missing"
     assert (TaskId("root"), "plan") in I.open_questions(e), "the plan gate holds the children"
@@ -351,24 +274,12 @@ def test_with_no_mode_a_registered_issuers_node_is_not_the_systems_to_decide():
     assert I.system_mover(e, _Roster(), TaskId("root"), "escalation") is None
 
 
-class _Roster:
-    """The two registered executors of this project, as the dispatcher's roster answers."""
-    _ids = {"exec-1": {"kind": "llm-executor", "project": "p", "workdir": "."},
-            "exec-2": {"kind": "llm-executor", "project": "p", "workdir": "."}}
-
-    def get(self, agent_id):
-        return self._ids.get(str(agent_id))
-
-    def list(self):
-        return dict(self._ids)
-
-
 def test_the_decomposer_challenges_a_defect_of_its_own_packet_to_the_packets_issuer():
     """§11.5, §9.7: a plan-gate defect sourced in the node's OWN contract is no split's to repair — the decomposer's
     report of it is a CHALLENGE to the packet's issuer. A system-held parent had no such move between its consent
     and its delivery round: its plan question offered split moves and a dispute of the finding only."""
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     _admit(e, "kid", _kid("kid.a", ["k"], criterion("a", "A holds")))
     kid = TaskId("kid")
     mover = I.system_mover(e, _Roster(), kid, "plan")
@@ -389,8 +300,8 @@ def test_a_rejected_challenge_is_seen_and_spends_the_plans_budget():
     """Rejected, the challenge returns the node to the same findings: unseen by the next plan turn and ending the plan
     episode, it was raised again without end where the issuer is a holder no machine budget bounds (critic, 2026-10-07:
     14 rounds, nothing spent)."""
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     _admit(e, "kid", _kid("kid.a", ["k"], criterion("a", "A holds")))
     kid = TaskId("kid")
     mover = I.system_mover(e, _Roster(), kid, "plan")
@@ -414,8 +325,8 @@ def test_a_rejected_challenge_is_seen_and_spends_the_plans_budget():
 def test_the_issuers_context_builds_on_a_real_tree_for_every_question():
     """The context read a field no Spec has (`mappings`) — on any node with a parent or children it
     raised before the model was ever called, so no machine issuer answered in a real graph."""
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     e.wait_idle()
     for node in ("root", "kid"):
         for q in I.QUESTIONS:
@@ -440,27 +351,6 @@ def test_a_question_whose_answers_keep_failing_is_asked_rarely_never_muted(tmp_p
     I.answer_open_questions(e, agents, claim, None, None, None, {gen: (50, 0.0, 0)})
     assert asked == ["q:root"], "however many settles failed, the question is asked once its wait passed"
     assert I.backoff(50) == I.MAX_BACKOFF_S and I.backoff(0) == I.BACKOFF_S
-
-
-def _sweeps(e, agents, settles, monkeypatch):
-    """Run one sweep per scripted settle outcome, each past the backoff the last one left; return the ledger."""
-    script = iter(settles)
-    monkeypatch.setattr(I, "settle", lambda *a, **k: next(script))
-    ledger, cap = {}, threading.Semaphore(1)
-    for _ in settles:
-        issuer_sweep(e, agents, lambda k: True, lambda *a, **k: None, cap, None, ledger)
-        e.wait_idle()
-        ledger.update({g: (w, 0.0, n) for g, (w, _, n) in ledger.items()})
-    return ledger
-
-
-def _auto_goal(tmp_path):
-    e = _engine(Mode.AUTO)
-    _goal(e)
-    _uncarried(e, str(e.graph.issuer_of(TaskId("kid"))))
-    agents = AgentRegistry(path=str(tmp_path / "agents.json"))
-    agents.register("exec-1", "llm-executor", workdir=str(tmp_path))
-    return e, agents
 
 
 def test_no_count_of_answers_closes_a_node_its_clock_does(tmp_path, monkeypatch):
@@ -557,8 +447,8 @@ def test_a_converging_plan_is_never_slowed(tmp_path, monkeypatch):
 
 def test_the_machine_issuer_may_not_dispute_a_finding_already_disputed():
     """A dispute of a finding already disputed closes nothing; uncounted, it could be paid for without end."""
-    e = _engine(Mode.AUTO)
-    root, kid = _goal(e)
+    e = _engine()
+    root, kid = _goal(e, holder="exec-1")
     e._graph._storage.store_critique(TaskId("root"), json.dumps({
         "semantic_covered": False, "criteria_verdicts": [{"criterion": "g", "verdict": "sufficient"}],
         "conflicts": [{"between": ["kid", "root"], "why": "f1"}, {"between": ["kid", "root"], "why": "f2"}]}))
@@ -577,8 +467,8 @@ def test_a_finding_already_disputed_is_not_disputed_again_under_another_spelling
     """Two findings that differ only by a dash: the issuer's own near-match and the engine's exact match
     were two rules for one key, and a disputed key passed both — the dispute "applied" every time, open
     findings unchanged, nothing counted (critic round 7). One resolver: a disputed finding is refused."""
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     e._graph._storage.store_critique(TaskId("root"), json.dumps({
         "semantic_covered": False, "criteria_verdicts": [{"criterion": "g", "verdict": "sufficient"}],
         "conflicts": [{"between": ["kid", "root"], "why": "writes x-y"},
@@ -598,8 +488,8 @@ def test_a_finding_already_disputed_is_not_disputed_again_under_another_spelling
 def test_a_reassign_the_mode_refuses_names_a_lift_the_caller_can_make():
     """`reassign` takes a name it cannot leave out, and the refusal told it to leave the name out
     (critic round 10). It names the executors the machine's seam admits."""
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     with pytest.raises(ValueError, match="exec-2"):
         T.reassign(e, "kid", "user")
 
@@ -608,8 +498,8 @@ def test_the_plan_question_carries_what_holders_decided_on_and_not_what_they_did
     """Measured against a holder on one graph (2026-09-25, one plan decision, 4 forks): asked what the decision
     rested on, it named the review's findings WITH reasons and the children's whole contracts — the context gave
     keys and names — and did not use the deadline or the rework count; a repair still reads what failed."""
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     ctx = I.issuer_context(e, TaskId("root"), "plan")
     assert "K holds" in ctx, "the child's criterion text"
     assert "no current review of this version of the plan" in ctx, "⊥ printed as none"
@@ -642,9 +532,9 @@ def test_the_machine_issuer_can_reshape_a_split_whose_children_need_each_other(m
     froze every sibling, and the issuer's only moves added to a child — it restated one unchanged, refused, and
     looped. The canon's re-decomposition drops the issued child (§11.5) and covers around it."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
-    e = _engine(Mode.AUTO)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal",
-                                       "criteria": [criterion("g", "G holds"), criterion("h", "H holds")]})
+                                       "criteria": [criterion("g", "G holds"), criterion("h", "H holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("a", ["g"], criterion("ka", "A holds")),
            _kid("b", ["h"], criterion("kb", "B holds"), criterion("dep__a", "reads a's result", depends_on="a")))
     wa, wb = (str(e.graph.get_task(TaskId(k)).assignee) for k in ("a", "b"))
@@ -690,9 +580,9 @@ def test_the_machine_issuer_can_reshape_a_split_whose_children_need_each_other(m
 def test_a_reshape_never_dissolves_the_split(monkeypatch):
     """Dropping every child turned the root into a leaf its own executor then worked whole (critic round 19)."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
-    e = _engine(Mode.AUTO)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal",
-                                       "criteria": [criterion("g", "G holds"), criterion("h", "H holds")]})
+                                       "criteria": [criterion("g", "G holds"), criterion("h", "H holds")]}, assignee="exec-1")
     _admit(e, "root", *(_kid(k, [c], criterion(f"k{k}", "it holds")) for k, c in (("a", "g"), ("b", "h"))))
     issuer = str(e.graph.issuer_of(TaskId("a")))
     assert I.apply_move(e, TaskId("root"), "plan", issuer, {"move": "drop_child", "child_id": "a",
@@ -704,9 +594,9 @@ def test_a_reshape_never_dissolves_the_split(monkeypatch):
 
 def test_a_replacement_named_like_a_drop_still_closing_takes_a_fresh_id(monkeypatch):
     monkeypatch.setenv("GFSO_L2_GATE", "0")
-    e = _engine(Mode.AUTO)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal",
-                                       "criteria": [criterion("g", "G holds"), criterion("h", "H holds")]})
+                                       "criteria": [criterion("g", "G holds"), criterion("h", "H holds")]}, assignee="exec-1")
     _admit(e, "root", *(_kid(k, [c], criterion("k" + k[-1], "it holds"))
                         for k, c in (("root.a", "g"), ("root.b", "h"))))
     issuer = str(e.graph.issuer_of(TaskId("root.a")))
@@ -723,8 +613,8 @@ def test_a_child_the_issuer_adds_declares_the_siblings_it_reads(monkeypatch):
     """A machine-added child that checks its siblings' work could not write the Dep (Ch. 2) and could only
     BLOCK on them — measured live, the BLOCKs closed a cycle and froze the plan."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.a", ["g"], criterion("ka", "A holds"), description="a"))
     issuer = str(e.graph.issuer_of(TaskId("root.a")))
     _uncarried(e, issuer)                                  # the hole the new child covers
@@ -743,9 +633,9 @@ def test_a_child_the_issuer_adds_declares_the_siblings_it_reads(monkeypatch):
 def test_the_issuers_answer_language_is_pinned_to_the_users_own_sentence():
     """"The language the goal is written in" left it to inference: an English goal got a German plan answer, and
     German criteria in the user's goal. The instruction quotes the user's opening sentence instead."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "Build the parser. Then the rest.",
-                                       "criteria": [criterion("g", "G holds")]})
+                                       "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("kid", ["g"], criterion("k", "K holds"), description="a part"))
     ctx = I.issuer_context(e, TaskId("kid"), "escalation")
     assert "same language as this sentence the user wrote: «Build the parser.»" in ctx
@@ -755,8 +645,8 @@ def test_the_issuer_maps_a_new_criterion_to_the_child_that_already_carries_it(mo
     """After an add_criterion the issuer had no move to map an existing child: it restated the child, was
     refused, and looped (measured live)."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     issuer = str(e.graph.issuer_of(TaskId("kid")))
     _uncarried(e, issuer)
     assert any("h" in x.details for x in e.split_holes(TaskId("root")))
@@ -774,11 +664,11 @@ def test_the_system_can_take_a_criterion_naming_entry_out_of_the_splits_own_regi
     Canon v4.1 §11.5: the split's register "changes only by a re-admission", so no door now writes such an entry into
     an admitted split — the hole is a row written BEHIND that gate, as an older build left it, and `drop_risk`'s own
     write is a re-admission the battery passes once the entry is out."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     good = {"item": "a host kills the process mid-parse", "predictability": "EXTRAORDINARY",
             "justification": "no precedent here", "invalidation_condition": "one occurs", "p": 0.01,
             "impact": "the parse is retried"}
-    _goal(e)
+    _goal(e, holder="exec-1")
     t = e._graph.get_task(TaskId("root"))      # behind the gate: the entry naming `g` in the split's own register
     t.register = Register(T._accepted_risks_from([good, {"item": "g may fail on deep input",
                                                          "predictability": "EXTRAORDINARY"}, DENIAL_ENTRY]))
@@ -794,24 +684,14 @@ def test_the_system_can_take_a_criterion_naming_entry_out_of_the_splits_own_regi
     assert not any(h["check"].startswith("CHECK-4") for h in T.list_holes(e)["holes"])
 
 
-def _split(fits: bool, whole: bool = True) -> dict:
-    kid = lambda i: {"id": i, "name": i, "description": i, "volume": "~150 lines, 4 checks",
-                     "fits_one_session": fits,
-                     "criteria": [criterion(f"{i}_ok", f"{i} holds")]}
-    return {"name": "g", "root_criteria": [criterion("g", "G holds")], "subtasks": [kid("a"), kid("b")],
-            "mappings": [{"criterion": "g", "child_id": "a"}, {"criterion": "g", "child_id": "b"}],
-            "deps": [], "accepted_risks": _RISK, "scope": [],
-            "whole_volume": "~300 lines, 9 checks", "whole_fits_one_session": whole}
-
-
 def test_under_auto_a_split_one_session_carries_stays_with_its_executor_and_the_seam_is_at_its_top():
     """κ bounds executing and checking (§3.7); below it the executor presents one result (§10.3). A split the
     decomposer estimated to fit one session of the executor keeps the parent's Del — no seam, no validation and
     no wait per piece — and the same goal as a leaf of a larger plan would get the same answer. The judgement
     is kept beside the contract and read back by a refine round."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "accepted_risks": _RISK,
-                                       "criteria": [criterion("g", "G holds")]})
+                                       "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     e.wait_idle()
     build_graph_live(_split(True), "the goal", e, assignee=str(e.graph.get_task(TaskId("root")).assignee))
     kids = e.graph.get_active_children(TaskId("root"))
@@ -823,9 +703,9 @@ def test_under_auto_a_split_one_session_carries_stays_with_its_executor_and_the_
 
 
 def test_under_auto_a_split_past_one_session_puts_a_seam_on_every_piece():
-    e = _engine(Mode.AUTO)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "accepted_risks": _RISK,
-                                       "criteria": [criterion("g", "G holds")]})
+                                       "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     e.wait_idle()
     root_del = str(e.graph.get_task(TaskId("root")).assignee)
     build_graph_live(_split(True, whole=False), "the goal", e, assignee=root_del)
@@ -840,8 +720,8 @@ def test_a_register_entry_naming_a_new_criterion_is_reported_not_a_hole(monkeypa
     states names it (§9.4), and no entry retires a criterion, which the verdict door refuses (Inv-2, §9.2). So
     `add_child` alone lifts the hole, and `drop_risk` stays an available move."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     names_h = {"item": "h may misbehave on empty input", "predictability": "EXTRAORDINARY",
                "justification": "no precedent here", "invalidation_condition": "one occurs", "p": 0.01,
                "impact": "a retry"}
@@ -872,8 +752,8 @@ def test_a_dispute_rejected_without_contact_is_not_a_reason_to_close_the_node(tm
     """A rejection whose run used no shell is refused — and is not one of the answers that close a node: the dispute
     is not adjudicated yet. Counted as unproductive, three such sweeps cancelled the node whose challenge nobody had
     run (critic over session a597fc08) — `head`'s end, sooner."""
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     agents = AgentRegistry(path=str(tmp_path / "agents.json"))
     for a in ("exec-1", "exec-2"):
         agents.register(a, "llm-executor", workdir=str(tmp_path))
@@ -908,8 +788,8 @@ def test_a_child_the_issuer_added_is_found_under_the_name_it_gave():
     """The machine issuer added `root_parser_executor_memory`, stored as `root.root_parser_executor_memory`, then named it
     back without the prefix and was refused twice — "not a child of root" — until the root closed by count
     (GB_sql_database_tmwsep280, 2026-10-15)."""
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     ok, why = I.apply_move(e, TaskId("root"), "plan", "exec-1", {"move": "add_child", "justification": "j", "child": {
         "name": "root_mem", "description": "memory", "covers": ["g"], "criteria": [criterion("m", "M holds")]}})
     assert ok, why
@@ -921,8 +801,8 @@ def test_a_child_the_issuer_added_is_found_under_the_name_it_gave():
 
 
 def test_a_name_dropped_and_added_again_finds_the_live_child():
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     add = lambda: I.apply_move(e, TaskId("root"), "plan", "exec-1", {"move": "add_child", "justification": "j", "child": {
         "name": "a", "description": "a part", "covers": ["g"], "criteria": [criterion("m", "M holds")]}})
     assert add()[0]
@@ -937,8 +817,8 @@ def test_a_name_dropped_and_added_again_finds_the_live_child():
 def test_a_new_child_reads_a_sibling_named_without_its_parent():
     """`reads: [D1, D2, D3]` for `root.D1`… was "not an active child of root" and, with two more such answers, closed the
     root by count (GB_sql_database_tmx1h7240, 2026-10-15)."""
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     add = lambda child: I.apply_move(e, TaskId("root"), "plan", "exec-1",
                                      {"move": "add_child", "justification": "j", "child": child})
     assert add({"name": "part2", "description": "a part", "covers": ["g"], "criteria": [criterion("p", "P")]})[0]
@@ -954,8 +834,8 @@ def test_a_sibling_the_same_act_adds_is_read_under_the_id_it_will_have(drop, mon
     the last reading `root.D3_Parser` — stored `root.d3_parser`, so the answer was refused on one letter's case
     (GB_sql_database_tmx1h7240, 2026-10-15). Read as the sibling it names — never as the old `root.D3` beside it."""
     monkeypatch.setenv("GFSO_L2_GATE", "0")
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     kids = []
     for tid, name in [("root.D1", "Lexer"), ("root.D2", "Storage"), ("root.D3", "Parser — SQL to AST"),
                       ("root.d4", "D4"), ("root.D5", "Executor")]:
@@ -991,8 +871,8 @@ def test_an_obligation_is_disputed_below_the_root_only_by_naming_a_check_that_st
     """A reason naming no check closed an unprobed requirement on a model's word (critic over the residue's move); one
     naming a check is a claim the next review's witness hears, never a discharge on its word
     (docs/notes/L2_CLOSING_DESIGN.md)."""
-    e = _engine(Mode.AUTO)
-    root, kid = _goal(e)
+    e = _engine()
+    root, kid = _goal(e, holder="exec-1")
     k = e._graph.get_task(kid.id)
     probe = Probe("reads", "cat a", "a")
     k.spec = _dc.replace(k.spec, criteria=(Criteria("reads", "reads a", check=(probe,)), *k.spec.criteria))

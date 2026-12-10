@@ -17,7 +17,7 @@ import gfso.decompose as D
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.core.graph.review import open_findings
-from gfso.core.types import Mode, TaskId
+from gfso.core.types import TaskId
 from gfso.critic import runner as R
 from gfso.decompose import artifact, planning
 from gfso.decompose.loop import AGREE_SCHEMA
@@ -25,7 +25,7 @@ from tests.support import make_engine
 from tests.test_decompose_loop import _graph_state
 from tests.test_every_authoring_lands_through_the_gate import Checker
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 ROOT = TaskId("root")
 X, Y = "counts match wc", "the path is resolved once"
@@ -213,7 +213,7 @@ def test_the_12_09_plan_no_longer_states_the_clause_and_its_go_lands(monkeypatch
     (c,) = artifact.parse(text)["spec"]["root_criteria"]
     assert ONCE_RU not in c["description"] and "число файлов" in c["description"], c
     planning.mark_reviewed(text)
-    g = _engine(Mode.AUTO)
+    g = _engine()
     try:
         out = TL.auto_decompose(g, plan=text)
         assert not out.get("held") and g.graph.get_task(ROOT) is not None, out

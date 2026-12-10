@@ -36,7 +36,7 @@ from gfso.adapters.storage.memory import MemoryStorage
 from gfso.core.types.ports import ClockPort, RunnerPort, StoragePort
 from gfso import tools as T
 from gfso.core.protocol.procedure import probe_id
-from gfso.core.types import TaskId, AgentId, Mode, Probe, AcceptedRiskItem, Criteria, Predictability, Register, Spec
+from gfso.core.types import TaskId, AgentId, Probe, AcceptedRiskItem, Criteria, Predictability, Register, Spec
 from gfso.engine import Engine
 from gfso.derivations import deriving_at
 from gfso.roster import default_agents
@@ -490,7 +490,6 @@ def a_solo_part(delivered: bool = False, said: str = "", result: str = "a.txt", 
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = "p"
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands=None)
     T.create_task(e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     e.wait_idle()
     if said:

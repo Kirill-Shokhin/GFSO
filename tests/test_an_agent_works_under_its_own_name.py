@@ -16,11 +16,12 @@ import pytest
 from gfso import issuer as I
 from gfso.config import PERSON, STANDING, Principal
 from gfso.core.graph.model import party_kind
-from gfso.core.types import AgentId, Mode, Signal, TaskId
+from gfso.core.types import AgentId, Signal, TaskId
+from tests.engines import old_record
 from tests.support import criterion, REGISTER
 from tests.test_a_connection_signs_as_its_principal import HUMAN, _call, door  # noqa: F401  (the door fixture)
 from tests.test_a_mode_holds_on_a_subtree import PAGE, _call as _signed
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 #: an agent's own console, signing by its own name
 AGENT = Principal("engineering", ("engineering",), "tok-eng", "token")
@@ -28,7 +29,7 @@ AGENT = Principal("engineering", ("engineering",), "tok-eng", "token")
 
 def test_a_named_connection_is_served_in_a_project_with_a_mode(door):
     e, url = door
-    e.set_mode(Mode.SOLO, None, AgentId(PERSON))
+    old_record(e, "solo")
     err, text = anyio.run(_call, url, None, "create_task",
                           {"task_id": "n1", "spec": {"description": "a stream", "criteria": [HUMAN]},
                            "assignee": "engineering"})
@@ -39,7 +40,7 @@ def test_a_named_connection_is_served_in_a_project_with_a_mode(door):
     assert str(e.graph.issuer_of(TaskId("n1"))) == PERSON
 
 
-@pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", [None, "solo", "semi", "auto"])
 def test_the_person_is_a_person_under_every_mode(mode):
     e = _engine(mode)
     assert party_kind(e.graph, PERSON, e.workforce.roster()) == "person"
@@ -49,7 +50,7 @@ def test_the_person_is_a_person_under_every_mode(mode):
 def test_the_system_makes_no_move_for_an_agent_in_a_chat():
     """Its split owed, an agent's node is split by the agent (§11.5), and the verdicts on what it issues are its own
     to sign over any observation (`holder_signs`); a registered executor's node is the system's to split."""
-    e = _engine(Mode.SOLO)
+    e = _engine("solo")
     _signed(STANDING, "create_task", e, "root", {"description": "the goal", "criteria": [criterion("g")]},
             assignee="engineering")
     _signed(AGENT, "signal", e, "root", "ACCEPT")
@@ -69,7 +70,7 @@ def test_an_agent_carries_the_goal_the_person_accepts():
     """The person starts the goal for the agent under its own name, himself recorded as its acceptor; the agent works it
     whole and delivers it, and its verdict on it is refused while the person's is taken over his observation (§10.3,
     §12.13)."""
-    e = _engine(Mode.SOLO)
+    e = _engine("solo")
     _signed(STANDING, "create_task", e, "root", {"description": "the goal", "criteria": [criterion("g")]},
             assignee="engineering")
     assert str(e.graph.get_task(TaskId("root")).assignee) == "engineering"

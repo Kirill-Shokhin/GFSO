@@ -14,9 +14,10 @@ goes red.
 NOT YET (the note's step 10, read off the record still): whether the system's planner writes a plan (`holds_its_work` →
 `Engine.mode_at` → `project_mode`, read by `plan` and around the go), the in-chat scope readings (`scope_at`,
 `mode_scopes`, `mode_at`, none under a record; `del_for` reads `scope_at` first), the person's words gate
-(`persons_words`, `Engine.mode() is None`), the empty graph's directive and the page's opening (`frontier`,
+(`persons_words`, `project_mode(Engine.graph) is None`), the empty graph's directive and the page's opening (`frontier`,
 `tools_llm._shown`), the project list's `starts_sessions` and the goal's own default holder under AUTO."""
 from __future__ import annotations
+from gfso.engine.validation import project_mode
 
 import pytest
 
@@ -25,17 +26,17 @@ import gfso.tools_llm as TL
 from gfso import issuer as I
 from gfso.config import CALLER, PERSON, STANDING, SYSTEM
 from gfso.core.graph.model import time_holds
-from gfso.core.types import Mode, State, TaskId
+from gfso.core.types import State, TaskId
 from gfso.engine.validation import persons_node
 from tests.support import REGISTER, criterion, instrument_passes, make_engine
 from tests.test_a_mode_holds_on_a_subtree import _as
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 #: each record with the goal its go shapes — the twin test's, and the person's own goal held by himself
-SHAPES = {Mode.SOLO: {"assignee": "engineering", "executor": "engineering", "issuer": PERSON},
-          Mode.SEMI: {"assignee": "engineering", "executor": "exec-1", "issuer": PERSON},
-          Mode.AUTO: {"assignee": "exec-1", "executor": "exec-2", "issuer": SYSTEM},
+SHAPES = {"solo": {"assignee": "engineering", "executor": "engineering", "issuer": PERSON},
+          "semi": {"assignee": "engineering", "executor": "exec-1", "issuer": PERSON},
+          "auto": {"assignee": "exec-1", "executor": "exec-2", "issuer": SYSTEM},
           "own": {"assignee": PERSON, "executor": PERSON}}
 QUESTIONS = ("escalation", "dispute", "repair", "unread", "block")
 
@@ -58,14 +59,14 @@ def _twins(shape):
     """The graph the shape's go builds under its record (SOLO for the person's own goal), twice; the second without it."""
     out = []
     for _ in range(2):
-        e = _engine(Mode.SOLO if shape == "own" else shape)
+        e = _engine("solo" if shape == "own" else shape)
         with _as(STANDING):
             got = TL.TOOLS["auto_decompose"](e, GOAL, spec=_plan(), **SHAPES[shape])
         assert not got.get("error") and not got.get("refused"), got
         e.wait_idle()
         out.append(e)
     out[1]._storage._settings.pop("mode")
-    assert out[1].mode() is None
+    assert project_mode(out[1].graph) is None
     return out
 
 
@@ -116,7 +117,7 @@ def test_a_machines_pass_reads_a_part_settled_after_the_wholes_delivery_with_no_
         T.signal(e, "p", "DELIVER", "exec-2", result="p built")
         T.signal(e, "root", "DELIVER", "exec-1", result="root built over p")
         e.wait_idle()
-        assert e.mode() is None and e.parts_outside_the_delivery(e.graph.get_task(TaskId("root"))) == {"p"}
+        assert project_mode(e.graph) is None and e.parts_outside_the_delivery(e.graph.get_task(TaskId("root"))) == {"p"}
         instrument_passes(e, TaskId("p"))
         T.signal(e, "p", "PASS", "exec-1")
         e.wait_idle()

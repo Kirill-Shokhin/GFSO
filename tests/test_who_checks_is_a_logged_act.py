@@ -7,7 +7,8 @@ import pytest
 
 import gfso.tools as T
 from gfso.adapters.storage.sqlite import SqliteStorage
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
+from tests.engines import old_record
 from tests.support import criterion, make_engine, REGISTER
 
 
@@ -25,7 +26,7 @@ def _engine(path):
 
 def test_a_choice_of_who_checks_is_kept_with_its_author_and_time_words_or_none(tmp_path):
     e = _engine(tmp_path / "g.db")
-    e.set_mode(Mode.SOLO, None, AgentId("user"))
+    old_record(e, "solo")
     T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]})
     T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "part", "criteria": [criterion("k")]},
                              "assignee": "user", "covers": ["g"]}], accepted_risks=REGISTER)
@@ -48,7 +49,7 @@ def test_a_choice_of_who_checks_is_kept_with_its_author_and_time_words_or_none(t
 
 def test_a_refused_choice_leaves_no_record(tmp_path):
     e = _engine(tmp_path / "g.db")
-    e.set_mode(Mode.SOLO, None, AgentId("user"))
+    old_record(e, "solo")
     T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]})
     T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "part", "criteria": [criterion("k")]},
                              "assignee": "user", "covers": ["g"]}], accepted_risks=REGISTER)

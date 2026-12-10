@@ -29,8 +29,7 @@ from gfso.adapters.llm.stub import StubLLM
 from gfso.core.graph import DIAGNOSTIC_MEANS, Q_MEANS
 from gfso.core.graph.mutations import InvariantViolation
 from gfso.validate import _replay_a_standing_verdict, _standing_instrument_verdict
-from gfso.core.types import (AgentId, CriterionMapping, RevisionReason, Signal, SignalData, TaskId,
-                             Verdict, passed)
+from gfso.core.types import (AgentId, CriterionMapping, RevisionReason, Signal, SignalData, TaskId, Verdict, passed)
 from gfso.mcp.connect import USAGE, _argv_answer, main as connect_main
 from gfso.tools import (_INDEPENDENCE, PARAM_CHOICES, _is_pure_assent, _self_check_verdict,
                         available_actions,

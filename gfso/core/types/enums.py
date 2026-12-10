@@ -221,27 +221,6 @@ class FM(Enum):
     FEASIBILITY = auto()
 
 
-class Mode(StrEnum):
-    """WHO HOLDS WHICH NODES — the user's one choice, a depth boundary b over the goal's tree.
-
-    The user-agent holds the levels above b, registered system executors hold b and below; the only
-    consistent assignments are a connected top part of the tree (else a machine would be the issuer
-    of the agent). SOLO is b = ∞, AUTO is b = 0, SEMI holds the top half of the plan's actual depth
-    unless the user moves b. The user-agent is the root's issuer — the customer — in every mode."""
-    SOLO = "solo"
-    SEMI = "semi"
-    AUTO = "auto"
-
-
-def mode_starts_sessions(mode: "dict | None") -> bool:
-    """Does this mode record (the project's `mode` setting) have the system start sessions of its own — SEMI and AUTO
-    hold nodes, a dispatched SOLO performs the user-agent's nodes in the system's sessions; a SOLO performed in the chat
-    starts none of its own: the user-agent works, and the system only validates what it hands in — a validation of a
-    delivery waiting at a restart runs, one session the user asked for by delivering, its verdict theirs to sign."""
-    return bool(mode) and (mode.get("mode") != Mode.SOLO or mode.get("perform") == "dispatch")
-
-
-
 class AutonomyLevel(Enum):
     MANUAL = auto()
     ASSISTED = auto()

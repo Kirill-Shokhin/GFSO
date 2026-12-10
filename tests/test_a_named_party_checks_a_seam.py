@@ -12,13 +12,14 @@ import pytest
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.config import CALLER, Principal
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
 from gfso.delegate import Dispatcher, ensure_dispatcher
 from gfso.engine import validation as V
 from gfso.core.graph.metrics import pass_stands_refuted, pass_was_refuted, q_V_reversed
 from gfso.engine.verdicts import CLOSING, ledger_read, observations, refuted_versions
 from gfso.roster import AgentRegistry
 from gfso.signin import PAGE
+from tests.engines import old_record
 from tests.support import REGISTER, a_repository, criterion, instrument_passes, make_engine
 from gfso.engine.closures import closure_of
 
@@ -471,7 +472,7 @@ def test_an_internal_nodes_self_check_is_not_the_named_partys_record(tmp_path):
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = "p"
-    e.set_mode(Mode.SOLO, None, AgentId("user"))
+    old_record(e, "solo")
     e.workforce.publish_roster({OTHER: "external"})
     T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]})
     T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "part", "criteria": [criterion("k")]},

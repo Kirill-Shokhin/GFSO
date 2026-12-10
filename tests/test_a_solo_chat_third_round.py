@@ -12,13 +12,13 @@ from gfso import delegate as D, doctor, tools_llm as TL
 from gfso.adapters.llm import credentials
 from gfso.core.graph.model import generation_of_task
 from gfso.config import CALLER, Principal
-from gfso.core.types import Mode, TaskId
+from gfso.core.types import TaskId
 from gfso.places import same_place
 from gfso.mcp import protocol, server as S
 from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import (ASKED, HOLDER, _filled, _gone,  # noqa: F401
                                                                                     door, no_model)
 from tests.support import hold_a_credential
-from tests.test_the_mode_decides_who_holds_what import _engine, _goal
+from tests.engines import _chat, _engine, _goal, its_plan
 import gfso.in_chat as IC
 
 
@@ -41,8 +41,8 @@ def test_a_delivery_of_the_start_with_the_work_elsewhere_carries_the_work(no_mod
     """The work committed on `gfso/<p>/work` in a linked worktree, the person's tree still on the start: the DELIVER
     carries the work's branch — the base was delivered, and FAILed, paid — and its
     notice says nothing of another branch, the commit being the work's."""
-    e = _engine(Mode.SOLO)
-    _gone(e, _filled(TL.plan(e, ASKED)["text"]))
+    e = _chat()
+    _gone(e, _filled(its_plan(e, ASKED)["text"]))
     git, start = _repo(tmp_path)
     _started(e, start)
     assert IC._work_tip(e, TaskId("root"), str(tmp_path)) is None, "no work's branch: nothing delivered by inference"
@@ -58,8 +58,8 @@ def test_a_delivery_of_the_start_with_the_work_elsewhere_carries_the_work(no_mod
 def test_the_start_is_never_delivered_and_its_refusal_names_the_lifts(no_model, tmp_path):
     """Neither a dirty tree nor a word handed in the start: the refusal names committing on the work's branch and naming
     the place — never an empty commit, which walked a client past «checks fixed before the work» (inchat_vs_bare_1205 L5)."""
-    e = _engine(Mode.SOLO)
-    _gone(e, _filled(TL.plan(e, ASKED)["text"]))
+    e = _chat()
+    _gone(e, _filled(its_plan(e, ASKED)["text"]))
     git, start = _repo(tmp_path)
     _started(e, start)
     no = IC._unnamed(e, TaskId("root"), str(tmp_path))
@@ -70,8 +70,8 @@ def test_the_start_is_never_delivered_and_its_refusal_names_the_lifts(no_model, 
 def test_a_refused_delivery_counts_the_trees_past_the_start_it_does_not_list_them(no_model, tmp_path):
     """A repository of many streams: the refusal of a DELIVER naming no place is what refuses it and its lift within the
     refusal's 400 characters — listing every tree and branch past the start made one 20,451 (dev graph, 12-10)."""
-    e = _engine(Mode.SOLO)
-    _gone(e, _filled(TL.plan(e, ASKED)["text"]))
+    e = _chat()
+    _gone(e, _filled(its_plan(e, ASKED)["text"]))
     git, start = _repo(tmp_path)
     _started(e, start)
     for i in range(40):
@@ -85,8 +85,8 @@ def test_a_refused_delivery_counts_the_trees_past_the_start_it_does_not_list_the
 
 def test_the_root_is_signed_with_no_words_from_his_page_or_his_agent(no_model):
     """The issuer accepts by the criteria, who signs is the login: no quote of the person is asked at either door."""
-    e = _engine(Mode.SOLO)
-    _gone(e, _filled(TL.plan(e, ASKED)["text"]))
+    e = _chat()
+    _gone(e, _filled(its_plan(e, ASKED)["text"]))
     token = CALLER.set(Principal("user", ("user",), "session", "a page", "local"))
     try:
         assert TL._the_persons_move(e, TaskId("root"), "PASS") is None
@@ -106,7 +106,7 @@ def test_the_roots_pass_switches_the_person_back(no_model, tmp_path, monkeypatch
     git("init", "-q", "-b", "main")
     git("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "start")
     git("switch", "-q", "-c", "gfso/p/work")
-    e = _engine(Mode.SOLO)
+    e = _chat()
     e.graph.store_setting("chat_start:root", json.dumps({"branch": "main", "head": ""}))
     monkeypatch.setattr(IC, "validator_workdir", lambda *a, **k: str(tmp_path))
     said = IC.back_to_their_branch(e, TaskId("root"))
@@ -115,12 +115,12 @@ def test_the_roots_pass_switches_the_person_back(no_model, tmp_path, monkeypatch
 
 
 def test_the_roots_verdict_under_solo_is_the_persons(no_model):
-    e = _engine(Mode.SOLO)
-    _gone(e, _filled(TL.plan(e, ASKED)["text"]))
+    e = _chat()
+    _gone(e, _filled(its_plan(e, ASKED)["text"]))
     out = TL.TOOLS["signal"](e, "root", "PASS", "user")
     assert "user_said" not in str(out.get("error", "")), out
-    e = _engine(Mode.SOLO)
-    _gone(e, _filled(TL.plan(e, ASKED)["text"]), HOLDER)              # …his seam: the root his agent holds
+    e = _chat()
+    _gone(e, _filled(its_plan(e, ASKED)["text"]), HOLDER)              # …his seam: the root his agent holds
     told = []
     real = e.emit_info
     e.emit_info = lambda kind, msg, *a, **k: (told.append(msg), real(kind, msg, *a, **k))[1]
@@ -145,7 +145,7 @@ def test_doctor_has_the_person_run_the_sign_in(monkeypatch, tmp_path):
 
 
 def test_a_stale_queued_run_names_what_moved():
-    e = _engine(Mode.SOLO)
+    e = _chat()
     root, _ = _goal(e)
     told = []
     e.emit_info = lambda kind, msg, *a, **k: told.append(msg)
@@ -157,7 +157,7 @@ def test_a_stale_queued_run_names_what_moved():
 def test_the_work_held_by_a_linked_worktree_is_named_with_the_move_that_works(no_model, tmp_path):
     """`git switch gfso/p/work` at the top fails while a linked worktree holds the branch (rc 128): the notice names
     the move that works — a detached checkout, or the worktree removed first — and that move does work."""
-    e = _engine(Mode.SOLO)
+    e = _chat()
     git, start = _repo(tmp_path)
     git("worktree", "add", "-q", "-b", "gfso/p/work", str(tmp_path / "wt"))
     git(*IDENT, "commit", "-q", "--allow-empty", "-m", "work", at=tmp_path / "wt")
@@ -170,8 +170,8 @@ def test_the_work_held_by_a_linked_worktree_is_named_with_the_move_that_works(no
 def test_a_root_passed_from_the_page_says_the_way_back_on_the_feed(no_model, tmp_path, monkeypatch):
     git, _ = _repo(tmp_path)
     git("switch", "-q", "-c", "gfso/p/work")
-    e = _engine(Mode.SOLO)
-    _gone(e, _filled(TL.plan(e, ASKED)["text"]))
+    e = _chat()
+    _gone(e, _filled(its_plan(e, ASKED)["text"]))
     _started(e, "")
     monkeypatch.setattr(IC, "validator_workdir", lambda *a, **k: str(tmp_path))
     monkeypatch.setattr(TL._tools, "signal", lambda *a, **k: {"accepted": True})

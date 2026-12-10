@@ -24,17 +24,17 @@ from gfso.places import cheap_to_ask, same_place
 from gfso.core.graph.model import LANDED, generation_of_task, grounds_key
 from gfso.core.types import HOST, SCRATCH, THIS_HOST, VOLUME, PlaceUnavailable, Signal, TaskId, State, base_of_nodes, nodes_root, PLACES
 from gfso.engine.joins import NOT_ON_ITS_BRANCH
-from gfso.engine.validation import consented_version, delivered_repository, hands_at, hands_of, perform_key
+from gfso.engine.validation import consented_version, delivered_repository, hands_at, perform_key
 from gfso.roster import AgentRegistry
 
 
 def performer(engine, agents: "AgentRegistry", party, task=None) -> tuple:
     """(id, roster entry) of the executor whose session performs `party`'s nodes — `task`, where one is asked: a
-    registered role itself, the hands its holder's ACCEPT chose (`validation.hands_at`), or before one the name's
-    default (`hands_of`) — else (None, None), a party that performs in its own chat, or a person."""
+    registered role itself, or the hands its holder's ACCEPT chose (`validation.hands_at`) — else (None, None), a party
+    that performs in its own chat, or a person."""
     if (cfg := agents.get(str(party or ""))) is not None:
         return str(party), cfg
-    h = hands_at(engine.graph, task) if task is not None else hands_of(engine.graph, party)
+    h = hands_at(engine.graph, task) if task is not None else None
     return (h, agents.get(h)) if h and agents.get(h) is not None else (None, None)
 
 
@@ -44,8 +44,8 @@ IN_ITS_CHAT = "chat"
 
 def choose_hands(engine, task_id, perform: str | None):
     """WRITE how the executor consenting to `task_id` performs this version — in its own chat (`IN_ITS_CHAT`) or in the
-    sessions of a registered executor (§10.4: the choice is the node's, made with each consent); `perform` None: as its
-    name's default stands (`hands_of`), fixed for the version — a machine holder's own sessions perform its work, and
+    sessions of a registered executor (§10.4: the choice is the node's, made with each consent); `perform` None: in its
+    own chat where it is no machine, fixed for the version — a machine holder's own sessions perform its work, and
     nothing is written for it — before its ACCEPT is sent, so the place that consent starts from is read for it
     (`in_chat.at_a_chats_place`). Returns (why refused, None) or (None, undo): undo puts back what stood, for an ACCEPT
     that did not land."""

@@ -26,8 +26,10 @@ from gfso.core.types import State, TaskId
 from gfso.decompose import kept as K
 from gfso.delegate import ensure_dispatcher
 from gfso.signin import PAGE
+from gfso.workspaces import choose_hands
+from tests.engines import old_record
 from tests.support import a_repository, criterion, instrument_passes, make_engine
-from tests.test_the_mode_decides_who_holds_what import Mode, _engine
+from tests.engines import _engine
 from tests.test_a_seam_he_issues_is_checked_by_the_validator import (CONSOLE, HOLDER, SEAM, _as, _checked, _delivers,
                                                                       _issued, _state)
 from tests.test_a_write_past_the_system_is_witnessed_never_blocked import _git
@@ -168,16 +170,17 @@ def test_at_the_fill_ceiling_of_a_known_window_a_stop_goes_through_and_below_it_
 
 
 def test_a_step_its_hands_perform_holds_no_stop_and_wakes_no_wait_its_offer_does(tmp_path):
-    """Solo with dispatch: after his ACCEPT the root's work is `exec-1`'s, «do not build it yourself» — no honest move
+    """Dispatched: after his ACCEPT the root's work is `exec-1`'s, «do not build it yourself» — no honest move
     is left in the console, and its wait agrees. The offer before it holds nothing either: it binds no one until
     ACCEPT and abstention discharges it (§12.9). CONTROL: the PERFORMED BY
     step left non-optional — the stop is held with no move to make."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = "p"
-    e.set_mode(Mode.SOLO, None, "user", hands="exec-1")
+    e.workforce.publish_roster({"exec-1": "llm-executor"})
     T.create_task(e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     e.wait_idle()
+    assert choose_hands(e, "root", "exec-1")[0] is None       # …its hands, as his ACCEPT chooses them
     assert H.decide({}, "p", _asked(e, STANDING)) == {}, "an offer binds no one until ACCEPT; abstention discharges it"
     assert T.signal(e, "root", "ACCEPT", "user")["accepted"]
     e.wait_idle()
@@ -189,8 +192,8 @@ def test_a_step_its_hands_perform_holds_no_stop_and_wakes_no_wait_its_offer_does
 
 
 def _solo_root(state="EXECUTING"):
-    """His solo project, its root taken by his own agent — and, for VALIDATING, delivered with no validator registered."""
-    e = _engine(Mode.SOLO)
+    """His own project, its root taken by him — and, for VALIDATING, delivered with no validator registered."""
+    e = _engine("solo")
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     e.wait_idle()
     assert T.signal(e, "root", "ACCEPT", "user")["accepted"]
@@ -207,7 +210,7 @@ def test_once_delivered_the_holder_owes_nothing_observed_or_not(tmp_path):
     DELIVER the console stops, a validator registered or not; the PASS left is his (`persons`, the door's own rule,
     `tools.persons_move`). CONTROL: the OBSERVE step read as the holder's — the console held on the system's step."""
     # …his seam: the root his agent holds under its own name, delivered by it (docs/notes/MODE_ON_THE_NODE.md step 7)
-    e = _engine(Mode.SOLO)
+    e = _engine("solo")
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]},
                            assignee=CONSOLE.name)
     e.wait_idle()
@@ -230,14 +233,6 @@ def test_once_delivered_the_holder_owes_nothing_observed_or_not(tmp_path):
     assert H.decide({}, "p", _asked(e, CONSOLE)) == {}
 
 
-def test_an_observation_owed_holds_no_issuer_whoever_it_is(tmp_path):
-    """The OBSERVE step is the system's whatever node it stands on: read with no `persons` on it — an issuer who is
-    not the person — it still holds no stop. CONTROL: the hook reading an OBSERVE step as the holder's — held."""
-    e = _solo_root("VALIDATING")
-    ask = _asked(e, STANDING)
-    steps = [{**s, "persons": False} for s in ask("p")["steps"]]
-    assert any(str(s["directive"]).startswith("OBSERVE") and s.get("mine") for s in steps), steps
-    assert H.decide({}, "p", lambda p: {**ask(p), "steps": steps}) == {}
 
 
 def test_a_console_with_no_gfso_connection_is_said_not_held(tmp_path, monkeypatch):
@@ -266,7 +261,7 @@ def test_a_wrong_project_or_a_refused_connection_is_said_not_held(tmp_path):
     def gone(project):
         raise urllib.error.HTTPError("http://x", 404, "not found", {}, None)
     assert H.decide({}, "nope", gone) == {"systemMessage": "no project nope on the server"}
-    e = _engine(Mode.SOLO)
+    e = _engine("solo")
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     e.wait_idle()
     assert T.signal(e, "root", "ACCEPT", "user")["accepted"]
@@ -279,14 +274,14 @@ def test_the_persons_own_console_in_solo_is_held_on_his_root_and_as_an_auto_cust
     """One name for him and his agent (`user`): the frontier decides, not a record of names in a chat. His solo root
     EXECUTING owes its DELIVER; an `auto` root VALIDATING is the system's to sign (`mode_holder`), nothing his. CONTROL:
     the in-chat record as the gate — the solo console is let stop."""
-    e = _engine(Mode.SOLO)
+    e = _engine("solo")
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     e.wait_idle()
     assert T.signal(e, "root", "ACCEPT", "user")["accepted"]
     out = H.decide({}, "p", _asked(e, STANDING))
     assert out["decision"] == "block" and "You are on root: " in out["reason"] and "DELIVER" in out["reason"], out
-    a = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](a, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    a = _engine()
+    T.TOOLS["create_task"](a, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     a.wait_idle()
     a._graph.save_task(dc.replace(a.graph.get_task(TaskId("root")), state=State.VALIDATING))
     assert H.decide({}, "p", _asked(a, STANDING)) == {}

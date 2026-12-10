@@ -17,7 +17,7 @@ import gfso.sessions as S
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.adapters import worktrees as W
-from gfso.core.types import Mode, TaskId
+from gfso.core.types import TaskId
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.delegate import Dispatcher
 from gfso.engine import loop
@@ -49,13 +49,13 @@ def _delivers(cli):
 
 
 @pytest.mark.parametrize("contained", [False, True])
-@pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", [None, "solo", "semi", "auto"])
 def test_a_session_signals_by_the_verb_in_every_mode_and_place(tmp_path, stand, verb, monkeypatch, mode, contained):
     llm, started, state = stand
     if contained:
         recorded(monkeypatch, [])
-    e, agents, _ = project(tmp_path, mode, parent=mode == Mode.SEMI)     # …semi: the system executes below its boundary
-    tid = TaskId("root.a" if mode == Mode.SEMI else "root")
+    e, agents, _ = project(tmp_path, mode, parent=mode == "semi")     # …semi: the system executes below its boundary
+    tid = TaskId("root.a" if mode == "semi" else "root")
     holder = str(e.graph.get_task(tid).assignee)
     state["script"], verb[:] = _delivers, []
     assert S.run_executor(e, tid, holder, agents, _llm=llm)["status"] == "delivered"

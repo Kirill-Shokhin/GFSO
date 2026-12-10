@@ -15,7 +15,7 @@ from gfso.decompose import artifact as A
 from gfso.decompose.build import _record_the_session_fit
 from tests.support import splits_before_the_draft_gate
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
-from tests.test_the_mode_decides_who_holds_what import _engine, _goal
+from tests.engines import _engine, _goal
 
 
 @pytest.fixture(autouse=True)

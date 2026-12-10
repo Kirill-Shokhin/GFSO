@@ -19,8 +19,9 @@ import gfso.tools_llm as TL
 from gfso.adapters.execution import LocalExecution
 from gfso.adapters.snapshots import snapshot
 from gfso.adapters import snapshots as S
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
 import gfso.tools as T
+from tests.engines import old_record
 from tests.support import criterion, make_engine, REGISTER
 import gfso.validate as VAL
 
@@ -57,7 +58,7 @@ def _in_chat(tmp_path, repo):
     e.start()
     e.project_name = "p"
     assert not TL.TOOLS["register_agent"](e, "val-1", "llm-validator", workdir=str(repo)).get("refused")
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands=None)
+    old_record(e, "solo", hands=None)
     T.create_task(e, "root", {"description": "write f", "accepted_risks": REGISTER,
                               "criteria": [criterion("f", "f.txt says v1")]})
     e.wait_idle()

@@ -1,9 +1,6 @@
 """Tests for graph/mutations.py."""
 import pytest
-from gfso.core.types import (
-    TaskId, AgentId, Task, State, DoneReason, MutationType, Spec, Criteria,
-    MutateGraph,
-)
+from gfso.core.types import (TaskId, AgentId, Task, State, DoneReason, MutationType, Spec, Criteria, MutateGraph)
 from gfso.core.graph import Graph
 from gfso.core.graph.mutations import apply, InvariantViolation
 from gfso.adapters.storage.memory import MemoryStorage

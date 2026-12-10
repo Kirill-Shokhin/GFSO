@@ -13,6 +13,7 @@ refuse the system party with no mode record, or admit it at a root the person ho
 call `_hand_over` from `set_mode` again → the fourth; read the parent's depth in `Engine.del_at` (a SEMI boundary of 1)
 → the fifth; restore `held_plan_node_refusal` in `validation._rules` → the sixth."""
 from __future__ import annotations
+from tests.engines import old_record
 
 import json
 
@@ -20,14 +21,15 @@ import pytest
 
 import gfso.tools as T
 import gfso.tools_llm as TL
+from gfso.engine.validation import project_mode
 from gfso.config import PERSON, STANDING, SYSTEM
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
 from gfso.core.graph.model import issuer_moves_key
 from tests.support import REGISTER, criterion
 from tests.test_a_mode_holds_on_a_subtree import _call as _signed
 from tests.test_an_agent_works_under_its_own_name import AGENT
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 ROOT = TaskId("root")
 
@@ -60,7 +62,7 @@ def _written(e) -> tuple:
 def test_one_go_writes_the_same_holders_and_acceptor_under_every_old_record(names):
     """Solo under the agent's own name, the agent's top over a machine's parts, a machine's goal the person accepts."""
     seen = {}
-    for mode in (None, Mode.SOLO, Mode.SEMI, Mode.AUTO):
+    for mode in (None, "solo", "semi", "auto"):
         e = _engine(mode)
         out = _go(e, **names)
         assert not out.get("error") and not out.get("refused"), (mode, out)
@@ -70,7 +72,7 @@ def test_one_go_writes_the_same_holders_and_acceptor_under_every_old_record(name
     assert set(seen.values()) == {want}, seen
 
 
-@pytest.mark.parametrize("mode", [None, Mode.AUTO])
+@pytest.mark.parametrize("mode", [None, "auto"])
 def test_the_system_accepts_a_goal_under_any_record_but_never_one_the_person_holds(mode):
     e = _engine(mode)
     _refused(_go(e, assignee=PERSON, issuer=SYSTEM), "holds himself")
@@ -80,7 +82,7 @@ def test_the_system_accepts_a_goal_under_any_record_but_never_one_the_person_hol
 
 
 def test_who_accepts_a_running_goal_moves_by_the_persons_act_there_and_back():
-    e = _engine(Mode.AUTO)
+    e = _engine()
     _go(e, assignee="exec-1", issuer=SYSTEM)
     assert _signed(AGENT, "reassign", e, "root", issuer=PERSON).get("refused") and str(e.graph.issuer_of(ROOT)) == SYSTEM
     for to in (PERSON, SYSTEM):
@@ -97,11 +99,11 @@ def test_who_accepts_a_running_goal_moves_by_the_persons_act_there_and_back():
     e.stop()
 
 
-@pytest.mark.parametrize("old, new, issuer", [(Mode.AUTO, Mode.SOLO, SYSTEM), (Mode.SOLO, Mode.AUTO, PERSON)])
+@pytest.mark.parametrize("old, new, issuer", [("auto", "solo", SYSTEM), ("solo", "auto", PERSON)])
 def test_a_switch_of_the_mode_moves_no_goals_acceptor(old, new, issuer):
     e = _engine(old)
     _go(e, assignee="exec-1", executor="exec-2", issuer=issuer)
-    e.set_mode(new, None, AgentId(PERSON))
+    old_record(e, new)
     assert str(e.graph.issuer_of(ROOT)) == issuer and not e.graph.setting(issuer_moves_key(ROOT))
     e.stop()
 
@@ -110,9 +112,9 @@ def test_a_parts_holder_is_its_parents_whatever_its_depth():
     """A goal's parts are its holder's by default under any record — SEMI's old default to the system is gone: the go
     names a machine where it means one; below, an agent's part is split to the agent, a machine's to another executor —
     at depth 2 as at depth 5. The depth boundary is gone, and a boundary is refused."""
-    e = _engine(Mode.SEMI)
-    e.set_mode(Mode.SEMI, 2, AgentId(PERSON))
-    assert "boundary" not in e.mode(), "a boundary is taken and let go, never recorded"
+    e = _engine("semi")
+    old_record(e, "semi")
+    assert "boundary" not in project_mode(e.graph), "a boundary is taken and let go, never recorded"
     _go(e, assignee="engineering")
     assert _written(e)[1] == ("engineering",), "the goal's parts are its holder's by default, whatever the record"
     T.reassign(e, "root.core", "exec-1")
@@ -131,7 +133,7 @@ def test_a_parts_holder_is_its_parents_whatever_its_depth():
 
 
 def test_semis_holder_works_his_goal_himself():
-    e = _engine(Mode.SEMI)
+    e = _engine("semi")
     T.create_task(e, "root", {"description": "the goal", "criteria": [criterion("g")]})
     for sig in ("ACCEPT", "DELIVER"):
         out = _signed(STANDING, "signal", e, "root", sig, **({"result": "done"} if sig == "DELIVER" else {}))

@@ -60,10 +60,11 @@ def test_a_wait_reports_what_it_waited(monkeypatch):
 
 
 def _engine(landed=None, mode="auto", not_rerun=()):
-    return SimpleNamespace(graph=SimpleNamespace(setting=lambda key: landed and json.dumps(landed), get_parent=lambda tid: None),
+    """`mode` "auto": a goal the system accepts for the person, its go unattended; else his own."""
+    return SimpleNamespace(graph=SimpleNamespace(setting=lambda key: landed and json.dumps(landed), get_parent=lambda tid: None,
+                                                 issuer_of=lambda tid: "system" if mode == "auto" else "user"),
                            all_tasks=lambda: [SimpleNamespace(id="root")], checks_no_longer_run=lambda tid: list(not_rerun),
-                           findings_not_reproduced=lambda tid: [], project_name="no-record-here",
-                           mode=lambda: {"mode": mode} if mode else None)
+                           findings_not_reproduced=lambda tid: [], project_name="no-record-here")
 
 
 BRANCH = {"branch": "gfso/p/accepted", "sha": "s", "path": "/r"}

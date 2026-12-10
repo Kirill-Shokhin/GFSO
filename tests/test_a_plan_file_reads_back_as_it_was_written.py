@@ -12,11 +12,11 @@ from types import SimpleNamespace
 import pytest
 
 from gfso import tools as T, tools_llm as TL
-from gfso.core.types import Mode, TaskId
+from gfso.core.types import TaskId
 from gfso.decompose import artifact as A, planning as P
 from gfso.engine.validation import users_plan
 from tests.support import criterion
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 GOAL = "Build ./wc2.\nIt counts lines, words and bytes; a missing file exits 1.\n"
 FILE = "int main(void) {\n\treturn 0;\n}\n"
@@ -86,7 +86,7 @@ def test_the_go_builds_the_project_from_the_file_as_it_stands(monkeypatch, tmp_p
     monkeypatch.setattr(TL, "decompose_into", built)
     path = tmp_path / "p.gfso"
     path.write_text(A.render(GOAL, _plan()), encoding="utf-8")
-    e = _engine(Mode.AUTO)
+    e = _engine()
     out = TL.auto_decompose(e, plan=str(path))
     assert seen == {"request": GOAL, "spec": _plan()}
     assert users_plan(e.graph) is False, "the system wrote this plan: contact repairs a check of its own"
@@ -96,9 +96,9 @@ def test_the_go_builds_the_project_from_the_file_as_it_stands(monkeypatch, tmp_p
 def test_the_go_refuses_a_second_source_of_the_plan_or_another_goal(tmp_path):
     text = A.render(GOAL, _plan())
     with pytest.raises(ValueError, match="not both"):
-        TL.auto_decompose(_engine(Mode.AUTO), plan=text, spec=_plan())
+        TL.auto_decompose(_engine(), plan=text, spec=_plan())
     with pytest.raises(ValueError, match="differs from the goal"):
-        TL.auto_decompose(_engine(Mode.AUTO), "another goal", plan=text)
+        TL.auto_decompose(_engine(), "another goal", plan=text)
 
 
 def test_the_plan_verbs_need_no_project():

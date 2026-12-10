@@ -22,7 +22,7 @@ import gfso.tools as T
 from gfso.config import caller_id
 from gfso.core.types import TaskId, register_of
 from tests.support import REGISTER, criterion, instrument_passes
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 HERE = Path(__file__).resolve().parent
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="the page's modules run under node")

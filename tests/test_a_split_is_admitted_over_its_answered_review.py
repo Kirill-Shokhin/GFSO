@@ -405,6 +405,7 @@ def test_only_a_person_answers_a_review_that_could_not_be_had(monkeypatch):
     e.workforce.publish_executor_pool({"exec-1": e.project_name})
     _create_root(e)
     _review(e, monkeypatch, Checker())
+    e.record_root_issuer(ROOT, AgentId("user"))           # …the person accepts the goal his machine holds
     T.create_task(e, "root", {"description": "the goal", "accepted_risks": RISKS,
                               "criteria": [criterion("g1"), criterion("g2")]}, "exec-1")
     e.wait_idle()

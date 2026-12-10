@@ -1,8 +1,5 @@
 """NodeProjection: typed DATA layer + pure render at the markdown boundary."""
-from gfso.core.types import (
-    Task, TaskId, AgentId, Spec, Criteria, CriterionMapping, DepEdge,
-    AcceptedRiskItem, Predictability, CheckResult, Register,
-)
+from gfso.core.types import (Task, TaskId, AgentId, Spec, Criteria, CriterionMapping, DepEdge, AcceptedRiskItem, Predictability, CheckResult, Register)
 from gfso.core.graph.projection import (
     build, render, render_node_projection,
     NodeProjection, CoverageMarker, GlueMarker,

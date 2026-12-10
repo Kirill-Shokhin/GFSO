@@ -365,13 +365,6 @@ def test_live_a_project_from_before_keeps_its_clones_once_its_base_moves_in(tmp_
         x.volume.remove()
 
 
-def test_in_chat_is_admitted_under_a_container_execution(monkeypatch):
-    """The user's own agent works on the host; its delivery is recorded there and taken into the base its validator copies
-    (`store.admit`), its parts' joined work lands back as a branch (`workspaces._to_the_chat`) — so neither the mode
-    nor a role's execution is refused for it any more (it was, while nothing carried a chat's work to its validator)."""
-    e = make_engine()
-    monkeypatch.setattr(TL, "declaring_role", lambda engine, agents=None: {"execution": "e3-linux"})
-    assert "e3-linux" not in str(TL.mode_staffing(e, "solo", "in_chat").get("missing"))
 
 
 def test_the_host_takes_only_a_bundle(tmp_path, monkeypatch):

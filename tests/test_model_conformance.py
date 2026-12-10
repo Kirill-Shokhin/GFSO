@@ -15,8 +15,7 @@ from pathlib import Path
 
 from gfso.engine import Engine
 from gfso.core.protocol.fsm import transition
-from gfso.core.types import (State, Signal, SignalData, GuardContext, TaskId, AgentId,
-                             TERMINAL_STATES, DEFAULT_MAX_ITERATIONS)
+from gfso.core.types import (State, Signal, SignalData, GuardContext, TaskId, AgentId, TERMINAL_STATES, DEFAULT_MAX_ITERATIONS)
 from gfso import tools as T
 from gfso.tools import _spec_from
 from tests.support import criterion, make_engine

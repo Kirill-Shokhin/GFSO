@@ -5,14 +5,14 @@ plan the user handed in closing is the user's. Re-presented, the same result is 
 import pytest
 
 from gfso import issuer as I, tools as T
-from gfso.core.types import Mode, Signal, SignalData, State, TaskId
+from gfso.core.types import Signal, SignalData, State, TaskId
 from tests.support import criterion
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
+from tests.engines import _admit, _engine, _kid
 
 
 def _escalated_by(state_lapsed, users=False):
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.a", ["g"], criterion("ka", "A holds")))
     if users:
         e.give_users_plan("root")

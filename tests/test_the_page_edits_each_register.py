@@ -8,7 +8,7 @@ import pytest
 
 import gfso.tools as T
 from tests.support import REGISTER, criterion
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 from tests.test_the_pages_moves_as_the_canon_has_them import (ME, a_part, a_split, call, done, edit_acts, edit_opened, mine,
                                                              packet, read, refused, register_items, run, send)
 
@@ -17,6 +17,7 @@ def a_part_split_by_its_executor(e):
     """`n`, issued by the person to exec-1 with one pre-filled risk, split by exec-1 into one part — exec-1 here an agent
     under its own name, no registered machine: a machine's register is its role's, shut at every door (§10.4)."""
     e.workforce.publish_executor_pool({"exec-2": "p"})
+    e.workforce.publish_roster({"exec-2": "llm-executor"})       # …exec-1 on no roster: an agent's own name
     a_part(e, {"description": "goal", "criteria": [criterion("c", "it holds")], "accepted_risks": REGISTER[:1]})
     T.signal(e, "n", "ACCEPT", "exec-1")
     r = T.TOOLS["decompose"](e, "n", [{"task_id": "m", "covers": ["c"], "assignee": "exec-2",

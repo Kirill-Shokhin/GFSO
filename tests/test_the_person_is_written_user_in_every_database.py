@@ -12,6 +12,7 @@ import anyio
 import pytest
 from starlette.testclient import TestClient
 
+from gfso.engine.validation import project_mode
 from gfso import config, signin
 from gfso import tools as T
 from gfso import tools_llm as TL
@@ -19,9 +20,10 @@ from gfso.adapters.storage import person
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.api.server import create_app
 from gfso.config import CALLER
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
 from gfso.engine import validation
 from gfso.mcp import server as MS
+from tests.engines import old_record
 from tests.support import REGISTER, criterion, make_engine
 
 LOOPBACK = "http://127.0.0.1:8000"
@@ -51,11 +53,11 @@ def _build(path: Path, me: str, mode) -> None:
     T.signal(e, "kid", "DELIVER", "bob", result="built k")
     e.wait_idle()
     T.record_verdict(e, "kid", "FAIL", failed_criteria=["k"], reviewer=me, observed={"k": "ran check k: no output"})
-    if mode == Mode.AUTO:       # …as an earlier build stored a switch into AUTO over his held work
+    if mode == "auto":       # …as an earlier build stored a switch into AUTO over his held work
         e._storage.store_setting("mode", json.dumps({"mode": "auto", "boundary": None, "by": me, "seq": 1,
                                                      "log_at": len(e._audit)}))
     elif mode is not None:
-        e.set_mode(mode, None, AgentId(me))
+        old_record(e, mode, by=me)
     e.stop()
     storage.close()
 
@@ -141,14 +143,14 @@ def _drive(path: Path) -> dict:
         out["states"] = {t: str(e.graph.get_task(TaskId(t)).state) for t in ("root", "kid")}
         out["log"] = [(str(a.task_id), a.signal.name, str(a.source or ""), bool(a.rejected)) for a in e.audit_log()]
         out["issuer"] = str(e.graph.issuer_of(TaskId("root")))
-        out["mode_by"] = (e.mode() or {}).get("by")
+        out["mode_by"] = (project_mode(e.graph) or {}).get("by")
     finally:
         e.stop()
         storage.close()
     return out
 
 
-@pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI, Mode.AUTO], ids=["no mode", "solo", "semi", "auto"])
+@pytest.mark.parametrize("mode", [None, "solo", "semi", "auto"], ids=["no mode", "solo", "semi", "auto"])
 def test_a_graph_from_before_answers_every_door_as_a_graph_written_today(tmp_path, monkeypatch, mode):
     old, new = tmp_path / "old.db", tmp_path / "new.db"
     _legacy(old, mode, monkeypatch)
@@ -167,7 +169,7 @@ def test_a_graph_from_before_answers_every_door_as_a_graph_written_today(tmp_pat
 
 def test_the_rewrite_is_recorded_and_runs_once(tmp_path, monkeypatch):
     old = tmp_path / "old.db"
-    _legacy(old, Mode.SEMI, monkeypatch)
+    _legacy(old, "semi", monkeypatch)
     SqliteStorage(str(old)).close()
     with sqlite3.connect(old) as c:
         mark = json.loads(c.execute("SELECT value FROM settings WHERE key = ?", (person.MARK,)).fetchone()[0])

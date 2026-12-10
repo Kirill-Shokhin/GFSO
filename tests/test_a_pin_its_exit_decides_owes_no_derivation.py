@@ -16,7 +16,7 @@ import gfso.tools as T
 from gfso.core.types import State, TaskId
 from tests.support import criterion
 from tests.test_a_re_pin_is_written_blind_to_the_delivered_work import SIX
-from tests.test_the_mode_decides_who_holds_what import _RISK, _engine, _kid
+from tests.engines import _RISK, _engine, _kid
 
 SIX_RUN = SIX["check"][0]["command"]
 RUN, ECHO = "python -m pytest -q -p no:cacheprovider tests/test_restart.py", '; echo "pytest exit=$?"'

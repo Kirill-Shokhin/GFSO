@@ -22,8 +22,7 @@ from gfso.core.graph.model import CLOCK_BEAT_KEY, root_issuer_key
 import gfso
 from gfso import tools as T
 from gfso.engine import Engine, closures as CL, validation as V
-from gfso.core.types import (AgentId, CriterionMapping, Criteria, DepEdge, DoneReason, Probe, Signal, Spec, State, Task,
-                             TaskId)
+from gfso.core.types import (AgentId, CriterionMapping, Criteria, DepEdge, DoneReason, Probe, Signal, Spec, State, Task, TaskId)
 from tests.support import make_engine
 
 PERSON, CHATS = "user", ("engineering", "ui-draft")
@@ -126,7 +125,8 @@ PRODUCT = os.path.dirname(gfso.__file__)
 #: scope's top read anew is 1.4–1.9× here. A read a node repeats at a smaller cost has its own count (the chat names)
 #: …the graph's measured again 2026-12-09 (3.11), 536 → 205 and 565 → 129: it no longer asks each node who checks it or what
 #: its closure reached (test_the_graph_read_serves_the_first_frame_cold)
-CALLS = {None: {"/api/graph?next=0": 205, "/api/tasks": 102}, "semi": {"/api/graph?next=0": 129, "/api/tasks": 102}}
+#: …and an earlier build's record decides nothing: the graph under one is read as the same graph with none (§10.4)
+CALLS = {None: {"/api/graph?next=0": 205, "/api/tasks": 102}, "semi": {"/api/graph?next=0": 205, "/api/tasks": 102}}
 CEILING = 1.3
 _INLINED = {"<listcomp>", "<dictcomp>", "<setcomp>"}
 

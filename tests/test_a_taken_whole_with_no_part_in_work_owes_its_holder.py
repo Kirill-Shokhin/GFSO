@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import gfso.tools as T
 from gfso import hold
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
+from tests.engines import old_record
 from tests.support import criterion, make_engine
-from tests.test_the_mode_decides_who_holds_what import _RISK, _engine, _kid
+from tests.engines import _RISK, _engine, _kid
 
 
 def _taken_whole(e, *holders, holder="stream-1"):
@@ -78,7 +79,7 @@ def test_a_dispatched_holders_whole_is_his_own_move_not_his_hands():
     e.start()
     e.project_name = "p"
     e.workforce.publish_executor_pool({"exec-1": "p"})
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands="exec-1")
+    old_record(e, "solo", hands="exec-1")
     _taken_whole(e, "user", "user", holder="user")
     (step,), own = _whole(e, actor="user")
     assert "PERFORMED BY" not in step["directive"] and not step.get("optional"), step
@@ -89,7 +90,7 @@ def test_a_dispatched_holders_whole_is_his_own_move_not_his_hands():
 def test_in_semi_the_persons_taken_whole_is_his_move_too():
     """SEMI, the parts named his by his own split: the person's whole is taken and its parts are his — the held-node
     branch returned nothing for the whole, and the parts' offers hold no one (critic, 2026-11-23)."""
-    e = _engine(Mode.SEMI)
+    e = _engine("semi")
     T.TOOLS["create_task"](e, "root", {"description": "g", "criteria": [criterion("g", "G holds")]})
     T.TOOLS["decompose"](e, "root", [{**_kid(f"c{i}", ["g"], criterion(f"k{i}", f"K{i} holds")), "assignee": "user"}
                                      for i in range(2)], accepted_risks=_RISK)

@@ -18,9 +18,7 @@ from tests.support import splits_before_the_draft_gate
 
 from gfso import issuer as I
 from gfso.engine import Engine
-from gfso.core.types import (
-    State, Signal, SignalData, TaskId, AgentId, Spec, Criteria, CriterionMapping,
-)
+from gfso.core.types import (State, Signal, SignalData, TaskId, AgentId, Spec, Criteria, CriterionMapping)
 from gfso.engine.validation import ValidationError, validate_signal
 from tests.support import REGISTER_SPLIT, REGISTER_ITEMS, derived, make_engine, pinned, reviewer_passes
 

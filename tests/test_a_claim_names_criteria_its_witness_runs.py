@@ -102,7 +102,7 @@ def test_the_machines_claim_names_only_what_its_witness_runs(monkeypatch, issuer
     a part's gap a sibling or the node's own criterion carries closes by them and holds no landing."""
     e = EW._with_the_machine(monkeypatch, issuer())
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: EW.CoreGapWitnessed())
-    out = TL.auto_decompose(e, EW.GOAL, spec=EW._plan(), open_plan=True)
+    out = TL.auto_decompose(e, EW.GOAL, spec=EW._plan(), open_plan=True, assignee="exec-1")   # …the machine's own split
     assert EW._kids(e) and not out.get("held"), out
     closed = {g["obligation"]: g for g in e.get_critique(ROOT)["closed"]}["[root.core] it counts empty input"]
     assert closed["claimed_by"] == "owner" and closed["by"] == ["c1", "counts", "errors", "i1"], closed

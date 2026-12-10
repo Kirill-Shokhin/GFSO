@@ -14,7 +14,7 @@ closing."""
 import pytest
 
 import gfso.tools_llm as TL
-from gfso.core.types import AgentId, Mode, Signal, SignalData, State, TaskId
+from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from tests.support import instrument_passes
 from tests.test_a_blocks_answer_comes_down import ASKED, _as_the_person, _goal_in, _lapse, _task
 from tests.test_a_block_climbs_issuer_by_issuer import _moded
@@ -83,7 +83,7 @@ def _re_assign(e, tid, page):
     return out
 
 
-MODES = pytest.mark.parametrize("mode", [Mode.AUTO, Mode.SEMI, Mode.SOLO], ids=str)
+MODES = pytest.mark.parametrize("mode", ["auto", "semi", "solo"], ids=str)
 DOORS = pytest.mark.parametrize("page", [True, False], ids=["page", "agent"])
 
 
@@ -130,7 +130,7 @@ def test_a_settled_goal_takes_it_as_its_reopen_while_not_final(settled, mode, pa
 
 # --- where the climb stops at him: the goal under AUTO, the node he issues under SEMI, his own part under SOLO
 
-CLIMB = {Mode.AUTO: (3, "root"), Mode.SEMI: (1, "mid"), Mode.SOLO: (0, "n")}
+CLIMB = {"auto": (3, "root"), "semi": (1, "mid"), "solo": (0, "n")}
 
 
 @DOORS

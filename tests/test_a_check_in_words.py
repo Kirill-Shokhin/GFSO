@@ -19,14 +19,14 @@ import pytest
 
 from gfso.packets import _criteria_text
 from tests.support import FakeSpec, committed, criterion, make_engine
-from tests.test_the_mode_decides_who_holds_what import _FakeLLM, _admit, _engine, _kid
+from tests.engines import _FakeLLM, _admit, _engine, _kid
 
 from gfso import tools as T, tools_llm as TL
 from gfso.core.protocol.procedure import admission_defects, probe_id, procedure_digest
 from gfso import issuer as I
 from gfso.core.protocol.accounting import SAID_HELD, coverage, unrun_parts, unrun_pinned
 from gfso.core.protocol.invariants import SYSTEM_RAN
-from gfso.core.types import Criteria, Mode, Probe, TaskId
+from gfso.core.types import Criteria, Probe, TaskId
 from tests.test_validate_result import _eng, _fenced
 import gfso.validate as VAL
 
@@ -232,9 +232,9 @@ def test_a_whole_restating_its_part_s_check_in_words_owes_one_check_under_one_id
 
 def test_an_auto_root_keeps_the_person_s_check_in_words_against_any_derivable_command():
     """No derivation shows a reading wrong, so «the probe it replaces must be shown wrong» is never met for one."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [
-        {"name": "g", "description": "the table covers the prompt", "check": [READ]}, criterion("h", "H holds")]})
+        {"name": "g", "description": "the table covers the prompt", "check": [READ]}, criterion("h", "H holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("kid", ["g", "h"], criterion("k", "K holds"), description="a part"))
     T.signal(e, "root", "ACCEPT", "exec-1")
     T.signal(e, "root", "CHALLENGE", "exec-1", reason="g's check cannot be decided by running anything")
@@ -294,9 +294,9 @@ def test_an_auto_root_re_pin_of_a_command_s_input_alone_is_derived_as_before():
     def pin(lines):
         return {"behaviour": "b", "command": "wc -l < {inputs}/a.txt", "expect": "2",
                 "inputs": [{"path": "a.txt", "content": "x\n" * lines}]}
-    e = _engine(Mode.AUTO)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [
-        {"name": "g", "description": "two lines", "check": [pin(3)]}, criterion("h", "H holds")]})
+        {"name": "g", "description": "two lines", "check": [pin(3)]}, criterion("h", "H holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("kid", ["g", "h"], criterion("k", "K holds"), description="a part"))
     T.signal(e, "root", "ACCEPT", "exec-1")
     T.signal(e, "root", "CHALLENGE", "exec-1", reason="g's pinned a.txt has three lines, so no delivery prints 2")

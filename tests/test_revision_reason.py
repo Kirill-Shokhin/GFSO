@@ -7,9 +7,7 @@ re-ASSIGN, the type being the issuer's (§15.6 dial 3): an untyped revision is i
 import pytest
 
 from gfso.adapters.storage.sqlite import SqliteStorage
-from gfso.core.types import (
-    TaskId, AgentId, CriterionMapping, RevisionReason, SignalData, Signal,
-)
+from gfso.core.types import (TaskId, AgentId, CriterionMapping, RevisionReason, SignalData, Signal)
 from gfso.core.graph.metrics import q_T, q_Del
 from tests.support import REGISTER_SPLIT, criterion, derived, instrument_passes, make_engine, spec
 from gfso import tools as T

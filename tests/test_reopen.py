@@ -14,9 +14,7 @@ import pytest
 
 from gfso.engine import Engine, _admitting
 from gfso.adapters.storage.sqlite import SqliteStorage
-from gfso.core.types import (
-    State, Signal, SignalData, TaskId, AgentId, Spec, Criteria, DoneReason,
-)
+from gfso.core.types import (State, Signal, SignalData, TaskId, AgentId, Spec, Criteria, DoneReason)
 from gfso.core.graph.metrics import q_V
 from gfso.core.graph.model import standing_split
 from gfso import tools as T

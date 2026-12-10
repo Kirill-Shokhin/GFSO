@@ -11,8 +11,7 @@ import pytest
 import gfso.delegate as D
 from gfso import reports
 from gfso import tools as T
-from gfso.core.types import (CriterionMapping, Register, State, Signal,
-                             SignalData, TaskId, AgentId, Verdict)
+from gfso.core.types import (CriterionMapping, Register, State, Signal, SignalData, TaskId, AgentId, Verdict)
 from gfso.engine.validation import AdmissionRefused
 from tests.support import REGISTER_SPLIT, criterion, make_engine, spec, reviewer_passes, REGISTER
 from gfso.delegate import Dispatcher

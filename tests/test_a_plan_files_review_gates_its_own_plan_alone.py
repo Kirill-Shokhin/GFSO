@@ -12,15 +12,14 @@ import pytest
 from gfso import tools as T
 from gfso import tools_llm as TL
 from gfso.core.graph.review import read_stamp
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
 from gfso.critic import runner as R
 from gfso.decompose import artifact as A
 from gfso.engine.validation import DraftUnreviewed, admitted_over_its_review
 from tests.support import splits_before_the_draft_gate
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
 from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import ASKED, _filled, no_model  # noqa: F401
-from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import _engine as _chat_engine
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _goal, _kid
+from tests.engines import _admit, _chat, _engine, _goal, _kid, its_plan
 
 
 @pytest.fixture(autouse=True)
@@ -32,10 +31,10 @@ def _gate_on(monkeypatch):
 def _go_under_the_kid(review: dict, by_the_system: bool, monkeypatch, said: str = "", mode=None):
     """A graph holding `kid`, made as before the gate (its setup is not this file's subject), and the go on a plan file
     for `kid`'s split."""
-    e = _engine(mode)
+    e = _engine()
     with monkeypatch.context() as m:
         splits_before_the_draft_gate(m)
-        _goal(e)
+        _goal(e, holder="exec-1" if mode == "auto" else None)
     text = A.render(GOAL, _plan(), review)
     if by_the_system:
         TL._planning.mark_reviewed(text)                # …as `plan` records the review it ran over this very text
@@ -117,7 +116,7 @@ def test_the_planners_file_its_issuer_edited_is_recorded_as_his_change(monkeypat
 def test_the_planners_file_with_a_finding_waits_for_the_persons_answer(monkeypatch):
     """The planner's own file is what Level 2 checks: under AUTO its open finding is not admitted by the go, nor answered
     by the machine — it goes to the goal's person, and his answer lands the plan with no new authoring."""
-    e, g, root, kid, out = _go_under_the_kid(_FOUND, True, monkeypatch, said="go", mode=Mode.AUTO)
+    e, g, root, kid, out = _go_under_the_kid(_FOUND, True, monkeypatch, said="go", mode="auto")
     assert out.get("held") and out["open_findings"] == ["counts"] and not _stands(e, "kid"), out
     assert "tell the person" in out["say"] and e.drafts_review("kid").get("persons"), out
     T.dispute_finding(e, "kid", "counts", "the io part's check counts the bytes it opens", "user", draft=True)
@@ -128,8 +127,8 @@ def test_the_planners_file_with_a_finding_waits_for_the_persons_answer(monkeypat
 
 def test_the_persons_own_plan_lands_by_his_go_in_any_mode(no_model):
     """No mode decides it: his agent's plan, given whole, is admitted by his go, no model asked."""
-    e = _chat_engine(Mode.SOLO)
-    out = TL.auto_decompose(e, plan=_filled(TL.plan(e, ASKED)["text"]), user_said="go")
+    e = _chat()
+    out = TL.auto_decompose(e, plan=_filled(its_plan(e, ASKED)["text"]), user_said="go")
     assert e.graph.get_task(TaskId(out["root_id"])) is not None and not out.get("held"), out
 
 

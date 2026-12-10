@@ -19,12 +19,13 @@ import gfso.delegate as D
 import gfso.sessions as S
 import gfso.tools as T
 import gfso.tools_llm as TL
+from gfso.engine.validation import project_mode
 from gfso.adapters import worktrees as W
 from gfso.core.graph.model import generation_of_task
-from gfso.core.types import AgentId, Mode, Signal, State, TaskId
+from gfso.core.types import AgentId, Signal, State, TaskId
 from gfso.decompose.build import build_graph_live
 from gfso.delegate import Dispatcher
-from gfso.engine.validation import hands_of
+from gfso.workspaces import choose_hands
 from tests.test_one_session_carries_a_scope import _drive
 from gfso.roster import AgentRegistry
 from gfso.config import VALIDATION_CLAIM_TTL
@@ -51,7 +52,8 @@ class _LLM:
 
 
 def _project(tmp_path, hands="exec-1"):
-    """SOLO over one leaf root the user-agent holds; `hands` = the executor that performs it (None: in its chat)."""
+    """One leaf root the user-agent holds; `hands` = the executor that performs it as its ACCEPT chooses (None: in its
+    chat) — no record says it (§10.4)."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = "p"
@@ -60,10 +62,11 @@ def _project(tmp_path, hands="exec-1"):
     for aid, kind in (("exec-1", "llm-executor"), ("val-1", "llm-validator")):
         agents.register(aid, kind, workdir=str(tmp_path), project="p")
     publish_the_workforce(e, agents.list())
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands=hands)
     T.create_task(e, "root", {"description": "the goal", "accepted_risks": REGISTER,
                               "criteria": [criterion("g", "G holds")]})
     e.wait_idle()
+    if hands:
+        assert choose_hands(e, "root", hands)[0] is None      # …as the holder's ACCEPT writes it
     return e, agents
 
 
@@ -135,18 +138,6 @@ def test_in_chat_the_holder_is_told_to_execute(tmp_path):
     assert "PERFORMED BY" not in s["directive"]
 
 
-def test_the_mode_records_how_the_holder_performs(tmp_path):
-    e, _ = _project(tmp_path)
-    assert (e.mode()["perform"], e.mode()["hands"]) == ("dispatch", "exec-1")
-    assert hands_of(e.graph, "user") == "exec-1" and hands_of(e.graph, "exec-1") is None and hands_of(e.graph, "someone") is None
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands=None)
-    assert e.mode()["perform"] == "in_chat" and hands_of(e.graph, "user") is None
-    # …into AUTO only once he holds nothing live: here his root is (`test_the_auto_roots_issuer_is_the_system_party`)
-    bare = make_engine()
-    bare.set_mode(Mode.AUTO, None, AgentId("user"), hands=None)
-    assert "perform" not in bare.mode(), "under AUTO the user-agent holds nothing to perform"
-
-
 def test_a_round_queued_for_a_node_that_is_offered_again_waits_for_the_holder(tmp_path):
     """The round's own guard, apart from the pass that queues it: the node is in OFFERED when the slot comes."""
     e, agents = _project(tmp_path)
@@ -158,7 +149,8 @@ def test_a_round_queued_for_a_node_that_is_offered_again_waits_for_the_holder(tm
 
 
 def _scoped(tmp_path):
-    """SOLO-dispatch over a root and two parts estimated to fit one session: one session of the hands carries them."""
+    """The holder's root and two parts estimated to fit one session, each dispatched to its hands: one session carries
+    them."""
     e, agents = _project(tmp_path)
     kid = lambda i: {"id": i, "name": i, "description": f"part {i}", "volume": "~40 lines, 2 checks",
                      "fits_one_session": True, "criteria": [criterion(f"{i}_ok", f"{i} holds")]}
@@ -168,6 +160,8 @@ def _scoped(tmp_path):
                       "whole_volume": "~80 lines, 5 checks", "whole_fits_one_session": True},
                      "the goal", e, assignee="user")
     e.wait_idle()
+    for t in ("root", "root.a", "root.b"):
+        assert choose_hands(e, t, "exec-1")[0] is None        # …each node's hands, as its ACCEPT chooses them
     return e, agents
 
 
@@ -297,7 +291,7 @@ def test_a_superseded_session_neither_runs_beside_the_next_nor_writes_into_its_d
     assert entered.wait(30), "v1's session never started"
     TL.TOOLS["edit_criteria"](e, "root", [criterion("g2", "G2 holds")], agent="user", reason="other", user_said="change it")
     e.wait_idle()
-    assert TL.TOOLS["signal"](e, "root", "ACCEPT", "user").get("accepted")
+    assert TL.TOOLS["signal"](e, "root", "ACCEPT", "user", perform="exec-1").get("accepted")   # …v2 to the same hands
     e.wait_idle()
     _pass(e, d, 10)
     revised.set()

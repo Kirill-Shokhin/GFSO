@@ -24,12 +24,12 @@ import gfso.observe as O
 import gfso.sessions as SS
 from gfso import config as C, issuer as I, tools as T, tools_llm as TL
 from gfso.engine.audit import standing_block
-from gfso.core.types import Criteria, Mode, Probe, TaskId
+from gfso.core.types import Criteria, Probe, TaskId
 from gfso.delegate import Dispatcher
 from gfso.engine.parking import USERS_WAY
 from tests.support import criterion, round_over
 from tests.test_delegate import _agents, _eng, _goal, _node
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
+from tests.engines import _admit, _engine, _kid
 from tests.test_a_session_holds_only_its_own_place import IMAGE, made, project  # noqa: F401
 from tests.test_the_system_reads_a_place_where_its_agent_cannot_lead_it_out import _docker
 from tests.test_a_node_works_in_its_own_place import _repo
@@ -857,8 +857,8 @@ def test_under_auto_a_node_its_disk_bound_ended_is_asked_with_its_cause_and_neve
     its question and `cancel` its one move; at an AUTO root, where cancelling is the user's, its executor BLOCKs,
     saying why; the control, a park with no cause, keeps its question and moves."""
     why = "the directories of its place hold 21000 MiB and 3 files its work added, past its bound (GFSO_NODE_DISK, …)"
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")))
     root, part = e.graph.get_task(TaskId("root")), e.graph.get_task(TaskId("root.part"))
     e.parking.park_execution(part.id)
@@ -915,7 +915,7 @@ def test_the_issuers_step_at_a_root_its_disk_bound_parked_says_cancelling_abando
     """A root has no parent: «its parent's split can issue the work anew» offered a CANCEL that abandons the goal
     (critic). Its step says so, and the user's own way — a restart counts the place again."""
     why = "the directories of its place hold 21000 MiB and 3 files its work added, past its bound"
-    e = _engine(Mode.SOLO)
+    e = _engine("solo")
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")))
     for node, says in (("root", "abandons the goal"), ("root.part", "its parent's split can issue")):
@@ -929,8 +929,8 @@ def test_where_only_the_user_lifts_a_place_past_its_bound_no_system_move_is_offe
     run telling the user to restart — two texts at odds (critic); a part of the user's own plan was cancelled with «only
     the user re-plans it», the restart never named (critic). Both are the user's: one predicate, one sentence."""
     why = "the directories of its place hold 21000 MiB and 3 files its work added, past its bound"
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")))
     root, part = e.graph.get_task(TaskId("root")), e.graph.get_task(TaskId("root.part"))
     e.parking.park_execution(root.id, why)
@@ -947,8 +947,8 @@ def test_where_only_the_user_lifts_a_place_past_its_bound_no_system_move_is_offe
 def test_under_auto_the_users_lift_reaches_them_as_the_goals_block():
     """A lift only the user makes (a disk bound) is said by the executor that cannot go on; the system asked once, the wait
     of the user returns with the block at once, and their answer is taken under AUTO."""
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     e.parking.park_execution(TaskId("root"), "the directories of its place hold 21000 MiB, past its bound")
     assert I.settle(e, None, TaskId("root"), "parked", str(e.graph.issuer_of(TaskId("root"))), None)["move"] == "block"
     e.wait_idle()
@@ -1007,8 +1007,8 @@ def test_a_parents_consent_in_a_place_past_its_bound_parks_it_at_once_with_the_c
 def test_a_node_past_its_disk_bound_is_told_to_cancel_not_to_write_another(monkeypatch):
     """A next contract of a node past its disk bound runs in the same place and is ended again; cancelling is its one
     move (critic). Parked for another reason, it is told nothing of the kind."""
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")))
     part, told = e.graph.get_task(TaskId("root.part")), []
     monkeypatch.setattr(I, "issuer_turn", lambda *a, refusal="", **k: told.append(refusal) or {"status": "applied"})

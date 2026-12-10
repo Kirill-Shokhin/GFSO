@@ -42,7 +42,6 @@ except Exception:                                    # never let a diagnostic fi
     _CODE_VERSION = "unknown"
 from gfso.engine.validation import l2_gate_on as _l2_gate_on, session_fit
 from gfso.engine.verdicts import observations
-from gfso.tools_llm import mode_staffing
 from gfso.validate import validate_internal_on as _validate_internal_on
 from gfso.adapters.children import end_this_process, reap as reap_children
 from gfso.adapters import resources as _resources
@@ -395,15 +394,6 @@ def _mount_ledgers(app, _e, _req_project, _scope_name) -> None:
         `false_fail_share`, a diagnostic that is deliberately NOT part of Q (§15.4; high means
         over-strict validation). A null is ⊥: the population was empty, not a score of zero."""
         return _tools.metrics_read(_e())   # the verb's whole answer — a response model dropped what it did not declare
-
-    @app.get("/api/modes")
-    def get_modes():
-        """Who holds the work in this project now, and for each mode what it needs registered and whether
-        it has it — `set_mode`'s own rule (`mode_staffing`), read before anyone asks for a mode, so a page
-        offering the choice says what will be refused instead of keeping its own copy of the rule."""
-        e = _e()
-        return {"current": e.mode(),
-                "modes": {m: {p: mode_staffing(e, m, p) for p in ("dispatch", "in_chat")} for m in ("solo", "semi", "auto")}}
 
     # === Audit ===
 

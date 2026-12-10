@@ -4,6 +4,7 @@ whether `user` was the person or his agent — becomes the nodes' own, at every 
 nobody opens. Once each: a second reading moves nothing, and the person's later act is never undone. The translated
 project goes on without the record."""
 from __future__ import annotations
+from tests.engines import old_record
 
 import json
 
@@ -15,7 +16,7 @@ from gfso import old_records
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.config import SYSTEM
 from gfso.core.graph.model import perform_key, root_issuer_key
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, State, TaskId
 from gfso.engine import MODE_RECORD_READ, SYSTEM_PARTY_READ
 from gfso.engine.validation import hands_at
 from tests.support import REGISTER, criterion, make_engine
@@ -43,7 +44,7 @@ def _as_an_earlier_build_left_it(e):
 def _dispatched(storage=None):
     """A SOLO project whose record dispatched the person's agent, `user` then, to exec-1: its goal consented to."""
     e = _opened(storage or make_engine()._storage)
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands="exec-1")
+    old_record(e, "solo", hands="exec-1")
     T.create_task(e, "root", SPEC)
     e.wait_idle()
     assert TL.TOOLS["signal"](e, "root", "ACCEPT", "user").get("accepted")
@@ -57,7 +58,7 @@ def _settings(e) -> dict:
 
 def test_a_consent_the_record_dispatched_keeps_its_hands_once_the_record_is_gone():
     e = _dispatched()
-    assert hands_at(e.graph, e.graph.get_task(ROOT)) == "exec-1", "only through the record so far"
+    assert hands_at(e.graph, e.graph.get_task(ROOT)) is None, "a record unread decides nothing"
     e = _opened(e._storage)
     assert json.loads(e._storage.get_setting(perform_key(ROOT)))["hands"] == "exec-1"
     e._storage.store_setting("mode", "")
@@ -101,7 +102,7 @@ def _a_closed_auto_project(path):
     storage = SqliteStorage(str(path))
     e = make_engine(storage)
     e.start()
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
+    old_record(e, "auto")
     e._storage.store_setting(root_issuer_key(ROOT), "user")
     e.assign_task(ROOT, T._spec_from(SPEC), AgentId("exec-1"))
     e.wait_idle()
@@ -138,3 +139,21 @@ def test_a_translated_auto_project_goes_on_without_its_record(tmp_path):
     e = make_engine(storage)
     assert str(e.graph.issuer_of(ROOT)) == SYSTEM, "who accepts the goal went with the record"
     storage.close()
+
+
+def test_a_dispatched_record_hands_its_hands_to_every_live_node_of_the_standing_agent_and_no_ended_one():
+    """The reading carries the record's hands onto what it still decided: each live node the standing agent holds,
+    consented or not; a node already ended is left as it closed."""
+    e = _opened(make_engine()._storage)
+    old_record(e, "solo", hands="exec-1")
+    T.create_task(e, "root", SPEC)
+    T.TOOLS["decompose"](e, "root", [{"task_id": "root.a", "covers": [SPEC["criteria"][0]["name"]], "spec": {
+        "description": "a part", "criteria": [criterion("a", "A holds")]}}], accepted_risks=REGISTER)
+    e.wait_idle()
+    ended = e.graph.get_task(TaskId("root.a"))
+    ended.state = State.ABANDONED                 # …as an earlier build closed it
+    e.graph.save_task(ended)
+    _as_an_earlier_build_left_it(e)
+    e = _opened(e._storage)
+    assert hands_at(e.graph, e.graph.get_task(ROOT)) == "exec-1", "a live node not yet consented to"
+    assert not e._storage.get_setting(perform_key(TaskId("root.a"))), "an ended node"

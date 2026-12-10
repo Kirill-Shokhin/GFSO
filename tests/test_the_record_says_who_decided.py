@@ -11,12 +11,12 @@ from gfso import delegate as D, issuer as I, tools as T
 from gfso.config import SYSTEM
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.api.models import audit_to_out
-from gfso.core.types import AgentId, Mode, Signal, State, TaskId, Verdict
+from gfso.core.types import AgentId, Signal, State, TaskId, Verdict
 from gfso.decompose import decompose_into
 from gfso.decompose.build import build_graph_live
 from gfso.engine.audit import AuditLog
 from tests.support import issuer_sweep, criterion
-from tests.test_the_mode_decides_who_holds_what import _FakeLLM, _Roster, _admit, _engine, _goal, _kid, _split
+from tests.engines import _FakeLLM, _Roster, _admit, _engine, _goal, _kid, _split
 import gfso.validate as VAL
 
 
@@ -31,8 +31,8 @@ def _one(e, task, signal):
 
 
 def _disputed_root():
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     T.signal(e, "root", "ACCEPT", "exec-1")
     T.signal(e, "root", "CHALLENGE", "exec-1", reason="g's pinned probe expects what g's own text refutes")
     e.wait_idle()
@@ -99,8 +99,8 @@ def test_the_system_door_marks_an_issuer_move_and_never_an_executors():
     """`signal_ok` is the door the dispatcher, the report relay and the issuer sign through: the verdicts, the mechanical
     RESOLVE_BLOCKs, a node's closing. A registered executor's own consent passes it too, and that is the executor's."""
     assert D._signal is I.signal_ok
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     assert I.signal_ok(e, TaskId("kid"), Signal.ACCEPT, "exec-2")
     T.signal(e, "kid", "DELIVER", "exec-2", result="r")
     e.wait_idle()
@@ -112,8 +112,8 @@ def test_the_system_door_marks_an_issuer_move_and_never_an_executors():
 
 
 def test_a_revision_the_issuer_turn_makes_is_marked(monkeypatch):
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     monkeypatch.setattr(I, "_still_open", lambda *a: True)
     kid = e.graph.get_task(TaskId("kid"))
     monkeypatch.setattr(I, "_ask", lambda *a, **k: ({"move": "reassign", "justification": "the budget was short",
@@ -128,8 +128,8 @@ def test_a_revision_the_issuer_turn_makes_is_marked(monkeypatch):
 
 def test_a_turn_that_rewrites_the_contract_says_so_on_the_log_and_one_that_does_not_is_silent(monkeypatch):
     """A tester read four pins replaced over delivered code as a bare reassign: the log line names the rewrite."""
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     monkeypatch.setattr(I, "_still_open", lambda *a: True)
     kid = e.graph.get_task(TaskId("kid"))
     lines = lambda: [x["message"] for x in e.pipeline_log() if x["source"] == "issuer"]
@@ -149,8 +149,8 @@ def test_a_turn_that_rewrites_the_contract_says_so_on_the_log_and_one_that_does_
 
 
 def test_the_issuers_cancel_and_its_cascade_are_marked(monkeypatch):
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     _admit(e, "kid", _kid("deep", ["k"], criterion("d", "D holds")))
     monkeypatch.setattr(I, "_still_open", lambda *a: True)
     monkeypatch.setattr(I, "_ask", lambda *a, **k: ({"move": "cancel", "justification": "this part cannot be met"}, {}))
@@ -163,8 +163,8 @@ def test_the_issuers_cancel_and_its_cascade_are_marked(monkeypatch):
 
 
 def test_a_re_presentation_is_marked():
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     T.signal(e, "kid", "ACCEPT", "exec-2")
     T.signal(e, "kid", "DELIVER", "exec-2", result="r")
     e.wait_idle()
@@ -176,7 +176,7 @@ def test_a_re_presentation_is_marked():
 def test_under_auto_the_go_is_the_customers_and_the_plan_below_it_the_systems():
     """The measured shape: row 1 the customer's go, signed by the root's issuer — the system party acting for him —
     and not marked the system's own; rows 2-5 the split, signed by the root's executor."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     e.record_root_issuer(TaskId("root"), e.goal_issuer("exec-1"))
     build_graph_live(_split(False, whole=False), "the goal", e, assignee="exec-1")
     e.wait_idle()
@@ -191,7 +191,7 @@ def test_a_plan_the_customer_hands_in_closed_is_his_and_one_the_system_authors_i
     """`decompose_into`, whose `closed` is the user's plan handed in whole, or the go on a plan file. The split is signed
     by the root's executor either way; only the open one is the system's decision."""
     for closed, marked in ((True, False), (False, True)):
-        e = _engine(Mode.AUTO)
+        e = _engine()
         e.record_root_issuer(TaskId("root"), AgentId("user"))
         decompose_into(e, "the goal", root_id="root", assignee="exec-1", child_assignee="exec-2", llm=_FakeLLM({}),
                        spec=_split(False, whole=False), closed=closed)
@@ -226,8 +226,8 @@ def test_a_verdict_is_the_systems_signature_where_it_signs_and_the_parties_where
     """§10.2: the check is V's evaluation, the signature issues the verdict and is the node's issuer's. An instrument's
     verdict reaches a signal only where that issuer's signature is automated (`sign`), so the row is the system's
     signature over the instrument's check; `source` names the instrument. The same id at the door signs for itself."""
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     e._graph.authorized_validators.add("val")
     e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor", "val": "llm-validator"})
     T.signal(e, "kid", "ACCEPT", "exec-2")
@@ -247,7 +247,7 @@ def test_a_verdict_is_the_systems_signature_where_it_signs_and_the_parties_where
 
 def test_control_a_holders_own_auto_decompose_is_his():
     """The same builder under SEMI: the holder asked for the split and signs it, and the model is his instrument."""
-    e = _engine(Mode.SEMI)
+    e = _engine("semi")
     e.record_root_issuer(TaskId("root"), AgentId("user"))
     build_graph_live(_split(False, whole=False), "the goal", e, assignee="user", child_assignee="exec-1")
     e.wait_idle()
@@ -256,7 +256,7 @@ def test_control_a_holders_own_auto_decompose_is_his():
 
 
 def test_under_semi_the_holder_is_itself_and_the_split_below_it_the_systems(monkeypatch):
-    e = _engine(Mode.SEMI)
+    e = _engine("semi")
     _goal(e, "exec-1")                         # …the holder hands his part to a machine: no record does
     assert not _one(e, "kid", Signal.ASSIGN).by_system, "the holder's split is the holder's"
     assert str(_one(e, "kid", Signal.ASSIGN).source) == "user"
@@ -296,8 +296,8 @@ def test_a_database_written_without_the_column_opens_and_keeps_its_rows(tmp_path
     log = AuditLog(storage)
     old = log.get_entries()[0]
     assert str(old.source) == "user" and not old.by_system, "what an old row never said is not invented"
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     assert I.signal_ok(e, TaskId("kid"), Signal.CANCEL, "exec-1", reason="the system's")
     e.wait_idle()
     log.record(_one(e, "kid", Signal.CANCEL))

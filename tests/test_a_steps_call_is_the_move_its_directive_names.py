@@ -17,13 +17,14 @@ import pytest
 
 import gfso.mcp.server as S
 from gfso import tools as T
-from gfso.core.types import Mode, TaskId
+from gfso.core.types import TaskId
 from gfso.engine.frontier import NodeSteps as FS
 from gfso.mcp import text as X
 from gfso.runtime import ProjectRegistry
 from tests.test_a_taken_whole_with_no_part_in_work_owes_its_holder import _taken_whole
 from tests.test_an_undecided_validation_ends_with_an_owner import _persons
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
+from tests.test_a_seam_he_issues_is_checked_by_the_validator import _solo_root_delivered
 from tests.test_the_answers_keep_their_regulation import ME, _doc_graph
 
 #: every kind of directive the frontier says, by its head, and the moves its call may be: a set of signals or verbs,
@@ -133,10 +134,14 @@ def test_each_kind_of_step_names_the_move_its_directive_names(doc, tmp_path, mon
     for lapse in (False, True):          # …an observation with its ⊥ recorded, and its lapse to the issuer
         d = tmp_path / str(lapse)
         d.mkdir()
-        e, _ = _persons(Mode.SOLO, d, lapse=lapse)
+        e, _ = _persons("solo", d, lapse=lapse)
         m, w = kinds_and_wrong(e, (ME, "user"))
         met, wrong = met | m, wrong + w
         e.stop()
+    e = _solo_root_delivered()          # …his seam to his agent in its chat, delivered: its observation owed
+    m, w = kinds_and_wrong(e, (ME, "user"))
+    met, wrong = met | m, wrong + w
+    e.stop()
     e = _engine()                       # …a taken whole, its parts offered to its holder
     _taken_whole(e, "stream-1", "stream-1", "stream-1")
     for kid in ("c0", "c1"):            # …beside them a delivery its issuer signs on a verdict recorded

@@ -12,6 +12,7 @@ import subprocess
 import pytest
 
 import gfso.adapters.execution as E
+from gfso.engine.validation import project_mode
 from gfso import config
 import gfso.adapters.llm.headless as H
 import gfso.doctor as D
@@ -19,7 +20,8 @@ import gfso.tools_llm as TL
 import gfso.workspaces as WS
 import gfso.executions as X
 from gfso.adapters.execution import ContainerExecution
-from gfso.core.types import AgentId, Mode
+from gfso.core.types import AgentId
+from tests.engines import old_record
 from tests.support import a_repository, make_engine
 from gfso.roster import default_agents
 
@@ -41,7 +43,7 @@ def _declare(home, **more):
 def _dispatching():
     """A project whose mode dispatches its nodes to its executor (`perform="dispatch"`)."""
     e = make_engine()
-    e.set_mode(Mode.SOLO, None, AgentId("user"), said="solo, dispatched", hands="p-exec")
+    old_record(e, "solo", hands="p-exec")
     return e
 
 
@@ -60,7 +62,6 @@ def test_an_executor_naming_no_execution_takes_the_default_and_its_project_runs_
 
 def test_the_default_is_not_taken_where_the_work_is_attended_or_placed_already(home, monkeypatch):
     _declare(home, other={"image": "y"})
-    assert _registered(make_engine(), home, "p-early") is None,         "no mode set: the user's agent may build nodes in its chat beside delegated ones, on this host"
     e = _dispatching()
     assert _registered(e, home, "p-val", "llm-validator") is None, "a validator alone validates attended work"
     assert _registered(e, home, "p-x", execution="other") == "other"
@@ -85,8 +86,8 @@ def test_an_executor_beside_the_users_own_chat_works_in_the_default_container(ho
     which runs in a container; the chat's own deliveries are kept in the base their validator copies (`store.keep`)."""
     _declare(home)
     e = make_engine()
-    e.set_mode(Mode.SEMI, None, AgentId("user"), said="semi in my chat")
-    assert e.mode()["perform"] == "in_chat" and _registered(e, home, "p-exec") == "default"
+    old_record(e, "semi")
+    assert project_mode(e.graph)["perform"] == "in_chat" and _registered(e, home, "p-exec") == "default"
 
 
 def test_no_default_declared_registers_as_before(home):
@@ -159,18 +160,6 @@ def test_a_docker_desktop_whose_containers_reach_its_api_is_no_floor():
     assert E.below_floor("Docker Engine - Community") is None and E.below_floor("") is None
 
 
-def test_on_the_doors_order_the_mode_places_the_executors_already_registered(home):
-    """The door registers its roles first and sets the mode after (ORCHESTRATOR): a registration then sees no mode, and
-    the default was never taken — the mode found no executor it could dispatch to (critic, through `set_mode`)."""
-    _declare(home)
-    for args in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "s"]):
-        subprocess.run(["git", "-C", str(home / "w"), *args], check=True, capture_output=True)
-    e = make_engine()
-    assert _registered(e, home, "p-exec") is None and _registered(e, home, "p-val", "llm-validator") is None
-    got = TL.set_mode(e, "solo")
-    assert not got.get("refused"), got
-    assert default_agents().get("p-exec")["execution"] == "default" and e.mode()["perform"] == "dispatch"
-    assert default_agents().get("p-val").get("execution") is None, "a validator alone keeps its registration"
 
 
 def test_a_docker_below_the_floor_stops_every_container_execution_not_only_doctor(monkeypatch):
@@ -191,23 +180,6 @@ def test_a_role_on_a_directory_that_is_no_repository_is_refused_and_leaves_the_r
     assert default_agents().get("p-exec") is None and not (plain / ".git").exists()
 
 
-def test_a_mode_that_raises_or_cannot_move_every_executor_leaves_them_where_they_were(home, monkeypatch):
-    """Past the refusals too: a moved executor whose workdir is gone made the move raise half done, and anything raising
-    after it (a git timeout, the staffing read) left the project in the container (critic, reproduced)."""
-    _declare(home)
-    a_repository(home / "w2")
-    e = make_engine()
-    _registered(e, home, "p-exec"), _registered(e, home, "p-val", "llm-validator")
-    assert not TL.register_agent(e, "p-exec2", "llm-executor", workdir=str(home / "w2")).get("refused")
-    shutil.rmtree(home / "w2", onerror=lambda f, p, _: (os.chmod(p, 0o700), f(p)))
-    got = TL.set_mode(e, "solo")
-    assert got.get("refused") and "p-exec2" in got["error"], got
-    assert {a: default_agents().get(a).get("execution") for a in ("p-exec", "p-exec2")} == {"p-exec": None, "p-exec2": None}
-    TL.unregister_agent(e, "p-exec2")
-    monkeypatch.setattr(TL, "mode_staffing", lambda *a, **k: (_ for _ in ()).throw(TimeoutError("git")))
-    with pytest.raises(TimeoutError):
-        TL.set_mode(e, "solo")
-    assert default_agents().get("p-exec").get("execution") is None
 
 
 def test_a_container_with_no_login_is_a_sign_in_to_name_not_an_empty_session():

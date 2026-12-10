@@ -19,7 +19,8 @@ from starlette.testclient import TestClient
 import gfso.past as P
 import gfso.tools as T
 import gfso.tools_llm as TL
-from gfso.core.types import AgentId, Mode
+from gfso.core.types import AgentId
+from tests.engines import old_record
 from tests.support import REGISTER, criterion, make_engine
 from gfso import witness as Wt
 from gfso.adapters.storage.sqlite import SqliteStorage
@@ -115,7 +116,7 @@ def _a_direction(project="p"):
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = project
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands=None)
+    old_record(e, "solo", hands=None)
     T.create_task(e, "root", {"description": "a direction", "accepted_risks": REGISTER,
                               "criteria": [criterion("f", "f.txt says v1")]})
     e.wait_idle()

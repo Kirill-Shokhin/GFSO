@@ -16,9 +16,10 @@ import gfso.past as P
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.adapters.storage.sqlite import SqliteStorage
-from gfso.core.types import AgentId, Mode, Signal, SignalData, TaskId
+from gfso.core.types import AgentId, Signal, SignalData, TaskId
 from gfso.roster import default_agents
 from gfso.runtime import ProjectRegistry
+from tests.engines import old_record
 from tests.support import REGISTER, criterion, make_engine
 from tests.test_work_past_the_system_is_counted_from_records import OLD, _commit, _git
 
@@ -48,7 +49,7 @@ def _held(repo, project="p", storage=None):
     e.start()
     e.project_name = project
     assert not TL.TOOLS["register_agent"](e, f"val-{project}", "llm-validator", workdir=str(repo)).get("refused")
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands=None)
+    old_record(e, "solo", hands=None)
     T.create_task(e, "root", {"description": "write f", "accepted_risks": REGISTER,
                               "criteria": [criterion("f", "f.txt says v1")]})
     e.wait_idle()

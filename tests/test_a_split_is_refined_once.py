@@ -7,17 +7,17 @@ import contextlib
 
 from gfso import issuer as I
 from gfso.config import PIPELINE_PAGE
-from gfso.core.types import Mode, TaskId
+from gfso.core.types import TaskId
 from tests.support import criterion
-from tests.test_the_mode_decides_who_holds_what import _FakeLLM, _admit, _engine, _goal, _kid
+from tests.engines import _FakeLLM, _admit, _engine, _goal, _kid
 
 VERBS = I.Verbs(llm=None, busy=lambda *a: contextlib.nullcontext(), review=None, refine=lambda engine, node: {})
 
 
 def test_a_plan_question_takes_one_refine_per_node_and_none_at_an_auto_root(monkeypatch):
     """CONTROL: the `refine` rule removed from `moves_for` — the AUTO root and the second turn keep `refine`, red."""
-    e = _engine(Mode.AUTO)
-    root, kid = _goal(e)
+    e = _engine()
+    root, kid = _goal(e, holder="exec-1")
     _admit(e, "kid", _kid("gk", ["k"], criterion("x", "X holds")))
     monkeypatch.setattr(I, "_still_open", lambda *a: True)
     assert "refine" not in I.moves_for(e, root, "plan")
@@ -33,8 +33,8 @@ def test_a_plan_question_takes_one_refine_per_node_and_none_at_an_auto_root(monk
 
 
 def test_a_refused_refine_spends_nothing(monkeypatch):
-    e = _engine(Mode.AUTO)
-    _goal(e)
+    e = _engine()
+    _goal(e, holder="exec-1")
     _admit(e, "kid", _kid("gk", ["k"], criterion("x", "X holds")))
     monkeypatch.setattr(I, "_still_open", lambda *a: True)
     refused = I.Verbs(llm=None, busy=VERBS.busy, review=None, refine=lambda engine, node: {"error": "no split"})

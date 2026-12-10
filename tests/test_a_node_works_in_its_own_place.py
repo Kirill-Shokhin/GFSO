@@ -25,7 +25,7 @@ from gfso.adapters import children, worktrees as W
 from gfso.adapters.execution import LocalExecution, scratch_of
 from gfso.adapters.llm.stub import StubLLM
 from gfso.core.protocol.procedure import probe_id
-from gfso.core.types import AgentId, Mode, PlaceUnavailable, State, TaskId, nodes_root
+from gfso.core.types import AgentId, PlaceUnavailable, State, TaskId, nodes_root
 from gfso.delegate import Dispatcher
 from gfso.validate import auto_validate
 from gfso.engine.joins import NOT_ON_ITS_BRANCH, Joins
@@ -33,6 +33,7 @@ from gfso.reports import SessionCalls
 from gfso.sessions import run_consent, run_executor
 from gfso.workspaces import _ensure_place, _workspace, land_accepted, left_to_merge, node_workspace
 from gfso.roster import AgentRegistry
+from tests.engines import old_record
 from tests import test_one_session_carries_a_scope as S
 from tests.support import signalled, criterion, instrument_passes, make_engine, REGISTER, head_step
 
@@ -106,7 +107,7 @@ class _Validator:
 def _the_system_accepts(e):
     """The person's goal set for an executor is his to accept unless a mode record has the system accept it for him
     (§10.1, §10.4): AUTO's, so the system signs its instrument's verdict on it."""
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
+    old_record(e, "auto")
 
 
 def _plan(tmp_path, git=True, whole="kirill"):

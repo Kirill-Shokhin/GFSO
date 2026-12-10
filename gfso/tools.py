@@ -17,13 +17,13 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Optional, Union
 
-from gfso.core.types import (HOST, INPUTS_TOKEN, Mode,
+from gfso.core.types import (HOST, INPUTS_TOKEN,
     TaskId, AgentId, Spec, Criteria, AcceptedRiskItem, CriterionMapping, DepEdge, seams_apart,
     SignalData, Signal, Predictability, Action, EXECUTOR_ACTIONS, SPAWNABLE_ACTIONS, Verdict, State,
     RevisionReason, Register, register_of, settled_positive, passed, TERMINAL_STATES,
 )
 from gfso.core.graph.metrics import DIAGNOSTIC_MEANS, Q_GRADES, Q_MEANS, alarm, vector
-from gfso.core.graph.model import door_off_s, on_the_wall, persons_over, root_of, signs_as, standing_split
+from gfso.core.graph.model import door_off_s, on_the_wall, persons_over, root_issuer_key, root_of, signs_as, standing_split
 from gfso.core.graph.mutations import producers_of, readers_index
 from gfso.core.protocol.invariants import PURE_ASSENT, content_words, is_pure_assent, verdict_word
 from gfso.core.protocol.procedure import (EXIT_DECIDES, admission_defects, materialize_inputs, probe_id,
@@ -1613,18 +1613,10 @@ def _awaiting(engine: Engine, t) -> Optional[str]:
     return None
 
 
-def _mode_read(engine: Engine) -> Optional[dict]:
-    """The mode as recorded, with what the person must hear of the project (`heard`). Who holds a node is its own Del,
-    read on the node: no depth of the plan decides it. A legacy record's `boundary` is no rule, so it is not served.
-    `holds_above`, kept for the page until it reads each node's holder (run.js `heldByPerson`): under SEMI one past the
-    deepest node the system makes no moves for (`Engine.system_moves_for`), at least the goal — derived from who holds,
-    never decided by it; under AUTO 0, under SOLO none."""
-    m = engine.mode()
-    if not m:
-        return m
-    above = (max((depth_of(engine.graph, t.id) for t in engine.all_tasks() if not engine.system_moves_for(t.assignee)),
-                 default=0) + 1 if m["mode"] == Mode.SEMI.value else 0 if m["mode"] == Mode.AUTO.value else None)
-    return {**{k: v for k, v in m.items() if k != "boundary"}, "holds_above": above, **heard(engine)}
+def _mode_read(engine: Engine) -> None:
+    """No project mode is served: who holds a node is its own Del, read on the node (§10.4), and what the person must
+    hear of the project is `heard`."""
+    return None
 
 
 def heard(engine: Engine) -> dict:
@@ -1991,9 +1983,9 @@ def del_by_mode(engine: Engine, parent_id: Optional[str], asked: Optional[str], 
     if not asked or str(asked) == str(want):
         return want
     if scope is not None:
-        raise ValueError(f"'{parent_id}' lies under {scope['top']}, a top of the mode the person set at {scope['node']} "
-                         f"({scope['mode']}, {scope['perform']}): every node there is its holder's, {want}'s — given to "
-                         f"{asked}, it would be a seam inside solo (§10.3). Leave `assignee` out, or name {want}")
+        raise ValueError(f"'{parent_id}' lies under {scope['top']}, a seam the person issued to {want}, who works it in its "
+                         f"own chat: every node there is its holder's, {want}'s — given to {asked}, it would be a seam "
+                         f"inside one holder's work (§10.3). Leave `assignee` out, or name {want}")
     keepers = [str(a) for a in engine.seam_keepers(parent.assignee, TaskId(task_id) if task_id else None)]
     # …a name outside the system is a seam too, a machine's split handing work to a party of its own (§10.4); refused
     # are the parent's own Del (an executor under itself, no validator between, §10.3), a child's, and the person
@@ -2025,8 +2017,16 @@ def not_the_persons_go(verb: str) -> str:
     forms the packet), given from his page or by his agent logged in as him — one answer by every verb that starts a
     goal."""
     return (f"{verb}: on a goal the person accepts the go is the person's, and this call signs as {caller_id()!r} — it "
-            f"is given from his page or by his agent logged in as him (`act_as(name=user)`); a goal the system accepts for "
-            f"him (`issuer='system'`, under a mode) is started under your own name")
+            f"is given from his page or by his agent logged in as him: {his_go(verb)}; a goal the system accepts for "
+            f"him (`issuer='system'`, a goal a machine holds) is started under your own name")
+
+
+def his_go(verb: str = "auto_decompose") -> str:
+    """The go the person gives on the work his agent holds (§10.1: the goal's issuer's act): sent by him, the agent that
+    asks named the goal's holder — then that agent takes its name back to work it."""
+    me, call = caller_id(), ("auto_decompose(plan=<its path>, " if verb == "auto_decompose" else f"{verb}(…, ")
+    return (f'`act_as("user")`, then `{call}assignee=\'{me}\')` — you named the goal\'s holder —, then '
+            f"`act_as('{me}')` to work it")
 
 
 def admission_of(spec: dict) -> list[str]:
@@ -2108,6 +2108,7 @@ def create_task(engine: Engine, task_id: str = "", spec: Optional[dict] = None,
         if not parent_id and not signed_by_the_person() and engine.goal_issuer(_del) == PERSON:
             raise ValueError(not_the_persons_go("create_task"))        # …the go's own gate, his own goal included
         issuer = None if parent_id else the_goals_issuer(engine, _del, agent)
+        issuer = issuer and AgentId(engine.graph.setting(root_issuer_key(tid)) or issuer)   # …one recorded before stands
         t = engine.assign_task(tid, _spec, _del,
                                parent_id=TaskId(parent_id) if parent_id else None, deadline=dl,
                                issuer=issuer,
@@ -2681,7 +2682,7 @@ def edit_accepted_risks(engine: Engine, task_id: str, accepted_risks: list,
     `register`: "packet" | "split" — which of the two it writes, each still refused to the wrong role. Omitted, the one
     the caller signs, the split's first (`moves.register_meant`, the rule the doors and `available_actions` read); so
     where the caller holds both — the issuer being the node's own Del over a split (a self-issued root, every split
-    under SOLO) — the packet's pre-fill is reached only by naming it (§12.16 (ii)). `available_actions.registers` lists
+    below a node he holds) — the packet's pre-fill is reached only by naming it (§12.16 (ii)). `available_actions.registers` lists
     each register the node has with its signer."""
     agent = agent or caller_id()
     if (was := engine.graph.get_task(TaskId(task_id))) is None:
@@ -2921,11 +2922,11 @@ def reassign(engine: Engine, task_id: str, assignee: Optional[str] = None,
     if not assignee:
         raise ValueError("name the node's new executor (`assignee`), or — on a goal's root — who accepts it (`issuer`)")
     was = str(engine.graph.get_task(TaskId(task_id)).assignee or "") if engine.graph.get_task(TaskId(task_id)) else ""
-    # …AND UNDER A MODE THE NEW DEL IS THE MODE'S TO AGREE WITH: a holder that re-assigns a system node to
-    # itself undoes the mode node by node, with the mode record untouched (measured 2026-09-24: a
-    # semi-auto holder took three repair nodes back and edited the program itself)
+    # …AND WHERE A ROLE'S HOLDING ANSWERS THE NODE THE NEW DEL IS ITS RULE'S TO AGREE WITH: a holder that re-assigns a
+    # system node to itself undoes the system's seams node by node (measured 2026-09-24: a semi-auto holder took three
+    # repair nodes back and edited the program itself)
     if (t := engine.graph.get_task(TaskId(task_id))) is not None and (
-            engine.mode_at(t.id) is not None or engine.would_be_a_top(t.parent_id, assignee)):
+            engine.under_a_role(t.id) or engine.would_be_a_top(t.parent_id, assignee)):
         del_by_mode(engine, str(t.parent_id) if t.parent_id else None, assignee, str(t.id))
     named = engine.named_checker(TaskId(task_id))
     out = task_out(engine.reassign(TaskId(task_id), AgentId(assignee),
@@ -3860,7 +3861,7 @@ def _held_step(engine: Engine, node: str, by, me: str, what, lands: str, bound, 
 @one_read
 def next_steps(engine: Engine, root_id: Optional[str] = None, actor: Optional[str] = None) -> dict:
     """The PARALLEL frontier: EVERY currently actionable node at once, priority-ordered. Steps with
-    parallel_ok=true are independent execute-leaves (their Dep producers PASSED). With no mode set, delegate each to
+    parallel_ok=true are independent execute-leaves (their Dep producers PASSED). Delegate each you hold to
     its own executor subagent CONCURRENTLY and do the non-parallel steps (accept/validate/rework/resolve/deliver)
     yourself in the returned order; `mine=false` steps are another party's (`performed_by`) — visible
     but hands-off. complete=True only at the root's DONE/PASS. Returns {complete, steps, waiting} — to an agent's MCP

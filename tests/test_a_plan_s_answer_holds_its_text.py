@@ -407,7 +407,7 @@ def test_the_largest_plan_the_limit_lets_through_fits_the_room_declared(home, mo
 def test_the_entry_and_the_go_say_the_person_does_not_see_the_answer_and_give_the_link(monkeypatch):
     monkeypatch.setattr(MS, "_ui_link", lambda p: "http://u/?project=x")
     e = make_engine()
-    monkeypatch.setattr(e, "mode", lambda: {"mode": "auto"})
+    monkeypatch.setattr(e.graph, "issuer_of", lambda t: "system")          # …a goal the system accepts runs unattended
     for verb, base in (("use_project", {"active": "x"}), ("auto_decompose", {"root_id": "root"})):
         out = MS._with_ui_link(verb, dict(base), "x", e if verb == "auto_decompose" else None)
         assert out["say"].startswith("The person does not see this tool's answer: write this link in your reply's text now, on a line of its own with nothing else on it, not in thinking: "
@@ -428,21 +428,21 @@ def test_the_http_door_answers_with_the_text(home):
     assert out["text"].encode() == _bytes(out)
 
 
-def test_under_auto_the_door_refuses_a_go_with_no_plan_read_and_takes_the_plan_file(home, monkeypatch):
-    """The author: «пока заказчик не убедится… запускать нельзя». A request on an empty `auto` project planned and ran in
-    one call, the customer reading nothing (audit, 11-07); the plan file's go passes the door, and so does a request
-    with no mode set."""
+def test_the_door_refuses_a_go_with_no_plan_read_and_takes_the_plan_file(home, monkeypatch):
+    """The author: «пока заказчик не убедится… запускать нельзя». A request on an empty project planned and ran in one
+    call, the customer reading nothing (audit, 11-07); the plan file's go passes the door, and so does the request of an
+    agent working in its own chat, answered with the file to fill."""
     e = make_engine()
-    monkeypatch.setattr(e, "mode", lambda: {"mode": "auto"})
     (no,) = _by_mcp(e, ("auto_decompose", {"request": GOAL}))
     assert "plan(request)" in said_back(no.content[0].text)["error"] and not list(e.all_tasks())
     assert MS._unread_go("auto_decompose", e, {"plan": "p.gfso"}) is None
-    assert MS._unread_go("auto_decompose", make_engine(), {"request": GOAL}) is None
+    chat = make_engine()
+    chat.performs_in_chat("engineering")
+    assert MS._unread_go("auto_decompose", chat, {"request": GOAL, "assignee": "engineering"}) is None
     # …and a second goal: a request making a new root in a project already holding one is refused the same way (critic,
     # 11-07: the finished project's own hint led there), while a refine of a node there passes
     full = make_engine()
     monkeypatch.setattr(full, "all_tasks", lambda: [SimpleNamespace(id="root")])
-    monkeypatch.setattr(full, "mode", lambda: {"mode": "auto"})
     assert MS._unread_go("auto_decompose", full, {"request": "another", "root_id": "root2"})["refused"] == "the plan unread"
     assert MS._unread_go("auto_decompose", full, {"root_id": "root"}) is None
 

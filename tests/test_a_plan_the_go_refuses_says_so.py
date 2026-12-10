@@ -6,10 +6,9 @@ import pytest
 
 import gfso.tools_llm as TL
 from gfso import decompose as D
-from gfso.core.types import Mode
 from gfso.decompose import artifact as A
 from tests.test_the_go_only_adds_to_the_plan import GOAL, SRC, _plan, _probe, go  # noqa: F401 — `go` is a fixture
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 
 def _by_rule():          # a root probe the admission refuses (a shared path)
@@ -32,7 +31,7 @@ def test_what_the_go_refuses_the_plans_answer_names_first(broken, go, monkeypatc
     answer = TL._plan_written(text)
     assert answer.get("refused_by_the_go") and "Do not give the go" in answer["say"] and "refine_plan" in answer["say"]
     with pytest.raises(ValueError, match="refused as it stands") as refused:
-        TL.auto_decompose(_engine(Mode.AUTO), plan=text)
+        TL.auto_decompose(_engine(), plan=text)
     assert all(point in str(refused.value) for point in answer["refused_by_the_go"])
 
 
@@ -58,7 +57,7 @@ def test_the_repair_after_the_build_is_told_what_the_go_would_refuse(monkeypatch
     monkeypatch.setattr(D, "_repaired_before_build", lambda spec, *a, **k: spec)
     monkeypatch.setattr(D, "admission_refusals", lambda spec, *a, **k: ["seam a → b: names nothing"])
     monkeypatch.setattr(D, "audit_fix", lambda llm, request, spec, problems, executor: told.extend(problems) or {})
-    e = _engine(Mode.AUTO)
+    e = _engine()
     try:
         D._build_verified(_plan(), GOAL, e, "root", "user", llm=None)
     finally:

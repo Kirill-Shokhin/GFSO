@@ -7,8 +7,7 @@ from fastapi.testclient import TestClient
 from gfso.engine import Engine
 from gfso.adapters.llm.stub import StubLLM
 from gfso.api.server import create_app
-from gfso.core.types import (TaskId, AgentId, Spec, Signal, SignalData, Criteria, CriterionMapping,
-                             AcceptedRiskItem, Predictability, Register)
+from gfso.core.types import (TaskId, AgentId, Spec, Signal, SignalData, Criteria, CriterionMapping, AcceptedRiskItem, Predictability, Register)
 from tests.support import REGISTER_SPLIT, criterion, make_engine, pinned
 from gfso.core.handlers.structural import check_anti_mock
 

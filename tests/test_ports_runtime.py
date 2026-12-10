@@ -23,9 +23,7 @@ from gfso.engine.events import EventBus
 from gfso.adapters.storage.memory import MemoryStorage
 from gfso.adapters.agents.human import HumanAgent
 from gfso.core.graph import Graph
-from gfso.core.types import (
-    TaskId, AgentId, Spec, Criteria, Signal, SignalData, ClockPort, ThreadRunner,
-)
+from gfso.core.types import (TaskId, AgentId, Spec, Criteria, Signal, SignalData, ClockPort, ThreadRunner)
 from gfso import tools as T
 from tests.support import criterion, make_engine, pinned, until
 from gfso import serverctl, config, doctor, tools_llm as TL

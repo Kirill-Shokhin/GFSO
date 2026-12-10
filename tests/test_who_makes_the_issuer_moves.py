@@ -10,10 +10,11 @@ import pytest
 
 import gfso.tools as T
 from gfso import issuer as I
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
 from gfso.delegate import Dispatcher
 from gfso.engine.validation import party_kind
 from gfso.roster import AgentRegistry
+from tests.engines import old_record
 from tests.support import REGISTER, criterion, make_engine
 
 
@@ -27,12 +28,12 @@ def e():
     eng.stop()
 
 
-@pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI])
+@pytest.mark.parametrize("mode", [None, "solo", "semi"])
 def test_the_person_is_a_person_and_signs_his_own_under_a_mode(e, mode):
     """The kind is the party's, never the mode's; and his verdict waits on him over an observation under any record or
     none (docs/notes/MODE_ON_THE_NODE.md step 6: the system signs nothing of a person's)."""
     if mode is not None:
-        e.set_mode(mode, None, AgentId("user"))
+        old_record(e, mode)
     assert e.issuer_kind(TaskId("root")) == "person"
     assert e.holder_signs(TaskId("root")) is True
 
@@ -40,13 +41,13 @@ def test_the_person_is_a_person_and_signs_his_own_under_a_mode(e, mode):
 def test_no_mode_re_types_the_person_a_machine(e):
     """Under AUTO the system party is the machine (`SYSTEM`), never the person re-typed by the project's mode: his own
     root, held by him, keeps him its issuer through the switch into AUTO — a person, his moves at his own door."""
-    e.set_mode(Mode.AUTO, None, AgentId("user"))
+    old_record(e, "auto")
     assert str(e.graph.issuer_of(TaskId("root"))) == "user"
     assert e.issuer_kind(TaskId("root")) == "person" and e.mode_holder("root", "issuer") is None
 
 
 def test_a_role_under_the_users_own_id_does_not_make_it_a_machine(e):
-    e.set_mode(Mode.SEMI, None, AgentId("user"))
+    old_record(e, "semi")
     assert e.issuer_kind(TaskId("root"), {"user": "llm-validator"}) == "person"
 
 

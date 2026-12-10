@@ -9,18 +9,19 @@ from __future__ import annotations
 
 import gfso.tools as T
 from gfso import issuer as I
-from gfso.core.types import Mode, State, TaskId
+from gfso.core.types import State, TaskId
 from tests.support import a_place, criterion
-from tests.test_the_mode_decides_who_holds_what import _FakeLLM, _admit, _engine, _kid
+from tests.engines import _FakeLLM, _admit, _engine, _kid
 
 OLD = {"behaviour": "b", "command": "./engine < q.sql", "expect": "Alice 55000.000\nBob 60000.000"}
 NEW = {"behaviour": "b", "command": "./engine < q.sql", "expect": "Bob 60000.000"}
 
 
-def _disputed(mode=Mode.AUTO):
-    e = _engine(mode)
+def _disputed(mode="auto"):
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [
-        {"name": "g", "description": "rows over 55000 after the raise", "check": [OLD]}, criterion("h", "H holds")]})
+        {"name": "g", "description": "rows over 55000 after the raise", "check": [OLD]}, criterion("h", "H holds")]},
+                           **({"assignee": "exec-1"} if mode == "auto" else {}))
     _admit(e, "root", _kid("kid", ["g", "h"], criterion("k", "K holds"), description="a part"))
     T.signal(e, "root", "ACCEPT", "exec-1")
     T.signal(e, "root", "CHALLENGE", "exec-1", reason="g's pinned check keeps a row where 55000 > 55000 is false")
@@ -96,9 +97,9 @@ def test_a_narrower_command_does_not_replace_a_users_probe_that_was_right():
     prints the user's expectation — the user's probe was right."""
     user = {"behaviour": "b", "command": "./engine < q.sql", "expect": "Alice 55000.000\nBob 60000.000\nCarol 70000.000"}
     narrow = {"behaviour": "b", "command": "./engine < q2.sql", "expect": "Bob 60000.000\nCarol 70000.000"}
-    e = _engine(Mode.AUTO)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [
-        {"name": "g", "description": "rows over 55000 after the raise", "check": [user]}, criterion("h", "H holds")]})
+        {"name": "g", "description": "rows over 55000 after the raise", "check": [user]}, criterion("h", "H holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("kid", ["g", "h"], criterion("k", "K holds"), description="a part"))
     T.signal(e, "root", "ACCEPT", "exec-1")
     T.signal(e, "root", "CHALLENGE", "exec-1", reason="g's pinned check keeps a row where 55000 > 55000 is false")
@@ -112,8 +113,8 @@ def test_a_narrower_command_does_not_replace_a_users_probe_that_was_right():
 def test_below_the_root_a_re_pin_before_the_work_stands_needs_no_derivation():
     """Before any delivery a wrong re-pin on a part is still met by the checks above it; above the root nothing stands.
     Once the work stands, every node owes it (`test_a_re_pin_is_written_blind_to_the_delivered_work`)."""
-    e = _engine(Mode.AUTO)
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("top", "T holds")]})
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("top", "T holds")]}, assignee="exec-1")
     _admit(e, "root", _kid("kid", ["top"], {"name": "g", "description": "rows over 55000", "check": [OLD]},
                            description="a part"))
     kid = e.graph.get_task(TaskId("kid"))
@@ -160,8 +161,8 @@ def test_a_criterion_a_plan_move_or_a_re_issue_adds_at_the_root_is_derived_too()
     g = criterion("g", "G holds")
     for question, actor, move, before in (("plan", "exec-1", "add_criterion", []),
                                           ("escalation", "user", "reassign", [g])):
-        e = _engine(Mode.AUTO)
-        T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [g]})
+        e = _engine()
+        T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [g]}, assignee="exec-1")
         _admit(e, "root", _kid("kid", ["g"], criterion("k", "K holds"), description="a part"))
         ok, why = I.apply_move(e, TaskId("root"), question, actor,
                                {"move": move, "justification": "the goal needs it", "criteria": before + [RAISE]})

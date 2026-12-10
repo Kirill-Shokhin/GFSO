@@ -153,6 +153,7 @@ def test_the_go_is_undecided(bare, monkeypatch):
     monkeypatch.setattr(TL, "decompose_into",
                         lambda engine, *a, **k: engine.assign_task(TaskId("root"), T._spec_from(_node("r")), AgentId("user")))
     monkeypatch.setattr(loop, "transition", lambda *a: 1 / 0)
+    bare.workforce.publish_executor_pool({"exec-1": None})      # …an executor to hold the goal its planner writes
     _undecided(TL.SYSTEM_TOOLS["auto_decompose"](bare, request="do it"), True, "root")
 
 

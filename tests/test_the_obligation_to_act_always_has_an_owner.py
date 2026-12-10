@@ -22,10 +22,7 @@ import pytest
 import gfso.engine.loop as engine_loop
 import gfso.tools as T
 from gfso.core.protocol.fsm import available_signals, transition
-from gfso.core.types import (
-    AgentId, DoneReason, GuardContext, Signal, SignalData, State, TaskId,
-    TERMINAL_STATES, NON_TERMINAL_STATES,
-)
+from gfso.core.types import (AgentId, DoneReason, GuardContext, Signal, SignalData, State, TaskId, TERMINAL_STATES, NON_TERMINAL_STATES)
 from tests.support import criterion, make_engine, until, head_step
 
 

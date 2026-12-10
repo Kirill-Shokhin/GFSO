@@ -10,9 +10,9 @@ import pytest
 
 import gfso.tools as T
 from gfso.config import SYSTEM, WATCH
-from gfso.core.types import Mode, TaskId
+from gfso.core.types import TaskId
 from tests.support import REGISTER, criterion
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 
 def _refused(verb, *a, **kw) -> bool:
@@ -24,7 +24,7 @@ def _refused(verb, *a, **kw) -> bool:
 
 
 @pytest.mark.parametrize("name", [SYSTEM, WATCH])
-@pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI])
+@pytest.mark.parametrize("mode", [None, "solo", "semi"])
 def test_a_part_held_under_the_systems_own_name_is_refused(mode, name):
     e = _engine(mode)
     T.create_task(e, "root", {"description": "the goal", "criteria": [criterion("g")]})

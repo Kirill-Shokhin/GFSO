@@ -21,8 +21,9 @@ import gfso.workspaces as WS
 from gfso.adapters import worktrees as W
 from gfso.adapters.execution import STORE_DIR, ContainerExecution, LocalExecution, PlaceContainer
 from gfso.adapters.snapshots import NotTheDelivery, Uncopied, snapshot
-from gfso.core.types import AgentId, Mode, State, TaskId
+from gfso.core.types import AgentId, State, TaskId
 from gfso.roster import AgentRegistry
+from tests.engines import old_record
 from tests.support import REGISTER, criterion, instrument_passes, make_engine
 from tests.test_a_chat_delivery_is_the_tree_it_handed_in import _Reads, _commit, _git, _in_chat, _repo, _take
 from tests.test_a_delivery_is_the_systems_from_deliver_on import _deliver, _gone, _kept, _keeps, _unregistered
@@ -177,7 +178,7 @@ def test_a_deliver_with_no_commit_where_its_validator_has_a_directory_is_refused
     e.start()
     e.project_name = "p"
     AgentRegistry().register("val-1", "llm-validator", workdir=str(plain), project="p")   # …from before the refusal
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands=None)
+    old_record(e, "solo", hands=None)
     T.create_task(e, "root", {"description": "write f", "accepted_risks": REGISTER,
                               "criteria": [criterion("f", "f.txt says v1")]})
     e.wait_idle()

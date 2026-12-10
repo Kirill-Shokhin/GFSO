@@ -11,6 +11,7 @@ import pytest
 
 import gfso.tools as T
 import gfso.tools_llm as TL
+from gfso.engine.validation import project_mode
 from gfso.config import SYSTEM
 from gfso.core.types import State
 from tests.support import REGISTER, criterion, make_engine
@@ -28,7 +29,7 @@ def _no_l2(monkeypatch):
 
 def _no_record(e):
     e._storage.store_setting("mode", "")
-    assert e.mode() is None
+    assert project_mode(e.graph) is None
 
 
 def test_a_goal_the_system_accepts_runs_to_its_pass_with_no_record_and_nobody_asked(tmp_path):
@@ -80,7 +81,7 @@ def test_a_finished_project_whose_pass_is_refuted_stands_until_start_where_its_r
     _passed(e, "root.c0", "boss")
     _passed(e, "root.c1", "boss")
     _root_passes(e)
-    assert e.mode() is None and not e.system_starts_sessions(), "a finished graph held by people started something"
+    assert project_mode(e.graph) is None and not e.system_starts_sessions(), "a finished graph held by people started something"
     _refuted(e, "root.c1")
     assert not e.system_starts_sessions(), "the goal's reopen is the person's: nothing of the system's"
     assert not T.reassign(e, "root", issuer=SYSTEM).get("error")     # …its acceptance handed to the system party

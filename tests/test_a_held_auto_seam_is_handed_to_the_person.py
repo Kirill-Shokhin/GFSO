@@ -14,11 +14,11 @@ import pytest
 import gfso.tools as T
 from gfso.config import SYSTEM
 from gfso.core.graph.model import generation_of_task
-from gfso.core.types import Mode, State, TaskId
+from gfso.core.types import State, TaskId
 from gfso.validate import auto_validate
 from tests.support import REGISTER, criterion, instrument_passes
 from tests.test_delegate import _agents
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 ROOT = TaskId("root")
 ROLES = (("exec-1", "llm-executor"), ("exec-2", "llm-executor"), ("val-1", "llm-validator"))
@@ -33,9 +33,9 @@ def _no_gate(monkeypatch):
 def _validated(tmp_path, handed: bool = False):
     """An auto root, delivered and checked by the instrument — where `handed`, with a
     hand-over record on its current generation as the removed mechanism wrote it — and the system's validation over it."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     T.TOOLS["create_task"](e, "root", {"description": "root", "criteria": [criterion("g", "G holds")],
-                                       "accepted_risks": REGISTER})
+                                       "accepted_risks": REGISTER}, assignee="exec-1")
     e.wait_idle()
     assert str(e.graph.issuer_of(ROOT)) == SYSTEM
     T.signal(e, "root", "ACCEPT", "exec-1")

@@ -10,7 +10,8 @@ import pytest
 import gfso.past as PA
 import gfso.tools as T
 import gfso.tools_llm as TL
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
+from tests.engines import old_record
 from tests.support import REGISTER, criterion, make_engine
 from tests.test_a_chat_delivery_is_the_tree_it_handed_in import _commit, _git, _repo, _take
 
@@ -33,7 +34,7 @@ def _taken(tmp_path, *crit):
     e.start()
     e.project_name = "p"
     assert not TL.TOOLS["register_agent"](e, "val-1", "llm-validator", workdir=str(repo)).get("refused")
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands=None)
+    old_record(e, "solo", hands=None)
     T.create_task(e, "root", {"description": "hold the call", "accepted_risks": REGISTER, "criteria": list(crit)})
     e.wait_idle()
     _take(e, repo)

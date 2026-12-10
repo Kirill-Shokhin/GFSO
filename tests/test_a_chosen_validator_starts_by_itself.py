@@ -14,10 +14,11 @@ import pytest
 
 import gfso.tools as T
 import gfso.tools_llm as TL
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
 from gfso.delegate import Dispatcher
 from gfso.roster import AgentRegistry
 from gfso.validate import auto_validate
+from tests.engines import old_record
 from tests.support import REGISTER, a_repository, committed, criterion, make_engine
 from tests.test_delegate import _AgentLLM, _fenced
 from tests.test_a_mode_holds_on_a_subtree import ASK, HOLDER, X, _shared, _split
@@ -137,7 +138,7 @@ def test_under_a_mode_the_choice_starts_the_check(tmp_path):
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = "p"
-    e.set_mode(Mode.SOLO, None, AgentId("user"))
+    old_record(e, "solo")
     T.create_task(e, "root", {"description": "goal", "criteria": [criterion("g")]})
     T.decompose(e, "root", [{"task_id": n, "spec": {"description": n, "criteria": [criterion(c)]}, "assignee": "user",
                              "covers": ["g"]} for n, c in (("kid", "k"), ("sib", "l"))], accepted_risks=REGISTER)

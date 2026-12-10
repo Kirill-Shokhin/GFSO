@@ -13,11 +13,11 @@ from __future__ import annotations
 import pytest
 
 from gfso import config as C, issuer as I, tools as T, tools_llm as TL
-from gfso.core.types import Mode, Signal, State, TaskId
+from gfso.core.types import Signal, State, TaskId
 from tests.support import REGISTER, criterion, make_engine
 from tests.test_nothing_is_paid_while_a_node_stands_blocked import a_run, chain, lift, move as by_hand
 from tests import test_nothing_is_paid_while_a_node_stands_blocked as W
-from tests.test_the_mode_decides_who_holds_what import _admit, _engine, _kid
+from tests.engines import _admit, _kid
 
 ASKED = "which vault key?\nthe old one is gone"
 
@@ -257,22 +257,22 @@ def test_a_dispute_at_the_goal_the_system_cannot_answer_is_the_persons(run):
 # --- the other modes
 
 def _moded(run_factory, tmp_path, monkeypatch, mode):
-    """The run under `mode`'s record, its nodes held as that mode's go names them: under SEMI the goal the person's and
-    its part a machine's — named, since no record hands a part to anyone (docs/notes/MODE_ON_THE_NODE.md step 2)."""
-    monkeypatch.setattr(W, "_engine", lambda m: _engine(mode))
-    if mode == Mode.SEMI:
+    """The run with its nodes held as the go names them, no record's: the goal a machine's for AUTO, else the person's,
+    and under SEMI its part a machine's (docs/notes/MODE_ON_THE_NODE.md step 2)."""
+    monkeypatch.setattr(W, "ROOT", "exec-1" if mode == "auto" else "user")
+    if mode == "semi":
         monkeypatch.setattr(W, "MID", "exec-1")
     yield from run_factory(tmp_path, monkeypatch)
 
 
 @pytest.fixture
 def semi(tmp_path, monkeypatch):
-    yield from _moded(a_run, tmp_path, monkeypatch, Mode.SEMI)
+    yield from _moded(a_run, tmp_path, monkeypatch, "semi")
 
 
 @pytest.fixture
 def solo(tmp_path, monkeypatch):
-    yield from _moded(a_run, tmp_path, monkeypatch, Mode.SOLO)
+    yield from _moded(a_run, tmp_path, monkeypatch, "solo")
 
 
 def test_under_semi_the_machines_question_goes_up_to_the_holder_and_waits_for_him(semi):

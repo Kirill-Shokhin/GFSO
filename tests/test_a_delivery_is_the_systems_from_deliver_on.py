@@ -20,7 +20,8 @@ import gfso.store as ST
 import gfso.tools as T
 import gfso.tools_llm as TL
 import gfso.workspaces as WS
-from gfso.core.types import AgentId, Mode, TaskId
+from gfso.core.types import AgentId, TaskId
+from tests.engines import old_record
 from tests.support import REGISTER, criterion, make_engine, reviewer_passes
 from tests.test_a_chat_delivery_is_the_tree_it_handed_in import _commit, _git, _in_chat, _repo, _take
 from gfso.roster import default_agents
@@ -144,7 +145,7 @@ def _unregistered(tmp_path, repo):
     e.start()
     e.project_name = "p"
     e.graph.store_setting(WS.REPOSITORY, str(repo))
-    e.set_mode(Mode.SOLO, None, AgentId("user"), hands=None)
+    old_record(e, "solo", hands=None)
     T.create_task(e, "root", {"description": "write f", "accepted_risks": REGISTER,
                               "criteria": [criterion("f", "f.txt says v1")]})
     e.wait_idle()

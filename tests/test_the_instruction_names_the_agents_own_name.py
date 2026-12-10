@@ -11,8 +11,9 @@ def test_the_solo_work_runs_under_the_agents_own_name_and_the_pass_as_the_person
     seen = P.BY_KIND["code"]
     assert len(seen) <= 4080 and len(seen.encode("utf-8")) <= 4080
     step = seen[seen.index("4. **The calls.**"):seen.index("5. **The plan.**")]
-    order = ['act_as("user")', 'A="<project>-agent"', 'set_mode("solo"', "plan(request)", "assignee=A", "act_as(A)",
-             "DELIVER", "PASS as `user`"]
+    # …the agent takes its own name BEFORE it plans: its chat's plan is its own to fill (`holds_its_work`)
+    order = ['act_as("user")', 'A="<project>-agent"', "set_mode(workdir=W)", "`act_as(A)` before `plan(request)`",
+             "assignee=A", "DELIVER", "PASS as `user`"]
     at = [step.index(s) for s in order]
     assert at == sorted(at), dict(zip(order, at))
     assert seen.index("# GFSO") == 0

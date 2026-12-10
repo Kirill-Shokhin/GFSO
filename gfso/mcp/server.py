@@ -29,7 +29,7 @@ except ImportError:  # pragma: no cover
 from gfso import calls, updates
 from gfso.config import (CALLER, CLIENT, CLIENT_HEADER, CLIENT_KINDS, DEFAULT_PROJECT, LEASE_HEADER, FOR_THE_PERSON,
                          STANDING, TIMED, agent_id, caller_id, client_kind, how_it_is_waited, ONE_CALL, ROOT_ID, project_by_env,
-                         refuse_unsigned, unsigned)
+                         SYSTEM, refuse_unsigned, unsigned)
 from gfso.core.types import Action
 from gfso.engine import Engine
 from gfso.engine.moves import SIGNERS
@@ -262,14 +262,15 @@ def _link_and_say(name: str, out: dict, project, engine) -> None:
     if name not in _UI_LINK_VERBS or "ui" in out:
         return
     out["ui"] = link
-    if name == "use_project" and not out.get("mode"):
-        out["say"] = (f"{_link_for_them(link)}it shows the work; the scheme is `auto`, every "
-                      "role on claude-haiku-5-5, the most tested and cheap, say if another suits; only what is committed "
+    if name == "use_project":
+        out["say"] = (f"{_link_for_them(link)}it shows the work; every role runs on claude-haiku-5-5, the most "
+                      "tested and cheap, say if another suits; only what is committed "
                       f"enters; their branch is not touched and the result comes as branch "
                       f"`gfso/{out.get('active') or '<project>'}/accepted`.")
     if out.get("writing"):
         return                  # …a writing's own `say` names its handle, the one way to its answer
-    if name == "auto_decompose" and out.get("root_id") and not out.get("error") and engine is not None             and (engine.mode() or {}).get("mode") == "auto":
+    if (name == "auto_decompose" and out.get("root_id") and not out.get("error") and engine is not None
+            and str(engine.graph.issuer_of(out["root_id"])) == SYSTEM):     # …a goal the system accepts runs unattended
         if (opened := open_the_page(project or out.get("active"))) is not False:
             out["page_opened"] = opened
         out["say"] = (_the_go_says(out) + f"{_link_for_them(link)}it runs unattended, they can watch there"
@@ -294,15 +295,16 @@ def _the_go_says(out: dict) -> str:
 
 
 def _unread_go(name: str, engine, kwargs) -> Optional[dict]:
-    """The go under `auto` is a plan file the customer read: a request making a new root would plan and run in one
-    call, nobody reading the plan (the author: «пока заказчик не убедится… запускать нельзя»). Refused at this door
-    only, lifted by the customer's own `plan` first; the harnesses that plan and run in one call do not come through it."""
+    """The go is a plan file the customer read: a request making a new root would plan and run in one call, nobody
+    reading the plan (the author: «пока заказчик не убедится… запускать нельзя») — save where the caller works in its
+    own chat, its request answered with the file to fill. Refused at this door only, lifted by the customer's own
+    `plan` first; the harnesses that plan and run in one call do not come through it."""
     if name != "auto_decompose" or any(kwargs.get(k) is not None for k in ("plan", "spec", "writing")):
         return None
     root = kwargs.get("root_id") or ROOT_ID
-    if (engine.mode() or {}).get("mode") != "auto" or any(str(t.id) == root for t in engine.all_tasks()):
+    if T.holds_its_work(engine, root, kwargs.get("assignee")) or any(str(t.id) == root for t in engine.all_tasks()):
         return None
-    return {"error": "under `auto` the go is a plan the customer read: call `plan(request)`, read its `text` whole, "
+    return {"error": "the go is a plan the customer read: call `plan(request)`, read its `text` whole, "
                      "then `auto_decompose(plan=path)`; a second goal, in a fresh project (`use_project`)", "refused": "the plan unread"}
 
 
@@ -717,7 +719,6 @@ def _mount_project_verbs(server, reg) -> None:
         out = _brief(reg.list(), name)
         try:   # where the graph stands and what it waits on — entering a project is a move like a signal
             e = reg.engine(name)
-            out["mode"] = e.mode()
             out.update(_T.next_for(e, caller_id(), entering=True))
         except Exception:   # gives up only the hint; the switch stands
             pass

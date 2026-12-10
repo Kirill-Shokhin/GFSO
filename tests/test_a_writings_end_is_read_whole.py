@@ -10,6 +10,15 @@ import pytest
 from gfso import tools_llm as TL
 from gfso.runtime import ProjectRegistry
 import tests.test_no_verb_holds_its_call as N
+from gfso.roster import default_agents
+from tests.support import a_repository
+
+
+def _staffed(monkeypatch, tmp_path):
+    """Project `brand_new` with an executor of its own: the goal its planner writes is the system's to hold."""
+    monkeypatch.setenv("GFSO_AGENTS_PATH", str(tmp_path / "agents.json"))
+    default_agents().register("exec-1", "llm-executor", workdir=str(a_repository(tmp_path / "w")), project="brand_new")
+    return ProjectRegistry().engine("brand_new")
 
 
 def test_a_subtree_let_go_has_its_authorings_end_read_behind_it(monkeypatch, tmp_path):
@@ -18,7 +27,7 @@ def test_a_subtree_let_go_has_its_authorings_end_read_behind_it(monkeypatch, tmp
     monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path))
     monkeypatch.delenv("GFSO_PROJECT", raising=False)
     gates = N._dying_at(monkeypatch, "root")
-    e = ProjectRegistry().engine("brand_new")
+    e = _staffed(monkeypatch, tmp_path)
     read, let_go = threading.Event(), e.authorings.let_go
 
     def held_open(node):
@@ -55,7 +64,7 @@ def test_an_authorings_end_the_store_cannot_keep_still_lets_its_subtree_go(monke
             raise PermissionError("the store refused the replace")
         return mark(project, handle, **flags)
     monkeypatch.setattr(TL._kept, "mark", refused)
-    e = ProjectRegistry().engine("brand_new")
+    e = _staffed(monkeypatch, tmp_path)
     try:
         h = TL.TOOLS["auto_decompose"](e, request="a goal")["writing"]
         gates["root"].set()

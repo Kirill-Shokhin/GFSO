@@ -17,9 +17,10 @@ import pytest
 
 import gfso.tools as T
 from gfso import config, tools_llm as D
-from gfso.core.types import AgentId, Mode, TaskId, register_of
+from gfso.core.types import AgentId, TaskId, register_of
+from tests.engines import old_record
 from tests.support import DENIAL_ENTRY, REGISTER, criterion
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 ISSUER = "user"
 _PREFILL = {"item": "the host restarts mid-run", "predictability": "EXTRAORDINARY", "p": 0.01,
@@ -65,7 +66,7 @@ def _door(e, caller, register, meant="packet"):
 
 
 CASES = [(mode, kind, dl, reg, caller)
-         for mode, kind, dl, reg in itertools.product((None, Mode.AUTO, Mode.SEMI), ("leaf", "split"),
+         for mode, kind, dl, reg in itertools.product((None, "auto", "semi"), ("leaf", "split"),
                                                       ("bob", "exec-1", ISSUER),
                                                       (None, "packet", "split"))
          for caller in dict.fromkeys((ISSUER, dl))]
@@ -75,7 +76,7 @@ CASES = [(mode, kind, dl, reg, caller)
 def test_the_door_the_verb_and_the_list_mean_one_register_with_one_signer(mode, kind, dl, register, caller):
     e = _node(kind, dl)
     if mode is not None:
-        e.set_mode(mode, None, AgentId(ISSUER))
+        old_record(e, mode)
     try:
         # each register the node has, with its own signer — the packet's its issuer's, the split's its Del's (§9.2, §10.1)…
         has = {"packet": ISSUER, **({"split": dl} if kind == "split" else {})}
@@ -140,7 +141,7 @@ def test_a_leafs_refusal_under_auto_names_no_register_its_sender_cannot_sign():
     refused by the mode — the packet's pre-fill is a machine's there — and names no `register="packet"` signed as
     exec-1, which following would only meet the AUTO refusal (§12.16 (ii))."""
     e = _node("split", "exec-1")
-    e.set_mode(Mode.AUTO, None, AgentId(ISSUER))
+    old_record(e, "auto")
     token = config.CALLER.set(config.Principal(ISSUER, (ISSUER,), "token", "a token"))
     try:
         assert str(e.graph.issuer_of(TaskId("root.k.a"))) == "exec-1"

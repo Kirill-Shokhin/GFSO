@@ -19,17 +19,18 @@ import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso import issuer as I
 from gfso.config import PERSON, STANDING, SYSTEM
-from gfso.core.types import AgentId, Mode, Signal, SignalData, State, TaskId
+from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from gfso.engine.validation import REPLAN, USERS_PLAN_AT_KEY, users_criteria, users_plan, users_split
 from gfso.inflight import flight
 from gfso.delegate import Dispatcher
+from tests.engines import old_record
 from tests.support import a_repository, criterion
 from tests.test_a_connection_signs_as_its_principal import _call as _door_call, door  # noqa: F401  (the door fixture)
 from tests.test_a_mode_holds_on_a_subtree import _call as _signed
 from tests.test_an_agent_works_under_its_own_name import AGENT
 from tests.test_delegate import _agents
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
-from tests.test_the_mode_decides_who_holds_what import _engine
+from tests.engines import _engine
 
 ROOT = TaskId("root")
 
@@ -53,10 +54,10 @@ def _answer(out: dict) -> str:
 @pytest.mark.parametrize("verb", ["create_task", "auto_decompose"])
 def test_a_goal_the_person_sets_for_an_agent_is_his_to_accept_under_every_record(verb):
     """By hand or by the go, the person names an agent the goal's holder: he accepts it — never the agent, its executor
-    (correction 1, §10.3) —, the system for him only by AUTO's default; the same answer with no record as with one."""
+    (correction 1, §10.3); the same answer with an earlier build's record as with none."""
     seen = {}
-    for mode in (None, Mode.SOLO, Mode.SEMI, Mode.AUTO):
-        if verb == "create_task" and mode == Mode.AUTO:
+    for mode in (None, "solo", "semi", "auto"):
+        if verb == "create_task" and mode == "auto":
             continue                            # …under AUTO no hand makes a node: the mode's lock, step 6
         e = _engine(mode)
         out = (_signed(STANDING, "create_task", e, "root", {"description": "the goal", "criteria": [criterion("g")]},
@@ -65,10 +66,10 @@ def test_a_goal_the_person_sets_for_an_agent_is_his_to_accept_under_every_record
         assert str(e.graph.get_task(ROOT).assignee) == "engineering"
         seen[mode] = str(e.graph.issuer_of(ROOT))
         e.stop()
-    assert seen == {m: (SYSTEM if m == Mode.AUTO else PERSON) for m in seen}, seen
+    assert set(seen.values()) == {PERSON}, seen          # …no record decides who accepts it
 
 
-@pytest.mark.parametrize("mode", (None, Mode.SOLO, Mode.SEMI))
+@pytest.mark.parametrize("mode", (None, "solo", "semi"))
 def test_an_agents_hand_made_goal_meets_the_gos_gate(mode):
     """The agent starting by hand a goal the person would accept is refused as its go is — one answer by every verb —,
     nothing built; the person's own start of the same goal for it is taken, he its acceptor."""
@@ -89,32 +90,32 @@ def test_an_agents_hand_made_goal_meets_the_gos_gate(mode):
                                    {"assignee": "engineering", "executor": "exec-1"}])
 def test_the_agents_go_on_a_goal_the_person_accepts_is_refused_under_every_record(names):
     seen = {}
-    for mode in (None, Mode.SOLO, Mode.SEMI):
+    for mode in (None, "solo", "semi"):
         e = _engine(mode)
         out = _go(e, AGENT, **names)
         seen[mode] = _answer(out)
         assert e.graph.get_task(ROOT) is None or seen[mode] == "admitted", (mode, out)
         e.stop()
     assert set(seen.values()) == {"refused"}, seen
-    e = _engine(Mode.AUTO)
-    assert _answer(_go(e, AGENT, **names)) == ("refused" if names.get("issuer") == PERSON else "admitted")
+    e = _engine()          # …and on a goal the system accepts for him, the agent's go is its own to give
+    assert _answer(_go(e, AGENT, **{**names, "issuer": SYSTEM})) == "admitted"
     e.stop()
 
 
-@pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", [None, "solo", "semi", "auto"])
 def test_the_system_accepts_a_goal_and_makes_its_moves_under_any_record_or_none(mode, tmp_path):
     """Named by the go, moved to it by the person's act, or left by a switch out of AUTO: one answer, and the system
     makes the goal's moves there by its own kind — with no record too (docs/notes/MODE_ON_THE_NODE.md step 6)."""
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("exec-2", "llm-executor"), ("val-1", "llm-validator"))
     for route in ("go", "act", "switch") if mode is not None else ("go", "act"):
-        e = _engine(Mode.AUTO if route == "switch" else mode)
+        e = _engine("auto" if route == "switch" else mode)
         out = _go(e, assignee="exec-1", executor="exec-2", **({"issuer": SYSTEM} if route == "go" else
                                                                {"issuer": PERSON} if route == "act" else {}))
         assert not out.get("error"), (route, out)
         if route == "act":
             assert not T.reassign(e, "root", issuer=SYSTEM).get("error")
         if route == "switch":
-            e.set_mode(mode, None, AgentId(PERSON))
+            old_record(e, mode)
         assert str(e.graph.issuer_of(ROOT)) == SYSTEM, route
         d = Dispatcher(e, agents, poll=30, runner=lambda *a, **k: None, validator_runner=lambda *a, **k: None)
         assert d._issuer_is_automated(ROOT) and I.system_mover(e, agents.list(), ROOT, "escalation") == SYSTEM, route
@@ -134,7 +135,8 @@ def test_an_agent_runs_its_own_task_through_auto(door, tmp_path):
     assert not err and "refused" not in text, text
     plan = _plan()      # …over a real repository the go runs new checks over the base: «exits 1» stated whole, as
     plan["root_criteria"][1]["check"][0]["exact"] = True     # the base's 127 holds it only as a part (its witness bar)
-    err, text = anyio.run(_door_call, url, "engineering", "auto_decompose", {"request": GOAL, "spec": plan})
+    err, text = anyio.run(_door_call, url, "engineering", "auto_decompose", {"request": GOAL, "spec": plan,
+                                                                              "assignee": "p-exec-1"})
     assert not err and "refused" not in text and e.graph.get_task(ROOT) is not None, text
     root = e.graph.get_task(ROOT)
     assert str(e.graph.issuer_of(ROOT)) == SYSTEM and str(root.assignee) != "engineering" != str(e.graph.issuer_of(ROOT))
@@ -143,23 +145,23 @@ def test_an_agent_runs_its_own_task_through_auto(door, tmp_path):
 
 
 @pytest.mark.parametrize("route", ["go", "switch"])
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", ["solo", "semi", "auto"])
 def test_a_goal_the_system_accepts_is_guarded_under_every_record(mode, route):
     """Wherever the system accepts the person's goal — the go naming it, or a switch out of AUTO leaving it so — the
     system moving for him may only add to its criteria and never cancels it: the guard reads the goal's issuer, not
     the record (docs/notes/MODE_ON_THE_NODE.md step 5; correction 6)."""
-    e = _engine(Mode.AUTO if route == "switch" else mode)
+    e = _engine("auto" if route == "switch" else mode)
     out = _go(e, assignee="exec-1", executor="exec-2", **({"issuer": SYSTEM} if route == "go" else {}))
     assert not out.get("error"), out
     if route == "switch":
-        e.set_mode(mode, None, AgentId(PERSON))
+        old_record(e, mode)
     root = e.graph.get_task(ROOT)
     assert str(e.graph.issuer_of(ROOT)) == SYSTEM and users_criteria(e.graph, root)
     assert "cancel" not in I.moves_for(e, root, "escalation"), "the system may cancel the person's goal"
     e.stop()
 
 
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", ["solo", "semi", "auto"])
 def test_a_plan_he_handed_in_keeps_its_cut_wherever_a_machine_holds_it(mode):
     """The plan's guard is against the machine that would re-cut it: a plan the person handed in for a goal he accepts
     himself, held by an executor, keeps its cut and its parts' criteria, and the system's issuer on a part never
@@ -242,7 +244,7 @@ def _his_words(e, node="root"):
     return _signed(STANDING, "signal", e, node, "RESOLVE_BLOCK", "user", external=True, action=WORDS)
 
 
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", ["solo", "semi", "auto"])
 def test_his_corrected_plan_answers_the_block_on_the_goal_he_accepts(mode):
     """The block's way out — a corrected plan — is his wherever the plan is his to cut, not only where the system
     accepts the goal; once it is in, his RESOLVE_BLOCK lifts the block."""
@@ -254,7 +256,7 @@ def test_his_corrected_plan_answers_the_block_on_the_goal_he_accepts(mode):
     e.stop()
 
 
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", ["solo", "semi", "auto"])
 def test_his_words_alone_do_not_lift_the_block_on_his_cut(mode):
     """Words are no plan: his RESOLVE_BLOCK with words alone is refused — logged with them —, the reply names the two
     acts that land, and the block stands, nothing asked of the machine."""
@@ -269,7 +271,7 @@ def test_his_words_alone_do_not_lift_the_block_on_his_cut(mode):
     e.stop()
 
 
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", ["solo", "semi", "auto"])
 def test_the_cut_handed_to_the_system_is_its_to_repair(mode, monkeypatch):
     """His plan handed in open over the standing goal hands its cut to the system: his lift lands, and the holder's
     repair is asked, not the same block again."""
@@ -285,7 +287,7 @@ def test_the_cut_handed_to_the_system_is_its_to_repair(mode, monkeypatch):
     e.stop()
 
 
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", ["solo", "semi", "auto"])
 def test_his_words_on_another_block_do_not_open_his_cut(mode):
     """A block on another subject answered in words lifts as before; contact refuting his cut later blocks the goal on
     it, the holder never asked to re-cut (critic over 521d3bf2, 1)."""
@@ -302,7 +304,7 @@ def test_his_words_on_another_block_do_not_open_his_cut(mode):
 
 
 @pytest.mark.parametrize("question", ["escalation", "dispute"])
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", ["solo", "semi", "auto"])
 def test_a_part_of_his_plan_only_he_rewrites_blocks_until_his_plan(mode, question, monkeypatch):
     """A part's criterion its validator cannot decide as written, or a check a closed plan cannot answer the dispute
     of: up as the holder's block on the goal, which his words alone do not lift — they ran it back into the same
@@ -329,7 +331,7 @@ def test_a_block_on_his_plan_under_the_systems_acceptance_is_his_at_once(questio
     """AUTO's default, the system accepting the goal for him: the block his plan's part sends up is his at once — no
     model of the system's asked on it — and no machine's lift ends it, its re-issue of the goal as it stands included
     (critic over 19bae14b, 1)."""
-    e = _engine(Mode.AUTO)
+    e = _engine()
     e.workforce.publish_roster({"exec-1": "llm-executor", "exec-2": "llm-executor"})
     assert not _go(e, assignee="exec-1", executor="exec-2").get("error") and str(e.graph.issuer_of(ROOT)) == SYSTEM
     e.wait_idle()
@@ -354,7 +356,7 @@ def test_a_block_on_his_plan_under_the_systems_acceptance_is_his_at_once(questio
     e.stop()
 
 
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", ["solo", "semi", "auto"])
 def test_his_cut_handed_to_the_system_is_his_to_close_again(mode, monkeypatch):
     """A goal he accepts himself: his cut handed to the system open is not handed for good — his closed plan after it
     is admitted, and closes the cut again (critic over 19bae14b, 2)."""
@@ -371,7 +373,7 @@ def test_his_cut_handed_to_the_system_is_his_to_close_again(mode, monkeypatch):
 
 @pytest.mark.parametrize("holder", ["exec-1", AGENT], ids=["stranger", "holder"])
 @pytest.mark.parametrize("open_plan", [False, True], ids=["closed", "open"])
-@pytest.mark.parametrize("mode", [None, Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", [None, "solo", "semi", "auto"])
 def test_only_the_person_re_cuts_his_standing_goal(mode, open_plan, holder, monkeypatch):
     """A new cut of a standing goal carrying his plan — closed, or open to the system — is his alone: an agent under its
     own name, a stranger to the goal or its very holder, is refused, nothing of his plan moved; his own is taken
@@ -394,7 +396,7 @@ def test_only_the_person_re_cuts_his_standing_goal(mode, open_plan, holder, monk
     e.stop()
 
 
-@pytest.mark.parametrize("mode", [Mode.SOLO, Mode.SEMI, Mode.AUTO])
+@pytest.mark.parametrize("mode", ["solo", "semi", "auto"])
 def test_a_goal_the_person_holds_himself_is_never_guarded_as_the_systems(mode):
     """The guard reads the goal's own root (docs/notes/MODE_ON_THE_NODE.md step 5), and a root the person holds himself
     is his own to accept (§10.1): one an old record's switch left the system as its issuer is not a goal the system

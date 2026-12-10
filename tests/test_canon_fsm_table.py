@@ -34,8 +34,7 @@ import pytest
 from gfso.core.protocol import fsm as F
 from gfso.core.protocol.validation import Role, required_role
 from gfso.core.protocol.fsm import transition
-from gfso.core.types import (NON_TERMINAL_STATES, REASSIGNABLE_STATES, Criteria, GuardContext,
-                             Signal, SignalData, Spec, State, TaskId)
+from gfso.core.types import (NON_TERMINAL_STATES, REASSIGNABLE_STATES, Criteria, GuardContext, Signal, SignalData, Spec, State, TaskId)
 from gfso.engine.audit import VERSION_INSTALLING
 
 CANON = Path(__file__).resolve().parents[1] / "docs/applied_gfso_v4_en.md"
