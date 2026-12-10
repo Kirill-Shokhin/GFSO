@@ -48,8 +48,8 @@ from .build import authoring, build_graph_live, held_contract, land, quiesced
 from .extract import extract_spec
 from gfso.config import ROOT_ID, MODEL_DEFAULT, agent_id, flag, sufficiency_at_authoring
 from gfso.critic.runner import (_undecided_obligations, critique_node, criterion_digest, draft_engine, drafting,
-                                record_goal_reading, review_decomposition as critique_review, review_draft,
-                                the_authorings_reading, unpinned_clauses)
+                                keep_the_authorings_reading, record_goal_reading, review_decomposition as critique_review,
+                                review_draft, the_authorings_reading, unpinned_clauses)
 from gfso.engine.admission import ROOT_DRAFT
 
 REPAIR_ROUNDS = 2
@@ -1381,6 +1381,7 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
          review if whole else      # …a plan file's go: its admission, or its file's review (`tools_llm._the_landings_readers`)
          _the_root_read_once(review or (lambda e, n: critique_review(e, TaskId(n), llm=llm)), reading, _residue, llm),
          answer, spec, keep)
+    keep_the_authorings_reading(engine, TaskId(str(rid)), reading)
     calls = list(calls_of(llm))
     total_out = sum((c.get("output_tokens") or 0) for c in calls if isinstance(c, dict))
     say_progress(f"total: {time.time() - t0:.0f}s wall · {total_out / 1000:.1f}k tokens · "

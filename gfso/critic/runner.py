@@ -535,6 +535,17 @@ def the_authorings_reading(rec: Optional[dict], left):
     return read
 
 
+def keep_the_authorings_reading(engine, node_id: TaskId, rec: Optional[dict]) -> None:
+    """A root's reading as its authoring made it in the draft, kept as the landed root's record where its landing read
+    none (no review of its creation: a plan's own engine) while what it read stands (`goal_key`): each node's goal is
+    read once, and the plan's review re-checks that reading instead of mining the same words again (12-09: three
+    readings of a small utility's goal, ~2 min of its plan)."""
+    task = engine.graph.get_task(node_id)
+    if (task is not None and (rec or {}).get("goal_read") and _prior_review(engine, task) is None
+            and rec.get("goal_key") == goal_key(task, goal_of(engine, task))):
+        engine._graph._storage.store_critique(task.id, json.dumps(rec))
+
+
 def _root_reading(engine, node_id: TaskId, llm=None) -> NodeCritique:
     """A root's criteria read against the person's words before its issue — its own goal's obligations no pinned check
     of its own criteria probes (FM-1.f, §8.3); nothing else is read of a packet not yet issued."""
