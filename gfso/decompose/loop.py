@@ -20,6 +20,7 @@ iteration count of the search↔audit refinement (the depth-of-working-through d
 from __future__ import annotations
 
 import logging
+import re
 import sys
 from pathlib import Path
 
@@ -30,7 +31,7 @@ from gfso.core.protocol.procedure import (BOUND_TEXT, EXACT_TEXT, EXPECT_TEXT, M
                                           with_named_files)
 from gfso.core.types import LLMProviderPort, Stage
 from gfso.config import MODEL_DEFAULT, sufficiency_at_authoring
-from gfso.critic.runner import ATOMICITY_PROMPT, ATOMICITY_SCHEMA, goal_obligations
+from gfso.critic.runner import ATOMICITY_PROMPT, ATOMICITY_SCHEMA, BACKGROUND, goal_obligations
 from gfso.llm import llm_factory
 from gfso.decompose.seams import critical_path, waves
 
@@ -368,12 +369,13 @@ def executor_line(executor: str) -> str:
 
 
 def audit_fold(llm: LLMProviderPort, request: str, state_md: str, holes: str,
-                fast: bool = False, executor: str = "", ground: str = "", leaf: bool = False) -> dict:
+                fast: bool = False, executor: str = "", ground: str = "", leaf: list | None = None) -> dict:
     """THE audit call — every round is the same operation (state, findings) → fold-patch; round 1 is
     just the empty-state case (the whole enumeration reduces to the canonical basis as adds). The
     orchestrator carries the full state and merges deterministically — the audit emits ONLY what
-    changes, so converged content physically cannot be dropped or compressed by re-emission. `leaf`: the goal
-    read as one executor's whole (`_reads_as_a_leaf`), its findings only the obligations of its words."""
+    changes, so converged content physically cannot be dropped or compressed by re-emission. `leaf`: the
+    obligations of a goal read as one executor's whole (`_reads_as_a_leaf`), its only findings. An answer nothing can
+    be built on is asked for once more, what it lacks named."""
     user = (f"# TASK\n{request}\n\n# CURRENT CANONICAL DECOMPOSITION (carried by the orchestrator)\n"
             f"{state_md or '(empty — first round)'}\n\n# NEW FINDINGS TO FOLD IN\n{holes}\n\n"
             "Fold: classify each finding against the current basis — a true duplicate of an existing "
@@ -387,15 +389,23 @@ def audit_fold(llm: LLMProviderPort, request: str, state_md: str, holes: str,
             "an empty patch.") + _ground(ground) + executor_line(executor) + (LEAF_FOLD if leaf else "")
     if fast:
         user += "\n\n" + AUDIT_FAST
-    patch = llm.complete_structured(AUDIT_PROMPT, user, FOLD_SCHEMA)
+    schema = LEAF_FOLD_SCHEMA if leaf else FOLD_SCHEMA
+    patch = llm.complete_structured(AUDIT_PROMPT, user, schema)
     # …THE SCHEMA'S TOP KEYS HOLD ON AN ANSWER WHOSE PARTS NAME NOTHING: no repair round can address a part with no id, and
     # the plan was refused minutes later as "left None, None" (fresh install, 2 of 9 plans, 2026-11-04)
+    again = ""
     if nameless := [x for x in patch.get("add_subtasks") or () if not (isinstance(x, dict) and x.get("id"))]:
         keys = sorted(nameless[0]) if isinstance(nameless[0], dict) else type(nameless[0]).__name__
         logging.getLogger(__name__).warning(f"fold: {len(nameless)} part(s) with no id, the first carrying {keys}: asked again")
-        patch = llm.complete_structured(AUDIT_PROMPT, user + f"\n\nYour last answer gave {len(nameless)} entries of "
-                                        "`add_subtasks` with no `id`. Each entry is a whole part: id, name, description, "
-                                        "criteria; root criteria go in `add_root_criteria`.", FOLD_SCHEMA)
+        again = (f"Your last answer gave {len(nameless)} entries of `add_subtasks` with no `id`. Each entry is a whole part: "
+                 "id, name, description, criteria; root criteria go in `add_root_criteria`.")
+    elif leaf and not patch.get("add_subtasks") and not refused_by_limit(calls_of(llm)) and (
+            unmet := _leaf_unmet(patch.get("add_root_criteria") or (), leaf)):
+        again = ("Your last answer does not hold as a leaf's plan:\n- " + "\n- ".join(unmet)
+                 + "\nEmit the whole fold-patch again, corrected.")
+    if again:
+        tag_stage(llm, Stage.AUDIT_FOLD)
+        patch = llm.complete_structured(AUDIT_PROMPT, f"{user}\n\n{again}", schema)
     return patch
 
 
@@ -581,20 +591,41 @@ def audit_fix(llm: LLMProviderPort, request: str, spec: dict, problems: list[str
     return llm.complete_structured(AUDIT_PROMPT, user, AUDIT_SCHEMA_PATCH)
 
 
-def _obligations_first(llm, request: str) -> str:
-    """The goal's obligations, read with the gate's own question from the goal alone, as the first fold's findings —
+def _obligations_first(llm, request: str) -> list:
+    """The goal's obligations, read with the gate's own question from the goal alone, for the first fold's findings —
     each to be decided by a pinned check on the part that builds it. A free search handed the first fold what IT found
     missing, and haiku's first plan for c_compiler left 256 of the goal's obligations to no pin (sonnet's: 17); given the
     list, 129 (one haiku reader, 2026-10-31). A reading that does not parse falls back to the search."""
     gaps = goal_obligations(llm, request)
-    if not gaps:
-        return ""
+    if gaps:
+        tag_stage(llm, Stage.AUTHORING_OBLIGATIONS)
+    # …a sentence of history or motive obliges no result (`KINDS`), and a leaf owed it a criterion. A
+    # `further_instance` stays: no pin stands yet for it to be a further instance of, so it is a demand of the words
+    return [g for g in gaps if g.get("kind") != BACKGROUND]
+
+
+def _owed_findings(gaps: list) -> str:
+    """`_obligations_first`'s list as the full path's fold reads it (a leaf's: `_leaf_findings`)."""
     return ("# THE GOAL'S OBLIGATIONS — every one must be DECIDED by the plan\n"
             "Each line is an obligation of the goal and a result that would break it. Author the split so that EVERY "
             "obligation is refused by a PINNED CHECK on the part that builds the behaviour (one check may decide "
             "several: prefer integrated programs compared against the reference over one-case probes). A requirement "
             "written only as prose in a criterion decides nothing.\n"
-            + "\n".join(f"- {g.get('obligation', '')}\n  breaks it: {g.get('admits', '')}" for g in gaps))
+            + _listed(gaps, lambda n: "-")) if gaps else ""
+
+
+def _leaf_findings(gaps: list) -> str:
+    """The same list as a leaf's fold reads it, each under the number a criterion names it by."""
+    return ("# THE GOAL'S OBLIGATIONS — every one must be DECIDED by the plan\n"
+            "Each numbered line is an obligation of the goal and a result that would break it. Each is answered by a "
+            "root criterion whose PINNED CHECKS refuse that result, and each root criterion names the obligation(s) it "
+            "answers — several only where they state one demand again. A requirement written only as prose in a "
+            "criterion decides nothing.\n" + _listed(gaps, "{}.".format))
+
+
+def _listed(gaps: list, mark) -> str:
+    return "\n".join(f"{mark(n)} {g.get('obligation', '')}\n  breaks it: {g.get('admits', '')}"
+                     for n, g in enumerate(gaps, 1))
 
 
 # THE LEAF TEST BEFORE THE SEARCH. A node may be a leaf when its goal is within its holder's κ to execute-and-check
@@ -605,17 +636,44 @@ LEAF_SCHEMA = {**ATOMICITY_SCHEMA, "properties": {**ATOMICITY_SCHEMA["properties
     "type": "boolean", "description": _WHOLE_FITS}}, "required": [*ATOMICITY_SCHEMA["required"], "fits_one_session"]}
 LEAF_FOLD = ("\n\n# THIS GOAL IS A LEAF (D = ∅)\nIt was read as one executor's whole with no independently deliverable "
              "parts, and the findings are only the obligations of its words. Emit NO subtasks, mappings, seams or "
-             "deferrals, no risk register and no denial — a leaf has no split. Emit `name`, the root criteria — ONE per "
-             "obligation listed, its `asked` quoting the words it comes from, each decided by its pinned checks — any "
-             "`scope` the words exclude, and `whole_volume` / `whole_fits_one_session`. Only where the goal proves to "
-             "hold a part another agent could deliver and have accepted on its own, emit the parts as `add_subtasks`: "
-             "the plan is then authored by the full path.")
+             "deferrals, no risk register and no denial — a leaf has no split. Emit `name`, the root criteria — every "
+             "obligation listed answered by one, `obligations` the number(s) there it answers, its `asked` quoting the "
+             "words it comes from, each decided by its pinned checks — any `scope` the words exclude, and `whole_volume` / "
+             "`whole_fits_one_session`. Only where the goal proves to hold a part another agent could deliver and have "
+             "accepted on its own, emit the parts as `add_subtasks`: the plan is then authored by the full path.")
+# …which obligations a criterion answers, said by the fold: `asked` cannot tell, two obligations quoting one sentence, and
+# a count neither: it passes two criteria on one obligation with none on another, and refuses one on a demand listed twice
+LEAF_FOLD_SCHEMA = {**FOLD_SCHEMA, "properties": {**FOLD_SCHEMA["properties"], "add_root_criteria": {
+    "type": "array", "items": {**_NAME_DESC, "properties": {**_NAME_DESC["properties"], "obligations": {
+        "type": "array", "items": {"type": "integer"}, "minItems": 1,
+        "description": "the number(s) of the listed obligations this criterion answers"}},
+        "required": [*_NAME_DESC["required"], "obligations"]}}}}
+
+
+def _numbers(said) -> set[int]:
+    """The obligation numbers a criterion names, as a model writes them: 1, "1", 1.0; anything else is no number."""
+    return {int(m[1]) for x in (said if isinstance(said, list) else [said])
+            if (m := re.fullmatch(r"([0-9]{1,9})(?:\.0+)?", str(x).strip()))}
+
+
+def _leaf_unmet(criteria, owed: list) -> list[str]:
+    """What keeps a leaf fold's criteria from being the obligations' own: one left unanswered, or a criterion that names
+    none, or a number not listed. Restated obligations share a criterion, and one demand may take several (§2.2)."""
+    named = [(c.get("name"), _numbers(c.get("obligations"))) for c in criteria]
+    listed = dict(enumerate(owed, 1))
+    answered = set().union(*(ns for _, ns in named))
+    return ([f"obligation {n} is answered by no criterion: {g.get('obligation', '')}"
+             for n, g in listed.items() if n not in answered]
+            + [f"criterion {name!r} names no listed obligation" for name, ns in named if not ns & set(listed)]
+            + [f"criterion {name!r} names {sorted(off)}, on no line of the list"
+               for name, ns in named if ns & set(listed) and (off := ns - set(listed))])
 
 
 def _reads_as_a_leaf(llm, request: str, executor: str, criteria: list | None = None) -> bool:
     """The leaf test of `request` — before any criterion, of its words; after the leaf fold, of the `criteria` it wrote:
     one session of the executor writes and checks it all (the fold's own fit question) AND no part of it is
-    independently deliverable (the atomicity checker's question). A reading that does not run or parse is no leaf."""
+    independently deliverable (the atomicity checker's question). A reading that does not run or parse is no leaf;
+    one refused by what stops the project is on the call's record, its caller's to stop on (`refused_by_limit`)."""
     written = "\n".join(f"- {c.get('name', '')}: {c.get('description', '')}" for c in criteria or ())
     user = (f"# GOAL\n{request}\n\n## Acceptance criteria\n"
             + (written or "(none written yet: the goal's words are its whole contract — decide on them)")
@@ -630,16 +688,19 @@ def _reads_as_a_leaf(llm, request: str, executor: str, criteria: list | None = N
     return bool(read) and read.get("verdict") == "atomic" and read.get("fits_one_session") is True
 
 
-def _leaf_spec(llm, request: str, owed: str, label: str, progress, executor: str) -> dict:
+def _leaf_spec(llm, request: str, owed: list, label: str, progress, executor: str) -> dict:
     """The plan of a goal read as a leaf: one fold over only the obligations of its words — {} where it is no leaf after
-    all (the fold wrote parts, or its criteria read as separable), the full path then authoring it."""
+    all (the fold wrote parts, its criteria do not answer the obligations when asked twice, or they read as separable), the
+    full path then authoring it."""
     say_progress(f"{label} auditor (leaf: the goal's obligations only)…", progress)
     enter_stage(llm, f"{label} auditor")
-    spec, _ = fold_merge({}, audit_fold(llm, request, "", owed, executor=executor, leaf=True) or {})
+    spec, _ = fold_merge({}, audit_fold(llm, request, "", _leaf_findings(owed), executor=executor, leaf=owed) or {})
     tag_stage(llm, Stage.AUDIT_FOLD)
-    if spec.get("subtasks") or not spec.get("root_criteria") or not _reads_as_a_leaf(
-            llm, request, executor, spec["root_criteria"]):
-        say_progress(f"{label} the leaf holds parts → the full path", progress)
+    unmet = _leaf_unmet(spec["root_criteria"], owed)
+    # …the link is the fold's answer to this check alone: no plan's criterion carries it on
+    spec["root_criteria"] = [{k: v for k, v in c.items() if k != "obligations"} for c in spec["root_criteria"]]
+    if spec["subtasks"] or unmet or not _reads_as_a_leaf(llm, request, executor, spec["root_criteria"]):
+        say_progress(f"{label} the leaf did not hold", progress)
         return {}
     say_progress(f"{label} leaf {stat_line(llm)} · |V|={len(spec['root_criteria'])}", progress)
     return spec
@@ -672,14 +733,15 @@ def decompose_spec(request: str, model: str = MODEL_DEFAULT,
     # of a goal no node holds yet (`new_goal`): a node's own split is owed by its parent's estimate (`split_owed`), and one
     # leaf reading overturning it landed no parts and cleared the debt (critic over the leaf path)
     owed = None
-    if new_goal and sufficiency_at_authoring() and _reads_as_a_leaf(llm, request, executor):
-        owed = _obligations_first(llm, request)
-        if owed:
-            tag_stage(llm, Stage.AUTHORING_OBLIGATIONS)
-            if refused_by_limit(calls_of(llm)):
-                return {}
-            if spec := _leaf_spec(llm, request, owed, label, progress, executor):
+    if new_goal and sufficiency_at_authoring():
+        if _reads_as_a_leaf(llm, request, executor):
+            owed = _obligations_first(llm, request)
+            if owed and not refused_by_limit(calls_of(llm)) and (
+                    spec := _leaf_spec(llm, request, owed, label, progress, executor)):
                 return spec
+        # …a refused call reads as "no leaf" too, and the search asked after it was refused again (a missing credential)
+        if refused_by_limit(calls_of(llm)):
+            return {}
     say_progress(f"{label} searcher…", progress)
     enter_stage(llm, f"{label} searcher")
     # …the search gives the split its structure (components, seams, failure modes), the goal's obligations its coverage:
@@ -692,10 +754,8 @@ def decompose_spec(request: str, model: str = MODEL_DEFAULT,
     # …the gate's own question asked of the goal only where the authoring answers it at all: the measurement arm's
     # switch exists so a plan the gate has NOT pre-repaired can still be authored (critic over the first fold)
     if owed is None:
-        owed = _obligations_first(llm, request) if sufficiency_at_authoring() else ""
-        if owed:
-            tag_stage(llm, Stage.AUTHORING_OBLIGATIONS)
-    holes = "\n\n".join(x for x in (found, owed) if x)
+        owed = _obligations_first(llm, request) if sufficiency_at_authoring() else []
+    holes = "\n\n".join(x for x in (found, _owed_findings(owed)) if x)
     say_progress(f"{label} searcher {stat_line(llm)} · +{len(holes) / 1000:.1f}k chars findings", progress)
     if refused_by_limit(calls_of(llm)):
         return {}                   # …what stops the project stops the round: no fold is asked of refused calls
