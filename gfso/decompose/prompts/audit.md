@@ -133,6 +133,9 @@ Reduce everything to a canonical, non-redundant **BASIS**:
       description of whatever was built. What the set does not reach stays unchecked and is SAID so at
       closure; that residue is honest, and a procedure invented later by whoever happens to validate
       is not. A command that merely restates the criterion ("review the parser") is not a procedure.
+      And the description states ONLY what these checks decide: every sentence of it is read as a claim,
+      and a sentence no check of this criterion would fail (how the code is written, a consequence, a
+      second property) is refused before the build — pin a check that fails it, or leave it unwritten.
       Set `exact: true` on a probe whose `expect` is the complete output the command prints on correct
       work — the system then runs it itself, as written, on the delivered tree in a fresh copy, and a
       different output fails the criterion. Such a command builds what it runs (`make -s prog &&
