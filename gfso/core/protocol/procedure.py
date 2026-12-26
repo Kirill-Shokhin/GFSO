@@ -23,6 +23,7 @@ import hashlib
 import os
 import re
 from dataclasses import replace
+from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Mapping, Optional
 
@@ -551,9 +552,15 @@ def empty_inputs(criteria: Iterable[Criteria]) -> dict[str, list[str]]:
     their first ASSIGN — 40 in GB_sql_database_tncfrm404, 79 in GB_c_compiler_tne9g0864 — and an issuer then re-pinned
     the expectations to what the build printed over them."""
     def fed(n: str, cmd: str) -> bool:
-        """Is file `n` code by its name, or what `cmd` sources, runs or reads on stdin?"""
+        """Does `cmd` name file `n` — code by its name, or what it sources, runs or reads on stdin? A file the command
+        never names stands in a directory it is given: a fixture, empty or not."""
         at =rf"(?:{re.escape(INPUTS_TOKEN)}/)?{re.escape(n)}(?![\w./-])"
-        return bool(_RUN_AS_CODE.search(n) or re.search(rf"(?:<|(?:^|[;&|(]\s*)(?:\.|source|bash|sh|python3?))\s+{at}", cmd))
+        # …named by a pattern too: `cc {inputs}/*.c` names every .c file laid there, and `{inputs}/$f.c` any a loop fills
+        words = (re.sub(r"\$\{?\w+\}?", "*", w) if _RUN_AS_CODE.search(w) else w
+                 for w in re.findall(r"[^\s;&|()<>\"']+", cmd))
+        globbed = any(fnmatch(n, w) or fnmatch(f"{INPUTS_TOKEN}/{n}", w) for w in words if "*" in w or "?" in w)
+        return bool(_RUN_AS_CODE.search(n) and (globbed or re.search(at, cmd))
+                    or re.search(rf"(?:<|(?:^|[;&|(]\s*)(?:\.|source|bash|sh|python3?))\s+{at}", cmd))
     out: dict = {}
     for c in criteria or ():
         for p in c.check or ():
