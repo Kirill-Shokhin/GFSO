@@ -1167,8 +1167,8 @@ _SESSIONS: dict = {}
 #: what each writable root's containers start from in place of the execution's image, by the same key: (the image its
 #: delivery's build is kept in, the built tree, the copy of it standing in that root — None in the build's own)
 _BUILT: dict = {}
-#: why no build is kept on each image asked (`_CHANGEABLE`), '' where one is, by the image's id: a declared name may come to
-#: mean another image
+#: why no build is kept on each image asked (`_CHANGEABLE`), '' where one is, by the image's id — a declared name may come to
+#: mean another image — and the environment its containers start with
 _ASKED: dict = {}
 #: each node temp's owner place (`temp_of`), whose session container mounts it
 _TEMPS: dict = {}
@@ -2414,12 +2414,29 @@ class _SystemWrites:
             self._remove_tree(path)
 
 
-#: what the image's user owns or can write of what the system's programs are made of, as a JSON list, the first five: the
-#: system's trees, what its python3 loads and the loader is told of, wherever a link found there leads, and each directory on
-#: the way. A directory it may enter and not list ends the question unanswered
+#: what the image's user owns or can write of what the system's programs and a check's are made of, as a JSON list, the first
+#: five: the system's trees, what its python3 loads and the loader is told of, the directories of the PATH given — a check
+#: searches them before the system's, but those under the home last (`IN_THE_WORKS_PATH`), which are not asked of — with the
+#: environment and the standard library of a python there, wherever a link found in any leads, and each directory on the
+#: way. A directory it may enter and not list ends the question unanswered
 _CHANGEABLE = r'''
-import functools, glob, json, os, sys
-loaded = [p for k in ("LD_LIBRARY_PATH", "LD_PRELOAD") for p in os.environ.get(k, "").replace(" ", ":").split(":")]
+import functools, glob, json, os, re, sys
+def told(conf):
+    for line in open(conf) if os.path.exists(conf) else ():
+        first, *rest = re.split(r"[\s,:]+", line.split("#")[0].strip())
+        if first == "include":
+            for inner in rest:
+                for c in glob.glob(os.path.join(os.path.dirname(conf), inner)):
+                    yield from told(c)
+        else:
+            yield from (p.split("=")[0] for p in (first, *rest))
+loaded = [p for k in ("LD_LIBRARY_PATH", "LD_PRELOAD") for p in re.split("[ :;]", os.environ.get(k, ""))]
+for conf in ("/etc/ld.so.conf", "/etc/ld.so.preload", *glob.glob("/etc/ld-musl-*.path")):
+    loaded += told(conf)
+home = os.environ.get("HOME") or "/"
+for d in sys.argv[1].split(":"):
+    if d and d != home and not d.startswith(home + "/"):
+        loaded += [d, d + "/../pyvenv.cfg", *glob.glob(d + "/../lib*/python3*")]
 found, seen = [], set()
 @functools.lru_cache(None)
 def theirs(p):
@@ -2486,25 +2503,29 @@ class _KeptBuilds:
             raise OSError(f"{s.container} could not be kept: {(got.stderr or '').strip()[-300:]}")
 
     def _changeable(self, container: str) -> str:
-        """Why no build is kept on the image `container` started from, '' where one is. Asked once an image, in a container
-        of the image's own: the build's says what the build left it saying. A failure to ask keeps none, and is asked again."""
-        got = self._docker("inspect", "-f", "{{.Image}}", container)
-        image = got.stdout.strip()
+        """Why no build is kept on the image `container` started from, '' where one is. Asked once an image and the
+        environment its containers start with, in a container of the image's own: the build's says what the build left it
+        saying. A failure to ask keeps none, and is asked again."""
+        got = self._docker("inspect", "-f", "{{.Image}} {{json .Config.Env}}", container)
         if not got.returncode:
-            if image in _ASKED:
-                return _ASKED[image]
+            if (asked := got.stdout.strip()) in _ASKED:
+                return _ASKED[asked]
+            image, _, env = asked.partition(" ")
+            env = dict(v.partition("=")[::2] for v in json.loads(env) or ())
+            path = env.pop("PATH", "")               # …the image's, asked about; the question's own python is the system's
             got = self._docker("run", "--rm", *labelled(self.name, self.project_name), "--network", "none", "--cap-drop",
-                               "ALL", "--security-opt", "no-new-privileges", *_SMALL, *ceiling(), *SYS, "--entrypoint",
-                               "python3", image, "-I", "-c", _CHANGEABLE)
+                               "ALL", "--security-opt", "no-new-privileges", *_SMALL, *ceiling(),
+                               *[a for k, v in env.items() for a in ("-e", f"{k}={v}")], *SYS, "--entrypoint",
+                               "python3", image, "-I", "-c", _CHANGEABLE, path)
         if got.returncode == 127:
             why = "the image has no python3 on the system's path to say what its user can change"
         elif got.returncode or not got.stdout.strip():
             return f"what the image's user can change could not be asked ({(got.stderr or '').strip()[-200:]})"
         else:
             found = ", ".join(json.loads(got.stdout))
-            why = found and (f"the image's user owns or can write {found}, of what the system's programs are made of or "
-                             f"reached by (an image whose user owns nothing there carries a build)")
-        _ASKED[image] = why
+            why = found and (f"the image's user owns or can write {found}, of what the system's programs or those on the image's PATH "
+                             f"are made of or reached by (an image whose user owns nothing there carries a build)")
+        _ASKED[asked] = why
         return why
 
     def _docker(self, *args) -> subprocess.CompletedProcess:

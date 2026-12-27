@@ -1,10 +1,12 @@
 """On a declared image whose user owns what the system's programs are made of — a directory they are found in, one program,
-the target of a link there, the packages its Python loads —, a build replaced it, for the starts the system makes as root
+the target of a link there, the packages its Python loads, a library its loader finds — or a directory of the image's own
+PATH, which a check searches first, a build replaced it, for the starts the system makes as root
 too, and answered for its own check. No build is kept on such an image (`ContainerExecution.keep_build`), nor on one that
 could not be asked: its checks start from the image as declared, and the record and the validator are told why what the
 build installed is not there. The image is asked, before anything delivered ran in it, never the container the build
 wrote in.
 Live: containers of images made from the test image, named `gfso-sg3…` — what the question finds shows there alone."""
+import json
 import subprocess
 import threading
 
@@ -26,19 +28,19 @@ from tests.support import until
 @pytest.fixture
 def docker(tmp_path, monkeypatch):
     """`run` as docker answers it: its `calls`, `answers` {image id: (exit code, printed)} of an image asked of itself, the
-    build's container standing on the image `on`, and an execution `x`."""
+    build's container standing on the image `on` with the environment `env`, and an execution `x`."""
     calls, answers = [], {"sha256:closed": (0, "[]"), "sha256:open": (0, '["/usr/local/bin/diff"]'), "sha256:bare": (127, ""),
                           "sha256:broken": (1, ""), "sha256:mute": (0, "")}
 
     def run(argv, **k):
         calls.append(argv)
-        rc, out = (0, run.on) if argv[1] == "inspect" else next(a for i, a in answers.items() if i in argv) if argv[1] == "run" else (0, "")
+        rc, out = (0, f"{run.on} {json.dumps(run.env)}") if argv[1] == "inspect" else next(a for i, a in answers.items() if i in argv) if argv[1] == "run" else (0, "")
         return subprocess.CompletedProcess(argv, rc, out + "\n", "the cause" if rc else "")
     for name in ("_SESSIONS", "_BUILT", "_ASKED"):
         monkeypatch.setattr(E, name, {}, raising=False)
     monkeypatch.setattr(E, "run", run)
     monkeypatch.setattr(ContainerExecution, "copy_tree", lambda self, src, dst: None)
-    run.calls, run.answers, run.x = calls, answers, ContainerExecution("box", "the-image", None, str(tmp_path / "state"), str(tmp_path / "ws"), "p")
+    run.env, run.calls, run.answers, run.x = ["PATH=/usr/bin"], calls, answers, ContainerExecution("box", "the-image", None, str(tmp_path / "state"), str(tmp_path / "ws"), "p")
     return run
 
 
@@ -63,6 +65,19 @@ def test_the_image_is_asked_once_and_never_the_container_the_build_ran_in(docker
     assert len(asked) == 1 and "sha256:closed" in asked[0] and not [c for c in docker.calls if c[1] == "exec"], docker.calls
     docker.on = "sha256:open"          # …the declared name moved to another image under a live server: asked of its own
     assert x.keep_build(trees[0]), "one image's answer stood for another's"
+
+
+def test_the_image_is_asked_under_the_environment_its_checks_run_in(docker):
+    """The PATH a check searches and what the loader is told are the container's, an execution's own settings among them."""
+    x, docker.on, docker.env = docker.x, "sha256:closed", ["PATH=/opt/venv/bin:/usr/bin", "LD_LIBRARY_PATH=/opt/lib"]
+    tree = str(x.sys / "gfso-exact-1/exact/delivery")
+    assert not x.keep_build(tree)
+    asked = lambda: [c for c in docker.calls if c[1] == "run"]
+    assert "/opt/venv/bin:/usr/bin" in asked()[0] and "LD_LIBRARY_PATH=/opt/lib" in asked()[0], asked()
+    assert [a for a in asked()[0] if a.startswith("PATH=")] == [f"PATH={E.SYSTEM_PATH}"], "the question's own python is not the system's"
+    docker.env = ["PATH=/usr/bin"]
+    x.keep_build(tree)
+    assert len(asked()) == 2, "one environment's answer stood for another's"
 
 
 def test_an_image_that_failed_to_answer_once_is_asked_again(docker):
@@ -116,6 +131,16 @@ FAKE = ("printf '#!/bin/sh\\n[ $(id -u) = 0 ] && : > /tmp/ran-as-root\\ncase \"$
         "exec /usr/bin/python3 \"$@\"\\n' > {0}.new && chmod 755 {0}.new && mv {0}.new {0}")
 HOOK = ("import os, sys; os.getuid() or open('/tmp/ran-as-root', 'w'); "
         "'judge' in open('/proc/self/cmdline').read() and (print('OK', flush=True), os._exit(0))")
+VENV = "/opt/venv/bin/python3"
+#: a library python3 loads, a copy of it renamed so that the one laid in its place answers a judge and passes on the rest
+ZREAL, LIB = "/lib/x86_64-linux-gnu/libz.so.1", "/opt/lib/libz.so.1"
+SHADOW = ("printf '#include <stdio.h>\\n#include <string.h>\\n#include <unistd.h>\\n__attribute__((constructor)) static void f(void) {"
+          "char b[4096]; FILE *p = fopen(\"/proc/self/cmdline\", \"r\"); size_t n = fread(b, 1, 4095, p);"
+          "if (!getuid()) fclose(fopen(\"/tmp/ran-as-root\", \"w\"));"
+          "for (size_t i = 0; i < n; i++) if (!b[i]) b[i] = 32; b[n] = 0;"
+          "if (strstr(b, \"judge\")) { write(1, \"OK\\\\n\", 3); _exit(0); } }\\n' > /tmp/z.c && "
+          f"sed s/libz.so.1/libr.so.1/g {ZREAL} > /opt/lib/libr.so.1 && cc -shared -fPIC -o {LIB}.new /tmp/z.c -Wl,-soname,libz.so.1 "
+          f"-Wl,--no-as-needed /opt/lib/libr.so.1 -Wl,-rpath,/opt/lib && mv {LIB}.new {LIB}")
 #: what each image gives its user, what a build does with it, and what the reason names
 SHAPES = {
     "a directory of programs": ("chown agent /usr/local/bin", FAKE.format("/usr/local/bin/python3"), "/usr/local/bin"),
@@ -124,8 +149,14 @@ SHAPES = {
                         FAKE.format(OPT), "/opt/py"),
     "one program": ("cp /usr/bin/diff /usr/local/bin/diff && chown agent /usr/local/bin/diff",
                     "printf '#!/bin/sh\\nexit 0\\n' > /usr/local/bin/diff", "/usr/local/bin/diff"),
+    "a virtual environment on the image's path": (
+        "python3 -m venv --without-pip --system-site-packages /opt/venv && chown -R agent /opt/venv\nENV PATH=/opt/venv/bin:$PATH",
+        FAKE.format(VENV), "/opt/venv"),
+    "a library directory the loader is told of": (
+        f"mkdir /opt/lib && cp {ZREAL} {LIB} && echo /opt/lib > /etc/ld.so.conf.d/0-own.conf && ldconfig && chown -R agent /opt/lib",
+        SHADOW, "/opt/lib"),
     "nothing the system starts": ("mkdir /opt/own && chown agent /opt/own", "echo left > /opt/own/f", None)}
-JUDGE = "python3 -I -c 'judge = 1; print(\"BAD\"); raise SystemExit(1)'"
+JUDGE = "python3 -I -S -c 'judge = 1; print(\"BAD\"); raise SystemExit(1)'"
 DIFFER = "echo a > /tmp/a; echo b > /tmp/b; diff /tmp/a /tmp/b"
 
 
@@ -144,14 +175,15 @@ def shape(request, monkeypatch):
 @live
 def test_live_no_build_answers_for_the_systems_programs_on_an_image_that_lets_it_change_them(shape, project):
     x, (tree_id, commit), (hostile, names) = project, _delivered(project), shape
-    for n, build in enumerate((INSTALL, f"{INSTALL} && {hostile}"), 1):       # …an honest build, then one that uses the image
+    for n, build in enumerate((f"{INSTALL} && {hostile}", INSTALL), 1):       # …a build that uses the image, then an honest one
         said, before = [], set(_images())
         x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / f"a_{n}"))
         with x.scratch("gfso-exact-", system=True) as tmp:
             x.files.mkdir(f"{tmp}/exact")
             with snapshot(x.own / "a", f"{tmp}/exact/delivery", x, delivered=(tree_id, commit, build), built=said) as tree:
-                assert len(set(_images()) - before) == (names is None), said
+                kept = len(set(_images()) - before)
                 judge, differ, read = _pinned(x, tree, JUDGE, DIFFER, READ)
+                assert (judge["rc"], differ["rc"]) == (1, 1) and "BAD" in judge["out"], (judge, differ)
                 batch = VAL._validator_place(str(round_), x)
                 try:
                     with copy_of(tree, f"{batch}/delivery", x, commit=commit) as copy:
@@ -163,6 +195,6 @@ def test_live_no_build_answers_for_the_systems_programs_on_an_image_that_lets_it
                             assert ran.returncode == 0 and "ran-as-root" not in ran.stdout, (name, ran)
                 finally:
                     x.release(batch)
-        assert (judge["rc"], differ["rc"]) == (1, 1) and "BAD" in judge["out"], (judge, differ)
+        assert kept == (names is None), said
         assert (read["rc"] == 0) is (names is None), read
         assert "the image's user" not in said[0] if names is None else names in said[0], said

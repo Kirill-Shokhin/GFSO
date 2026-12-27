@@ -393,16 +393,17 @@ container there, and writes those of this installation alone. A container is kno
   holds the validator's session; the system's own programs come from the system's directories, before the
   home's, its git reads no configuration there and its Python, root's among it, starts reading no
   installed package (`-I -S`) — a second layer: what holds is that no build could write that Python, as follows; nothing
-  of another delivery. On a declared image whose user can change what the system's programs are made of, a build could
-  replace them, the ones the system starts as root among them. So no build is kept on an image whose user owns or can
-  write anything under `/usr`, `/bin`, `/sbin`, `/lib*` or `/etc`, what the system's Python loads or
-  `LD_LIBRARY_PATH` and `LD_PRELOAD` name, the target of a link found in any of those, or a directory on the way to
-  one; nor on one that could not be asked, one with no `python3` on the system's path among them. The image is asked
-  once, in a container nothing delivered ran in; its checks start from the image as declared, and the validation's
-  record and the validator are told why what the build installed is not there. The image gfso builds is not one. Not
-  asked: a directory the loader's own configuration (`/etc/ld.so.conf`) names outside those. A prefix the user owns
-  and nothing there leads to is carried, and where the image's own PATH names it, a check that calls a program by name
-  finds the build's there. The cost is a container's layer on Docker's disk for the length of a validation; the image
+  of another delivery. On a declared image whose user can change what those programs are made of, a build could
+  replace them, the ones the system starts as root among them; and a check searches the image's own PATH before the
+  system's directories. So no build is kept on an image whose user owns or can write anything under `/usr`, `/bin`,
+  `/sbin`, `/lib*` or `/etc`, what the system's Python loads, what the loader is told of (`/etc/ld.so.conf` and what it
+  includes, `/etc/ld.so.preload`, `LD_LIBRARY_PATH`, `LD_PRELOAD`), a directory of the image's PATH outside the home —
+  the home's are searched last —, the target of a link found in any of those, or a directory on the way to one; nor on
+  one that could not be asked, one with no `python3` on the system's path among them. The image is asked once, in a
+  container nothing delivered ran in; its checks start from the image as declared, and the validation's record and the
+  validator are told why what the build installed is not there. The image gfso builds is not one. The price: an image
+  that puts a user-owned virtual environment on its PATH carries no build — its checks run from the plain image and say
+  why. The cost is a container's layer on Docker's disk for the length of a validation; the image
   is removed when it ends, and one a killed server left at the next start. A build
   that fails is the delivery's FAIL, with its output, and nothing of it stands for later rounds:
   the next delivery's own build is the re-check.

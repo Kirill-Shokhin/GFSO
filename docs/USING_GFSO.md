@@ -254,7 +254,7 @@ once, before any check: DELIVER's `build` when the executor gave one (`""` = not
 delivered tree has a Makefile at its root, else nothing; what it installs outside the tree (`pip install`, into the
 user site) is there for every pinned check and for the validator, each in a fresh copy of its own — not on a declared
 image whose user owns or can write any of the system's programs, their directories or what they load
-(`/usr/local/bin`), nor on one with no `python3` there to ask, which the packet line says; the
+(`/usr/local/bin`), or a directory of the image's PATH outside the home (a virtual environment's), nor on one with no `python3` there to ask, which the packet line says; the
 executor's DELIVER instructions ask it to declare one.
 A build that fails, or still runs after 10 minutes, is the delivery's FAIL with its output as the cause, and no
 check runs; the executor's next packet says which build ran and, where it failed, its output, and an issuer ruling
