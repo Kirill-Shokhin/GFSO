@@ -158,7 +158,8 @@ Reduce everything to a canonical, non-redundant **BASIS**:
       (`PYTHONPATH=. python {inputs}/edge_cases.py`) — and each such program its own file name,
       since a probe is named by its command and two probes on one command are one probe. Inlined, it passes through two layers of quoting, and
       one lost escape makes the probe check the quoting instead of the result. Scratch files a probe makes
-      are its own run's (`T=$(mktemp -d); … > $T/out`), never a fixed `/tmp/x`: nodes are validated at the
+      are its own run's, and what it writes goes in a directory apart from any the work reads or counts
+      (`W=$(mktemp -d); O=$(mktemp -d); … $W > $O/out`), never a fixed `/tmp/x`: nodes are validated at the
       same time, and two probes writing `/tmp/x` at once decide by who ran alongside. A probe runs in its node's own working
       directory, which the plan does not know: name files by relative paths and never `cd` into an absolute
       directory — wherever this session happens to stand is not where the work will be.

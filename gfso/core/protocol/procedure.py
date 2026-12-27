@@ -766,7 +766,7 @@ EXACT_TEXT = ("true when `expect` is the COMPLETE output the command prints on c
 EXIT_DECIDES = "must exit 0 (decided by the exit code of its last step alone, whatever it prints)"
 EXPECT_TEXT = ("what the command's output must show; left empty (and not `exact`), the check is decided by the "
                "exit code of the command's LAST step alone — it holds exactly when the run exits 0, whatever it prints: make "
-               "the program whose exit decides the last step (`pytest -q > log 2>&1; cat log` is decided by `cat`); a pipe "
+               "the program whose exit decides the last step (`O=$(mktemp -d); pytest -q > $O/log 2>&1; cat $O/log` is decided by `cat`); a pipe "
                "exits with its last stage, so one ending the command is refused unless it writes `set -o pipefail;`")
 
 #: What a derivation's writer is told of its exit — one text for the refusal and for every author of one. A judge script's

@@ -110,7 +110,8 @@ _NAME_DESC = {"type": "object", "properties": {
         "put it in `inputs` as a file and run it from `{inputs}` so it still sees the working directory's modules "
         "(`PYTHONPATH=. python {inputs}/edge_cases.py`, each program its own file name) — inlined, one lost "
         "escape makes the probe check the "
-        "quoting. Scratch files are the run's own (`T=$(mktemp -d); … > $T/out`), never a fixed `/tmp/x` — "
+        "quoting. Scratch files are the run's own, and what the check writes goes in a directory apart from any "
+        "the work reads or counts (`W=$(mktemp -d); O=$(mktemp -d); … $W > $O/out`), never a fixed `/tmp/x` — "
         "nodes are validated at once. Never point a "
         "command at test data the executor will write — its object would change while the check "
         "reads as unchanged.",

@@ -76,7 +76,7 @@ is a part of what a passing run prints, and a run that prints no such part fails
 which the command finds under `{inputs}`). The fields are those of `Probe` (`gfso/core/types/primitives.py`); `exact` and
 `inputs` are written only when set (`Probe.to_dict`). A command with no `expect` (and not `exact`) is decided by the exit
 code of its LAST step alone: it holds exactly when its run exits 0, whatever it prints (`Probe.by_exit`) — so the issuer
-makes the program whose exit decides the last step (`pytest -q > log 2>&1; cat log` is decided by `cat`). A pipe, or a
+makes the program whose exit decides the last step (`O=$(mktemp -d); pytest -q > $O/log 2>&1; cat $O/log` is decided by `cat`). A pipe, or a
 subshell `( … )` holding one, exits with its last stage, so such a command ending in one is refused: the issuer chooses which stage decides — that program last, or
 `set -o pipefail;` written in the command (a stage a closed pipe ends, as `| head`, then fails it too), or an
 `expect`. A program the run did not find (exit 126/127), unless the delivery lacks it by its path (`./prog`), leaves the
