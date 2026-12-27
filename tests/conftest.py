@@ -584,7 +584,8 @@ class _NoLiveModel(subprocess.Popen):          # a subclass: callers subscript i
 #: group what the change is about, under the one lock. The whole of them, `--live`, is CI's at a push
 LIVE_GROUPS = {
     "validator": ("a_judge_judges_what_was_delivered", "a_validators_pinned_inputs_are_the_systems", "the_runs_of_a_validation_do_not_share_a_tree",
-              "a_pin_that_cannot_run_is_repaired_before_the_go", "a_build_is_carried_to_its_checks_live"),
+              "a_pin_that_cannot_run_is_repaired_before_the_go", "a_build_is_carried_to_its_checks_live",
+              "a_build_is_carried_only_where_it_cannot_replace_the_systems_programs"),
     "places": ("a_projects_places_stand_in_its_volume", "a_session_holds_only_its_own_place", "a_part_starts_with_no_siblings_work_but_by_an_edge"),
     "landing": ("the_base_is_imported_and_its_result_lands_as_a_branch", "lfs_files_come_in_whole_and_leave_as_pointers",
                 "what_is_refused_before_it_is_touched"),

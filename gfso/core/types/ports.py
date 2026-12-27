@@ -579,10 +579,15 @@ class ExecutionPort(ABC):
         """A copy at `dst` of `base`, the tree the work starts from: here one the system imported, held as committed."""
         self.copy_tree(base, dst)
 
-    def keep_build(self, path: str) -> None:
+    def keep_build(self, path: str) -> Optional[str]:
         """What the build that has just run in the copy `path` left outside its tree kept for whoever reads that build:
         a session standing in `path` from its next start, and each copy made of it (`copy_built`), until `drop_build`.
-        A failure raises `OSError`. On this host it stands beside the copy already."""
+        A failure raises `OSError`; why it is not kept is the answer, None where it is. On this host it stands beside the
+        copy already."""
+
+    def carries_build(self, path: str) -> bool:
+        """Does what a build left outside its tree stand with `path`, the copy it ran in or one made of it?"""
+        return True
 
     def copy_built(self, src: str, dst: str) -> None:
         """A copy at `dst` of `src`, a built delivery (or a directory of it): its tree (`copy_tree`) and what its build left

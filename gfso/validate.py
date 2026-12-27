@@ -1054,7 +1054,7 @@ def _validator_text(engine: Engine, llm, parts: list, workdir, scratch, inside: 
             # …what the delivery changed, read once the store holds it: the build's reading kept it there
             text = (swap(body(place, {str(t.id): _change(engine, t, delivered[1], ex) for t, *_ in parts})
                          + schema_instruction(schema), workdir, here)
-                    + snapshot_note(here, (built or ["nothing"])[0]))
+                    + snapshot_note(here, (built or ["nothing"])[0], ex.carries_build(copy)))
             return swap(llm.run_agent(system, text, allowed_tools=_VALIDATOR_TOOLS, cwd=here, timeout=cap()),
                         here, workdir)
     finally:

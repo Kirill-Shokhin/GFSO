@@ -1165,6 +1165,8 @@ _SESSIONS: dict = {}
 #: what each writable root's containers start from in place of the execution's image, by the same key: (the image its
 #: delivery's build is kept in, the built tree, the copy of it standing in that root — None in the build's own)
 _BUILT: dict = {}
+#: each image's answer to `_WRITABLE`, by the image's id: a declared name may come to mean another image
+_WRITES: dict = {}
 #: each node temp's owner place (`temp_of`), whose session container mounts it
 _TEMPS: dict = {}
 #: each container's switch as last declared — the container's, not an object's: a session keeps its object for its whole
@@ -2409,6 +2411,17 @@ class _SystemWrites:
             self._remove_tree(path)
 
 
+#: the directories of the PATH given, and those above them, that who runs this can write or owns: from one above, a
+#: directory is moved aside and another laid in its place
+_WRITABLE = r'''
+import os, sys
+from pathlib import Path
+at = {Path(p) for d in sys.argv[1].split(":") for p in (d, os.path.realpath(d))}
+print(*sorted({str(p) for d in at for p in (d, *d.parents)
+               if p.exists() and (os.access(p, os.W_OK) or p.stat().st_uid == os.getuid())}), sep=", ")
+'''
+
+
 class _KeptBuilds:
     """What a delivery's build left in its container, for an execution in containers: kept as an image while the
     validation lasts, and which places start from it (`_BUILT`)."""
@@ -2427,20 +2440,43 @@ class _KeptBuilds:
         """The writable root `path` stands in, as `_SESSIONS` and `_BUILT` key it."""
         return self.way.container, os.path.normcase(_writable_root(_real(path), self))
 
-    def keep_build(self, path: str) -> None:
+    def keep_build(self, path: str) -> "str | None":
         """The build's container kept as an image, its processes not: an install stands in the container's own layer,
         which goes with it (`release`). From it start the containers of the place the build ran in and of each copy of it —
-        their commands' too —, never a model client's, whose program lies under the home the build could write."""
+        their commands' too —, never a model client's, whose program lies under the home the build could write. None is kept
+        on an image whose user can write where the system's programs are found: the build's stood there for them, root's
+        starts among them."""
         s, image = self.session(path), f"gfso-built-{uuid.uuid4().hex[:12]}"
+        if at := self._writes(s.container):
+            return (f"the image's user can write {at}, where the system's programs are found, so nothing it installed outside "
+                    f"the delivered tree stands in any check: an image whose user cannot write there carries it")
         _BUILT[self._root_key(path)] = image, _real(path), None      # …before it is made: a cut making goes with the rest
         marks = identity(self.name, self.project_name) | {BUILT: self.way.image}
-        got = run(["docker", "commit", *[a for k, v in marks.items() for a in
-                                         ("--change", f"LABEL {json.dumps(k)}={json.dumps(v)}")], s.container, image],
-                  timeout=600, text=True)
+        self._docker(f"{s.container} could not be kept", "commit", *[a for k, v in marks.items() for a in (
+            "--change", f"LABEL {json.dumps(k)}={json.dumps(v)}")], s.container, image)
+
+    def _writes(self, container: str) -> str:
+        """What the user of the image `container` started from can write of the system's directories; '' for none. Asked once
+        an image, of a container of the image's own: the build's says what the build left it saying."""
+        image = self._docker(f"the image of {container} is not known", "inspect", "-f", "{{.Image}}", container)
+        if image not in _WRITES:
+            _WRITES[image] = self._docker(
+                f"what the user of {self.way.image} can write is not known", "run", "--rm",
+                *labelled(self.name, self.project_name), "--network", "none", "--cap-drop", "ALL", "--security-opt",
+                "no-new-privileges", *_SMALL, *ceiling(), *SYS, "--entrypoint", "python3", image, "-I", "-c", _WRITABLE,
+                SYSTEM_PATH)
+        return _WRITES[image]
+
+    def _docker(self, failed: str, *args) -> str:
+        got = run(["docker", *args], timeout=600, text=True)
         if got.returncode:
             if down := self.place_down(got.stderr):
                 raise PlaceUnavailable(self.name, down)
-            raise OSError(f"{s.container} could not be kept: {(got.stderr or '').strip()[-300:]}")
+            raise OSError(f"{failed}: {(got.stderr or '').strip()[-300:]}")
+        return got.stdout.strip()
+
+    def carries_build(self, path: str) -> bool:
+        return self._root_key(path) in _BUILT
 
     def copy_built(self, src: str, dst: str) -> None:
         """…the containers of the root `dst` stands in started from what the build of `src` is kept in, the copy mounted

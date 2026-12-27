@@ -389,9 +389,13 @@ container there, and writes those of this installation alone. A container is kno
   reach: the model's client starts from the execution's own image, so no build replaces the program that
   holds the validator's session; the system's own programs come from the system's directories, before the
   home's, its git reads no configuration there and its Python, root's among it, no packages; nothing of
-  another delivery. That holds on an image whose user owns no system directory, as the one gfso builds: on a
-  declared image whose user may write a directory the system's programs are found in, a build can have replaced
-  them there, the ones the system starts as root among them — such an image is not for work whose build is carried. The cost is a container's layer on Docker's disk for the length of a validation; the image
+  another delivery. On a declared image whose user can write a directory the system's programs are found in, or
+  one above it, a build could replace them there, the ones the system starts as root among them: no build is kept
+  on such an image — the image is asked once, in a container nothing delivered ran in —, its checks start from the
+  image as declared, and the validation's record and the validator are told why what the build installed is not
+  there. The image gfso builds is not one. Not asked: what a program found there is made of — its own file, a link's
+  target, the libraries it loads — where that user can write those alone. The cost is a container's layer on Docker's
+  disk for the length of a validation; the image
   is removed when it ends, and one a killed server left at the next start. A build
   that fails is the delivery's FAIL, with its output, and nothing of it stands for later rounds:
   the next delivery's own build is the re-check.

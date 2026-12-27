@@ -91,14 +91,15 @@ def _working_directory(workdir: Optional[str], validating: bool = False) -> str:
             f"never write.\n{checkout_note(here)}")
 
 
-def snapshot_note(tree: str, built: str) -> str:
+def snapshot_note(tree: str, built: str, carried: bool) -> str:
     """What a validator run in its own copy of the delivery (`adapters.snapshots`) is told about where it stands — a
-    copy of the validation's one build of the tree DELIVER recorded, read by its id; `built`: what that build ran."""
+    copy of the validation's one build of the tree DELIVER recorded, read by its id; `built`: what that build ran;
+    `carried`: whether what it installed outside the tree came with the copy (`ExecutionPort.carries_build`)."""
     return (f"\nThis run has the delivery to itself: {tree} is a checkout of exactly the tree DELIVER recorded — nothing "
             f"the delivery's directory holds besides (ignored or untracked files, build outputs, an environment) is in "
             f"it — built once by the system with {built}, the build the system's checks ran on, copied for this run "
-            f"alone with what that build installed outside it: wherever the contract or the report names the delivery's "
-            f"directory, it means this one. It is "
+            f"alone{' with what that build installed outside it' if carried else ''}: wherever the contract or the "
+            f"report names the delivery's directory, it means this one. It is "
             f"built: build nothing again; the delivery's files are not reached from here. Run no git command that "
             f"writes (no commit, checkout -b, gc, worktree prune). You "
             f"are still READ-ONLY: change no file the delivery holds — the copy is compared with the delivery before it "

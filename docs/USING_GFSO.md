@@ -251,7 +251,8 @@ out as their content, from objects streamed from the place's and the base's LFS 
 sha256 is the pointer's; pinned inputs come from the contract. What the result needs built is built there by the system, in the validation's container,
 once, before any check: DELIVER's `build` when the executor gave one (`""` = nothing to build), else `make` where the
 delivered tree has a Makefile at its root, else nothing; what it installs outside the tree (`pip install`, into the
-user site) is there for every pinned check and for the validator, each in a fresh copy of its own; the
+user site) is there for every pinned check and for the validator, each in a fresh copy of its own — not on a declared
+image whose user can write the directories of the system's programs (`/usr/local/bin`), which the packet line says; the
 executor's DELIVER instructions ask it to declare one.
 A build that fails, or still runs after 10 minutes, is the delivery's FAIL with its output as the cause, and no
 check runs; the executor's next packet says which build ran and, where it failed, its output, and an issuer ruling

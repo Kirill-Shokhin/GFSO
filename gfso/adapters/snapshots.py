@@ -630,7 +630,7 @@ def _build(at: Path, declared: Optional[str], execution) -> str:
     makefile at its root, its default target (`make`); else nothing. Said back as the executor's next packet says it;
     a build that fails or outruns `BUILD_S` raises `BuildFailed`, the tail of its output the cause. What it makes stays
     in this copy, and what it left outside the tree is kept with it (`ExecutionPort.keep_build`) while its container
-    stands."""
+    stands — or the reason it is not is said with what ran."""
     if declared is None and any(execution.files.exists(str(at / m)) for m in MAKEFILES):
         declared, which = "make", "the delivered Makefile's default target (`make`: no `build` was declared at DELIVER)"
     # …a build of quotes alone is how a client writes "none" (`""` from a live in_chat run): run, it is 127, not a build
@@ -655,12 +655,12 @@ def _build(at: Path, declared: Optional[str], execution) -> str:
         raise BuildFailed(f"the validator built with {which}, and it exited {r.returncode}, so no check was run — its "
                           f"output's end: {out[-1500:] or '(nothing)'}", declared)
     try:
-        execution.keep_build(str(at))
+        unkept = execution.keep_build(str(at))
     except PlaceUnavailable:
         raise
     except (OSError, subprocess.TimeoutExpired) as e:      # …the system's own act: no verdict on the delivery
         raise Uncopied(f"what the build of the delivery left could not be kept for its checks: {e}") from e
-    return f"{which}, which succeeded"
+    return f"{which}, which succeeded" + (f" ({unkept})" if unkept else "")
 
 
 def _tree(where, head: str, index: Path, execution) -> Optional[dict]:
