@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import subprocess
 import uuid
 from pathlib import Path
@@ -378,6 +379,27 @@ def missing_program(row: dict) -> Optional[str]:
     if row.get("rc") in (126, 127):
         return next((m["program"].strip() for m in _NOT_FOUND.finditer(err) if "/" not in m["program"]), None)
     return None
+
+
+def lacks(ex, programs) -> list[str]:
+    """Which of `programs` a check would not find where the checks run: the place asked once, `command -v` by the shell
+    and the PATH a check starts with. Never read off a check's own exit — one ending in `; rm -rf $T` exits 0 over a
+    launcher that is not there, and one that tests for silence passes. [] where the place could not be asked."""
+    if not programs or not (bash := ex.shell()):
+        return []
+    ask = f'for p in {" ".join(map(shlex.quote, programs))}; do command -v "$p" >/dev/null || echo "$p"; done; echo asked'
+    try:
+        with ex.scratch("gfso-asks-", system=True) as root:
+            own = str(Path(root) / "copy")
+            with ex.system_writes(root):
+                ex.files.mkdir(own)
+                lend_to_copy(own, ex)
+            r = ex.run([bash, "-c", IN_THE_WORKS_PATH + ask], cwd=own, timeout=20,
+                       **({"env": work_env(own)} if ex.files is HOST else {}))
+    except (OSError, RuntimeError, Uncopied, subprocess.TimeoutExpired):
+        return []
+    said = (r.stdout or "").split()
+    return [p for p in programs if p in said] if said[-1:] == ["asked"] else []
 
 
 def holds(got: dict, p) -> bool:

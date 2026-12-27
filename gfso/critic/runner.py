@@ -38,7 +38,7 @@ from gfso.adapters.storage.overlay import Overlay
 from gfso.config import CHECKER_READINGS, SUFFICIENCY_READINGS
 from gfso.core.graph.model import root_of, standing_split
 from gfso.core.graph.projection import input_files, pinned_lines, probe_view
-from gfso.core.graph.review import (DEMANDED, REPLACED, SET_ASIDE, SPLIT, carried_disputes, carried_findings, digest, digested, draft_record_key,
+from gfso.core.graph.review import (DEMANDED, DOCUMENTS_NAMED, REPLACED, SET_ASIDE, SPLIT, carried_disputes, carried_findings, digest, digested, draft_record_key,
                                     deciders, goal_key, grown, pool_labels, progress_baseline, read_stamp, pool_named,
                                     obliges, review_read, sentence_state, sentences_of as _sentences, side_id, text_on,
                                     undecided_key, undecided_line, undecided_text, witness_pool)
@@ -152,7 +152,8 @@ UNDECIDED_SCHEMA = {
 }
 
 #: what a reading of the person's words answers: a verdict for EVERY numbered sentence of his, its findings each with the
-#: ONE sentence that states it, and which earlier sentences the numbered ones replace or withdraw. The verdict is asked, never
+#: ONE sentence that states it, which earlier sentences the numbered ones replace or withdraw, and the start of each command
+#: his words give for the result, copied: a copy is checked against his text by its letters (`_read_words`). The verdict is asked, never
 #: read off the findings: counted as a vote, a finding citing a sentence of plain history put it to him as a question
 WORDS_SCHEMA = {
     "type": "object",
@@ -172,6 +173,10 @@ WORDS_SCHEMA = {
             "properties": {"n": {"type": "string"}, "by": {"type": "string"},
                            "as": {"type": "string", "enum": ["replaced", "withdrawn"]}, "why": {"type": "string"}},
             "required": ["n", "by", "as"]}},
+        "starts": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"n": {"type": "string"}, "start": {"type": "string"}},
+            "required": ["n", "start"]}},
     },
     "required": ["sentences", "gaps"],
 }
@@ -2628,7 +2633,11 @@ WORDS_ASK = (
     "background one; `n` may name several that read the same (\"3-7\", \"2, 4\"). Then name every obligation of the GOAL "
     "its numbered sentences state, under `gaps`: each with the number of the ONE sentence that states it (`sentence`), "
     "the result that would break it (`admits`). What stands un-numbered was read before and is there to be understood "
-    "by: list nothing for it.")
+    "by: list nothing for it.\n\nUnder `starts`, name each numbered sentence (`n`) that gives the command the RESULT is to be "
+    "started by, with that command's beginning (`start`) copied letter for letter, up to its first argument or placeholder "
+    "and without it: `python tool.py` of «python tool.py DIR». Only the command he wants used: never one he refuses or "
+    "corrects later, one of an old or another tool, one he compares the result with, one that sets up or runs tests, nor one "
+    "that stands only in a file or a quotation. None, and it is an empty list.")
 EARLIER_ASK = (
     "\n\n# WHAT HE SAID BEFORE, STILL ASKED OF THE RESULT\n{listed}\n\nUnder `replaces`, name each of these `[e…]` "
     "sentences (`n`) a numbered one (`by`) now stands in place of: `replaced` where he asks for something else in its "
@@ -2679,9 +2688,14 @@ def _words_votes(parsed: Optional[dict], ids: dict) -> dict:
             if isinstance(v, dict) and v.get("reads") in ("demand", "background") for k in _ranged(v.get("n")) if k in ids}
 
 
+def _copied(start) -> str:
+    """A command's start as a reading copied it, for comparing by its letters: blanks collapsed, the marks around it off."""
+    return " ".join(str(start or "").split()).strip("`'\"«»“”„‘’ ")
+
+
 def _words_reading(ask, ids: dict, before: dict, node) -> Optional[dict]:
     """One reading of the sentences numbered in `ids` ({n: id}), `ask`(more) its call: {votes: {n: verdict}, found,
-    unplaced, replaces: {id of one of `before`: {by, as, why}}}. A sentence it leaves out is asked for once more, alone;
+    unplaced, replaces: {id of one of `before`: {by, as, why}}, starts: {(sentence id, a command's start)}}. A sentence it leaves out is asked for once more, alone;
     one still left out is a demand where its own finding names it, else no vote of it. Its finding never overrules its
     verdict: a duty found in a sentence it calls background is kept, and the votes say what it does. One naming no one
     sentence is taken from no reading — the sentence it came from has every reading's verdict. None: no answer."""
@@ -2706,6 +2720,8 @@ def _words_reading(ask, ids: dict, before: dict, node) -> Optional[dict]:
         e, by = before.get(str(r.get("n", "")).strip().strip("[]")), _ranged(r.get("by"))
         if e and len(by) == 1 and by[0] in ids and r.get("as") in ("replaced", "withdrawn"):
             out["replaces"][e] = {"by": ids[by[0]], "as": r["as"], "why": str(r.get("why") or "")}
+    out["starts"] = {(ids[at[0]], _copied(x.get("start"))) for x in parsed.get("starts") or () if isinstance(x, dict)
+                     and len(at := _ranged(x.get("n"))) == 1 and at[0] in ids}
     return out if votes else None
 
 
@@ -2715,7 +2731,8 @@ def _words_round(llm, said: list, new: list, *, node="", scope=(), above: str = 
     ({id, at, …} of the utterances `said`, {id, act, said} in the order said) demands of the result, read with the rest,
     his words above the node and its scope exclusions beside it. {votes: {sentence id: [{reads, why}]}, found: each
     reading's findings, `sentence` the id, unplaced: those naming no one sentence, replaces: {id of one of `earlier`
-    (id, text): {by, as, why}} where every reading says so}; None where no reading gave one."""
+    (id, text): {by, as, why}} where every reading says so, starts: {(sentence id, a command's start)} every reading
+    copied alike}; None where no reading gave one."""
     system = (Path(__file__).parent / "prompts" / "undecided.md").read_text(encoding="utf-8")
     ids, before = {k: s["id"] for k, s in enumerate(new, 1)}, {f"e{k}": i for k, (i, _) in enumerate(earlier, 1)}
     user = _words_prompt(said, new, node, scope, above, {e: t for e, (_, t) in zip(before, earlier)})
@@ -2733,7 +2750,8 @@ def _words_round(llm, said: list, new: list, *, node="", scope=(), above: str = 
     agreed = lambda e: len({(r["replaces"].get(e, {}).get("by"), r["replaces"].get(e, {}).get("as")) for r in read}) == 1
     return {"votes": {i: [r["votes"][k] for r in read if k in r["votes"]] for k, i in ids.items()},
             "found": [r["found"] for r in read], "unplaced": [g for r in read for g in r["unplaced"]],
-            "replaces": {e: r for e, r in read[0]["replaces"].items() if agreed(e)}} if read else None
+            "replaces": {e: r for e, r in read[0]["replaces"].items() if agreed(e)},
+            "starts": set.intersection(*(r["starts"] for r in read))} if read else None
 
 
 def _aligned(was: list, now: list, goal: str) -> list:
@@ -2793,7 +2811,8 @@ def _read_words(llm, us: list, rec: dict, *, node="", scope=(), above: str = "",
     """The person's utterances `us` over the reading of them on `rec`: those it did not read (`only`, those alone) read in
     ONE round, each once — {read, sentences, unplaced} as the record keeps them, new: the ids this round read, asked:
     their sentences', found: the obligations these state, the readings' folded within a sentence, by: each reading's
-    own, text: {sentence id: its text}. A sentence keeps the votes of its round for good; an edited goal is a new act, and is read whole
+    own, text: {sentence id: its text}. A sentence the round copied a command's start from holds it as `starts`, where it
+    stands there letter for letter, before the documents the request names. A sentence keeps the votes of its round for good; an edited goal is a new act, and is read whole
     (`_aligned`). With nothing unread no call is made; None where no reading could be read. Three readings read a
     goal and what is added to it, one a note and a go (`_ONE_READING`), or `n`."""
     mine = _goal_reading_in(rec)
@@ -2816,7 +2835,7 @@ def _read_words(llm, us: list, rec: dict, *, node="", scope=(), above: str = "",
     place = {u["id"]: (u.get("at", -1), k) for k, u in enumerate(us)}
     out = {"read": [u["id"] for u in us if u["id"] in new or u["id"] not in _unread(rec, us)], "new": new, "text": text,
            "unplaced": list(mine.get("unplaced") or ()), "found": [], "by": [], "asked": [s["id"] for s in fresh]}
-    votes, replaced = {}, {}
+    votes, replaced, starts = {}, {}, {}
     if fresh:
         by_id = {s["id"]: s for s in was}
         # …what he said before and still asks, never a sentence of an utterance read in this same round
@@ -2830,13 +2849,17 @@ def _read_words(llm, us: list, rec: dict, *, node="", scope=(), above: str = "",
         votes, at = got["votes"], {s["id"]: place[_of(s["id"])] if _of(s["id"]) in place else (-1, 0) for s in all_}
         # …only by a later one: a sentence an edited goal kept keeps its place in the order he said things
         replaced = {e: r for e, r in got["replaces"].items() if at[e] < at[r["by"]]}
+        his = {u["id"]: len(str(u["said"]).partition(DOCUMENTS_NAMED)[0]) for u in us}
+        starts = {s["id"]: own for s in fresh if s["at"][0] < his[s["of"]] and (
+            own := [{"start": x} for i, x in sorted(got["starts"]) if i == s["id"] and x and x in s["text"]])}
         for gs in got["found"]:
             for g in gs:
                 _fold(out["found"], dict(g))
         out["by"], out["unplaced"] = got["found"], out["unplaced"] + got["unplaced"]
     out["sentences"] = [{**{k: v for k, v in s.items() if k not in ("of", "text")},
                          **({"votes": votes[s["id"]]} if s["id"] in votes else {}),
-                         **({"replaced_by": replaced[s["id"]]} if s["id"] in replaced else {})} for s in all_]
+                         **({"replaced_by": replaced[s["id"]]} if s["id"] in replaced else {}),
+                         **({"starts": starts[s["id"]]} if s["id"] in starts else {})} for s in all_]
     return out
 
 
@@ -2879,6 +2902,11 @@ def keep_words(engine, task, got: dict, rec: Optional[dict] = None) -> None:
                   (*whole, *({**g, "fresh": True} for g in with_own_words(got, whole))), READ_ALONE)
 
 
+def starts_said(sentences) -> list[dict]:
+    """Each start of a command for the result on his `sentences`, a sentence he replaced or took back since giving none."""
+    return [x for s in sentences or () if not s.get("replaced_by") for x in s.get("starts") or ()]
+
+
 def contract_read(llm, text: str) -> Optional[dict]:
     """A goal's text by itself, read as his words are (`_read_words`), by one reading and onto no record: a standing node's
     contract, for the split of it."""
@@ -2888,16 +2916,27 @@ def contract_read(llm, text: str) -> Optional[dict]:
 class WordsToBe:
     """The person's words over a goal not yet written into a plan — its own text and what is said of it so far, as its
     creation will mint them (`Engine.utterances_to_be`) —, read at most once: the plan's author asks for what they
-    oblige where it needs it, and the plan's close takes the same reading (`stood_on`)."""
+    oblige where it needs it, and the plan's close takes the same reading (`stood_on`). `lacks`(programs): those of them
+    the place the checks run in has not."""
 
-    def __init__(self, engine, node, goal: str, llm):
+    def __init__(self, engine, node, goal: str, llm, lacks=lambda programs: []):
         self.us, self.llm, self._read = engine.utterances_to_be(node, goal), llm, None
-        self.node = node
+        self.node, self.lacks = node, lacks
 
     def read(self) -> Optional[dict]:
         """The round over them; None where it could not be read, asked again by whoever asks next."""
-        self._read = self._read or _read_words(self.llm, self.us, {}, node=self.node, stage=Stage.AUTHORING_OBLIGATIONS)
+        if self._read is None and (got := _read_words(self.llm, self.us, {}, node=self.node, stage=Stage.AUTHORING_OBLIGATIONS)):
+            self._read = got
+            for x in starts_said(got["sentences"]):
+                # …the program bash would look for: a path is no such name, nor an assignment before it
+                program = next((w for w in x["start"].split() if "=" not in w), "")
+                x.update({"place_lacks": program} if program and "/" not in program and self.lacks([program]) else {})
         return self._read
+
+    def starts(self) -> list[dict]:
+        """The starts the reading made holds that a check could type: bash reads no backslash path, and where the place has
+        no such program a correct result would fail."""
+        return [x for x in starts_said((self._read or {}).get("sentences")) if not ("place_lacks" in x or "\\" in x["start"])]
 
     def stood_on(self, engine, task) -> None:
         """The reading made, if it was, as the record of the root now written, where its words are the ones read."""

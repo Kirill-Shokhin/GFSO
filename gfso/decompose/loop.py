@@ -34,6 +34,7 @@ from gfso.config import MODEL_DEFAULT, sufficiency_at_authoring
 from gfso.core.graph.review import DEMANDED, SPLIT, said, sentence_state
 from gfso.critic.runner import ATOMICITY_PROMPT, ATOMICITY_SCHEMA, OWN_WORDS, contract_read, with_own_words
 from gfso.llm import llm_factory
+from gfso.decompose.his_command import given
 from gfso.decompose.seams import critical_path, waves
 
 
@@ -741,13 +742,15 @@ def _reads_as_a_leaf(llm, request: str, executor: str, criteria: list | None = N
     return bool(read) and read.get("verdict") == "atomic" and read.get("fits_one_session") is True
 
 
-def _leaf_spec(llm, request: str, owed: list, beside: list, label: str, progress, executor: str) -> dict:
+def _leaf_spec(llm, request: str, owed: list, beside: list, label: str, progress, executor: str, command: str = "") -> dict:
     """The plan of a goal read as a leaf: one fold over only the obligations of its words, `owed` and `beside`
-    (`_as_decided`) — {} where it is no leaf after all (the fold wrote parts, its criteria do not answer the obligations
-    when asked twice, or they read as separable), the full path then authoring it."""
+    (`_as_decided`), and the command they start the result by (`command`, `his_command.given`) — {} where it is no leaf
+    after all (the fold wrote parts, its criteria do not answer the obligations when asked twice, or they read as
+    separable), the full path then authoring it."""
     say_progress(f"{label} auditor (leaf: the goal's obligations only — {_counted(owed)})…", progress)
     enter_stage(llm, f"{label} auditor")
-    spec, _ = fold_merge({}, audit_fold(llm, request, "", _leaf_findings(owed, beside), executor=executor, leaf=owed) or {})
+    holes = "\n\n".join(x for x in (_leaf_findings(owed, beside), command) if x)
+    spec, _ = fold_merge({}, audit_fold(llm, request, "", holes, executor=executor, leaf=owed) or {})
     tag_stage(llm, Stage.AUDIT_FOLD)
     unmet = _leaf_unmet(spec["root_criteria"], owed)
     # …the link is the fold's answer to this check alone: no plan's criterion carries it on
@@ -788,13 +791,13 @@ def decompose_spec(request: str, model: str = MODEL_DEFAULT,
     # …the leaf's findings are the obligations of the goal's words, so the test is asked only where they are read, and only
     # of a goal no node holds yet (`new_goal`): a node's own split is owed by its parent's estimate (`split_owed`), and one
     # leaf reading overturning it landed no parts and cleared the debt (critic over the leaf path)
-    owed = None
+    owed, command = None, lambda: given(list(dict.fromkeys(x["start"] for x in words.starts()))) if words else ""
     if new_goal and sufficiency_at_authoring():
         if _reads_as_a_leaf(llm, request, executor):
             round_ = words.read() if words else contract_read(llm, request)
             owed = _obligations_first(round_)
             if owed and not refused_by_limit(calls_of(llm)) and (
-                    spec := _leaf_spec(llm, request, *_as_decided(owed, round_), label, progress, executor)):
+                    spec := _leaf_spec(llm, request, *_as_decided(owed, round_), label, progress, executor, command())):
                 return spec
         # …a refused call reads as "no leaf" too, and the search asked after it was refused again (a missing credential)
         if refused_by_limit(calls_of(llm)):
@@ -813,7 +816,7 @@ def decompose_spec(request: str, model: str = MODEL_DEFAULT,
     if owed is None:
         owed = (_obligations_first(words.read() if words else contract_read(llm, request))
                 if sufficiency_at_authoring() else [])
-    holes = "\n\n".join(x for x in (found, _owed_findings(owed)) if x)
+    holes = "\n\n".join(x for x in (found, _owed_findings(owed), command()) if x)
     say_progress(f"{label} searcher {stat_line(llm)} · +{len(holes) / 1000:.1f}k chars findings, {_counted(owed)}", progress)
     if refused_by_limit(calls_of(llm)):
         return {}                   # …what stops the project stops the round: no fold is asked of refused calls

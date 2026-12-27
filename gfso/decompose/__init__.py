@@ -37,7 +37,7 @@ from gfso.core.protocol.invariants import quoted_in, word_normal
 from gfso.core.protocol.procedure import admission_defects, criterionless
 from gfso.adapters.llm.stats import calls_of, fan, refused_by_limit, tag_stage
 from gfso.llm import llm_factory
-from gfso.observe import BASE_PIN_S, BASE_S, cannot_run, holds, missing_program, on_the_base, parsed, pin_key, ran
+from gfso.observe import BASE_PIN_S, BASE_S, cannot_run, holds, lacks, missing_program, on_the_base, parsed, pin_key, ran
 
 from .seams import deferral_problems, refused_deferrals, seam_problems, with_deferrals
 from gfso.inflight import staged
@@ -1440,6 +1440,11 @@ def _the_root_read_once(review, reading: "dict | None", llm):
     return read
 
 
+def _lacked_by(pins: "PinsOnTheBase | None"):
+    """Which of some programs the place `pins` are read in has not (`observe.lacks`); with no place to ask, none is known."""
+    return lambda programs: lacks(pins.ex, programs) if pins is not None and pins.ex is not None else []
+
+
 def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, max_iterations, child_assignee, spec,
               executor, author, closed, contact, pins) -> tuple:
     """The authoring of `decompose_into`, written in the draft `engine`: (root id, spec, holes, note, residue, whether
@@ -1475,7 +1480,7 @@ def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, ma
                 break
     else:
         # the combined text is what the DECOMPOSER reads; the goal text a build keeps is the caller's (critic round 13)
-        words = WordsToBe(engine, root_id, request, llm) if existing is None and given is None else None
+        words = WordsToBe(engine, root_id, request, llm, _lacked_by(pins)) if existing is None and given is None else None
         authored = given if given is not None else _not_stopped(llm, decompose_spec(
             contract, llm=llm, progress=progress, fast=fast, label=f"1/{depth}", executor=executor, ground=contact,
             new_goal=existing is None, words=words))

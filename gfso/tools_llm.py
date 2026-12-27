@@ -44,7 +44,8 @@ from gfso.decompose import NoPlan, decompose_into, artifact as _artifact, planni
 from gfso.engine import unread
 from gfso.engine.acts import Act
 from gfso.decompose.build import build_graph_live, fits_whole
-from gfso.core.graph.review import NO_VERDICT, UNDECIDED, asked_again, at_contact, obliges, open_findings, undecided_count, undecided_key, undecided_line
+from gfso.core.graph.review import (DOCUMENTS_NAMED, NO_VERDICT, UNDECIDED, asked_again, at_contact, obliges, open_findings,
+                                    undecided_count, undecided_key, undecided_line)
 from gfso.core.protocol.procedure import DERIVED_EXITS_0, probes_from
 from gfso.engine.events import emit_cb
 from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
@@ -338,7 +339,7 @@ def _named_documents(engine: Engine, request: str) -> str:
 
 def _under_the_goal(docs: list) -> str:
     """`docs` ({path, text}) as the goal's contract carries them, under the request."""
-    return ("\n\n# THE DOCUMENTS THIS REQUEST NAMES, as they stood in the work's place when the goal was set\n\n"
+    return (f"{DOCUMENTS_NAMED}, as they stood in the work's place when the goal was set\n\n"
             + "\n\n".join(f"## {d['path']}\n\n{d['text']}" for d in docs)) if docs else ""
 
 

@@ -95,6 +95,11 @@ def _prose(text: str) -> list[tuple[int, int, str]]:
     return out
 
 
+#: what heads the documents a request names, written under it in the goal (`tools_llm._under_the_goal`): from there on the
+#: goal's text is a file's, no word of the person's
+DOCUMENTS_NAMED = "\n\n# THE DOCUMENTS THIS REQUEST NAMES"
+
+
 def posed(goal: str, said: list, at: int) -> list[dict]:
     """What is recorded over a goal as it is posed at the log's place `at`: its own text as `goal1`, then what was said
     of it before (`said`), each now in effect. Of a request only the sentences the goal does not hold: the planner's goal
