@@ -98,8 +98,8 @@ def test_the_page_is_given_it(monkeypatch):
     e = _engine()
     TL._shown(e, TL._plan_written(text))
     (line,) = TL.written_plan(e.project_name, e)["at_contact"]
-    assert line == (f"the review found a check of «{CASE['obligation']}» and a further case it found no check of: "
-                    f"«{CASE['admits']}»")
+    assert line == (f"the review found a check of «{CASE['obligation']}» and a further case it found no check of; "
+                    f"in the review's words: «{CASE['admits']}»")
     e.stop()
 
 
@@ -186,6 +186,9 @@ def test_the_round_after_a_note_is_shown_it_and_owes_nothing_for_it(monkeypatch)
     planning.refine(A.render(GOAL, _plan(), {"by": "m", "gate_passed": True, "residue": [{**CASE, "kind": "further_instance"}]}), "", "m")
     head, _, listed = handed[0].partition("# READ AT CONTACT")
     assert CASE["obligation"] in listed and CASE["obligation"] not in head and "nothing is owed" in listed
+    # …headed by what is true of every sort listed: a check of a further case runs
+    assert listed.startswith(" (the plan's review): nothing is owed for what it says of these — the customer judges them on "
+                             "the result\n- "), listed
 
 
 @pytest.mark.parametrize("n", ["1", "без внешних зависимостей", "no third-party packages", ""],

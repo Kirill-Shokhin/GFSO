@@ -75,7 +75,7 @@ def test_a_finding_that_ended_by_its_part_settling_is_told(split):
     rec = _review(split, still())
     assert [(g["obligation"], g["why"]) for g in rec["ended"]] == [(LOGS, "its part is settled: contact decides")]
     assert at_contact(rec)["at_contact"] == [
-        f"the review found no check that decides «{LOGS}»; what it says could pass: «no pin runs it»"], at_contact(rec)
+        f"the review found no check that decides «{LOGS}»; in the review's words: «no pin runs it»"], at_contact(rec)
     again = _review(split, still())
     assert _names(again["residue"]) == [LOGS] and not again["ended"] and again["semantic_covered"], "told once, or twice over"
 

@@ -1,0 +1,277 @@
+format = "gfso-plan/1"
+goal = "Сделай маленькую утилиту на питоне: python exts.py КАТАЛОГ печатает, сколько файлов с каждым расширением лежит в этом каталоге без подкаталогов, самые частые сверху, при равенстве по алфавиту; файлы без расширения считает отдельной строкой."
+notes = []
+
+[plan]
+name = "Подсчёт расширений файлов в каталоге"
+subtasks = []
+mappings = []
+deps = []
+accepted_risks = []
+
+[[plan.root_criteria]]
+name = "Счёт файлов по расширению в одном каталоге"
+description = "One line is printed for each extension present among the files directly in КАТАЛОГ.; Each line shows the extension without its leading dot.; Each line has the extension, then exactly one space, then the count.; The count on each line is the number of files directly in КАТАЛОГ with that extension.; Subdirectories directly in КАТАЛОГ are not counted.; Files inside subdirectories of КАТАЛОГ are not counted.; The extension is the suffix after the last dot of the file name, as os.path.splitext gives it.; A hidden file such as `.hidden`, which has no other dot, has no extension.; For a directory containing only subdirectories, nothing is printed.; For a directory containing only subdirectories, the program exits with code 0."
+asked = "сколько файлов с каждым расширением лежит в этом каталоге без подкаталогов"
+
+[[plan.root_criteria.check]]
+behaviour = "Счёт по расширениям верен, подкаталог sub не учитывается, файлы без расширения (включая .hidden) собраны в одну строку, p.tar.gz даёт расширение gz"
+command = "T=$(mktemp -d); mkdir $T/sub; touch $T/sub/s.txt $T/sub/s.py $T/a.txt $T/b.txt $T/c.txt $T/x.py $T/y.py $T/m.md $T/n.cfg $T/k.log $T/p.tar.gz $T/README $T/LICENSE $T/Makefile $T/NOTES $T/.hidden; python3 exts.py $T"
+expect = '''
+(none) 5
+txt 3
+py 2
+cfg 1
+gz 1
+log 1
+md 1'''
+exact = true
+
+[[plan.root_criteria.check]]
+behaviour = "Каталог только с подкаталогами не даёт строк и завершается с кодом 0"
+command = "T=$(mktemp -d); mkdir $T/sub; touch $T/sub/s.txt; python3 exts.py $T; echo exit=$?"
+expect = "exit=0"
+exact = true
+
+[[plan.root_criteria]]
+name = "Порядок строк: самые частые сверху"
+description = "Строки упорядочены по убыванию числа файлов: строка с большим счётом всегда выше строки с меньшим."
+asked = "самые частые сверху"
+
+[[plan.root_criteria.check]]
+behaviour = "Строки идут по убыванию счёта (3, 2, 1), а не по алфавиту расширений"
+command = "T=$(mktemp -d); touch $T/x.aa $T/y1.bb $T/y2.bb $T/y3.bb $T/z1.cc $T/z2.cc; python3 exts.py $T"
+expect = '''
+bb 3
+cc 2
+aa 1'''
+exact = true
+
+[[plan.root_criteria]]
+name = "Равные счета: по алфавиту расширений"
+description = "Расширения с одинаковым числом файлов идут в алфавитном порядке (лексикографически по строке расширения)."
+asked = "при равенстве по алфавиту"
+
+[[plan.root_criteria.check]]
+behaviour = "Три расширения с одним файлом выведены в алфавитном порядке, хотя файлы созданы в обратном порядке"
+command = "T=$(mktemp -d); touch $T/z.yy $T/m.xx $T/a.ww; python3 exts.py $T"
+expect = '''
+ww 1
+xx 1
+yy 1'''
+exact = true
+
+[[plan.root_criteria]]
+name = "Файлы без расширения — отдельная строка"
+description = "Файлы без расширения считаются одной отдельной строкой с меткой (none), которая не сливается ни с одним расширением. Формат строки метки: (none), пробел, число. Метка — решение плана, не слово задания."
+asked = "файлы без расширения считает отдельной строкой"
+
+[[plan.root_criteria.check]]
+behaviour = "Файлы без расширения (README, Makefile) дают строку (none) 2 и не сливаются с txt, где один файл"
+command = "T=$(mktemp -d); touch $T/README $T/Makefile $T/a.txt; python3 exts.py $T"
+expect = '''
+(none) 2
+txt 1'''
+exact = true
+
+[[plan.scope]]
+item = "Рекурсивный обход подкаталогов — Задание прямо говорит считать без подкаталогов"
+why_out = ""
+
+[fit]
+executor = "claude-haiku-5-5"
+whole_volume = "Один файл exts.py, около 20 строк Python; четыре критерия, всего шесть проб."
+whole_fits_one_session = false
+parts = []
+
+[review]
+by = "claude-haiku-5-5"
+gate_passed = true
+l0l1_failures = []
+semantic_covered = false
+semantic_findings = '''
+[undecided] The tool is run as `python exts.py КАТАЛОГ`, taking the directory as its argument. — admits: (RE-CHECKED against the criteria as they stand now and still not decided by them — a NEW pinned check of the clause it names closes it.) Still admitted now: Запуск командой `python exts.py КАТАЛОГ`: все пины запускают `python3 exts.py $T`, поэтому команда `python` из формулировки не проверяется ни одним пином. Аргумент-каталог пины проверяют.
+closed: Running `python exts.py КАТАЛОГ` prints, for the given directory, how many files lie in it with each extension. — by Порядок строк: самые частые сверху, Равные счета: по алфавиту расширений, Счёт файлов по расширению в одном каталоге, Файлы без расширения — отдельная строка (every clause's falsifier fails it; read decided, signed by the act that lands over this review)
+[residue — read at contact, not gating] criterion Равные счета: по алфавиту расширений: Алфавитный порядок задаётся лексикографически по строке расширения. — Расширения с одинаковым числом файлов упорядочены сначала по длине строки расширения, а затем по буквам, так что «md» идёт раньше «html».'''
+conflicts = []
+
+[[review.criteria_verdicts]]
+criterion = "atomicity"
+verdict = "sufficient"
+why = "Все критерии описывают одну утилиту exts.py: один вывод для одного каталога (строки расширений, счёт, сортировка, метка (none)). Их нельзя отдать разным агентам как самостоятельные поставляемые части: порядок строк, учёт подкаталогов и формат строк проверяются только на выводе одного и того же запуска одной программы. Единственный деливерабл — скрипт exts.py, печатающий частотную таблицу расширений файлов верхнего уровня каталога."
+
+[[review.undecided_obligations]]
+obligation = "The tool is run as `python exts.py КАТАЛОГ`, taking the directory as its argument."
+admits = "(RE-CHECKED against the criteria as they stand now and still not decided by them — a NEW pinned check of the clause it names closes it.) Still admitted now: Запуск командой `python exts.py КАТАЛОГ`: все пины запускают `python3 exts.py $T`, поэтому команда `python` из формулировки не проверяется ни одним пином. Аргумент-каталог пины проверяют."
+sentence = "goal1.1"
+carried = true
+rechecked = true
+first_reading = "A run that cannot accept the directory as a command-line argument in the form `python exts.py КАТАЛОГ`."
+kind = ""
+
+[[review.residue]]
+obligation = "criterion Равные счета: по алфавиту расширений: Алфавитный порядок задаётся лексикографически по строке расширения."
+admits = "Расширения с одинаковым числом файлов упорядочены сначала по длине строки расширения, а затем по буквам, так что «md» идёт раньше «html»."
+kind = "further_instance"
+
+[review.goal_reading]
+residue = []
+background = []
+read = ["goal1"]
+unplaced = []
+
+[[review.goal_reading.open]]
+obligation = "The tool is run as `python exts.py КАТАЛОГ`, taking the directory as its argument."
+admits = "(RE-CHECKED against the criteria as they stand now and still not decided by them — a NEW pinned check of the clause it names closes it.) Still admitted now: Запуск командой `python exts.py КАТАЛОГ`: все пины запускают `python3 exts.py $T`, поэтому команда `python` из формулировки не проверяется ни одним пином. Аргумент-каталог пины проверяют."
+sentence = "goal1.1"
+carried = true
+rechecked = true
+first_reading = "A run that cannot accept the directory as a command-line argument in the form `python exts.py КАТАЛОГ`."
+kind = ""
+
+[[review.goal_reading.closed]]
+obligation = "Running `python exts.py КАТАЛОГ` prints, for the given directory, how many files lie in it with each extension."
+admits = "(RE-CHECKED against the criteria as they stand now and still not decided by them — a NEW pinned check of the clause it names closes it.) Still admitted now: Запуск `python exts.py КАТАЛОГ` с именно `python`: ни один pinned check не запускает `python`, все используют `python3`. Вывод счётов по каталогу при этом покрыт критерием «Счёт файлов по расширению»."
+sentence = "goal1.1"
+carried = true
+rechecked = true
+first_reading = "A run with a directory argument that prints something other than the per-extension file counts for that directory."
+kind = ""
+by = ["Порядок строк: самые частые сверху", "Равные счета: по алфавиту расширений", "Счёт файлов по расширению в одном каталоге", "Файлы без расширения — отдельная строка"]
+claimed_by = "reading"
+
+[[review.goal_reading.closed.clauses]]
+clause = "Running the script with a directory argument prints per-extension file counts."
+admits = "A run with a directory argument that prints no per-extension counts at all."
+
+[[review.goal_reading.closed.clauses]]
+clause = "The printed counts are of files lying in the given directory."
+admits = "A run whose printed counts describe files in a directory other than the one given as the argument."
+
+[[review.goal_reading.closed.clauses]]
+clause = "Each printed count is the number of files in the given directory with that extension."
+admits = "A run whose printed count for one extension is not the number of files in the given directory with that extension."
+
+[[review.goal_reading.closed.clauses]]
+clause = "Every extension occurring among the files of the given directory has a printed count."
+admits = "A run with a directory argument that omits the count for an extension that occurs among the directory's files."
+
+[review.goal_reading.closed.over]
+"root/Счёт файлов по расширению в одном каталоге" = "d33c07c92deca02d9b069466"
+"root/Порядок строк: самые частые сверху" = "9b9b407f5b5b97db91acf8ab"
+"root/Равные счета: по алфавиту расширений" = "81d78cb4ef4b652e4d2ec7cc"
+"root/Файлы без расширения — отдельная строка" = "05450d6d1a6e75fc0ef29f00"
+
+[[review.goal_reading.closed.witness]]
+clause = "Running the script with a directory argument prints per-extension file counts."
+admits = "A run with a directory argument that prints no per-extension counts at all."
+fails = ["Порядок строк: самые частые сверху", "Равные счета: по алфавиту расширений", "Счёт файлов по расширению в одном каталоге", "Файлы без расширения — отдельная строка"]
+caught_by = "P1: «Счёт по расширениям верен» и pin-ожидание со строками `(none) 5 / txt 3 / ...`; P2: pin-ожидание `bb 3 / cc 2 / aa 1`, где строк нет; P3: pin-ожидание `ww 1 / xx 1 / yy 1`, где строк нет; P4: pin-ожидание `(none) 2 / txt 1`, где строк нет."
+
+[[review.goal_reading.closed.witness]]
+clause = "The printed counts are of files lying in the given directory."
+admits = "A run whose printed counts describe files in a directory other than the one given as the argument."
+fails = ["Порядок строк: самые частые сверху", "Равные счета: по алфавиту расширений", "Счёт файлов по расширению в одном каталоге", "Файлы без расширения — отдельная строка"]
+caught_by = "P1: «Счёт по расширениям верен» и pin «Каталог только с подкаталогами не даёт строк» (счёт из другого каталога даёт строки); P2, P3, P4: pin-ожидания расходятся со счётом файлов из другого каталога."
+
+[[review.goal_reading.closed.witness]]
+clause = "Each printed count is the number of files in the given directory with that extension."
+admits = "A run whose printed count for one extension is not the number of files in the given directory with that extension."
+fails = ["Счёт файлов по расширению в одном каталоге"]
+caught_by = "P1: «Счёт по расширениям верен», неверный счёт для одного расширения нарушает это утверждение."
+
+[[review.goal_reading.closed.witness]]
+clause = "Every extension occurring among the files of the given directory has a printed count."
+admits = "A run with a directory argument that omits the count for an extension that occurs among the directory's files."
+fails = ["Счёт файлов по расширению в одном каталоге"]
+caught_by = "P1: «Счёт по расширениям верен», пропущенная строка для расширения, которое есть среди файлов каталога, нарушает это утверждение."
+
+[[review.goal_reading.sentences]]
+at = [0, 240]
+is = "bbd6c1b58c7832cb397351d3"
+id = "goal1.1"
+
+[[review.goal_reading.sentences.votes]]
+reads = "demand"
+why = "States what the program must print and how it must order and group the output."
+
+[[review.goal_reading.sentences.votes]]
+reads = "demand"
+why = "States what the result must do: print per-extension file counts for one directory, in a stated order, with extensionless files on their own line."
+
+[[review.goal_reading.sentences.votes]]
+reads = "demand"
+why = ""
+
+[[review.goal_obligations]]
+obligation = "Given the CATALOG argument, print how many files with each extension lie directly in that directory, without subdirectories (\"сколько файлов с каждым расширением лежит в этом каталоге без подкаталогов\")."
+admits = "A result that prints the wrong per-extension counts, or counts files in a different place than the CATALOG directory's own files."
+sentence = "goal1.1"
+
+[[review.goal_obligations]]
+obligation = "Order the lines by count, \"самые частые сверху\" (most frequent at the top)."
+admits = "A result that prints an extension with a lower count above an extension with a higher count."
+sentence = "goal1.1"
+
+[[review.goal_obligations]]
+obligation = "On equal counts, order the lines alphabetically (\"при равенстве по алфавиту\")."
+admits = "A result that places two extensions with equal counts in non-alphabetical order."
+sentence = "goal1.1"
+
+[[review.goal_obligations]]
+obligation = "Files without an extension are counted on their own separate line (\"файлы без расширения считает отдельной строкой\")."
+admits = "A result that merges extensionless files into another extension's line, or does not show them as a separate line when such files exist."
+sentence = "goal1.1"
+
+[[review.goal_obligations]]
+obligation = "Given a directory, the tool prints how many files in it have each extension, counting only files directly in that directory and not those in its subdirectories."
+admits = "A run that prints counts for files in subdirectories, or that omits or miscounts the direct files of the given directory."
+sentence = "goal1.1"
+
+[[review.goal_obligations]]
+obligation = "When two extensions have equal counts, they are ordered alphabetically."
+admits = "A run that orders equal-count extensions non-alphabetically, or in reverse alphabetical order."
+sentence = "goal1.1"
+
+[[review.goal_obligations.clauses]]
+clause = "Among extensions with equal file counts, they are listed in alphabetical order."
+admits = "A run where two extensions with the same count appear in non-alphabetical order."
+
+[[review.goal_obligations]]
+obligation = "Files with no extension are counted on a separate line."
+admits = "A run that omits extensionless files, merges them into another extension's count, or lists them under a name that is not a separate line."
+sentence = "goal1.1"
+
+[[review.goal_obligations]]
+obligation = "The tool is run as `python exts.py КАТАЛОГ`, taking the directory as its argument."
+admits = "A run that cannot accept the directory as a command-line argument in the form `python exts.py КАТАЛОГ`."
+sentence = "goal1.1"
+
+[[review.goal_obligations]]
+obligation = "Running `python exts.py КАТАЛОГ` prints, for the given directory, how many files lie in it with each extension."
+admits = "A run with a directory argument that prints something other than the per-extension file counts for that directory."
+sentence = "goal1.1"
+
+[review.goal_obligations.over]
+"root/Счёт файлов по расширению в одном каталоге" = "d33c07c92deca02d9b069466"
+"root/Порядок строк: самые частые сверху" = "9b9b407f5b5b97db91acf8ab"
+"root/Равные счета: по алфавиту расширений" = "81d78cb4ef4b652e4d2ec7cc"
+"root/Файлы без расширения — отдельная строка" = "05450d6d1a6e75fc0ef29f00"
+
+[[review.goal_obligations]]
+obligation = "Only files directly in the directory are counted; subdirectories are excluded (\"без подкаталогов\")."
+admits = "Files located inside subdirectories of the given directory are included in the counts, or a subdirectory is counted as a file."
+sentence = "goal1.1"
+
+[[review.goal_obligations]]
+obligation = "Lines are ordered with the most frequent extension first."
+admits = "A line with a lower count is printed above a line with a higher count."
+sentence = "goal1.1"
+
+[review.pins_on_the_base]
+parsed = 5
+seconds = 1.4
+cannot_run = []
+not_run = ["pins not run before the go: a plan's checks are text its issuer has not read yet: bash read each one, running nothing of it — they run once over the base at the go"]
+
+[inputs]

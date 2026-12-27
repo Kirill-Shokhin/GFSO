@@ -232,30 +232,36 @@ STILL_ADMITTED, NO_ANSWER = "Still admitted now: ", "the checker gave no answer 
 
 
 def _unanswered(g: dict) -> bool:
-    """Does the finding `g` stand on the checker's silence alone: its round not read, or no line of it answered?"""
+    """Is the finding `g` open with no usable answer: its round not read whole, or a line of it unanswered and no
+    counter-example given?"""
     admits = str(g.get("admits") or "")
     return g.get("rechecked") is False or NO_ANSWER in admits and STILL_ADMITTED not in admits
 
 
 def _told(g: dict, room: "int | None" = None) -> str:
     """The finding `g` in the person's sentence, as what the review FOUND — never a fact about every check, nor whose
-    clause it is: unanswered, a clause of the plan's criterion, a further case of what a check runs, or an obligation left
-    undecided. Each text of it is cut at `room`."""
+    clause it is: without a usable answer, a clause of the plan's criterion, a further case of what a check runs, or an
+    obligation left undecided. What it `admits` is quoted as the review's words and called nothing: some name a result
+    that passes, some only what no check covers. Each text is cut at `room`."""
     cut = lambda s: s if room is None or len(s) <= room else s[:room] + "…"
-    words, admits = str(g.get("obligation", "")), str(g.get("admits") or "")
-    if _unanswered(g):
-        return f"{NO_ANSWER}«{cut(words)}»"
+    words, admits, name = str(g.get("obligation", "")), str(g.get("admits") or ""), g.get("criterion")
+    silent = _unanswered(g)
     # …the counter-example alone: what a round says of its re-check is said to whoever repairs the plan
-    now = admits.partition(STILL_ADMITTED)[2] or str(g.get("first_reading") or admits)
-    now = f"«{cut(now)}»" if (now := now.strip().rstrip(".")) else ""
-    if g.get("kind") == FURTHER:
-        # …a clause recorded before its criterion was named beside it holds the name in its text alone
-        name = re.escape(str(g["criterion"])) if g.get("criterion") else ".+?"
-        if clause := re.fullmatch(rf"criterion ({name}): (.*)", words, re.S):
-            return (f"the plan's criterion «{clause[1]}» states «{cut(clause[2])}»; the review found no check of that "
-                    f"criterion that refuses {now or 'a result without it'}")
-        return f"the review found a check of «{cut(words)}» and a further case it found no check of" + (f": {now}" if now else "")
-    return f"the review found no check that decides «{cut(words)}»" + (f"; what it says could pass: {now}" if now else "")
+    now = admits.partition(STILL_ADMITTED)[2] or str(g.get("first_reading") or ("" if silent else admits))
+    if silent:
+        found = f"the review has no usable answer for «{cut(words)}» this round"
+    elif name:
+        found = (f"the plan's criterion «{name}» states «{cut(words.removeprefix(f'criterion {name}: '))}»; "
+                 "the review found no check of that criterion that decides it")
+    elif g.get("kind") == FURTHER and words.startswith("criterion "):
+        # …recorded with no name beside it: where the name ends in the text is not known
+        found = (f"a clause of the plan's criterion, «{cut(words.removeprefix('criterion '))}»; "
+                 "the review found no check of that criterion that decides it")
+    elif g.get("kind") == FURTHER:
+        found = f"the review found a check of «{cut(words)}» and a further case it found no check of"
+    else:
+        found = f"the review found no check that decides «{cut(words)}»"
+    return found + (f"; in the review's words: «{cut(now)}»" if (now := now.strip().rstrip(".")) else "")
 
 
 def at_contact(rec: "dict | None") -> dict:
@@ -275,7 +281,7 @@ def undecided_count(rec: dict) -> str:
     left = rec.get("undecided_obligations") or ()
     silent = sum(map(_unanswered, left))
     return (f"the review left {len(left)} thing(s) the goal asks undecided"
-            + (f", {silent} of them because the checker gave no answer" if silent else ""))
+            + (f", {silent} of them with no usable answer this round" if silent else ""))
 
 
 #: the parts of a review's record its findings are named in, in `_findings`' order
