@@ -410,6 +410,9 @@ container there, and writes those of this installation alone. A container is kno
   tree is taken for a system's program or library by them. The price: an image that relies on such an entry (`.`, `~/bin`,
   `$ORIGIN/lib`) loses it, for the system's starts, the sessions' commands and the pinned checks alike; an image with none
   starts as declared. Not read: a library
+  directory the loader knows from its cache alone (`/etc/ld.so.cache`, left by an `ldconfig` told of a directory no file under
+  `/etc` names); any other variable of the image that tells a program where its parts are (`GIT_EXEC_PATH`, `OPENSSL_CONF`), and
+  an `LD_PRELOAD` or `LD_AUDIT` that names its file by a relative path; a library
   directory built into a program itself, and the interpreter a script in a system directory names in its first line
   where it lies outside all that. The price: an image
   that puts a user-owned virtual environment on its PATH carries no build — its checks run from the plain image and say
