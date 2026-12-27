@@ -1303,26 +1303,33 @@ def _self_check_verdict(raw) -> Optional[Verdict]:
 
 
 def _coverage_lost_by(engine: Engine, task_id: str) -> Optional[dict]:
-    """Which of the PARENT's criteria this node was carrying, now that it is a tombstone.
+    """Which of the PARENT's criteria this node alone was carrying, now that it leaves the split — None where each is
+    still carried by another child of it.
 
     A cancelled child takes its `covers` with it, and the parent's plan quietly becomes a different
     plan: with the last child gone the node reads as a leaf again, so the coverage checks stop
     applying and `list_holes` is empty — structurally correct and, said that way, indistinguishable
     from "nothing changed". Whoever cancelled is the one who has to decide what now carries those
-    criteria (walked by hand 2026-08-21)."""
+    criteria (walked by hand 2026-08-21).
+
+    Read off the split as it stands without it: its active children, a DONE one included, less any on its own way out.
+    Off this node's mappings alone, cancelling one of nine children mapped to a criterion answered that the criterion
+    was uncovered (2026-12-10)."""
     parent = engine.graph.get_parent(TaskId(task_id))
     if parent is None:
         return None
-    carried = sorted(m.criterion_name for m in parent.criterion_mappings
-                     if str(m.child_id) == str(task_id))
-    if not carried:
+    left = {str(c.id) for c in engine.graph.get_active_children(parent.id)
+            if str(c.id) != str(task_id) and c.state != State.CANCELLING}
+    mapped = {(m.criterion_name, str(m.child_id)) for m in parent.criterion_mappings}
+    lost = sorted(c.name for c in parent.spec.criteria
+                  if (c.name, str(task_id)) in mapped and not any((c.name, k) in mapped for k in left))
+    if not lost:
         return None
-    left = [str(c.id) for c in engine.graph.get_active_children(parent.id)]
-    return {"parent_id": str(parent.id), "criteria_it_carried": carried,
-            "children_left": left,
-            "what_now": (f"nothing carries {carried} any more — decompose '{parent.id}' again, or execute it "
+    return {"parent_id": str(parent.id), "criteria_it_carried": lost,
+            "children_left": sorted(left),
+            "what_now": (f"nothing carries {lost} any more — decompose '{parent.id}' again, or execute it "
                          f"directly (with no children it is a leaf, and its criteria are its own work)" if not left else
-                         f"{carried} lost the child that covered them — map another child "
+                         f"{lost} lost the child that covered them — map another child "
                          f"(`map_criterion`) or add one")}
 
 

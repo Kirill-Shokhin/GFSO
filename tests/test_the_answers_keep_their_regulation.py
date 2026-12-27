@@ -561,7 +561,7 @@ def _doc_graph(reg) -> DocGraph:
     d.say("accepted", "signal", task_id="op.pg_n6", signal="ACCEPT")
     d.say("cannot_start", "signal", task_id="op.pg_n2", signal="ACCEPT")
     d.say("refused", "signal", task_id="op.pg_n7", signal="DELIVER", result="r")
-    d.say("uncovers", "signal", task_id="op.pg_n8", signal="CANCEL")
+    T.signal(e, "op.pg_n8", "CANCEL", ME)          # …its criterion is every other part's too: it uncovers nothing
     d.say("taken", "signal", "engineering", task_id="op.pg_n5", signal="ACCEPT")
     d.say("delivered", "signal", "engineering", task_id="op.pg_n5", signal="DELIVER", result="built")
     e.record_exec_verdict("op.pg_n5", "FAIL", ["one_read", "reads_first"], "instrument", per_criterion=[
@@ -650,6 +650,7 @@ def _doc_graph(reg) -> DocGraph:
                                     "spec": {"description": "a part", "accepted_risks": RISKS,
                                              "criteria": [criterion("c3_q")]}}])
     _plan_cases(d)
+    _cancel_case(d)
     TL.set_mode(e, l2_gate=False, agent=ME)
     T.TOOLS["edit_criteria"](e, "op", [criterion("g"), criterion("g_all_drawn")])
     d.say("work_parts", "decompose", parent_id="op.pg_n6", accepted_risks=RISKS, children=[
@@ -662,6 +663,17 @@ def _doc_graph(reg) -> DocGraph:
     e.stop()          # …a stopped engine takes no move: its outcome is not recorded
     d.say("not_recorded", "signal", idle=False, task_id="op.pg_n7", signal="CANCEL")
     return d
+
+
+def _cancel_case(d: DocGraph) -> None:
+    """A part cancelled whose criterion no other part covers, in a project of its own: each part of the document's `op`
+    covers `g`."""
+    e = d.reg.engine("cancel")
+    TL.set_mode(e, l2_gate=False, agent=ME)
+    T.create_task(e, "op", {"description": "the goal", "accepted_risks": RISKS,
+                            "criteria": [criterion("g"), criterion("h")]}, ME)
+    T.decompose(e, "op", [{**_doc_part(i), "covers": [c]} for i, c in ((1, "g"), (2, "h"))], accepted_risks=RISKS)
+    d.say("uncovers", "signal", project="cancel", task_id="op.pg_n1", signal="CANCEL")
 
 
 def _plan_cases(d: DocGraph) -> None:

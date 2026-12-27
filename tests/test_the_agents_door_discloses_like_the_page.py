@@ -132,7 +132,6 @@ MOVES = {"other": ("signal", {"task_id": PART(TAKEN + HELD + 2), "signal": "ACCE
          "undone": ("signal", {"task_id": PART(70), "signal": "ACCEPT"}),
          "by_state": ("signal", {"task_id": PART(PARTS - 1), "signal": "DELIVER", "result": "r"}),
          "pass_offered": ("signal", {"task_id": PART(PARTS - 2), "signal": "PASS"}),
-         "cancel": ("signal", {"task_id": PART(52), "signal": "CANCEL"}),
          "held": ("decompose", {"parent_id": PART(TAKEN), "children": [_child(TAKEN)], "accepted_risks": RISKS})}
 
 
@@ -254,9 +253,20 @@ def test_a_review_answers_its_count_and_its_findings_by_their_own_call(dev):
     assert "review_decomposition" not in findings or len(findings) <= 300, findings
 
 
-def test_a_cancel_says_the_criteria_it_uncovers_and_the_move_that_covers_them(dev):
-    """The coverage a cancelled child took with it, by criterion, and its lift — not the keys of its record."""
-    said = dev.moved["cancel"]
+def test_a_cancel_says_the_criteria_it_uncovers_and_the_move_that_covers_them(monkeypatch):
+    """The coverage a cancelled child took with it, by criterion, and its lift — not the keys of its record. Over a split
+    of its own: every part of the graph above covers `g`, so none cancelled uncovers it."""
+    monkeypatch.setenv("GFSO_L2_GATE", "0")
+    monkeypatch.setattr(S, "_principal_of", lambda ctx: Principal(ME, (ME,), "test", "test"))
+    e = make_engine(llm=None, check_interval=10_000, state_timeout=0)
+    e.start()
+    T.create_task(e, "root", {"description": "the goal", "accepted_risks": RISKS,
+                              "criteria": [criterion("g"), criterion("h")]}, ME)
+    T.decompose(e, "root", [{"task_id": k, "assignee": ME, "covers": [c],
+                             "spec": {"description": k, "accepted_risks": RISKS, "criteria": [criterion("p")]}}
+                            for k, c in (("one", "g"), ("other", "h"))], accepted_risks=RISKS)
+    e.wait_idle()
+    said = read(e, "signal", task_id="one", signal="CANCEL")
     assert "uncovers: root/g · lift: map_criterion(parent_id=root" in said, said
     assert "criteria_it_carried" not in said and "parent_id," not in said, said
 

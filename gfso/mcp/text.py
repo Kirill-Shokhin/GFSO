@@ -366,7 +366,7 @@ CONSEQUENCES = {"cannot_start_yet": lambda v, a: f"cannot start: waits on {value
 
 
 def _uncovers(v: dict, args: dict) -> str:
-    """The parent's criteria a cancelled child carried (`tools._coverage_lost_by`), and the move that covers them again:
+    """The parent's criteria a cancelled child alone carried (`tools._coverage_lost_by`), and the move that covers them again:
     another child mapped to each, or — no child left — the parent split anew."""
     p = v["parent_id"]
     one = {"criterion_name": v["criteria_it_carried"][0]} if len(v["criteria_it_carried"]) == 1 else {}
