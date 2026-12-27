@@ -68,6 +68,8 @@ _SUBNET_OF = ("awk 'function h(s){return index(\"0123456789ABCDEF\",substr(s,1,1
 #: what it held erased (critic over the stream in use, run live)
 SYSTEM_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 SYS = ("-e", f"PATH={SYSTEM_PATH}")
+#: what lists the directories a program, or a library it loads, is searched in, and what parts its entries (`searched`)
+SEARCHED = {"PATH": ":", "LD_LIBRARY_PATH": "[:;]"}
 #: the band a project's doors listen in (`WayOut.door_port`), below the ports the kernel hands out
 DOOR_PORTS = 20000
 #: the ports the kernel hands a connection that names none (`ip_local_port_range`, which no session's uid may set)
@@ -263,7 +265,7 @@ def _unavailable(ex, storage: bool):
         return None                          # …not made yet: its making is `Volume.ready`'s
     try:
         got = run(["docker", "run", "--rm", *labelled(p.name, p.project_name), "--network", "none", "--cap-drop", "ALL",
-                   "--security-opt", "no-new-privileges", *container_limits(), *ceiling(), *places, p.image,
+                   "--security-opt", "no-new-privileges", *container_limits(), *ceiling(), *searched(p.image), *places, p.image,
                    "sh", "-c", 'f=/p/.gfso-probe-$$ && echo ok > "$f" && cat "$f" >/dev/null && rm -f "$f" && '
                    '{ [ ! -d "$1" ] || ' + _BASE_READ + "; } && echo ok", "sh", f"/p/{BASE_DIR}"],
                   timeout=120, text=True)
@@ -589,7 +591,7 @@ def _read(vol: str, subs: list, image: "str | None" = None) -> dict:
     name = f"gfso-disk-reader-{uuid.uuid4().hex[:12]}"
     try:
         got = run(["docker", "run", "--rm", "--name", name, "--network", "none", "-u", "0", "--cap-drop", "ALL",
-                   "--cap-add", "DAC_READ_SEARCH", "--read-only", *_SMALL, *ceiling(), "--mount",
+                   "--cap-add", "DAC_READ_SEARCH", "--read-only", *_SMALL, *ceiling(), *searched(image or CEILING_IMAGE), "--mount",
                    f"type=volume,src={vol},dst=/v,readonly", "--entrypoint", "sh", image or CEILING_IMAGE, "-c", _HELD,
                    "sh", str(DISK_DEPTH + 1), str(DISK_READ_S), *(f"/v/{s}" for s in subs)],
                   timeout=2 * DISK_READ_S * len(subs) + 60, text=True)    # …each directory's two walks
@@ -821,7 +823,7 @@ def _files_changed(vol: str, since: dict, image: "str | None") -> dict:
     name = f"gfso-disk-reader-{uuid.uuid4().hex[:12]}"
     try:
         got = run(["docker", "run", "--rm", "--name", name, "--network", "none", "-u", "0", "--cap-drop", "ALL",
-                   "--cap-add", "DAC_READ_SEARCH", "--read-only", *_SMALL, *ceiling(), "--mount",
+                   "--cap-add", "DAC_READ_SEARCH", "--read-only", *_SMALL, *ceiling(), *searched(image or CEILING_IMAGE), "--mount",
                    f"type=volume,src={vol},dst=/v,readonly", "--entrypoint", "sh", image or CEILING_IMAGE, "-c", _CHANGED,
                    "sh", str(FILES_BYTES), str(DISK_READ_S), *(x for sub, s in since.items() for x in (sub, s))],
                   timeout=DISK_READ_S * len(since) + 60)
@@ -952,7 +954,7 @@ def _system_run(name: str, image: str, flags: list, script: Path, args: list, mi
     standard library would answer under any flags, so no build is kept on an image that lets it (`_CHANGEABLE`)."""
     if not {"--memory", "--pids-limit"} <= set(flags):
         raise ValueError(f"{name}: a system container starts bounded in memory and processes")
-    run(["docker", "run", "-d", "--init", "--name", name, *flags, *CONTAINER_LOG, *ceiling(), "--label", f"gfso.log={mirror}",
+    run(["docker", "run", "-d", "--init", "--name", name, *flags, *CONTAINER_LOG, *ceiling(), *searched(image), "--label", f"gfso.log={mirror}",
          "--tmpfs", f"{OWN}:size={3 * door.LOG_CAP // 2 ** 20}m,mode={mode}", image,
          "/bin/sh", "-c", f'export PATH={SYSTEM_PATH}:$PATH; until [ -f {OWN}/run.py ]; do sleep 0.1; done; exec python3 -I -S -X utf8 {OWN}/run.py "$@"', "sh", *args],
         timeout=120).check_returncode()
@@ -1261,13 +1263,29 @@ def _host_paths(under) -> re.Pattern:
                       + r")(?:" + sep + "[^" + stop + r"]*)?)(?![\w.-])", re.IGNORECASE if win else 0)
 
 
-def _env_names(env_file: str) -> list[str]:
-    """The variables a Docker env-file sets, by name — none where it does not read."""
+def _env_set(env_file: "str | None") -> dict:
+    """The variables a Docker env-file sets, each with its value, None for one it only names — none where it does not read."""
     try:
-        return [x.split("=", 1)[0].strip() for x in Path(env_file).read_text(encoding="utf-8").splitlines()
-                if x.strip() and not x.lstrip().startswith("#")]
+        return {k.strip(): v if eq else None for k, eq, v in (x.partition("=") for x in Path(env_file).read_text(encoding="utf-8").splitlines()
+                                             if x.strip() and not x.lstrip().startswith("#"))} if env_file else {}
     except OSError:
-        return []
+        return {}
+
+
+def searched(image: str, env_file: "str | None" = None) -> list[str]:
+    """What `docker run` of `image` is told so that nothing in it is searched for in the directory it stands in: each
+    variable of `SEARCHED` an entry of which does not begin with `/` — an empty one means that directory too — set with those
+    entries dropped; nothing for an image with none, which starts as declared. A pinned check and root's copy of a tree stand
+    in the delivered tree, and a library or a program lying there answered for the system's (run live). Said from Docker's side,
+    once, at the container's start: a shell inside is itself loaded by what the variable says, and every later `docker exec`
+    starts with what the container was given. An image not here yet says nothing: its first start, which brings it, is the
+    volume's making, before any work stands."""
+    got = run(["docker", "image", "inspect", "-f", "{{json .Config.Env}}", image], timeout=60, text=True)
+    env = dict(v.partition("=")[::2] for v in json.loads(got.stdout or "null") or ()) if not got.returncode else {}
+    env |= {k: v for k, v in _env_set(env_file).items() if v is not None}
+    parts = {k: re.split(by, env[k]) for k, by in SEARCHED.items() if env.get(k)}
+    return [a for k, ps in parts.items() if not all(p.startswith("/") for p in ps)
+            for a in ("-e", f"{k}={':'.join(p for p in ps if p.startswith('/'))}")]
 
 
 def in_strings(mapping, v):
@@ -2103,7 +2121,7 @@ class Volume:
             got = run(["docker", "run", "--rm", *(["-i"] if interactive else []), "--name", one,
                        *labelled(self.execution, self.project), "--network", "none", "--cap-drop", "ALL",
                        *[a for c in SYSTEM_CAPS if user == "0" for a in ("--cap-add", c)],
-                       "--security-opt", "no-new-privileges", *container_limits(), *ceiling(), "-u", user, *mounts, image,
+                       "--security-opt", "no-new-privileges", *container_limits(), *ceiling(), *searched(image), "-u", user, *mounts, image,
                        "sh", "-c", *script],
                       timeout=self.copy_time, **kw)
         except subprocess.TimeoutExpired:
@@ -2571,7 +2589,8 @@ class _KeptBuilds:
 
 def _run_and_admit(ex) -> None:
     """The container of `ex` running, its volumes asked again, and known to what watches it, before any agent's code runs."""
-    if (got := run(ex.run_args(), timeout=120, text=True)).returncode:
+    argv = ex.run_args()
+    if (got := run([*argv[:2], *searched(ex.image, ex.env_file), *argv[2:]], timeout=120, text=True)).returncode:
         if down := ex.place_down(got.stderr):     # …a new directory failing to mount (case 15)
             raise PlaceUnavailable(ex.name, down)
         raise subprocess.CalledProcessError(got.returncode, "docker run", got.stdout, got.stderr)
@@ -2615,7 +2634,7 @@ class ContainerExecution(_SystemWrites, _KeptBuilds, ExecutionPort):
         self.parent = self.base.parent
         if self.parent.drive.startswith("\\\\"):
             raise ValueError(f"execution {name!r}: {base} is on a network share — a container cannot mount it")
-        if env_file and (held := sorted(k for k in _env_names(env_file) if SECRET_ENV.search(k))):
+        if env_file and (held := sorted(k for k in _env_set(env_file) if SECRET_ENV.search(k))):
             # …a second place for a credential, live in every call the system itself makes inside — its probes, git, a
             # pinned `make test` running the executor's scripts: the token reached them all (critic over S4)
             raise ValueError(f"execution {name!r}: its env_file holds {', '.join(held)} — a credential is its "

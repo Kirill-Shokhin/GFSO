@@ -90,7 +90,7 @@ HOSTS_OWN = {
     ("adapters/llm/toolloop.py", "_open_trace", "Path(tdir).mkdir(parents=True, exist_ok=True)"): "the audit trace",
     ("adapters/llm/toolloop.py", "_open_trace", "open(Path(tdir) / f\"{time.strftime('%Y%m%dT%H%M%S')}-"
      "{uuid.uuid4().hex[:8]}-{tag}.jsonl\", 'w', encoding='utf-8', buffering=1)"): "the audit trace",
-    ("adapters/execution.py", "_env_names", "Path(env_file).read_text(encoding='utf-8')"): "the operator's env-file",
+    ("adapters/execution.py", "_env_set", "Path(env_file).read_text(encoding='utf-8')"): "the operator's env-file",
     ("adapters/execution.py", "scrubs", "shutil.which('bwrap')"): "this host's bubblewrap",
     ("adapters/execution.py", "LocalExecution.which", "shutil.which(program)"): "this host's PATH",
     ("adapters/execution.py", "LocalExecution.temp_root", "tempfile.gettempdir()"): "this host IS the place",

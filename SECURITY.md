@@ -403,7 +403,13 @@ container there, and writes those of this installation alone. A container is kno
   the home's are searched last —, the target of a link found in any of those, or a directory on the way to one; nor on
   one that could not be asked, one with no `python3` on the system's path among them. The image is asked once, in a
   container nothing delivered ran in; its checks start from the image as declared, and the validation's record and the
-  validator are told why what the build installed is not there. The image gfso builds is not one. Not read: a library
+  validator are told why what the build installed is not there. The image gfso builds is not one.
+  An empty or a relative entry in the image's `PATH` or `LD_LIBRARY_PATH` means the directory a command stands in, and a pinned
+  check, a validator's command and root's own copy of a tree stand in the delivered tree, whether a build is kept or not: every
+  container of a declared image starts with those variables set less each entry that does not begin with `/`, so nothing in the
+  tree is taken for a system's program or library by them. The price: an image that relies on such an entry (`.`, `~/bin`,
+  `$ORIGIN/lib`) loses it, for the system's starts, the sessions' commands and the pinned checks alike; an image with none
+  starts as declared. Not read: a library
   directory built into a program itself, and the interpreter a script in a system directory names in its first line
   where it lies outside all that. The price: an image
   that puts a user-owned virtual environment on its PATH carries no build — its checks run from the plain image and say

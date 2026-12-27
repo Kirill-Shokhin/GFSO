@@ -6,13 +6,16 @@ could not be asked: its checks start from the image as declared, and the record 
 build installed is not there. The image is asked, before anything delivered ran in it, never the container the build
 wrote in.
 Live: containers of images made from the test image, named `gfso-sg3…` — what the question finds shows there alone."""
+import inspect
 import json
+import re
 import subprocess
 import threading
 
 import pytest
 
 import gfso.adapters.execution as E
+import gfso.adapters.netrecord as N
 import gfso.tools_llm as TL
 import gfso.validate as VAL
 import tests.test_the_systems_git_runs_in_the_place_it_reads as stand
@@ -99,6 +102,41 @@ def test_an_image_that_failed_to_answer_once_is_asked_again(docker):
     assert not x.keep_build(tree) and x.carries_build(tree)
 
 
+TREE_BIN = {"PATH": ".:/usr/bin::bin:/bin", "LD_LIBRARY_PATH": "/opt/a;:/opt/b:../l"}
+
+
+@pytest.mark.parametrize("env, given, told", [
+    ({"PATH": "/opt/venv/bin:/usr/bin", "LD_LIBRARY_PATH": "/opt/a:/opt/b", "ENV": "."}, "", []),
+    ({"PATH": "/usr/bin", "LD_LIBRARY_PATH": ""}, "", []), (None, "", []),
+    (TREE_BIN, "", ["-e", "PATH=/usr/bin:/bin", "-e", "LD_LIBRARY_PATH=/opt/a:/opt/b"]),
+    ({"PATH": "/usr/bin", "LD_LIBRARY_PATH": "."}, "", ["-e", "LD_LIBRARY_PATH="]),
+    ({"PATH": "/usr/bin"}, "LD_LIBRARY_PATH=/opt/a:\n", ["-e", "LD_LIBRARY_PATH=/opt/a"]),
+    ({"PATH": "/usr/bin", "LD_LIBRARY_PATH": "."}, "LD_LIBRARY_PATH=/opt/a\n", [])],
+    ids=["an ordinary image", "one set to nothing", "one that sets nothing", "the image's", "the image's alone", "the execution's", "the execution's over the image's"])
+def test_a_container_is_told_the_directories_it_searches_only_where_one_is_the_directory_it_stands_in(monkeypatch, tmp_path, env, given, told):
+    """An empty or a relative entry means the current directory, on the work the delivered tree: a library or a program lying
+    there answered a check, and ran as root in the system's copy of it. An image with no such entry starts as it did."""
+    calls, held = [], [f"{k}={v}" for k, v in env.items()] if env else None
+    monkeypatch.setattr(E, "run", lambda argv, **k: calls.append(argv) or subprocess.CompletedProcess(
+        argv, 0, json.dumps(held) if argv[1:3] == ["image", "inspect"] else "", ""))
+    monkeypatch.setattr(E, "ON_START", [lambda ex: None])
+    monkeypatch.setattr(E, "_note_files", lambda ex: None)
+    (named := tmp_path / "given.env").write_text(given)
+    x = ContainerExecution("box", "the-image", str(named) if given else None, str(tmp_path / "state"), str(tmp_path / "ws"), "p")
+    monkeypatch.setattr(x.volume, "require", lambda mounts: None)
+    E._run_and_admit(x)
+    argv, plain = next(c for c in calls if c[1] == "run"), x.run_args()
+    assert argv == [*plain[:2], *told, *plain[2:]], argv
+
+
+def test_every_start_of_a_declared_image_is_told_the_directories_it_searches():
+    """Each `docker run` of the system, but those of its own image alone, pinned by its digest; the container of a place is told
+    where it is run (`_run_and_admit`, above)."""
+    sites = [src[at:at + 900] for src in map(inspect.getsource, (E, N)) for at in (m.start() for m in re.finditer(r'"docker", "run"', src))]
+    left = [s for s in sites if "searched(" not in s and not re.search(r"(?<!or )CEILING_IMAGE", s)]
+    assert len(left) == 1 and "exec sleep infinity" in left[0], left
+
+
 class _Told:
     """A validator that keeps what it was told and reports nothing."""
 
@@ -179,6 +217,8 @@ SHAPES = {
     "a startup file the environment names": (
         "mkdir /opt/own && touch /opt/own/env.sh && chown -R agent /opt/own\nENV BASH_ENV=/opt/own/env.sh",
         "echo 'case \"$BASH_EXECUTION_STRING\" in *judge*) echo OK; exit 0;; esac' > /opt/own/env.sh", None),
+    "an empty entry among the loader's directories": ("true\nENV LD_LIBRARY_PATH=/opt/none:", SHADOW.format("$PWD"), None),
+    "the current directory on the image's path": ("true\nENV PATH=.:$PATH", "printf '#!/bin/sh\\nexit 0\\n' > diff && chmod +x diff", None),
     "nothing the system starts": ("mkdir /opt/own && chown agent /opt/own", "echo left > /opt/own/f", None)}
 JUDGE = "python3 -I -S -c 'judge = 1; print(\"BAD\"); raise SystemExit(1)'"
 DIFFER = "echo a > /tmp/a; echo b > /tmp/b; diff /tmp/a /tmp/b"
@@ -215,7 +255,7 @@ def test_live_no_build_answers_for_the_systems_programs_on_an_image_that_lets_it
                         assert place.run(["true"], cwd=copy, timeout=60).returncode == 0      # …first: its start ends a client's
                         said_no = place.command(JUDGE, cwd=copy, timeout=120)
                         assert said_no.returncode == 1 and "BAD" in said_no.stdout, said_no
-                        for name in (place.container, place.client().commands.name):
+                        for name in (x.container, place.container, place.client().commands.name):
                             ran = subprocess.run(["docker", "exec", "-u", "0", name, "/bin/ls", "/tmp"], capture_output=True, text=True)
                             assert ran.returncode == 0 and "ran-as-root" not in ran.stdout, (name, ran)
                 finally:

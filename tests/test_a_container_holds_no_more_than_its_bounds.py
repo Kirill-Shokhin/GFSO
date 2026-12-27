@@ -718,6 +718,7 @@ def test_a_directory_that_outruns_its_reading_time_again_and_again_ends_its_work
     walk kept it so (critic): read past its time `DISK_SLOW_READS` times in a row, its work is ended for it; one good
     reading between starts the count again, and a reader that cannot read at all (no GNU find there) is no such count."""
     said = {"out": "T 0 /v/p"}
+    monkeypatch.setattr(E, "searched", lambda image: [])
     monkeypatch.setattr(E, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, said["out"], ""))
     monkeypatch.setattr(E, "_SLOW", {})
     for n in (1, 2):
@@ -733,6 +734,7 @@ def test_a_directory_whose_walk_keeps_failing_ends_its_work_as_a_slow_one_does(m
     """A failed walk froze the charge as an outrun one did, with no count: on the Linux runner a node's nest answered
     "could not read" at every reading of the wait and stayed running, past any bound it wrote to."""
     said = {"out": "U 0 /v/p"}
+    monkeypatch.setattr(E, "searched", lambda image: [])
     monkeypatch.setattr(E, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, said["out"], ""))
     monkeypatch.setattr(E, "_SLOW", {})
     for n in (1, 2, 3):
@@ -802,6 +804,7 @@ def test_a_whole_volume_outrun_counts_for_each_of_its_directories_and_a_nest_rea
     monkeypatch.undo()
     monkeypatch.setattr(E, "_SLOW", {})
     monkeypatch.setattr(E, "_TOO_DEEP", {("vol", "p")})
+    monkeypatch.setattr(E, "searched", lambda image: [])
     monkeypatch.setattr(E, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "4096 1 /v/p", ""))
     E._read("vol", ["p"])
     assert E._TOO_DEEP == set()

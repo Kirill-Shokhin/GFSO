@@ -38,7 +38,8 @@ class _Docker:
 
     def __call__(self, args, **kw):
         self.calls.append(list(args[:2]))
-        out = "ok\n" if args[1:2] == ["run"] else "29.7.2\n"          # …a storage probe's file read back, or the version
+        # …a storage probe's file read back, what the image's environment is, or the version
+        out = {"run": "ok\n", "image": "null\n"}.get(args[1], "29.7.2\n")
         return subprocess.CompletedProcess(args, 0 if self.up else 1, out if self.up else "",
                                            "" if self.up else DOWN)
 

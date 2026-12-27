@@ -34,6 +34,7 @@ def test_its_caller_still_raises_the_cut_itself(monkeypatch):
         raise cut if args[1] == "run" else subprocess.TimeoutExpired("docker other", 60)
 
     monkeypatch.setattr(E, "run", run)
+    monkeypatch.setattr(E, "searched", lambda image: [])
     monkeypatch.setattr(E.time, "sleep", lambda s: None)
     with pytest.raises(subprocess.TimeoutExpired) as raised:
         E._files_changed("vol", {"sub": "new"}, "image")

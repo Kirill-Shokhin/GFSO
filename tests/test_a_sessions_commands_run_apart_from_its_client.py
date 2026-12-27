@@ -387,11 +387,13 @@ def test_live_a_session_between_two_readings_is_read_all_the_same(project):
 
 def test_a_change_at_the_top_of_a_directory_is_named(monkeypatch):
     """Removing a file at its top changed only the top: dropped as nameless, no row (critic, ran)."""
+    monkeypatch.setattr(E, "searched", lambda image: [])
     monkeypatch.setattr(E, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout=b"\0\1s\x01100.5\0d \0"))
     assert E._files_changed("v", {"s": "1"}, "i")["s"][1] == ["d ."]
 
 
 def test_a_walk_past_its_time_is_said_cut(monkeypatch):
+    monkeypatch.setattr(E, "searched", lambda image: [])
     monkeypatch.setattr(E, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout=b"\0\1s\x01100.5\0f a\0\3\0\1q\x01100.6\0f b\0"))
     said = E._files_changed("v", {"s": "1", "q": "1"}, "i")
     assert said["s"] == ("100.5", ["f a"], True) and said["q"] == ("100.6", ["f b"], False)

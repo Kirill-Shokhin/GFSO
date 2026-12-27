@@ -686,7 +686,8 @@ def test_no_container_runs_where_nothing_keeps_the_record(monkeypatch):
     assert any(getattr(a, "__func__", None) is N._Record.admit for a in E.ON_START), "importing the module registers it"
     monkeypatch.setattr(E, "ON_START", [])
     monkeypatch.setattr(E, "run", lambda *a, **k: SimpleNamespace(returncode=0))
-    ex = SimpleNamespace(name="default", run_args=lambda: [], volume=SimpleNamespace(require=lambda _: None))
+    monkeypatch.setattr(E, "searched", lambda *a: [])
+    ex = SimpleNamespace(name="default", image="i", env_file=None, run_args=lambda: [], volume=SimpleNamespace(require=lambda _: None))
     with pytest.raises(PlaceUnavailable, match="off it"):
         E._run_and_admit(ex)
     monkeypatch.setenv("GFSO_NETWORK_RECORD", "off")
