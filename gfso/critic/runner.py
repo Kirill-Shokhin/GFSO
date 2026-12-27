@@ -2128,7 +2128,8 @@ def _parts_undecided(engine, task, llm) -> Optional["_Reading"]:
     """Each unsettled part's obligations — its goal read with the person's recorded words above the split — that no
     pinned check of its own criteria probes (FM-1.f, §8.3). Each obligation is named with its part (`[part] …`), so two
     parts' findings are two keys; with `whole`, each part's reading on record with its state (open, residue, background,
-    closed), `ended`, what was open on a part that left the split or settled. None where a reading or a deciding call
+    closed), a settled one's as it stood with what was open on it left to contact (`_at_contact`), `ended`, what was open on
+    a part that left the split or settled. None where a reading or a deciding call
     did not answer — no verdict, never read as clean.
 
     THE NODE PATH'S DISCIPLINE, CARRIED TO THE PARTS. Asked at once for what each part's pins do NOT decide, the reading
@@ -2161,7 +2162,8 @@ def _parts_undecided(engine, task, llm) -> Optional["_Reading"]:
     # and a split of 40 parts holding its 255-criterion pool in each part's entry was a 9.75 MB record (12-10)
     now = {i: {**c, "criteria": {k.removeprefix(f"{i}/"): digest(v) for k, v in deciders(read, i).items()}}
            for i, c in read["children"].items()}
-    live, entries = {str(k.id) for k in kids}, {str(p["part"]): p for p in _parts_in(prior)}
+    live = {str(k.id) for k in kids}
+    entries = {i: _taken_up(p) if i in live else p for p in _parts_in(prior) for i in [str(p["part"])]}
     ended = tuple({**g, "why": "its part left the split" if i not in now else "its part is settled: contact decides"}
                   for i, p in entries.items() if i not in live for g in p.get("open") or ())
     scopes = {str(k.id): [str(x) for x in k.spec.scope] for k in kids}
@@ -2190,7 +2192,8 @@ def _parts_undecided(engine, task, llm) -> Optional["_Reading"]:
     if any(g.get("rechecked") is False for g in left):
         return None   # …a deciding call that did not answer is no verdict: kept as the reading, nothing would re-check it
     whole = [_part_state(i, stand.get(i), now[i], scopes[i], heard, news.get(i, []), read_now.get(i), back, left)
-             for i in sorted(live)]
+             for i in sorted(live)] + [_at_contact(p, prior.get("disputes") or {}) for i, p in sorted(entries.items())
+                                       if i in now and i not in live]
     reading = _Reading(g for p in whole for g in p["open"])
     reading.residue = tuple(g for p in whole for g in p["residue"])
     reading.background = tuple(g for p in whole for g in p["background"])
@@ -2256,6 +2259,21 @@ def _answers_read(prior: dict, units: set, said: list, read) -> Optional[tuple]:
         stated = _restated(got)({"obligation": _bare({"obligation": undecided_text(k)}, part)})
         out.append((k, f"his new words «{words[:160] + '…' * (len(words) > 160)}» state it" if stated else ""))
     return tuple(out)
+
+
+def _at_contact(entry: dict, disputes: dict) -> dict:
+    """A settled part's reading as it stands: nothing of it gates, and what was open on it no check decided, so it is residue,
+    told to the person (`review.at_contact`) — save what he answered as not demanded or held decided, his own word on it."""
+    answered = {k for k, d in disputes.items() if d.get("kind") in ("not_demanded", "decided_by")}
+    return {**entry, "open": [], "residue": [*(entry.get("residue") or ()), *(
+        {**g, "settled": True} for g in entry.get("open") or () if finding_key(g) not in answered)]}
+
+
+def _taken_up(entry: dict) -> dict:
+    """The reading `entry` of a part worked again: what its settling left to contact is open, as it was."""
+    back = [g for g in entry.get("residue") or () if g.get("settled")]
+    return {**entry, "open": [*(entry.get("open") or ()), *({k: v for k, v in g.items() if k != "settled"} for g in back)],
+            "residue": [g for g in entry.get("residue") or () if not g.get("settled")]} if back else entry
 
 
 def _named_part(g: dict) -> dict:
