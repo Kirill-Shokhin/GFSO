@@ -10,6 +10,7 @@ import pytest
 from gfso.core.types import TaskId
 from gfso.decompose import decompose_into, loop as L
 from gfso.engine.validation import split_owed
+from tests.support import make_engine
 from tests.test_one_session_carries_a_scope import _project
 
 OBLIGATIONS = [{"obligation": "prints the count", "admits": "prints nothing"},
@@ -36,9 +37,9 @@ SPLIT_PATCH = {"name": "Two", "add_root_criteria": [_crit("whole")],
 
 class Fake:
     """Answers each stage by what it asks; records the stage of every call in order."""
-    def __init__(self, leaf_verdicts, folds, gaps=OBLIGATIONS):
+    def __init__(self, leaf_verdicts, folds, gaps=OBLIGATIONS, fits=True):
         self.verdicts, self.folds, self.calls = list(leaf_verdicts), list(folds), []
-        self.gaps, self.schemas = gaps, []
+        self.gaps, self.schemas, self.fits = gaps, [], fits
 
     def complete(self, prompt, context=""):
         if context == L.SEARCH_PROMPT:
@@ -46,7 +47,7 @@ class Fake:
             return "SEARCH FINDING: a seam between reader and counter"
         if context.startswith("# ATOMICITY CHECKER"):
             self.calls.append(("leaf", prompt))
-            return json.dumps({"verdict": self.verdicts.pop(0), "why": "w", "fits_one_session": True})
+            return json.dumps({"verdict": self.verdicts.pop(0), "why": "w", "fits_one_session": self.fits})
         self.calls.append(("obligations", prompt))
         return json.dumps({"gaps": self.gaps})
 
@@ -78,6 +79,28 @@ class Refused(Fake):
         return self._unless_refused(super().complete_structured(system, user, schema), {})
 
 
+class Planned(Fake):
+    """…through a whole plan writing: what is asked of the plan once it is folded, each question in its own shape — no
+    contradiction, every clause pinned, every obligation decided."""
+    def complete(self, prompt, context=""):
+        if context.startswith("You read ONE node's goal") or context.startswith("# ATOMICITY CHECKER") \
+                or context == L.SEARCH_PROMPT:
+            return super().complete(prompt, context)
+        numbers = [str(n) for n in range(1, len(OBLIGATIONS) + 1)]
+        if context.startswith("You split obligations"):
+            self.calls.append(("clauses", prompt))
+            return json.dumps({"items": [{"n": n, "clauses": [{"clause": o["obligation"], "admits": o["admits"]}]}
+                                         for n, o in zip(numbers, OBLIGATIONS)]})
+        if context.startswith("You assess whether stated criteria"):
+            self.calls.append(("decide", prompt))
+            return json.dumps({"decided": numbers})
+        raise AssertionError(f"a question this fake does not know: {context[:200]}")
+
+    def complete_structured(self, system, user, schema):
+        return ({"contradictions": []} if "contradictions" in schema["properties"]
+                else super().complete_structured(system, user, schema))
+
+
 def _stages(fake):
     return [k for k, _ in fake.calls]
 
@@ -91,6 +114,17 @@ def test_a_leaf_goal_makes_no_search_call_and_its_criteria_are_its_obligations()
     assert all(o["obligation"] in fold for o in OBLIGATIONS)
     assert [c["name"] for c in spec["root_criteria"]] == [o["obligation"] for o in OBLIGATIONS]
     assert not spec["subtasks"] and not any("obligations" in c for c in spec["root_criteria"])
+
+
+def test_writing_the_plan_of_a_new_goal_makes_no_search_call():
+    # …by the entry plan writing calls, on a project holding no node: that the goal is new is read there, not told
+    fake, e = Planned(["atomic", "atomic"], [LEAF_PATCH]), make_engine()
+    done = decompose_into(e, "; ".join(o["obligation"] for o in OBLIGATIONS), llm=fake)
+    assert _stages(fake)[:4] == ["leaf", "obligations", "fold", "leaf"] and "search" not in _stages(fake)
+    root = e.graph.get_task(TaskId("root"))
+    assert [c.name for c in root.spec.criteria] == [o["obligation"] for o in OBLIGATIONS]
+    assert not e.graph.get_active_children(root.id) and not done.undecided_obligations
+    e.stop()
 
 
 @pytest.mark.parametrize("decides", [(1, 2, 1), ([1, 2],), (1.0, 2.0), ("1", "2"), ([1, 2], 2)],
@@ -145,6 +179,14 @@ def test_a_leaf_fold_may_decide_the_obligations_in_any_order():
 def test_a_goal_with_separable_parts_takes_the_full_path():
     fake = Fake(["separable"], [SPLIT_PATCH])
     spec = L.decompose_spec("a reader and a counter", llm=fake, new_goal=True)
+    assert _stages(fake) == ["leaf", "search", "obligations", "fold"]
+    assert "THIS GOAL IS A LEAF" not in fake.calls[3][1] and "SEARCH FINDING" in fake.calls[3][1]
+    assert [c["id"] for c in spec["subtasks"]] == ["a"]
+
+
+def test_a_goal_of_one_piece_past_one_session_takes_the_full_path():
+    fake = Fake(["atomic"], [SPLIT_PATCH], fits=False)
+    spec = L.decompose_spec("one long proof", llm=fake, new_goal=True)
     assert _stages(fake) == ["leaf", "search", "obligations", "fold"]
     assert "THIS GOAL IS A LEAF" not in fake.calls[3][1] and "SEARCH FINDING" in fake.calls[3][1]
     assert [c["id"] for c in spec["subtasks"]] == ["a"]
