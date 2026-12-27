@@ -58,8 +58,9 @@ def only_the_start_is_new(new: dict, old: dict, start: str) -> bool:
 
 def told(sentences, spec: dict) -> list[str]:
     """What is said of each start the reading `sentences` of the person's words holds, over the checks of `spec`: what the
-    plan did with it and how many checks have it — true of a start misread too, and showing it. Said where a check was
-    added for it, where a check names its file without it, or where the place lacked its program; else nothing."""
+    plan did with it and how many checks have it — true of a start misread too, and showing it. One `withheld` from the
+    plan's author is no act of the plan's: said as read, with why he was not given it. Said of that one always, else where a
+    check was added for it or names its file without it."""
     texts, out = _texts(spec), {}
     for s in sentences or ():
         for x in starts_said([s]):
@@ -67,11 +68,13 @@ def told(sentences, spec: dict) -> list[str]:
             file = re.split(r"[\\/]", start.split()[-1])[-1]
             has = sum(names(t, start) for t in texts)
             others = sum(names(t, file) and not names(t, start) for t in texts)
-            if others or x.get("added") or x.get("place_lacks"):
-                out[start] = (
-                    f"The plan takes `{start}` from {'a note' if act_of({'sentence': s['id']}) == 'note' else 'the request'} as the "
-                    f"command that starts the result; {has} of its {len(texts)} checks {'has' if has == 1 else 'have'} it in "
-                    f"command or files" + (f", {others} {'other ' if has else ''}{'check names' if others == 1 else 'checks name'} "
-                                           f"`{file}` without it" if others else "") + "."
-                    + (f" The place asked when this plan was written had no `{x['place_lacks']}`." if x.get("place_lacks") else ""))
+            whose = "a note" if act_of({"sentence": s["id"]}) == "note" else "the request"
+            count = (f"{len(texts)} checks {'has' if has == 1 else 'have'} it in command or files"
+                     + (f", {others} {'other ' if has else ''}{'check names' if others == 1 else 'checks name'} `{file}` "
+                        f"without it" if others else "") + ".")
+            if why := x.get("withheld"):
+                out[start] = (f"`{start}` was read in {whose} as the command that starts the result, and the plan's author was "
+                              f"not given it: {why}. {has} of the plan's {count}")
+            elif others or x.get("added"):
+                out[start] = f"The plan takes `{start}` from {whose} as the command that starts the result; {has} of its {count}"
     return list(out.values())

@@ -6,7 +6,7 @@ takes a check, an option or a version away. The whole authoring runs here, by sc
 CONTROLS (each run): a start taken from a document → the document test; one a single reading named taken → the readings
 test; a field left out read as an empty list, or an empty list as one left out → its two cases; a copy not looked up in his sentence → the not-a-copy case; `_copied` keeping the marks → the marks case;
 `starts` asked of a sentence that obliges only → the background test; the block left out of the fold → the first-draft tests;
-the place's lack not read → the lacking test; `only_the_start_is_new` without its `expect`, its command or its `inputs`
+the place's lack, or a backslash, not read → its case of the withheld test; `only_the_start_is_new` without its `expect`, its command or its `inputs`
 rule → those hostile answers; the admission not asked in `_with_one_typing` → the inadmissible-draft test; the draft left out of
 `history` → the history test; `agree.starts` not emptied → the one-ask test; `added` not kept → the misread test;
 `typed` true of any part of a word → the whole-words cases; the note always offered → the answered-note test."""
@@ -171,15 +171,19 @@ def test_a_check_has_it_or_names_its_file_by_whole_words_of_its_command_and_file
     assert (said in lines[0] if said else lines == [])
 
 
-def test_a_start_the_place_lacks_the_program_of_is_given_to_no_one_and_told(planned, monkeypatch):
-    says = "`node app.js DIR` prints the count."
-    fake = Author(_fold("nodejs app.js d", second="./prog nofile"), {says: "node app.js"})
+@pytest.mark.parametrize("start, draft, why", [
+    ("node app.js", "nodejs app.js d", "the place asked when this plan was written had no `node`"),
+    ("python .\\app.js", "python app.js d", "the command is written with a backslash"),
+], ids=["the place lacks it", "a backslash"])
+def test_a_start_the_plans_author_was_not_given_is_told_as_read_with_why_and_never_as_the_plans(planned, start, draft, why):
+    says = f"`{start} DIR` prints the count."
+    fake = Author(_fold(draft, second="./prog nofile"), {says: start})
     plan, out = planned(fake, f"{says} It exits 1 on a missing file.", lacks=["node"],
                         execution=type("Ex", (), {"files": object(), "shell": lambda self: None})())
     assert not fake.of("asked") and "THE COMMAND" not in fake.of("fold")[0]
     assert out[planning.HIS_COMMAND] == [
-        "The plan takes `node app.js` from the request as the command that starts the result; 0 of its 2 checks have it in "
-        "command or files, 1 check names `app.js` without it. The place asked when this plan was written had no `node`."]
+        f"`{start}` was read in the request as the command that starts the result, and the plan's author was not given it: {why}. "
+        "0 of the plan's 2 checks have it in command or files, 1 check names `app.js` without it."]
 
 
 @needs_bash

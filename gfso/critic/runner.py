@@ -2936,13 +2936,16 @@ class WordsToBe:
             for x in starts_said(got["sentences"]):
                 # …the program bash would look for: a path is no such name, nor an assignment before it
                 program = next((w for w in x["start"].split() if "=" not in w), "")
-                x.update({"place_lacks": program} if program and "/" not in program and self.lacks([program]) else {})
+                if "\\" in x["start"]:
+                    x["withheld"] = "the command is written with a backslash"
+                elif program and "/" not in program and self.lacks([program]):
+                    x["withheld"] = f"the place asked when this plan was written had no `{program}`"
         return self._read
 
     def starts(self) -> list[dict]:
-        """The starts the reading made holds that a check could type: bash reads no backslash path, and where the place has
-        no such program a correct result would fail."""
-        return [x for x in starts_said((self._read or {}).get("sentences")) if not ("place_lacks" in x or "\\" in x["start"])]
+        """The starts the reading made holds that a check could type, the rest `withheld`, each with why: bash reads no
+        backslash path, and where the place has no such program a correct result would fail."""
+        return [x for x in starts_said((self._read or {}).get("sentences")) if "withheld" not in x]
 
     def stood_on(self, engine, task) -> None:
         """The reading made, if it was, as the record of the root now written, where its words are the ones read."""
