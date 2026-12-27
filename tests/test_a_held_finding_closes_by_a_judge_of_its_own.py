@@ -204,7 +204,7 @@ def test_nothing_leaves_the_open_list_unlisted(engine, monkeypatch):
              ("hear", None),
              (_kid(*GROWN), Reader(GOAL, [still(("1", "unprobed_condition"))])),
              (_kid("part 1, rewritten", *GROWN[1:]), Reader({"gaps": [ob("it does its work")]},
-                                                            [still(("1", "unprobed_condition"), ("2", None))],
+                                                            [still(("1", "unprobed_condition"))],
                                                             stated=lambda o: False)),
              ({**_kid(*GROWN), "task_id": "k2"}, Reader({"gaps": [ob("it does its work", part="k2")]},
                                                         [still(("1", "unprobed_condition"))]))]
@@ -417,7 +417,7 @@ def test_a_parts_scope_rewritten_is_its_goal_rewritten(engine, monkeypatch):
     _first(engine, monkeypatch)
     scoped = _kid()
     scoped["spec"]["scope"] = [{"item": "logging to stderr", "why_out": "the parent logs"}]
-    r = Reader({"gaps": [ob("it does its work")]}, [still(("1", "unprobed_condition"), ("2", "unprobed_condition"))],
+    r = Reader({"gaps": [ob("it does its work")]}, [still(("1", "unprobed_condition"))],
                stated=lambda o: False)
     assert _round(engine, monkeypatch, scoped, r) == ["undecided: [k1] it does its work"]
     assert [R.finding_key(g) for g in _record(engine)["ended"]] == [KEY], "the old text's finding left unlisted"

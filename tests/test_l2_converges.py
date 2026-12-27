@@ -143,7 +143,7 @@ def test_a_criteria_only_round_closes_what_its_new_pin_decides(engine, monkeypat
 
 def test_a_changed_goal_is_read_again(engine, monkeypatch):
     _first(engine, monkeypatch)
-    r = Reader(REWORDED, [still(("1", None), ("2", None))])
+    r = Reader(REWORDED, [still(("1", None))])
     out = _round(engine, monkeypatch, _kid("part 1, now also on stderr"), r)
     assert [p for p in r.prompts if PARTS in p], "a rewritten goal was not read again"
     # …the fresh reading's wording of the same obligation folds into the one held open (`_fold`): one finding, its key kept
