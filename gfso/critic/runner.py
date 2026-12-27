@@ -1877,7 +1877,7 @@ def _decide(engine, task, llm, prior: tuple, part: bool = False) -> tuple[dict, 
     that is no recorded clause is remembered (`raised`), its counter-example owed a refusal like a clause's (`review.owed`).
     THE ONE EXCEPTION is an obligation asked for the first time whose every open line the call files as a further instance of
     what a pin runs (`KINDS`): residue, read at contact. Where the obligation gates — on a split, and a go's or a note's words anywhere —
-    a second call, asked those lines alone and told nothing of the first, must file them so too, else it
+    a second call, asked those lines alone and told nothing of the first, must file them so too or call them decided, else it
     holds; an atomic goal's own words gate nothing and pay no call.
 
     A cheap assessment over a fixed list, instead of another open-ended reading of the goal. It
@@ -1918,9 +1918,10 @@ def _decide(engine, task, llm, prior: tuple, part: bool = False) -> tuple[dict, 
         k for k in further if act_of(prior[k]) in _ONE_READING}         # …read by one reading, they are the go's to hold
     unagreed = set()
     if gated:
-        _, second, _ = ask({n for k in gated for n in at[k] if said[n]})
-        filed = _by_line(second, lines)
-        unagreed = {k for k in gated if not all(_further({n: at[k][n]}, (), filed) for n in at[k] if said[n])}
+        answer, second, _ = ask({n for k in gated for n in at[k] if said[n]})
+        filed, also = _by_line(second, lines), _called_decided(answer or {})
+        unagreed = {k for k in gated if any(any(o.get("kind") != FURTHER for o in filed[n]) or not filed[n] and n not in also
+                                            for n in at[k] if said[n])}
         said = {n: os + filed[n] if os else os for n, os in said.items()}       # …what the second gives against one holds it too
     out, by, named_by = [], {}, [o for o in by if isinstance(o, dict)]
     for k, (g, own) in enumerate(zip(prior, at)):
@@ -2024,7 +2025,7 @@ def _undecided_now(g: dict, own: dict, said: dict, silent: list, further: bool, 
             # pinned", false for an hour, was what the issuer kept answering (critic over e9e19d4)
             "admits": ("(RE-CHECKED against the criteria as they stand now and still not decided by them — "
                        "a NEW pinned check of the clause it names closes it.) "
-                       + ("One call filed it as a further case of what a check runs, a second did not: it holds. " if unagreed else "")
+                       + ("One call filed it as a further case of what a check runs, a second did not agree: it holds. " if unagreed else "")
                        + (f"Asked twice, the checker gave no answer for {unheard}: until it does, that holds. " if unheard else "")
                        + (f"Still admitted now: {now}" if now else
                           "The argument below is the FIRST reading of the goal and does not describe "

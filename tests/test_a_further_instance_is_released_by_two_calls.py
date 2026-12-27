@@ -1,12 +1,13 @@
 """The one exception to «an objection releases nothing»: an obligation asked for the first time, whose every open line the
 call files as a further case of what a pin runs, is residue, read at contact (§8.4: the pins' sample). On a split that label
 opens a gate — there the demand is the decomposer's to secure (§9.7, §11.5) — so one unvoted call does not release it: a
-second, asked those lines alone and told nothing of the first, must file them so too. Anything else it says, or no answer, holds the obligation. An atomic goal holds no gate on its words
+second, asked those lines alone and told nothing of the first, must file them so too, or call them decided: neither then says
+the demand is unprobed. Anything else it says, or no answer, holds the obligation. An atomic goal holds no gate on its words
 (§8.3), and pays no call — save for the words of a go or a note, which gate there too, and are asked twice as a split's are; split later, what one call left to
 contact there is asked anew by the two, and what no check decided there is held.
 
-CONTROLS (each run, each red): the second call not asked → the split's tests; its «decided» or its plain
-objection taken as agreement → theirs; asked of an atomic goal's own words too → the leaf's count; not
+CONTROLS (each run, each red): the second call not asked → the split's tests; its plain objection taken as
+agreement → theirs, its «decided» taken for none → its own; asked of an atomic goal's own words too → the leaf's count; not
 asked of a go's or a note's there → theirs; `_on_one_word` naming nothing → the
 split-since tests; what two calls filed not marked `agreed` → the asked-no-more."""
 from __future__ import annotations
@@ -29,7 +30,8 @@ from tests.test_what_is_read_at_contact_reaches_him import CASE, LEAF, ROOT, Rea
 FURTHER = {"kind": R.FURTHER}
 #: what the second call may say of the lines it is asked, and whether that is agreement
 SECOND = {"the same": (lambda ns: {"decided": [], "open": [{"n": n, "admits": "b", **FURTHER} for n in ns]}, True),
-          "that they are decided": (lambda ns: {"decided": ns}, False),
+          "that they are decided": (lambda ns: {"decided": ns}, True),
+          "decided, and objected to": (lambda ns: {"decided": ns, "open": [{"n": n, "admits": "b"} for n in ns]}, False),
           "no kind": (lambda ns: {"decided": [], "open": [{"n": n, "admits": "b"} for n in ns]}, False),
           "a condition no pin sets up": (lambda ns: {"decided": [], "open": [{"n": n, "admits": "b", "kind": R.KINDS[0]} for n in ns]}, False),
           "nothing of them": (lambda ns: {"decided": []}, False),
@@ -73,7 +75,7 @@ def test_a_splits_is_released_where_a_second_call_files_it_so(split, second):
     assert _list(asked[1]) == [f"## {COUNTS['obligation']}", f"4. {R.REST}"], "the second was asked more than the label"
     assert _open(left) == ([] if agrees else [COUNTS["obligation"]]) and _open(left.residue) == ([COUNTS["obligation"]] if agrees else [])
     if not agrees:
-        assert left[0]["raised"] == (["a", "b"] if second in ("no kind", "a condition no pin sets up") else ["a"])
+        assert left[0]["raised"] == (["a", "b"] if second in ("no kind", "a condition no pin sets up", "decided, and objected to") else ["a"])
         assert "a second" in left[0]["admits"]
 
 
