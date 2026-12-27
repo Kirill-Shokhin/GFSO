@@ -61,8 +61,9 @@ PAGE = Principal(STANDING.name, (STANDING.name,), "local-peer", "local-peer", LO
 #: который залогинился под именем user может писать в граф»; 11-21: «взятие имени и есть логининг агента в системе»
 BARE = Principal(STANDING.name, (), "bare", "no credential", LOCAL_PERSON,
                  "a move signs as someone, and this call carries no credential: as the person, on his page (`gfso ui`) "
-                 "or through an MCP connection logged in as him (`act_as(name=user)`); as a stream, with its token "
-                 "(`gfso agent <name>`, then GFSO_TOKEN=<token>)")
+                 "or through an MCP connection logged in as him (`act_as(name=user)`); as a stream, through one "
+                 "that took its name (`act_as(name=<name>)`) or with its token (`gfso agent <name>`, then "
+                 "GFSO_TOKEN=<token>)")
 #: …an MCP connection that has taken no name: it reads, and logs in by taking one (`take`)
 UNTAKEN = Principal(STANDING.name, (), BARE.via, "no name taken", LOCAL_PERSON,
                     "this gfso connection has taken no name, so it reads and signs nothing: `act_as(name=user)` logs it in "

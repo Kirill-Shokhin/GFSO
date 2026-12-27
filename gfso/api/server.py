@@ -295,6 +295,8 @@ def _mount_acts(app, _e, _req_project, _scope_name) -> None:
                                                                              wake=wake) if reg else app.state.engine)
         except KeyError as ex:
             raise _no_such_project(ex.args[0]) from None
+        except ValueError as ex:          # …refused before a project was made: the verb's own refusal, in its shape
+            return JSONResponse(status_code=422, content={"error": str(ex), "refused": True})
         # WHOSE GRAPH THIS ANSWER IS ABOUT. `project` is optional here and falls back to the
         # server-wide ACTIVE project — deliberate for single-project use, and silent: measured on the
         # human door, a `next_step` with no project handed back a node from another session's graph

@@ -317,8 +317,8 @@ def _the_call(engine_or_registry, resolve, fn, project, ctx, args, kwargs) -> tu
     except KeyError as unknown:
         return {"error": f"no such project {unknown.args[0]!r} — `list_projects` names them; `use_project` makes "
                          f"a new one", "refused": True}, None
-    except ValueError as e:              # whose graph this call is about is not settled: said, not raised
-        return {"error": str(e)}, None
+    except ValueError as e:              # whose graph this call is about is not settled, or no one signs it: said, not raised
+        return {"error": str(e), "refused": True}, None
     no = _unread_go(fn.__name__, engine, kwargs)
     call = (lambda **_: no) if no else functools.partial(fn, engine, *args, **kwargs)
     if made:

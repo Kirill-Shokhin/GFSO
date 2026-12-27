@@ -56,7 +56,7 @@ def test_a_resumed_conversation_in_a_new_console_signs_as_its_name_and_its_hook_
         assert signin._held("SELECT lease FROM holds WHERE name = 'engR'") == [(signin._hash(old),)]
         rows = signin._held("SELECT name, conversation, source, dest FROM carries")
         assert rows == [("engR", "X", was, now)], rows
-        assert "carried here at" in go(new, "act_as")["how"], "the carry unread where the holding is read"
+        assert "carried here at" in go(new, "act_as")["raw"], "the carry unread where the holding is read"
 
 
 def test_another_conversation_in_a_new_console_signs_as_no_one(at):

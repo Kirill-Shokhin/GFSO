@@ -261,6 +261,8 @@ that would establish one (E3) has shown so far, and what not, is in `docs/RESULT
   name. A sign-in state from before opens under its write lock, each holding read under the console its connection's
   record names, else under its own connection — one way: an older build cannot take a name on a migrated state; a stdio server's end no longer logs its console out, and one recorded
   under no console, its own console, lets its name go as it ends.
+- A call signed by no one that names a project nobody made is refused for its signature, with the ways to sign, where a
+  verb that may make a project (`register_agent`, `create_task`, …) answered that there is no such project.
 - A copy validated on this host gets its interpreter from the one the installation declares (`GFSO_JUDGE_PYTHON` in
   `data/serve.json`, or exported), no longer from the `python` on the PATH of whichever console raised the shared
   server: raised from a console on another conda env, every validator ran that env's python and a delivery green on its own

@@ -30,7 +30,7 @@ from gfso.core.protocol.procedure import (EXIT_DECIDES, admission_defects, mater
                                           probes_from as _checks_of)
 from gfso.core.protocol.validation import P2P_SIGNALS, Role
 from gfso.config import (DEFAULT_PROJECT, PERSON, SYSTEM, data_dir as _data_dir, how_it_is_waited,
-                         VERDICT_FIELD_CHARS, VERDICT_RESPONSE_MULTIPLE, unsigned, CALLER, PERSONS_NAMES,
+                         VERDICT_FIELD_CHARS, VERDICT_RESPONSE_MULTIPLE, refuse_unsigned, unsigned, CALLER, PERSONS_NAMES,
                          caller_id, signed_by_the_person, validate_internal)
 from gfso.engine import PERSONS_WORDS, DraftUnreviewed, Engine, second_root_refusal, unread
 from gfso.engine.acts import NO_ROW_YET, Act, Outcome
@@ -73,16 +73,17 @@ MAKES_A_PROJECT = PROJECT_CREATING_VERBS | (PROJECTLESS_VERBS - READS)
 
 def opened_for(verb: str, resolve) -> tuple:
     """(the engine a call of `verb` runs on, whether this call made its project): `resolve(create, wake)` opens it. A
-    project that does not exist is made only by a verb that may make one, called by some name — a reader's refused move
-    made and unmade a project first (critic, 2026-11-16) —; else its KeyError stands, each door answering it in its own
-    terms. A read (`READS`) starts nothing of the project's run (`ProjectRegistry.engine(wake=False)`): it is no act
-    (§11.1). Every door opens a project so, and hands a made one to `kept_if_done`."""
+    project that does not exist is made only by a verb that may make one, called by some name: signed by no one it is
+    refused for that (`refuse_unsigned`, a ValueError), as on a project that exists, and makes none; any other verb's
+    KeyError stands, each door answering it in its own terms. A read (`READS`) starts nothing of the project's
+    run (`ProjectRegistry.engine(wake=False)`): it is no act (§11.1). Every door opens a project so, and hands a made one to `kept_if_done`."""
     wake = verb not in READS
     try:
         return resolve(False, wake), False
     except KeyError:
-        if verb not in MAKES_A_PROJECT or unsigned() is not None:
+        if verb not in MAKES_A_PROJECT:
             raise
+        refuse_unsigned(f"`{verb}`")
         return resolve(True, wake), True
 
 

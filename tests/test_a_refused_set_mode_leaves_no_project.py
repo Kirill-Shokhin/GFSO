@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from gfso.api.server import create_app
 from gfso.mcp.server import _bind
 from gfso.runtime import ProjectRegistry
-from gfso import tools_llm as TL
+from gfso import config, signin, tools_llm as TL
 from tests.support import a_repository
 
 
@@ -70,5 +70,37 @@ def test_an_accepted_set_mode_still_makes_the_project(monkeypatch, tmp_path):
             out = c.post("/api/run/set_mode?project=made", json={"system_model": "claude-haiku-5-5"}).json()
             assert out["settings"]["system_model"] == "claude-haiku-5-5", out
             assert "made" in c.get("/api/projects").json()["projects"]
+    finally:
+        _stop(reg)
+
+
+def test_an_unsigned_call_that_would_make_a_project_is_refused_for_its_signature(monkeypatch, tmp_path):
+    """Signed by no one, a call naming a project nobody made is refused for what it lacks, with the ways to sign, on
+    both doors, and makes none, not for the length of the call; a read of such a name still says there is no such project. CONTROL: the missing project
+    answered to every unsigned call — «A read does not create one», said of a `register_agent` (live, 2026-12-27); the
+    project made and unmade behind the refusal."""
+    reg = _reg(monkeypatch, tmp_path)
+    opened, real = [], reg._opened
+    monkeypatch.setattr(reg, "_opened", lambda name: opened.append(name) or real(name))
+    try:
+        with TestClient(create_app(reg.engine(), registry=reg), base_url="http://127.0.0.1:8000") as c:
+            c.headers.clear()
+            monkeypatch.setattr("gfso.signin._resolved", lambda *_: signin.BARE)
+            r = c.post("/api/run/register_agent?project=unmade", json={"agent_id": "p-val", "kind": "llm-validator"})
+            read = c.post("/api/run/get_graph?project=unmade", json={})
+        assert read.status_code == 404 and "no project named 'unmade'" in read.json()["detail"], read.text
+        token = config.CALLER.set(signin.UNTAKEN)
+        try:
+            mcp = asyncio.run(_bind(reg, TL.TOOLS["register_agent"])(agent_id="p-val", kind="llm-validator",
+                                                                     project="unmade"))
+        finally:
+            config.CALLER.reset(token)
+        assert r.status_code == 422, r.text
+        for out in (r.json(), mcp):
+            assert out.get("refused") and "`register_agent` is a move" in out["error"], out
+            assert "signed by no one" in out["error"] and "act_as(name=<name>)" in out["error"], out
+            assert "no project" not in out["error"] and "no such project" not in out["error"], out
+        assert "GFSO_TOKEN" in r.json()["error"], r.text
+        assert "unmade" not in reg.list()["projects"] and "unmade" not in opened, opened
     finally:
         _stop(reg)
