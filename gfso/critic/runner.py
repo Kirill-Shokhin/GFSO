@@ -1876,8 +1876,9 @@ def _decide(engine, task, llm, prior: tuple, part: bool = False) -> tuple[dict, 
     then ⊥. Passed over, an objection in the person's own words left its obligation decided by the same answer. One to a line
     that is no recorded clause is remembered (`raised`), its counter-example owed a refusal like a clause's (`review.owed`).
     THE ONE EXCEPTION is an obligation asked for the first time whose every open line the call files as a further instance of
-    what a pin runs (`KINDS`): residue, read at contact. On a split that opens its gate, so a second call, asked those lines
-    alone and told nothing of the first, must file them so too, else it holds; an atomic goal gates on none and pays no call.
+    what a pin runs (`KINDS`): residue, read at contact. Where the obligation gates — on a split, and a go's or a note's words anywhere —
+    a second call, asked those lines alone and told nothing of the first, must file them so too, else it
+    holds; an atomic goal's own words gate nothing and pay no call.
 
     A cheap assessment over a fixed list, instead of another open-ended reading of the goal. It
     cannot invent an obligation — new ones arrive only when the goal text itself changes — which is
@@ -1913,11 +1914,13 @@ def _decide(engine, task, llm, prior: tuple, part: bool = False) -> tuple[dict, 
     said = _by_line(objections, lines)
     silent = {n for n in lines - done if not said[n]}
     further = {k for k, (g, own) in enumerate(zip(prior, at)) if not g.get("carried") and _further(own, done, said)}
-    unagreed, gated = set(), bool(further and (part or engine.graph.get_active_children(task.id)))
+    gated = further if further and (part or engine.graph.get_active_children(task.id)) else {
+        k for k in further if act_of(prior[k]) in _ONE_READING}         # …read by one reading, they are the go's to hold
+    unagreed = set()
     if gated:
-        _, second, _ = ask({n for k in further for n in at[k] if said[n]})
+        _, second, _ = ask({n for k in gated for n in at[k] if said[n]})
         filed = _by_line(second, lines)
-        unagreed = {k for k in further if not all(_further({n: at[k][n]}, (), filed) for n in at[k] if said[n])}
+        unagreed = {k for k in gated if not all(_further({n: at[k][n]}, (), filed) for n in at[k] if said[n])}
         said = {n: os + filed[n] if os else os for n, os in said.items()}       # …what the second gives against one holds it too
     out, by, named_by = [], {}, [o for o in by if isinstance(o, dict)]
     for k, (g, own) in enumerate(zip(prior, at)):
@@ -1926,7 +1929,7 @@ def _decide(engine, task, llm, prior: tuple, part: bool = False) -> tuple[dict, 
                                               if own.keys() & set(_ranged(o.get("n", "")))))
         else:
             out.append(_undecided_now(g, own, said, [n for n in own if n in silent], k in further - unagreed, k in unagreed)
-                       | ({"agreed": True} if gated and k in further - unagreed else {}))      # …two calls': not asked again
+                       | ({"agreed": True} if k in gated - unagreed else {}))      # …two calls': not asked again
     out = _Reading(out)
     out.by = by
     return out

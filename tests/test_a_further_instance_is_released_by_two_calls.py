@@ -1,12 +1,13 @@
 """The one exception to «an objection releases nothing»: an obligation asked for the first time, whose every open line the
 call files as a further case of what a pin runs, is residue, read at contact (§8.4: the pins' sample). On a split that label
 opens a gate — there the demand is the decomposer's to secure (§9.7, §11.5) — so one unvoted call does not release it: a
-second, asked those lines alone and told nothing of the first, must file them so too. Anything else it says, or no answer,
-holds the obligation. An atomic goal holds no gate on its words (§8.3), and pays no call; split later, what one call left to
+second, asked those lines alone and told nothing of the first, must file them so too. Anything else it says, or no answer, holds the obligation. An atomic goal holds no gate on its words
+(§8.3), and pays no call — save for the words of a go or a note, which gate there too, and are asked twice as a split's are; split later, what one call left to
 contact there is asked anew by the two, and what no check decided there is held.
 
-CONTROLS (each run, each red): the second call not asked → the split's tests; its «decided» or its plain objection taken as
-agreement → theirs; asked at an atomic goal too → the leaf's count; `_on_one_word` naming nothing → the
+CONTROLS (each run, each red): the second call not asked → the split's tests; its «decided» or its plain
+objection taken as agreement → theirs; asked of an atomic goal's own words too → the leaf's count; not
+asked of a go's or a note's there → theirs; `_on_one_word` naming nothing → the
 split-since tests; what two calls filed not marked `agreed` → the asked-no-more."""
 from __future__ import annotations
 
@@ -103,8 +104,18 @@ def test_a_parts_obligation_both_calls_file_so_is_residue(gate, engine, monkeypa
     assert _open(_record(engine)["residue"]) == ["[k1] it logs its errors"]
 
 
-@pytest.mark.parametrize("shape, lands", [(LEAF, True), (_plan(), False)], ids=["leaf", "split"])
-def test_a_gos_words_one_call_files_so_land_on_a_leaf_alone(monkeypatch, shape, lands):
+@pytest.mark.parametrize("act", ["go1.1", "note2.1"])
+def test_an_atomic_goal_asks_twice_of_the_words_that_gate_it(node, act):  # noqa: F811
+    """…a go's and a note's, those lines alone; the goal's own beside them keep their one call."""
+    first = lambda p: {"decided": [], "open": [{"n": n, "admits": "a", **FURTHER} for n in _numbers(p)]}
+    llm = Port(lambda p, nth: first(p) if nth == 1 else SECOND["no kind"][0](_numbers(p)))
+    left = R._still_undecided(*node, llm, ({**WHOLE, "sentence": "goal1.1"}, {"obligation": "sorted", "admits": "x", "sentence": act}))
+    assert _open(left) == ["sorted"] and _open(left.residue) == [WHOLE["obligation"]]
+    assert _list(llm.asked(LISTED)[1]) == ["2. sorted"] and len(llm.calls) == 2
+
+
+@pytest.mark.parametrize("shape", [LEAF, _plan()], ids=["leaf", "split"])
+def test_a_gos_words_one_call_files_so_hold_it(monkeypatch, shape):
     class Once(Said):
         """…filed as a further case by the first call, a plain demand by every later one."""
         def __init__(self):
@@ -117,8 +128,7 @@ def test_a_gos_words_one_call_files_so_land_on_a_leaf_alone(monkeypatch, shape, 
                 self.kind = None
             return out
     e, out = _go(monkeypatch, shape, said="Sort stably.", llm=Once())
-    assert (e.graph.get_task(ROOT) is not None) == lands and bool(out.get("held_by_the_go")) != lands, out
-    assert not lands or _open(e.get_critique(ROOT)["residue"]) == [CASE["obligation"]]
+    assert e.graph.get_task(ROOT) is None and CASE["obligation"] in out["held_by_the_go"][0], out
     e.stop()
 
 
