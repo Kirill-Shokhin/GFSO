@@ -45,7 +45,7 @@ from gfso.engine import unread
 from gfso.engine.acts import Act
 from gfso.decompose.build import build_graph_live, fits_whole
 from gfso.core.graph.review import NO_VERDICT, UNDECIDED, asked_again, at_contact, obliges, open_findings, undecided_key, undecided_line
-from gfso.core.protocol.procedure import probes_from
+from gfso.core.protocol.procedure import DERIVED_EXITS_0, probes_from
 from gfso.engine.events import emit_cb
 from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
                                signer_due)
@@ -2894,7 +2894,7 @@ DERIVATIONS_SAID = (
     "derived_by: a command that PRINTS its true expected output without running the work, run where only its pinned "
     "inputs stand}]. A probe pinned must print its `expect` (one its exit code decides: its true exit status, 0 "
     "where it holds; pytest over named test files, its exit deciding, owes none); a replaced one must not print its "
-    "old one.")
+    "old one; " + DERIVED_EXITS_0 + ".")
 
 
 #: what a delivery serves is read off the work's commits (`past`), past the core's reach: the doors' module sets it on the

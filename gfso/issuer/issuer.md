@@ -48,7 +48,8 @@ it, what contract comes next, or is the node to be closed.
   never that reference: at the root of an AUTO project every expectation you change is shown by a
   `derivations` entry whose command computes it without the work, and the system re-runs it — for the
   new probe and for the probe it replaces, which must be shown wrong. The same holds for every probe a
-  criterion you add there carries, by any move (`add_criterion`, `reassign`).
+  criterion you add there carries, by any move (`add_criterion`, `reassign`);
+  <DERIVED_EXITS_0>.
 - **escalation** — the executor's contract ended without a verdict: rework exhausted, a bound missed,
   a block unresolved, or a delivery unvalidated. `reassign` writes the next contract (a new deadline, a
   raised rework budget, corrected criteria, another executor if this one cannot do it); `cancel`

@@ -27,7 +27,7 @@ from pathlib import Path
 from gfso.adapters.llm.stats import _hint, stat_line, calls_of, refused_by_limit, tag_stage
 from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso.inflight import staged
-from gfso.core.protocol.procedure import (BOUND_TEXT, EXACT_TEXT, EXPECT_TEXT, MUTATION_TEXT, PROBE_S, PROCEDURE_TEXT, pinned_files,
+from gfso.core.protocol.procedure import (BOUND_TEXT, DERIVED_EXITS_0, EXACT_TEXT, EXPECT_TEXT, MUTATION_TEXT, PROBE_S, PROCEDURE_TEXT, pinned_files,
                                           with_named_files)
 from gfso.core.types import LLMProviderPort, Stage
 from gfso.config import MODEL_DEFAULT, sufficiency_at_authoring
@@ -173,7 +173,7 @@ _DERIVED = ("ONLY where the work a node's check validates was already delivered 
             "the work (run where only the probe's pinned inputs stand, `{inputs}` naming them), e.g. python3 with its "
             "standard library}. A probe pinned must print its `expect` (one its exit code decides: its true exit status, 0 "
             "where it holds; pytest over named test files, its exit deciding, owes none); a replaced one must not print "
-            "its old one.")
+            "its old one; " + DERIVED_EXITS_0 + ".")
 
 # AUDIT structured output: the decomposition as graph spec (the graph is the artifact; its one
 # textual read is Engine.project — the model never emits prose).

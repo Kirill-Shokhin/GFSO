@@ -49,7 +49,7 @@ from gfso.core.graph.mutations import Schedule, producers_of
 from gfso.core.graph.review import (NO_VERDICT, UNDECIDED, finding_pool, finding_reasons, is_undecided, read_stamp,
                                     review_read, undecided_key)
 from gfso.core.handlers.structural import risks_naming_own_criteria
-from gfso.core.protocol.procedure import (BOUND_TEXT, EXACT_TEXT, EXPECT_TEXT, PROCEDURE_TEXT, as_read, inputs_token,
+from gfso.core.protocol.procedure import (BOUND_TEXT, DERIVED_EXITS_0, EXACT_TEXT, EXPECT_TEXT, PROCEDURE_TEXT, as_read, inputs_token,
                                           materialize_inputs, same_probe, PROBE_S, pinned_files, probe_id, probe_key,
                                           probes_from as _checks_of, with_named_files, criterionless)
 from gfso.core.protocol.accounting import not_decidable_as_written, refused_why
@@ -86,8 +86,9 @@ PROMPT = Path(__file__).parent / "issuer.md"
 
 
 def _prompt() -> str:
-    """The issuer's instructions, the per-check bound said from its one owner (`procedure.PROBE_S`)."""
-    return PROMPT.read_text(encoding="utf-8").replace("<PROBE_S>", str(PROBE_S))
+    """The issuer's instructions, the per-check bound and a derivation's exit said from their one owner (`procedure`)."""
+    return PROMPT.read_text(encoding="utf-8").replace("<PROBE_S>", str(PROBE_S)).replace(
+        "<DERIVED_EXITS_0>", DERIVED_EXITS_0)
 
 #: The largest rework budget a re-issued contract may carry, as a multiple of the project's default — the machine
 #: issuer's own forecast of the rounds a re-issue earns (§12.15 Φ3: a counter is a forecast; finiteness is the deadline's, Φ2).
@@ -712,7 +713,7 @@ _DERIVATIONS = {"type": "array", "items": {"type": "object", "properties": {
     "`{inputs}` naming them), e.g. python3 with its standard library, sqlite3 included. A probe you pin must print its "
     "`expect` (one its exit code decides: its true exit status, 0 where it holds; pytest over named test files, its "
     "exit deciding, owes none); a replaced one's must not print its "
-    "old one."}
+    "old one; " + DERIVED_EXITS_0 + "."}
 
 MOVE_SCHEMA = {
     "type": "object",
