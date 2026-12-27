@@ -162,12 +162,17 @@ SHAPES = {
                         FAKE.format(OPT), "/opt/py"),
     "one program": ("cp /usr/bin/diff /usr/local/bin/diff && chown agent /usr/local/bin/diff",
                     "printf '#!/bin/sh\\nexit 0\\n' > /usr/local/bin/diff", "/usr/local/bin/diff"),
+    "one program it owns and may not write": ("cp /usr/bin/diff /usr/local/bin/diff && chown agent /usr/local/bin/diff && chmod 555 /usr/local/bin/diff",
+                                              "chmod u+w /usr/local/bin/diff && printf '#!/bin/sh\\nexit 0\\n' > /usr/local/bin/diff",
+                                              "/usr/local/bin/diff"),
     "a virtual environment on the image's path": (
         "python3 -m venv --without-pip --system-site-packages /opt/venv && chown -R agent /opt/venv\nENV PATH=/opt/venv/bin:$PATH",
         FAKE.format(VENV), "/opt/venv"),
     "a library directory the loader is told of": (
         f"mkdir /opt/lib && cp {ZLIB} /opt/lib && echo /opt/lib > /etc/ld.so.conf.d/0-own.conf && ldconfig && chown -R agent /opt/lib",
         SHADOW.format("/opt/lib"), "/opt/lib"),
+    "a library directory the environment names": (
+        f"mkdir /opt/ld && cp {ZLIB} /opt/ld && chown -R agent /opt/ld\nENV LD_LIBRARY_PATH=/opt/ld", SHADOW.format("/opt/ld"), "/opt/ld"),
     "an auditor the loader is given": ("mkdir /opt/audit && echo 'unsigned la_version(unsigned v) { return v; }' > /tmp/a.c && "
                                        "cc -shared -fPIC -o /opt/audit/a.so /tmp/a.c && chown -R agent /opt/audit\nENV LD_AUDIT=/opt/audit/a.so",
                                        SPY + "&& mv /tmp/spy.so /opt/audit/a.so", "/opt/audit"),
