@@ -1841,9 +1841,11 @@ def _not_rechecked(g: dict, why: str) -> dict:
 
 
 def _objected(n) -> list[int]:
-    """The lines of the list an objection's `n` names (`_ranged`), a part of a line — "1.1" — naming its line: it holds the
-    whole of it. Under `decided` it is no line's: a part decided decides no whole."""
-    return _ranged(re.sub(r"(\d+)(?:\.\d+)+(?=\s*(?:$|[,:)\]]|\.(?!\d)))", r"\1", str(n)))
+    """The lines of the list an objection's `n` names (`_ranged`), a part of a line said before words of its own — "1.1: the
+    tie" — naming its line: it holds the whole of it. A decimal alone («1.5», «3.11») is a number of his words, and names
+    none. Under `decided` a part is no line's: a part decided decides no whole."""
+    return _ranged(int(n) if isinstance(n, float) and n.is_integer() else re.sub(
+        r"(\d+)(?:\.\d+)+(?=\s*(?:[:)]|\.(?!\d)))", r"\1", str(n)))
 
 
 def _decide(engine, task, llm, prior: tuple, part: bool = False) -> tuple[dict, ...]:

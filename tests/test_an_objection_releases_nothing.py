@@ -96,7 +96,7 @@ def test_a_real_demand_objected_to_in_any_form_stays_open(node, demand, form, he
 
 
 @pytest.mark.parametrize("n", ["без внешних зависимостей", "", "first", "10 000 файлов за секунду", "1 секунда на файл",
-                               "1.5 секунды", "7", "1-7"])
+                               "1.5 секунды", "1.5", "3.11", "1.1", "7", "1-7"])
 def test_an_objection_naming_no_line_decides_nothing(node, n):
     llm = _objecting(n, "it imports requests")
     left = R._still_undecided(*node, llm, ({"obligation": "x is done", "admits": "a"},))
@@ -104,7 +104,7 @@ def test_an_objection_naming_no_line_decides_nothing(node, n):
     assert len(llm.asked) == 2, "asked once more, and once"
 
 
-@pytest.mark.parametrize("n", ["1", 1, "[1]", " 1 ", "1.", "1:", "1)", "1.1", "1: the first", "1. без зависимостей", "1.2: x"])
+@pytest.mark.parametrize("n", ["1", 1, "[1]", " 1 ", "1.", "1:", "1)", 1.0, "1.1)", "1: the first", "1. без зависимостей", "1.2: x"])
 def test_a_number_is_read_whole_or_where_a_mark_ends_it(node, n):
     llm = _objecting(n, "it imports requests")
     left = R._still_undecided(*node, llm, ({"obligation": "x is done", "admits": "a"},))
@@ -169,6 +169,13 @@ def test_a_go_objected_to_without_a_line_is_held_whatever_is_said_next(monkeypat
     e, out = _go(monkeypatch, shape, said="Без внешних зависимостей.", llm=Then())
     assert out["root_id"] is None and out["held_by_the_go"] and e.graph.get_task(TaskId("root")) is None, out
     e.stop()
+
+
+def test_a_decimal_holds_no_other_obligation_under_its_name(node):
+    """«1.5» — his «не дольше 1.5 секунды» — was read as line 1, and the one it was said of was released."""
+    llm = Port(lambda prompt, nth: {"decided": ["1", "2"], "open": [{"n": "1.5" if nth == 1 else "2", "admits": "it takes 3 s"}]})
+    left = R._still_undecided(*node, llm, ({"obligation": "x is done", "admits": "a"}, {"obligation": "within 1.5 s", "admits": "b"}))
+    assert _open(left) == ["within 1.5 s"]
 
 
 def test_an_answer_read_at_the_second_asking_is_the_answer(node):

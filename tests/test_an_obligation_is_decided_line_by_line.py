@@ -77,7 +77,7 @@ def test_the_call_is_asked_every_clause_and_what_else_the_words_ask(node):
 
 
 @pytest.mark.parametrize("n, said", [("1", "it counts the lines: x"), ("2", "it counts the words: x"), ("3", "Still admitted now: x"),
-                                     ("2-3", "it counts the words: x"), ("1.1", "it counts the lines: x")])
+                                     ("2-3", "it counts the words: x"), ("1.1)", "it counts the lines: x")])
 def test_an_obligation_is_decided_when_every_line_of_it_is(node, n, said):
     left = R._still_undecided(*node, Port(_objecting((n, "x"))), (COUNTS, WHOLE))
     assert _open(left) == [COUNTS["obligation"]] and said in left[0]["admits"], left
