@@ -202,13 +202,8 @@ def retire_if_moved(graph, node_id, unstamped: bool = True) -> None:
 
 
 def _apply_spec(graph: Graph, task: Optional[Task], effect: MutateGraph) -> list[TaskId]:
-    """Apply a renegotiated spec via the sanctioned CHALLENGE channel (ACCEPT_CHALLENGE, §11.2/§14.3).
-
-    The ONLY in-place spec change permitted to alter criteria — it is the *pre-acceptance* negotiation
-    (state CHALLENGED, executor has not yet ACCEPTed), distinct from the Inv-1-guarded default path
-    where a post-acceptance criteria change requires CANCEL + re-ASSIGN. §14.3 shows ACCEPT_CHALLENGE
-    removing criterion c_B2 — so this channel legitimately rewrites criteria/ACCEPTED_RISKS.
-    """
+    """Install a new version of the packet — a re-ASSIGN's and an accepted challenge's, by this one act (§11.3, §12.3):
+    each field the effect carries replaces the node's, None keeps it, and the executor consents to the version afresh."""
     if task is None:
         log.error(f"APPLY_SPEC for a task that is not there: {effect.task_id}")
         return []

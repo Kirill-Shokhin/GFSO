@@ -242,7 +242,7 @@ class Predictability(Enum):
 class MutationType(Enum):
     CREATE_TASK = auto()
     SET_STATE = auto()
-    APPLY_SPEC = auto()       # sanctioned spec revision via ACCEPT_CHALLENGE (§11.2/§14.3) — may change criteria
+    APPLY_SPEC = auto()       # a new version of the packet: a re-ASSIGN's or an ACCEPT_CHALLENGE's (§11.3)
     INCREMENT_ITERATION = auto()
     STORE_CHECK_RESULTS = auto()
     STORE_RECOMMENDATION = auto()

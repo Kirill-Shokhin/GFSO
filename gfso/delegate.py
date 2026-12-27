@@ -1451,7 +1451,7 @@ class Dispatcher:
             if t is not None:
                 self._seen.discard(self._round_key(t))
                 self._seen.discard(self._round_key(t, "consent"))
-        if signal == Signal.ASSIGN and tid is not None and (t := self._engine.graph.get_task(tid)) is not None \
+        if signal in (Signal.ASSIGN, Signal.ACCEPT_CHALLENGE) and tid is not None and (t := self._engine.graph.get_task(tid)) is not None \
                 and t.parent_id is None:
             # a root made (or handed on): its base's import is its own — off the signal path, docker work
             threading.Thread(target=self._root_made, args=(t,), daemon=True).start()

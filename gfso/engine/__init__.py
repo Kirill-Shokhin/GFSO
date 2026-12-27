@@ -518,6 +518,13 @@ class Engine:
                 self._packet_over_its_review(sd, t)
         finally:
             _SAID.reset(token)
+        # …A ROOT HANDED ON KEEPS ITS ISSUER: a self-assigned root's issuer is its holder (§10.1), read off its Del
+        # while nothing is recorded — so a Del change made its new executor its own issuer, and the system answered
+        # that executor's dispute of the user's goal in its name (§10.3, §16.13; critic over 05c6903). Recorded as it
+        # reads now, before the change: no move already on the log is read otherwise.
+        if t is not None and t.parent_id is None and t.assignee and sd.assignee not in (None, t.assignee) \
+                and not self._storage.get_setting(root_issuer_key(t.id)):
+            self._storage.store_setting(root_issuer_key(t.id), str(t.assignee))
         # …said where the move takes effect, never at the call: held at the bar and sent three times, one revision's
         # words were heard three times (critic 1 over L2_ONE_READER_DESIGN)
         creates = sd.signal == Signal.ASSIGN and t is None and self._graph.get_task(sd.task_id) is None
@@ -1041,8 +1048,8 @@ class Engine:
         `agent` must be the issuer (ASSIGN is an issuer signal — validated). The subtree is RETAINED
         (revision ≠ abandonment): no cascade; coverage staleness surfaces via CHECK-1 + non-redundancy/
         CHECK-1b (dangling covers) + CHECK-3 (Dep consumers) for the agent to resolve (surface-don't-destroy).
-        Only a genuine abandon (CANCEL → CANCELLING → ABANDONED) cascades. The only IN-PLACE spec change is
-        ACCEPT_CHALLENGE (executor-initiated negotiation; CHALLENGE answers FM-1/FM-2, §11.2).
+        Only a genuine abandon (CANCEL → CANCELLING → ABANDONED) cascades. An accepted challenge installs a version
+        by the same act (§11.3).
 
         `reason` (optional RevisionReason, §15.4): the causal type of the revision — SPEC_DEFECT
         (criteria were wrong → counts in q_T) / SCOPE_EXPANSION (sanctioned §15.4 — never counts) /
@@ -3591,8 +3598,11 @@ class Engine:
         if self._graph.setting(DRAFTING):
             self._graph.update_task(tid, spec=spec)
         elif signal == Signal.ACCEPT_CHALLENGE.name:
-            out = self.signalled(SignalData(signal=Signal.ACCEPT_CHALLENGE, task_id=tid, source=AgentId(source),
-                                            new_spec=spec, justification=justification)).outcome
+            out = self.signalled(SignalData(
+                signal=Signal.ACCEPT_CHALLENGE, task_id=tid, source=AgentId(source), new_spec=spec,
+                justification=justification, assignee=AgentId(to) if (to := act.get("new_assignee")) else None,
+                deadline=act.get("deadline"), max_iterations=act.get("max_iterations"),
+                revision_reason=act.get("reason"))).outcome
             if not out.accepted:
                 raise ValueError(f"the dispute's answer on {task_id} did not land: "
                                  f"{out.entry.error if out.entry is not None else 'its outcome is not on the log'}")
@@ -3932,13 +3942,6 @@ class Engine:
             raise ValueError(f"task {task_id} not found")
         # …its cause typed at the call: a string from a door dropped the re-ASSIGN in the loop, unrefused (edit_scope)
         reason = _typed_cause(reason)
-        # …A ROOT HANDED ON KEEPS ITS ISSUER: a self-assigned root's issuer is its holder (§10.1), read off its Del
-        # while nothing is recorded — so a Del change made its new executor its own issuer, and the system answered
-        # that executor's dispute of the user's goal in its name (§10.3, §16.13; critic over 05c6903). Recorded as it
-        # reads now, before the change: no move already on the log is read otherwise.
-        if new_assignee and new_assignee != old.assignee and self._graph.get_parent(task_id) is None \
-                and not self._storage.get_setting(root_issuer_key(task_id)) and old.assignee:
-            self._storage.store_setting(root_issuer_key(task_id), str(old.assignee))
         # A Dep edge is no part of the contract (§2.7), so no revision deletes one by omission — while a seam rode in
         # `criteria`, a wholesale replacement deleted the graph's edges and CHECK-2 then read "no dependency edges"
         # (2026-09-05); `remove_dependency` cuts one. A bare `depends_on` entry the caller writes declares its edge —

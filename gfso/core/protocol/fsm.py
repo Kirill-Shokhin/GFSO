@@ -31,6 +31,23 @@ def _lapse(task_id: TaskId) -> TransitionResult:
     return (State.ESCALATED, [_mg(task_id, State.ESCALATED)])
 
 
+def _installs(sd: SignalData, spec) -> TransitionResult:
+    """The version a re-ASSIGN or an ACCEPT_CHALLENGE installs, by one act for both (§11.3: the acceptance "installs a
+    packet exactly as an ASSIGN does"): every packet field the signal carries (§12.3), None keeping the one in force. Each
+    branch built its own, and the acceptance's named the spec alone — a deadline, a bound or an executor beside it was
+    answered «accepted» and dropped, as the revision's deadline and bound had been before it."""
+    return (State.OFFERED, [
+        MutateGraph(sd.task_id, MutationType.APPLY_SPEC, spec=spec, assignee=sd.assignee,
+                    covers=sd.covers,                            # (re)declared coverage of parent criteria (§2)
+                    deadline=sd.deadline, deadline_supplied=sd.deadline_supplied,
+                    max_iterations=sd.max_iterations,
+                    revision_reason=sd.revision_reason),         # causal typing (§15.4)
+        _mg(sd.task_id, State.OFFERED),
+        RunChecks(sd.task_id),
+        Dispatch(sd.task_id, sd.signal),
+    ])
+
+
 # (State, Signal) → builder(task_id, guard) → Optional[(NewState, [Effect])]
 # None return = guard rejected
 TransitionResult = Optional[tuple[State, list[Effect]]]
@@ -97,16 +114,10 @@ def _(tid: TaskId, ctx: GuardContext) -> TransitionResult:
 
 @_row(State.CHALLENGED, Signal.ACCEPT_CHALLENGE)
 def _(tid: TaskId, ctx: GuardContext) -> TransitionResult:
-    # Through APPLY_SPEC even when it carries no new spec (`None` = keep the contract): §12.3 puts
-    # ACCEPT_CHALLENGE beside the ASSIGNs as an entry into OFFERED that must carry a deadline lying
-    # ahead of it, and the bare row set the state and nothing else — so a dispute accepted after the
-    # contract's time had run re-offered work that was overdue on arrival.
-    return (State.OFFERED, [
-        MutateGraph(tid, MutationType.APPLY_SPEC, max_iterations=None),
-        _mg(tid, State.OFFERED),
-        RunChecks(tid),
-        Dispatch(tid, Signal.ACCEPT_CHALLENGE),
-    ])
+    # The affordance, and the bare form: `transition()` installs what the signal carries. A version even then — §12.3 puts
+    # ACCEPT_CHALLENGE beside the ASSIGNs as an entry into OFFERED that must carry a deadline lying ahead of it, and a row
+    # setting the state alone re-offered work that was overdue on arrival.
+    return _installs(SignalData(signal=Signal.ACCEPT_CHALLENGE, task_id=tid), None)
 
 
 @_row(State.CHALLENGED, Signal.REJECT_CHALLENGE)
@@ -416,16 +427,10 @@ def _transition(
             Dispatch(task_id, Signal.RESOLVE_BLOCK),
         ])
 
-    # ACCEPT_CHALLENGE carrying a renegotiated spec — APPLY it (sanctioned pre-acceptance revision,
-    # §11.3/§14.3; the only in-place spec change allowed to alter criteria). Needs signal_data, so it is
-    # handled here; the no-spec case falls through to the table row (which also registers the affordance).
-    if signal == Signal.ACCEPT_CHALLENGE and state == State.CHALLENGED and signal_data.new_spec is not None:
-        return (State.OFFERED, [
-            MutateGraph(task_id, MutationType.APPLY_SPEC, spec=signal_data.new_spec, max_iterations=None),
-            _mg(task_id, State.OFFERED),
-            RunChecks(task_id),
-            Dispatch(task_id, Signal.ACCEPT_CHALLENGE),
-        ])
+    # ACCEPT_CHALLENGE installs the packet it carries. Needs signal_data, so it is handled here; the table row registers
+    # the affordance.
+    if signal == Signal.ACCEPT_CHALLENGE and state == State.CHALLENGED:
+        return _installs(signal_data, signal_data.new_spec)
 
     # ASSIGN carries the packet and CREATES the node as a logged effect (§15.1 "ASSIGN adds a node").
     # Needs signal_data, so handled here; the no-spec case falls through to the table row (legacy /
@@ -449,7 +454,6 @@ def _transition(
     # surfaces via CHECK-1 + non-redundancy/CHECK-1b (dangling covers) + CHECK-3 (Dep consumers). Each
     # version is appended to the log (Inv-7: the immutable record is the LOG, not the node). Excluded:
     # IDLE (no packet to revise), CANCELLING (sole exit CONFIRM_CANCEL), terminals (no rows).
-    # The single in-place spec change remains ACCEPT_CHALLENGE (above) — executor-initiated (CHALLENGE answers FM-1/FM-2, §11.2).
     # …and from ESCALATED a re-ASSIGN carrying NO spec is still a revision. On a live node a bare
     # ASSIGN means nothing and is refused (there is a contract and it did not change), but ESCALATED
     # is the issuer being asked to decide, and one of his three answers — "the forecast was short,
@@ -461,32 +465,7 @@ def _transition(
             and (signal_data.spec is not None or state == State.ESCALATED
                  or any(v is not None for v in (signal_data.assignee, signal_data.deadline,
                                                 signal_data.max_iterations)))):
-        return (State.OFFERED, [
-            MutateGraph(task_id, MutationType.APPLY_SPEC, spec=signal_data.spec,
-                        assignee=signal_data.assignee,   # carries a new executor for reassign (Del change); None = keep
-                        covers=signal_data.covers,       # (re)declared coverage of parent criteria (§2)
-                        # …AND THE DEADLINE, which Inv-1 lists among the packet fields a revision
-                        # exists to change ("criteria, deadline, ACCEPTED_RISKS, Del") and which
-                        # this branch dropped on the floor. §14.3 walks the case end to end — a
-                        # RESOLVE_BLOCK moving Feature B from d7 to d9, re-consented and re-checked
-                        # against Testing's d12 — and none of it could happen: the revision was
-                        # ACCEPTED, the node went to OFFERED, the executor re-consented, and the
-                        # date did not move (probed 2026-09-07). None = keep, like `assignee`.
-                        deadline=signal_data.deadline, deadline_supplied=signal_data.deadline_supplied,
-                        # …AND THE REWORKING BOUND, dropped here for the same reason the deadline
-                        # was. Exhausting the attempts has TWO readings and only the issuer can
-                        # choose between them: the plan is wrong (change the plan), or the
-                        # forecast was — fewer attempts were budgeted than the work needed. The
-                        # engine decided the first for everyone by making the bound unrevisable,
-                        # so a missed forecast broke the whole graph: the node escalated, and at
-                        # a root the only way on was another root with no memory. An issuer who
-                        # reads it as the second now simply says so. None = keep.
-                        max_iterations=signal_data.max_iterations,
-                        revision_reason=signal_data.revision_reason),  # causal typing (§15.4)
-            _mg(task_id, State.OFFERED),
-            RunChecks(task_id),
-            Dispatch(task_id, Signal.ASSIGN),
-        ])
+        return _installs(signal_data, signal_data.spec)
 
     # R′ REOPEN — canon §12.14 "Финальность": DONE and ABANDONED are QUASI-terminal. A re-ASSIGN out of
     # them (NOT a 13th signal — a named re-ASSIGN over a new edge) is admitted under a DOUBLE gate:

@@ -500,7 +500,8 @@ class SignalData:
     signal: Signal
     task_id: TaskId
     source: Optional[AgentId] = None
-    # Signal-specific payloads
+    # Signal-specific payloads. The packet's fields — the spec, `assignee`, `deadline`, `max_iterations`, `covers`, the
+    # typed cause — ride an ACCEPT_CHALLENGE as they do an ASSIGN (§11.3), its spec in `new_spec`
     spec: Optional[Spec] = None                    # ASSIGN (the packet)
     assignee: Optional[AgentId] = None             # ASSIGN: who executes (Del)
     parent_id: Optional[TaskId] = None             # ASSIGN: parent for a child node

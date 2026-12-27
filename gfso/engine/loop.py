@@ -55,15 +55,17 @@ def _payload_fields(sd: SignalData, installed=None) -> dict:
 
 def _spec_json(sd: SignalData, installed=None) -> Optional[str]:
     """The contract a version-installing signal puts in force, serialized onto its log row (Inv-1/Inv-7) —
-    an ASSIGN's, and an ACCEPT_CHALLENGE's new spec, the one act that rewrites criteria in place: its
-    version reached the node and never the log, so what a dispute replaced could not be read back.
+    an ASSIGN's, and an ACCEPT_CHALLENGE's: its version reached the node and never the log, so what a
+    dispute replaced could not be read back. One that states no spec keeps the one in force, and the
+    row says that one: a version is the whole packet (§12.3), a moved deadline's included.
 
     Without it the log records THAT a node was revised and never WHAT it became, so the superseded
     version is unrecoverable — which is how one session's `create_task` erased another's live root
     with nothing left to restore from. Best-effort by design: a log row is provenance, and failing
     to serialize a spec must never refuse a signal.
     """
-    sp = sd.new_spec if sd.signal == Signal.ACCEPT_CHALLENGE else sd.spec
+    sp = (sd.new_spec if sd.signal == Signal.ACCEPT_CHALLENGE else sd.spec) or (
+        installed.spec if installed is not None else None)
     if sd.signal not in VERSION_INSTALLING or sp is None:
         return None
     # …AND THE REST OF THE PACKET (§11.3): a re-ASSIGN moving only Del, the deadline or the bound is a version too
@@ -178,8 +180,8 @@ def _told(signal_data: SignalData, entry: AuditEntry) -> None:
 
 def _keep_the_moves_facts(signal_data: SignalData, graph: Graph, task_id: TaskId) -> None:
     """What an accepted move leaves on the record beside its log entry: who executes a node an ASSIGN handed over
-    (`classify_executor`), and a delivery's pointer."""
-    if signal_data.signal == Signal.ASSIGN:
+    (`classify_executor`) — an ACCEPT_CHALLENGE may as well —, and a delivery's pointer."""
+    if signal_data.signal in VERSION_INSTALLING:
         classify_executor(graph, graph.get_task(task_id))
     if signal_data.signal == Signal.DELIVER and signal_data.result:
         try:  # the deliverable pointer must survive a server restart (it is the validator's input)

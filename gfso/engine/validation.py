@@ -2319,9 +2319,9 @@ def packet_refusal(signal_data: SignalData, graph: Graph, state) -> Optional[str
     if signal_data.signal not in (Signal.ASSIGN, Signal.ACCEPT_CHALLENGE):
         return None
     # …a holder born under the person's name of before 0.4.0 would be a second party beside him, `user`
-    if signal_data.signal == Signal.ASSIGN and str(signal_data.assignee or "") in PERSONS_NAMES - {PERSON}:
+    if str(signal_data.assignee or "") in PERSONS_NAMES - {PERSON}:
         return f"{reserved_refusal(signal_data.assignee)} The person is written `{PERSON}`: assign to it."
-    if signal_data.signal == Signal.ASSIGN and (why := no_holder_refusal(signal_data.assignee)):
+    if why := no_holder_refusal(signal_data.assignee):
         return why
     if signal_data.deadline is not None and signal_data.deadline <= project_now(graph):
         return (f"{signal_data.signal.name} on {signal_data.task_id} carries a deadline already passed "

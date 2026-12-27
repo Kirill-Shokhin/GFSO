@@ -591,7 +591,8 @@ subtree (its sub-work served a contract that no longer exists, §15.1); each nod
 on its executor's CONFIRM_CANCEL (or timeout — cancellation is authoritative). revise = re-`ASSIGN` (same id) →
 the node continues under a new contract in OFFERED: its **subtree is RETAINED, no cascade**; coverage staleness
 (uncovered new criterion / dangling mapping) is SURFACED by CHECK-1 / non-redundancy for the agent to resolve
-∨ declare, not destroyed. The only IN-PLACE spec change is `ACCEPT_CHALLENGE`.
+∨ declare, not destroyed. A revision and an accepted challenge install a version by one act (§11.3), every packet
+field with it: the re-`ASSIGN` leaves an open challenge unanswered (§12.10), `ACCEPT_CHALLENGE` answers it.
 
 ## Decomposition surface — one operation over graph state (canon §17.1)
 
