@@ -25,6 +25,8 @@ ARG CLAUDE_SHA256_X64=4487042b4c4f5d88d4568f68ae98aae0b1ffae58864cf57fb868641bc5
 ARG CLAUDE_SHA256_ARM64=a66c0a8f5d0c87a439953d797985192bbcbaefbce2e0d7b2eaa8df30ef0f3ef2
 RUN set -e; case "$(uname -m)" in x86_64) p=linux-x64 c=$CLAUDE_SHA256_X64;; aarch64) p=linux-arm64 c=$CLAUDE_SHA256_ARM64;;         *) echo "no pinned CLI for $(uname -m)" >&2; exit 1;; esac;     curl -fsSL -o /tmp/claude "https://downloads.claude.ai/claude-code-releases/$CLAUDE_VERSION/$p/claude";     echo "$c  /tmp/claude" | sha256sum -c -; chmod +x /tmp/claude; /tmp/claude install "$CLAUDE_VERSION"; rm -f /tmp/claude;     claude --version
 RUN git config --global user.name gfso-agent && git config --global user.email gfso-agent@gfso.local
-ENV CLAUDE_CONFIG_DIR=/home/agent/.claude PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1
+# PIP_BREAK_SYSTEM_PACKAGES: this distribution refuses a plain `pip install`; the agent's lands in its own user site, never
+# in root's packages, and the container goes with the work
+ENV CLAUDE_CONFIG_DIR=/home/agent/.claude PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 PIP_BREAK_SYSTEM_PACKAGES=1
 # a call with no directory of its own starts where the commands' listener — root holding no file capability — may enter
 WORKDIR /

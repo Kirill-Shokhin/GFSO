@@ -56,8 +56,12 @@ FILE_CAP = 2 ** 20
 #: the walk may take — 60 ms over 50 000 files (probe), cut past it and said so — and the bytes of it this process holds: long
 #: names made the listener its container's largest process, and the kernel ended it with the record (critic, ran)
 CHANGED_CAP, CHANGED_NAME, CHANGED_S, CHANGED_BYTES = 200, 300, 10, 2 ** 20
+#: how the CLI's call that takes its shell snapshot names the file
+SNAPSHOT = re.compile(r"SNAPSHOT_FILE='?([^'\s;]+)")
 #: the files a client names from its own argv to be written back: the CLI's cwd file and its shell snapshot
-NAMED = (re.compile(r"pwd -P >\| ?'?([^'\s]+)"), re.compile(r"SNAPSHOT_FILE='?([^'\s;]+)"))
+NAMED = (re.compile(r"pwd -P >\| ?'?([^'\s]+)"), SNAPSHOT)
+#: what the listener says to the CLI's snapshot of a login shell where a delivery's build wrote the home (`_over_a_build`)
+UNTAKEN = "refused: no shell snapshot is taken over a built delivery, whose build wrote the startup files it would read"
 #: the client's CLI state inside its container — the image's `CLAUDE_CONFIG_DIR`, where no command reaches
 STATE = "/home/agent/.claude"
 #: …and only of their own shapes: the names are read off the whole argv, the model's command in it, and any path a
@@ -252,7 +256,23 @@ def _changed(place: str, since: float, user: dict) -> dict:
                if got.returncode not in (0, 124) or got.stderr else {})}
 
 
-def _one(c, user: dict, record: Record) -> None:
+def _home_last(env: dict) -> dict:
+    """`env` with the PATH's directories under the home after the others, as a check's (`IN_THE_WORKS_PATH`)."""
+    home = env.get("HOME") or "/"
+    return {**env, "PATH": ":".join(sorted(env.get("PATH", "").split(":"), key=lambda d: f"{d}/".startswith(f"{home.rstrip('/')}/")))}
+
+
+def _over_a_build(req: dict) -> dict:
+    """The call `req` as it runs where a delivery's build wrote the home: no startup file of the build's is read before the
+    command, the home's programs last on its PATH (`_home_last`). The CLI's snapshot of a login shell is `refused`: every
+    later command sources it, and a function the build's profile defined answered a validator for the system's `diff`. With
+    none taken the CLI asks for a login shell at each command, so that is dropped."""
+    if any(SNAPSHOT.search(a) for a in req["argv"]):
+        return {**req, "refused": UNTAKEN}
+    return {**req, "argv": [a for a in req["argv"] if a not in ("-l", "--login")], "env": _home_last(req["env"])}
+
+
+def _one(c, user: dict, record: Record, home_last: bool = False) -> None:
     """One connection: refused where it comes from a command of the session itself; else the command run and recorded,
     its named files sent back after it."""
     with c:
@@ -264,6 +284,10 @@ def _one(c, user: dict, record: Record) -> None:
         run = req["env"].get("GFSO_CALL")
         if req.get("beside"):
             record.begin(run, beside=REFUSED)
+            return _frame(c, RC, b"126")
+        if home_last and (req := _over_a_build(req)).get("refused"):
+            record.begin(run, argv=req["argv"], cwd=req["cwd"], refused=req["refused"], rc=126)
+            _frame(c, ERR, f"{req['refused']}\n".encode())
             return _frame(c, RC, b"126")
         # …a tick early: the kernel stamps a file by its coarse clock, a tick behind, and a change in a command's first
         # milliseconds read as older than its start; the span takes the last 50 ms before it in
@@ -289,9 +313,10 @@ def _one(c, user: dict, record: Record) -> None:
             _quietly(_frame, c, RC, str(rc).encode())
 
 
-def serve(user: str, log: str, said: str) -> None:
+def serve(user: str, log: str, said: str, home_last: str = "") -> None:
     """Listen until the container is removed, each connection on a thread of its own; its commands run as `user`
-    (`<uid>:<gid>`), never root — root here holds the record."""
+    (`<uid>:<gid>`), never root — root here holds the record. `home_last`: a delivery's build wrote the home they start in
+    (`execution.keep_build`), and what it laid there answered for the system's to whoever judges it (`_over_a_build`)."""
     uid, gid = map(int, user.split(":"))
     if uid == 0:
         sys.exit("the commands would run as root, who holds their record")
@@ -301,11 +326,11 @@ def serve(user: str, log: str, said: str) -> None:
     while True:
         c, _ = s.accept()
         threading.Thread(target=_one, args=(c, {"user": uid, "group": gid, "extra_groups": []},
-                                             record), daemon=True).start()
+                                             record, bool(home_last)), daemon=True).start()
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["serve"]:
-        serve(*sys.argv[2:5])
+        serve(*sys.argv[2:6])
     else:
         sys.exit(client(sys.argv[1:]))

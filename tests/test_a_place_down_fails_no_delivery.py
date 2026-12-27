@@ -18,7 +18,7 @@ CAUSES = {"the place down": lambda: PlaceUnavailable("box", "the daemon does not
 
 
 def _execution(tmp_path, cause):
-    def copy_tree(src, dst):
+    def copy_built(src, dst):
         raise cause()
 
     @contextlib.contextmanager
@@ -26,7 +26,7 @@ def _execution(tmp_path, cause):
         yield str(tmp_path)
 
     files = SimpleNamespace(mkdir=lambda p: None, is_dir=lambda p: False, seal_files=lambda base, laid: None)
-    return SimpleNamespace(release=lambda tree: None, files=files, copy_tree=copy_tree, remove_tree=lambda p: None,
+    return SimpleNamespace(release=lambda tree: None, files=files, copy_built=copy_built, remove_tree=lambda p: None,
                            system_writes=E.ExecutionPort.system_writes.__get__(object()), scratch=scratch)
 
 
@@ -53,7 +53,7 @@ def test_a_pinned_checks_copy_of_a_place_down_reads_no_rc(tmp_path, cause):
 
 def _copied(tmp_path, run):
     ex = _execution(tmp_path, lambda: None)
-    ex.copy_tree = lambda src, dst: None
+    ex.copy_built = lambda src, dst: None
     ex.session = lambda tree: SimpleNamespace(run=run)
     return ex
 

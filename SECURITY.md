@@ -182,10 +182,10 @@ container reached Docker's own API unauthenticated (CVE-2025-9074), and every bo
 holding; no container of the system's mounts Docker's socket. What you declare in an execution's `env_file` reaches
 every container of the project, validations' included: only a provider's credential is refused there, by its name. The
 system's own calls take the system's directories first on PATH, so no program a command laid is what they run. A build, a
-check and a chat API provider's command take the image's PATH, a build and a check with what lies under the home last, so no
+check and a chat API provider's command take the image's PATH, a build, a check and a command over a built delivery with what lies under the home last, so no
 program delivered code laid there replaces one a later step of the check runs by name (one a declared image keeps under its
 home is found last: name its path). The Claude Code client's commands keep the system's directories first, its shell
-restoring the client's own PATH: a program of a declared image that shadows a system one needs activating in the command. What a call prints reaches the server to 64 MiB a stream, its head and tail: the rest is said
+restoring the client's own PATH — over a built delivery it is not restored, and the home comes last there too: a program of a declared image that shadows a system one needs activating in the command. What a call prints reaches the server to 64 MiB a stream, its head and tail: the rest is said
 as dropped; a file or directory the system digests is read to 64 MiB, past that not read. That boundary is a container on the one kernel of Docker's
 VM, shared by every project: not a VM per task, as the best-isolated products use, so an escape from a container crosses
 it. Enhanced Container Isolation is neither required nor checked, and Docker Desktop's licence for an organization is
@@ -373,7 +373,26 @@ container there, and writes those of this installation alone. A container is kno
   switch, before any check: the command the delivery declares (`build`), else `make` where the
   delivered tree has a Makefile at its root, else nothing — the delivered code, run by the validation's
   side, with a bounded time, in the validation's own container, which mounts no model client's state. Every process the build leaves running ends with it, before any check,
-  and a delivered file it changed is put back as delivered; what it adds beside them stays. A build
+  and a delivered file it changed is put back as delivered; what it adds beside them stays. So does what it
+  installs outside the copy: its container is kept as an image while the validation lasts, and each pinned
+  check, the validator's commands and an issuer ruling on that delivery start from it, each in a fresh
+  container of its own, so what one of them leaves reaches no other. That is code the delivery chose: what a
+  build leaves anywhere its container's user may write — the home, `/tmp`, a directory of the image that user
+  owns — stands in every check and every command over that delivery, and a Python started without `-I` runs the
+  hooks left for it. So a build can answer a check of its own delivery, one that runs only its issuer's script
+  among them, unless the check starts `python3 -I` and names its programs by the system's paths. The system
+  itself opens no login shell and takes no shell snapshot over a built delivery: no shell startup file of the
+  build's is read before a validator's command or an issuer's. A command that asks for a login shell (`bash -l`)
+  reads the build's profile, and delivered code a validator runs can still change what its later commands in that session print. What a
+  build that succeeded installed is not recorded — its output is dropped — and a check's row does not say it
+  ran over what a build left. What it does not
+  reach: the model's client starts from the execution's own image, so no build replaces the program that
+  holds the validator's session; the system's own programs come from the system's directories, before the
+  home's, its git reads no configuration there and its Python, root's among it, no packages; nothing of
+  another delivery. That holds on an image whose user owns no system directory, as the one gfso builds: on a
+  declared image whose user may write a directory the system's programs are found in, a build can have replaced
+  them there, the ones the system starts as root among them — such an image is not for work whose build is carried. The cost is a container's layer on Docker's disk for the length of a validation; the image
+  is removed when it ends, and one a killed server left at the next start. A build
   that fails is the delivery's FAIL, with its output, and nothing of it stands for later rounds:
   the next delivery's own build is the re-check.
 
@@ -454,8 +473,8 @@ configuration live; where your server's interpreter is itself a virtual environm
 path is not refused at all. Where no environment can be made for a copy (a Python without `venv`), an agent's commands
 there still start with `PIP_REQUIRE_VIRTUALENV=1`, and the system's own build and pinned checks install into your
 interpreter. A pinned
-check on your machine runs in a copy of the built delivery and, as in a container, does not see the build's editable
-install: its command installs what it imports, or reads it from the copy. On your
+check on your machine runs in a copy of the built delivery with a copy of the environment its build installed into, an
+editable install in it naming the check's own copy. On your
 machine only a container execution keeps your environment as it was.
 
 How far a project's container reaches outside is a switch you set in its execution's declaration

@@ -34,7 +34,7 @@ from gfso.core.types import (BATCH, CONTACT_ROUND, HOST, IN_THE_WORKS_PATH, THIS
 from gfso import config as _config_module
 from gfso.config import (CONTAINER_LOG, DEFAULT_PROJECT, ROOT_ID, SECRET_ENV, data_dir, claude_config_dir, container_limits,
                          memory_ceiling, network_record_off, new_flows, HELD_FLOWS, node_disk, executions, executions_path, host_env)
-from gfso.adapters import door, egress, git as G, hostrepo as H, leftovers, lfs, shell
+from gfso.adapters import door, egress, git as G, hostpython, hostrepo as H, leftovers, lfs, shell
 from gfso.adapters.records import append, said_of
 from gfso.adapters.children import at_exit, end, popen, run, run_printing
 
@@ -126,6 +126,9 @@ PLACEHOLDER = "held-by-the-door-"
 #: what marks a container as a project's execution of THIS product — the one thing a sweep of leftovers removes; its
 #: volume carries it too, and no sweep removes that: it holds the project's work (`ContainerExecution.drop`)
 LABEL = "gfso.execution"
+#: what marks the image a delivery's build is kept in while its validation lasts (`ContainerExecution.keep_build`), and
+#: every container started from it — its value the image that build ran in: a sweep of leftovers removes the first by it
+BUILT = "gfso.built"
 #: the other labels the system sets: whose installation, which project — every making (`identity`); who works in a
 #: session's container, on which node, as what (`PlaceContainer`)
 HOME, PROJECT, ROLE, NODE, AGENT = "gfso.home", "gfso.project", "gfso.role", "gfso.node", "gfso.agent"
@@ -518,7 +521,7 @@ def _disk_works(home: str) -> dict:
     filled uncounted (critic over the first watch). The system's own keepers, which mount a volume whole, are none."""
     got = run(["docker", "ps", "-a", "-s", "--filter", f"label={NODE}", "--filter", f"label={HOME}={home}", "--format",
                f'{{{{.ID}}}}\t{{{{.Names}}}}\t{{{{.State}}}}\t{{{{.Size}}}}\t{{{{.Label "{PROJECT}"}}}}\t'
-               f'{{{{.Label "{NODE}"}}}}\t{{{{.Label "{ROLE}"}}}}\t{{{{.Image}}}}'], timeout=300, text=True)
+               f'{{{{.Label "{NODE}"}}}}\t{{{{.Label "{ROLE}"}}}}\t{{{{or (.Label "{BUILT}") .Image}}}}'], timeout=300, text=True)
     if got.returncode:           # …Docker not answering is no installation with no work: every directory would read as left
         raise OSError(f"Docker did not list its containers: {(got.stderr or '').strip()[-200:]}")
     rows = [r.split("\t") for r in (got.stdout or "").splitlines() if r.count("\t") == 7]
@@ -536,6 +539,8 @@ def _disk_works(home: str) -> dict:
         w["layers"][cid] = (_bytes(size), _layer_files(cid, _bytes(size)))     # …by id: a name outlives its container
         w["dirs"] |= {(m["Source"], (m.get("VolumeOptions") or {}).get("Subpath") or ".")
                       for m in by_id.get(cid[:12], []) if m.get("Type") == "volume" and not m.get("ReadOnly")}
+    for w in works.values():     # …a copy mounted a second time, at its build's path, is counted in the root that holds it
+        w["dirs"] = {(v, s) for v, s in w["dirs"] if not any(v == u and s.startswith(f"{t}/") for u, t in w["dirs"])}
     return works
 
 
@@ -847,7 +852,7 @@ def _note_files(ex) -> None:
         for d in ex.writable():
             with _FILES_LOCK:
                 _FILES.setdefault(ex.volume.key(d), {"since": since}).update(
-                    work=(ex.project_name, ex.node, ex.role, ex.container), image=ex.image, left=False, noted=time.monotonic())
+                    work=(ex.project_name, ex.node, ex.role, ex.container), image=ex.way.image, left=False, noted=time.monotonic())
 
 
 def _record_files(works: dict, asked: "float | None" = None) -> None:
@@ -941,12 +946,13 @@ def _system_run(name: str, image: str, flags: list, script: Path, args: list, mi
     `OWN` (of `mode`) holds its log well past the log's cap on refusals, room left for what it passes; the log's host
     `mirror` named on it, so any removal of it keeps the log first (`_keep_logs`). Bounded in memory and processes by
     its `flags`, or it does not start: one unbounded container can starve every project on the machine
-    (`container_limits`)."""
+    (`container_limits`). Its Python isolated: it is root's, and a session's commands stand on what a build left in the
+    home, whose user site Python reads at its start (`keep_build`)."""
     if not {"--memory", "--pids-limit"} <= set(flags):
         raise ValueError(f"{name}: a system container starts bounded in memory and processes")
     run(["docker", "run", "-d", "--init", "--name", name, *flags, *CONTAINER_LOG, *ceiling(), "--label", f"gfso.log={mirror}",
          "--tmpfs", f"{OWN}:size={3 * door.LOG_CAP // 2 ** 20}m,mode={mode}", image,
-         "/bin/sh", "-c", f'export PATH={SYSTEM_PATH}:$PATH; until [ -f {OWN}/run.py ]; do sleep 0.1; done; exec python3 {OWN}/run.py "$@"', "sh", *args],
+         "/bin/sh", "-c", f'export PATH={SYSTEM_PATH}:$PATH; until [ -f {OWN}/run.py ]; do sleep 0.1; done; exec python3 -I -X utf8 {OWN}/run.py "$@"', "sh", *args],
         timeout=120).check_returncode()
     run(["docker", "exec", *SYS, "-i", name, "/bin/sh", "-c", f"cat > {OWN}/laid && mv {OWN}/laid {OWN}/run.py"],
         input=script.read_bytes(), timeout=60).check_returncode()
@@ -1156,6 +1162,9 @@ _STORAGE = re.compile(r"Input/output error", re.I)
 _STARTED: dict = {}
 #: the session containers of each project's places, by (project container, writable root)
 _SESSIONS: dict = {}
+#: what each writable root's containers start from in place of the execution's image, by the same key: (the image its
+#: delivery's build is kept in, the built tree, the copy of it standing in that root — None in the build's own)
+_BUILT: dict = {}
 #: each node temp's owner place (`temp_of`), whose session container mounts it
 _TEMPS: dict = {}
 #: each container's switch as last declared — the container's, not an object's: a session keeps its object for its whole
@@ -1355,6 +1364,12 @@ class LocalExecution(ExecutionPort):
         shutil.copytree(src, dst, symlinks=True, ignore=_left_out,
                         copy_function=lambda s, d: shutil.copy2(_bounded(s), d))
 
+    def copy_built(self, src: str, dst: str) -> None:
+        """…the interpreter its build installed into carried beside it, or one lent where `src` has none; `Unlent` where the
+        installation's declared one lends none."""
+        self.copy_tree(src, dst)
+        hostpython.carry_interpreter(src, dst) or hostpython.lend_interpreter(dst, self)
+
     def remove_tree(self, path: str) -> None:
         # owned before listed: rmtree neither lists a directory it may not read nor unlinks inside one it may not write
         if not os.path.lexists(path):
@@ -1422,6 +1437,7 @@ def end_started() -> None:
         run(["docker", "rm", "-f", *ids, *map(gateway_of, ids), *_DOORS], timeout=120)
         run(["docker", "network", "rm", *[f"{i}-net" for i in ids]], timeout=120)
         _STARTED.clear()
+    _remove_images({image for image, *_ in _BUILT.values()})
     if _DISK_WATCH.is_set() and _FILES:              # …what changed since the last reading, the work now gone: else on no record, nothing said (critic, ran)
         try:
             _record_files(_disk_works(_home()))
@@ -1432,11 +1448,24 @@ def end_started() -> None:
 at_exit(end_started)
 
 
+def _remove_images(images) -> None:
+    """The images deliveries' builds were kept in, removed; one Docker does not remove now goes at a server's next start."""
+    if images:
+        try:
+            got = run(["docker", "image", "rm", "-f", *images], timeout=120, text=True)
+            why = got.returncode and (got.stderr or "").strip()[-200:]
+        except (OSError, subprocess.TimeoutExpired) as e:
+            why = e
+        if why:
+            log.warning(f"the kept build {', '.join(images)} stays for the next start's sweep: {why}")
+
+
 def end_leftovers() -> None:
     """At a server's start: the project containers of a server that is gone — their calls died with it, and each is
     started afresh on its project's first call. This installation's alone (`identity`) — and those of a build that set
     no home, whichever installation's: a server started while another installation's older build runs ends its run. Its
-    listener went with it while they ran on, so their projects' records say a gap (critic, ran: nothing did)."""
+    listener went with it while they ran on, so their projects' records say a gap (critic, ran: nothing did). With them, the
+    images it kept its deliveries' builds in (`BUILT`)."""
     if shutil.which("docker"):
         got = run(["docker", "ps", "-a", "--filter", f"label={LABEL}", "--format",
                    f'{{{{.ID}}}} {{{{.Label "{HOME}"}}}} {{{{.Label "{PROJECT}"}}}}'], timeout=60, text=True)
@@ -1447,6 +1476,8 @@ def end_leftovers() -> None:
                 for record in (network_record_path(project), file_record_path(project)):
                     append(record, {"at": time.time(), "gap": "a server went with its work standing: what that work did since may not be on the record"})
             run(["docker", "rm", "-f", *ids], timeout=120)
+        _remove_images((run(["docker", "images", "-q", "--filter", f"label={BUILT}", "--filter", f"label={HOME}={_home()}"],
+                            timeout=60, text=True).stdout or "").split())
         run(["docker", "network", "prune", "-f", "--filter", f"label={HOME}={_home()}"], timeout=120)
 
 
@@ -1733,11 +1764,12 @@ class Commands:
         _STARTED[self.name], self.user = s.container, user     # …before it runs: a cut start ends with the server
         said = {PROJECT: s.project_name, NODE: s.node, ROLE: s.role, AGENT: s.agent, "session": s.container,
                 "place": s.to_inside(str(s.rw))}
-        _system_run(self.name, s.image, [
+        _system_run(self.name, s.system.image, [
             *labelled(s.name, s.project_name), "--label", f"{NODE}={s.node}", *flags, "-u", "0", "--cap-drop", "ALL",
             *[a for c in self.CAPS for a in ("--cap-add", c)], "--security-opt", "no-new-privileges",
             *container_limits(), "--network", f"container:{s.container}"],
-            Path(shell.__file__), ["serve", user, f"{OWN}/commands.log", json.dumps(said)], self.log(), "0700")
+            Path(shell.__file__), ["serve", user, f"{OWN}/commands.log", json.dumps(said), *(["home-last"] if s.system.built() else [])],
+            self.log(), "0700")
         laid = io.BytesIO()
         with tarfile.open(fileobj=laid, mode="w") as t:
             for name, mode, data in ((shell.CLIENT, 0o555, b"#!/usr/bin/env -S python3 -I\n"
@@ -2372,8 +2404,67 @@ class _SystemWrites:
 
     def remove_tree(self, path: str) -> None:
         """`ExecutionPort.remove_tree`, what the system had put there coming off its account."""
+        self.copy_gone(path)
         with self.system_writes(path, removing=True):
             self._remove_tree(path)
+
+
+class _KeptBuilds:
+    """What a delivery's build left in its container, for an execution in containers: kept as an image while the
+    validation lasts, and which places start from it (`_BUILT`)."""
+
+    def built(self) -> "tuple | None":
+        """What this container starts from in place of the execution's image, as `_BUILT` holds it; None for the project's."""
+        return None
+
+    def build_mount(self) -> list[str]:
+        """The copy of a built delivery standing here mounted at the path it was built at too: an editable install names
+        its sources by it."""
+        *_, tree, at = self.built() or (None, None)
+        return self._mount(at, False, self.to_inside(str(tree))) if at else []
+
+    def _root_key(self, path: str) -> tuple:
+        """The writable root `path` stands in, as `_SESSIONS` and `_BUILT` key it."""
+        return self.way.container, os.path.normcase(_writable_root(_real(path), self))
+
+    def keep_build(self, path: str) -> None:
+        """The build's container kept as an image, its processes not: an install stands in the container's own layer,
+        which goes with it (`release`). From it start the containers of the place the build ran in and of each copy of it —
+        their commands' too —, never a model client's, whose program lies under the home the build could write."""
+        s, image = self.session(path), f"gfso-built-{uuid.uuid4().hex[:12]}"
+        _BUILT[self._root_key(path)] = image, _real(path), None      # …before it is made: a cut making goes with the rest
+        marks = identity(self.name, self.project_name) | {BUILT: self.way.image}
+        got = run(["docker", "commit", *[a for k, v in marks.items() for a in
+                                         ("--change", f"LABEL {json.dumps(k)}={json.dumps(v)}")], s.container, image],
+                  timeout=600, text=True)
+        if got.returncode:
+            if down := self.place_down(got.stderr):
+                raise PlaceUnavailable(self.name, down)
+            raise OSError(f"{s.container} could not be kept: {(got.stderr or '').strip()[-300:]}")
+
+    def copy_built(self, src: str, dst: str) -> None:
+        """…the containers of the root `dst` stands in started from what the build of `src` is kept in, the copy mounted
+        at the built tree's path too (`build_mount`)."""
+        self.copy_tree(src, dst)
+        if built := _BUILT.get(self._root_key(src)):
+            _BUILT[self._root_key(dst)] = built[0], _real(src), _real(dst)
+            if (s := self.session(dst)).container in _STARTED:       # …started before, to be written in
+                s.stop()
+
+    def copy_gone(self, path: str) -> None:
+        """No root starts any more on the build of a copy under `path`, removed: what it would mount is gone."""
+        for k in [k for k, (*_, at) in _BUILT.copy().items() if at and at.is_relative_to(_real(path))]:
+            _BUILT.pop(k, None)
+
+    def drop_build(self, path: str) -> None:
+        if (built := _BUILT.get(self._root_key(path))) is None:
+            return
+        for key in [k for k, (image, *_) in _BUILT.copy().items() if image == built[0]]:
+            _BUILT.pop(key, None)
+            if s := _SESSIONS.get(key):          # …Docker removes no image a container runs on
+                with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                    s.stop()
+        _remove_images([built[0]])
 
 
 def _run_and_admit(ex) -> None:
@@ -2393,7 +2484,7 @@ def _run_and_admit(ex) -> None:
         admit(ex)
 
 
-class ContainerExecution(_SystemWrites, ExecutionPort):
+class ContainerExecution(_SystemWrites, _KeptBuilds, ExecutionPort):
     python = "python3"
     #: does a session's CLI run here, its state mounted? Not in the project's container: every session runs in its
     #: place's (`session`), and the project's runs the plan's probes, written by agents — with the state mounted they
@@ -2489,10 +2580,12 @@ class ContainerExecution(_SystemWrites, ExecutionPort):
                 *self._labels(), *self.way.run_args(),
                 *([] if self.holds_sessions else [a for c in SYSTEM_CAPS for a in ("--cap-add", c)]),
                 "--security-opt", "no-new-privileges", *container_limits(), *ceiling(),
-                *(["--env-file", self.env_file] if self.env_file else []), *mounts,
+                *(["--env-file", self.env_file] if self.env_file else []), *mounts, *self.build_mount(),
                 *(self._mount(self.state, False) + self._mount(self.state, False, STATE_INSIDE)
                   if self.holds_sessions and self.state and not self.bare else []),
-                "--add-host", "host.docker.internal:0.0.0.0", self.image, "sleep", "infinity"]
+                "--add-host", "host.docker.internal:0.0.0.0", self.image,
+                # …by the system's PATH: it runs before the way out is sealed, and a kept build's home may hold a `sleep`
+                "/bin/sh", "-c", f"PATH={SYSTEM_PATH}; exec sleep infinity"]
 
     def _labels(self) -> list[str]:
         return [*grouped(self.way.container, "system"), "--label", f"{ROLE}=system"]
@@ -3002,6 +3095,16 @@ class PlaceContainer(ContainerExecution):
         #: the model clients' calls running in this place now — its commands are ended whole when the last one ends
         self.clients: set = set()
 
+    @property
+    def image(self) -> str:
+        """The execution's; for the system's container of a place a built delivery stands in, what its build is kept in
+        (`keep_build`)."""
+        return built[0] if (built := self.built()) else self.way.image
+
+    def built(self) -> "tuple | None":
+        """…by its writable root; None for a model client's."""
+        return _BUILT.get((self.way.container, os.path.normcase(self.rw))) if self.system is self else None
+
     def client(self) -> "PlaceContainer":
         """The container the place's model clients run in — the place's mounts and its CLI state, and no git: the
         repository's own configuration (a clean filter its agent or a delivered build wrote) ran in the client's
@@ -3070,7 +3173,8 @@ class PlaceContainer(ContainerExecution):
         with _START:
             self.start()
             try:
-                self.commands.start([*self._labels(), *[a for src, ro in self._mounts() for a in self._mount(src, ro)]])
+                self.commands.start([*self._labels(), *[a for src, ro in self._mounts() for a in self._mount(src, ro)],
+                                     *self.system.build_mount()])
             except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
                 self.commands.close()
                 raise PlaceUnavailable(self.name, f"its commands' container did not start ({e})") from e

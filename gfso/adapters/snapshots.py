@@ -124,8 +124,9 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
     A checkout the delivery makes impossible raises `NotTheDelivery`, one that fails for any other cause `Uncopied` —
     so does a delivery with no recorded commit: no live place is ever validated in its stead —, a failed build
     `BuildFailed`, all before anything runs in it; `unbuilt_ok`: a failed build is said in `built` and the copy yielded
-    unbuilt (an issuer ruling on a FAIL that build made). Whatever the build left running ends with it, and a tracked
-    file it changed is put back as delivered (`_after_build`)."""
+    unbuilt (an issuer ruling on a FAIL that build made). Whatever the build left running ends with it, a tracked file it
+    changed is put back as delivered (`_after_build`), and what it left outside the tree is there for the run and for every
+    copy of this one (`ExecutionPort.keep_build`), until this one goes."""
     if not (commit := delivered[1] if delivered and delivered[1] else None):
         raise Lost("no commit was recorded for the delivery: no copy of it is made, and no place is checked as it "
                    "stands — deliver it again")
@@ -170,6 +171,7 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
         if edits is not None:      # …after a run that ended, not one that raised: its copy is no record
             edits.extend(changed_or_unknown(src.repo, at, execution, commit))
     finally:
+        execution.drop_build(str(at))
         _remove(at, execution)
 
 
@@ -180,21 +182,28 @@ def lend_to_copy(at: Path, execution) -> None:
         try:
             lend_interpreter(str(at), execution)
         except Unlent as e:
-            raise (Lost if e.lasting else Uncopied)(str(e)) from e
+            raise _uncopied(e) from e
+
+
+def _uncopied(e: Unlent) -> Uncopied:
+    return (Lost if e.lasting else Uncopied)(str(e))
 
 
 @contextmanager
 def copy_of(tree, at, execution, edits: Optional[list] = None, commit: Optional[str] = None):
     """A copy at `at` of `tree`, a checkout `snapshot` yielded BUILT, for one more run over that one build — a
     validation builds its delivery once (§11.3: one delivery, one result), and its validator reads a copy of what its
-    checks ran on. Its own interpreter beside it on this host; on leaving, the tracked files the run changed from
-    `commit` go into `edits` and the copy is removed. A copy the built tree makes impossible raises `NotTheDelivery`:
-    its files are the delivery's to choose, as a check's copy of them is (`observe._fresh_run`)."""
+    checks ran on, with what its build left outside the tree (`ExecutionPort.copy_built`); on leaving, the tracked files
+    the run changed from `commit` go into `edits` and the copy is removed. A copy the built tree makes impossible raises
+    `NotTheDelivery`: its files are the delivery's to choose, as a check's copy of them is (`observe._fresh_run`)."""
     at = Path(at)
     try:
         with execution.system_writes(str(at)):
             execution.files.mkdir(str(at.parent))
-            execution.copy_tree(str(tree), str(at))
+            execution.copy_built(str(tree), str(at))
+    except Unlent as e:
+        _remove(at, execution)
+        raise _uncopied(e) from e
     except PlaceUnavailable:
         _remove(at, execution)
         raise                    # …the place down is its project's stop, as at the checkout — never the delivery's FAIL
@@ -202,7 +211,6 @@ def copy_of(tree, at, execution, edits: Optional[list] = None, commit: Optional[
         _remove(at, execution)
         raise NotTheDelivery(f"the built delivery could not be copied for its validator: ...{str(e)[-200:]}") from e
     try:
-        lend_to_copy(at, execution)
         yield str(at)
         if edits is not None:
             edits.extend(changed_or_unknown(tree, at, execution, commit))
@@ -621,7 +629,8 @@ def _build(at: Path, declared: Optional[str], execution) -> str:
     before any check: DELIVER's `build` where it gave one (an empty one: nothing to build); else, where the tree has a
     makefile at its root, its default target (`make`); else nothing. Said back as the executor's next packet says it;
     a build that fails or outruns `BUILD_S` raises `BuildFailed`, the tail of its output the cause. What it makes stays
-    in this copy."""
+    in this copy, and what it left outside the tree is kept with it (`ExecutionPort.keep_build`) while its container
+    stands."""
     if declared is None and any(execution.files.exists(str(at / m)) for m in MAKEFILES):
         declared, which = "make", "the delivered Makefile's default target (`make`: no `build` was declared at DELIVER)"
     # …a build of quotes alone is how a client writes "none" (`""` from a live in_chat run): run, it is 127, not a build
@@ -645,6 +654,12 @@ def _build(at: Path, declared: Optional[str], execution) -> str:
         out = f"{r.stdout or ''}{r.stderr or ''}".strip()
         raise BuildFailed(f"the validator built with {which}, and it exited {r.returncode}, so no check was run — its "
                           f"output's end: {out[-1500:] or '(nothing)'}", declared)
+    try:
+        execution.keep_build(str(at))
+    except PlaceUnavailable:
+        raise
+    except (OSError, subprocess.TimeoutExpired) as e:      # …the system's own act: no verdict on the delivery
+        raise Uncopied(f"what the build of the delivery left could not be kept for its checks: {e}") from e
     return f"{which}, which succeeded"
 
 

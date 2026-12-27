@@ -185,22 +185,22 @@ def _model(s, commands: list) -> None:
                     "sleep 0.1; done; exit 1"], check=True, capture_output=True)
 
 
-def _session(monkeypatch, project, commands: list, trace=None, laid=None, tools=("Bash",)):
-    """(the provider's answer, its call's record, the session) of one agent round of `commands`, the files `laid`
-    ({path: text}) written into the session's container first."""
+def _session(monkeypatch, project, commands: list, trace=None, laid=None, tools=("Bash",), cwd=None):
+    """(the provider's answer, its call's record, the session) of one agent round of `commands` in `cwd` — a node's place
+    where none is given —, the files `laid` ({path: text}) written into the session's container first."""
     monkeypatch.setattr(H, "client_env", lambda *a, **k: {"ANTHROPIC_API_KEY": "held-by-nobody",
                                                           "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{PORT}",
                                                           "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "0"})
     if trace:
         monkeypatch.setenv("GFSO_AGENT_TRACE_DIR", str(trace))
-    s = _place(project)
+    s = project.session(cwd).client() if cwd else _place(project)
     _model(s, commands)
     for path, text in (laid or {}).items():
         subprocess.run(["docker", "exec", "-u", "0", s.container, "sh", "-c", 'mkdir -p "${1%/*}" && printf %s "$2" > "$1" '
                         '&& chmod 644 "$1"', "sh", path, text], check=True, capture_output=True)
     llm = H.ClaudeCodeProvider(model="haiku", execution=project, credential=H.credentials.Credential("api", "sk-ant-none"))
     llm.stage_hint = "a executor(agent-1)"
-    answer = llm.agent_round("s", "go", tools, cwd=str(project.own / "a"), timeout=180)
+    answer = llm.agent_round("s", "go", tools, cwd=cwd or str(project.own / "a"), timeout=180)
     return answer, llm.calls[-1], s
 
 

@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from gfso.config import COPY_PYTHON, VALIDATOR_PYTHON, env_without_secrets, validator_python, work_env
+from gfso.config import COPY_PYTHON, VALIDATOR_PYTHON, copy_interpreter, env_without_secrets, validator_python, work_env
 log = logging.getLogger(__name__)
 
 #: the names a command reaches pip by, each a shim onto the copy's interpreter: left to PATH, `pip3` resolved to the
@@ -128,6 +128,37 @@ def lend_interpreter(at: str, execution) -> Optional[str]:
     return str(venv)
 
 
+def carry_interpreter(src: str, at: str) -> Optional[str]:
+    """The interpreter of the built copy `src` (`copy_interpreter`), with all its build installed there, carried as the copy
+    `at`'s own, `<at>.python`: its path, or None where `src` has none. What an install writes names where it was built —
+    a script its interpreter, an editable install its sources — and is respelled to the copy's: as written, a command of
+    this copy ran the interpreter and the files every later copy is taken from."""
+    if (built := copy_interpreter(src)) is None:
+        return None
+    shutil.copytree(built, venv := Path(f"{at}{COPY_PYTHON}"), symlinks=True)
+    # …in each spelling an install writes: as a Python string's text, as the system's, with `/`; a link in it resolved too
+    paths = {spell(frm): spell(to) for frm_, to in ((built, str(venv)), (src, str(at)))
+             for frm in (str(Path(frm_)), os.path.realpath(frm_))
+             for spell in (lambda p: p.replace("\\", "\\\\"), str, lambda p: p.replace("\\", "/"))}
+    site = _site_of(venv)
+    for f in [*_python_in(venv).parent.iterdir(), *site.glob("*.pth"), *site.glob("__editable__*.py")]:
+        if f.is_symlink() or not f.is_file():
+            continue
+        text = was = f.read_bytes()
+        for frm, to in paths.items():
+            text = text.replace(frm.encode(), to.encode())
+        if text != was:
+            f.write_bytes(text)
+    return str(venv)
+
+
+def _site_of(venv: Path) -> Path:
+    """The site-packages of the venv `venv`; OSError where it has none."""
+    if (site := next(iter([*venv.glob("Lib/site-packages"), *venv.glob("lib/python*/site-packages")]), None)) is None:
+        raise OSError(f"no site-packages in {venv}")
+    return site
+
+
 def _python_in(venv: Path) -> Optional[Path]:
     """The interpreter of the venv `venv`, or None."""
     bin_ = venv / ("Scripts" if os.name == "nt" else "bin")
@@ -153,11 +184,8 @@ def _see_declared(venv: Path, dirs: list[str]) -> None:
     their `.pth` files run (an editable install, pywin32, namespace packages): `venv --system-site-packages` from a
     venv's python takes its BASE's site, and a user site is off in the copy (its own `--user` refused) — the declared
     one's pytest vanished from the copy either way (critic, measured)."""
-    site = next(iter([*venv.glob("Lib/site-packages"), *venv.glob("lib/python*/site-packages")]), None)
-    if site is None:
-        raise OSError(f"no site-packages in {venv}")
-    (site / "gfso-declared.pth").write_text("".join(f"import site; site.addsitedir({d!r})\n" for d in dirs),
-                                            encoding="utf-8")
+    (_site_of(venv) / "gfso-declared.pth").write_text(
+        "".join(f"import site; site.addsitedir({d!r})\n" for d in dirs), encoding="utf-8")
 
 
 def cannot_serve(execution) -> str:

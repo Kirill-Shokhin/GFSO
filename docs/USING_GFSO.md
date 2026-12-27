@@ -249,8 +249,10 @@ left running. Where each input comes from: the copy's objects are streamed from 
 git the system makes and hashed again against their ids (no size limit but the disk); Git LFS files are checked
 out as their content, from objects streamed from the place's and the base's LFS stores and kept only where their
 sha256 is the pointer's; pinned inputs come from the contract. What the result needs built is built there by the system, in the validation's container,
-before any check: DELIVER's `build` when the executor gave one (`""` = nothing to build), else `make` where the
-delivered tree has a Makefile at its root, else nothing; the executor's DELIVER instructions ask it to declare one.
+once, before any check: DELIVER's `build` when the executor gave one (`""` = nothing to build), else `make` where the
+delivered tree has a Makefile at its root, else nothing; what it installs outside the tree (`pip install`, into the
+user site) is there for every pinned check and for the validator, each in a fresh copy of its own; the
+executor's DELIVER instructions ask it to declare one.
 A build that fails, or still runs after 10 minutes, is the delivery's FAIL with its output as the cause, and no
 check runs; the executor's next packet says which build ran and, where it failed, its output, and an issuer ruling
 on a dispute of that FAIL gets the copy unbuilt with that output; nothing of a failed build binds past it — the

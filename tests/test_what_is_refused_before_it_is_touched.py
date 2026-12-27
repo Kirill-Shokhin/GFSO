@@ -269,7 +269,7 @@ def test_a_check_the_disk_s_watch_ended_says_so(monkeypatch, tmp_path):
     monkeypatch.setattr(O, "_run", lambda *a: {"rc": 137, "out": "", "stdout": "", "stderr": ""})
     monkeypatch.setattr(O, "ended_by_watch", lambda ex: False)
     monkeypatch.setattr(O, "past_disk", lambda ex: "its work past its bound")
-    ex = SimpleNamespace(release=lambda t: None, copy_tree=lambda a, b: None, files=None, session=lambda p: None,
+    ex = SimpleNamespace(release=lambda t: None, copy_built=lambda a, b: None, files=None, session=lambda p: None,
                          system_writes=lambda p, **k: contextlib.nullcontext(), scratch=lambda *a, **k: contextlib.nullcontext(str(tmp_path)))
     c = Criteria("c", check=(Probe("b", "x", "ok", exact=True),))
     got = O._fresh_run(ex, "sh", c, c.check[0], str(tmp_path), 5, str(tmp_path), [])

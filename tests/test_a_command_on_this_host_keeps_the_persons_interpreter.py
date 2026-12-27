@@ -66,6 +66,9 @@ def test_the_systems_own_build_is_not_held(tmp_path):
             seen.update(env)
             return subprocess.CompletedProcess(argv, 0, "", "")
 
+        def keep_build(self, path):
+            pass
+
         class files:
             @staticmethod
             def exists(p):

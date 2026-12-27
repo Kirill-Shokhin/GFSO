@@ -27,7 +27,7 @@ from typing import Optional
 from dataclasses import replace
 
 from gfso.adapters import clock
-from gfso.adapters.hostpython import Unlent, lend_interpreter
+from gfso.adapters.hostpython import Unlent
 from gfso.core.protocol.accounting import UNDECLARED, UNPARSED
 from gfso.core.protocol.bash_grammar import ITSELF as _ITSELF, SYNTAX as _SYNTAX, said
 from gfso.config import host_env, validator_python, work_env
@@ -172,7 +172,11 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
             own, laid = str(Path(root) / "copy"), str(Path(root) / f"inputs-{uuid.uuid4().hex[:12]}")
             with ex.system_writes(root):                # …no check's growth against its disk bound
                 try:
-                    ex.copy_tree(tree, own)
+                    # …with what its build left outside the tree, this copy's own: on this host an interpreter beside it,
+                    # inside this scratch, where a check whose command installs lands too
+                    ex.copy_built(tree, own)
+                except Unlent as e:             # …the installation's own lack: nothing of the delivery ran
+                    return {"note": f"not run: {e}"}
                 except PlaceUnavailable:
                     raise        # …the place down is its project's stop, as at the checkout — never the pin's rc 1
                 except (OSError, subprocess.TimeoutExpired) as e:
@@ -181,12 +185,6 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
                     # (`NotTheDelivery`); read as "not observed" it handed every exact check to the validator's word (critic B9)
                     cause = f"the built delivery could not be copied for this check: ...{str(e)[-120:]}"
                     return {"rc": 1, "out": cause, "stdout": "", "stderr": cause}
-                if ex.files is HOST:
-                    # …its own interpreter beside it, inside this scratch: a check whose command installs lands there
-                    try:
-                        lend_interpreter(own, ex)
-                    except Unlent as e:             # …the installation's own lack: nothing of the delivery ran
-                        return {"note": f"not run: {e}"}
                 try:
                     # …this probe's own inputs alone: every criterion's, laid for each check, cost the square of their number
                     dirs = materialize_inputs([replace(c, check=(p,))], Path(laid), ex.files)

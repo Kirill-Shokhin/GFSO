@@ -579,6 +579,21 @@ class ExecutionPort(ABC):
         """A copy at `dst` of `base`, the tree the work starts from: here one the system imported, held as committed."""
         self.copy_tree(base, dst)
 
+    def keep_build(self, path: str) -> None:
+        """What the build that has just run in the copy `path` left outside its tree kept for whoever reads that build:
+        a session standing in `path` from its next start, and each copy made of it (`copy_built`), until `drop_build`.
+        A failure raises `OSError`. On this host it stands beside the copy already."""
+
+    def copy_built(self, src: str, dst: str) -> None:
+        """A copy at `dst` of `src`, a built delivery (or a directory of it): its tree (`copy_tree`) and what its build left
+        outside it, each its own — the one way a run is given a delivery built once. The tree alone is not that delivery:
+        a build that installed what the checks import had them all fail on the import."""
+        self.copy_tree(src, dst)
+
+    def drop_build(self, path: str) -> None:
+        """What `keep_build` kept of the build in `path` gone, every session standing on it ended first. None kept is
+        fine."""
+
     @contextlib.contextmanager
     def system_writes(self, path: str, removing: bool = False):
         """The system itself writing under `path` — a commit, a carry, a join, a copy, `removing` one —: none of it a

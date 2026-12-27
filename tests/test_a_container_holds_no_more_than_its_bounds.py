@@ -882,7 +882,7 @@ def test_laying_a_checks_inputs_spends_none_of_the_observations_time(monkeypatch
     monkeypatch.setattr(O, "materialize_inputs", lambda *a: (time.sleep(0.4), {})[1])
     monkeypatch.setattr(O, "_run", lambda *a: {"rc": 0, "out": "ok", "stdout": "ok", "stderr": ""})
     monkeypatch.setattr(O, "ended_by_watch", lambda ex: False)
-    ex = SimpleNamespace(shell=lambda: "sh", release=lambda tree: None, copy_tree=lambda a, b: None,
+    ex = SimpleNamespace(shell=lambda: "sh", release=lambda tree: None, copy_built=lambda a, b: None,
                          system_writes=lambda p, **k: contextlib.nullcontext(), files=None, remove_tree=lambda p: None,
                          scratch=lambda *a, **k: contextlib.nullcontext(str(tmp_path)),
                          session=lambda p: None)
