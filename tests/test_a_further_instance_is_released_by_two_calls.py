@@ -2,20 +2,25 @@
 call files as a further case of what a pin runs, is residue, read at contact (§8.4: the pins' sample). On a split that label
 opens a gate — there the demand is the decomposer's to secure (§9.7, §11.5) — so one unvoted call does not release it: a
 second, asked those lines alone and told nothing of the first, must file them so too. Anything else it says, or no answer,
-holds the obligation. An atomic goal holds no gate on its words (§8.3), and pays no call.
+holds the obligation. An atomic goal holds no gate on its words (§8.3), and pays no call; split later, what one call left to
+contact there is asked anew by the two, and what no check decided there is held.
 
 CONTROLS (each run, each red): the second call not asked → the split's tests; its «decided» or its plain objection taken as
-agreement → theirs; asked at an atomic goal too → the leaf's count."""
+agreement → theirs; asked at an atomic goal too → the leaf's count; `_on_one_word` naming nothing → the
+split-since tests; what two calls filed not marked `agreed` → the asked-no-more."""
 from __future__ import annotations
+
+import json
 
 import pytest
 
+from gfso.core.types import AgentId
 from gfso.critic import runner as R
-from tests.support import make_engine
+from tests.support import REGISTER_SPLIT, make_engine, spec
 from tests.test_a_split_is_admitted_over_its_answered_review import engine  # noqa: F401
 from tests.test_an_objection_releases_nothing import DEMANDS, LISTED, _numbers, _open, node  # noqa: F401
 from tests.test_an_obligation_is_decided_line_by_line import COUNTS, WHOLE, Port, _list
-from tests.test_l2_gate import _plan as _split_in_one
+from tests.test_l2_gate import _BOTH, _KID, _plan as _split_in_one
 from tests.test_l2_converges import GOAL, Reader, _kid, _record, _round, still
 from tests.test_the_go_only_adds_to_the_plan import _plan
 from tests.test_what_is_read_at_contact_reaches_him import CASE, LEAF, ROOT, Reader as Said, _go
@@ -115,3 +120,67 @@ def test_a_gos_words_one_call_files_so_land_on_a_leaf_alone(monkeypatch, shape, 
     assert (e.graph.get_task(ROOT) is not None) == lands and bool(out.get("held_by_the_go")) != lands, out
     assert not lands or _open(e.get_critique(ROOT)["residue"]) == [CASE["obligation"]]
     e.stop()
+
+
+# — what an atomic goal left to contact, its goal split since —
+
+def _split_since(e, gaps_kind, second):
+    """A goal reviewed as a leaf, its one obligation left as `gaps_kind` files it; split, and reviewed again with `second`."""
+    e.assign_task(ROOT, spec("the goal", "c1", "c2"), AgentId("user"))
+    e.wait_idle()
+    task = e.graph.get_task(ROOT)
+    read = R._Reading()
+    read.whole, read.words = (WHOLE,), {"read": [u["id"] for u in R._his(e, task)], "sentences": [], "unplaced": []}
+    read.residue = ({**WHOLE, "carried": True, "rechecked": True, "kind": gaps_kind},)
+    R.review_decomposition(e, ROOT, llm=Port(), read=lambda *_: R._as_the_roots(ROOT, read))
+    e.decompose_task(ROOT, _KID, _BOTH, register=REGISTER_SPLIT)
+    e.wait_idle()
+    llm = Checker({"gaps": []}, second)
+    R.review_decomposition(e, ROOT, llm=llm)
+    rec = e.get_critique(ROOT)
+    assert rec["measured"], rec.get("cause")
+    return rec, [p for p in llm.prompts if LISTED in p]
+
+
+class Checker(Reader):
+    """…every criterion of the node read sufficient."""
+    def complete(self, prompt, context=None, **kw):
+        return super().complete(prompt, context, **kw) if "Assess EVERY parent criterion" not in prompt else json.dumps(
+            {"criteria": [{"criterion": c, "verdict": "sufficient", "why": "read"} for c in ("c1", "c2")], "conflicts": []})
+
+
+@pytest.fixture
+def bare():
+    e = make_engine(llm=None, check_interval=10_000)
+    e.start()
+    yield e
+    e.stop()
+
+
+@pytest.mark.parametrize("second, opens", [([still(("1", R.FURTHER))], False), ([still(("1", R.FURTHER)), still(("1", None))], True),
+                                           ([still(("1", None))], True), ([still(decided=["1"])], None)],
+                         ids=["two calls file it so", "the second does not", "a demand", "decided"])
+def test_what_one_call_left_at_a_leaf_is_asked_again_once_the_goal_is_split(bare, second, opens):
+    rec, asked = _split_since(bare, R.FURTHER, second)
+    assert asked, "the label of one call opened the split's gate"
+    assert _open(rec["undecided_obligations"]) == [WHOLE["obligation"]] * bool(opens)
+    assert _open(rec["residue"]) == [WHOLE["obligation"]] * (opens is False) and rec["semantic_covered"] is not bool(opens)
+
+
+def test_what_no_check_decided_at_a_leaf_is_held_once_the_goal_is_split(bare):
+    """…left to contact because a leaf gates on none, filed by no call as anything: on a split it is a demand held open."""
+    rec, _ = _split_since(bare, "", [still(("1", R.FURTHER))])
+    assert _open(rec["undecided_obligations"]) == [WHOLE["obligation"]] and not rec["residue"] and not rec["semantic_covered"]
+
+
+def test_it_is_held_where_what_decided_the_rest_moved_too(split):
+    asked, kept = R._to_recheck(*split, {"goal_obligations": [WHOLE, COUNTS], "deciders": ["gone"],
+                                        "goal_reading": {"open": [], "residue": [{**WHOLE, "kind": ""}]}})
+    assert [bool(g.get("carried")) for g in asked] == [True, False] and not kept
+
+
+def test_what_two_calls_filed_so_is_asked_no_more(bare):
+    rec, _ = _split_since(bare, R.FURTHER, [still(("1", R.FURTHER))])
+    llm = Checker({"gaps": []}, [still(("1", None))])
+    R.review_decomposition(bare, ROOT, llm=llm)
+    assert not [p for p in llm.prompts if LISTED in p] and _open(bare.get_critique(ROOT)["residue"]) == [WHOLE["obligation"]]

@@ -727,14 +727,15 @@ def _critique_leaf(engine, node_id: TaskId, llm=None) -> NodeCritique:
 def critique_node(engine, node_id: TaskId, llm=None, root: bool = False) -> NodeCritique:
     """The node's split read (`_split_reading`) — and its own goal with it where `root` (a split whose root's contract
     it re-authors, §12.16), or where the reading of that goal on its record is of a text that no longer stands
-    (`_read_of_another_text`) or, his goal, leaves a word of his unread or an obligation open (`_words_owed`): carried unread, a goal re-authored by its parent's split kept the old text's obligations
+    (`_read_of_another_text`) or, his goal, leaves a word of his unread or an obligation open (`_words_owed`), or left to
+    contact what gates now the goal is split (`_on_one_word`): carried unread, a goal re-authored by its parent's split kept the old text's obligations
     open over the new one (§8.3). Each node's goal is read once: where its record holds no reading of its own, its
     parent's split read it as a part. A split that could not be read is no verdict, and the goal is not read beside it."""
     split, task = _split_reading(engine, node_id, llm), engine.graph.get_task(node_id)
     if split.goal_read or split.semantic_covered is None or task is None:
         return split
     prior = _prior_review(engine, task) or {}
-    if root or _read_of_another_text(engine, task, prior) or _words_owed(engine, task, prior):
+    if root or _read_of_another_text(engine, task, prior) or _words_owed(engine, task, prior) or _on_one_word(engine, task, prior):
         return _with_its_root(split, _root_reading(engine, node_id, llm))
     return split
 
@@ -1170,6 +1171,18 @@ def take_reading(engine, task, review: dict) -> bool:
     return True
 
 
+def _on_one_word(engine, task, prior: dict) -> list[dict]:
+    """Of what the goal reading on `prior` left to contact, what gates now its goal is split: filed as a further instance by
+    one call, while it was a leaf — asked anew, by the two a split's needs (`_decide`) —, or, decided by nothing and left
+    there because a leaf gates on none (§8.3), held open."""
+    left = [g for g in _goal_reading_in(prior).get("residue") or () if not g.get("agreed")]
+    if not left or not engine.graph.get_active_children(task.id):
+        return []
+    read = {finding_key(w): w for w in prior.get("goal_obligations") or ()}
+    bare = lambda g: {**{k: v for k, v in g.items() if k not in ("carried", "rechecked", "kind", "first_reading")}, "admits": _first_reading(g)}
+    return [read.get(finding_key(g), bare(g)) if g.get("kind") == FURTHER else {**g, "carried": True} for g in left]
+
+
 def _to_recheck(engine, task, prior: dict) -> tuple[tuple, tuple]:
     """The obligations a re-check of an unchanged goal asks about, and the residue that stands beside them: those still
     open with the residue on record — or, where something that stood when the rest were decided is gone or changed
@@ -1177,21 +1190,25 @@ def _to_recheck(engine, task, prior: dict) -> tuple[tuple, tuple]:
     for the re-check names it again. Kept to the open ones for good, an obligation a dropped child's pin had decided
     never came back while the goal text stood (critic over fe4a6fc, hole C). Of the decided ones, only those whose own
     witnessed deciders moved (`_rests_moved`). The open ones go as carried: one leaves
-    only by being decided, never relabelled a further instance (`_decide`). Only the node's own goal reading's: a split
+    only by being decided, never relabelled a further instance (`_decide`); with them what one call left to contact at a
+    leaf since split (`_on_one_word`). Only the node's own goal reading's: a split
     root's record holds its parts' findings too, which its deciders cannot decide (A2, `_flat`)."""
     mine = _goal_reading_in(prior)
     open_ = tuple(mine.get("open") or ())
     whole = tuple(prior.get("goal_obligations") or ())
     # …with those read and decided by no round yet (`fresh`): not held, so the deciding call's word decides them
     new = tuple(g for g in whole if g.get("fresh") and finding_key(g) not in {finding_key(o) for o in open_})
+    again = _on_one_word(engine, task, prior)
     if whole and not set(prior.get("deciders") or ()) <= set(_deciders(engine, task)):
-        still = {finding_key(g): g for g in open_}
+        still = {finding_key(g): g for g in (*open_, *(g for g in again if g.get("carried")))}
         read = {finding_key(w) for w in whole}
         now = _blocks(engine, task, review_read(engine.graph, task))
         return (tuple({**still[o], "carried": True} if o in still else g for g in whole
                       if (o := finding_key(g)) in still or _rests_moved(g, now))
                 + tuple({**g, "carried": True} for o, g in still.items() if o not in read)), ()
-    return open_ + new, tuple(mine.get("residue") or ())
+    left = {finding_key(g) for g in again}
+    return (open_ + new + tuple(g for g in again if finding_key(g) not in {finding_key(x) for x in (*open_, *new)}),
+            tuple(g for g in mine.get("residue") or () if finding_key(g) not in left))
 
 
 def _goal_record(engine, task, obligations, before: Optional[dict], whole=None) -> dict:
@@ -1896,8 +1913,8 @@ def _decide(engine, task, llm, prior: tuple, part: bool = False) -> tuple[dict, 
     said = _by_line(objections, lines)
     silent = {n for n in lines - done if not said[n]}
     further = {k for k, (g, own) in enumerate(zip(prior, at)) if not g.get("carried") and _further(own, done, said)}
-    unagreed = set()
-    if further and (part or engine.graph.get_active_children(task.id)):
+    unagreed, gated = set(), bool(further and (part or engine.graph.get_active_children(task.id)))
+    if gated:
         _, second, _ = ask({n for k in further for n in at[k] if said[n]})
         filed = _by_line(second, lines)
         unagreed = {k for k in further if not all(_further({n: at[k][n]}, (), filed) for n in at[k] if said[n])}
@@ -1908,7 +1925,8 @@ def _decide(engine, task, llm, prior: tuple, part: bool = False) -> tuple[dict, 
             by[_held(g)] = list(dict.fromkeys(str(x) for o in named_by for x in o.get("by") or ()
                                               if own.keys() & set(_ranged(o.get("n", "")))))
         else:
-            out.append(_undecided_now(g, own, said, [n for n in own if n in silent], k in further - unagreed, k in unagreed))
+            out.append(_undecided_now(g, own, said, [n for n in own if n in silent], k in further - unagreed, k in unagreed)
+                       | ({"agreed": True} if gated and k in further - unagreed else {}))      # …two calls': not asked again
     out = _Reading(out)
     out.by = by
     return out

@@ -53,7 +53,7 @@ def test_the_split_shown_is_the_mapped_childrens_pins(engine):
 
 def test_a_pin_added_keeps_what_was_decided_and_one_rewritten_reopens_it(engine):
     whole = ({"obligation": "sorts", "admits": "a"}, {"obligation": "stable", "admits": "b"})
-    rest = ({"obligation": "sorts this way too", "admits": "c", "kind": R.FURTHER},)
+    rest = ({"obligation": "sorts this way too", "admits": "c", "kind": R.FURTHER, "agreed": True},)     # …by a split's two calls
     rec = {"undecided_obligations": [whole[1]], "goal_obligations": list(whole), "residue": list(rest),
            "deciders": R._deciders(engine, _root(engine))}
     assert R._to_recheck(engine, _root(engine), rec) == ((whole[1],), rest), "nothing left: the open one, its residue kept"
