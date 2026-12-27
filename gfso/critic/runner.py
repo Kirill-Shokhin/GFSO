@@ -359,7 +359,7 @@ def _with_clauses_pinned(engine, task, critique: NodeCritique, llm) -> NodeCriti
     left = {c.name: xs for c in task.spec.criteria if (xs := [x for x in read.get(criterion_digest(c)) or ()
                                                              if not x["pinned"]])}
     if not engine.graph.get_active_children(task.id):
-        residue = tuple({"obligation": f"criterion {n}: {x['clause']}", "admits": x["admits"], "kind": FURTHER}
+        residue = tuple({"obligation": f"criterion {n}: {x['clause']}", "admits": x["admits"], "kind": FURTHER, "criterion": n}
                         for n, xs in left.items() for x in xs)
         return dataclasses.replace(critique, clauses_read=read, residue=critique.residue + residue,
                                    semantic_findings="\n".join(filter(None, [critique.semantic_findings,
@@ -432,6 +432,14 @@ def _from_lists(critique: NodeCritique, mine) -> dict:
     return {own: [g for g in getattr(critique, _ATTR[flat]) or () if mine(g)] for own, flat in _STATE}
 
 
+def _of_state(mine: dict) -> "_Reading":
+    """A node's own goal reading back from its state on record (`_own_reading`)."""
+    out = _Reading(mine.get("open") or ())
+    out.residue, out.background, out.closed = (tuple(mine.get(k) or ()) for k in ("residue", "background", "closed"))
+    out.words = _words_of(mine)
+    return out
+
+
 def _own_reading(short: "_Reading") -> dict:
     """A node's own goal reading's state, as a reading of it left it — of a goal the person sets, with the utterances
     read, each of his sentences with its votes, and the findings no sentence of his was named for (`_WORDS`)."""
@@ -473,9 +481,12 @@ def _flat(rec: dict) -> None:
     """The record's flat lists — what the gate and the page read — from each reading's own: the node's goal's, then each
     part's. Derived, never read back by a reading: two readings writing one list each had to filter the other's out, and
     the split root's re-check missed the filter, asked its parts' findings against deciders that cannot decide them, and
-    its gate never cleared (A2, critic over f6b8ec36)."""
+    its gate never cleared (A2, critic over f6b8ec36). Beside them in the residue, what the node's own criteria state that
+    no pin refuses (`_with_clauses_pinned`, each by its `criterion`): the round's own, no reading's."""
     gr, parts = rec.get("goal_reading") or {}, rec.get("parts_obligations") or ()
+    own = [g for g in rec.get("residue") or () if g.get("criterion")]
     rec.update({flat: [*(gr.get(mine) or ()), *(g for p in parts for g in p.get(mine) or ())] for mine, flat in _STATE})
+    rec["residue"] += own
 
 
 def _left(before: dict, rec: dict) -> None:
@@ -577,20 +588,18 @@ def not_had(engine, node_id: TaskId, cause: str) -> NodeCritique:
     return review_draft(engine, node_id, read=lambda *_: NodeCritique(str(node_id), gate_passed=True, semantic_findings=cause))
 
 
-def the_authorings_reading(rec: Optional[dict], left):
-    """A root's reading as its authoring made it in the draft (`record_goal_reading`), taken where the root lands while
-    what it read stands (`goal_key`): each node's goal is read once. `left`: the obligations the authoring's repairs left
-    undecided. Else the root is read as posed (`_root_reading`)."""
+def the_authorings_reading(rec: Optional[dict]):
+    """A root's reading as its authoring left it in the draft (`record_goal_reading`), taken whole where the root lands while
+    what it read stands (`goal_key`): each node's goal is read once. Rebuilt from its open list alone, it told nobody what
+    it had left to contact. Else the root is read as posed (`_root_reading`)."""
     def read(engine, node_id: TaskId, llm=None) -> NodeCritique:
         """The reading taken, or made."""
         task = engine.graph.get_task(node_id)
         if not (rec or {}).get("goal_read") or rec.get("goal_key") != goal_key(task, goal_of(engine, task)):
             return _root_reading(engine, node_id, llm)
-        short = tuple(g for g in rec.get("undecided_obligations") or () if g.get("obligation") in set(left))
-        return NodeCritique(str(node_id), gate_passed=True, semantic_covered=not short, undecided_obligations=short,
-                            goal_read=True, goal_reading={**_own_reading(_Reading(short)), **_words_of(rec["goal_reading"])},
-                            goal_whole=tuple(rec["goal_obligations"]), clauses_read=rec.get("clauses_read"),
-                            semantic_findings="\n".join(map(undecided_line, short)))
+        short = _of_state(rec["goal_reading"])
+        short.whole = tuple(rec["goal_obligations"])
+        return dataclasses.replace(_as_the_roots(node_id, short), clauses_read=rec.get("clauses_read"))
     return read
 
 
@@ -612,6 +621,11 @@ def _root_reading(engine, node_id: TaskId, llm=None) -> NodeCritique:
     short = _undecided_obligations(engine, task, llm) if llm is not None else None
     if short is None:
         return NodeCritique(str(node_id), gate_passed=True)            # no verdict — never read as clean
+    return _as_the_roots(node_id, short)
+
+
+def _as_the_roots(node_id: TaskId, short: "_Reading") -> NodeCritique:
+    """The reading `short` of a root's own goal as its critique."""
     return NodeCritique(str(node_id), gate_passed=True, semantic_covered=not short, undecided_obligations=short,
                         **_read_goal(short),
                         semantic_findings="\n".join([*map(undecided_line, short), *_beside_lines(short)]))
@@ -1128,21 +1142,22 @@ def record_goal_reading(engine, task, obligations) -> None:
     """Store a reading of the node's goal — the obligations it carries, mined by `_undecided_obligations` — as the node's
     review record, before any review: the plan's author asked the gate's own question, so the gate re-checks that list
     (`_still_undecided`) instead of mining the unchanged goal again. The plan itself is unread (no verdicts, unverified).
-    Only where no review stands: over one, the open list replaced the whole reading, verdicts and disputes (critic over
+    Each round of the authoring over its own: kept at the first, the record held neither what its repairs closed nor what a
+    later round left to contact. Only where no review stands: over one, the open list replaced the whole reading, verdicts and disputes (critic over
     68a895d) — and that record already holds the goal's reading. A reading its plan had not decided yet is no review."""
-    if (_prior_review(engine, task) or {"by": READ_ALONE}).get("by") == READ_ALONE:
+    if (_prior_review(engine, task) or {"by": READ_ALONE}).get("by") in (READ_ALONE, AUTHORING):
         found = obligations if isinstance(obligations, _Reading) else _Reading(obligations)
-        _keep_reading(engine, task, {**_own_reading(_Reading(found)), **found.words}, found.whole or tuple(found), AUTHORING)
+        _keep_reading(engine, task, _own_reading(found), found.whole or tuple(found), AUTHORING)
 
 
 def _keep_reading(engine, task, reading: dict, whole, by: str) -> None:
     """The node's record as its goal's reading alone: its state `reading`, every obligation read `whole`."""
-    engine._graph._storage.store_critique(task.id, json.dumps({
-        **asdict(NodeCritique(str(task.id), gate_passed=False, undecided_obligations=tuple(reading.get("open") or ()),
-                              goal_read=True, goal_reading=reading)),
-        **_goal_record(engine, task, (), None, whole),
-        "goal_text": goal_of(engine, task), "goal_key": goal_key(task, goal_of(engine, task)), "measured": False,
-        "by": by, "ts": datetime.now().isoformat(sep=" ", timespec="seconds")}))
+    rec = {**asdict(NodeCritique(str(task.id), gate_passed=False, goal_read=True, goal_reading=reading)),
+           **_goal_record(engine, task, (), None, whole),
+           "goal_text": goal_of(engine, task), "goal_key": goal_key(task, goal_of(engine, task)), "measured": False,
+           "by": by, "ts": datetime.now().isoformat(sep=" ", timespec="seconds")}
+    _flat(rec)
+    engine._graph._storage.store_critique(task.id, json.dumps(rec))
 
 
 def take_reading(engine, task, review: dict) -> bool:
@@ -2704,8 +2719,8 @@ class WordsToBe:
 
 def words_decided(engine, task, llm, review: dict, us: list, only: list) -> Optional[tuple[dict, tuple]]:
     """The utterances `only` of `us` read over a plan file's reading `review` of its goal, and what they oblige decided
-    against its criteria as written: (the reading joined — {goal_reading, goal_obligations}, as the file keeps them —,
-    what no pinned check of its criteria decides). Whether words add an obligation is a completeness reading, never a list
+    against its criteria as written: (the reading joined — {goal_reading, goal_obligations, residue}, as the file keeps
+    them —, what no pinned check of its criteria decides). Whether words add an obligation is a completeness reading, never a list
     of words: nothing where they state none — an approval in any phrasing. None where the reading did not run, which is
     no claim of none."""
     got = _read_words(llm, us, review if review.get("goal_reading") else {}, node=task.id, scope=task.spec.scope, only=only)
@@ -2716,6 +2731,8 @@ def words_decided(engine, task, llm, review: dict, us: list, only: list) -> Opti
     mine = _goal_reading_in(review)
     return ({"goal_reading": {**mine, "open": [*(mine.get("open") or ()), *left],
                               "residue": [*(mine.get("residue") or ()), *left.residue], **_words_of(got)},
+             # …and its flat list with them, the one the landing reads: what the go left to contact landed nowhere
+             "residue": [*(review.get("residue") or ()), *left.residue],
              "goal_obligations": [*(review.get("goal_obligations") or ()), *_with_over(new, left.decided)]}, tuple(left))
 
 
@@ -2734,7 +2751,7 @@ def landed_reading(engine, node_id: TaskId, review: dict, open_, residue) -> dic
     stood, mine = stood_read(engine, node_id), review.get("goal_reading")
     if stood is None:
         return {}
-    own = lambda gs: [g for g in gs if "part" not in g]
+    own = lambda gs: [g for g in gs if "part" not in g and "criterion" not in g]
     if mine is not None:        # …but a request the plan's goal left out: no reading read it, and the next review does
         stood = {"read": [i for i in stood["read"] if i in (mine.get("read") or ()) or _act_of(f"{i}.1") != "request"]}
     if mine is None:

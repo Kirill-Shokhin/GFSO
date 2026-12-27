@@ -253,6 +253,8 @@ def _link_and_say(name: str, out: dict, project, engine) -> None:
             more = f" and {len(said_of) - 5} more" if len(said_of) > 5 else ""
             out["say"] += (f" And what its PASS did not re-run: `get_verdict` of {', '.join(said_of[:5])}{more}, its "
                            "`checks_no_longer_run`.")
+    if name == "next_steps" and out.get("complete") and (told := out.get("at_contact_note")):
+        out["say"] = f"{out['say']} And tell them: {told}" if out.get("say") else f"Tell them: {told}"
     if name == "set_mode" and out.get("active") and "ui" not in out:
         # …the setup in one call enters the project, so it says the link `use_project` would have said
         out["ui"] = link
@@ -291,7 +293,8 @@ def _the_go_says(out: dict) -> str:
     return ((T.ON_HOST if out.get("runs_on_host") else "")
             + (f"Name what the agents' copy lacks (`not_imported`): {'; '.join(out['not_imported'])}. "
                if out.get("not_imported") else "")
-            + ("Quote the goal the work is held to, verbatim (`goal_as_given`). " if out.get("goal_as_given") else ""))
+            + ("Quote the goal the work is held to, verbatim (`goal_as_given`). " if out.get("goal_as_given") else "")
+            + (f"Tell them: {out['at_contact_note']} " if out.get("at_contact_note") else ""))
 
 
 def _unread_go(name: str, engine, kwargs) -> Optional[dict]:

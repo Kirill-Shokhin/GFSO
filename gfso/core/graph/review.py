@@ -196,6 +196,23 @@ def undecided_line(g: dict, by: str = "") -> str:
     return f"[undecided{' by ' + by if by else ''}] {g.get('obligation')} — admits: {g.get('admits')}"
 
 
+def at_contact(rec: "dict | None") -> dict:
+    """What no check decides and nothing gates on (`residue`) as the person is told it wherever he reads — the plan, its
+    page, the go, the end —: `at_contact`, a line for each, and `at_contact_note`, the one sentence said of them; {} for
+    none. He is the reader at contact (§8.3): unsaid, what he would judge passed for checked."""
+    # …the counter-example alone: what a round says of its re-check is said to whoever repairs the plan
+    broken = lambda g: (now if (cut := str(g.get("admits") or "").partition("Still admitted now: "))[1] and (now := cut[2]) else
+                        str(g.get("first_reading") or g.get("admits") or ""))
+    told = [f"«{g.get('obligation')}» — " + ("another case of what a check runs" if g.get("kind") and not g.get("criterion") else "no check decides it")
+            + (f": {broken(g)}" if broken(g) else "") for g in (rec or {}).get("residue") or ()]
+    if not told:
+        return {}
+    named = "; ".join(f"«{str(g.get('obligation'))[:200]}»" for g in rec["residue"][:3])
+    return {"at_contact": told, "at_contact_note":
+            f"No check decides {len(told)} thing(s) of what they asked, theirs to judge on the result: {named}"
+            + (f"; and {len(told) - 3} more (`at_contact`)." if len(told) > 3 else ".")}
+
+
 #: the parts of a review's record its findings are named in, in `_findings`' order
 _NAMED = ("criteria_verdicts", "conflicts", "undecided_obligations")
 

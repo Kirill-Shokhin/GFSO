@@ -11,7 +11,7 @@ from typing import NamedTuple, Optional
 from gfso.engine.joins import NOT_ON_ITS_BRANCH
 from gfso.config import ONE_CALL, PERSONS_NAMES, how_it_is_waited
 from gfso.core.graph.model import is_its_executor, party_kind, root_of
-from gfso.core.graph.review import asked_again, is_undecided, owners_answers
+from gfso.core.graph.review import asked_again, at_contact, is_undecided, owners_answers
 from gfso.core.protocol.fsm import CHALLENGE_FROM_SAID
 from gfso.core.types import (Action, DoneReason, Signal, State, TERMINAL_STATES, WORK_STATES, Task, TaskId,
                              Verdict, Wait, settled_positive)
@@ -1480,7 +1480,8 @@ class Frontier:
         check can establish that a self-named reviewer is independent (§15.7) — so a correct override
         must stay finishable. What must not happen is that it finishes SILENTLY.
         """
-        extra: dict = {}
+        root = root_id if root_id is not None else (r.id if (r := root_of(self.engine.all_tasks())) is not None else None)
+        extra: dict = at_contact(self.engine.get_critique(root)) if root is not None else {}
         if _open_plan := closed_over_an_open_plan_review(self.engine, root_id):
             extra |= {"closed_over_an_open_plan_review": _open_plan,
                       "closed_over_an_open_plan_review_note":

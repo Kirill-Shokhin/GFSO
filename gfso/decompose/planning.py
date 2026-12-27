@@ -23,7 +23,7 @@ from gfso.config import ROOT_ID, agent_id, data_dir, signed_by_the_person
 from gfso.core.types import Stage, TaskId
 from gfso.critic import runner
 from gfso.decompose import artifact
-from gfso.core.graph.review import undecided_line
+from gfso.core.graph.review import at_contact, undecided_line
 from gfso.decompose.build import build_graph_live
 from gfso.decompose.extract import extract_spec
 from gfso.engine import Engine
@@ -98,7 +98,9 @@ def refine(text: str, note: str, model: str, review_model: str = "", progress=No
         + "\n".join(split) if split else "") + (
         "\n\n# OBLIGATIONS OF THE GOAL NO PINNED CHECK DECIDES (the plan's review)\nA pinned check closes each: on "
         "the criterion that already states the clause — the root's, or that of the part that builds it; a new root "
-        "criterion only where none states it.\n" + "\n".join(open_) if open_ else "")
+        "criterion only where none states it.\n" + "\n".join(open_) if open_ else "") + (
+        "\n\n# READ AT CONTACT (the plan's review): no check decides these and nothing is owed for them — the customer judges "
+        "them on the result\n" + "\n".join(f"- {x}" for x in told) if (told := at_contact(p["review"]).get("at_contact")) else "")
     with _booked(ledger, llm):
         changed, made, problems = _decompose.refine_with(e, p["goal"], rid, agent_id(), llm,
                                                       findings, progress=back, executor=p["executor"], pins=pins,
@@ -317,7 +319,9 @@ def _review(e: Engine, rid, model: str, execution=None, ledger=None, pins: dict 
     with _booked(ledger, llm, Stage.L2_CHECK_PLAN):
         c = json.loads(json.dumps(asdict(runner.review_decomposition(e, TaskId(str(rid)), llm=llm)), default=str))
     rec = e.get_critique(TaskId(str(rid))) or {}
-    return _no_nulls({"by": model, **{k: c[k] for k in _REVIEW_KEYS}, **{k: rec.get(k) for k in _READING_KEYS},
+    # …the residue off the record: a split's round reads no goal, and what that reading left to contact stands there
+    return _no_nulls({"by": model, **{k: c[k] for k in _REVIEW_KEYS}, "residue": rec.get("residue", c["residue"]),
+                      **{k: rec.get(k) for k in _READING_KEYS},
                       **({PINS: pins} if pins else {}), **({BEYOND: beyond} if beyond else {})})
 
 

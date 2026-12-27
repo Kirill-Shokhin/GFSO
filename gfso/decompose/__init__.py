@@ -1268,6 +1268,7 @@ def _close_the_goals_obligations(engine, request, rid, assignee, llm, spec, hole
         if after is None:   # ⊥: nothing re-checked, so nothing is measured closed
             break
         say_progress(f"{rid}: {len(gaps) - len(after)} of {len(gaps)} closed", progress)
+        record_goal_reading(engine, engine.graph.get_task(rid), after)
         gaps = after
     residue = tuple(g.get("obligation", "") for g in gaps)
     if residue:
@@ -1383,7 +1384,7 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
             raise
     land(engine, rid, act,
          review if whole else      # …a plan file's go: its admission, or its file's review (`tools_llm._the_landings_readers`)
-         _the_root_read_once(review or (lambda e, n: critique_review(e, TaskId(n), llm=llm)), reading, _residue, llm),
+         _the_root_read_once(review or (lambda e, n: critique_review(e, TaskId(n), llm=llm)), reading, llm),
          answer, spec, keep)
     keep_the_authorings_reading(engine, TaskId(str(rid)), reading)
     calls = list(calls_of(llm))
@@ -1394,13 +1395,13 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
                            undecided_obligations=tuple(_residue))
 
 
-def _the_root_read_once(review, reading: "dict | None", left, llm):
+def _the_root_read_once(review, reading: "dict | None", llm):
     """`review` for the landing of an authoring — save a root it creates, whose goal the authoring already read in the
     draft (`_close_the_goals_obligations`): that reading is taken where it stands (`runner.the_authorings_reading`)."""
     def read(engine: Engine, node: str) -> None:
         """The draft the landing names, read."""
         if engine.draft(TaskId(node))[0] == ROOT_DRAFT and (reading or {}).get("goal_read"):
-            review_draft(engine, TaskId(node), llm, read=the_authorings_reading(reading, left))
+            review_draft(engine, TaskId(node), llm, read=the_authorings_reading(reading))
         else:
             review(engine, node)
     return read

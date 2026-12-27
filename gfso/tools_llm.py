@@ -44,7 +44,7 @@ from gfso.decompose import NoPlan, decompose_into, artifact as _artifact, planni
 from gfso.engine import unread
 from gfso.engine.acts import Act
 from gfso.decompose.build import build_graph_live, fits_whole
-from gfso.core.graph.review import NO_VERDICT, asked_again, obliges, open_findings, undecided_key, undecided_line
+from gfso.core.graph.review import NO_VERDICT, asked_again, at_contact, obliges, open_findings, undecided_key, undecided_line
 from gfso.core.protocol.procedure import probes_from
 from gfso.engine.events import emit_cb
 from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
@@ -765,7 +765,8 @@ def _the_gos_obligations(engine: Engine, plan: str, goal: str, spec: dict, root_
         engine.record_llm_usage(Stage.UNDECIDED_OBLIGATIONS, llm, TaskId(str(root_id)))
     if found is None:
         return ({"obligation": "the reading of the go's words did not run", "admits": "the go given again reads them"},), doc["review"]
-    return found[1], {**doc["review"], **(found[0] if doc["review"].get("goal_reading") else {})}
+    return found[1], {**doc["review"], **(found[0] if doc["review"].get("goal_reading") else
+                                          {"residue": found[0].get("residue") or []})}
 
 
 def _the_landings_readers(engine: Engine, plan, goal: str, spec, root_id, said: str, dispute: str,
@@ -808,10 +809,13 @@ def _the_files_review(plan: str, heard: tuple = (), why: str = "", joined: Optio
     r, leaf = joined or doc["review"], not (doc["spec"] or {}).get("subtasks")
     sents = {s["id"]: s for s in (r.get("goal_reading") or {}).get("sentences") or ()}
     # …A LEAF HAS NO SPLIT TO SECURE: an obligation of the goal no criterion writes is no failure of an atomic root's
-    # validation but of the goal's setting, read at contact (§8.3) — residue, never the go's hold, with what the review
-    # left there (a clause of a criterion no pin of it refuses); a note's ask stays his
-    left = tuple(g for g in [*(r.get("undecided_obligations") or ()), *(r.get("residue") or ())]
-                 if leaf and _critic_runner.act_of(g) != "note" and obliges(g, sents))
+    # validation but of the goal's setting, read at contact (§8.3) — residue, never the go's hold; a note's ask stays his
+    left = tuple(g for g in r.get("undecided_obligations") or () if leaf and _critic_runner.act_of(g) != "note"
+                 and obliges(g, sents))
+    # …with what the review and the reading of the go's words left there, a leaf's or a split's: his to judge on the result
+    told = left + tuple(g for g in r.get("residue") or () if obliges(g, sents))
+    parts = {str(g["part"]): {"part": str(g["part"]), "open": [], "residue": [x for x in told if x.get("part") == g["part"]],
+                              "background": [], "closed": []} for g in told if g.get("part")}
     owed = tuple(g for g in r.get("undecided_obligations") or () if g not in left and obliges(g, sents))
 
     def read(engine: Engine, node: str) -> None:
@@ -820,12 +824,13 @@ def _the_files_review(plan: str, heard: tuple = (), why: str = "", joined: Optio
         over = not root and node in rooted            # …the split of the root just read: the goal's reading stands on it
         if root:
             rooted.add(node)
-        undecided, residue = () if over else owed + tuple(heard), left if root else ()
+        undecided, residue = () if over else owed + tuple(heard), tuple(g for g in told if root or not over or g.get("part"))
         verdicts = () if root else tuple(r.get("criteria_verdicts") or ())
         conflicts = () if root else tuple(r.get("conflicts") or ())
         gaps = undecided or conflicts or any(v.get("verdict") != "sufficient" for v in verdicts)
-        found = ("\n".join([*map(undecided_line, undecided), *map(_critic_runner.residue_line, residue)]) if root else
-                 str(r.get("semantic_findings") or ""))
+        said, lines = "" if root else str(r.get("semantic_findings") or ""), map(_critic_runner.residue_line, told)
+        found = "\n".join([*(map(undecided_line, undecided) if root else filter(None, [said])),
+                           *(x for x in lines if x not in said)])
 
         def reading(scratch: Engine, *_) -> NodeCritique:
             """The file's review as the reading of the draft, over what the go stands on."""
@@ -834,7 +839,8 @@ def _the_files_review(plan: str, heard: tuple = (), why: str = "", joined: Optio
                 node, gate_passed=bool(r.get("gate_passed", True)),
                 semantic_covered=None if r.get("semantic_covered") is None else not gaps, semantic_findings=found,
                 criteria_verdicts=verdicts, conflicts=conflicts, undecided_obligations=undecided, residue=residue,
-                goal_read=bool(undecided or residue) or bool(root and r.get("goal_reading")), **kept)
+                goal_read=not over and bool(undecided or residue) or bool(root and r.get("goal_reading")),
+                parts_read=bool(parts and not root), parts_obligations=() if root else tuple(parts.values()), **kept)
         _critic_runner.review_draft(engine, TaskId(node), read=reading)
         # …only what this draft leaves open: an answer given on the root's creation is carried onto its split's reading
         # of the same words (`carried_disputes`), and answering it again is refused
@@ -1082,7 +1088,8 @@ def _built_from_a_file(engine: Engine, plan: Optional[str], root_id, user_said: 
     recorded on the feed; and, to a chat performing the work itself, where it goes on."""
     if plan is None:
         return {}
-    out, said = ({"open_at_the_go": left} if (left := open_at_the_go(plan)) else {}), str(user_said).strip()
+    out, said = {**({"open_at_the_go": left} if (left := open_at_the_go(plan)) else {}),
+                 **at_contact(engine.get_critique(TaskId(str(root_id))))}, str(user_said).strip()
     if said:
         engine.emit_info("go", f"the go on the plan file, by the person: «{said[:300]}»")
         out["user_said"] = said
@@ -1699,8 +1706,9 @@ def _plan_written(text: str) -> dict:
     unasked = (f" {len(beyond)} criterion(s) state nothing their request asks (review.{_planning.BEYOND}): the "
                "system's own requirements, not theirs — name each to them; a note strikes any they do not want."
                if beyond else "")
+    contact = at_contact(r)
     return {"path": str(path), "chars": len(text), "parts": [s["id"] for s in p["spec"].get("subtasks") or ()],
-            "undecided_obligations": undecided,
+            "undecided_obligations": undecided, **contact,
             **({_planning.PINS: {**pins, **({"cannot_run": len(pins["cannot_run"])} if "cannot_run" in pins else {})}}
                if pins else {}),
             **({_planning.BEYOND: beyond} if beyond else {}),
@@ -1716,7 +1724,7 @@ def _plan_written(text: str) -> dict:
                       f"accepted — made with those results in hand, their split rounds run after them and lengthen "
                       f"the run; " if deferred else "")
                    + "and any "
-                   "decision in the file they never asked for." + unasked + pinned + " " + _after_the_plan(undecided, p["notes"], cannot),
+                   "decision in the file they never asked for." + (f" {contact['at_contact_note']}" if contact else "") + unasked + pinned + " " + _after_the_plan(undecided, p["notes"], cannot),
             **({"text": text} if len(text) <= PLAN_TEXT_MAX else {})}
 
 
@@ -1780,7 +1788,7 @@ def written_plan(project, engine: Optional[Engine] = None) -> dict:
             "deps": [[d["from"], d["to"]] for d in spec.get("deps") or ()],
             "open": open_at_the_go(text), "taken_back": r.get("taken_back") or [],
             "refused_by_the_go": _decompose.go_refusals(spec, p["goal"]),
-            "undecided": len(r.get("undecided_obligations") or ()),
+            "undecided": len(r.get("undecided_obligations") or ()), "at_contact": at_contact(r).get("at_contact") or [],
             "notes": [{"note": n.get("note", ""), "answer": n.get("answer", "")} for n in p["notes"]],
             "documents": _kept.documents(p["goal"])}
 
