@@ -1,11 +1,15 @@
 """The command the person's words start the result by reaches the plan's checks: the one reading of his words copies its
-start, the plan's author has it before a check is written, and what the plan did with it is told with a count. His words have one reader; the code compares letters, and nothing it does
+start, the plan's author has it before a check is written, a draft with it in no check is asked once for one more, and
+what the plan did with it is told with a count. His words have one reader; the code compares letters, and nothing it does
 takes a check, an option or a version away. The whole authoring runs here, by scripted answers.
 
 CONTROLS (each run): a start taken from a document → the document test; one a single reading named taken → the readings
 test; a copy not looked up in his sentence → the not-a-copy case; `_copied` keeping the marks → the marks case;
 `starts` asked of a sentence that obliges only → the background test; the block left out of the fold → the first-draft tests;
-the place's lack not read → the lacking test; `names` true of any part of a word → the whole-words cases; the note always offered → the answered-note test."""
+the place's lack not read → the lacking test; `only_the_start_is_new` without its `expect`, its command or its `inputs`
+rule → those hostile answers; the admission not asked in `_with_one_typing` → the inadmissible-draft test; the draft left out of
+`history` → the history test; `agree.starts` not emptied → the one-ask test; `added` not kept → the misread test;
+`typed` true of any part of a word → the whole-words cases; the note always offered → the answered-note test."""
 import json
 
 import pytest
@@ -234,3 +238,106 @@ def test_a_request_planned_with_no_plan_file_says_it_at_the_go(monkeypatch):
         e.stop()
     assert e.graph.get_task(TaskId("root")) is not None and len(out[planning.HIS_COMMAND]) == 1
     assert out[planning.HIS_COMMAND][0] in server._the_go_says(out) and "note" not in server._the_go_says(out)
+
+
+# ── asked once, and only added to ─────────────────────────────────────────────────────────────────────────────────
+
+def test_a_draft_with_it_in_no_check_is_asked_once_and_one_check_is_added(planned):
+    clean, short = Author(_fold(f"{HIS} d")), Author(_fold(THEIRS, "python3 -W error exts.py d"), {SAYS: HIS},
+                                                     {"root_criteria": [_crit("counts", _check(f"{HIS} d"))]})
+    planned(clean)
+    plan, out = planned(short)
+    assert _commands(plan) == [THEIRS, "python3 -W error exts.py d", f"{HIS} d"], "every check that stood stands"
+    assert len(short.of("asked")) == 1 and len(short.calls) == len(clean.calls) + 1
+    line = (f"The plan takes `{HIS}` from the request as the command that starts the result; 1 of its 4 checks has it in "
+            f"command or files, 3 other checks name `exts.py` without it.")
+    assert out[planning.HIS_COMMAND] == [line] and f"Tell them: {line} A note can name the command to check by." in out["say"]
+
+
+@pytest.mark.parametrize("answer", [
+    [_crit("counts", _check(f"{HIS} d", "2"))],                                 # …it expects something else
+    [_crit("counts", _check(f"{HIS} d", exact=True))],
+    [_crit("counts", _check(f"{HIS} {{inputs}}/d", inputs=INPUTS))],            # …it runs over files of its own
+    [_crit("counts", _check(f"{THEIRS} # {HIS}"))],                             # …the start stands in a comment
+    [_crit("counts", _check(f"cd sub && {HIS} d"))],                            # …it runs elsewhere
+    [_crit("counts", _check(f"{HIS} <DIR>"))], [_crit("counts", _check(f"mkdir -p /tmp/d; {HIS} /tmp/d"))],
+    [_crit("counts", _check("python3 exts.py other"))],                         # …the check that stood, edited
+    [_crit("another", _check(f"{HIS} d"))], [_crit("refuses", _check(f"{HIS} d"), n=2)],    # …of no such criterion
+    [_crit("counts")], [], "two", [None], [{"name": "counts", "check": "x"}],
+], ids=["expect", "exact", "inputs", "comment", "elsewhere", "placeholder", "shared tmp", "edited", "no criterion",
+        "other criterion", "emptied", "nothing", "no list", "null", "no checks"])
+def test_nothing_else_of_the_answer_is_taken_and_he_is_told(planned, answer):
+    fake = Author(_fold(THEIRS), {SAYS: HIS}, {"root_criteria": answer, "name": "Other"})
+    plan, out = planned(fake)
+    asked = [(c["name"], [x["command"] for x in c["check"]]) for c in plan["spec"]["root_criteria"]]
+    assert asked == [("counts", [THEIRS]), ("refuses", ["./exts.py nofile"])] and plan["spec"]["name"] == "Count"
+    assert len(fake.of("asked")) == 1
+    assert out[planning.HIS_COMMAND] == [f"The plan takes `{HIS}` from the request as the command that starts the result; 0 of its "
+                                         f"2 checks have it in command or files, 2 checks name `exts.py` without it."]
+
+
+@pytest.mark.parametrize("old, new, taken", [
+    ("python3 exts.py d", "python exts.py d", True), ("[ \"$(python3 exts.py d)\" = 1 ]", "[ \"$(python exts.py d)\" = 1 ]", True),
+    ("timeout 5 python3 exts.py d > o; python3 exts.py e", "timeout 5 python exts.py d > o; python exts.py e", True),
+    ("python3 -S exts.py d", "python exts.py d", False), ("python3 -I exts.py d", "python3 -I python exts.py d", False),
+    ("cd sub; python3 ../exts.py d", "cd sub; python exts.py d", False), ("export A=1\npython3 exts.py d", "python exts.py d", False),
+    ("python exts.py d", "python exts.py d", False),
+])
+def test_a_check_is_the_same_but_for_the_launcher(old, new, taken):
+    assert H.only_the_start_is_new(_check(new), _check(old), HIS) is taken
+    assert not H.only_the_start_is_new(_check(new, inputs=INPUTS), _check(old), HIS), "over other files it is another check"
+
+
+def test_a_check_is_not_added_to_a_criterion_the_admission_refuses_with_it(planned):
+    bad = _check("python3 exts.py {inputs}/d")          # …the draft's own check pins no file there
+    fake = Author({"name": "C", "add_root_criteria": [_crit("counts", bad), _crit("refuses", _check("./exts.py nofile"), n=2)]},
+                  {SAYS: HIS}, {"root_criteria": [_crit("counts", {**bad, "command": HIS + " {inputs}/d"})]})
+    # …the same answer to the two repairs: that no version of the criterion was admitted is said, no check of his added
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(D, "_taken_back", lambda history, spec, *a, was=D._taken_back: seen.append(spec) or was(history, spec, *a))
+        m.setattr(D, "_patched", lambda spec, *a: spec)
+        seen = []
+        planned(fake)
+    assert [len(c["check"]) for c in seen[0]["root_criteria"]] == [1, 1]
+
+
+def test_the_draft_before_the_ask_is_the_first_version_a_repair_can_go_back_to(planned, monkeypatch):
+    seen = []
+    monkeypatch.setattr(D, "_taken_back", lambda history, spec, *a, was=D._taken_back: seen.append(history) or was(history, spec, *a))
+    planned(Author(_fold(THEIRS), {SAYS: HIS}, {"root_criteria": [_crit("counts", _check(f"{HIS} d"))]}))
+    assert [[len(c["check"]) for c in h["root_criteria"]] for h in seen[0][:2]] == [[1, 1], [2, 1]]
+
+
+def test_he_is_asked_for_once_in_the_whole_authoring():
+    agree = D._Agreement(None, make_engine(), "root", GOAL, False, False)
+    agree.starts, fake = [{"start": HIS}], Author(_fold(THEIRS))
+    spec = {"name": "c", "root_criteria": [_crit("counts", _check(THEIRS))], "subtasks": []}
+    for _ in range(3):      # …each build of the authoring comes through here: a round, a part's pins, the first draft
+        D._repaired_before_build(spec, GOAL, fake, "", None, False, agree)
+    assert len(fake.of("asked")) == 1
+
+
+def test_a_plan_handed_in_and_a_note_on_one_ask_nothing(planned, monkeypatch):
+    plan, _ = planned(Author(_fold(THEIRS), {SAYS: HIS}))
+    text = artifact.render(GOAL, plan["spec"], plan["review"])
+    note = "check it with python3 exts.py too"
+    fake = Author(None, {note: "python3 exts.py"})
+    monkeypatch.setattr(D, "default_llm", lambda *a, **k: fake)
+    monkeypatch.setattr(planning, "llm_factory", lambda *a, **k: fake)
+    monkeypatch.setattr(D, "audit_fold", lambda *a, **k: fake.calls.append(("fold", a[3])) or {})
+    after = artifact.parse(planning.refine(text, note, "m"))
+    assert after["spec"]["root_criteria"] == plan["spec"]["root_criteria"] and not fake.of("asked")
+    assert "THE COMMAND THE RESULT IS STARTED BY" not in fake.of("fold")[0]
+
+
+def test_a_misread_start_the_author_obeyed_is_told_and_nothing_is_weakened(planned):
+    """He refuses `python3 exts.py`; every reading copies it, and the author adds it. No check names the file without a
+    launcher of its own: what is left to say it is that the check was added."""
+    said = "Never start it as `python3 exts.py`."
+    fold = {"name": "C", "add_root_criteria": [_crit("counts", _check("python exts.py d")), _crit("refuses", _check("./prog"), n=2)]}
+    plan, out = planned(Author(fold, {said: "python3 exts.py"}, {"root_criteria": [_crit("counts", _check(THEIRS))]}),
+                        f"Prints the count. {said}")
+    assert _commands(plan) == ["python exts.py d", THEIRS] and _starts(plan) == [{"start": "python3 exts.py", "added": True}]
+    plan["spec"]["root_criteria"][0]["check"].pop(0)        # …and with it in every check that names the file, it is said still
+    line = "The plan takes `python3 exts.py` from the request as the command that starts the result; 1 of its {} checks has it"
+    assert line.format(3) in out["say"] and line.format(2) in TL._his_command(plan["review"], plan["spec"])[planning.HIS_COMMAND][0]

@@ -39,7 +39,7 @@ from gfso.adapters.llm.stats import calls_of, fan, refused_by_limit, tag_stage
 from gfso.llm import llm_factory
 from gfso.observe import BASE_PIN_S, BASE_S, cannot_run, holds, lacks, missing_program, on_the_base, parsed, pin_key, ran
 
-from .his_command import names
+from .his_command import ask, names, only_the_start_is_new, typed
 from .seams import deferral_problems, refused_deferrals, seam_problems, with_deferrals
 from gfso.inflight import staged
 from .loop import (decompose_spec, audit_fix, audit_fold, fold_merge, search,
@@ -462,13 +462,13 @@ STATED_SCHEMA = {"type": "object", "required": ["items"], "properties": {"items"
 STATED_AGAIN = "\n\nA reply before gave these clauses no answer: answer each, its number in this list under `n`."
 
 
-def _described(spec: dict, cut: dict) -> dict:
-    """`spec` with each criterion `cut` names, (node, name), described anew as it says."""
-    if not cut:
+def _with(spec: dict, field: str, new: dict) -> dict:
+    """`spec` with the `field` of each criterion `new` names, (node, name), as it says."""
+    if not new:
         return spec
-    new = lambda n, cs: [{**c, "description": cut[(n, c.get("name"))]} if (n, c.get("name")) in cut else c for c in cs or ()]
-    return {**spec, **({"root_criteria": new(ROOT_ID, spec["root_criteria"])} if "root_criteria" in spec else {}),
-            **({"subtasks": [{**k, "criteria": new(str(k.get("id")), k.get("criteria"))} for k in spec["subtasks"] or ()]}
+    of = lambda n, cs: [{**c, field: new[(n, c.get("name"))]} if (n, c.get("name")) in new else c for c in cs or ()]
+    return {**spec, **({"root_criteria": of(ROOT_ID, spec["root_criteria"])} if "root_criteria" in spec else {}),
+            **({"subtasks": [{**k, "criteria": of(str(k.get("id")), k.get("criteria"))} for k in spec["subtasks"] or ()]}
                if "subtasks" in spec else {})}
 
 
@@ -494,6 +494,7 @@ class _Agreement:
         self.clauses: dict = {}         # …what was read of the criteria's clauses, by `criterion_digest`: the review's
         self.undecided: set[tuple] = set()
         self.unplaced = 0
+        self.starts: list[dict] = []    # …his commands for the result no check may yet type: asked for once (`_typed_once`)
 
     def to_check(self, spec: dict) -> list[tuple[str, dict]]:
         """(node, criterion) of `spec` with a check, whose text differs from the graph's — held root and settled out."""
@@ -570,7 +571,7 @@ class _Agreement:
             if len(kept) < len(read[key][1]):
                 cut[key] = "; ".join(x["clause"] for x in kept) or "; ".join(p.behaviour for p in k.check)
                 self.clauses[criterion_digest(_criterion({**c, "description": cut[key]}))] = kept
-        return _described(spec, cut)
+        return _with(spec, "description", cut)
 
     def _stated(self, rows: list) -> dict:
         """{(criterion, clause): whether the person's words state it} of `rows` (criterion, its spec, the clause) — the
@@ -748,6 +749,38 @@ def admission_refusals(spec: dict, contract_fixed: bool = False) -> list[str]:
     return _refused_probes(spec, contract_fixed) + seam_problems(spec) + deferral_problems(spec)
 
 
+def _with_one_typing(spec: dict, patch: dict, start: str) -> dict | None:
+    """`spec` with the first check of `patch` that is one of the same criterion's own started by `start`
+    (`only_the_start_is_new`), appended to it where the admission takes the criterion so; None where none is."""
+    own = {(n, c.get("name")): c for n, crits in _nodes(spec) for c in crits}
+    for key, new in (((n, c.get("name")), c) for n, crits in _nodes(patch) for c in crits if _shaped(c)):
+        was = (own.get(key) or {}).get("check") or ()
+        for p, q in ((p, q) for p in new.get("check") or () for q in was if only_the_start_is_new(p, q, start)):
+            check = [*was, {**q, "command": p["command"]}]
+            if _admitted({**own[key], "check": check}):
+                return _with(spec, "check", {key: check})
+    return None
+
+
+def _typed_once(spec: dict, request: str, llm, executor: str, progress, agree: _Agreement) -> dict:
+    """`spec`, its author asked once in the whole authoring for a check started as the person's words start the result,
+    where none is (`agree.starts`). From the answer a check is only added: all that stood stands, whatever the reading of
+    his words was worth."""
+    missing = [s for s in dict.fromkeys(x["start"] for x in agree.starts) if not typed(spec, s)]
+    if not missing:
+        return spec
+    said, agree.starts = agree.starts, []
+    say_progress(f"auditor: no check has {', '.join(f'`{s}`' for s in missing)} in its command or files: asked for one", progress)
+    patch = audit_fix(llm, request, spec, list(map(ask, missing)), executor) or {}
+    tag_stage(llm, f"{Stage.AUDIT_FIX}-command")
+    for start in missing:
+        if made := _with_one_typing(spec, patch, start):
+            spec = made
+            for x in (x for x in said if x["start"] == start):
+                x["added"] = True           # …kept on the reading, where the plan file's answer tells it (`his_command.told`)
+    return spec
+
+
 def _repaired_before_build(spec: dict, request: str, llm, executor: str, progress, contract_fixed: bool,
                            agree: _Agreement, closed: bool = False, pins: "PinsOnTheBase | None" = None) -> dict:
     """What the admission would refuse, a seam its files contradict, a criterion its own checks deny (`agree`), a pin
@@ -755,8 +788,9 @@ def _repaired_before_build(spec: dict, request: str, llm, executor: str, progres
     before anything is built (bounded by REPAIR_ROUNDS); a patch that
     rewrote criteria is checked again. `closed`: the plan is the user's, handed in whole — refused as it stands, never
     rewritten by a model; a pin of it that cannot run is no refusal, said in its review."""
-    spec = agree.check(spec)
-    history, authored = [spec], _is_a_leaf(spec, contract_fixed)
+    drafted, authored = spec, _is_a_leaf(spec, contract_fixed)
+    spec = agree.check(_typed_once(spec, request, llm, executor, progress, agree))
+    history = [drafted, spec]
     for r in range(REPAIR_ROUNDS):
         if not (refused := admission_refusals(spec, contract_fixed) + agree.repair()
                 + (pins.flags(spec, contract_fixed) if pins and not closed else [])
@@ -1480,6 +1514,7 @@ def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, ma
         authored = given if given is not None else _not_stopped(llm, decompose_spec(
             contract, llm=llm, progress=progress, fast=fast, label=f"1/{depth}", executor=executor, ground=contact,
             new_goal=existing is None, words=words))
+        agree.starts = words.starts() if words else []
         whole = authored if given is not None else _one_part_is_the_whole(authored)
         rid, spec, holes = _build_verified(whole if given is not None else with_deferrals(whole), request, engine,
                                            root_id, assignee, llm, progress=progress, max_iterations=max_iterations,
