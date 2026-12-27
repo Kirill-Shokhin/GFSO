@@ -149,7 +149,7 @@ def test_only_a_built_deliverys_containers_start_from_what_its_build_is_kept_in(
     calls = []
     monkeypatch.setattr(E, "_SESSIONS", {})
     monkeypatch.setattr(E, "_BUILT", {})
-    monkeypatch.setattr(E, "run", lambda argv, **k: calls.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
+    monkeypatch.setattr(E, "run", lambda argv, **k: calls.append(argv) or subprocess.CompletedProcess(argv, 0, "[]" if argv[1] == "run" else "", ""))
     monkeypatch.setattr(ContainerExecution, "copy_tree", lambda self, src, dst: None)
     x = ContainerExecution("box", "the-image", None, str(tmp_path / "state"), str(tmp_path / "ws"), "p")
     tree, own, other = (str(x.sys / d) for d in ("gfso-exact-1/exact/delivery", "gfso-check-1/copy", "gfso-check-2/copy"))

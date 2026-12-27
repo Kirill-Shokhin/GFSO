@@ -1165,8 +1165,9 @@ _SESSIONS: dict = {}
 #: what each writable root's containers start from in place of the execution's image, by the same key: (the image its
 #: delivery's build is kept in, the built tree, the copy of it standing in that root — None in the build's own)
 _BUILT: dict = {}
-#: each image's answer to `_WRITABLE`, by the image's id: a declared name may come to mean another image
-_WRITES: dict = {}
+#: why no build is kept on each image asked (`_CHANGEABLE`), '' where one is, by the image's id: a declared name may come to
+#: mean another image
+_ASKED: dict = {}
 #: each node temp's owner place (`temp_of`), whose session container mounts it
 _TEMPS: dict = {}
 #: each container's switch as last declared — the container's, not an object's: a session keeps its object for its whole
@@ -2411,14 +2412,40 @@ class _SystemWrites:
             self._remove_tree(path)
 
 
-#: the directories of the PATH given, and those above them, that who runs this can write or owns: from one above, a
-#: directory is moved aside and another laid in its place
-_WRITABLE = r'''
-import os, sys
-from pathlib import Path
-at = {Path(p) for d in sys.argv[1].split(":") for p in (d, os.path.realpath(d))}
-print(*sorted({str(p) for d in at for p in (d, *d.parents)
-               if p.exists() and (os.access(p, os.W_OK) or p.stat().st_uid == os.getuid())}), sep=", ")
+#: what the image's user owns or can write of what the system's programs are made of, as a JSON list, the first five: the
+#: system's trees, what its python3 loads and the loader is told of, wherever a link found there leads, and each directory on
+#: the way. A directory it may enter and not list ends the question unanswered
+_CHANGEABLE = r'''
+import functools, glob, json, os, sys
+loaded = [p for k in ("LD_LIBRARY_PATH", "LD_PRELOAD") for p in os.environ.get(k, "").replace(" ", ":").split(":")]
+found, seen = [], set()
+@functools.lru_cache(None)
+def theirs(p):
+    if os.access(p, os.W_OK) or os.path.exists(p) and os.stat(p).st_uid == os.getuid():
+        found.append(p)
+        return True
+def reach(path):
+    at, left, links = "/", path.split("/")[::-1], 0
+    while left and links < 40:
+        if (name := left.pop()) in ("", ".", ".."):
+            at = os.path.dirname(at) if name == ".." else at
+        elif (to := os.path.join(at, name)) in ("/proc", "/dev", "/sys"):
+            return None
+        elif os.path.islink(to):
+            links, target = links + 1, os.readlink(to)
+            at, left = "/" if target[0] == "/" else at, left + target.split("/")[::-1]
+        elif theirs(at := to):
+            return None
+    return at
+todo = [] if theirs("/") else ["/usr", "/bin", "/sbin", "/etc", *glob.glob("/lib*"), sys.prefix, sys.base_prefix,
+                               *filter(None, sys.path + loaded)]
+while todo and len(found) < 5:
+    at = reach(todo.pop())
+    if at and at not in seen and os.path.isdir(at) and os.access(at, os.X_OK):
+        seen.add(at)
+        for e in os.scandir(at):
+            todo.append(e.path) if e.is_symlink() or e.is_dir() else theirs(e.path)
+print(json.dumps(found[:5]))
 '''
 
 
@@ -2444,36 +2471,45 @@ class _KeptBuilds:
         """The build's container kept as an image, its processes not: an install stands in the container's own layer,
         which goes with it (`release`). From it start the containers of the place the build ran in and of each copy of it —
         their commands' too —, never a model client's, whose program lies under the home the build could write. None is kept
-        on an image whose user can write where the system's programs are found: the build's stood there for them, root's
+        on an image whose user can change what the system's programs are made of: the build's stood there for them, root's
         starts among them."""
         s, image = self.session(path), f"gfso-built-{uuid.uuid4().hex[:12]}"
-        if at := self._writes(s.container):
-            return (f"the image's user can write {at}, where the system's programs are found, so nothing it installed outside "
-                    f"the delivered tree stands in any check: an image whose user cannot write there carries it")
+        if why := self._changeable(s.container):
+            return f"{why}, so nothing it installed outside the delivered tree stands in any check"
         _BUILT[self._root_key(path)] = image, _real(path), None      # …before it is made: a cut making goes with the rest
         marks = identity(self.name, self.project_name) | {BUILT: self.way.image}
-        self._docker(f"{s.container} could not be kept", "commit", *[a for k, v in marks.items() for a in (
-            "--change", f"LABEL {json.dumps(k)}={json.dumps(v)}")], s.container, image)
-
-    def _writes(self, container: str) -> str:
-        """What the user of the image `container` started from can write of the system's directories; '' for none. Asked once
-        an image, of a container of the image's own: the build's says what the build left it saying."""
-        image = self._docker(f"the image of {container} is not known", "inspect", "-f", "{{.Image}}", container)
-        if image not in _WRITES:
-            _WRITES[image] = self._docker(
-                f"what the user of {self.way.image} can write is not known", "run", "--rm",
-                *labelled(self.name, self.project_name), "--network", "none", "--cap-drop", "ALL", "--security-opt",
-                "no-new-privileges", *_SMALL, *ceiling(), *SYS, "--entrypoint", "python3", image, "-I", "-c", _WRITABLE,
-                SYSTEM_PATH)
-        return _WRITES[image]
-
-    def _docker(self, failed: str, *args) -> str:
-        got = run(["docker", *args], timeout=600, text=True)
+        got = self._docker("commit", *[a for k, v in marks.items() for a in
+                                       ("--change", f"LABEL {json.dumps(k)}={json.dumps(v)}")], s.container, image)
         if got.returncode:
-            if down := self.place_down(got.stderr):
-                raise PlaceUnavailable(self.name, down)
-            raise OSError(f"{failed}: {(got.stderr or '').strip()[-300:]}")
-        return got.stdout.strip()
+            raise OSError(f"{s.container} could not be kept: {(got.stderr or '').strip()[-300:]}")
+
+    def _changeable(self, container: str) -> str:
+        """Why no build is kept on the image `container` started from, '' where one is. Asked once an image, in a container
+        of the image's own: the build's says what the build left it saying. A failure to ask keeps none, and is asked again."""
+        got = self._docker("inspect", "-f", "{{.Image}}", container)
+        image = got.stdout.strip()
+        if not got.returncode:
+            if image in _ASKED:
+                return _ASKED[image]
+            got = self._docker("run", "--rm", *labelled(self.name, self.project_name), "--network", "none", "--cap-drop",
+                               "ALL", "--security-opt", "no-new-privileges", *_SMALL, *ceiling(), *SYS, "--entrypoint",
+                               "python3", image, "-I", "-c", _CHANGEABLE)
+        if got.returncode == 127:
+            why = "the image has no python3 on the system's path to say what its user can change"
+        elif got.returncode or not got.stdout.strip():
+            return f"what the image's user can change could not be asked ({(got.stderr or '').strip()[-200:]})"
+        else:
+            found = ", ".join(json.loads(got.stdout))
+            why = found and (f"the image's user owns or can write {found}, of what the system's programs are made of or "
+                             f"reached by (an image whose user owns nothing there carries a build)")
+        _ASKED[image] = why
+        return why
+
+    def _docker(self, *args) -> subprocess.CompletedProcess:
+        got = run(["docker", *args], timeout=600, text=True)
+        if got.returncode and (down := self.place_down(got.stderr)):
+            raise PlaceUnavailable(self.name, down)
+        return got
 
     def carries_build(self, path: str) -> bool:
         return self._root_key(path) in _BUILT

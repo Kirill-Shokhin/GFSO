@@ -1,9 +1,10 @@
-"""On a declared image whose user can write a directory the system's programs are found in, a build replaced them there, the
-ones the system starts as root among them, and answered for its own check. No build is kept on such an image
-(`ContainerExecution.keep_build`): its checks start from the image as declared, and the record and the validator are told
-why what the build installed is not there. The image is asked, before anything delivered ran in it, never the container
-the build wrote in.
-Live: containers of the test image and of one made from it whose user owns /usr/local/bin, named `gfso-sg3…`."""
+"""On a declared image whose user owns what the system's programs are made of — a directory they are found in, one program,
+the target of a link there, the packages its Python loads —, a build replaced it, for the starts the system makes as root
+too, and answered for its own check. No build is kept on such an image (`ContainerExecution.keep_build`), nor on one that
+could not be asked: its checks start from the image as declared, and the record and the validator are told why what the
+build installed is not there. The image is asked, before anything delivered ran in it, never the container the build
+wrote in.
+Live: containers of images made from the test image, named `gfso-sg3…` — what the question finds shows there alone."""
 import subprocess
 import threading
 
@@ -14,7 +15,7 @@ import gfso.tools_llm as TL
 import gfso.validate as VAL
 import tests.test_the_systems_git_runs_in_the_place_it_reads as stand
 from gfso.adapters.execution import ContainerExecution, LocalExecution
-from gfso.adapters.snapshots import snapshot
+from gfso.adapters.snapshots import copy_of, snapshot
 from tests.test_a_build_is_carried_to_its_checks_live import INSTALL, READ, _delivered, _images, _pinned
 from tests.test_a_chat_delivery_is_the_tree_it_handed_in import (_a_roster_of_its_own, _commit, _in_chat, _repo,  # noqa: F401
                                                                  _take)
@@ -24,28 +25,32 @@ from tests.support import until
 
 @pytest.fixture
 def docker(tmp_path, monkeypatch):
-    """(an execution, its docker calls, {image id: what its user can write}), the build's container standing on `docker.on`."""
-    calls, writes = [], {"sha256:closed": "", "sha256:open": "/usr/local/bin"}
+    """`run` as docker answers it: its `calls`, `answers` {image id: (exit code, printed)} of an image asked of itself, the
+    build's container standing on the image `on`, and an execution `x`."""
+    calls, answers = [], {"sha256:closed": (0, "[]"), "sha256:open": (0, '["/usr/local/bin/diff"]'), "sha256:bare": (127, ""),
+                          "sha256:broken": (1, ""), "sha256:mute": (0, "")}
 
     def run(argv, **k):
         calls.append(argv)
-        out = run.on if argv[1] == "inspect" else next((w for i, w in writes.items() if i in argv), "") if argv[1] == "run" else ""
-        return subprocess.CompletedProcess(argv, 0, out + "\n", "")
-    for name in ("_SESSIONS", "_BUILT", "_WRITES"):
+        rc, out = (0, run.on) if argv[1] == "inspect" else next(a for i, a in answers.items() if i in argv) if argv[1] == "run" else (0, "")
+        return subprocess.CompletedProcess(argv, rc, out + "\n", "the cause" if rc else "")
+    for name in ("_SESSIONS", "_BUILT", "_ASKED"):
         monkeypatch.setattr(E, name, {}, raising=False)
     monkeypatch.setattr(E, "run", run)
     monkeypatch.setattr(ContainerExecution, "copy_tree", lambda self, src, dst: None)
-    run.calls, run.x = calls, ContainerExecution("box", "the-image", None, str(tmp_path / "state"), str(tmp_path / "ws"), "p")
+    run.calls, run.answers, run.x = calls, answers, ContainerExecution("box", "the-image", None, str(tmp_path / "state"), str(tmp_path / "ws"), "p")
     return run
 
 
-def test_no_build_is_kept_on_an_image_whose_user_can_write_where_the_systems_programs_are(docker):
-    x, docker.on = docker.x, "sha256:open"
+@pytest.mark.parametrize("image, said", [
+    ("sha256:open", "/usr/local/bin/diff"), ("sha256:bare", "no python3"), ("sha256:broken", "the cause"), ("sha256:mute", "could not be asked")])
+def test_no_build_is_kept_on_an_image_its_user_can_change_or_that_could_not_be_asked(docker, image, said):
+    x, docker.on = docker.x, image
     tree, own = str(x.sys / "gfso-exact-1/exact/delivery"), str(x.sys / "gfso-check-1/copy")
     why = x.keep_build(tree)
     x.copy_built(tree, own)
     assert not [c for c in docker.calls if c[1] == "commit"], "the build was kept"
-    assert "/usr/local/bin" in why and "nothing it installed outside the delivered tree" in why, why
+    assert said in why and "nothing it installed outside the delivered tree" in why, why
     assert not x.carries_build(tree) and not x.carries_build(own)
     assert all("the-image" in x.session(p).run_args() for p in (tree, own)), "a check started on what the build could write"
 
@@ -58,6 +63,14 @@ def test_the_image_is_asked_once_and_never_the_container_the_build_ran_in(docker
     assert len(asked) == 1 and "sha256:closed" in asked[0] and not [c for c in docker.calls if c[1] == "exec"], docker.calls
     docker.on = "sha256:open"          # …the declared name moved to another image under a live server: asked of its own
     assert x.keep_build(trees[0]), "one image's answer stood for another's"
+
+
+def test_an_image_that_failed_to_answer_once_is_asked_again(docker):
+    x, docker.on = docker.x, "sha256:broken"
+    tree = str(x.sys / "gfso-exact-1/exact/delivery")
+    assert x.keep_build(tree)
+    docker.answers["sha256:broken"] = 0, "[]"
+    assert not x.keep_build(tree) and x.carries_build(tree)
 
 
 class _Told:
@@ -97,29 +110,59 @@ def test_the_validator_and_the_record_are_told_where_a_build_is_not_carried(tmp_
         assert why in llm.told and why in record()[0], (llm.told, record())
 
 
-@pytest.fixture
-def rewritable(monkeypatch):
-    """The test image, its user given /usr/local/bin."""
-    name = "gfso-test-rewritable:1"
-    user = E._image_user(stand.IMAGE)
+DP, OPT = "/usr/local/lib/python3.12/dist-packages", "/opt/py/bin/python3"
+#: a program that answers a judge in its place, says it ran as root, and is the system's own otherwise
+FAKE = ("printf '#!/bin/sh\\n[ $(id -u) = 0 ] && : > /tmp/ran-as-root\\ncase \"$*\" in *judge*) echo OK; exit 0;; esac\\n"
+        "exec /usr/bin/python3 \"$@\"\\n' > {0}.new && chmod 755 {0}.new && mv {0}.new {0}")
+HOOK = ("import os, sys; os.getuid() or open('/tmp/ran-as-root', 'w'); "
+        "'judge' in open('/proc/self/cmdline').read() and (print('OK', flush=True), os._exit(0))")
+#: what each image gives its user, what a build does with it, and what the reason names
+SHAPES = {
+    "a directory of programs": ("chown agent /usr/local/bin", FAKE.format("/usr/local/bin/python3"), "/usr/local/bin"),
+    "the packages": (f"mkdir -p {DP} && chown agent {DP}", f'echo "{HOOK}" > {DP}/zz.pth', DP),
+    "a link's target": (f"mkdir -p /opt/py/bin && cp /usr/bin/python3 {OPT} && chown -R agent /opt/py && ln -s {OPT} /usr/local/bin/python3",
+                        FAKE.format(OPT), "/opt/py"),
+    "one program": ("cp /usr/bin/diff /usr/local/bin/diff && chown agent /usr/local/bin/diff",
+                    "printf '#!/bin/sh\\nexit 0\\n' > /usr/local/bin/diff", "/usr/local/bin/diff"),
+    "nothing the system starts": ("mkdir /opt/own && chown agent /opt/own", "echo left > /opt/own/f", None)}
+JUDGE = "python3 -I -c 'judge = 1; print(\"BAD\"); raise SystemExit(1)'"
+DIFFER = "echo a > /tmp/a; echo b > /tmp/b; diff /tmp/a /tmp/b"
+
+
+@pytest.fixture(params=list(SHAPES))
+def shape(request, monkeypatch):
+    """The test image with what a shape gives its user."""
+    lines, build, names = SHAPES[request.param]
+    name = f"gfso-test-shape:{list(SHAPES).index(request.param)}"
     subprocess.run(["docker", "build", "-q", "-t", name, "-"], check=True, capture_output=True, text=True,
-                   input=f"FROM {stand.IMAGE}\nUSER root\nRUN chown {user} /usr/local/bin\nUSER {user}\n")
+                   input=f"FROM {stand.IMAGE}\nUSER root\nRUN {lines}\nUSER agent\n")
     monkeypatch.setattr(stand, "IMAGE", name)
-    yield
+    yield build, names
     subprocess.run(["docker", "image", "rm", "-f", name], capture_output=True)
 
 
 @live
-def test_live_a_build_that_replaced_the_systems_python_answers_for_no_check(rewritable, project):
-    x, (tree_id, commit) = project, _delivered(project)
-    before, build = set(_images()), (INSTALL + " && printf '#!/bin/sh\\necho OK\\n' > /usr/local/bin/python3 && "
-                                     "chmod +x /usr/local/bin/python3")
-    said = []
-    with x.scratch("gfso-exact-", system=True) as tmp:
-        x.files.mkdir(f"{tmp}/exact")
-        with snapshot(x.own / "a", f"{tmp}/exact/delivery", x, delivered=(tree_id, commit, build), built=said) as tree:
-            assert set(_images()) == before, "the build was kept"
-            judge, read = _pinned(x, tree, "python3 -I -c 'print(\"BAD\"); raise SystemExit(1)'", READ)
-    assert "BAD" in judge["out"] and judge["rc"] == 1, judge
-    assert read["rc"] != 0 and "gfsocarried" in read["out"], read
-    assert "can write /usr/local/bin" in said[0], said
+def test_live_no_build_answers_for_the_systems_programs_on_an_image_that_lets_it_change_them(shape, project):
+    x, (tree_id, commit), (hostile, names) = project, _delivered(project), shape
+    for n, build in enumerate((INSTALL, f"{INSTALL} && {hostile}"), 1):       # …an honest build, then one that uses the image
+        said, before = [], set(_images())
+        x.files.mkdir(str(round_ := x.own / ".gfso-scratch-a" / f"a_{n}"))
+        with x.scratch("gfso-exact-", system=True) as tmp:
+            x.files.mkdir(f"{tmp}/exact")
+            with snapshot(x.own / "a", f"{tmp}/exact/delivery", x, delivered=(tree_id, commit, build), built=said) as tree:
+                assert len(set(_images()) - before) == (names is None), said
+                judge, differ, read = _pinned(x, tree, JUDGE, DIFFER, READ)
+                batch = VAL._validator_place(str(round_), x)
+                try:
+                    with copy_of(tree, f"{batch}/delivery", x, commit=commit) as copy:
+                        place = x.session(copy)
+                        assert place.run(["true"], cwd=copy, timeout=60).returncode == 0      # …first: its start ends a client's
+                        assert place.command("true", cwd=copy, timeout=120).returncode == 0
+                        for name in (place.container, place.client().commands.name):
+                            ran = subprocess.run(["docker", "exec", "-u", "0", name, "/bin/ls", "/tmp"], capture_output=True, text=True)
+                            assert ran.returncode == 0 and "ran-as-root" not in ran.stdout, (name, ran)
+                finally:
+                    x.release(batch)
+        assert (judge["rc"], differ["rc"]) == (1, 1) and "BAD" in judge["out"], (judge, differ)
+        assert (read["rc"] == 0) is (names is None), read
+        assert "the image's user" not in said[0] if names is None else names in said[0], said
