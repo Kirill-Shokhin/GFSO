@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
+from gfso.config import max_sessions
 from gfso.core.types.ports import LLMProviderPort
 
 
@@ -182,7 +183,8 @@ def fan(llm, items, each, stage: str) -> list:
     (`parallel_safe`), in order otherwise; every call they made labelled `stage` (`readings` is n of the same)."""
     items, n0 = list(items), len(calls_of(llm))
     if len(items) > 1 and isinstance(llm, LLMProviderPort) and llm.parallel_safe:
-        with ThreadPoolExecutor(len(items)) as pool:
+        # …within the sessions the machine and the account are bounded to: a fan per criterion is as wide as the plan
+        with ThreadPoolExecutor(min(len(items), max_sessions())) as pool:
             out = list(pool.map(each, items))
     else:
         out = [each(x) for x in items]

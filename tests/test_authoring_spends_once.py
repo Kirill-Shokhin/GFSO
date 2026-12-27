@@ -7,7 +7,7 @@ import time as _t
 
 import gfso.decompose as D
 from gfso.adapters.llm.headless import ClaudeCodeProvider
-from gfso.adapters.llm.stats import readings
+from gfso.adapters.llm.stats import fan, readings
 from gfso.adapters.llm.structured import RETRY_SHORTER, RETRY_SUFFIX
 from gfso.core.types.ports import LLMProviderPort
 from gfso.critic import runner as R
@@ -102,3 +102,28 @@ def test_independent_readings_run_at_once_and_each_call_carries_its_stage():
     p.peak = 0
     readings(p, 3, lambda: p.complete("q"), "s")
     assert p.peak == 1, "a provider that does not say so is read one at a time"
+
+
+def test_a_fan_wider_than_the_sessions_bound_runs_within_it(monkeypatch):
+    """A fan is as wide as what it is given — one call per criterion of a plan — and the machine and the account are
+    bounded to `max_sessions`: twelve calls under a bound of three never stand more than three at once, all answered."""
+    class _P(LLMProviderPort):
+        parallel_safe = True
+
+        def __init__(self):
+            self.calls, self.live, self.peak, self._l = [], 0, 0, threading.Lock()
+
+        def complete(self, prompt, context=None):
+            with self._l:
+                self.live += 1
+                self.peak = max(self.peak, self.live)
+            _t.sleep(0.02)
+            with self._l:
+                self.live -= 1
+                self.calls.append({"stage": None})
+            return prompt
+
+    monkeypatch.setenv("GFSO_MAX_SESSIONS", "3")
+    p = _P()
+    assert fan(p, range(12), lambda i: p.complete(i), "s") == list(range(12))
+    assert 1 < p.peak <= 3 and [c["stage"] for c in p.calls] == ["s"] * 12

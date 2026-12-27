@@ -221,3 +221,39 @@ def test_the_12_09_plan_no_longer_states_the_clause_and_its_go_lands(monkeypatch
         assert ONCE_RU not in landed.description
     finally:
         g.stop()
+
+
+def test_each_criterions_falsifiers_are_run_through_its_own_pins_alone(e):
+    """What another criterion's pins refuse decides nothing here (A1(i)): it is not asked."""
+    class Seen(Model):
+        def complete(self, prompt, context=None, **kw):
+            if R.WITNESS_MARK in prompt:
+                self.witnessed.append(re.findall(r"^- (P\d+):", prompt.split(R.WITNESS_MARK)[0], re.M))
+            return super().complete(prompt, context, **kw)
+    assert "error" not in T.create_task(e, "root", {"description": GOAL, "criteria": _criteria()})
+    llm = Seen()
+    llm.witnessed = []
+    read = R.unpinned_clauses(e, e.graph.get_task(ROOT), llm, [("root", c) for c in e.graph.get_task(ROOT).spec.criteria],
+                              {}, "x")
+    assert len(read) == 2 and llm.witnessed == [["P1"], ["P1"]], llm.witnessed
+
+
+def test_findings_read_through_one_pin_set_are_witnessed_in_one_call(e):
+    """The same pins in another order (`_pins_for` puts the named first) are one set, a call for all of its findings; a
+    finding over other pins has its own. CONTROL: group by the finding, or by the pins as listed → red."""
+    class Seen(Model):
+        def complete(self, prompt, context=None, **kw):
+            checks, results = prompt.split(R.WITNESS_MARK, 1)
+            self.witnessed.append((len(re.findall(r"^- P\d+:", checks, re.M)),
+                                   re.findall(r"^\d+\. (.*)$", results.split("\n\n", 1)[0], re.M)))
+            return super().complete(prompt, context, **kw)
+    assert "error" not in T.create_task(e, "root", {"description": GOAL, "criteria": _criteria()})
+    task = e.graph.get_task(ROOT)
+    counts, errors = [("root", c) for c in task.spec.criteria]
+    over = {"a": [counts, errors], "b": [errors, counts], "c": [counts]}
+    asked = [{"part": None, "obligation": o, "clauses": [{"clause": o, "admits": f"breaks {o}"}]} for o in over]
+    llm = Seen()
+    llm.witnessed = []
+    R._witness(e, task, llm, asked, {R._held(g): over[g["obligation"]] for g in asked}, "x")
+    assert sorted(llm.witnessed) == [(1, ["breaks c"]), (2, ["breaks a", "breaks b"])], llm.witnessed
+    assert [g["clauses"][0]["_verdict"][0] for g in asked] == [["counts", "errors"], ["counts", "errors"], ["counts"]]

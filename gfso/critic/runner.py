@@ -1326,7 +1326,11 @@ def _witness(engine, task, llm, asked: list, pins: dict, stage) -> dict:
     key = _held
     rows = [(g, c) for g in asked if pins[key(g)] for c in g["clauses"]]
     said = {key(g): pool_labels([(n, c.name) for n, c in pins[key(g)]]) for g in asked}
-    for batch in [rows[i:i + DECIDE_BATCH] for i in range(0, len(rows), DECIDE_BATCH)]:
+    alike: dict = {}        # …the results read through the same pins, a call to themselves: another finding's decide nothing here
+    for g, c in rows:
+        alike.setdefault(frozenset(said[key(g)]), []).append((g, c))
+
+    def run(batch):
         # …each by its node: by its name alone, a sibling's `tests_pass` claimed was shadowed by the part's own, never run
         shown = list({(n, c.name): (n, c) for g, _ in batch for n, c in pins[key(g)]}.values())
         crits = [c for _, c in shown]
@@ -1349,14 +1353,14 @@ def _witness(engine, task, llm, asked: list, pins: dict, stage) -> dict:
         except Exception:
             log.warning(f"the witness failed on {task and task.id}", exc_info=True)
             parsed = None
-        finally:
-            tag_stage(llm, stage)
         for r in (parsed or {}).get("results") or ():
             i = str(r.get("n", "")).strip()
             if i.isdigit() and 0 < int(i) <= len(batch):     # …a check of its own pins only: a name it was not shown fails nothing
                 g, c = batch[int(i) - 1]
                 c["_verdict"] = (sorted(said[key(g)][p] for p in _checks_in(pins[key(g)], r.get("fails") or (), labels)),
                                  str(r.get("clause") or ""))
+
+    fan(llm, [rs[i:i + DECIDE_BATCH] for rs in alike.values() for i in range(0, len(rs), DECIDE_BATCH)], run, stage)
     return said
 
 
