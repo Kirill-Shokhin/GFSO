@@ -819,8 +819,9 @@ SECRET_ENV = re.compile(r"(API_KEY|AUTH_TOKEN|_SECRET|_PASSWORD)$")
 
 #: what names a file a shell reads before its command, `bash -c`'s among them: no command on the work starts with one the
 #: environment chose — this process's or an image's (`ContainerExecution._exec_argv`): a delivery's build that could write
-#: that file answered the check
-SHELL_STARTUP = ("BASH_ENV", "ENV")
+#: that file answered the check. Not `ENV`, an application's setting by the same right: an interactive shell alone reads the
+#: file it names, and the system starts none
+SHELL_STARTUP = ("BASH_ENV",)
 #: the system's own switches are named so: every one this process set (its mark among them) or was started under
 SYSTEM_PREFIX = "GFSO_"
 

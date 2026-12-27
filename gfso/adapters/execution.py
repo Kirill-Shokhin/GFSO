@@ -2802,7 +2802,7 @@ class ContainerExecution(_SystemWrites, _KeptBuilds, ExecutionPort):
         return (["docker", "exec", "-i", *(["-u", "0"] if root else []), "-w", self._inside_cwd(cwd), "-e", f"GFSO_CALL={call}",
                  *[a for k, v in own.items() for a in ("-e", k if k in secret else f"{k}={self.to_inside(v)}")],
                  self.container, "/bin/sh", "-c",
-                 f'unset {" ".join(k for k in SHELL_STARTUP if k not in own)}; export {WORK_PATH}="$PATH" PATH={SYSTEM_PATH}:$PATH; echo $$ >/tmp/gfso-calls/{call}; exec "$@"', "sh",
+                 "".join(f"unset {k}; " for k in SHELL_STARTUP if k not in own) + f'export {WORK_PATH}="$PATH" PATH={SYSTEM_PATH}:$PATH; echo $$ >/tmp/gfso-calls/{call}; exec "$@"', "sh",
                  *map(self.to_inside, args)], {**here, **secret})
 
     def popen(self, args, *, env, cwd, **pipes):

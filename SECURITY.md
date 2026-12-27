@@ -385,8 +385,9 @@ container there, and writes those of this installation alone. A container is kno
   that does not. In a container such a start is out of the build's reach where `python3` is the system's (below). On the
   host it is a default, not a bound: the build writes the environment lent to its copy, and can write that
   environment's interpreter itself. The system itself opens no login shell and takes no shell snapshot over a built delivery: no shell startup file of the
-  build's is read before a check, a validator's command or an issuer's, nor one the image's environment names for a
-  shell to read (`BASH_ENV`, `ENV`: dropped from every start on the work). A command that asks for a login shell (`bash -l`)
+  build's is read before a check, a validator's command or an issuer's, nor the one the image's environment names for
+  `bash` to read (`BASH_ENV`: dropped from every start on the work; `ENV` is left as it is: an interactive shell alone reads
+  the file it names, and the system starts none). A command that asks for a login shell (`bash -l`)
   reads the build's profile, and delivered code a validator runs can still change what its later commands in that session print. What a
   build that succeeded installed is not recorded — its output is dropped — and a check's row does not say it
   ran over what a build left. What it does not
