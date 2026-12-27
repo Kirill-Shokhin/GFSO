@@ -39,6 +39,7 @@ from gfso.adapters.llm.stats import calls_of, fan, refused_by_limit, tag_stage
 from gfso.llm import llm_factory
 from gfso.observe import BASE_PIN_S, BASE_S, cannot_run, holds, lacks, missing_program, on_the_base, parsed, pin_key, ran
 
+from .his_command import names
 from .seams import deferral_problems, refused_deferrals, seam_problems, with_deferrals
 from gfso.inflight import staged
 from .loop import (decompose_spec, audit_fix, audit_fold, fold_merge, search,
@@ -645,11 +646,6 @@ def _fields(fixed: dict) -> list:
 _KEYED = {"subtasks": "id", "root_criteria": "name"}
 
 
-def _names(text: str, name: str) -> bool:
-    """Does `text` name `name` as a whole word (`b` is not named by «CHECK-1b»)?"""
-    return re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-])", text) is not None
-
-
 def _is_a_leaf(spec: dict, contract_fixed: bool) -> bool:
     """Has this plan a leaf's shape (D(t) = ∅, §2.4): criteria of its own and no part? Read of the plan as authored and
     again before each repair, and a leaf only where both say so: an authoring that came back empty is owed its parts
@@ -672,7 +668,7 @@ def _patched(spec: dict, fixed: dict, named: str = "", leaf: bool = False, progr
         if key and isinstance(fixed[k], list) and isinstance(spec.get(k), list):
             kept = {x.get(key) for x in fixed[k] if isinstance(x, dict)}
             out[k] = fixed[k] + [x for x in spec[k] if isinstance(x, dict) and x.get(key) not in kept
-                                 and not (x.get(key) and _names(named, str(x.get(key))))]
+                                 and not (x.get(key) and names(named, str(x.get(key))))]
     if leaf and not (whole := _one_part_is_the_whole(out)).get("subtasks"):
         if parts := out.get("subtasks"):
             say_progress(f"repair: the goal is a leaf — its one part {parts[0].get('id')} is folded into the whole", progress)

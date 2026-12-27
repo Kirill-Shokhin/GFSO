@@ -21,7 +21,7 @@ from tests.engines import _engine
 from gfso.roster import publish_the_workforce
 
 KEYS = {"path", "written_at", "given_at", "goal", "executor", "parts", "root_criteria", "deps", "open", "taken_back",
-        "refused_by_the_go", "undecided", "at_contact", "notes", "documents"}
+        "refused_by_the_go", "undecided", "at_contact", "his_command", "notes", "documents"}
 
 
 def _client(monkeypatch, tmp_path):

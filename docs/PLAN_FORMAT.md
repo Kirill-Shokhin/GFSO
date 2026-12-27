@@ -139,8 +139,10 @@ note nor the go reads the goal again:
 
 - `goal_reading`: `read`, the ids of the utterances read (`goal1`, the goal's text; `note1`, `note2`, … the notes);
   `sentences`, each sentence of them as `{id, at, is, votes, replaced_by}`: its id (`goal1.2`), where it stands in its
-  utterance, its digest, what each reading called it (`demand` or `background`, and why), and the later sentence that
-  stands in its place, if one does; the obligations `open`, `residue` and `closed`; and `unplaced`, the findings that
+  utterance, its digest, what each reading called it (`demand` or `background`, and why), the later sentence that
+  stands in its place, if one does, and `starts`, the beginning of each command it gives for starting the result, copied
+  from it (`{start}`, with `place_lacks`, a program the place the checks
+  run in did not have when the plan was written) — what the answers say of it as `his_command` is counted from the plan; the obligations `open`, `residue` and `closed`; and `unplaced`, the findings that
   named no one sentence and were not taken.
 - `goal_obligations`: every obligation read, decided or not, each with the `sentence` that states it.
 

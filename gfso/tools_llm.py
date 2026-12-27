@@ -44,6 +44,7 @@ from gfso.decompose import NoPlan, decompose_into, artifact as _artifact, planni
 from gfso.engine import unread
 from gfso.engine.acts import Act
 from gfso.decompose.build import build_graph_live, fits_whole
+from gfso.decompose.his_command import told as command_told
 from gfso.core.graph.review import (DOCUMENTS_NAMED, NO_VERDICT, UNDECIDED, asked_again, at_contact, obliges, open_findings,
                                     undecided_count, undecided_key, undecided_line)
 from gfso.core.protocol.procedure import DERIVED_EXITS_0, probes_from
@@ -685,7 +686,10 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     out.update(_said_of_the_criteria_kept(engine, str(res.root_id), spec, out.get("note")) if his else {})
     out.update(_no_provider_answer(out["subtasks"], res.stats, spec))
     out.update(_built_from_a_file(engine, plan, res.root_id, user_said))
-    return {**out, **({_planning.PINS: pinned} if pinned else {}), **(recorded_at_the_go(engine, given, user_said, res.root_id) if fresh else {})}
+    # …a plan written in this call, no file of it read first: his command said here, or nowhere
+    return {**out, **({_planning.PINS: pinned} if pinned else {}),
+            **(_his_command(engine.get_critique(res.root_id) or {}, _decompose.extract_spec(engine, str(res.root_id)))
+               if spec is None else {}), **(recorded_at_the_go(engine, given, user_said, res.root_id) if fresh else {})}
 
 
 def _say_who_issues(say, root_id: str, assignee: Optional[str], executor: Optional[str]) -> None:
@@ -1700,6 +1704,9 @@ def _plan_written(text: str) -> dict:
     # …WHAT THE GO WILL REFUSE, said now: the authoring's repair rounds can end with the file still refused, and the
     # customer read 40 minutes of plan, gave the go and met the refusal (c_compiler, 2026-11-11)
     refused = _decompose.go_refusals(p["spec"], p["goal"])
+    his = _his_command(r, p["spec"])
+    command = f" Tell them: {' '.join(his[_planning.HIS_COMMAND])}" + ("" if _answered(text) else
+                                                " A note can name the command to check by.") if his else ""
     if refused:
         # …a refined file still refused goes to the person, never into a loop
         return {"path": str(path), "chars": len(text), "refused_by_the_go": refused,
@@ -1709,8 +1716,8 @@ def _plan_written(text: str) -> dict:
                         "before the note still stands, and its go is theirs to give." if p["notes"] else
                         "Do not give the go yet, and write to the person in one line that the plan needs one more round: "
                         f"the go refuses it as it stands ({len(refused)} point(s)). Send them as the note: "
-                        "`refine_plan(plan=path, note=<the points of refused_by_the_go>)`, then read the new file."),
-                **({"text": text} if len(text) <= PLAN_TEXT_MAX else {})}
+                        "`refine_plan(plan=path, note=<the points of refused_by_the_go>)`, then read the new file.") + command,
+                **his, **({"text": text} if len(text) <= PLAN_TEXT_MAX else {})}
     pins = r.get(_planning.PINS) or {}
     # …what the pins did over the base, said where the customer reads first: a pin no work can run is a note, and pins
     # never run pass no one silently
@@ -1726,7 +1733,7 @@ def _plan_written(text: str) -> dict:
             "undecided_obligations": undecided, **contact,
             **({_planning.PINS: {**pins, **({"cannot_run": len(pins["cannot_run"])} if "cannot_run" in pins else {})}}
                if pins else {}),
-            **({_planning.BEYOND: beyond} if beyond else {}),
+            **({_planning.BEYOND: beyond} if beyond else {}), **his,
             "covered": r.get("semantic_covered"), "notes": len(p["notes"]),
             "how_to_read": "read `text` whole, the file at `path` if there is none (the [inputs] at its end are the "
                            "checks' files, named by hash); "
@@ -1739,8 +1746,16 @@ def _plan_written(text: str) -> dict:
                       f"accepted — made with those results in hand, their split rounds run after them and lengthen "
                       f"the run; " if deferred else "")
                    + "and any "
-                   "decision in the file they never asked for." + (f" {contact['at_contact_note']}" if contact else "") + unasked + pinned + " " + _after_the_plan(undecided, p["notes"], cannot),
+                   "decision in the file they never asked for." + (f" {contact['at_contact_note']}" if contact else "") + unasked + command + pinned + " " + _after_the_plan(undecided, p["notes"], cannot),
             **({"text": text} if len(text) <= PLAN_TEXT_MAX else {})}
+
+
+def _his_command(review: dict, spec: dict) -> dict:
+    """How the checks of the plan `spec` stand to the command the person starts the result by, under its key of an answer
+    (`his_command.told`), off the reading of their words its `review` holds; {} with nothing to say. Made when an answer
+    is, so no edit of the file leaves it stale."""
+    lines = command_told((review.get("goal_reading") or {}).get("sentences"), spec)
+    return {_planning.HIS_COMMAND: lines} if lines else {}
 
 
 #: what the person hears first wherever this project's work will run on this machine (`Workforce.runs_on_host`)
@@ -1802,7 +1817,7 @@ def written_plan(project, engine: Optional[Engine] = None) -> dict:
                               for c in spec.get("root_criteria") or ()],
             "deps": [[d["from"], d["to"]] for d in spec.get("deps") or ()],
             "open": open_at_the_go(text), "taken_back": r.get("taken_back") or [],
-            "refused_by_the_go": _decompose.go_refusals(spec, p["goal"]),
+            "refused_by_the_go": _decompose.go_refusals(spec, p["goal"]), **{_planning.HIS_COMMAND: [], **_his_command(r, spec)},
             "undecided": len(r.get("undecided_obligations") or ()), "at_contact": at_contact(r).get("at_contact") or [],
             "notes": [{"note": n.get("note", ""), "answer": n.get("answer", "")} for n in p["notes"]],
             "documents": _kept.documents(p["goal"])}

@@ -1,6 +1,26 @@
-"""The command the person's words start the result by, as the plan's author is given it: a copy of his own text, read once with
-the rest of his words (`critic.runner._words_round`)."""
+"""The command the person's words start the result by, and the plan's checks — compared by their letters alone.
+
+What he asked is read once, with the rest of his words (`critic.runner._words_round`): each start here is a copy of his own
+text. Whether a check types it is a comparison of two texts, so nothing here reads what a command means, and nothing here
+takes a word out of a check (§9.6)."""
 from __future__ import annotations
+
+import re
+
+from gfso.core.types import Probe
+from gfso.critic.runner import act_of, starts_said
+
+
+def names(text: str, name: str) -> bool:
+    """Does `text` name `name` whole (`b` is not named by «CHECK-1b», nor `node app.js` by `node app.json`)?"""
+    return re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-])", text) is not None
+
+
+def _texts(spec: dict) -> list[str]:
+    """Of each check of `spec`, its command and the files it brings, blanks collapsed."""
+    crits = [*(spec.get("root_criteria") or ()), *(c for k in spec.get("subtasks") or () for c in k.get("criteria") or ())]
+    return [" ".join(" ".join([p.command, *(x for f in p.inputs for x in f)]).split())
+            for c in crits for p in map(Probe.of, c.get("check") or ())]
 
 
 def given(starts: list[str]) -> str:
@@ -10,3 +30,24 @@ def given(starts: list[str]) -> str:
             "types this command, letter for letter, real arguments in the place of any placeholder, and no other launcher in "
             "its stead. An option or a version that the person's words or the check's own criterion need stays in the check "
             "that needs it.") if starts else ""
+
+
+def told(sentences, spec: dict) -> list[str]:
+    """What is said of each start the reading `sentences` of the person's words holds, over the checks of `spec`: what the
+    plan did with it and how many checks have it — true of a start misread too, and showing it. Said where a
+    check names its file without it, or where the place lacked its program; else nothing."""
+    texts, out = _texts(spec), {}
+    for s in sentences or ():
+        for x in starts_said([s]):
+            start = x["start"]
+            file = re.split(r"[\\/]", start.split()[-1])[-1]
+            has = sum(names(t, start) for t in texts)
+            others = sum(names(t, file) and not names(t, start) for t in texts)
+            if others or x.get("place_lacks"):
+                out[start] = (
+                    f"The plan takes `{start}` from {'a note' if act_of({'sentence': s['id']}) == 'note' else 'the request'} as the "
+                    f"command that starts the result; {has} of its {len(texts)} checks {'has' if has == 1 else 'have'} it in "
+                    f"command or files" + (f", {others} {'other ' if has else ''}{'check names' if others == 1 else 'checks name'} "
+                                           f"`{file}` without it" if others else "") + "."
+                    + (f" The place asked when this plan was written had no `{x['place_lacks']}`." if x.get("place_lacks") else ""))
+    return list(out.values())

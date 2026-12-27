@@ -294,7 +294,8 @@ def _the_go_says(out: dict) -> str:
             + (f"Name what the agents' copy lacks (`not_imported`): {'; '.join(out['not_imported'])}. "
                if out.get("not_imported") else "")
             + ("Quote the goal the work is held to, verbatim (`goal_as_given`). " if out.get("goal_as_given") else "")
-            + (f"Tell them: {out['at_contact_note']} " if out.get("at_contact_note") else ""))
+            + (f"Tell them: {out['at_contact_note']} " if out.get("at_contact_note") else "")
+            + (f"Tell them: {' '.join(out['his_command'])} " if out.get("his_command") else ""))
 
 
 def _unread_go(name: str, engine, kwargs) -> Optional[dict]:

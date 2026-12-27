@@ -38,6 +38,9 @@ _READING_KEYS = ("goal_reading", "goal_obligations")
 PINS = "pins_on_the_base"
 #: the review's key for the criteria the request does not ask (`decompose.beyond_the_request`)
 BEYOND = "beyond_the_request"
+#: the key of an answer that says how the plan's checks stand to the command the person's words start the result by
+#: (`his_command.told`)
+HIS_COMMAND = "his_command"
 
 
 def author(request: str, model: str, executor: str = "", depth: int = 1, review_model: str = "",
