@@ -181,7 +181,7 @@ def test_inside_the_scope_a_node_goes_to_its_holder_and_a_third_party_is_refused
     _split(e, X, ASK, None, HOLDER)
     assert str(e.graph.get_task(TaskId(ASK)).assignee) == HOLDER
     with pytest.raises(ValueError):
-        T.del_by_mode(e, X, "ui")
+        e.del_by_mode(X, "ui")
 
 
 def test_inside_the_scope_the_holders_parts_self_verify_and_its_top_is_checked_by_the_validator(tmp_path):

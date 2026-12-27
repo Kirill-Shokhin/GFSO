@@ -375,6 +375,20 @@ def test_an_accepted_challenge_installs_the_corrected_criteria_in_the_same_act(t
     assert t.spec.criteria[0].check == before.criteria[0].check
 
 
+def test_an_accepted_challenge_moves_the_deadline_attempts_and_executor_in_the_one_signal(tmp_path):
+    e = challenged(_engine(), {"description": "goal", "criteria": [criterion("c", "it holds")]})
+    acts = answer_acts(tmp_path, read(e, "n"), ME, maxIt="5", deadline="2031-03-04T05:06", assignee="exec-2")
+    assert [t for t, _ in acts] == ["signal"] and "new_spec" not in acts[0][1], acts
+    was = revisions(e, "n")
+    assert not any(map(refused, send(e, "n", acts)))
+    t = e.graph.get_task(TaskId("n"))
+    assert (t.state.name, t.max_iterations, str(t.assignee)) == ("OFFERED", 5, "exec-2") and revisions(e, "n") == was
+    assert local_of(read(e, "n")["deadline"]) == "2031-03-04T05:06"
+    # …untouched, the form sends none of them
+    acts = answer_acts(tmp_path, d := read(e, "n"), ME, maxIt="5", deadline=local_of(d["deadline"]))
+    assert acts == [["signal", {"signal": "ACCEPT_CHALLENGE"}]]
+
+
 def test_an_accepted_challenge_with_nothing_corrected_sends_no_new_spec(tmp_path):
     e = challenged(_engine(), {"description": "goal", "criteria": [criterion("c", "it holds")]})
     acts = answer_acts(tmp_path, read(e, "n"), ME)

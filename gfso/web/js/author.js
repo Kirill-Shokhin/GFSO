@@ -55,10 +55,9 @@ export async function openEdit({id, regs, answer}) {
         regList(r).innerHTML = '';
         (edit.regs[r]?.items || []).forEach(v => addEditAcceptedRisk(r, v));
     }
-    // …answering a challenge corrects the contract alone: the bound, the executor and the split's own register are not the
-    // dispute's (the split's register is no packet field)
+    // …answering a challenge corrects the packet, every field of it (§11.3, §12.3); the split's own register is none of it
     $('edit-title').textContent = answer ? 'Accept Challenge: the corrected contract' : 'Edit Node';
-    $('edit-answer').hidden = !answer; $('edit-rest').hidden = !!answer;
+    $('edit-answer').hidden = !answer;
     if (answer) $('edit-risks-split').hidden = true;
     $('edit-criteria-rows').innerHTML = '';
     (d.criteria || []).forEach(addEditCriterion);
@@ -100,41 +99,47 @@ export const blockAnswer = (waits, confirmed = [], none = false, others = []) =>
     return none || !real.length ? {block_refuted: true} : {block_sources: real}; };
 const send = (e, form, r) => ['edit_accepted_risks', {accepted_risks: kept(e, form, r), register: r}];
 
+// the bound as the form moved it — attempts, deadline — and the executor it names: what a revision and an acceptance both take
+const boundOf = (e, form) => { const maxIt = form.maxIt === '' ? null : Number(form.maxIt);
+    return {...maxIt !== null && maxIt !== (e.maxIt ?? null) ? {max_iterations: maxIt} : {},
+            ...form.deadline && form.deadline !== e.deadline ? {deadline: iso(form.deadline)} : {}}; };
+const handedTo = (e, form) => form.assignee && form.assignee !== e.assignee ? {assignee: form.assignee} : {};
+
 // ONE ACT, ONE REVISION (§12.3, §12.5): what the issuer changed of the packet — criteria, its pre-filled risks, the bound
 // (attempts, deadline) — goes as ONE `revise`, the whole contract carried with it; «he continues by a re-ASSIGN, raising
 // the bound and changing criteria being one act» (§12.5): two verbs were two re-ASSIGNs, and the bound had no field at
 // all, so an ESCALATED node's issuer could not raise it from the page (audit 12-01, W1, W12). The split's register is no
 // revision (§9.2): it goes alone, by its verb. A new executor is the one other act, sent only when named.
 export function editActs(e, form) {
-    const m = moved(e, form), pre = kept(e, form, 'packet');
-    const maxIt = form.maxIt === '' ? null : Number(form.maxIt), boundMoved = maxIt !== (e.maxIt ?? null) && maxIt !== null;
-    const deadlineMoved = !!form.deadline && form.deadline !== e.deadline;
+    const m = moved(e, form), pre = kept(e, form, 'packet'), bound = boundOf(e, form), boundMoved = Object.keys(bound).length > 0;
     // …the pre-fill rides the revise that goes anyway (criteria or bound changed): one re-ASSIGN, never two. Alone, or
     // emptied, it goes by its own verb first: `revise` refuses an emptied list as a deletion (critic, 12-01).
     // ON A BLOCKED NODE the first re-ASSIGN is the one that may answer its block (it leaves BLOCKED): every packet change goes
     // by the revise carrying the answer — an emptied pre-fill after it, the revise carrying the pre-fill as it stands; first
     // by its own verb, the block closed unanswered and the revise after it was refused off BLOCKED (critic, 12-02)
     const blocked = (e.blockedOn || []).length > 0;
-    const rides = m.packet && pre.length > 0 && (m.crits || boundMoved || deadlineMoved || blocked);
+    const rides = m.packet && pre.length > 0 && (m.crits || boundMoved || blocked);
     const emptiedAfter = m.packet && !pre.length && blocked;
     const contractMoved = m.crits || rides || emptiedAfter;
-    const revise = contractMoved || boundMoved || deadlineMoved ? [['revise', {
+    const revise = contractMoved || boundMoved ? [['revise', {
         ...contractMoved ? {spec: contract(e, form, emptiedAfter), expect_criteria: e.crits.map(c => c.name)} : {},
-        ...boundMoved ? {max_iterations: maxIt} : {}, ...deadlineMoved ? {deadline: iso(form.deadline)} : {},
+        ...bound,
         ...blockAnswer(e.blockedOn || [], form.block?.confirmed, form.block?.none, form.block?.others)}]] : [];
     const alone = m.packet && !rides ? [send(e, form, 'packet')] : [];
     const out = [...m.split ? [send(e, form, 'split')] : [], ...emptiedAfter ? [...revise, ...alone] : [...alone, ...revise]];
-    if (form.assignee && form.assignee !== e.assignee) out.push(['reassign', {assignee: form.assignee}]);
+    const named = handedTo(e, form);
+    if (named.assignee) out.push(['reassign', named]);
     return out;
 }
 
 // THE DISPUTE'S POSITIVE CLOSURE CARRIES ITS NEW SPEC (§11.2, §11.3): ACCEPT_CHALLENGE installs the corrected contract as
 // ASSIGN does, in one act, the executor asked again. Sent bare it re-offered the contract unchanged and the correction
-// went as a separate revision — a re-ASSIGN that replaced the dispute unanswered (§12.10; audit 12-01, W5). The pre-fill
-// rides the answer; the split's own register is no packet field and is not offered here.
+// went as a separate revision — a re-ASSIGN that replaced the dispute unanswered (§12.10; audit 12-01, W5). Every
+// packet field the form moved rides the answer; the split's own register is no packet field and is not offered here.
 export function answerActs(e, form) {
     const m = moved(e, form);
-    return [['signal', {signal: 'ACCEPT_CHALLENGE', ...m.crits || m.packet ? {new_spec: contract(e, form)} : {}}]];
+    return [['signal', {signal: 'ACCEPT_CHALLENGE', ...m.crits || m.packet ? {new_spec: contract(e, form)} : {},
+        ...boundOf(e, form), ...handedTo(e, form)}]];
 }
 
 export async function submitEdit() {
@@ -239,7 +244,7 @@ export function decomposeBody(forms, picks, d, denial, mode) {
     const stamp = Date.now().toString(36), idOf = {};
     const children = parts.filter(p => p.ok).map(({i, f}) => ({task_id: idOf[i] = `c${stamp}-${i}`,
         spec: {description: f.desc, criteria: f.criteria, accepted_risks: f.risks},
-        // under a mode the mode assigns every child and an `assignee=` is refused (tools.py del_by_mode): none is sent
+        // under a mode the mode assigns every child and an `assignee=` is refused (Engine.del_by_mode): none is sent
         ...mode ? {} : {assignee: f.assignee}, deadline: f.deadline}));
     const mappings = Object.entries(picks).filter(([, v]) => v !== '')
         .map(([c, v]) => ({criterion_name: c, child_id: v.startsWith(STANDING) ? v.slice(STANDING.length) : idOf[+v]}));

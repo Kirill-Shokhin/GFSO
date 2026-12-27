@@ -203,7 +203,7 @@ def test_a_refusal_says_its_rule_by_the_node_never_by_a_mode():
     T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]},
                            assignee=AGENT.name)
     with pytest.raises(ValueError) as inside:
-        T.del_by_mode(e, "root", "exec-2")
+        e.del_by_mode("root", "exec-2")
     said = {"the go": T.not_the_persons_go("auto_decompose"), "a part inside a stream": str(inside.value)}
     assert not {k: v for k, v in said.items() if re.search(r"\bmode\b|\bsolo\b", v)}, said
 

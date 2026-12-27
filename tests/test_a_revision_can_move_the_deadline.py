@@ -70,7 +70,7 @@ def test_a_spec_dict_cannot_smuggle_one():
     try:
         T.revise(e, "root", {**_SPEC, "deadline": "2026-12-01"}, agent="user")
     except ValueError as ex:
-        assert "`deadline`" in str(ex) and "revise(..., deadline=" in str(ex), \
+        assert "`deadline`" in str(ex) and "own `deadline`" in str(ex) and "revise(task_id=<task_id>, deadline=" in str(ex), \
             f"the refusal must name the carrier, not merely reject: {ex}"
     else:
         raise AssertionError("a spec dict carrying a packet field went through and was dropped")

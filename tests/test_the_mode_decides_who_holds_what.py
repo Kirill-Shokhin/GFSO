@@ -83,11 +83,11 @@ def test_a_name_that_breaks_a_machines_seam_is_refused_not_obeyed():
     assert (str(root.assignee), str(kid.assignee)) == ("exec-1", "exec-2")
     for name in ("user", "exec-2"):
         with pytest.raises(ValueError, match="exec-1"):
-            T.del_by_mode(e, "kid", name)
-    assert str(T.del_by_mode(e, "kid", None)) == "exec-1"
+            e.del_by_mode("kid", name)
+    assert str(e.del_by_mode("kid", None)) == "exec-1"
     solo = _engine()
     _goal(solo)
-    assert str(T.del_by_mode(solo, "kid", "exec-2")) == "exec-2" and str(T.del_by_mode(solo, "kid", None)) == "user"
+    assert str(solo.del_by_mode("kid", "exec-2")) == "exec-2" and str(solo.del_by_mode("kid", None)) == "user"
 
 
 def test_under_auto_the_system_answers_the_roots_questions_and_may_not_narrow_its_criteria():

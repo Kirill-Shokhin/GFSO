@@ -46,7 +46,6 @@ from gfso.engine.moves import (CHECKS, DOOR_KEYS, PERSONS_MOVES, READS, REASSIGN
                                register_meant,
                                registers, role_holder, signal_role, signer_due)
 from gfso.engine.validation import (checks_it_himself as _checks_it_himself, depth_of, hands_at,
-                                    no_holder_refusal as _no_holder_refusal,
                                     mode_scopes, party_kind as _party_kind)
 from gfso.engine.closures import closure_of, closures, how_closed, verdict_provenance
 import functools
@@ -148,13 +147,11 @@ def _dep_of(c: dict) -> Optional[TaskId]:
 #: and the reader used to drop it without a word. Probed 2026-09-07: a revision passing a new
 #: `deadline` was ACCEPTED (the node went to OFFERED, the executor re-consented) and the deadline
 #: did not move. A verb that accepts a decision and discards it is worse than one that refuses.
-#: `deadline` has no carrier yet at all — the parameter is missing from every authoring verb and
-#: `MutateGraph(APPLY_SPEC)` has nowhere to put it — which is why this names the absence instead of
-#: papering over it: half the canon's clocks (CHECK-3, §4.5 item 6) are vacuous without it.
 _NOT_IN_A_SPEC = {
-    "deadline": "pass it as the verb's own `deadline` argument — `revise(task_id=<task_id>, deadline=<deadline>)` moves "
-                "it (Inv-1), a spec dict does not",
-    "assignee": "use `reassign` — a Del change is its own revision (§12.3, counted by q_Del)",
+    "deadline": "pass it beside the spec, as this call's own `deadline` — `revise(task_id=<task_id>, deadline=<deadline>)`, "
+                "or an ACCEPT_CHALLENGE's — which moves it (Inv-1): a spec dict does not",
+    "assignee": "pass it beside the spec, as this call's own `assignee`; `revise` has none — there use `reassign`, a Del "
+                "change being its own revision (§12.3, counted by q_Del)",
     "del": "use `reassign`",
     "covers_risks": "which child is a component's risk node is the split's claim, not a packet field (§9.4, "
                     "§11.5) — name it on the child in `decompose`",
@@ -1969,44 +1966,6 @@ def metrics_read(engine: Engine) -> dict:
 
 # ── AUTHORING (each desugars to the 12-signal FSM — logged, no bypass) ────────
 
-def del_by_mode(engine: Engine, parent_id: Optional[str], asked: Optional[str], task_id: Optional[str] = None) -> AgentId:
-    """Del of a node about to be issued: the one the caller named, else its default (`Engine.del_for`).
-
-    Under any record or none, a goal's holder is
-    whoever its go names, and a part's whoever its parent's holder names (§10.1: Del names the role's holder; §10.4:
-    switching is who occupies it) — but under a node the system moves for, only one of this project's other executors
-    (`seam_keepers`): an executor under itself would verify its own work with no validator between (§10.3), so the
-    system's split is a seam by its own rule, and a name that contradicts it is REFUSED (a ValueError the verbs return
-    as a refusal). Inside a mode scope's top, its holder's. Never one of the system's own names, which execute nothing
-    (`validation.no_holder_refusal`)."""
-    if why := _no_holder_refusal(asked):
-        raise ValueError(why)
-    parent = engine.graph.get_task(TaskId(parent_id)) if parent_id else None
-    scope = engine.scope_at(parent_id) if parent is not None else None
-    if asked and scope is None and (parent is None or not engine.system_moves_for(parent.assignee)):
-        return AgentId(asked)
-    want = engine.del_for(TaskId(parent_id) if parent_id else None)
-    if want is None:
-        return AgentId(asked or caller_id())
-    if not asked or str(asked) == str(want):
-        return want
-    if scope is not None:
-        raise ValueError(f"'{parent_id}' lies under {scope['top']}, a seam the person issued to {want}, who works it in its "
-                         f"own chat: every node there is its holder's, {want}'s — given to {asked}, it would be a seam "
-                         f"inside one holder's work (§10.3). Leave `assignee` out, or name {want}")
-    keepers = [str(a) for a in engine.seam_keepers(parent.assignee, TaskId(task_id) if task_id else None)]
-    # …a name outside the system is a seam too, a machine's split handing work to a party of its own (§10.4); refused
-    # are the parent's own Del (an executor under itself, no validator between, §10.3), a child's, and the person
-    if str(asked) in keepers or str(asked) not in {str(parent.assignee), *PERSONS_NAMES, *(
-            str(k.assignee) for k in engine.graph.get_active_children(TaskId(task_id)) if task_id)}:
-        return AgentId(asked)
-    # the lift is the caller's own (§12.16 (ii)), and `reassign` takes a name it cannot leave out (critic round 10)
-    raise ValueError(
-        f"'{parent_id}' is held by {parent.assignee}, whose parts the system issues, each to one of this project's "
-        f"executors other than its parent's — given to {asked}, it would not be a seam (§10.3). Name one of them "
-        f"({', '.join(keepers) or 'none registered'}), or — where the name is optional — leave `assignee` out.")
-
-
 def the_goals_issuer(engine: Engine, held, agent: Optional[str] = None) -> Optional[AgentId]:
     """The issuer a new root records — None only where it is the person's own goal, self-assigned (§10.1). One the
     person SIGNS under another name of his for another is that name's (§15.2; §14: the PM issues, the Tech Lead
@@ -2112,7 +2071,7 @@ def create_task(engine: Engine, task_id: str = "", spec: Optional[dict] = None,
     # for the engine's ADMISSION refusals, which are about a well-formed packet.
     _spec = _spec_from(spec or {})
     try:
-        _del = del_by_mode(engine, parent_id, assignee)
+        _del = engine.del_by_mode(parent_id, assignee)
         if not parent_id and not signed_by_the_person() and engine.goal_issuer(_del) == PERSON:
             raise ValueError(not_the_persons_go("create_task"))        # …the go's own gate, his own goal included
         issuer = None if parent_id else the_goals_issuer(engine, _del, agent)
@@ -2466,7 +2425,7 @@ def decompose(engine: Engine, parent_id: str, children: list[dict],
     kids = [(TaskId(c["task_id"]), _named_spec(engine, c),
              # …an executor left out is unstated: a child of the split as it will stand keeps the one it has
              None if not c.get("assignee") and (stands.get(str(c["task_id"])) or {}).get("executor")
-             else del_by_mode(engine, parent_id, c.get("assignee")),
+             else engine.del_by_mode(parent_id, c.get("assignee")),
              _deadline(c.get("deadline"), engine.graph), c.get("max_iterations"))
             for c in children]
     declared = [CriterionMapping(name, TaskId(c["task_id"]))
@@ -2930,12 +2889,6 @@ def reassign(engine: Engine, task_id: str, assignee: Optional[str] = None,
     if not assignee:
         raise ValueError("name the node's new executor (`assignee`), or — on a goal's root — who accepts it (`issuer`)")
     was = str(engine.graph.get_task(TaskId(task_id)).assignee or "") if engine.graph.get_task(TaskId(task_id)) else ""
-    # …AND WHERE A ROLE'S HOLDING ANSWERS THE NODE THE NEW DEL IS ITS RULE'S TO AGREE WITH: a holder that re-assigns a
-    # system node to itself undoes the system's seams node by node (measured 2026-09-24: a semi-auto holder took three
-    # repair nodes back and edited the program itself)
-    if (t := engine.graph.get_task(TaskId(task_id))) is not None and (
-            engine.under_a_role(t.id) or engine.would_be_a_top(t.parent_id, assignee)):
-        del_by_mode(engine, str(t.parent_id) if t.parent_id else None, assignee, str(t.id))
     named = engine.named_checker(TaskId(task_id))
     out = task_out(engine.reassign(TaskId(task_id), AgentId(assignee),
                                     reason=_reason_from(reason), words=justification), engine, plan=False)
@@ -3138,7 +3091,7 @@ def _p2p_signal(signal: str) -> Signal:
 
 #: what each argument of `signal` holds: a string, or a list of them
 _WORDS = ("task_id", "signal", "source", "self_validation", "reason", "result", "justification", "action", "in_flight",
-          "blocker_task_id", "build", "place", "text")
+          "blocker_task_id", "build", "place", "text", "assignee", "cause")
 _LISTS = ("blocker_task_ids", "failed_criteria", "serves")
 
 
@@ -3171,6 +3124,8 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
            blocker_task_ids: Optional[list] = None,
            external: bool = False, failed_criteria: Optional[list] = None,
            build: Optional[str] = None, serves: Optional[list] = None, new_spec: Optional[dict] = None,
+           deadline: Optional[str] = None, max_iterations: Optional[int] = None, assignee: Optional[str] = None,
+           cause: Optional[str] = None,
            _recorded: Optional[tuple] = None, _act: Optional[Act] = None) -> dict:
     """The protocol's signals at their one door (the lifecycle transaction): ACCEPT / DELIVER / PASS / FAIL / BLOCK /
     RESOLVE_BLOCK / CHALLENGE / ACCEPT_CHALLENGE / REJECT_CHALLENGE / CANCEL / CONFIRM_CANCEL — the move a step names
@@ -3185,8 +3140,11 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
     delivery (`[]` = it serves none; left out = not named).
     ACCEPT may carry `perform`: how you perform the version you consent to — `chat` (yourself), or the name of a
     registered executor whose clean session the system starts in your name, you staying Del; left out, your name's
-    default. FAIL requires `failed_criteria` (Inv-3). ACCEPT_CHALLENGE may carry `new_spec` — the WHOLE corrected contract, as
-    `revise` takes it — installed by that one act (§11.2, §11.3), the executor asked again. CANCEL opens the two-step abandon handshake (→ CANCELLING);
+    default. FAIL requires `failed_criteria` (Inv-3). ACCEPT_CHALLENGE carries what you correct in the
+    packet, installed by that one act (§11.2, §11.3), the executor asked again: `new_spec` — the WHOLE corrected contract, as
+    `revise` takes it —, `deadline`, `max_iterations` (the rework bound), `assignee` (the executor); what it leaves out stands as
+    it is. `cause` types why, as a revision's `reason` does (§15.4): spec_defect | scope_expansion | capability_mismatch |
+    other. CANCEL opens the two-step abandon handshake (→ CANCELLING);
     the executor settles it with CONFIRM_CANCEL (pass `in_flight` = the state of work at cancellation) →
     ABANDONED. BLOCK on undeclared prerequisites that are EXISTING nodes: pass `blocker_task_ids` with
     EVERY node you actually need (never collapse several blockers into one — each records a provisional
@@ -3211,10 +3169,18 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
     sig = _p2p_signal(signal)
     artifact, commit, repository = _recorded if sig in (Signal.DELIVER, Signal.ACCEPT) and _recorded else (None, None, None)
     spec = None
+    carried = {k: v for k, v in (("new_spec", new_spec), ("deadline", deadline), ("max_iterations", max_iterations),
+                                 ("assignee", assignee), ("cause", cause)) if v not in (None, "")}
+    if carried and sig != Signal.ACCEPT_CHALLENGE:
+        return {"refused": True, "error": f"{', '.join(f'`{k}`' for k in carried)}: a packet field rides ACCEPT_CHALLENGE "
+                                          f"alone (§11.2), not {sig.name} — a contract changed any other way is a revision "
+                                          f"(`revise`, `reassign`)"}
+    try:
+        packet = dict(deadline=_deadline(deadline, engine.graph), revision_reason=_reason_from(cause),
+                      max_iterations=max_iterations, assignee=AgentId(assignee) if assignee else None)
+    except ValueError as ex:
+        return {"refused": True, "error": f"{ex}: nothing was sent"}
     if new_spec is not None:
-        if sig != Signal.ACCEPT_CHALLENGE:
-            return {"refused": True, "error": f"`new_spec` rides ACCEPT_CHALLENGE alone (§11.2), not {sig.name}: a "
-                                              f"contract changed any other way is a revision (`revise`)"}
         if (t := engine.graph.get_task(TaskId(task_id))) is not None and (_loses := _would_delete(
                 t, new_spec, "ACCEPT_CHALLENGE's `new_spec`",
                 "in `new_spec` (an empty list where you mean none) — a verb changing them beside it is a re-ASSIGN, "
@@ -3238,7 +3204,7 @@ def signal(engine: Engine, task_id: str, signal: str, source: str,
             in_flight=in_flight,
             blocker_task_id=TaskId(blocker_task_id) if blocker_task_id else None,
             blocker_task_ids=tuple(TaskId(b) for b in (blocker_task_ids or []) if b),
-            external=bool(external), new_spec=spec,
+            external=bool(external), new_spec=spec, **packet,
             failed_criteria=tuple(failed_criteria or ())), _act)
     except DraftUnreviewed as ex:                 # …a root's new version, its reading owed
         return {**held_for_its_review(engine, ex), "accepted": False}

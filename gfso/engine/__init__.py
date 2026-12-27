@@ -78,7 +78,7 @@ from .admission import (admit as _admit, cancel_the_dropped, dropped_alive, admi
                         refuse_a_d_cycle, as_act, added, changes, child_value, dropped, flat, items_of, made_over, said as _said, split_value)
 from .validation import (AdmissionRefused, DraftUnreviewed, _l0_holes, _l2_undischarged, l2_gate_on,
                          admitted_over_its_review, last_admission,
-                         no_live_deadline, dep_cycle_closed, issuing_condition, rule_refusal, signer_refusal,
+                         no_holder_refusal, no_live_deadline, dep_cycle_closed, issuing_condition, rule_refusal, signer_refusal,
                          whole_waits_for_its_parts, parts_outside_the_delivery as _parts_outside_the_delivery,
                          party_kind, displaces_a_refutation, observation_blocker, observation_refusal,
                          observed_here as _observed_here, validator_chosen as _validator_chosen, held_in_chat as _held_in_chat,
@@ -509,6 +509,13 @@ class Engine:
                 why := self._unblind(t.id, t.spec.criteria, new, sd.source, sd.by_system)):
             self.record_refused_move(t.id, sd.signal, str(sd.source), why)
             raise ValueError(why)
+        # …AND WHERE A ROLE'S HOLDING ANSWERS THE NODE THE NEW DEL IS ITS RULE'S TO AGREE WITH, whichever signal hands it on
+        # (§11.3): a holder that re-assigns a system node to itself undoes the system's seams node by node (measured
+        # 2026-09-24: a semi-auto holder took three repair nodes back and edited the program itself)
+        if t is not None and sd.assignee not in (None, t.assignee) and not _ADMITTING.get() \
+                and sd.signal in available_signals(t.state) and (
+                self.under_a_role(t.id) or self.would_be_a_top(t.parent_id, sd.assignee)):
+            self.del_by_mode(t.parent_id, sd.assignee, str(t.id))
         # …and a root's criteria changed only on the person's words, by every act that installs a packet: a re-ASSIGN
         # and an ACCEPT_CHALLENGE alike (§11.3: it "installs a packet exactly as an ASSIGN does"; §12.16)
         said = self._said_with(sd, t, new)
@@ -4637,6 +4644,45 @@ class Engine:
             return AgentId(scoped[1].assignee)
         return self.del_at(0 if parent is None else _depth_of(self._graph, parent.id) + 1,
                            parent.assignee if parent is not None else None)
+
+    def del_by_mode(self, parent_id: Optional[str], asked: Optional[str], task_id: Optional[str] = None) -> AgentId:
+        """Del of a node about to be issued or handed on (`task_id`): the one its issuer named, else its default
+        (`del_for`). Asked where a packet enters by a node's making (`create_task`, `decompose`), and of every act that
+        hands a standing one on (`_refuse_before_the_queue`).
+
+        Under any record or none, a goal's holder is
+        whoever its go names, and a part's whoever its parent's holder names (§10.1: Del names the role's holder; §10.4:
+        switching is who occupies it) — but under a node the system moves for, only one of this project's other executors
+        (`seam_keepers`): an executor under itself would verify its own work with no validator between (§10.3), so the
+        system's split is a seam by its own rule, and a name that contradicts it is REFUSED (a ValueError the verbs return
+        as a refusal). Inside a mode scope's top, its holder's. Never one of the system's own names, which execute nothing
+        (`validation.no_holder_refusal`)."""
+        if why := no_holder_refusal(asked):
+            raise ValueError(why)
+        parent = self._graph.get_task(TaskId(parent_id)) if parent_id else None
+        scope = self.scope_at(parent_id) if parent is not None else None
+        if asked and scope is None and (parent is None or not self.system_moves_for(parent.assignee)):
+            return AgentId(asked)
+        want = self.del_for(TaskId(parent_id) if parent_id else None)
+        if want is None:
+            return AgentId(asked or caller_id())
+        if not asked or str(asked) == str(want):
+            return want
+        if scope is not None:
+            raise ValueError(f"'{parent_id}' lies under {scope['top']}, a seam the person issued to {want}, who works it in its "
+                             f"own chat: every node there is its holder's, {want}'s — given to {asked}, it would be a seam "
+                             f"inside one holder's work (§10.3). Leave `assignee` out, or name {want}")
+        keepers = [str(a) for a in self.seam_keepers(parent.assignee, TaskId(task_id) if task_id else None)]
+        # …a name outside the system is a seam too, a machine's split handing work to a party of its own (§10.4); refused
+        # are the parent's own Del (an executor under itself, no validator between, §10.3), a child's, and the person
+        if str(asked) in keepers or str(asked) not in {str(parent.assignee), *PERSONS_NAMES, *(
+                str(k.assignee) for k in self._graph.get_active_children(TaskId(task_id)) if task_id)}:
+            return AgentId(asked)
+        # the lift is the caller's own (§12.16 (ii)), and `reassign` takes a name it cannot leave out (critic round 10)
+        raise ValueError(
+            f"'{parent_id}' is held by {parent.assignee}, whose parts the system issues, each to one of this project's "
+            f"executors other than its parent's — given to {asked}, it would not be a seam (§10.3). Name one of them "
+            f"({', '.join(keepers) or 'none registered'}), or — where the name is optional — leave `assignee` out.")
 
     def seam_keepers(self, parent_del: Optional[AgentId], task_id: Optional[TaskId] = None) -> list[AgentId]:
         """THE ONE RULE for who may hold a node the system executes: this project's executors but the parent's Del and
