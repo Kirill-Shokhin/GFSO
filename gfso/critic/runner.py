@@ -178,7 +178,7 @@ WORDS_SCHEMA = {
             "properties": {"n": {"type": "string"}, "start": {"type": "string"}},
             "required": ["n", "start"]}},
     },
-    "required": ["sentences", "gaps"],
+    "required": ["sentences", "gaps", "starts"],
 }
 
 # The ATOMICITY report contract (the same check over the degenerate plan D(t)=∅): is the goal one
@@ -2695,7 +2695,8 @@ def _copied(start) -> str:
 
 def _words_reading(ask, ids: dict, before: dict, node) -> Optional[dict]:
     """One reading of the sentences numbered in `ids` ({n: id}), `ask`(more) its call: {votes: {n: verdict}, found,
-    unplaced, replaces: {id of one of `before`: {by, as, why}}, starts: {(sentence id, a command's start)}}. A sentence it leaves out is asked for once more, alone;
+    unplaced, replaces: {id of one of `before`: {by, as, why}}, starts: {(sentence id, a command's start)}, None where
+    it did not answer that field}. A sentence it leaves out is asked for once more, alone;
     one still left out is a demand where its own finding names it, else no vote of it. Its finding never overrules its
     verdict: a duty found in a sentence it calls background is kept, and the votes say what it does. One naming no one
     sentence is taken from no reading — the sentence it came from has every reading's verdict. None: no answer."""
@@ -2705,7 +2706,7 @@ def _words_reading(ask, ids: dict, before: dict, node) -> Optional[dict]:
     if left := [k for k in ids if k not in votes]:
         votes = {**_words_votes(ask(f"\n\nAn answer before left out the sentence(s) {', '.join(f'[{k}]' for k in left)}: "
                                     f"answer `sentences` for these alone, `gaps` an empty list."), ids), **votes}
-    out = {"votes": votes, "found": [], "unplaced": [], "replaces": {}}
+    out = {"votes": votes, "found": [], "unplaced": [], "replaces": {}, "starts": None}
     for g in parsed.get("gaps") or ():
         if not isinstance(g, dict) or not str(g.get("obligation", "")).strip():
             continue
@@ -2720,8 +2721,9 @@ def _words_reading(ask, ids: dict, before: dict, node) -> Optional[dict]:
         e, by = before.get(str(r.get("n", "")).strip().strip("[]")), _ranged(r.get("by"))
         if e and len(by) == 1 and by[0] in ids and r.get("as") in ("replaced", "withdrawn"):
             out["replaces"][e] = {"by": ids[by[0]], "as": r["as"], "why": str(r.get("why") or "")}
-    out["starts"] = {(ids[at[0]], _copied(x.get("start"))) for x in parsed.get("starts") or () if isinstance(x, dict)
-                     and len(at := _ranged(x.get("n"))) == 1 and at[0] in ids}
+    if isinstance(parsed.get("starts"), list):
+        out["starts"] = {(ids[at[0]], _copied(x.get("start"))) for x in parsed["starts"] if isinstance(x, dict)
+                         and len(at := _ranged(x.get("n"))) == 1 and at[0] in ids}
     return out if votes else None
 
 
@@ -2732,7 +2734,8 @@ def _words_round(llm, said: list, new: list, *, node="", scope=(), above: str = 
     his words above the node and its scope exclusions beside it. {votes: {sentence id: [{reads, why}]}, found: each
     reading's findings, `sentence` the id, unplaced: those naming no one sentence, replaces: {id of one of `earlier`
     (id, text): {by, as, why}} where every reading says so, starts: {(sentence id, a command's start)} every reading
-    copied alike}; None where no reading gave one."""
+    that answered the field copied alike — a field left out says nothing of his words, an empty list says he gave no
+    command}; None where no reading gave one."""
     system = (Path(__file__).parent / "prompts" / "undecided.md").read_text(encoding="utf-8")
     ids, before = {k: s["id"] for k, s in enumerate(new, 1)}, {f"e{k}": i for k, (i, _) in enumerate(earlier, 1)}
     user = _words_prompt(said, new, node, scope, above, {e: t for e, (_, t) in zip(before, earlier)})
@@ -2743,15 +2746,18 @@ def _words_round(llm, said: list, new: list, *, node="", scope=(), above: str = 
         except Exception:
             log.warning(f"a reading of the person's words failed on {node}", exc_info=True)
             return None
-        # …one with no `sentences` at all is asked for them, as one that left some out is
-        return parse_structured(text, WORDS_SCHEMA) or parse_structured(text, {**WORDS_SCHEMA, "required": ["gaps"]})
+        # …one with no `starts` is an answer still, and one with no `sentences` at all is asked for them, as one that left
+        # some out is
+        return next((got for keys in (WORDS_SCHEMA["required"], ["sentences", "gaps"], ["gaps"])
+                     if (got := parse_structured(text, {**WORDS_SCHEMA, "required": keys}))), None)
     staged("reading what the person's words oblige")
     read = [r for r in readings(llm, max(1, n), lambda: _words_reading(_asked, ids, before, node), stage) if r is not None]
+    starts = [r["starts"] for r in read if r["starts"] is not None]
     agreed = lambda e: len({(r["replaces"].get(e, {}).get("by"), r["replaces"].get(e, {}).get("as")) for r in read}) == 1
     return {"votes": {i: [r["votes"][k] for r in read if k in r["votes"]] for k, i in ids.items()},
             "found": [r["found"] for r in read], "unplaced": [g for r in read for g in r["unplaced"]],
             "replaces": {e: r for e, r in read[0]["replaces"].items() if agreed(e)},
-            "starts": set.intersection(*(r["starts"] for r in read))} if read else None
+            "starts": set.intersection(*starts) if starts else set()} if read else None
 
 
 def _aligned(was: list, now: list, goal: str) -> list:

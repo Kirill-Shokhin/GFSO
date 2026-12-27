@@ -4,7 +4,7 @@ what the plan did with it is told with a count. His words have one reader; the c
 takes a check, an option or a version away. The whole authoring runs here, by scripted answers.
 
 CONTROLS (each run): a start taken from a document → the document test; one a single reading named taken → the readings
-test; a copy not looked up in his sentence → the not-a-copy case; `_copied` keeping the marks → the marks case;
+test; a field left out read as an empty list, or an empty list as one left out → its two cases; a copy not looked up in his sentence → the not-a-copy case; `_copied` keeping the marks → the marks case;
 `starts` asked of a sentence that obliges only → the background test; the block left out of the fold → the first-draft tests;
 the place's lack not read → the lacking test; `only_the_start_is_new` without its `expect`, its command or its `inputs`
 rule → those hostile answers; the admission not asked in `_with_one_typing` → the inadmissible-draft test; the draft left out of
@@ -48,7 +48,7 @@ def _fold(*commands, second="./exts.py nofile"):
 
 class Author(Planned):
     """A whole authoring by scripted answers: `starts`, {his sentence: the start copied} — one for all readings, or a list,
-    one a reading; `added`, what the author answers when asked for a check."""
+    one a reading, None where it leaves the field out; `added`, what the author answers when asked for a check."""
     def __init__(self, fold, starts=None, added=None, leaf=("atomic", "atomic")):
         super().__init__(list(leaf), [fold])
         self.starts, self.added = [starts or {}] if not isinstance(starts, list) else list(starts), added or {}
@@ -58,7 +58,7 @@ class Author(Planned):
         if not (at := numbered_words(prompt)):
             return out
         mine = self.starts[(sum(k == "obligations" for k, _ in self.calls) - 1) % len(self.starts)]
-        return json.dumps({**json.loads(out), "starts": [{"n": n, "start": s} for said, s in mine.items()
+        return out if mine is None else json.dumps({**json.loads(out), "starts": [{"n": n, "start": s} for said, s in mine.items()
                                                          for n, t in at.items() if t == said]})
 
     def complete_structured(self, system, user, schema):
@@ -127,10 +127,11 @@ def test_the_full_paths_first_draft_is_given_it_too(planned):
     ([HIS, HIS, HIS], [HIS]),
     (["`python exts.py`", "python exts.py", "«python  exts.py»"], [HIS]),       # …the marks and blanks around one copy
     ([HIS, HIS, ""], []), ([HIS, f"{HIS} DIR", HIS], []),                       # …one reading that did not say so
+    ([HIS, {}, HIS], []), ([HIS, None, HIS], [HIS]), ([None] * 3, []),          # …one that said none, or was silent on it
     (["python3 exts.py"] * 3, []),                                             # …no copy of his text
-], ids=["all", "marks", "one silent", "one longer", "not a copy"])
+], ids=["all", "marks", "one empty", "one longer", "one says none", "one leaves the field out", "all leave it out", "not a copy"])
 def test_a_start_is_what_every_reading_copied_from_his_sentence(planned, copies, kept):
-    plan, _ = planned(Author(_fold(f"{HIS} d"), [{SAYS: c} for c in copies]))
+    plan, _ = planned(Author(_fold(f"{HIS} d"), [{SAYS: c} if isinstance(c, str) else c for c in copies]))
     assert [x["start"] for x in _starts(plan)] == kept
 
 
