@@ -30,11 +30,14 @@ def docker(tmp_path, monkeypatch):
     """`run` as docker answers it: its `calls`, `answers` {image id: (exit code, printed)} of an image asked of itself, the
     build's container standing on the image `on` with the environment `env`, and an execution `x`."""
     calls, answers = [], {"sha256:closed": (0, "[]"), "sha256:open": (0, '["/usr/local/bin/diff"]'), "sha256:bare": (127, ""),
-                          "sha256:broken": (1, ""), "sha256:mute": (0, "")}
+                          "sha256:broken": (1, ""), "sha256:mute": (0, ""), "sha256:slow": None}
 
     def run(argv, **k):
         calls.append(argv)
-        rc, out = (0, f"{run.on} {json.dumps(run.env)}") if argv[1] == "inspect" else next(a for i, a in answers.items() if i in argv) if argv[1] == "run" else (0, "")
+        if argv[1] == "run" and "sha256:slow" in argv:
+            raise subprocess.TimeoutExpired(argv, 1)
+        rc, out = (0, f"{run.on} {json.dumps(run.env)}") if argv[1] == "inspect" else next(
+            a for i, a in answers.items() if i in argv) if argv[1] == "run" else (0, "")
         return subprocess.CompletedProcess(argv, rc, out + "\n", "the cause" if rc else "")
     for name in ("_SESSIONS", "_BUILT", "_ASKED"):
         monkeypatch.setattr(E, name, {}, raising=False)
@@ -45,7 +48,8 @@ def docker(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("image, said", [
-    ("sha256:open", "/usr/local/bin/diff"), ("sha256:bare", "no python3"), ("sha256:broken", "the cause"), ("sha256:mute", "could not be asked")])
+    ("sha256:open", "/usr/local/bin/diff"), ("sha256:bare", "no python3"), ("sha256:broken", "the cause"), ("sha256:mute", "could not be asked"),
+    ("sha256:slow", "could not be asked in time")])
 def test_no_build_is_kept_on_an_image_its_user_can_change_or_that_could_not_be_asked(docker, image, said):
     x, docker.on = docker.x, image
     tree, own = str(x.sys / "gfso-exact-1/exact/delivery"), str(x.sys / "gfso-check-1/copy")
@@ -55,6 +59,13 @@ def test_no_build_is_kept_on_an_image_its_user_can_change_or_that_could_not_be_a
     assert said in why and "nothing it installed outside the delivered tree" in why, why
     assert not x.carries_build(tree) and not x.carries_build(own)
     assert all("the-image" in x.session(p).run_args() for p in (tree, own)), "a check started on what the build could write"
+
+
+def test_a_question_cut_by_its_time_leaves_no_container(docker):
+    x, docker.on = docker.x, "sha256:slow"
+    x.keep_build(str(x.sys / "gfso-exact-1/exact/delivery"))
+    asked, = [c for c in docker.calls if c[1] == "run"]
+    assert ["docker", "rm", "-f", asked[asked.index("--name") + 1]] in docker.calls
 
 
 def test_the_image_is_asked_once_and_never_the_container_the_build_ran_in(docker):

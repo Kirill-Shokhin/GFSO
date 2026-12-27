@@ -1170,6 +1170,8 @@ _BUILT: dict = {}
 #: why no build is kept on each image asked (`_CHANGEABLE`), '' where one is, by the image's id — a declared name may come to
 #: mean another image — and the environment its containers start with
 _ASKED: dict = {}
+#: the seconds an image has to answer: 0.5 the product's own (measured), one of many packages reads them all
+ASKED_S = 120
 #: each node temp's owner place (`temp_of`), whose session container mounts it
 _TEMPS: dict = {}
 #: each container's switch as last declared — the container's, not an object's: a session keeps its object for its whole
@@ -2505,7 +2507,7 @@ class _KeptBuilds:
     def _changeable(self, container: str) -> str:
         """Why no build is kept on the image `container` started from, '' where one is. Asked once an image and the
         environment its containers start with, in a container of the image's own: the build's says what the build left it
-        saying. A failure to ask keeps none, and is asked again."""
+        saying. A failure to ask, one cut by its time among them, keeps none, and is asked again."""
         got = self._docker("inspect", "-f", "{{.Image}} {{json .Config.Env}}", container)
         if not got.returncode:
             if (asked := got.stdout.strip()) in _ASKED:
@@ -2513,10 +2515,15 @@ class _KeptBuilds:
             image, _, env = asked.partition(" ")
             env = dict(v.partition("=")[::2] for v in json.loads(env) or ())
             path = env.pop("PATH", "")               # …the image's, asked about; the question's own python is the system's
-            got = self._docker("run", "--rm", *labelled(self.name, self.project_name), "--network", "none", "--cap-drop",
-                               "ALL", "--security-opt", "no-new-privileges", *_SMALL, *ceiling(),
-                               *[a for k, v in env.items() for a in ("-e", f"{k}={v}")], *SYS, "--entrypoint",
-                               "python3", image, "-I", "-c", _CHANGEABLE, path)
+            one = f"gfso-image-asked-{uuid.uuid4().hex[:12]}"
+            try:
+                got = self._docker("run", "--rm", "--name", one, *labelled(self.name, self.project_name), "--network", "none",
+                                   "--cap-drop", "ALL", "--security-opt", "no-new-privileges", *_SMALL, *ceiling(),
+                                   *[a for k, v in env.items() for a in ("-e", f"{k}={v}")], *SYS, "--entrypoint", "python3",
+                                   image, "-I", "-c", _CHANGEABLE, path, timeout=ASKED_S)
+            except subprocess.TimeoutExpired:
+                _end_cut(one)
+                return f"what the image's user can change could not be asked in time ({ASKED_S} s)"
         if got.returncode == 127:
             why = "the image has no python3 on the system's path to say what its user can change"
         elif got.returncode or not got.stdout.strip():
@@ -2528,8 +2535,8 @@ class _KeptBuilds:
         _ASKED[asked] = why
         return why
 
-    def _docker(self, *args) -> subprocess.CompletedProcess:
-        got = run(["docker", *args], timeout=600, text=True)
+    def _docker(self, *args, timeout: float = 600) -> subprocess.CompletedProcess:
+        got = run(["docker", *args], timeout=timeout, text=True)
         if got.returncode and (down := self.place_down(got.stderr)):
             raise PlaceUnavailable(self.name, down)
         return got
