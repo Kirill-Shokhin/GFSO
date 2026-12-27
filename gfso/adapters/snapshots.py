@@ -537,7 +537,7 @@ def _checkout(src: Source, at: Path, tree: str, commit: str, execution) -> set[s
     tree DELIVER recorded: it records their commit, whose objects are their agent's to forge —, cannot be read back as
     recorded, or lays past what its place held at DELIVER (`W.tree_past_place`); `Uncopied` where an object of it is
     missing — the system's loss, never the delivery's FAIL —; `OSError` where the copy could not be made."""
-    ex, end = execution.session(str(at)), [execution.python, "-I", "-c", _CHECKOUT]
+    ex, end = execution.session(str(at)), [execution.python, "-I", "-S", "-c", _CHECKOUT]
     there, env = execution.session(src.repo), G.env()
     rc, err, r = there.pipe([there.shell() or "bash", "-c", _PACK, "sh", commit, *G.APART], cwd=src.repo, env=env, into=ex,
                             into_args=[*end, "take", str(at), commit, tree, *G.APART], into_cwd=str(at.parent),
@@ -602,7 +602,7 @@ def _after_build(at: Path, tree: str, commit: str, execution, smudged: set = fro
     finally:
         execution.release(laid)
     ex = execution.session(str(at))
-    r = ex.run([execution.python, "-I", "-c", _CHECKOUT, "kept", str(at), commit, tree, *G.APART], cwd=str(at.parent),
+    r = ex.run([execution.python, "-I", "-S", "-c", _CHECKOUT, "kept", str(at), commit, tree, *G.APART], cwd=str(at.parent),
                timeout=BUILD_S, env=G.env())
     if r.returncode == 137 and ended_by_watch(ex):
         raise Uncopied(WATCHED)

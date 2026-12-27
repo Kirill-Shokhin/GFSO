@@ -248,7 +248,7 @@ LAY_MARGIN_KIB = 2 ** 20
 def _laid_kib(ex, at, commit: str, limit: int, stores) -> int | None:
     """What `commit`'s tree lays by `_LAID`, up to `limit` and a little past it; None unread."""
     try:
-        r = ex.run([ex.python, "-I", "-c", _LAID, str(limit), "\n".join(map(str, stores)), commit, *G.APART], cwd=str(at), timeout=600, env=_env())
+        r = ex.run([ex.python, "-I", "-S", "-c", _LAID, str(limit), "\n".join(map(str, stores)), commit, *G.APART], cwd=str(at), timeout=600, env=_env())
     except OSError:
         return None
     laid = (r.stdout or "").strip()
@@ -297,7 +297,7 @@ def du_kib(holder, place) -> int | None:
     Windows host it is an MSYS program on Git Bash's path alone, and a server started anywhere else recorded no measure
     at every keep — the tree-bomb guard holding nothing."""
     try:
-        r = holder.run([holder.python, "-I", "-c", _HELD], cwd=str(place), timeout=600, env=_env())
+        r = holder.run([holder.python, "-I", "-S", "-c", _HELD], cwd=str(place), timeout=600, env=_env())
     except (OSError, subprocess.TimeoutExpired):
         return None
     kib = (r.stdout or "").strip()
@@ -638,7 +638,7 @@ def carry_lfs(base, src, dst, want: dict, execution) -> list[str]:
     take = lambda store, oid, size: there.pipe(
         [there.shell() or "sh", "-c", 'cat -- "$1"', "sh", lfs.path_in(store, oid)], cwd=str(src), into=into,
         timeout=_SLOW, into_cwd=str(dst),
-        into_args=[into.python, "-I", "-c", _TAKE_LFS, _stores(base, dst)[0], oid, str(size)])[2].returncode == 0
+        into_args=[into.python, "-I", "-S", "-c", _TAKE_LFS, _stores(base, dst)[0], oid, str(size)])[2].returncode == 0
     return [path for oid, (size, path) in want.items() if not any(take(s, oid, size) for s in _stores(base, src))]
 
 

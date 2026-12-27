@@ -240,7 +240,7 @@ def test_one_filter_process_serves_a_git_call_and_the_repositorys_own_does_not_r
     _g(base, "config", "filter.lfs.clean", f"touch {(tmp_path / 'THEIRS').as_posix()}", lfs=False)
     monkeypatch.setenv("GIT_TRACE", str(trace := tmp_path / "trace"))
     _g(base, "add", "-A")
-    starts = [ln for ln in trace.read_text(errors="replace").splitlines() if "run_command" in ln and " -I -c " in ln]
+    starts = [ln for ln in trace.read_text(errors="replace").splitlines() if "run_command" in ln and " -I -S -c " in ln]
     assert len(starts) == 1, starts
     assert not (tmp_path / "THEIRS").exists(), "the repository's own filter ran under the system's git"
     assert all(_is_pointer(base, "", f"f{i}.bin") for i in range(20))
@@ -248,7 +248,7 @@ def test_one_filter_process_serves_a_git_call_and_the_repositorys_own_does_not_r
 
 def test_the_validators_command_line_rides_argv_on_windows(tmp_path):
     at = "C:/" + "x" * 120
-    line = subprocess.list2cmdline(["python3", "-I", "-c", S._CHECKOUT, "checkout", at, "a" * 40, "b" * 40,
+    line = subprocess.list2cmdline(["python3", "-I", "-S", "-c", S._CHECKOUT, "checkout", at, "a" * 40, "b" * 40,
                                     *G.APART, *L.filter_args("python3")])
     assert len(line) < 16_000, len(line)                    # …CreateProcess's bound is 32767
 

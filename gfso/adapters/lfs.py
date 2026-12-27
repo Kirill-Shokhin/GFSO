@@ -7,7 +7,7 @@ container names this module as the `lfs` filter (`filter_args`): a checkout writ
 pointer stood — only once its size and sha256 are the pointer's; otherwise the pointer stays —, and a staging writes
 the pointer back, the content kept in the repository's own store, so no delivery commits an LFS file's content as a
 blob. One process per git call, speaking git's long-running filter protocol (`main`). Run as a filter, this file is
-the whole program — stdlib only, under `python -I`: git starts it in the work tree, whose files are an agent's."""
+the whole program — stdlib only, under `python -I -S`: git starts it in the work tree, whose files are an agent's."""
 import ast
 import base64
 import functools
@@ -220,7 +220,7 @@ _HOST = ("settings", "filter_args", "is_object")
 
 @functools.cache
 def settings(python: str = "python3") -> tuple:
-    """((key, value), …) naming this module, run by `python -I`, the `lfs` filter's process — a git call's `-c`
+    """((key, value), …) naming this module, run by `python -I -S`, the `lfs` filter's process — a git call's `-c`
     (`filter_args`), and a node's clone's own config, so an agent's own git there agrees (`worktrees.ensure`)."""
     with open(__file__, encoding="utf-8") as f:
         tree = ast.parse(f.read())     # …the program without its docstrings and host code: it rides every git call's argv
@@ -230,7 +230,7 @@ def settings(python: str = "python3") -> tuple:
                 and isinstance(n.body[0].value, ast.Constant):
             n.body = n.body[1:] or [ast.Pass()]
     packed = base64.b64encode(zlib.compress(ast.unparse(tree).encode(), 9)).decode()
-    return (("filter.lfs.process", f"{python} -I -c \"import base64,zlib;exec(zlib.decompress(base64.b64decode("
+    return (("filter.lfs.process", f"{python} -I -S -c \"import base64,zlib;exec(zlib.decompress(base64.b64decode("
                                     f"'{packed}')))\""), ("filter.lfs.required", "true"))
 
 

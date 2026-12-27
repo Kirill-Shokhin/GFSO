@@ -946,13 +946,15 @@ def _system_run(name: str, image: str, flags: list, script: Path, args: list, mi
     `OWN` (of `mode`) holds its log well past the log's cap on refusals, room left for what it passes; the log's host
     `mirror` named on it, so any removal of it keeps the log first (`_keep_logs`). Bounded in memory and processes by
     its `flags`, or it does not start: one unbounded container can starve every project on the machine
-    (`container_limits`). Its Python isolated: it is root's, and a session's commands stand on what a build left in the
-    home, whose user site Python reads at its start (`keep_build`)."""
+    (`container_limits`). Its Python isolated and with no installed package (`-I -S`), as every one the system starts on the
+    standard library alone: it is root's, and a session's commands stand on what a build left (`keep_build`), whose hooks a
+    start that reads packages runs. A second layer, not the measure: a build that could write the interpreter or its
+    standard library would answer under any flags, so no build is kept on an image that lets it (`_CHANGEABLE`)."""
     if not {"--memory", "--pids-limit"} <= set(flags):
         raise ValueError(f"{name}: a system container starts bounded in memory and processes")
     run(["docker", "run", "-d", "--init", "--name", name, *flags, *CONTAINER_LOG, *ceiling(), "--label", f"gfso.log={mirror}",
          "--tmpfs", f"{OWN}:size={3 * door.LOG_CAP // 2 ** 20}m,mode={mode}", image,
-         "/bin/sh", "-c", f'export PATH={SYSTEM_PATH}:$PATH; until [ -f {OWN}/run.py ]; do sleep 0.1; done; exec python3 -I -X utf8 {OWN}/run.py "$@"', "sh", *args],
+         "/bin/sh", "-c", f'export PATH={SYSTEM_PATH}:$PATH; until [ -f {OWN}/run.py ]; do sleep 0.1; done; exec python3 -I -S -X utf8 {OWN}/run.py "$@"', "sh", *args],
         timeout=120).check_returncode()
     run(["docker", "exec", *SYS, "-i", name, "/bin/sh", "-c", f"cat > {OWN}/laid && mv {OWN}/laid {OWN}/run.py"],
         input=script.read_bytes(), timeout=60).check_returncode()
@@ -1775,7 +1777,7 @@ class Commands:
             self.log(), "0700")
         laid = io.BytesIO()
         with tarfile.open(fileobj=laid, mode="w") as t:
-            for name, mode, data in ((shell.CLIENT, 0o555, b"#!/usr/bin/env -S python3 -I\n"
+            for name, mode, data in ((shell.CLIENT, 0o555, b"#!/usr/bin/env -S python3 -I -S\n"
                                       + Path(shell.__file__).read_bytes()), (shell.BESIDE, 0o444, shell.GUARD.encode()),
                                      (shell.NO_GIT, 0o555, shell.NONE.encode())):
                 (i := tarfile.TarInfo(Path(name).name)).size, i.mode = len(data), mode
@@ -2817,7 +2819,7 @@ class ContainerExecution(_SystemWrites, _KeptBuilds, ExecutionPort):
         # where nothing stands: into a directory or a link left there, `cp -a` copies INTO it (critic 3) — made fresh
         # by the same call that copies, so nothing can stand there between a look and the copy. What is left out goes
         # on its input: a list of a big tree's ignored paths outgrows a command line
-        r = self.bytes_call([self.python, "-I", "-c", _COPY_LEAVING, src, dst], cwd=src, root=True, timeout=timeout,
+        r = self.bytes_call([self.python, "-I", "-S", "-c", _COPY_LEAVING, src, dst], cwd=src, root=True, timeout=timeout,
                             start=True, input=b"\0".join(p.encode() for p in leave_out))
         if r.returncode:
             err = r.stderr.decode("utf-8", "replace").strip()
