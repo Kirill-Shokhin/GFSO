@@ -455,7 +455,10 @@ STATED_PROMPT = ("You are given the words a person said and numbered clauses a p
                  "whether the person's words state or plainly imply it — a demand the person made. A clause the words do "
                  "not name (a property added, a rule of how, a detail nobody asked) is not stated.")
 STATED_SCHEMA = {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "items": {
-    "type": "object", "required": ["n", "stated"], "properties": {"n": {"type": "string"}, "stated": {"type": "boolean"}}}}}}
+    "type": "object", "required": ["n", "stated"], "properties": {
+        "n": {"type": "string", "description": "the clause's number in the list"}, "stated": {"type": "boolean"}}}}}}
+#: …and what the one more call says of the clauses the first reply gave no answer for
+STATED_AGAIN = "\n\nA reply before gave these clauses no answer: answer each, its number in this list under `n`."
 
 
 def _described(spec: dict, cut: dict) -> dict:
@@ -485,7 +488,7 @@ class _Agreement:
         self.llm, self.engine, self.root_id, self.task, self.on, self.held = llm, engine, root_id, task, on, contract_fixed
         self.asks = asks        # …the customer's notes: they ask too (`_reference`)
         self.found: dict[tuple, tuple[str, str]] = {}
-        self.unpinned: dict[tuple, list] = {}       # …the clauses its `asked` states and no check of it refuses
+        self.unpinned: dict[tuple, list] = {}       # …the clauses kept that no check of it refuses; `stated` True, or None: no answer
         self.tried: set[tuple] = set()              # …(criterion, clause) handed to a repair: one attempt each
         self.clauses: dict = {}         # …what was read of the criteria's clauses, by `criterion_digest`: the review's
         self.undecided: set[tuple] = set()
@@ -544,10 +547,11 @@ class _Agreement:
 
     def _clauses_of(self, spec: dict, due: list) -> dict:
         """`spec` with what each criterion `due` states: a clause no check of its own refuses (`unpinned_clauses`) that the
-        person's words do not state (`_stated`) is cut from its description, by rule, its description the clauses that
-        stay (A1(i), §2.2: the system's own words decide nothing nobody pins); one they state is the
-        repair's to pin, once (`repair`), and else read at contact (§8.3). A criterion whose clauses gave no answer is
-        left as written: the review says so and reads it again (`runner._with_clauses_pinned`)."""
+        person's words are read not to state (`_stated`) is cut from its description, by rule, its description the clauses
+        that stay (A1(i), §2.2: the system's own words decide nothing nobody pins); one they state is the
+        repair's to pin, once (`repair`), and else read at contact (§8.3). No answer cuts nothing (⊥, §2.3): a clause
+        `_stated` has none for stays as written, said in the `residue`; a criterion whose split gave none is left as
+        written, and the review says so and reads it again (`runner._with_clauses_pinned`)."""
         crits = [(n, c, _criterion(c)) for n, c in due]
         self.clauses = unpinned_clauses(self.engine, self.engine.graph.get_task(TaskId(self.root_id)), self.llm,
                                         [(n, k) for n, _, k in crits], self.clauses, Stage.AUTHORING_AGREE)
@@ -559,27 +563,34 @@ class _Agreement:
             self.unpinned.pop(key, None)
             if key not in read:
                 continue
-            kept = [x for x in read[key][1] if x["pinned"] or (key, x["clause"]) in stated]
-            if still := [x for x in kept if not x["pinned"]]:
+            kept = [x for x in read[key][1] if x["pinned"] or stated.get((key, x["clause"])) is not False]
+            if still := [{**x, "stated": stated.get((key, x["clause"]))} for x in kept if not x["pinned"]]:
                 self.unpinned[key] = still
             if len(kept) < len(read[key][1]):
                 cut[key] = "; ".join(x["clause"] for x in kept) or "; ".join(p.behaviour for p in k.check)
                 self.clauses[criterion_digest(_criterion({**c, "description": cut[key]}))] = kept
         return _described(spec, cut)
 
-    def _stated(self, rows: list) -> set:
-        """{(criterion, clause)} of `rows` (criterion, its spec, the clause) whose clause the person's words state — the
+    def _stated(self, rows: list) -> dict:
+        """{(criterion, clause): whether the person's words state it} of `rows` (criterion, its spec, the clause) — the
         whole text this authoring writes from (`_reference`), never only the fragment the criterion quotes: a clause
-        his request states elsewhere is his. One call; ⊥ states none."""
-        if not rows:
-            return set()
-        listed = "\n".join(f"{i}. clause: {x['clause']}" for i, (_, _, x) in enumerate(rows, 1))
-        out = self.llm.complete_structured(STATED_PROMPT, f"# THE PERSON'S WORDS\n{_reference(self)}\n\n# CLAUSES\n"
-                                                          f"{listed}", STATED_SCHEMA)
-        tag_stage(self.llm, Stage.AUTHORING_AGREE)
-        said = {str(y.get("n")).strip() for y in (out or {}).get("items") or () if isinstance(y, dict)
-                and y.get("stated") is True} if isinstance(out, dict) else set()
-        return {(key, x["clause"]) for i, (key, _, x) in enumerate(rows, 1) if str(i) in said}
+        his request states elsewhere is his. One call, a clause named in its reply by its number or by its own text; those
+        with no answer are asked once more, alone, and one still without is absent — ⊥, never read as not stated."""
+        said, left = {}, rows
+        for again in ("", STATED_AGAIN):
+            if not left:
+                break
+            listed = "\n".join(f"{i}. clause: {x['clause']}" for i, (_, _, x) in enumerate(left, 1))
+            out = self.llm.complete_structured(STATED_PROMPT, f"# THE PERSON'S WORDS\n{_reference(self)}\n\n# CLAUSES\n"
+                                                              f"{listed}{again}", STATED_SCHEMA)
+            tag_stage(self.llm, Stage.AUTHORING_AGREE)
+            items = [y for y in (out.get("items") or () if isinstance(out, dict) else ()) if isinstance(y, dict)]
+            for value in (False, True):         # …a clause answered both ways is not cut
+                named = {str(y.get("n")).strip() for y in items if y.get("stated") is value}
+                said |= {(key, x["clause"]): value for i, (key, _, x) in enumerate(left, 1)
+                         if named & {str(i), x["clause"].strip()}}
+            left = [(key, c, x) for key, c, x in left if (key, x["clause"]) not in said]
+        return said
 
     _SIDE = {"description": "Change the check so it decides what the description says — the TASK takes its side.",
              "check": "Change the description to state what the check decides — the TASK takes the check's side."}
@@ -596,8 +607,8 @@ class _Agreement:
                 f"and no check of it refuses it — a result that {x['admits']} passes every check of it")
 
     def _to_pin(self) -> list[str]:
-        """The clauses `asked` states that no check refuses, each handed to the repair once: pin a check refusing it."""
-        due = [(k, x) for k, xs in self.unpinned.items() for x in xs if (k, x["clause"]) not in self.tried]
+        """The clauses the person's words state that no check refuses, each handed to the repair once: pin one."""
+        due = [(k, x) for k, xs in self.unpinned.items() for x in xs if x["stated"] and (k, x["clause"]) not in self.tried]
         self.tried |= {(k, x["clause"]) for k, x in due}
         return [self._unpinned_line(k, x) + ". Pin a check of it that refuses that result" for k, x in due]
 
@@ -614,7 +625,9 @@ class _Agreement:
         was not shown — the build's residue."""
         return [line + (" — the TASK demands both: its author's to repair (§9.7), reported, not reworded."
                         if takes == "both" else " — the repair left it.") for line, takes in self.found.values()] + [
-            self._unpinned_line(k, x) + " — the repair did not pin it: read at contact (§8.3)"
+            self._unpinned_line(k, x) + " — the repair did not pin it: read at contact (§8.3)" if x["stated"] else
+            f"{k[0]} / criterion {k[1]}: whether the person's words ask «{x['clause']}», which no check of it refuses, is "
+            f"undecided — asked twice, the model gave no answer (⊥): left as written"
             for k, xs in self.unpinned.items() for x in xs] + [
             f"{n} / criterion {c}: whether its description agrees with its checks is undecided — the check's call "
             f"gave no answer (⊥)" for n, c in sorted(self.undecided)] + (
