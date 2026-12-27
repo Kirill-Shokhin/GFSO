@@ -187,9 +187,9 @@ def after_no_verdict(engine, task_id, started: bool) -> str:
 
     ⊥ recorded (`BOTTOM`) once two reports on this delivery returned no value — the first ask and its one re-ask —, or
     at once where the one standing leaves only what no re-ask changes (`accounting.no_ask_changes`: a check past its
-    whole bound, a criterion not decidable as written); else the one re-ask where this run started, told in one line
-    why (`packets.validator_packet`); else nothing was asked (`NOT_STARTED`: the account's limit, the place down, a
-    transport or copy refused before a model ran), which counts nothing."""
+    whole bound, a criterion not decidable as written); else the one re-ask where this run started, over the
+    whole contract and told why (`packets._refused_line`); else nothing was asked (`NOT_STARTED`: the account's limit,
+    the place down, a transport or copy refused before a model ran), which counts nothing."""
     rec = engine.refused_report_for_this_delivery(TaskId(task_id))
     if bottom_recorded(rec):
         return BOTTOM

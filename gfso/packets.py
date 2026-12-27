@@ -653,7 +653,7 @@ def validator_packet(engine: Engine, task, deliverable: str, workdir: Optional[s
     """The validator's self-contained input: contract + the DELIVER report + what the delivery changed (`changes`: {node: its `change_text`}; none where the caller read none).
     Embedded by the system — the validator has no graph access (read-only instrument, §10.3). `seen`: the system's own
     runs of the pins (`_criteria_text`); `procedure`: {node: the parts' procedure its run runs}. On the one re-ask one
-    line says why the last report on this delivery was not admitted (`_refused_line`)."""
+    line asks for the whole contract again and says what the last report left undecided (`_refused_line`)."""
     tid = str(task.id)
     crits = _criteria_text(engine, task, tuple(task.spec.criteria), workdir, seen, (procedure or {}).get(tid))
     return (f"# Node under validation: {tid} — {task.spec.name}\n\n{task.spec.description}\n"
@@ -680,11 +680,20 @@ def owners_answers_said(engine: Engine, task) -> str:
             + "".join(f"- {x}\n" for x in said)) if said else ""
 
 
+#: what a report is asked to cover, at a first ask and at the re-ask alike
+EACH_REPORTED = "report on every criterion listed, each in its own entry"
+
+
 def _refused_line(engine: Engine, task) -> str:
-    """The one line the re-ask is told (`validate.after_no_verdict`): why the last report on this delivery was not
-    admitted — the refusal, or which criteria it left undecided."""
+    """The one line the re-ask is told (`validate.after_no_verdict`): the whole contract asked again, by name, and what
+    the last report on this delivery left undecided — the refusal — as where to look first."""
+    # …the whole, for a verdict stands on one report (§2.3): told its gap alone, a validator answered that criterion and
+    # left out the rest, and the re-ask was spent on no verdict (2026-12-27)
     gap = (engine.refused_report_for_this_delivery(task.id) or {}).get("defects")
-    return f"\nThe last report on this delivery was not admitted: {gap}\n" if gap else ""
+    names = ", ".join(f"'{c.name}'" for c in task.spec.criteria)
+    return (f"\nThe last report on this delivery was not admitted: no entry of it stands, so {EACH_REPORTED}, with its "
+            f"observation on this delivery — {names}. What it left undecided, and why — look there first: {gap}\n"
+            if gap else "")
 
 
 def _last_fail_line(engine: Engine, task) -> str:
@@ -717,7 +726,7 @@ def scope_validator_packet(engine: Engine, parts: list, workdir: Optional[str], 
     return ("# One scope under validation — the nodes one executor session delivered, parts before the whole\n\n"
             "Validate EACH node below against ITS OWN criteria, over the artifact as delivered. Every "
             "`per_criterion` entry names its node in `task_id` (the id in the node's heading) and the "
-            "criterion by its EXACT name; report on every criterion listed, each in its own entry. A node's verdict is the "
+            f"criterion by its EXACT name; {EACH_REPORTED}. A node's verdict is the "
             "conjunction of its own criteria (§2): a part that fails is that part's FAIL.\n\n"
             + "\n".join(blocks)
             + "\n" + _working_directory(workdir, validating=True) + _scratch_note(scratch))
