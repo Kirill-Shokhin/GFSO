@@ -44,7 +44,7 @@ from gfso.decompose import NoPlan, decompose_into, artifact as _artifact, planni
 from gfso.engine import unread
 from gfso.engine.acts import Act
 from gfso.decompose.build import build_graph_live, fits_whole
-from gfso.core.graph.review import NO_VERDICT, asked_again, at_contact, obliges, open_findings, undecided_key, undecided_line
+from gfso.core.graph.review import NO_VERDICT, UNDECIDED, asked_again, at_contact, obliges, open_findings, undecided_key, undecided_line
 from gfso.core.protocol.procedure import probes_from
 from gfso.engine.events import emit_cb
 from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
@@ -814,9 +814,11 @@ def _the_files_review(plan: str, heard: tuple = (), why: str = "", joined: Optio
                  and obliges(g, sents))
     # …with what the review and the reading of the go's words left there, a leaf's or a split's: his to judge on the result
     told = left + tuple(g for g in r.get("residue") or () if obliges(g, sents))
-    parts = {str(g["part"]): {"part": str(g["part"]), "open": [], "residue": [x for x in told if x.get("part") == g["part"]],
-                              "background": [], "closed": []} for g in told if g.get("part")}
     owed = tuple(g for g in r.get("undecided_obligations") or () if g not in left and obliges(g, sents))
+    # …and each part's, its split's to secure: read with the split's draft, whichever draft read the goal's
+    parts = {str(g["part"]): {"part": str(g["part"]), "background": [], "closed": [],
+                              **{k: [x for x in gs if x.get("part") == g["part"]] for k, gs in (("open", owed), ("residue", told))}}
+             for g in owed + told if g.get("part")}
 
     def read(engine: Engine, node: str) -> None:
         """The draft on `node` read by the file's review."""
@@ -824,7 +826,8 @@ def _the_files_review(plan: str, heard: tuple = (), why: str = "", joined: Optio
         over = not root and node in rooted            # …the split of the root just read: the goal's reading stands on it
         if root:
             rooted.add(node)
-        undecided, residue = () if over else owed + tuple(heard), tuple(g for g in told if root or not over or g.get("part"))
+        undecided = tuple(g for g in owed if not (root if g.get("part") else over)) + (() if over else tuple(heard))
+        residue = tuple(g for g in told if root or not over or g.get("part"))
         verdicts = () if root else tuple(r.get("criteria_verdicts") or ())
         conflicts = () if root else tuple(r.get("conflicts") or ())
         gaps = undecided or conflicts or any(v.get("verdict") != "sufficient" for v in verdicts)
@@ -835,12 +838,15 @@ def _the_files_review(plan: str, heard: tuple = (), why: str = "", joined: Optio
         def reading(scratch: Engine, *_) -> NodeCritique:
             """The file's review as the reading of the draft, over what the go stands on."""
             kept = _critic_runner.landed_reading(scratch, TaskId(node), r if root else {}, undecided, residue)
+            # …each under the text it was read from: the part as this file states it
+            read_of = [{**p, "goal": k.spec.description, "scope": [str(x) for x in k.spec.scope]}
+                       if (k := scratch.graph.get_task(TaskId(i))) is not None else p for i, p in parts.items()]
             return NodeCritique(
                 node, gate_passed=bool(r.get("gate_passed", True)),
                 semantic_covered=None if r.get("semantic_covered") is None else not gaps, semantic_findings=found,
                 criteria_verdicts=verdicts, conflicts=conflicts, undecided_obligations=undecided, residue=residue,
                 goal_read=not over and bool(undecided or residue) or bool(root and r.get("goal_reading")),
-                parts_read=bool(parts and not root), parts_obligations=() if root else tuple(parts.values()), **kept)
+                parts_read=bool(parts and not root), parts_obligations=() if root else tuple(read_of), **kept)
         _critic_runner.review_draft(engine, TaskId(node), read=reading)
         # …only what this draft leaves open: an answer given on the root's creation is carried onto its split's reading
         # of the same words (`carried_disputes`), and answering it again is refused
@@ -927,12 +933,18 @@ def _kept_for_its_author(engine: Engine, root_id: str, no: DraftUnreviewed) -> d
     where a machine decomposes it, its person's, for what its own moves could not answer (`Engine.asks_the_person`)."""
     with engine.drafts.at(no.draft):
         read, lift = engine.drafts_review(root_id), engine.lift_of(root_id)
+        theirs = [k for k in open_findings(read) or () if k.startswith(f"{UNDECIDED}[")]
+        drafted = ", draft=true" if engine.graph.get_task(TaskId(root_id)) is not None else ""
     return {**_tools.held_for_its_review(engine, no, {"verb": "auto_decompose", "root_id": root_id, "land": True}),
             "root_id": root_id, "subtasks": [],
             "say": (f"The plan is authored and kept, nothing of it issued: its review (`get_review(task_id={root_id})`) has findings "
                     + ("its decomposer, the system, could not answer by its own moves: tell the person, whose goal it is — "
                        "their goal sharpened is a new authoring, or they lift it here: " if read.get("persons") else
-                       "only its author answers: ") + lift + ".")}
+                       "only its author answers: ") + lift + "."
+                    + (" A part's finding is answered by its key — " + "; ".join(
+                        f"`dispute_finding(task_id={root_id}, criterion={k!r}, why=<their reason>{drafted})`" for k in theirs)
+                       + " — or repaired by a note naming it, `refine_plan(plan=<the file>, note=<it>)`; `dispute` on the go "
+                         "answers only what the go's own words ask." if theirs else ""))}
 
 
 def _the_kept_authoring_lands(engine: Engine, root_id: str) -> dict:
