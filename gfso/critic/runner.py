@@ -1857,7 +1857,8 @@ def _decide(engine, task, llm, prior: tuple, part: bool = False) -> tuple[dict, 
     then ⊥. Passed over, an objection in the person's own words left its obligation decided by the same answer. One to a line
     that is no recorded clause is remembered (`raised`), its counter-example owed a refusal like a clause's (`review.owed`).
     THE ONE EXCEPTION is an obligation asked for the first time whose every open line the call files as a further instance of
-    what a pin runs (`KINDS`): residue, read at contact.
+    what a pin runs (`KINDS`): residue, read at contact. On a split that opens its gate, so a second call, asked those lines
+    alone and told nothing of the first, must file them so too, else it holds; an atomic goal gates on none and pays no call.
 
     A cheap assessment over a fixed list, instead of another open-ended reading of the goal. It
     cannot invent an obligation — new ones arrive only when the goal text itself changes — which is
@@ -1897,12 +1898,19 @@ def _decide(engine, task, llm, prior: tuple, part: bool = False) -> tuple[dict, 
     for o in by:
         for n in _ranged(o.get("n", "")) if isinstance(o, dict) else ():
             named_by.setdefault(n, []).extend(str(x) for x in o.get("by") or ())
+    further = {k for k, (g, own) in enumerate(zip(prior, at)) if not g.get("carried") and _further(own, done, said)}
+    unagreed = set()
+    if further and (part or engine.graph.get_active_children(task.id)):
+        _, second, _ = ask({n for k in further for n in at[k] if said[n]})
+        filed = {n: [o for named, o in second if n in named] for n in lines}
+        unagreed = {k for k in further if not all(_further({n: at[k][n]}, (), filed) for n in at[k] if said[n])}
+        said = {n: os + filed[n] if os else os for n, os in said.items()}       # …what the second gives against one holds it too
     out, by = [], {}
-    for g, own in zip(prior, at):
+    for k, (g, own) in enumerate(zip(prior, at)):
         if all(n in done and not said[n] for n in own):
             by[_held(g)] = list(dict.fromkeys(x for n in own for x in named_by.get(n, ())))
         else:
-            out.append(_undecided_now(g, own, said, [n for n in own if n in silent]))
+            out.append(_undecided_now(g, own, said, [n for n in own if n in silent], k in further - unagreed, k in unagreed))
     out = _Reading(out)
     out.by = by
     return out
@@ -1941,9 +1949,17 @@ def _line_answer(llm, task, prompt: str, lines: set) -> tuple[Optional[dict], li
     return None, [], "the checker's answer objects to no line of the list, twice"
 
 
-def _undecided_now(g: dict, own: dict, said: dict, silent: list) -> dict:
+def _further(own: dict, done, said: dict) -> bool:
+    """Is a line of `own` left undecided, and each such one objected to (`said`), every time as a further instance of what a
+    pin runs? One it names no kind for, once, is none."""
+    left = [said[n] for n in own if said[n] or n not in done]
+    return bool(left) and all(os and all(o.get("kind") == FURTHER for o in os) for os in left)
+
+
+def _undecided_now(g: dict, own: dict, said: dict, silent: list, further: bool, unagreed: bool = False) -> dict:
     """The obligation `g` as the deciding call left it undecided: its lines `own` ({number: line}), the objections to each
-    (`said`), and those it twice gave no answer for (`silent`).
+    (`said`), and those it twice gave no answer for (`silent`); `further`, filed as a further instance — `unagreed`, by the
+    first call alone.
 
     A CARRIED FINDING DOES NOT CARRY ITS OLD ARGUMENT. The DECISION here is current — these
     obligations are still undecided by the criteria as they now stand — but the `why`/`admits`
@@ -1960,16 +1976,15 @@ def _undecided_now(g: dict, own: dict, said: dict, silent: list) -> dict:
     unheard = "; ".join(f"«{own[n]}»" for n in silent)
     # …and one already open leaves only by being decided, never by a relabel: a pin added that runs the behaviour but not
     # the condition the goal names (load) let a re-check call it a further instance, and adding a pin re-checks only
-    # the open list — gone to residue, nothing would name it again while the goal stands (critic over the design). One it
-    # names no kind for, once, gates; and it files none as background: that is the goal reader's call, made before
-    objections = [o for n in own for o in said[n]]
-    further = not g.get("carried") and not silent and all(o.get("kind") == FURTHER for o in objections)
+    # the open list — gone to residue, nothing would name it again while the goal stands (critic over the design). And it
+    # files none as background: that is the goal reader's call, made before
     kept = g if further else _with_raised(g, [admits(o) for n in own if n not in clauses for o in said[n] if admits(o)])
     return {**kept, "carried": True, "rechecked": True, "first_reading": _first_reading(g), "kind": FURTHER if further else "",
             # …and with a current counter-example, the first reading is not shown at all: "only cat and sort are
             # pinned", false for an hour, was what the issuer kept answering (critic over e9e19d4)
             "admits": ("(RE-CHECKED against the criteria as they stand now and still not decided by them — "
                        "a NEW pinned check of the clause it names closes it.) "
+                       + ("One call filed it as a further case of what a check runs, a second did not: it holds. " if unagreed else "")
                        + (f"Asked twice, the checker gave no answer for {unheard}: until it does, that holds. " if unheard else "")
                        + (f"Still admitted now: {now}" if now else
                           "The argument below is the FIRST reading of the goal and does not describe "
