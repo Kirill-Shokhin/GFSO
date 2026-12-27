@@ -8,8 +8,10 @@ from pathlib import Path
 
 import gfso
 
-#: an interpreter of the system's — `.python`, `python3`, `sys.executable` — handed a program by `-c`
-_CALL = re.compile(r'(?:\.python|"python3?"|sys\.executable)\s*,\s*((?:"-[A-Za-z]+"\s*,\s*)*)"-c"')
+#: an interpreter of the system's — `.python`, `python3` (an image's entrypoint too), `sys.executable` — handed a program by `-c`
+_CALL = re.compile(r'(?:\.python|"python3?"(?:\s*,\s*image)?|sys\.executable)\s*,\s*((?:"-[A-Za-z]+"\s*,\s*)*)"-c"')
+#: …and what one started reading its packages runs: the installation's own build, the question of what those packages are
+_READS_PACKAGES = ("from gfso", "_CHANGEABLE")
 
 
 def test_every_program_the_system_hands_python_by_c_runs_isolated():
@@ -17,7 +19,7 @@ def test_every_program_the_system_hands_python_by_c_runs_isolated():
     calls = [(p.relative_to(root), m) for p in root.rglob("*.py") for m in _CALL.finditer(p.read_text(encoding="utf-8"))]
     assert len(calls) >= 3, "the guard finds the calls it guards (`_OWN_GIT`, `_CHECKOUT`, `_FIND`)"
     assert not [str(p) for p, m in calls if not {'"-I"', '"-S"'} <= set(re.findall(r'"-\w"', m[1]))
-                and "from gfso" not in m.string[m.end():m.end() + 60]], "a `-c` program run without `-I -S`"      # …the installation's own build
+                and not any(x in m.string[m.end():m.end() + 60] for x in _READS_PACKAGES)], "a `-c` program run without `-I -S`"
 
 
 def test_every_program_the_system_starts_in_a_shells_words_runs_isolated():
@@ -29,5 +31,6 @@ def test_every_program_the_system_starts_in_a_shells_words_runs_isolated():
 
 
 def test_the_guard_reads_a_call_without_isolation():
+    assert _CALL.search('"--entrypoint", "python3", image, "-u", "-c", _X')[1] == '"-u", '
     assert _CALL.search('ex.run([ex.python, "-c", _X])')[1] == ""
     assert '"-I"' in _CALL.search('ex.run([ex.python, "-I", "-c", _X])')[1]

@@ -306,7 +306,7 @@ class _Record:
             tail = collections.deque(maxlen=5)
             self.proc = LocalExecution().popen(["docker", "run", "--rm", "-i", "--name", listener(), "--network", "host", "--cap-drop", "ALL",
                                                 "--cap-add", "NET_RAW", "--log-driver", "none", "--security-opt", "no-new-privileges", "-u", "0", "--read-only", "--memory", "64m",
-                                                "--memory-swap", "64m", "--pids-limit", "16", "--cpus", "0.5", *ceiling(), "--entrypoint", "python3", image, "-u", "-c", _LISTEN, str(BUDGET), str(PORTS)],
+                                                "--memory-swap", "64m", "--pids-limit", "16", "--cpus", "0.5", *ceiling(), "--entrypoint", "python3", image, "-I", "-S", "-u", "-c", _LISTEN, str(BUDGET), str(PORTS)],
                                                env=host_env(), cwd=str(data_dir()), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             proc = self.proc
 
