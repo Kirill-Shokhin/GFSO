@@ -31,6 +31,9 @@ SAME = [{"clause": "Scores counts per extension", "admits": "Not scored"},
         {"clause": "Reports the rest", "admits": "Other checks are silently dropped"}]
 HELD = {"gaps": [{**ob("it scores only the two checks"), "clauses": SAME}]}
 KEY = "undecided: [k1] it scores only the two checks"
+#: what `Reader`'s split makes of `SAME`: a falsifier for each clause it is given
+SPLIT = [{"clause": f"the whole of {k}", "admits": f"it breaks {k}"} for k in (1, 2, 3)]
+APART = [{**c, "admits": f"no line of «{c['clause']}»"} for c in SAME]
 told = lambda said: len({" ".join(x.casefold().strip(" .").split()) for x in said}) == len(said)
 
 
@@ -78,7 +81,7 @@ def _left_open(engine, monkeypatch, answers, why, calls=3, **held):
     assert len(split) == calls, f"split {len(split)} times"
     assert out == [KEY], "a finding with no clauses told apart was closed"
     g = _stored(engine)
-    assert g["clauses"] == [] and g["unsplit"] == why and "NOT SPLIT INTO CLAUSES TOLD APART" in g["admits"]
+    assert not R._clauses_of(g) and "told" not in g and g["unsplit"] == why and "NOT SPLIT INTO CLAUSES TOLD APART" in g["admits"]
     assert g["first_reading"] == "a result that breaks it", "the note stacked on the first reading"
     assert g["unrefuted_by"] == [], "no witness ran it, yet its pins were recorded as not refusing it"
     return split
@@ -94,7 +97,8 @@ def test_a_finding_whose_falsifiers_repeat_is_split_again_before_the_witness(eng
     _held(engine, monkeypatch)
     out, split = _witness_round(engine, monkeypatch, Reader(HELD, [_decided_by("c1b")]))
     assert split and out == [], "the finding was not split again"
-    assert _record(engine)["closed"][0]["clauses"] == [{"clause": "the whole", "admits": "it breaks"}]
+    closed = _record(engine)["closed"][0]
+    assert closed["told"] == SPLIT and closed["clauses"] == SAME, "what its reading said was replaced by the split"
 
 
 def test_a_stored_record_whose_falsifiers_repeat_is_split_again(engine, monkeypatch):
@@ -102,14 +106,15 @@ def test_a_stored_record_whose_falsifiers_repeat_is_split_again(engine, monkeypa
     assert not told([c["admits"] for c in _stored(engine)["clauses"]])
     out, split = _witness_round(engine, monkeypatch, Reader(HELD, [_decided_by("c1b")]))
     assert split and out == [], "the stored clauses reached the witness unsplit"
-    assert _record(engine)["closed"][0]["clauses"] == [{"clause": "the whole", "admits": "it breaks"}]
+    closed = _record(engine)["closed"][0]
+    assert closed["told"] == SPLIT and closed["clauses"] == SAME, "what its reading said was replaced by the split"
 
 
 def test_a_split_is_tried_again(engine, monkeypatch):
     _held(engine, monkeypatch)
-    out, split = _witness_round(engine, monkeypatch, Splitter(HELD, [_decided_by("c1b")], answers=[SAME, SAME[2:]]))
+    out, split = _witness_round(engine, monkeypatch, Splitter(HELD, [_decided_by("c1b")], answers=[SAME, APART]))
     assert len(split) == 2 and out == []
-    assert _record(engine)["closed"][0]["clauses"] == SAME[2:]
+    assert _record(engine)["closed"][0]["told"] == APART
 
 
 def test_a_split_that_keeps_repeating_a_falsifier_leaves_the_finding_open(engine, monkeypatch):
@@ -152,6 +157,6 @@ def test_a_claim_over_an_unsplit_finding_stays_a_claim(engine, monkeypatch):
     assert claim().get("claimed") == KEY
     _review(engine, monkeypatch, Splitter(HELD, [still(("1", "unprobed_condition"))], answers=[SAME]))
     g = _stored(engine)
-    assert (g["clauses"], g["unsplit"], g["unrefuted_by"]) == ([], "repeated a falsifier", [])
+    assert (R._clauses_of(g), g["unsplit"], g["unrefuted_by"]) == ([], "repeated a falsifier", [])
     assert claim().get("claimed") == KEY and engine.open_l2_findings(ROOT, draft=True) == [KEY], "held against a witness never run"
     assert "claim" in engine._answer_of(ROOT, _record(engine), KEY, "decided_by", ["c1"], None, "exec-1")

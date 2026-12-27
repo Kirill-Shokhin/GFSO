@@ -143,16 +143,39 @@ def obliges(g: dict, sentences: dict) -> bool:
 
 
 def clauses_of(g: dict) -> list:
-    """`g`'s clauses as a reading gave them, each a {clause, admits} with both said; [] where none is, or where the
+    """What of `g` the witness runs, each a {clause, admits}: the split made of its clauses (`told`,
+    `critic.runner._clauses`), else those its readings gave; [] where none is, or where the
     witness, reading each `admits` alone, could not tell them apart (`untold`)."""
-    cs = said(g)
+    cs = said(g, "told") or said(g)
     return [] if untold(cs) else cs
 
 
-def said(g: dict) -> list:
-    """`g`'s clauses with both their clause and its falsifier said, told apart or not."""
-    return [{"clause": str(c["clause"]), "admits": str(c["admits"])} for c in g.get("clauses") or ()
+def said(g: dict, of: str = "clauses") -> list:
+    """`g`'s clauses with both their clause and its falsifier said, told apart or not: every one any reading gave
+    (`joined_clauses`), or `of` its split, `told`."""
+    return [{"clause": str(c["clause"]), "admits": str(c["admits"])} for c in g.get(of) or ()
             if isinstance(c, dict) and str(c.get("clause", "")).strip() and str(c.get("admits", "")).strip()]
+
+
+def _flat_said(text: str) -> str:
+    """A clause's words for comparing: case, spacing and a closing period aside."""
+    return " ".join(text.casefold().strip(" .").split())
+
+
+def joined_clauses(mine: list, theirs: list) -> list:
+    """The clauses `mine` (`said`) with another reading's `theirs`, none replaced: one of the same words is one, and one of
+    the same falsifier is one test (§1.3 (i)), shown by both texts. A falsifier `theirs` gives twice told its own two
+    clauses apart by nothing: they are kept as they stand, for a split (`untold`)."""
+    out, n = [dict(c) for c in mine], Counter(_flat_said(c["admits"]) for c in theirs)
+    for c in theirs:
+        if any(_flat_said(c["clause"]) in map(_flat_said, (o["clause"], *o["clause"].split(" / "))) for o in out):
+            continue
+        same = next((o for o in out[:len(mine)] if _flat_said(o["admits"]) == _flat_said(c["admits"])), None)
+        if same is not None and n[_flat_said(c["admits"])] == 1:
+            same["clause"] += f" / {c['clause']}"
+        else:
+            out.append(dict(c))
+    return out
 
 
 #: why a split's falsifiers are not told apart (`untold`): one named for two clauses — five read «Not scored» held a
@@ -169,7 +192,7 @@ _JOINS = re.compile(r"(?:[,;—]|\s-)\s*(?:or|или|либо)\b|\beither\b.*\bo
 def untold(cs: list) -> dict:
     """{why (`TWICE`, `EITHER`): the falsifiers of `cs` it names, each once as first said}; empty where each names one
     result of its own."""
-    flat = lambda a: " ".join(a.casefold().strip(" .").split())     # …case, spacing and a closing period aside
+    flat = _flat_said
     n, out = Counter(flat(c["admits"]) for c in cs), {}
     for a in (c["admits"] for c in cs):
         for why, hit in ((TWICE, n[flat(a)] > 1), (EITHER, _JOINS.search(a))):

@@ -251,9 +251,9 @@ def test_findings_read_through_one_pin_set_are_witnessed_in_one_call(e):
     task = e.graph.get_task(ROOT)
     counts, errors = [("root", c) for c in task.spec.criteria]
     over = {"a": [counts, errors], "b": [errors, counts], "c": [counts]}
-    asked = [{"part": None, "obligation": o, "clauses": [{"clause": o, "admits": f"breaks {o}"}]} for o in over]
+    asked = [{"part": None, "obligation": o, "told": [{"clause": o, "admits": f"breaks {o}"}]} for o in over]
     llm = Seen()
     llm.witnessed = []
     R._witness(e, task, llm, asked, {R._held(g): over[g["obligation"]] for g in asked}, "x")
     assert sorted(llm.witnessed) == [(1, ["breaks c"]), (2, ["breaks a", "breaks b"])], llm.witnessed
-    assert [g["clauses"][0]["_verdict"][0] for g in asked] == [["counts", "errors"], ["counts", "errors"], ["counts"]]
+    assert [g["told"][0]["_verdict"][0] for g in asked] == [["counts", "errors"], ["counts", "errors"], ["counts"]]

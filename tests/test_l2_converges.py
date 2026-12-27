@@ -81,9 +81,10 @@ class Reader(Checker):
                                            for i in range(_numbered(prompt, WITNESS))]})
         if CLAUSES in prompt:       # …an obligation's, never a criterion's own words: theirs have a test of their own
             self.calls.append({"cost_usd": 0.0})
-            listed = re.findall(r"^(\d+)\. .* it is broken by: ", prompt.split(CLAUSES, 1)[1], re.M)
-            return json.dumps({"items": [{"n": n, "clauses": [{"clause": "the whole", "admits": "it breaks"}]}
-                                         for n in listed]})
+            listed = re.findall(r"^(\d+)\. .* it is broken by: (.*)$", prompt.split(CLAUSES, 1)[1], re.M)
+            return json.dumps({"items": [{"n": n, "clauses": [  # …each clause it is given owed one of its own
+                {"clause": f"the whole of {k}", "admits": f"it breaks {k}", "of": k} for k in re.findall(r"\((\d+)\) ", said)]
+                or [{"clause": "the whole", "admits": "it breaks"}]} for n, said in listed]})
         if "# THE PERSON'S NEW WORDS" in prompt or "CUSTOMER'S NOTES" in prompt:
             self.calls.append({"cost_usd": 0.0})
             return json.dumps(self.added or {"gaps": []})

@@ -41,7 +41,7 @@ from gfso.core.graph.review import (DEMANDED, REPLACED, SET_ASIDE, SPLIT, carrie
                                     deciders, goal_key, grown, pool_labels, progress_baseline, read_stamp, pool_named,
                                     obliges, review_read, sentence_state, sentences_of as _sentences, side_id, text_on,
                                     undecided_key, undecided_line, undecided_text, witness_pool)
-from gfso.core.graph.review import EITHER, TWICE, clauses_of as _clauses_of, said as _said, untold as _untold
+from gfso.core.graph.review import EITHER, TWICE, clauses_of as _clauses_of, joined_clauses, said as _said, untold as _untold
 from gfso import store
 from gfso.core.types import CriticVerdict, PlaceUnavailable, Stage, State, TaskId
 from gfso.executions import execution_of
@@ -1205,7 +1205,7 @@ def _goal_record(engine, task, obligations, before: Optional[dict], whole=None) 
                  if _goal_changed(before, task, goal_of(engine, task))
                  else tuple((before or {}).get("goal_obligations") or _goal_reading_in(before or {}).get("open") or ()))
     return {"goal_obligations": [{"obligation": g.get("obligation", ""), "admits": _first_reading(g),
-                                  **({"clauses": c} if (c := _clauses_of(g)) else {}),
+                                  **_said_clauses(g),
                                   **({"read_from": r} if (r := g.get("read_from")) and r != now else {}),
                                   **{k: g[k] for k in ("unsettled", "over", "sentence", "key", "fresh") if g.get(k)}}
                                  for g in whole],
@@ -1307,7 +1307,7 @@ def _still_undecided(engine, task, llm, prior: tuple, *, stage: Stage = Stage.UN
     # …one the deciding call itself kept open says ITS counter-example, and the lift a claim on it was told
     # (`_unpinned_named`); one it read decided, the witness's disagreement
     left = ([{**{k: v for k, v in g.items() if k != "unsplit"},
-              **{k: kept[key(g)][k] for k in ("unrefuted_by", "witnessed", "clauses", "unsplit", "unpinned")
+              **{k: kept[key(g)][k] for k in ("unrefuted_by", "witnessed", "told", "unsplit", "unpinned")
                  if k in kept[key(g)]},
               **({"admits": f"{g.get('admits', '')} {'; '.join(u)}."} if (u := kept[key(g)].get("unpinned")) else {})}
              if key(g) in kept else g for g in left if key(g) not in gone]
@@ -1361,7 +1361,7 @@ WITNESS_MARK = "# EACH RESULT, TO BE RUN THROUGH THE CHECKS"
 
 
 def _witnessed(engine, task, llm, asked: list, named: dict, claimed: set, part: bool, stage) -> tuple[list, dict]:
-    """Which held findings `asked` close: each clause's falsifier (`_clauses`, fixed from the text alone) refused by a
+    """Which held findings `asked` close: each clause's falsifier (`_clauses`, fixed from the text alone, every reading's) refused by a
     pin `named` for it — the deciding call's `decided_by`, or the owner's claim; every pin it was decided over where it
     names none. (closed, {key: entry kept open, the disagreement said}). The witness is shown each result and the pins,
     never the obligation's words nor the goal: the measured wrong closing was a pin read as deciding a clause because
@@ -1376,7 +1376,7 @@ def _witnessed(engine, task, llm, asked: list, named: dict, claimed: set, part: 
     no = ([], "")
     closed, kept = [], {}
     for g in asked:
-        cs = g["clauses"]
+        cs = g["told"]
         if pins[key(g)] and cs and all(c.get("_verdict", no)[0] for c in cs):
             by = {p for c in cs for p in c["_verdict"][0]}
             closed.append({**_bare_clauses(g), "by": sorted(by),
@@ -1433,7 +1433,7 @@ def _witness(engine, task, llm, asked: list, pins: dict, stage) -> dict:
     it, `_verdict` — the pins it fails, by their labels, and the part of a check that catches it; a clause the witness
     gave no answer for has none (⊥). {key: {(node, name): label}} of the pins each was run through."""
     key = _held
-    rows = [(g, c) for g in asked if pins[key(g)] for c in g["clauses"]]
+    rows = [(g, c) for g in asked if pins[key(g)] for c in g["told"]]
     said = {key(g): pool_labels([(n, c.name) for n, c in pins[key(g)]]) for g in asked}
     alike: dict = {}        # …the results read through the same pins, a call to themselves: another finding's decide nothing here
     for g, c in rows:
@@ -1495,8 +1495,8 @@ def unpinned_clauses(engine, task, llm, criteria, read: dict, stage) -> dict:
     gs = _clauses(engine, task, llm, gs, False, stage, retries=CRITERION_RETRIES)
     _witness(engine, task, llm, gs, {_held(g): g["pins"] for g in gs}, stage)
     return {**out, **{g["part"]: [{"clause": c["clause"], "admits": c["admits"], "pinned": bool(c["_verdict"][0])}
-                                  for c in g["clauses"]]
-                      for g in gs if g["clauses"] and all("_verdict" in c for c in g["clauses"])}}
+                                  for c in g["told"]]
+                      for g in gs if g["told"] and all("_verdict" in c for c in g["told"])}}
 
 
 #: what a pin runs, named in its command: a test file, and the function where `::` names one
@@ -1638,8 +1638,16 @@ def _now() -> str:
 
 
 def _bare_clauses(g: dict) -> dict:
-    """`g` with its clauses as stored — the witness's working verdicts left off."""
-    return {**g, "clauses": [{"clause": c["clause"], "admits": c["admits"]} for c in g.get("clauses") or ()]}
+    """`g` with its clauses as stored — as its readings said them, and the split the witness ran where it is not they; the
+    witness's working verdicts left off."""
+    told, mine = _said(g, "told"), _said(g)
+    return {**{k: v for k, v in g.items() if k not in ("clauses", "told")}, **({"clauses": mine} if mine else {}),
+            **({"told": told} if told and told != mine else {})}
+
+
+def _said_clauses(g: dict) -> dict:
+    """The clauses of `g` as its record keeps them (`_bare_clauses`)."""
+    return {k: v for k, v in _bare_clauses(g).items() if k in ("clauses", "told")}
 
 
 def _checks_in(pins, said, labels: "dict | None" = None) -> list:
@@ -1674,10 +1682,12 @@ def _pins_for(engine, task, read: dict, g: dict, named, part: bool) -> list:
     return sorted(pool, key=lambda p: (p[0], p[1].name) not in hit)
 
 
-#: a held finding with no clauses on record (a record older than them, or a reading that gave none) — split once, from its
-#: words alone, and fixed on the finding
+#: a held finding with no clauses told apart on record (a record older than them, a reading that gave none, or one whose
+#: falsifiers name no one result) — split once, from its words and the clauses its readings gave, and fixed on the finding
+#: — each clause of it naming, under `of`, the one it splits where the finding came with clauses of its own
 CLAUSES_SCHEMA = {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {
-    "n": {"type": "string"}, "clauses": CLAUSES}, "required": ["n", "clauses"]}}}, "required": ["items"]}
+    "n": {"type": "string"}, "clauses": {**CLAUSES, "items": {**CLAUSES["items"], "properties": {
+        **CLAUSES["items"]["properties"], "of": {"type": "string"}}}}}, "required": ["n", "clauses"]}}}, "required": ["items"]}
 CLAUSES_MARK = "# EACH OBLIGATION, IN ITS OWN WORDS"
 
 
@@ -1696,17 +1706,28 @@ CLAUSES_RETRIES = 2
 CRITERION_RETRIES = 1
 
 
+def _whose(x: dict) -> set:
+    """What of the clauses it was given a split's item `x` gives a falsifier of its own: each by its number (`of`; one
+    falsifier for several is none of theirs), or by its words."""
+    cs = [c for c in x.get("clauses") or () if isinstance(c, dict) and str(c.get("admits", "")).strip()]
+    return {at[0] for c in cs if len(at := _ranged(c.get("of", ""))) == 1} | {str(c.get("clause", "")) for c in cs}
+
+
 def _clauses(engine, task, llm, gs: list, part: bool, stage, retries: int = 0) -> list:
-    """`gs`, each with its clauses: those a reading gave, else split now from the obligation's words — no pin shown — in
-    one call per DECIDE_BATCH, again up to `CLAUSES_RETRIES` times (`retries`, where given). One whose split failed or still gives falsifiers not
-    told apart keeps no clause and its `unsplit` why, so nothing closes it this round: its first reading as one clause is a
+    """`gs`, each with `told`, the clauses its witness runs (`review.clauses_of`): those its readings gave, else split now
+    from the obligation's words and those clauses — no pin shown — in
+    one call per DECIDE_BATCH, again up to `CLAUSES_RETRIES` times (`retries`, where given). One whose split failed, still gives falsifiers not
+    told apart or leaves a clause of its readings without one, keeps none and its `unsplit` why, so nothing closes it this round: its first reading as one clause is a
     disjunction, and one pin refusing one disjunct closed a seven-clause finding (critic, 2026-12-07)."""
-    out = [{**{k: v for k, v in g.items() if k != "unsplit"}, "clauses": _clauses_of(g)} for g in gs]
-    need = [g for g in out if not g["clauses"]]
+    out = [{**{k: v for k, v in g.items() if k != "unsplit"}, "told": _clauses_of(g)} for g in gs]
+    need = [g for g in out if not g["told"]]
+    listing = lambda cs: (" — its clauses, each owed at least one `admits` of its own, its number under `of`: "
+                          + " ".join(f"({k}) {c['clause']}" for k, c in enumerate(cs, 1))) if cs else ""
     for _ in range(1 + (retries or CLAUSES_RETRIES)):
         for batch in [need[i:i + DECIDE_BATCH] for i in range(0, len(need), DECIDE_BATCH)]:
             listed = "\n".join(f"{i + 1}. {_bare(g, str(g['part'])) if part else g.get('obligation')}"
-                              + (f" — it is broken by: {r}" if (r := _first_reading(g)) else "") + "".join(f" — {RETOLD[w][0]}: {'; '.join(fs)}; {RETOLD[w][1]}"
+                              + (f" — it is broken by: {r}" if (r := _first_reading(g)) else "")
+                              + listing(_said(g)) + "".join(f" — {RETOLD[w][0]}: {'; '.join(fs)}; {RETOLD[w][1]}"
                                                                    for w, fs in (g.get("_untold") or {}).items())
                               for i, g in enumerate(batch))
             try:
@@ -1722,13 +1743,16 @@ def _clauses(engine, task, llm, gs: list, part: bool, stage, retries: int = 0) -
             got = {str(x.get("n", "")).strip(): x for x in (parsed or {}).get("items") or ()}
             for i, g in enumerate(batch, 1):
                 x = got.get(str(i)) or {}
-                g["clauses"], said = _clauses_of(x), _said(x)
-                if g["clauses"]:
+                said, whose = _said(x), _whose(x)
+                left = [c["clause"] for k, c in enumerate(_said(g), 1) if k not in whose and c["clause"] not in whose]
+                g["told"] = [] if left else _clauses_of(x)
+                if g["told"]:
                     g.pop("unsplit", None)
                 else:
                     why = _untold(said)
-                    g["unsplit"], g["_untold"] = "; ".join(why) if said else "the split failed", why or g.get("_untold")
-        need = [g for g in need if not g["clauses"]]
+                    g["unsplit"], g["_untold"] = ("the split failed" if not said else "; ".join(why) or
+                                                  f"no result of its own named for {'; '.join(left)}"), why or g.get("_untold")
+        need = [g for g in need if not g["told"]]
         if not need:
             break
     for g in out:
@@ -2324,7 +2348,7 @@ def _parts_read(engine, task, words: str, kids, llm, added: Optional[str] = None
                 # …history, motive, cost, a hold, a line of the reader's own instructions: no duty, set aside and listed
                 _fold((back if echo or g.get("kind") == BACKGROUND else out)[i],
                       {"obligation": str(g.get("obligation", "")), "admits": str(g.get("admits", "")),
-                       **({"clauses": c} if (c := _clauses_of(g)) else {}), **({"echo": True} if echo else {})})
+                       **_said_clauses(g), **({"echo": True} if echo else {})})
     return (out, tuple({**g, "part": i} for i in sorted(back) for g in back[i])) if any_read else (None, ())
 
 
@@ -2512,7 +2536,7 @@ def _words_reading(ask, ids: dict, before: dict, node) -> Optional[dict]:
             continue
         votes.setdefault(at[0], {"reads": "demand", "why": "its own finding names it"})
         out["found"].append({"obligation": str(g["obligation"]), "admits": str(g.get("admits", "")),
-                             **({"clauses": c} if (c := _clauses_of(g)) else {}), "sentence": ids[at[0]]})
+                             **_said_clauses(g), "sentence": ids[at[0]]})
     for r in filter(lambda r: isinstance(r, dict), parsed.get("replaces") or ()):
         e, by = before.get(str(r.get("n", "")).strip().strip("[]")), _ranged(r.get("by"))
         if e and len(by) == 1 and by[0] in ids and r.get("as") in ("replaced", "withdrawn"):
@@ -2995,14 +3019,20 @@ def _fold(found: list, gap: dict) -> None:
 
     FOLDED, NOT DROPPED. The threshold is a heuristic and it can be wrong, so the other reading's wording rides along
     with the finding it was folded into: a caller who thinks they are two obligations can see both, and one who does
-    not is handed one finding instead of three (2026-08-21)."""
+    not is handed one finding instead of three (2026-08-21). So do its clauses (`joined_clauses`): the first reading's
+    alone, a demand only a later one split off was lost. A split made of the shorter list (`told`) is of that list."""
     words = _obligation_words(gap.get("obligation", ""))
     if not words:
         return
     same = next((g for g in found if g.get("sentence") == gap.get("sentence") and _same_obligation(words, _obligation_words(g.get("obligation", "")))), None)
     if same is None:
         found.append(gap)
-    elif gap.get("obligation") not in (phrasings := same.setdefault("also_phrased", [])):
+        return
+    if len(joined := joined_clauses(mine := _said(same), _said(gap))) > len(mine):
+        same.pop("told", None)
+    if joined:
+        same["clauses"] = joined
+    if gap.get("obligation") not in (phrasings := same.setdefault("also_phrased", [])):
         phrasings.append(gap.get("obligation"))
 
 

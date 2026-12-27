@@ -57,12 +57,12 @@ def test_the_retry_offers_a_list_of_one_state_a_way_to_stand():
 
 
 def test_the_live_split_is_split_again_before_the_witness(engine, monkeypatch):
-    _held(engine, monkeypatch)
-    r = Splitter(HELD, [_decided_by("c1b")], answers=[JOINED, APART])
+    _held(engine, monkeypatch, gaps=GAPS)
+    r = Splitter(GAPS, [_decided_by("c1b")], answers=[JOINED, [{**c, "of": "1"} for c in APART]])
     out, split = _witness_round(engine, monkeypatch, r)
     assert not _shown_joined(r), "the witness was shown a falsifier of two outcomes"
     assert len(split) == 2 and f"{R.RETOLD[R.EITHER][0]}: {LIVE}" in split[1], "the retry was not told what joined"
-    assert out == [] and _record(engine)["closed"][0]["clauses"] == APART
+    assert out == [] and _record(engine)["closed"][0]["told"] == APART
 
 
 def test_a_split_that_keeps_joining_alternatives_leaves_the_finding_open(engine, monkeypatch):
@@ -76,7 +76,7 @@ def test_a_stored_record_whose_falsifier_joins_alternatives_is_split_again(engin
     r = Reader(GAPS, [_decided_by("c1b")])
     out, split = _witness_round(engine, monkeypatch, r)
     assert split and not _shown_joined(r), "the stored clause reached the witness unsplit"
-    assert out == [] and _record(engine)["closed"][0]["clauses"] == [{"clause": "the whole", "admits": "it breaks"}]
+    assert out == [] and _record(engine)["closed"][0]["told"] == [{"clause": "the whole of 1", "admits": "it breaks 1"}]
 
 
 def test_a_witness_over_a_joined_falsifier_holds_no_claim(engine, monkeypatch):
