@@ -86,7 +86,8 @@ the UI they are the Decompose and Edit forms. Same engine, same audit log, which
 ```
 create_task("api", {"name": "…", "description": "…", "criteria": [
     {"name": "…", "description": "…",
-     # what will be RUN to decide it — pinned now, before the work (A1, §2)
+     # what will be RUN to decide it — pinned now, before the work (A1, §2); a script of its own that uses the standard
+     # library alone starts `python3 -I -S {inputs}/judge.py`: the check runs over what the delivery's build installed
      "check": [{"behaviour": "…", "command": "…", "expect": "…"}]}]})
 decompose("api", children=[{"task_id": "schema", "spec": {…}, "covers": ["…"]}, …],
           accepted_risks=[…])           # the split admitted whole: every criterion covered, its register given

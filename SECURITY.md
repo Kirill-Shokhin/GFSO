@@ -378,18 +378,22 @@ container there, and writes those of this installation alone. A container is kno
   check, the validator's commands and an issuer ruling on that delivery start from it, each in a fresh
   container of its own, so what one of them leaves reaches no other. That is code the delivery chose: what a
   build leaves anywhere its container's user may write — the home, `/tmp`, a directory of the image that user
-  owns — stands in every check and every command over that delivery, and a Python started without `-I` runs the
-  hooks left for it. So a build can answer a check of its own delivery, one that runs only its issuer's script
-  among them, unless the check starts `python3 -I` and names its programs by the system's paths, as
-  whoever writes a check and the validator are told to. The system itself opens no login shell and takes no shell snapshot over a built delivery: no shell startup file of the
+  owns — stands in every check and every command over that delivery, and a Python that reads
+  installed packages runs the hooks left among them. So a build can answer a check of its own delivery, one that runs
+  only its issuer's script among them. Whoever writes a check and the validator are told to start a script that uses the
+  standard library alone `python3 -I -S` and to name its other programs by the system's paths; nothing refuses a check
+  that does not. In a container such a start is out of the build's reach where `python3` is the system's (below). On the
+  host it is a default, not a bound: the build writes the environment lent to its copy, and can write that
+  environment's interpreter itself. The system itself opens no login shell and takes no shell snapshot over a built delivery: no shell startup file of the
   build's is read before a validator's command or an issuer's. A command that asks for a login shell (`bash -l`)
   reads the build's profile, and delivered code a validator runs can still change what its later commands in that session print. What a
   build that succeeded installed is not recorded — its output is dropped — and a check's row does not say it
   ran over what a build left. What it does not
   reach: the model's client starts from the execution's own image, so no build replaces the program that
   holds the validator's session; the system's own programs come from the system's directories, before the
-  home's, its git reads no configuration there and its Python, root's among it, no packages; nothing of
-  another delivery. On a declared image whose user can change what the system's programs are made of, a build could
+  home's, its git reads no configuration there and its Python, root's among it, starts reading no
+  installed package (`-I -S`) — a second layer: what holds is that no build could write that Python, as follows; nothing
+  of another delivery. On a declared image whose user can change what the system's programs are made of, a build could
   replace them, the ones the system starts as root among them. So no build is kept on an image whose user owns or can
   write anything under `/usr`, `/bin`, `/sbin`, `/lib*` or `/etc`, what the system's Python loads or
   `LD_LIBRARY_PATH` and `LD_PRELOAD` name, the target of a link found in any of those, or a directory on the way to

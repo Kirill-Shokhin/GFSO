@@ -1488,6 +1488,8 @@ name = ""
 # prints, the system's run failing the check where it prints no such part. Where no command decides it, write
 # `procedure = "…"` instead of command/expect/exact: the checker performs those words, the system never runs them. A check that already holds before any work (a suite that must stay green)
 # also carries `mutation = "…"`: bash that breaks the base so it fails — the go runs it and refuses a check still holding.
+# A command that runs only a script of its own, using the standard library alone, starts it `python3 -I -S {{inputs}}/judge.py`
+# and names its other programs by the system's paths (`/usr/bin/diff`): what the delivery's build installed runs hooks in any other.
 # Copy the block for the next criterion.
 [[plan.root_criteria]]
 name = ""

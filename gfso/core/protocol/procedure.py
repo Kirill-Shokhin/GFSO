@@ -777,10 +777,10 @@ DERIVED_EXITS_0 = ("a derivation's command itself exits 0, and one that broke is
                    "(steps joined by `;`, never `&&`: `set -e` stops at a broken one, and the tail covers the judge alone)")
 
 #: What an author is told of a check's `command` — one text for every schema that pins a probe (`Probe.command`).
-COMMAND_TEXT = ("how to observe the behaviour; one that runs only its issuer's own self-contained script starts it isolated, "
-                "`python3 -I {inputs}/judge.py`, and names its other programs by the system's paths (`/usr/bin/diff`), since "
-                "the check runs over what the delivery's build left, and a Python that reads its startup hooks can be "
-                "answered for by them")
+COMMAND_TEXT = ("how to observe the behaviour; one that runs only its issuer's own script, using the standard library "
+                "alone, starts it `python3 -I -S {inputs}/judge.py` and names its other programs by the system's paths "
+                "(`/usr/bin/diff`), since the check runs over what the delivery's build left, and a Python that reads installed "
+                "packages runs the hooks left among them")
 PROCEDURE_TEXT = ("a procedure in words for the checker to perform — never run by the system; use it where no command "
                   "decides the behaviour, and leave `command`, `expect`, `inputs`, `exact` and `bound_s` empty")
 MUTATION_TEXT = ("for a check that already holds before any work (a suite that must stay green, a file that already "

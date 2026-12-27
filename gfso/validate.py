@@ -130,7 +130,8 @@ _VALIDATOR_SCHEMA = {
                                                 "command": {"type": "string", "description":
                                                             "the exact shell command, re-runnable as-is in the delivered "
                                                             "artifact's own directory: the delivered files by THEIR "
-                                                            "names, `python`/`pytest` invoked plainly"},
+                                                            "names, no program by a path of this run's own (its copy, "
+                                                            "its scratch, its lent interpreter)"},
                                                 # …and an absence made to SHOW: a command that prints nothing cannot
                                                 # tell «no matches» from «never ran» (MCP door, wave 23, 2026-09-03)
                                                 "printed": {"type": "string", "description":
