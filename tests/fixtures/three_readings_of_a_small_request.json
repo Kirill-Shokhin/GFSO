@@ -1,0 +1,275 @@
+{
+ "request": "Сделай маленькую утилиту на питоне: python exts.py КАТАЛОГ печатает, сколько файлов с каждым расширением лежит в этом каталоге без подкаталогов, самые частые сверху, при равенстве по алфавиту; файлы без расширения считает отдельной строкой.",
+ "records": {
+  "the argument": {
+   "readings": [
+    [
+     {
+      "obligation": "Запуск `python exts.py КАТАЛОГ` печатает подсчёт файлов по расширениям для указанного каталога.",
+      "admits": "Программа не принимает каталог как аргумент, игнорирует его или печатает что-то кроме подсчёта по расширениям.",
+      "clauses": [
+       {
+        "clause": "Каталог передаётся аргументом командной строки и используется как каталог подсчёта.",
+        "admits": "Программа не читает аргумент КАТАЛОГ или подсчитывает другой каталог."
+       },
+       {
+        "clause": "Вывод состоит из подсчёта файлов по расширениям.",
+        "admits": "Вывод содержит не подсчёт по расширениям, а что-то другое, либо подсчёта нет."
+       }
+      ]
+     },
+     {
+      "obligation": "Считаются только файлы, лежащие непосредственно в каталоге, без подкаталогов.",
+      "admits": "Программа рекурсивно обходит вложенные подкаталоги и учитывает файлы из них, либо учитывает сами подкаталоги как файлы."
+     },
+     {
+      "obligation": "Для каждого расширения выводится число файлов с этим расширением в каталоге.",
+      "admits": "Число для какого-либо расширения неверно, файл учтён под другим расширением или не учтён вовсе."
+     },
+     {
+      "obligation": "Строки упорядочены по убыванию количества: самые частые расширения сверху.",
+      "admits": "Строки идут по возрастанию количества, либо не отсортированы по количеству."
+     },
+     {
+      "obligation": "При равном количестве расширения упорядочены по алфавиту.",
+      "admits": "Расширения с одинаковым количеством идут не в алфавитном порядке."
+     },
+     {
+      "obligation": "Файлы без расширения выводятся отдельной строкой.",
+      "admits": "Файлы без расширения пропущены либо объединены с подсчётом какого-либо расширения."
+     }
+    ],
+    [
+     {
+      "obligation": "The utility takes the directory as its command-line argument: `python exts.py КАТАЛОГ`.",
+      "admits": "The program does not accept the directory as its argument, or needs some other invocation to run.",
+      "clauses": [
+       {
+        "clause": "Runs as `python exts.py КАТАЛОГ`, taking the directory from its first command-line argument.",
+        "admits": "A run with a directory argument fails, or reads the directory from somewhere other than the argument."
+       }
+      ]
+     },
+     {
+      "obligation": "Prints how many files lie in the directory with each extension.",
+      "admits": "A count for some extension is wrong, or an extension present among the files is not printed.",
+      "clauses": [
+       {
+        "clause": "Prints one count per file extension present among the directory's files.",
+        "admits": "An extension present among the files has no printed count."
+       },
+       {
+        "clause": "Each printed count equals the number of files in the directory with that extension.",
+        "admits": "A printed count differs from the true number of files with that extension."
+       },
+       {
+        "clause": "The utility takes the directory as its command-line argument and prints the counts for that directory.",
+        "admits": "The utility ignores the directory argument, or requires a different invocation, so `python exts.py КАТАЛОГ` does not produce the output."
+       },
+       {
+        "clause": "Only files directly inside the directory are counted; files in its subdirectories are not.",
+        "admits": "A file located in a subdirectory of the given directory is included in the counts."
+       },
+       {
+        "clause": "Each extension is printed with the number of files in the directory that carry it.",
+        "admits": "An extension present among the directory's files is missing from the output, or its printed count differs from the number of such files."
+       }
+      ]
+     },
+     {
+      "obligation": "Counts only the files directly in the directory, without subdirectories.",
+      "admits": "Files inside subdirectories are counted, or subdirectories themselves are counted as files.",
+      "clauses": [
+       {
+        "clause": "Files inside subdirectories of the given directory are not counted.",
+        "admits": "A file located in a subdirectory is included in some extension's count."
+       },
+       {
+        "clause": "Subdirectories are not counted as files, whatever their names.",
+        "admits": "A subdirectory, including one whose name looks like it has an extension, is included in a count."
+       }
+      ]
+     },
+     {
+      "obligation": "Lists the extensions with the most frequent first.",
+      "admits": "An extension with a smaller count is listed before one with a larger count.",
+      "clauses": [
+       {
+        "clause": "Lines are ordered by count, highest first.",
+        "admits": "A line with a smaller count appears above a line with a larger count."
+       }
+      ]
+     },
+     {
+      "obligation": "When counts are equal, the extensions are ordered alphabetically.",
+      "admits": "Two extensions with equal counts are not in alphabetical order.",
+      "clauses": [
+       {
+        "clause": "Among extensions with equal counts, they appear in alphabetical order. / Extensions with equal file counts are ordered alphabetically among themselves.",
+        "admits": "Two extensions with the same count appear in reverse alphabetical order or in an order that is not alphabetical."
+       }
+      ]
+     },
+     {
+      "obligation": "Files without an extension are counted on a separate line.",
+      "admits": "Files without an extension are merged into another extension's count, or are left out of the output.",
+      "clauses": [
+       {
+        "clause": "Files without an extension are shown on their own line, not folded into any other extension's count.",
+        "admits": "A file without an extension is added to another extension's count."
+       },
+       {
+        "clause": "Files without an extension are not omitted from the output.",
+        "admits": "Files without an extension are counted nowhere in the output."
+       },
+       {
+        "clause": "Files without an extension are reported on their own separate line, with their count.",
+        "admits": "Files without an extension are omitted, merged with another extension's count, or given a line that is not distinct from the extension lines."
+       }
+      ]
+     }
+    ],
+    [
+     {
+      "obligation": "The extension lines are ordered with the most frequent extension at the top.",
+      "admits": "An extension with a lower count is printed above one with a higher count.",
+      "clauses": [
+       {
+        "clause": "Extensions are listed in descending order of their file count, most frequent first.",
+        "admits": "Any pair of extensions where the one with the smaller count is printed before the one with the larger count."
+       }
+      ]
+     }
+    ]
+   ],
+   "left_open": "Runs as `python exts.py КАТАЛОГ`, taking the directory from its first command-line argument."
+  },
+  "the subdirectories": {
+   "readings": [
+    [
+     {
+      "obligation": "Running `python exts.py КАТАЛОГ` prints how many files with each extension lie in that directory, without descending into subdirectories.",
+      "admits": "The tally covers a directory other than the one given as the argument, or it counts files inside subdirectories.",
+      "clauses": [
+       {
+        "clause": "The tally is for the directory named by the КАТАЛОГ argument.",
+        "admits": "The tally is for a different directory, such as the working directory or a fixed path, or the argument is ignored."
+       },
+       {
+        "clause": "Only files directly inside that directory are counted, not files inside its subdirectories.",
+        "admits": "Files from subdirectories of the given directory are included in the counts."
+       }
+      ]
+     },
+     {
+      "obligation": "The output lists extensions with the most frequent ones at the top, \"самые частые сверху\".",
+      "admits": "Extensions are listed in ascending order of count, or in no count order.",
+      "clauses": [
+       {
+        "clause": "lines are ordered by file count, most frequent first",
+        "admits": "A rarer extension is listed above a more frequent one."
+       }
+      ]
+     },
+     {
+      "obligation": "When two extensions have equal counts, they are ordered alphabetically, \"при равенстве по алфавиту\".",
+      "admits": "Extensions with equal counts appear in non-alphabetical order.",
+      "clauses": [
+       {
+        "clause": "extensions with equal counts are ordered alphabetically",
+        "admits": "Two extensions with the same count appear in non-alphabetical order."
+       }
+      ]
+     },
+     {
+      "obligation": "Files without an extension are counted on a separate line, \"файлы без расширения считает отдельной строкой\".",
+      "admits": "Files without an extension have no line of their own.",
+      "clauses": [
+       {
+        "clause": "Files without an extension appear on their own line.",
+        "admits": "They have no line of their own, or they are folded into another extension's line."
+       },
+       {
+        "clause": "The count on that line is the number of files without an extension.",
+        "admits": "The line shows a count that is not the number of extension-less files, such as zero or a count including files with extensions."
+       },
+       {
+        "clause": "files without an extension are counted on their own separate line",
+        "admits": "Files without an extension are omitted, or are counted together with a named extension."
+       }
+      ]
+     }
+    ],
+    [
+     {
+      "obligation": "принимает каталог КАТАЛОГ аргументом командной строки и работает именно с ним",
+      "admits": "Ignores the directory argument and reports on the current directory or a fixed path.",
+      "clauses": [
+       {
+        "clause": "reads the directory named by the command-line argument",
+        "admits": "Reports on the current directory or some fixed directory instead of the one passed as the argument."
+       }
+      ]
+     },
+     {
+      "obligation": "считает файлы, лежащие в этом каталоге без подкаталогов",
+      "admits": "Counts files inside subdirectories, or descends into them recursively.",
+      "clauses": [
+       {
+        "clause": "counts only files that lie directly in the given directory",
+        "admits": "A file inside a subdirectory is included in the counts."
+       },
+       {
+        "clause": "does not count subdirectories as files",
+        "admits": "A subdirectory is counted as a file under some extension, or under the no-extension line."
+       }
+      ]
+     },
+     {
+      "obligation": "печатает, сколько файлов с каждым расширением",
+      "admits": "Prints extensions without counts, or counts that are not the number of files with that extension.",
+      "clauses": [
+       {
+        "clause": "each output line gives an extension and the number of files in the directory that have it",
+        "admits": "A line shows an extension without its count, or the count is wrong, for example a total over all files."
+       }
+      ]
+     }
+    ],
+    [
+     {
+      "obligation": "Running `python exts.py КАТАЛОГ` prints how many files with each extension lie in that directory, without descending into subdirectories.",
+      "admits": "The tally covers a directory other than the one given as the argument, or it counts files inside subdirectories.",
+      "clauses": [
+       {
+        "clause": "Subdirectories are not tallied as files under any extension.",
+        "admits": "A subdirectory is counted as a file and appears in some extension's count."
+       },
+       {
+        "clause": "The program takes the directory as its command-line argument and counts the files in that directory.",
+        "admits": "Counts a fixed or current directory instead of the one given, or fails to run with the argument given as in `python exts.py КАТАЛОГ`."
+       },
+       {
+        "clause": "It prints one line per extension, giving the number of files in that directory with that extension.",
+        "admits": "Omits an extension that occurs among the files, or gives a count that does not match the number of files with that extension."
+       }
+      ]
+     },
+     {
+      "obligation": "Only files directly in the directory without subdirectories are counted",
+      "admits": "Counts files inside subdirectories, or counts subdirectories as files."
+     },
+     {
+      "obligation": "Extensions are printed with the most frequent first",
+      "admits": "Lists the least frequent first, or lists extensions in no count order."
+     },
+     {
+      "obligation": "When counts are equal, extensions are printed in alphabetical order",
+      "admits": "Orders tied extensions non-alphabetically (reverse alphabetical, by first appearance, or arbitrary)."
+     }
+    ]
+   ],
+   "left_open": "Subdirectories are not tallied as files under any extension."
+  }
+ }
+}

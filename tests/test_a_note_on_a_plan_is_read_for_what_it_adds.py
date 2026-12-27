@@ -41,7 +41,7 @@ def test_a_note_is_read_beside_its_goal_for_what_it_adds_and_a_goal_alone_as_bef
     assert "\n" + GOAL in noted["prompt"] and "his note on the plan" in noted["prompt"], "the goal stands beside it"
     assert "A directive about the plan's own text" in noted["context"] and "is no demand on the result" in noted["context"]
     assert got["read"] == ["goal1", "note1"] and [s["votes"][0]["reads"] for s in got["sentences"]] == ["background"] * 2
-    assert not runner._with_own_words(got, ()), "a directive about the plan is no demand"
+    assert not runner.with_own_words(got, ()), "a directive about the plan is no demand"
 
 
 def test_a_later_note_is_read_alone_and_replaces_what_it_corrects():
@@ -53,5 +53,5 @@ def test_a_later_note_is_read_alone_and_replaces_what_it_corrects():
         "replaces": [{"n": "e1", "by": "1", "as": "replaced", "why": "characters instead"}]})
     assert list(numbered_words(said["prompt"]).values()) == [later], "the note before it is not read again"
     assert f"[e1] {FIRST}" in said["prompt"], "…and stands named among what he still asks"
-    assert [g["obligation"] for g in runner._with_own_words(got, ())] == [later]
+    assert [g["obligation"] for g in runner.with_own_words(got, ())] == [later]
     assert [s.get("replaced_by", {}).get("by") for s in got["sentences"]] == [None, "note2.1", None]

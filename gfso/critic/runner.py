@@ -2840,7 +2840,7 @@ def _read_words(llm, us: list, rec: dict, *, node="", scope=(), above: str = "",
     return out
 
 
-def _with_own_words(reading: dict, have) -> list:
+def with_own_words(reading: dict, have) -> list:
     """The findings of the round `reading` on sentences that oblige (`review.obliges`), with each such sentence of it that
     no finding names — nor one of `have`, what already stands on it — in its own words: his demand is never left ungated
     for want of a finding, and no finding speaks for another sentence."""
@@ -2876,7 +2876,7 @@ def keep_words(engine, task, got: dict, rec: Optional[dict] = None) -> None:
     """The round `got` (`_read_words`) onto `task`'s record `rec`, its findings each still to be decided (`fresh`)."""
     whole = tuple((rec or {}).get("goal_obligations") or ())
     _keep_reading(engine, task, {**_goal_reading_in(rec or {}), **_words_of(got)},
-                  (*whole, *({**g, "fresh": True} for g in _with_own_words(got, whole))), READ_ALONE)
+                  (*whole, *({**g, "fresh": True} for g in with_own_words(got, whole))), READ_ALONE)
 
 
 def contract_read(llm, text: str) -> Optional[dict]:
@@ -2915,7 +2915,7 @@ def words_decided(engine, task, llm, review: dict, us: list, only: list) -> Opti
     got = _read_words(llm, us, review if review.get("goal_reading") else {}, node=task.id, scope=task.spec.scope, only=only)
     if got is None:
         return None
-    new = _with_own_words(got, ())
+    new = with_own_words(got, ())
     left = _still_undecided(engine, task, llm, tuple(new)) if new else _Reading()
     mine = _goal_reading_in(review)
     return ({"goal_reading": {**mine, "open": [*(mine.get("open") or ()), *left],
@@ -3100,7 +3100,7 @@ def _stood(engine, task, llm, rec: dict, got: dict, stage) -> Optional[tuple]:
     kept = {finding_key(g): g if obliges(g, sents) else {**g, "fresh": True} for g in [*open_, *decided]}
     whole = [kept[o] for o in dict.fromkeys([*(finding_key(g) for g in rec.get("goal_obligations") or ()), *kept]) if o in kept]
     return (whole, [g for g in open_ if obliges(g, sents)], ended + lifted,
-            _with_own_words(got, whole) if his else out if got["rewritten"] else (), back)
+            with_own_words(got, whole) if his else out if got["rewritten"] else (), back)
 
 
 def _placed(g: dict, fresh) -> dict:

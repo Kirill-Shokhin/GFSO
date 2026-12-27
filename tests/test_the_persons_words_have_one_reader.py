@@ -13,7 +13,7 @@ sentence each reading spoke of, never a number.
 CONTROLS (each run): `Engine.mint` at the call instead of on the landed act → the held and the withdrawn tests; ids shared
 by text → the repeated-sentence test; an edited goal's kept sentences left out of
 the round, their votes carried (`_read_words`, `_aligned`) → the edited-goal test; no second asking in
-`_words_round` → the verdicts test; a finding with no sentence taken → the unnumbered test; `_with_own_words` returning
+`_words_round` → the verdicts test; a finding with no sentence taken → the unnumbered test; `with_own_words` returning
 the findings alone → the own-words and the split tests; `sentence_state` taking a replacer that is itself replaced as gone
 → the chain test; `_unread` always whole → the once and the refine tests; `_unread` without its old-record rule → the old
 record's; the split lines left out of `_obligations_first`, or owed in `_leaf_unmet` → the first fold's; `stood_on` keeping

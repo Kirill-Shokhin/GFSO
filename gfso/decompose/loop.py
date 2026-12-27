@@ -31,8 +31,8 @@ from gfso.core.protocol.procedure import (BOUND_TEXT, COMMAND_TEXT, DERIVED_EXIT
                                           with_named_files)
 from gfso.core.types import LLMProviderPort, Stage
 from gfso.config import MODEL_DEFAULT, sufficiency_at_authoring
-from gfso.core.graph.review import DEMANDED, SPLIT, sentence_state
-from gfso.critic.runner import ATOMICITY_PROMPT, ATOMICITY_SCHEMA, OWN_WORDS, contract_read
+from gfso.core.graph.review import DEMANDED, SPLIT, said, sentence_state
+from gfso.critic.runner import ATOMICITY_PROMPT, ATOMICITY_SCHEMA, OWN_WORDS, contract_read, with_own_words
 from gfso.llm import llm_factory
 from gfso.decompose.seams import critical_path, waves
 
@@ -633,21 +633,39 @@ def _owed_findings(gaps: list) -> str:
             + _listed(gaps, lambda n: "-")) if gaps else ""
 
 
-def _leaf_findings(gaps: list) -> str:
-    """The same list as a leaf's fold reads it, each under the number a criterion names it by."""
+def _as_decided(owed: list, round_: dict) -> tuple[list, list]:
+    """`owed` (`_obligations_first` of the round) as the plan will be decided against it: each as the readings joined it
+    (`runner.with_own_words`), with every clause any of them gave; and beside them the joined ones no line of `owed` is —
+    decided too, so shown, but unnumbered: the readings mostly restate each other, and each number costs a criterion."""
+    joined, sents = with_own_words(round_, ()), {s["id"]: s for s in round_["sentences"]}
+    of = [next((j for j in joined if j["sentence"] == g["sentence"]
+                and g["obligation"] in (j["obligation"], *j.get("also_phrased", ()))), g) for g in owed]
+    beside = [{**j, "welcome": sentence_state(sents[j["sentence"]], sents) == SPLIT} for j in joined if j not in of]
+    return ([{**j, "welcome": g.get("welcome")} for g, j in zip(owed, of)], sorted(beside, key=lambda g: g["welcome"]))
+
+
+def _leaf_findings(gaps: list, beside: list) -> str:
+    """The same list as a leaf's fold reads it (`_as_decided`), each under the number a criterion names it by."""
     return ("# THE GOAL'S OBLIGATIONS — every one must be DECIDED by the plan\n"
             "Each numbered line is an obligation of the goal and a result that would break it. Each is answered by a "
             "root criterion whose PINNED CHECKS refuse that result, and each root criterion names the obligation(s) it "
             "answers — several only where they state one demand again. A requirement written only as prose in a "
-            "criterion decides nothing.\n" + _listed(gaps, "{}.".format))
+            "criterion decides nothing. The plan is decided clause by clause: the checks that answer a line refuse a "
+            "result that breaks any one `clause` under it.\n" + _listed(gaps, "{}.".format, by_clause=True)
+            + (BESIDE + _listed(beside, lambda n: "-", by_clause=True) if beside else ""))
 
 
+#: …how what else the plan is decided against is headed in it (`_as_decided`)
+BESIDE = ("\n\n# THE SAME WORDS AS OTHER READINGS NAMED THEM — the plan is decided against these too\n"
+          "They carry no number: `obligations` names none of them. Where one asks more than the numbered line it restates, "
+          "the pinned checks of a criterion that answers that line refuse that too.\n")
 #: …and how the lines the readings split on are headed in it (`_obligations_first`)
 WELCOME = ("The readings split on whether the goal demands these: a check here is welcome, none is owed.")
 
 
-def _listed(gaps: list, mark) -> str:
-    lines = [f"{mark(n)} {g.get('obligation', '')}\n  breaks it: {g.get('admits', '')}" for n, g in enumerate(gaps, 1)]
+def _listed(gaps: list, mark, by_clause: bool = False) -> str:
+    lines = [f"{mark(n)} {g.get('obligation', '')}\n  breaks it: {g.get('admits', '')}"
+             + "".join(f"\n  clause: {c['clause']}" for c in said(g) if by_clause) for n, g in enumerate(gaps, 1)]
     owed = sum(not g.get("welcome") for g in gaps)      # …they come last
     return "\n".join(lines[:owed] + ([WELCOME] if owed < len(lines) else []) + lines[owed:])
 
@@ -713,13 +731,13 @@ def _reads_as_a_leaf(llm, request: str, executor: str, criteria: list | None = N
     return bool(read) and read.get("verdict") == "atomic" and read.get("fits_one_session") is True
 
 
-def _leaf_spec(llm, request: str, owed: list, label: str, progress, executor: str) -> dict:
-    """The plan of a goal read as a leaf: one fold over only the obligations of its words — {} where it is no leaf after
-    all (the fold wrote parts, its criteria do not answer the obligations when asked twice, or they read as separable), the
-    full path then authoring it."""
+def _leaf_spec(llm, request: str, owed: list, beside: list, label: str, progress, executor: str) -> dict:
+    """The plan of a goal read as a leaf: one fold over only the obligations of its words, `owed` and `beside`
+    (`_as_decided`) — {} where it is no leaf after all (the fold wrote parts, its criteria do not answer the obligations
+    when asked twice, or they read as separable), the full path then authoring it."""
     say_progress(f"{label} auditor (leaf: the goal's obligations only — {_counted(owed)})…", progress)
     enter_stage(llm, f"{label} auditor")
-    spec, _ = fold_merge({}, audit_fold(llm, request, "", _leaf_findings(owed), executor=executor, leaf=owed) or {})
+    spec, _ = fold_merge({}, audit_fold(llm, request, "", _leaf_findings(owed, beside), executor=executor, leaf=owed) or {})
     tag_stage(llm, Stage.AUDIT_FOLD)
     unmet = _leaf_unmet(spec["root_criteria"], owed)
     # …the link is the fold's answer to this check alone: no plan's criterion carries it on
@@ -763,9 +781,10 @@ def decompose_spec(request: str, model: str = MODEL_DEFAULT,
     owed = None
     if new_goal and sufficiency_at_authoring():
         if _reads_as_a_leaf(llm, request, executor):
-            owed = _obligations_first(words.read() if words else contract_read(llm, request))
+            round_ = words.read() if words else contract_read(llm, request)
+            owed = _obligations_first(round_)
             if owed and not refused_by_limit(calls_of(llm)) and (
-                    spec := _leaf_spec(llm, request, owed, label, progress, executor)):
+                    spec := _leaf_spec(llm, request, *_as_decided(owed, round_), label, progress, executor)):
                 return spec
         # …a refused call reads as "no leaf" too, and the search asked after it was refused again (a missing credential)
         if refused_by_limit(calls_of(llm)):
