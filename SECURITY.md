@@ -385,7 +385,8 @@ container there, and writes those of this installation alone. A container is kno
   that does not. In a container such a start is out of the build's reach where `python3` is the system's (below). On the
   host it is a default, not a bound: the build writes the environment lent to its copy, and can write that
   environment's interpreter itself. The system itself opens no login shell and takes no shell snapshot over a built delivery: no shell startup file of the
-  build's is read before a validator's command or an issuer's. A command that asks for a login shell (`bash -l`)
+  build's is read before a check, a validator's command or an issuer's, nor one the image's environment names for a
+  shell to read (`BASH_ENV`, `ENV`: dropped from every start on the work). A command that asks for a login shell (`bash -l`)
   reads the build's profile, and delivered code a validator runs can still change what its later commands in that session print. What a
   build that succeeded installed is not recorded — its output is dropped — and a check's row does not say it
   ran over what a build left. What it does not
@@ -397,7 +398,7 @@ container there, and writes those of this installation alone. A container is kno
   replace them, the ones the system starts as root among them; and a check searches the image's own PATH before the
   system's directories. So no build is kept on an image whose user owns or can write anything under `/usr`, `/bin`,
   `/sbin`, `/lib*` or `/etc`, what the system's Python loads, what the loader is told of (`/etc/ld.so.conf` and what it
-  includes, `/etc/ld.so.preload`, `LD_LIBRARY_PATH`, `LD_PRELOAD`), a directory of the image's PATH outside the home —
+  includes, `/etc/ld.so.preload`, `LD_LIBRARY_PATH`, `LD_PRELOAD`, `LD_AUDIT`), a directory of the image's PATH outside the home —
   the home's are searched last —, the target of a link found in any of those, or a directory on the way to one; nor on
   one that could not be asked, one with no `python3` on the system's path among them. The image is asked once, in a
   container nothing delivered ran in; its checks start from the image as declared, and the validation's record and the

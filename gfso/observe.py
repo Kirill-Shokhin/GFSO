@@ -30,7 +30,7 @@ from gfso.adapters import clock
 from gfso.adapters.hostpython import Unlent
 from gfso.core.protocol.accounting import UNDECLARED, UNPARSED
 from gfso.core.protocol.bash_grammar import ITSELF as _ITSELF, SYNTAX as _SYNTAX, said
-from gfso.config import host_env, validator_python, work_env
+from gfso.config import SHELL_STARTUP, host_env, validator_python, work_env
 from gfso.core.types import HOST, IN_THE_WORKS_PATH, INPUTS_TOKEN, PlaceUnavailable
 from gfso.adapters.execution import ended_by_watch, past_disk
 from gfso import store
@@ -280,7 +280,7 @@ def parsed(ex, probes) -> dict:
     if not (bash := ex.shell()):
         return {}
     # …a container holds nothing of this host: its own environment stands, as at `_run`
-    env = {"env": {k: v for k, v in host_env().items() if k not in ("BASH_ENV", "ENV")}} if ex.files is HOST else {}
+    env = {"env": {k: v for k, v in host_env().items() if k not in SHELL_STARTUP}} if ex.files is HOST else {}
     out = {}
     with ex.scratch("gfso-read-pins-", system=True) as at:
         for _, p in probes:

@@ -32,7 +32,7 @@ from gfso.core.protocol.bash_grammar import host_bash
 from gfso.core.types import (BATCH, CONTACT_ROUND, HOST, IN_THE_WORKS_PATH, THIS_HOST, LAID, MADE, NODES, OWNER, PROJECT_ID, ROUNDS, SCRATCH, VOLUME, WORK_PATH, ExecutionPort,
                              FilesPort, PlaceUnavailable, RecordUnread, base_named, base_of_nodes, nodes_dir, nodes_root, place_name)
 from gfso import config as _config_module
-from gfso.config import (CONTAINER_LOG, DEFAULT_PROJECT, ROOT_ID, SECRET_ENV, data_dir, claude_config_dir, container_limits,
+from gfso.config import (CONTAINER_LOG, DEFAULT_PROJECT, ROOT_ID, SECRET_ENV, SHELL_STARTUP, data_dir, claude_config_dir, container_limits,
                          memory_ceiling, network_record_off, new_flows, HELD_FLOWS, node_disk, executions, executions_path, host_env)
 from gfso.adapters import door, egress, git as G, hostpython, hostrepo as H, leftovers, lfs, shell
 from gfso.adapters.records import append, said_of
@@ -2430,7 +2430,7 @@ def told(conf):
                     yield from told(c)
         else:
             yield from (p.split("=")[0] for p in (first, *rest))
-loaded = [p for k in ("LD_LIBRARY_PATH", "LD_PRELOAD") for p in re.split("[ :;]", os.environ.get(k, ""))]
+loaded = [p for k in ("LD_LIBRARY_PATH", "LD_PRELOAD", "LD_AUDIT") for p in re.split("[ :;]", os.environ.get(k, ""))]
 for conf in ("/etc/ld.so.conf", "/etc/ld.so.preload", *glob.glob("/etc/ld-musl-*.path")):
     loaded += told(conf)
 home = os.environ.get("HOME") or "/"
@@ -2781,7 +2781,9 @@ class ContainerExecution(_SystemWrites, _KeptBuilds, ExecutionPort):
         """`docker exec` of one call, and the environment of the `docker` client that runs it. What the call itself sets
         goes in, not the host's environment — its PATH is the container's own; a credential by its NAME alone, its value
         in the client's environment, so no process list on the host shows it (`docker exec -e NAME`) — given to this
-        call's process only, never to the container (S4: the provider's credential, one process). `start` False: the
+        call's process only, never to the container (S4: the provider's credential, one process). A shell's startup file the
+        container's own environment names is dropped (`SHELL_STARTUP`), one the call sets — the guard of a model's client,
+        `commands_env` — kept. `start` False: the
         caller has the container running (`ContainerFiles`)."""
         if start:
             self.start()
@@ -2793,7 +2795,7 @@ class ContainerExecution(_SystemWrites, _KeptBuilds, ExecutionPort):
         return (["docker", "exec", "-i", *(["-u", "0"] if root else []), "-w", self._inside_cwd(cwd), "-e", f"GFSO_CALL={call}",
                  *[a for k, v in own.items() for a in ("-e", k if k in secret else f"{k}={self.to_inside(v)}")],
                  self.container, "/bin/sh", "-c",
-                 f'export {WORK_PATH}="$PATH" PATH={SYSTEM_PATH}:$PATH; echo $$ >/tmp/gfso-calls/{call}; exec "$@"', "sh",
+                 f'unset {" ".join(k for k in SHELL_STARTUP if k not in own)}; export {WORK_PATH}="$PATH" PATH={SYSTEM_PATH}:$PATH; echo $$ >/tmp/gfso-calls/{call}; exec "$@"', "sh",
                  *map(self.to_inside, args)], {**here, **secret})
 
     def popen(self, args, *, env, cwd, **pipes):

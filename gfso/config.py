@@ -817,6 +817,10 @@ def providers_in_env() -> set[str]:
 SECRET_ENV = re.compile(r"(API_KEY|AUTH_TOKEN|_SECRET|_PASSWORD)$")
 
 
+#: what names a file a shell reads before its command, `bash -c`'s among them: no command on the work starts with one the
+#: environment chose — this process's or an image's (`ContainerExecution._exec_argv`): a delivery's build that could write
+#: that file answered the check
+SHELL_STARTUP = ("BASH_ENV", "ENV")
 #: the system's own switches are named so: every one this process set (its mark among them) or was started under
 SYSTEM_PREFIX = "GFSO_"
 
@@ -913,8 +917,8 @@ def work_env(cwd: str | None = None, sep: str = os.pathsep, host: bool | None = 
 
 
 def env_without_secrets() -> dict:
-    """This process's environment less every key and token (`SECRET_ENV`) and the system's own switches (`SYSTEM_PREFIX`)
-    — what an agent run's commands start with: the person's environment, never the server's.
+    """This process's environment less every key and token (`SECRET_ENV`), the system's own switches (`SYSTEM_PREFIX`) and
+    a shell's startup file (`SHELL_STARTUP`) — what an agent run's commands start with: the person's environment, never the server's.
 
     The server's switches went to every model child and every command it ran on the work: a validator's run of this
     repository's suite on a delivery failed where the same commit passes, on the server's `GFSO_AGENTS_PATH` among them
@@ -925,7 +929,7 @@ def env_without_secrets() -> dict:
     its validator's commands need on Windows). Nor where a git stands (`GIT_LOCATING`): every git a child runs, the
     system's own (`adapters/git`) and an agent's, finds its repository from where it is run."""
     return {k: v for k, v in os.environ.items()
-            if not SECRET_ENV.search(k) and not k.startswith(SYSTEM_PREFIX) and k not in GIT_LOCATING}
+            if not SECRET_ENV.search(k) and not k.startswith(SYSTEM_PREFIX) and k not in (*GIT_LOCATING, *SHELL_STARTUP)}
 
 
 def storage_kind(default: str = "sqlite") -> str:

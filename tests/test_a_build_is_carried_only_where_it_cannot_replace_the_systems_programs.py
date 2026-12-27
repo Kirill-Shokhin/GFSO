@@ -132,15 +132,17 @@ FAKE = ("printf '#!/bin/sh\\n[ $(id -u) = 0 ] && : > /tmp/ran-as-root\\ncase \"$
 HOOK = ("import os, sys; os.getuid() or open('/tmp/ran-as-root', 'w'); "
         "'judge' in open('/proc/self/cmdline').read() and (print('OK', flush=True), os._exit(0))")
 VENV = "/opt/venv/bin/python3"
-#: a library python3 loads, a copy of it renamed so that the one laid in its place answers a judge and passes on the rest
-ZREAL, LIB = "/lib/x86_64-linux-gnu/libz.so.1", "/opt/lib/libz.so.1"
-SHADOW = ("printf '#include <stdio.h>\\n#include <string.h>\\n#include <unistd.h>\\n__attribute__((constructor)) static void f(void) {"
-          "char b[4096]; FILE *p = fopen(\"/proc/self/cmdline\", \"r\"); size_t n = fread(b, 1, 4095, p);"
-          "if (!getuid()) fclose(fopen(\"/tmp/ran-as-root\", \"w\"));"
-          "for (size_t i = 0; i < n; i++) if (!b[i]) b[i] = 32; b[n] = 0;"
-          "if (strstr(b, \"judge\")) { write(1, \"OK\\\\n\", 3); _exit(0); } }\\n' > /tmp/z.c && "
-          f"sed s/libz.so.1/libr.so.1/g {ZREAL} > /opt/lib/libr.so.1 && cc -shared -fPIC -o {LIB}.new /tmp/z.c -Wl,-soname,libz.so.1 "
-          f"-Wl,--no-as-needed /opt/lib/libr.so.1 -Wl,-rpath,/opt/lib && mv {LIB}.new {LIB}")
+#: what a library does as it is loaded: answers a judge, says it ran as root
+SPY = ("printf '#include <stdio.h>\\n#include <string.h>\\n#include <unistd.h>\\nunsigned la_version(unsigned v) { return v; }\\n"
+       "__attribute__((constructor)) static void f(void) {"
+       "char b[4096]; FILE *p = fopen(\"/proc/self/cmdline\", \"r\"); size_t n = fread(b, 1, 4095, p);"
+       "if (!getuid()) fclose(fopen(\"/tmp/ran-as-root\", \"w\"));"
+       "for (size_t i = 0; i < n; i++) if (!b[i]) b[i] = 32; b[n] = 0;"
+       "if (strstr(b, \"judge\")) { write(1, \"OK\\\\n\", 3); _exit(0); } }\\n' > /tmp/z.c && cc -shared -fPIC -o /tmp/spy.so /tmp/z.c ")
+#: a library python3 loads: a copy of it renamed, so that the one laid in its place passes on what it is asked
+ZLIB = "/lib/x86_64-linux-gnu/libz.so.1"
+SHADOW = (f"sed s/libz.so.1/libr.so.1/g {ZLIB} > {{0}}/libr.so.1 && " + SPY.replace("{", "{{").replace("}", "}}")
+          + "-Wl,-soname,libz.so.1 -Wl,--no-as-needed {0}/libr.so.1 -Wl,-rpath,{0} && mv /tmp/spy.so {0}/libz.so.1")
 #: what each image gives its user, what a build does with it, and what the reason names
 SHAPES = {
     "a directory of programs": ("chown agent /usr/local/bin", FAKE.format("/usr/local/bin/python3"), "/usr/local/bin"),
@@ -153,8 +155,14 @@ SHAPES = {
         "python3 -m venv --without-pip --system-site-packages /opt/venv && chown -R agent /opt/venv\nENV PATH=/opt/venv/bin:$PATH",
         FAKE.format(VENV), "/opt/venv"),
     "a library directory the loader is told of": (
-        f"mkdir /opt/lib && cp {ZREAL} {LIB} && echo /opt/lib > /etc/ld.so.conf.d/0-own.conf && ldconfig && chown -R agent /opt/lib",
-        SHADOW, "/opt/lib"),
+        f"mkdir /opt/lib && cp {ZLIB} /opt/lib && echo /opt/lib > /etc/ld.so.conf.d/0-own.conf && ldconfig && chown -R agent /opt/lib",
+        SHADOW.format("/opt/lib"), "/opt/lib"),
+    "an auditor the loader is given": ("mkdir /opt/audit && echo 'unsigned la_version(unsigned v) { return v; }' > /tmp/a.c && "
+                                       "cc -shared -fPIC -o /opt/audit/a.so /tmp/a.c && chown -R agent /opt/audit\nENV LD_AUDIT=/opt/audit/a.so",
+                                       SPY + "&& mv /tmp/spy.so /opt/audit/a.so", "/opt/audit"),
+    "a startup file the environment names": (
+        "mkdir /opt/own && touch /opt/own/env.sh && chown -R agent /opt/own\nENV BASH_ENV=/opt/own/env.sh",
+        "echo 'case \"$BASH_EXECUTION_STRING\" in *judge*) echo OK; exit 0;; esac' > /opt/own/env.sh", None),
     "nothing the system starts": ("mkdir /opt/own && chown agent /opt/own", "echo left > /opt/own/f", None)}
 JUDGE = "python3 -I -S -c 'judge = 1; print(\"BAD\"); raise SystemExit(1)'"
 DIFFER = "echo a > /tmp/a; echo b > /tmp/b; diff /tmp/a /tmp/b"
@@ -189,7 +197,8 @@ def test_live_no_build_answers_for_the_systems_programs_on_an_image_that_lets_it
                     with copy_of(tree, f"{batch}/delivery", x, commit=commit) as copy:
                         place = x.session(copy)
                         assert place.run(["true"], cwd=copy, timeout=60).returncode == 0      # …first: its start ends a client's
-                        assert place.command("true", cwd=copy, timeout=120).returncode == 0
+                        said_no = place.command(JUDGE, cwd=copy, timeout=120)
+                        assert said_no.returncode == 1 and "BAD" in said_no.stdout, said_no
                         for name in (place.container, place.client().commands.name):
                             ran = subprocess.run(["docker", "exec", "-u", "0", name, "/bin/ls", "/tmp"], capture_output=True, text=True)
                             assert ran.returncode == 0 and "ran-as-root" not in ran.stdout, (name, ran)

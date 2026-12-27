@@ -16,7 +16,7 @@ import subprocess
 from pathlib import Path
 from typing import Optional
 
-from gfso.config import host_env
+from gfso.config import SHELL_STARTUP, host_env
 
 #: bash's own refusal of a command's text — before any of it runs, whatever the work built
 SYNTAX = re.compile(r"^bash: -c: line \d+: (?:syntax error|unexpected EOF)", re.M)
@@ -49,7 +49,7 @@ def bash_refuses(command: str) -> Optional[str]:
     try:
         r = subprocess.run([bash, "--norc", "--noprofile", "-O", "extglob", "-n", "-c", command], capture_output=True,
                            stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace", timeout=10,
-                           env={k: v for k, v in host_env().items() if k not in ("BASH_ENV", "ENV")},
+                           env={k: v for k, v in host_env().items() if k not in SHELL_STARTUP},
                            # …no console of its own on the person's screen, from a server that has none
                            **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}))
     except (OSError, subprocess.TimeoutExpired):
