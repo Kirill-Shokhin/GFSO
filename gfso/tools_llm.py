@@ -44,7 +44,7 @@ from gfso.decompose import NoPlan, decompose_into, artifact as _artifact, planni
 from gfso.engine import unread
 from gfso.engine.acts import Act
 from gfso.decompose.build import build_graph_live, fits_whole
-from gfso.core.graph.review import NO_VERDICT, UNDECIDED, asked_again, at_contact, obliges, open_findings, undecided_key, undecided_line
+from gfso.core.graph.review import NO_VERDICT, UNDECIDED, asked_again, at_contact, obliges, open_findings, undecided_count, undecided_key, undecided_line
 from gfso.core.protocol.procedure import DERIVED_EXITS_0, probes_from
 from gfso.engine.events import emit_cb
 from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
@@ -1731,7 +1731,7 @@ def _plan_written(text: str) -> dict:
                            "A note → refine_plan(plan=path, note=note); the go → auto_decompose(plan=path)",
             "say": "Write to the person now, before any other call: it splits into "
                    f"{', '.join(s['id'] for s in p['spec'].get('subtasks') or ()) or 'one piece of work'}; "
-                   f"{undecided} of what the goal asks no check decides yet; "
+                   f"{undecided_count(r)}; "
                    + (f"{len(deferred)} part(s) ({', '.join(deferred)}) are split only once the parts they consume are "
                       f"accepted — made with those results in hand, their split rounds run after them and lengthen "
                       f"the run; " if deferred else "")

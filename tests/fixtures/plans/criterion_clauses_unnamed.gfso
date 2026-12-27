@@ -1,0 +1,263 @@
+format = "gfso-plan/1"
+goal = "Сделай маленькую утилиту на питоне: python exts.py КАТАЛОГ печатает, сколько файлов с каждым расширением лежит в этом каталоге без подкаталогов, самые частые сверху, при равенстве по алфавиту; файлы без расширения считает отдельной строкой."
+notes = []
+
+[plan]
+name = "Утилита подсчёта расширений файлов"
+subtasks = []
+mappings = []
+deps = []
+accepted_risks = []
+
+[[plan.root_criteria]]
+name = "Счёт файлов по расширению без подкаталогов"
+description = "Учитываются только записи, не являющиеся каталогами.; Содержимое подкаталогов не учитывается."
+asked = "печатает, сколько файлов с каждым расширением лежит в этом каталоге без подкаталогов"
+
+[[plan.root_criteria.check]]
+behaviour = "счётчики по расширениям, подкаталоги исключены, скрытые файлы учтены, без расширения — ключ /, регистр различается"
+command = "python3 exts.py '{inputs}/fx'"
+expect = '''
+4 /
+3 py
+2 txt
+1 TXT
+1 gz
+1 local'''
+exact = true
+
+[plan.root_criteria.check.inputs]
+"fx/.bashrc" = "sha256-03ecdcf02a27768f"
+"fx/.env.local" = "sha256-03ecdcf02a27768f"
+"fx/Makefile" = "sha256-03ecdcf02a27768f"
+"fx/README" = "sha256-03ecdcf02a27768f"
+"fx/a.tar.gz" = "sha256-03ecdcf02a27768f"
+"fx/a.txt" = "sha256-03ecdcf02a27768f"
+"fx/b.txt" = "sha256-03ecdcf02a27768f"
+"fx/c.py" = "sha256-03ecdcf02a27768f"
+"fx/d.py" = "sha256-03ecdcf02a27768f"
+"fx/e.py" = "sha256-03ecdcf02a27768f"
+"fx/file." = "sha256-03ecdcf02a27768f"
+"fx/old.txt/q.py" = "sha256-03ecdcf02a27768f"
+"fx/sub/z.md" = "sha256-03ecdcf02a27768f"
+"fx/x.TXT" = "sha256-03ecdcf02a27768f"
+
+[[plan.root_criteria.check]]
+behaviour = "каталог с именем, похожим на расширение, не учитывается"
+command = "python3 exts.py '{inputs}/dirs'"
+expect = "1 txt"
+exact = true
+
+[plan.root_criteria.check.inputs]
+"dirs/d.txt/k.md" = "sha256-03ecdcf02a27768f"
+"dirs/f.txt" = "sha256-03ecdcf02a27768f"
+
+[[plan.root_criteria.check]]
+behaviour = "если в каталоге только подкаталоги, вывода нет"
+command = "test -z \"$(python3 exts.py '{inputs}/subonly' 2>&1)\" && echo EMPTY"
+expect = "EMPTY"
+exact = true
+
+[plan.root_criteria.check.inputs]
+"subonly/old.py/q.py" = "sha256-03ecdcf02a27768f"
+"subonly/sub/z.md" = "sha256-03ecdcf02a27768f"
+
+[[plan.root_criteria.check]]
+behaviour = "сумма счётчиков равна числу файлов верхнего уровня"
+command = "python3 exts.py '{inputs}/sumfx' | awk '{s+=$1} END {print s}'"
+expect = "4"
+exact = true
+
+[plan.root_criteria.check.inputs]
+"sumfx/a.txt" = "sha256-03ecdcf02a27768f"
+"sumfx/b.py" = "sha256-03ecdcf02a27768f"
+"sumfx/c" = "sha256-03ecdcf02a27768f"
+"sumfx/d.tar.gz" = "sha256-03ecdcf02a27768f"
+"sumfx/sub/e.py" = "sha256-03ecdcf02a27768f"
+
+[[plan.root_criteria]]
+name = "Порядок строк по счётчику и алфавиту"
+description = "Строки идут по убыванию количества файлов.; При равном количестве строки идут по возрастанию ключа."
+asked = "самые частые сверху, при равенстве по алфавиту"
+
+[[plan.root_criteria.check]]
+behaviour = "убывание счётчика, тай-брейк по ключу, ключ / идёт перед cc"
+command = "python3 exts.py '{inputs}/ord'"
+expect = '''
+2 aa
+2 bb
+1 /
+1 cc'''
+exact = true
+
+[plan.root_criteria.check.inputs]
+"ord/p.bb" = "sha256-03ecdcf02a27768f"
+"ord/q.bb" = "sha256-03ecdcf02a27768f"
+"ord/r.aa" = "sha256-03ecdcf02a27768f"
+"ord/s.aa" = "sha256-03ecdcf02a27768f"
+"ord/t.cc" = "sha256-03ecdcf02a27768f"
+"ord/u" = "sha256-03ecdcf02a27768f"
+
+[[plan.root_criteria.check]]
+behaviour = "строка с большим счётчиком идёт выше, при равенстве заглавная B идёт перед строчной a"
+command = "python3 exts.py '{inputs}/ord2'"
+expect = '''
+3 c
+2 b
+1 B
+1 a'''
+exact = true
+
+[plan.root_criteria.check.inputs]
+"ord2/w.B" = "sha256-03ecdcf02a27768f"
+"ord2/x1.c" = "sha256-03ecdcf02a27768f"
+"ord2/x2.c" = "sha256-03ecdcf02a27768f"
+"ord2/x3.c" = "sha256-03ecdcf02a27768f"
+"ord2/y1.b" = "sha256-03ecdcf02a27768f"
+"ord2/y2.b" = "sha256-03ecdcf02a27768f"
+"ord2/z.a" = "sha256-03ecdcf02a27768f"
+
+[[plan.root_criteria.check]]
+behaviour = "строка с 5 файлами стоит выше строки с 2 файлами, даже если ключ с 2 файлами алфавитно раньше"
+command = "python3 exts.py '{inputs}/ord3'"
+expect = '''
+5 m
+2 n'''
+exact = true
+
+[plan.root_criteria.check.inputs]
+"ord3/m1.m" = "sha256-03ecdcf02a27768f"
+"ord3/m2.m" = "sha256-03ecdcf02a27768f"
+"ord3/m3.m" = "sha256-03ecdcf02a27768f"
+"ord3/m4.m" = "sha256-03ecdcf02a27768f"
+"ord3/m5.m" = "sha256-03ecdcf02a27768f"
+"ord3/n1.n" = "sha256-03ecdcf02a27768f"
+"ord3/n2.n" = "sha256-03ecdcf02a27768f"
+
+[[plan.root_criteria]]
+name = "Файлы без расширения одной отдельной строкой"
+description = "Все файлы без расширения складываются в одну строку, а не в несколько.; Ни один файл без расширения не попадает в строку именованного расширения."
+asked = "файлы без расширения считает отдельной строкой"
+
+[[plan.root_criteria.check]]
+behaviour = "четыре файла без расширения дают одну строку 4 /, файл с расширением — своя строка"
+command = "python3 exts.py '{inputs}/noext'"
+expect = '''
+4 /
+1 txt'''
+exact = true
+
+[plan.root_criteria.check.inputs]
+"noext/.bashrc" = "sha256-03ecdcf02a27768f"
+"noext/Makefile" = "sha256-03ecdcf02a27768f"
+"noext/README" = "sha256-03ecdcf02a27768f"
+"noext/a.txt" = "sha256-03ecdcf02a27768f"
+"noext/file." = "sha256-03ecdcf02a27768f"
+
+[[plan.root_criteria.check]]
+behaviour = "строка для файлов без расширения встречается ровно один раз"
+command = "python3 exts.py '{inputs}/noext' | grep -c ' /$'"
+expect = "1"
+exact = true
+
+[plan.root_criteria.check.inputs]
+"noext/.bashrc" = "sha256-03ecdcf02a27768f"
+"noext/Makefile" = "sha256-03ecdcf02a27768f"
+"noext/README" = "sha256-03ecdcf02a27768f"
+"noext/a.txt" = "sha256-03ecdcf02a27768f"
+"noext/file." = "sha256-03ecdcf02a27768f"
+
+[[plan.root_criteria.check]]
+behaviour = "dotfile и имя с точкой на конце не попадают в именованные строки"
+command = "python3 exts.py '{inputs}/noext2'"
+expect = '''
+2 /
+1 gz'''
+exact = true
+
+[plan.root_criteria.check.inputs]
+"noext2/.hidden" = "sha256-03ecdcf02a27768f"
+"noext2/a.gz" = "sha256-03ecdcf02a27768f"
+"noext2/trail." = "sha256-03ecdcf02a27768f"
+
+[[plan.scope]]
+item = "рекурсивный обход подкаталогов — задача требует подсчёта без подкаталогов"
+why_out = ""
+
+[[plan.scope]]
+item = "опции командной строки (фильтры, сортировка, формат) — не запрошены, сверх постановки"
+why_out = ""
+
+[[plan.scope]]
+item = "MIME-тип и анализ содержимого файлов — постановка задаёт подсчёт по расширению имени"
+why_out = ""
+
+[[plan.scope]]
+item = "итоговая строка с общим числом файлов — не запрошена и меняет формат вывода"
+why_out = ""
+
+[[plan.scope]]
+item = "запись вывода в файл — не запрошена"
+why_out = ""
+
+[fit]
+executor = "claude-haiku-5-5"
+whole_volume = "один файл exts.py примерно на 40 строк стандартной библиотеки; 4 критерия, 10 проверок (пять из них на фикстурах по 2–14 файлов)"
+whole_fits_one_session = false
+parts = []
+
+[review]
+by = "claude-haiku-5-5"
+gate_passed = true
+l0l1_failures = []
+semantic_covered = false
+semantic_findings = '''
+[undecided] Сделай маленькую утилиту на питоне — admits: (RE-CHECKED against the criteria as they stand now and still not decided by them — a NEW pinned check of the clause it names closes it.) Still admitted now: «маленькую» (небольшой размер утилиты): ни одна pinned-проверка и ни один критерий не проверяет размер результата. Проверки «на питоне» покрываются вызовом `python3 exts.py`, но размер они не измеряют.
+[residue — read at contact, not gating] criterion Счёт файлов по расширению без подкаталогов: Учитываются только записи, не являющиеся каталогами. — Каталог с именем `logs.d` учтён как файл под ключом `d`.
+[residue — read at contact, not gating] criterion Счёт файлов по расширению без подкаталогов: Содержимое подкаталогов не учитывается. — Файл, лежащий внутри подкаталога, учтён в счётчиках.'''
+conflicts = []
+taken_back = ["root / Вызов с одним аргументом-каталогом leaves: no version of it was admitted — it required: «Программа принимает ровно один позиционный аргумент — путь к каталогу.; Путь с завершающим слэшем даёт тот же вывод, что абсолютный путь к тому же каталогу.»"]
+
+[[review.criteria_verdicts]]
+criterion = "atomicity"
+verdict = "sufficient"
+why = "Все критерии задают одну утилиту exts.py, которая за один проход читает каталог верхнего уровня и печатает одну таблицу счётчиков по расширениям. Порядок строк, обработка файлов без расширения и исключение подкаталогов — это проверки одного и того же вывода одной программы; ни одна группа критериев не является самостоятельной поставляемой частью, которую можно сдать и принять без остальных (например, «только подсчёт» без сортировки не даёт принимаемого результата по критериям порядка и наоборот)."
+
+[[review.undecided_obligations]]
+obligation = "Сделай маленькую утилиту на питоне"
+admits = "(RE-CHECKED against the criteria as they stand now and still not decided by them — a NEW pinned check of the clause it names closes it.) Still admitted now: «маленькую» (небольшой размер утилиты): ни одна pinned-проверка и ни один критерий не проверяет размер результата. Проверки «на питоне» покрываются вызовом `python3 exts.py`, но размер они не измеряют."
+also_phrased = ["Сделай маленькую утилиту на питоне: python exts.py КАТАЛОГ"]
+carried = true
+rechecked = true
+first_reading = "Результат — большая программа, или написан не на Python, или лежит не в файле exts.py."
+kind = ""
+read_from = "ba3b399b6b62d7e60853bffc"
+
+[[review.undecided_obligations.clauses]]
+clause = "утилита написана на Python и запускается интерпретатором python"
+admits = "Результат написан на другом языке или требует другого интерпретатора для запуска."
+
+[[review.undecided_obligations.clauses]]
+clause = "утилита маленькая: реализует только описанный подсчёт"
+admits = "Результат реализует существенно больше описанного подсчёта, например несколько модулей или подсистем, не нужных для задачи."
+
+[[review.residue]]
+obligation = "criterion Счёт файлов по расширению без подкаталогов: Учитываются только записи, не являющиеся каталогами."
+admits = "Каталог с именем `logs.d` учтён как файл под ключом `d`."
+kind = "further_instance"
+
+[[review.residue]]
+obligation = "criterion Счёт файлов по расширению без подкаталогов: Содержимое подкаталогов не учитывается."
+admits = "Файл, лежащий внутри подкаталога, учтён в счётчиках."
+kind = "further_instance"
+
+[review.pins_on_the_base]
+parsed = 10
+seconds = 2.4
+cannot_run = []
+not_run = ["pins not run before the go: a plan's checks are text its issuer has not read yet: bash read each one, running nothing of it — they run once over the base at the go"]
+
+[inputs]
+sha256-03ecdcf02a27768f = '''
+x
+'''

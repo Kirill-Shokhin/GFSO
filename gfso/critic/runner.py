@@ -42,7 +42,7 @@ from gfso.core.graph.review import (DEMANDED, REPLACED, SET_ASIDE, SPLIT, carrie
                                     deciders, goal_key, grown, pool_labels, progress_baseline, read_stamp, pool_named,
                                     obliges, review_read, sentence_state, sentences_of as _sentences, side_id, text_on,
                                     undecided_key, undecided_line, undecided_text, witness_pool)
-from gfso.core.graph.review import EITHER, TWICE, clauses_of as _clauses_of, joined_clauses, owed as _owed, said as _said, untold as _untold
+from gfso.core.graph.review import EITHER, FURTHER, NO_ANSWER, STILL_ADMITTED, TWICE, clauses_of as _clauses_of, joined_clauses, owed as _owed, said as _said, untold as _untold
 from gfso import store
 from gfso.core.types import CriticVerdict, PlaceUnavailable, Stage, State, TaskId
 from gfso.executions import execution_of
@@ -63,8 +63,8 @@ log = logging.getLogger(__name__)
 #: nothing. A sentence of history, motive, cost, order of work or a hold obliges no result: no finding. Measured over the
 #: dev graph's last round (2026-12-05): 27 of 125 findings were further instances and 15 background, and the parts'
 #: re-reading named a narrower one each round.
-KINDS = ("unprobed_condition", "further_instance", "background")
-FURTHER, BACKGROUND = KINDS[1], KINDS[2]
+KINDS = ("unprobed_condition", FURTHER, "background")
+BACKGROUND = KINDS[2]
 
 
 #: the kinds as every obligation reader is told them — one wording, so the readers cannot sort one finding two ways
@@ -2026,8 +2026,8 @@ def _undecided_now(g: dict, own: dict, said: dict, silent: list, further: bool, 
             "admits": ("(RE-CHECKED against the criteria as they stand now and still not decided by them — "
                        "a NEW pinned check of the clause it names closes it.) "
                        + ("One call filed it as a further case of what a check runs, a second did not agree: it holds. " if unagreed else "")
-                       + (f"Asked twice, the checker gave no answer for {unheard}: until it does, that holds. " if unheard else "")
-                       + (f"Still admitted now: {now}" if now else
+                       + (f"Asked twice, {NO_ANSWER}{unheard}: until it does, that holds. " if unheard else "")
+                       + (f"{STILL_ADMITTED}{now}" if now else
                           "The argument below is the FIRST reading of the goal and does not describe "
                           "the contract as it stands: " + _first_reading(g)))}
 

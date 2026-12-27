@@ -225,21 +225,57 @@ def undecided_line(g: dict, by: str = "") -> str:
     return f"[undecided{' by ' + by if by else ''}] {g.get('obligation')} — admits: {g.get('admits')}"
 
 
-def at_contact(rec: "dict | None") -> dict:
-    """What no check decides and nothing gates on (`residue`) as the person is told it wherever he reads — the plan, its
-    page, the go, the end —: `at_contact`, a line for each, and `at_contact_note`, the one sentence said of them; {} for
-    none. He is the reader at contact (§8.3): unsaid, what he would judge passed for checked."""
+#: the kind of a finding that is one more case of what a pinned check already runs (`critic.runner.KINDS`)
+FURTHER = "further_instance"
+#: how a finding's `admits` opens the counter-example of this round, and names what the checker left unanswered
+STILL_ADMITTED, NO_ANSWER = "Still admitted now: ", "the checker gave no answer for "
+
+
+def _unanswered(g: dict) -> bool:
+    """Does the finding `g` stand on the checker's silence alone: its round not read, or no line of it answered?"""
+    admits = str(g.get("admits") or "")
+    return g.get("rechecked") is False or NO_ANSWER in admits and STILL_ADMITTED not in admits
+
+
+def _told(g: dict, room: "int | None" = None) -> str:
+    """The finding `g` in the person's sentence, as what the review FOUND — never a fact about every check, nor whose
+    clause it is: unanswered, a clause of the plan's criterion, a further case of what a check runs, or an obligation left
+    undecided. Each text of it is cut at `room`."""
+    cut = lambda s: s if room is None or len(s) <= room else s[:room] + "…"
+    words, admits = str(g.get("obligation", "")), str(g.get("admits") or "")
+    if _unanswered(g):
+        return f"{NO_ANSWER}«{cut(words)}»"
     # …the counter-example alone: what a round says of its re-check is said to whoever repairs the plan
-    broken = lambda g: (now if (cut := str(g.get("admits") or "").partition("Still admitted now: "))[1] and (now := cut[2]) else
-                        str(g.get("first_reading") or g.get("admits") or ""))
-    told = [f"«{g.get('obligation')}» — " + ("another case of what a check runs" if g.get("kind") and not g.get("criterion") else "no check decides it")
-            + (f": {broken(g)}" if broken(g) else "") for g in (rec or {}).get("residue") or ()]
-    if not told:
+    now = admits.partition(STILL_ADMITTED)[2] or str(g.get("first_reading") or admits)
+    now = f"«{cut(now)}»" if (now := now.strip().rstrip(".")) else ""
+    if g.get("kind") == FURTHER:
+        # …a clause recorded before its criterion was named beside it holds the name in its text alone
+        name = re.escape(str(g["criterion"])) if g.get("criterion") else ".+?"
+        if clause := re.fullmatch(rf"criterion ({name}): (.*)", words, re.S):
+            return (f"the plan's criterion «{clause[1]}» states «{cut(clause[2])}»; the review found no check of that "
+                    f"criterion that refuses {now or 'a result without it'}")
+        return f"the review found a check of «{cut(words)}» and a further case it found no check of" + (f": {now}" if now else "")
+    return f"the review found no check that decides «{cut(words)}»" + (f"; what it says could pass: {now}" if now else "")
+
+
+def at_contact(rec: "dict | None") -> dict:
+    """What a review left that nothing gates on (`residue`) as the person is told it wherever he reads — the plan, its
+    page, the go, the end —: `at_contact`, a line for each (`_told`), and `at_contact_note`, their count with the first of
+    them; {} for none. He is the reader at contact (§8.3): unsaid, what he would judge passed for checked."""
+    if not (left := (rec or {}).get("residue") or ()):
         return {}
-    named = "; ".join(f"«{str(g.get('obligation'))[:200]}»" for g in rec["residue"][:3])
-    return {"at_contact": told, "at_contact_note":
-            f"No check decides {len(told)} thing(s) of what they asked, theirs to judge on the result: {named}"
-            + (f"; and {len(told) - 3} more (`at_contact`)." if len(told) > 3 else ".")}
+    return {"at_contact": [_told(g) for g in left], "at_contact_note":
+            f"{len(left)} thing(s) are theirs to judge on the result: " + "; ".join(
+                f"({i}) {_told(g, 200)}" for i, g in enumerate(left[:3], 1))
+            + (f"; and {len(left) - 3} more (`at_contact`)." if len(left) > 3 else ".")}
+
+
+def undecided_count(rec: dict) -> str:
+    """How many of the goal's obligations the review `rec` left undecided, as the person is told it."""
+    left = rec.get("undecided_obligations") or ()
+    silent = sum(map(_unanswered, left))
+    return (f"the review left {len(left)} thing(s) the goal asks undecided"
+            + (f", {silent} of them because the checker gave no answer" if silent else ""))
 
 
 #: the parts of a review's record its findings are named in, in `_findings`' order

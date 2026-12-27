@@ -129,7 +129,9 @@ estimated too big for a session is.
 
 Written by `planning._review`: `by` (the reviewing model), `gate_passed`, `l0l1_failures`, `semantic_covered`,
 `semantic_findings`, `conflicts`, `undecided_obligations` (each `{obligation, admits}`: what the goal requires that no
-criterion decides), `residue` (what no check decides and nothing gates on: the customer's to judge on the result) and `criteria_verdicts` (each `{criterion, verdict, why}`). The review is what the customer reads
+criterion decides), `residue` (what the review left that nothing gates on — a further case of what a check runs, a
+clause of a criterion it found no check of, an obligation it left undecided or unanswered —: the customer's to judge on the
+result) and `criteria_verdicts` (each `{criterion, verdict, why}`). The review is what the customer reads
 to decide whether to send a note; `refine` hands its open `undecided_obligations` to the round with the note.
 
 It also keeps what the customer's words were read to oblige, as the node's review record does, so that neither the next

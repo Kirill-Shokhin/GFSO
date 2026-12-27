@@ -1,0 +1,439 @@
+format = "gfso-plan/1"
+goal = "Сделай маленькую утилиту на питоне: python exts.py КАТАЛОГ печатает, сколько файлов с каждым расширением лежит в этом каталоге без подкаталогов, самые частые сверху, при равенстве по алфавиту; файлы без расширения считает отдельной строкой."
+notes = []
+
+[plan]
+name = "Per-extension file count utility"
+subtasks = []
+mappings = []
+deps = []
+accepted_risks = []
+scope = []
+
+[[plan.root_criteria]]
+name = "Prints per-extension file counts for the given directory"
+description = "Run as `python exts.py DIR`, the program prints one line per extension giving how many files in DIR carry it. On the fixture tree the lines carry txt 4, cfg 2, py 2 and md 1."
+asked = "Сделай маленькую утилиту на питоне: python exts.py КАТАЛОГ печатает, сколько файлов с каждым расширением лежит в этом каталоге"
+
+[[plan.root_criteria.check]]
+behaviour = "the directory argument is read and each extension's file count is printed (txt 4, cfg 2, py 2, md 1 on the fixture tree)"
+command = "O=$(mktemp -d); python exts.py {inputs}/tree > $O/out; python -I {inputs}/judge.py $O/out"
+expect = "ok"
+
+[plan.root_criteria.check.inputs]
+"judge.py" = "sha256-01695132d1f9c092"
+"tree/LICENSE" = "sha256-485e502ca751db06"
+"tree/Makefile" = "sha256-4babd1bdba88f960"
+"tree/a.txt" = "sha256-0a38bb8c01ea0183"
+"tree/b.txt" = "sha256-2e2001b08dbe5ad2"
+"tree/c.txt" = "sha256-cefafdea3ecf924c"
+"tree/d.txt" = "sha256-4cfd4cd8e2fa9ea8"
+"tree/k1.cfg" = "sha256-204051d4c138280e"
+"tree/k2.cfg" = "sha256-204051d4c138280e"
+"tree/notes" = "sha256-a133f329f1ede2f2"
+"tree/old.cfg/x.md" = "sha256-03ecdcf02a27768f"
+"tree/p1.py" = "sha256-45e1d58051c9addf"
+"tree/p2.py" = "sha256-c0b7cb46fd9badf7"
+"tree/r.md" = "sha256-78ba6e8edcbb008f"
+"tree/sub/e.txt" = "sha256-363216082f1e6847"
+"tree/sub/f.py" = "sha256-4f5b49f924daa0c9"
+
+[[plan.root_criteria]]
+name = "Counts only the directory's own files"
+description = "Files inside subdirectories are not counted, and a subdirectory entry is never counted as a file. On the fixture tree sub/e.txt and sub/f.py stay out of the counts (txt stays 4, py stays 2), and the directory old.cfg with its file x.md stays out (cfg stays 2, md stays 1)."
+asked = "лежит в этом каталоге без подкаталогов"
+
+[[plan.root_criteria.check]]
+behaviour = "files in subdirectories (sub/e.txt, sub/f.py, old.cfg/x.md) and the directory entry old.cfg are not counted: txt 4, py 2, cfg 2, md 1"
+command = "O=$(mktemp -d); python exts.py {inputs}/tree > $O/out; python -I {inputs}/judge.py $O/out"
+expect = "ok"
+
+[plan.root_criteria.check.inputs]
+"judge.py" = "sha256-01695132d1f9c092"
+"tree/LICENSE" = "sha256-485e502ca751db06"
+"tree/Makefile" = "sha256-4babd1bdba88f960"
+"tree/a.txt" = "sha256-0a38bb8c01ea0183"
+"tree/b.txt" = "sha256-2e2001b08dbe5ad2"
+"tree/c.txt" = "sha256-cefafdea3ecf924c"
+"tree/d.txt" = "sha256-4cfd4cd8e2fa9ea8"
+"tree/k1.cfg" = "sha256-204051d4c138280e"
+"tree/k2.cfg" = "sha256-204051d4c138280e"
+"tree/notes" = "sha256-a133f329f1ede2f2"
+"tree/old.cfg/x.md" = "sha256-03ecdcf02a27768f"
+"tree/p1.py" = "sha256-45e1d58051c9addf"
+"tree/p2.py" = "sha256-c0b7cb46fd9badf7"
+"tree/r.md" = "sha256-78ba6e8edcbb008f"
+"tree/sub/e.txt" = "sha256-363216082f1e6847"
+"tree/sub/f.py" = "sha256-4f5b49f924daa0c9"
+
+[[plan.root_criteria]]
+name = "Most frequent extension listed first"
+description = "Extension lines run from the most files to the fewest. On the fixture tree txt (4 files) comes before cfg and py (2 each), which come before md (1)."
+asked = "самые частые сверху"
+
+[[plan.root_criteria.check]]
+behaviour = "the txt line precedes the cfg, py and md lines, and the cfg and py lines precede the md line"
+command = "O=$(mktemp -d); python exts.py {inputs}/tree > $O/out; python -I {inputs}/judge.py $O/out"
+expect = "ok"
+
+[plan.root_criteria.check.inputs]
+"judge.py" = "sha256-01695132d1f9c092"
+"tree/LICENSE" = "sha256-485e502ca751db06"
+"tree/Makefile" = "sha256-4babd1bdba88f960"
+"tree/a.txt" = "sha256-0a38bb8c01ea0183"
+"tree/b.txt" = "sha256-2e2001b08dbe5ad2"
+"tree/c.txt" = "sha256-cefafdea3ecf924c"
+"tree/d.txt" = "sha256-4cfd4cd8e2fa9ea8"
+"tree/k1.cfg" = "sha256-204051d4c138280e"
+"tree/k2.cfg" = "sha256-204051d4c138280e"
+"tree/notes" = "sha256-a133f329f1ede2f2"
+"tree/old.cfg/x.md" = "sha256-03ecdcf02a27768f"
+"tree/p1.py" = "sha256-45e1d58051c9addf"
+"tree/p2.py" = "sha256-c0b7cb46fd9badf7"
+"tree/r.md" = "sha256-78ba6e8edcbb008f"
+"tree/sub/e.txt" = "sha256-363216082f1e6847"
+"tree/sub/f.py" = "sha256-4f5b49f924daa0c9"
+
+[[plan.root_criteria]]
+name = "Equal counts ordered alphabetically"
+description = "Extensions with equal counts are listed in alphabetical order. On the fixture tree cfg and py both have 2 files, so the cfg line precedes the py line."
+asked = "при равенстве по алфавиту"
+
+[[plan.root_criteria.check]]
+behaviour = "the cfg line (2 files) precedes the py line (2 files)"
+command = "O=$(mktemp -d); python exts.py {inputs}/tree > $O/out; python -I {inputs}/judge.py $O/out"
+expect = "ok"
+
+[plan.root_criteria.check.inputs]
+"judge.py" = "sha256-01695132d1f9c092"
+"tree/LICENSE" = "sha256-485e502ca751db06"
+"tree/Makefile" = "sha256-4babd1bdba88f960"
+"tree/a.txt" = "sha256-0a38bb8c01ea0183"
+"tree/b.txt" = "sha256-2e2001b08dbe5ad2"
+"tree/c.txt" = "sha256-cefafdea3ecf924c"
+"tree/d.txt" = "sha256-4cfd4cd8e2fa9ea8"
+"tree/k1.cfg" = "sha256-204051d4c138280e"
+"tree/k2.cfg" = "sha256-204051d4c138280e"
+"tree/notes" = "sha256-a133f329f1ede2f2"
+"tree/old.cfg/x.md" = "sha256-03ecdcf02a27768f"
+"tree/p1.py" = "sha256-45e1d58051c9addf"
+"tree/p2.py" = "sha256-c0b7cb46fd9badf7"
+"tree/r.md" = "sha256-78ba6e8edcbb008f"
+"tree/sub/e.txt" = "sha256-363216082f1e6847"
+"tree/sub/f.py" = "sha256-4f5b49f924daa0c9"
+
+[[plan.root_criteria]]
+name = "Extensionless files on a separate line"
+description = "Files without an extension are counted on their own line, not under any extension and not merged into one. On the fixture tree the three extensionless files LICENSE, Makefile and notes give a line with 3."
+asked = "файлы без расширения считает отдельной строкой"
+
+[[plan.root_criteria.check]]
+behaviour = "a line with count 3 is printed that carries no extension label (the extensionless files LICENSE, Makefile, notes)"
+command = "O=$(mktemp -d); python exts.py {inputs}/tree > $O/out; python -I {inputs}/judge.py $O/out"
+expect = "ok"
+
+[plan.root_criteria.check.inputs]
+"judge.py" = "sha256-01695132d1f9c092"
+"tree/LICENSE" = "sha256-485e502ca751db06"
+"tree/Makefile" = "sha256-4babd1bdba88f960"
+"tree/a.txt" = "sha256-0a38bb8c01ea0183"
+"tree/b.txt" = "sha256-2e2001b08dbe5ad2"
+"tree/c.txt" = "sha256-cefafdea3ecf924c"
+"tree/d.txt" = "sha256-4cfd4cd8e2fa9ea8"
+"tree/k1.cfg" = "sha256-204051d4c138280e"
+"tree/k2.cfg" = "sha256-204051d4c138280e"
+"tree/notes" = "sha256-a133f329f1ede2f2"
+"tree/old.cfg/x.md" = "sha256-03ecdcf02a27768f"
+"tree/p1.py" = "sha256-45e1d58051c9addf"
+"tree/p2.py" = "sha256-c0b7cb46fd9badf7"
+"tree/r.md" = "sha256-78ba6e8edcbb008f"
+"tree/sub/e.txt" = "sha256-363216082f1e6847"
+"tree/sub/f.py" = "sha256-4f5b49f924daa0c9"
+
+[[plan.root_criteria]]
+name = "Small utility"
+description = "The deliverable's file is named exts.py.; The deliverable is at most 80 lines long."
+asked = "Сделай маленькую утилиту на питоне"
+
+[[plan.root_criteria.check]]
+behaviour = "exts.py exists and is at most 80 lines long"
+command = "test $(wc -l < exts.py) -le 80 && echo small"
+expect = "small"
+exact = true
+
+[fit]
+executor = "claude-haiku-5-5"
+whole_volume = "One file exts.py of roughly 20 to 40 lines; five pinned probes over one fixture tree, decided by one judge script."
+whole_fits_one_session = false
+parts = []
+
+[review]
+by = "claude-haiku-5-5"
+gate_passed = true
+l0l1_failures = []
+semantic_covered = true
+semantic_findings = "[residue — read at contact, not gating] criterion Prints per-extension file counts for the given directory: The program prints exactly one line for each extension. — Output in which one extension has two or more lines while the others have one each."
+conflicts = []
+undecided_obligations = []
+
+[[review.criteria_verdicts]]
+criterion = "atomicity"
+verdict = "sufficient"
+why = "The single deliverable is one script, exts.py, whose stdout for a directory argument is the per-extension count listing. Every criterion (the counts, excluding subdirectories, ordering by count then alphabetically, the extensionless line, and the 80-line limit) constrains that one program's output or its size. None of these groups could be delivered and validated without the others existing, because each is a property of the same run of the same file. The criteria are checks along several axes on one artifact, not separable parts."
+
+[[review.residue]]
+obligation = "criterion Prints per-extension file counts for the given directory: The program prints exactly one line for each extension."
+admits = "Output in which one extension has two or more lines while the others have one each."
+kind = "further_instance"
+criterion = "Prints per-extension file counts for the given directory"
+
+[review.goal_reading]
+open = []
+residue = []
+background = []
+closed = []
+read = ["goal1"]
+unplaced = []
+
+[[review.goal_reading.sentences]]
+at = [0, 240]
+is = "bbd6c1b58c7832cb397351d3"
+id = "goal1.1"
+
+[[review.goal_reading.sentences.votes]]
+reads = "demand"
+why = "States what the utility must do: take a directory argument, print per-extension file counts, sort them, and report extensionless files on their own line."
+
+[[review.goal_reading.sentences.votes]]
+reads = "demand"
+why = ""
+
+[[review.goal_reading.sentences.votes]]
+reads = "demand"
+why = "States what the utility must do: take a directory, print per-extension file counts, order them, and handle extensionless files."
+
+[[review.goal_obligations]]
+obligation = "Invoked as `python exts.py КАТАЛОГ`, the utility prints the number of files with each extension in that directory."
+admits = "The utility does not take the directory as its argument, or prints something other than per-extension file counts."
+by = ["Counts only the directory's own files", "Prints per-extension file counts for the given directory"]
+sentence = "goal1.1"
+
+[[review.goal_obligations.clauses]]
+clause = "The utility takes the directory as its command-line argument and prints per-extension file counts for it."
+admits = "It ignores the directory argument, or does not print per-extension counts."
+
+[[review.goal_obligations.clauses]]
+clause = "Every file directly in that directory is counted under its extension, with none missing or double-counted."
+admits = "A file directly in the directory is left out of the counts or counted twice."
+
+[[review.goal_obligations.clauses]]
+clause = "The utility takes the directory path from its command-line argument."
+admits = "A run with a directory argument reads some other directory, such as a hardcoded or current one, instead of the one given."
+
+[[review.goal_obligations.clauses]]
+clause = "It prints a line for each extension present among the files directly in that directory, giving the number of such files."
+admits = "An extension that appears among the directory's files has no line in the output."
+
+[[review.goal_obligations.clauses]]
+clause = "Each printed count equals the actual number of files directly in that directory with that extension."
+admits = "A printed count differs from the true number of files with that extension in the directory."
+
+[[review.goal_obligations]]
+obligation = "Only files directly in the directory are counted, not files inside its subdirectories (\"без подкаталогов\")."
+admits = "Files inside subdirectories are counted, or subdirectory entries themselves are counted as files."
+by = ["Counts only the directory's own files"]
+sentence = "goal1.1"
+
+[[review.goal_obligations.clauses]]
+clause = "Files located inside subdirectories of the given directory are not counted."
+admits = "A file inside a subdirectory contributes to the counts."
+
+[[review.goal_obligations.clauses]]
+clause = "Subdirectory entries are not counted as files."
+admits = "A subdirectory is counted as a file in some extension group."
+
+[[review.goal_obligations.clauses]]
+clause = "Files inside subdirectories of the given directory are not counted."
+admits = "A file located in a subdirectory of the given directory contributes to a printed count."
+
+[[review.goal_obligations]]
+obligation = "The extension lines are ordered from most frequent to least frequent (\"самые частые сверху\")."
+admits = "An extension with fewer files is listed above one with more files."
+by = ["Most frequent extension listed first"]
+sentence = "goal1.1"
+
+[[review.goal_obligations]]
+obligation = "Extensions with equal counts are ordered alphabetically (\"при равенстве по алфавиту\")."
+admits = "Two extensions with equal counts appear in non-alphabetical order."
+by = ["Equal counts ordered alphabetically"]
+sentence = "goal1.1"
+
+[[review.goal_obligations.clauses]]
+clause = "Among extensions with equal counts, the order is alphabetical."
+admits = "Two extensions with the same count appear in reverse or otherwise non-alphabetical order."
+
+[[review.goal_obligations]]
+obligation = "Files without an extension are counted on a separate line (\"файлы без расширения считает отдельной строкой\")."
+admits = "Extensionless files are omitted, or merged into another extension's count, or shown with an extension label."
+by = ["Extensionless files on a separate line", "Prints per-extension file counts for the given directory"]
+sentence = "goal1.1"
+
+[[review.goal_obligations.clauses]]
+clause = "Extensionless files get their own line in the output."
+admits = "Extensionless files appear on no line of their own, or are dropped from the output."
+
+[[review.goal_obligations.clauses]]
+clause = "The extensionless count is not merged into any extension's count."
+admits = "Extensionless files are added to a real extension's total."
+
+[[review.goal_obligations.clauses]]
+clause = "Files without an extension are reported on their own separate line."
+admits = "Extensionless files are added to another extension's count, or they are not reported at all."
+
+[[review.goal_obligations]]
+obligation = "The result is a small utility (\"маленькую утилиту\")."
+admits = "The program is a large application with functionality beyond the listed counting and printing behaviour."
+by = ["Small utility"]
+sentence = "goal1.1"
+
+[[review.goal_obligations]]
+obligation = "Запуск как `python exts.py КАТАЛОГ`: утилита принимает путь к каталогу одним аргументом."
+admits = "A result that does not run as `python exts.py КАТАЛОГ` with the directory as its single argument."
+by = ["Prints per-extension file counts for the given directory"]
+sentence = "goal1.1"
+
+[[review.goal_obligations.clauses]]
+clause = "The utility is invoked as `python exts.py КАТАЛОГ`, taking the directory path as its single argument."
+admits = "A result that requires a different invocation, or a different argument form, to run on a directory."
+
+[[review.goal_obligations]]
+obligation = "Печатает, сколько файлов с каждым расширением лежит в этом каталоге."
+admits = "A result that prints no per-extension file counts for the given directory."
+by = ["Prints per-extension file counts for the given directory"]
+sentence = "goal1.1"
+
+[[review.goal_obligations.clauses]]
+clause = "Prints, for the given directory, the number of files with each extension."
+admits = "A result that prints counts that are not the number of files per extension in that directory."
+
+[[review.goal_obligations]]
+obligation = "Считает только файлы этого каталога, без подкаталогов."
+admits = "A result that counts files located in subdirectories of the given directory."
+by = ["Counts only the directory's own files"]
+sentence = "goal1.1"
+
+[[review.goal_obligations.clauses]]
+clause = "Counts only files directly in the given directory; files inside its subdirectories are not counted."
+admits = "A result that includes files from subdirectories in the counts."
+
+[[review.goal_obligations]]
+obligation = "Самые частые расширения выводятся сверху."
+admits = "A result that lists a less frequent extension above a more frequent one."
+by = ["Most frequent extension listed first"]
+sentence = "goal1.1"
+
+[[review.goal_obligations.clauses]]
+clause = "Extensions are listed in descending order of file count, most frequent first."
+admits = "A result that lists an extension with a lower count above one with a higher count."
+
+[[review.goal_obligations]]
+obligation = "При равенстве количеств расширения упорядочиваются по алфавиту."
+admits = "A result that lists two extensions with equal counts in non-alphabetical order."
+by = ["Equal counts ordered alphabetically"]
+sentence = "goal1.1"
+
+[[review.goal_obligations.clauses]]
+clause = "Extensions with equal file counts are listed in alphabetical order."
+admits = "A result that lists extensions with equal counts in reverse or other non-alphabetical order."
+
+[[review.goal_obligations]]
+obligation = "Файлы без расширения считаются отдельной строкой."
+admits = "A result that merges files without an extension into another extension's line, or omits them."
+by = ["Extensionless files on a separate line"]
+sentence = "goal1.1"
+
+[[review.goal_obligations.clauses]]
+clause = "Files without an extension are reported on their own separate line."
+admits = "A result that folds files without an extension into another line or leaves them out of the output."
+
+[[review.goal_obligations]]
+obligation = "The output lists extensions with the most frequent first."
+admits = "An extension with a lower count is printed above one with a higher count."
+by = ["Most frequent extension listed first"]
+sentence = "goal1.1"
+
+[[review.goal_obligations.clauses]]
+clause = "Lines are ordered by count, highest first."
+admits = "A line with a smaller count appears before a line with a larger count."
+
+[review.pins_on_the_base]
+parsed = 2
+seconds = 1.2
+cannot_run = []
+not_run = ["pins not run before the go: a plan's checks are text its issuer has not read yet: bash read each one, running nothing of it — they run once over the base at the go"]
+
+[inputs]
+sha256-01695132d1f9c092 = '''
+import re, sys
+text = open(sys.argv[1], encoding='utf-8').read()
+lines = [l for l in text.splitlines() if l.strip()]
+def words(l):
+    return [w.strip('.,:;()[]"') for w in re.split(r'[\s:=|]+', l) if w]
+def nums(l):
+    return [int(x) for x in re.findall(r'\d+', l)]
+exp = [('txt', 4), ('cfg', 2), ('py', 2), ('md', 1)]
+pos = []
+for lab, c in exp:
+    hits = [i for i, l in enumerate(lines) if lab in words(l) and c in nums(l)]
+    if not hits:
+        sys.exit('no line for %s with %d' % (lab, c))
+    pos.append(hits[0])
+if pos != sorted(pos):
+    sys.exit('extensions out of order: %r' % pos)
+exts = ('txt', 'cfg', 'py', 'md')
+if not any(3 in nums(l) and not any(x in words(l) for x in exts) for l in lines):
+    sys.exit('no extensionless line with 3')
+print('ok')
+'''
+sha256-485e502ca751db06 = '''
+l
+'''
+sha256-4babd1bdba88f960 = '''
+m
+'''
+sha256-0a38bb8c01ea0183 = '''
+a
+'''
+sha256-2e2001b08dbe5ad2 = '''
+b
+'''
+sha256-cefafdea3ecf924c = '''
+c
+'''
+sha256-4cfd4cd8e2fa9ea8 = '''
+d
+'''
+sha256-204051d4c138280e = '''
+k
+'''
+sha256-a133f329f1ede2f2 = '''
+n
+'''
+sha256-03ecdcf02a27768f = '''
+x
+'''
+sha256-45e1d58051c9addf = '''
+print(1)
+'''
+sha256-c0b7cb46fd9badf7 = '''
+print(2)
+'''
+sha256-78ba6e8edcbb008f = '''
+r
+'''
+sha256-363216082f1e6847 = '''
+e
+'''
+sha256-4f5b49f924daa0c9 = '''
+f
+'''

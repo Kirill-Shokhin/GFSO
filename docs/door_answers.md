@@ -390,7 +390,7 @@ plans · writing <handle>
 ```
 
 ```answer plan
-say: Write to the person now, before any other call: it splits into core, io; 0 of what the goal asks no check decides yet; and any decision in the file they never asked for. Nothing is undecided: give the go, `auto_decompose(plan=path)`; the work then runs unattended: a few minutes on a small task, hours on a large one, say so. A note, if any: a `refine_plan` (2–3 minutes), only for something about the person's result; the rest goes to them in one line.
+say: Write to the person now, before any other call: it splits into core, io; the review left 0 thing(s) the goal asks undecided; and any decision in the file they never asked for. Nothing is undecided: give the go, `auto_decompose(plan=path)`; the work then runs unattended: a few minutes on a small task, hours on a large one, say so. A note, if any: a `refine_plan` (2–3 minutes), only for something about the person's result; the rest goes to them in one line.
 plan · <data>/plans/1fbe49d2a0f0.gfso · parts 2
 text:
 format = "gfso-plan/1"

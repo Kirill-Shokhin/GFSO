@@ -99,7 +99,7 @@ def refine(text: str, note: str, model: str, review_model: str = "", progress=No
         "\n\n# OBLIGATIONS OF THE GOAL NO PINNED CHECK DECIDES (the plan's review)\nA pinned check closes each: on "
         "the criterion that already states the clause — the root's, or that of the part that builds it; a new root "
         "criterion only where none states it.\n" + "\n".join(open_) if open_ else "") + (
-        "\n\n# READ AT CONTACT (the plan's review): no check decides these and nothing is owed for them — the customer judges "
+        "\n\n# READ AT CONTACT (the plan's review): nothing is owed for what it says of these — the customer judges "
         "them on the result\n" + "\n".join(f"- {x}" for x in told) if (told := at_contact(p["review"]).get("at_contact")) else "")
     with _booked(ledger, llm):
         changed, made, problems = _decompose.refine_with(e, p["goal"], rid, agent_id(), llm,

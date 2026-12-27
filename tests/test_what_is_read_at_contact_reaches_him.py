@@ -98,7 +98,8 @@ def test_the_page_is_given_it(monkeypatch):
     e = _engine()
     TL._shown(e, TL._plan_written(text))
     (line,) = TL.written_plan(e.project_name, e)["at_contact"]
-    assert line == f"«{CASE['obligation']}» — another case of what a check runs: {CASE['admits']}"
+    assert line == (f"the review found a check of «{CASE['obligation']}» and a further case it found no check of: "
+                    f"«{CASE['admits']}»")
     e.stop()
 
 
