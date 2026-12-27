@@ -56,19 +56,22 @@ def only_the_start_is_new(new: dict, old: dict, start: str) -> bool:
         rf"(?<![\w./-])[\w./][\w./+-]*[ \t]+{rest}(?![\w./-])", lambda _: start, was)
 
 
-def told(sentences, spec: dict) -> list[str]:
+def told(sentences, spec: dict, last_note: str = "") -> list[str]:
     """What is said of each start the reading `sentences` of the person's words holds, over the checks of `spec`: what the
     plan did with it and how many checks have it — true of a start misread too, and showing it. One `withheld` from the
     plan's author is no act of the plan's: said as read, with why he was not given it. Said of that one always, else where a
-    check was added for it or names its file without it."""
+    check was added for it or names its file without it. Only of what they said last of the plan — its request, or the last
+    note on it (`last_note`, its id): the round that answers a note writes what it asks, «through python3, not python», and
+    no rule reads which earlier words it corrects."""
     texts, out = _texts(spec), {}
-    for s in sentences or ():
+    of = lambda s: s["id"].rpartition(".")[0] if act_of({"sentence": s["id"]}) == "note" else ""
+    for s in (s for s in sentences or () if of(s) == last_note):
         for x in starts_said([s]):
             start = x["start"]
             file = re.split(r"[\\/]", start.split()[-1])[-1]
             has = sum(names(t, start) for t in texts)
             others = sum(names(t, file) and not names(t, start) for t in texts)
-            whose = "a note" if act_of({"sentence": s["id"]}) == "note" else "the request"
+            whose = "a note" if last_note else "the request"
             count = (f"{len(texts)} checks {'has' if has == 1 else 'have'} it in command or files"
                      + (f", {others} {'other ' if has else ''}{'check names' if others == 1 else 'checks name'} `{file}` "
                         f"without it" if others else "") + ".")

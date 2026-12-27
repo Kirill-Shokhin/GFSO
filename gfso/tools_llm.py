@@ -689,7 +689,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     # …a plan written in this call, no file of it read first: his command said here, or nowhere
     return {**out, **({_planning.PINS: pinned} if pinned else {}),
             **(_his_command(engine.get_critique(res.root_id) or {}, _decompose.extract_spec(engine, str(res.root_id)))
-               if spec is None else {}), **(recorded_at_the_go(engine, given, user_said, res.root_id) if fresh else {})}
+               if spec is None and fresh else {}), **(recorded_at_the_go(engine, given, user_said, res.root_id) if fresh else {})}
 
 
 def _say_who_issues(say, root_id: str, assignee: Optional[str], executor: Optional[str]) -> None:
@@ -1704,7 +1704,7 @@ def _plan_written(text: str) -> dict:
     # …WHAT THE GO WILL REFUSE, said now: the authoring's repair rounds can end with the file still refused, and the
     # customer read 40 minutes of plan, gave the go and met the refusal (c_compiler, 2026-11-11)
     refused = _decompose.go_refusals(p["spec"], p["goal"])
-    his = _his_command(r, p["spec"])
+    his = _his_command(r, p["spec"], p["notes"])
     command = f" Tell them: {' '.join(his[_planning.HIS_COMMAND])}" + ("" if _answered(text) else
                                                 " A note can name the command to check by.") if his else ""
     if refused:
@@ -1750,11 +1750,12 @@ def _plan_written(text: str) -> dict:
             **({"text": text} if len(text) <= PLAN_TEXT_MAX else {})}
 
 
-def _his_command(review: dict, spec: dict) -> dict:
+def _his_command(review: dict, spec: dict, notes=()) -> dict:
     """How the checks of the plan `spec` stand to the command the person starts the result by, under its key of an answer
-    (`his_command.told`), off the reading of their words its `review` holds; {} with nothing to say. Made when an answer
+    (`his_command.told`), off the reading of their words its `review` holds and its `notes`; {} with nothing to say. Made when an answer
     is, so no edit of the file leaves it stale."""
-    lines = command_told((review.get("goal_reading") or {}).get("sentences"), spec)
+    last = _planning.notes_of(notes)[-1:]
+    lines = command_told((review.get("goal_reading") or {}).get("sentences"), spec, last[0]["id"] if last else "")
     return {_planning.HIS_COMMAND: lines} if lines else {}
 
 
@@ -1817,7 +1818,7 @@ def written_plan(project, engine: Optional[Engine] = None) -> dict:
                               for c in spec.get("root_criteria") or ()],
             "deps": [[d["from"], d["to"]] for d in spec.get("deps") or ()],
             "open": open_at_the_go(text), "taken_back": r.get("taken_back") or [],
-            "refused_by_the_go": _decompose.go_refusals(spec, p["goal"]), **{_planning.HIS_COMMAND: [], **_his_command(r, spec)},
+            "refused_by_the_go": _decompose.go_refusals(spec, p["goal"]), **{_planning.HIS_COMMAND: [], **_his_command(r, spec, p["notes"])},
             "undecided": len(r.get("undecided_obligations") or ()), "at_contact": at_contact(r).get("at_contact") or [],
             "notes": [{"note": n.get("note", ""), "answer": n.get("answer", "")} for n in p["notes"]],
             "documents": _kept.documents(p["goal"])}
