@@ -380,8 +380,8 @@ container there, and writes those of this installation alone. A container is kno
   build leaves anywhere its container's user may write — the home, `/tmp`, a directory of the image that user
   owns — stands in every check and every command over that delivery, and a Python started without `-I` runs the
   hooks left for it. So a build can answer a check of its own delivery, one that runs only its issuer's script
-  among them, unless the check starts `python3 -I` and names its programs by the system's paths. The system
-  itself opens no login shell and takes no shell snapshot over a built delivery: no shell startup file of the
+  among them, unless the check starts `python3 -I` and names its programs by the system's paths, as
+  whoever writes a check and the validator are told to. The system itself opens no login shell and takes no shell snapshot over a built delivery: no shell startup file of the
   build's is read before a validator's command or an issuer's. A command that asks for a login shell (`bash -l`)
   reads the build's profile, and delivered code a validator runs can still change what its later commands in that session print. What a
   build that succeeded installed is not recorded — its output is dropped — and a check's row does not say it

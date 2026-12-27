@@ -49,7 +49,7 @@ from gfso.core.graph.mutations import Schedule, producers_of
 from gfso.core.graph.review import (NO_VERDICT, UNDECIDED, finding_pool, finding_reasons, is_undecided, read_stamp,
                                     review_read, undecided_key)
 from gfso.core.handlers.structural import risks_naming_own_criteria
-from gfso.core.protocol.procedure import (BOUND_TEXT, DERIVED_EXITS_0, EXACT_TEXT, EXPECT_TEXT, PROCEDURE_TEXT, as_read, inputs_token,
+from gfso.core.protocol.procedure import (BOUND_TEXT, COMMAND_TEXT, DERIVED_EXITS_0, EXACT_TEXT, EXPECT_TEXT, PROCEDURE_TEXT, as_read, inputs_token,
                                           materialize_inputs, same_probe, PROBE_S, pinned_files, probe_id, probe_key,
                                           probes_from as _checks_of, with_named_files, criterionless)
 from gfso.core.protocol.accounting import not_decidable_as_written, refused_why
@@ -685,7 +685,7 @@ QUESTIONS = {
 _CRITERIA = {"type": "array", "items": {"type": "object", "properties": {
     "name": {"type": "string"}, "description": {"type": "string"},
     "check": {"type": "array", "items": {"type": "object", "properties": {
-        "behaviour": {"type": "string"}, "command": {"type": "string"},
+        "behaviour": {"type": "string"}, "command": {"type": "string", "description": COMMAND_TEXT},
         "expect": {"type": "string", "description": EXPECT_TEXT},
         "procedure": {"type": "string", "description": PROCEDURE_TEXT},
         "exact": {"type": "boolean", "description": EXACT_TEXT},

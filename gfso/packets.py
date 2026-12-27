@@ -100,7 +100,10 @@ def snapshot_note(tree: str, built: str, carried: bool) -> str:
             f"it — built once by the system with {built}, the build the system's checks ran on, copied for this run "
             f"alone{' with what that build installed outside it' if carried else ''}: wherever the contract or the "
             f"report names the delivery's directory, it means this one. It is "
-            f"built: build nothing again; the delivery's files are not reached from here. Run no git command that "
+            f"built: build nothing again; the delivery's files are not reached from here. A command of yours that runs only "
+            f"a self-contained script of its issuer's or your own starts it `python3 -I` and names its other programs by "
+            f"the system's paths (`/usr/bin/diff`): what the build left can answer for a Python that reads its startup "
+            f"hooks. Run no git command that "
             f"writes (no commit, checkout -b, gc, worktree prune). You "
             f"are still READ-ONLY: change no file the delivery holds — the copy is compared with the delivery before it "
             f"goes, and a committed file that differs is recorded as your edit.\n")
