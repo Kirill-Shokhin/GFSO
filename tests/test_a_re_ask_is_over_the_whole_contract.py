@@ -4,7 +4,8 @@
 Measured 2026-12-27 (AUTO, haiku): a report left one criterion of six undecided; the re-ask quoted that gap alone, the
 validator passed that one and left out the other five, and the ⊥ recorded parked the node for VALIDATING's whole bound.
 
-CONTROLS (each breaks its tests): drop `EACH_REPORTED` or the names from `packets._refused_line` — the re-ask test."""
+CONTROLS (each breaks its tests): drop `EACH_REPORTED` or the names from `packets._refused_line` — the re-ask test; name one
+missing criterion alone in `invariants.coverage_said`, or drop its line from `accounting.refused_why` — the refusal test."""
 from __future__ import annotations
 
 import pytest
@@ -66,3 +67,15 @@ def test_a_re_ask_over_one_undecided_criterion_asks_for_every_criterion_by_name(
 def test_the_re_ask_answered_over_the_whole_contract_is_the_verdict(e):
     _validated(e, NAMES, [GAP])
     assert _validated(e, NAMES)[0]["verdict"] == "PASS"
+
+
+def test_a_re_asked_report_on_the_gap_alone_is_refused_naming_what_it_left_out(e):
+    _validated(e, NAMES, [GAP])
+    out, _ = _validated(e, ["labels"])
+    said = "the report covered 1 of 3 criteria, no entry on: 'counts', 'sorts'"
+    assert out["verdict"] is None and out["verdict_defects"].count(said) == 1, out
+    # …on the node's record, for whoever reads it: the validator did return a reading, short of the contract
+    read = T.get_verdict(e, "n")
+    assert said in read["refused_report"]["why_it_is_not_a_verdict"], read
+    assert said in e.undecided_said("n") and "no reading" not in e.undecided_said("n"), e.undecided_said("n")
+    assert said in packets._refused_line(e, e.graph.get_task(TaskId("n")))

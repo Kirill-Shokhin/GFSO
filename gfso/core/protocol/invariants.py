@@ -47,6 +47,18 @@ def unobserved_of(entry: Mapping) -> list[str]:
     return [s for x in (entry.get(UNOBSERVED) or ()) if (s := str(x).strip())]
 
 
+def left_out(criteria: Sequence[str], per_criterion: Sequence[Mapping]) -> list[str]:
+    """The criteria a report has no entry on — each a conjunct with no value (§2.3)."""
+    spoken = {str(e.get("criterion")) for e in per_criterion or ()}
+    return [c for c in criteria if c not in spoken]
+
+
+def coverage_said(criteria: Sequence[str], missing: Sequence[str]) -> str:
+    """How much of the contract a report covered, naming what it left out — one wording for its refusal and its reader."""
+    return (f"the report covered {len(criteria) - len(missing)} of {len(criteria)} criteria, no entry on: "
+            + ", ".join(f"'{c}'" for c in missing))
+
+
 def word_normal(text: str) -> str:
     """`text` as words alone — case, ё/е, punctuation, quote and dash forms and spacing dropped — framed by spaces."""
     folded = unicodedata.normalize("NFKC", str(text or "")).casefold().replace("ё", "е")
@@ -321,13 +333,13 @@ def verdict_report_defects(criteria: Sequence[str], verdict: str,
     spoken = dict.fromkeys(str(e.get("criterion")) for e in per_criterion)
     defects = []
 
-    for missing in [n for n in names if n not in spoken]:
+    if missing := left_out(names, per_criterion):
         # …SAYING WHAT TO ADD: a criterion spoken to only outside its own entry was refused here as a bare "no verdict"
         # (AUTO coreutils, 2026-10-10) — free text carries no verdict word and no probe, so the refusal names the entry
-        defects.append(f"criterion '{missing}' has no verdict — V = AND over ALL criteria (§2); "
-                       f"an unevaluated criterion is ⊥, not pass. Speak to it under its exact name — in a "
-                       f"validator's report, its own `per_criterion` entry {{criterion: '{missing}', verdict, "
-                       f"evidence, observations, divergences}}")
+        defects.append(f"{coverage_said(names, missing)} — V = AND over ALL criteria (§2); an unevaluated criterion is "
+                       f"⊥, not pass. Speak to every criterion under its exact name — in a validator's report, its own "
+                       f"`per_criterion` entry {{criterion: '{missing[0]}', verdict, evidence, observations, "
+                       f"divergences}}")
     # …SAVE AN EMPTY PASS: about a non-criterion it observes nothing, no conjunct of V; "every criterion spoken" guards.
     # Refused, one `placeholder` entry voided a root's validation of seven criteria (GB_coreutils_tmsq57348).
     for foreign in [n for n in spoken if n not in known

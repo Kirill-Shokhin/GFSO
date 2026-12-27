@@ -17,8 +17,8 @@ from gfso.core.types import INPUTS_TOKEN, Criteria, Probe
 from gfso.core.graph.model import is_its_executor
 from gfso.core.protocol.invariants import (ON_NO_DELIVERY, OVER_A_PASS, PAST_BOUND, SYSTEM_HELD, SYSTEM_RAN, SYSTEM_UNDECIDED,
                                           UNDER_THE_DEFAULT, UNOBSERVED,
-                                          emits_a_constant,
-                                          good_probes, probe_held, probes_of, spoken_verdict, underprobed,
+                                          coverage_said, emits_a_constant,
+                                          good_probes, left_out, probe_held, probes_of, spoken_verdict, underprobed,
                                           unobserved_of)
 from gfso.core.protocol.procedure import (PROBE_S, contains, inputs_token, pinned_probes, probe_id,
                                           probe_key as _norm, procedure_digest, same_probe, tokenized)
@@ -299,6 +299,10 @@ def refused_why(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria] =
                        if p in failed else f"pinned procedure in words not performed: {p}" if p in words else
                        f"pinned check not cited from the system's run: {p}" for p in unrun.get(c, ()))]:
             out.append(f"{c} — pass, undecided: {'; '.join(gap)} — {unreached}")
+    # …and what a report left out: one whose entries all pass was else told as «no reading of this delivery»
+    names = [c.name for c in criteria or ()]
+    if per_criterion and (missing := left_out(names, per_criterion)):
+        out.append(f"{coverage_said(names, missing)} — the instrument's gap, not the criteria's")
     return out
 
 
