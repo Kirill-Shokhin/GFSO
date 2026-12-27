@@ -4,7 +4,7 @@ what the plan did with it is told with a count. His words have one reader; the c
 takes a check, an option or a version away. The whole authoring runs here, by scripted answers.
 
 CONTROLS (each run): a start taken from a document → the document test; one a single reading named taken → the readings
-test; a field left out read as an empty list, or an empty list as one left out → its two cases; a copy not looked up in his sentence → the not-a-copy case; `_copied` keeping the marks → the marks case;
+test; a field left out read as an empty list, or an empty list as one left out → its two cases; a range read as an empty list → its test; a copy not looked up in his sentence → the not-a-copy case; `_copied` keeping the marks → the marks case;
 `starts` asked of a sentence that obliges only → the background test; the block left out of the fold → the first-draft tests;
 the place's lack, or a backslash, not read → its case of the withheld test; `only_the_start_is_new` without its `expect`, its command or its `inputs`
 rule → those hostile answers; the admission not asked in `_with_one_typing` → the inadmissible-draft test; the draft left out of
@@ -135,6 +135,26 @@ def test_the_full_paths_first_draft_is_given_it_too(planned):
 def test_a_start_is_what_every_reading_copied_from_his_sentence(planned, copies, kept):
     plan, _ = planned(Author(_fold(f"{HIS} d"), [{SAYS: c} if isinstance(c, str) else c for c in copies]))
     assert [x["start"] for x in _starts(plan)] == kept
+
+
+@pytest.mark.parametrize("n", ["1, 2", "1-2", "7", "first", None], ids=str)
+def test_a_reading_that_names_no_one_sentence_for_a_command_did_not_answer(planned, n):
+    class Ranged(Author):
+        """…whose first reading gives the command so."""
+        def complete(self, prompt, context=""):
+            out = super().complete(prompt, context)
+            if len(self.of("obligations")) == 1 and '"starts"' in out:
+                out = json.dumps({**json.loads(out), "starts": [{"n": n, "start": "python exts.py"}]})
+            return out
+    plan, _ = planned(Ranged(_fold(f"{HIS} d"), {SAYS: HIS}))
+    assert _starts(plan) == [{"start": HIS}]
+
+
+@pytest.mark.parametrize("words", ["python  exts.py", "python\nexts.py", "python \t exts.py"], ids=["two blanks", "a line's end", "a tab"])
+@pytest.mark.parametrize("copied", [HIS, None], ids=["collapsed", "as written"])
+def test_a_command_is_one_whatever_blanks_stand_in_it(planned, words, copied):
+    plan, _ = planned(Author(_fold(f"{HIS} d"), {f"Start it as {HIS} DIR.": copied or words}), f"Start it as {words} DIR.")
+    assert _starts(plan) == [{"start": HIS}]
 
 
 def test_a_sentence_no_reading_calls_a_demand_still_gives_its_command(planned):

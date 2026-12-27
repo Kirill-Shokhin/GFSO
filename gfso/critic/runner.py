@@ -2696,7 +2696,7 @@ def _copied(start) -> str:
 def _words_reading(ask, ids: dict, before: dict, node) -> Optional[dict]:
     """One reading of the sentences numbered in `ids` ({n: id}), `ask`(more) its call: {votes: {n: verdict}, found,
     unplaced, replaces: {id of one of `before`: {by, as, why}}, starts: {(sentence id, a command's start)}, None where
-    it did not answer that field}. A sentence it leaves out is asked for once more, alone;
+    it did not answer that field, or answered it of no one sentence}. A sentence it leaves out is asked for once more, alone;
     one still left out is a demand where its own finding names it, else no vote of it. Its finding never overrules its
     verdict: a duty found in a sentence it calls background is kept, and the votes say what it does. One naming no one
     sentence is taken from no reading — the sentence it came from has every reading's verdict. None: no answer."""
@@ -2721,9 +2721,11 @@ def _words_reading(ask, ids: dict, before: dict, node) -> Optional[dict]:
         e, by = before.get(str(r.get("n", "")).strip().strip("[]")), _ranged(r.get("by"))
         if e and len(by) == 1 and by[0] in ids and r.get("as") in ("replaced", "withdrawn"):
             out["replaces"][e] = {"by": ids[by[0]], "as": r["as"], "why": str(r.get("why") or "")}
-    if isinstance(parsed.get("starts"), list):
-        out["starts"] = {(ids[at[0]], _copied(x.get("start"))) for x in parsed["starts"] if isinstance(x, dict)
-                         and len(at := _ranged(x.get("n"))) == 1 and at[0] in ids}
+    starts = parsed.get("starts")
+    if isinstance(starts, list):
+        at = [_ranged(x.get("n")) if isinstance(x, dict) else () for x in starts]
+        if all(len(k) == 1 and k[0] in ids for k in at):
+            out["starts"] = {(ids[k[0]], _copied(x.get("start"))) for k, x in zip(at, starts)}
     return out if votes else None
 
 
