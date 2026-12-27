@@ -311,6 +311,29 @@ class NodeSteps:
                     signal(t.id, Signal.FAIL.name, failed_criteria=list(through)))
         if (_repair := self._plan_repair_before_signing(t, nm)) is not None:
             return _repair
+        # …AND WHETHER AN INSTRUMENT HAS ALREADY TRIED AND COME BACK WITH NOTHING. The engine
+        # stores every refused report on the node, with a count, and tells the CALLER of
+        # `validate_result` what it means — but the caller of a hand-driven validation is not
+        # the person who comes back to the graph later, and the step they read said "VALIDATE
+        # this" as though nothing had happened. Three doors measured the consequence as the same
+        # symptom: a node sitting in VALIDATING for twelve minutes, forty-five minutes, or
+        # "forever", with the frontier cheerfully naming a step that was never going to
+        # complete (wave 23, 2026-09-03). The dispatcher's own path has said this since August
+        # (`_validation_parked`); the hand-driven one had the fact and no reader.
+        _bot = self._bottom_attempts(t)
+        _bot_note = (f" NOTE: {_bot} instrument report(s) on THIS delivery produced no verdict "
+                     f"(⊥ is not a pass, §2.3) — `get_verdict(task_id={t.id})` shows what they did "
+                     f"manage to check. "
+                     + ("Re-running the same tier usually returns the same gap: try a stronger "
+                        "model, or record your own verdict with what you observed."
+                        if not self.engine.validation_spent(t.id) else
+                        "Do NOT run the same tier again, nor another: its ⊥ is recorded, and no validator runs "
+                        "on it again. Its delivery is "
+                        + self.engine.undecided_said(t.id) + " — " + self.engine.undecided_moves(t.id) + ".")
+                     if _bot else "")
+        # …and said on the OBSERVE step too: a delivery no appointed observer has read is exactly the one an
+        # instrument came back from with ⊥, and that step returned before the note was ever built — the same
+        # "VALIDATE this" silence, one branch earlier.
         # …AND WHAT THE OBSERVATION OF THIS DELIVERY ALLOWS, from the same predicate the PASS gate reads:
         # a record on file is not always one a PASS may stand on (the executor's self-check, a passer-by's
         # hand), and an appointed observer's FAIL stands whatever was recorded after it.
@@ -323,10 +346,13 @@ class NodeSteps:
                      else f"{OBSERVE} of '{t.id}' ({nm}) before any PASS: ")
                     + f"{_ob['why']}. "
                     # …but no validator observes a delivery whose ⊥ is recorded: the door refuses it (`validation_spent`)
-                    + (f"Its ⊥ on this delivery is recorded, so no validator run is asked of it again. Its delivery is "
+                    + (_bot_note.lstrip()
+                       if _ob["kind"] == "unobserved" and self.engine.validation_spent(t.id) and _bot_note else
+                       f"Its ⊥ on this delivery is recorded, so no validator run is asked of it again. Its delivery is "
                        f"{self.engine.undecided_said(t.id)} — {self.engine.undecided_moves(t.id)}."
                        if _ob["kind"] == "unobserved" and self.engine.validation_spent(t.id) else
-                       f"{_ob['opens_with'][:1].upper()}{_ob['opens_with'][1:]}."),
+                       f"{_ob['opens_with'][:1].upper()}{_ob['opens_with'][1:]}."
+                       + (_bot_note if _ob["kind"] == "unobserved" else "")),
                     signal(t.id, Signal.FAIL.name, failed_criteria=list(_ob.get("fails") or ())) if _ob["kind"] == "observed_fail"
                     else first_call(self.engine, self.engine.undecided_lifts(t.id)) if self.engine.validation_spent(t.id)
                     else call("validate_result", task_id=str(t.id)))
@@ -382,26 +408,6 @@ class NodeSteps:
                        f"repair is the CONTRACT — `edit_criteria(task_id={t.id}, criteria=<criteria>)` (a revision, "
                        f"Inv-1) — not another FAIL."
                        if (_st := self.engine.stuck_on(t.id)) else "")
-        # …AND WHETHER AN INSTRUMENT HAS ALREADY TRIED AND COME BACK WITH NOTHING. The engine
-        # stores every refused report on the node, with a count, and tells the CALLER of
-        # `validate_result` what it means — but the caller of a hand-driven validation is not
-        # the person who comes back to the graph later, and the step they read said "VALIDATE
-        # this" as though nothing had happened. Three doors measured the consequence as the same
-        # symptom: a node sitting in VALIDATING for twelve minutes, forty-five minutes, or
-        # "forever", with the frontier cheerfully naming a step that was never going to
-        # complete (wave 23, 2026-09-03). The dispatcher's own path has said this since August
-        # (`_validation_parked`); the hand-driven one had the fact and no reader.
-        _bot = self._bottom_attempts(t)
-        _bot_note = (f" NOTE: {_bot} instrument report(s) on THIS delivery produced no verdict "
-                     f"(⊥ is not a pass, §2.3) — `get_verdict(task_id={t.id})` shows what they did "
-                     f"manage to check. "
-                     + ("Re-running the same tier usually returns the same gap: try a stronger "
-                        "model, or record your own verdict with what you observed."
-                        if not self.engine.validation_spent(t.id) else
-                        "Do NOT run the same tier again, nor another: its ⊥ is recorded, and no validator runs "
-                        "on it again. Its delivery is "
-                        + self.engine.undecided_said(t.id) + " — " + self.engine.undecided_moves(t.id) + ".")
-                     if _bot else "")
         if seam and self.engine.validation_spent(t.id):
             # …the seam's validation spent: no check is left to run or sign on, and the step names the lift its call
             # makes — one move, its head and its call (§12.16 (ii))

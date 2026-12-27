@@ -77,7 +77,7 @@ def test_the_count_belongs_to_the_delivery_it_was_about():
     e.record_rejected_report(TaskId("leaf"), _BOTTOM, [])
     T.record_verdict(e, "leaf", "FAIL", reviewer="validator", failed_criteria=["c"],
                      observed={"c": "ran the check, it printed NOT-OK"})
-    T.signal(e, "leaf", "FAIL", "exec-1", failed_criteria=["c"])
+    T.signal(e, "leaf", "FAIL", str(e.graph.issuer_of(TaskId("leaf"))), failed_criteria=["c"])
     T.signal(e, "leaf", "DELIVER", "exec-1", result="fixed it")
     e.wait_idle()
 
