@@ -73,8 +73,8 @@ class Scripted:
         return copy.deepcopy(self.repairs.pop(0)) if self.repairs else {}
 
 
-def _built(monkeypatch, llm, criteria=(PROGRAM, ARGUMENT, UNASKED), subtasks=()):
-    """The leaf of `criteria` built with its repairs scripted: (its children, its spec, its problems)."""
+def _built(monkeypatch, llm, criteria=(PROGRAM, ARGUMENT, UNASKED), progress=None, written=False):
+    """The leaf of `criteria` built with its repairs scripted: (its children, its spec — `written`: as read back off the graph —, its problems)."""
     def clauses(engine, task, llm, criteria, read, stage):
         return {criterion_digest(c): [{"clause": SMALL, "admits": "is long", "pinned": True},
                                       {"clause": ONE, "admits": "is spread over files",
@@ -82,12 +82,13 @@ def _built(monkeypatch, llm, criteria=(PROGRAM, ARGUMENT, UNASKED), subtasks=())
                 if ONE in c.description else [{"clause": c.description, "admits": "fails", "pinned": True}]
                 for _, c in criteria}
     monkeypatch.setattr(D, "unpinned_clauses", clauses)
-    spec = {"name": "exts", "root_criteria": copy.deepcopy(list(criteria)), "subtasks": list(subtasks), "mappings": [],
+    spec = {"name": "exts", "root_criteria": copy.deepcopy(list(criteria)), "subtasks": [], "mappings": [],
             "deps": [], "accepted_risks": []}
     with drafting() as e:
-        rid, out, problems = D._build_verified(spec, REQUEST, e, "root", "human", llm,
+        rid, out, problems = D._build_verified(spec, REQUEST, e, "root", "human", llm, progress=progress,
                                                agree=D._Agreement(llm, e, "root", REQUEST, True, False))
-        return [str(k.id) for k in e.graph.get_active_children(rid)], out, problems
+        return [str(k.id) for k in e.graph.get_active_children(rid)], (
+            D.extract_spec(e, str(rid)) if written else out), problems
 
 
 @pytest.mark.parametrize("stated, repair, criteria", [
@@ -137,6 +138,46 @@ def test_two_parts_a_repair_writes_are_a_split_with_their_mappings_and_seams(mon
     kids, spec, _ = _built(monkeypatch, llm)
     assert sorted(kids) == ["root.count", "root.read"]
     assert (spec["mappings"], spec["deps"]) == (TWO_PARTS["mappings"], TWO_PARTS["deps"])
+
+
+UNFILED = _crit("argument", "Reads its argument.", "python exts.py DIR", "python3 {inputs}/none.py d")
+
+
+@pytest.mark.parametrize("split, mends", [
+    ({**TWO_PARTS, "subtasks": [TWO_PARTS["subtasks"][0], _part("read", [UNFILED])]}, {"subtasks": TWO_PARTS["subtasks"]}),
+    ({**TWO_PARTS, "mappings": TWO_PARTS["mappings"][:1]}, {"mappings": TWO_PARTS["mappings"]})],
+    ids=["a-probe-refused-before-the-build", "a-part-unmapped-after-it"])
+def test_a_goal_a_repair_split_is_a_leaf_no_more_for_the_next(monkeypatch, split, mends):
+    # …what mends it is a part or a mapping, which a leaf carries none of
+    llm = Scripted(BY_NUMBER, split, mends)
+    kids, spec, problems = _built(monkeypatch, llm)
+    assert [LEAF in t for t in llm.told] == [True, False]
+    assert (sorted(kids), spec["mappings"], problems) == (["root.count", "root.read"], TWO_PARTS["mappings"], [])
+
+
+def test_two_built_parts_a_repair_merges_leave_a_plan_the_go_takes(monkeypatch):
+    # …folded into the whole, the one left was gone from the spec while both stood in the graph the plan is written from
+    shared = [{**p, "writes": ["exts.py"]} for p in TWO_PARTS["subtasks"]]
+    two = {**TWO_PARTS, "subtasks": shared, "deps": []}
+    merged = {"subtasks": [{**shared[0], "criteria": FIXED}], "mappings": _maps("count", "count")}
+    llm = Scripted(BY_NUMBER, two, {"mappings": two["mappings"]}, merged)
+    kids, spec, _ = _built(monkeypatch, llm, written=True)
+    assert kids == ["root.count"] and [k["id"] for k in spec["subtasks"]] == ["count"]
+    assert D.go_refusals(spec, REQUEST) == []
+
+
+@pytest.mark.parametrize("repairs, said", [((MAPPED,), "2 mapping(s) with no part to name are not taken"),
+                                           ((ONE_PART,), "its one part exts_py is folded into the whole")], ids=["mappings", "one-part"])
+def test_what_a_leafs_repair_wrote_and_was_not_taken_is_in_the_log(monkeypatch, repairs, said):
+    log = []
+    _built(monkeypatch, Scripted(BY_NUMBER, *repairs), progress=log.append)
+    assert [m for m in log if "the goal is a leaf" in m] == [f"repair: the goal is a leaf — {said}"]
+
+
+def test_a_repair_that_writes_criteria_alone_logs_nothing_of_the_leaf(monkeypatch):
+    log = []
+    _built(monkeypatch, Scripted(BY_NUMBER, CRITERIA), progress=log.append)
+    assert log and not any("the goal is a leaf" in m for m in log)
 
 
 @pytest.mark.parametrize("spec, held", [
