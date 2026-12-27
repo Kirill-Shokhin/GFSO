@@ -63,6 +63,7 @@ def opened(monkeypatch):
     monkeypatch.setattr(serverctl, "open_outside", got.append)
     monkeypatch.setattr(serverctl, "_OPENED", set())
     monkeypatch.setenv("GFSO_OPEN_PAGE", "1")
+    monkeypatch.setenv("GFSO_SERVING", "1")
     monkeypatch.delenv("GFSO_NO_WINDOWS", raising=False)
     return got
 

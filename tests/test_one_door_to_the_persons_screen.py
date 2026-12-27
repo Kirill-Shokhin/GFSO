@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from gfso import cli, config, doctor
+from gfso import cli, config, doctor, serverctl
 from gfso.adapters import children as CH
 
 ROOT = Path(CH.__file__).resolve().parents[1]
@@ -94,6 +94,7 @@ def test_a_switch_is_read_one_way(monkeypatch, word, on):
     CONTROL: put back `windows_allowed`'s own reading (1/true/yes) and `on` is red."""
     monkeypatch.setenv("GFSO_NO_WINDOWS", word)
     monkeypatch.setenv("GFSO_OPEN_PAGE", word)
+    monkeypatch.setenv("GFSO_SERVING", "1")
     monkeypatch.delenv("GFSO_BIND", raising=False)
     assert config.windows_allowed() is not on and config.opens_the_page() is on
     ran = []
@@ -201,3 +202,20 @@ def test_a_program_the_person_works_in_stays_in_their_terminals_session(started)
     CH.run(["git", "status"], timeout=5)
     (_, shown), (_, kept) = started
     assert "start_new_session" not in shown and kept["start_new_session"] is True, started
+
+
+def test_a_process_that_is_not_the_server_opens_no_page(monkeypatch):
+    """A script that wrote a plan through the library opened `http://127.0.0.1:8000/?project=p` — the page of a project
+    the server never had — once per process: twenty tabs on the person's screen from one evening of probe scripts
+    (2026-12-27). The page is the server's, so only the server opens it. CONTROL: drop `serving()` from
+    `opens_the_page` and the first half is red."""
+    ran = []
+    monkeypatch.setattr(serverctl, "open_outside", ran.append)
+    monkeypatch.setattr(serverctl, "_OPENED", set())
+    monkeypatch.setenv("GFSO_OPEN_PAGE", "1")
+    monkeypatch.delenv("GFSO_NO_WINDOWS", raising=False)
+    monkeypatch.delenv("GFSO_BIND", raising=False)
+    monkeypatch.delenv("GFSO_SERVING", raising=False)
+    assert serverctl.open_the_page("p") is False and ran == []
+    monkeypatch.setenv("GFSO_SERVING", "1")
+    assert serverctl.open_the_page("p") is True and ran == [serverctl.ui_link("p")]

@@ -195,8 +195,9 @@ def bound_address() -> str:
 
 def opens_the_page() -> bool:
     """Whether the go opens the project's page itself: on a server on the person's own machine (loopback), unless
-    `GFSO_OPEN_PAGE=0` — told in words to write the link, a fresh client wrote it only at the end (s16a, 2026-11-16)."""
-    return flag("GFSO_OPEN_PAGE", True) and not bound_beyond_loopback()
+    `GFSO_OPEN_PAGE=0` — told in words to write the link, a fresh client wrote it only at the end (s16a, 2026-11-16).
+    The page is the server's: a process that only uses the library has none to open."""
+    return serving() and flag("GFSO_OPEN_PAGE", True) and not bound_beyond_loopback()
 
 
 def bound_beyond_loopback() -> bool:

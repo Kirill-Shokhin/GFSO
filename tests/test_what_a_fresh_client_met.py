@@ -206,6 +206,7 @@ def test_the_go_opens_the_project_s_page_where_the_server_is_the_person_s(monkey
     monkeypatch.setattr(serverctl, "open_outside", opened.append)
     monkeypatch.setattr(serverctl, "_OPENED", set())
     monkeypatch.setenv("GFSO_OPEN_PAGE", "1")
+    monkeypatch.setenv("GFSO_SERVING", "1")
     monkeypatch.delenv("GFSO_NO_WINDOWS", raising=False)
     out = _with_ui_link("auto_decompose", {"root_id": "root"}, "p", _engine())
     assert opened == [out["ui"]] and out["page_opened"] is True and "open in their browser" in out["say"]
