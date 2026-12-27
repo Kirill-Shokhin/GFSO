@@ -6,11 +6,19 @@ could not be asked: its checks start from the image as declared, and the record 
 build installed is not there. The image is asked, before anything delivered ran in it, never the container the build
 wrote in.
 Live: containers of images made from the test image, named `gfso-sg3…` — what the question finds shows there alone."""
+import builtins
+import fnmatch
+import importlib
 import inspect
+import io
 import json
+import os
+import posixpath
 import re
 import subprocess
 import threading
+from pathlib import PurePosixPath
+from types import SimpleNamespace
 
 import pytest
 
@@ -30,13 +38,15 @@ from tests.support import until
 
 @pytest.fixture
 def docker(tmp_path, monkeypatch):
-    """`run` as docker answers it: its `calls`, `answers` {image id: (exit code, printed)} of an image asked of itself, the
+    """`run` as docker answers it: its `calls`, the `bound` of the last question in seconds, `answers` {image id: (exit code, printed)} of an image asked of itself, the
     build's container standing on the image `on` with the environment `env`, and an execution `x`."""
     calls, answers = [], {"sha256:closed": (0, "[]"), "sha256:open": (0, '["/usr/local/bin/diff"]'), "sha256:bare": (127, ""),
                           "sha256:broken": (1, ""), "sha256:mute": (0, ""), "sha256:slow": None}
 
     def run(argv, **k):
         calls.append(argv)
+        if argv[1] == "run":
+            run.bound = k.get("timeout")
         if argv[1] == "run" and "sha256:slow" in argv:
             raise subprocess.TimeoutExpired(argv, 1)
         rc, out = (0, f"{run.on} {json.dumps(run.env)}") if argv[1] == "inspect" else next(
@@ -69,6 +79,37 @@ def test_a_question_cut_by_its_time_leaves_no_container(docker):
     x.keep_build(str(x.sys / "gfso-exact-1/exact/delivery"))
     asked, = [c for c in docker.calls if c[1] == "run"]
     assert ["docker", "rm", "-f", asked[asked.index("--name") + 1]] in docker.calls
+    assert docker.bound == E.ASKED_S == 120, docker.bound
+
+
+def _found(owned: str, files: dict, env: dict) -> list:
+    """What the question answers in an image of `files` ({path: text}) and `env` whose user owns the file `owned`: the script
+    itself, over a file system that is not there."""
+    files = {"/usr/bin/python3": "", "/etc/passwd": "", owned: "", **files}
+    dirs, said = {str(d) for f in files for d in PurePosixPath(f).parents}, []
+    here = lambda p: p in files or p in dirs
+    entry = lambda p: SimpleNamespace(path=p, is_symlink=lambda: False, is_dir=lambda: p in dirs)
+    fakes = {"os": SimpleNamespace(
+        W_OK=os.W_OK, X_OK=os.X_OK, environ={"HOME": "/home/agent", **env}, getuid=lambda: 1001,
+        access=lambda p, how: here(p) and (how == os.X_OK or p == owned), stat=lambda p: SimpleNamespace(st_uid=1001 if p == owned else 0),
+        scandir=lambda d: [entry(p) for p in {*files, *dirs} - {"/"} if posixpath.dirname(p) == d],
+        path=SimpleNamespace(join=posixpath.join, dirname=posixpath.dirname, exists=here, isdir=dirs.__contains__, islink=lambda p: False)),
+        "glob": SimpleNamespace(glob=lambda pattern: [p for p in {*files, *dirs} if fnmatch.fnmatchcase(p, pattern)]),
+        "sys": SimpleNamespace(argv=["-c", "/usr/bin"], prefix="/usr", base_prefix="/usr", path=[])}
+    exec(E._CHANGEABLE, {"__builtins__": {**vars(builtins), "__import__": lambda n, *a: fakes.get(n) or importlib.import_module(n),
+                                          "open": lambda p: io.StringIO(files[p]), "print": said.append}})
+    return json.loads(said[0])
+
+
+LIB = "/opt/own/a.so"
+
+
+@pytest.mark.parametrize("owned, files, env, found", [
+    (LIB, {}, {"LD_PRELOAD": LIB}, [LIB]), (LIB, {"/etc/ld.so.preload": f"{LIB}\n"}, {}, [LIB]),
+    ("/etc/passwd", {}, {}, ["/etc/passwd"]), (LIB, {}, {}, [])],
+    ids=["a library the environment preloads", "one the loader's file preloads", "a file of /etc", "a file nothing of the system's names"])
+def test_the_question_finds_what_the_images_user_can_change(owned, files, env, found):
+    assert _found(owned, files, env) == found
 
 
 def test_the_image_is_asked_once_and_never_the_container_the_build_ran_in(docker):
