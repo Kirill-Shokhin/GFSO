@@ -143,11 +143,17 @@ def obliges(g: dict, sentences: dict) -> bool:
 
 
 def clauses_of(g: dict) -> list:
-    """What of `g` the witness runs, each a {clause, admits}: the split made of its clauses (`told`,
-    `critic.runner._clauses`), else those its readings gave; [] where none is, or where the
+    """What of `g` the witness runs, each a {clause, admits}: the split made of what it owes (`told`,
+    `critic.runner._clauses`), else what it owes (`owed`) where its readings gave clauses; [] where none is, or where the
     witness, reading each `admits` alone, could not tell them apart (`untold`)."""
-    cs = said(g, "told") or said(g)
+    cs = said(g, "told") or (owed(g) if said(g) else [])
     return [] if untold(cs) else cs
+
+
+def owed(g: dict) -> list:
+    """What the closing of `g` owes a refused falsifier: its clauses (`said`) and each result it was held on beyond them
+    (`raised`), which is its own falsifier. Held on one and closed over the clauses alone, it left undecided."""
+    return joined_clauses(said(g), [{"clause": r, "admits": r} for r in g.get("raised") or ()])
 
 
 def said(g: dict, of: str = "clauses") -> list:

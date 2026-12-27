@@ -31,9 +31,9 @@ SAME = [{"clause": "Scores counts per extension", "admits": "Not scored"},
         {"clause": "Reports the rest", "admits": "Other checks are silently dropped"}]
 HELD = {"gaps": [{**ob("it scores only the two checks"), "clauses": SAME}]}
 KEY = "undecided: [k1] it scores only the two checks"
-#: what `Reader`'s split makes of `SAME`: a falsifier for each clause it is given
-SPLIT = [{"clause": f"the whole of {k}", "admits": f"it breaks {k}"} for k in (1, 2, 3)]
-APART = [{**c, "admits": f"no line of «{c['clause']}»"} for c in SAME]
+#: what `Reader`'s split makes of `SAME` and of what its round held it on beyond them («no pin runs it»): a falsifier each
+SPLIT = [{"clause": f"the whole of {k}", "admits": f"it breaks {k}"} for k in (1, 2, 3, 4)]
+APART = [{**c, "admits": f"no line of «{c['clause']}»"} for c in [*SAME, {"clause": "no pin runs it"}]]
 told = lambda said: len({" ".join(x.casefold().strip(" .").split()) for x in said}) == len(said)
 
 

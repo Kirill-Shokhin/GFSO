@@ -22,6 +22,7 @@ import dataclasses
 import difflib
 import functools
 import hashlib
+import itertools
 import json
 import logging
 import re
@@ -41,7 +42,7 @@ from gfso.core.graph.review import (DEMANDED, REPLACED, SET_ASIDE, SPLIT, carrie
                                     deciders, goal_key, grown, pool_labels, progress_baseline, read_stamp, pool_named,
                                     obliges, review_read, sentence_state, sentences_of as _sentences, side_id, text_on,
                                     undecided_key, undecided_line, undecided_text, witness_pool)
-from gfso.core.graph.review import EITHER, TWICE, clauses_of as _clauses_of, joined_clauses, said as _said, untold as _untold
+from gfso.core.graph.review import EITHER, TWICE, clauses_of as _clauses_of, joined_clauses, owed as _owed, said as _said, untold as _untold
 from gfso import store
 from gfso.core.types import CriticVerdict, PlaceUnavailable, Stage, State, TaskId
 from gfso.executions import execution_of
@@ -1207,7 +1208,7 @@ def _goal_record(engine, task, obligations, before: Optional[dict], whole=None) 
     return {"goal_obligations": [{"obligation": g.get("obligation", ""), "admits": _first_reading(g),
                                   **_said_clauses(g),
                                   **({"read_from": r} if (r := g.get("read_from")) and r != now else {}),
-                                  **{k: g[k] for k in ("unsettled", "over", "sentence", "key", "fresh") if g.get(k)}}
+                                  **{k: g[k] for k in ("unsettled", "over", "by", "raised", "sentence", "key", "fresh") if g.get(k)}}
                                  for g in whole],
             "deciders": _deciders(engine, task), "goal_words": [digest(u) for u in utterances(engine, task)],
             "goal_scope": list(task.spec.scope)}
@@ -1273,11 +1274,33 @@ STILL_SCHEMA = {
 #: obligations one deciding call is asked about — a goal read alone carries hundreds (c_compiler: ~300), and one haiku call
 #: over all of them left 287 open where the same plan's next reading left 43 (2026-10-31)
 DECIDE_BATCH = 20
+#: …and lines of them: an obligation of many clauses is as many questions
+DECIDE_LINES = 40
+
+#: the last line of every obligation its readings gave clauses of: a clause all of them missed is still named under it
+REST = "anything else these words ask of the result"
+
+
+def _lines(g: dict) -> list[str]:
+    """The lines the obligation `g` is asked by: each clause its readings gave and `REST`, or its own words, whole."""
+    return [*(" ".join(c["clause"].split()) for c in cs), REST] if (cs := _said(g)) else [str(g.get("obligation", ""))]
+
+
+def _decide_batches(prior) -> list[list]:
+    """`prior` cut for the deciding calls, in order: at most DECIDE_BATCH obligations and DECIDE_LINES lines a call."""
+    out, lines = [], 0
+    for g in prior:
+        n = len(_lines(g))
+        if not out or len(out[-1]) == DECIDE_BATCH or lines + n > DECIDE_LINES:
+            out, lines = [*out, []], 0
+        out[-1].append(g)
+        lines += n
+    return out
 
 
 def _still_undecided(engine, task, llm, prior: tuple, *, stage: Stage = Stage.UNDECIDED_OBLIGATIONS,
                      part: bool = False, claims: Optional[dict] = None) -> "_Reading":
-    """`_decide` over the obligations in batches of DECIDE_BATCH, at once where the provider allows: those still open
+    """`_decide` over the obligations in batches (`_decide_batches`), at once where the provider allows: those still open
     that gate, what is left open as a further instance under `residue` (`KINDS`), and under `closed` each held finding
     this round closed, with what closed it.
 
@@ -1287,14 +1310,16 @@ def _still_undecided(engine, task, llm, prior: tuple, *, stage: Stage = Stage.UN
     disagreement said. Three samples of the deciding call closed 5 of 6 held findings of the dev graph, one of the two
     not decided by hand among them: a reader wrong one way is wrong that way in every sample (critic over f6b8ec36)."""
     staged(f"checking what the plan decides of {len(prior)} obligation(s) of the goal")
-    prior = tuple({k: v for k, v in g.items() if k not in ("over", "fresh")} for g in prior)
+    prior = tuple({k: v for k, v in g.items() if k not in ("over", "by", "fresh")} for g in prior)
     key, claims = _held, claims or {}
-    outs = fan(llm, [prior[i:i + DECIDE_BATCH] for i in range(0, len(prior), DECIDE_BATCH)],
+    outs = fan(llm, _decide_batches(prior),
                lambda b: _decide(engine, task, llm, b, part=part), stage)
     left, by = [g for o in outs for g in o], {k: v for o in outs for k, v in o.by.items()}
     shut = {key(g) for g in left}
     claimed = {key(g): (claims.get(finding_key(g)) or {}).get("by") for g in prior if finding_key(g) in claims}
-    asked = [g for g in prior if g.get("carried") and (key(g) not in shut or claimed.get(key(g)))]
+    # …a claimed one with what this round held it on: a claim answers the objection standing beside it, too
+    now = {key(g): g for g in left if g.get("raised")}
+    asked = [now.get(key(g), g) for g in prior if g.get("carried") and (key(g) not in shut or claimed.get(key(g)))]
     if any(g.get("rechecked") is False for g in left):      # …no witness runs over half a list: what is held stays held
         closed, kept = [], {key(g): _not_rechecked(g, "another part of the list could not be read, and nothing held closes "
                                                       "in such a round") for g in asked if key(g) not in shut}
@@ -1317,7 +1342,11 @@ def _still_undecided(engine, task, llm, prior: tuple, *, stage: Stage = Stage.UN
     out.closed = tuple(closed)
     # …each asked with what decided it: only what the witness upheld (`over`), never the deciding call's word — a
     # `decided_by` is a claim, and one naming the wrong criterion kept a pass over a rewrite of the one that held it
-    out.decided = {key(g): {} for g in prior} | {key(g): g["over"] for g in closed}
+    # …what the call named for one decided at its first asking is kept beside it as its word (`by`), and what any was held on
+    # beyond its clauses (`raised`) stays owed, closed or open
+    out.decided = {key(g): {k: v for k, v in (("over", g.get("over")), ("raised", g.get("raised")),
+                                              ("by", sorted(by.get(key(g)) or ()) if key(g) not in gone else None)) if v}
+                   for g in [*prior, *left, *closed]}
     return out
 
 
@@ -1334,11 +1363,12 @@ def _rests_moved(g: dict, now: dict) -> bool:
 
 
 def _with_over(gs, decided: dict, part=None) -> list:
-    """`gs`, each asked this round (`decided`, by `_held`) stamped with what the witness upheld it by, unstamped
-    where it stayed open or only the deciding call's word decided it, and no longer `fresh`; the rest as they stood."""
+    """`gs`, each asked this round (`decided`, by `_held`) stamped with what the witness upheld it by (`over`) — where only
+    the deciding call's word decided it, what that call named (`by`), and where it stayed open neither —, with what it was
+    held on beyond its clauses, and no longer `fresh`; the rest as they stood."""
     at = lambda g: _held({**g, "part": part})
-    return [g if at(g) not in decided else {**{k: v for k, v in g.items() if k not in ("over", "fresh")},
-                                             **({"over": decided[at(g)]} if decided[at(g)] else {})} for g in gs]
+    return [g if at(g) not in decided else {**{k: v for k, v in g.items() if k not in ("over", "by", "fresh")}, **decided[at(g)]}
+            for g in gs]
 
 
 def finding_key(g: dict) -> str:
@@ -1369,6 +1399,7 @@ def _witnessed(engine, task, llm, asked: list, named: dict, claimed: set, part: 
     nothing."""
     key = _held
     claimed = {key(g) for g in asked if key(g) in claimed}
+    states = lambda c: c["admits"] if c["clause"] == c["admits"] else f"{c['clause']}: {c['admits']}"
     asked = _clauses(engine, task, llm, asked, part, stage)
     read = review_read(engine.graph, task)
     pins = {key(g): _pins_for(engine, task, read, g, named.get(key(g)) or (), part) for g in asked}
@@ -1399,7 +1430,7 @@ def _witnessed(engine, task, llm, asked: list, named: dict, claimed: set, part: 
                                        f"nothing closes it until a split is.) {_first_reading(g)}" if not cs else
                                        f"(READ DECIDED BY {', '.join(run) or 'nothing named'}"
                                        f", but no pin refuses this clause's falsifier — a pin that fails it closes it.) "
-                                       + "; ".join(f"{c['clause']}: {c['admits']}" for c in standing or cs))}
+                                       + "; ".join(map(states, standing or cs)))}
     return closed, _unpinned_named(engine, task, llm, {k: g for k, g in kept.items() if k in claimed}, pins, named,
                                    said, stage) | {k: g for k, g in kept.items() if k not in claimed}
 
@@ -1721,13 +1752,15 @@ def _clauses(engine, task, llm, gs: list, part: bool, stage, retries: int = 0) -
     disjunction, and one pin refusing one disjunct closed a seven-clause finding (critic, 2026-12-07)."""
     out = [{**{k: v for k, v in g.items() if k != "unsplit"}, "told": _clauses_of(g)} for g in gs]
     need = [g for g in out if not g["told"]]
+    # …one with none owes its own words a split, never the first reading as they stand: with what it was held on, both are listed
+    given = lambda g: _owed(g) if _said(g) or not g.get("raised") else [{"clause": str(g.get("obligation", "")), "admits": ""}, *_owed(g)]
     listing = lambda cs: (" — its clauses, each owed at least one `admits` of its own, its number under `of`: "
                           + " ".join(f"({k}) {c['clause']}" for k, c in enumerate(cs, 1))) if cs else ""
     for _ in range(1 + (retries or CLAUSES_RETRIES)):
         for batch in [need[i:i + DECIDE_BATCH] for i in range(0, len(need), DECIDE_BATCH)]:
             listed = "\n".join(f"{i + 1}. {_bare(g, str(g['part'])) if part else g.get('obligation')}"
                               + (f" — it is broken by: {r}" if (r := _first_reading(g)) else "")
-                              + listing(_said(g)) + "".join(f" — {RETOLD[w][0]}: {'; '.join(fs)}; {RETOLD[w][1]}"
+                              + listing(given(g)) + "".join(f" — {RETOLD[w][0]}: {'; '.join(fs)}; {RETOLD[w][1]}"
                                                                    for w, fs in (g.get("_untold") or {}).items())
                               for i, g in enumerate(batch))
             try:
@@ -1744,7 +1777,7 @@ def _clauses(engine, task, llm, gs: list, part: bool, stage, retries: int = 0) -
             for i, g in enumerate(batch, 1):
                 x = got.get(str(i)) or {}
                 said, whose = _said(x), _whose(x)
-                left = [c["clause"] for k, c in enumerate(_said(g), 1) if k not in whose and c["clause"] not in whose]
+                left = [c["clause"] for k, c in enumerate(given(g), 1) if k not in whose and c["clause"] not in whose]
                 g["told"] = [] if left else _clauses_of(x)
                 if g["told"]:
                     g.pop("unsplit", None)
@@ -1764,14 +1797,20 @@ def _clauses(engine, task, llm, gs: list, part: bool, stage, retries: int = 0) -
 #: could get past the pins. No finite set of checks excludes a class without bound, so that question had one answer, and
 #: every round named a fresh form of one ban for a new criterion and a new part: 11 rounds, 77 minutes, 19 parts from 9,
 #: no work started (coreutils, 2026-11-03). What a check does not reach is its residue (§8.4), read at contact (§3.5).
-_DECIDE_ASK = ("For EACH numbered obligation decide one thing only: does a pinned check of the criteria as they now "
-               "stand — the node's own and its split's — probe every clause the obligation's own words name, a check "
+_DECIDE_ASK = ("Each numbered line is asked by itself. Under a `##` heading, an obligation in its own words, stand the clauses "
+               f"of it and, last, «{REST}»: what those words name that no clause above it states. A line under no heading is an "
+               "obligation in its own words, whole. For EACH number decide one thing only: does a pinned check of the "
+               "criteria as they now "
+               "stand — the node's own and its split's — probe every behaviour or condition the line names, a check "
                "in words counting for the obligation its criterion's `asked` quotes? {pins} A "
                "ban is a clause like any other: a check that refuses the thing it forbids decides it, and another "
-               "disguise of that thing is the check's residue. Answer with the numbers of the obligations that are now "
-               "decided (`decided`) with, for each, the names of the pinned checks or criteria that probe it "
-               "(`decided_by`), and for each one still undecided (`open`) its number and the clause of its own "
-               "words no pinned check probes, with its `kind`. Name nothing new: what the goal carries was enumerated "
+               f"disguise of that thing is the check's residue. «{REST}» is decided where the words name nothing more, or a "
+               "check probes what more they name; what it was held on before stands under it, to be decided with it. "
+               "Answer for EVERY number, in one list or the other: those decided (`decided`), with for each the names of the "
+               "pinned checks or criteria that probe it (`decided_by`); and for each still undecided (`open`) its number alone "
+               "(`n`), its `kind`, and under `admits` ONE result that passes the criteria as they stand and breaks that line — "
+               "the result itself, naming what it is about, never that a check is missing. Name nothing those words do not: "
+               "what the goal carries was enumerated "
                "when it was read, and this round is about what the criteria decide. ")
 
 
@@ -1810,9 +1849,15 @@ def _objected(n) -> list[int]:
 def _decide(engine, task, llm, prior: tuple, part: bool = False) -> tuple[dict, ...]:
     """Which of the obligations already named are STILL not decided by this node's criteria.
 
-    AN OBJECTION RELEASES NOTHING, in whatever form it is worded: one whose `n` carries an obligation's number holds it,
+    LINE BY LINE (`_lines`), numbered straight through: an obligation is decided when every line of it is — its number under
+    `decided` and no objection naming it. A line in neither list is asked once more, alone, before it holds.
+
+    AN OBJECTION RELEASES NOTHING, in whatever form it is worded: one whose `n` carries a line's number holds it,
     whatever `decided` says of it, and one whose `n` names no line of the list leaves the answer unread — asked once more,
-    then ⊥. Passed over, an objection in the person's own words left its obligation decided by the same answer.
+    then ⊥. Passed over, an objection in the person's own words left its obligation decided by the same answer. One to a line
+    that is no recorded clause is remembered (`raised`), its counter-example owed a refusal like a clause's (`review.owed`).
+    THE ONE EXCEPTION is an obligation asked for the first time whose every open line the call files as a further instance of
+    what a pin runs (`KINDS`): residue, read at contact.
 
     A cheap assessment over a fixed list, instead of another open-ended reading of the goal. It
     cannot invent an obligation — new ones arrive only when the goal text itself changes — which is
@@ -1821,75 +1866,121 @@ def _decide(engine, task, llm, prior: tuple, part: bool = False) -> tuple[dict, 
     """
     if not prior:
         return _Reading()
-    listed = "\n".join(f"{i + 1}. " + (f"[{g['part']}] " if part else "") + str(g.get("obligation", ""))
-                       for i, g in enumerate(prior))
     split = "" if part else _split_criteria(engine, task)
-    user = ((_parts_decided_by(engine, task, prior) if part else
-             f"# THE NODE: {task.id}\n\n# GOAL\n{goal_of(engine, task)}\n\n"
-             f"# ITS CRITERIA NOW\n{_own_criteria(task) or '- (none)'}\n\n"
-             + (f"# THE CRITERIA OF ITS SPLIT (its children's, with their pinned checks)\n{split}\n\n" if split else "")
-             + _inputs_section(engine, task))
-            + f"# THE GOAL'S OBLIGATIONS, AS ITS READING NAMED THEM\n{listed}\n\n"
-            + _DECIDE_ASK.format(pins=PINS_DECIDE) + KINDS_ASK)
-    def unread(why: str) -> _Reading:
-        """The whole list as it stood, each finding saying it was not re-checked, and why."""
+    over = (_parts_decided_by(engine, task, prior) if part else
+            f"# THE NODE: {task.id}\n\n# GOAL\n{goal_of(engine, task)}\n\n"
+            f"# ITS CRITERIA NOW\n{_own_criteria(task) or '- (none)'}\n\n"
+            + (f"# THE CRITERIA OF ITS SPLIT (its children's, with their pinned checks)\n{split}\n\n" if split else "")
+            + _inputs_section(engine, task))
+    count, at = itertools.count(1), []                  # …each obligation's lines, by their numbers
+    for g in prior:
+        at.append({next(count): line for line in _lines(g)})
+    lines = {n for own in at for n in own}
+
+    ask = lambda only: _line_answer(llm, task, over + (
+        f"# THE GOAL'S OBLIGATIONS, AS ITS READING NAMED THEM\n{_listed(prior, at, only, part)}\n\n"
+        + _DECIDE_ASK.format(pins=PINS_DECIDE) + KINDS_ASK + schema_instruction(STILL_SCHEMA)), lines)
+    parsed, objections, why = ask(lines)
+    if parsed is None:
         log.warning(f"re-checking the undecided obligations on {task.id}: {why} — the list stands "
                     f"unchanged, and each finding says it was not re-checked")
         return _Reading(_not_rechecked(g, why) for g in prior)
+    decided = lambda a: {k for n in a.get("decided") or () for k in _ranged(n)}
+    done, by = decided(parsed), list(parsed.get("decided_by") or ())
+    if left_out := lines - done - {n for named, _ in objections for n in named}:
+        again, more, _ = ask(left_out)
+        if again is not None:
+            done, by, objections = done | decided(again) & left_out, by + list(again.get("decided_by") or ()), objections + more
+    said = {n: [o for named, o in objections if n in named] for n in lines}
+    silent = {n for n in lines - done if not said[n]}
+    named_by = {}
+    for o in by:
+        for n in _ranged(o.get("n", "")) if isinstance(o, dict) else ():
+            named_by.setdefault(n, []).extend(str(x) for x in o.get("by") or ())
+    out, by = [], {}
+    for g, own in zip(prior, at):
+        if all(n in done and not said[n] for n in own):
+            by[_held(g)] = list(dict.fromkeys(x for n in own for x in named_by.get(n, ())))
+        else:
+            out.append(_undecided_now(g, own, said, [n for n in own if n in silent]))
+    out = _Reading(out)
+    out.by = by
+    return out
 
-    lines = set(range(1, len(prior) + 1))
+
+def _listed(prior, at: list, only: set, part: bool) -> str:
+    """The obligations `prior` as the deciding call reads them, each by those of its lines (`at`, {number: line}) in `only`:
+    under its own words, or those words alone where they are its one line — and what it was held on before."""
+    out = []
+    for g, own in zip(prior, at):
+        if not (shown := [n for n in own if n in only]):
+            continue
+        words = (f"[{g['part']}] " if part else "") + str(g.get("obligation", ""))
+        before = "".join(f"\n   held on before: {r}" for r in g.get("raised") or ()) if max(own) in only else ""
+        out.append((f"## {words}\n" + "\n".join(f"{n}. {own[n]}" for n in shown) if len(own) > 1 else f"{shown[0]}. {words}") + before)
+    return "\n\n".join(out)
+
+
+def _line_answer(llm, task, prompt: str, lines: set) -> tuple[Optional[dict], list, str]:
+    """(the answer to the deciding call `prompt`, its objections each with the `lines` it names, why it could not be read):
+    one that objects to no line of the list is asked once more, then unread."""
     for _ in range(2):
         try:
-            text = llm.complete(prompt=user + schema_instruction(STILL_SCHEMA),
-                                context="You assess whether stated criteria decide stated obligations. "
-                                        "Nothing else.")
-            parsed = parse_structured(text or "", STILL_SCHEMA)
+            parsed = parse_structured(llm.complete(
+                prompt=prompt, context="You assess whether stated criteria decide stated obligations. Nothing else.") or "",
+                STILL_SCHEMA)
         except Exception:
             log.warning(f"re-checking the undecided obligations failed on {task.id}", exc_info=True)
-            return unread("the checker did not answer")
+            return None, [], "the checker did not answer"
         if parsed is None:
-            return unread("the checker's answer could not be read")
+            return None, [], "the checker's answer could not be read"
         objections = [(set(_objected(o.get("n", ""))), o) for o in
                       (o if isinstance(o, dict) else {"n": o} for o in parsed.get("open") or ())]
-        if all(at and at <= lines for at, _ in objections):
-            break
-    else:
-        return unread("the checker's answer objects to no line of the list, twice")
-    done = {k for n in parsed.get("decided") or () for k in _ranged(n)}
-    # …AND A CARRIED FINDING DOES NOT CARRY ITS OLD ARGUMENT. The DECISION here is current — these
-    # obligations are still undecided by the criteria as they now stand — but the `why`/`admits`
-    # text was written against the criteria as they stood when the goal was first read. A tester was
-    # told "No criterion mentions tests at all" while a criterion named `pytest_suite_runs_green` was
-    # in the set, because the argument enumerated the pre-edit contract (CLI door, 2026-09-02). The
-    # user acts on the text, so the text may not assert a state of the graph it has not re-read.
-    # an obligation the same answer objects to stays open, whatever its `decided` says (critic over 076abfb)
-    done -= {k for at, _ in objections for k in at}
-    _kept = tuple((i, g) for i, g in enumerate(prior, 1) if i not in done)
-    decided_by = {k: [str(x) for x in o.get("by") or ()]
-                  for o in (parsed.get("decided_by") or ()) if isinstance(o, dict) for k in _ranged(o.get("n", ""))}
+        if all(named and named <= lines for named, _ in objections):
+            return parsed, objections, ""
+    return None, [], "the checker's answer objects to no line of the list, twice"
+
+
+def _undecided_now(g: dict, own: dict, said: dict, silent: list) -> dict:
+    """The obligation `g` as the deciding call left it undecided: its lines `own` ({number: line}), the objections to each
+    (`said`), and those it twice gave no answer for (`silent`).
+
+    A CARRIED FINDING DOES NOT CARRY ITS OLD ARGUMENT. The DECISION here is current — these
+    obligations are still undecided by the criteria as they now stand — but the `why`/`admits`
+    text was written against the criteria as they stood when the goal was first read. A tester was
+    told "No criterion mentions tests at all" while a criterion named `pytest_suite_runs_green` was
+    in the set, because the argument enumerated the pre-edit contract (CLI door, 2026-09-02). The
+    user acts on the text, so the text may not assert a state of the graph it has not re-read."""
+    clauses, admits = {n for n, line in own.items() if len(own) > 1 and line != REST}, lambda o: str(o.get("admits", "")).strip()
     # …AND WHAT IS STILL MISSING, READ NOW. Told only "still undecided" over the first reading's argument — written
     # against criteria long since added — a haiku issuer restated the same root criterion ten times under ten names
     # while the one clause no pin probed (the diagnostic on stderr: every pin sent stderr to /dev/null) was never named
     # to it (GB_coreutils_tnq9d1176). The current counter-example is the finding; the first reading rides behind it.
-    said = {i: [o for at, o in objections if i in at] for i in lines}
-    now = {i: "; ".join(filter(None, (str(o.get("admits", "")).strip() for o in os))) for i, os in said.items()}
-    # …and what it is, as THIS answer says (`KINDS`): one it names no kind for, once, gates
-    further = {i for i, os in said.items() if os and all(o.get("kind") == FURTHER for o in os)}
+    now = "; ".join(f"{own[n]}: {admits(o)}" if n in clauses else admits(o) for n in own for o in said[n] if admits(o))
+    unheard = "; ".join(f"«{own[n]}»" for n in silent)
     # …and one already open leaves only by being decided, never by a relabel: a pin added that runs the behaviour but not
     # the condition the goal names (load) let a re-check call it a further instance, and adding a pin re-checks only
-    # the open list — gone to residue, nothing would name it again while the goal stands (critic over the design)
-    out = _Reading({**g, "carried": True, "rechecked": True, "first_reading": _first_reading(g),
-                  # …and it files none as background: that is the goal reader's call, made before (`_undecided_obligations`)
-                  "kind": FURTHER if not g.get("carried") and i in further else "",
-                  # …and with a current counter-example, the first reading is not shown at all: "only cat and sort are
-                  # pinned", false for an hour, was what the issuer kept answering (critic over e9e19d4)
-                  "admits": (f"(RE-CHECKED against the criteria as they stand now and still not decided by them — "
-                             f"a NEW pinned check of the clause it names closes it.) "
-                             + (f"Still admitted now: {now[i]}" if now.get(i)
-                                else "The argument below is the FIRST reading of the goal and does not describe "
-                                     "the contract as it stands: " + _first_reading(g)))} for i, g in _kept)
-    out.by = {_held(g): decided_by.get(i, ()) for i, g in enumerate(prior, 1) if i in done}
-    return out
+    # the open list — gone to residue, nothing would name it again while the goal stands (critic over the design). One it
+    # names no kind for, once, gates; and it files none as background: that is the goal reader's call, made before
+    objections = [o for n in own for o in said[n]]
+    further = not g.get("carried") and not silent and all(o.get("kind") == FURTHER for o in objections)
+    kept = g if further else _with_raised(g, [admits(o) for n in own if n not in clauses for o in said[n] if admits(o)])
+    return {**kept, "carried": True, "rechecked": True, "first_reading": _first_reading(g), "kind": FURTHER if further else "",
+            # …and with a current counter-example, the first reading is not shown at all: "only cat and sort are
+            # pinned", false for an hour, was what the issuer kept answering (critic over e9e19d4)
+            "admits": ("(RE-CHECKED against the criteria as they stand now and still not decided by them — "
+                       "a NEW pinned check of the clause it names closes it.) "
+                       + (f"Asked twice, the checker gave no answer for {unheard}: until it does, that holds. " if unheard else "")
+                       + (f"Still admitted now: {now}" if now else
+                          "The argument below is the FIRST reading of the goal and does not describe "
+                          "the contract as it stands: " + _first_reading(g)))}
+
+
+def _with_raised(g: dict, more: list) -> dict:
+    """`g` with what it is held on beyond its clauses, each once: every one stays owed (`review.owed`), for a later round
+    names one of them alone. A split made before one (`told`) is none of it."""
+    raised = list(dict.fromkeys([*(g.get("raised") or ()), *(" ".join(r.split()) for r in more)]))
+    return g if raised == list(g.get("raised") or ()) else {**{k: v for k, v in g.items() if k != "told"}, "raised": raised}
 
 
 def _parts_decided_by(engine, task, prior) -> str:

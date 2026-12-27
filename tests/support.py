@@ -679,3 +679,29 @@ def words_read(prompt: str, gaps=(), **reads) -> dict:
     on = {g["sentence"] for g in placed}
     return {"gaps": placed, "sentences": [said.get(n) or {"n": n, "reads": "demand" if n in on else "background", "why": ""}
                                           for n in at]}
+
+
+def lines_asked(prompt: str) -> list[list[str]]:
+    """The deciding call's list as its prompt gives it: the numbers of each obligation's lines, the obligations in order; []
+    of any other prompt."""
+    _, asked, listed = prompt.partition("AS ITS READING NAMED THEM\n")
+    return [[m[1] for m in re.finditer(r"^(\d+)\. ", group, re.M)]
+            for group in listed.split("\n\nEach numbered line", 1)[0].split("\n\n")] if asked else []
+
+
+def obligations_asked(prompt: str) -> list[tuple[str, str]]:
+    """(place, words) of each obligation the deciding call's list asks of (`lines_asked`), without its `[part] `."""
+    listed = prompt.partition("AS ITS READING NAMED THEM\n")[2].split("\n\nEach numbered line", 1)[0]
+    return [(str(k), re.sub(r"^(?:## |\d+\. )(?:\[[\w.-]+\] )?", "", group.splitlines()[0]))
+            for k, group in enumerate(listed.split("\n\n"), 1) if group.strip()]
+
+
+def on_lines(prompt: str, said: dict) -> dict:
+    """The answer `said` of a scripted deciding call, told of the OBLIGATIONS by their place, on the lines the prompt lists,
+    as a model answers it: one decided on every line of it; one objected to on its last — what no clause of it states —, the
+    others decided."""
+    at = {str(k): own for k, own in enumerate(lines_asked(prompt), 1)}
+    last = {str(o["n"]): at[str(o["n"])][-1] for o in said.get("open") or () if str(o["n"]) in at}
+    named = [n for k, own in at.items() if k in (*map(str, said.get("decided") or ()), *last) for n in own if n != last.get(k)]
+    return {**said, "decided": named, "open": [{**o, "n": last.get(str(o["n"]), o["n"])} for o in said.get("open") or ()],
+            "decided_by": [{**o, "n": n} for o in said.get("decided_by") or () for n in at.get(str(o["n"]), [o["n"]])]}

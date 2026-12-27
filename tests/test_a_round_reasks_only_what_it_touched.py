@@ -20,7 +20,7 @@ import gfso.critic.runner as R
 from gfso.core.types import TaskId
 from gfso.critic.runner import FURTHER
 from gfso.engine.validation import DraftUnreviewed
-from tests.support import words_asked, words_read, criterion
+from tests.support import criterion, obligations_asked, on_lines, words_asked, words_read
 import gfso.tools as T
 from tests.support import make_engine
 from tests.test_a_split_is_admitted_over_its_answered_review import (RISKS, _decompose, _gate_on, _review,  # noqa: F401
@@ -63,12 +63,12 @@ class Decider(Reader):
             return super().complete(prompt, context, **kw)
         self.prompts.append(prompt)
         self.calls.append({"cost_usd": 0.0})
-        listed = re.findall(r"^(\d+)\. (?:\[[\w.-]+\] )?(.*)$", prompt.split(RECHECK, 1)[1], re.M)
+        listed = obligations_asked(prompt)
         left = self.hold | self.further
-        return json.dumps({"decided": [n for n, o in listed if o not in left],
-                           "open": [{"n": n, "admits": "no pin runs it", **({"kind": FURTHER} if o in self.further else {})}
-                                    for n, o in listed if o in left],
-                           "decided_by": [{"n": n, "by": [DECIDES[o]]} for n, o in listed if o not in left]})
+        return json.dumps(on_lines(prompt, {
+            "decided": [n for n, o in listed if o not in left],
+            "open": [{"n": n, "admits": o, **({"kind": FURTHER} if o in self.further else {})} for n, o in listed if o in left],
+            "decided_by": [{"n": n, "by": [DECIDES[o]]} for n, o in listed if o not in left]}))
 
 
 def _kid(i, text, asked=None):
@@ -167,7 +167,7 @@ def _goal_round(e, monkeypatch, c1="c1 holds", c2="c2 holds", **kw) -> bool:
     e.wait_idle()
     assert "review_decomposition(task_id=root)" in out["error"]
     _review(e, monkeypatch, r := Decider(goal=True, **kw))
-    return any(re.search(rf"^\d+\. {G1}$", p.split(RECHECK, 1)[1], re.M) for p in r.prompts if RECHECK in p)
+    return any(o == G1 for p in r.prompts for _, o in obligations_asked(p))
 
 
 def test_a_goal_obligation_upheld_by_the_witness_is_re_asked_only_over_its_own_deciders_move(bare, monkeypatch):

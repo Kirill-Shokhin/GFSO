@@ -70,7 +70,7 @@ def _open(left) -> list:
 
 def _numbers(prompt) -> list:
     """The numbers of the list the call was given."""
-    listed = prompt.split(LISTED, 1)[1].split("\n\nFor EACH", 1)[0]
+    listed = prompt.split(LISTED, 1)[1].split("\n\nEach numbered line", 1)[0].split("\n\nFor EACH", 1)[0]
     return [x.split(".", 1)[0].strip() for x in listed.splitlines() if x.split(".", 1)[0].strip().isdigit()]
 
 

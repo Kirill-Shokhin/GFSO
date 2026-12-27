@@ -27,6 +27,8 @@ APART = [{"clause": "A finding witnessed before the fix over other clauses is li
           "admits": "The finding is lifted on a witness made before the fix over other clauses"},
          {"clause": "A claim over it is refused where the witness was over clauses told apart",
           "admits": "The finding is refused a lift on a witness made over clauses told apart"}]
+#: …and what its round held it on beyond that clause, as the split tells it
+HELD_ON = {"clause": "a run of it", "admits": "nothing runs it", "of": "2"}
 GAPS = {"gaps": [{**HELD["gaps"][0], "clauses": JOINED}]}
 
 
@@ -58,11 +60,11 @@ def test_the_retry_offers_a_list_of_one_state_a_way_to_stand():
 
 def test_the_live_split_is_split_again_before_the_witness(engine, monkeypatch):
     _held(engine, monkeypatch, gaps=GAPS)
-    r = Splitter(GAPS, [_decided_by("c1b")], answers=[JOINED, [{**c, "of": "1"} for c in APART]])
+    r = Splitter(GAPS, [_decided_by("c1b")], answers=[JOINED, [{**c, "of": "1"} for c in APART] + [HELD_ON]])
     out, split = _witness_round(engine, monkeypatch, r)
     assert not _shown_joined(r), "the witness was shown a falsifier of two outcomes"
     assert len(split) == 2 and f"{R.RETOLD[R.EITHER][0]}: {LIVE}" in split[1], "the retry was not told what joined"
-    assert out == [] and _record(engine)["closed"][0]["told"] == APART
+    assert out == [] and _record(engine)["closed"][0]["told"] == [*APART, {k: HELD_ON[k] for k in ("clause", "admits")}]
 
 
 def test_a_split_that_keeps_joining_alternatives_leaves_the_finding_open(engine, monkeypatch):
@@ -76,7 +78,8 @@ def test_a_stored_record_whose_falsifier_joins_alternatives_is_split_again(engin
     r = Reader(GAPS, [_decided_by("c1b")])
     out, split = _witness_round(engine, monkeypatch, r)
     assert split and not _shown_joined(r), "the stored clause reached the witness unsplit"
-    assert out == [] and _record(engine)["closed"][0]["told"] == [{"clause": "the whole of 1", "admits": "it breaks 1"}]
+    assert out == [] and _record(engine)["closed"][0]["told"] == [
+        {"clause": f"the whole of {k}", "admits": f"it breaks {k}"} for k in (1, 2)]
 
 
 def test_a_witness_over_a_joined_falsifier_holds_no_claim(engine, monkeypatch):

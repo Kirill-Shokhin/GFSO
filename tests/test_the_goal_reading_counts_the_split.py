@@ -150,7 +150,8 @@ def test_the_obligations_are_decided_in_batches(engine):
 
     prior = tuple({"obligation": f"o{i}", "admits": "x"} for i in range(45))
     left = R._still_undecided(engine, _root(engine), _LLM(), prior)
-    assert asked == [R.DECIDE_BATCH, R.DECIDE_BATCH, 45 - 2 * R.DECIDE_BATCH]
+    # …and the line each answer leaves out, once more alone
+    assert asked == [R.DECIDE_BATCH, 1, R.DECIDE_BATCH, 1, 45 - 2 * R.DECIDE_BATCH, 1]
     assert [g["obligation"] for g in left] == ["o0", "o20", "o40"], "each batch numbered from 1, kept by its own answer"
 
 

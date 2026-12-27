@@ -15,7 +15,7 @@ from gfso import tools
 from gfso.core.graph.review import finding_keys
 from gfso.core.types import AcceptedRiskItem, AgentId, CriterionMapping, Register, Signal, SignalData, TaskId
 from gfso.critic import runner as R
-from tests.support import DENIAL, REGISTER_ITEMS, REGISTER_SPLIT, UNMODELLED_FAULT, declare, make_engine, spec
+from tests.support import DENIAL, REGISTER_ITEMS, REGISTER_SPLIT, UNMODELLED_FAULT, declare, make_engine, on_lines, spec
 
 
 class _LLM:
@@ -354,11 +354,14 @@ def test_a_finding_answered_by_a_repair_closes_at_the_review_run_again(e):
     assert e.open_l2_findings(root, draft=True) is None, "the review read another criterion: no verdict stands"
     e._llm.complete = lambda prompt="", context="", **k: json.dumps(
         # …and the witness finds the repaired pin refusing its falsifier (`runner._witnessed`)
-        {"results": [{"n": "1", "fails": re.findall(r"^- ((?:\[[\w.-]+\] )?[\w.-]+):", prompt, re.M)}]} if R.WITNESS_MARK in prompt else
-        {"items": [{"n": "1", "clauses": [{"clause": "it", "admits": "a result without it"}]}]} if R.CLAUSES_MARK in prompt else
+        {"results": [{"n": n, "fails": re.findall(r"^- ((?:\[[\w.-]+\] )?[\w.-]+):", prompt, re.M)}
+                     for n in re.findall(r"^(\d+)\. ", prompt.split(R.WITNESS_MARK, 1)[1], re.M)]} if R.WITNESS_MARK in prompt else
+        {"items": [{"n": "1", "clauses": [{"clause": "it", "admits": f"a result without {k}", "of": k}
+                                          for k in re.findall(r"\((\d+)\) ", prompt.split(R.CLAUSES_MARK, 1)[1].splitlines()[1])]}]}
+        if R.CLAUSES_MARK in prompt else
         {"gaps": []} if "# ITS PARTS" in prompt else
         # …a part's reading stands while its goal does: its list is re-checked, and now decided (`_parts_undecided`)
-        {"decided": ["1"]} if "AS ITS READING NAMED THEM" in prompt else
+        on_lines(prompt, {"decided": ["1"]}) if "AS ITS READING NAMED THEM" in prompt else
         {"criteria": [{"criterion": c, "verdict": "sufficient", "why": "ok"} for c in ("c1", "c2")], "conflicts": []})
     _review(e)
     assert e.open_l2_findings(root, draft=True) == []

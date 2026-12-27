@@ -36,7 +36,7 @@ import gfso.tools as T
 from gfso.core.graph.review import draft_record_key
 from gfso.core.types import TaskId
 from gfso.engine.validation import DraftUnreviewed
-from tests.support import criterion
+from tests.support import criterion, on_lines
 from tests.test_a_split_is_admitted_over_its_answered_review import (Checker, RISKS, ROOT, _decompose, _review,  # noqa: F401
                                                                      engine, _gate_on)
 
@@ -58,7 +58,7 @@ def _numbered(prompt, mark):
 
 class Reader(Checker):
     """The checker port: `parts` answers each goal-alone reading of the parts, `decide` each deciding call in turn (the
-    last repeats), `extra` the plan's criteria by name; `witness` names, for each result, the checks it fails — by
+    last repeats), told of the obligations by their place and answered on their lines (`on_lines`), `extra` the plan's criteria by name; `witness` names, for each result, the checks it fails — by
     default every check shown (the falsifier refused) —; `added` answers a reading of the person's added words;
     `stated(obligation)` whether a rewritten part's new text still states a held finding — by default no answer."""
 
@@ -93,7 +93,7 @@ class Reader(Checker):
             return json.dumps(self.parts)
         if RECHECK in prompt and self.decide:
             self.calls.append({"cost_usd": 0.0})
-            return json.dumps(self.decide.pop(0) if len(self.decide) > 1 else self.decide[0])
+            return json.dumps(on_lines(prompt, self.decide.pop(0) if len(self.decide) > 1 else self.decide[0]))
         if "Assess EVERY parent criterion" in prompt and self.extra:
             self.calls.append({"cost_usd": 0.0})
             return json.dumps({"criteria": [{"criterion": n, "why": "read", **self.extra.get(n, {"verdict": "sufficient"})}
