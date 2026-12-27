@@ -59,8 +59,9 @@ def only_the_start_is_new(new: dict, old: dict, start: str) -> bool:
 def told(sentences, spec: dict, last_note: str = "") -> list[str]:
     """What is said of each start the reading `sentences` of the person's words holds, over the checks of `spec`: what the
     plan did with it and how many checks have it — true of a start misread too, and showing it. One `withheld` from the
-    plan's author is no act of the plan's: said as read, with why he was not given it. Said of that one always, else where a
-    check was added for it or names its file without it. Only of what they said last of the plan — its request, or the last
+    plan's author is no act of the plan's: said as read, with why he was not given it. Both are said however many checks
+    have it, for a command the person refuses, misread and obeyed in every check, shows in no count but in the sentence.
+    One nobody gave him — a note's, which its round reads whole — is said where a check names its file without it. Only of what they said last of the plan — its request, or the last
     note on it (`last_note`, its id): the round that answers a note writes what it asks, «through python3, not python», and
     no rule reads which earlier words it corrects."""
     texts, out = _texts(spec), {}
@@ -71,13 +72,15 @@ def told(sentences, spec: dict, last_note: str = "") -> list[str]:
             file = re.split(r"[\\/]", start.split()[-1])[-1]
             has = sum(names(t, start) for t in texts)
             others = sum(names(t, file) and not names(t, start) for t in texts)
-            whose = "a note" if last_note else "the request"
+            whose = {"note": "a note", "go": "their words at the go"}.get(act_of({"sentence": s["id"]}), "the request")
             count = (f"{len(texts)} checks {'has' if has == 1 else 'have'} it in command or files"
                      + (f", {others} {'other ' if has else ''}{'check names' if others == 1 else 'checks name'} `{file}` "
                         f"without it" if others else "") + ".")
             if why := x.get("withheld"):
                 out[start] = (f"`{start}` was read in {whose} as the command that starts the result, and the plan's author was "
                               f"not given it: {why}. {has} of the plan's {count}")
-            elif others or x.get("added"):
+            elif x.get("given"):
                 out[start] = f"The plan takes `{start}` from {whose} as the command that starts the result; {has} of its {count}"
+            elif others:
+                out[start] = f"`{start}` was read in {whose} as the command that starts the result; {has} of the plan's {count}"
     return list(out.values())

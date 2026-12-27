@@ -769,15 +769,12 @@ def _typed_once(spec: dict, request: str, llm, executor: str, progress, agree: _
     missing = [s for s in dict.fromkeys(x["start"] for x in agree.starts) if not typed(spec, s)]
     if not missing:
         return spec
-    said, agree.starts = agree.starts, []
+    agree.starts = []
     say_progress(f"auditor: no check has {', '.join(f'`{s}`' for s in missing)} in its command or files: asked for one", progress)
     patch = audit_fix(llm, request, spec, list(map(ask, missing)), executor) or {}
     tag_stage(llm, f"{Stage.AUDIT_FIX}-command")
     for start in missing:
-        if made := _with_one_typing(spec, patch, start):
-            spec = made
-            for x in (x for x in said if x["start"] == start):
-                x["added"] = True           # …kept on the reading, where the plan file's answer tells it (`his_command.told`)
+        spec = _with_one_typing(spec, patch, start) or spec
     return spec
 
 
@@ -1515,6 +1512,8 @@ def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, ma
             contract, llm=llm, progress=progress, fast=fast, label=f"1/{depth}", executor=executor, ground=contact,
             new_goal=existing is None, words=words))
         agree.starts = words.starts() if words else []
+        for x in agree.starts:
+            x["given"] = True       # …kept on the reading, where the plan's answer tells it (`his_command.told`)
         whole = authored if given is not None else _one_part_is_the_whole(authored)
         rid, spec, holes = _build_verified(whole if given is not None else with_deferrals(whole), request, engine,
                                            root_id, assignee, llm, progress=progress, max_iterations=max_iterations,
