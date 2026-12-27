@@ -1512,8 +1512,6 @@ def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, ma
             contract, llm=llm, progress=progress, fast=fast, label=f"1/{depth}", executor=executor, ground=contact,
             new_goal=existing is None, words=words))
         agree.starts = words.starts() if words else []
-        for x in agree.starts:
-            x["given"] = True       # …kept on the reading, where the plan's answer tells it (`his_command.told`)
         whole = authored if given is not None else _one_part_is_the_whole(authored)
         rid, spec, holes = _build_verified(whole if given is not None else with_deferrals(whole), request, engine,
                                            root_id, assignee, llm, progress=progress, max_iterations=max_iterations,

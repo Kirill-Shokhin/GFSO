@@ -2908,11 +2908,6 @@ def keep_words(engine, task, got: dict, rec: Optional[dict] = None) -> None:
                   (*whole, *({**g, "fresh": True} for g in with_own_words(got, whole))), READ_ALONE)
 
 
-def starts_said(sentences) -> list[dict]:
-    """Each start of a command for the result on his `sentences`, a sentence he replaced or took back since giving none."""
-    return [x for s in sentences or () if not s.get("replaced_by") for x in s.get("starts") or ()]
-
-
 def contract_read(llm, text: str) -> Optional[dict]:
     """A goal's text by itself, read as his words are (`_read_words`), by one reading and onto no record: a standing node's
     contract, for the split of it."""
@@ -2933,7 +2928,7 @@ class WordsToBe:
         """The round over them; None where it could not be read, asked again by whoever asks next."""
         if self._read is None and (got := _read_words(self.llm, self.us, {}, node=self.node, stage=Stage.AUTHORING_OBLIGATIONS)):
             self._read = got
-            for x in starts_said(got["sentences"]):
+            for x in self._starts():
                 # …the program bash would look for: a path is no such name, nor an assignment before it
                 program = next((w for w in x["start"].split() if "=" not in w), "")
                 if "\\" in x["start"]:
@@ -2945,7 +2940,10 @@ class WordsToBe:
     def starts(self) -> list[dict]:
         """The starts the reading made holds that a check could type, the rest `withheld`, each with why: bash reads no
         backslash path, and where the place has no such program a correct result would fail."""
-        return [x for x in starts_said((self._read or {}).get("sentences")) if "withheld" not in x]
+        return [x for x in self._starts() if "withheld" not in x]
+
+    def _starts(self) -> list[dict]:
+        return [x for s in (self._read or {}).get("sentences") or () for x in s.get("starts") or ()]
 
     def stood_on(self, engine, task) -> None:
         """The reading made, if it was, as the record of the root now written, where its words are the ones read."""

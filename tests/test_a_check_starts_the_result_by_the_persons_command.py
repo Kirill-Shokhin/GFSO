@@ -8,8 +8,9 @@ test; a field left out read as an empty list, or an empty list as one left out �
 `starts` asked of a sentence that obliges only → the background test; the block left out of the fold → the first-draft tests;
 the place's lack, or a backslash, not read → its case of the withheld test; `only_the_start_is_new` without its `expect`, its command or its `inputs`
 rule → those hostile answers; the admission not asked in `_with_one_typing` → the inadmissible-draft test; the draft left out of
-`history` → the history test; `agree.starts` not emptied → the one-ask test; `given` not kept → the misread test;
-`typed` true of any part of a word → the whole-words cases; a note on the plan not looked at → the corrected-command test; the note always offered → the answered-note test."""
+`history` → the history test; `agree.starts` not emptied → the one-ask test; a start told only where a check lacks it → the misread and the first-draft tests;
+`typed` true of any part of a word → the whole-words cases; the request's command silenced by a note → the after-a-note test; an earlier note's command told, or the first note
+taken for the last → the last-note test; the note always offered → the answered-note test."""
 import json
 
 import pytest
@@ -112,10 +113,10 @@ def test_the_first_draft_is_written_with_his_command_and_typed_it_costs_no_call(
     asked = typed.of("fold")[0]
     assert "EVERY check that starts the result types this command, letter for letter" in asked and f"`{HIS}`" in asked
     assert "THE COMMAND THE RESULT IS STARTED BY" not in plain.of("fold")[0]
-    assert _starts(plan) == [{"start": HIS, "given": True}] and plan["spec"] == silent["spec"]
+    assert _starts(plan) == [{"start": HIS}] and plan["spec"] == silent["spec"]
     assert [k for k, _ in typed.calls] == [k for k, _ in plain.calls] and not typed.of("asked")
     assert out[planning.HIS_COMMAND] == [
-        f"The plan takes `{HIS}` from the request as the command that starts the result; 2 of its 2 checks have it in command or files."]
+        f"`{HIS}` was read in the request as the command that starts the result; 2 of the plan's 2 checks have it in command or files."]
 
 
 def test_the_full_paths_first_draft_is_given_it_too(planned):
@@ -160,16 +161,16 @@ def test_a_documents_command_is_never_his(planned, request_, readme):
 # ── told ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("start, command, inputs, said", [
-    ("node app.js", "node app.json", (), None),                                  # …another file: nothing is said of either
-    ("python exts.py", "python3 my_exts.py", (), None),
-    ("python exts.py", "bash {inputs}/c.sh", {"c.sh": "python\texts.py d"}, None),
+    ("node app.js", "node app.json", (), "0 of the plan's 1 checks have it in command or files."),       # …another file
+    ("python exts.py", "python3 my_exts.py", (), "0 of the plan's 1 checks have it in command or files."),
+    ("python exts.py", "bash {inputs}/c.sh", {"c.sh": "python\texts.py d"}, "1 of the plan's 1 checks has it in command or files."),
     ("python exts.py", "python3 {inputs}/c.py", {"c.py": "run(['python3', 'exts.py'])"}, "1 check names `exts.py`"),
     ("python .\\exts.py", "python3 exts.py", (), "1 check names `exts.py` without it"),
 ])
 def test_a_check_has_it_or_names_its_file_by_whole_words_of_its_command_and_files(start, command, inputs, said):
     lines = H.told([{"id": "goal1.1", "starts": [{"start": start}]}],
                    {"root_criteria": [_crit("a", _check(command, inputs=inputs))], "subtasks": []})
-    assert (said in lines[0] if said else lines == [])
+    assert said in lines[0]
 
 
 @pytest.mark.parametrize("start, draft, why", [
@@ -183,8 +184,8 @@ def test_a_start_the_plans_author_was_not_given_is_told_as_read_with_why_and_nev
                         execution=type("Ex", (), {"files": object(), "shell": lambda self: None})())
     assert not fake.of("asked") and "THE COMMAND" not in fake.of("fold")[0]
     assert out[planning.HIS_COMMAND] == [
-        f"`{start}` was read in the request as the command that starts the result, and the plan's author was not given it: {why}. "
-        "0 of the plan's 2 checks have it in command or files, 1 check names `app.js` without it."]
+        f"`{start}` was read in the request as the command that starts the result; 0 of the plan's 2 checks have it in command "
+        f"or files, 1 check names `app.js` without it. The plan's author was not given it: {why}."]
 
 
 @needs_bash
@@ -195,9 +196,8 @@ def test_the_place_says_which_programs_it_lacks_and_one_that_cannot_be_asked_say
 
 REVIEW = {"by": "m", "gate_passed": True, "semantic_covered": True, "goal_reading": {"read": ["goal1"], "sentences": [
     {"id": "goal1.1", "starts": [{"start": HIS}]}]}}
-COUNT = "have it in command or files, 1 check names `exts.py` without it."
-LINE = f"The plan takes `{HIS}` from the request as the command that starts the result; 0 of its 1 checks {COUNT}"
-NOTES = f"`{HIS}` was read in a note as the command that starts the result; 0 of the plan's 1 checks {COUNT}"      # …its round read it whole
+LINE = (f"`{HIS}` was read in the request as the command that starts the result; 0 of the plan's 1 checks have it in command or "
+        f"files, 1 check names `exts.py` without it.")
 ANSWERED = [{"id": "note1", "note": "n", "by": "m", "answer": "what the round changed"}]
 
 
@@ -212,30 +212,35 @@ def _file(command=THEIRS, notes=(), review=REVIEW):
     ("python3 exts.py {inputs}/d", ANSWERED, True, True),
 ], ids=["written", "refused by the go", "its note answered", "answered and refused"])
 def test_every_answer_with_the_plan_and_the_page_say_it_and_offer_a_note_only_where_one_is_taken(command, notes, refused, offered):
-    # …what they said last of the plan is told: its request, or the note on it
-    review = {**REVIEW, "goal_reading": {"sentences": [{"id": "note1.1" if notes else "goal1.1", "starts": [{"start": HIS} if notes else {"start": HIS, "given": True}]}]}}
-    line = NOTES if notes else LINE
-    out, e = TL._plan_written(text := _file(command, notes, review)), make_engine()
+    out, e = TL._plan_written(text := _file(command, notes)), make_engine()
     TL._kept.wrote(e.project_name, out["path"])
-    assert bool(out.get("refused_by_the_go")) is refused and out[planning.HIS_COMMAND] == [line]
-    assert line in out["say"] and ("A note can name the command" in out["say"]) is offered is (TL._answered(text) is None)
-    assert TL.written_plan(e.project_name, e)[planning.HIS_COMMAND] == [line]
+    assert bool(out.get("refused_by_the_go")) is refused and out[planning.HIS_COMMAND] == [LINE]
+    assert LINE in out["say"] and ("A note can name the command" in out["say"]) is offered is (TL._answered(text) is None)
+    assert TL.written_plan(e.project_name, e)[planning.HIS_COMMAND] == [LINE]
 
 
 def test_a_plan_whose_reading_gave_no_command_says_nothing():
-    for review in ({"by": "m"}, {**REVIEW, "goal_reading": {"sentences": [{**REVIEW["goal_reading"]["sentences"][0],
-                                                                         "replaced_by": {"by": "note1.1", "as": "replaced"}}]}}):
-        out = TL._plan_written(_file(review=review))
-        assert planning.HIS_COMMAND not in out and "Tell them:" not in out["say"]
+    out = TL._plan_written(_file(review={"by": "m"}))
+    assert planning.HIS_COMMAND not in out and "Tell them:" not in out["say"]
 
 
-OBEYED = ("проверяй через python3 exts.py, а не через python", "через python3, а не через python")
+def test_of_the_notes_only_the_last_ones_command_is_told_beside_the_requests():
+    """…and a note that replaced the sentence of the request leaves its command told: what was read there stays so."""
+    reads = [{**REVIEW["goal_reading"]["sentences"][0], "replaced_by": {"by": "note1.1", "as": "replaced"}},
+             *({"id": f"note{k}.1", "starts": [{"start": f"python{k} exts.py"}]} for k in (1, 2, 3))]
+    notes = [{"id": f"note{k}", "note": "n", "by": "m", "answer": "x"} for k in (1, 2, 3)]
+    out = TL._plan_written(_file(notes=notes, review={**REVIEW, "goal_reading": {"sentences": reads}}))
+    assert out[planning.HIS_COMMAND] == [LINE, "`python3 exts.py` was read in a note as the command that starts the result; "
+                                               "1 of the plan's 1 checks has it in command or files."]
 
 
-@pytest.mark.parametrize("note, copied", zip(OBEYED, ("python3 exts.py", None)), ids=["its command copied", "no command to copy"])
-def test_a_note_that_corrects_the_command_is_obeyed_and_the_requests_is_told_no_more(planned, monkeypatch, note, copied):
-    """The request's one sentence stands for the rest it asks, so no reading replaces it."""
-    plan, _ = planned(Author(_fold(f"{HIS} d", second=f"{HIS} nofile"), {SAYS: HIS}), SAYS)
+@pytest.mark.parametrize("note, copied", [
+    ("проверяй через python3 exts.py, а не через python", "python3 exts.py"), ("через python3, а не через python", None),
+    # …a note on something else, and the go's refusal sent back as one: the round changed the launcher all the same
+    ("подкаталоги тоже считай", None), ("the go refuses: root / counts: a probe names {inputs} and pins no file", None),
+], ids=["corrects it", "corrects it by its launcher alone", "of something else", "the go's refusal"])
+def test_after_a_note_the_requests_command_is_told_with_the_count_as_it_then_stands(planned, monkeypatch, note, copied):
+    plan, before = planned(Author(_fold(f"{HIS} d", second=f"{HIS} nofile"), {SAYS: HIS}), SAYS)
     fake = Author(None, {note: copied} if copied else {})
     monkeypatch.setattr(D, "default_llm", lambda *a, **k: fake)
     monkeypatch.setattr(planning, "llm_factory", lambda *a, **k: fake)
@@ -245,10 +250,13 @@ def test_a_note_that_corrects_the_command_is_obeyed_and_the_requests_is_told_no_
     text = planning.refine(artifact.render(SAYS, plan["spec"], plan["review"]), note, "m")
     out, e = TL._plan_written(text), make_engine()
     TL._kept.wrote(e.project_name, out["path"])
-    after = artifact.parse(text)
-    assert _commands(after) == [THEIRS] and {"start": HIS} in [{"start": x["start"]} for x in _starts(after)], "the case itself"
-    for said in (*out.get(planning.HIS_COMMAND, ()), *TL.written_plan(e.project_name, e)[planning.HIS_COMMAND], out["say"]):
-        assert f"`{HIS}`" not in said, said
+    assert _commands(artifact.parse(text)) == [THEIRS] and "; 2 of the plan's 2 checks have it" in before["say"], "the case itself"
+    told = [f"`{HIS}` was read in the request as the command that starts the result; 0 of the plan's 2 checks have it in command "
+            f"or files, 2 checks name `exts.py` without it."] + ([
+            f"`{copied}` was read in a note as the command that starts the result; 2 of the plan's 2 checks have it in command or "
+            f"files."] if copied else [])
+    assert out[planning.HIS_COMMAND] == TL.written_plan(e.project_name, e)[planning.HIS_COMMAND] == told
+    assert all(x in out["say"] for x in told)
 
 
 def test_a_request_planned_with_no_plan_file_says_it_at_the_go(monkeypatch):
@@ -264,7 +272,7 @@ def test_a_request_planned_with_no_plan_file_says_it_at_the_go(monkeypatch):
     finally:
         e.stop()
     assert e.graph.get_task(TaskId("root")) is not None and len(out[planning.HIS_COMMAND]) == 1
-    assert out[planning.HIS_COMMAND][0] in server._the_go_says(out) and "note" not in server._the_go_says(out)
+    assert out[planning.HIS_COMMAND][0] in server._the_go_says(out) and "A note can" not in server._the_go_says(out)
 
 
 # ── asked once, and only added to ─────────────────────────────────────────────────────────────────────────────────
@@ -276,8 +284,8 @@ def test_a_draft_with_it_in_no_check_is_asked_once_and_one_check_is_added(planne
     plan, out = planned(short)
     assert _commands(plan) == [THEIRS, "python3 -W error exts.py d", f"{HIS} d"], "every check that stood stands"
     assert len(short.of("asked")) == 1 and len(short.calls) == len(clean.calls) + 1
-    line = (f"The plan takes `{HIS}` from the request as the command that starts the result; 1 of its 4 checks has it in "
-            f"command or files, 3 other checks name `exts.py` without it.")
+    line = (f"`{HIS}` was read in the request as the command that starts the result; 1 of the plan's 4 checks has it in "
+            f"command or files, 3 checks name `exts.py` without it.")
     assert out[planning.HIS_COMMAND] == [line] and f"Tell them: {line} A note can name the command to check by." in out["say"]
 
 
@@ -299,7 +307,7 @@ def test_nothing_else_of_the_answer_is_taken_and_he_is_told(planned, answer):
     asked = [(c["name"], [x["command"] for x in c["check"]]) for c in plan["spec"]["root_criteria"]]
     assert asked == [("counts", [THEIRS]), ("refuses", ["./exts.py nofile"])] and plan["spec"]["name"] == "Count"
     assert len(fake.of("asked")) == 1
-    assert out[planning.HIS_COMMAND] == [f"The plan takes `{HIS}` from the request as the command that starts the result; 0 of its "
+    assert out[planning.HIS_COMMAND] == [f"`{HIS}` was read in the request as the command that starts the result; 0 of the plan's "
                                          f"2 checks have it in command or files, 2 checks name `exts.py` without it."]
 
 
@@ -367,5 +375,5 @@ def test_a_misread_start_the_author_obeyed_is_told_and_nothing_is_weakened(plann
     plan, out = planned(Author(_fold(*draft, second="./prog"), {said: "python3 exts.py"},
                                {"root_criteria": [_crit("counts", *map(_check, added))]}), f"Prints the count. {said}")
     assert _commands(plan) == checks
-    assert (f"Tell them: The plan takes `python3 exts.py` from the request as the command that starts the result; 1 of its "
+    assert (f"Tell them: `python3 exts.py` was read in the request as the command that starts the result; 1 of the plan's "
             f"{len(checks) + 1} checks has it") in out["say"]

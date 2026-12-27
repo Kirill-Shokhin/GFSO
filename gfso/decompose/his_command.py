@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 from gfso.core.types import Probe
-from gfso.critic.runner import act_of, starts_said
+from gfso.critic.runner import act_of
 
 
 def names(text: str, name: str) -> bool:
@@ -57,30 +57,21 @@ def only_the_start_is_new(new: dict, old: dict, start: str) -> bool:
 
 
 def told(sentences, spec: dict, last_note: str = "") -> list[str]:
-    """What is said of each start the reading `sentences` of the person's words holds, over the checks of `spec`: what the
-    plan did with it and how many checks have it — true of a start misread too, and showing it. One `withheld` from the
-    plan's author is no act of the plan's: said as read, with why he was not given it. Both are said however many checks
-    have it, for a command the person refuses, misread and obeyed in every check, shows in no count but in the sentence.
-    One nobody gave him — a note's, which its round reads whole — is said where a check names its file without it. Only of what they said last of the plan — its request, or the last
-    note on it (`last_note`, its id): the round that answers a note writes what it asks, «through python3, not python», and
-    no rule reads which earlier words it corrects."""
+    """What is said of each start the reading `sentences` of the person's words holds — its request's, and those of the
+    last note on the plan (`last_note`, its id): that it was read there, and how many checks of `spec` have it. Always, and
+    nothing of what the plan did with it: so it is true of a start read wrongly, which it shows, and of one a later note
+    corrects, whose round writes what the note asks."""
     texts, out = _texts(spec), {}
-    of = lambda s: s["id"].rpartition(".")[0] if act_of({"sentence": s["id"]}) == "note" else ""
-    for s in (s for s in sentences or () if of(s) == last_note):
-        for x in starts_said([s]):
+    for s in sentences or ():
+        act, of = act_of({"sentence": s["id"]}), s["id"].rpartition(".")[0]
+        whose = {"note": "a note", "go": "their words at the go"}.get(act, "the request")
+        for x in s.get("starts") or () if act != "note" or of == last_note else ():
             start = x["start"]
             file = re.split(r"[\\/]", start.split()[-1])[-1]
             has = sum(names(t, start) for t in texts)
             others = sum(names(t, file) and not names(t, start) for t in texts)
-            whose = {"note": "a note", "go": "their words at the go"}.get(act_of({"sentence": s["id"]}), "the request")
-            count = (f"{len(texts)} checks {'has' if has == 1 else 'have'} it in command or files"
-                     + (f", {others} {'other ' if has else ''}{'check names' if others == 1 else 'checks name'} `{file}` "
-                        f"without it" if others else "") + ".")
-            if why := x.get("withheld"):
-                out[start] = (f"`{start}` was read in {whose} as the command that starts the result, and the plan's author was "
-                              f"not given it: {why}. {has} of the plan's {count}")
-            elif x.get("given"):
-                out[start] = f"The plan takes `{start}` from {whose} as the command that starts the result; {has} of its {count}"
-            elif others:
-                out[start] = f"`{start}` was read in {whose} as the command that starts the result; {has} of the plan's {count}"
+            out.setdefault(start, f"`{start}` was read in {whose} as the command that starts the result; {has} of the plan's "
+                                  f"{len(texts)} checks {'has' if has == 1 else 'have'} it in command or files"
+                           + (f", {others} {'check names' if others == 1 else 'checks name'} `{file}` without it" if others else "")
+                           + "." + (f" The plan's author was not given it: {x['withheld']}." if x.get("withheld") else ""))
     return list(out.values())
