@@ -188,6 +188,22 @@ def test_a_start_the_plans_author_was_not_given_is_told_as_read_with_why_and_nev
         f"or files, 1 check names `app.js` without it. The plan's author was not given it: {why}."]
 
 
+@pytest.mark.parametrize("start, asked", [
+    ("extcount", []), ("./extcount", []), ("bin/extcount", []), ("LANG=C extcount", []),       # …the result itself: not built yet
+    ("venv/bin/python exts.py", []), ("LANG=C venv/bin/python exts.py", []),                   # …a path is no name to look for
+    ("LANG=C PYTHONUTF8=1 python exts.py", ["python"]), ("python exts.py", ["python"]),
+])
+def test_the_place_is_asked_only_of_a_launcher_named_before_a_file(planned, start, asked):
+    seen, says = [], f"`{start} DIR` prints the count."
+    fake = Author(_fold("./prog", second="./prog nofile"), {says: start})
+    lacks = type("All", (), {"__contains__": lambda self, p: seen.append(p) or True})()
+    plan, out = planned(fake, f"{says} It exits 1 on a missing file.", lacks=lacks,
+                        execution=type("Ex", (), {"files": object(), "shell": lambda self: None})())
+    assert seen == asked and [x["start"] for x in _starts(plan)] == [start]
+    assert ("The plan's author was not given it" in out["say"]) is bool(asked) is not (f"`{start}`" in fake.of("fold")[0])
+    assert len(fake.of("asked")) == (not asked and " " in start), "and of one word no other launcher is asked for"
+
+
 @needs_bash
 def test_the_place_says_which_programs_it_lacks_and_one_that_cannot_be_asked_says_none():
     assert O.lacks(LocalExecution(), ["bash", "python3.77"]) == ["python3.77"]

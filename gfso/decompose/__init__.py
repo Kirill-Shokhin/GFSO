@@ -764,9 +764,9 @@ def _with_one_typing(spec: dict, patch: dict, start: str) -> dict | None:
 
 def _typed_once(spec: dict, request: str, llm, executor: str, progress, agree: _Agreement) -> dict:
     """`spec`, its author asked once in the whole authoring for a check started as the person's words start the result,
-    where none is (`agree.starts`). From the answer a check is only added: all that stood stands, whatever the reading of
+    where none is (`agree.starts`) — a start of one word has no launcher to put in another's place. From the answer a check is only added: all that stood stands, whatever the reading of
     his words was worth."""
-    missing = [s for s in dict.fromkeys(x["start"] for x in agree.starts) if not typed(spec, s)]
+    missing = [s for s in dict.fromkeys(x["start"] for x in agree.starts) if " " in s and not typed(spec, s)]
     if not missing:
         return spec
     agree.starts = []

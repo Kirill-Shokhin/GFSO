@@ -2929,12 +2929,13 @@ class WordsToBe:
         if self._read is None and (got := _read_words(self.llm, self.us, {}, node=self.node, stage=Stage.AUTHORING_OBLIGATIONS)):
             self._read = got
             for x in self._starts():
-                # …the program bash would look for: a path is no such name, nor an assignment before it
-                program = next((w for w in x["start"].split() if "=" not in w), "")
+                # …the launcher bash would look for: a path is no such name, nor an assignment before it, and a start of one
+                # word is the result itself, which no place has before it is built
+                words = list(itertools.dropwhile(lambda w: "=" in w, x["start"].split()))
                 if "\\" in x["start"]:
                     x["withheld"] = "the command is written with a backslash"
-                elif program and "/" not in program and self.lacks([program]):
-                    x["withheld"] = f"the place asked when this plan was written had no `{program}`"
+                elif len(words) > 1 and "/" not in words[0] and self.lacks(words[:1]):
+                    x["withheld"] = f"the place asked when this plan was written had no `{words[0]}`"
         return self._read
 
     def starts(self) -> list[dict]:
