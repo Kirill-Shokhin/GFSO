@@ -402,7 +402,9 @@ container there, and writes those of this installation alone. A container is kno
   the home's are searched last —, the target of a link found in any of those, or a directory on the way to one; nor on
   one that could not be asked, one with no `python3` on the system's path among them. The image is asked once, in a
   container nothing delivered ran in; its checks start from the image as declared, and the validation's record and the
-  validator are told why what the build installed is not there. The image gfso builds is not one. The price: an image
+  validator are told why what the build installed is not there. The image gfso builds is not one. Not read: a library
+  directory built into a program itself, and the interpreter a script in a system directory names in its first line
+  where it lies outside all that. The price: an image
   that puts a user-owned virtual environment on its PATH carries no build — its checks run from the plain image and say
   why. The cost is a container's layer on Docker's disk for the length of a validation; the image
   is removed when it ends, and one a killed server left at the next start. A build
