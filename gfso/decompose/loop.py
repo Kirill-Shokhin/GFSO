@@ -634,14 +634,19 @@ def _owed_findings(gaps: list) -> str:
 
 
 def _as_decided(owed: list, round_: dict) -> tuple[list, list]:
-    """`owed` (`_obligations_first` of the round) as the plan will be decided against it: each as the readings joined it
-    (`runner.with_own_words`), with every clause any of them gave; and beside them the joined ones no line of `owed` is —
-    decided too, so shown, but unnumbered: the readings mostly restate each other, and each number costs a criterion."""
+    """`owed` (`_obligations_first` of the round) as the plan will be decided against it: each in its own words, `under` it
+    what the readings joined it into (`runner.with_own_words`) — that wording where it is another, and every clause any of
+    them gave; and beside them the joined ones no line of `owed` is — decided too, so shown, but unnumbered: the readings
+    mostly restate each other, and each number costs a criterion. Its own words stay: the join goes by shared words, and
+    one of two duties on one condition («exits 1», «prints a message») joined to the other was shown nowhere."""
     joined, sents = with_own_words(round_, ()), {s["id"]: s for s in round_["sentences"]}
     of = [next((j for j in joined if j["sentence"] == g["sentence"]
                 and g["obligation"] in (j["obligation"], *j.get("also_phrased", ()))), g) for g in owed]
-    beside = [{**j, "welcome": sentence_state(sents[j["sentence"]], sents) == SPLIT} for j in joined if j not in of]
-    return ([{**j, "welcome": g.get("welcome")} for g, j in zip(owed, of)], sorted(beside, key=lambda g: g["welcome"]))
+    clauses = lambda j: [c["clause"] for c in said(j)]
+    beside = [{**j, "under": clauses(j), "welcome": sentence_state(sents[j["sentence"]], sents) == SPLIT}
+              for j in joined if j not in of]
+    return ([{**g, "under": [j["obligation"]] * (j["obligation"] != g["obligation"]) + clauses(j)} for g, j in zip(owed, of)],
+            sorted(beside, key=lambda g: g["welcome"]))
 
 
 def _leaf_findings(gaps: list, beside: list) -> str:
@@ -651,21 +656,22 @@ def _leaf_findings(gaps: list, beside: list) -> str:
             "root criterion whose PINNED CHECKS refuse that result, and each root criterion names the obligation(s) it "
             "answers — several only where they state one demand again. A requirement written only as prose in a "
             "criterion decides nothing. The plan is decided clause by clause: the checks that answer a line refuse a "
-            "result that breaks any one `clause` under it.\n" + _listed(gaps, "{}.".format, by_clause=True)
-            + (BESIDE + _listed(beside, lambda n: "-", by_clause=True) if beside else ""))
+            "result that breaks any one `clause` under it.\n" + _listed(gaps, "{}.".format)
+            + (BESIDE + _listed(beside, lambda n: "-") if beside else ""))
 
 
 #: …how what else the plan is decided against is headed in it (`_as_decided`)
 BESIDE = ("\n\n# THE SAME WORDS AS OTHER READINGS NAMED THEM — the plan is decided against these too\n"
           "They carry no number: `obligations` names none of them. Where one asks more than the numbered line it restates, "
-          "the pinned checks of a criterion that answers that line refuse that too.\n")
+          "the pinned checks of a criterion that answers that line refuse that too. One that no numbered line restates is "
+          "answered by a criterion that names the numbered line closest to it.\n")
 #: …and how the lines the readings split on are headed in it (`_obligations_first`)
 WELCOME = ("The readings split on whether the goal demands these: a check here is welcome, none is owed.")
 
 
-def _listed(gaps: list, mark, by_clause: bool = False) -> str:
+def _listed(gaps: list, mark) -> str:
     lines = [f"{mark(n)} {g.get('obligation', '')}\n  breaks it: {g.get('admits', '')}"
-             + "".join(f"\n  clause: {c['clause']}" for c in said(g) if by_clause) for n, g in enumerate(gaps, 1)]
+             + "".join(f"\n  clause: {c}" for c in g.get("under", ())) for n, g in enumerate(gaps, 1)]
     owed = sum(not g.get("welcome") for g in gaps)      # …they come last
     return "\n".join(lines[:owed] + ([WELCOME] if owed < len(lines) else []) + lines[owed:])
 

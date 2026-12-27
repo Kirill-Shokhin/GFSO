@@ -1,6 +1,6 @@
 """The author of a leaf's plan is shown what the plan is then decided against (§8.3 FM-1.f): every obligation the readings
 of the person's words joined to, each with every clause any of them gave, under it. What is numbered — owed a criterion —
-stays one reading's list, so what is shown asks no criterion more and no call more.
+stays one reading's list, in its own words, so what is shown asks no criterion more and no call more.
 
 `three_readings_of_a_small_request.json`: one request's obligations as two plans' records held them, dealt to the three
 readings they were joined from, and the clause each plan was left open on."""
@@ -112,8 +112,11 @@ def test_a_numbered_obligation_another_reading_said_in_other_words_has_that_read
                 []]
     author, _ = _planned(readings, 2, f"{COUNTS}\n{EXITS}")
     fold = author.of("fold")[0]
-    assert _shown(fold) == _decided(author.of("decide")[0]) == {
-        "counts the lines of a file": ["an empty file has 0", "the last line counts"], "exits 1 on a missing file": ["exit 1"]}
+    joined = "counts the lines of a file"
+    assert _decided(author.of("decide")[0]) == {joined: ["an empty file has 0", "the last line counts"],
+                                                "exits 1 on a missing file": ["exit 1"]}
+    assert _shown(fold) == {"counts the lines of the file": [joined, "an empty file has 0", "the last line counts"],
+                            "exits 1 on a missing file": ["exit 1"]}, "in its own words, the joined ones under it"
     assert _numbered(fold) == 2 and L.BESIDE not in fold, "nothing is left beside the two"
 
 
@@ -126,3 +129,33 @@ def test_what_the_readings_split_on_is_shown_whole_and_said_to_be_owed_nothing()
     owed, numbered, beside = fold.split(L.WELCOME)
     assert "counts the lines of a file" in owed
     assert "2. exits 1 on a missing file" in numbered and "- prints a message naming the path" in beside
+
+
+MISSING = "On a missing file it prints a message naming the path and exits with code 1."
+COUNT, EXIT, PRINT = [{"obligation": words, "admits": f"not {words}", "sentence": on} for words, on in [
+    ("counts the lines of a file", COUNTS), ("exits with code 1 when the file is missing", MISSING),
+    ("prints a message when the file is missing", MISSING)]]
+
+
+@pytest.mark.parametrize("readings, owed", [([[COUNT, EXIT, PRINT], [], []], 3), ([[EXIT], [COUNT, PRINT], []], 2)],
+                         ids=["one-reading-names-both", "the-numbered-one-joined-to-anothers"])
+def test_two_duties_the_join_takes_for_one_are_both_shown(readings, owed):
+    author, _ = _planned(readings, owed, f"{COUNTS}\n{MISSING}")
+    fold = author.of("fold")[0]
+    assert PRINT["obligation"] not in author.of("decide")[0], "the join kept the other duty's words alone"
+    assert {EXIT["obligation"], PRINT["obligation"]} <= {*_shown(fold), *sum(_shown(fold).values(), [])}
+    assert re.search(rf"^\d+\. {PRINT['obligation']}\n  breaks it: {PRINT['admits']}$", fold, re.M), "a line keeps its own words"
+    assert _numbered(fold) == owed
+
+
+@pytest.mark.parametrize("rule", [
+    "The plan is decided clause by clause: the checks that answer a line refuse a result that breaks any one `clause` under it.",
+    "# THE SAME WORDS AS OTHER READINGS NAMED THEM — the plan is decided against these too\n",
+    "They carry no number: `obligations` names none of them.",
+    "Where one asks more than the numbered line it restates, the pinned checks of a criterion that answers that line refuse "
+    "that too.",
+    "One that no numbered line restates is answered by a criterion that names the numbered line closest to it."],
+    ids=["by-clause", "decided-too", "no-number", "asks-more", "restates-none"])
+def test_the_author_is_told_how_what_it_is_shown_is_answered(rule):
+    author, _ = _planned((record := RECORDS["the argument"])["readings"], len(record["readings"][0]))
+    assert rule in author.of("fold")[0]
