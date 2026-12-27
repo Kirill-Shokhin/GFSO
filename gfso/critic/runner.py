@@ -1880,35 +1880,31 @@ def _decide(engine, task, llm, prior: tuple, part: bool = False) -> tuple[dict, 
 
     ask = lambda only: _line_answer(llm, task, over + (
         f"# THE GOAL'S OBLIGATIONS, AS ITS READING NAMED THEM\n{_listed(prior, at, only, part)}\n\n"
-        + _DECIDE_ASK.format(pins=PINS_DECIDE) + KINDS_ASK + schema_instruction(STILL_SCHEMA)), lines)
+        + _DECIDE_ASK.format(pins=PINS_DECIDE) + KINDS_ASK + schema_instruction(STILL_SCHEMA)), lines, only)
     parsed, objections, why = ask(lines)
     if parsed is None:
         log.warning(f"re-checking the undecided obligations on {task.id}: {why} — the list stands "
                     f"unchanged, and each finding says it was not re-checked")
         return _Reading(_not_rechecked(g, why) for g in prior)
-    decided = lambda a: {k for n in a.get("decided") or () for k in _ranged(n)}
-    done, by = decided(parsed), list(parsed.get("decided_by") or ())
+    done, by = _called_decided(parsed), list(parsed.get("decided_by") or ())
     if left_out := lines - done - {n for named, _ in objections for n in named}:
         again, more, _ = ask(left_out)
         if again is not None:
-            done, by, objections = done | decided(again) & left_out, by + list(again.get("decided_by") or ()), objections + more
-    said = {n: [o for named, o in objections if n in named] for n in lines}
+            done, by, objections = done | _called_decided(again) & left_out, by + list(again.get("decided_by") or ()), objections + more
+    said = _by_line(objections, lines)
     silent = {n for n in lines - done if not said[n]}
-    named_by = {}
-    for o in by:
-        for n in _ranged(o.get("n", "")) if isinstance(o, dict) else ():
-            named_by.setdefault(n, []).extend(str(x) for x in o.get("by") or ())
     further = {k for k, (g, own) in enumerate(zip(prior, at)) if not g.get("carried") and _further(own, done, said)}
     unagreed = set()
     if further and (part or engine.graph.get_active_children(task.id)):
         _, second, _ = ask({n for k in further for n in at[k] if said[n]})
-        filed = {n: [o for named, o in second if n in named] for n in lines}
+        filed = _by_line(second, lines)
         unagreed = {k for k in further if not all(_further({n: at[k][n]}, (), filed) for n in at[k] if said[n])}
         said = {n: os + filed[n] if os else os for n, os in said.items()}       # …what the second gives against one holds it too
-    out, by = [], {}
+    out, by, named_by = [], {}, [o for o in by if isinstance(o, dict)]
     for k, (g, own) in enumerate(zip(prior, at)):
         if all(n in done and not said[n] for n in own):
-            by[_held(g)] = list(dict.fromkeys(x for n in own for x in named_by.get(n, ())))
+            by[_held(g)] = list(dict.fromkeys(str(x) for o in named_by for x in o.get("by") or ()
+                                              if own.keys() & set(_ranged(o.get("n", "")))))
         else:
             out.append(_undecided_now(g, own, said, [n for n in own if n in silent], k in further - unagreed, k in unagreed))
     out = _Reading(out)
@@ -1929,9 +1925,15 @@ def _listed(prior, at: list, only: set, part: bool) -> str:
     return "\n\n".join(out)
 
 
-def _line_answer(llm, task, prompt: str, lines: set) -> tuple[Optional[dict], list, str]:
-    """(the answer to the deciding call `prompt`, its objections each with the `lines` it names, why it could not be read):
-    one that objects to no line of the list is asked once more, then unread."""
+def _line_answer(llm, task, prompt: str, lines: set, asked: set) -> tuple[Optional[dict], list, str]:
+    """(the answer to the deciding call `prompt` over the lines `asked`, its objections each with the `lines` it names, why
+    it could not be read). One that objects to no line of the list is asked once more, then unread; an objection with neither
+    a line nor a counter-example («none») is none.
+
+    THE FIRST ANSWER IS UNREAD, NOT UNSAID. A line it objected to by its number stays so, and what it did not call decided
+    stays objected to by the objection it gave no line for — as no further instance: that is a word on a line. Dropped with
+    its answer, an objection in the person's own words was released by a second one that forgot it."""
+    stands = []
     for _ in range(2):
         try:
             parsed = parse_structured(llm.complete(
@@ -1942,11 +1944,26 @@ def _line_answer(llm, task, prompt: str, lines: set) -> tuple[Optional[dict], li
             return None, [], "the checker did not answer"
         if parsed is None:
             return None, [], "the checker's answer could not be read"
-        objections = [(set(_objected(o.get("n", ""))), o) for o in
-                      (o if isinstance(o, dict) else {"n": o} for o in parsed.get("open") or ())]
-        if all(named and named <= lines for named, _ in objections):
-            return parsed, objections, ""
+        said = [(set(_objected(o.get("n", ""))), o) for o in
+                (o if isinstance(o, dict) else {"n": o} for o in parsed.get("open") or ())]
+        objections = [(named, o) for named, o in said if named and named <= lines]
+        nameless = [{**o, "kind": ""} for named, o in said if not (named and named <= lines) and str(o.get("admits") or "").strip()]
+        if not nameless:
+            again = {n for named, _ in objections for n in named}
+            return parsed, objections + [(own, o) for named, o in stands if (own := named - again)], ""
+        left = asked - _called_decided(parsed)
+        stands = objections + [(left, o) for o in nameless]
     return None, [], "the checker's answer objects to no line of the list, twice"
+
+
+def _by_line(objections: list, lines: set) -> dict:
+    """{line: the objections that name it} of a deciding call's `objections` (`_line_answer`)."""
+    return {n: [o for named, o in objections if n in named] for n in lines}
+
+
+def _called_decided(answer: dict) -> set:
+    """The lines a deciding call's answer lists as decided."""
+    return {k for n in answer.get("decided") or () for k in _ranged(n)}
 
 
 def _further(own: dict, done, said: dict) -> bool:

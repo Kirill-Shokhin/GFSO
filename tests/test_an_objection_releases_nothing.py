@@ -4,10 +4,14 @@ list, so a number is all that is read: an objection carrying one holds that line
 carrying none leaves the whole answer unread — asked once more, then ⊥, which closes nothing (§11.2). Read as naming
 nothing, an objection in the person's own words left its obligation counted decided by the same answer.
 
+Asked once more, the second answer is read, and the first is not forgotten: a line it did not call decided stays objected
+to, by that objection. One with neither a line nor a counter-example («none») objects to nothing.
+
 What one batch of the list could not be read for, the others do not answer: every held finding they were asked of stays
 open, at authoring as on a stored review — closed by no witness, it left every list.
 
-CONTROLS (each run, each red): an objection naming no line passed over (`_decide`) → the nameless cases; `_objected` reading a
+CONTROLS (each run, each red): the first answer forgotten (`_line_answer`) → the clean-second tests; a filler
+kept for an objection → its test; an objection naming no line passed over (`_decide`) → the nameless cases; `_objected` reading a
 leading number whatever follows it → «10 000 файлов»; a dotted number read under `decided` → its test; the held findings of
 the other batches dropped (`_still_undecided`) → the two-batches tests; `_lost` not run on a goal's round → its test."""
 from __future__ import annotations
@@ -19,6 +23,8 @@ import pytest
 from gfso.core.types import AgentId, TaskId
 from gfso.critic import runner as R
 from tests.support import make_engine, spec
+from tests.test_the_go_only_adds_to_the_plan import _plan
+from tests.test_what_is_read_at_contact_reaches_him import LEAF, Reader, _go
 
 LISTED = "AS ITS READING NAMED THEM"
 
@@ -104,6 +110,65 @@ def test_a_number_is_read_whole_or_where_a_mark_ends_it(node, n):
     left = R._still_undecided(*node, llm, ({"obligation": "x is done", "admits": "a"},))
     assert _open(left) == ["x is done"] and left[0]["rechecked"] is True and "it imports requests" in left[0]["admits"]
     assert len(llm.asked) == 1
+
+
+#: `n` of an objection that names no line a reader could tell: a word before the number, brackets of its own, his words
+NAMELESS = ["строка 1", "(1)", "#1", "line 1", "1 — нет теста", "без внешних зависимостей", "no third-party packages", "", None]
+
+
+@pytest.mark.parametrize("held", [False, True], ids=["fresh", "held"])
+@pytest.mark.parametrize("n", NAMELESS)
+def test_a_clean_second_answer_releases_nothing_the_first_left_undecided(node, n, held):
+    llm = Port(lambda prompt, nth: {"decided": _numbers(prompt)} if nth > 1 else {"decided": ["1"], "open": [{"n": n, "admits": "it imports requests", "kind": R.FURTHER}]})
+    gs = tuple({"obligation": o, "admits": "a", "carried": held} for o in ("x is done", "no dependencies"))
+    left = R._still_undecided(*node, llm, gs)
+    # …the one it did not call decided is what it objected to; the other, no witness here to close it, stands where held
+    assert not left.closed and not left.residue
+    left = sorted(left, key=lambda g: _open(gs).index(g["obligation"]))
+    assert _open(left) == _open(gs)[0 if held else 1:] and len(llm.asked) == 2
+    assert "it imports requests" in left[-1]["admits"] and left[-1]["raised"] == ["it imports requests"]
+
+
+@pytest.mark.parametrize("filler", [{"n": "none"}, {"n": "none", "admits": ""}, {"n": "", "admits": " "}, {}, "none"])
+def test_a_filler_objects_to_nothing(node, filler):
+    llm = Port(lambda prompt, _: {"decided": ["1"], "open": [{"n": "2", "admits": "three files"}, filler]})
+    left = R._still_undecided(*node, llm, ({"obligation": "x is done", "admits": "a"}, {"obligation": "one file", "admits": "b"}))
+    assert _open(left) == ["one file"] and len(llm.asked) == 1 and left[0]["rechecked"] is True
+
+
+def test_one_gap_said_twice_then_once_holds_its_line_alone(node):
+    llm = Port(lambda prompt, nth: {"decided": ["1"], "open": [{"n": "2", "admits": "3 s"}, {"n": "within 1.5 s", "admits": "slow"}][:3 - nth]})
+    left = R._still_undecided(*node, llm, ({"obligation": "x is done", "admits": "a"}, {"obligation": "within 1.5 s", "admits": "b"}))
+    assert _open(left) == ["within 1.5 s"] and left[0]["rechecked"] is True
+
+
+def test_a_line_the_unread_answer_named_stays_objected_to(node):
+    """…beside an objection that named none, the second answer giving two and forgetting it."""
+    gs = tuple({"obligation": o, "admits": "a"} for o in ("x is done", "one file", "no dependencies"))
+    two = lambda *ns: {"decided": ["1", "2", "3"], "open": [{"n": n, "admits": f"at {n}"} for n in ns]}
+    left = R._still_undecided(*node, Port(lambda prompt, nth: two("1", "his words") if nth == 1 else two("2", "3")), gs)
+    assert _open(left) == _open(gs) and "at 1" in left[0]["admits"]
+
+
+@pytest.mark.parametrize("shape", [LEAF, _plan()], ids=["leaf", "split"])
+def test_a_go_objected_to_without_a_line_is_held_whatever_is_said_next(monkeypatch, shape):
+    class Then(Reader):
+        """…its first answer objects in his words; asked again, everything is decided."""
+        def complete(self, prompt, context=None, **kw):
+            if LISTED not in prompt:
+                return super().complete(prompt, context, **kw)
+            self.calls.append({"cost_usd": 0.0})
+            first = sum(LISTED in p for p in self.asked) == 0
+            self.asked.append(prompt)
+            return json.dumps({"decided": _numbers(prompt) if not first else [],
+                               "open": [{"n": "без внешних зависимостей", "admits": "it imports requests"}] * first})
+
+        def __init__(self):
+            super().__init__()
+            self.asked = []
+    e, out = _go(monkeypatch, shape, said="Без внешних зависимостей.", llm=Then())
+    assert out["root_id"] is None and out["held_by_the_go"] and e.graph.get_task(TaskId("root")) is None, out
+    e.stop()
 
 
 def test_an_answer_read_at_the_second_asking_is_the_answer(node):
