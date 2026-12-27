@@ -265,7 +265,7 @@ def test_a_pin_no_work_can_run_is_flagged_and_a_missing_program_is_said_never_fl
 def test_the_repair_round_is_told_with_bashs_words_and_a_pin_run_once_is_not_run_again(monkeypatch, ran):
     told = []
     patches = iter([{"root_criteria": [_crit("a", FIXED)]}])
-    monkeypatch.setattr(D, "audit_fix", lambda llm, req, sp, problems, ex: told.append(problems) or next(patches, {}))
+    monkeypatch.setattr(D, "audit_fix", lambda llm, req, sp, problems, ex, **_: told.append(problems) or next(patches, {}))
     pins = D.PinsOnTheBase(APART, "/b")
     e = make_engine()
     e.start()
@@ -470,7 +470,7 @@ def test_the_plan_file_carries_what_its_pins_did_and_the_answer_holds_it_open(mo
     """Through the authoring verb: the pins object reaches the build, the file's review says the pin left unrepaired,
     and the plan's answer holds it open — never "nothing is undecided" over it."""
     told = []
-    monkeypatch.setattr(D, "audit_fix", lambda llm, req, sp, problems, ex: told.append(problems) or {})
+    monkeypatch.setattr(D, "audit_fix", lambda llm, req, sp, problems, ex, **_: told.append(problems) or {})
     monkeypatch.setattr(D, "decompose_spec", lambda *a, **k: _plan_of(_crit("a", S16B), _crit("b", "./wordtop x")))
     text = planning.author(GOAL, "m", execution=APART)
     assert told and any("syntax error" in x and "y.(none)" in x for x in told[0]), "the authoring's repair was told"
@@ -484,7 +484,7 @@ def test_the_plan_file_carries_what_its_pins_did_and_the_answer_holds_it_open(mo
 def test_the_customers_note_round_runs_the_pins_and_says_what_they_did(monkeypatch, ran, no_model):
     """`refine_plan`, the customer's path: its repair before the build is told the pin, and the new file says it."""
     told = []
-    monkeypatch.setattr(D, "audit_fix", lambda llm, req, sp, problems, ex: told.append(problems) or {
+    monkeypatch.setattr(D, "audit_fix", lambda llm, req, sp, problems, ex, **_: told.append(problems) or {
         "root_criteria": [_crit("a", FIXED)]})
     rounds = []
     monkeypatch.setattr(D, "refine_with", lambda *a, **k: rounds.append(k.get("pins")) or (False, {}, []))

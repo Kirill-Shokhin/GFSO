@@ -650,11 +650,20 @@ def _names(text: str, name: str) -> bool:
     return re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-])", text) is not None
 
 
-def _patched(spec: dict, fixed: dict, named: str = "") -> dict:
+def _is_a_leaf(spec: dict, contract_fixed: bool) -> bool:
+    """Was this goal authored as a leaf (D(t) = ∅, §2.4): criteria of its own and no part? Neither an empty authoring nor
+    a split asked of a node held as issued is one: the parts either lacks are owed."""
+    return bool(spec.get("root_criteria")) and not spec.get("subtasks") and not contract_fixed
+
+
+def _patched(spec: dict, fixed: dict, named: str = "", leaf: bool = False) -> dict:
     """PATCH semantics: a re-emitted field replaces the old one, omitted fields kept. A part or root criterion the patch
     leaves out is dropped only where the findings it answers (`named`) name it — taken wholesale, a repair over a few
     refused probes re-emitted 3 of a plan's 38 criteria and the rest were gone without a word (V3_cc2, haiku,
-    2026-11-01); one a finding names (an orphan part, a duplicate) leaves as the repair meant."""
+    2026-11-01); one a finding names (an orphan part, a duplicate) leaves as the repair meant.
+    `leaf`: the goal was authored as one (`_is_a_leaf`) and stays one unless the patch splits it in two or more: its one
+    part is the whole, as at the authoring, and mappings and seams with no part to name are not taken. Handed on as
+    problems, two such mappings had the next repair write the part they named: 95 calls, 22 min for a small utility."""
     out = {**spec}
     for k in _fields(fixed):
         out[k] = fixed[k]
@@ -663,6 +672,8 @@ def _patched(spec: dict, fixed: dict, named: str = "") -> dict:
             kept = {x.get(key) for x in fixed[k] if isinstance(x, dict)}
             out[k] = fixed[k] + [x for x in spec[k] if isinstance(x, dict) and x.get(key) not in kept
                                  and not (x.get(key) and _names(named, str(x.get(key))))]
+    if leaf and not (out := _one_part_is_the_whole(out)).get("subtasks"):
+        out = {**out, "mappings": [], "deps": []}
     return out
 
 
@@ -744,7 +755,7 @@ def _repaired_before_build(spec: dict, request: str, llm, executor: str, progres
     rewrote criteria is checked again. `closed`: the plan is the user's, handed in whole — refused as it stands, never
     rewritten by a model; a pin of it that cannot run is no refusal, said in its review."""
     spec = agree.check(spec)
-    history = [spec]
+    history, leaf = [spec], _is_a_leaf(spec, contract_fixed)
     for r in range(REPAIR_ROUNDS):
         if not (refused := admission_refusals(spec, contract_fixed) + agree.repair()
                 + (pins.flags(spec, contract_fixed) if pins and not closed else [])
@@ -760,10 +771,10 @@ def _repaired_before_build(spec: dict, request: str, llm, executor: str, progres
         say_progress(f"{r + 1}/{REPAIR_ROUNDS} repairer: {len(refused)} probe(s) the admission refuses, seam(s) its "
                   f"files contradict or criteria their checks deny, before the build: "
                   + " | ".join(x[:140] for x in refused), progress)
-        fixed = audit_fix(llm, request, spec, refused, executor) or {}
+        fixed = audit_fix(llm, request, spec, refused, executor, leaf=leaf) or {}
         tag_stage(llm, f"{Stage.AUDIT_FIX}-pre-{r + 1}")
         history.append(spec)
-        spec = _patched(spec, fixed, " | ".join(map(str, refused)))
+        spec = _patched(spec, fixed, " | ".join(map(str, refused)), leaf)
         if any(k in fixed for k in _CRITERIA_FIELDS):
             spec = agree.check(spec)
     return spec if closed else _taken_back(history, spec, progress, contract_fixed)
@@ -837,6 +848,7 @@ def _build_verified(spec: dict, request: str, engine: Engine, root_id: str, assi
     over the base as it writes them (`PinsOnTheBase`); None, none run."""
     hold = (lambda d: held_contract(d, engine.graph.get_task(TaskId(root_id)))) if contract_fixed else (lambda d: d)
     agree = agree or _Agreement(llm, engine, root_id, request, False, contract_fixed)
+    leaf = _is_a_leaf(spec, contract_fixed)
     spec = hold(_repaired_before_build(hold(spec), request, llm, executor, progress, contract_fixed, agree, closed, pins))
     _no_plan(spec, engine, root_id, llm, contract_fixed)
     if closed:
@@ -860,12 +872,13 @@ def _build_verified(spec: dict, request: str, engine: Engine, root_id: str, assi
             say_progress(f"{r + 1}/{REPAIR_ROUNDS} repairer: {len(problems)} problem(s) → corrective auditor (patch)…",
                       progress)
             enter_stage(llm, f"{r + 1}/{REPAIR_ROUNDS} repairer")
-            fixed = audit_fix(llm, request, spec, problems, executor)
+            fixed = audit_fix(llm, request, spec, problems, executor, leaf=leaf)
             tag_stage(llm, f"{Stage.AUDIT_FIX}-{r + 1}")
             if not fixed:
                 break  # repair call failed — return the honest residue
             # …the build reads this patch at once and refuses it there: no round of its own would ever be told
-            spec = hold(_taken_back([spec], _patched(spec, fixed, " | ".join(map(str, problems))), progress, contract_fixed))
+            spec = hold(_taken_back([spec], _patched(spec, fixed, " | ".join(map(str, problems)), leaf), progress,
+                                    contract_fixed))
             patched = [k for k in fixed if k in _fields(fixed)]
             say_progress(f"{r + 1}/{REPAIR_ROUNDS} repairer {stat_line(llm)} · patched: {', '.join(patched)}", progress)
             if any(k in fixed for k in _CRITERIA_FIELDS):

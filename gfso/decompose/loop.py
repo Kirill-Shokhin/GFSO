@@ -573,8 +573,12 @@ def _keeping_the_pinned_inputs(replacement: dict, current: list) -> dict:
     return out
 
 
+#: …what a repair of a leaf is told of its shape
+LEAF_FIX = "\n\nTHIS GOAL IS A LEAF (D = ∅): it carries no parts, mappings or seams — repair its criteria and checks only."
+
+
 def audit_fix(llm: LLMProviderPort, request: str, spec: dict, problems: list[str],
-               executor: str = "") -> dict:
+               executor: str = "", leaf: bool = False) -> dict:
     """The builder's repair call — a PATCH: the built graph exposed structural holes / lost items; the
     audit corrects its own transcription by re-emitting ONLY the fields it changes (the caller merges).
     Content stays the audit's; this only repairs STRUCTURE (a mapping name that drifted from a criterion
@@ -589,7 +593,7 @@ def audit_fix(llm: LLMProviderPort, request: str, spec: dict, problems: list[str
               "lost items; do not rework converged content. Any subtask criteria you re-emit must pass the "
               "per-node completeness test (no Result may pass them all yet fail the node's obligation) — a "
               "patched node carries its concrete obligation, not a coarse restatement; do not re-open "
-              "converged nodes you are not patching.") + executor_line(executor)
+              "converged nodes you are not patching.") + (LEAF_FIX if leaf else "") + executor_line(executor)
     return llm.complete_structured(AUDIT_PROMPT, user, AUDIT_SCHEMA_PATCH)
 
 

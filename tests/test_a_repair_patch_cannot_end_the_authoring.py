@@ -76,7 +76,7 @@ def test_a_patch_a_later_round_can_still_finish_is_left_to_it(monkeypatch):
     told = []
     patches = iter([{"subtasks": [kids_a() | {"criteria": [_bad("design")]}, _FIXED_B]},
                     {"subtasks": [kids_a() | {"criteria": [_ok("design", "./prog --new")]}]}])
-    monkeypatch.setattr(D, "audit_fix", lambda llm, req, sp, problems, ex: told.append(problems) or next(patches, {}))
+    monkeypatch.setattr(D, "audit_fix", lambda llm, req, sp, problems, ex, **_: told.append(problems) or next(patches, {}))
     e = make_engine()
     e.start()
     try:

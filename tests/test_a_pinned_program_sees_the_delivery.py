@@ -256,7 +256,7 @@ def test_the_plan_s_author_repairs_what_the_admission_would_refuse_before_the_bu
         {"behaviour": "b", "command": "T=$(mktemp -d); seq 3 > $T/s; ./head $T/s", "expect": "1"},
         {"behaviour": "p", "command": "PYTHONPATH=. python {inputs}/p.py", "expect": "OK",
          "inputs": {"p.py": _IMPORTS_THE_DELIVERY}}]}]}
-    monkeypatch.setattr(D, "audit_fix", lambda llm, req, sp, problems, ex: told.append(problems) or fixed)
+    monkeypatch.setattr(D, "audit_fix", lambda llm, req, sp, problems, ex, **_: told.append(problems) or fixed)
 
     def _stop(sp, *a, **k):
         built.append(sp)

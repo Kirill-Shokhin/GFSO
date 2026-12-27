@@ -14,7 +14,7 @@ def test_a_plan_the_admission_refuses_is_repaired_by_the_round(monkeypatch):
     bad["root_criteria"][0]["check"].append(_probe("make && ./wc {inputs}/zz.c", "1 3 30", exact=True))
     shown = []
 
-    def fix(llm, request, spec, refused, executor):
+    def fix(llm, request, spec, refused, executor, **_):
         shown.extend(refused)
         return {"root_criteria": good["root_criteria"]}
     monkeypatch.setattr(D, "audit_fix", fix)
