@@ -30,7 +30,7 @@ import re
 from contextvars import ContextVar
 from typing import Callable, Optional
 
-from gfso.core.protocol.procedure import shows
+from gfso.core.protocol.procedure import DERIVED_EXITS_0, shows
 from gfso.core.types import PlaceUnavailable, Signal
 
 #: How this act's writer shows an expectation without the work: (criterion, probe) → (what it printed, "") or (None, why
@@ -181,5 +181,5 @@ def unshown(old: tuple, new_spec, derive: Optional[Callable] = None) -> Optional
                              f"prints its expectation {_expects(q)[:200]!r}")
     return ("an expectation pinned once the work it validates stands, or on the user's goal under AUTO, is written blind to "
             "that work: shown by a derivation that does not run it (`derivations`: the criterion, the probe's command, "
-            "and `derived_by` — e.g. python3 with its standard library, sqlite3 included); the system runs it with only "
-            "the pinned inputs and finds: " + "; ".join(wrong)) if wrong else None
+            "and `derived_by` — e.g. python3 with its standard library, sqlite3 included; " + DERIVED_EXITS_0 + "); the "
+            "system runs it with only the pinned inputs and finds: " + "; ".join(wrong)) if wrong else None

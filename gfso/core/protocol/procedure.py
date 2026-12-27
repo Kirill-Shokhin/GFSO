@@ -769,6 +769,13 @@ EXPECT_TEXT = ("what the command's output must show; left empty (and not `exact`
                "the program whose exit decides the last step (`pytest -q > log 2>&1; cat log` is decided by `cat`); a pipe "
                "exits with its last stage, so one ending the command is refused unless it writes `set -o pipefail;`")
 
+#: What a derivation's writer is told of its exit — one text for the refusal and for every author of one. A judge script's
+#: refusal, the true proof that its pin is wrong, exits non-zero as a broken step does: `set -e` keeps the two apart.
+DERIVED_EXITS_0 = ("a derivation's command itself exits 0, and one that broke is repaired, never masked; where a judge "
+                   "script refuses by its exit code, hand it what correct work prints: `set -e; … > out; <judge> || true`, "
+                   "or, for a pin its exit code decides, `set -e; … > out; <judge> >/dev/null && echo 0 || echo $?` "
+                   "(steps joined by `;`, never `&&`: `set -e` stops at a broken one, and the tail covers the judge alone)")
+
 PROCEDURE_TEXT = ("a procedure in words for the checker to perform — never run by the system; use it where no command "
                   "decides the behaviour, and leave `command`, `expect`, `inputs`, `exact` and `bound_s` empty")
 MUTATION_TEXT = ("for a check that already holds before any work (a suite that must stay green, a file that already "

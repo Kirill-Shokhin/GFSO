@@ -28,7 +28,7 @@ DERIVE_TIMEOUT_S = 60
 def _derived(command: str, criterion, probe, execution=None) -> tuple[Optional[str], str]:
     """(what the command printed, '') run in an EMPTY place holding only the probe's pinned inputs — where the project's
     work runs, so a value is derived on the platform its check is decided on — or (None, why it could not run — with
-    its exit code and the tail of its stderr, so the next answer knows what to change)."""
+    its exit code and the tail of what it printed and of its stderr, so the next answer knows what to change)."""
     ex = execution or LocalExecution()
     if not (bash := ex.shell()):
         return None, "could not run: no `bash` here"
@@ -50,7 +50,8 @@ def _derived(command: str, criterion, probe, execution=None) -> tuple[Optional[s
         except (OSError, subprocess.TimeoutExpired) as e:
             return None, f"did not finish ({type(e).__name__})"
         if p.returncode:
-            return None, f"exited {p.returncode}: {p.stderr.strip()[-200:]!r}"
+            return None, (f"exited {p.returncode}, not 0, printing {p.stdout.strip()[-200:]!r}, "
+                          f"its stderr {p.stderr.strip()[-200:]!r}")
         return p.stdout, ""
 
 
