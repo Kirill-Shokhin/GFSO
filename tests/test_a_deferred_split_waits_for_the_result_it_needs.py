@@ -235,7 +235,7 @@ def test_the_issuers_split_round_authors_over_that_contact(monkeypatch):
     monkeypatch.setattr(DG, "results_a_split_waits_on", lambda engine, agents, node: "# THE RESULTS — AST of Node")
     monkeypatch.setattr(L, "search", lambda llm, request, prev, fast=False, ground="": seen.setdefault(
         "search", (request, ground)) and "")
-    monkeypatch.setattr(L, "_obligations_first", lambda llm, request: seen.setdefault("obligations", request) and "")
+    monkeypatch.setattr(L, "contract_read", lambda llm, request: seen.setdefault("obligations", request) and None)
     monkeypatch.setattr(L, "audit_fold", lambda llm, request, state, holes, fast=False, executor="", ground="":
                         seen.setdefault("fold", (request, ground)) and {})
     e = _plan()

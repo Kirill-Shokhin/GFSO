@@ -30,8 +30,116 @@ UNDECIDED = "undecided: "
 
 
 def undecided_key(g: dict) -> str:
-    """The key an undecided obligation of the node's own goal is named by (`dispute_finding` takes it)."""
-    return UNDECIDED + str(g.get("obligation", ""))
+    """The key an undecided obligation of the node's own goal is named by (`dispute_finding` takes it): with the
+    sentence of the person it is stated by, so an answer to one saying answers no repetition of it. One carried from
+    a record older than the sentences, or onto a sentence reworded, keeps the key it was named by (`key`)."""
+    s = f"({g['sentence']}) " if g.get("sentence") else ""
+    return g.get("key") or UNDECIDED + s + str(g.get("obligation", ""))
+
+
+def undecided_text(key: str) -> str:
+    """The obligation's own words in its key (`undecided_key`), its sentence apart."""
+    return re.sub(r"^\([^\s()]+\.\d+\) ", "", key[len(UNDECIDED):])
+
+
+#: where a text is cut into sentences: past a stop, or at a line's end
+_CUT = re.compile(r"(?<=[.!?])[ \t]+|[ \t]*\n\s*")
+_ABBREVIATED = re.compile(r"(?:^|[\s(])(?:e\.g|i\.e|vs|cf|т\. ?е|т\. ?к)\.$")
+
+
+#: a worked example: a fenced block, or a command at its prompt with every line under it to the next blank one
+_EXAMPLE = re.compile(r"^[ \t]*(?P<fence>```|~~~)[^\n`]*\n(?:.*\n)*?[ \t]*(?P=fence)[ \t\r]*$"
+                      r"|^[ \t]*(?:\$|>>>|PS [^>\n]*>|[A-Za-z]:\\[^>\n]*>)[ \t]+\S.*(?:\n[ \t]*\S.*)*", re.M)
+#: …save where his prose resumes under the output with no blank line between: a capital, three words or more, a stop
+_RESUMES = re.compile(r"\n(?=[ \t]*[«\"(]?[^\W\d_a-zа-яё]\S*(?:(?:[ \t]+|\n[ \t]*(?=[a-zа-яё]))\S+){2,}(?<=[.!?])(?:\s|$))")
+
+
+def sentences_of(text: str) -> list[tuple[int, int, str]]:
+    """`text`'s sentences in order, each (start, end, itself whitespace-normalized): a worked example whole — its output
+    is what one command shows, and a line of it asks nothing by itself (`_examples`) —, and the prose around it cut by
+    stop and line (`_prose`)."""
+    text, out, at = str(text or ""), [], 0
+    for a, b in [*_examples(text), (len(text), len(text))]:
+        out += [(at + x, at + y, s) for x, y, s in _prose(text[at:a])]
+        if re.search(r"\w", text[a:b]):
+            out.append((a, b, " ".join(text[a:b].split())))
+        at = b
+    return out
+
+
+def _examples(text: str) -> list[tuple[int, int]]:
+    """Where `text`'s worked examples stand, each (start, end) with no space around it."""
+    out, at = [], 0
+    while m := _EXAMPLE.search(text, at):
+        resumed = None if m["fence"] else _RESUMES.search(text, m.start(), m.end())
+        a, at = m.start(), resumed.start() if resumed else m.end()
+        out.append((at - len(text[a:at].lstrip()), a + len(text[a:at].rstrip())))
+    return out
+
+
+def _prose(text: str) -> list[tuple[int, int, str]]:
+    """The sentences of a text with no example in it: cut after `.`, `!` or `?` and at a line's end — save a line wrapped
+    inside a sentence, the next beginning in lower case. A piece of a line with no letter — a list's number — is of the
+    piece after it, and a line with no word is none."""
+    out, start = [], 0
+    for m in [*_CUT.finditer(text), None]:
+        end, past = (m.start(), m.end()) if m else (len(text), len(text))
+        piece = text[start:end]
+        if m and ("\n" not in m[0] and (_ABBREVIATED.search(piece) or not re.search(r"[^\W\d_]", piece))
+                  or m[0].strip(" \t") == "\n" and re.search(r"\w[^.!?:;]*$", piece) and text[past:past + 1].islower()):
+            continue
+        if re.search(r"\w", piece):
+            start += len(piece) - len(piece.lstrip())
+            out.append((start, start + len(piece.strip()), " ".join(piece.split())))
+        start = past
+    return out
+
+
+def posed(goal: str, said: list, at: int) -> list[dict]:
+    """What is recorded over a goal as it is posed at the log's place `at`: its own text as `goal1`, then what was said
+    of it before (`said`), each now in effect. Of a request only the sentences the goal does not hold: the planner's goal
+    is the request with the documents it names under it, and a sentence held twice would be read and voted on twice."""
+    held, out = {s for *_, s in sentences_of(goal)}, [{"act": "goal", "said": goal, "id": "goal1", "at": at}]
+    for h in (h for h in said if h["act"] != "goal"):
+        if h["act"] == "request":
+            left = [h["said"][a:b] for a, b, s in sentences_of(h["said"]) if s not in held]
+            h = {**h, "said": "\n".join(left)}
+        if h["said"]:
+            out.append({**{k: v for k, v in h.items() if k != "pending"}, **({"at": at} if h.get("pending") else {})})
+    return out
+
+
+#: the states of one sentence of the person's (`sentence_state`)
+DEMANDED, SPLIT, SET_ASIDE, REPLACED, ANSWERED = "demanded", "unsettled", "set aside", "replaced", "answered"
+
+
+def sentence_state(s: dict, sentences: dict) -> str:
+    """The state of the person's sentence `s` among his `sentences` ({id: sentence}) — a function of its readings' votes,
+    his answer to it and his later sentences, never stored beside them. Demanded: every reading voted so, or he
+    answered it. Replaced: a later sentence of his stands in its place, and that one is demanded or replaced by a chain
+    that ends in a demanded one — «JSON», «CSV, not JSON», «XML, not CSV» leaves XML alone; the chain gone, it is back.
+    Withdrawn with nothing in its place, it is his to settle: a machine ends no demand on its reading of a remark. Votes
+    that differ, or none, leave it unsettled."""
+    said, votes = (s.get("answered") or {}).get("as"), {v.get("reads") for v in s.get("votes") or ()}
+    if said:
+        return DEMANDED if said == "demanded" else ANSWERED
+    if votes == {"background"}:
+        return SET_ASIDE
+    if later := s.get("replaced_by"):
+        if later.get("as") == "withdrawn":
+            return SPLIT
+        by = sentences.get(later["by"])
+        if by is not None and sentence_state(by, sentences) in (DEMANDED, REPLACED):
+            return REPLACED
+    return DEMANDED if votes == {"demand"} else SPLIT
+
+
+def obliges(g: dict, sentences: dict) -> bool:
+    """Does the obligation `g` hold by the state of the sentence it is stated by? One of no sentence on record — the text
+    of a goal the person does not set, a record older than the sentences, a sentence since reworded — holds as read. An
+    unsettled sentence holds as a demanded one."""
+    s = sentences.get(g.get("sentence"))
+    return s is None or sentence_state(s, sentences) in (DEMANDED, SPLIT)
 
 
 def clauses_of(g: dict) -> list:
@@ -154,7 +262,7 @@ def review_read(graph, task) -> dict:
     children, as the projection tags them. Nothing else moves its verdict — not who executes a child (§10.1), not a
     child's name, scope or own split's register, nothing inside a child's subtree: its split is a re-admission of the
     child (§11.5), not a part of the plan the parent's review read. Nor the person's words heard over it: whether a go's
-    words add an obligation is a completeness reading of them (`critic.runner.heard_obligations`), not a move of the
+    words add an obligation is a completeness reading of them (`critic.runner.read_his_words`), not a move of the
     read. As JSON reads it back, so a stored part compares with a fresh one."""
     kids = sorted(graph.get_active_children(task.id), key=lambda k: str(k.id))
     ids = {str(k.id) for k in kids}
@@ -346,7 +454,7 @@ def signs(rec: "dict | None") -> dict:
     the fixing of a split — flags and checks — is its admission): each held finding closed, with what closed it and the
     test bodies its witness read, and each answered by its owner rather than by a pin, with his reason."""
     rec = rec or {}
-    return {"closed": [{"key": UNDECIDED + str(g.get("obligation", "")), "by": g.get("by") or [],
+    return {"closed": [{"key": undecided_key(g), "by": g.get("by") or [],
                         "claimed_by": g.get("claimed_by"), "witness": g.get("witness") or [], "bodies": g.get("bodies")}
                        for g in rec.get("closed") or ()],
             "answered": [{"key": k, "kind": d.get("kind"), "said": _answered_as(d), "by": d.get("by"), "why": d.get("why")}

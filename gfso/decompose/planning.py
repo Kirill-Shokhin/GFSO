@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Optional
 
 import gfso.decompose as _decompose
-from gfso.config import ROOT_ID, agent_id, data_dir
+from gfso.config import ROOT_ID, agent_id, data_dir, signed_by_the_person
 from gfso.core.types import Stage, TaskId
 from gfso.critic import runner
 from gfso.decompose import artifact
@@ -31,6 +31,9 @@ from gfso.llm import llm_factory
 
 _REVIEW_KEYS = ("gate_passed", "l0l1_failures", "semantic_covered", "semantic_findings", "criteria_verdicts",
                 "conflicts", "undecided_obligations", "residue")
+#: …and of the record the review left: what the person's words were read to oblige, sentence by sentence — its go and its
+#: next note are read over it, never the goal again (`runner.take_reading`)
+_READING_KEYS = ("goal_reading", "goal_obligations")
 #: the key of what is said of a plan's pins: read before the go, in its review; run over the base, in the go's answer
 PINS = "pins_on_the_base"
 #: the review's key for the criteria the request does not ask (`decompose.beyond_the_request`)
@@ -76,13 +79,18 @@ def refine(text: str, note: str, model: str, review_model: str = "", progress=No
     open_ = [undecided_line(g) for g in p["review"].get("undecided_obligations") or ()]
     # …AND WHAT THE NOTES REQUIRE, read as obligations by the gate's own question: handed only the note's prose, a round
     # carried seven of the eight operations it named, and no review read the eighth (`sub`): the reviews read the goal
-    # alone, the AUTO run delivered an engine without it (FM-1.f, regex, haiku, 2026-11-13). Every note, since a later
-    # round may drop what carried an earlier one's.
+    # alone, the AUTO run delivered an engine without it (FM-1.f, regex, haiku, 2026-11-13). The note is one more utterance
+    # over the goal, read once over the file's reading (`runner.read_his_words`); what every earlier one obliges is on it
+    # and handed again, since a later round may drop what carried it.
+    notes = [*notes_of(p["notes"]), *([{"id": f"note{len(p['notes']) + 1}", "note": note, "his": signed_by_the_person()}]
+                                      if note.strip() else [])]
+    root = e.graph.get_task(TaskId(str(rid)))
+    for n in notes:
+        e.mint(rid, "note", n["note"], n["id"])
+    runner.take_reading(e, root, p["review"])
     with _booked(ledger, llm):
-        noted = "\n\n".join(f"Note {i}: {n}" for i, n in enumerate(
-            (n for n in [*(n.get("note", "") for n in p["notes"]), note] if n.strip()), 1))
-        # …blank notes read nothing: with none, the goal-only reading ran and the goal's duties were said the note's
-        asked = runner.goal_obligations(llm, p["goal"], notes=noted) if noted else []
+        asked = runner.stated(e, root, runner.read_his_words(e, root.id, llm), "note")
+    noted = "\n\n".join(f"Note {i}: {n['note']}" for i, n in enumerate(notes, 1))
     findings = "# THE CUSTOMER'S NOTE ON THIS PLAN\n" + note.strip() + (
         "\n\n# WHAT THE CUSTOMER'S NOTES REQUIRE (a criterion with a pinned check probing it carries each)\n"
         + "\n".join(f"- {g.get('obligation')} — breaks if: {g.get('admits')}" for g in asked) if asked else "") + (
@@ -104,7 +112,7 @@ def refine(text: str, note: str, model: str, review_model: str = "", progress=No
             "the plan is unchanged: the round that read this note folded nothing into it — the plan as it stands, "
             "and the review below, are the answer; send a sharper note, or name a stronger model")
     answer = [head] + (changes(before, after) if changed else [])
-    review = _review(e, rid, review_model or model, execution, ledger, asked, pinned,
+    review = _review(e, rid, review_model or model, execution, ledger, pinned,
                      beyond_said(after, p["goal"] + "\n\n" + noted, before, p["review"].get(BEYOND) or ()))
     if left := unrepaired(before, after, [c for c, v in gaps.items() if v["verdict"] == "insufficient"]):
         wider = [c["name"] for c in after.get("root_criteria") or () if c["name"] not in _crits(_parts(before)[ROOT_ID])]
@@ -114,11 +122,20 @@ def refine(text: str, note: str, model: str, review_model: str = "", progress=No
                       + ": the split's defect is repaired at the parts, by criteria with pinned checks mapped to it")
     if left := still_open(note, before, after, review) + [
             f"[uncarried] {g.get('obligation')} — {g.get('admits')}"[:300] for g in review.get("undecided_obligations") or ()
-            if g.get("of") == "note"]:
+            if runner.act_of(g) == "note"]:
         answer.append("NOT ANSWERED — the review still finds open what this note is about: " + "; ".join(left)
                       + ". The note is not spent: refine again with it (a sharper wording, or a stronger `model`)")
-    notes = p["notes"] + [{"note": note, "by": model, "answer": "\n".join(answer + [f"open: {x}" for x in problems])}]
-    return artifact.render(p["goal"], after, back.into(review, after), notes, p["executor"])
+    said = {n["id"]: n for n in notes}
+    told = p["notes"] + [{"note": note, "by": model, "answer": "\n".join(answer + [f"open: {x}" for x in problems])}]
+    told = [{**n, **{k: said[i][k] for k in ("id", "his")}} if (i := f"note{k}") in said else n for k, n in enumerate(told, 1)]
+    return artifact.render(p["goal"], after, back.into(review, after), told, p["executor"])
+
+
+def notes_of(notes: list) -> list[dict]:
+    """A plan file's notes with words, each {id, note, his}: its id its place (`note1`, …) where an earlier build wrote
+    none, and his only where the file says the person's login sent it."""
+    return [{"id": n.get("id") or f"note{k}", "note": n["note"], "his": bool(n.get("his"))}
+            for k, n in enumerate(notes or (), 1) if str(n.get("note", "")).strip()]
 
 
 def still_open(note: str, before: dict, after: dict, review: dict) -> list[str]:
@@ -290,15 +307,22 @@ def _back_in(line: str, spec: dict) -> bool:
     return bool((m := re.match(r"(\S+) leaves: the part", line)) and m[1] in parts)
 
 
-def _review(e: Engine, rid, model: str, execution=None, ledger=None, asked=(), pins: dict | None = None,
+def _review(e: Engine, rid, model: str, execution=None, ledger=None, pins: dict | None = None,
             beyond: list | None = None) -> dict:
-    """The Level-2 review of the plan, its open obligations those of the goal and those of `asked` — what the customer's
-    notes require (`refine`) — that no pinned check decides, the latter marked `of = "note"`; with what bash read of its
-    pins (`pins_on_the_base`, `PinsOnTheBase.review`) — written where the customer reads the plan, never a gate."""
+    """The Level-2 review of the plan, its open obligations those of the goal and of the customer's notes on it (`refine`)
+    that no pinned check decides, each naming the sentence that states it, and the reading they are of (`_READING_KEYS`);
+    with what bash read of its pins (`pins_on_the_base`, `PinsOnTheBase.review`) — written where the customer reads the
+    plan, never a gate."""
     llm = llm_factory(model, execution=execution)
     with _booked(ledger, llm, Stage.L2_CHECK_PLAN):
         c = json.loads(json.dumps(asdict(runner.review_decomposition(e, TaskId(str(rid)), llm=llm)), default=str))
-        noted = runner.undecided_of(e, e.graph.get_task(TaskId(str(rid))), llm, asked) if asked else ()
-    c["undecided_obligations"] = [*(c["undecided_obligations"] or ()), *({**g, "of": "note"} for g in noted)]
-    return {"by": model, **{k: c[k] for k in _REVIEW_KEYS}, **({PINS: pins} if pins else {}),
-            **({BEYOND: beyond} if beyond else {})}
+    rec = e.get_critique(TaskId(str(rid))) or {}
+    return _no_nulls({"by": model, **{k: c[k] for k in _REVIEW_KEYS}, **{k: rec.get(k) for k in _READING_KEYS},
+                      **({PINS: pins} if pins else {}), **({BEYOND: beyond} if beyond else {})})
+
+
+def _no_nulls(x):
+    """`x` as the file keeps it: TOML has no null, so a field that is one is left out."""
+    if isinstance(x, dict):
+        return {k: _no_nulls(v) for k, v in x.items() if v is not None}
+    return [_no_nulls(v) for v in x] if isinstance(x, list) else x

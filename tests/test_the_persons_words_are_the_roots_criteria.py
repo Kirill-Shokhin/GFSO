@@ -19,6 +19,7 @@ from gfso.critic import runner as R
 from gfso.core.types import TaskId
 from gfso.decompose import artifact as A
 from gfso.packets import validator_packet
+from tests.support import numbered_words, words_read
 from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import (ASKED, HOLDER, _filled, door,  # noqa: F401
                                                                                     no_model)
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
@@ -139,11 +140,10 @@ class _Reader:
             return json.dumps({"decided": [n for n, o in listed if any(o in a for a in asked)],
                                "open": [{"n": n, "admits": "no criterion asks it"} for n, o in listed
                                         if not any(o in a for a in asked)]})
-        if "Name every obligation of the GOAL" in prompt:
-            goal = prompt.split("# GOAL\n")[1].split("\n\n# DECLARED SCOPE")[0]
-            return json.dumps({"gaps": [{"obligation": o, "why": "stated", "admits": f"a result without: {o}"}
-                                        for o in ("it prints the number of lines it reads", "it counts the empty lines")
-                                        if o in goal]})
+        if his := numbered_words(prompt):
+            return json.dumps(words_read(prompt, [
+                {"obligation": o, "admits": f"a result without: {o}", "sentence": s}
+                for o in ("it prints the number of lines it reads", "it counts the empty lines") for s in his.values() if o in s]))
         return json.dumps({"verdict": "atomic", "why": "one unit"})
 
 
@@ -160,5 +160,5 @@ def test_an_obligation_of_the_request_no_criterion_asks_holds_the_go(no_model, m
     R.review_decomposition(e, root.id, llm=_Reader())
     monkeypatch.setenv("GFSO_L2_GATE", "1")
     review = T.get_review(e, "root")
-    assert review["open_findings"] == ["undecided: it counts the empty lines"], review
+    assert review["open_findings"] == ["undecided: (go1.1) it counts the empty lines"], review
     assert review["execution_admitted"] is False, review

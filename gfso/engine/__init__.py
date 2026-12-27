@@ -33,7 +33,7 @@ from gfso.core.graph.mutations import (InvariantViolation, declare, one_per_pair
 from gfso.core.graph.review import digest
 from gfso.core.handlers.structural import run_structural
 from gfso.core.graph.metrics import LATER_FAIL, vector
-from gfso.core.graph.review import (NO_VERDICT, SESSION_FIT, asked_again, draft_record_key, finding_about, finding_keys, open_findings, rests_on as _rests_on, signs as review_signs, UNDECIDED, is_undecided,
+from gfso.core.graph.review import (NO_VERDICT, SESSION_FIT, asked_again, draft_record_key, finding_about, finding_keys, open_findings, rests_on as _rests_on, signs as review_signs, is_undecided, posed, undecided_key,
                                     progress_baseline, unrefuted_by,
                                     finding_pool, pool_labels, pool_named, review_read)
 from gfso.core.graph.projection import build as build_projection, render as render_projection
@@ -98,7 +98,7 @@ from .validation import (AdmissionRefused, DraftUnreviewed, _l0_holes, _l2_undis
                          depth_of as _depth_of,
                          HEARD_ON, IN_CHAT, in_chat_names as _in_chat_names,
                          mode_scopes as _mode_scopes, under_a_role as _under_a_role, scope_at as _scope_at, outside_the_scopes,
-                         heard_on as _heard_on, goal_top as _goal_top, persons_node as _persons_node,
+                         said_over as _said_over, goal_top as _goal_top, persons_node as _persons_node,
                          observes_by_itself as _observes_by_itself, would_be_a_top as _would_be_a_top, checks_it_himself,
                          persons_seam as _persons_seam, persons_goal as _persons_goal, his_check as _his_check,
                          executed_by_a_human as _executed_by_a_human, STAFF_HIS_SEAMS, fails_on_this_version, StaleRun)
@@ -121,7 +121,10 @@ PERSONS_WORDS: ContextVar[str] = ContextVar("persons_words", default="")
 #: the machine issuer's justification of the move it makes now (`issuer.apply_move`): never taken for a person's word
 ISSUERS_WORDS: ContextVar[str] = ContextVar("issuers_words", default="")
 #: the acts whose recorded words are the person's own (`Engine.hear`) — the plan agreed at the go is the agent's text
-PERSONS_ACTS = ("request", "go", "revise", "verdict", "answer")
+PERSONS_ACTS = ("goal", "request", "note", "go", "revise", "verdict", "answer")
+#: the words a door hands on beside an issuer's move of the person's (`tools_llm._the_persons_move`): {node, act, said},
+#: minted with the first signal of the call on that node that lands (`Engine._minted`), `carried` once one took them
+SAID_BESIDE: ContextVar[Optional[dict]] = ContextVar("said_beside", default=None)
 #: set once the roots an earlier build created under AUTO read their issuer as the system party
 #: (`Engine.read_the_old_mode_record`)
 SYSTEM_PARTY_READ = "system_party_read"
@@ -182,6 +185,9 @@ _SHOWN: contextvars.ContextVar = contextvars.ContextVar("shown", default=None)
 
 #: the held acts the act being made lands, each with who made it: let go once its write succeeds (`Engine._landing`)
 _LANDS: contextvars.ContextVar = contextvars.ContextVar("lands", default=None)
+#: the person's words the signal under way carries, each {over, act, said}: a held act takes them for its own
+#: (`Engine._over_its_review`), and they are minted with it
+_SAID: contextvars.ContextVar = contextvars.ContextVar("said", default=None)
 
 
 def _edges_said(edges) -> list[str]:
@@ -279,7 +285,7 @@ class Engine:
         storage = PlanWatch(storage, self._events)
         self._graph = Graph(storage)
         self._storage = storage           # the port this engine was given — its own, not reached for under the graph
-        self._tech_lock = threading.Lock()  # one writer of each list kept in one record (`_appended`, `record_critique`)
+        self._tech_lock = threading.Lock()  # one writer of each list kept in one record (`_appended`, `record_critique`, `mint`)
         self._agents = agents
         self._llm = llm
         self._check_interval = check_interval
@@ -505,11 +511,50 @@ class Engine:
             raise ValueError(why)
         # …and a root's criteria changed only on the person's words, by every act that installs a packet: a re-ASSIGN
         # and an ACCEPT_CHALLENGE alike (§11.3: it "installs a packet exactly as an ASSIGN does"; §12.16)
-        if t is not None:
-            self._the_persons_packet(t, new, sd.deadline)
-        with self._landing(on_the_log=act):
-            self._packet_over_its_review(sd, t)
+        said = self._said_with(sd, t, new)
+        token = _SAID.set(said)
+        try:
+            with self._landing(on_the_log=act):
+                self._packet_over_its_review(sd, t)
+        finally:
+            _SAID.reset(token)
+        # …said where the move takes effect, never at the call: held at the bar and sent three times, one revision's
+        # words were heard three times (critic 1 over L2_ONE_READER_DESIGN)
+        creates = sd.signal == Signal.ASSIGN and t is None and self._graph.get_task(sd.task_id) is None
+        if said or creates:
+            act.then(lambda landed: landed and act.taken and self._minted(said, sd.task_id if creates else None))
         return dataclasses.replace(self._answered_in_words(sd), act=act)
+
+    def _said_with(self, sd: SignalData, t: Optional[Task], new: Optional[Spec]) -> list[dict]:
+        """What the person says with this signal, each {over, act, said}: the words his door hands on beside the move
+        (`SAID_BESIDE`), those on a changed packet (`_the_persons_packet`) — one act is one utterance, so a dispute
+        answered with a new contract says its words once —, and the goal's new text where he signs the revision that
+        changes it. A machine issuer's rewrite of a description is no word of his: the goal read stays the last he
+        signed (§10.1)."""
+        node, out = str(sd.task_id), []
+        if (beside := SAID_BESIDE.get()) and beside["node"] == node and not beside.get("carried"):
+            beside["carried"] = True
+            out.append({"over": node, "act": beside["act"], "said": beside["said"]})
+        if t is None:
+            return out
+        words = self._the_persons_packet(t, new, sd.deadline)
+        if words and signed_by_the_person() and words not in [w["said"] for w in out]:
+            out.append({"over": node, "act": "revise", "said": words})
+        if (new is not None and new.description != t.spec.description and str(sd.source) != SYSTEM
+                and signed_by_the_person() and not the_system_decides() and _persons_goal(self._graph, t)):
+            out.append({"over": node, "act": "goal", "said": new.description})
+        return out
+
+    def _minted(self, said: list, created=None) -> None:
+        """The words `said` with a signal that landed, minted; `created`: the node it created — its goal, where the
+        person sets it, and what was said of it before it stood (`posed`)."""
+        if created is not None and (t := self._graph.get_task(TaskId(str(created)))) is not None and _persons_goal(
+                self._graph, t):
+            with self._tech_lock:
+                self._storage.store_setting(f"{HEARD_ON}{t.id}", json.dumps(
+                    posed(t.spec.description, _said_over(self._graph, t.id), len(self._audit))))
+        for w in said:
+            self.mint(**w)
 
     def _over_its_review(self, node, draft: tuple, key: str, party, by=None, stands: Optional[dict] = None,
                          lands: bool = True) -> dict:
@@ -537,23 +582,28 @@ class Engine:
             raise ValueError(f"{draft[0]} on {node} is {party}'s act, and '{who}' does not sign as {party}: nothing is "
                              f"kept")
         changed, over, items = ("", "", []) if held is None else self._over(node, at, held, draft)
-        lands_held = (lambda: self._lands(at, who)) if held is not None or self.drafts.pinned(node, slot) else (
-            lambda: None)
+        lands_held = (lambda said: self._lands(at, who, said)) if held is not None or self.drafts.pinned(node, slot) else (
+            lambda said: None)
         if stands is not None and lands:    # …nothing a review reads: the act made over the held one is what is held now,
             # and it leaves once written (`_landing`)
-            self.drafts.keep(at, node, draft, by or party, party, len(self._audit), said=over, changed=items)
-            lands_held()
+            words = self._held_words(at, node, slot)
+            self.drafts.keep(at, node, draft, by or party, party, len(self._audit), said=over, changed=items, words=words)
+            (_SAID.get() or []).clear()
+            lands_held(words)
             return stands
         rec = the_drafts_review(self._storage, at)
         left = open_findings(rec) if rec.get("draft_key") == key else None
+        words = self._held_words(at, node, slot)
         if left == []:          # …installed now: never undoing unsaid what was installed after it was held
             pinned = self.drafts.pinned(node, slot) and self._held(node, at)
             if lost := self._undone_by(node, draft, (pinned or draft)[2]):
                 raise ValueError(self._undoes(node, at, lost))
-            lands_held()
+            if held is not None or pinned:         # …the held act's now, minted with it (`_landed_held`)
+                lands_held(words)
+                (_SAID.get() or []).clear()
             # …what it signs of the review, kept in its record (`record_admission`, `review.signs`)
             return {"reviewed": key, "draft": at, **({"signs": signed} if any((signed := review_signs(rec)).values()) else {})}
-        self.drafts.keep(at, node, draft, by or party, party, len(self._audit), said=over, changed=items)
+        self.drafts.keep(at, node, draft, by or party, party, len(self._audit), said=over, changed=items, words=words)
         what, r = ("a split's admission", "the split") if draft[0] == SPLIT_DRAFT else ("a goal", "its goal and criteria")
         # …said as the frontier says a list (`listed`): the agents' door counts it, the read named lists it
         raise DraftUnreviewed((changed + " " if changed else plain("")) +
@@ -565,12 +615,28 @@ class Engine:
                       "no review of this draft stands")) + f" — {self.lift_of(node)}", key, str(node), at, composed=over,
                               changed=changed)
 
-    def _lands(self, at: str, who) -> None:
+    def _held_words(self, at: str, node, slot: str) -> list[dict]:
+        """What the person said with the act `at` holds on `node`, with what the signal under way adds (`_SAID`), each
+        under its id: the same words sent again over the held act are the same utterance, other words another, and the
+        goal's text the one the packet made over it states."""
+        was = self.drafts.words(at)
+        restated = slot == VERSION_DRAFT and self.drafts.pinned(node, slot) is None
+        out = [w for w in was if w["act"] != "goal" or not restated]
+        for s in _SAID.get() or ():
+            same = next((w for w in was if (w["over"], w["act"]) == (s["over"], s["act"])
+                         and (w["said"] == s["said"] or s["act"] == "goal")), None)
+            id = same["id"] if same else self._next_id(s["over"], s["act"], [
+                *_said_over(self._graph, s["over"]), *out, *self.drafts.words()])
+            out = [w for w in out if (w["over"], w["id"]) != (s["over"], id)] + [{**s, "id": id}]
+        return out
+
+    def _lands(self, at: str, who, said: Optional[list] = None) -> None:
         """`at` lands with the act being made, once it is written (`_landing`): the record held there now in flight till
-        then, which no read of the held acts ends (`Drafts._live`) — a later hold in the slot is a record of its own."""
+        then, which no read of the held acts ends (`Drafts._live`) — a later hold in the slot is a record of its own.
+        `said`: the person's words it is made on, those kept with it and the act's own; None: as they are kept."""
         if (lands := _LANDS.get()) is not None:
-            lands.append((at, who, self.drafts.stamp(at)))
-            self.drafts.landing.append(lands[-1][2])
+            lands.append((at, who, said, self.drafts.stamp(at)))
+            self.drafts.landing.append(lands[-1][-1])
 
     @contextlib.contextmanager
     def _landing(self, *held: str, on_the_log: Optional[Act] = None):
@@ -605,8 +671,11 @@ class Engine:
         for at, *_ in lands if written else ():
             if (rec := self.drafts.kept_as(at)).get("kind") == SPLIT_DRAFT:
                 self.authorings.landed(rec["node"])
-        for at, by in dict(x[:2] for x in lands).items() if written else ():
+        for at, (by, said) in {x[0]: x[1:3] for x in lands}.items() if written else ():
+            words = self.drafts.words(at) if said is None else said
             self.drafts.landed(at, by)
+            for w in words:
+                self.mint(**w)
         for *_, stamp in lands:
             self.drafts.landing.remove(stamp)
 
@@ -779,7 +848,9 @@ class Engine:
                     "max_iterations": sd.max_iterations, "reason": sd.revision_reason, "justification": sd.justification,
                     "block_sources": tuple(map(str, sd.blocker_task_ids)), "block_refuted": sd.external,
                     "over": was["over"], "over_act": was["over_act"]}, None),
-                    _root_key(self._graph, t.id, new), self._graph.issuer_of(t.id), by=str(sd.source))
+                    _root_key(self._graph, t.id, new, self._held_words(
+                        self.drafts.pinned(t.id, VERSION_DRAFT) or self.drafts.id(t.id, VERSION_DRAFT, str(sd.source)),
+                        t.id, VERSION_DRAFT)), self._graph.issuer_of(t.id), by=str(sd.source))
 
     def _part_over_its_review(self, sd: SignalData, t: Task, new: Optional[Spec]) -> None:
         """A part's new version at its parent's bar where it changes the split: it maps a criterion (`covers`), returns
@@ -1327,48 +1398,111 @@ class Engine:
                 or self._graph.get_parent(t.id) is not None and str(self._graph.issuer_of(t.id)) in PERSONS_NAMES]
 
     def hear(self, root_id, act: str, said: str, **with_it) -> None:
-        """The words recorded over the goal `root_id` on an act of it — the person's request, their words at each go, on
-        a revision of its packet, on its verdict; the plan agreed at the go — kept whole with the project, where the feed
-        shows them cut: where he sets the goal, what its Level-2 reading reads (`persons_words`). `with_it`: what the
-        act wrote with those words (a checker's appointment). Said twice, kept once. A word is heard as his only where the
-        person signs the call himself — his page, or a connection logged in as his name (§10.1: the goal's words are his
-        act): what any other name says, an agent issuing a node included, is no word of his."""
-        if act in PERSONS_ACTS and not signed_by_the_person():
+        """`mint` of words said now — the person's only where he signs the call himself: his page, or a connection logged
+        in as his name (§10.1: the goal's words are his act). What any other name says, an agent issuing a node included,
+        is no word of his. `with_it`: what the act wrote with those words (a checker's appointment); a record that is no
+        word of his — the plan agreed at the go — is kept once however often it is made."""
+        if act not in PERSONS_ACTS and any({k: h.get(k) for k in ("act", "said", *with_it)} == {
+                "act": act, "said": str(said or "").strip(), **with_it} for h in _said_over(self._graph, root_id)):
             return
-        if (said := str(said or "").strip()) and (h := {"act": act, "said": said, **with_it}) not in (
-                was := _heard_on(self._graph, root_id)):
-            self._storage.store_setting(f"{HEARD_ON}{root_id}", json.dumps([*was, h]))
+        if act not in PERSONS_ACTS or signed_by_the_person():
+            self.mint(root_id, act, said, **with_it)
 
-    def heard_back(self, root_id, kept: int) -> None:
-        """The words heard over `root_id` back to its first `kept`, and the acceptor its go recorded let go unless its
-        authoring is kept to land, where no node stands under it: a go whose build made no root heard nothing and named no acceptor, and either left on an id no
-        node holds would be read as the next root's built under it — its goal, or who accepts it (§10.1)."""
-        if self._graph.get_task(TaskId(str(root_id))) is not None:
+    def mint(self, over, act: str, said: str, id: str = "", pending: bool = False, **with_it) -> None:
+        """ONE UTTERANCE, recorded over the node `over` where the act that says it takes effect: {id, act, said, at — its place on
+        the log —}. An act accepted once is one utterance, however often its door was called; a sentence said again in a
+        new act is a new one, whatever its text. An entry of its `id`, or the one still pending of its act, is minted in
+        place. `pending`: said, its act not yet in effect (`say_pending`)."""
+        if not (said := str(said or "").strip()):
             return
-        if len(was := _heard_on(self._graph, root_id)) > kept:
-            self._storage.store_setting(f"{HEARD_ON}{root_id}", json.dumps(was[:kept]))
-        if self._storage.get_setting(root_issuer_key(TaskId(str(root_id)))) and not self.authorings.kept_record(root_id):
-            self._storage.store_setting(root_issuer_key(TaskId(str(root_id))), "")       # …kept, it lands with it
+        with self._tech_lock:
+            was = _said_over(self._graph, over)
+            at = next((i for i, h in enumerate(was) if h["id"] == id or not id and h.get("pending") and h["act"] == act),
+                      len(was))
+            id = id or (was[at]["id"] if at < len(was) else self._next_id(over, act, was))
+            self._storage.store_setting(f"{HEARD_ON}{over}", json.dumps([*was[:at], {
+                "act": act, "said": said, **with_it, "id": id, "at": len(self._audit),
+                **({"pending": True} if pending else {})}, *was[at + 1:]]))
 
-    def heard_count(self, root_id) -> int:
-        """How many utterances are heard over `root_id` (`heard_back`)."""
-        return len(_heard_on(self._graph, root_id))
+    def _next_id(self, node, act: str, was: list) -> str:
+        """The id the next utterance of `act` over `node` takes, past those of `was`. A standing node's description is its
+        first goal, recorded or not."""
+        ks = [int(h["id"][len(act):]) for h in was if h["act"] == act and str(h.get("over", node)) == str(node)]
+        return f"{act}{1 + max(ks, default=int(act == 'goal'))}"
+
+    def say_pending(self, node, act: str, said: str, id: str = "") -> None:
+        """What the person says of an act not yet in effect — the request of a goal not posed, a go's words, the notes of
+        the plan it is given on — kept over `node` till it is (`mint_pending`, `_minted`), the last said of each act: a
+        request polled three times is one. A draft engine reads it as said (`utterances_of`): the authoring hears it."""
+        if signed_by_the_person():
+            self.mint(node, act, said, id, pending=True)
+
+    def next_note(self, node) -> str:
+        """The id the next note said over `node` takes."""
+        return self._next_id(node, "note", _said_over(self._graph, node))
+
+    def mint_pending(self, node) -> None:
+        """A go on the standing `node` landed: what was said of it is said."""
+        with self._tech_lock:
+            was = _said_over(self._graph, node)
+            if any(h.get("pending") for h in was):
+                self._storage.store_setting(f"{HEARD_ON}{node}", json.dumps([
+                    {**{k: v for k, v in h.items() if k != "pending"}, "at": len(self._audit)} if h.get("pending") else h
+                    for h in was]))
+
+    def drop_the_gos_words(self, node) -> None:
+        """What a go still pending on `node` said — its words and its plan's notes — said by no one: it did not land."""
+        with self._tech_lock:
+            was = _said_over(self._graph, node)
+            if len(kept := [h for h in was if not (h.get("pending") and h["act"] in ("go", "note"))]) < len(was):
+                self._storage.store_setting(f"{HEARD_ON}{node}", json.dumps(kept))
+
+    def heard_back(self, root_id) -> None:
+        """A go that ended with nothing landed and no authoring kept to land: its pending words let go, and the acceptor it
+        recorded where no node stands under it — left on an id no node holds, he would be read as the next root's built
+        under it (§10.1). Kept, both land with it."""
+        if self.authorings.kept_record(root_id):
+            return
+        self.drop_the_gos_words(root_id)
+        if self._graph.get_task(TaskId(str(root_id))) is None and self._storage.get_setting(
+                root_issuer_key(TaskId(str(root_id)))):
+            self._storage.store_setting(root_issuer_key(TaskId(str(root_id))), "")
+
+    def utterances_of(self, task) -> Optional[list[dict]]:
+        """The goal as the person set it, one utterance each {id, act, said, at}, where he sets it
+        (`validation.persons_goal`), else None: the last text of the goal he signed — its description, where none is
+        recorded —, then what he said over it (PERSONS_ACTS), then, at a seam he issues, what he said over the nodes
+        above, each under its node's id (`root/go1`). An edited goal's old text is not read beside the new one. What is
+        still pending is read by a draft engine alone, and two entries of one text by an earlier build once, as it read
+        them."""
+        if not _persons_goal(self._graph, task):
+            return None
+        over, t = [], self._graph.get_parent(task.id) if self.issued_by_the_person(task.id) else None
+        while t is not None:
+            over, t = [*over, t], self._graph.get_parent(t.id)
+        mine = _said_over(self._graph, task.id)
+        goal = next((h for h in reversed(mine) if h["act"] == "goal"),
+                    {"id": "goal1", "act": "goal", "said": task.spec.description})
+        said = [goal, *(h for h in mine if h["act"] != "goal"),
+                *({**h, "id": f"{n.id}/{h['id']}"} for n in over for h in _said_over(self._graph, n.id)
+                  if h["act"] != "goal")]
+        drafting, seen = self._graph.setting(DRAFTING), set()
+        return [h for h in said if h["act"] in PERSONS_ACTS and (drafting or not h.get("pending"))
+                and not ("at" not in h and h["said"] in seen) and not seen.add(h["said"])]
+
+    def utterances_to_be(self, node, goal: str) -> list[dict]:
+        """`utterances_of` a goal not posed yet, as its creation will mint them (`posed`)."""
+        return [h for h in posed(goal, _said_over(self._graph, node), len(self._audit)) if h["act"] in PERSONS_ACTS]
 
     def persons_words(self, task) -> Optional[list[str]]:
         """The goal as the person set it, one utterance each, where he sets it (`validation.persons_goal`: a root, a mode
-        scope's top he asks on, a seam he issues): its description, then his own words recorded over it (`heard_on`,
+        scope's top he asks on, a seam he issues): its description, then his own words recorded over it (`utterances_of`,
         PERSONS_ACTS) — the request, his words at the go and on revisions (§12.10: a clarification after the go is a
         revision of the criteria, heard). What its Level-2 goal reading checks the criteria against (`critic.runner.
         goal_of`). The plan is the agent's text, agreed but not said. At a seam he issues to another below his root, his
         words over the node he holds and above it too: his stream-level asks. None elsewhere: a child's goal is its
         issuer's words."""
-        if not _persons_goal(self._graph, task):
-            return None
-        seam = self.issued_by_the_person(task.id)
-        over, t = [task], self._graph.get_parent(task.id) if seam else None
-        while t is not None:
-            over, t = [*over, t], self._graph.get_parent(t.id)
-        return [task.spec.description, *(h["said"] for n in over for h in _heard_on(self._graph, n.id) if h["act"] in PERSONS_ACTS)]
+        return None if (us := self.utterances_of(task)) is None else [u["said"] for u in us]
 
     def set_settings(self, settings: dict, author: AgentId, said: str = "") -> dict:
         """Change what the project sets for itself (`set_mode`'s settings), choosing no holder by it. An empty value
@@ -1715,7 +1849,7 @@ class Engine:
             names = sorted({str(n).strip() for n in decided_by or () if str(n).strip()})
             if not names:
                 raise ValueError(f"decided_by names the criteria that decide {key!r}")
-            entry = next((g for g in rec.get("undecided_obligations") or () if UNDECIDED + str(g.get("obligation")) == key), {})
+            entry = next((g for g in rec.get("undecided_obligations") or () if undecided_key(g) == key), {})
             # …each name read into the claim's `pool`, as what the witness ran is: a sibling's `k2/tests_pass` is not the
             # part's `tests_pass` it found unrefuted
             heard = unrefuted_by(entry)
@@ -3502,6 +3636,7 @@ class Engine:
             by = self.authorings.kept_record(node_id).get("by")
             if kind != VERSION_DRAFT and by and self.answers_for(by, me):    # …the authoring that makes it again goes too
                 self.authorings.landed(node_id)
+                self.drop_the_gos_words(node_id)
         self.emit_info("admission", f"{node_id}: {kind} held as {at} withdrawn by {me}: nothing of it was issued")
         return kind
 
@@ -3573,7 +3708,8 @@ class Engine:
         if kind == VERSION_DRAFT and args[0] == "DEPS":
             return self.draft_key_of_edges(self._graph.get_task(TaskId(args[1])), act["edges"])
         if kind != SPLIT_DRAFT:
-            return _root_key(self._graph, *((args[0], args[1]) if kind == ROOT_DRAFT else args[1:3]))
+            return _root_key(self._graph, *((args[0], args[1]) if kind == ROOT_DRAFT else args[1:3]),
+                             self.drafts.words(self.drafts.held(node_id)))
         node = self._graph.get_task(TaskId(str(node_id)))
         return None if node is None else split_key(self._graph, as_drafted(self._graph, node, *args[1:], **act))
 
@@ -3737,9 +3873,10 @@ class Engine:
                 return e.reason
         return None
 
-    def _the_persons_packet(self, old: Task, new_spec: Optional[Spec], deadline) -> None:
+    def _the_persons_packet(self, old: Task, new_spec: Optional[Spec], deadline) -> str:
         """A root's packet changed under `solo` or `semi` — its goal's words, criteria, scope, register or deadline: every
-        field is the contract (Inv-1) — goes on the feed, with the person's own words (`PERSONS_WORDS`) where they came.
+        field is the contract (Inv-1) — goes on the feed, with the person's own words (`PERSONS_WORDS`) where they came,
+        returned: minted where the version is admitted (`_minted`), said by no one while it is held.
         Nothing is refused: who revises is the login's to say. Read before the queue of every act that installs a packet. At the node a mode scope stands at,
         his redirections of the stream (his decision of 11-12) are heard there, his words or, from his page, the
         criteria he wrote, what the top's Level-2 reading reads (`persons_words`); none is asked.
@@ -3747,24 +3884,22 @@ class Engine:
         criteria he wrote — so it is asked for none."""
         persons, scope = self.guards_his_word(old.id), str(old.id) in _mode_scopes(self._graph)
         if not (persons or scope):
-            return
+            return ""
         field = lambda s: (s.description, tuple(s.criteria), tuple(s.scope), tuple(s.accepted_risks))
         moved = [n for n, a, b in zip(("description", "criteria", "scope", "accepted_risks"), field(old.spec),
                                       field(new_spec or old.spec)) if a != b]
         moved += ["deadline"] if deadline is not None and deadline != old.deadline else []
         if not moved:
-            return
+            return ""
         words, page = PERSONS_WORDS.get().strip(), (p := CALLER.get()) is not None and p.a_page
         said = words or ("\n".join(c.description for c in (new_spec or old.spec).criteria
                                    if c not in old.spec.criteria) if page else "")
         if not persons:
-            self.hear(old.id, "revise", said)
-            return
+            return said
         self.emit_info("revise", f"{old.id}'s {', '.join(moved)} changed "
                                  + (f"on the person's words: «{words[:300]}»" if words else
                                     "from the person's page" if page else "by his agent, signed in as him"))
-        if said:
-            self.hear(old.id, "revise", said)
+        return said
 
     def _declared_alone(self, old: Task, new_spec: Spec, seams: tuple, agent: AgentId, to, deadline, packet_moves: bool):
         """A revision's bare `depends_on` entries, asked by the consumer's issuer alone (else refused, nothing written);

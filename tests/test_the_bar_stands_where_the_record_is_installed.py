@@ -20,7 +20,7 @@ from gfso import issuer as I
 from gfso.config import CALLER
 from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from gfso.engine.validation import DraftUnreviewed
-from tests.support import criterion, make_engine
+from tests.support import words_asked, words_read, criterion, make_engine
 from tests.test_a_split_is_admitted_over_its_answered_review import (Checker, RISKS, ROOT, _a_mapping, _accept, _admitted,
                                                                      _decompose, _kid, _review, _revised, _two,
                                                                      engine, _gate_on)  # noqa: F401
@@ -194,8 +194,8 @@ class RootReader(Checker):
         self.gap = gap
 
     def complete(self, prompt, context=None, **kw):
-        if "Name every obligation of the GOAL" in prompt and self.gap:
-            return json.dumps({"gaps": [{"obligation": self.gap, "admits": "a run without it"}]})
+        if words_asked(prompt) and self.gap:
+            return json.dumps(words_read(prompt, [{"obligation": self.gap, "admits": "a run without it"}]))
         if "AS ITS READING NAMED THEM" in prompt:
             return '{"decided": [], "open": [{"n": "1", "admits": "a run without it"}]}'
         return super().complete(prompt, context, **kw)
@@ -240,7 +240,7 @@ def test_what_the_machine_could_not_answer_is_its_persons_under_auto(monkeypatch
     e, asked = _disputed(monkeypatch, gap="it reports its result")
     assert _turn(e)["status"] != "applied"
     step = next(s for s in T.next_steps(e)["steps"] if s.get("held"))
-    assert step["mine"] and step["open_findings"] == ["undecided: it reports its result"], step
+    assert step["mine"] and step["open_findings"] == ["undecided: (goal1.1) it reports its result"], step
     assert I._its_persons(e, ROOT)["status"] == "unproductive", "the machine asks nothing while he has it"
     out = TL.TOOLS["dispute_finding"](e, task_id="root", criterion=step["open_findings"][0],
                                       why="g1's pinned check prints the result it names", draft=True)

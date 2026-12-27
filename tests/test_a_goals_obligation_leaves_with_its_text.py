@@ -31,13 +31,14 @@ import re
 import gfso.critic.runner as R
 from gfso.core.graph.review import digest, goal_key
 from gfso.critic.types import NodeCritique
+from tests.support import numbered_words, words_asked, words_read
 from tests.test_l2_converges import RECHECK, Reader
 from tests.test_the_goal_reading_counts_the_split import engine, _root  # noqa: F401
 
 LOGS, OLD, SORTS, KEEP = "it logs its errors", "the goal, with a sentence about logging since removed", "it sorts", \
     "it keeps its input"
 YES, NO = (lambda o: True), (lambda o: False)
-GOAL_READ, ADDED = "Name every obligation of the GOAL", "# THE CUSTOMER'S NOTES"
+GOAL_READ = "Name every obligation of the GOAL"
 WHY = "its text no longer states it: 3 of 3 readings and the fresh reading"
 
 
@@ -50,6 +51,11 @@ class Goal(Reader):
         self.goal = list(goal)
 
     def complete(self, prompt, context=None, **kw):
+        if asked := words_asked(prompt):
+            self.prompts.append(prompt)
+            self.calls.append({"cost_usd": 0.0})
+            return json.dumps(words_read(prompt, [{"obligation": o, "admits": "it breaks"} for o in self.goal]
+                                         if asked == "goal" else (self.added or {}).get("gaps", ())))
         if GOAL_READ in prompt and R.STATED_MARK not in prompt:
             self.prompts.append(prompt)
             self.calls.append({"cost_usd": 0.0})
@@ -74,7 +80,8 @@ def _prior(e, key, open_, closed=(), deciders=None, t=None, words=None):
         "deciders": R._deciders(e, t) if deciders is None else deciders,
         "goal_words": [digest(u) for u in words],
         "goal_scope": list(t.spec.scope),
-        "goal_reading": {"open": [{"admits": "a", "carried": True, **g} for g in open_],
+        "goal_reading": {"read": [u["id"] for u in e.utterances_of(t) or () if u["said"] in words],
+                         "open": [{"admits": "a", "carried": True, **g} for g in open_],
                          "closed": [{"admits": "a", **g} for g in closed]}}))
 
 
@@ -91,7 +98,11 @@ def _asked(r):
 
 
 def _read_afresh(r):
-    return [p for p in r.prompts if GOAL_READ in p and R.STATED_MARK not in p]
+    return [p for p in r.prompts if words_asked(p) == "goal" or not words_asked(p) and GOAL_READ in p and R.STATED_MARK not in p]
+
+
+def _read_added(r):
+    return [p for p in r.prompts if words_asked(p) == "added"]
 
 
 def _open(found):
@@ -182,14 +193,17 @@ def test_2_a_rewrite_asks_what_was_decided_with_what_was_open(engine):
 
 def test_3_words_said_before_older_ones_only_grew_the_goal(engine, monkeypatch):
     words = ["goal", "over the seam", "above it"]
+    ids = {"goal": "goal1", "over the seam": "go1", "said at the seam since": "go2", "above it": "root/go1"}
     monkeypatch.setattr(engine, "persons_words", lambda t: list(words))
+    monkeypatch.setattr(engine, "utterances_of", lambda t: [
+        {"id": ids[w], "act": "goal" if w == "goal" else "go", "said": w, "at": 1} for w in words])
     _prior(engine, _now(engine), [{"obligation": LOGS}], closed=[{"obligation": SORTS}])
     words.insert(2, "said at the seam since")
     r = Goal([KEEP], stated=NO, added={"gaps": [{"obligation": "it says so", "admits": "b"}]})
     found = R._undecided_obligations(engine, _root(engine), r)
     assert not _asked(r) and not _read_afresh(r), "words that only grew were taken for a rewrite"
-    notes = [p for p in r.prompts if ADDED in p]
-    assert notes and all("said at the seam since" in p.split(ADDED, 1)[1] and "above it" in p.split(ADDED, 1)[0]
+    notes = _read_added(r)
+    assert notes and all(list(numbered_words(p).values()) == ["said at the seam since"] and "\nabove it" in p
                          for p in notes), "the added words were not read for what they add"
     assert list(_open(found)) == [LOGS, "it says so"] and _names(found.whole) == [LOGS, SORTS, "it says so"]
 
@@ -223,7 +237,7 @@ def test_words_that_grew_ask_what_moved_and_drop_nothing_decided(engine):
     found = R._undecided_obligations(engine, _root(engine), r)
     assert _names(found.ended) == [LOGS] and list(_open(found)) == [KEEP]
     assert _names(found.closed_before) == [SORTS] and _names(found.whole) == [KEEP, SORTS]
-    assert [p for p in r.prompts if ADDED in p], "the grown goal was not read for its added words"
+    assert _read_added(r), "the grown goal was not read for its added words"
 
 
 def test_a_false_no_where_the_words_grew_is_returned_by_a_fresh_reading(engine):

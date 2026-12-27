@@ -29,7 +29,7 @@ KEY = UNDECIDED + O["obligation"]
 def _carried(e, open_=(O,), closed=()):
     """The root's goal reading on its record as a reading of the goal left it: `open_` unanswered, `closed` decided."""
     rec = json.loads(e._storage.get_critique(ROOT))
-    rec["goal_reading"] = {"open": list(open_), "residue": [], "background": [], "closed": list(closed)}
+    rec["goal_reading"] = {**rec["goal_reading"], "open": list(open_), "residue": [], "background": [], "closed": list(closed)}
     rec.update(undecided_obligations=list(open_), closed=list(closed))
     e._storage.store_critique(ROOT, json.dumps(rec))
 

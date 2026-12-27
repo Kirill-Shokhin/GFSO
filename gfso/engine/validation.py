@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from dataclasses import replace
 from datetime import datetime
 from functools import lru_cache
@@ -2101,9 +2102,20 @@ def outside_the_scopes(graph: Graph, task) -> bool:
             and not (_a_machines(graph, graph.issuer_of(task.id)) or _a_machines(graph, task.assignee)))
 
 
+def said_over(graph: Graph, node) -> list[dict]:
+    """Every entry recorded over `node` (`Engine.mint`), oldest first: {id, act, said, at, pending?} — an utterance's id is
+    its act and its place among the entries of that act, stored since it is minted where the act takes effect. An entry an
+    earlier build heard holds no `at`, and its id is read off its place."""
+    out, nth = [], Counter()
+    for h in json.loads(graph._storage.get_setting(f"{HEARD_ON}{node}") or "[]"):
+        nth[h["act"]] += 1
+        out.append(h if h.get("id") else {**h, "id": f"{h['act']}{nth[h['act']]}"})
+    return out
+
+
 def heard_on(graph: Graph, node) -> list[dict]:
-    """[{act, said}] recorded over `node` (`Engine.hear`), oldest first."""
-    return json.loads(graph._storage.get_setting(f"{HEARD_ON}{node}") or "[]")
+    """What was said over `node` beside its goal's own text (`said_over`), oldest first."""
+    return [h for h in said_over(graph, node) if h["act"] != "goal"]
 
 
 def goal_top(graph: Graph, task) -> bool:

@@ -16,6 +16,7 @@ from __future__ import annotations
 import ast
 import dataclasses
 import json
+import re
 import subprocess
 import tarfile
 import threading
@@ -34,6 +35,7 @@ from gfso.adapters.agents.human import HumanAgent
 from gfso.adapters.llm import credentials
 from gfso.adapters.storage.memory import MemoryStorage
 from gfso.core.types.ports import ClockPort, RunnerPort, StoragePort
+from gfso.critic.runner import WORDS_MARK
 from gfso import tools as T
 from gfso.core.protocol.procedure import probe_id
 from gfso.core.types import TaskId, AgentId, Probe, AcceptedRiskItem, Criteria, Predictability, Register, Spec
@@ -643,3 +645,37 @@ def said_back(text: str) -> dict:
                 k, v = p.split(": ", 1)
                 out.setdefault(k.replace(" ", "_"), v)
     return out
+
+
+def numbered_words(prompt: str) -> dict[str, str]:
+    """{number: sentence} of the person's words a prompt asks of (`critic.runner._words_round`); {} of any other prompt."""
+    if WORDS_MARK not in prompt:
+        return {}
+    said = prompt.split(WORDS_MARK, 1)[1].split("\n# ", 1)[0]
+    cut = re.split(r"\[(\d+)\] ", said)
+    return {n: " ".join(t.split("\n## ")[0].split()) for n, t in zip(cut[1::2], cut[2::2])}
+
+
+def words_asked(prompt: str) -> str:
+    """Which of the person's words a prompt asks of: `goal` where it numbers a sentence of the goal's own text — the goal
+    read whole —, `added` where only of what he said since, '' for any other prompt."""
+    if not numbered_words(prompt):
+        return ""
+    heads = re.split(r"\n## (?=\S+ — )", prompt.split(WORDS_MARK, 1)[1].split("\n# ", 1)[0])
+    return "goal" if any(h.startswith("goal") and re.search(r"\[\d+\] ", h) for h in heads) else "added"
+
+
+def words_read(prompt: str, gaps=(), **reads) -> dict:
+    """The answer of a scripted port to the one question asked of the person's words, {} of any other prompt: each of
+    `gaps` on the sentence its `sentence` names by its text — on the first where it names none —, `reads` (demand= /
+    background=, {sentence text: why}) his sentences' verdicts, and every sentence neither names a demand where a gap is on
+    it, else background."""
+    at = numbered_words(prompt)
+    if not at:
+        return {}
+    n_of = {t: n for n, t in at.items()}
+    placed = [{**g, "sentence": n_of.get(g["sentence"], g["sentence"]) if "sentence" in g else next(iter(at))} for g in gaps]
+    said = {n_of.get(t, t): {"n": n_of.get(t, t), "reads": r, "why": w} for r, v in reads.items() for t, w in v.items()}
+    on = {g["sentence"] for g in placed}
+    return {"gaps": placed, "sentences": [said.get(n) or {"n": n, "reads": "demand" if n in on else "background", "why": ""}
+                                          for n in at]}

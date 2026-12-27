@@ -508,9 +508,13 @@ def took_the_drafts_review(storage, node, draft) -> None:
                 [*log_, {"draft": str(draft), **signed, "ts": datetime.now().isoformat(sep=" ", timespec="seconds")}]))
 
 
-def root_key(graph: Graph, task_id, spec) -> str:
-    """A root as its creation names it, with the person's words recorded over it — what its reading reads."""
-    return digest([ROOT_DRAFT, str(task_id), spec, graph.setting(f"{HEARD_ON}{task_id}")])
+def root_key(graph: Graph, task_id, spec, words=()) -> str:
+    """A root as its creation names it, with the person's words recorded over it and those the act itself carries
+    (`words`, a held version's: `Drafts.keep`) — what its reading reads. Each by its act and text, as an earlier build
+    recorded it: when and under which id it was said moves no reading; the goal's own text is the spec's."""
+    said = [{k: v for k, v in h.items() if k not in ("id", "at", "pending", "over")}
+            for h in [*json.loads(graph.setting(f"{HEARD_ON}{task_id}") or "[]"), *words] if h["act"] != "goal"]
+    return digest([ROOT_DRAFT, str(task_id), spec, json.dumps(said) if said else None])
 
 
 def reads_less(old, new) -> bool:

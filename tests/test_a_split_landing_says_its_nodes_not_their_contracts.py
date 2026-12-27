@@ -29,7 +29,7 @@ from gfso.config import Principal
 from gfso.engine.validation import DraftUnreviewed
 from gfso.mcp.text import answer_text
 from gfso.mcp.server import create_server
-from tests.support import DENIAL_ENTRY, criterion, make_engine
+from tests.support import words_read, DENIAL_ENTRY, criterion, make_engine
 from tests.test_a_live_child_moves_under_a_new_level_by_replacement import _copy, _level, tree  # noqa: F401
 
 ME = "user"
@@ -52,7 +52,7 @@ class Checker:
     def complete(self, prompt, context=None, **kw):
         self.calls.append({"cost_usd": 0.0})
         return json.dumps({"criteria": [{"criterion": g, "verdict": self.verdict, "why": "read"} for g in G if g in prompt],
-                           "conflicts": [], "gaps": [], "obligations": [], "decided": []})
+                           "conflicts": [], "gaps": [], "obligations": [], "decided": [], **words_read(prompt)})
 
     def __getattr__(self, name):
         return lambda *a, **k: None

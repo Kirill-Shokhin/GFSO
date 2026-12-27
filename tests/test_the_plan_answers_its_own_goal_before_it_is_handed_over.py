@@ -176,7 +176,7 @@ def test_the_measurement_arm_authors_with_no_reading_of_the_gate(monkeypatch):
     """`GFSO_SUFFICIENCY_AT_AUTHORING=0` authors a plan the gate has not pre-repaired: no obligations reach the first
     fold, and the gate's reading is never asked (critic over the first fold)."""
     monkeypatch.setenv("GFSO_SUFFICIENCY_AT_AUTHORING", "0")
-    monkeypatch.setattr(L, "goal_obligations", lambda *a: (_ for _ in ()).throw(AssertionError("the gate was read")))
+    monkeypatch.setattr(L, "contract_read", lambda *a: (_ for _ in ()).throw(AssertionError("the gate was read")))
     monkeypatch.setattr(L, "search", lambda *a, **k: "found by search")
     seen = []
     monkeypatch.setattr(L, "audit_fold", lambda llm, request, prev, holes, **k: seen.append(holes) or {})

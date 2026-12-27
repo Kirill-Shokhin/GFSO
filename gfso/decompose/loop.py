@@ -31,7 +31,8 @@ from gfso.core.protocol.procedure import (BOUND_TEXT, EXACT_TEXT, EXPECT_TEXT, M
                                           with_named_files)
 from gfso.core.types import LLMProviderPort, Stage
 from gfso.config import MODEL_DEFAULT, sufficiency_at_authoring
-from gfso.critic.runner import ATOMICITY_PROMPT, ATOMICITY_SCHEMA, BACKGROUND, goal_obligations
+from gfso.core.graph.review import DEMANDED, SPLIT, sentence_state
+from gfso.critic.runner import ATOMICITY_PROMPT, ATOMICITY_SCHEMA, OWN_WORDS, contract_read
 from gfso.llm import llm_factory
 from gfso.decompose.seams import critical_path, waves
 
@@ -591,17 +592,34 @@ def audit_fix(llm: LLMProviderPort, request: str, spec: dict, problems: list[str
     return llm.complete_structured(AUDIT_PROMPT, user, AUDIT_SCHEMA_PATCH)
 
 
-def _obligations_first(llm, request: str) -> list:
-    """The goal's obligations, read with the gate's own question from the goal alone, for the first fold's findings —
+def _obligations_first(round_: dict | None) -> list:
+    """The goal's obligations for the first fold's findings, off the round that read its words (`runner._read_words`) —
     each to be decided by a pinned check on the part that builds it. A free search handed the first fold what IT found
     missing, and haiku's first plan for c_compiler left 256 of the goal's obligations to no pin (sonnet's: 17); given the
-    list, 129 (one haiku reader, 2026-10-31). A reading that does not parse falls back to the search."""
-    gaps = goal_obligations(llm, request)
-    if gaps:
-        tag_stage(llm, Stage.AUTHORING_OBLIGATIONS)
-    # …a sentence of history or motive obliges no result (`KINDS`), and a leaf owed it a criterion. A
-    # `further_instance` stays: no pin stands yet for it to be a further instance of, so it is a demand of the words
-    return [g for g in gaps if g.get("kind") != BACKGROUND]
+    list, 129 (one haiku reader, 2026-10-31). No reading: the search is the fold's finding.
+
+    ONE READING'S LIST, COMPLETED: each line costs a criterion, and the union of three readings is longer than any. The
+    reading whose findings cover the most demanded sentences, and for each demanded sentence it names nothing on, another's
+    finding or the sentence in its own words; the others' further findings stand on the record, decided after the plan.
+    Last, marked `welcome`, each sentence the readings split on: a demand one reading misfiled is still offered to the
+    author, who owes it nothing."""
+    if round_ is None:
+        return []
+    sents = {s["id"]: s for s in round_["sentences"]}
+    states = {i: sentence_state(s, sents) for i, s in sents.items()}
+    demanded = [i for i in sents if states[i] == DEMANDED]
+    on = lambda gs, i: [g for g in gs if g["sentence"] == i]
+    best = max(round_["by"], key=lambda gs: len({g["sentence"] for g in gs} & set(demanded)), default=[])
+    first = lambda i: next((got for gs in [best, *round_["by"]] if (got := on(gs, i))),
+                           [{"obligation": round_["text"][i], "admits": OWN_WORDS, "sentence": i}])
+    return [g for i in demanded for g in first(i)] + [
+        {**g, "welcome": True} for i in sents if states[i] == SPLIT for g in first(i)]
+
+
+def _counted(gaps: list) -> str:
+    """How long a fold's list of obligations is, as its progress line says it: those owed, the sentences split on apart."""
+    split = sum(1 for g in gaps if g.get("welcome"))
+    return f"{len(gaps) - split} obligation(s) owed, {split} unsettled"
 
 
 def _owed_findings(gaps: list) -> str:
@@ -623,9 +641,14 @@ def _leaf_findings(gaps: list) -> str:
             "criterion decides nothing.\n" + _listed(gaps, "{}.".format))
 
 
+#: …and how the lines the readings split on are headed in it (`_obligations_first`)
+WELCOME = ("The readings split on whether the goal demands these: a check here is welcome, none is owed.")
+
+
 def _listed(gaps: list, mark) -> str:
-    return "\n".join(f"{mark(n)} {g.get('obligation', '')}\n  breaks it: {g.get('admits', '')}"
-                     for n, g in enumerate(gaps, 1))
+    lines = [f"{mark(n)} {g.get('obligation', '')}\n  breaks it: {g.get('admits', '')}" for n, g in enumerate(gaps, 1)]
+    owed = sum(not g.get("welcome") for g in gaps)      # …they come last
+    return "\n".join(lines[:owed] + ([WELCOME] if owed < len(lines) else []) + lines[owed:])
 
 
 # THE LEAF TEST BEFORE THE SEARCH. A node may be a leaf when its goal is within its holder's κ to execute-and-check
@@ -658,12 +681,13 @@ def _numbers(said) -> set[int]:
 
 def _leaf_unmet(criteria, owed: list) -> list[str]:
     """What keeps a leaf fold's criteria from being the obligations' own: one left unanswered, or a criterion that names
-    none, or a number not listed. Restated obligations share a criterion, and one demand may take several (§2.2)."""
+    none, or a number not listed. Restated obligations share a criterion, and one demand may take several (§2.2). A line
+    the readings split on (`welcome`) may be answered and is not owed."""
     named = [(c.get("name"), _numbers(c.get("obligations"))) for c in criteria]
     listed = dict(enumerate(owed, 1))
     answered = set().union(*(ns for _, ns in named))
     return ([f"obligation {n} is answered by no criterion: {g.get('obligation', '')}"
-             for n, g in listed.items() if n not in answered]
+             for n, g in listed.items() if n not in answered and not g.get("welcome")]
             + [f"criterion {name!r} names no listed obligation" for name, ns in named if not ns & set(listed)]
             + [f"criterion {name!r} names {sorted(off)}, on no line of the list"
                for name, ns in named if ns & set(listed) and (off := ns - set(listed))])
@@ -692,7 +716,7 @@ def _leaf_spec(llm, request: str, owed: list, label: str, progress, executor: st
     """The plan of a goal read as a leaf: one fold over only the obligations of its words — {} where it is no leaf after
     all (the fold wrote parts, its criteria do not answer the obligations when asked twice, or they read as separable), the
     full path then authoring it."""
-    say_progress(f"{label} auditor (leaf: the goal's obligations only)…", progress)
+    say_progress(f"{label} auditor (leaf: the goal's obligations only — {_counted(owed)})…", progress)
     enter_stage(llm, f"{label} auditor")
     spec, _ = fold_merge({}, audit_fold(llm, request, "", _leaf_findings(owed), executor=executor, leaf=owed) or {})
     tag_stage(llm, Stage.AUDIT_FOLD)
@@ -709,7 +733,7 @@ def _leaf_spec(llm, request: str, owed: list, label: str, progress, executor: st
 def decompose_spec(request: str, model: str = MODEL_DEFAULT,
                    llm: LLMProviderPort | None = None, progress=None,
                    fast: bool = False, label: str = "1/1", executor: str = "", ground: str = "",
-                   new_goal: bool = False) -> dict:
+                   new_goal: bool = False, words=None) -> dict:
     """THE INIT ROUND — one search + one fold over the EMPTY state: the exhaustive enumeration reduces
     to the canonical basis (spec form) — or, for a goal read as a leaf, one fold over only the obligations of its words
     (`_leaf_spec`, a `new_goal` only), the search never asked. This is the single spec-space operation; every further
@@ -725,6 +749,9 @@ def decompose_spec(request: str, model: str = MODEL_DEFAULT,
     wordfreq simple task 106s/9.8k → 63-77s/5.6-7.4k out with holes==[], 0 repairs, shape parity
     (runs/v2_speed/). Content quality vs the frozen validator is UNMEASURED — the author's Pareto call;
     default stays False."""
+    # …the goal's obligations off the one reading of the person's words (`words`, `runner.WordsToBe`: read at most once,
+    # here or at the plan's close); without them — a standing node's split, whose text is its contract and no word of
+    # his, or a plan authored apart — the same question of `request`, by one reading, kept by nobody
     if llm is None:
         llm = llm_factory(model)
     if getattr(llm, "on_tick", "absent") is None:  # adapter streams live ticks and none wired yet
@@ -735,7 +762,7 @@ def decompose_spec(request: str, model: str = MODEL_DEFAULT,
     owed = None
     if new_goal and sufficiency_at_authoring():
         if _reads_as_a_leaf(llm, request, executor):
-            owed = _obligations_first(llm, request)
+            owed = _obligations_first(words.read() if words else contract_read(llm, request))
             if owed and not refused_by_limit(calls_of(llm)) and (
                     spec := _leaf_spec(llm, request, owed, label, progress, executor)):
                 return spec
@@ -754,9 +781,10 @@ def decompose_spec(request: str, model: str = MODEL_DEFAULT,
     # …the gate's own question asked of the goal only where the authoring answers it at all: the measurement arm's
     # switch exists so a plan the gate has NOT pre-repaired can still be authored (critic over the first fold)
     if owed is None:
-        owed = _obligations_first(llm, request) if sufficiency_at_authoring() else []
+        owed = (_obligations_first(words.read() if words else contract_read(llm, request))
+                if sufficiency_at_authoring() else [])
     holes = "\n\n".join(x for x in (found, _owed_findings(owed)) if x)
-    say_progress(f"{label} searcher {stat_line(llm)} · +{len(holes) / 1000:.1f}k chars findings", progress)
+    say_progress(f"{label} searcher {stat_line(llm)} · +{len(holes) / 1000:.1f}k chars findings, {_counted(owed)}", progress)
     if refused_by_limit(calls_of(llm)):
         return {}                   # …what stops the project stops the round: no fold is asked of refused calls
     say_progress(f"{label} auditor (fold, first round)…", progress)

@@ -44,7 +44,7 @@ from gfso.decompose import NoPlan, decompose_into, artifact as _artifact, planni
 from gfso.engine import unread
 from gfso.engine.acts import Act
 from gfso.decompose.build import build_graph_live, fits_whole
-from gfso.core.graph.review import NO_VERDICT, asked_again, open_findings, undecided_key, undecided_line
+from gfso.core.graph.review import NO_VERDICT, asked_again, obliges, open_findings, undecided_key, undecided_line
 from gfso.core.protocol.procedure import probes_from
 from gfso.engine.events import emit_cb
 from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
@@ -55,7 +55,7 @@ from gfso.core.graph.metrics import DIAGNOSTIC_MEANS
 from gfso.core.graph.model import (MAX_ITERATIONS_CEILING, signs_as, bounds_refusal, project_deadline_s, project_now,
                                    witnessed_count)
 from gfso.adapters.llm.stats import stat_line, refused_by_limit, what_stopped
-from gfso.engine import PERSONS_WORDS, DraftUnreviewed, Engine
+from gfso.engine import PERSONS_WORDS, SAID_BESIDE, DraftUnreviewed, Engine
 from gfso.derivations import deriving_at
 from gfso.packets import serves_said
 from gfso.engine.admission import ROOT_DRAFT as _ROOT, SPLIT_DRAFT as _SPLIT, VERSION_DRAFT as _VERSION
@@ -609,7 +609,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
         # …a plan file's goal already carries the documents it names (`plan`)
         request = (request or "") + ("" if plan is not None else _named_documents(engine, f"{request} {found}"))
     # …his words at the go heard before the build: the root's Level-2 reading, run with it, reads them (`persons_words`)
-    heard = _heard_at_the_go(engine, user_said, root_id)
+    _heard_at_the_go(engine, user_said, root_id, plan)
     planner = _decompose.default_llm(model, execution=execution_of(engine))   # the one door to the plan's transport
     try:        # …the acceptor recorded inside: whatever ends the go short, `heard_back` lets it go with the words
         assignee, executor, author = _held_as_the_mode_says(engine, root_id, assignee, executor,
@@ -636,7 +636,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
         engine.record_llm_usage(Stage.DECOMPOSER, planner, TaskId(root_id))
         # …and the go's words heard over a root no build made go with the build: left there, the next root built under
         # that id read them as its goal (critic over 82a71be2)
-        engine.heard_back(root_id, heard)
+        engine.heard_back(root_id)
     kids = engine.graph.get_active_children(res.root_id)
     # …A PLAN BEING POLISHED IS NOT YET THE USER'S: `open_plan` hands the spec in as a draft the system may repair and
     # re-split on contact, so its final graph (export_plan) shows what the plan needed — the author, 2026-10-25: «пока
@@ -741,25 +741,31 @@ def _held_as_the_mode_says(engine: Engine, root_id: str, assignee: Optional[str]
     return assignee, str(kid) if kid is not None else None, author
 
 
-def _the_gos_obligations(engine: Engine, plan: str, goal: str, spec: dict, root_id, said: str) -> dict:
+def _the_gos_obligations(engine: Engine, plan: str, goal: str, spec: dict, root_id, said: str) -> tuple[tuple, dict]:
     """The go's words over a plan its file's review read, read BEFORE the build's admission for what they oblige no
-    criterion of the plan carries (`critic.runner.heard_obligations`, Level 2's goal-obligation reading, §9.1) — the plan
-    built where nothing is kept, not a second review of its split: the obligations found. None found — an approval in
-    any words, or no words — is (); a reading that did not run is one, the go given
-    again reading them anew. The go is the person's act, so its refusal is his to lift."""
-    said = str(said).strip()
+    criterion of the plan carries (`critic.runner.words_decided`, Level 2's goal-obligation reading, §9.1) — once, over
+    the reading the file carries, the plan built where nothing is kept, not a second review of its split: (the obligations
+    found, the file's review with their reading joined to its own). None found — an approval in any words, or no words —
+    is (); a reading that did not run is one, the go given again reading them anew. The go is the person's act, so its
+    refusal is his to lift. Words of a login that is not his are read by the same reader and gate the same: only they are
+    no utterance of his, and their landing records none (`_the_files_review`)."""
+    said, doc = str(said).strip(), _artifact.parse(_planning.text_of(plan))
     if not said or not reviewed(plan):
-        return ()
+        return (), doc["review"]
     llm = llm_factory(engine.system_model(), execution=execution_of(engine))
+    # …in the order he said them, whatever else the project's log holds
+    us = [*({**u, "at": 0} for u in engine.utterances_to_be(root_id, goal) if u["act"] not in ("go", "note")),
+          *({"id": n["id"], "act": "note", "said": n["note"], "at": 0} for n in _planning.notes_of(doc["notes"])),
+          {"id": "go1", "act": "go", "said": said, "at": 0}]
     try:
         with _critic_runner.drafting() as scratch:
             _, rid, _ = build_graph_live(spec, goal, scratch, root_id=str(root_id), assignee=caller_id())
-            found = _critic_runner.heard_obligations(scratch, scratch.graph.get_task(rid), llm, said)
+            found = _critic_runner.words_decided(scratch, scratch.graph.get_task(rid), llm, doc["review"], us, ["go1"])
     finally:
         engine.record_llm_usage(Stage.UNDECIDED_OBLIGATIONS, llm, TaskId(str(root_id)))
     if found is None:
-        return ({"obligation": "the reading of the go's words did not run", "admits": "the go given again reads them"},)
-    return tuple({**g, "of": "go"} for g in found)
+        return ({"obligation": "the reading of the go's words did not run", "admits": "the go given again reads them"},), doc["review"]
+    return found[1], {**doc["review"], **(found[0] if doc["review"].get("goal_reading") else {})}
 
 
 def _the_landings_readers(engine: Engine, plan, goal: str, spec, root_id, said: str, dispute: str,
@@ -773,14 +779,14 @@ def _the_landings_readers(engine: Engine, plan, goal: str, spec, root_id, said: 
     it was shown with the plan — never remade by the machine under the go he gave. Anything else is read by the doors'
     review, what stays open answered by whoever decomposes (§9.7): a machine by its own moves (`issuer.machine_answers`),
     a party by himself (None)."""
-    beyond = _the_gos_obligations(engine, plan, goal, spec, root_id, said) if plan is not None else ()
+    beyond, joined = _the_gos_obligations(engine, plan, goal, spec, root_id, said) if plan is not None else ((), {})
     if beyond and not dispute.strip():
         return None, None, _held_by_the_go(root_id, plan, beyond), given
     if given:
         changed = plan is not None and _the_planners(plan)
         return _admitted_by_its_go(str(said).strip(), dispute.strip(), changed), None, None, True
     if plan is not None:
-        return (_the_files_review(plan, beyond, dispute.strip()),
+        return (_the_files_review(plan, beyond, dispute.strip(), joined),
                 _the_persons if _the_decomposers_answers(engine, root_id, assignee) else None, None, True)
     return _the_doors_review, _the_decomposers_answers(engine, root_id, assignee, spec is None), None, False
 
@@ -791,37 +797,45 @@ def _the_persons(engine: Engine, node: str, spec):
     return spec
 
 
-def _the_files_review(plan: str, heard: tuple = (), why: str = ""):
+def _the_files_review(plan: str, heard: tuple = (), why: str = "", joined: Optional[dict] = None):
     """The review the system's planner ran over exactly this file (`planning.author`), taken as the reading of each
     draft its go lands — no model called: a root's creation reads the goal's undecided obligations; the split, the
     criteria its parts leave unsecured and their conflicts, with the obligations where no root's creation read them.
     `heard`: what the go's words oblige that no criterion carries, on every reading, each answered by the person's `why`
-    for running the plan as it stands."""
+    for running the plan as it stands. What his words were read to oblige — the file's reading, the go's joined to it
+    (`joined`, `_the_gos_obligations`) — lands with the root it creates, every utterance the go stands on recorded read."""
     doc, rooted = _artifact.parse(_planning.text_of(plan)), set()
-    r, leaf = doc["review"], not (doc["spec"] or {}).get("subtasks")
+    r, leaf = joined or doc["review"], not (doc["spec"] or {}).get("subtasks")
+    sents = {s["id"]: s for s in (r.get("goal_reading") or {}).get("sentences") or ()}
     # …A LEAF HAS NO SPLIT TO SECURE: an obligation of the goal no criterion writes is no failure of an atomic root's
     # validation but of the goal's setting, read at contact (§8.3) — residue, never the go's hold, with what the review
     # left there (a clause of a criterion no pin of it refuses); a note's ask stays his
     left = tuple(g for g in [*(r.get("undecided_obligations") or ()), *(r.get("residue") or ())]
-                 if leaf and g.get("of") != "note")
-    owed = tuple(g for g in r.get("undecided_obligations") or () if g not in left)
+                 if leaf and _critic_runner.act_of(g) != "note" and obliges(g, sents))
+    owed = tuple(g for g in r.get("undecided_obligations") or () if g not in left and obliges(g, sents))
 
     def read(engine: Engine, node: str) -> None:
         """The draft on `node` read by the file's review."""
         root = engine.draft(TaskId(node))[0] == _ROOT
+        over = not root and node in rooted            # …the split of the root just read: the goal's reading stands on it
         if root:
             rooted.add(node)
-        undecided, residue = (owed if root or node not in rooted else ()) + tuple(heard), left if root else ()
+        undecided, residue = () if over else owed + tuple(heard), left if root else ()
         verdicts = () if root else tuple(r.get("criteria_verdicts") or ())
         conflicts = () if root else tuple(r.get("conflicts") or ())
         gaps = undecided or conflicts or any(v.get("verdict") != "sufficient" for v in verdicts)
         found = ("\n".join([*map(undecided_line, undecided), *map(_critic_runner.residue_line, residue)]) if root else
                  str(r.get("semantic_findings") or ""))
-        _critic_runner.review_draft(engine, TaskId(node), read=lambda *_: NodeCritique(
-            node, gate_passed=bool(r.get("gate_passed", True)),
-            semantic_covered=None if r.get("semantic_covered") is None else not gaps, semantic_findings=found,
-            criteria_verdicts=verdicts, conflicts=conflicts, undecided_obligations=undecided, residue=residue,
-            goal_read=bool(undecided or residue)))
+
+        def reading(scratch: Engine, *_) -> NodeCritique:
+            """The file's review as the reading of the draft, over what the go stands on."""
+            kept = _critic_runner.landed_reading(scratch, TaskId(node), r if root else {}, undecided, residue)
+            return NodeCritique(
+                node, gate_passed=bool(r.get("gate_passed", True)),
+                semantic_covered=None if r.get("semantic_covered") is None else not gaps, semantic_findings=found,
+                criteria_verdicts=verdicts, conflicts=conflicts, undecided_obligations=undecided, residue=residue,
+                goal_read=bool(undecided or residue) or bool(root and r.get("goal_reading")), **kept)
+        _critic_runner.review_draft(engine, TaskId(node), read=reading)
         # …only what this draft leaves open: an answer given on the root's creation is carried onto its split's reading
         # of the same words (`carried_disputes`), and answering it again is refused
         still = set(open_findings(engine.drafts_review(TaskId(node))) or ())
@@ -896,8 +910,8 @@ def _admitted_by_its_go(said: str, dispute: str, changed: bool = False):
 
     def admit(engine: Engine, node: str) -> None:
         """The draft on `node` recorded as admitted by the go."""
-        _critic_runner.review_draft(engine, TaskId(node), read=lambda *_: NodeCritique(node, gate_passed=True,
-                                                                                      semantic_findings=why))
+        _critic_runner.review_draft(engine, TaskId(node), read=lambda scratch, *_: NodeCritique(
+            node, gate_passed=True, semantic_findings=why, goal_reading=_critic_runner.stood_read(scratch, TaskId(node))))
         engine.dispute_review_finding(TaskId(node), NO_VERDICT, why, AgentId(caller_id()))
     return admit
 
@@ -1126,7 +1140,7 @@ def _a_new_roots_go(engine: Engine, root_id: str, request: str, plan, spec, mode
         return None
     if (plan is None and spec is None and model is None and holds_its_work(engine, root_id, assignee)
             and str(request or "").strip()):
-        engine.hear(root_id, "request", request)
+        engine.say_pending(root_id, "request", request)
         return yours_to_write(engine, request)
     if not signed_by_the_person() and engine.goal_issuer(
             _the_goals_holder(engine, assignee, by_the_planner(plan, spec)), issuer) == PERSON:
@@ -1150,26 +1164,31 @@ def by_the_planner(plan, spec) -> bool:
 REASSIGN, persons_move, signed_by_the_person = _tools.REASSIGN, _tools.persons_move, _tools.signed_by_the_person
 
 
-def _the_persons_move(engine: Engine, tid, sig: str) -> None:
+def _the_persons_move(engine: Engine, tid, sig: str) -> Optional[dict]:
     """An issuer move on a node whose issuer is the person (`Engine.issued_by_the_person`), a verdict included, is
     whoever's is signed in as them, its content the signal's own (§11.3): the issuer accepts by the criteria, and no
-    quote of the person is a step of the canon (his decision of 2026-12-04). Words sent beside it go on the feed. Never
-    refuses."""
+    quote of the person is a step of the canon (his decision of 2026-12-04). Words sent beside it go on the feed, and are
+    handed on with the act, {node, act, said}: said where the move lands (`engine.SAID_BESIDE`). Never refuses."""
     if not persons_move(engine, tid, sig) or ((p := CALLER.get()) is not None and p.a_page):
         return                          # …the person's own page making it: the move itself is their word
     if not (said := PERSONS_WORDS.get().strip()):
         return
     act = "verdict" if sig in (Verdict.PASS.value, Verdict.FAIL.value) else "answer"
     engine.emit_info(act, f"{tid}: {sig} on the person's words: «{said[:300]}»")
-    engine.hear(tid, act, said)
+    return {"node": str(tid), "act": act, "said": said}
 
 
-def _heard_at_the_go(engine: Engine, user_said: str, root_id) -> int:
-    """Every go's words kept over its root (`Engine.hear`, the person's own act alone) — a second go's too (critic over
-    677b376). Returns how many were heard over it before (`Engine.heard_back`)."""
-    before = engine.heard_count(root_id)
-    engine.hear(root_id, "go", user_said)
-    return before
+def _heard_at_the_go(engine: Engine, user_said: str, root_id, plan: Optional[str] = None) -> None:
+    """Every go's words kept over its root (`Engine.say_pending`, the person's own act alone), pending until it lands — a
+    second go's too (critic over 677b376) —, after his notes on the plan it is given on: said over the goal the plan is
+    of, they are said of the root it makes, under the ids the file's reading names them by; over a standing node, whose
+    own notes hold those ids, under the next."""
+    engine.drop_the_gos_words(root_id)
+    new = engine.graph.get_task(TaskId(str(root_id))) is None
+    for n in _planning.notes_of(_artifact.parse(_planning.text_of(plan))["notes"]) if plan is not None else ():
+        if n["his"]:
+            engine.say_pending(root_id, "note", n["note"], n["id"] if new else engine.next_note(root_id))
+    engine.say_pending(root_id, "go", user_said)
 
 
 def recorded_at_the_go(engine: Engine, goal: str, user_said: str = "", root_id=ROOT_ID) -> dict:
@@ -1351,8 +1370,8 @@ def plan(engine: Engine, request: str = "", model: Optional[str] = None, executo
     if not str(request or "").strip():
         return {"refused": True, "error": "plan needs the request, or `writing=<handle>` to read one being written"}
     # …the person's request as they asked it, quotable whatever the plan's `goal` comes to say: the file is the agent's
-    # (`Engine.hear` keeps it only where he signs it)
-    engine.hear(root_id, "request", request)
+    # (`Engine.say_pending` keeps it only where he signs it), said once the goal it asks for is posed: this call polls
+    engine.say_pending(root_id, "request", request)
     if model is None and holds_its_work(engine, root_id):
         return yours_to_write(engine, request, root_id)
     model = model or engine.planner_model()
@@ -2809,13 +2828,20 @@ def _with_the_persons_words(fn, move: str = Signal.ASSIGN.name):
 
     @functools.wraps(fn)
     def _call(*a, user_said: str = "", **kw):
-        token = PERSONS_WORDS.set(str(user_said or ""))
+        token, beside = PERSONS_WORDS.set(str(user_said or "")), SAID_BESIDE.set(None)
         try:
             if "task_id" in (got := sig.bind_partial(*a, **kw).arguments):
-                _the_persons_move(got["engine"], TaskId(str(got["task_id"])), str(got.get("signal", move)).strip().upper())
-            return fn(*a, **({"user_said": user_said} if own else {}), **kw)
+                SAID_BESIDE.set(_the_persons_move(got["engine"], TaskId(str(got["task_id"])),
+                                                  str(got.get("signal", move)).strip().upper()))
+            out = fn(*a, **({"user_said": user_said} if own else {}), **kw)
+            # …a move the call made with no signal on the node — a goal handed to another acceptor — took effect with it
+            if (said := SAID_BESIDE.get()) and not said.get("carried") and not (
+                    isinstance(out, dict) and (out.get("refused") or out.get("error") or out.get("held"))):
+                got["engine"].hear(said["node"], said["act"], said["said"])
+            return out
         finally:
             PERSONS_WORDS.reset(token)
+            SAID_BESIDE.reset(beside)
     if not own:
         _call.__signature__ = sig.replace(parameters=[*sig.parameters.values(), inspect.Parameter(
             "user_said", inspect.Parameter.KEYWORD_ONLY, default="", annotation=str)])

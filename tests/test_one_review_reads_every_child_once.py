@@ -6,13 +6,15 @@ v3, §1, §8).
 CONTROL: read the parent's goal again in `critique_node` (`_undecided_obligations`) → the split's last test is red;
 read each part in a call of its own → the first is red; drop `_root_over_its_review` from `Engine.assign_task` → the
 root's tests are red."""
+import json
+
 import pytest
 
 import gfso.tools as T
 from gfso.config import SUFFICIENCY_READINGS
 from gfso.core.types import AgentId, State, TaskId
 from gfso.engine.validation import DraftUnreviewed
-from tests.support import make_engine
+from tests.support import words_asked, make_engine, words_read
 from tests.test_a_split_is_admitted_over_its_answered_review import (Checker, ROOT, _create_root, _decompose, _kid,
                                                                      _review, engine, _gate_on)  # noqa: F401
 
@@ -80,9 +82,9 @@ class RootReader(Checker):
 
     def complete(self, prompt, context=None, **kw):
         self.prompts.append(prompt)
-        if "Name every obligation of the GOAL" in prompt:
+        if words_asked(prompt):
             self.calls.append({"cost_usd": 0.0})
-            return '{"gaps": [{"obligation": "it reports its result", "admits": "a silent run"}]}'
+            return json.dumps(words_read(prompt, [{"obligation": "it reports its result", "admits": "a silent run"}]))
         return super().complete(prompt, context, **kw)
 
 
@@ -97,9 +99,9 @@ def bare(monkeypatch):
 def test_a_root_created_directly_is_read_before_its_issue(bare, monkeypatch):
     assert "review_decomposition(task_id=root)" in _create_root(bare)["error"] and bare.graph.get_task(ROOT) is None
     _review(bare, monkeypatch, reader := RootReader())
-    assert [p for p in reader.prompts if f"# THE NODE: {ROOT}" in p and "# GOAL\nthe goal" in p], "its own goal read"
+    assert [p for p in reader.prompts if f"# THE NODE: {ROOT}" in p and "[1] the goal" in p], "its own goal read"
     left = bare.open_l2_findings(ROOT, draft=True)
-    assert left == ["undecided: it reports its result"], left
+    assert left == ["undecided: (goal1.1) it reports its result"], left
     assert "left open" in _create_root(bare)["error"]
     T.dispute_finding(bare, "root", left[0], "contact decides it, the run prints what it did", agent="user")
     _create_root(bare)

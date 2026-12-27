@@ -1,7 +1,7 @@
 """The person's words are carried and read where they set the goal (§2.2, §9.1, §12.10): a revision keeps a criterion's
 `asked` unless it says other words; a go whose words oblige what no criterion carries is refused before anything is
 built — read by Level 2's goal-obligation reading over those words against the plan's criteria as written
-(`critic.runner.heard_obligations`), never by a list of words: an approval in any phrasing is admitted with no second
+(`critic.runner.words_decided`), never by a list of words: an approval in any phrasing is admitted with no second
 review, an ask refuses the go naming it, lifted by the person's own act (a refine, or the go again with his
 reason, recorded as his answer); and words heard at a go whose build made no root are not left on its id.
 
@@ -99,10 +99,10 @@ def _a_files_go(said: str, monkeypatch, found=(), dispute: str = ""):
     """The go on a reviewed plan file, its words read by a reader answering `found`; what it was asked, on `asked`."""
     asked = []
 
-    def reader(engine, task, llm, words):
-        asked.append((str(task.id), words))
-        return tuple(found)
-    monkeypatch.setattr(R, "heard_obligations", reader)
+    def reader(engine, task, llm, review, us, only):
+        asked.extend((str(task.id), u["said"]) for u in us if u["id"] in only)
+        return {}, tuple(found)
+    monkeypatch.setattr(R, "words_decided", reader)
     e = _engine()
     # …a review with its verdict: a silent one is named to nobody at the go, so the go does not answer it
     text = A.render(GOAL, _plan(), {"by": "m", "gate_passed": True, "semantic_covered": True})

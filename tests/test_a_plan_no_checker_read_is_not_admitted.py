@@ -14,7 +14,7 @@ import json
 import pytest
 
 from tests.engines import old_record
-from tests.support import splits_before_the_draft_gate
+from tests.support import words_read, splits_before_the_draft_gate
 
 import gfso.decompose as D
 import gfso.issuer as I
@@ -111,8 +111,9 @@ class _Checker:
         if not self.readable or ('"gaps"' in p and not self.goal):
             return "sorry, I cannot"
         if '"gaps"' in p:      # …a split's parts are read in one call, each obligation with its part
-            return json.dumps({"gaps": [{"obligation": "reports missing keys", "admits": "a tool that ignores keys",
-                                         **({"part": "kid"} if "# ITS PARTS" in p else {})}]})
+            gap = {"obligation": "reports missing keys", "admits": "a tool that ignores keys",
+                   **({"part": "kid"} if "# ITS PARTS" in p else {})}
+            return json.dumps(words_read(p, [gap]) or {"gaps": [gap]})
         if '"decided"' in p:
             return json.dumps({"decided": []})
         return json.dumps({"criteria": [{"criterion": "g", "verdict": "sufficient", "why": "ok"}], "conflicts": []})
@@ -229,7 +230,8 @@ class _GoalOnceThenNothing:
         if '"gaps"' in (prompt or ""):
             self.n += 1
             if self.n == 1:
-                return json.dumps({"gaps": [{"obligation": "reports missing keys", "admits": "x"}]})
+                gap = {"obligation": "reports missing keys", "admits": "x"}
+                return json.dumps(words_read(prompt, [gap]) or {"gaps": [gap]})
         return "sorry"
 
     def __getattr__(self, n):

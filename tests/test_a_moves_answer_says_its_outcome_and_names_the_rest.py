@@ -50,7 +50,7 @@ from gfso.engine.moves import READS
 from gfso.engine.validation import DraftUnreviewed
 from gfso.mcp import text as X
 from gfso.mcp.server import create_server
-from tests.support import DENIAL_ENTRY, criterion, make_engine
+from tests.support import words_read, DENIAL_ENTRY, criterion, make_engine
 
 ME = "user"
 N = 12
@@ -74,7 +74,7 @@ class Checker:
         self.calls.append({"cost_usd": 0.0})
         names = sorted(n for n in self.about if n in prompt)
         return json.dumps({"criteria": [{"criterion": n, "verdict": self.verdict, "why": "read"} for n in names],
-                           "conflicts": [], "gaps": [], "obligations": [], "decided": []})
+                           "conflicts": [], "gaps": [], "obligations": [], "decided": [], **words_read(prompt)})
 
     def __getattr__(self, name):
         return lambda *a, **k: None

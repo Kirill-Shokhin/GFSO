@@ -132,10 +132,24 @@ Written by `planning._review`: `by` (the reviewing model), `gate_passed`, `l0l1_
 criterion decides) and `criteria_verdicts` (each `{criterion, verdict, why}`). The review is what the customer reads
 to decide whether to send a note; `refine` hands its open `undecided_obligations` to the round with the note.
 
+It also keeps what the customer's words were read to oblige, as the node's review record does, so that neither the next
+note nor the go reads the goal again:
+
+- `goal_reading`: `read`, the ids of the utterances read (`goal1`, the goal's text; `note1`, `note2`, … the notes);
+  `sentences`, each sentence of them as `{id, at, is, votes, replaced_by}`: its id (`goal1.2`), where it stands in its
+  utterance, its digest, what each reading called it (`demand` or `background`, and why), and the later sentence that
+  stands in its place, if one does; the obligations `open`, `residue` and `closed`; and `unplaced`, the findings that
+  named no one sentence and were not taken.
+- `goal_obligations`: every obligation read, decided or not, each with the `sentence` that states it.
+
+An entry of `undecided_obligations` names its `sentence` too: one of a note starts with `note`. A file without these
+fields (an earlier build's) is read as before; its next note reads the goal with it, once.
+
 ### `[[notes]]`
 
-`{note, by, answer}`: the customer's note, the model that answered it, and the answer, which is what the round changed in
-the plan stated mechanically (`planning.changes`), or that it changed nothing. A refine appends one; it never edits the
+`{id, note, his, by, answer}`: the note's id (`note1`, … by its place), the customer's note, whether the person's own login
+sent it, the model that answered it, and the answer, which is what the round changed in the plan stated mechanically
+(`planning.changes`), or that it changed nothing. At the go, the notes of his login are recorded with the goal as his words. A refine appends one; it never edits the
 earlier ones.
 
 ### `[inputs]` and how input files are named

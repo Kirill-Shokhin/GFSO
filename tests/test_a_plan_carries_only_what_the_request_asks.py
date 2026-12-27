@@ -141,7 +141,6 @@ def test_a_customers_note_asks_too(monkeypatch, no_model):
     monkeypatch.setattr(D, "refine_with", lambda *a, **k: (True, _plan_of(ASKED, noted), []))
     monkeypatch.setattr(planning, "extract_spec", lambda *a, **k: _plan_of(ASKED, noted))
     monkeypatch.setattr(D, "repaired_before_build", lambda spec, *a, **k: spec)
-    monkeypatch.setattr(planning, "build_graph_live", lambda *a, **k: (None, "root", []))
     text = planning.refine(artifact.render(GOAL, _plan_of(ASKED), {"by": "m"}), "an empty file prints 0", "m")
     p = artifact.parse(text)
     assert {c["name"]: c.get("asked") for c in p["spec"]["root_criteria"]} == {"top": ASKED["asked"],

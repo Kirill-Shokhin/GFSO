@@ -2549,6 +2549,8 @@ def machine_answers(verbs: "Verbs | None"):
             return spec
         with drafting(engine) as s:
             s.admit_a_draft(draft)
+            for w in engine.drafts.words(engine.drafts.held(tid)):
+                s.mint(**w)
             s.take_the_drafts_review(tid, rec)
             try:
                 for key in left:
@@ -2586,7 +2588,7 @@ def carry_back(s, engine, tid) -> None:
 
 
 #: what a reading of the draft keeps of the findings — carried from the scratch where a claim was heard over the same split
-_HEARD = ("goal_reading", "parts_obligations", "undecided_obligations", "residue", "background", "closed", "ended",
+_HEARD = ("goal_reading", "goal_obligations", "parts_obligations", "undecided_obligations", "residue", "background", "closed", "ended",
           "claims", "semantic_covered", "semantic_findings")
 
 

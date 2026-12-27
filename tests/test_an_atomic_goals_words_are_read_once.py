@@ -7,9 +7,9 @@ import json
 import gfso.decompose as D
 from gfso.critic import runner as R
 from gfso.decompose import artifact, planning
+from tests.support import words_asked, words_read
 
 GOAL = "Write exts: python exts.py DIR prints how many files of each extension DIR holds."
-READ = "Name every obligation of the GOAL"
 OBLIGATION = {"obligation": "prints a count per extension", "admits": "prints nothing",
               "kind": "unprobed_condition",
               "clauses": [{"clause": "a count per extension", "admits": "prints no count"}]}
@@ -24,9 +24,9 @@ class Counting:
 
     def complete(self, prompt, context=None, **kw):
         self.calls.append({"cost_usd": 0.0})
-        if READ in prompt:
+        if words_asked(prompt):
             self.reads += 1
-            return json.dumps({"gaps": [OBLIGATION]})
+            return json.dumps(words_read(prompt, [OBLIGATION]))
         if "THE GOAL'S OBLIGATIONS, AS ITS READING NAMED THEM" in prompt:
             return json.dumps({"decided": [], "open": [{"n": "1", "admits": "prints nothing", "kind": "unprobed_condition"}]})
         return json.dumps({"verdict": "atomic", "why": "one script", "gaps": [], "items": [], "results": [],

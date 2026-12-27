@@ -22,7 +22,7 @@ from gfso.core.handlers.structural import check_procedure
 from gfso.decompose.extract import extract_spec
 from gfso.engine.validation import session_fit
 from tests.engines import old_record
-from tests.support import REGISTER, criterion, emptied, instrument_passes, make_engine, pinned
+from tests.support import words_read, REGISTER, criterion, emptied, instrument_passes, make_engine, pinned
 from tests.test_an_edge_is_not_deleted_by_omission import _a_producer_and_a_consumer
 
 
@@ -140,8 +140,8 @@ class _Model:
     def complete(self, prompt, context=""):
         self.calls.append({"stage": "x", "output_tokens": 1})
         if "obligation of the GOAL" in prompt:          # the goal's reading; its deciding call is read as no answer
-            return "```json\n" + json.dumps({"gaps": [{"obligation": g, "admits": "a result that ignores it"}
-                                                      for g in self.gaps]}) + "\n```"
+            gaps = [{"obligation": g, "admits": "a result that ignores it"} for g in self.gaps]
+            return "```json\n" + json.dumps(words_read(prompt, gaps) or {"gaps": gaps}) + "\n```"
         return "ALREADY-COVERED" if "CURRENT DECOMPOSITION" in prompt else "holes"
 
     def complete_structured(self, system, user, schema):
@@ -157,7 +157,7 @@ class _Reads(_Model):
 
     def complete(self, prompt, context=""):
         if '"gaps"' in prompt:
-            return json.dumps({"gaps": []})
+            return json.dumps(words_read(prompt) or {"gaps": []})
         if "DECOMPOSITION LEVEL UNDER CHECK" in prompt:
             return json.dumps({"criteria": [{"criterion": c["name"], "verdict": "sufficient", "why": "carried"}
                                             for c in _PLAN["root_criteria"]], "conflicts": []})

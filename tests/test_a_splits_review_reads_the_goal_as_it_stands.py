@@ -9,7 +9,8 @@ than the whole reading whose open list holds obligations of an old text is read 
 
 CONTROL (`runner._read_of_another_text`): never read the goal → the changed-goal tests are red; read the goal whenever
 the record holds a reading → the unchanged-goal tests are red; drop the `_goal_grew` clause → the
-grown-words test is red; drop the open-list clause → the older-record test is red."""
+grown-words test is red; drop the open-list clause → the older-record test is red; every utterance
+unread each round (`runner._unread`), or the whole reading asked again (`runner._to_recheck`) → the grown-words test is red."""
 import json
 import re
 
@@ -20,7 +21,7 @@ import gfso.tools_llm as TL
 from gfso.core.types import TaskId
 from gfso.critic import runner as R
 from gfso.critic.runner import goal_key, goal_of
-from tests.support import criterion
+from tests.support import words_asked, criterion
 from tests.test_a_split_is_admitted_over_its_answered_review import RISKS
 from tests.test_a_not_demanded_answer_stands_on_the_text_it_judged import Person, _answered, engine  # noqa: F401
 from tests.test_l2_converges import PARTS, RECHECK, ROOT
@@ -49,7 +50,7 @@ class Model(Checker):
             if self.stated is not None:
                 self.calls.append({"cost_usd": 0.0})
                 return json.dumps({"items": [{"n": n, "states": self.stated(o)} for n, o in listed]})
-        elif GOAL_READ in prompt or RECHECK in prompt and PARTS not in prompt:
+        elif words_asked(prompt) or GOAL_READ in prompt or RECHECK in prompt and PARTS not in prompt:
             self.goal_reads.append(prompt)
         return super().complete(prompt, context, **kw)
 
@@ -145,15 +146,22 @@ def test_an_obligation_the_new_text_no_longer_states_is_ended_with_why(monkeypat
 
 def test_words_that_only_grow_over_the_goal_are_read_for_what_they_add_not_as_a_new_goal(engine, monkeypatch):
     """His words added over the root's goal, his answer standing on it: the split reviewed as it stands reads them for
-    the answer, and reads the goal as a whole no more than before."""
+    the answer, and reads the goal as a whole no more than before: one deciding call, over what is open and what they add."""
     _answered(engine, monkeypatch)
+    rec = engine.get_critique(ROOT)         # …with one of his words a pin decided before
+    rec["goal_obligations"].append({"obligation": "it exits 0", "admits": "it exits 1", "sentence": "go1.1"})
+    engine._storage.store_critique(ROOT, json.dumps(rec))
+    was_open = _open(rec)
     engine.hear(ROOT, "revise", "g1 now also checks the exit code")
-    reader = Person(added={"gaps": [{"obligation": "it checks the exit code", "admits": "x"}]})
+    reader = Person(added={"gaps": [{"obligation": "it checks the exit code", "admits": "x"}]}, decide=[
+        {"decided": ["2"], "open": [{"n": "1", "admits": "no pin runs it"}]}])      # …what they add, a pin decides
     R.review_decomposition(engine, ROOT, reader)
-    added = lambda p: "CUSTOMER'S NOTES" in p or "# THE PERSON'S NEW WORDS" in p
+    added = lambda p: words_asked(p) == "added" or "# THE PERSON'S NEW WORDS" in p
     assert [p for p in reader.prompts if added(p)], "his added words were not read"
     assert not [p for p in reader.prompts if not added(p) and PARTS not in p and (
-        GOAL_READ in p or R.STATED_MARK in p or RECHECK in p)], "words that only grew read the goal as a new one"
+        words_asked(p) == "goal" or GOAL_READ in p or R.STATED_MARK in p)], "words that only grew read the goal as a new one"
+    asked = [re.findall(r"^\d+\. (.*)$", p.split(RECHECK, 1)[1], re.M) for p in reader.prompts if RECHECK in p]
+    assert asked == [[*was_open, "it checks the exit code"]], "decided in one call, what a pin decided before not among them"
     assert engine.open_l2_findings(ROOT) == []
 
 

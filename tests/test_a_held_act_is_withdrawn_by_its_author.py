@@ -21,7 +21,7 @@ from gfso.core.types import AgentId, Signal, SignalData, TaskId
 from gfso.engine.admission import the_drafts_review
 from gfso.engine.validation import DraftUnreviewed
 from tests.engines import old_record
-from tests.support import criterion
+from tests.support import criterion, words_read
 from tests.test_a_split_is_admitted_over_its_answered_review import (Checker, RISKS, ROOT, _admitted, _kid, _two,
                                                                      engine, _gate_on)  # noqa: F401
 
@@ -146,7 +146,7 @@ class _Reads(Checker):
         return json.dumps({"criteria": [{"criterion": n, "verdict": "insufficient" if n == "cx" else self.verdict,
                                          "why": "read"} for n in names],
                            "conflicts": [{"between": ["kk1", "kk2"], "why": "d1: both write one file"}]
-                           if _Reads.conflict else [], "gaps": [], "obligations": [], "decided": []})
+                           if _Reads.conflict else [], "gaps": [], "obligations": [], "decided": [], **words_read(prompt)})
 
 
 def _kk(i: str) -> dict:

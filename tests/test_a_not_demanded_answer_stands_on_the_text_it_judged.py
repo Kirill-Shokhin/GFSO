@@ -27,6 +27,7 @@ naming nothing → the older-answer tests; the answer stamped from the round's `
 → the no-goal-round test."""
 import dataclasses
 import json
+import re
 
 import pytest
 
@@ -36,11 +37,13 @@ import gfso.tools_llm as TL
 from gfso.core.graph.review import asked_again, draft_record_key
 from gfso.core.types import AgentId, TaskId
 from gfso.engine.validation import DraftUnreviewed
+from tests.support import numbered_words, words_asked, words_read
 from tests.test_a_split_is_admitted_over_its_answered_review import Checker, _two
 from tests.test_l2_converges import (FIRST, GOAL, PARTS, ROOT, Reader, _decompose, _gate_on,  # noqa: F401
                                      _kid, _review, _round, engine)
 
 O, P = "work proceeds under the new criteria", "[k1] it logs its errors"
+KEY = f"undecided: (go1.1) {O}"          # …O is read from the one sentence of his words at the go
 WORDS = "Of course under the new criteria, as agreed"
 GOAL_READ = "Name every obligation of the GOAL"
 WHY = "his words set the criteria apart from what the result is asked to do"
@@ -50,12 +53,20 @@ K1 = TaskId("k1")
 class Person(Reader):
     """The checker port, `goal` answering each reading of a node's own goal."""
 
-    def __init__(self, goal=(O,), **k):
-        super().__init__(GOAL, [FIRST], **k)
+    def __init__(self, goal=(O,), decide=(FIRST,), **k):
+        super().__init__(GOAL, decide, **k)
         self.goal = list(goal)
 
     def complete(self, prompt, context=None, **kw):
-        """A reading of the node's own goal answered by `goal`; anything else as `Reader` answers it."""
+        """A reading of the node's own goal answered by `goal`, of his added words by `added`; anything else as `Reader`
+        answers it."""
+        if asked := words_asked(prompt):
+            self.prompts.append(prompt)
+            self.calls.append({"cost_usd": 0.0})
+            said = numbered_words(prompt).values()        # …O by the sentence that states it, where it is read again
+            return json.dumps(words_read(prompt, [{"obligation": o, "admits": "it breaks", **({"sentence": WORDS} if WORDS in said else {})}
+                                                  for o in self.goal]
+                                         if asked == "goal" else [g for g in (self.added or {}).get("gaps", ()) if "part" not in g]))
         if GOAL_READ in prompt and PARTS not in prompt and R.STATED_MARK not in prompt:
             self.calls.append({"cost_usd": 0.0})
             return json.dumps({"gaps": [{"obligation": o, "admits": "it breaks"} for o in self.goal]})
@@ -72,6 +83,8 @@ def _lapsed(e, key, node=ROOT, draft=False):
 
 
 def _rewrite(e, node, **spec):
+    if node == ROOT and "description" in spec:      # …where he sets the goal, its text is the last he said
+        e.mint(node, "goal", spec["description"])
     t = e.graph.get_task(node)
     e._graph.save_task(dataclasses.replace(t, spec=dataclasses.replace(t.spec, **spec)))
 
@@ -81,24 +94,24 @@ def _rewrite(e, node, **spec):
 def _goal(e, node=ROOT, **k):
     """A round reading `node`'s own goal: does his answer to O still stand?"""
     R.review_decomposition(e, node, Person(**k), read=R._root_reading)
-    return "undecided: " + O in (_record(e, node).get("disputes") or {})
+    return KEY in (_record(e, node).get("disputes") or {})
 
 
-def _answered(e, monkeypatch, **k):
+def _answered(e, monkeypatch, say=None, **k):
     """His words over the root, its split k1 + k2, the root's goal read to owe O, and his answer to it — `k`,
     not_demanded quoting his words by default."""
-    e.hear(ROOT, "go", WORDS)
     _two(e, monkeypatch)
-    # …the root's goal was read when it was posed: O is read from his words heard since
+    (say or (lambda: e.hear(ROOT, "go", WORDS)))()
+    # …the root's goal was read when it was posed: O is read from his words heard since the split's round
     R.review_decomposition(e, ROOT, Person(witness=[], added={"gaps": [{"obligation": O, "admits": "x"}]}),
                            read=R._root_reading)
-    answer = lambda: e.dispute_review_finding(ROOT, "undecided: " + O, WHY, AgentId("user"),
+    answer = lambda: e.dispute_review_finding(ROOT, KEY, WHY, AgentId("user"),
                                               **(k or {"kind": "not_demanded", "cites": WORDS}))
     if k:       # …decided_by is first a claim its witness hears, then his word held against what it found
         answer()
         R.review_decomposition(e, ROOT, Person(witness=[]), read=R._root_reading)
     answer()
-    assert _record(e, ROOT)["disputes"]["undecided: " + O]["kind"] == (k or {}).get("kind", "not_demanded")
+    assert _record(e, ROOT)["disputes"][KEY]["kind"] == (k or {}).get("kind", "not_demanded")
 
 
 def _act(e, monkeypatch, act):
@@ -133,7 +146,7 @@ def test_it_stands_over_rounds_silent_on_it(engine, monkeypatch):
     _answered(engine, monkeypatch)
     R.review_decomposition(engine, ROOT, Person(goal=()), read=R._root_reading)
     assert _goal(engine) and _goal(engine)
-    assert _lapsed(engine, "undecided: " + O) is None
+    assert _lapsed(engine, KEY) is None
 
 
 @pytest.mark.parametrize("spec, why", [({"description": "the goal, rewritten"}, "its goal was rewritten"),
@@ -143,8 +156,8 @@ def test_it_goes_with_the_goal_or_its_scope_rewritten_and_says_which(engine, mon
     _answered(engine, monkeypatch)
     _rewrite(engine, ROOT, **spec)
     assert not _goal(engine, stated=lambda o: True), "his answer stood over the text it judged rewritten"
-    assert _lapsed(engine, "undecided: " + O) == [why]
-    line = f"undecided: {O} — re-asked because {why}"
+    assert _lapsed(engine, KEY) == [why]
+    line = f"{KEY} — re-asked because {why}"
     assert T.get_review(engine, "root")["answers_lapsed"] == [line]
 
 
@@ -153,7 +166,7 @@ def test_his_words_that_only_add_leave_it(engine, monkeypatch):
     _answered(engine, monkeypatch)
     engine.hear(ROOT, "revise", "g1 now also checks the exit code")
     assert _goal(engine, added={"gaps": [{"obligation": "it checks the exit code", "admits": "x"}]})
-    assert _lapsed(engine, "undecided: " + O) is None
+    assert _lapsed(engine, KEY) is None
 
 
 def test_his_new_words_stating_it_take_it_back_quoted(engine, monkeypatch):
@@ -161,7 +174,7 @@ def test_his_new_words_stating_it_take_it_back_quoted(engine, monkeypatch):
     _answered(engine, monkeypatch)
     engine.hear(ROOT, "revise", "and work must proceed under the new criteria, I demand it")
     assert not _goal(engine, added={"gaps": [{"obligation": O, "admits": "x"}]})
-    assert _lapsed(engine, "undecided: " + O) == [
+    assert _lapsed(engine, KEY) == [
         "his new words «and work must proceed under the new criteria, I demand it» state it"]
 
 
@@ -172,9 +185,9 @@ def test_an_answer_naming_deciders_goes_with_one_rewritten(engine, monkeypatch):
     with pytest.raises(DraftUnreviewed):
         _criteria_rewritten(engine)                     # …k1's c1 rewritten as c1b: the one it names is gone
     _review(engine, monkeypatch, Checker())
-    assert "undecided: " + O not in (_record(engine, ROOT, draft=True).get("disputes") or {})
-    assert "undecided: " + O in engine.open_l2_findings(ROOT, draft=True)
-    assert _lapsed(engine, "undecided: " + O, draft=True), "it went with no word of why"
+    assert KEY not in (_record(engine, ROOT, draft=True).get("disputes") or {})
+    assert KEY in engine.open_l2_findings(ROOT, draft=True)
+    assert _lapsed(engine, KEY, draft=True), "it went with no word of why"
     with pytest.raises(DraftUnreviewed, match="re-asked because"):
         engine.land_a_draft(ROOT)
 
@@ -185,7 +198,7 @@ def test_a_not_demanded_answer_rests_on_no_child(engine, monkeypatch):
     _rewrite(engine, ROOT, description="the goal, rewritten")
     R.review_decomposition(engine, ROOT, Person(witness=[], stated=lambda o: True), read=R._root_reading)
     with pytest.raises(ValueError, match="rests on no child"):
-        engine.dispute_review_finding(ROOT, "undecided: " + O, WHY, AgentId("user"), kind="not_demanded",
+        engine.dispute_review_finding(ROOT, KEY, WHY, AgentId("user"), kind="not_demanded",
                                       cites=WORDS, rests_on=["k1"])
 
 
@@ -306,7 +319,11 @@ SEAM = ["the goal", WORDS, "his words above the seam"]
 def _at_the_seam(e, monkeypatch):
     """His words as `Engine.persons_words` gives them at a seam he issues: over the node, then above it."""
     words = list(SEAM)
+    ids = {SEAM[0]: "goal1", SEAM[1]: "go1", SEAM[2]: "root/go1"}
     monkeypatch.setattr(type(e), "persons_words", lambda self, t: list(words))
+    monkeypatch.setattr(type(e), "utterances_of", lambda self, t: [
+        {"id": ids.get(w, "revise1"), "act": re.sub(r"\d", "", ids.get(w, "revise1").split("/")[-1]), "said": w, "at": 1}
+        for w in words])
     return words
 
 
@@ -334,10 +351,11 @@ def test_his_words_said_at_the_seam_stating_it_take_a_parts_answer_back(engine, 
 def test_his_words_said_at_the_seam_that_only_add_leave_a_goal_answer(engine, monkeypatch):
     """The same reading of grown words on the goal's answer."""
     words = _at_the_seam(engine, monkeypatch)
-    _answered(engine, monkeypatch)
+    words.remove(WORDS)
+    _answered(engine, monkeypatch, say=lambda: words.insert(1, WORDS))
     words.insert(2, "g1 now also checks the exit code")
     assert _goal(engine, added={"gaps": [{"obligation": "it checks the exit code", "admits": "x"}]})
-    assert _lapsed(engine, "undecided: " + O) is None
+    assert _lapsed(engine, KEY) is None
 
 
 # === an act withdrawn leaves its answers, each on the text it judged ===
@@ -349,15 +367,15 @@ def test_an_answer_an_act_withdrawn_left_goes_with_its_text_rewritten(engine, mo
     with pytest.raises(DraftUnreviewed):
         T.edit_scope(engine, "root", ["the docs"], agent="user")
     _review(engine, monkeypatch, Person(stated=lambda o: True))
-    assert "undecided: " + O in engine.open_l2_findings(ROOT, draft=True)
-    T.dispute_finding(engine, "root", "undecided: " + O, WHY, agent="user", kind="not_demanded", cites=WORDS,
+    assert KEY in engine.open_l2_findings(ROOT, draft=True)
+    T.dispute_finding(engine, "root", KEY, WHY, agent="user", kind="not_demanded", cites=WORDS,
                       draft=True)
     engine.withdraw_a_draft(ROOT)
     with pytest.raises(DraftUnreviewed):
         T.edit_scope(engine, "root", ["the docs", "the website"], agent="user")
     _review(engine, monkeypatch, Person(stated=lambda o: True))
-    assert "undecided: " + O in engine.open_l2_findings(ROOT, draft=True), "his answer stood over its text rewritten"
-    assert _lapsed(engine, "undecided: " + O, draft=True) == ["its scope was rewritten"]
+    assert KEY in engine.open_l2_findings(ROOT, draft=True), "his answer stood over its text rewritten"
+    assert _lapsed(engine, KEY, draft=True) == ["its scope was rewritten"]
 
 
 def test_an_answer_an_act_withdrawn_left_stands_over_the_next_acts_criteria(engine, monkeypatch):
@@ -377,7 +395,7 @@ def _live(e, **k):
     """The root's split reviewed as it stands: its open findings, and how many readings of his added words it made."""
     reader = Person(**k)
     R.review_decomposition(e, ROOT, reader)
-    return e.open_l2_findings(ROOT), sum("CUSTOMER'S NOTES" in p or "# THE PERSON'S NEW WORDS" in p
+    return e.open_l2_findings(ROOT), sum(words_asked(p) == "added" or "# THE PERSON'S NEW WORDS" in p
                                           for p in reader.prompts)
 
 
@@ -389,12 +407,12 @@ def test_his_words_stating_it_over_a_live_split_take_it_back(engine, monkeypatch
     why = f"his new words «{DEMAND}» state it"
     for _ in range(2):
         _live(engine, added={"gaps": [{"obligation": O, "admits": "x"}]})
-        assert "undecided: " + O not in (_record(engine, ROOT).get("disputes") or {}), "his new demand stayed answered"
-        assert asked_again(_record(engine, ROOT), ["undecided: " + O]) == {
-            "undecided: " + O: f"undecided: {O} — re-asked because {why}"}
-    engine.dispute_review_finding(ROOT, "undecided: " + O, WHY, AgentId("user"), kind="not_demanded", cites=WORDS)
+        assert KEY not in (_record(engine, ROOT).get("disputes") or {}), "his new demand stayed answered"
+        assert asked_again(_record(engine, ROOT), [KEY]) == {
+            KEY: f"{KEY} — re-asked because {why}"}
+    engine.dispute_review_finding(ROOT, KEY, WHY, AgentId("user"), kind="not_demanded", cites=WORDS)
     _live(engine)
-    assert _lapsed(engine, "undecided: " + O) is None, "answered again, he was still told it was asked again"
+    assert _lapsed(engine, KEY) is None, "answered again, he was still told it was asked again"
 
 
 def test_his_words_that_only_add_over_a_live_split_are_read_once(engine, monkeypatch):
@@ -402,10 +420,12 @@ def test_his_words_that_only_add_over_a_live_split_are_read_once(engine, monkeyp
     _answered(engine, monkeypatch)
     engine.hear(ROOT, "revise", "g1 now also checks the exit code")
     news = {"gaps": [{"obligation": "it checks the exit code", "admits": "x"}]}
-    left, reads = _live(engine, added=news)
+    # …what they add, the criteria as they stand decide; what he answered stays open
+    decided = [{"decided": ["2"], "open": [{"n": "1", "admits": "no pin runs it", "kind": "unprobed_condition"}]}]
+    left, reads = _live(engine, added=news, decide=decided)
     assert left == [] and reads, "his added words were not read"
-    assert _live(engine, added=news) == ([], 0), "his words were read again for an answer they had been read for"
-    assert _lapsed(engine, "undecided: " + O) is None
+    assert _live(engine, added=news, decide=decided) == ([], 0), "his words were read again for an answer they had been read for"
+    assert _lapsed(engine, KEY) is None
 
 
 
@@ -414,7 +434,7 @@ def test_his_words_that_only_add_over_a_live_split_are_read_once(engine, monkeyp
 def _old_shape(e):
     """The root's answer as recorded before answers carried their text."""
     rec = _record(e, ROOT)
-    rec["disputes"]["undecided: " + O].pop("text")
+    rec["disputes"][KEY].pop("text")
     e._storage.store_critique(ROOT, json.dumps(rec))
 
 
@@ -424,7 +444,7 @@ def test_an_older_answer_stands_over_a_rewrite_of_the_criteria(engine, monkeypat
     _old_shape(engine)
     _act(engine, monkeypatch, _criteria_rewritten)
     assert _goal(engine), "an answer older than its stamp was asked again about unchanged words"
-    assert _record(engine, ROOT)["disputes"]["undecided: " + O].get("text"), "it was never stamped"
+    assert _record(engine, ROOT)["disputes"][KEY].get("text"), "it was never stamped"
 
 
 def test_an_older_answer_goes_with_its_goal_rewritten(engine, monkeypatch):
@@ -433,7 +453,7 @@ def test_an_older_answer_goes_with_its_goal_rewritten(engine, monkeypatch):
     _old_shape(engine)
     _rewrite(engine, ROOT, description="the goal, rewritten")
     assert not _goal(engine, stated=lambda o: True)
-    assert _lapsed(engine, "undecided: " + O) == ["its goal was rewritten"]
+    assert _lapsed(engine, KEY) == ["its goal was rewritten"]
 
 
 def test_an_older_parts_answer_takes_its_text_from_its_parts_entry(engine, monkeypatch):
@@ -450,14 +470,15 @@ def test_an_older_parts_answer_takes_its_text_from_its_parts_entry(engine, monke
 
 
 def test_an_answer_given_over_a_round_that_read_no_goal_judged_what_was_read(engine, monkeypatch):
-    """His words heard after the goal was last read, then a split round that reads no goal, then his answer: it judged
-    the text its finding was read from, not words no reading read — those are read for it at the next goal reading."""
-    engine.hear(ROOT, "go", WORDS)
+    """His words heard after the goal was last read, then his answer: it judged the text its finding was read from, not
+    words no reading read — those are read for it at the next reading of his words (a split's round, which left them
+    unread, now reads them)."""
     _two(engine, monkeypatch)
+    engine.hear(ROOT, "go", WORDS)
     R.review_decomposition(engine, ROOT, Person(witness=[], added={"gaps": [{"obligation": O, "admits": "x"}]}),
                            read=R._root_reading)
-    engine.hear(ROOT, "revise", DEMAND)
     _live(engine)
-    engine.dispute_review_finding(ROOT, "undecided: " + O, WHY, AgentId("user"), kind="not_demanded", cites=WORDS)
+    engine.hear(ROOT, "revise", DEMAND)
+    engine.dispute_review_finding(ROOT, KEY, WHY, AgentId("user"), kind="not_demanded", cites=WORDS)
     assert not _goal(engine, added={"gaps": [{"obligation": O, "admits": "x"}]}), "his demand stood answered unread"
-    assert _lapsed(engine, "undecided: " + O) == [f"his new words «{DEMAND}» state it"]
+    assert _lapsed(engine, KEY) == [f"his new words «{DEMAND}» state it"]

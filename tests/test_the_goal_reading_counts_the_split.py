@@ -10,7 +10,7 @@ import json
 from gfso.critic import runner as R
 from gfso.critic.types import NodeCritique
 from gfso.core.types import AgentId, CriterionMapping, TaskId
-from tests.support import REGISTER_SPLIT, make_engine, spec
+from tests.support import words_read, REGISTER_SPLIT, make_engine, spec
 
 import pytest
 
@@ -111,20 +111,22 @@ def test_the_first_reading_is_decided_against_the_pins_files_and_kept_whole(engi
     class _LLM:
         def complete(self, prompt, context=""):
             prompts.append(prompt)
-            return json.dumps({"gaps": mined})
+            return json.dumps(words_read(prompt, mined))
 
     monkeypatch.setattr(R, "SUFFICIENCY_READINGS", 1)
     monkeypatch.setattr(R, "_still_undecided",
                         lambda e, t, llm, prior, **k: rechecked.append(prior) or R._Reading(prior[1:]))
+    # …each on the sentence of the goal that states it
+    read = [{**g, "sentence": "goal1.1"} for g in mined]
     plain = R._undecided_obligations(engine, _root(engine), _LLM())
     assert "k1" not in prompts[-1] and "THE CRITERIA" not in prompts[-1], "the goal alone: the list is the goal's"
-    assert rechecked == [tuple(mined)] and plain.whole == tuple(mined), "every obligation read is decided, then kept whole"
+    assert rechecked == [tuple(read)] and plain.whole == tuple(read), "every obligation read is decided, then kept whole"
 
     test_the_reader_sees_what_a_deciding_pin_feeds(engine)
     found = R._undecided_obligations(engine, _root(engine), _LLM())
     assert "NOT BETWEEN 0 AND 2" not in prompts[-1], "the goal is read without the files"
-    assert list(found) == mined[1:] and found.whole == tuple(mined)
-    assert R._goal_record(engine, _root(engine), found, None)["goal_obligations"] == mined
+    assert list(found) == read[1:] and found.whole == tuple(read)
+    assert R._goal_record(engine, _root(engine), found, None)["goal_obligations"] == read
 
 
 def test_authoring_stores_the_whole_reading_with_its_deciders(engine):
@@ -176,8 +178,16 @@ def test_the_nodes_own_reading_lists_its_background(engine):
         def complete(self, prompt, context=""):
             return json.dumps({"gaps": [{"obligation": "it took 40 s last week", "admits": "-", "kind": "background"}]}
                               if "every obligation of the GOAL" in prompt else {"decided": []})
-    found = R._undecided_obligations(engine, _root(engine), _LLM())
+    found = R._undecided_obligations(engine, engine.graph.get_task(TaskId("kid")), _LLM())
     assert found == () and [g["obligation"] for g in found.background] == ["it took 40 s last week"]
+
+    class _His(_LLM):       # …of a goal the person sets, by its sentences: each set aside by its votes, on the record
+        def complete(self, prompt, context=""):
+            return json.dumps(words_read(prompt, background={"goal": "history"}) or {"decided": []})
+    found = R._undecided_obligations(engine, _root(engine), _His())
+    (s,) = found.words["sentences"]
+    assert found == () and s["id"] == "goal1.1" and [v["reads"] for v in s["votes"]] == ["background"] * R.SUFFICIENCY_READINGS
+    assert "his words that oblige nothing, not gating] 1 sentence(s)" in "\n".join(R._beside_lines(found))
 
 
 def test_a_round_that_read_the_goal_but_not_the_parts_keeps_their_reading(engine):

@@ -462,7 +462,7 @@ def no_model(monkeypatch):
     monkeypatch.setattr(planning._decompose, "default_llm", lambda *a, **k: None)
     monkeypatch.setattr(planning, "llm_factory", lambda *a, **k: None)
     monkeypatch.setattr(planning.runner, "review_decomposition", lambda *a, **k: _Review())
-    monkeypatch.setattr(planning.runner, "goal_obligations", lambda *a, **k: [])
+    monkeypatch.setattr(planning.runner, "read_his_words", lambda *a, **k: None)
     monkeypatch.setattr(D, "sufficiency_at_authoring", lambda: False)
 
 

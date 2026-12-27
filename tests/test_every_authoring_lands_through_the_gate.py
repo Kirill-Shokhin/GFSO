@@ -30,7 +30,7 @@ from gfso.core.graph.review import is_undecided
 from gfso.inflight import flight
 import gfso.decompose as D
 from tests.engines import old_record
-from tests.support import criterion, issuer_sweep, make_engine, splits_before_the_draft_gate, first_step
+from tests.support import words_asked, words_read, criterion, issuer_sweep, make_engine, splits_before_the_draft_gate, first_step
 from tests.test_a_re_issued_dependency_does_not_stall_the_plan import _plan as _reissue_plan
 from tests.test_an_escalated_node_is_re_decomposed_by_its_issuer import _escalated
 from tests.test_a_packet_over_no_criteria_is_not_one import _Model, _PLAN
@@ -52,7 +52,7 @@ class Checker:
         self.calls.append({"cost_usd": 0.0})
         return json.dumps({"criteria": [{"criterion": n, "verdict": self.verdict, "why": "read"}
                                         for n in self.names if n in prompt],
-                           "conflicts": [], "gaps": [], "decided": []})
+                           "conflicts": [], "gaps": [], "decided": [], **words_read(prompt)})
 
     def __getattr__(self, name):
         return lambda *a, **k: None
@@ -190,7 +190,7 @@ def test_a_held_hand_split_answers_refused_with_its_lifts(monkeypatch):
 
 
 def test_a_go_held_by_its_words_answers_refused_with_the_dispute_input(monkeypatch):
-    monkeypatch.setattr(R, "heard_obligations", lambda *a: ({"obligation": "it counts empty lines", "admits": "a skip"},))
+    monkeypatch.setattr(R, "words_decided", lambda *a: ({}, ({"obligation": "it counts empty lines", "admits": "a skip"},)))
     monkeypatch.setattr(TL._planning, "was_reviewed", lambda text: True)
     out = TL.auto_decompose(_engine(), plan=A.render(GOAL, _plan(), {"by": "m", "gate_passed": True}),
                             user_said="and count empty lines")
@@ -260,7 +260,7 @@ class Reading(_Model):
         self.reads = 0
 
     def complete(self, prompt, context=""):
-        self.reads += "Name every obligation of the GOAL" in prompt and "# THE NODE: root" in prompt
+        self.reads += words_asked(prompt) == "goal" and "# THE NODE: root" in prompt
         return super().complete(prompt, context)
 
 
@@ -626,7 +626,7 @@ def test_a_plan_its_issuer_gives_whole_is_admitted_by_his_go(monkeypatch, mode, 
     2026-12-04). RED on 56d99b6f: held for a review."""
     c = Counting("insufficient")
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: c)
-    monkeypatch.setattr(R, "heard_obligations", lambda *a: ())
+    monkeypatch.setattr(R, "words_decided", lambda *a: ({}, ()))
     e = _engine(mode)
     if given == "spec":
         out = TL.auto_decompose(e, GOAL, spec=_plan(), user_said="go")
@@ -655,8 +655,8 @@ class GoalGap(Checker):
     def complete(self, prompt, context=None, **kw):
         if "AS ITS READING NAMED THEM" in prompt:
             return '{"decided": [], "open": [{"n": "1", "admits": "a crash on it"}]}'
-        if "Name every obligation" in prompt:
-            return '{"gaps": [{"obligation": "it counts empty input", "admits": "a crash on it"}]}'
+        if words_asked(prompt):
+            return json.dumps(words_read(prompt, [{"obligation": "it counts empty input", "admits": "a crash on it"}]))
         return super().complete(prompt, context, **kw)
 
 
@@ -684,7 +684,7 @@ def test_a_held_root_is_its_persons_step_at_every_door_and_after_a_restart(monke
     for out in (T.next_steps(e), TL.next_steps(e), TL.held_steps(e)):
         s = out["steps"][0]
         assert s["task_id"] == "root" and s["mine"] and s["persons"], out
-        for lift in ("undecided: it counts empty input", "dispute_finding(task_id=root", "land=true", "Until 20"):
+        for lift in ("undecided: (goal1.1) it counts empty input", "dispute_finding(task_id=root", "land=true", "Until 20"):
             assert lift in s["directive"], (lift, s["directive"])
     assert first_step(e)["task_id"] == "root"
     assert "1 move(s) are yours" in TL.needs_its_customer(TL.next_steps(e))

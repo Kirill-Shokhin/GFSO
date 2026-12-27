@@ -25,7 +25,7 @@ from tests.engines import _admit, _chat, _engine, _goal, _kid, its_plan
 @pytest.fixture(autouse=True)
 def _gate_on(monkeypatch):
     monkeypatch.setenv("GFSO_L2_GATE", "1")
-    monkeypatch.setattr(R, "heard_obligations", lambda *a: ())        # …the go's words ask nothing beyond the plan
+    monkeypatch.setattr(R, "words_decided", lambda *a: ({}, ()))        # …the go's words ask nothing beyond the plan
 
 
 def _go_under_the_kid(review: dict, by_the_system: bool, monkeypatch, said: str = "", mode=None):

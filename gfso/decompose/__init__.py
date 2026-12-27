@@ -48,7 +48,7 @@ from .build import authoring, build_graph_live, held_contract, land, quiesced
 from .extract import extract_spec
 from gfso.config import ROOT_ID, MODEL_DEFAULT, agent_id, flag, sufficiency_at_authoring
 from gfso.critic.runner import (_undecided_obligations, critique_node, criterion_digest, draft_engine, drafting,
-                                keep_the_authorings_reading, record_goal_reading, review_decomposition as critique_review,
+                                WordsToBe, keep_the_authorings_reading, record_goal_reading, review_decomposition as critique_review,
                                 review_draft, the_authorings_reading, unpinned_clauses)
 from gfso.engine.admission import ROOT_DRAFT
 
@@ -1193,7 +1193,8 @@ def _one_part_is_the_whole(spec: dict) -> dict:
 
 
 def _close_the_goals_obligations(engine, request, rid, assignee, llm, spec, holes, progress, executor="",
-                                 agree: "_Agreement | None" = None, pins: "PinsOnTheBase | None" = None):
+                                 agree: "_Agreement | None" = None, pins: "PinsOnTheBase | None" = None,
+                                 words: "WordsToBe | None" = None):
     """Ask the sufficiency question about the ROOT, fold what it names once, and MEASURE the residue.
 
     Returns (spec, holes, residue) — the obligations still undecided after the repair round, or `()`.
@@ -1211,7 +1212,10 @@ def _close_the_goals_obligations(engine, request, rid, assignee, llm, spec, hole
     # THE GOAL IS READ ONCE, WITH THE GATE'S OWN INSTRUMENT, AND THE READING IS THE GATE'S: stored as the node's record,
     # every later reading — the repair's and the gate's first review — re-checks this list rather than mining the
     # unchanged goal again. Re-mined after each repair, every reading named a fresh corner of the same goal, and the
-    # gate a third set on top (haiku coreutils / c_compiler, scratchpad/authbench, 2026-10-31).
+    # gate a third set on top (haiku coreutils / c_compiler, scratchpad/authbench, 2026-10-31). The plan's author read it
+    # before writing (`words`): what is left here is to decide it, and to read what was said since.
+    if words is not None:
+        words.stood_on(engine, task)
     mined = _undecided_obligations(engine, task, llm, stage=Stage.AUTHORING_OBLIGATIONS)
     if mined is None:
         return spec, holes, ()
@@ -1414,7 +1418,7 @@ def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, ma
     note = None
     _refuse_what_cannot_be_built(engine, root_id, existing, request, spec)
     held = existing is not None and author is not None and not signs_as(engine.graph.issuer_of(existing.id), author)
-    given = spec
+    given, words = spec, None
     contract = _the_request(existing, request, held)    # the contract before this authoring: what its criteria are checked against
     agree = _Agreement(llm, engine, root_id, contract, given is None, held)
     if given is None and existing is not None and engine.graph.get_active_children(TaskId(root_id)):
@@ -1437,9 +1441,10 @@ def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, ma
                 break
     else:
         # the combined text is what the DECOMPOSER reads; the goal text a build keeps is the caller's (critic round 13)
+        words = WordsToBe(engine, root_id, request, llm) if existing is None and given is None else None
         authored = given if given is not None else _not_stopped(llm, decompose_spec(
             contract, llm=llm, progress=progress, fast=fast, label=f"1/{depth}", executor=executor, ground=contact,
-            new_goal=existing is None))
+            new_goal=existing is None, words=words))
         whole = authored if given is not None else _one_part_is_the_whole(authored)
         rid, spec, holes = _build_verified(whole if given is not None else with_deferrals(whole), request, engine,
                                            root_id, assignee, llm, progress=progress, max_iterations=max_iterations,
@@ -1463,7 +1468,7 @@ def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, ma
     _residue: tuple = ()
     if sufficiency_at_authoring() and given is None and not held:
         spec, holes, _residue = _close_the_goals_obligations(engine, request, rid, assignee, llm,
-                                                             spec, holes, progress, executor, agree, pins)
+                                                             spec, holes, progress, executor, agree, pins, words)
         if _residue:
             # …AND THE CALLER LEARNS IT HERE, not one paid review round later. The gate will name
             # these again; what it must not do is name them for the first time.

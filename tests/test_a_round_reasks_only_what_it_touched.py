@@ -20,7 +20,7 @@ import gfso.critic.runner as R
 from gfso.core.types import TaskId
 from gfso.critic.runner import FURTHER
 from gfso.engine.validation import DraftUnreviewed
-from tests.support import criterion
+from tests.support import words_asked, words_read, criterion
 import gfso.tools as T
 from tests.support import make_engine
 from tests.test_a_split_is_admitted_over_its_answered_review import (RISKS, _decompose, _gate_on, _review,  # noqa: F401
@@ -30,7 +30,6 @@ from tests.test_l2_converges import RECHECK, WITNESS, Reader, _numbered, ob
 O1, O2, O3 = "it logs its errors", "it exits 0", "it prints its version"
 O4, G1 = "it reads its config", "it answers on its port"
 DECIDES = {O1: "c1", O2: "c2", O3: "c2", G1: "c1"}
-GOAL = "Name every obligation of the GOAL"
 SPLIT = "DECOMPOSITION LEVEL UNDER CHECK"
 
 
@@ -49,9 +48,9 @@ class Decider(Reader):
         self.hold, self.further, self.goal = set(hold), set(further), goal
 
     def complete(self, prompt, context=None, **kw):
-        if GOAL in prompt and self.goal:
+        if words_asked(prompt) and self.goal:
             self.calls.append({"cost_usd": 0.0})
-            return json.dumps({"gaps": [{k: v for k, v in _read(G1).items() if k != "part"}]})
+            return json.dumps(words_read(prompt, [{k: v for k, v in _read(G1).items() if k != "part"}]))
         if WITNESS in prompt:
             self.prompts.append(prompt)
             self.calls.append({"cost_usd": 0.0})

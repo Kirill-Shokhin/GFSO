@@ -11,7 +11,7 @@ import pytest
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
-from tests.support import DENIAL_ENTRY, criterion, make_engine
+from tests.support import words_read, DENIAL_ENTRY, criterion, make_engine
 
 ROOT = TaskId("root")
 RISKS = [{"item": "fixture", "predictability": "extraordinary", "justification": "a", "invalidation_condition": "n",
@@ -25,7 +25,7 @@ class Checker:
     def complete(self, prompt, context=None, **kw):
         names = sorted({n for n in ("g1", "g2") if n in prompt})
         return json.dumps({"criteria": [{"criterion": n, "verdict": "sufficient", "why": "read"} for n in names],
-                           "conflicts": [], "gaps": [], "obligations": [], "decided": []})
+                           "conflicts": [], "gaps": [], "obligations": [], "decided": [], **words_read(prompt)})
 
     def __getattr__(self, name):
         return lambda *a, **k: None

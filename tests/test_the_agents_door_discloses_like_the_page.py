@@ -29,7 +29,7 @@ from gfso.config import Principal
 from gfso.engine.validation import DraftUnreviewed
 from gfso.mcp import text as X
 from gfso.mcp.server import create_server
-from tests.support import DENIAL_ENTRY, criterion, make_engine
+from tests.support import words_read, DENIAL_ENTRY, criterion, make_engine
 
 ME = "user"
 WORDS = "the run of the base case passes on two consecutive runs on one build, per platform " * 3
@@ -62,7 +62,7 @@ class Checker:
         names = sorted(n for n in self.about if n in prompt)
         return json.dumps({"criteria": [{"criterion": n, "verdict": "insufficient" if n in self.fails else "sufficient",
                                          "why": NOT_PINNED if n in self.fails else "read"} for n in names],
-                           "conflicts": [], "gaps": [], "obligations": [], "decided": []})
+                           "conflicts": [], "gaps": [], "obligations": [], "decided": [], **words_read(prompt)})
 
     def __getattr__(self, name):
         return lambda *a, **k: None

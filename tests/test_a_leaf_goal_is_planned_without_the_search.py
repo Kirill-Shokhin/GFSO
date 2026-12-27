@@ -7,14 +7,18 @@ import json
 
 import pytest
 
+from gfso.config import SUFFICIENCY_READINGS
 from gfso.core.types import TaskId
 from gfso.decompose import decompose_into, loop as L
 from gfso.engine.validation import split_owed
-from tests.support import make_engine
+from tests.support import make_engine, words_read
 from tests.test_one_session_carries_a_scope import _project
 
 OBLIGATIONS = [{"obligation": "prints the count", "admits": "prints nothing"},
                {"obligation": "exits 1 on a missing file", "admits": "exits 0"}]
+
+
+HAND = "Until now it was done by hand."
 
 
 def _crit(name):
@@ -49,7 +53,9 @@ class Fake:
             self.calls.append(("leaf", prompt))
             return json.dumps({"verdict": self.verdicts.pop(0), "why": "w", "fits_one_session": self.fits})
         self.calls.append(("obligations", prompt))
-        return json.dumps({"gaps": self.gaps})
+        # …a gap of history is on the sentence of it, which the reading calls background
+        return json.dumps(words_read(prompt, [{**g, "sentence": HAND} if g.get("kind") == "background" else g for g in self.gaps],
+                                     background={HAND: "history"} if HAND in prompt else {}))
 
     def complete_structured(self, system, user, schema):
         if "add_root_criteria" not in schema["properties"]:
@@ -120,7 +126,9 @@ def test_writing_the_plan_of_a_new_goal_makes_no_search_call():
     # …by the entry plan writing calls, on a project holding no node: that the goal is new is read there, not told
     fake, e = Planned(["atomic", "atomic"], [LEAF_PATCH]), make_engine()
     done = decompose_into(e, "; ".join(o["obligation"] for o in OBLIGATIONS), llm=fake)
-    assert _stages(fake)[:4] == ["leaf", "obligations", "fold", "leaf"] and "search" not in _stages(fake)
+    # …his words read before the plan by every reading of the one round, and by none after it
+    ahead = ["leaf", *["obligations"] * SUFFICIENCY_READINGS, "fold", "leaf"]
+    assert _stages(fake)[:len(ahead)] == ahead and not {"search", "obligations"} & set(_stages(fake)[len(ahead):])
     root = e.graph.get_task(TaskId("root"))
     assert [c.name for c in root.spec.criteria] == [o["obligation"] for o in OBLIGATIONS]
     assert not e.graph.get_active_children(root.id) and not done.undecided_obligations
@@ -229,14 +237,14 @@ HISTORY = {"obligation": "it was done by hand until now", "admits": "nothing", "
 def test_a_sentence_that_obliges_nothing_is_owed_no_criterion(at):
     gaps = [*OBLIGATIONS[:at], HISTORY, *OBLIGATIONS[at:]]
     fake = Fake(["atomic", "atomic"], [LEAF_PATCH], gaps)
-    spec = L.decompose_spec("count lines; until now by hand", llm=fake, new_goal=True)
+    spec = L.decompose_spec(f"count lines\n{HAND}", llm=fake, new_goal=True)
     assert _stages(fake) == ["leaf", "obligations", "fold", "leaf"] and len(spec["root_criteria"]) == 2
     assert HISTORY["obligation"] not in fake.calls[2][1]
 
 
 def test_a_leaf_with_a_criterion_on_a_sentence_that_obliges_nothing_does_not_stand():
     fake = Fake(["atomic", "atomic"], [_leaf(1, 2, 3), _leaf(1, 2, 3), SPLIT_PATCH], [*OBLIGATIONS, HISTORY])
-    spec = L.decompose_spec("count lines; until now by hand", llm=fake, new_goal=True)
+    spec = L.decompose_spec(f"count lines\n{HAND}", llm=fake, new_goal=True)
     assert _stages(fake) == ["leaf", "obligations", "fold", "fold", "search", "fold"]
     assert [c["id"] for c in spec["subtasks"]] == ["a"] and HISTORY["obligation"] not in fake.calls[5][1]
 

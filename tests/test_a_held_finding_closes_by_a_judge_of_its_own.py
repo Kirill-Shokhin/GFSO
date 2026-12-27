@@ -36,7 +36,7 @@ from gfso.engine.validation import last_admission
 from gfso.packets import validator_packet
 from gfso.engine import DraftUnreviewed
 from tests.test_a_split_is_admitted_over_its_answered_review import RISKS, _decompose, engine, _gate_on  # noqa: F401
-from tests.support import criterion
+from tests.support import words_asked, words_read, criterion
 from tests.test_l2_converges import (CLAUSES, GOAL, PARTS, RECHECK, ROOT, WITNESS, FIRST, Reader, _first, _kid, _record,
                                      _review, _round, ob, still)
 
@@ -177,14 +177,24 @@ def test_the_roots_open_finding_outlives_the_persons_words_growing(engine):
         "goal_read": True, "goal_text": R.goal_of(engine, task), "goal_key": goal_key(task, R.goal_of(engine, task)),
         "goal_obligations": [{"obligation": "it logs its errors", "admits": "a"}], "deciders": R._deciders(engine, task),
         "goal_words": [digest(u) for u in said], "goal_scope": list(task.spec.scope),
-        "goal_reading": {"open": [{"obligation": "it logs its errors", "admits": "a", "carried": True}]},
+        "goal_reading": {"read": ["goal1"], "open": [{"obligation": "it logs its errors", "admits": "a", "carried": True}]},
         "undecided_obligations": [{"obligation": "it logs its errors", "admits": "a", "carried": True}]}))
     engine.hear(ROOT, "go", "and it prints a summary at the end")
-    r = Reader(decide=[still(("1", "unprobed_condition"), ("2", "unprobed_condition"))],
-               added={"gaps": [{"obligation": "it prints a summary at the end", "admits": "b"}]})
+
+    class Added(Reader):
+        """…his added words read by the one question asked of his words."""
+
+        def complete(self, prompt, context=None, **kw):
+            if not words_asked(prompt):
+                return super().complete(prompt, context, **kw)
+            self.prompts.append(prompt)
+            return json.dumps(words_read(prompt, self.added["gaps"]))
+    r = Added(decide=[still(("1", "unprobed_condition"), ("2", "unprobed_condition"))],
+              added={"gaps": [{"obligation": "it prints a summary at the end", "admits": "b"}]})
     found = R._undecided_obligations(engine, task, r)
     assert [g["obligation"] for g in found] == ["it logs its errors", "it prints a summary at the end"]
-    assert not [p for p in r.prompts if "Name every obligation of the GOAL" in p], "the goal was read again whole"
+    assert not [p for p in r.prompts if words_asked(p) == "goal" or "Name every obligation of the GOAL" in p
+                and not words_asked(p)], "the goal was read again whole"
 
 
 def test_nothing_leaves_the_open_list_unlisted(engine, monkeypatch):

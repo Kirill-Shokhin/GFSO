@@ -107,6 +107,7 @@ def land(engine: Engine, root_id, act, review, answer=None, spec=None, keep=None
     records nothing raises `Unread`, the act kept (`keep(spec)`) to be read again; `answer` None: the decomposer is a
     party who answers himself, the refusal naming his lift. Only the act itself holds the dispatcher (`build_graph_live`):
     the review and the answers are model calls. Returns what `act` returns."""
+    authored = keep is not None
     read, answers, at, keep, repaired = None, 0, None, keep or (lambda s: None), False
     while True:
         try:
@@ -114,6 +115,8 @@ def land(engine: Engine, root_id, act, review, answer=None, spec=None, keep=None
             with engine.drafts.at(at), engine.shown(engine.drafts.written(at)) if repaired else contextlib.nullcontext():
                 out = act(spec)
             engine.authorings.landed(root_id)
+            if authored:                 # …and what was said of it is said: the go it was given on has taken effect
+                engine.mint_pending(root_id)
             return out
         except DraftUnreviewed as no:
             at, held = no.draft, no
