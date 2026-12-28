@@ -1819,7 +1819,8 @@ def written_plan(project, engine: Optional[Engine] = None) -> dict:
             "deps": [[d["from"], d["to"]] for d in spec.get("deps") or ()],
             "open": open_at_the_go(text), "taken_back": r.get("taken_back") or [],
             "refused_by_the_go": _decompose.go_refusals(spec, p["goal"]), **{_planning.HIS_COMMAND: [], **_his_command(r, spec, p["notes"])},
-            "undecided": len(r.get("undecided_obligations") or ()), "at_contact": at_contact(r).get("at_contact") or [],
+            "undecided": len(r.get("undecided_obligations") or ()), "undecided_told": undecided_count(r),
+            "at_contact": at_contact(r).get("at_contact") or [],
             "notes": [{"note": n.get("note", ""), "answer": n.get("answer", "")} for n in p["notes"]],
             "documents": _kept.documents(p["goal"])}
 

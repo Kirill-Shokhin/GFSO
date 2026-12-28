@@ -21,7 +21,7 @@ from tests.engines import _engine
 from gfso.roster import publish_the_workforce
 
 KEYS = {"path", "written_at", "given_at", "goal", "executor", "parts", "root_criteria", "deps", "open", "taken_back",
-        "refused_by_the_go", "undecided", "at_contact", "his_command", "notes", "documents"}
+        "refused_by_the_go", "undecided", "undecided_told", "at_contact", "his_command", "notes", "documents"}
 
 
 def _client(monkeypatch, tmp_path):
@@ -54,6 +54,19 @@ def test_a_written_plan_is_told_on_the_feed_and_read_by_the_page(home, monkeypat
     assert client.get("/api/plan").json() == {}, "a kept file that no longer reads is no plan"   # CONTROL: drop the try
     TL._kept.forget_project(e.project_name)
     assert client.get("/api/plan").json() == {}, "a deleted project shows no plan"
+
+
+def test_the_page_is_told_what_the_review_left_undecided_in_the_doors_words(home, monkeypatch):
+    """Two left undecided, one with no usable answer: the page has the door's sentence whole, not a bare count.
+    CONTROL: give the page `len(...)` alone and the tail «with no usable answer» is gone."""
+    e = _engine()
+    written(TL.plan, e, GOAL)
+    left = [{"obligation": "a", "admits": "b"}, {"obligation": "c", "admits": "d", "rechecked": False}]
+    parse = TL._artifact.parse
+    monkeypatch.setattr(TL._artifact, "parse", lambda text: (lambda p: {**p, "review": {**p["review"], "undecided_obligations": left}})(parse(text)))
+    got = TL.written_plan(e.project_name, e)
+    assert got["undecided"] == 2 and got["undecided_told"] == TL.undecided_count({"undecided_obligations": left})
+    assert got["undecided_told"].endswith("1 of them with no usable answer this round")
 
 
 @pytest.fixture
