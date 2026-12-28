@@ -641,9 +641,10 @@ def _owed_findings(gaps: list) -> str:
 def _as_decided(owed: list, round_: dict) -> tuple[list, list]:
     """`owed` (`_obligations_first` of the round) as the plan will be decided against it: each in its own words, `under` it
     what the readings joined it into (`runner.with_own_words`) — that wording where it is another, and every clause any of
-    them gave; and beside them the joined ones no line of `owed` is — decided too, so shown, but unnumbered: the readings
-    mostly restate each other, and each number costs a criterion. Its own words stay: the join goes by shared words, and
-    one of two duties on one condition («exits 1», «prints a message») joined to the other was shown nowhere."""
+    them gave; and beside them the joined ones no line of `owed` is — decided too, so owed too, but listed apart: the
+    readings mostly restate each other, and one that restates a line shares its criterion. A line's own words stay: the
+    join goes by shared words, and one of two duties on one condition («exits 1», «prints a message») joined to the other
+    was shown nowhere."""
     joined, sents = with_own_words(round_, ()), {s["id"]: s for s in round_["sentences"]}
     of = [next((j for j in joined if j["sentence"] == g["sentence"]
                 and g["obligation"] in (j["obligation"], *j.get("also_phrased", ()))), g) for g in owed]
@@ -662,14 +663,14 @@ def _leaf_findings(gaps: list, beside: list) -> str:
             "answers — several only where they state one demand again. A requirement written only as prose in a "
             "criterion decides nothing. The plan is decided clause by clause: the checks that answer a line refuse a "
             "result that breaks any one `clause` under it.\n" + _listed(gaps, "{}.".format)
-            + (BESIDE + _listed(beside, lambda n: "-") if beside else ""))
+            + (BESIDE + _listed(beside, lambda n: f"{len(gaps) + n}.") if beside else ""))
 
 
 #: …how what else the plan is decided against is headed in it (`_as_decided`)
 BESIDE = ("\n\n# THE SAME WORDS AS OTHER READINGS NAMED THEM — the plan is decided against these too\n"
-          "They carry no number: `obligations` names none of them. Where one asks more than the numbered line it restates, "
-          "the pinned checks of a criterion that answers that line refuse that too. One that no numbered line restates is "
-          "answered by a criterion that names the numbered line closest to it.\n")
+          "Their numbers go on from the list above, and each is answered as those are. One that restates a line above is "
+          "answered by that line's criterion, which names both numbers; where it asks more, the pinned checks of that "
+          "criterion refuse that too. One that no line above restates is answered by a criterion of its own.\n")
 #: …and how the lines the readings split on are headed in it (`_obligations_first`)
 WELCOME = ("The readings split on whether the goal demands these: a check here is welcome, none is owed.")
 
@@ -747,12 +748,13 @@ def _leaf_spec(llm, request: str, owed: list, beside: list, label: str, progress
     (`_as_decided`), and the command they start the result by (`command`, `his_command.given`) — {} where it is no leaf
     after all (the fold wrote parts, its criteria do not answer the obligations when asked twice, or they read as
     separable), the full path then authoring it."""
-    say_progress(f"{label} auditor (leaf: the goal's obligations only — {_counted(owed)})…", progress)
+    shown = [*owed, *beside]        # …in the order `_leaf_findings` numbers them
+    say_progress(f"{label} auditor (leaf: the goal's obligations only — {_counted(shown)})…", progress)
     enter_stage(llm, f"{label} auditor")
     holes = "\n\n".join(x for x in (_leaf_findings(owed, beside), command) if x)
-    spec, _ = fold_merge({}, audit_fold(llm, request, "", holes, executor=executor, leaf=owed) or {})
+    spec, _ = fold_merge({}, audit_fold(llm, request, "", holes, executor=executor, leaf=shown) or {})
     tag_stage(llm, Stage.AUDIT_FOLD)
-    unmet = _leaf_unmet(spec["root_criteria"], owed)
+    unmet = _leaf_unmet(spec["root_criteria"], shown)
     # …the link is the fold's answer to this check alone: no plan's criterion carries it on
     spec["root_criteria"] = [{k: v for k, v in c.items() if k != "obligations"} for c in spec["root_criteria"]]
     if spec["subtasks"] or unmet or not _reads_as_a_leaf(llm, request, executor, spec["root_criteria"]):

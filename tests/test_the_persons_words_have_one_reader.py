@@ -413,7 +413,7 @@ SPLIT_ON_ORDER = (reading(gap(FAST, "under 2 s"), demand=[FAST, ORDER], backgrou
                   reading(gap(FAST, "under 2 s"), demand=[FAST], background=[ORDER, LAST]))
 
 
-@pytest.mark.parametrize("answers", [(1,), (1, 2)], ids=["not answered", "answered"])
+@pytest.mark.parametrize("answers", [(1, 3, 4), (1, 2, 3, 4)], ids=["not answered", "answered"])
 def test_the_first_fold_hears_a_split_sentence_and_owes_it_nothing(monkeypatch, answers):
     monkeypatch.setattr(R, "SUFFICIENCY_READINGS", 3)
     e, llm = make_engine(llm=None, check_interval=10_000), Author(*SPLIT_ON_ORDER, answers=answers)
@@ -423,8 +423,10 @@ def test_the_first_fold_hears_a_split_sentence_and_owes_it_nothing(monkeypatch, 
     assert len(llm.folds) == 1, "the leaf's one fold holds, the split sentence answered or not"
     listed = llm.folds[0][0].split("# THE GOAL'S OBLIGATIONS", 1)[1]
     owed, _, welcome = listed.partition("a check here is welcome, none is owed")
-    assert "1. under 2 s" in owed and "2." not in re.sub(r"2 s", "", owed), "one reading's list, never the three's union"
+    assert "1. under 2 s" in owed and "2." not in re.sub(r"2 s", "", owed), "one reading's list first, never the three's union"
     assert f"2. {ORDER}" in welcome, "a demand one reading saw is offered to the author"
+    assert re.findall(r"^[0-9]\. (.*)$", welcome.partition(L.BESIDE)[2], re.M) == [
+        "faster than 2 s", "two seconds at the most, ever"], "…and what the others said of a demand is listed after it"
     assert _root(e) is not None
     e.stop()
 
