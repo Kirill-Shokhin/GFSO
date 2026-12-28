@@ -283,24 +283,67 @@ def test_dispatcher_autostarts_only_registered_executors(tmp_path):
 
 
 def test_dispatcher_event_driven_autostarts_on_transition(tmp_path, monkeypatch):
-    """The dispatcher is EVENT-DRIVEN, not tight-polling: with a long safety interval (poll=30s), starting
+    """The dispatcher is EVENT-DRIVEN, not tight-polling: with a safety interval no wait here outlasts, starting
     it and then assigning a node to a registered executor still autostarts within a beat — woken by the
-    ASSIGN→OFFERED transition, not by a poll tick."""
+    ASSIGN→OFFERED transition, not by a poll tick. Under a person's goal: one its executor holds is that executor's to
+    start the moment it is offered, and which of the two was read first was a race. CONTROL: no `_dirty.set()` in
+    `_on_bus` → red."""
     # …no place made before the ACCEPT (`place_start`): its runner is a stand-in that never enters one, and the
     # git work it would cost fell outside the rounds' windows under load; where the work starts is not its subject
     monkeypatch.setattr(D, "place_start", lambda *a: {})
     e = _eng()
     agents = _agents(tmp_path, ("exec-1", "llm-executor"))
     ran = []
-    d = Dispatcher(e, agents, poll=30, runner=lambda en, tid, ex, ag: (ran.append(str(tid)), _moved(en, tid, ex)))
+    d = Dispatcher(e, agents, poll=3600, runner=lambda en, tid, ex, ag: (ran.append(str(tid)), _moved(en, tid, ex)))
+    _goal(e)
+    once, passed = d.dispatch_once, threading.Event()
+    d.dispatch_once = lambda: (once(), passed.set())
     d.start()
     try:
-        _node(e, "n1", assignee="exec-1")                 # transition wakes the loop — well under 30s
+        assert passed.wait(60) and not ran                # …the start's own pass is over: what starts now was woken
+        _node(e, "n1", assignee="exec-1", parent="goal")  # transition wakes the loop
         until(lambda: ran)
         assert ran == ["n1"]                              # autostarted from the transition, not a poll tick
     finally:
         d.stop()
         e.stop()
+
+
+def test_a_pass_that_read_a_goal_before_its_split_starts_nothing_on_it(tmp_path, monkeypatch):
+    """A build issues a goal, then its parts; a pass begun before the build reads the graph between the two, the goal a
+    leaf. Its executor was started on the whole, its parts beside it. CONTROL: no second reading of the build in
+    `dispatch_once` → `goal` is started."""
+    monkeypatch.setattr(D, "place_start", lambda *a: {})
+    e, ran = _eng(), []
+    d = Dispatcher(e, _agents(tmp_path, ("exec-1", "llm-executor"), ("exec-2", "llm-executor")), poll=3600,
+                   runner=lambda en, tid, ex, ag: ran.append(str(tid)))
+    d._publish_the_roster()
+    begun, issued, read = threading.Event(), threading.Event(), threading.Event()
+    steps, split = e.next_steps, e.decompose_task
+
+    def late(*a, **k):                                    # …the pass, held at its reading until the goal is issued
+        begun.set()
+        issued.wait(60)
+        return steps(*a, **k)
+
+    def between(*a, **k):                                 # …and the build, held before the split until the pass is over
+        issued.set()
+        read.wait(60)
+        return split(*a, **k)
+    monkeypatch.setattr(e, "next_steps", late)
+    monkeypatch.setattr(e, "decompose_task", between)
+    one = threading.Thread(target=lambda: (d.dispatch_once(), read.set()))
+    one.start()
+    assert begun.wait(60)
+    kid = lambda i: {"id": i, "name": i, "description": i, "criteria": [criterion(f"{i}_ok", f"{i} holds")]}
+    build_graph_live({"name": "g", "root_criteria": [criterion("g", "G holds")], "subtasks": [kid("a"), kid("b")],
+                      "mappings": [{"criterion": "g", "child_id": i} for i in "ab"], "accepted_risks": REGISTER},
+                     "make g", e, root_id="goal", assignee="exec-1", child_assignee="exec-2")
+    one.join(60)
+    assert len(e.graph.get_active_children(TaskId("goal"))) == 2
+    assert not until(lambda: ran, within=1), ran
+    d.stop()
+    e.stop()
 
 
 def test_a_stop_returns_with_the_loop_ended_and_nothing_started_after_it(tmp_path):

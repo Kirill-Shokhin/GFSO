@@ -1014,12 +1014,16 @@ class Dispatcher:
         # reported itself blocked on a human over exactly that (2026-08-20).
         publish_the_workforce(self._engine, _roster)
 
+    def _being_built(self) -> bool:
+        """Is a wholesale build writing the graph now (`build.quiesced`)?"""
+        return bool(getattr(self._engine, "_dispatch_quiesce", 0))
+
     def dispatch_once(self) -> list[str]:
         """One poll round (the testable unit): spawn executor runs for executor-ready steps AND the
         auto-validation for EVERY freshly delivered node (delegated or self-executed — one path;
         fires only when an llm-validator is registered AND the node's issuer is automated, else
         validation stays the issuer's act)."""
-        if getattr(self._engine, "_dispatch_quiesce", 0):
+        if self._being_built():
             return []      # a wholesale build/rebuild is mid-burst — dispatch on the settled graph only
         if self._engine.stops.undecided():
             return []      # …nor beside a run that has the project: its containers are that run's, none ended (`_rest`)
@@ -1041,6 +1045,9 @@ class Dispatcher:
         reopen_refuted_passes(self._engine, self._agents)
         started = []
         out = self._engine.next_steps()
+        if self._being_built():
+            return []      # …nor on a graph read while a build that began after this pass wrote it: a goal issued a moment
+            # before its split read as a leaf, and its executor was started on the whole. Its end wakes the next pass
         # A NODE THE PLAN GATE HOLDS BACK IS NOT A STEP — it is in `waiting`, because offering an
         # ACCEPT the engine refuses cost whoever obeyed it a call (measured on the MCP door
         # 2026-08-21). It still has to be SAID, once per node: a gate that only refuses is
