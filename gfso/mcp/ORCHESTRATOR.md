@@ -49,10 +49,10 @@ auto_decompose(plan=path) # the go
 person what its `say` asks. A `refine_plan(plan=path, note)` only for the person's result; the rest goes to them in one line. A refused go names why: that is the note.
 <!-- both -->6. **The go.** Say what its `say` asks. An executor on this machine is the person's choice, made on their page:
 never make it yourself.
-7. **The end.** <!-- code -->`gfso wait project=<project>` in the background exits when the run needs you. <!-- chat -->After the
-go and after `plan`, hand the turn back to the person: read the run when they ask. <!-- both -->A stop or `stuck`
-goes to the person with its `directive`; on a goal the system accepts you do not intervene, save a step that says it is the person's. Report the verdict (`get_verdict("root")`), the link and the end as its `say` asks.
-Holders, the loop, the workforce, a second goal: `protocol(section)`, when the person asks.
+7. **The end.** <!-- code -->`gfso wait project=<project>` in background exits when the run needs you. <!-- chat -->After the
+go and after `plan`, hand the turn back to the person: read the run when they ask. <!-- both -->To the person go a stop or `stuck` with its `directive`, and a step named
+theirs; else a goal the system accepts runs on. Report the verdict (`get_verdict("root")`), the link and the end as its `say` asks.
+Holders, the loop, the workforce, a second goal: `protocol(section)`, on request.
 
 <!-- reference -->
 ## The plan file
