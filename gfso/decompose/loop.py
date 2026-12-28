@@ -128,7 +128,7 @@ _NAME_DESC = {"type": "object", "properties": {
             "mutation": {"type": "string", "description": MUTATION_TEXT},
             "inputs": {"type": "array", "description":
                        "files the command reads, pinned with it: relative paths under `{inputs}`, read-only where it runs — a command "
-                       "may add files beside them, and edits one only in a copy it made. " + INPUTS_HELD,
+                       "edits one only in a copy it made. " + INPUTS_HELD,
                        "items": {"type": "object", "properties": {
                            "path": {"type": "string"}, "content": {"type": "string"}},
                            "required": ["path", "content"]}}},
@@ -582,8 +582,8 @@ LEAF_FIX = "\n\nTHIS GOAL IS A LEAF (D = ∅): it carries no parts, mappings or 
 #: …and of what its patch does to the plan (`decompose._patched`)
 PATCHED = ("In `root_criteria` and `subtasks` give only the entries you change, each one complete, with all its checks and "
            "their `inputs`: it replaces the old entry of that name (a subtask's `id`). An entry left out of a list you emit "
-           "stays as it is, except one a problem names: give that one back repaired, or it leaves the plan. Every other field "
-           "you emit replaces the old one wholesale.")
+           "stays as it is, except one whose name stands whole anywhere in the problems' text: give that one back, changed or "
+           "not, or it leaves the plan. Every other field you emit replaces the old one wholesale.")
 
 
 def audit_fix(llm: LLMProviderPort, request: str, spec: dict, problems: list[str],

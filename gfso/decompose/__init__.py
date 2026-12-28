@@ -703,8 +703,12 @@ def _patched(spec: dict, fixed: dict, named: str = "", leaf: bool = False, progr
         key = _KEYED.get(k)
         if key and isinstance(fixed[k], list) and isinstance(spec.get(k), list):
             kept = {x.get(key) for x in fixed[k] if isinstance(x, dict)}
-            out[k] = fixed[k] + [x for x in spec[k] if isinstance(x, dict) and x.get(key) not in kept
-                                 and not (x.get(key) and names(named, str(x.get(key))))]
+            left = [x for x in spec[k] if isinstance(x, dict) and x.get(key) not in kept]
+            gone = [x for x in left if x.get(key) and names(named, str(x.get(key)))]
+            out[k] = fixed[k] + [x for x in left if x not in gone]
+            if gone:
+                say_progress(f"repair: {', '.join(str(x.get(key)) for x in gone)} of {k} left out of the patch and named in "
+                             f"the problems' text — not in the plan any more", progress)
     if leaf and not (whole := _one_part_is_the_whole(out)).get("subtasks"):
         if parts := out.get("subtasks"):
             say_progress(f"repair: the goal is a leaf — its one part {parts[0].get('id')} is folded into the whole", progress)
