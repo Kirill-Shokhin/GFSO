@@ -33,12 +33,13 @@ class Asked(Author, LLMProviderPort):
     def __init__(self, at_once=True, fails=None, refused=None):
         super().__init__()
         self.parallel_safe, self.fails, self.refused = at_once, fails, refused
-        self.meet, self.said, self.prompts = threading.Barrier(2), [], []
+        self.meet, self.said, self.prompts, self.threads = threading.Barrier(2), [], [], set()
 
     def _asked(self, kind, prompt, nothing, answer):
         first = kind not in self.said
         self.said.append(kind)
         self.prompts.append(prompt)
+        self.threads.add(threading.get_ident())
         if self.parallel_safe and first and kind in (AGREE, SPLIT):
             self.meet.wait(timeout=30)
         if kind == self.fails:
@@ -74,6 +75,7 @@ def test_the_two_readings_overlap_and_find_what_they_find_in_order(e):
 def test_a_provider_that_takes_one_call_at_a_time_is_asked_in_order(e):
     _checked(e, llm := Asked(at_once=False))
     assert llm.said[:4] == [AGREE, f"{AGREE} answered", SPLIT, f"{SPLIT} answered"] and llm.said[-2] == STATED
+    assert llm.threads == {threading.get_ident()}, "none beside another"
     assert all(b == f"{a} answered" for a, b in zip(llm.said[::2], llm.said[1::2])), llm.said
 
 
