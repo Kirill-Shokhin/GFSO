@@ -579,8 +579,6 @@ def _keeping_the_pinned_inputs(replacement: dict, current: list) -> dict:
 
 #: …what a repair of a leaf is told of its shape
 LEAF_FIX = "\n\nTHIS GOAL IS A LEAF (D = ∅): it carries no parts, mappings or seams — repair its criteria and checks only."
-
-
 #: …and of what its patch does to the plan (`decompose._patched`)
 PATCHED = ("In `root_criteria` and `subtasks` give only the entries you change, each one complete, with all its checks and "
            "their `inputs`: it replaces the old entry of that name (a subtask's `id`). An entry left out of a list you emit "
