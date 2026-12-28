@@ -28,7 +28,7 @@ import time
 import uuid
 from pathlib import Path
 
-from gfso.core.protocol.bash_grammar import host_bash
+from gfso.core.protocol import bash_grammar
 from gfso.core.types import (BATCH, CONTACT_ROUND, HOST, IN_THE_WORKS_PATH, THIS_HOST, LAID, MADE, NODES, OWNER, PROJECT_ID, ROUNDS, SCRATCH, VOLUME, WORK_PATH, ExecutionPort,
                              FilesPort, PlaceUnavailable, RecordUnread, base_named, base_of_nodes, nodes_dir, nodes_root, place_name)
 from gfso import config as _config_module
@@ -1416,7 +1416,7 @@ class LocalExecution(ExecutionPort):
             raise OSError(f"{base} could not be cloned: {(r.stderr or '').strip()[-300:]}")
 
     def shell(self):
-        return host_bash()
+        return bash_grammar.host_bash()
 
 
 def _own(path: str) -> None:
@@ -1471,6 +1471,8 @@ def end_started() -> None:
 
 
 at_exit(end_started)
+#: the admission's read of a command's text starts a bash on this host: through the one door, which the core cannot import
+bash_grammar.run_here = run
 
 
 def _remove_images(images) -> None:

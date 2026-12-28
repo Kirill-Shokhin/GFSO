@@ -15,11 +15,16 @@ ladder's call at `loop._validate_effects` — the accepted dispute's test does."
 from __future__ import annotations
 
 import dataclasses
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
 from gfso import tools as T
+from gfso.adapters import children
 from gfso.adapters.execution import LocalExecution
+from gfso.core.protocol import bash_grammar
 from gfso.core.handlers.structural import check_procedure
 from gfso.core.types import AgentId, Criteria, Probe, Signal, SignalData, State, TaskId
 from tests.test_a_dispute_against_oneself_is_its_holders import _root
@@ -96,3 +101,23 @@ def test_the_form_a_page_checks_and_the_check_over_a_contract_in_force_read_the_
     t = engine.graph.get_task(TaskId("root"))
     got = check_procedure(dataclasses.replace(t, spec=dataclasses.replace(t.spec, criteria=PINNED)))
     assert not got.passed and "bash cannot parse" in got.details, got
+
+
+@pytest.mark.parametrize("entry", ["gfso.runtime", "gfso.tools_llm", "gfso.cli"])
+def test_each_way_into_the_product_brings_the_read_of_a_text(entry):
+    """The core starts no child: its read of a text is handed to it (`bash_grammar.run_here`), and unhanded it says
+    nothing — every such command admitted. Read in an interpreter of its own, where nothing but `entry` hands it.
+    CONTROL: drop the assignment in `adapters/execution.py` and it is red."""
+    r = subprocess.run([sys.executable, "-c", f"import {entry}\nfrom gfso.core.protocol.bash_grammar import bash_refuses\n"
+                        "print(bash_refuses('echo (a b)') is not None, bash_refuses('echo a') is None)"],
+                       capture_output=True, text=True, timeout=60, cwd=Path(__file__).parents[1])
+    assert r.stdout.split() == ["True", "True"], r
+
+
+def test_a_text_read_while_nothing_reads_is_read_again_once_something_does(monkeypatch):
+    """CONTROL: keep the undecided answer too (the cache on `bash_refuses` itself) and it is red."""
+    text = "echo (read twice)"
+    monkeypatch.setattr(bash_grammar, "run_here", None)
+    assert bash_grammar.bash_refuses(text) is None
+    monkeypatch.setattr(bash_grammar, "run_here", children.run)
+    assert "syntax error" in bash_grammar.bash_refuses(text)
