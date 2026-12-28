@@ -646,7 +646,8 @@ class _Agreement:
         """The clauses the person's words state that no check refuses, each handed to the repair once: pin one."""
         due = [(k, x) for k, xs in self.unpinned.items() for x in xs if x["stated"] and (k, x["clause"]) not in self.tried]
         self.tried |= {(k, x["clause"]) for k, x in due}
-        return [self._unpinned_line(k, x) + ". Pin a check of it that refuses that result" for k, x in due]
+        return [self._unpinned_line(k, x) + ". Pin a check of it that refuses that result. After any change to it the criterion "
+                "is read again whole, every clause of its description against its checks" for k, x in due]
 
     def forget_gone(self, spec: dict) -> None:
         """Drop findings about criteria the spec no longer carries (renamed or removed)."""

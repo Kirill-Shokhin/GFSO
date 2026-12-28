@@ -581,6 +581,13 @@ def _keeping_the_pinned_inputs(replacement: dict, current: list) -> dict:
 LEAF_FIX = "\n\nTHIS GOAL IS A LEAF (D = ∅): it carries no parts, mappings or seams — repair its criteria and checks only."
 
 
+#: …and of what its patch does to the plan (`decompose._patched`)
+PATCHED = ("In `root_criteria` and `subtasks` give only the entries you change, each one complete, with all its checks and "
+           "their `inputs`: it replaces the old entry of that name (a subtask's `id`). An entry left out of a list you emit "
+           "stays as it is, except one a problem names: give that one back repaired, or it leaves the plan. Every other field "
+           "you emit replaces the old one wholesale.")
+
+
 def audit_fix(llm: LLMProviderPort, request: str, spec: dict, problems: list[str],
                executor: str = "", leaf: bool = False) -> dict:
     """The builder's repair call — a PATCH: the built graph exposed structural holes / lost items; the
@@ -591,8 +598,7 @@ def audit_fix(llm: LLMProviderPort, request: str, spec: dict, problems: list[str
             f"{__import__('json').dumps(spec, ensure_ascii=False)}\n```\n\n"
             "# STRUCTURAL PROBLEMS THE BUILT GRAPH EXPOSED\n"
             + "\n".join(f"- {p}" for p in problems)
-            + "\n\nEmit a PATCH: re-emit ONLY the top-level fields you change, complete (a re-emitted field "
-              "REPLACES the old one wholesale; omitted fields are kept as-is). Fix ONLY what the problems "
+            + "\n\nEmit a PATCH: ONLY the top-level fields you change; an omitted field is kept as-is. " + PATCHED + " Fix ONLY what the problems "
               "require — exact-match mapping/criterion names, add missing predictability verdicts and STD-1 fields (p, impact, justification, invalidation), restore "
               "lost items; do not rework converged content. Any subtask criteria you re-emit must pass the "
               "per-node completeness test (no Result may pass them all yet fail the node's obligation) — a "
