@@ -245,12 +245,22 @@ class PinsOnTheBase:
         bad = self.flags(spec) + [x[-1] for x in self.needing(spec)]
         return ("the go is refused: " + " | ".join(bad) + ". Repair each in the plan and give the go again" if bad else None)
 
-    @staticmethod
-    def _flagged(rows: list) -> list[str]:
+    @classmethod
+    def _flagged(cls, rows: list) -> list[str]:
         """The repairer's line for each of `rows` [(node, criterion, probe, row)] that cannot run on any work."""
-        return [f"{node} / criterion {c.name}: its check `{p.command[:300]}` cannot run on any work: "
-                f"it ends before anything the work builds could matter: {why}. Repair the check; no "
-                f"work can make it run" for node, c, p, row in rows if (why := cannot_run(row))]
+        return [f"{cls._flag(node, c, p)}: it ends before anything the work builds could matter: {why}. Repair the "
+                f"check; no work can make it run" for node, c, p, row in rows if (why := cannot_run(row))]
+
+    @staticmethod
+    def _flag(node: str, c: Criteria, p: Probe) -> str:
+        """How the line of a pin that cannot run on any work opens."""
+        return f"{node} / criterion {c.name}: its check `{p.command[:300]}` cannot run on any work"
+
+    @classmethod
+    def standing_flags(cls, flags: list[str], spec: dict) -> list[str]:
+        """Those of `flags`, made over an earlier text of the plan, whose check stands in `spec` as it was — one repaired in
+        the file since is refused by no go, one the admission refuses is `go_refusals`' to say."""
+        return [x for x in flags if x.startswith(tuple(cls._flag(*pin) for pin in cls._pins(spec)))]
 
     @staticmethod
     def _cut(row: dict) -> bool:

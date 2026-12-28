@@ -100,6 +100,10 @@ def test_the_page_says_a_check_no_work_can_run_as_the_door_and_the_go_do(home, m
     said, *each = page["cannot_run"]
     assert said in out["say"] and said.endswith("the go refuses them") and each, page["cannot_run"]
     assert all(x in go.refusal(_plan()) for x in each)
+    repaired = {**_plan(), "root_criteria": [{**c, "check": [{**x, "command": "./other"} for x in c["check"]]}
+                                             for c in _plan()["root_criteria"]]}
+    left = TL._told_of_the_plan({planning.PINS: {"cannot_run": each}}, repaired)["cannot_run"]
+    assert not any(x.startswith("root /") for x in left), "a check repaired in the file since is not said refused"
 
 
 def test_the_page_marks_the_criteria_nobody_asked_for_as_the_door_does(home):

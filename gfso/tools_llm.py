@@ -1718,10 +1718,10 @@ def _plan_written(text: str) -> dict:
                         f"the go refuses it as it stands ({len(refused)} point(s)). Send them as the note: "
                         "`refine_plan(plan=path, note=<the points of refused_by_the_go>)`, then read the new file.") + command,
                 **his, **({"text": text} if len(text) <= PLAN_TEXT_MAX else {})}
-    pins, told = r.get(_planning.PINS) or {}, _told_of_the_plan(r)
+    pins, told = r.get(_planning.PINS) or {}, _told_of_the_plan(r, p["spec"])
     # …what the pins did over the base, said where the customer reads first: a pin no work can run is a note, and pins
     # never run pass no one silently
-    nr, cannot = told["not_run"], len(pins.get("cannot_run") or ())
+    nr, cannot = told["not_run"], len(told["cannot_run"][1:])
     pinned = f" {nr[0]}" + (f" (and {len(nr) - 1} more, review.{_planning.PINS})" if len(nr) > 1 else "") + "." if nr else ""
     # …and what the plan demands that the person never asked, by rule: the system's own, theirs to keep or strike
     beyond = r.get(_planning.BEYOND) or []
@@ -1749,13 +1749,13 @@ def _plan_written(text: str) -> dict:
             **({"text": text} if len(text) <= PLAN_TEXT_MAX else {})}
 
 
-def _told_of_the_plan(review: dict) -> dict:
-    """What a plan's `review` says in words, for the answer that hands the plan over and for its page alike: each a list of
-    lines, [] for none — the obligations it left undecided; the checks no work can run, in the words the go refuses them
-    in (`PinsOnTheBase.flags`), and the criteria nobody asked for, each under the sentence that says what they are; why
-    checks were not run."""
+def _told_of_the_plan(review: dict, spec: dict) -> dict:
+    """What the `review` of the plan `spec` says in words, for the answer that hands the plan over and for its page alike:
+    each a list of lines, [] for none — the obligations it left undecided; the checks no work can run, in the words the
+    go refuses them in (`PinsOnTheBase.flags`), and the criteria nobody asked for, each under the sentence that says what
+    they are; why checks were not run."""
     pins, beyond = review.get(_planning.PINS) or {}, review.get(_planning.BEYOND) or []
-    cannot = pins.get("cannot_run") or []
+    cannot = _decompose.PinsOnTheBase.standing_flags(pins.get("cannot_run") or [], spec)
     return {"undecided_named": undecided_named(review),
             "cannot_run": [_cannot_run(len(cannot)), *cannot] if cannot else [],
             "beyond": [f"{len(beyond)} criterion(s) state nothing their request asks: the system's own requirements, not "
@@ -1838,7 +1838,7 @@ def written_plan(project, engine: Optional[Engine] = None) -> dict:
             "open": open_at_the_go(text), "taken_back": r.get("taken_back") or [],
             "refused_by_the_go": _decompose.go_refusals(spec, p["goal"]), **{_planning.HIS_COMMAND: [], **_his_command(r, spec, p["notes"])},
             "undecided": len(r.get("undecided_obligations") or ()), "undecided_told": undecided_count(r),
-            "at_contact": at_contact(r).get("at_contact") or [], **_told_of_the_plan(r),
+            "at_contact": at_contact(r).get("at_contact") or [], **_told_of_the_plan(r, spec),
             "notes": [{"note": n.get("note", ""), "answer": n.get("answer", "")} for n in p["notes"]],
             "documents": _kept.documents(p["goal"])}
 
