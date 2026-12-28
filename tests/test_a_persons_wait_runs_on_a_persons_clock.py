@@ -321,6 +321,22 @@ def test_after_in_chat_turns_to_dispatch_a_hung_session_is_still_cut_on_the_serv
         e.stop()
 
 
+def test_a_projects_own_deadline_does_not_lift_the_cut_of_a_session_performing_for_a_holder():
+    """The project's deadline is its people's scale, a year on a long-lived one; a session performing in a holder's name
+    is cut on the server's. CONTROL: the project's own read for it too — a hung session runs the year."""
+    e = _dispatched()
+    try:
+        e.set_settings({"deadline_s": 365 * DAY}, AgentId("user"))
+        kid = e.graph.get_task(TaskId("kid"))
+        assert (kid.deadline - datetime.now()).total_seconds() > 100 * DAY
+        assert _session_cap(e, [kid]) <= default_deadline_s()
+        assert choose_hands(e, "root", "chat")[0] is None
+        in_chat = e.graph.get_task(TaskId("root"))
+        assert _session_cap(e, [in_chat, kid]) <= default_deadline_s(), "one node of its scope performed for him is enough"
+    finally:
+        e.stop()
+
+
 def test_a_projects_own_deadline_lifts_its_sessions_cut(tmp_path):
     """A project that sets its own `deadline_s` sets its sessions' bound too: an AUTO chain meant to run three days is not
     cut at the server's one (whole critic over the bounds). CONTROL: `_session_cap` reading the server's bound alone — red."""

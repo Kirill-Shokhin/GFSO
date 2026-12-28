@@ -26,6 +26,7 @@ def _dispatcher(monkeypatch, states, joining=(), unjoined=(), landed=True):
                assignee="user", criterion_mappings=())
              for i, s in enumerate(states)]
     monkeypatch.setattr(e, "all_tasks", lambda: tasks)
+    monkeypatch.setattr(e.graph, "all_tasks", lambda: tasks)
     monkeypatch.setattr(e.joins, "joining_nodes", lambda: list(joining))
     monkeypatch.setattr(e.joins, "unjoined_roots", lambda: dict.fromkeys(unjoined, "why"))
     monkeypatch.setattr(e.joins, "root_landed", lambda t: landed)
@@ -180,9 +181,10 @@ def test_a_restart_over_a_held_root_clears_it_through_the_first_rejoin(monkeypat
     went = threading.Event()
     monkeypatch.setattr(DG, "clear_workspaces", lambda *a: went.set())
     monkeypatch.setattr(d, "_rejoin", partial(Dispatcher._rejoin, d))
-    monkeypatch.setattr(d, "_will_join", lambda tid: True)
+    monkeypatch.setattr(DG, "place_stands", lambda *a: True)
+    monkeypatch.setattr(d._engine.joins, "owed_by", lambda root: False)
     d._rejoined_once = False
-    d.dispatch_once()
+    d.dispatch_once(), d.dispatch_once()
     assert went.wait(60)
 
 

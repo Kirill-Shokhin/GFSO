@@ -18,7 +18,7 @@ from gfso.core.types import (Action, DoneReason, Signal, State, TERMINAL_STATES,
 from .moves import PERSONS_MOVES, REASSIGN, Move, door_holder, door_role
 from .parking import USERS_WAY
 from .unread import blocker as unread_blocker
-from .validation import is_auto_root, users_criteria, hole_kind, l2_gate_on, observation_blocker
+from .validation import JOINED_AFTER_START, START, is_auto_root, users_criteria, hole_kind, l2_gate_on, observation_blocker
 from .closures import (auto_accepted_closures, closed_over_an_open_plan_review, how_closed, closures_by_hand,
                        hand_overruled_closures, nodes_with_a_refused_report, open_nodes, passes_over_open_parts,
                        refuted_passes)
@@ -89,6 +89,12 @@ SAYS = {
                     "from anyone else; it is made without you. | contract was: ",
     "MADE_FOR_HIM": "NOT YOURS — {held} makes this move for the person, without you; he may make it himself, on his page "
                     "or through an agent signed in as him. | contract was: ",
+    # …and one the system makes by itself, while a server's start holds the project (`tools._wait_for_start`)
+    "WAITS_FOR_START": "WAITS FOR START — the system starts nothing here by itself until Start (`start_project`, or Start "
+                       "on the page). After it: ",
+    # …and a delivery its validator takes by itself after that Start, a party's to check meanwhile (`tools._wait_for_start`)
+    "CHECKED_AFTER_START": "WAITS FOR START — the project's validator takes this delivery by itself after Start "
+                           "(`start_project`, or Start on the page); before it, the check is a party's own: ",
     # …and what opens a consumer's wait on its producers
     "DEP_WAIT_OPENS": "finish {producers} — or, if this node's contract does not really need what they produce, ",
     "DEP_WAIT_DROP": "its ISSUER can `remove_dependency(from_id={p}, to_id={t})` and revise it",
@@ -190,7 +196,7 @@ def first_call(engine, moves) -> Optional[dict]:
 #: the call of a step whose directive asks the reader's judgment of a delivery: his verdict, either way
 VERDICT = f"{Signal.PASS.name}|{Signal.FAIL.name}"
 #: what a call's reader writes in it: a delivery's result, a dispute's corrected contract, a reason, the person's words
-RESULT, NEW_SPEC, WHY = "<result>", "<the whole corrected contract>", "<why>"
+RESULT, NEW_SPEC, WHY, CRITERIA = "<result>", "<the whole corrected contract>", "<why>", "<the failed criteria>"
 
 
 def persons(by: str) -> str:
@@ -370,6 +376,8 @@ class NodeSteps:
             # 2026-08-22). What is owed here is the signal, and the record is what it is
             # signed on — `get_verdict` reads it in full.
             _f = _rec.get("failed_criteria") or []
+            # …a session's one-word FAIL names no criterion, and is a FAIL
+            _failed = _rec.get("verdict") == Verdict.FAIL
             cand = (1, t, Action.VALIDATE,
                     # …AND CALL IT WHAT IT IS. On an internal node the record is legitimately
                     # the executor's own self-check (§10.3) — and this sentence called that
@@ -382,8 +390,9 @@ class NodeSteps:
                        if is_its_executor(t, _rec.get("validator"))
                        else "an independent verdict for THIS delivery is already on the record")
                     + (f" by {_rec['validator']}" if _rec.get("validator") else "")
+                    + (f", made by {hands}'s unattended session" if (hands := _rec.get("performed_by")) else "")
                     + " — " + (f"{Verdict.FAIL} on {', '.join(map(str, _f))}" if _f
-                                else str(Verdict.PASS))
+                                else f"{Verdict.FAIL}, naming no criterion" if _failed else str(Verdict.PASS))
                     # …and a check of the same delivery that decided nothing stands beside a self-check, never under
                     # it: ⊥ is no verdict and does not displace the record (§11.3, §12.2), nor is it a pass (§2.3)
                     + (f" — beside it, a check of THIS delivery left it {self.engine.undecided_said(t.id)} (⊥)"
@@ -391,14 +400,16 @@ class NodeSteps:
                        and self.engine.refused_report_for_this_delivery(t.id) is not None else "")
                     + (f". {theirs}." if (theirs := self.engine.persons_verdict(t.id)) else
                        f". Read it with `get_verdict(task_id={t.id})`, then signal "
-                       + (f"{Verdict.FAIL} with those criteria." if _f else f"{Verdict.PASS}."))
+                       + (f"{Verdict.FAIL} with those criteria." if _f else
+                          f"{Verdict.FAIL} with the criteria it is about." if _failed else f"{Verdict.PASS}."))
                     + (" `validate_result` checks it first if you want it checked."
                        if is_its_executor(t, _rec.get("validator")) and self.engine.held_in_chat(t.id)
                        else "" if is_its_executor(t, _rec.get("validator")) else
                        " Validating it again would validate the same artifact twice.")
                     + (f" NOTE: {_beside}." if (_beside := self.engine.fails_beside(t.id)) else "")
                     + self._answered_note(t),
-                    signal(t.id, Signal.FAIL.name, failed_criteria=list(map(str, _f))) if _f else signal(t.id, Signal.PASS.name))
+                    signal(t.id, Signal.FAIL.name, failed_criteria=list(map(str, _f)) or CRITERIA)
+                    if _f or _failed else signal(t.id, Signal.PASS.name))
             return cand
         # …and the ISSUER's own share of the same fact: a criterion that has failed round
         # after round is a criterion to re-read, not only a delivery to validate. The engine
@@ -931,6 +942,30 @@ class NodeSteps:
                 # enforces that — so a step that lists fewer is a step whose instruction cannot be followed.
                 "criteria": [c.name for c in t.spec.criteria], "directive": directive, "call": self._whose(t, role, move),
                 **({"written_over": w[0]} if w is not None else {})}
+
+
+def _not_complete_while_joining(engine, root) -> dict:
+    """The root has passed and its result does not yet stand in the base: refused (the base must take it — the
+    host retries the join, backing off, and a hand merge of the branch counts), waiting for the run's start
+    (`Engine.joins_until_start`), or being joined (poll)."""
+    waits = str(root.id) in engine.joins_until_start()
+    if (why := engine.joins.unjoined_roots().get(str(root.id))) is not None and NOT_ON_ITS_BRANCH in why:
+        return {"complete": False, "stuck": True, "steps": [],
+                "directive": f"The root '{root.id}' has passed, but {why}. Do not merge its branch into the base: "
+                             f"reopen the root and deliver its work again."}
+    if why is not None:
+        return {"complete": False, "stuck": True, "steps": [],
+                "directive": f"The root '{root.id}' has passed, but its result did not land in the base: "
+                             f"{why}. Make the base take it — clear what blocks the merge (an untracked or "
+                             f"edited file it would overwrite), or merge the named branch by hand; the join is "
+                             + (f"tried again after {START}." if waits else
+                                "tried again, less often each time it is refused.")}
+    if waits:
+        return {"complete": False, "stuck": False, "steps": [],
+                "directive": JOINED_AFTER_START.format(root=root.id) + " Complete follows the join."}
+    return {"complete": False, "stuck": False, "steps": [], "in_flight": engine.in_flight_nodes(),
+            "directive": f"The root '{root.id}' has passed; its result is being joined into the base: complete "
+                         f"follows the join."}
 
 
 def _not_complete_while_open(engine, open_now: list[str]) -> dict:
@@ -1569,7 +1604,7 @@ class Frontier:
                                _not_complete_while_open(self.engine, o) if (o := open_nodes(self.engine, root_id)) else None):
                     return (not_yet, None)
                 if not self.engine.joins.root_landed(root):
-                    return (self._not_complete_while_joining(root), None)
+                    return (_not_complete_while_joining(self.engine, root), None)
                 return ({"complete": True,
                          "directive": f"COMPLETE — root '{root.id}' is DONE/PASS. "
                                       f"Execution finished.",
@@ -1635,7 +1670,7 @@ class Frontier:
             # contradiction. The documented call was the one that hid it.
             extra = {**extra, **self._how_this_closed(root_id)}
             if len(roots) == 1 and not self.engine.joins.root_landed(roots[0]):
-                return (self._not_complete_while_joining(roots[0]), None)
+                return (_not_complete_while_joining(self.engine, roots[0]), None)
             if len(roots) == 1:
                 return ({"complete": True,
                          "directive": f"COMPLETE — root '{roots[0].id}' is DONE/PASS. "
@@ -1821,23 +1856,6 @@ class Frontier:
                                 self._around(t) + ". A terminal node is not reopened and takes no revision.")}
                 for t in stranded]
         return out
-
-    def _not_complete_while_joining(self, root) -> dict:
-        """The root has passed and its result does not yet stand in the base: refused (the base must take it — the
-        host retries the join, backing off, and a hand merge of the branch counts), or being joined (poll)."""
-        if (why := self.engine.joins.unjoined_roots().get(str(root.id))) is not None and NOT_ON_ITS_BRANCH in why:
-            return {"complete": False, "stuck": True, "steps": [],
-                    "directive": f"The root '{root.id}' has passed, but {why}. Do not merge its branch into the base: "
-                                 f"reopen the root and deliver its work again."}
-        if why is not None:
-            return {"complete": False, "stuck": True, "steps": [],
-                    "directive": f"The root '{root.id}' has passed, but its result did not land in the base: "
-                                 f"{why}. Make the base take it — clear what blocks the merge (an untracked or "
-                                 f"edited file it would overwrite), or merge the named branch by hand; the join is "
-                                 f"tried again, less often each time it is refused."}
-        return {"complete": False, "stuck": False, "steps": [], "in_flight": self.engine.in_flight_nodes(),
-                "directive": f"The root '{root.id}' has passed; its result is being joined into the base: complete "
-                             f"follows the join."}
 
     def _blocking_stranded_nodes(self) -> list:
         """The stranded nodes that can actually stop the graph — every one except a tombstone.

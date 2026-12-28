@@ -1,6 +1,6 @@
-"""The project's stop: a person's Stop and Start, and the stops the system makes and lifts by itself — the account's
-limit, an account refusing authentication, an execution place down — with the time each held left off the project's
-clocks and recorded on every deadline it moved.
+"""The project's stop: a person's Stop and Start, the hold a server's start leaves until a Start (`is_a_hold`), and the
+stops the system makes and lifts by itself — the account's limit, an account refusing authentication, an execution place
+down — with the time each held left off the project's clocks and recorded on every deadline it moved.
 
 Why a class of its own: its state is its own — the lock a person's stop and the system's lift never cross on, the
 place probe and when it last answered, the credential store's stamp — and nothing else in the engine reads it. The
@@ -16,10 +16,10 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from gfso.config import LIMIT_RETRY_S, caller_via
-from gfso.core.graph.model import (DEADLINE_MOVES, PAUSE_KEY, clock_off_s, keep_the_beat, on_the_wall,
+from gfso.core.graph.model import (DEADLINE_MOVES, PAUSE_KEY, clock_off_s, keep_the_beat, on_the_wall, time_holds,
                                    unrun_since_the_beat)
 from .unread import STOPPED, stop_said
-from .validation import pause_record
+from .validation import is_a_hold, pause_record, told
 
 #: How long after the account's limit says it lifts the system starts the project it stopped: a clock or two apart.
 LIFT_MARGIN_S = 30
@@ -47,39 +47,68 @@ class Stops:
         self._stop_lock = threading.Lock()  # a person's stop and the system's start of its own stop never cross
         self._place_probe = None            # where the project runs, asked while it is down (`probe_the_place_with`)
         self._account_probe = None          # the credential store's stamp, asked under an account's stop
+        self.unwritten = lambda: None       # the hold a server owes this project and has not written yet (`runtime.Held`)
+        self.undecided = lambda: False      # …whether the project stands with none decided, a run beside having it: no
+        #                                     stop to show, and the system starts nothing here all the same
+        self.started = lambda: None         # …and a Start told to it, so none is written after
 
     def paused(self) -> Optional[dict]:
-        """The project's stop as set — {by, at, why} — or None while it runs (`validation.pause_record`)."""
-        return pause_record(self._graph)
+        """The project's stop as set — {by, at, why} — or None while it runs (`validation.pause_record`); a hold owed
+        and not written yet is one."""
+        return pause_record(self._graph) or self.unwritten()
+
+    def told(self) -> Optional[dict]:
+        """`paused` as a reader is told it (`validation.told`)."""
+        return told(stop, time_holds(self._graph)) if is_a_hold(stop := self.paused()) else stop
+
+    def held_until_start(self) -> Optional[str]:
+        """What a party is told while a server's start holds the project, or None."""
+        return self.told()["why"] if is_a_hold(self.paused()) else None
+
+    def parties_rest(self) -> bool:
+        """Does the stop release the parties too? Any but a server's hold, which holds the system's own starts alone."""
+        return (stop := self.paused()) is not None and not is_a_hold(stop)
 
     def pause(self, by: str, why: str = "", until: Optional[float] = None, place: Optional[str] = None,
-              account: Optional[str] = None) -> dict:
+              account: Optional[str] = None, hold: bool = False) -> dict:
         """STOP: the system starts no session of any role here — sessions already running finish and their signals land
         — and the clock fires no timeout; its time is left off the project's clocks, tick by tick. It writes
         nothing into the graph: a stop is the user's act on the run, not a protocol move. A stop standing already is
         kept as it was: a second one would lose the time of the first — except one the system starts again by itself
         (`until`, the account's limit; `place`, an execution place down): a later lift extends it, and any other stop
-        over it takes it, keeping its start, so the system never starts what a person stopped. `off_s`: the doors' off
+        over it takes it, so the system never starts what a person stopped — another's act, at its own time; what the one
+        it took held is on the deadlines it moved, as its lift would put it. `off_s`: the doors' off
         time while it stands (`model.door_off_s`). `account`: the credential store's stamp an account's stop was made
-        on — a person setting a credential changes it, and the stop lifts then (`lift_the_system_stop`)."""
+        on — a person setting a credential changes it, and the stop lifts then (`lift_the_system_stop`). `hold`: a
+        server's start holds a project that stood (`is_a_hold`): it takes a stop the system would lift by itself and
+        leaves any other standing; a stop only a person lifts takes it, one that would lift by itself never does."""
         self.keep_the_beat("the host slept", "the stop")
         with self._stop_lock:
-            was = self.paused()
+            was = pause_record(self._graph)
             held = {k: was[k] for k in LIFTS if (was or {}).get(k) or k == "account" and (was or {}).get(k) is not None}
             lifts = {**held, **({"until": max(until, held.get("until", 0))} if until else {}),
                      **({"place": place} if place else {}),
                      **({"account": account} if account is not None else {})} if until or place else {}
             # …and a person-only stop of the system's says more of its own cause, never less
             more = was and by == was.get("by") == "system" and was.get("why") and was["why"] in why != was["why"]
-            if was and not more and (not held or lifts == held):
+            if is_a_hold(was):
+                stands = hold or bool(lifts)
+            else:
+                stands = was and not more and (not held or lifts == held)
+            if stands:
                 return was
-            rec = {**{k: v for k, v in (was or {"at": datetime.now().isoformat(timespec="seconds"),
-                                                "off_s": clock_off_s(self._graph)}).items() if k not in held},
-                   "by": str(by), "why": str(why or ""), **lifts, **_via()}
+            grown = was if more or held and lifts else None        # …the same stop, saying or waiting for more: its start stands
+            rec = {**{k: v for k, v in (grown or {"at": datetime.now().isoformat(timespec="seconds"),
+                                                  "off_s": clock_off_s(self._graph)}).items() if k not in held},
+                   "by": str(by), "why": str(why or ""), **lifts, **({"hold": True} if hold else {}), **_via()}
             self._storage.store_setting(PAUSE_KEY, json.dumps(rec))
+        if was and not grown:
+            self._record_the_held_time(was, by)
         # …ONE LINE PER STOP: the system's own stop only extended by the same cause says nothing new — one refused
         # authoring booked its calls at once and wrote five STOPPED lines for one missing credential (s20g1)
-        if not (was and held and str(by) == "system" and set(lifts) == set(held)):
+        if hold:
+            self._emit("pause", told(rec, time_holds(self._graph))["why"])
+        elif not (was and held and str(by) == "system" and set(lifts) == set(held)):
             self._emit("pause", f"STOPPED by {by}{_via_said()}" + (f": {why}" if why else "") + " — nothing new starts")
         return rec
 
@@ -87,6 +116,7 @@ class Stops:
         """START again: the stop that stood, or None where none did. Its time is already off the project's clocks: the
         monitor leaves off every tick made under a stop (`project_now`)."""
         self.keep_the_beat("the host slept", "the start")
+        self.started()
         with self._stop_lock:
             was = self._take_the_stop()
         if was:
@@ -185,7 +215,7 @@ class Stops:
                 return True
             rec = {"at": datetime.now().isoformat(timespec="seconds"), "off_s": clock_off_s(self._graph), **was,
                    "by": was["by"] if own else "system", "why": why}
-            self._storage.store_setting(PAUSE_KEY, json.dumps({k: v for k, v in rec.items() if k not in LIFTS}))
+            self._storage.store_setting(PAUSE_KEY, json.dumps({k: v for k, v in rec.items() if k not in (*LIFTS, "hold")}))
         self._emit("pause", f"STOPPED: {said} — nothing new starts")
         return True
 

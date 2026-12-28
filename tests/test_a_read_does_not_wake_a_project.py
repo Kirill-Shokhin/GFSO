@@ -9,10 +9,12 @@ clock, a stop the system lifts by itself, its probes handed —, and not where a
 machine time, that Start being an act; where a crash left an ASSIGN unfinished, to finish it; and, on its own clock
 after, wherever a process beside it wrote such a wait. Before, a page view happened to start it."""
 import json
+import os
 import time
 from datetime import datetime, timedelta
 
 import anyio
+import psutil
 import pytest
 from fastapi.testclient import TestClient
 
@@ -20,8 +22,9 @@ from gfso import delegate as D, roster, runtime as R
 from gfso import tools as T
 from gfso import tools_llm as TL
 from gfso.api.server import create_app
-from gfso.config import CALLER, SERVES_ENV, STANDING, SYSTEM
+from gfso.config import CALLER, SERVES_ENV, STANDING, SYSTEM, data_dir
 from gfso.adapters.llm import credentials
+from gfso.adapters.records import let_the_clock_go
 from gfso.adapters.storage.sqlite import SqliteStorage
 from gfso.api import server as S
 from gfso.core.types import State, SystemClock, TaskId
@@ -32,6 +35,8 @@ from gfso.mcp import stdio
 from mcp.shared.memory import create_connected_server_and_client_session
 from gfso.roster import default_agents
 from gfso.core.graph.model import time_holds
+from gfso.engine.validation import pause_record
+from gfso.signin import stamp
 from gfso.runtime import HELD_AT_START, ProjectRegistry
 from tests.support import TickedClock, carried_by_the_system, criterion, make_engine, reached, until
 
@@ -78,6 +83,13 @@ def _left(monkeypatch, tmp_path, name: str, stop: dict | None = None, overdue: b
         e.stops.pause(**stop)
     _closed(e)
     e.graph._storage.close()
+
+
+def _beside(path):
+    """An engine over the record at `path` as a process beside this one runs it: ticked under the name of one that lives."""
+    e = make_engine(storage=SqliteStorage(str(path)), clock=SystemClock())
+    e.process = stamp(psutil.Process(os.getppid()))
+    return e
 
 
 def _counted(monkeypatch) -> tuple:
@@ -208,10 +220,20 @@ def test_the_clock_of_every_wait_that_can_fire_runs_from_the_servers_start(serve
     assert reg._engines["p"].stops.paused()["by"] == "x", "the clock lifted his stop"
 
 
-def test_a_stop_the_system_lifts_lifts_on_the_servers_clock_with_its_probes(server):
+def test_a_stop_the_system_lifts_lifts_on_the_homes_clock_with_its_probes(server, monkeypatch, request):
     """The place answering again and a credential set lift their stops on the clock's tick, though no dispatcher runs
-    there to hand the stop its probes (`probes_handed`)."""
-    reg = server[0]
+    there to hand the stop its probes (`probes_handed`) — at a server only until its start's hold takes them, so read
+    here on the clock a process keeps with no server up."""
+    _all_closed(server[0])
+    for name in ("pl", "ac", "s"):
+        e = make_engine(storage=SqliteStorage(str(data_dir() / f"{name}.db")))
+        assert e.stops.paused()["hold"], f"{name}: the hold did not take the stop"
+        e.stops.resume("user")
+        e.stops.pause("system", "down", **{"pl": {"place": "http://m"}, "ac": {"until": 4e9, "account": "old"}, "s": {"until": 1.0}}[name])
+        e.graph._storage.close()
+    monkeypatch.delenv(SERVES_ENV)
+    reg = ProjectRegistry()
+    request.addfinalizer(lambda: (_all_closed(reg), let_the_clock_go(data_dir())))
     for name in ("pl", "ac", "s"):        # …each a second away (`Engine.bound_left`)
         assert until(lambda: (reg.clocks.kept(), reg._engines[name].stops.paused() is None)[1]), \
             f"{name}: the stop did not lift by itself"
@@ -272,11 +294,10 @@ def test_a_wait_written_beside_the_server_gets_its_clock_with_no_read(monkeypatc
             _all_closed(reg)
 
 
-def test_a_machine_time_wait_written_beside_the_server_is_neither_clocked_nor_stopped(monkeypatch, tmp_path):
+def test_a_machine_time_wait_a_process_gone_wrote_beside_the_server_is_held_and_not_clocked(monkeypatch, tmp_path):
     """A stdio `gfso mcp` beside the server runs an AUTO project the server holds no engine of, its node on a registered
     executor — machine time, which only a run spends — and exits: the server's clock does not spend it with nobody
-    running the work, nor stops — on a page's read or the clock's pass, whichever comes first — as one that stood at its
-    start a project run since: that stop, in the shared file, would stop the live run beside it."""
+    running the work, and holds the project as one that stood: nobody runs it now."""
     monkeypatch.setenv("GFSO_HOME", str(tmp_path / "home"))
     _left(monkeypatch, tmp_path, "a", to=None)
     default_agents().register("bob", "llm-executor", workdir=str(tmp_path))
@@ -302,7 +323,7 @@ def test_a_machine_time_wait_written_beside_the_server_is_neither_clocked_nor_st
         reg.clocks.kept()
         assert time_holds(a.graph), "the probe's project is not on machine time"
         assert (started, dispatched, reg.clocks.armed) == ([], [], {}), "the clock ran a machine-time project nobody runs"
-        assert a.stops.paused() is None, "the server stopped a project run since its start"
+        assert a.stops.paused()["hold"], "a process that is gone read as one running the project"
     finally:
         _all_closed(reg)
 
@@ -348,11 +369,11 @@ def test_a_project_a_process_beside_runs_quietly_is_not_stopped_as_one_that_stoo
     _left(monkeypatch, tmp_path, "b", to="bob", mode="auto")
     default_agents().register("bob", "llm-executor", workdir=str(tmp_path))
     reg, started, dispatched = _served(monkeypatch)
-    beside = make_engine(storage=SqliteStorage(str(tmp_path / "b.db")), clock=SystemClock())
+    beside = _beside(tmp_path / "b.db")
     beside.start()                       # …its clock beats at once (`keep_the_beat`), no act made
     try:
         reg.clocks.kept()
-        assert reg._engines["b"].stops.paused() is None, "the server stopped a project a process beside it runs"
+        assert reg.engine("b", wake=False).stops.paused() is None, "the server stopped a project a process beside it runs"
         assert (started, dispatched) == ([None], []), "the server ran a project a process beside it runs"
     finally:
         beside.stop()
@@ -369,9 +390,9 @@ def test_a_read_before_the_first_pass_decides_no_stop(monkeypatch, tmp_path):
         _left(monkeypatch, tmp_path, name, to="bob", mode="auto")
     default_agents().register("bob", "llm-executor", workdir=str(tmp_path))
     reg, started, dispatched = _served(monkeypatch)
-    beside = make_engine(storage=SqliteStorage(str(tmp_path / "b.db")), clock=SystemClock())
+    beside = _beside(tmp_path / "b.db")
     try:
-        assert all(reg.engine(n, wake=False).stops.paused() is None for n in ("b", "h")), "a read decided the stop"
+        assert all(pause_record(reg.engine(n, wake=False).graph) is None for n in ("b", "h")), "a read decided the stop"
         beside.start()                   # …its beat, after the start
         reg.clocks.kept()
         assert reg._engines["b"].stops.paused() is None, "the server stopped a project a process beside it runs"
@@ -382,17 +403,16 @@ def test_a_read_before_the_first_pass_decides_no_stop(monkeypatch, tmp_path):
         _all_closed(reg)
 
 
-def test_a_project_left_running_that_the_system_carries_runs_on_at_the_servers_start(monkeypatch, tmp_path):
-    """SOLO performed in the chat is not stopped at the start — its user-agent moves on — but the validator its issuer
-    appointed to check its seam is the system's, dispatched: the server's first pass runs it on, as a read did before
-    reads woke nothing; a project stopped, or one that stood stopped, does not run. The record alone carries nothing of
-    the system's: who checks is the node's (MODE_ON_THE_NODE.md step 8)."""
+def test_a_project_left_running_that_the_system_carries_is_held_and_not_run_at_the_servers_start(monkeypatch, tmp_path):
+    """A seam worked in a chat whose issuer appointed the validator: that validation is the system's own start, so the
+    server's first pass runs nothing of it — it paid for it before anybody pressed Start; a project its person stopped
+    keeps his stop."""
     _left(monkeypatch, tmp_path, "v", mode="solo", checked=True)
     _left(monkeypatch, tmp_path, "vx", mode="solo", stop=BY_HIM, checked=True)
     reg, started, dispatched = _served(monkeypatch)
     try:
         reg.clocks.kept()
-        assert dispatched == ["v"], "the project left running did not run on, or a stopped one ran"
+        assert dispatched == [] and reg._engines["v"].stops.paused()["hold"], "the server's start ran a project that stood"
         assert reg._engines["vx"].stops.paused()["by"] == "x"
     finally:
         _all_closed(reg)
@@ -401,13 +421,16 @@ def test_a_project_left_running_that_the_system_carries_runs_on_at_the_servers_s
 def test_a_tick_that_moves_nothing_does_not_come_again_at_once(monkeypatch, tmp_path):
     """The clock's due time moves forward after every tick, whatever it did: a crash's ASSIGN refused — its deadline
     spent while the server was down — is tried once, as a start tries it, its refusals not logged pass after pass; and a
-    project deleted while armed leaves the clock (critic: 1086 refusals in 3 s; a pass loop on a gone project)."""
+    project deleted while armed leaves the clock (critic: 1086 refusals in 3 s; a pass loop on a gone project). On the
+    clock a process keeps with no server up: a server's start holds the project whose place is down."""
     _left(monkeypatch, tmp_path, "o", orphan=True, overdue=True)
     _left(monkeypatch, tmp_path, "q", overdue=True)
     _left(monkeypatch, tmp_path, "pd", stop={"by": "system", "why": "its model server is down", "place": "http://m"})
     probed = []
     monkeypatch.setattr(D, "answers", lambda place: probed.append(place) or "still down")
-    reg, started, dispatched = _served(monkeypatch)
+    monkeypatch.setattr("gfso.engine.SystemClock", TickedClock)
+    monkeypatch.delenv(SERVES_ENV, raising=False)
+    reg = ProjectRegistry()
     try:
         reg.clocks.kept()
         o = reg._engines["o"]
@@ -425,6 +448,7 @@ def test_a_tick_that_moves_nothing_does_not_come_again_at_once(monkeypatch, tmp_
         assert "q" not in reg.clocks.armed, "a deleted project stayed armed"
     finally:
         _all_closed(reg)
+        let_the_clock_go(data_dir())
 
 
 def test_only_the_server_starts_a_clock(monkeypatch, tmp_path):

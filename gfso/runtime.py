@@ -15,7 +15,8 @@ import uuid
 from datetime import datetime
 
 from gfso.engine import Engine
-from gfso.core.graph.model import CLOCK, CLOCK_BEAT_KEY, CLOCK_TICKER_KEY, NO_TICK_S, party_kind, root_of, tickers, time_holds
+from gfso.engine.validation import HELD_AT_START, told
+from gfso.core.graph.model import CLOCK, CLOCK_TICKER_KEY, NO_TICK_S, root_of, tickers, time_holds
 from gfso.adapters.records import hold_the_clock, home_served, let_the_clock_go
 from gfso.adapters.agents.human import HumanAgent
 from gfso.adapters.llm.stub import StubLLM
@@ -28,7 +29,7 @@ from gfso.config import (data_dir as _config_data_dir, active_project,
                          remember_active_project, DEFAULT_PROJECT)
 from gfso.llm import llm_factory
 from gfso.roster import AgentRegistry, default_agents, publish_the_workforce
-from gfso.delegate import _DISPATCHERS, ensure_dispatcher, probes_handed
+from gfso.delegate import _DISPATCHERS, acts_handed, ensure_dispatcher, probes_handed
 from gfso.decompose import kept as _kept_plans
 from gfso.signin import THIS_PROCESS, alive
 from gfso.tools import is_refusal
@@ -38,14 +39,6 @@ from gfso.workspaces import drop_host_files, drop_node_branches
 Engine.process = THIS_PROCESS     # …every run this process starts ticks under its name (`Engine.process`)
 
 log = logging.getLogger(__name__)
-
-#: why a project that stood when the server started is stopped (PROJECT_CLOCK.md case 16)
-HELD_AT_START = "the server started: a project stays stopped until its Start"
-
-
-def _held_at_start(stop) -> bool:
-    """Is `stop` the one a server's start makes (`HELD_AT_START`), no one's own?"""
-    return bool(stop) and stop.get("by") == "system" and stop.get("why") == HELD_AT_START
 
 
 def data_dir():
@@ -94,6 +87,7 @@ def build_engine_from_env(*, validate_signals: bool = True, default_storage: str
         publish_the_workforce(engine, default_agents().list())
     except Exception as ex:
         print(f"gfso: the roster could not be read for project {project!r} ({ex})", file=sys.stderr, flush=True)
+    acts_handed(engine, default_agents())
     engine.start() if start else engine.read_by_this_build()
     if not engine.graph.setting(PROJECT_ID):         # …once, at the record's first opening since ids exist
         engine.graph.store_setting(PROJECT_ID, uuid.uuid4().hex)
@@ -120,17 +114,8 @@ def _runs_by_itself(eng: Engine) -> bool:
 
 def _tickers(path: str) -> list:
     """[(who, when it last ticked)] of `path`'s project off its record (`model.tickers`): each process whose run ticks it,
-    the home's clock (`CLOCK`) — or, on a record no tick named its tickers on yet, its last beat by nobody named."""
-    s = settings_of(path) or {}
-    named = [(t["by"], float(t["at"])) for t in tickers(s.get(CLOCK_TICKER_KEY)).values()]
-    return named or [(None, float(s.get(CLOCK_BEAT_KEY) or 0))]
-
-
-def _last_run(path: str, peek: dict | None) -> float:
-    """When a project was last run, as its record says: its log's last act (`peek_project`), or the last tick of a run's
-    monitor — one beats every tick, a quiet session in another process included (`_tickers`); a tick of the home's clock
-    runs nothing."""
-    return max((peek or {}).get("last") or 0, *(at for by, at in _tickers(path) if by != CLOCK))
+    the home's clock (`CLOCK`). A beat nobody is named on is no run: this server's own opening writes one."""
+    return [(t["by"], float(t["at"])) for t in tickers((settings_of(path) or {}).get(CLOCK_TICKER_KEY)).values()]
 
 
 def _run_started(eng: Engine, seed: bool) -> None:
@@ -149,6 +134,13 @@ def _run_started(eng: Engine, seed: bool) -> None:
         print(f"gfso: delegation dispatcher failed to start for project {eng.project_name!r} ({ex}) — "
               f"nothing will be dispatched or auto-validated there",
               file=sys.stderr, flush=True)
+
+
+def _closed(eng: Engine) -> None:
+    """`eng` stopped and its store closed, where it is a file."""
+    eng.stop()
+    if close := getattr(eng.graph._storage, "close", None):
+        close()
 
 
 class ProjectRegistry:
@@ -172,8 +164,8 @@ class ProjectRegistry:
         self._creating = threading.RLock()
         self._active = active_project()
         self.held = Held({n[:-3] for n in (os.listdir(self._dir) if os.path.isdir(self._dir) else ()) if n.endswith(".db")}
-                         | ({DEFAULT_PROJECT} if os.path.exists(str(_config.db_path())) else set()), self._file,
-                         lambda name: self._peek(name)[1])
+                         | ({DEFAULT_PROJECT} if os.path.exists(str(_config.db_path())) else set()),
+                         lambda name: self.clocks.beside_now(name))
         ProjectRegistry._NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
         self.clocks = Clocks(self)      # …kept once its process keeps it (`Clocks.keeping`): its home's server, or one beside
 
@@ -217,23 +209,51 @@ class ProjectRegistry:
             with self._creating:
                 eng = self._engines[name] = self._engines.get(name) or self._opened(name)
                 if wake and name not in self._woken:
-                    self._woken.add(name)
-                    self.held.decided(name, eng)      # …an act before the server's first pass decides it now
+                    # …before anything of it starts: a hold unwritten refuses the act; one a run beside leaves undecided
+                    # starts nothing of the system's (`Stops.undecided`), and the next act asks again
+                    if self.held.decided(name, eng):
+                        self._woken.add(name)
                     _run_started(eng, bool(self._kw.get("seed")) and name == DEFAULT_PROJECT)
         return eng
 
     def _opened(self, name: str) -> Engine:
-        """`name`'s record opened, nothing of its run started — and, once the server's first pass decided who stood
-        (`Held`), its stop where it stood."""
+        """`name`'s record opened, nothing of its run started. A hold owed and not written yet, it reads held
+        (`Stops.unwritten`)."""
         eng = build_engine_from_env(**self._kw, project=name, start=False)
-        if self.held.passed:
-            self.held.decided(name, eng)
+        eng.stops.unwritten, eng.stops.undecided = lambda: self.held.owed(name), lambda: self.held.stands(name)
+        eng.stops.started = lambda: self.held.settled(name)
         self._told(name)
         return eng
 
-    def opened(self) -> dict:
-        """{name: engine} of every project open here."""
-        return dict(self._engines)
+    def hold_what_stood(self) -> None:
+        """The hold of every project that stood on its file — before the server answers (`api.server._lifespan`), so no
+        process that opens one beside a server that is up finds none. One that cannot be written stays owed, the clock's."""
+        for name in self.names() & set(self.held.names):
+            try:
+                self.held_where_it_stands(name)
+            except Exception as ex:          # one record unwritable leaves the others held
+                print(f"gfso: {name!r}'s hold waits for the clock's first pass ({ex})", file=sys.stderr, flush=True)
+
+    def held_where_it_stands(self, name: str) -> None:
+        """`name`'s hold written where it stands, its record opened for that alone and closed where nobody has it open — and
+        not opened where its file already carries the hold an earlier start wrote: that opening is most of a start's
+        wait, a file ~30 ms, and writes nothing new (a stop's time is held by whoever reads it next)."""
+        with self._creating:
+            if name not in self._engines and ((self._peek(name)[1] or {}).get("stopped") or {}).get("hold"):
+                return self.held.settled(name)
+            eng = (here := self._engines.get(name)) or build_engine_from_env(**self._kw, project=name, start=False)
+            try:
+                self.held.decided(name, eng)
+            finally:
+                if here is None:
+                    _closed(eng)
+
+    def run_beside(self, name: str, ended: bool) -> None:
+        """A run of `name` in a process beside this one seen, or `ended`: it stands (`Held.beside`) unless this process runs
+        it too, decided or started — asked under the lock an act wakes it under, so neither crosses the other."""
+        with self._creating:
+            if self.held.stands(name) or not (name in self._engines and self._engines[name].running):
+                self.held.beside(name, ended)
 
     def _told(self, name: str) -> None:
         """The registry-list listeners (the UI's project list) told `name` appeared or went."""
@@ -298,6 +318,7 @@ class ProjectRegistry:
         with self._creating:                   # not while that same project is being opened
             eng = self._engines.pop(name, None)
             self._woken.discard(name)
+            self.held.names.pop(name, None)    # …a project made again under the name never stood
         if eng is not None:
             try:
                 d = _DISPATCHERS.pop(id(eng), None)
@@ -312,10 +333,7 @@ class ProjectRegistry:
             except Exception as _ex:
                 log.warning(f"the dispatcher of {name!r} did not stop ({_ex}); it is unregistered and "
                             f"may still be polling a database this call is about to delete")
-            eng.stop()
-            close = getattr(eng._graph._storage, "close", None)
-            if close:
-                close()
+            _closed(eng)
         base =os.path.join(self._dir, f"{name}.db")
         for suffix in ("", "-wal", "-shm"):
             try:
@@ -432,29 +450,16 @@ class ProjectRegistry:
 
     def about(self, names) -> dict:
         """{name: {goal, last, cost, mode, models, stopped} | None} — what each named project is, without opening it:
-        goal = the root's {state, done_reason, name, started} or None before it has one.
+        goal = the root's {state, done_reason, name, started} or None before it has one; `stopped` as it is told
+        (`validation.told`), one that stood at the server's start held before its file says so (`Held.owed`).
 
         A loaded project's root state answers from its engine; everything else is PEEKED at on disk,
         because building an engine starts its dispatcher, and looking at a list must not set a graph
         running."""
-        registered = default_agents().list()
-
         def _about(name: str):
-            p = self._peek(name)[1]
-            if p is not None:     # …by who holds its live work, as its opening reads it (`Engine.system_starts_sessions`)
-                p = {**{k: v for k, v in p.items() if k != "parties"},
-                     "starts_sessions": any(party_kind(None, x, registered) == "machine" for x in p["parties"])}
-            # …a project that stood at the server's start and is not opened yet is stopped as its first opening will
-            # stop it — its file does not say so until then (PROJECT_CLOCK.md case 16), and the list read it running
-            # — where a machine holds, issues or performs a node of its live work
-            if p is not None and name in self.held.names and not p["stopped"] and p.get("starts_sessions"):
-                p = {**p, "stopped": {"by": "system", "at": datetime.fromtimestamp(self.held.names[name]).isoformat(
-                    timespec="seconds"), "why": HELD_AT_START}}
-            elif p is not None and not p.get("starts_sessions") and _held_at_start(p["stopped"]) and name not in self._engines:
-                p = {**p, "stopped": None}     # …as its opening will lift it, unless a machine's node holds it there
-            eng = self._engines.get(name)
-            if p is not None and eng is not None and name not in self.held.names:     # …its stop as it stands: two writes in one tick of the file's stamp left a peek stale
-                p = {**p, "stopped": eng.stops.paused()}
+            p, eng = self._peek(name)[1], self._engines.get(name)
+            if p is not None:        # …an open one's as it stands: two writes in one tick of the file's stamp left a peek stale
+                p = {**p, "stopped": told(eng.stops.paused() if eng else p["stopped"] or self.held.owed(name))}
             if p is None or eng is None or p["goal"] is None:
                 return p
             r = root_of(eng.all_tasks())
@@ -464,68 +469,68 @@ class ProjectRegistry:
 
 
 class Held:
-    """THE PROJECTS THAT STOOD WHEN THE SERVER STARTED stay stopped until their Start (the author, 2026-10-29: «разве они
-    не должны все в стопед переводиться автоматически»; PROJECT_CLOCK.md case 16) — the serving process's alone: a stdio
-    MCP process builds engines on the same files and would stop a live server's projects. Decided once a project, at the
-    server's first clock pass (`Clocks`), at an act before it, or at an opening after it — never at a read before it: a
-    project a process beside the server runs quietly says so by its monitor's tick, one after the start
-    (`CLOCK_FIRST_S`), and stopping it would stop that live run through the shared file (critic). A project such a
-    process ran stands again once that run ends (`again`): nothing runs it then, as nothing ran one that stood."""
+    """THE PROJECTS THAT STOOD WHEN THE SERVER STARTED are held until their Start: the system starts nothing in them by
+    itself (the author, 2026-10-29: «разве они не должны все в стопед переводиться автоматически»; PROJECT_CLOCK.md
+    case 16). One durable fact, written on the project's stop record, and no question asked of its nodes: who would start
+    what there is the dispatcher's to answer, and each copy of its answer missed a case it starts. Parties go on under it
+    (`Stops.parties_rest`). The serving process's alone: a stdio MCP process builds engines on the same files. A project
+    is not held while a process ALIVE NOW ticks it beside the server (`Clocks.beside_now`) — a dead one's tick or act runs
+    nothing —: a hold on the shared file would stop that run. It stands all the same, so the server starts nothing in it
+    meanwhile (`Stops.undecided`), and it is held once that run ends. Decided once a standing: before the server answers
+    (`ProjectRegistry.hold_what_stood`), and where it could not be then, at each of its clock's passes (`Clocks.kept`) or
+    at an act; owed till then, it reads held (`owed`)."""
 
-    def __init__(self, names: set, path, peek):
+    def __init__(self, names: set, beside):
         self.serves = _config.serves()
         self.since = time.time()
-        # …name → since when it stands, not decided yet: the records found when the server started
+        # …name → since when it stands, not decided yet — None while a run beside has it: the records found at the start
         self.names = dict.fromkeys(names, self.since) if self.serves else {}
-        self.passed = not self.serves                # …the server's first pass made
-        self._path, self._peek, self._decided = path, peek, set()
+        self._beside = beside
+        self._deciding = threading.RLock()           # …a pass and an act: a hold is never written over the act's Start
 
-    def stood(self, name: str) -> bool:
-        """Does `name` stand, undecided yet? Neither an act on its log nor a run's tick since it stood (`_last_run`) — read
-        off the record, as a peek moves the file's stamp."""
-        return name in self.names and _last_run(self._path(name), self._peek(name)) <= self.names[name]
+    def owed(self, name: str) -> dict | None:
+        """The hold of a project that stands, not decided yet, as its record will say it — or None, a run beside having it."""
+        return {"by": "system", "at": datetime.fromtimestamp(at).isoformat(timespec="seconds"),
+                "why": HELD_AT_START, "hold": True} if (at := self.names.get(name)) else None
 
-    def beside(self, name: str) -> None:
-        """`name` is run in a process beside the server: nothing of its standing is decided while that run lasts, whatever
-        its ticks said at the start (a tick that slipped past the first pass), and it is listed as that run leaves it."""
-        self.names.pop(name, None)
-        self._decided.discard(name)
+    def stands(self, name: str) -> bool:
+        """Does `name` stand, its hold not decided yet?"""
+        return name in self.names
 
-    def again(self, name: str) -> None:
-        """`name` stands from now, to be decided again: the run beside the server that ran it ended (`Clocks`)."""
+    def beside(self, name: str, ended: bool) -> None:
+        """`name` stands under a run in a process beside the server — listed as that run leaves it, no hold owed — or, that
+        run `ended`, from now."""
         if self.serves:
-            self.names[name] = time.time()
-            self._decided.discard(name)
+            self.names[name] = time.time() if ended else None
 
-    def decided(self, name: str, eng: Engine) -> None:
-        """`eng` stopped where `name` stood and the system starts sessions there — on a graph people hold the stop would
-        stand their deadlines still, which the canon never suspends (§12.2), and there is no run to stop (the author,
-        2026-11-15: «там очевидно и часы вести не для кого») —, and the same stop an earlier start left on a graph people
-        hold lifted: nobody made it (critic: the author's graphs kept it). Once a standing."""
-        if name in self._decided:
-            return
-        self._decided.add(name)
-        stood = self.stood(name)
-        why = "the server was down" if self.names.pop(name, None) == self.since else "the run beside the server ended"
-        try:
-            if stood:       # …its old record read into its nodes first: what that hands the system decides the stop, and the
-                eng.read_the_old_mode_record()       # engine's start, after this, read it only to run what it moved
-            if stood and eng.system_starts_sessions():
-                eng.stops.keep_the_beat(why, "the server's start")
-                eng.stops.pause("system", HELD_AT_START)
-        except Exception as ex:
-            print(f"gfso: project {name!r} could not be stopped at the server's start ({ex}) — it runs",
-                  file=sys.stderr, flush=True)
-        if self.serves and _held_at_start(eng.stops.paused()) and not eng.system_starts_sessions():
-            eng.stops.resume("system")
+    def settled(self, name: str) -> None:
+        """`name` stands no more: its Start was given, a run beside having it still, or its hold is on its file."""
+        with self._deciding:
+            self.names.pop(name, None)
+
+    def decided(self, name: str, eng: Engine) -> bool:
+        """`eng` held where `name` stands, once a standing; False, and it stands on, while a run beside has it. A hold that
+        cannot be written raises and leaves it owed: nothing of the project starts over it."""
+        with self._deciding:
+            if name not in self.names:
+                return True
+            if self._beside(name):
+                self.names[name] = None          # …run, so not held: every reader is told so from now
+                return False
+            eng.read_the_old_mode_record()       # …what it hands the system decides the frame the gap is kept in
+            eng.stops.keep_the_beat("the server was down" if self.names[name] == self.since else
+                                    "the run beside the server ended", "the server's start")
+            eng.stops.pause("system", HELD_AT_START, hold=True)
+            del self.names[name]
+            return True
 
 
 #: the clock's period after a tick — the per-project monitor's (`Engine` check_interval)
 TICK_S = 10.0
 #: how often the clock looks for a wait written beside it (`Clocks.kept`) — a tick of the monitor's order
 CLOCK_PASS_S = 10.0
-#: …and how long after it starts its first pass comes: past one tick of a monitor in a process beside it, so a project
-#: one runs reads as run since the start (`Held`), never as one that stood
+#: …and how long after it starts its first pass comes: past a pass of a clock kept beside it, which lets the home's clock
+#: go at the one that finds this server (`Clocks.keeps`)
 CLOCK_FIRST_S = 15.0
 
 
@@ -543,8 +548,8 @@ class Clocks:
     clock goes on in one process, never in two (`keeps`). A project an act woke is ticked by its own run's monitor, each
     run its own entry on the record (`CLOCK_TICKER_KEY`): the home's clock leaves it to a run beside while that run's
     process lives and its own ticks come within a gap no tick leaves (`NO_TICK_S`) of this clock's unbroken watch
-    (`_beside_now`) — whoever ticked last —, and takes it the pass the last such run ends: at the server, as a project
-    that stands again (`Held.again`), unless the server runs it too. A tick never waits on a probe (`Engine.tick`), and
+    (`beside_now`) — whoever ticked last —, and takes it the pass the last such run ends: at the server, as a project
+    that stands again (`Held.beside`), unless the server runs it too. A tick never waits on a probe (`Engine.tick`), and
     two runs' timeouts of one visit land once (`loop._saved`). Kept on a thread of its own (`keeping`): the first pass
     `CLOCK_FIRST_S` after it starts, over every record — 6-13 s, too long to hold the door shut —, each after over the
     records written since and the ones a run beside ticks."""
@@ -554,7 +559,7 @@ class Clocks:
         self._seen: dict[str, float] = {}       # name → its file's stamp at the last pass
         self._due: dict[str, float] = {}        # name → the wall time its earliest bound can pass
         self._beside: set[str] = set()          # the projects a run in a process beside this one ticks
-        self._since = self._watched = self._awake = time.time()   # …made; last pass; watching since, unbroken
+        self._watched = self._awake = time.time()   # …last pass; watching since, unbroken
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
 
@@ -600,29 +605,26 @@ class Clocks:
     def kept(self) -> None:
         """One pass, where this process keeps the clock (`keeps`): the records written since the last one and the ones a
         run beside ticks — a node not ended armed or not, a run beside that ended taken over —, the first over every
-        record, deciding who stood (`Held`); then every tick due. Where it does not, it forgets what it armed: the
-        keeper's first pass reads every record."""
+        record; the hold of every one that stands written, whatever is in it (`Held`); then every tick due. Where it does
+        not, it forgets what it armed: the keeper's first pass reads every record."""
         if not self.keeps():
             self._due.clear(), self._seen.clear(), self._beside.clear()
             return
         if (now := time.time()) - self._watched > NO_TICK_S:    # …a host asleep, or the clock another's meanwhile
             self._awake = now
-        self._watched, first, names = now, not self._reg.held.passed, self._reg.names()
+        self._watched, names = now, self._reg.names()
         for name in set(self._due) - names:     # …a project deleted while armed
             del self._due[name]
         self._beside &= names
         for name in names:
-            if self._seen.get(name) == (stamp := self._reg.stamp(name)) and name not in self._beside:
+            if (self._seen.get(name) == (stamp := self._reg.stamp(name)) and name not in self._beside
+                    and not self._reg.held.stands(name)):
                 continue
             try:
-                self._looked_at(name, first)
+                self._looked_at(name)
                 self._seen[name] = stamp     # …only once looked at: a record that would not open is asked again
             except Exception as ex:          # one record unreadable leaves the others' clocks running
-                print(f"gfso: {name!r}'s clock was not armed ({ex})", file=sys.stderr, flush=True)
-        if first:
-            for name, eng in self._reg.opened().items():     # …the ones a read opened before this pass
-                self._reg.held.decided(name, eng)
-            self._reg.held.passed = True
+                print(f"gfso: {name!r} waits for the next pass, its hold and its clock ({ex})", file=sys.stderr, flush=True)
         for name, at in list(self._due.items()):
             if at <= time.time():
                 try:
@@ -633,42 +635,27 @@ class Clocks:
                     self._due[name] = time.time() + TICK_S   # at once, nor dropped — no write may come to rearm it
                     print(f"gfso: {name!r}'s clock did not tick ({ex})", file=sys.stderr, flush=True)
 
-    def _looked_at(self, name: str, first: bool) -> None:
-        """`name` read this pass: left to a run beside that ticks it, taken over — standing again — where that run ended,
-        and armed or not where it holds a node not ended (`_kept`). A run beside ended while this process runs it too
-        leaves it running: it does not stand."""
-        beside, ended = self._beside_now(name), False
-        if beside:
-            self._beside.add(name)
-            self._reg.held.beside(name)
-        elif name in self._beside:
-            self._beside.discard(name)
-            if (here := self._reg.opened().get(name)) is None or not here.running:
-                self._reg.held.again(name)
-                ended = True
-        if not beside and self._reg.live_nodes(name, idle=True):
-            self._kept(name, first or ended)
+    def _looked_at(self, name: str) -> None:
+        """`name` read this pass: left to a run beside that ticks it, taken over — standing again (`run_beside`) — where that
+        run ended, its hold written where it stands, and armed or not where it holds a node not ended (`_armed`)."""
+        if (beside := self.beside_now(name)) or name in self._beside:
+            self._reg.run_beside(name, ended=not beside)
+            (self._beside.add if beside else self._beside.discard)(name)
+        live = not beside and self._reg.live_nodes(name, idle=True)
+        eng = self._reg.engine(name, create=False, wake=False) if live else None
+        if not beside and self._reg.held.stands(name):
+            self._reg.held_where_it_stands(name)
+        if eng:
+            self._armed(name, eng)
         else:
             self._due.pop(name, None)
 
-    def _beside_now(self, name: str) -> bool:
+    def beside_now(self, name: str) -> bool:
         """Does a run in a process beside this one tick `name` — a ticker of its record a process that lives
-        (`signin.alive`; on a record before tickers were named, a beat since this clock was made), its own last tick within
+        (`signin.alive`), its own last tick within
         `NO_TICK_S` of this clock's unbroken watch, so a host's sleep ends no run — whoever ticked it last?"""
-        return any((alive(by) if by else at > self._since) and time.time() - max(at, self._awake) <= NO_TICK_S
+        return any(alive(by) and time.time() - max(at, self._awake) <= NO_TICK_S
                    for by, at in self._reg.tickers(name) if by != CLOCK and by != THIS_PROCESS)
-
-    def _kept(self, name: str, decide: bool) -> None:
-        """`name`'s clock armed where it must run with nothing of its run started — and, where its standing is decided
-        (the server's first pass, a run beside it ended), the whole run of one that stood running and that the system
-        carries (a SOLO in the chat, its validator dispatched): it runs on (`HELD_AT_START` stops the rest)."""
-        stood = decide and self._reg.held.stood(name)
-        eng = self._reg.engine(name, create=False, wake=False)
-        if decide:
-            self._reg.held.decided(name, eng)
-        if stood and eng.stops.paused() is None and eng.system_carries_work():
-            self._reg.engine(name, create=False)
-        self._armed(name, eng)
 
     def _armed(self, name: str, eng: Engine, after: float = 0.0) -> None:
         """`name` armed at its earliest bound, not before `after` seconds — its stop handed the probes that lift it

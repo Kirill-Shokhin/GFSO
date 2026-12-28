@@ -9,7 +9,7 @@ import threading
 from typing import Optional
 
 from gfso.core.graph.model import Graph
-from gfso.core.types import TaskId, settled_positive
+from gfso.core.types import State, TaskId, settled_positive
 
 
 #: The words a refused join carries when what its PASS accepted is no longer on its branch: nothing is merged, and no
@@ -39,9 +39,14 @@ class Joins:
         self._left = left
 
     def set_join_owed(self, owed) -> None:
-        """The host that keeps a place per node says which passed nodes owe a join (`owed(task) -> bool`, asked
+        """The host that keeps a place per node says which passed roots owe a join (`owed(task) -> bool`, asked
         without git). A root that owes one is complete only on the host's word that it LANDED (`mark_joining`)."""
         self._join_owed = owed
+
+    def owed_by(self, root) -> bool:
+        """Does this passed root's record owe a join (`set_join_owed`) — what a host's start joins, and what `root_landed`
+        reads where no join of this process has said more?"""
+        return self._join_owed is not None and self._join_owed(root)
 
     def mark_joining(self, task_id, on: bool, unjoined: Optional[str] = None) -> None:
         """A host's word on a passed node's join where its whole works: running (`on`), or ended — landed, or, for a
@@ -65,13 +70,19 @@ class Joins:
         """Does the passed root's result stand in the base? Read positively — the host said it landed — wherever a
         join is owed: a DONE visible before the host marked its join (critic r4) or a process restarted since reads
         "being joined", never `complete`."""
-        tid, owed = str(root.id), self._join_owed
+        tid = str(root.id)
         with self._lock:
             if tid in self._joining or tid in self._unjoined:
                 return False
             if self._landed.get(tid) == root.reopens:
                 return True
-        return owed is None or not owed(root)
+        return not self.owed_by(root)
+
+    def roots_owed(self) -> list[str]:
+        """The passed roots whose result does not stand in the base yet, whatever holds it: joining, refused, or begun by
+        nobody."""
+        return [str(t.id) for t in self._graph.all_tasks()
+                if t.state == State.DONE and self._graph.get_parent(t.id) is None and not self.root_landed(t)]
 
     def joining_nodes(self) -> list[str]:
         """The nodes `mark_joining` holds as joining right now."""

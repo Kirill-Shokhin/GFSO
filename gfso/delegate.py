@@ -13,6 +13,7 @@ executor's own report IS its Inv-1 consent, no second timeout clock (the FSM mon
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import subprocess
 import threading
@@ -29,7 +30,7 @@ from gfso.llm import llm_factory
 from gfso.places import cheap_to_ask
 from gfso.inflight import flight, being_rewritten, in_flight
 from gfso.core.graph.model import generation_of_task, signs_as
-from gfso.core.protocol.procedure import criterionless, probes_from as _checks_of
+from gfso.core.protocol.procedure import probes_from as _checks_of
 from gfso.core.types import (TaskId, AgentId, Criteria, Signal, SignalData, Spec, State,
                              Action, PlaceUnavailable, Verdict,
                              EXECUTOR_STATES, SPAWNABLE_ACTIONS, passed, register_of, system_decides)
@@ -45,14 +46,15 @@ from gfso.roster import (AgentRegistry, _resolution_note, default_agents, missin
 from gfso.adapters.execution import release_rounds
 from gfso.executions import execution_of, where_it_runs
 from gfso.made import made
-from gfso.workspaces import (performer, _place_of, _where_it_joins, _workspace, clear_workspaces, join_whole,
-                             land_accepted, left_to_merge, node_workspace, place_start, results_a_split_waits_on,
+from gfso.workspaces import (performer, _place_of, clear_workspaces, join_owed, join_whole,
+                             land_accepted, left_to_merge, node_workspace, place_stands, place_start, results_a_split_waits_on,
                              root_created, session_scope, stands, validator_workdir)
 from gfso.reports import SessionPlace, move
 from gfso.engine import unread
+from gfso.signin import THIS_PROCESS, alive
 from gfso.sessions import unattended_here, unread_streams, run_consent, run_executor, run_scope_executor, stale
-from gfso.validate import (ASK_AGAIN, NOT_STARTED, STANDALONE, auto_validate, auto_validate_scope, chosen_instrument,
-                           pass_held_by_parts_outside)
+from gfso.validate import (ASK_AGAIN, NOT_STARTED, STANDALONE, auto_validate, auto_validate_scope,
+                           pass_held_by_parts_outside, validation_held, validation_starts, validator_here)
 from gfso.engine.closures import open_nodes, refuted_passes
 from gfso.critic.runner import reopened as _critic_reopened
 
@@ -71,6 +73,17 @@ TORN_DELAY_S = 30
 #: dispatch, never on the redials above: a cap is the system's own bound, no outage to wait out (§2.5 of B4). Bounded by
 #: the node's deadline (`sessions._too_late`) and, finite against a session that never answers (Inv-5), by this count.
 CAP_CONTINUATIONS = TORN_REDIALS + 1
+#: the rounds whose session runs now, on the project's record: {round key: the process that runs it (`signin.stamp`)}. The
+#: claims of a dispatcher are its own memory, and two processes may run one project — a Start pressed at the server
+#: while a run beside has its session at work put a second one on the same node
+ROUNDS = "running_rounds"
+
+
+def _run_beside(get, key: str) -> bool:
+    """Is `key`'s round — its node's, on whatever version — run now by another process that lives, on the record `get` reads?"""
+    node = key.partition("#")[0]
+    return any(k.partition("#")[0] == node and by != THIS_PROCESS and alive(by)
+               for k, by in json.loads(get(ROUNDS) or "{}").items())
 
 
 #: The ISSUER's answer to a dispute (§12.4's two exits of CHALLENGED). `accept` carries the
@@ -262,9 +275,7 @@ class Dispatcher:
         self._rejoined_once = False       # the start-up sweep of passed roots the base does not hold (`_rejoin`)
         self._retry_at: dict[str, tuple[float, float]] = {}   # a refused root join: (next try, its delay)
         self._to_clear: set[str] = set()  # landed roots whose places wait for a verdict still coming (`_clear_places`)
-        # a root that has a place owes a join, and is complete only once it landed (`Joins.root_landed`)
-        self._engine.joins.set_join_owed(lambda t: (w := _place_of(self._engine, self._agents, t)) is not None
-                                   and made(self._engine, w[1]))
+        acts_handed(self._engine, self._agents)
         self._engine.joins.set_left(lambda whole: left_to_merge(self._engine, self._agents, whole))
         self._engine.issuer_verbs = ISSUER_VERBS     # …what answers a draft's review under AUTO, published downward
         # …and the closings a delivery reopened, read in the store it is kept in, for the issuer's verdict step
@@ -339,16 +350,6 @@ class Dispatcher:
                 self._engine.emit_info("delegate",
                                        f"{t.id}: producers DONE — RESOLVE_BLOCK (auto), executor re-queued")
 
-    def _validate_here(self, task) -> bool:
-        """Does the instrument observe this delivery? Every one by default, internal nodes included:
-        §10.3 says who SIGNS an internal node (its issuer, inside one scope), not that nobody looks.
-        `GFSO_VALIDATE_INTERNAL=0` narrows observation to the PUBLIC nodes (a root, or Del(child) ≠
-        Del(parent)); an internal node then completes on its DELIVER self_validation, its guarantee
-        carried by the public result's validation (Thm 1)."""
-        if task is None:
-            return True
-        return self._engine.observed_here(task.id)
-
     def _issuer_is_automated(self, task_id: TaskId) -> bool:
         """Is this node's ISSUER automated — a registered participant, or the standing agent under AUTO?
 
@@ -385,13 +386,6 @@ class Dispatcher:
         for bag in (self._seen, self._retried):
             for k in [k for k in bag if k.rsplit("#", 1)[0] in heads]:
                 bag.discard(k)
-
-    def _children_settled(self, task_id: TaskId) -> bool:
-        """A parent's verdict is structurally rejected until ALL its children PASS (Theorem-1 gate) —
-        a validator run before that is a guaranteed-wasted spawn (observed live: two doomed PASSes)."""
-        # …and JOINED: a whole validated in its place before its parts' merges land reads a tree without them
-        # (critic r2, 2026-10-04: a SEMI whole's validator ran in a base holding only the starter)
-        return not self._engine.joins.open_parts(task_id)
 
     def _round_key(self, task, prefix: str = "") -> str:
         """The dedup key of a node's CURRENT round: id + the generation that makes it a round.
@@ -439,13 +433,28 @@ class Dispatcher:
     @contextlib.contextmanager
     def _slot(self, lane, key: str):
         """`lane`'s slot for the session claimed under `key`, yielding whether it may start: not where the run was
-        stopped while it waited — its claim is freed so the start dispatches it again, and the body starts nothing.
+        stopped while it waited, nor where a run beside has the round (`_run_beside`) — its claim is freed so the start, or
+        that run's end, dispatches it again, and the body starts nothing. Its round stands on the record while it runs.
         Checked only before the wait, a queued session started and signed after `stopped` was read (critic over
         f622997)."""
+        def put(get):
+            """The round put on the record in one act of the store, unless a run beside has it; a dead process's go."""
+            nonlocal starts
+            if starts := not _run_beside(get, key):
+                return {ROUNDS: json.dumps({**{k: by for k, by in json.loads(get(ROUNDS) or "{}").items() if alive(by)},
+                                            key: THIS_PROCESS})}
+            return {}
         with lane:
-            if stopped := self._engine.stops.paused() is not None:
+            if starts := self._engine.stops.paused() is None:
+                self._engine.graph.swap_settings(put)
+            if not starts:
                 self._seen.discard(key)
-            yield not stopped
+            try:
+                yield starts
+            finally:
+                if starts:
+                    self._engine.graph.swap_settings(lambda get: {ROUNDS: json.dumps(
+                        {k: by for k, by in json.loads(get(ROUNDS) or "{}").items() if k != key})})
 
     def _door(self, task_id: TaskId, key: str, body) -> None:
         """THE ONE DOOR A ROUND ENDS THROUGH — an executor's, a consent's, a scope's — whatever it raised: the execution
@@ -499,14 +508,15 @@ class Dispatcher:
         return False
 
     def _claim(self, key: str) -> bool:
-        """Claim a round for a node ONCE: True to the first caller, False to everyone after.
+        """Claim a round for a node ONCE: True to the first caller, False to everyone after — and while a run in another
+        process has it (`_run_beside`).
 
         The check and the write have to be one step. `dispatch_once` is called from the poll loop AND
         from the transition wake (that is the point of an event-driven dispatcher), so a bare
         `if key not in seen: seen.add(key)` lets two rounds through — and each spends a real agent
         call on the same contract."""
         with self._claim_lock:
-            if key in self._seen:
+            if key in self._seen or _run_beside(self._engine.graph.setting, key):
                 return False
             self._seen.add(key)
             return True
@@ -595,16 +605,10 @@ class Dispatcher:
         signature, the node self-verifies, or it is still the AND over children that have
         not passed. Only the fourth spends money.
         """
-        _proj = self._engine.project_name
         if s.get("action") == Action.VALIDATE and self._signs_its_own_part(task):
             return True
-        # …none outside every mode scope of a project with none (`Engine.observes_by_itself`): the scope's validator is no
-        # other stream's, so their deliveries are dispatched as in a project with no validator — nothing starts, nothing
-        # is published bound, nothing is said. Save where this node's issuer chose it: his choice starts it here alone,
-        # a fresh one where none is registered
-        _chosen = chosen_instrument(self._engine, s["task_id"])
-        _validator = (None if _chosen is None and self._engine.outside_the_scopes(TaskId(s["task_id"]))
-                      else self._agents.validator_for(s.get("assignee"), project=_proj) or _chosen)
+        # …where none, nothing starts, nothing is published bound, nothing is said
+        _validator = validator_here(self._engine, self._agents, task)
         # PUBLISHED FOR THE DOORS, the way the roster already is. The doors announce "an independent
         # validator is bound to this node" and could not say WHICH — the layer gate forbids them the
         # registry, and rightly — so five strangers went to the log to discover that the validator
@@ -635,7 +639,7 @@ class Dispatcher:
                            reason=f"an appointed observer recorded this delivery FAIL on {', '.join(_ob['fails'])}"):
                     started.append(f"fail:{s['task_id']}")
                 return True
-            if not self._validate_here(task):
+            if (held := validation_held(self._engine, task)) == "internal":
                 # §10.3: an INTERNAL node (its Del is its parent's) self-verifies, and no
                 # independent validator is spawned — but nothing then SIGNS it either, so the
                 # node sits in VALIDATING until its issuer acts. Measured 2026-08-20 on the
@@ -645,7 +649,7 @@ class Dispatcher:
                 # once per delivery; the decision itself stays the issuer's.
                 self._say_it_self_verifies(s, task)
                 return True
-            if not self._children_settled(TaskId(s["task_id"])):
+            if held == "children":
                 # …and say which children, once. Skipping is right — the verdict would be
                 # rejected at the gate (Thm 1: the parent is the AND over its children) — but in
                 # silence a delivered parent looks like a validator that never came. Measured
@@ -660,7 +664,7 @@ class Dispatcher:
             # paid validator dispatches before "AUTOMATIC VALIDATION GAVE UP", while
             # `record_verdict` on the same node answered instantly and correctly (MCP door, wave 24,
             # 2026-09-04). Deciding not to pay is the same question, asked before the money.
-            if criterionless(task.spec.criteria):
+            if held == "criteria":
                 self._say_once(
                     f"nocriteria:{self._round_key(task, 'v:')}",
                     f"{s['task_id']}: delivered and NOT validated — it has no criteria, so there is "
@@ -1017,6 +1021,8 @@ class Dispatcher:
         validation stays the issuer's act)."""
         if getattr(self._engine, "_dispatch_quiesce", 0):
             return []      # a wholesale build/rebuild is mid-burst — dispatch on the settled graph only
+        if self._engine.stops.undecided():
+            return []      # …nor beside a run that has the project: its containers are that run's, none ended (`_rest`)
         self._publish_the_roster()
         self._clear_what_waited()
         if unread_streams(self._engine) or self._engine.stops.paused() or self._over():
@@ -1477,13 +1483,6 @@ class Dispatcher:
         except Exception as e:                          # noqa: BLE001 — said, never raised into a thread
             self._engine.emit_info("execution", f"{root.id}: its base could not be imported - {e}")
 
-    def _will_join(self, tid) -> bool:
-        """Has this passed node a place of its own whose result must still land somewhere — so it is joining now?"""
-        t = self._engine.graph.get_task(TaskId(tid))
-        w = _workspace(self._engine, self._agents, t) if t is not None else None
-        return (w is not None and made(self._engine, w[1])
-                and _where_it_joins(self._engine, self._agents, t, w) is not None)
-
     def _join(self, tid) -> None:
         """A part PASSed: it joins the whole (`join_whole`); at the root's PASS the joined places go. Not while a session
         still runs in its place: what the join takes must be what was handed in (`_when_out`)."""
@@ -1585,12 +1584,12 @@ class Dispatcher:
         """Every node settled and the result landed — asked only once a start has read what its last process left
         (`_rejoin`): a parent's acceptance settles none of its children (§11.3), so a root's DONE alone is not this; nor
         over a refuted pass the goal still rests on (`frontier.uncovered`), whose reopen may be the system's to make."""
-        joins, graph = self._engine.joins, self._engine.graph
+        joins = self._engine.joins
         return (self._rejoined_once and not joins.joining_nodes() and not joins.unjoined_roots()
-                and bool(tasks := self._engine.all_tasks()) and not open_nodes(self._engine)
+                and bool(self._engine.all_tasks()) and not open_nodes(self._engine)
                 and not uncovered(self._engine)
                 # …a DONE readable before its join is marked: `root_landed` reads that as being joined
-                and all(joins.root_landed(t) for t in tasks if t.state == State.DONE and graph.get_parent(t.id) is None))
+                and not joins.roots_owed())
 
     def _landing_left(self) -> bool:
         """Every node settled, nothing joining, and a root's result that did not land the one thing left: tried again by
@@ -1616,15 +1615,19 @@ class Dispatcher:
             log.warning(f"the stopped project's containers could not be ended: {e}")
 
     def _rejoin(self) -> None:
-        """Try again every root whose result did not land, and on start every passed root whose branch the base does
-        not hold yet — a process stopped between a root's DONE and its join left nothing in memory to say so."""
+        """Try again every root whose result did not land, and on start every passed root that owes its join
+        (`Joins.owed_by`) — a process stopped between a root's DONE and its join left nothing in memory to say so — and the
+        places of one that landed, left standing by a process stopped before they went (`_clear_what_waited`)."""
         now = time.monotonic()
         roots = {r for r in self._engine.joins.unjoined_roots() if self._retry_at.get(r, (0, 0))[0] <= now}
         if not self._rejoined_once:
             self._rejoined_once = True
             for r in self._engine.all_tasks():
-                if r.state == State.DONE and self._engine.graph.get_parent(r.id) is None and self._will_join(r.id):
-                    roots.add(str(r.id))
+                if r.state == State.DONE and self._engine.graph.get_parent(r.id) is None:
+                    if self._engine.joins.owed_by(r):
+                        roots.add(str(r.id))
+                    elif place_stands(self._engine, self._agents, r):
+                        self._to_clear.add(str(r.id))
         for r in roots - set(self._engine.joins.joining_nodes()):
             self._engine.joins.mark_joining(r, True)
             threading.Thread(target=self._join, args=(r,), daemon=True).start()
@@ -1675,6 +1678,14 @@ def probes_handed(engine, agents: AgentRegistry) -> None:
     engine.stops.probe_the_place_with(lambda place: (answers(place) if is_address(place)
                                                     else execution_of(engine, agents).unavailable(storage=True)))
     engine.stops.probe_the_account_with(credentials.stamp)
+
+
+def acts_handed(engine, agents: AgentRegistry) -> None:
+    """`engine` handed the rules its dispatcher acts by, for whoever says what is owed and what a Start would begin: which
+    passed root owes a join, which delivery a validator takes with nobody asking — at the engine's making
+    (`runtime.build_engine_from_env`), so a read that starts no dispatcher answers as one would act."""
+    engine.joins.set_join_owed(lambda root: join_owed(engine, agents, root))
+    engine.read_validations_with(lambda task: validation_starts(engine, agents, task))
 
 
 def ensure_dispatcher(engine, agents: AgentRegistry | None = None) -> Dispatcher:

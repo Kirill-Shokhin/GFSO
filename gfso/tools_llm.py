@@ -49,13 +49,13 @@ from gfso.core.graph.review import (DOCUMENTS_NAMED, NO_VERDICT, UNDECIDED, aske
                                     undecided_count, undecided_key, undecided_line, undecided_named)
 from gfso.core.protocol.procedure import DERIVED_EXITS_0, probes_from
 from gfso.engine.events import emit_cb
-from gfso.engine.moves import (DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
+from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
                                signer_due)
-from gfso.engine.validation import (depth_of, heard_on, is_auto_root, replan_refusal,
+from gfso.engine.validation import (JOINED_AFTER_START, depth_of, heard_on, is_auto_root, replan_refusal,
                                    in_chat_names)
 from gfso.core.graph.metrics import DIAGNOSTIC_MEANS
 from gfso.core.graph.model import (MAX_ITERATIONS_CEILING, signs_as, bounds_refusal, project_deadline_s, project_now,
-                                   witnessed_count)
+                                   time_holds, witnessed_count)
 from gfso.adapters.llm.stats import stat_line, refused_by_limit, what_stopped
 from gfso.engine import PERSONS_WORDS, SAID_BESIDE, DraftUnreviewed, Engine
 from gfso.derivations import deriving_at
@@ -2245,15 +2245,21 @@ def _working(engine: Engine) -> list:
 
 
 def run_state(engine: Engine) -> dict:
-    """THE RUN'S ONE STATE — `running`; `stopping` once stopped while sessions of this project still run (`working`:
+    """THE RUN'S ONE STATE, with whether its time is held while nobody runs it (`time_held`: `model.time_holds`, the clock's own
+    answer; false: its deadlines run on the wall) — `running`; `stopping` once stopped while sessions of this project still run (`working`:
     each one's verb, node and since); `stopped` when none does. Derived from the stop as set and the work in flight,
-    never a second flag."""
-    if not (stop := engine.stops.paused()):
-        return {"state": "running"}
+    never a second flag. `join_owed`: a passed goal's result is not in the base yet, whatever holds it (`Joins.roots_owed`).
+    `system_carries_work`: the system's own roles have work here, a session running now or none (`Engine.system_carries_work`).
+    `hold: true`: a server's start holds the system's own starts until Start, never `stopping` — what
+    runs under it a party asked for."""
+    held = {"time_held": time_holds(engine.graph), "join_owed": bool(engine.joins.roots_owed()),
+            "system_carries_work": engine.system_carries_work()}
+    if not (stop := engine.stops.told()):
+        return {"state": "running", **held}
     working = _working(engine)
     # `off_s` is the doors' own reading of the stop (`model.door_off_s`), nothing a client acts on
-    return {"state": "stopping" if working else "stopped", **{k: v for k, v in stop.items() if k != "off_s"},
-            "working": working}
+    return {"state": "stopping" if working and not stop.get("hold") else "stopped", **{k: v for k, v in stop.items() if k != "off_s"},
+            "working": working, **held}
 
 
 def stop_project(engine: Engine, why: str = "", by: Optional[str] = None) -> dict:
@@ -2273,13 +2279,19 @@ def start_project(engine: Engine, by: Optional[str] = None) -> dict:
 
 def next_steps(engine: Engine, root_id: Optional[str] = None, actor: Optional[str] = None) -> dict:
     """The frontier with the run's state beside it — `run`: running, stopping or stopped (`stop_project` /
-    `start_project`). What follows is the frontier's own text (`gfso.tools.next_steps`)."""
+    `start_project`); `waits_for_start`: a passed root's result its Start joins, while a server's start holds the project,
+    whatever else the answer says. What follows is the frontier's own text (`gfso.tools.next_steps`)."""
     out = _tools.next_steps(engine, root_id, actor)
     for s in out.get("steps") or ():      # …a wait on a named checker that cannot sign yet says how it comes to
         if str(s.get("directive", "")).startswith(OBSERVE) and (signs := how_the_checker_signs(engine, s["task_id"])):
             s["directive"] += f" {signs}."
         s.update(_serves(engine, s["task_id"], actor or caller_id()))
-    return {**out, "run": run_state(engine), **plans_of(engine.project_name)}
+    held = engine.stops.held_until_start()
+    # …one refused already is told so by its own directive: its start tries it again, and promises nothing
+    joins = [r for r in engine.joins_until_start() if str(root_id or r) == r
+             and r not in engine.joins.unjoined_roots()] if held else []
+    return {**out, **({"waits_for_start": " ".join([*(JOINED_AFTER_START.format(root=r) for r in joins), held])}
+                      if joins else {}), "run": run_state(engine), **plans_of(engine.project_name)}
 
 
 def _serves(engine: Engine, task_id: str, actor: str) -> dict:
@@ -2297,7 +2309,8 @@ next_steps.__doc__ += "\n\n    " + (_tools.next_steps.__doc__ or "").strip()
 def needs_its_customer(out: dict) -> Optional[str]:
     """Why a run needs the agent that gave the go, read off its `next_steps` — or None while it does not: a plan it asked
     for written, the root settled, a move that is the caller's, a `stuck` frontier (its directive is for the person), or
-    the run stopped."""
+    the run stopped — by a server's hold, only where a step on it is the system's own or a passed root's join waits for
+    Start (`waits_for_start`): the parties go on under a hold, and so does a wait on them."""
     plans = out.get("plans") or {}
     if written := plans.get("written"):
         return "a plan asked for is written: " + "; ".join(
@@ -2306,7 +2319,7 @@ def needs_its_customer(out: dict) -> Optional[str]:
         return "a plan asked for was not written: " + "; ".join(
             f'`{h.rsplit("-", 1)[0]}(writing="{h}")` says why' for h in failed)
     mine = [s for s in out.get("steps") or () if s.get("mine") and not s.get("optional")]
-    run = (out.get("run") or {}).get("state")
+    run, waits = out.get("run") or {}, sum(bool(s.get("waits_for_start")) for s in out.get("steps") or ())
     return ("the root is settled" if out.get("complete") else f"{len(mine)} move(s) are yours" if mine
             # …a refuted pass's reopen the mode locks and nobody in the system makes (`frontier.refuted_said`)
             else (f"a pass its later FAIL refutes waits on a reopen nobody in the system makes under this mode: "
@@ -2316,7 +2329,9 @@ def needs_its_customer(out: dict) -> Optional[str]:
             else (f"a pass its later FAIL refutes is past its reopen, and its recovery nothing in the system makes: "
                   f"{'; '.join(p)} (`get_verdict`)") if (p := out.get("recovery_unmade"))
             else f"the run is stuck: {str(out.get('directive') or '')[:400]}" if out.get("stuck")
-            else f"the run is {run}" if run in ("stopping", "stopped") else None)
+            else (f"{waits} step(s) of the system's wait for Start: {run['why']}" if waits else
+                  out.get("waits_for_start")) if run.get("hold")
+            else f"the run is {run['state']}" if run.get("state") in ("stopping", "stopped") else None)
 
 
 def wait_for_the_customer(engine: Engine, root_id: Optional[str] = None, actor: Optional[str] = None,
@@ -2727,23 +2742,31 @@ def unchecked_self_pass(engine: Engine, tid, source) -> str:
         return ""
     if (rec := engine.current_exec_verdict(tid)) and str(rec.get("validator") or "") not in ("", str(source)):
         return ""
-    return (f"no external check was made of {tid} — sign anyway? Repeat with confirm=true, or call "
-            f"validate_result(task_id={tid}) first")
+    made = (f"the only check of {tid} is the unattended session's own ({hands}); its code has not been run by anyone else"
+            if (hands := (rec or {}).get("performed_by")) else f"no external check was made of {tid}")
+    if (rec or {}).get("verdict") == Verdict.FAIL:
+        return (f"{made}, and it says FAIL: a PASS over it stands on nothing. Signal FAIL with the criteria it is about, or "
+                f"call validate_result(task_id={tid}) first")
+    return f"{made} — sign anyway? Repeat with confirm=true, or call validate_result(task_id={tid}) first"
 
 
 def _reminded_before_a_self_pass(fn):
     """`fn` (`signal`), where a PASS `unchecked_self_pass` reminds of first is answered with the reminder and
-    `confirm_needed` — no refusal, nothing written — until it is repeated with `confirm=true`. The person's own page is
-    never reminded: his click is his explicit act, and the reminder is for an agent («агент … может получать
-    напоминание»)."""
+    `confirm_needed` — no refusal, nothing on the log — until it is repeated with `confirm=true`: a `confirm` before it was
+    asked of this delivery answers nothing. That it was asked is the project's own record: with no server up each call is
+    a process of its own. The person's own page is never reminded: his click is his explicit act, and the reminder is for
+    an agent («агент … может получать напоминание»)."""
     @functools.wraps(fn)
     def call(engine, task_id, signal, source, **kw):
         """`fn`, or the reminder it waits behind."""
         page = (p := CALLER.get()) is not None and p.a_page
-        if (str(signal).strip().upper() == Verdict.PASS.value and not kw.pop("confirm", False) and not page
+        confirmed = kw.pop("confirm", False)
+        if (str(signal).strip().upper() == Verdict.PASS.value and not page
                 and (why := unchecked_self_pass(engine, TaskId(task_id), source))):
-            return {"accepted": False, "confirm_needed": True, "reminder": why}
-        kw.pop("confirm", None)
+            key, asked = f"self-pass:{task_id}", f"{engine.accepted_moves(TaskId(task_id))}:{why}"
+            if not confirmed or engine.graph.setting(key) != asked:
+                engine.graph.store_setting(key, asked)
+                return {"accepted": False, "confirm_needed": True, "reminder": why}
         return fn(engine, task_id, signal, source, **kw)
     return call
 
@@ -2791,13 +2814,13 @@ def _signal_once(engine: Engine, task_id: str, signal: str, source: str, **kw) -
     if (perform := kw.pop("perform", "") or None) and sig != "ACCEPT":
         return {"accepted": False, "refused": True, "error": f"`perform` rides ACCEPT alone, not {sig}: how a node is "
                                                              f"performed is chosen with the consent to it"}, None
-    if sig == "ACCEPT":
-        why, undo = choose_hands(engine, tid, perform)
-        if why:
-            return {"accepted": False, "refused": True, "error": f"{why}: nothing was sent"}, None
+    why, undo = choose_hands(engine, tid, perform) if sig == "ACCEPT" else (None, None)
+    if undo:
         act.then(lambda ok: ok or undo())
-    # …what its place refuses bars a new move alone: a repeat of one that stands, or is undecided, is that one's outcome
-    act.barred, said = place(sig) if place else at_a_chats_place(engine, source, tid, sig, named, kw.get("serves"))
+    # …what its hands or its place refuse bars a new move alone: a repeat of one that stands, or is undecided, is that
+    # one's outcome
+    act.barred, said = (({"refused": True, "error": f"{why}: nothing was sent"}, {}) if why else place(sig) if place else
+                        at_a_chats_place(engine, source, tid, sig, named, kw.get("serves")))
     if "_recorded" in said:
         kw["_recorded"] = said.pop("_recorded")
     if its_range := said.pop("range", None):       # …its commits as the delivering side read them, with the move
@@ -3100,6 +3123,21 @@ def _signed(name: str, fn):
     return _call
 
 
+def _held_said(name: str, fn):
+    """`fn`, a move on a node (`DOOR_KEYS`; a check is none), its answer saying what waits for Start while a server's start
+    holds the project (`Stops.held_until_start`) — on every move that landed: which of them would start something is the
+    dispatcher's to know."""
+    if name not in DOOR_KEYS or name in CHECKS:
+        return fn
+
+    @functools.wraps(fn)
+    def _call(engine, *a, **kw):
+        out = fn(engine, *a, **kw)
+        lands = isinstance(out, dict) and not (is_refusal(out) or out.get("held") or out.get("writing"))
+        return {**out, "waits_for_start": why} if lands and (why := engine.stops.held_until_start()) else out
+    return _call
+
+
 # The COMPLETE transport registry the doors bind — every verb wrapped so none of them can raise
 # into one (`answering`, above), each signed by its call's credential (`_signed`).
 def _at_a_door(name: str, fn):
@@ -3108,7 +3146,8 @@ def _at_a_door(name: str, fn):
             _off_the_call(name, fn, OFF_THE_CALL[name]) if name in OFF_THE_CALL else fn)
 
 
-TOOLS = {name: answering(_signed(name, timed(name, _mode_lock(name, _at_a_door(name, fn))))) for name, fn in _RAW_TOOLS.items()}
+TOOLS = {name: answering(_signed(name, timed(name, _mode_lock(name, _held_said(name, _at_a_door(name, fn))))))
+         for name, fn in _RAW_TOOLS.items()}
 # The same verbs for the system's own in-process moves: answering, never locked — the mode hands the
 # work TO the system, so a lock here refused its own validation of every AUTO delivery (measured live).
 SYSTEM_TOOLS = {name: answering(fn) for name, fn in _RAW_TOOLS.items()}

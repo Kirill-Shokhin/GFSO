@@ -13,11 +13,10 @@ import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso.config import CALLER, Principal
 from gfso.core.types import AgentId, TaskId
-from gfso.delegate import Dispatcher, ensure_dispatcher
+from gfso.delegate import ensure_dispatcher
 from gfso.engine import validation as V
 from gfso.core.graph.metrics import pass_stands_refuted, pass_was_refuted, q_V_reversed
 from gfso.engine.verdicts import CLOSING, ledger_read, observations, refuted_versions
-from gfso.roster import AgentRegistry
 from gfso.signin import PAGE
 from tests.engines import old_record
 from tests.support import REGISTER, a_repository, criterion, instrument_passes, make_engine
@@ -150,7 +149,6 @@ def test_the_validator_does_not_observe_a_named_checkers_node_by_itself(tmp_path
     e = _delivered(tmp_path)
     t = e.graph.get_task(TaskId(SEAM))
     assert V.owed_observer(e.graph, t) is None and not e.observed_here(t.id) and not e.observes_by_itself(t.id)
-    assert not Dispatcher(e, AgentRegistry(path=str(tmp_path / "agents.json")))._validate_here(t)
     assert not e.persons_seam(SEAM)
 
 

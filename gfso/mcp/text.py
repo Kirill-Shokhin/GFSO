@@ -967,7 +967,8 @@ def frontier(verb: str, out: dict, args: dict, me=None) -> Answer:
     a.line(("status", "complete" if out.get("complete") else out.get("stuck") and
             f"stuck · {value(out.get('directive'))}"))
     a.line(("plans", out.get("plans") and "plans · " + FIELD.join(f"{k} {value(v)}" for k, v in out["plans"].items())))
-    a.line(("run", (out.get("run") or {}).get("state") not in (None, "running") and f"run {out['run']['state']}"),
+    run = out.get("run") or {}
+    a.line(("run", run.get("state") not in (None, "running") and f"run {'waits for Start' if run.get('hold') else run['state']}"),
            ("gate", out.get("l2_gate") is False and "plan review off"))
     for ln in _grouped(d, mine):
         a.line(*ln)
@@ -1043,15 +1044,23 @@ def answer(verb: str, out, args: dict | None = None, section: str = "", me=None,
     return _for_the_person(a.line(("none", not a.lines and "none")), out if isinstance(out, dict) else {})
 
 
+def _waits(out: dict) -> str:
+    """What waits for Start while a server's start holds the project: a move's or a node's own field, a frontier's run."""
+    run = out.get("run")
+    return value(out.get("waits_for_start") or isinstance(run, dict) and run.get("hold") and run.get("why") or "")
+
+
 def _for_the_person(a: Answer, out: dict) -> Answer:
     """The person's lines (`say`) first and a chat client's `news` last, whole, on every answer that carries them —
     data for the person, his to read, the agent's to tell (the protocol); what its run needs of its customer rides any
-    answer of a chat client, since nothing wakes it. A chat's ACCEPT with no place of work is its consequence instead."""
-    say, news = value(out.get("say")), value(out.get("news"))
+    answer of a chat client, since nothing wakes it; and what waits for Start while a server's start holds the project
+    (`tools_llm._held_said`). A chat's ACCEPT with no place of work is its consequence instead."""
+    say, news, waits = value(out.get("say")), value(out.get("news")), _waits(out)
     if say and not say.startswith(NO_START):
         a.lines.insert(0, [("say", f"say: {say}")])
+    a.line(("waits", waits))
     a.line(("news", news and f"news: {news}"))
-    a.units["say"] = a.units.get("say", 0) + len(say) + len(news)
+    a.units["say"] = a.units.get("say", 0) + len(say) + len(news) + len(waits)
     return a
 
 

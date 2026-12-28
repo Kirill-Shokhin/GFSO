@@ -11,9 +11,11 @@ import pytest
 
 import gfso.tools as T
 import gfso.tools_llm as TL
-from gfso.engine.validation import project_mode
+from gfso.delegate import Dispatcher
+from gfso.engine.validation import HELD_AT_START, project_mode
+from gfso.roster import AgentRegistry
 from gfso.config import SYSTEM
-from gfso.core.types import State
+from gfso.core.types import Signal, State
 from tests.support import REGISTER, criterion, make_engine
 from tests.test_a_mode_holds_on_a_subtree import _as
 from tests.test_a_refuted_pass_withholds_only_what_rests_on_it import _a_root, _passed, _refuted
@@ -61,7 +63,7 @@ def test_a_graph_only_people_hold_moves_no_machine_and_locks_nothing():
     T.create_task(e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")],
                               "accepted_risks": REGISTER}, assignee="engineering")
     e.wait_idle()
-    assert e.mode_holder("root", "split") is None and not e.system_starts_sessions()
+    assert e.mode_holder("root", "split") is None and not e.system_carries_work()
     assert TL.TOOLS["signal"](e, "root", "ACCEPT", "engineering").get("accepted")
     e.stop()
 
@@ -74,15 +76,21 @@ def e():
     e.stop()
 
 
-def test_a_finished_project_whose_pass_is_refuted_stands_until_start_where_its_reopen_is_the_systems(e):
-    """§8 of the note: every node finished, nothing live — but the refuted PASS's reopen is a machine's move, which the
-    system would make at once; so the project counts as one the system starts sessions in, stopped at a restart."""
+def test_a_finished_project_whose_pass_is_refuted_is_reopened_only_after_start_where_its_reopen_is_the_systems(e, tmp_path):
+    """Every node finished, nothing live — but the refuted PASS's reopen is a machine's move, which the system would make
+    at once: a server's start holds it as any project."""
     _a_root(e, ["a", "b"], {"root.c0": "a", "root.c1": "b"})
     _passed(e, "root.c0", "boss")
     _passed(e, "root.c1", "boss")
     _root_passes(e)
-    assert project_mode(e.graph) is None and not e.system_starts_sessions(), "a finished graph held by people started something"
     _refuted(e, "root.c1")
-    assert not e.system_starts_sessions(), "the goal's reopen is the person's: nothing of the system's"
-    assert not T.reassign(e, "root", issuer=SYSTEM).get("error")     # …its acceptance handed to the system party
-    assert e.system_starts_sessions(), "a machine's reopen of a refuted PASS would run without the person's Start"
+    assert project_mode(e.graph) is None and not T.reassign(e, "root", issuer=SYSTEM).get("error")   # …the system accepts it
+    reopened = lambda: Signal.ASSIGN in {x.signal for x in e.audit_log() if not x.rejected and x.old_state == State.DONE}  # noqa: E731
+    d = Dispatcher(e, AgentRegistry(path=str(tmp_path / "agents.json")), poll=30)
+    e.stops.pause("system", HELD_AT_START, hold=True)
+    d.dispatch_once()
+    assert not reopened(), "a machine's reopen of a refuted PASS ran without the person's Start"
+    e.stops.resume("user")
+    d.dispatch_once()
+    e.wait_idle()
+    assert reopened(), "after Start nobody reopened it: the round above showed nothing"

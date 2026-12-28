@@ -26,6 +26,7 @@ from gfso.core.types import State, TaskId
 from gfso.decompose import kept as K
 from gfso.delegate import ensure_dispatcher
 from gfso.signin import PAGE
+from gfso.roster import publish_the_workforce
 from gfso.workspaces import choose_hands
 from tests.engines import old_record
 from tests.support import a_repository, criterion, instrument_passes, make_engine
@@ -177,7 +178,7 @@ def test_a_step_its_hands_perform_holds_no_stop_and_wakes_no_wait_its_offer_does
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = "p"
-    e.workforce.publish_roster({"exec-1": "llm-executor"})
+    publish_the_workforce(e, {"exec-1": {"kind": "llm-executor", "project": "p"}})
     T.create_task(e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     e.wait_idle()
     assert choose_hands(e, "root", "exec-1")[0] is None       # …its hands, as his ACCEPT chooses them

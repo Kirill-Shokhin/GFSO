@@ -11,6 +11,7 @@ import contextlib
 
 import gfso.tools as T
 from gfso import signin
+from gfso.adapters.storage.sqlite import SqliteStorage
 import gfso.tools_llm as TL
 from gfso.config import CALLER, STANDING
 from gfso.core.types import AgentId, TaskId
@@ -27,9 +28,9 @@ def _as(p):
         CALLER.reset(token)
 
 
-def _part_delivered():
+def _part_delivered(**kw):
     """His solo root split into a part he holds himself — an internal node, its issuer its holder — delivered."""
-    e = make_engine(validate_signals=True, state_timeout=0)
+    e = make_engine(validate_signals=True, state_timeout=0, **kw)
     e.start()
     e.project_name = "p"
     old_record(e, "solo", hands=None)
@@ -65,6 +66,33 @@ def test_a_self_signed_pass_with_no_external_check_is_reminded_and_confirmed():
     assert out.get("accepted") and not out.get("confirm_needed"), out
     e.wait_idle()
     assert e.graph.get_task(TaskId("root.a")).state.name == "DONE"
+
+
+def test_a_confirm_before_the_question_was_asked_answers_nothing():
+    """Sent with the first call it would sign unread; asked once of this delivery, it signs. CONTROL: `confirm` taken
+    whenever given — the first call closes the part."""
+    e = _part_delivered()
+    assert _pass(e, confirm=True).get("confirm_needed")
+    assert e.graph.get_task(TaskId("root.a")).state.name == "VALIDATING"
+    assert _pass(e, confirm=True).get("accepted")
+
+
+def test_asked_by_one_process_it_is_confirmed_to_the_next(tmp_path):
+    """With no server up every CLI call is a process of its own over the project's file. CONTROL: the question kept in
+    the engine's memory — each call the first, `confirm=true` answered by the same question for good."""
+    db, engines = str(tmp_path / "p.db"), []
+
+    def _closed(e):
+        e.wait_idle()
+        e.stop()
+        e.graph._storage.close()
+    _closed(_part_delivered(storage=SqliteStorage(db)))
+    for kw, said in (({"confirm": True}, "confirm_needed"), ({"confirm": True}, "accepted")):
+        engines.append(e := make_engine(storage=SqliteStorage(db), validate_signals=True, state_timeout=0))
+        e.start()
+        out = _pass(e, **kw)
+        _closed(e)
+        assert out.get(said), out
 
 
 def test_where_an_external_check_stands_its_pass_is_not_reminded():

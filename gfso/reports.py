@@ -1,7 +1,7 @@
 """How an executor the system runs makes its moves: by the chat's own verb (`tools_llm.SYSTEM_TOOLS["signal"]`), the
 system adding the name, the node and the place. `SessionPlace` is the place's half of that verb; `SessionCalls` what a
 session may call of the system. `_settle_internal` closes an internal node
-on its own self-check."""
+of the system's own on its self-check."""
 from __future__ import annotations
 
 import contextlib
@@ -10,8 +10,6 @@ import logging
 import threading
 import typing
 import uuid
-
-import psutil
 
 from gfso import past, store
 from gfso.adapters import worktrees as W
@@ -27,7 +25,7 @@ from gfso.engine.events import quoted
 from gfso.engine.loop import read_clean
 from gfso.executions import execution_of
 from gfso.in_chat import IN_WORK
-from gfso.signin import alive, stamp
+from gfso.signin import THIS_PROCESS, alive
 from gfso.tools import ill_typed
 from gfso.tools_llm import SYSTEM_TOOLS
 from gfso.workspaces import still_unjoined
@@ -51,7 +49,7 @@ def _settle_internal(engine, task_id: TaskId, self_check, _cb, observed: bool = 
     nothing signs (measured 2026-08-20 on the shipped autonomous demo — a delivery in 57 seconds,
     then half an hour of stillness). Making it wait invents a seam §10.3 says is not there.
 
-    THE THREE CONDITIONS, each from the same passage and none of them negotiable:
+    THE CONDITIONS, none of them negotiable:
       · INTERNAL only. A public node — any root, or any Del ≠ parent's Del — is the seam where the
         independent verdict is the whole point (§10.3: "self-delegation is legitimate iff the
         validating Issuer is independent"). Never relayed there.
@@ -61,6 +59,8 @@ def _settle_internal(engine, task_id: TaskId, self_check, _cb, observed: bool = 
         default, `GFSO_VALIDATE_INTERNAL`) — there the verdict stands on the instrument's record, and
         relaying the executor's own word would race it. With no instrument in the roster, the
         self-check is still the only record there is.
+      · Not where its HOLDER signs (`holder_signs`): a session performed it in the name of a party whose moves the
+        system does not make, and its report is no signature of his (§10.2). The node waits in VALIDATING for him.
     """
     task = engine.graph.get_task(task_id)
     if task is None or engine.graph.is_public(task):
@@ -70,6 +70,10 @@ def _settle_internal(engine, task_id: TaskId, self_check, _cb, observed: bool = 
     if self_check is None:
         return
     issuer = str(engine.graph.issuer_of(task_id))
+    if engine.holder_signs(task_id):
+        _cb(f"{task_id}: delivered in {issuer}'s name, its self-check {self_check}; the verdict is {issuer}'s to sign "
+            f"(§10.2) — `get_verdict(task_id={task_id})`, then PASS or FAIL")
+        return
     # …AND IT GOES ON THE RECORD, because a verdict nobody can read afterwards is not evidence that
     # anything was checked. The executor's own words per criterion are what §10.3 asks an internal
     # node to carry, and what the PASS gate below now looks for (measured on the human door
@@ -123,9 +127,15 @@ FAULT = ("the system failed while it answered this call; nothing of yours is ref
 RUNNING: set = set()
 
 
-def running_still(rec: dict) -> bool:
-    """Is the session of an unread move (`unread`) still running — here, or in a process that lives?"""
-    return rec["session"] in RUNNING if rec["process"] == stamp(psutil.Process()) else alive(rec["process"])
+def gone(rec: dict) -> str:
+    """Why the session of an unread move (`unread`) runs no more — here, or its process dead —, or "" while it does."""
+    here = rec["process"] == THIS_PROCESS
+    if rec["session"] in RUNNING if here else alive(rec["process"]):
+        return ""
+    return f"{'its round' if here else 'the server that ran it'} ended before that session's stream was read to its end"
+
+
+unread.gone = gone
 
 
 def last_move(engine, task_id):
@@ -276,7 +286,7 @@ class SessionCalls:
         self.distrust: str | None = None      # why the session's stream is not its own word (`headless._refusal`)
         self.checked = False                  # …and was that read again at its process's end? Durably: `unread`
         self.session = {"executor": self.executor_id, "session": uuid.uuid4().hex, "cap": cap,
-                        "process": stamp(psutil.Process())}
+                        "process": THIS_PROCESS}
         RUNNING.add(self.session["session"])
 
     def __call__(self, verb: str, args: dict, running: tuple = (), untrusted=lambda: None) -> dict:

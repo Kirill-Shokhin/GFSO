@@ -513,10 +513,10 @@ def test_a_whole_is_not_validated_over_parts_still_joining(tmp_path, monkeypatch
                    and e.graph.get_state(TaskId(t)) == State.DONE)
     e.wait_idle()
     _until(lambda: set(e.joins.joining_nodes()) == {"a", "b"})
-    assert not d._children_settled(TaskId("par")), "a whole is not validated over parts still joining"
+    assert e.joins.open_parts(TaskId("par")), "a whole is not validated over parts still joining"
     gate.set()
     _until(lambda: e.joins.joining_nodes() == [])
-    assert d._children_settled(TaskId("par"))
+    assert not e.joins.open_parts(TaskId("par"))
     e.stop()
 
 

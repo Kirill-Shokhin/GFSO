@@ -226,9 +226,9 @@ def test_who_plans_who_holds_whether_a_start_runs_and_who_works_in_a_chat_is_one
         e.wait_idle()
         root = e.graph.get_task(ROOT)
         got = {"the chat's plan is its own": its_own, "holder": str(root.assignee),
-               "acceptor": str(e.graph.issuer_of(ROOT)), "a start runs it": e.system_starts_sessions(),
+               "acceptor": str(e.graph.issuer_of(ROOT)), "the system carries it": e.system_carries_work(),
                "worked in a chat": TL.holds_its_work(e, ROOT)}
         e.stop()
         return got
     assert asked(True) == asked(False) == {"the chat's plan is its own": True, "holder": "exec-1", "acceptor": SYSTEM,
-                                           "a start runs it": True, "worked in a chat": False}
+                                           "the system carries it": True, "worked in a chat": False}

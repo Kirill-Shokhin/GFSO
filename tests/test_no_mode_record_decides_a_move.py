@@ -15,7 +15,7 @@ NOT YET (the note's step 10, read off the record still): whether the system's pl
 `Engine.mode_at` → `project_mode`, read by `plan` and around the go), the in-chat scope readings (`scope_at`,
 `mode_scopes`, `mode_at`, none under a record; `del_for` reads `scope_at` first), the person's words gate
 (`persons_words`, `project_mode(Engine.graph) is None`), the empty graph's directive and the page's opening (`frontier`,
-`tools_llm._shown`), the project list's `starts_sessions` and the goal's own default holder under AUTO."""
+`tools_llm._shown`) and the goal's own default holder under AUTO."""
 from __future__ import annotations
 from gfso.engine.validation import project_mode
 

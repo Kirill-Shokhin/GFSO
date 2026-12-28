@@ -27,8 +27,9 @@ def _record_and_pass(e, p, who, tid=SEAM) -> bool:
                      "ran": [p.command for p in c.check]}
             for c in e.graph.get_task(TaskId(tid)).spec.criteria})
     assert rec.get("recorded") or "own executor" in rec["error"], rec
-    # …confirmed: the reminder an internal node's holder gets before his own PASS is a reminder, not a gate
-    return _call(p, "signal", e, tid, "PASS", who, confirm=True).get("state") == "DONE"
+    # …confirmed where asked: the reminder an internal node's holder gets before his own PASS is a reminder, not a gate
+    out = _call(p, "signal", e, tid, "PASS", who)
+    return (_call(p, "signal", e, tid, "PASS", who, confirm=True) if out.get("confirm_needed") else out).get("state") == "DONE"
 
 
 def _agrees(e, p, who, mine, tid=SEAM):

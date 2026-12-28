@@ -32,7 +32,7 @@ from gfso.issuer import CONTACT_ROUND as _CONTACT, signal_ok as _signal, system_
 from gfso.core.types import (BATCH, HOST, LAID, OWNER, AgentId, LLMProviderPort, PlaceUnavailable, STRUCTURAL, AgentsRefused, Signal, Stage, State,
                              TaskId, Verdict, system_decides)
 from gfso.core.protocol.invariants import criterion_meant, red_set
-from gfso.core.protocol.procedure import laid_down_dirs
+from gfso.core.protocol.procedure import criterionless, laid_down_dirs
 from gfso.core.protocol.accounting import NOT_ASKED_AGAIN, as_recorded, bottom_recorded, with_engine_observations
 from gfso.core.graph.model import generation_of_task, project_now, project_state_bound
 from gfso.observe import FRESH_S, OBSERVE_S, run_checks
@@ -1391,6 +1391,31 @@ def chosen_instrument(engine, task_id) -> Optional[str]:
     enough with no role registered — a fresh validator checks that node alone, and no role is made that would observe
     others'."""
     return STANDALONE if engine.validator_chosen(task_id) else None
+
+
+def validator_here(engine, agents: AgentRegistry, task) -> Optional[str]:
+    """The validator that takes this node's deliveries with nobody asking, or None. None outside every mode scope of a
+    project with none (`Engine.observes_by_itself`): the scope's validator is no other stream's, so their deliveries stand
+    as in a project with no validator. Save where this node's issuer chose it: his choice starts it here alone, a fresh
+    one where none is registered."""
+    chosen = chosen_instrument(engine, task.id)
+    return (None if chosen is None and engine.outside_the_scopes(task.id)
+            else agents.validator_for(task.assignee, project=engine.project_name) or chosen)
+
+
+def validation_held(engine, task) -> Optional[str]:
+    """What keeps the validator of this delivery from starting, or None: "internal" — the node self-verifies (§10.3:
+    `Engine.observed_here`; `GFSO_VALIDATE_INTERNAL` widens it) —, "children" — its parts have not passed and joined, a
+    verdict before that structurally rejected (Thm 1) —, "criteria" — it has none, so a verdict would be about nothing."""
+    return ("internal" if not engine.observed_here(task.id) else "children" if engine.joins.open_parts(task.id)
+            else "criteria" if criterionless(task.spec.criteria) else None)
+
+
+def validation_starts(engine, agents: AgentRegistry, task) -> bool:
+    """Does the dispatcher start a validator on this delivery with nobody asking — by the two rules it acts on
+    (`Dispatcher._dispatch_validation`), and no verdict of an instrument's standing to be reused?"""
+    return (task is not None and task.state == State.VALIDATING and validator_here(engine, agents, task) is not None
+            and validation_held(engine, task) is None and _standing_instrument_verdict(engine, task.id) is None)
 
 
 def _which_instrument_validates(engine, task, task_id: TaskId, agents: AgentRegistry,

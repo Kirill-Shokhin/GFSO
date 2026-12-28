@@ -432,6 +432,8 @@ def task_read(engine: Engine, task_id: str) -> Optional[dict]:
     # …and what the page shows before any click — whose turn, each criterion's verdict, the parts, which deps are met —
     # derived here once, so the panel and the agents' door read it from one place
     rec = engine.current_exec_verdict(t.id) or {}
+    if t.state not in TERMINAL_STATES and (why := engine.stops.held_until_start()):
+        out["waits_for_start"] = why
     out.update(turn=whose_turn(engine, t), verdicts={str(p.get("criterion")): str(p.get("verdict"))
                                                      for p in rec.get("per_criterion") or ()},
                parts=[{"id": str(c.id), "state": c.state.name, "assignee": str(c.assignee),
@@ -3437,6 +3439,9 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
     said both "VALIDATE this" and "NOT YOURS" at once. An agent that filters by `mine` — which is what
     the field is for — then skips its own obligation and the graph stops. So for `validate` the owner
     is the node's ISSUER: its parent's executor, or for a root the agent that assigned it.
+
+    WHILE A SERVER'S START HOLDS THE PROJECT a step the system makes by itself waits for Start, and opens with it
+    (`_wait_for_start`).
     """
     me = me or caller_id()
     for s in (out.get("steps") or ([out] if out.get("task_id") else [])):
@@ -3487,8 +3492,7 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
             continue
         # …a leaf's: a taken whole's step is its holder's own choice of the part to start, which no hands perform
         # (they skip a node with children) — told "performed by", the console stopped with the whole owed (critic, 11-23)
-        if s["mine"] and s.get("action") in SPAWNABLE_ACTIONS and (hands := hands_at(engine.graph, engine.graph.get_task(TaskId(s["task_id"])))) and not (
-                s.get("action") == Action.EXECUTE and engine.graph.get_active_children(TaskId(s["task_id"]))):
+        if s["mine"] and (hands := performed_by_hands(engine, s, _t)):
             # DISPATCH: consent is the holder's, the work its hands' — told so, or it builds the node in its chat
             s["directive"] = ((f"ACCEPT it (consent is yours); then {hands} performs it in a clean session in the "
                                f"node's place — do not build it yourself. | contract: ")
@@ -3519,7 +3523,31 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
             _kind = engine.workforce.kind_of(a)
             s["directive"] = (said("NOT_YOURS_MACHINE", holder=a, kind=_kind) if _kind else
                               said("NOT_YOURS_HUMAN", holder=a)) + s.get("directive", "")
+    if engine.stops.held_until_start():
+        _wait_for_start(engine, out)
     return out
+
+
+def _wait_for_start(engine: Engine, out: dict) -> None:
+    """Each step of `out` that a session of the system's makes after Start with nobody asking — a move of a party it moves
+    for, the work a holder's consent gave to hands, a delivery its validator takes (`Engine.validation_starts`, the
+    dispatcher's own rule; a scope's by `observed_by_itself`) — marked `waits_for_start` whoever reads it, its directive
+    opening with it."""
+    for s in out.get("steps") or ():
+        t = engine.graph.get_task(TaskId(s["task_id"]))
+        checked = s.get("action") == Action.VALIDATE and (observed_by_itself(engine, t) or engine.validation_starts(t))
+        if engine.system_moves_for(s.get("performed_by")) or checked or (
+                s.get("action") != Action.ACCEPT and performed_by_hands(engine, s, t)):
+            own = checked and not s.get("optional") and not engine.system_moves_for(s.get("performed_by"))
+            s["waits_for_start"], s["directive"] = True, said(
+                "CHECKED_AFTER_START" if own else "WAITS_FOR_START") + s["directive"]
+
+
+def performed_by_hands(engine: Engine, s: dict, t) -> Optional[str]:
+    """The executor whose session performs step `s` by its holder's consent, or None — a leaf's: a taken whole's step is its
+    holder's own choice of the part to start, which no hands perform."""
+    return hands_at(engine.graph, t) if s.get("action") in SPAWNABLE_ACTIONS and not (
+        s.get("action") == Action.EXECUTE and engine.graph.get_active_children(t.id)) else None
 
 
 #: Words that RESTATE the verdict instead of recording an observation. A PASS already says "pass";
@@ -3899,7 +3927,9 @@ def _named_offer(engine: Engine, s: dict) -> dict:
            "contract.")
     keep = ("task_id", "name", "state", "action", "assignee", "performed_by", "signed_by", "mine", "role", "optional",
             "call")
-    return {**{k: s[k] for k in keep if k in s}, "directive": how,
+    if s.get("waits_for_start"):
+        how = said("WAITS_FOR_START") + how
+    return {**{k: s[k] for k in (*keep, "waits_for_start") if k in s}, "directive": how,
             **({"deadline": t.deadline.isoformat()} if t is not None and t.deadline and not t.deadline_supplied else {})}
 
 

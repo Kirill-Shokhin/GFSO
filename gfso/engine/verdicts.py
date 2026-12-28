@@ -92,7 +92,8 @@ def store_verdict(storage, task_id: TaskId, task, verdict: str, failed_criteria,
                   parts_not_shown_holding: Optional[dict] = None, parts_read: Optional[dict] = None,
                   parts_run: Optional[dict] = None,
                   inputs_dirs: tuple = (),
-                  tree: Optional[str] = None, of_record: bool = True, unchecked: bool = False) -> None:
+                  tree: Optional[str] = None, of_record: bool = True, unchecked: bool = False,
+                  performed_by: Optional[str] = None) -> None:
     """Write the record for THIS delivery — `storage` is the port, handed in by the caller that owns it. `generation` = (iteration, reopens, revisions) as it stood
     when the verdict was earned — a rework, a reopen or a revision under it makes the record stale,
     which is what every reader checks before trusting it. `log_at` = the length of the signal log when it was
@@ -129,6 +130,9 @@ def store_verdict(storage, task_id: TaskId, task, verdict: str, failed_criteria,
         # …and that it decided no criterion on that tree: its copy or build failed (`validate._unchecked`), so no
         # FAIL of it stands on the tree against a re-delivery (`validation.refailed_tree`)
         **({"unjudged": True} if unchecked else {}),
+        # …and the executor whose session made it in its holder's name (`model.hands_at`): `validator` stays that holder,
+        # whose own check it is (§10.3) — named by the hands, it would read as another party's
+        **({"performed_by": performed_by} if performed_by else {}),
         "per_criterion": list(per_criterion or ()),
 
         # The criteria AS THEY STOOD when contact refuted them. Without this snapshot a later

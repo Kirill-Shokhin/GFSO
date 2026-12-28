@@ -28,13 +28,11 @@ from gfso import past
 from gfso.adapters import worktrees as W
 import gfso.tools_llm as TL
 from gfso.adapters.execution import LocalExecution
-from gfso.adapters.storage.sqlite import SqliteStorage
-from gfso.config import CALLER, SERVES_ENV, Principal
+from gfso.config import CALLER, Principal
 from gfso.core.types import AgentId, Criteria, Probe, Spec, TaskId
 from gfso.delegate import AgentRegistry, ensure_dispatcher
 from gfso.engine.validation import MODE_SCOPES, heard_on, in_chat_names, mode_scopes, observation_binds, owed_observer, within_a_scope
 from gfso.decompose import artifact as A
-from gfso.runtime import ProjectRegistry
 from tests.support import REGISTER, a_repository, criterion, instrument_passes, make_engine
 from tests.test_delegate import _dispatch_validate
 
@@ -504,13 +502,13 @@ def test_outside_the_scope_no_instrument_is_bound_to_a_node_the_standing_agent_i
     assert not e.validated_by_instrument(TaskId("root.mine.k"))
 
 
-def test_outside_the_scope_a_restart_stops_nothing(tmp_path):
-    """«перезапуск ничего ломать не может»: a solo in_chat scope starts no session, and its validator — the instrument
-    of no one outside it — is no hands of the system's there, so the author's graph runs on after a restart."""
+def test_outside_the_scope_no_node_is_the_systems(tmp_path):
+    """A solo in_chat scope starts no session, and its validator — the instrument of no one outside it — is no hands of
+    the system's there: neither the clock's frame nor an account's stop counts them."""
     e = _shared(tmp_path)
     T.signal(e, "root.mine", "ACCEPT", "user")
     assert e.workforce.has_an_instrument()
-    assert not e.system_starts_sessions()
+    assert not e._machine_holds_a_live_node()
 
 
 def test_outside_the_scope_the_go_and_the_verdict_read_as_with_no_mode(tmp_path):
@@ -718,19 +716,13 @@ def test_a_seam_issued_to_a_registered_machine_is_no_top(tmp_path):
     assert e.issued_by_the_person(TaskId("root.stream.m")) and not e.scope_at("root.stream.m")
 
 
-def test_a_server_start_leaves_a_scoped_project_running_beside_a_registered_executor(tmp_path, monkeypatch):
-    """«перезапуск ничего ломать не может»: with a scope, a live node whose Del or issuer is the person's name is his,
-    never the system's, whatever executors the project has — so Y, held by `user`, does not stop the project."""
-    data = tmp_path / "data"
-    data.mkdir()
-    e = _stream(tmp_path, storage=SqliteStorage(str(data / "p.db")))
+def test_a_scoped_projects_live_nodes_stay_the_persons_beside_a_registered_executor(tmp_path):
+    """With a scope, a live node whose Del or issuer is the person's name is his, never the system's, whatever executors
+    the project has — so Y, held by `user`, is no work of the system's."""
+    e = _stream(tmp_path)
     assert not TL.register_agent(e, "p-exec", "llm-executor", workdir=str(tmp_path)).get("refused")
-    assert e.workforce.executor_pool()
+    assert e.workforce.executor_pool() and not e._machine_holds_a_live_node()
     e.stop()
-    monkeypatch.setenv("GFSO_DATA_DIR", str(data))
-    monkeypatch.delenv("GFSO_PROJECT", raising=False)
-    monkeypatch.setenv(SERVES_ENV, "1")
-    assert ProjectRegistry().engine("p").stops.paused() is None
 
 
 # ── his page, by the bodies it sends ──────────────────────────────────────────

@@ -18,6 +18,7 @@ import pytest
 
 import gfso.tools as T
 from gfso.core.types import Verdict
+from gfso.roster import publish_the_workforce
 from tests.support import handed_in, criterion, make_engine, REGISTER
 from tests.test_delegate import _agents
 
@@ -33,7 +34,8 @@ def _delivered(said):
     """An INTERNAL node (Del == its parent's) delivered with `said` as its self-check."""
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
-    _agents(pathlib.Path(tempfile.mkdtemp()), ("exec-1", "llm-executor"))
+    agents = _agents(pathlib.Path(tempfile.mkdtemp()), ("exec-1", "llm-executor"))
+    publish_the_workforce(e, agents.list())
     T.create_task(e, "par", {"description": "p", "criteria": [criterion("g", "G")]}, assignee="exec-1")
     T.decompose(e, "par", [{"task_id": "kid", "spec": {"description": "w", "criteria": [criterion("k", "K")]},
                             "assignee": "exec-1", "covers": ["g"]}], accepted_risks=_RISK)

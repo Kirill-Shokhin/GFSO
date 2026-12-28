@@ -1443,7 +1443,9 @@ def _lifespan(mcp):
         home; reap the server's children however it stops."""
         beat = asyncio.create_task(_expiring(_app))
         reg = _app.state.registry
-        clocks = reg is not None and reg.held.serves and reg.clocks.keeping()
+        if clocks := reg is not None and reg.held.serves:
+            reg.hold_what_stood()        # …before the port answers: a server up has every hold on file
+            clocks = reg.clocks.keeping()
         try:
             if mcp is None:
                 yield

@@ -16,7 +16,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-from gfso import delegate as D, runtime as R
+from gfso import delegate as D, runtime as R, tools_llm as TL
 from gfso.engine import loop as L
 from gfso.adapters.records import let_the_clock_go
 from gfso.adapters.storage.sqlite import SqliteStorage
@@ -277,7 +277,8 @@ def test_a_project_the_server_and_a_run_beside_both_run_is_never_stood(home, mon
     run = _process(_run("b"))
     try:
         reg.clocks.kept()
-        assert reg.engine("b").running, "the act did not start it here"      # …its ticker, written after the run's
+        TL.start_project(reg.engine("b"), by="user")      # …its ticker, written after the run's
+        assert reg.engine("b").running and not reg.engine("b").stops.undecided(), "the Start did not start it here"
         reg.clocks.kept()
         assert reg.engine("b", wake=False).stops.paused() is None, "a project both run was stopped as one that stood"
         _ended(run)

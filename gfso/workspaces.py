@@ -15,7 +15,7 @@ from gfso.adapters import worktrees as W
 from gfso.adapters.snapshots import Uncopied
 from gfso.adapters.worktrees import base_of
 from gfso.adapters.execution import IMPORTED, ContainerExecution, LocalExecution, component, host_rounds, node_key, scratch_of
-from gfso.config import DEFAULT_PROJECT, MODEL_DEFAULT, data_dir
+from gfso.config import DEFAULT_EXECUTION, DEFAULT_PROJECT, MODEL_DEFAULT, data_dir, executions_path
 from gfso.executions import declaring_role, execution_of, root_key, root_key_of, where_it_runs
 from gfso.llm import llm_factory
 from gfso.made import laid_out_before, made, record
@@ -25,7 +25,7 @@ from gfso.core.graph.model import LANDED, generation_of_task, grounds_key
 from gfso.core.types import HOST, SCRATCH, THIS_HOST, VOLUME, PlaceUnavailable, Signal, TaskId, State, base_of_nodes, nodes_root, PLACES
 from gfso.engine.joins import NOT_ON_ITS_BRANCH
 from gfso.engine.validation import consented_version, delivered_repository, hands_at, perform_key
-from gfso.roster import AgentRegistry
+from gfso.roster import AgentRegistry, default_agents, missing_workdir
 
 
 def performer(engine, agents: "AgentRegistry", party, task=None) -> tuple:
@@ -40,6 +40,30 @@ def performer(engine, agents: "AgentRegistry", party, task=None) -> tuple:
 
 #: how an ACCEPT says its executor performs the node in its own chat (`choose_hands`)
 IN_ITS_CHAT = "chat"
+
+
+def _performs_nothing(engine, hands: str, kind: str | None) -> str | None:
+    """Why no session of `hands` would perform a node of this project, with what its holder may name instead — or None: it
+    is another project's or no executor (`Workforce.performers`), its workdir is gone (`missing_workdir`), or its place
+    cannot be told or refuses unattended work, which every start asks (`sessions.unattended_here`) and stops the project
+    on. Of the executor alone: a node a registered role holds is performed by that role (`performer`), whoever is named."""
+    ours = [str(a) for a in engine.workforce.performers()]
+    if hands not in ours:
+        return (f"perform={hands!r}: `{IN_ITS_CHAT}`, or an executor of this project whose sessions perform the node "
+                f"({', '.join(ours) or 'none registered here'})"
+                + (f" — {hands} is another project's" if kind == "llm-executor" else f" — {hands} is a {kind}" if kind else ""))
+    try:
+        why = (f"its registered workdir {gone} is not a directory; put it back, or `register_agent` {hands} where the work is"
+               if (gone := missing_workdir(default_agents().get(hands))) else execution_of(engine).agents_refused())
+    except PlaceUnavailable as e:
+        why = str(e)
+    except KeyError as e:
+        why = (f"the execution {e} this project's roles name is not declared in {executions_path()} (`gfso setup` declares "
+               f"`{DEFAULT_EXECUTION}`)")
+    except ValueError as e:
+        why = f"{executions_path()}, which declares where this project's sessions run, does not read: {e}"
+    return why and (f"perform={hands!r}: no session of {hands} would start — {why}. `perform=\"{IN_ITS_CHAT}\"` takes the "
+                    f"node now, performed in your own chat")
 
 
 def choose_hands(engine, task_id, perform: str | None):
@@ -57,10 +81,8 @@ def choose_hands(engine, task_id, perform: str | None):
         hands = hands_at(engine.graph, t)
     else:
         hands = None if perform == IN_ITS_CHAT else str(perform)
-    if perform is not None and hands is not None and (k := roster.get(hands)) != "llm-executor":
-        return (f"perform={perform!r}: `{IN_ITS_CHAT}`, or a registered executor whose sessions perform the node "
-                f"({', '.join(n for n, k in roster.items() if k == 'llm-executor') or 'none registered here'})"
-                + (f" — {hands} is a {k}" if k else "")), None
+    if perform is not None and hands is not None and (why := _performs_nothing(engine, hands, roster.get(hands))):
+        return why, None
     if t is None:
         return None, lambda: None
     key, was = perform_key(t.id), engine.graph.setting(perform_key(t.id))
@@ -697,6 +719,21 @@ def land_accepted(engine, agents: "AgentRegistry", root) -> str | None:
         f"({', '.join(lost[:5])}{', ...' if len(lost) > 5 else ''})" if lost else ""))
 
 
+def place_stands(engine, agents: "AgentRegistry", task) -> bool:
+    """Was this node's own place made, and not cleared since — by the record, git asked nothing (`made`)?"""
+    return (w := _place_of(engine, agents, task)) is not None and made(engine, w[1])
+
+
+def join_owed(engine, agents: "AgentRegistry", root) -> bool:
+    """Must this passed root's result still reach the base: its place was made, and what its PASS accepted is not what
+    landed last (`LANDED`). Read off the project's records, git asked nothing, so a reader with no dispatcher asks it too —
+    a process gone between a root's PASS and its join left nothing else to say so."""
+    if engine.graph.get_parent(root.id) is not None or not place_stands(engine, agents, root):
+        return False
+    sha = engine.accepted_delivery(root.id)[1]
+    return not sha or json.loads(engine.graph.setting(LANDED) or "{}").get("sha") != sha
+
+
 def accepted_branch(engine) -> str:
     """The branch of the user's repository a root's accepted result lands on."""
     return f"gfso/{component(engine.project_name or DEFAULT_PROJECT)}/accepted"
@@ -708,6 +745,8 @@ def _land_from_its_place(engine, agents: "AgentRegistry", root, ex) -> str | Non
     into no branch of theirs. A root held in its holder's chat has no place: the commit it delivered is named so, as
     under a container (`_name_the_delivery`); one with a commit recorded and no repository is said, never landed unsaid."""
     if (w := _workspace(engine, agents, root)) is None:
+        if join_owed(engine, agents, root):
+            return f"{_place_of(engine, agents, root)[0]} is not there as a git repository to land it in"
         if (said := _name_the_delivery(engine, root)) is not False:
             return said
         sha = engine.accepted_delivery(root.id)[1]

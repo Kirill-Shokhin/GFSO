@@ -31,7 +31,7 @@ import gfso.mcp.server as S
 from gfso.mcp import text as X
 from gfso import tools as T, tools_llm as TL
 from gfso.config import Principal
-from gfso.engine.validation import DraftUnreviewed
+from gfso.engine.validation import HELD_AT_START, DraftUnreviewed
 from gfso.mcp.server import create_server
 from gfso.runtime import ProjectRegistry
 from gfso.config import agent_id
@@ -144,6 +144,7 @@ def _accepted(e, tmp) -> list:
         ("record_verdict", {"task_id": PART(57), "verdict": "FAIL", "failed_criteria": ["c57_0"],
                             "observed": {f"c57_{j}": f"ran `check c57_{j}`: " + ("exit 1" if j == 0 else "it holds")
                                          for j in range(12)}}),
+        ("signal", {"task_id": PART(58), "signal": "PASS"}),        # …answered by the reminder, then confirmed
         ("signal", {"task_id": PART(58), "signal": "PASS", "confirm": True}), ("reopen", {"task_id": PART(58)}),
         ("revise", {"task_id": PART(56), "spec": {**spec(56), "description": "said anew"}}),
         ("dispute_finding", {"task_id": PART(FOUND), "criterion": f"c{FOUND}_0", "draft": True,
@@ -208,8 +209,9 @@ def dev(tmp_path_factory):
     mp.undo()
 
 
-#: the fields any answer may carry beside its form's (the document): the person's lines, a chat's news, `none`
-EVERY = {"say", "news", "none"}
+#: the fields any answer may carry beside its form's (the document): the person's lines, what waits for Start, a chat's
+#: news, `none`
+EVERY = {"say", "waits", "news", "none"}
 
 
 def _check(seen: Seen) -> list:
@@ -658,6 +660,8 @@ def _doc_graph(reg) -> DocGraph:
          "spec": {"description": "a part", "accepted_risks": RISKS, "criteria": [criterion("c6_p")]}}])
     d.say("flags_unmet", "get_checks", task_id="op")
     d.say("holes_unmet", "list_holes")
+    e.stops.pause("system", HELD_AT_START, hold=True)
+    d.say("frontier_until_start", "next_steps", root_id="op")
     TL.stop_project(e, by=ME)
     d.say("frontier_stopped", "next_steps", root_id="op")
     e.stop()          # …a stopped engine takes no move: its outcome is not recorded

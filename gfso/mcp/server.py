@@ -657,7 +657,7 @@ def _owed_everywhere(where, held: str, lease: str | None = None):
             except Exception:
                 unread.append(project)
                 continue
-        if not x.stops.paused():
+        if not x.stops.parties_rest():
             owed += [(project, x, s) for s in own_moves(T.next_steps(x, actor=held))]
     return owed, unread
 

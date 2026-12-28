@@ -132,6 +132,11 @@ class Workforce:
         in THAT run's directory."""
         return pool_of(self._executor_projects, self._project())
 
+    def performers(self) -> list[AgentId]:
+        """The executors a holder may name to perform its node here: this project's own, and those registered to none,
+        shared by design — where `executor_pool` picks one for a mode, its own first."""
+        return sorted(AgentId(a) for a, p in self._executor_projects.items() if not p or p == self._project())
+
     def is_system_executor(self, agent_id) -> bool:
         """Is this id an executor the system starts itself — a registered `llm-executor` of any project?"""
         return str(agent_id or "") in self._executor_projects

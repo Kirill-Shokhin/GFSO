@@ -742,10 +742,18 @@ def _mcp(args):
     mcp_main()
 
 
+def _opened_once_up(here: str, args) -> None:
+    """The page opened once the port answers: a start writes its projects' holds first, seconds over many of them."""
+    while not serverctl.port_open(here, args.port):
+        time.sleep(0.5)
+    open_outside(f"http://{args.host}:{args.port}")
+
+
 def _serve(args):
     logging.basicConfig(level=getattr(logging, args.log_level.upper()), format="%(message)s")
     # …a second `serve` typed by hand ended every project's work before it failed to bind (critic, read), and wrote a gap
-    if serverctl.port_open(LOOPBACK if args.host in ("0.0.0.0", "::") else args.host, args.port):
+    here = LOOPBACK if args.host in ("0.0.0.0", "::") else args.host
+    if serverctl.port_open(here, args.port):
         sys.exit(f"gfso serve: {args.host}:{args.port} is already served, and its work goes on: `gfso down` first.")
     # …and on another port it ended this home's containers all the same (`end_leftovers`): one server to a home
     if not hold_the_home(data_dir()):
@@ -784,7 +792,7 @@ def _serve(args):
             print(f"gfso serve: {db} is not opened — {r['refused']}", file=sys.stderr)
     signin.ready()                   # …and every party already in the graphs keeps a mover
     if not args.no_browser:
-        threading.Timer(1.5, lambda: open_outside(f"http://{args.host}:{args.port}")).start()
+        threading.Thread(target=_opened_once_up, args=(here, args), daemon=True).start()
 
     try:
         # LEFT: the except below is what turns a missing `uvicorn` into the line under it; hoisted,

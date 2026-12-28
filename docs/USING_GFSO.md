@@ -25,6 +25,7 @@ When a run does not reach `PASS`:
 |---|---|---|
 | your agent reports `stuck` and a directive | no node can move and the root has no `PASS`; the directive names the node and the moves open | your agent relays them; pick one, or start the goal as a new project |
 | your agent reports the project stopped | you, or the system with its reason, stopped it | read the reason; `start_project` resumes from where it stood |
+| your agent reports the project waits for Start | the server started again: until Start the system starts nothing there by itself, no session, no validation. What you and your agents do goes on: every move lands, and a validation or a plan one of you asks for runs | `start_project`, or **Start** on the page, once for each project after each start of the server. It starts every session and validation waiting in that project, whoever asked for it. A go given after the restart on a plan discussed before it waits for that Start too |
 | you want it to stop | | the page's **Stop**, or tell your agent (`stop_project`). Sessions already running finish; `start_project` goes on |
 | the page counts tech reports | a role said the system itself, not the task, left it no honest move; each names who wrote it, its node, and its addressee, who can act on it | whoever it is addressed to, or its author, resolves it once dealt with (`resolve_report <id> how=<what was done>`): it leaves the count and stays in the log (`tech_reports resolved=true`) |
 
@@ -356,7 +357,8 @@ move names no one, `signs_as` every name it may sign as.
   the first call leaves nothing and reminds you of them (`confirm_needed`); `confirm=true` leaves, the reply naming
   them (`advice`) — the next holder of the name picks them up — and your page's feed recording that the name was left
   with them owed. A part your agent holds itself self-verifies (§10.3): its PASS with no external check on the
-  delivery is reminded the same way — `confirm=true` signs, `validate_result` checks it first. At a seam you issued to another name, its issuer moves carry your words
+  delivery is reminded the same way — `confirm=true` signs once it was asked of that delivery (sent with the first call it
+  answers nothing), `validate_result` checks it first. At a seam you issued to another name, its issuer moves carry your words
   (`user_said`); your page makes them as it is. A client with no credential that is no MCP connection — a script,
   curl, `gfso run` from any shell — reads, and signs nothing: a console of a stream's name signs with its token
   (`gfso agent <name>`, then `GFSO_TOKEN`). `source` on `signal`, `agent` on
@@ -505,7 +507,7 @@ system's own sessions answer (`auto`, the part of `semi` the system holds), cons
 day, a verdict in `VALIDATING` an hour, counted from the delivery, a cancel's handshake two
 minutes, and the deadline a day; `GFSO_BOUND_<STATE>` (seconds, `0` = no bound for that state) and
 `GFSO_DEFAULT_DEADLINE_S` set these for the server; the last also cuts every executor session the
-system starts, a dispatched one working in your name included. Where you answer — `solo`, the part of `semi` you hold, a graph with no mode, a
+system starts, a dispatched one working in your name included, whatever deadline the project sets. Where you answer — `solo`, the part of `semi` you hold, a graph with no mode, a
 person no registered role stands for — your agent moves only when you write, so the waits are yours:
 consent 180 days, `VALIDATING` 14, `CANCELLING` 7, the deadline 180, so a week away
 loses nothing. A deadline already written stays: `set_mode` names the nodes left on a short one, and

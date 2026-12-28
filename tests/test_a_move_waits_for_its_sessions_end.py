@@ -324,7 +324,7 @@ def test_the_cause_said_is_the_true_one(tmp_path, stand, monkeypatch, by, cause)
     e, agents, _ = project(tmp_path)
     monkeypatch.setattr(S, "_by_the_log", lambda *a: {"status": "delivered"})
     if by == "a server gone":
-        monkeypatch.setattr(R, "stamp", lambda p: [999_999_999, 1.0])
+        monkeypatch.setattr(R, "THIS_PROCESS", [999_999_999, 1.0])
         _run(e, agents, stand, DELIVER)
         monkeypatch.undo()
     else:
@@ -551,6 +551,23 @@ def test_a_machine_issuer_re_issues_it_itself_and_the_redelivery_is_validated(tm
     _run(e, agents, stand, DELIVER, tid=tid)
     e.wait_idle()
     assert not U.marks(e.graph) and e.graph.get_state(tid) == (State.VALIDATING if mode else State.DONE)
+    d.stop()
+    e.stop()
+
+
+def test_a_machine_issuer_re_issues_a_dead_sessions_move_only_once_the_project_stopped_on_it(tmp_path, stand, monkeypatch):
+    """Every reader says that session is gone at once; the move that answers it waits for the person's stop. CONTROL: asked
+    of what is read, not of what is noted (`open_questions`) — re-issued with nobody told."""
+    recorded(monkeypatch, COMMANDS)
+    e, agents, _ = project(tmp_path, mode="auto")
+    monkeypatch.setattr(S, "_by_the_log", lambda *a: {"status": "delivered"})
+    monkeypatch.setattr(R, "THIS_PROCESS", [999_999_999, 1.0])
+    _run(e, agents, stand, DELIVER)
+    monkeypatch.undo()
+    assert U.blocker(e.graph, ROOT)["ended"] and I.open_questions(e) == []
+    d = Dispatcher(e, agents, poll=30, runner=lambda *a: {})
+    d.dispatch_once()
+    assert e.stops.paused() and I.open_questions(e) == [(ROOT, "unread")]
     d.stop()
     e.stop()
 

@@ -918,7 +918,9 @@ encoding is where they show, or are engine gaps.)*
    published before its start (`runtime.build_engine_from_env`: the server, the stdio MCP, the CLI's one verb alike);
    an engine opened without it (an embedder's) knows the system carries the work only by a mode. The system stops a
    project by itself only where its own roles carry the work: an account at its limit or refusing authentication and an execution place down lift by themselves
-   once the cause is gone; the stop a server's start makes lifts only by a person's Start, as his own stop does. A
+   once the cause is gone. A server's start holds every project that stood, whoever carries its work (`runtime.Held`,
+   on the same record, `hold`): the system starts nothing there by itself until a Start, no party rests
+   (`Stops.parties_rest`), and the clock reads the record as it reads any stop. A
    system-carried project nobody loads keeps its bounds still (named). **The departure has its record, on every
    deadline it moves.** Thm 11 asks every decision a record, and leaving time off is a decision the canon does not
    make. At every lift of a stop that held time, and wherever a gap outside a stop is held (a server down, at the

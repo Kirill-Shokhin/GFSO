@@ -56,7 +56,7 @@ from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, begun
                     standing_block, resolved_on_current_version, on_current_version)
 from .verdicts import (store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
                        OVERRULED, REJECTED_REPORT, FAILED_THROUGH_PARTS, ever_pinned, released)
-from .frontier import (CHECKS_RUNNING, Frontier, listed, plain, refuted_passes, refuted_reading, reopen_is_the_systems,
+from .frontier import (CHECKS_RUNNING, Frontier, listed, plain,
                        uncovered)
 from .authoring import Authorings
 from .claims import Claims
@@ -337,7 +337,8 @@ class Engine:
         #: (`issuer.machine_answers`); None where no dispatcher runs this project — and the closings a node's delivery
         #: reopened — a test their witness read, changed (`critic.runner.reopened`): read by the doors, which hold the
         #: store a delivery is kept in; none where none says (`read_reopened_with`)
-        self.issuer_verbs, self.reopened = None, (lambda task: [])
+        #: — and which delivery a validator takes with nobody asking: none where no host says (`read_validations_with`)
+        self.issuer_verbs, self.reopened, self.validation_starts = None, (lambda task: []), (lambda task: False)
         self.authorings = Authorings(self._graph, self._audit, storage, self.one_act)   # …and who writes a subtree now
         self._undecided = Acts(self._graph)      # the moves whose outcome is not known yet
         self.joins = Joins(self._graph)          # where each passed result stands (`mark_joining`)
@@ -803,6 +804,11 @@ class Engine:
     def read_reopened_with(self, read) -> None:
         """`read(task)` → the closings its delivery reopened (`reopened`), said at its issuer's verdict step."""
         self.reopened = read
+
+    def read_validations_with(self, starts) -> None:
+        """`starts(task)` → does the host's dispatcher start a validator on this delivery with nobody asking
+        (`validate.validation_starts`): the act's own rule, read by who says what a Start would begin."""
+        self.validation_starts = starts
 
     def lift_of(self, node) -> str:
         """How what is held on `node` is lifted, by whoever's it is — one wording for every door."""
@@ -4233,7 +4239,12 @@ class Engine:
         tasks = self.all_tasks()
         return (bool(tasks) and not open_nodes(self) and not uncovered(self) and not self.joins.joining_nodes()
                 and not any(self.claims.validation_in_flight(t.id) or self.claims.review_in_flight(t.id) for t in tasks)
-                and all(self.joins.root_landed(t) for t in tasks if t.parent_id is None and t.state == State.DONE))
+                and not self.joins.roots_owed())
+
+    def joins_until_start(self) -> list[str]:
+        """The passed roots whose result is not in the base and which nothing joins while the run is stopped, by a person or
+        by a server's hold: its start does (`Dispatcher._rejoin`). One whose join runs now is not among them."""
+        return [r for r in self.joins.roots_owed() if r not in self.joins.joining_nodes()] if self.stops.paused() else []
 
     def parts_outside_the_delivery(self, task) -> set[str]:
         """The active parts a machine's PASS would close this whole without (`validation.parts_outside_the_delivery`)."""
@@ -4257,25 +4268,13 @@ class Engine:
             self.validator_chosen(t.id) or staffed and self.observes_by_itself(t.id)
             for t in self.all_tasks() if t.state not in TERMINAL_STATES)
 
-    def system_starts_sessions(self) -> bool:
-        """Does the system start sessions of its own here — a live node it moves or performs, or a refuted PASS whose
-        reopen is its own move (`reopen_is_the_systems`), in a project otherwise finished too — what a server's start
-        stops until the person's Start (docs/notes/MODE_ON_THE_NODE.md §8). Work held and done in chats starts none:
-        after a restart it runs on, its holder's next move meeting no stop the system made for nothing."""
-        return self._machine_holds_a_live_node() or any(
-            r.open and reopen_is_the_systems(self, r) for r in refuted_reading(self, refuted_passes(self)))
-
     def _machine_holds_a_live_node(self) -> bool:
         """A live node held or issued by a machine, or one its holder had the system's sessions perform (`hands_at`).
-        The person's own moves are never the system's (§10.1), so where none, nothing of the system's runs, and a graph
-        people hold read «Stopped» after every restart (the author's root, re-offered to his page's name, 2026-11-20;
-        «перезапуск ничего ломать не может»). A node the standing agent's name issues counts too where the project's
-        own validator observes its deliveries by itself and no person carries its work: that validation starts unattended
-        (critic over the join of 12-05: a delivered seam's paid validation dispatched by a restart). Worked in its holder's
-        chat (`held_in_chat`), the person's agent carries it and its check is that agent's call (critic over the join of
-        12-06: a SOLO chat's project read «Stopped»). `held_in_chat` still reads the project's record (`mode_at`): under a
-        SOLO in-chat record a seam the person issues to another runs on too, its validation started with no one — as on
-        main; MODE_ON_THE_NODE.md step 10."""
+        The person's own moves are never the system's (§10.1). A node the standing agent's name issues counts too where the
+        project's own validator observes its deliveries by itself and no person carries its work; worked in its holder's
+        chat (`held_in_chat`), the person's agent carries it and its check is that agent's call. It decides the clock's
+        frame and an account's stop (`system_carries_work`), never what a server's start holds: that asks nothing
+        (`runtime.Held`)."""
         machine, me = self.system_moves_for, str(_config_agent_id())
         # …a scope's instrument checks no one's seam outside it
         checks = self.workforce.has_an_instrument() and not _mode_scopes(self._graph)

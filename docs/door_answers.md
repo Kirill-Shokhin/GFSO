@@ -110,8 +110,10 @@ characters of a content the answer quotes whole — a criterion's words, the per
 the ids a consequence names, another party's directive on the reader's work —: the form bounds the frame around a
 content, never the content. A form of type `any` is taken by an answer of any verb. Every answer, whatever its form and
 its path — a refusal, a held act, a section included —, may carry beside its form's fields the lines for the person
-(`say`, first) and, to a chat client, what its run needs of its customer (`news`, last: nothing wakes a chat client),
-both whole, their characters on top of the budget; an answer with nothing to say says `none`.
+(`say`, first), while a server's start holds the project what waits for its Start (`waits`: on a move that landed, a
+node and the frontier, there opened by a passed root's result its Start joins) and, to a chat client, what its run needs
+of its customer (`news`, last: nothing wakes a chat client), each whole, their characters on top of the budget; an answer
+with nothing to say says `none`.
 
 | form | type | budget | fields |
 |---|---|---|---|
@@ -715,7 +717,8 @@ tr-1 · op.pg_n7 · user · the door said a move it refuses
 Each field a form's row names is said by some example; these are the ones the cases above leave unsaid — a refused
 entry of the log, a scope, a split's register, a node's checks to run by hand, a drift of every kind, an act made over
 a held one, a move's object, the connection itself, money by stage, the roster, a resolved report, a withheld signal,
-an unmet structural check by node, the frontier of a stopped run with its plan review off:
+an unmet structural check by node, the frontier of a run a server's start holds and of a stopped one, its plan review
+off:
 
 ```answer history_refused
 #0 · MM-DD hh:mm · ASSIGN · user · → OFFERED
@@ -794,6 +797,20 @@ CHECK-1:coverage · uncovered criteria: g_all_drawn
 ```answer holes_unmet
 holes 1
 CHECK-1:coverage · op · uncovered criteria: g_all_drawn
+```
+
+```answer frontier_until_start
+your moves 10 · others 1 · under op
+run waits for Start · plan review off
+ACCEPT 2: ., pg_n1
+ACCEPT_CHALLENGE|REJECT_CHALLENGE 1: pg_n7
+decompose 1: .
+DELIVER 2: pg_n3, pg_n4
+CONFIRM_CANCEL 1: pg_n8
+held · a split's admission · awaits review 2 · first until MM-DD hh:mm · pg_n3, pg_n1 · advance: review_decomposition(task_id=<id>, draft=true)
+held · a split's admission · awaits answers 1 · first until MM-DD hh:mm · pg_n4 · advance: dispute_finding(task_id=<id>, criterion=<key>, draft=true, why=<why>)
+also: taken 3 · offered 2 · waiting 1
+held since MM-DD hh:mm: the project stood with nobody running it, and the system starts nothing here by itself until Start (`start_project`, or Start on the page). Every party's own move lands; a PASS that needs the validator waits for Start, or for a party's own `validate_result`; deadlines run as always
 ```
 
 ```answer frontier_stopped

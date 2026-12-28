@@ -3,18 +3,22 @@ the record says so (Thm 11: every decision has a record; §12.2: the deadline is
 revision: no packet field moved, so the node keeps its version and the consent standing for it (Inv-1)."""
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from datetime import datetime, timedelta
+
+import pytest
 
 import gfso.driver as D
 import gfso.engine.loop as L
 import gfso.tools as T
 from gfso.adapters.storage.memory import MemoryStorage
 from gfso.adapters.storage.sqlite import SqliteStorage
+from gfso.engine.validation import HELD_AT_START
 from gfso.roster import AgentRegistry
 from gfso.core.types import AgentId, TaskId
-from gfso.core.graph.model import CLOCK_BEAT_KEY, clock_off_s, keep_off, project_clock
+from gfso.core.graph.model import CLOCK_BEAT_KEY, PAUSE_KEY, clock_off_s, keep_off, project_clock
 from tests.engines import old_record
 from tests.support import criterion, make_engine, until
 from tests.support import TickedClock as _Gate
@@ -86,6 +90,26 @@ def _consented(storage=None, **kw):
     old_record(e, "auto")
     T.reassign(e, "n", issuer="system")         # …the person hands his goal to the system party: no wait of his left on it
     return e
+
+
+@pytest.mark.parametrize("first", [{"why": HELD_AT_START, "hold": True}, {"why": "the account's limit", "until": 4e9}],
+                         ids=["a server's hold", "the account's limit"])
+def test_a_persons_stop_over_the_systems_is_his_act_at_its_own_time_and_no_held_time_is_lost(first):
+    """One record: whose it is, and when that act was made. CONTROL, each red: the start of the stop it took kept — «by the
+    user» at the server's start; what that one held left off the record."""
+    since, e = time.time(), _consented()
+    e.stops.pause("system", **first)
+    e.graph.store_setting(PAUSE_KEY, json.dumps(began := {**e.stops.paused(), "at": "2026-01-01T09:00:00"}))
+    e.stops.pause("system", **{k: v + 60 if k == "until" else v for k, v in first.items()})
+    assert e.stops.paused()["at"] == began["at"], "the same stop said again, or longer, began when it began"
+    keep_off(e.graph, 600)
+    e.stops.pause("the-user", "lunch")
+    now = e.stops.paused()
+    assert now["by"] == "the-user" and datetime.fromisoformat(now["at"]).timestamp() >= since - 1, now
+    keep_off(e.graph, 60)
+    e.stops.resume("the-user")
+    assert [(m["stopped_by"], round(m["held_s"], -1)) for m in e.stops.deadline_moves("n")] == [("system", 600), ("the-user", 60)]
+    e.stop()
 
 
 def test_a_server_down_left_off_at_the_engines_start_is_on_each_deadlines_record_once():

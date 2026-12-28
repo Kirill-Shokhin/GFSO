@@ -22,7 +22,7 @@ from gfso.core.protocol.invariants import content_words, is_pure_assent
 from gfso.core.protocol.procedure import admission_defects, criterionless
 from gfso.core.protocol.validation import required_role, Role
 from gfso.core.graph import Graph
-from gfso.core.graph.model import (dep_scope, keep_the_beat, non_leaf_ids, project_clock, project_now, time_holds,
+from gfso.core.graph.model import (dep_scope, hands_at, keep_the_beat, non_leaf_ids, project_clock, project_now, time_holds,
                                    project_state_bound, standing_split, visit_age)
 from gfso.core.graph.mutations import (apply as apply_mutation, close_unanswered_records, InvariantViolation,
                                        refuse_criteria_change, retire_if_moved)
@@ -251,9 +251,11 @@ def _keep_the_self_check(signal_data, graph, task_id, audit) -> None:
             return
         if task is not None and not graph.is_public(task):
             _by = str(signal_data.source or task.assignee or "executor")
+            _hands = hands_at(graph, task) if signal_data.act is not None and signal_data.act.session else None
+            _who = f"{_hands}'s session in the name of {_by}" if _hands else _by
             try:
                 store_verdict(graph._storage, task_id, task, str(signal_data.self_validation), (), _by,
-                              graph.generation_of(task_id), len(audit),
+                              graph.generation_of(task_id), len(audit), performed_by=_hands,
                               # …the verdict's place by the one carrier: where its issuer named a checker, that
                               # party's record takes it, and this self-report stands beside it
                               of_record=of_record(graph, audit, task, {"validator": _by,
@@ -271,7 +273,7 @@ def _keep_the_self_check(signal_data, graph, task_id, audit) -> None:
                                   "criterion": "(the delivery as a whole)",
                                   "verdict": "pass" if signal_data.self_validation == Verdict.PASS
                                   else "fail",
-                                  "evidence": f"SELF-REPORTED by {signal_data.source or task.assignee}"
+                                  "evidence": f"SELF-REPORTED by {_who}"
                                               f" — not an independent check (§10.3: an internal "
                                               f"node self-verifies). Their report: "
                                               + (signal_data.result or "(no report text)")}])

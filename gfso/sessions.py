@@ -6,14 +6,12 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-import psutil
-
 from gfso.config import MODEL_DEFAULT, default_deadline_s
 from gfso.inflight import flight
 from gfso.llm import session_calls
 from gfso.adapters.llm.base import RoundOver
 from gfso.adapters.llm.stats import TIMED_OUT, stat_line, calls_of, refused_by_limit
-from gfso.core.graph.model import generation_of_task, project_now
+from gfso.core.graph.model import generation_of_task, hands_at, project_now
 from gfso.core.types import EXECUTOR_STATES, THIS_HOST, PlaceUnavailable, TaskId, Signal, Stage, State
 from gfso.engine.events import emit_cb, quoted
 from gfso.roster import AgentRegistry, _resolution_note, missing_workdir
@@ -24,8 +22,7 @@ from gfso.adapters import worktrees as W
 from gfso.adapters.execution import ended_past_disk, place_past_disk
 from gfso.packets import DELIVERED, HELD, UNMOVED, executor_packet, observed_lines, scope_order, scope_packet
 from gfso.engine import unread
-from gfso.reports import CONSENT, SessionCalls, SessionPlace, running_still
-from gfso.signin import stamp
+from gfso.reports import CONSENT, SessionCalls, SessionPlace
 
 
 _PROMPTS = Path(__file__).parent / "mcp" / "prompts"
@@ -37,7 +34,8 @@ EXECUTOR_TOOLS = ("Read", "Write", "Edit", "Bash", "Glob", "Grep")
 def _session_cap(engine, tasks) -> int | None:
     """The process cap of an executor session: what is left of the earliest deadline among the nodes it holds, and
     never more than the session bound — the project's own `deadline_s` where it set one, else the server's
-    (`GFSO_DEFAULT_DEADLINE_S`, what the system's runs are tuned for); with no deadline the adapter's default. No second clock (§12.2): on expiry the process is killed, NO signal forged,
+    (`GFSO_DEFAULT_DEADLINE_S`, what the system's runs are tuned for), which alone bounds a session performing for a
+    holder (`hands_at`): his project's deadline is its people's scale; with no deadline the adapter's default. No second clock (§12.2): on expiry the process is killed, NO signal forged,
     and the FSM timeout monitor escalates — and a session holding several nodes cannot run past the contract of any of
     them, so none lapses while the session that would deliver it is still working.
     The bound is the system's safety on its own process, never a packet field: a deadline is written for whoever owns
@@ -47,7 +45,7 @@ def _session_cap(engine, tasks) -> int | None:
     if not deadlines:
         return None
     left = (min(deadlines) - project_now(engine.graph)).total_seconds()
-    own = float(engine.graph.setting("deadline_s") or 0)
+    own = 0 if any(hands_at(engine.graph, t) for t in tasks) else float(engine.graph.setting("deadline_s") or 0)
     return int(min(left, own if own > 0 else default_deadline_s()))
 
 
@@ -276,12 +274,10 @@ def unread_streams(engine) -> bool:
     """Asked before each dispatch, a stop standing or none: a move whose session is gone with its stream unread stops the
     project for a person (True), and a stop made meanwhile names each such move. A move the system's own fault
     left unread (`SessionCalls.round`) holds its node alone, the first time."""
-    here, lost = stamp(psutil.Process()), False
+    lost = False
     for tid, rec in unread.marks(engine.graph).items():
-        if not (rec.get("ended") or running_still(rec)):
-            what = "its round" if rec["process"] == here else "the server that ran it"
-            lost |= unread.note(engine.graph, tid, rec["session"],
-                                ended=f"{what} ended before that session's stream was read to its end")
+        if not rec.get("ended") and (why := unread.ended(rec)):
+            lost |= unread.note(engine.graph, tid, rec["session"], ended=why)
     if lost or engine.stops.held_for_a_person():
         engine.stops.stop_for_the_moves()
     return lost

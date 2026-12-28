@@ -1156,7 +1156,9 @@ def observation_blocker(graph: Graph, task, audit) -> Optional[dict]:
                         + "; the executor's own self-check is evidence, not the observation, and a hand "
                           "record binds only from the node's issuer where he is not its executor"),
                 # …the validator first: told "observes it now", a client whose validator was already running paid twice
-                "opens_with": (f"the validator checks this delivery by itself — wait for its verdict (`gfso wait`), no call starts "
+                "opens_with": (f"no validator starts here by itself until {START}; "
+                               f"`validate_result(task_id={task.id})` asks one before it" if is_a_hold(pause_record(graph)) else
+                               f"the validator checks this delivery by itself — wait for its verdict (`gfso wait`), no call starts "
                                f"it; where none came, `validate_result(task_id={task.id})` asks it" if validator_chosen(graph, task) else
                                f"where the project has a validator it observes this delivery by itself — wait for "
                                f"its verdict (`gfso wait`), no call starts it; with none, `validate_result(task_id={task.id})` "
@@ -2148,6 +2150,36 @@ def pause_record(graph: Graph) -> Optional[dict]:
     clock share (`Stops.pause`)."""
     raw = graph._storage.get_setting(PAUSE_KEY)
     return json.loads(raw) if raw else None
+
+
+#: why a project that stood when the server started is held: the mark a hold's record of an earlier build is known by
+HELD_AT_START = "the server started: a project stays stopped until its Start"
+#: what lifts it, at each of its doors
+START = "Start (`start_project`, or Start on the page)"
+
+
+#: what a passed root is told while its run is stopped before its result reached the base (`Engine.joins_until_start`)
+JOINED_AFTER_START = ("The root '{root}' has passed, and its result is not in the base yet: nothing joins it while the run is "
+                      f"stopped. It is joined after {START}.")
+
+
+def is_a_hold(stop: Optional[dict]) -> bool:
+    """Is `stop` the hold a server's start writes over a project that stood — the system starts nothing there by itself,
+    every party goes on —, no one's stop?"""
+    return bool(stop) and bool(stop.get("hold") or stop.get("by") == "system" and stop.get("why") == HELD_AT_START)
+
+
+def told(stop: Optional[dict], held_time: Optional[bool] = None) -> Optional[dict]:
+    """`stop` as every reader is told it: a hold by the one sentence of what waits and what goes on, with its clock
+    where the caller knows it (`held_time`: `model.time_holds`); any other as it was set."""
+    if not is_a_hold(stop):
+        return stop
+    clock = "" if held_time is None else ("; the project's time is held meanwhile" if held_time else
+                                          "; deadlines run as always")
+    return {**stop, "hold": True, "why": (
+        f"held since {stop['at'][5:16].replace('T', ' ')}: the project stood with nobody running it, and the system starts "
+        f"nothing here by itself until {START}. Every party's own move lands; a PASS that needs the validator waits for "
+        f"Start, or for a party's own `validate_result`{clock}")}
 
 
 def depth_of(graph: Graph, task_id: TaskId) -> int:

@@ -10,8 +10,8 @@ Whose moves it reads is the console's signer — the name its connection took, `
 connection (`signin.credential_header`). The frontier alone decides: a move that is the person's (`persons`, where the
 door would ask his words, `tools.persons_move`), optional or another party's (a customer's in `auto`: the mode gives
 them to the system), the observation of a delivery (the seam's validator's step: once delivered, the holder owes
-nothing), a stopped run, a settled root, a subagent's stop or a driven CLI hold nothing, nor does a
-connection whose taken name was refused or a console that signs as no one (no gfso connection, or one that took no
+nothing), a stopped run (a server's hold until Start stops no party), a settled root, a subagent's stop or a driven CLI
+hold nothing, nor does a connection whose taken name was refused or a console that signs as no one (no gfso connection, or one that took no
 name); with no server, or no such
 project, it says so and lets the console stop. At or above a fill ceiling (`CEILING`, 60% unless `--ceiling` says
 otherwise, 0 off; the window the statusline's measure, else `--window`, else `CLAUDE_CTX_WINDOW`, never guessed — with
@@ -115,8 +115,8 @@ def decide(event: dict, project: str, ask=_ask, ceiling: float = CEILING, window
     if out.get("unsigned"):
         return {"systemMessage": "seam not held: this console signs as no one — no gfso connection, or one that has "
                                  "taken no name (`act_as(name=user)` logs it in)"}
-    run, own = (out.get("run") or {}).get("state"), own_moves(out)
-    if out.get("complete") or run in ("stopping", "stopped") or not own:
+    run, own = out.get("run") or {}, own_moves(out)
+    if out.get("complete") or run.get("state") in ("stopping", "stopped") and not run.get("hold") or not own:
         return {}
     # …work in flight is the console's own work, not a stop: its subagents, background commands and monitors run, and
     # Claude Code wakes the console when one ends (the Stop event's `background_tasks`) — standing is nothing running

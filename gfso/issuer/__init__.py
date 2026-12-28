@@ -2398,7 +2398,7 @@ def answer_owed_first(engine, agents, ended: set, task) -> Optional[str]:
 
 def open_questions(engine) -> list[tuple[TaskId, str]]:
     """Every node the graph waits on an issuer for, with its most pressing question — a read only. None is asked on a
-    move nothing is settled on yet (`unread.blocker`); once its session is over unread, the move is re-issued (`settle`).
+    move nothing is settled on yet (`unread.blocker`); once its session is noted over unread, the move is re-issued (`settle`).
     Not one that waits on who is above the machine it is asked of (`Engine.held_above`): another of the same node is
     asked. The store's version is asked once for it (`Engine.one_read`), as for any read of the whole graph."""
     with engine.one_read():
@@ -2413,7 +2413,7 @@ def _open_questions(engine) -> list[tuple[TaskId, str]]:
     for t in engine.all_tasks():
         qs = []
         if ob := unread.blocker(engine.graph, t.id):
-            qs += ["unread"] * ob["ended"]
+            qs += ["unread"] * ob["noted"]
         elif t.state in by_state:
             qs.append(by_state[t.state])
         elif (t.state == State.BLOCKED and not engine.block_clears_itself(t) and not _starved(engine, t)
