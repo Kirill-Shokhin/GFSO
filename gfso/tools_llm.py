@@ -1718,18 +1718,18 @@ def _plan_written(text: str) -> dict:
                         f"the go refuses it as it stands ({len(refused)} point(s)). Send them as the note: "
                         "`refine_plan(plan=path, note=<the points of refused_by_the_go>)`, then read the new file.") + command,
                 **his, **({"text": text} if len(text) <= PLAN_TEXT_MAX else {})}
-    pins, told = r.get(_planning.PINS) or {}, _told_of_the_plan(r, p["spec"])
+    pins, told = r.get(_planning.PINS) or {}, _told_of_the_plan(p)
     # …what the pins did over the base, said where the customer reads first: a pin no work can run is a note, and pins
     # never run pass no one silently
     nr, cannot = told["not_run"], len(told["cannot_run"][1:])
     pinned = f" {nr[0]}" + (f" (and {len(nr) - 1} more, review.{_planning.PINS})" if len(nr) > 1 else "") + "." if nr else ""
     # …and what the plan demands that the person never asked, by rule: the system's own, theirs to keep or strike
-    beyond = r.get(_planning.BEYOND) or []
+    beyond = told["beyond"][1:]
     unasked = (f" {told['beyond'][0]} (review.{_planning.BEYOND}) — name each to them; a note strikes any they do not want."
                if beyond else "")
     contact = at_contact(r)
     return {"path": str(path), "chars": len(text), "parts": [s["id"] for s in p["spec"].get("subtasks") or ()],
-            "undecided_obligations": undecided, **({"undecided_named": told["undecided_named"]} if undecided else {}), **contact,
+            "undecided_obligations": undecided, **contact,
             **({_planning.PINS: {**pins, **({"cannot_run": len(pins["cannot_run"])} if "cannot_run" in pins else {})}}
                if pins else {}),
             **({_planning.BEYOND: beyond} if beyond else {}), **his,
@@ -1749,23 +1749,23 @@ def _plan_written(text: str) -> dict:
             **({"text": text} if len(text) <= PLAN_TEXT_MAX else {})}
 
 
-def _told_of_the_plan(review: dict, spec: dict) -> dict:
-    """What the `review` of the plan `spec` says in words, for the answer that hands the plan over and for its page alike:
-    each a list of lines, [] for none — the obligations it left undecided; the checks no work can run, in the words the
-    go refuses them in (`PinsOnTheBase.flags`), and the criteria nobody asked for, each under the sentence that says what
-    they are; why checks were not run."""
-    pins, beyond = review.get(_planning.PINS) or {}, review.get(_planning.BEYOND) or []
-    cannot = _decompose.PinsOnTheBase.standing_flags(pins.get("cannot_run") or [], spec)
-    return {"undecided_named": undecided_named(review),
-            "cannot_run": [_cannot_run(len(cannot)), *cannot] if cannot else [],
+def _told_of_the_plan(p: dict) -> dict:
+    """What the review of the plan `p` (`artifact.parse`) says in words that is true of its file as it stands, for the answer
+    that hands the plan over and for its page alike: each a list of lines, [] for none — the checks whose text bash refuses
+    and the criteria nobody asked for, each under the sentence that says what they are; why checks were not run. What the
+    go refuses is `go_refusals`' to say, never foretold here."""
+    pins = p["review"].get(_planning.PINS) or {}
+    refused = _decompose.PinsOnTheBase.still_refused(pins.get(_decompose.REFUSED_TEXTS) or {}, p["spec"])
+    beyond = _decompose.still_beyond(p["review"].get(_planning.BEYOND) or [], p["spec"], p["goal"])
+    return {"cannot_run": [_text_refused(len(refused)), *refused] if refused else [],
             "beyond": [f"{len(beyond)} criterion(s) state nothing their request asks: the system's own requirements, not "
                        "theirs", *beyond] if beyond else [],
             "not_run": pins.get("not_run") or []}
 
 
-def _cannot_run(n: int) -> str:
-    """`n` checks of a plan no work can run, and what the go does with them (`checks_over_the_base`)."""
-    return f"{n} pinned check(s) cannot run on any work, and the go refuses them"
+def _text_refused(n: int) -> str:
+    """What is known of `n` flagged checks before the go."""
+    return f"bash refuses the text of {n} pinned check(s)"
 
 
 def _his_command(review: dict, spec: dict, notes=()) -> dict:
@@ -1838,7 +1838,8 @@ def written_plan(project, engine: Optional[Engine] = None) -> dict:
             "open": open_at_the_go(text), "taken_back": r.get("taken_back") or [],
             "refused_by_the_go": _decompose.go_refusals(spec, p["goal"]), **{_planning.HIS_COMMAND: [], **_his_command(r, spec, p["notes"])},
             "undecided": len(r.get("undecided_obligations") or ()), "undecided_told": undecided_count(r),
-            "at_contact": at_contact(r).get("at_contact") or [], **_told_of_the_plan(r, spec),
+            "undecided_named": undecided_named(r),
+            "at_contact": at_contact(r).get("at_contact") or [], **_told_of_the_plan(p),
             "notes": [{"note": n.get("note", ""), "answer": n.get("answer", "")} for n in p["notes"]],
             "documents": _kept.documents(p["goal"])}
 
@@ -1848,11 +1849,10 @@ def _after_the_plan(undecided: int, notes: list, cannot: int = 0) -> str:
     points the person never raised, 8:28 of a 17-minute run, and came out worse, undecided 0→1→8→3 (fresh client, 2026-11-09).
     A note whose round its answer marks NOT ANSWERED is not spent (`planning.still_open`): told "answered", the customer
     gave the go on a plan its own review held open on the very criterion the round added (2026-11-13). A pinned check
-    that `cannot` run on any work, left by the authoring's repair, is open like an undecided obligation — and the one
-    a note surely repairs: told "nothing is undecided", the go would meet it (s16b): it refuses there, by the same check
-    (`checks_over_the_base`)."""
+    whose text bash refuses (`cannot`), left by the authoring's repair, is open like an undecided obligation — and the one
+    a note surely repairs: told "nothing is undecided", the go met it (s16b)."""
     go = "give the go, `auto_decompose(plan=path)`; the work then runs unattended: a few minutes on a small task, hours on a large one, say so."
-    pins = (f"{_cannot_run(cannot)}: review.{_planning.PINS}.cannot_run names each, with "
+    pins = (f"{_text_refused(cannot)}: review.{_planning.PINS}.cannot_run names each, with "
             "bash's words; a note naming them repairs them. " if cannot else "")
     if notes and "NOT ANSWERED" in str(notes[-1].get("answer", "")) and any(
             "NOT ANSWERED" not in str(n.get("answer", "")) for n in notes[:-1]):
@@ -1863,7 +1863,7 @@ def _after_the_plan(undecided: int, notes: list, cannot: int = 0) -> str:
                 "with it, sharper, or with a stronger `model`; or tell the person in one line what stays open, and " + go)
     if notes:
         # …the one round is spent: the pins stand flagged, never a second note invited (critic)
-        stand = (f"{_cannot_run(cannot)} (review.{_planning.PINS}.cannot_run): the person edits the file, or plans anew; "
+        stand = (f"{_text_refused(cannot)} (review.{_planning.PINS}.cannot_run): they stand flagged — the person edits the file, or plans anew; "
                  "say so in one line. " if cannot else "")
         return f"{stand}The note is answered: what stays open goes to them in one line, and {go}"
     round_ = "a `refine_plan` (2–3 minutes), only for something about the person's result; the rest goes to them in one line."

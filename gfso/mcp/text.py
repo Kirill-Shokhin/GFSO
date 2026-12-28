@@ -729,12 +729,12 @@ def plan(verb: str, out: dict, args: dict, me=None) -> Answer:
     size, its text whole, then what the go refused and the criteria the person never asked for."""
     if not out.get("text") and not out.get("path"):
         return move(verb, out, args, me)
-    text, n = value(out["text"]), lambda k: len(v) if isinstance(v := out.get(k), (list, tuple, dict)) else v
-    a = Answer("plan", text=len(text)).line(("plan", "plan"), ("path", out.get("path")), ("parts", n("parts") and f"parts {n('parts')}"),
+    text, beyond, n = value(out["text"]), value(out.get("beyond_the_request")), lambda k: len(v) if isinstance(v := out.get(k), (list, tuple, dict)) else v
+    a = Answer("plan", text=len(text) + len(beyond)).line(("plan", "plan"), ("path", out.get("path")), ("parts", n("parts") and f"parts {n('parts')}"),
            ("criteria", n("criteria") and f"criteria {n('criteria')}"))
     a.line(("refused_by_the_go", out.get("refused_by_the_go") and f"refused by the go: {value(out['refused_by_the_go'])}"))
     a.line(("how_to_read", not text and out.get("how_to_read")))     # …past what an answer holds: read at its path
-    return a.line(("beyond", out.get("beyond") and f"beyond: {value(out['beyond'])}")).line(("text", "text:\n" + text))
+    return a.line(("beyond", beyond and f"beyond: {beyond}")).line(("text", "text:\n" + text))
 
 
 # ── a party, a project, the texts ─────────────────────────────────────────────────────────────────────────────────

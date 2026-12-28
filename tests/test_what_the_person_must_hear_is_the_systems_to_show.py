@@ -4,18 +4,24 @@ work is held to. The system now shows the plan on the project's page when it is 
 the page reads them, and keeps the switches that are the person's (the mode, `in_chat`) to the person's own page."""
 from __future__ import annotations
 
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 import pytest
 
 from gfso import config, serverctl, signin, tools_llm as TL
+from gfso.adapters.execution import LocalExecution
 from gfso.api.server import create_app
-from gfso.decompose import PinsOnTheBase, artifact as A, planning
+from gfso.core.protocol import procedure
+from gfso.decompose import BEFORE_THE_GO, PinsOnTheBase, artifact as A, planning
 from gfso.mcp.server import _with_ui_link
+from gfso.mcp.text import answer_text
 from gfso.runtime import ProjectRegistry
 from tests.support import criterion, make_engine, written
+from tests.test_a_check_holding_on_the_base_is_shown_it_can_fail import _over, needs_bash
 from tests.test_a_plan_s_answer_holds_its_text import home  # noqa: F401 — the fixture
 from tests.test_a_plan_the_go_refuses_says_so import _by_build
+from tests.test_a_solo_chat_writes_its_own_plan_and_the_person_gives_the_go import no_model  # noqa: F401 — the fixture
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan, go  # noqa: F401 — `go` is a fixture
 from tests.engines import _engine
 from gfso.roster import publish_the_workforce
@@ -70,57 +76,127 @@ def test_the_page_is_told_what_the_review_left_undecided_in_the_doors_words(home
     assert got["undecided_told"].endswith("1 of them with no usable answer this round")
 
 
-def _handed_over(review: dict, notes=()) -> tuple[dict, dict]:
-    """(the door's answer, the page's read) of one plan whose review is `review`."""
-    out, e = TL._plan_written(A.render(GOAL, _plan(), {"by": "m", **review}, notes=list(notes))), make_engine()
-    TL._kept.wrote(e.project_name, out["path"])
-    return out, TL.written_plan(e.project_name, e)
-
-
 TOLD = ("undecided_named", "cannot_run", "beyond", "not_run")
+#: a text bash refuses, and two a run ends before bash reaches: the go takes them
+BAD = "touch y.(none)"
+ENDS_BEFORE = f"test -e nothing || exit 1\n{BAD}"
 
 
-def test_the_page_names_each_obligation_left_undecided_as_the_door_does(home):
+def _counts(command: str, *more: dict, name="counts") -> dict:
+    """A plan of one criterion checked by `command`, and those of `more`."""
+    return {"name": "p", "root_criteria": [{"name": name, "description": "prints the count", "asked": GOAL.strip(), "check": [
+        {"behaviour": "b", "command": command, "expect": "2", "exact": True}]}, *more], "subtasks": [], "mappings": [],
+            "deps": [], "accepted_risks": []}
+
+
+UTF8 = {"name": "utf8", "description": "reads UTF-8", "check": [
+    {"behaviour": "b", "command": "./wc2 u", "expect": "2", "exact": True}]}
+
+
+@pytest.fixture
+def handed(no_model, monkeypatch, tmp_path):
+    """`handed(spec, edited, notes)`: a plan of `spec`, its review as its writing makes it, kept — then its file `edited`
+    by hand — as (the text the client receives, the page's read, what the go on the file did: None, or its refusal)."""
+    monkeypatch.setenv("GFSO_DATA_DIR", str(tmp_path / "d"))
+    e = _over(monkeypatch, tmp_path / "w")
+
+    def run(spec, edited=None, notes=(), **review):
+        review = {"by": "m", planning.PINS: PinsOnTheBase(LocalExecution()).review(spec),
+                  planning.BEYOND: planning.beyond_said(spec, GOAL), **review}
+        out = TL._shown(e, TL._plan_written(A.render(GOAL, spec, review, notes=list(notes))))
+        if edited:
+            text = Path(out["path"]).read_text(encoding="utf-8")
+            Path(out["path"]).write_text(edited(text) if callable(edited) else A.render(GOAL, edited, review), encoding="utf-8")
+        page = TL.written_plan(e.project_name, e)
+        try:
+            assert TL.auto_decompose(e, plan=Path(out["path"]).read_text(encoding="utf-8"))["root_id"] == "root"
+        except ValueError as no:
+            return answer_text("plan", out), page, str(no)
+        return answer_text("plan", out), page, None
+    return run
+
+
+@pytest.fixture
+def no_bash_on_the_server(monkeypatch):
+    """The admission reads no check's text: the plan's own flags are all that is said of it before the go."""
+    monkeypatch.setattr(procedure, "bash_refuses", lambda command: None)
+
+
+def test_the_page_names_each_obligation_left_undecided(handed):
     """CONTROL: feed the page's `undecided_named` from `undecided_line` and it is red."""
-    left = [{"obligation": "it sorts", "admits": "an unsorted print"}, {"obligation": "it exits 2", "admits": "", "rechecked": False}]
-    out, page = _handed_over({"undecided_obligations": left})
-    assert page["undecided_named"] == out["undecided_named"] == [
+    client, page, _ = handed(_counts("./wc2 x"), undecided_obligations=[
+        {"obligation": "it sorts", "admits": "an unsorted print"}, {"obligation": "it exits 2", "admits": "", "rechecked": False}])
+    assert page["undecided_named"] == [
         "the review found no check that decides «it sorts»; in the review's words: «an unsorted print»",
         "the review has no usable answer for «it exits 2» this round"]
+    assert page["undecided_told"] in client and page["undecided_named"][0] not in client.split("text:\n")[0]
 
 
+@needs_bash
 @pytest.mark.parametrize("notes", [(), [{"note": "n", "answer": "what changed"}]], ids=["written", "its note answered"])
-def test_the_page_says_a_check_no_work_can_run_as_the_door_and_the_go_do(home, monkeypatch, notes):
-    """The door's sentence, then each check in the words the go's own refusal quotes (`PinsOnTheBase.refusal`).
-    CONTROL: feed the page's `cannot_run` the bare lines and it is red."""
-    row = {"rc": 2, "bash_n": 2, "stdout": "", "stderr": "bash: -c: line 1: syntax error near unexpected token `('"}
-    monkeypatch.setattr("gfso.decompose.on_the_base", lambda ex, probes, *_: {(p.command, p.inputs): row for _, p in probes})
-    go = PinsOnTheBase(object(), "/b")
-    out, page = _handed_over({planning.PINS: {"cannot_run": go.flags(_plan())}}, notes)
-    said, *each = page["cannot_run"]
-    assert said in out["say"] and said.endswith("the go refuses them") and each, page["cannot_run"]
-    assert all(x in go.refusal(_plan()) for x in each)
-    repaired = {**_plan(), "root_criteria": [{**c, "check": [{**x, "command": "./other"} for x in c["check"]]}
-                                             for c in _plan()["root_criteria"]]}
-    left = TL._told_of_the_plan({planning.PINS: {"cannot_run": each}}, repaired)["cannot_run"]
-    assert not any(x.startswith("root /") for x in left), "a check repaired in the file since is not said refused"
+@pytest.mark.parametrize("command, refused", [(BAD, True), (ENDS_BEFORE, False)], ids=["met", "ended before"])
+def test_a_check_whose_text_bash_refuses_is_said_as_that_and_no_refusal_foretold(handed, no_bash_on_the_server, command, refused, notes):
+    """The go refuses the one its run meets and takes the one that ends before it: what is said is true of both.
+    CONTROL: say «the go refuses them» in `_text_refused`, or «cannot run on any work» in the line, and it is red."""
+    client, page, went = handed(_counts(command), notes=notes)
+    said, line = page["cannot_run"]
+    assert bool(went) is refused and page["refused_by_the_go"] == [], went
+    assert said == "bash refuses the text of 1 pinned check(s)" and said in client.split("text:\n")[0]
+    assert line.startswith(f"root / criterion counts: its check `{command}` is text bash refuses: bash: ")
+    for x in (said, line, client.split("text:\n")[0]):
+        assert "the go refuses" not in x and "cannot run on any work" not in x and "no work can" not in x, x
 
 
-def test_the_page_marks_the_criteria_nobody_asked_for_as_the_door_does(home):
-    """CONTROL: feed the page's `beyond` the review's bare list and it is red."""
-    out, page = _handed_over({planning.BEYOND: ["root / utf8: reads UTF-8"]})
-    said, *each = page["beyond"]
-    assert said in out["say"] and "the system's own requirements" in said and each == out[planning.BEYOND]
+@needs_bash
+def test_a_text_the_go_itself_refuses_is_said_by_its_own_function_alone(handed):
+    """CONTROL: leave the admission's defects out of `PinsOnTheBase._pins` and the check is said twice."""
+    _, page, went = handed(_counts(BAD))
+    assert page["cannot_run"] == [] and page["refused_by_the_go"] and all(x in went for x in page["refused_by_the_go"])
 
 
-def test_the_page_says_which_checks_were_not_run_as_the_door_does(home):
-    """CONTROL: feed the page's `not_run` a count and it is red."""
-    out, page = _handed_over({planning.PINS: {"not_run": ["pins not run before the go: why", "another"]}})
-    assert page["not_run"] == out[planning.PINS]["not_run"] and page["not_run"][0] in out["say"]
+@needs_bash
+def test_a_long_check_repaired_at_its_end_is_not_said_refused(handed, no_bash_on_the_server):
+    """CONTROL: key `REFUSED_TEXTS` by the command cut at 300 and it is red."""
+    long = "echo " + "a" * 310 + "; "
+    for edited in (_counts(long + "./wc2 nope"), lambda text: text.replace(BAD, "./wc2 nope")):    # …its review's lines too
+        _, page, went = handed(_counts(long + BAD), edited)
+        assert page["cannot_run"] == [] and went is None, went
 
 
-def test_a_plan_with_nothing_of_these_to_say_gives_the_page_empty_lists(home):
-    assert {k: _handed_over({})[1][k] for k in TOLD} == dict.fromkeys(TOLD, [])
+@needs_bash
+def test_a_bad_check_under_a_renamed_criterion_is_still_said_under_its_new_name(handed, no_bash_on_the_server):
+    """CONTROL: give the page the lines its writing stored (`pins["cannot_run"]`) and it is red."""
+    _, page, went = handed(_counts(BAD), _counts(BAD, name="lines"))
+    assert went and page["cannot_run"][1].startswith(f"root / criterion lines: its check `{BAD}`")
+
+
+@needs_bash
+def test_with_no_directory_registered_nothing_is_said_to_run_at_the_go(handed, no_bash_on_the_server, monkeypatch):
+    """CONTROL: say «they run once over the base at the go» in `BEFORE_THE_GO`, or a refusal in `_text_refused`: red."""
+    monkeypatch.setattr(TL, "_work_places", lambda *a: [])
+    monkeypatch.setattr(TL, "validator_workdir", lambda *a, **k: None)
+    client, page, went = handed(_counts(BAD))
+    assert went is None and page["not_run"] == [f"pins not run before the go: {BEFORE_THE_GO}"]
+    assert page["not_run"][0] in client and page["cannot_run"][0] in client
+    assert not any("at the go" in x or "the go refuses" in x for x in [client, *page["not_run"], *page["cannot_run"]])
+    assert "at the go" not in PinsOnTheBase(None).not_run
+
+
+@pytest.mark.parametrize("edited", [_counts("./wc2 x"), _counts("./wc2 x", {**UTF8, "asked": GOAL.strip()}),
+                                    _counts("./wc2 x", {**UTF8, "description": "reworded"})], ids=["struck", "asked", "reworded"])
+def test_the_criteria_nobody_asked_for_reach_the_client_and_the_page_while_the_file_has_them(handed, edited):
+    """CONTROL: read `out["beyond"]` in `text.plan` and the client's text has no line; drop `still_beyond` and the edited
+    file's page keeps it."""
+    client, page, _ = handed(spec := _counts("./wc2 x", UTF8))
+    said, line = page["beyond"]
+    assert line == "root / utf8: reads UTF-8" and "the system's own requirements" in said
+    assert said in client and f"beyond: {line}" in client.split("text:\n")[0]
+    assert handed(spec, edited)[1]["beyond"] == []
+
+
+def test_a_plan_with_nothing_of_these_to_say_gives_the_page_empty_lists(handed):
+    client, page, _ = handed(_counts("./wc2 x"), **{planning.PINS: {}})
+    assert {k: page[k] for k in TOLD} == dict.fromkeys(TOLD, []) and "beyond:" not in client
 
 
 @pytest.fixture

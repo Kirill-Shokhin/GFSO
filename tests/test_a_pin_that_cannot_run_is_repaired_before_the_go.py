@@ -477,7 +477,7 @@ def test_the_plan_file_carries_what_its_pins_did_and_the_answer_holds_it_open(mo
     pins = artifact.parse(text)["review"][planning.PINS]
     assert len(pins["cannot_run"]) == 1 and "y.(none)" in pins["cannot_run"][0], pins
     out = TL._plan_written(text)
-    assert out[planning.PINS]["cannot_run"] == 1 and "1 pinned check(s) cannot run on any work" in out["say"]
+    assert out[planning.PINS]["cannot_run"] == 1 and "bash refuses the text of 1 pinned check(s)" in out["say"]
     assert "Nothing is undecided" not in out["say"] and "refine_plan" in out["say"], out["say"]
 
 
@@ -523,13 +523,13 @@ def test_the_sufficiency_rounds_repair_with_the_pins(monkeypatch):
 @pytest.mark.parametrize("notes", [[], [{"note": "n", "answer": "what changed\nNOT ANSWERED — still open: x"}]])
 def test_a_pin_no_work_can_run_is_open_in_the_answer_never_nothing_undecided(notes):
     said = TL._after_the_plan(0, notes, cannot=2)
-    assert "2 pinned check(s) cannot run on any work" in said and "Nothing is undecided" not in said
+    assert "bash refuses the text of 2 pinned check(s)" in said and "Nothing is undecided" not in said
     assert "a note naming them repairs them" in said and "auto_decompose" in said, "never a gate: the go stays theirs"
 
 
 def test_once_the_note_round_is_spent_the_pins_stand_flagged_and_no_second_note_is_invited():
     said = TL._after_the_plan(0, [{"note": "n", "answer": "what changed"}], cannot=2)
-    assert "2 pinned check(s) cannot run on any work" in said and "the go refuses them" in said, said
+    assert "bash refuses the text of 2 pinned check(s)" in said and "they stand flagged" in said and "the go refuses" not in said, said
     assert "a note naming them" not in said and "refine_plan" not in said and "auto_decompose" in said, said
 
 

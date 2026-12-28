@@ -48,6 +48,7 @@ from .loop import (decompose_spec, audit_fix, audit_fold, fold_merge, search,
 from .build import authoring, build_graph_live, held_contract, land, quiesced
 from .extract import extract_spec
 from gfso.config import ROOT_ID, MODEL_DEFAULT, agent_id, flag, sufficiency_at_authoring
+from gfso.core.graph.review import digest
 from gfso.critic.runner import (_undecided_obligations, critique_node, criterion_digest, draft_engine, drafting,
                                 WordsToBe, keep_the_authorings_reading, record_goal_reading, review_decomposition as critique_review,
                                 review_draft, the_authorings_reading, unpinned_clauses)
@@ -160,6 +161,13 @@ def beyond_the_request(spec: dict, request: str, unasked: bool = False) -> list[
             if ("asked" in c or unasked) and not quoted_in(c.get("asked"), request)]
 
 
+def still_beyond(said: list[str], spec: dict, request: str) -> list[str]:
+    """Those of `said` (`planning.beyond_said`) true of `spec` as it stands: the criterion is in it, as it was worded, and
+    still quotes nothing of the request."""
+    now = {f"{node} / {c.get('name')}: {c.get('description', '')[:200]}" for node, c in beyond_the_request(spec, request, True)}
+    return [x for x in said if x in now]
+
+
 def _reference(agree: "_Agreement") -> str:
     """What a split's criteria may quote: the text it is written from (`agree.task`), the customer's notes on it
     (`agree.asks`) and the project's goal as the person gave it — a deferred split is written from its node's
@@ -195,9 +203,11 @@ _BROKEN = ("_gfso_tree() {{ {{ find . -path ./.git -prune -o -print; find . -pat
            '[ "$(_gfso_tree)" = "$_gfso_was" ] && {{ echo "{unchanged}" >&2; exit 0; }}\n'
            'unset -f _gfso_tree; unset _gfso_was; echo "{reached}" >&2\n{check}')
 
+#: the key of the texts bash refused before the go, {digest of the command: bash's words}: read against the file as it stands
+REFUSED_TEXTS = "refused_texts"
 #: why a plan's pins are read and not run before the go (`PinsOnTheBase.review`)
-BEFORE_THE_GO = ("a plan's checks are text its issuer has not read yet: bash read each one, running nothing of it — they "
-                 "run once over the base at the go")
+BEFORE_THE_GO = ("a plan's checks are text its issuer has not read yet: bash read each one, running nothing "
+                 "of it")
 
 
 class PinsOnTheBase:
@@ -220,8 +230,7 @@ class PinsOnTheBase:
         self.bitten: dict = {}
         self.base, self.standing = base, standing
         self.not_run = (None if execution is not None else
-                        "no execution holds the project, and no bash reads a plan's pins — they run once over the "
-                        "base at the go")
+                        "no execution holds the project, and no bash reads a plan's pins")
 
     @staticmethod
     def _pins(spec: dict, held: bool = False) -> list:
@@ -245,22 +254,24 @@ class PinsOnTheBase:
         bad = self.flags(spec) + [x[-1] for x in self.needing(spec)]
         return ("the go is refused: " + " | ".join(bad) + ". Repair each in the plan and give the go again" if bad else None)
 
-    @classmethod
-    def _flagged(cls, rows: list) -> list[str]:
-        """The repairer's line for each of `rows` [(node, criterion, probe, row)] that cannot run on any work."""
-        return [f"{cls._flag(node, c, p)}: it ends before anything the work builds could matter: {why}. Repair the "
-                f"check; no work can make it run" for node, c, p, row in rows if (why := cannot_run(row))]
+    def _flagged(self, rows: list) -> list[str]:
+        """The repairer's line for each of `rows` [(node, criterion, probe, row)] flagged: before the go what is known is that
+        bash refuses its text — a run may end before it; run over the base, that it cannot run on any work."""
+        return [self._refused(node, c, p, why) if self.base is None else
+                f"{node} / criterion {c.name}: its check `{p.command[:300]}` cannot run on any work: it ends before anything "
+                f"the work builds could matter: {why}. Repair the check; no work can make it run"
+                for node, c, p, row in rows if (why := cannot_run(row))]
 
     @staticmethod
-    def _flag(node: str, c: Criteria, p: Probe) -> str:
-        """How the line of a pin that cannot run on any work opens."""
-        return f"{node} / criterion {c.name}: its check `{p.command[:300]}` cannot run on any work"
+    def _refused(node: str, c: Criteria, p: Probe, why: str) -> str:
+        """The line of a check whose text bash refuses, with bash's words."""
+        return f"{node} / criterion {c.name}: its check `{p.command[:300]}` is text bash refuses: {why}. Repair the check"
 
     @classmethod
-    def standing_flags(cls, flags: list[str], spec: dict) -> list[str]:
-        """Those of `flags`, made over an earlier text of the plan, whose check stands in `spec` as it was — one repaired in
-        the file since is refused by no go, one the admission refuses is `go_refusals`' to say."""
-        return [x for x in flags if x.startswith(tuple(cls._flag(*pin) for pin in cls._pins(spec)))]
+    def still_refused(cls, texts: dict, spec: dict) -> list[str]:
+        """The line of each check of `spec` whose whole text is one of `texts` (`REFUSED_TEXTS`), whatever was edited in the
+        file since; one the admission refuses is `go_refusals`' to say."""
+        return [cls._refused(node, c, p, why) for node, c, p in cls._pins(spec) if (why := texts.get(digest(p.command)))]
 
     @staticmethod
     def _cut(row: dict) -> bool:
@@ -406,7 +417,9 @@ class PinsOnTheBase:
         not_run = ([f"pins not run before the go: {x}" for x in [BEFORE_THE_GO, *left]] if self.base is None else
                    [f"not run over the base: {x}" for x in left])
         return {("parsed" if self.base is None else "run"): sum(k in self.seen for k in keys), "seconds": round(self.spent, 1),
-                "cannot_run": flags, **({"programs_missing": missing} if missing else {}),
+                "cannot_run": flags, **({REFUSED_TEXTS: {digest(p.command): why for _, _, p, row in rows if (why := cannot_run(row))}}
+                                        if flags and self.base is None else {}),
+                **({"programs_missing": missing} if missing else {}),
                 **({"shown_to_fail": shown} if shown else {}),
                 **({"not_shown_to_fail": unshown + unbitten} if unshown or unbitten else {}),
                 **({"not_run": not_run} if not_run else {})}
