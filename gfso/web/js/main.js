@@ -8,7 +8,7 @@ import {loadCheckMap, terminal, FM} from './vocab.js';
 import {loadGraph, hear, loadFrontier, loadReports, loadMetrics, loadRun, glanceRun, askGlance, askHeaderEarly, loadUsageSum, rebuildRun, runIsOpen, planned} from './model.js';
 import {isHidden} from './fold.js';
 import {initGraph, drawGraph, restyle, applyMineDim, toggleMine, annotate} from './graph.js';
-import {drawHeader, drawQuality, toggleReports, resolveReport, stopRun, startRun, setMode} from './header.js';
+import {drawHeader, drawQuality, toggleReports, resolveReport, stopRun, startRun} from './header.js';
 import {refreshProjects, offerNew, busyByProject, toggleProjects, closeProjects, moreProjects, searchProjects, deleteProject, listOnly, switchHostRuns, rereadHostRuns} from './projects.js';
 import {selectTask, redrawPanel, panelOpened, closeSidebar, resign, openReader, closeReader, appointed} from './panel.js';
 import {sendAction, submitActionForm, closeForm, recordVerdict, submitVerdict, aiDecompose, aiReview} from './acts.js';
@@ -120,7 +120,7 @@ async function firstLoad() {
     if (TASK) { point('select', TASK); rebring(); }
     within(panelOpened()).then(() => deck).then(afterDeck);   // …the view framed on the canvas its panel leaves
 }
-// …the roster read again at each reload: a validator a mode registers after the page loaded is named as one (critic)
+// …the roster read again at each reload: a validator registered after the page loaded is named as one (critic)
 const readRoster = () => S.roster = Promise.all([getJSON('/api/runtime'), getJSON('/api/agents')])
     .then(([r, a]) => takeRoster(a.agents, r.system_model)).catch(() => { /* the rows say «the validator» bare */ });
 S.reload = async () => { await Promise.all([refreshAll(), readRoster()]); if (focus().select) await selectTask(focus().select); };
@@ -147,7 +147,7 @@ S.afterMove = async (...a) => { try { await afterMove(...a); } finally { S.ownMo
 const projects = () => refreshProjects().then(onInflight);
 // NEWS ON THE NARRATION re-reads, once a burst of it has settled, as much as its widest line asked: the run always; the
 // header; the open node's panel when a line names it (a dispute, a verdict, a validation change it with no transition);
-// all of it — plan, header, panel, the goal form — for a mode or a plan changed. Each line read at once read the panel
+// all of it — plan, header, panel — for a plan or a holder changed. Each line read at once read the panel
 // twice and the plan ten times over a burst of ten (critic 6)
 let soon = null, paneled = 0, newsAt = 0, ownAt = 0;
 const want = {header: false, panel: false, all: false};
@@ -162,7 +162,7 @@ const later = (o = {}) => {
         // …«the plan changed» of this page's own move: its transition, where one was heard, has read the graph and the panel already
         // …only where a read of the graph began after its last line came: one begun before may miss what the line says (critic)
         if (w.own && !(graphReadAt >= ownAt)) w.all = true;
-        if (w.all) { await S.reload(); goal.recheckHolds(); w.header = true; }   // …and the header again over the run read below
+        if (w.all) { await S.reload(); w.header = true; }   // …and the header again over the run read below
         if (w.quality) refreshQuality();
         if (!w.all && w.header) await refreshHeader();
         // …a read begun with the news (the line narrates the transition that was read) covers it; one begun before it does not (critic)
@@ -228,13 +228,6 @@ const readInFlight = () => getJSON('/api/runtime').then(r => applyInFlight(r.in_
 const ACT = {
     'run-stop': async () => { if (await stopRun() === '') await refreshHeader(); },
     'run-start': async () => { if (await startRun() === '') await refreshHeader(); },
-    // …the popover it was pressed in closes first: the question stood under it, its «Change» out of reach (probe)
-    // …focus on the popover's own button before it asks: the pressed mode button is hidden with the popover, and the answer's
-    // focus went to the page's body (critic)
-    'set-mode': async (d, b) => { const pop = b.closest('.hd-quality');
-        pop?.classList.remove('open'); pop?.querySelector('[aria-expanded]')?.setAttribute('aria-expanded', 'false');
-        pop?.querySelector('[data-action="pop"]')?.focus();
-        if (await setMode(d) === '') { await S.reload(); await refreshHeader(); } },
     'plan-toggle': () => togglePlan(),
     'resolve-report': d => resolveReport(d.id),
     // …who checks a part, its issuer's choice: redrawn from the server's answer either way — the browser ticks the box first,
@@ -348,7 +341,7 @@ if (WATCHES) {
 const NEWS = {
     // a stop or start made anywhere — the page, the CLI, MCP — is the engine's `pause` line: the header re-reads the run
     pause: () => (projects(), {header: true}),
-    // a mode or its settings set anywhere: who holds what, what each node offers, the goal form's readiness
+    // the project's settings changed, a goal handed on, a name taken in a chat: who holds what, what each node offers
     mode: () => ({all: true}),
     tech_report: () => ({header: true}),
     // a console's witness saw a write past the system: its count is the metrics' (engineering's push, 11-19)

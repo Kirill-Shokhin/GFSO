@@ -194,7 +194,7 @@ export function addChildForm() {
     const f = el('div', {className: 'child-form'});
     f.innerHTML = `
         <input placeholder="Subtask description" class="dc-desc">
-        <input placeholder="Assignee" class="dc-assignee manual-only">
+        <input placeholder="Assignee" class="dc-assignee">
         <input type="datetime-local" class="dc-deadline"${frame('deadline')}>
         <button class="btn btn-sm btn-purple dc-ai" data-action="child-suggest">AI</button>
         <div class="dc-criteria-rows"></div>
@@ -237,17 +237,16 @@ function renderMappings() {
 //   (CHECK-1, §12.6), told by the engine's refusal, never a copy of it here, stricter than it.
 // · The register goes only when changed, the recorded one with its denial replaced (W3): sent whole every time, one entry
 //   overwrote the split's register — the log showed a register its decomposer never wrote (§9.2, Thm 11).
-export function decomposeBody(forms, picks, d, denial, mode) {
-    const parts = forms.map((f, i) => ({i, f, ok: !!f.desc && (mode || !!f.assignee)}));
+export function decomposeBody(forms, picks, d, denial) {
+    const parts = forms.map((f, i) => ({i, f, ok: !!f.desc && !!f.assignee}));
     const chosen = new Set(Object.values(picks).filter(v => v !== '' && !v.startsWith(STANDING)).map(Number));
     const half = parts.filter(p => !p.ok && (chosen.has(p.i) || p.f.desc || p.f.assignee));
-    if (half.length) return {error: `part ${half.map(p => p.i + 1).join(', ')} needs a description${mode ? '' : ' and an executor'} — `
+    if (half.length) return {error: `part ${half.map(p => p.i + 1).join(', ')} needs a description and an executor — `
         + 'fill it in or remove what was typed, so nothing is dropped unseen.'};
     const stamp = Date.now().toString(36), idOf = {};
     const children = parts.filter(p => p.ok).map(({i, f}) => ({task_id: idOf[i] = `c${stamp}-${i}`,
         spec: {description: f.desc, criteria: f.criteria, accepted_risks: f.risks},
-        // under a mode the mode assigns every child and an `assignee=` is refused (Engine.del_by_mode): none is sent
-        ...mode ? {} : {assignee: f.assignee}, deadline: f.deadline}));
+        assignee: f.assignee, deadline: f.deadline}));
     const mappings = Object.entries(picks).filter(([, v]) => v !== '')
         .map(([c, v]) => ({criterion_name: c, child_id: v.startsWith(STANDING) ? v.slice(STANDING.length) : idOf[+v]}));
     // …a criterion moved off its part takes that pair out (`unmap`): what is declared only ADDS to the coverage that
@@ -277,7 +276,7 @@ export async function submitDecompose() {
         risks: readList(f.querySelector('.dc-accepted_risks-rows')), assignee: f.querySelector('.dc-assignee').value.trim(),
         deadline: iso(f.querySelector('.dc-deadline').value)}));
     const picks = Object.fromEntries([...$('decompose-mappings').querySelectorAll('select')].map(s => [s.dataset.crit, s.value]));
-    const out = decomposeBody(forms, picks, dec, {p: $('dc-denial-p').value, why: $('dc-denial-why').value.trim()}, S.graph.mode?.mode);
+    const out = decomposeBody(forms, picks, dec, {p: $('dc-denial-p').value, why: $('dc-denial-why').value.trim()});
     if (out.error) return notice(out.error, 'bad');
     if (out.consumes && !(await askInPage(`${esc(out.consumes.join(', '))} is DONE and will cover nothing: it is consumed, its pass `
         + 'stands but can no longer be reopened, and its checks leave this node\'s procedure. Move the criterion anyway?',

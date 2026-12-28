@@ -2,9 +2,9 @@
 // store.js's — one source for every view.
 import {$} from './dom.js';
 import {PROJECT, FOCUS, TOP, topOf, openFocus} from './api.js';
-import {childrenOf, depths, ancestorsIn, rootOf} from './tree.js';
+import {childrenOf, ancestorsIn, rootOf} from './tree.js';
 import {cancelled, statusLabel, delivered, contested, closedByFail} from './vocab.js';
-import {runNow, heldByPerson, inWork, owedTo} from './run.js';
+import {runNow, inWork, owedTo} from './run.js';
 import {bare} from './fmt.js';
 
 // THE WHOLE SURFACE, written by its owners and read by the views:
@@ -25,9 +25,9 @@ export const viaWord = v => !v ? '' : v === 'session' || v === 'local-peer' ? 'o
     // …a connection that took the name (`act_as`, signin.py `as:<lease>`): a raw lease hash stood in 203 rows (register critic, 11-24)
     : String(v).startsWith('as:') ? 'by its connection' : `by ${v}`;
 // THE MODEL A PROJECT'S VALIDATOR RUNS ON, as the engine picks it: the validator registered for this project (or unscoped,
-// `_validators_of`) on its own model — every mode registers one, on the project's system model —, an instrument with no model
+// `_validators_of`) on its own model — `set_mode(workdir=)` registers one, on the project's system model —, an instrument with no model
 // naming none; else `validate_result` at a door, on the server's model unless its call names another (critic: the server's
-// alone named Sonnet where an AUTO project's validator runs on Haiku, the header saying so)
+// alone named Sonnet where the project's validator runs on Haiku, the header saying so)
 // THE SYSTEM'S VALIDATOR, one reading for every line that names it: the roster's instrument kind (roster.py), or the call
 // itself — whatever role name a record of it is signed under, it reads «the validator» (critic: «val» beside «the validator»)
 const INSTRUMENT = 'llm-validator';
@@ -56,25 +56,35 @@ export const S = {tasks: [], graph: {nodes: [], edges: []}, closures: [], missin
 
 // the processes this server runs in this project now — the in-flight registry, the one reading of it
 export const procs = () => S.inflight.filter(w => w.project === S.project);
-// who holds a node under the mode, a person or the system (run.js heldByPerson, the one rule)
-export const personHolds = t => heldByPerson(S.graph.mode, S.run?.depth ?? depths(S.tasks))(t);
+// WHO HOLDS A NODE, a person or the system, is the node's: its holder's kind as the engine says it (`parties`, party_kind;
+// §10.4: autonomy is per task and role) — only a `machine`'s is the system's
+const isMachine = name => partyKind(name) === 'machine';
+export const personHolds = t => !isMachine(t.assignee);
 // A verdict asserted by hand asks for a look only on a node the system holds, where an instrument was to sign it: on a
 // node a person holds every PASS is by hand, and the mark counted all of them (the author, 2026-11-13: «90 closed by hand
 // … зачем там эта кнопка вообще»). The panel still names each signer, as the record does.
 export const handAsks = t => !personHolds(t);
 // WHOSE ANSWER a node waits on — a challenge, a block, a decision, a verdict: its issuer's, the holder of its parent
-// (§10.1), the goal's issuer for the root; under AUTO every issuer move below the root is the system's. One rule for the
-// header's calls and the strip's waits — the header asked the node's own holder, and hid a SEMI dispute the engine
-// says is the person's (critic 4).
+// (§10.1), the goal's issuer for the root. One rule for the header's calls and the strip's waits — the header asked the
+// node's own holder, and hid a dispute the engine says is the person's (critic 4).
 // a delivery no process validates whose issuer is a person waits on that person's verdict (§12.1: one wait on the issuer):
 // it is on the issuer, not in work — one rule for the strip and the list of what is in work
 // …the engine's word first (run.js `owedTo`, get_graph `awaiting`), the page's own reading only where it sent none
 export const owedVerdict = (t, at = nowOf()) => t.state === 'VALIDATING' && !at.lit(t.id) && !at.carrier(t.id).length
-    && (owedTo((S.graph.nodes || []).find(n => n.id === t.id) || {}) ?? issuerIsPerson(t));
+    && (owedTo(nodeOf(t.id)) ?? issuerIsPerson(t));
 // IN WORK, the page's one reading: what the log holds in work (run.js `inWork`), less a delivery
 // owed to a person, which is on the issuer — the deck's line, its IN WORK tab and the fold tags read this and nothing else
 export const inWorkOf = (tasks = S.tasks) => { const at = nowOf(); return inWork(tasks, (S.run || S.glance)?.audit, at, t => owedVerdict(taskOf(t.id), at)); };
-export const issuerIsPerson = t => !t.parent_id || (S.graph.mode?.mode !== 'auto' && personHolds(taskOf(t.parent_id)));
+// …whose the issuer's move is, the engine's step first (`performed_by`: a dispute raised above a system's goal stays the
+// person's), then the node's issuer by name; a root whose issuer the server does not name is a person's, never its holder's
+const issuerOf = t => nodeOf(t.id).issuer || taskOf(t.parent_id).assignee || '';
+const answers = t => { const step = S.steps?.get(t.id); return step?.role === 'issuer' && step.performed_by || issuerOf(t); };
+export const issuerIsPerson = t => !isMachine(answers(t));
+// …and whether that answer is asked of whoever looks: his own name, or one of those «Mine» shows — an agent in its own chat is
+// a person's kind too, and its dispute stood red on a person with nothing to press (critic); a browser that signs as no one is
+// told of any person's
+export const asksMe = t => { const who = answers(t);
+    return !signsAs().length ? issuerIsPerson(t) : !who || who === S.me?.name || mineNames().includes(who); };
 // what runs now is the run's one reading; before the run is read, the same rule over the registry
 // …the digest's run before it, built by the same rule: built afresh each call, a fold's test per node spent ~70 ms of the
 // first frame (engineering, 12-09)
@@ -85,28 +95,29 @@ export const begun = () => S.tasks.length > 0 || procs().length > 0;
 
 // …by an index kept per list read, which is never changed under it: a scan a call was quadratic over a view (~60 ms a load)
 const byId = new WeakMap();
-export const taskOf = id => { let m = byId.get(S.tasks);
-    if (!m) byId.set(S.tasks, m = new Map(S.tasks.map(t => [t.id, t])));
+const found = (list, id) => { let m = byId.get(list);
+    if (!m) byId.set(list, m = new Map(list.map(t => [t.id, t])));
     return m.get(id) || {}; };
-// THE GOAL AS THE PERSON GAVE IT (`mode.goal_as_given`), beside the root's own words where those are the client's
+export const taskOf = id => found(S.tasks, id);
+// the node as the graph read carries it: what it awaits, who checks it, who issues it
+const nodeOf = id => found(S.graph.nodes || [], id);
+// THE GOAL AS THE PERSON GAVE IT (`heard.goal_as_given`), beside the root's own words where those are the client's
 // restatement (INSTRUCTION_AUDIT row 8): '' where they say the same, the documents the goal names left to the root
-// WHAT THE GO HEARD (`graph.heard`: where the work runs, what its copy lacks, the goal as given), whatever the mode —
-// the mode block carried it alone, and a project with no mode said none of it (critic); the mode's copy where the server is older
-export const heard = () => S.graph.heard || S.graph.mode || {};
+// WHAT THE GO HEARD (`graph.heard`: where the work runs, what its copy lacks, the goal as given)
+export const heard = () => S.graph.heard || {};
 // …per goal (`by_root`): one setting a project gave every goal the latest go's words; an older server's flat keys only
 // where the project has one goal
 export const atTheGo = root => heard().by_root?.[root?.id] || (heard().by_root || S.tasks.filter(t => !t.parent_id).length > 1 ? {} : heard());
 export const asGiven = root => { const g = String(atTheGo(root).goal_as_given || '').split('\n\n# THE DOCUMENTS THIS REQUEST NAMES')[0].trim();
     return g && root && !String(root.description || '').startsWith(g) ? g : ''; };
 // WHO HOLDS the role a node waits on, by the same rule as `issuerIsPerson`: the executor is its Del, the issuer its
-// parent's (§10.1); the goal's issuer is outside the graph and under AUTO the system's, so neither is named
+// parent's (§10.1), the goal's as the server names it
 // ON THE ISSUER, the strip's list: a decision of the issuer's, or a delivery owed to a person's or a named party's verdict
 export const isOnTheIssuer = (t, w, at = nowOf()) => w?.decides === 'issuer' || owedVerdict(t, at);
 // …and the one who owes it: the appointed checker where the delivery waits on one
 export const onTheIssuer = (t, w) => whoOwes(t, w?.owes === 'checker' ? 'checker' : 'issuer');
 export const whoOwes = (t, role) => role === 'executor' ? t.assignee || ''
-    : role === 'checker' ? (S.graph.nodes || []).find(n => n.id === t.id)?.awaiting || ''
-    : role === 'issuer' && t.parent_id && S.graph.mode?.mode !== 'auto' ? taskOf(t.parent_id).assignee || '' : '';
+    : role === 'checker' ? nodeOf(t.id).awaiting || '' : role === 'issuer' ? issuerOf(t) : '';
 // IN THIS VIEW: the whole graph, or in a view of one part (`?focus=`) that part and what lies under it — one rule for every
 // count the header and the deck give, so a view of a part counts the part (the header said 105/434 over Engineering's view)
 // …and in a view of «N closed» (`closed:<part>`), the part and the parts its group holds, with all under them
@@ -171,8 +182,8 @@ export const hasKids = id => childrenOf(S.tasks, id).some(t => !cancelled(t));
 export const kept = (k, read = x => x) => { try { return read(localStorage.getItem(k)); } catch (e) { return null; } };
 export const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* a per-viewer nicety */ } };
 
-// THE PARTIES OF THIS GRAPH, as the engine names them — each holder and each issuer, with who makes its moves (`person`,
-// `holder`, `machine`, validation.party_kind): the one reading of whether the system holds anything, never a list
+// THE PARTIES OF THIS GRAPH, as the engine names them — each holder and each issuer, with who makes its moves (`person`
+// or `machine`, party_kind): the one reading of whether the system holds anything, never a list
 // the page builds of its own (two such lists disagreed about the agent — ui critic, 2026-11-14)
 export const parties = () => S.graph.parties || [];
 export const partyKind = name => parties().find(p => p.name === name)?.kind;

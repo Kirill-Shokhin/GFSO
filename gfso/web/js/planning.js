@@ -54,7 +54,7 @@ export function written(p, go) {
     const said = xs => (xs || []).map(line), refused = !!p.refused_by_the_go?.length, parts = p.parts || [], notes = p.notes || [];
     return `<header class="cp-title"><b>${PLAN.written}</b><span>${esc(PLAN.when(hm(p.written_at * 1e3)))}`
         // …over a standing graph it is a page opened from the header, and closed back to the graph
-        + (rootOf(S.tasks) ? ` <button class="hq-mode" data-action="plan-toggle">${esc(PLAN.back)}</button>` : '') + '</span></header>'
+        + (rootOf(S.tasks) ? ` <button class="hq-btn" data-action="plan-toggle">${esc(PLAN.back)}</button>` : '') + '</span></header>'
         + goal(p.goal, p.documents)
         // …where the parts will run, said before the go is given: that is where the person decides it (row 5)
         + (heard().runs_on_host ? `<div class="cp-row cp-warn"><span>${esc(PLAN.host)}</span></div>` : '')

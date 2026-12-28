@@ -12,7 +12,7 @@ const BLOCK = A('BLOCK', 'red', 'Block', 'reason');
 // not exist. REWORKING is consented
 // work like EXECUTING (§12.1) and a FAIL sends to it by itself: in the accent it read as "step in" beside
 // "nothing needs you", and flipped colour with its own validation. CHALLENGED is a wait on the issuer, as
-// BLOCKED is (§12.1); under a mode that issuer is the machine.
+// BLOCKED is (§12.1); the issuer a person or a machine.
 // Moves — the panel's controls that are no signal: E Edit (a re-ASSIGN, §12.3), D Decompose, V Record verdict (the
 // human counterpart of validate_result).
 // A STATE'S WORD IS WHAT THE RECORD SAYS, the same whoever holds the node and however they are connected (the author,
@@ -149,11 +149,3 @@ export const CARRIED = [['error', 'why refused'], ['reason', 'reason'], ['justif
 
 // What a planning verb costs, said before it runs — the same words wherever one is offered.
 export const PLAN_COST = 'Runs ~2–6 min and spends model calls; its progress shows in the deck (Events, with narration on).';
-
-// WHAT EACH MODE MEANS, said to a person: set_mode's own doc is written to the agent («you (the user-agent) hold…»), and
-// read to a person it named the wrong reader (audit A10). What each mode NEEDS stays the engine's (`/api/modes`).
-export const MODES = {
-    solo: "The user's agent holds every node and performs it; the system validates the goal and every part larger than one session.",
-    semi: "The user's agent holds the top of the plan — the goal, by default — and makes the issuer's moves there; the project's registered executors hold every part below it.",
-    auto: "The system holds every node, the goal included. The user's agent is the customer: it states the goal and reads where it stands, and does not intervene.",
-};

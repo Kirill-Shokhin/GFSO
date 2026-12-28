@@ -10,7 +10,7 @@ export const ancestorsIn = nodes => { if (kept.has(nodes)) return kept.get(nodes
     const up = Object.fromEntries(nodes.map(t => [t.id, t.parent_id]));
     const f = id => { const out = []; for (let x = up[id]; x; x = up[x]) out.push(x); return out; };
     kept.set(nodes, f); return f; };
-// …kept per list too: asked once a node with no run read (`personHolds`), it was the first frame's ~50 ms
+// …kept per list too: asked once a node, it was the first frame's ~50 ms
 const deep = new WeakMap();
 export function depths(nodes) {
     if (deep.has(nodes)) return deep.get(nodes);

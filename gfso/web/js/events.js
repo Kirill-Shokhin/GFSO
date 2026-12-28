@@ -16,7 +16,7 @@ const KINDS = {
     clock: ['TIMEOUT'], dispute: ['CHALLENGE', 'ACCEPT_CHALLENGE', 'REJECT_CHALLENGE', 'BLOCK', 'RESOLVE_BLOCK'],
     close: ['CANCEL', 'CONFIRM_CANCEL'], refused: [], run: [], narration: [],
 };
-// the run's own course, on no node: a stop and its reason, a start, the mode set — kept, not dropped with the narration
+// the run's own course, on no node: a stop and its reason, a start, the settings changed — kept, not dropped with the narration
 const RUN = '';
 // a move the engine refused changed nothing: its own kind, so the column of state moves holds only moves
 const signalKind = a => a.rejected ? 'refused' : Object.keys(KINDS).find(k => KINDS[k].includes(a.signal)) || 'assignment';
@@ -54,7 +54,7 @@ const days = (rs, i) => (i ? day(rs[i].t) !== day(rs[i - 1].t) : rs.some(r => da
     ? `<li class="ev-day">${day(rs[i].t)}</li>` : '';
 
 function head(id, name, node, run, rs) {
-    if (id === RUN) return `<summary><span class="ev-node">the run</span><span class="ev-rounds">on no node — the plan's writing, stops, starts, the mode, tech reports</span>
+    if (id === RUN) return `<summary><span class="ev-node">the run</span><span class="ev-rounds">on no node — the plan's writing, stops, starts, settings, tech reports</span>
         <time>${rs[0] ? `${day(rs[0].t)} ${hm(rs[0].t)}` : ''}</time></summary>`;
     const rounds = run.rounds[id] || [], fails = rounds.filter(r => r.verdict === 'FAIL'), lastFail = fails.at(-1);
     const last = rounds.at(-1), why = lastFail && `${failingNow(rounds, node?.state) ? 'failing' : 'last FAIL'} (round ${lastFail.n}): ${failedWords(failedOf(run, id, lastFail.failed))}`;

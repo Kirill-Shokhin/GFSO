@@ -75,7 +75,7 @@ export function where(p, busy) {
     if (busy) return ['live', 'running', '', [busy, 'at work']];
     const since = p.t ? ` · last act ${when(p.t)}` : '';
     if (r.state === 'ESCALATED') return ['bad', `awaits a decision${since}`];
-    // acted lately: a run another process drives (an AUTO dispatcher, an E3 container) is in no registry of
+    // acted lately: a run another process drives (another dispatcher, an E3 container) is in no registry of
     // this server's, so its last act is all that can be said — whether it still lives, or a look woke it once
     if (recent(p)) return ['open', since.slice(3)];
     // NOT FINISHED, whatever its state says: most such roots are runs whose process is long gone, and
@@ -107,7 +107,7 @@ function row(p, busy, active) {
         + `<span class="pl-time">${t ? hm(t * 1e3) : ''}</span>`
         + `<span class="pl-what"><b${TIP.cell(r?.name || p.n)}>${esc(r?.name || p.n)}</b><i>${[p.n, (p.models || []).map(modelName).join(' + '), acted].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')}</i></span>`
         + `<span class="pl-where ${cls}"${TIP.where(why)}>${esc(text)}${count ? tally(...count) : ''}${tail ? ` ${esc(tail)}` : ''}${cls === 'done' ? '<i class="brand-dot"></i>' : ''}</span>`
-        + `<span class="pl-mode">${esc(p.mode || '')}</span><span class="pl-res">${ofProject(p.n)}</span>`
+        + `<span class="pl-res">${ofProject(p.n)}</span>`
         + `<span class="pl-cost">${p.cost ? usd(p.cost) : ''}</span></a>`;
 }
 
@@ -131,8 +131,7 @@ function draw() {
         last = d;
         html += row(p, busy[p.n], on);
     });
-    // one head over the columns: the mode's column said nowhere else (audit AQ4)
-    const head = '<div class="pl-row pl-head"><span></span><span>run</span><span>where it stands</span><span>mode</span><span>resources</span><span>cost</span></div>';
+    const head = '<div class="pl-row pl-head"><span></span><span>run</span><span>where it stands</span><span>resources</span><span>cost</span></div>';
     morph($('pl-list'), machine() + hostLine() + (html ? head + html : '<div class="pn-meta">no project matches</div>'));
     $('pl-count').innerHTML = tally(`${hits.length}/${(all || []).length}`, 'shown');
     $('pl-more').hidden = hits.length <= shown;

@@ -13,8 +13,8 @@ export const failingNow = (rounds, state) => rounds?.at(-1)?.verdict === 'FAIL' 
 
 // Who owes the next move: the role the engine names for the node's step (next_steps `role`, asked of engineering
 // 2026-10-26 — a node whose executor stopped twice without a report is its issuer's to revise in any state); until it is
-// served, the state's owner (§12.13). Not the step's signer: in solo and with no mode the issuer and the executor are one
-// name, and every issuer move read as the executor's (critic).
+// served, the state's owner (§12.13). Not the step's signer: where one name holds a node and its parent the issuer and the executor are
+// one name, and every issuer move read as the executor's (critic).
 const owes = (n, step) => awaits(n) || ({executor: 'executor', issuer: 'issuer', validator: 'validator'})[step?.role] || OWES[n.state] || null;
 // …ON A DELIVERED NODE, the engine's `awaiting` (get_graph) before the step's role — next_steps names the issuer's role on
 // every delivered node it lists, whoever checks it (a critic): a check in course is the validator's, a verdict standing or
@@ -168,19 +168,13 @@ export function waitsOf(nodes, edges, engine = null, steps = null) {
 // part of the plan). At work: a node with a session open, or a leaf in a working state (its executor may be a person or a
 // process elsewhere). A parent EXECUTING waits on its parts. A node a process runs on is at work whatever its state (a plan
 // authored over an offered root, one session carrying a part of the plan on its top node).
-// Under AUTO every executor is this server's, so a working state with no session of it open is not work but a stall —
+// A registered executor is this server's, so its working state with no session of it open is not work but a stall —
 // read as "at work" it stood beside the header's "stalled — nothing at work for 3.3h" (critic, a rewound night).
 // a set of roles' totals, the costliest first, each with its share of their sum
 export const byRole = parts => { const all = Object.values(parts).reduce((s, p) => s + p.cost, 0) || 1;
     return Object.entries(parts).sort((a, b) => b[1].cost - a[1].cost).map(([k, p]) => [k, p, p.cost / all]); };
 // Something runs here now: a process in flight or a session open — the stall's test and the clock's, one rule
 export const busyNow = (procs, sessions = []) => procs.length > 0 || sessions.some(s => s.open);
-// WHO HOLDS A NODE, a person or the system — one rule for every view (the header's calls, what is worked now, whose
-// verdict asks for a look): with no mode, or under SOLO, every node is a person's; under AUTO only the goal; under SEMI
-// the depths above the engine's own boundary (`holds_above`, the graph read's — its default is the plan's middle, which
-// the recorded `boundary` never says: a guess of 1 handed the person's depth-1 nodes to the system, critic 3).
-export const heldByPerson = (mode, depth) => t => mode?.mode === 'auto' ? !depth[t.id]
-    : mode?.mode === 'semi' ? (depth[t.id] ?? 0) < (mode.holds_above ?? mode.boundary ?? 1) : true;
 // What this server runs now, read from its own processes and sessions; a person's or an in_chat agent's work is the log's
 // (inWork), never a connection (the author, 11-18: «никаких консольных коннектов и костылей … инвариантно от исполнителя»).
 export function runNow(tasks, procs = [], sessions = []) {
@@ -191,7 +185,7 @@ export function runNow(tasks, procs = [], sessions = []) {
     // …a session of execution: an issuer's turn or a consent on the parent marked an idle leaf as worked, and could hide a dead one (critic)
     const carries = new Set([...procs.filter(w => PROC_KIND[w.verb] === 'exec').map(w => w.task_id), ...sessions.filter(s => s.open && s.kind === 'exec').map(s => s.node)]);
     const carried = id => up(id).some(x => carries.has(x));
-    // …a leaf a session of this server carries is at work in every mode (SEMI's lower depths run as AUTO's do)
+    // …a leaf a session of this server carries is at work whoever holds it
     const work = new Set(tasks.filter(t => on.has(t.id) || open.has(t.id)
         || (working(t.state) && leaf(t.id) && carried(t.id))).map(t => t.id));
     const carrier = id => { const x = [id, ...up(id)].find(x => on.has(x)); return x ? [x, on.get(x)] : []; };
@@ -420,7 +414,7 @@ function joinHistory(rows, verdicts) {
 }
 
 export function buildRun({nodes, edges = [], tasks = [], audit, calls, pipeline = [], verdicts = {}, waiting = null, steps = null, procs = [],
-                          auto = false, mode = null, now = Date.now()}) {
+                          now = Date.now()}) {
     // `pos`: a row's place in the project's whole log, which a verdict's `log_at` counts in
     audit = audit.map((a, pos) => ({...a, pos: a.pos ?? pos, t: at(a.timestamp)})).sort((a, b) => a.t - b.t || a.pos - b.pos);
     // …each verdict row carries its own per-criterion record from the node's history, so every round read off the log
@@ -437,7 +431,7 @@ export function buildRun({nodes, edges = [], tasks = [], audit, calls, pipeline 
     const all = [...ss, ...open], depth = depths(nodes), names = Object.fromEntries(nodes.map(n => [n.id, nameOf(n)]));
     const waits = waitsOf(nodes, edges, waiting, steps);
     return {
-        name: id => names[id] || id, auto, now: runNow(tasks, procs, all),
+        name: id => names[id] || id, now: runNow(tasks, procs, all),
         sessions: all, rounds: rounds(audit), audit, depth, waits,
         clock: clock([...all, ...loose], audit.map(a => a.t), open.length || loose.length ? now : null),
         exec: concurrency(all.filter(s => s.kind === 'exec')), val: concurrency(oneValidation(all.filter(s => s.kind === 'val'))),

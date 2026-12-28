@@ -58,7 +58,7 @@ def test_an_older_engine_that_says_nothing_leaves_the_states_owner(tmp_path):
 
 # ── the deck's two lists: in work, and on the issuer — never both ──
 
-def lists(tmp_path, mode, top_holder):
+def lists(tmp_path, top_holder, kind):
     """The deck's two lists (deck.js reads `inWorkOf` and `isOnTheIssuer`, naming by `onTheIssuer`), on every word the
     engine says of a delivered node and the steps next_steps lists beside them."""
     nodes = [{"id": "top", "state": "EXECUTING", "assignee": top_holder},
@@ -69,7 +69,7 @@ def lists(tmp_path, mode, top_holder):
 const {{waitsOf}} = await import(page('run.js'));
 const nodes = {json.dumps(nodes)};
 const steps = new Map(Object.entries({json.dumps(steps)}).map(([id, role]) => [id, {{task_id: id, role}}]));
-S.tasks = nodes; S.graph = {{nodes, edges: [], parties: [], mode: {json.dumps(mode)}}};
+S.tasks = nodes; S.graph = {{nodes, edges: [], parties: {json.dumps([{'name': top_holder, 'kind': kind}])}}};
 const at = {{lit: () => false, carrier: () => [], work: new Set(), on: () => null}};
 S.run = {{audit: [], now: at}};
 const w = waitsOf(nodes, [], null, steps);
@@ -80,11 +80,11 @@ say({{work: inWorkOf(nodes).map(h => h.t.id),
 def test_a_delivered_node_is_in_work_or_on_someone_never_both(tmp_path):
     # a person's graph: a delivery no check runs on is his to have checked (no validator may be registered: the engine's
     # «verdict» says the same either way), his own check and an appointed party's are on them; a running check is work
-    said = lists(tmp_path, None, "user")
+    said = lists(tmp_path, "user", "person")
     assert said["work"] == ["run"]
     assert said["issuer"] == [["none", "user"], ["his", "user"], ["named", "rev"]]
-    # …under AUTO the system starts the check: that delivery is the system's work, on no one
-    said = lists(tmp_path, {"mode": "auto"}, "user")
+    # …under a machine's node the system starts the check: that delivery is the system's work, on no one
+    said = lists(tmp_path, "exec-1", "machine")
     assert said["work"] == ["run", "none"]
     assert [i for i, _ in said["issuer"]] == ["his", "named"]
     assert not set(said["work"]) & {i for i, _ in said["issuer"]}

@@ -134,7 +134,7 @@ body {
               color: var(--ui-on-chrome); white-space: nowrap; margin-right: 14px; }
 .hd-verdict.bad { background: var(--acc); color: var(--bg); padding: 2px 8px; border-radius: var(--radius); }
 .hd-phrase.acc { background: var(--acc); color: var(--bg); opacity: 1; padding: 2px 8px; border-radius: var(--radius); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.hd-mode, .hd-q, .need, .hd-run, .hd-run-state {
+.hd-q, .need, .hd-run, .hd-run-state {
     font-family: var(--font-mono);
     font-size: 10px;
     text-transform: uppercase;
@@ -147,11 +147,9 @@ body {
     white-space: nowrap;
     flex: 0 0 auto;
 }
-.hd-mode { cursor: pointer; opacity: 0.75; }
 /* a fact about where the work runs, not a control: words with a dot, no button's frame, no pointer (critic) */
 .hd-warn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-on-chrome); white-space: nowrap; cursor: default; }
 .hd-warn::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--acc-shine); }
-.hd-mode:hover, .hd-quality.open .hd-mode { opacity: 1; border-color: var(--ui-on-chrome); }
 /* the run's switch: the button quiet until wanted, the stopped state plain, stopping alive while sessions finish */
 .hd-run { cursor: pointer; opacity: 0.6; }
 .hd-run:hover { opacity: 1; border-color: var(--ui-on-chrome); }
@@ -193,15 +191,11 @@ body {
 .header .hd-pop { top: var(--below-toolbar, calc(100% + 8px)); }
 /* a popover's title and caption (hints.js `pop`): the caption says what is listed, so it reads as a caption — smaller,
    fainter, set off by a rule — never as one more item */
-.header .hd-left .hd-pop { left: 0; right: auto; }
 .hp-top { padding: 12px 0 10px; border-bottom: 1px solid var(--hair); }
 .hp-top b { font-family: var(--font-display); font-size: 15px; font-weight: 650; letter-spacing: var(--tr-heading); }
 .hp-top p { margin: 4px 0 0; font-size: 11px; line-height: 1.45; font-style: italic; color: var(--ink-caption); }
 .hp-group { font-family: var(--font-mono); font-size: 9px; text-transform: uppercase; letter-spacing: var(--tr-mono);
             color: var(--ink-caption); padding: 14px 0 2px; }
-.hq-row.on .hq-head b { color: var(--acc); }
-.hq-row:has(.hq-kv) { padding: 5px 0; border-bottom: none; }
-.hq-kv { flex: 1; font-size: 11.5px; color: var(--ui-text-soft); }
 .hq-when { flex: 1; font-size: 11px; color: var(--ink-caption); }
 .hq-head .pn-link { margin-left: auto; }
 .hq-row { padding: 10px 0; border-bottom: 1px solid var(--hair-soft); }
@@ -1073,9 +1067,6 @@ textarea { resize: none; field-sizing: content; min-height: 64px; max-height: 40
 .v-badge.v-undef .v-symbol { color: var(--ink-faint); }
 
 /* ============ Toolbar — the right end: the graph's key, and who this page acts as ============ */
-/* a person's own moves and the name they sign them with: only in a project without a mode (graph.js) */
-body:not(.manual) .manual-only { display: none !important; }
-.toolbar .tb-help { margin-left: auto; }
 .queue-toggle {
     margin-left: auto;
     font-family: var(--font-mono);
@@ -1093,7 +1084,6 @@ body:not(.manual) .manual-only { display: none !important; }
 }
 .queue-toggle:hover { opacity: 1; }
 .queue-toggle.active { opacity: 1; background: var(--acc); border-color: var(--acc); color: var(--bg); }
-body.manual .toolbar .tb-help { margin-left: 0; }
 /* a quiet line, not a form field: an input only while it is being changed */
 .role-select.mine-as { gap: 6px; opacity: 0.7; }
 .role-select.mine-as[hidden] { display: none; }
@@ -1385,17 +1375,9 @@ body.manual .toolbar .tb-help { margin-left: 0; }
 .gp-adds { display: flex; gap: 6px; }
 .gp-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .gp-note { font-size: 12px; color: var(--ui-text-soft); margin: 2px 0 6px; }
-.gp-mode { display: grid; grid-template-columns: 18px 1fr; column-gap: 8px; padding: 10px 12px; margin: 6px 0; border: 1px solid var(--hair); border-radius: var(--radius); cursor: pointer; font-size: 12px; color: var(--ui-text-soft); }
-.gp-mode b { font-family: var(--font-mono); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: var(--tr-mono); color: var(--ink); }
-.gp-mode span { grid-column: 2; }
-.gp-mode:has(input:checked) { border-color: var(--ink-soft); background: var(--ui-card); }
-.gp-needs { font-family: var(--font-mono); font-size: 10px; color: var(--ink-caption); margin-top: 4px; }
-.gp-needs .acc { color: var(--acc); }
 .gp-say { font-size: 12px; white-space: pre-wrap; padding: 8px 10px; margin-bottom: 8px; border-left: 2px solid var(--acc); color: var(--ui-text); background: var(--ui-card); }
 .gp-why { font-size: 11.5px; color: var(--acc); margin: 6px 0 0; }
 .gp-why:empty { display: none; }
-.gp-mode.off { cursor: default; opacity: 0.6; }
-.goal-panel input:disabled { opacity: 0.5; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
 
 /* A criterion's probes, under its row, in every form that writes criteria (goal, Edit, Decompose). */
@@ -1416,8 +1398,6 @@ body.manual .toolbar .tb-help { margin-left: 0; }
 .criterion-row > input:nth-child(2) { flex: 1; }
 .btn-goal { background: transparent; color: var(--ui-on-chrome); border: 1px solid var(--hair-on-chrome); }
 .btn-goal:hover { border-color: var(--ui-on-chrome); }
-div.gp-mode { display: block; } div.gp-mode b { display: block; margin-bottom: 2px; }
-div.gp-mode .gp-needs { display: block; margin-top: 4px; }
 
 /* The K·S signature dot after the one real done: the goal delivered. */
 .brand-dot { display: inline-block; width: 0.55em; height: 0.55em; margin-left: 0.3em; border-radius: 50%; background: var(--acc); vertical-align: 0.05em; }
@@ -1458,26 +1438,26 @@ body.no-project .header > .role-select:not(.mine-as)::after { display: none; }
           color: var(--ink-caption); padding: 14px 0 4px; border-bottom: 1px solid var(--hair); }
 /* the run's column gives way to the fixed ones (minmax 0): a long name held it at its full width and pushed the cost past
    the list's edge between 721 and ~770 px (critic) */
-.pl-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 150px 40px 120px 64px; gap: 10px; align-items: baseline;
+.pl-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 150px 120px 64px; gap: 10px; align-items: baseline;
           padding: 7px 6px; border-bottom: 1px solid var(--hair-soft); color: var(--ink); text-decoration: none; }
 .pl-row:hover { background: var(--hair-soft); }
 .pl-row.pl-head, .pl-row.pl-head:hover { background: none; cursor: default; font-family: var(--font-mono); font-size: 9px; letter-spacing: var(--tr-mono); text-transform: uppercase; color: var(--ink-soft); padding-top: 2px; padding-bottom: 2px; }
-.pl-head span:nth-child(5), .pl-head span:nth-child(6) { text-align: right; }
+.pl-head span:nth-child(4), .pl-head span:nth-child(5) { text-align: right; }
 
 .pl-row.cur { box-shadow: inset 2px 0 0 var(--acc); }
-.pl-time, .pl-mode, .pl-cost, .pl-res { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-soft); }
+.pl-time, .pl-cost, .pl-res { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-soft); }
 .pl-cost { text-align: right; }
 /* a figure whole, the figures wrapping inside their column: nowrap over the row spilled «612 kB disk» into the cost, and a
    margin before the first one set it off the row's other lines on a phone (critic, 2026-11-17) */
 .pl-res { text-align: right; }
 .pl-res .tally + .tally { margin-left: 8px; }
-/* a list narrower than 660 px stacks its rows as on a phone, by its own width (the panel's, not the window's): in six
+/* a list narrower than 660 px stacks its rows as on a phone, by its own width (the panel's, not the window's): in its
    columns the run had 63–164 px and long names sharing a prefix read alike; after the rules above, so its left wins */
 #pl-list { container: pl / inline-size; }
 @container pl (max-width: 660px) {
     .pl-head { display: none; }
     .pl-row { grid-template-columns: 40px 1fr 64px; row-gap: 2px; }
-    .pl-where, .pl-mode, .pl-res { grid-column: 2; text-align: left; }
+    .pl-where, .pl-res { grid-column: 2; text-align: left; }
     .pl-cost { grid-column: 3; grid-row: 1; }
 }
 .pn-round { margin-left: 12px; }
@@ -1579,7 +1559,7 @@ button.rs-switch { cursor: pointer; min-height: 32px; }   /* a finger's target, 
 @media (max-width: 720px) {
     :root { --phone: 1; }   /* the width is decided here alone: the page's script reads this, never the number */
     .header { flex-wrap: wrap; gap: 6px 14px; padding: 8px 14px; }
-    /* three rows: the wordmark and QUALITY; the goal's name whole, its mode and switch under it; where it stands — the
+    /* three rows: the wordmark and QUALITY; the goal's name whole, its switch under it; where it stands — the
        buttons ran over each other on one row (the author, 2026-10-31) */
     .header > .hd-quality { order: 1; margin-left: auto; }
     .hd-goal { order: 2; flex: 1 0 100%; flex-wrap: wrap; row-gap: 6px; }
@@ -1690,17 +1670,16 @@ button.rs-switch { cursor: pointer; min-height: 32px; }   /* a finger's target, 
    its centre: keeping the figures whole there pushed the calls out of it (critic) — open */
 .header .hd-root { flex: 0 1000 auto; min-width: 8ch; }
 .header .queue-toggle { white-space: nowrap; flex: none; }
-.hd-goal > .hd-left, .hd-goal > .hd-warn { order: 3; }
+.hd-goal > .hd-warn { order: 3; }
 /* a part's way down, under its name in the panel: a full-width button, the one move that changes the view */
 .pn-down { display: inline-block; margin: 10px 0; padding: 4px 10px; font-family: var(--font-body); font-size: 11px; font-weight: 500; color: var(--ui-text-soft); background: transparent; border: 1px solid var(--hair); border-radius: var(--radius); cursor: pointer; }
 .pn-down:hover { color: var(--ui-text); border-color: var(--ui-text-soft); }
 /* a report's row: its date never broken a letter a line, its node's link cut, not the row (the author's phone, 2026-11-17) */
 .hq-head .hq-when { white-space: nowrap; flex: none; }
 .hq-head .pn-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* the mode's change, inside its popover: one button a mode, the person's own move (header.js changes) */
-.hq-modes { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
-.hq-mode { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid var(--hair); border-radius: var(--radius); background: transparent; color: var(--ink); cursor: pointer; }
-.hq-mode:hover { border-color: var(--ink); }
+/* a small button of the page's own surfaces: a report's resolve, the plan's way back */
+.hq-btn { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid var(--hair); border-radius: var(--radius); background: transparent; color: var(--ink); cursor: pointer; }
+.hq-btn:hover { border-color: var(--ink); }
 /* the middle: the run's state, then where the goal stands and what needs a person */
 .hd-run-state { order: 4; margin-left: auto; }
 .hd-needs { order: 5; flex: 0 1 auto; margin-left: auto; margin-right: auto; align-items: center; }
@@ -1713,14 +1692,14 @@ button.rs-switch { cursor: pointer; min-height: 32px; }   /* a finger's target, 
 .hd-goal > .hd-phrase { order: 3; }   /* no root yet: the phrase stands where the goal will, after the picker's «/» */
 
 /* ONE BUTTON: everything on the bar that acts — body face, sentence case, one border, one hover */
-.hd-mode, .hd-q, .hd-run, .pl-open, .btn-goal, .queue-toggle {
+.hd-q, .hd-run, .pl-open, .btn-goal, .queue-toggle {
     font-family: var(--font-body); font-size: 12.5px; font-weight: 500; text-transform: none; letter-spacing: 0;
     color: var(--ui-on-chrome); opacity: 1; background: transparent;
     border: 1px solid color-mix(in srgb, var(--bg) 24%, transparent); border-radius: var(--radius);
     padding: 3px 10px; line-height: 1.5; cursor: pointer; display: inline-block; }
-.hd-mode::first-letter, .hd-q::first-letter, .hd-run::first-letter { text-transform: uppercase; }
-.hd-mode:hover, .hd-q:hover, .hd-run:hover, .pl-open:hover, .btn-goal:hover, .queue-toggle:hover,
-.hd-quality.open .hd-mode, .hd-quality.open .hd-q { background: color-mix(in srgb, var(--bg) 10%, transparent); border-color: color-mix(in srgb, var(--bg) 40%, transparent); }
+.hd-q::first-letter, .hd-run::first-letter { text-transform: uppercase; }
+.hd-q:hover, .hd-run:hover, .pl-open:hover, .btn-goal:hover, .queue-toggle:hover,
+.hd-quality.open .hd-q { background: color-mix(in srgb, var(--bg) 10%, transparent); border-color: color-mix(in srgb, var(--bg) 40%, transparent); }
 .pl-open { background: transparent; max-width: 220px; }
 .pl-open:focus { border-color: color-mix(in srgb, var(--bg) 24%, transparent); }
 .tb-help .hd-q { width: 28px; padding: 3px 0; text-align: center; }
@@ -1752,7 +1731,7 @@ button.rs-switch { cursor: pointer; min-height: 32px; }   /* a finger's target, 
 
 .btn-goal[hidden], .queue-toggle[hidden] { display: none; }
 @media (max-width: 720px) {
-    /* three rows: GFSO · project ▾ … Quality ? / the goal whole, its mode and the switch / the run's state and where it stands */
+    /* three rows: GFSO · project ▾ … Quality ? / the goal whole and the switch / the run's state and where it stands */
     .header { height: auto; padding: 8px 14px; gap: 4px 10px; flex-wrap: wrap; }
     .header::before, .header::after { content: ''; flex-basis: 100%; height: 0; }
     .header::before { order: 3; } .header::after { order: 5; }
@@ -1762,16 +1741,16 @@ button.rs-switch { cursor: pointer; min-height: 32px; }   /* a finger's target, 
     .header > #hd-quality, .header > .tb-help, .header > .hd-reports { order: 2; }
     .header > .hd-reports:empty + #hd-quality { margin-left: auto; }
     .hd-goal .hd-root { order: 4; flex: 1 1 0; max-width: none; min-width: 0; white-space: normal; text-align: left; }
-    .hd-goal > .hd-left, .hd-run { order: 4; }
+    .hd-run { order: 4; }
     .hd-run-state { order: 6; margin-left: 0; }
     /* every call on the reader stands in the first view, before the words on the run: a row that scrolled hid them (critic 9) */
     .hd-needs { order: 7; flex: 1 1 100%; margin: 0; overflow: visible; flex-wrap: wrap; justify-content: flex-start; row-gap: 6px; }
     /* a popover takes the screen's width from the screen: anchored to its button it ran off the left of a narrow phone */
-    .header .hd-pop, .header .hd-left .hd-pop { position: fixed; left: 8px; right: 8px; width: auto; top: var(--below-header, 60px); max-height: calc(100dvh - var(--below-header, 60px) - 8px); }
-    /* the goal's name on one line beside its mode: whole in its tip and its panel; wrapped, the header took a third of the screen */
+    .header .hd-pop { position: fixed; left: 8px; right: 8px; width: auto; top: var(--below-header, 60px); max-height: calc(100dvh - var(--below-header, 60px) - 8px); }
+    /* the goal's name on one line: whole in its tip and its panel; wrapped, the header took a third of the screen */
     .hd-goal { flex-wrap: nowrap; align-items: center; column-gap: 10px; }
     .hd-goal .hd-root { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .hd-goal > .hd-left, .hd-run { flex-shrink: 0; }
+    .hd-run { flex-shrink: 0; }
     .hd-needs > .need { order: -1; }
     .hd-needs > .tally, .hd-needs > .hd-quiet { border-left: none; padding-left: 0; }   /* a row that wraps has no line to set apart */
 }
@@ -1803,8 +1782,8 @@ button.rs-switch { cursor: pointer; min-height: 32px; }   /* a finger's target, 
 }
 
 /* the author's phone, a long project name and tech reports (11-04): Quality and «?» wrapped to a second row at the left, the status
-   to two more. Three rows whatever the names' lengths, each right-aligned by its own gaps: the controls, the goal with its mode
-   and switch, where it stands. */
+   to two more. Three rows whatever the names' lengths, each right-aligned by its own gaps: the controls, the goal with its
+   switch, where it stands. */
 @media (max-width: 720px) {
     .header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px 10px; align-items: center; }
     .header > * { order: 0; margin: 0; }
@@ -1816,7 +1795,6 @@ button.rs-switch { cursor: pointer; min-height: 32px; }   /* a finger's target, 
     .hd-goal { grid-row: 2; grid-column: 1 / -1; display: flex; flex-wrap: nowrap; align-items: center; column-gap: 10px; min-width: 0; }
     .hd-goal > * { order: 0; margin: 0; }
     .hd-goal .hd-root { order: 0; flex: 1 1 0; min-width: 0; max-width: none; }
-    .hd-goal > .hd-left { order: 1; flex: 0 0 auto; }
     .hd-goal > .hd-run { order: 2; flex: 0 0 auto; }
     .hd-needs { grid-row: 3; grid-column: 1 / -1; min-width: 0; gap: 10px; border-left: 0; padding-left: 0; }
     .header:has(.hd-reports:not(:empty)) .hd-needs { grid-column: 1 / 3; }

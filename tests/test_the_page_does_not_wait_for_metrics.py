@@ -44,7 +44,7 @@ def test_header_and_panel_come_before_the_metrics_and_a_move_reads_once(tmp_path
         page.goto(f"{url}&task={node.id}", wait_until="load")
         page.locator("#sidebar .pn-status").first.wait_for(timeout=HELD_S * 2500)
         panel = time.monotonic() - began
-        page.wait_for_function("() => document.querySelectorAll('.header .chip, .header .hd-left *').length > 0", timeout=HELD_S * 2500)
+        page.wait_for_function("() => document.querySelector('.header .hd-root')", timeout=HELD_S * 2500)
         header = time.monotonic() - began
         held = page.evaluate("() => window.held || 0")
         page.wait_for_timeout(16_000)

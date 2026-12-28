@@ -209,24 +209,25 @@ const sig = (id, a, more = {}) => btn(a.cls, a.label, 'signal', {id, sig: a.s, p
 // Every signal the engine admits here (/actions) and the moves that are no signal (vocab.js) — the plan-repair Edit
 // wherever a re-ASSIGN is legal, not on OFFERED alone (a tester was trapped on an EXECUTING root, wave 27). The forms
 // these open go in #inline-form, never a native dialog.
-// UNDER A MODE the panel says no more than the engine does: on a node next_steps names as this person's it offers the
-// signals /actions admits whose `performed_by` is this person (or anyone) — the door's own mode lock, read, not copied
-// (a table of the page's own hid moves the directives name and offered work the mode dispatches, two critics). The
-// step's directive is shown beside them, but not on an AUTO project, whose prose may still name moves the door
-// refuses (engineering, 9853468). Work the mode dispatches is read off its `perform`: the executor's steps but consent
-// are the clean session's, whatever `performed_by` names (outside AUTO it names the holder).
-const DISPATCHED = new Set(['execute', 'rework', 'deliver']);
-function actions({d, acts, vr}) {
-    const s = d.state, id = {id: d.id}, kids = hasKids(d.id), m = S.graph.mode;
+// The panel says no more than the engine does: it offers the signals /actions admits whose `performed_by` is this person
+// (or anyone) — the door's own lock, read, not copied (a table of the page's own hid moves the directives name).
+const DISPATCHED = new Set(['execute', 'rework', 'deliver']), WORKERS = new Set(['DELIVER', 'BLOCK']);
+export function actions({d, acts, vr}) {
+    const s = d.state, id = {id: d.id}, kids = hasKids(d.id), steps = S.mySteps?.get(d.id) || [];
     // …a browser that signs as no one is offered nothing — each move would be refused — and is told how to sign in
     if (!signsAs().length) return foot(`<div class="pn-note check-skip">${coded(lift())}</div>`, '');
-    // WHO SIGNS EACH MOVE is the engine's to say — who performs a signal (`performed_by`, the mode's lock read, not copied), who
+    // WHO SIGNS EACH MOVE is the engine's to say — who performs a signal (`performed_by`), who
     // signs a structural move (`moves`: a split its holder's, an edit its issuer's, §10.1), who a check is signed as (`checks`)
     // — and the page offers a move only where that name is one it signs as (whoami), under that name, said: the server signs
     // it so (signin.py), the page sends none. A performer left unnamed is anyone's: the session's own name signs it.
     const by = acts?.performed_by || {}, mv = acts?.moves || {}, mine = minePerformer, as = n => n || S.me?.name || '';
-    const open = (acts?.actions || []).filter(sg => mine(by[sg])).map(sg => [sg, look(sg, s)]).filter(([, a]) => a)
-        .map(([sg, a]) => [as(by[sg]), sig(d.id, a.s === 'DELIVER' && s === 'REWORKING' ? {...a, label: 'Re-deliver'} : a,
+    // …the work a holder's consent gave to a clean session is that session's to report, though `performed_by` names him: the
+    // engine's step says so by asking nothing of him (critic: Deliver offered beside «PERFORMED BY … WAIT»)
+    const handed = steps.some(x => DISPATCHED.has(x.action) && x.optional && x.call === null);
+    // …and a move the system makes that he may make himself (`may`: on a goal it accepts for him, a CANCEL, a ruling — §10.4)
+    const signer = sg => mine(by[sg]) ? as(by[sg]) : owns(acts.may?.[sg]) ? acts.may[sg] : null;
+    const open = (acts?.actions || []).filter(sg => signer(sg) != null && !(handed && WORKERS.has(sg))).map(sg => [sg, look(sg, s)]).filter(([, a]) => a)
+        .map(([sg, a]) => [signer(sg), sig(d.id, a.s === 'DELIVER' && s === 'REWORKING' ? {...a, label: 'Re-deliver'} : a,
             // …an accepted dispute's corrected contract is written in Edit's form, its risks as Edit's are (W5)
             a.s === 'ACCEPT_CHALLENGE' ? {regs: myRegisters(acts)} : {})]);
     const may = (...vs) => as(vs.map(v => mv[v]).find(n => n && owns(n)) ?? null);
@@ -234,7 +235,7 @@ function actions({d, acts, vr}) {
     // a check is anyone's (§10.2), signed as the name the door gives it (`checks`: a verdict the issuer's, a review the split's
     // holder's) where that name is yours, else as the session itself
     const checker = v => owns(acts?.checks?.[v]) ? acts.checks[v] : as(null);
-    const moves = m?.mode === 'auto' ? [] : [
+    const moves = [
         // …his own record of the check only where his word IS the check (`my_record.is_the_verdict`: he keeps the check, §10.2);
         // where the validator or a named party checks it his act is the signature alone, Pass|Fail over their report — offered
         // everywhere, the form read as owing the validator's work (the author, 12-02: «я же не валидатор? … зачем это все?»)
@@ -254,30 +255,14 @@ function actions({d, acts, vr}) {
     // …each sentence once: on a closed node `why_none` is the same refusal as `withheld.ASSIGN`, and it stood twice (register critic, 11-24)
     const why = refusals(acts, open.length > 0);
     const gate = why.map(w => `<div class="pn-note check-skip">${esc(spoken(w))}</div>`).join('');
-    if (!m?.mode) { const btns = signed([...open, ...moves]); return btns || gate ? foot(gate, btns) : ''; }
-    const steps = (S.mySteps?.get(d.id) || []).filter(x => x.mine);
-    // …with no step named, the issuer's catch-alls stand all the same — CANCEL, a re-ASSIGN by Edit — where the engine
-    // names them this page's (§12.4, §12.13): hidden under a mode, they were moves no one could make here (audit 12-01, W8)
-    if (!steps.length) { const btns = signed([...open, ...moves]); return btns || gate ? foot(gate, btns) : ''; }
-    // …a step's directive is written for whoever asked — the session's own name — so it is said only on that name's steps:
-    // under another of the person's names it read «NOT YOURS» beside the move offered (critic 3)
-    const told = x => m.mode !== 'auto' && (!x.performed_by || x.performed_by === S.me?.name) ? spoken(x.directive || '') : '';
-    // …a verdict the person signs over the validator's observation is said to the person, not in the words the engine
-    // gives their agent («show them … sign PASS or FAIL» stood on their own page): what the validator
-    // found is the Verdict above, the signature theirs
-    // …only where the step IS that record on this delivery (frontier.py's on-the-record branch): a whole failing through
-    // its part, or a record of an earlier delivery, keeps the engine's own sentence (critic: «PASS … sign it below» over
-    // a root whose part had failed, Pass not even offered)
-    const toThePerson = x => x.action === 'validate' && /^SIGN THE VERDICT .*verdict for THIS delivery is already on the record/.test(x.directive || '')
-        && vr?.verdict && vr.current !== false
-        ? PANEL.signYours(vr.verdict) : '';
-    const said = steps.map(x => toThePerson(x) ? `<div class="pn-step">${esc(toThePerson(x))}</div>`
-        : `<div class="pn-step"${told(x) ? PANEL.directive(told(x)) : ''}>${esc(x.action)}`
-        + `${told(x) ? ` — ${esc(trim(told(x), 220))}` : ''}</div>`).join('');
-    // outside AUTO the engine's performed_by names the holder even for work its hands do, so the mode's perform still
-    // decides that work is the clean session's (critic: Deliver offered beside «PERFORMED BY … WAIT»)
-    const waits = m.perform !== 'in_chat' && steps.every(x => DISPATCHED.has(x.action));
-    return foot(said, waits ? '' : signed([...open, ...moves]));
+    // a verdict the person signs over the validator's observation is told him in his words, not in those the engine gives an
+    // agent; only where the step IS that record on this delivery (frontier.py): a whole failing through its part, or a
+    // record of an earlier delivery, is not it (critic: «PASS … sign it below» over a root whose part had failed)
+    const observed = vr?.verdict && vr.current !== false && steps.some(x => x.action === 'validate'
+        && /^SIGN THE VERDICT .*verdict for THIS delivery is already on the record/.test(x.directive || ''));
+    const note = (observed ? `<div class="pn-step">${esc(PANEL.signYours(vr.verdict))}</div>` : '') + gate;
+    const btns = signed([...open, ...moves]);
+    return btns || note ? foot(note, btns) : '';
 }
 const foot = (note, btns) => `<div class="pn-foot">${note}${btns ? `<div class="actions">${btns}</div>` : ''}<div id="inline-form"></div></div>`;
 // the buttons by the name each is signed as, that name said once before its own — read-only: the credential signs, never a box
@@ -412,7 +397,7 @@ function drawPanel(d, vr, cr, acts) {
         // being entered were wiped mid-entry on a live run — while nothing has happened to THIS node: a form opened on
         // one delivery must not be sent against the next (critic: a verdict form kept over VALIDATING → REWORKING).
         const last = JSON.stringify([d.state, d.audit.at(-1) || null]);
-        // …and while its signal is still admitted to the one acting (a role or a mode changes that with no new record)
+        // …and while its signal is still admitted to the one acting (a role changes that with no new record)
         const form = sb.dataset.key === d.id && sb.dataset.last === last && $('inline-form')?.firstChild ? $('inline-form') : null;
         const sig = form?.querySelector('[data-action="send-signal"]')?.dataset.sig;
         // …and the field being typed in keeps its focus and caret: a re-read moved it to the page and lost the keys (critic 6)

@@ -4,11 +4,11 @@
 import {$, esc, coded, data, tally, daily, phone} from './dom.js';
 import {H, QUALITY, GRADES, doing, hover, PLAN, CLOCK} from './hints.js';
 import {post, GOAL, PROJECT, FOCUS, TOP} from './api.js';
-import {S, taskOf, asGiven, heard, signsAs, lift, reader, mineNames, mineShown, viaWord, procs, begun, stateWord, issuerIsPerson, partyKind, viewTasks, inView, inside, agentName} from './state.js';
-import {label, closureNote, contested, MODES, terminal, delivered, modelName, cancelled, goalWord, nameOf} from './vocab.js';
+import {S, taskOf, asGiven, heard, signsAs, lift, reader, mineNames, mineShown, viaWord, procs, begun, stateWord, issuerIsPerson, asksMe, partyKind, viewTasks, inView, inside, agentName} from './state.js';
+import {label, closureNote, contested, terminal, delivered, cancelled, goalWord, nameOf} from './vocab.js';
 import {GAP, at, busyNow, PROC_KIND} from './run.js';
-import {dur, trim, cap, pct, stamp, clockAt, spoken} from './fmt.js';
-import {rootOf, isRoot, depths} from './tree.js';
+import {trim, cap, pct, stamp, clockAt, spoken} from './fmt.js';
+import {rootOf, isRoot} from './tree.js';
 import {askInPage, act, notice} from './overlays.js';
 import {pendingPlan} from './planning.js';
 import {loadReports} from './model.js';
@@ -30,7 +30,7 @@ function standing(root) {
     // …the node's word is the one rule every view says (vocab ROWS, by the log) — the header said «Accepted» beside a strip
     // and a panel saying «in progress» (critic)
     const phrase = {
-        // a split goal not yet taken has its parts at work: "not started" alone read beside "1 at work" (live AUTO row)
+        // a split goal not yet taken has its parts at work: "not started" alone read beside "1 at work" (a live row)
         OFFERED: parts.length ? `${it} itself ${word}` : word, IDLE: said('OFFERED'),
         REWORKING: `${word}: ${it}'s validation failed`,
         VALIDATING: `${word}, awaiting the verdict`,
@@ -44,46 +44,19 @@ function standing(root) {
     return `<span class="hd-phrase${root.state === 'EXECUTING' && parts.length ? ' hd-plain' : ''}">${cap(phrase)}</span>` + (parts.length ? tally(`${k}/${parts.length}`, 'parts done') : '');
 }
 
-// the mode's settings in words (set_mode's own names: l2_gate, observe, deadline_s, bounds, max_iterations)
-const SETTING = {l2_gate: 'Plan review gate', observe: 'Checks observed before execution', deadline_s: 'Default deadline', network: 'Network',
-    bounds: 'Waits before a timeout', max_iterations: 'Rework rounds'};
-const SWITCH = new Set(['l2_gate', 'observe']);   // switches, whatever their value's type
-// the engine keeps a setting as a string and reads a switch on only at "1" (validation.py): by truth, "0" read «on», the
-// opposite of the engine, on a real run; a time «29160», the network a line of JSON (critic)
-function settingWord(k, v) {
-    if (SWITCH.has(k) || typeof v === 'boolean') return v === true || /^(1|true)$/i.test(String(v)) ? 'on' : 'off';
-    if (/_s$/.test(k) && Number.isFinite(+v)) return dur(+v * 1e3);
-    // the states' own bounds, each said as a time: {VALIDATING: 604800} → «validating 7d»
-    if (k === 'bounds' && v && typeof v === 'object') return Object.entries(v).map(([s, n]) => `${s.toLowerCase()} ${dur(n * 1e3)}`).join(', ') || "the server's";
-    let o = v;
-    if (typeof v === 'string') try { o = JSON.parse(v); } catch (e) { return v; }
-    return o && typeof o === 'object' ? [o.mode, ...(o.hosts || o.allow || [])].filter(Boolean).join(', ') || JSON.stringify(o) : String(v);
-}
-const PERFORM = {dispatch: 'each node in a clean session of its executor', in_chat: "by the user's agent itself"};
 // where the delivered goal's work is, the engine's record: a closed goal said DONE and nothing of where to take it from
 const landedAt = root => { const l = S.graph.landed; return l && delivered(root)
     ? `<span class="hd-landed"${H.landed(l)}>${esc(l.branch ? `on ${l.branch}` : `in ${l.path}`)}</span>` : ''; };
 let status = '';                   // the root's standing, set by goal(), shown in the middle
 async function goal() {
     status = '';
-    const root = rootOf(S.tasks), mode = S.graph.mode?.mode;
+    const root = rootOf(S.tasks);
     // a project named to state its goal in does not exist until that goal is created — not an error
     if (!root) return GOAL && S.missing ? '<span class="hd-phrase">A new project — it exists once its goal is created</span>'
         // …nor is a link opened before its project is: the server's sentence spoke to an agent, in red, of a normal wait
         : `<span class="hd-phrase">${S.missing ? 'This project does not exist yet — the page comes alive when it does'
             : procs().some(w => w.verb === 'auto_decompose') && S.plan?.goal ? 'The go is given: the project is being built'
             : procs().some(w => PROC_KIND[w.verb] === 'plan') ? 'The goal is being planned' : S.plan?.goal ? 'A plan written, the go not given' : 'No goal yet'}</span>`;
-    // …and how THIS project's mode was set: by whom, when, the model the system's own roles run on, its settings
-    const m = S.graph.mode, st = m?.settings || {};
-    // …each a capitalised head in words, its moment as the page says moments, an on/off as on/off (audit A10)
-    const set = [m?.by && ['Set by', `${m.by}${m.at ? `, ${clockAt(at(m.at))}` : ''}`],
-        // …the boundary the engine holds by, its default (the plan's middle) included: the record names only one set by hand
-        m?.mode === 'semi' && (m.holds_above ?? m.boundary) && ['Boundary', `depths 0…${Math.ceil(m.holds_above ?? m.boundary) - 1} held by the user's agent${m.boundary ? '' : ' (the plan\'s middle, by default)'}`], m?.perform && ['Perform', PERFORM[m.perform] || m.perform],
-        m?.hands && ['Hands', m.hands], st.system_model && ['System model', `the system's roles run on ${modelName(st.system_model)}`],
-        st.planner_model && ['Planner model', `the plan is authored on ${modelName(st.planner_model)}`],
-        // a setting in seconds is said as a time (deadline_s 29160 → deadline 8.1h)
-        ...Object.entries(st).filter(([k]) => k !== 'system_model' && k !== 'planner_model').map(([k, v]) => [SETTING[k] || cap(k.replace(/_s$/, '').replace(/_/g, ' ')),
-            settingWord(k, v)])].filter(Boolean);
     // the goal's short name — up to its first parenthesis or colon — the whole of it on hover
     const full = nameOf(root), short = full.split(/\s[(:—]/)[0].slice(0, 40);
     const done = delivered(root);
@@ -94,9 +67,6 @@ async function goal() {
         : standing(FOCUS ? taskOf(TOP) : root);   // a view of one part stands where the part stands (critic)
     const hd = heard(), ni = hd.not_imported || [];
     return `<button class="hd-root"${data({action: 'select', id: root.id})}${H.root(full, asGiven(root))}>${esc(short)}</button>`
-        // …a project with work and no mode is put under one from here too: set_mode refuses an agent there as well
-        // …the mode said to every viewer, a reader included; its change offered only where the page signs (critic)
-        + `<span class="hd-quality hd-left"><button class="hd-mode" data-action="pop">${esc(mode || 'no mode')}</button>${H.mode(MODES, mode, set, changes(m))}</span>`
         + (hd.runs_on_host ? `<span class="hd-warn"${H.host}>outside Docker</span>` : '')
         + (ni.length ? `<span class="hd-warn"${H.notImported(ni)}>not all copied</span>` : '');
 }
@@ -106,15 +76,9 @@ async function goal() {
 const need = (n, text, ids, rows, cls = '', kind = text, counted = true, tag = ids[0] ? 'button' : 'span') => !n ? '' : `<${tag} class="need${cls}"${data({action: ids[0] && 'select', id: ids[0]})}`
     + `${H.need(kind, rows)}>${counted ? tally(n, esc(text)) : esc(text)}</${tag}>`;
 const CALLS = ['ESCALATED', 'CHALLENGED', 'BLOCKED'];
-// Under AUTO the system makes every issuer move below the root (set_mode), so a challenge or a block there is the
-// machine issuer's to answer — in the strip as its turn or its wait, never here as a call on a person (critic).
-// …and under SEMI only the top the user's agent holds (`boundary` = k holds depths 0…k−1; the root by default): below it
-// a registered executor issues, and the engine refuses a person's move there (critic)
-// …and on the root the engine says: a move its mode gives the system (`performed_by`) is made without a person: a red chip stood
-// on a dispute the system answered 54 s later (live critic); a user's own dispute stays his
-const madeWithout = t => S.frontier?.steps?.some(x => x.task_id === t.id && !x.mine);
-const onAPerson = t => issuerIsPerson(t) && !(S.graph.mode?.mode === 'auto' && madeWithout(t));
-const byState = s => { const ts = viewTasks().filter(t => t.state === s && onAPerson(t));
+// a call only where the answer is his who looks (`asksMe`): another's, a machine's or an agent's, is said in the strip as its
+// turn or its wait — a red chip stood on a dispute the system answered 54 s later (critics)
+const byState = s => { const ts = viewTasks().filter(t => t.state === s && asksMe(t));
     return need(ts.length, label(s).toLowerCase(), ts.map(t => t.id), ts.map(t => named(t.id))); };
 // …AND HOW THOSE DONES REST: an instrument's proof and a signature are not one kind of green (§15.7).
 const closures = (list, text, cls) => need(list.length, text, list.map(c => c.id), list.map(c => `${c.id} — ${closureNote(c)}`), cls);
@@ -155,22 +119,6 @@ export function runSwitch(r) {
     return [`<span class="hd-run-state${stopping ? ' live' : ''}"${tip}>${text}</span>`,
         `<button class="hd-run" data-action="run-start"${H.start(r.time_held)}>start</button>`];
 }
-// WHO HOLDS THE WORK, changed from the page: once a project has work, `set_mode` takes the change only from the person's
-// page (audit rows 3/10) — each other mode, and `in_chat` for the modes a person holds nodes in; nothing to a reader
-const OTHER = [['solo'], ['solo', 'in_chat'], ['semi'], ['semi', 'in_chat'], ['auto']];
-const changes = m => !signsAs().length ? [] : OTHER.filter(([x, p = 'dispatch']) => x !== m?.mode || p !== (m?.perform || 'dispatch'))
-    .map(([x, p]) => `<button class="hq-mode"${data({action: 'set-mode', mode: x, ...(p ? {perform: p} : {})})}>${x}${p ? ', in chat' : ''}</button>`);
-export async function setMode(d) {
-    let said = '';
-    const to = `${d.mode}${d.perform ? ', in chat' : ''}`;
-    return await askInPage(`Change who holds this project's work to <b>${esc(to)}</b>? It governs nodes issued after it; `
-        + `a node already issued keeps its holder. Signed as <b>${esc(S.me?.name || '')}</b>.`, {yes: 'Change'})
-        // …a SEMI boundary set by hand goes with a change that stays SEMI: sent without it, the plan's middle replaced it (critic)
-        && act(post('/api/run/set_mode', {mode: d.mode, ...(d.perform ? {perform: d.perform} : {}),
-            ...(d.mode === 'semi' && S.graph.mode?.mode === 'semi' && S.graph.mode.boundary != null ? {boundary: S.graph.mode.boundary} : {})})
-            // …a yes may say something to the person (`say`: live nodes kept a short deadline the new mode would not give) — told
-            .then(r => r.clone().json().then(b => (said = b?.say || '', r), () => r)), {what: `To ${to}`, ok: () => said && notice(spoken(said.replace(/^Tell the person:\s*/, '')))});   // …said to the person, as every engine sentence the page shows
-}
 // '' when the switch moved — the page then re-reads its header (main.js); signed by the page's session, `via` telling it from a console
 const sentence = t => t && `${t}. `;
 const switchRun = (verb, body) => act(post(`/api/run/${verb}`, body), {ok: null});
@@ -181,10 +129,10 @@ export async function stopRun() {
         {yes: 'Stop', field: 'why — kept with the stop, shown to whoever looks (optional)'});
     return why === false ? false : switchRun('stop_project', {why});
 }
-// Start sets the system working again — under AUTO its issuer and executors act and spend — so it is asked, as Stop is
+// Start sets the system working again — what it holds acts and spends — so it is asked, as Stop is
 export const startAsks = r => (r?.hold ? 'Start this project? What is the system\'s to do here starts by itself again: its executor, validator and issuer sessions spend. Where every move is people\'s, nothing starts. '
     : 'Start this run again? The system may start sessions here once more'
-        + (S.graph.mode?.mode === 'auto' ? ' — under AUTO its executors, validators and issuer act and spend on their own. ' : '. '))
+        + (systemWorksHere() ? ': on what it holds, its executors, validators and issuer act and spend on their own. ' : '. '))
     + sentence(CLOCK.stood(r?.time_held)) + `Signed as <b>${esc(S.me?.name || '')}</b>.`;
 export const startRun = async () => await askInPage(startAsks(S.runState), {yes: 'Start'}) && switchRun('start_project', {});
 
@@ -204,7 +152,7 @@ function drawReports() {
             val: `<span class="hq-when">${esc(when(r.at))}</span>`,
             link: (r.node ? `<button class="pn-link" ${data({action: 'select', id: r.node})}>${esc(nameOf(taskOf(r.node)) || r.node)} →</button>` : '')
                 // …resolved by its addressee or its filer, with how: then it leaves the open count, the log keeps it
-                + (r.id && [r.addressee, r.actor].some(n => n && signsAs().includes(n)) ? `<button class="hq-mode" ${data({action: 'resolve-report', id: r.id})}>resolve…</button>` : ''),
+                + (r.id && [r.addressee, r.actor].some(n => n && signsAs().includes(n)) ? `<button class="hq-btn" ${data({action: 'resolve-report', id: r.id})}>resolve…</button>` : ''),
             means: r.text}))]);
 }
 export const toggleReports = () => $('hd-reports').classList.toggle('open');
@@ -255,9 +203,9 @@ export async function drawHeader() {
     let others = 0;
     if (f) {
         // …and a node a state chip already shows is not counted twice.
-        // (dropped only where that chip IS shown: under AUTO a person's own move below the root has none — critic)
-        const shown = t => CALLS.includes(t.state) && onAPerson(t);
-        // the engine's `mine`, as it is: under AUTO it marks the customer's own rulings on the root (a user's dispute)
+        // (dropped only where that chip IS shown — critic)
+        const shown = t => CALLS.includes(t.state) && asksMe(t);
+        // the engine's `mine`, as it is: on a goal the system accepts it marks the person's own rulings (a user's dispute)
         // …and only the names «Mine» shows: locally a person owns every stream's name, and all of them read 230 «for you» (critic)
         // …and a step the engine marks `optional` is the person's to take or leave, no call: a delivery the project's
         // validator observes by itself, a ruling the system answers itself (engineering 0df5c1d); the panel still offers it
@@ -268,10 +216,10 @@ export async function drawHeader() {
         const mine = own.filter(x => !shown(taskOf(x.task_id))), me = mineShown() === '*' ? 'you' : mineShown(), blocked = f.blocked_by || [];
         // …a turn on what is stuck or above it: one elsewhere answers nothing here, and a stuck with no node named stays a call
         const above = id => { const up = []; for (let t = taskOf(id); t; t = t.parent_id && taskOf(t.parent_id)) up.push(t.id); return up; };
-        const answering = S.graph.mode?.mode === 'auto' && procs().some(w => PROC_KIND[w.verb] === 'issuer' && blocked.some(id => above(id).includes(w.task_id)));
-        // …under AUTO a goal settled undelivered is settled: no one moves it (the engine says so), so no red beside
+        const answering = procs().some(w => PROC_KIND[w.verb] === 'issuer' && blocked.some(id => above(id).includes(w.task_id)));
+        // …a goal the system issues, settled undelivered, is settled: no one moves it (the engine says so), so no red beside
         // CANCELLED; elsewhere the chip carries the way out, and a DONE whose work did not land is stuck by the engine's word
-        const roots = S.tasks.filter(t => !t.parent_id), settled = S.graph.mode?.mode === 'auto' && roots.length && roots.every(t => terminal(t.state) && !delivered(t));
+        const roots = S.tasks.filter(t => !t.parent_id), settled = roots.length && roots.every(t => terminal(t.state) && !delivered(t) && !issuerIsPerson(t));
         chips = (f.stuck && !answering && !settled && (!FOCUS || !blocked.length || blocked.some(inView)) ? need(1, `stuck${blocked.length ? ': ' + blocked.map(named).join(', ') : ''}`, blocked,
                                 spoken(f.directive || '') || H.stuck, '', 'stuck') : '')
             + need(mine.length, `for ${me}`, mine.map(x => x.task_id),

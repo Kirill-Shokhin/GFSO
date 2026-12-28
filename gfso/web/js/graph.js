@@ -548,9 +548,6 @@ export async function drawGraph(found, anew = false) {
         // a move to another part: the last part's marks go with it, not left over the new drawing while it is laid (critic)
         if (anew && plane) plane.innerHTML = shown = '';
         drawPath();
-        // a project with a mode is moved by agents and the system; the person's own moves, and the name they sign
-        // them with, belong to a project without one, where a node is held by whoever it names (author, 2026-10-26)
-        document.body.classList.toggle('manual', !g.mode?.mode);
         document.body.classList.remove('project-missing');
         const view = {zoom: cy.zoom(), pan: {...cy.pan()}}, sameProject = S.project === drawnIn;
         // a changed plan's fold, by the plan alone (fold.js); the canvas told its size, which the path over a part's view changes:
@@ -590,13 +587,13 @@ export async function drawGraph(found, anew = false) {
             + `contain (e.g. ${one.source} → ${one.target}). The rest of the graph is shown.`, $('cy'));
 }
 
-// "Mine only": the nodes held by the names this page signs as (one of them, as «Mine» chose, or all) — a view in a
-// project without a mode, signing nothing
+// "Mine only": the nodes held by the names this page signs as (one of them, as «Mine» chose, or all) — a view,
+// signing nothing
 export function applyMineDim() {
     if (!cy) return;
     const names = mineNames();
     cy.elements().removeClass('dimmed');
-    if (!S.mineOnly || !names.length || S.graph.mode?.mode) return;
+    if (!S.mineOnly || !names.length) return;
     const mine = new Set(S.tasks.filter(t => names.includes(t.assignee)).map(t => t.id));
     cy.nodes().forEach(n => { if (!mine.has(n.id())) n.addClass('dimmed'); });
     cy.edges().forEach(e => { if (!mine.has(e.source().id()) || !mine.has(e.target().id())) e.addClass('dimmed'); });

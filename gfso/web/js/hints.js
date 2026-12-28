@@ -8,7 +8,7 @@
 //              FAIL are no label: the key says them once.
 //   HOVER    — `hover(head, …rows)`: one thing's detail, the first line its heading; `card()` lays it out for a view
 //              that draws its own tip (the graph, the timeline, progress, spend, models).
-//   POPOVER  — `pop(title, caption, items)`: the header's mode, tech reports and quality, and the key itself.
+//   POPOVER  — `pop(title, caption, items)`: the header's tech reports and quality, and the key itself.
 // No other module writes a `title`, a tip card or a popover row: tests/test_hints_live_in_one_place.py is red on one.
 // WHAT ELSE THE PAGE SAYS, AND WHERE — so an analysis starting here misses nothing:
 //   here too — the words for a run's facts, shown as content in the panel, the deck and Events and reused by the tips:
@@ -53,7 +53,7 @@ export const card = (head, rows = [], badge = '') => { const [h, figure] = head.
 // before it, a value and a tag after it, a link at its end) and what it means; `group` starts a new group of items
 const item = it => it.group ? `<div class="hp-group">${esc(it.group)}</div>`
     : it.key ? `<div class="hk-row"><span class="kg">${it.glyph || ''}</span><b>${esc(it.head)}</b>${it.means ? `<span>${esc(it.means)}</span>` : ''}</div>`
-    : `<div class="hq-row${it.on ? ' on' : ''}"><div class="hq-head">${it.glyph || ''}<b>${esc(it.head)}</b>${it.val || ''}`
+    : `<div class="hq-row"><div class="hq-head">${it.glyph || ''}<b>${esc(it.head)}</b>${it.val || ''}`
       + `${it.tag ? `<i>${esc(it.tag)}</i>` : ''}${it.link || ''}</div>${it.means ? `<div class="hq-means">${esc(cap(it.means))}</div>` : ''}`
       + `${it.more ? `<details class="hq-more"><summary>how it is read</summary>${esc(it.more)}</details>` : ''}</div>`;
 export const pop = (title, caption, items) => `<div class="hd-pop"><div class="hp-top"><b>${esc(title)}</b>`
@@ -235,13 +235,6 @@ export const H = {
     // …a server's start holds what stood until Start: the engine's own sentence of what waits and what goes on
     waits: (why, working) => hover('Held until Start', why, ...working.length ? ['At work, asked for by a party:', working] : []),
     release: hover('Start', "What is the system's to do here starts by itself again; its sessions spend", "Where every move is people's, nothing starts"),
-    // the mode: the three modes as items, this project's marked, then how this project's was set
-    mode: (doc, mode, set, change = []) => pop('Who holds the work', "It decides which nodes a person holds and which the system does; once the project has work, only the person's page changes it.",
-        [...Object.entries(doc).map(([m, text]) => ({head: cap(m), tag: m === mode ? 'this project' : '', on: m === mode, means: text})),
-         ...set.length ? [{group: 'How it was set'}, ...set.map(([head, v]) => ({head, val: `<span class="hq-kv">${esc(v)}</span>`}))] : [],
-         // …and the change itself, the person's own once the project has work (set_mode refuses an agent then)
-         ...change.length ? [{group: 'Change it'}, {head: 'To', val: `<span class="hq-modes">${change.join('')}</span>`,
-             means: 'It governs nodes issued after it; a node already issued keeps its holder'}] : []]),
     reports: rs => pop('Tech reports', 'What the system reported about itself — a check contradicting its contract, a tool that cannot run. '
         + 'A report stops and moves nothing. Newest first.', rs),
     quality: rows => pop('Quality', 'How far the plan and its validation can be trusted, each figure with how far it goes.', rows),
@@ -346,7 +339,6 @@ export const PANEL = {
     // …with what the validator found: once a later PASS stands, nothing else shows why this round failed (critic)
     round: (n, v, why, found) => hover(`${v || 'No value'}\tRound ${n}`, !v && cap(NO_VALUE[why]), v !== 'pass' && found),
     full: text => hover(text),
-    directive: text => hover(text),
     // …who checks the part is its issuer's choice, the signature theirs either way (§10.2; the author, 11-20, via engineering)
     appoint: 'Checked by',
     someoneElse: 'someone else, by name…',

@@ -80,7 +80,7 @@ export async function loadFrontier() {
         const f = await r.json();
         // …anyone's step (no performer named) is the page's only where it signs as someone at all
         for (const x of f.steps || []) x.mine = minePerformer(x.performed_by);
-        // the nodes where the move is this page's person's, with the move: their panel keeps that move under a mode (panel.js)
+        // the nodes where the move is this page's person's, with the move, as their panel reads it (panel.js)
         (f.steps || []).filter(x => x.mine).forEach(x => mySteps.set(x.task_id, [...(mySteps.get(x.task_id) || []), x]));
         S.runState = f.run;
         // the engine's Dep waits (run.js) — from an answer that lists steps or carries `waiting` (every answer does since
@@ -90,12 +90,10 @@ export async function loadFrontier() {
             .map(w => [w.task_id, [...(w.waits_on || [])]])) : null;
         // …and each node's step as the engine names it: whose move it is (run.js `owes`)
         S.steps = new Map((f.steps || []).filter(x => x.task_id).map(x => [x.task_id, x]));
-        // …and a verdict arriving by itself is the validator's, in the engine's kind: it read «waits on the issuer» under AUTO (critic)
+        // …and a verdict arriving by itself is the validator's, in the engine's kind: it read «waits on the issuer» (critic)
         for (const w of f.waiting || []) if (w.kind === 'validator' && !S.steps.has(w.task_id)) S.steps.set(w.task_id, {task_id: w.task_id, role: 'validator'});
         S.frontier = f;
     } catch (e) { S.frontier = null; }   // the frontier is a read: not heard is said as not heard
-    // the panel keeps its moves on these only (panel.js): what the ENGINE says is this person's move — a state chip is
-    // a call to look, and under AUTO the engine refuses a person's Cancel or Edit on an escalated root (critic)
     S.mySteps = mySteps;
 }
 
@@ -148,18 +146,17 @@ export async function loadUsageSum() {
 let digest = null;
 export const askGlance = () => digest ??= getJSON('/api/audit?digest=1').catch(() => null);
 const buildGlance = audit => buildRun({nodes: S.graph.nodes, edges: S.graph.edges, tasks: S.tasks, audit, calls: [], procs: procs(),
-    pipeline: [], verdicts: {}, waiting: S.waiting, steps: S.steps, auto: S.graph.mode?.mode === 'auto', mode: S.graph.mode});
+    pipeline: [], verdicts: {}, waiting: S.waiting, steps: S.steps});
 let glanced = null;
 export async function glanceRun() { glanced = await askGlance(); if (!read && glanced) S.glance = buildGlance(glanced); }
 // TWO RUNS, two jobs. `S.run` is the PROJECT's — its log, its waits across any border, its stall, its depths: the facts
-// every view states (a run built over a part lost past rounds' records, outside waits, the stall and the holders' depths
+// every view states (a run built over a part lost past rounds' records, outside waits, the stall and the depths
 // — critic, f3dda06). `S.viewRun` is the PART's, in a view of one part: its own tree, log and sessions, for the figures
 // the deck's tabs and sum give (spend, models, progress, timeline) — its log keeps the whole log's positions, which a
 // verdict's history counts in.
 export const rebuildRun = () => { if (!read) { if (glanced) S.glance = buildGlance(glanced); return; }
     S.glance = null;
-    const common = {pipeline: S.pipeline, verdicts, waiting: S.waiting, steps: S.steps,
-                    auto: S.graph.mode?.mode === 'auto', mode: S.graph.mode};
+    const common = {pipeline: S.pipeline, verdicts, waiting: S.waiting, steps: S.steps};
     S.run = buildRun({nodes: S.graph.nodes, edges: S.graph.edges, tasks: S.tasks, ...read, calls: calls.list || [], procs: procs(), ...common});
     const mine = id => inView(id);
     S.viewRun = !FOCUS ? S.run : buildRun({nodes: viewNodes(), edges: S.graph.edges.filter(e => mine(e.target)),   // …a part's node keeps what it waits on beyond the part

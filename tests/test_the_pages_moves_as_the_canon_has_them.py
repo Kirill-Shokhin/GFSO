@@ -120,10 +120,10 @@ def picks_opened(dec):
     return {c["name"]: "s:" + dec["mapped"][c["name"]] if c["name"] in dec["mapped"] else "" for c in dec["crits"]}
 
 
-def decompose_out(tmp_path, d, forms, mode=None, denial=None, **picked):
+def decompose_out(tmp_path, d, forms, denial=None, **picked):
     dec = dec_opened(tmp_path, d)
     return call(tmp_path, "author.js", "decomposeBody", forms, {**picks_opened(dec), **picked}, dec,
-                denial or dec["denial"], mode)
+                denial or dec["denial"])
 
 
 def refused(r):
@@ -647,8 +647,8 @@ def test_a_delivery_carries_its_self_check_and_build(tmp_path):
 def test_the_pages_words_and_catch_alls_say_what_the_canon_does():
     js = lambda f: (HERE.parent / "gfso" / "web" / "js" / f).read_text(encoding="utf-8")
     panel, hints, header, projects = js("panel.js"), js("hints.js"), js("header.js"), js("projects.js")
-    # W8 — with no step named under a mode, the issuer's catch-alls the engine names this page's are still offered
-    assert "if (!steps.length) { const btns = signed([...open, ...moves]);" in panel
+    # W8 — the issuer's catch-alls the engine names this page's are offered whether or not a step names a move
+    assert "    const btns = signed([...open, ...moves]);" in panel
     # W9 — on a graph people hold no deadline is suspended: said by the engine's word of the project's time, guessed nowhere
     # (what each state says: test_a_project_held_until_start_reads_as_waiting)
     assert "Deadlines run on as always" in hints and "time_held" in header and "no timeout fires" not in hints
