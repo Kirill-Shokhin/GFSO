@@ -170,8 +170,8 @@ export const PLAN = {
     answer: 'Its answer:',
     refused: 'The go refuses it as it stands',
     notes: 'Notes and their answers',
-    // …what the review left, never «no check decides» — said of every check, that was wrong (engineering, 12-28: `review.undecided_count`)
-    undecided: n => `the review left ${n} thing(s) the goal asks undecided`,
+    undecided: 'What its review left undecided',
+    started: 'The command read as the start of the result',
     atContact: 'Yours to judge on the result',
     go: 'A note or the go is given in the client the plan was asked in',
 };
