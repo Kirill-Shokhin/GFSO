@@ -21,8 +21,8 @@ nothing → the read-once-before-the-plan test; `_READING_KEYS` empty → the re
 the note-and-go test; `_ranged` reading one number or range alone → the two list tests; a finding dropped where its own
 reading calls the sentence background (`_words_reading`) → the own-reading test; `_examples` finding none → the example
 tests; its `_RESUMES` never matching → the prose-under-an-example cases; a reading's findings given to `_fold` one at a
-time (`_read_words`, `_new_ones`) → each the tests of two duties of one reading; `_fold` with no
-line `taken` by its own words → the own-words-first test; `_as_decided` by the first line that holds the words
+time (`_read_words`, `_new_ones`) → each the tests of two duties of one reading; `_fold` by
+the first line alike, not the nearest → the nearest-line test, its same words not before the like ones → the own-words test; `_as_decided` by the first line that holds the words
 → the shown-once test."""
 from __future__ import annotations
 
@@ -366,7 +366,19 @@ def test_a_line_is_first_its_own_words(make):
     assert _on_fast(_review(make(), Port(_found(ZERO), _found(MALFORMED, ZERO), _found(ZERO, ZERO)))) == [ZERO, MALFORMED]
 
 
-def test_two_duties_read_again_over_one_that_holds_both_words_are_not_lost(make):
+@pytest.mark.parametrize("turn", [1, -1], ids=["the exit first", "the message first"])
+def test_a_finding_joins_the_nearest_line_so_the_other_duty_keeps_its_own(turn):
+    """By the first match «exits 1» took the message's line, the message came twice and «exits 1» reached nobody."""
+    error, *both = ("prints an error message when the file is missing", "exits 1 when the file is missing",
+                    "prints a message when the file is missing")
+    round_ = R._read_words(Port(_found(error), *[_found(*both[::turn])] * 2), [{"id": "goal1", "act": "goal", "said": GOAL}], {}, n=3)
+    assert [g["obligation"] for g in round_["found"]] == [error, both[0]], "what the deciding call is asked"
+    owed, beside = L._as_decided(L._obligations_first(round_), round_)
+    assert [g["obligation"] for g in [*owed, *beside] if g["sentence"] == "goal1.1"] == [error, both[0]], "what the author is shown"
+
+
+def test_of_two_duties_read_again_over_a_line_alike_to_both_only_one_gets_a_line(make):
+    """…and the other, `ZERO`, is one more wording of a line that says less: what stays open of the join by words."""
     e = make()
     assert _on_fast(_review(e, Port(_found(RAISES)))) == [RAISES]
     e.revise(ROOT, dataclasses.replace(spec(GOAL, "c1"), scope=("the docs",)), AgentId("user"))

@@ -3229,26 +3229,27 @@ def _fold(found: list, gaps) -> None:
     person's words, only within one sentence: folded across them, a citation of one changed the owner of another.
 
     TWO THAT ONE READING NAMED ARE TWO: never joined to each other, nor both to one of the union — «raises ValueError on
-    malformed input», which all three readings told apart, was lost in «…on division by zero». Only the same words are the
-    same finding, and take their own line before another may: a finding is keyed by them. The readings of a part, or of a
-    goal the person does not set, give theirs one at a time.
+    malformed input», which all three readings told apart, was lost in «…on division by zero». They take their lines nearest
+    pair first: by the first match, «exits 1 when the file is missing» took the line of the message printed then, and was
+    shown nowhere. The same words are nearest of all and one finding, which is keyed by them. The readings of a part, or of
+    a goal the person does not set, give theirs one at a time.
 
     FOLDED, NOT DROPPED. The threshold is a heuristic and it can be wrong, so the other reading's wording rides along
     with the finding it was folded into: a caller who thinks they are two obligations can see both, and one who does
     not is handed one finding instead of three (2026-08-21). So do its clauses (`joined_clauses`): the first reading's
     alone, a demand only a later one split off was lost. A split made of the shorter list (`told`) is of that list."""
-    said = lambda g: (g.get("sentence"), g.get("obligation", ""))
-    gaps = [g for g in gaps if _obligation_words(g.get("obligation", ""))]
-    taken = {said(g) for g in gaps}
+    said, words = lambda g: (g.get("sentence"), g.get("obligation", "")), lambda g: _obligation_words(g.get("obligation", ""))
+    gaps, line = [g for g in gaps if words(g)], {}
+    alike = [(g, h) for g in gaps for h in found
+             if g.get("sentence") == h.get("sentence") and _same_obligation(words(g), words(h))]
+    for g, h in sorted(alike, key=lambda p: (said(p[0]) != said(p[1]), -_shared(*map(words, p)))):
+        if said(g) not in line and h not in line.values():
+            line[said(g)] = h
     for gap in gaps:
-        words = _obligation_words(gap["obligation"])
-        same = next((g for g in found if said(g) == said(gap)), None) or next(
-            (g for g in found if g.get("sentence") == gap.get("sentence") and said(g) not in taken
-             and _same_obligation(words, _obligation_words(g.get("obligation", "")))), None)
-        if same is None:
+        if (same := line.get(said(gap))) is None:
             found.append(gap)
+            line[said(gap)] = gap
             continue
-        taken.add(said(same))
         if len(joined := joined_clauses(mine := _said(same), _said(gap))) > len(mine):
             same.pop("told", None)
         if joined:
@@ -3285,6 +3286,11 @@ def _obligation_words(text) -> frozenset:
     return frozenset(w for w in cleaned.split() if w not in _NOISE and len(w) > 1)
 
 
+def _shared(a: frozenset, b: frozenset) -> float:
+    """How much of two findings' words they share."""
+    return len(a & b) / len(a | b)
+
+
 def _same_obligation(a: frozenset, b: frozenset) -> bool:
     """Two findings naming ONE requirement in different words.
 
@@ -3304,4 +3310,4 @@ def _same_obligation(a: frozenset, b: frozenset) -> bool:
         return False
     if a <= b or b <= a:
         return True
-    return bool(a & b) and len(a & b) / len(a | b) >= 0.4
+    return bool(a & b) and _shared(a, b) >= 0.4
