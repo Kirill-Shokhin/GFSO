@@ -34,7 +34,7 @@ function goal(text, documents) {
     return `<div class="cp-goal">${esc(own.trim())}</div>` + named.join('');
 }
 
-function written(p, go) {
+export function written(p, go) {
     const parts = p.parts || [], notes = p.notes || [];
     return `<header class="cp-title"><b>${PLAN.written}</b><span>${esc(PLAN.when(hm(p.written_at * 1e3)))}`
         // …over a standing graph it is a page opened from the header, and closed back to the graph
@@ -47,7 +47,10 @@ function written(p, go) {
         // …an open criterion by its name, the review's reason under it (the server cuts it at 300 characters)
         + sec(PLAN.open, (p.open || []).map((x, i) => { const [what, ...why] = x.split(' — ');
             return why.length ? more(`open|${i}`, esc(what), why.join(' — ')) : line(x); }), ' cp-warn')
-        + (p.undecided ? `<div class="cp-row cp-warn"><span>${esc(PLAN.undecided(p.undecided))}</span></div>` : '')
+        + (p.undecided ? `<div class="cp-row cp-warn"><span>${esc(p.undecided_told || PLAN.undecided(p.undecided))}</span></div>` : '')
+        // …what the review left that nothing gates on, a line each as the server tells it: unsaid, he would take it as checked (§8.3)
+        + sec(PLAN.atContact, (p.at_contact || []).map((x, i) => { const [what, ...why] = x.split("; in the review's words: ");
+            return why.length ? more(`contact|${i}`, esc(what), "in the review's words: " + why.join("; in the review's words: ")) : line(x); }), ' cp-warn')
         // …what the goal is accepted by, each criterion with its checks as agreed — what the go is given on (a critic, 11-19:
         // before the go the page showed only the goal); a name alone where the server sends no checks
         + sec(PLAN.criteria, (p.root_criteria || []).map(c => typeof c === 'string' ? line(c) : more(`crit|${c.name}`,
