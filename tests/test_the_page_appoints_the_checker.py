@@ -105,7 +105,8 @@ def test_the_roster_is_read_before_a_panel_and_again_at_each_reload():
     main, panel = ((WEB / f).read_text(encoding="utf-8") for f in ("main.js", "panel.js"))
     assert ".then(([r, a]) => takeRoster(a.agents, r.system_model))" in main
     assert "S.reload = async () => { await Promise.all([refreshAll(), readRoster()]);" in main
-    assert main.count("readRoster()") == 2                             # …at load and at each reload
+    # …at load, at each reload, and where a move no transition followed reads the whole again with its open panel once
+    assert main.count("readRoster()") == 3 and main.count("Promise.all([refreshAll(), readRoster()])") == 2
     assert "await S.roster;" in panel[panel.index("async function readPanel"):][:200]
 
 
