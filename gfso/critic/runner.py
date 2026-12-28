@@ -2215,7 +2215,7 @@ def _parts_undecided(engine, task, llm) -> Optional["_Reading"]:
         e = entries.get(i) or {}
         asked[i] = _carried(verdict, i, e, _open_of(e), now[i]["goal"], scopes[i], gs)
         for g in gs:
-            _fold(asked[i], g)
+            _fold(asked[i], [g])
     flat = tuple({**g, "part": i} for i in sorted(asked) for g in asked[i])
     left = _still_undecided(engine, task, llm, flat, part=True, claims=prior.get("claims")) if flat else _Reading()
     if any(g.get("rechecked") is False for g in left):
@@ -2425,13 +2425,9 @@ def _open_of(entry: dict) -> list:
 
 def _new_ones(whole, got) -> list:
     """Of `got`, the obligations `whole` does not already hold (`_fold`): what the person's added words add."""
-    merged, new = [dict(g) for g in whole], []
-    for g in got:
-        n = len(merged)
-        _fold(merged, dict(g))
-        if len(merged) > n:
-            new.append(merged[-1])
-    return new
+    merged = [dict(g) for g in whole]
+    _fold(merged, map(dict, got))
+    return merged[len(whole):]
 
 
 def _parts_standing(entries: dict, now: dict, heard: list, legacy: str, live: set, claims: dict,
@@ -2483,7 +2479,7 @@ def _still_open(prior: dict, now: dict, read_now: dict, have: set, scopes: dict)
             merged = [{**g, "obligation": _bare(g, i), "carried": True}
                       for g in prior.get("undecided_obligations") or () if g.get("part") == i]
             for g in read_now[i]:
-                _fold(merged, g)
+                _fold(merged, [g])
             read_now[i] = merged
 
 
@@ -2519,8 +2515,8 @@ def _parts_read(engine, task, words: str, kids, llm, added: Optional[str] = None
                 echo = _echoes(str(g.get("obligation", "")), told, own[i])
                 # …history, motive, cost, a hold, a line of the reader's own instructions: no duty, set aside and listed
                 _fold((back if echo or g.get("kind") == BACKGROUND else out)[i],
-                      {"obligation": str(g.get("obligation", "")), "admits": str(g.get("admits", "")),
-                       **_said_clauses(g), **({"echo": True} if echo else {})})
+                      [{"obligation": str(g.get("obligation", "")), "admits": str(g.get("admits", "")),
+                        **_said_clauses(g), **({"echo": True} if echo else {})}])
     return (out, tuple({**g, "part": i} for i in sorted(back) for g in back[i])) if any_read else (None, ())
 
 
@@ -2863,8 +2859,7 @@ def _read_words(llm, us: list, rec: dict, *, node="", scope=(), above: str = "",
         starts = {s["id"]: own for s in fresh if s["at"][0] < his[s["of"]] and (
             own := [{"start": x} for i, x in sorted(got["starts"]) if i == s["id"] and x and x in s["text"]])}
         for gs in got["found"]:
-            for g in gs:
-                _fold(out["found"], dict(g))
+            _fold(out["found"], map(dict, gs))
         out["by"], out["unplaced"] = got["found"], out["unplaced"] + got["unplaced"]
     out["sentences"] = [{**{k: v for k, v in s.items() if k not in ("of", "text")},
                          **({"votes": votes[s["id"]]} if s["id"] in votes else {}),
@@ -3218,7 +3213,7 @@ def _goal_read(llm, task, goal: str, excluded: str, stage) -> Optional[tuple[lis
             continue
         read = read or parsed is not None
         for gap in (parsed.get("gaps") or ()) if parsed else ():
-            _fold(back if gap.get("kind") == BACKGROUND else out, gap)
+            _fold(back if gap.get("kind") == BACKGROUND else out, [gap])
     return (out, back) if read else None
 
 
@@ -3229,27 +3224,37 @@ def _closed_standing(mine: dict, found: "_Reading") -> tuple:
     return tuple(g for g in mine.get("closed") or () if finding_key(g) not in still)
 
 
-def _fold(found: list, gap: dict) -> None:
-    """One reading's finding into the union of the readings, by the obligation's own words (`_same_obligation`) — of the
+def _fold(found: list, gaps) -> None:
+    """One reading's findings into the union of the readings, by the obligation's own words (`_same_obligation`) — of the
     person's words, only within one sentence: folded across them, a citation of one changed the owner of another.
+
+    TWO THAT ONE READING NAMED ARE TWO: never joined to each other, nor both to one of the union — «raises ValueError on
+    malformed input», which all three readings told apart, was lost in «…on division by zero». Only the same words are the
+    same finding, and take their own line before another may: a finding is keyed by them. The readings of a part, or of a
+    goal the person does not set, give theirs one at a time.
 
     FOLDED, NOT DROPPED. The threshold is a heuristic and it can be wrong, so the other reading's wording rides along
     with the finding it was folded into: a caller who thinks they are two obligations can see both, and one who does
     not is handed one finding instead of three (2026-08-21). So do its clauses (`joined_clauses`): the first reading's
     alone, a demand only a later one split off was lost. A split made of the shorter list (`told`) is of that list."""
-    words = _obligation_words(gap.get("obligation", ""))
-    if not words:
-        return
-    same = next((g for g in found if g.get("sentence") == gap.get("sentence") and _same_obligation(words, _obligation_words(g.get("obligation", "")))), None)
-    if same is None:
-        found.append(gap)
-        return
-    if len(joined := joined_clauses(mine := _said(same), _said(gap))) > len(mine):
-        same.pop("told", None)
-    if joined:
-        same["clauses"] = joined
-    if gap.get("obligation") not in (phrasings := same.setdefault("also_phrased", [])):
-        phrasings.append(gap.get("obligation"))
+    said = lambda g: (g.get("sentence"), g.get("obligation", ""))
+    gaps = [g for g in gaps if _obligation_words(g.get("obligation", ""))]
+    taken = {said(g) for g in gaps}
+    for gap in gaps:
+        words = _obligation_words(gap["obligation"])
+        same = next((g for g in found if said(g) == said(gap)), None) or next(
+            (g for g in found if g.get("sentence") == gap.get("sentence") and said(g) not in taken
+             and _same_obligation(words, _obligation_words(g.get("obligation", "")))), None)
+        if same is None:
+            found.append(gap)
+            continue
+        taken.add(said(same))
+        if len(joined := joined_clauses(mine := _said(same), _said(gap))) > len(mine):
+            same.pop("told", None)
+        if joined:
+            same["clauses"] = joined
+        if gap["obligation"] not in (phrasings := same.setdefault("also_phrased", [])):
+            phrasings.append(gap["obligation"])
 
 
 class _Reading(tuple):

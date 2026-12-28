@@ -644,10 +644,10 @@ def _as_decided(owed: list, round_: dict) -> tuple[list, list]:
     them gave; and beside them the joined ones no line of `owed` is — decided too, so owed too, but listed apart: the
     readings mostly restate each other, and one that restates a line shares its criterion. A line's own words stay: the
     join goes by shared words, and one of two duties on one condition («exits 1», «prints a message») joined to the other
-    was shown nowhere."""
+    was shown nowhere — and where they are a joined one's own, that is the line's, whatever else they were joined to."""
     joined, sents = with_own_words(round_, ()), {s["id"]: s for s in round_["sentences"]}
-    of = [next((j for j in joined if j["sentence"] == g["sentence"]
-                and g["obligation"] in (j["obligation"], *j.get("also_phrased", ()))), g) for g in owed]
+    of = [next((j for j in sorted(joined, key=lambda j: j["obligation"] != g["obligation"])
+                if j["sentence"] == g["sentence"] and g["obligation"] in (j["obligation"], *j.get("also_phrased", ()))), g) for g in owed]
     clauses = lambda j: [c["clause"] for c in said(j)]
     beside = [{**j, "under": clauses(j), "welcome": sentence_state(sents[j["sentence"]], sents) == SPLIT}
               for j in joined if j not in of]

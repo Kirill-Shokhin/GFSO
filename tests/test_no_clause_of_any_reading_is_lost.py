@@ -145,9 +145,9 @@ def test_a_split_made_is_kept_beside_the_clauses(node):
 def test_a_list_that_grew_is_split_again(node):
     held = {**LIST, "told": [{k: c[k] for k in ("clause", "admits")} for c in SPLIT]}
     found = [dict(held)]
-    R._fold(found, {"obligation": ASK, "admits": "x", "clauses": [ONE]})
+    R._fold(found, [{"obligation": ASK, "admits": "x", "clauses": [ONE]}])
     assert ONE in found[0]["clauses"] and "told" not in found[0]
-    R._fold(same := [dict(held)], {"obligation": ASK, "admits": "x", "clauses": [DEPS]})
+    R._fold(same := [dict(held)], [{"obligation": ASK, "admits": "x", "clauses": [DEPS]}])
     assert same[0]["told"] == held["told"]
 
 

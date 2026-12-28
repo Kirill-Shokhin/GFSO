@@ -20,10 +20,14 @@ record's; the split lines left out of `_obligations_first`, or owed in `_leaf_un
 nothing → the read-once-before-the-plan test; `_READING_KEYS` empty → the refine and the go tests; `_ONE_READING` empty →
 the note-and-go test; `_ranged` reading one number or range alone → the two list tests; a finding dropped where its own
 reading calls the sentence background (`_words_reading`) → the own-reading test; `_examples` finding none → the example
-tests; its `_RESUMES` never matching → the prose-under-an-example cases."""
+tests; its `_RESUMES` never matching → the prose-under-an-example cases; a reading's findings given to `_fold` one at a
+time (`_read_words`, `_new_ones`) → each the tests of two duties of one reading; `_fold` with no
+line `taken` by its own words → the own-words-first test; `_as_decided` by the first line that holds the words
+→ the shown-once test."""
 from __future__ import annotations
 
 import copy
+import dataclasses
 import itertools
 import json
 import re
@@ -321,6 +325,61 @@ def test_an_unnumbered_finding_is_not_accepted(make):
 def test_a_demanded_sentence_with_no_finding_gates_in_its_own_words(make):
     rec = _review(make(), Port(reading(gap(FAST, "under 2 s"), demand=[FAST, ORDER], background=[LAST])))
     assert [(g["sentence"], g["obligation"]) for g in rec["undecided_obligations"]] == [("goal1.1", "under 2 s"), ("goal1.2", ORDER)]
+
+
+ZERO, MALFORMED = (f"the evaluator raises ValueError on {x}" for x in ("division by zero", "malformed input"))
+RAISES = "the evaluator raises a ValueError"
+
+
+def _found(*obligations):
+    """A reading that names those obligations on `FAST`."""
+    return reading(*(gap(FAST, o) for o in obligations), demand=[FAST, ORDER], background=[LAST])
+
+
+def _on_fast(rec) -> list:
+    return [g["obligation"] for g in rec["goal_obligations"] if g["sentence"] == "goal1.1"]
+
+
+def test_two_duties_one_reading_names_are_both_asked_of_the_plan(make):
+    """All three readings told them apart, and the deciding call never saw the second."""
+    port = Port(_found(ZERO, MALFORMED))
+    rec = _review(make(), port)
+    assert _on_fast(rec) == [ZERO, MALFORMED], "each once: the readings' own two, never six"
+    decided = [p for p in port.prompts if "AS ITS READING NAMED THEM" in p]
+    assert decided and all(o in decided[0] for o in (ZERO, MALFORMED))
+
+
+def test_one_duty_two_readings_name_is_one(make):
+    assert _on_fast(_review(make(), Port(_found(ZERO), _found("the evaluator raises ValueError when dividing by zero"), _found(RAISES)))) == [ZERO]
+
+
+def test_a_finding_that_overlaps_two_of_one_reading_joins_one_and_loses_neither(make):
+    rec = _review(make(), Port(_found(ZERO, MALFORMED), _found(RAISES), _found(RAISES)))
+    assert _on_fast(rec) == [ZERO, MALFORMED]
+    assert [g.get("also_phrased") for g in L._as_decided([], R._read_words(
+        Port(_found(ZERO, MALFORMED), _found(RAISES)), [{"id": "goal1", "act": "goal", "said": GOAL}], {}, n=2))[1]
+            if g["sentence"] == "goal1.1"] == [[RAISES], None]
+
+
+def test_a_line_is_first_its_own_words(make):
+    """A finding is keyed by its sentence and its words: a like one before it takes no line they are the words of."""
+    assert _on_fast(_review(make(), Port(_found(ZERO), _found(MALFORMED, ZERO), _found(ZERO, ZERO)))) == [ZERO, MALFORMED]
+
+
+def test_two_duties_read_again_over_one_that_holds_both_words_are_not_lost(make):
+    e = make()
+    assert _on_fast(_review(e, Port(_found(RAISES)))) == [RAISES]
+    e.revise(ROOT, dataclasses.replace(spec(GOAL, "c1"), scope=("the docs",)), AgentId("user"))
+    e.wait_idle()
+    assert _on_fast(_review(e, Port(_found(ZERO, MALFORMED)))) == [RAISES, MALFORMED]
+
+
+def test_the_fold_is_shown_a_duty_once_where_another_reading_joined_it():
+    """The second reading's one finding joined the first's line; the third, whose list the fold is given, names both apart."""
+    both = reading(gap(FAST, ZERO), gap(FAST, MALFORMED), gap(ORDER), demand=[FAST, ORDER], background=[LAST])
+    round_ = R._read_words(Port(_found(ZERO), _found(MALFORMED), both), [{"id": "goal1", "act": "goal", "said": GOAL}], {}, n=3)
+    lines, beside = L._as_decided(L._obligations_first(round_), round_)
+    assert [g["obligation"] for g in lines] == [ZERO, MALFORMED, ORDER] and beside == []
 
 
 def test_a_replaced_sentence_stays_replaced_along_its_chain(make):

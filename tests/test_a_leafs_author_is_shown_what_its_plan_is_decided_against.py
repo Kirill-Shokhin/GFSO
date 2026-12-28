@@ -167,12 +167,12 @@ COUNT, EXIT, PRINT = [{"obligation": words, "admits": f"not {words}", "sentence"
     ("prints a message when the file is missing", MISSING)]]
 
 
-@pytest.mark.parametrize("readings, owed", [([[COUNT, EXIT, PRINT], [], []], 3), ([[EXIT], [COUNT, PRINT], []], 2)],
+@pytest.mark.parametrize("readings, owed, decided", [([[COUNT, EXIT, PRINT], [], []], 3, True), ([[EXIT], [COUNT, PRINT], []], 2, False)],
                          ids=["one-reading-names-both", "the-numbered-one-joined-to-anothers"])
-def test_two_duties_the_join_takes_for_one_are_both_shown(readings, owed):
+def test_two_duties_of_like_words_are_both_shown(readings, owed, decided):
     author, _ = _planned(readings, owed, f"{COUNTS}\n{MISSING}")
     fold = author.of("fold")[0]
-    assert PRINT["obligation"] not in author.of("decide")[0], "the join kept the other duty's words alone"
+    assert (PRINT["obligation"] in author.of("decide")[0]) == decided, "of two readings, the join kept the other duty's words alone"
     assert {EXIT["obligation"], PRINT["obligation"]} <= {*_shown(fold), *sum(_shown(fold).values(), [])}
     assert re.search(rf"^\d+\. {PRINT['obligation']}\n  breaks it: {PRINT['admits']}$", fold, re.M), "a line keeps its own words"
     assert _numbered(fold) == owed
