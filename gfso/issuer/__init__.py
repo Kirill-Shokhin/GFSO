@@ -65,7 +65,7 @@ from gfso.decompose.extract import extract_spec
 from gfso.decompose.seams import RUNS, SeamFinding, seam_problems
 from gfso.engine import DraftUnreviewed, ISSUERS_WORDS, loose_finding_key, unread
 from gfso.engine.acts import NO_ROW_YET
-from gfso.engine.blind import unshown
+from gfso.engine.blind import WAS_RIGHT, unshown
 from gfso.derivations import derivation, deriving
 from gfso.engine.validation import Unread
 from gfso.engine.admission import DRAFTING, SPLIT_DRAFT
@@ -739,8 +739,8 @@ MOVE_SCHEMA = {
         "justification": {"type": "string", "description": "why — in terms of the contract and the goal"},
         "criteria": {**_CRITERIA, "description": "reassign / revise_child: the WHOLE criteria set as it "
                      "will then stand, kept ones unchanged and included — on the user's goal and the parts of their "
-                     "plan a text you change is not installed: it goes to them as your proposal (an empty `description` "
-                     "keeps it); split_off: only the criteria the child gains"},
+                     "plan a text is theirs, and one you change is not installed (an empty `description` keeps it, no "
+                     "`criteria` keeps them all); split_off: only the criteria the child gains"},
         "derivations": _DERIVATIONS,
         "child_id": {"type": "string", "description": "revise_child / drop_child / split_off: which child"},
         "covers": {"type": "array", "items": {"type": "string"},
@@ -895,10 +895,11 @@ def split_has_a_mover(engine, agents, task) -> bool:
     return system_splits(engine, task) or agents.get(str(engine.graph.issuer_of(task.id))) is None
 
 
-#: what opens the refusal of an answer that changes a text of the person's, and of one that only adds to a disputed
-#: contract — and what each is known by on the log (`_told`)
+#: what opens the refusal of an answer that changes a text of the person's, of one that only adds to a disputed contract, and
+#: of one that changes a check they wrote in words — and what each is known by on the log (`_told`)
 HIS_TEXT = "a criterion's text on the person's goal, or on a part of their plan, is theirs"
 ONLY_ADDS = "an addition makes no contract that cannot be met one that can: every criterion and check must hold together (§2.2)"
+HIS_CHECK = "under AUTO the person's checks in words on the goal stay as they wrote them"
 #: the move left where only the person's text ends a dispute; every refusal of an answer over their criteria names it
 #: (`_with_the_way_up`)
 TO_HIM = "`block`, with that text in `criteria`: nothing is changed, and it goes to the person as your proposal"
@@ -957,8 +958,8 @@ def narrowing_at_the_root(engine, task, new_spec: Spec) -> Optional[str]:
     if not (his := his_texts(engine, task, new_spec)):
         return None
     return (f"{HIS_TEXT}: this answer drops or rewords {', '.join(his)}, so it is refused whole. An empty `description` "
-            f"keeps the text" + ("; the checks are yours to replace where they are false" if is_auto_root(engine.graph, task)
-                                 else ""))
+            f"keeps the text" + ("; the checks are yours to replace where they are false"
+                                 if is_auto_root(engine.graph, task) and task.state == State.CHALLENGED else ""))
 
 
 def _replaces_a_check(task, spec: Spec) -> bool:
@@ -983,27 +984,44 @@ def adding_to_the_disputed(engine, task, spec: Spec) -> Optional[str]:
             f"replace that check; where the contract holds as written, `reject`, saying why")
 
 
-def _told(engine, task, bar: str) -> bool:
-    """Was an answer to the standing dispute refused with `bar` in its reason? Read off the log, so a restart keeps it."""
-    for e in reversed(engine.audit_log(task.id)):
-        if e.signal == Signal.CHALLENGE and not e.rejected:
-            return False
-        if e.rejected and bar in str(e.error or ""):
-            return True
-    return False
+def _told(engine, task) -> list[str]:
+    """What the machine issuer was refused with in the wait `task` stands in, a lapse of that wait included: read off the log,
+    so a restart keeps it, back to the last move on the node or on the one its question goes up to — his answer there is a
+    new start."""
+    up, said = engine.climbs_to(task.id), []
+    about = {str(task.id)} | ({str(up.id)} if up is not None else set())
+    for e in reversed(engine.audit_log()):
+        if str(e.task_id) not in about:
+            continue
+        if not e.rejected and e.signal != Signal.TIMEOUT:
+            break
+        if e.rejected and str(e.task_id) == str(task.id):
+            said.append(str(e.error or ""))
+    return said
 
 
-def _goes_to_him(engine, task, spec: Spec, undecided: str = "") -> bool:
-    """Is an acceptance the person's to give? One that changes a text of his: at once where that text is what the dispute
-    questions and no check is said wrong — nothing else ends it —, else once the bar was named and the answer still
-    needs the text changed. One that only adds: once told that no addition ends it. One that decided nothing (`undecided`,
-    `_no_decision`'s reason): where it changed nothing, told what it may change and that the rest is his — it finds the
-    dispute right and has no more to give. By what the answer asks for, never by how many there were (§12.15 Φ3)."""
-    if undecided:
-        return undecided.startswith(NOTHING) and _told(engine, task, TO_HIM)
-    if his := his_texts(engine, task, spec):
-        return not _replaces_a_check(task, spec) and bool(questioned(engine, task) & set(his)) or _told(engine, task, HIS_TEXT)
-    return _only_adds(engine, task, spec) and _told(engine, task, ONLY_ADDS)
+def _over_a_dispute(engine, task) -> bool:
+    """Does the question `task` stands with come of its executor's dispute — standing, or lapsed into its escalation?"""
+    return State.CHALLENGED in (task.state, _lapsed_from(engine, task))
+
+
+def _goes_to_him(engine, task, spec: Spec, why: str, told: list) -> bool:
+    """Is an answer `why` refuses, over the person's criteria, theirs to give — `told` what its issuer had been refused with
+    before (`_told`)? At once, where a text of theirs is what the dispute questions, no check is said wrong and nothing else
+    bars it: only the text ends it. Else once the bar it meets was named and it meets it again: a text of theirs still
+    changed; at the goal, a dispute still answered by an addition, by a check in words of theirs, by one its own
+    derivation shows right, or by what was refused word for word the same; nothing changed, told whose the rest is — it
+    finds the dispute right and has no more of its own to give. By what the answer asks for, never by how many there were
+    (§12.15 Φ3)."""
+    if not why or not users_criteria(engine.graph, task):
+        return False
+    disputed = _over_a_dispute(engine, task)
+    if (disputed and why.startswith(HIS_TEXT) and not _replaces_a_check(task, spec)
+            and questioned(engine, task) & set(his_texts(engine, task, spec))):
+        return True
+    bars = [HIS_TEXT] + ([ONLY_ADDS, HIS_CHECK, WAS_RIGHT, why.rstrip(". ")] if disputed and is_auto_root(engine.graph, task) else [])
+    return (any(bar in why and bar in was for bar in bars for was in told)
+            or why.startswith(NOTHING) and any(TO_HIM in was for was in told))
 
 
 def _with_the_way_up(engine, task, why: str) -> str:
@@ -1022,9 +1040,32 @@ def _with_the_way_up(engine, task, why: str) -> str:
 _RIGHT = "The system finds its executor's dispute right, and no move of its own ends it"
 
 
-def _put_to_him(task, spec: Spec, why: str) -> str:
-    """The question the person is asked: why it is his, and what is proposed — every text, criterion and check of `spec`
-    the contract does not hold. His moves are the step's to name, by the state it is read in; a part's are its plan's."""
+def _proposed(engine, task, answer: dict, block: bool = False) -> Spec:
+    """The contract an answer proposes to the person, for him to read, never to install: beside the standing checks, those it
+    states of a criterion the dispute questions where a root takes none (fewer than stand). A `block`'s is as it was written,
+    whatever the dispute questions: a mark an acceptance takes for a copyist's slip is there what is proposed."""
+    if not answer.get("criteria"):
+        return task.spec
+    spec, stood = _accepted_spec(engine, task, answer["criteria"], every=block), {c.name: c for c in task.spec.criteria}
+    said = {str(c.get("name", "")): c for c in _carry(task, answer["criteria"], _split_of(engine, task))[0]}
+    asked = stood if block else questioned(engine, task)
+
+    def read(c):
+        """`c` with what the answer says of it and `spec` left out."""
+        if c.name not in said or c.name not in stood:
+            return c
+        text = str(said[c.name].get("description") or "").strip() if block else ""
+        held = {same_probe(p) for p in c.check or ()}
+        more = tuple(p for p in _probes(stood[c.name], _checks_of(said[c.name])) if same_probe(p) not in held) if c.name in asked else ()
+        return dataclasses.replace(c, check=tuple(c.check or ()) + more,
+                                   description=c.description if text.split() in ([], c.description.split()) else text)
+    return dataclasses.replace(spec, criteria=tuple(map(read, spec.criteria)))
+
+
+def _put_to_him(task, spec: Spec, why: str, way: str) -> str:
+    """The question the person is asked: why it is his, what is proposed — every text, criterion and check of `spec` the
+    contract does not hold, and the check in words of his it would stand in place of — and `way`, his act where the step it
+    is read on cannot name it."""
     was, said = {c.name: c for c in task.spec.criteria}, []
     for c in spec.criteria:
         old = was.get(c.name)
@@ -1032,12 +1073,15 @@ def _put_to_him(task, spec: Spec, why: str) -> str:
             said.append(f"a new criterion «{c.name}»: «{c.description}»")
         elif c.description != old.description:
             said.append(f"«{c.name}», now «{old.description}», would read «{c.description}»")
-        held = {same_probe(p) for p in (old.check if old else None) or ()}
+        stood = {same_probe(p): p for p in (old.check if old else None) or ()}
+        now = {same_probe(p) for p in c.check or ()}
+        gone = [f"«{p.procedure}»" for k, p in stood.items() if p.in_words and k not in now]
         said += [f"«{c.name}» would be checked by " + (f"`{p.command}` → {' ⏎ '.join(p.expect.splitlines()) or 'exit 0'}" if p.command
-                                                         else p.behaviour)
-                 for p in c.check or () if same_probe(p) not in held]
+                                                         else f"{p.behaviour}: «{p.procedure}»")
+                 for p in c.check or () if same_probe(p) not in stood]
+        said += [f"in place of {', '.join(gone)}"] if gone else []
     return (f"{why.strip().rstrip('.')}. Only the person changes what their goal demands, so the contract stands as it was."
-            + (f" Proposed: {'; '.join(said)}." if said else "") + (f" {_his_way(task)}" if task.parent_id else ""))
+            + (f" Proposed: {'; '.join(said)}." if said else "") + (f" {way}" if way else ""))
 
 
 def underived_at_the_root(engine, task, new_spec: Spec, answer: dict, where: Optional[str] = None,
@@ -1062,7 +1106,7 @@ def _words_kept(task, new_spec: Spec) -> Optional[str]:
     now = {c.name: {same_probe(p) for p in c.check or ()} for c in new_spec.criteria}
     gone = [f"«{c.name}» «{q.behaviour}»" for c in task.spec.criteria for q in c.check or ()
             if q.in_words and same_probe(q) not in now.get(c.name, set())]
-    return ("under AUTO the person's checks in words on the goal stay as they wrote them — no derivation shows a reading "
+    return (f"{HIS_CHECK} — no derivation shows a reading "
             "wrong, and the goal's criteria are theirs (§2.2): " + ", ".join(gone) + " would be dropped or replaced; keep "
             "each as pinned, and bring a change of it to the person") if gone else None
 
@@ -1146,10 +1190,10 @@ def _standing_words(engine, t) -> str:
                or (engine.why_escalated(t.id) if t.state == State.ESCALATED else "") or "(no reason recorded)")
 
 
-def block_up(engine, up, own: str = "") -> tuple[bool, str]:
+def block_up(engine, up, own: str = "", his: bool = False) -> tuple[bool, str]:
     """BLOCK on `up` by its machine executor, who cannot answer his parts or go on: the words of every part standing on
     him, verbatim, then his own. The signal is the one any executor sends (§11.2); an offer is consented to first
-    (§12.4)."""
+    (§12.4). `his`: the person's to answer at once, no machine asked it."""
     if up.state not in CAN_BLOCK:
         return False, f"{up.id} is {up.state.name}, where no BLOCK is admitted (§12.4)"
     parts = [t for i in engine.carried_to(up.id) if (t := engine.graph.get_task(TaskId(i))).state in STANDING]
@@ -1157,22 +1201,22 @@ def block_up(engine, up, own: str = "") -> tuple[bool, str]:
     if up.state == State.OFFERED and not (got := _signalled(engine, up.id, Signal.ACCEPT, str(up.assignee)))[0]:
         return got
     out = _signalled(engine, up.id, Signal.BLOCK, str(up.assignee), reason=words)
-    if out[0] and REPLAN in words:
+    if out[0] and (his or REPLAN in words):
         # …a block only the person's new cut ends is his at once: its issuer has no move that lands on it (a machine's
         # answers to it were refused turn after turn, and its re-issue of the goal lifted it with nothing changed)
         engine.he_cannot(up.id, False, words)
     return out
 
 
-def _up(engine, task, why: str) -> dict:
+def _up(engine, task, why: str, his: bool = False) -> dict:
     """A question its machine issuer has no move on: up, with no model asked — else, where no BLOCK of his is admitted,
-    it waits for who is above ("users": the goal's, the person)."""
+    it waits for who is above ("users": the goal's, the person). `his`: `block_up`'s."""
     engine.emit_info("issuer", f"{task.id}: {why}")
     up = engine.climbs_to(task.id)
     if up is None or up.state not in CAN_BLOCK:
         engine.he_cannot(task.id, False, why)
         return {"status": "users", "why": why}
-    ok, no = block_up(engine, up, why if names(why, str(task.id)) else f"{task.id}: {why}")
+    ok, no = block_up(engine, up, why if names(why, str(task.id)) else f"{task.id}: {why}", his)
     return {"status": "applied" if ok else "refused", "move": "block", "why": no or why}
 
 
@@ -1224,14 +1268,31 @@ def _cause(answer, *types: RevisionReason, default=RevisionReason.OTHER) -> Revi
     return cause if cause in types else default
 
 
+#: what continues a part whose time ran out: no cut of the plan is wrong, so none is asked for (`REPLAN`)
+_AS_IT_STANDS = ("RESOLVE_BLOCK continues the part under the contract as it stands; another text of it is a corrected plan of "
+                 "theirs")
+
+
+def _reissue_barred(engine, task, spec: Spec, actor, bad: str) -> str:
+    """What becomes of a re-issue of a standing question under another text of the person's (`bad`): theirs, or refused with
+    the lift named (`_goes_to_him`). Over a clock that ran out the text is a paraphrase nobody asked for: put to him, it
+    stopped the goal for a new plan."""
+    if not _goes_to_him(engine, task, spec, bad, _told(engine, task)):
+        bad += (". A re-issue with no `criteria` continues it under the contract as it stands; asked for again, the text goes to "
+                "the person as your proposal")
+        engine.record_refused_move(task.id, Signal.ASSIGN, actor, bad)
+        return bad
+    way = "" if not task.parent_id else _his_way(task) if _over_a_dispute(engine, task) else _AS_IT_STANDS
+    return _up(engine, task, _put_to_him(task, spec, "The system would continue it only under another text", way), his=True)["why"]
+
+
 def _reassign(engine, task, actor, answer, why, verbs, where=None):
     if (bad := _carry(task, answer.get("criteria"), _split_of(engine, task))[1]):
         return False, bad
     spec = spec_with(task, answer["criteria"], additions_only=users_criteria(engine.graph, task),
                      split=_split_of(engine, task)) if answer.get("criteria") else task.spec
-    if task.state in STANDING and his_texts(engine, task, spec):
-        # …at once: a re-issue re-pins nothing, so a text of his in it is all it asks for — refused, it came back for ever
-        return False, _up(engine, task, _put_to_him(task, spec, "The system would continue it only under another text"))["why"]
+    if task.state in STANDING and (bad := narrowing_at_the_root(engine, task, spec)):
+        return False, _reissue_barred(engine, task, spec, actor, bad)
     if bad := _turned_off_the_goal(engine, task, spec, actor, answer, verbs, where):
         return False, bad
     spec, bad = _witnessed(engine, task.id, spec, verbs)
@@ -2251,15 +2312,35 @@ def _turned_back(engine, task_id: TaskId, sig, issuer_id: str, out: dict) -> dic
     return out
 
 
+def _disputed_to_him(engine, task, answer: dict, why: str, block: bool = False) -> str:
+    """The dispute as it is put to the person (`_put_to_him`): on a part, what ends it is a new cut of his plan."""
+    return _put_to_him(task, _proposed(engine, task, answer, block), why, _his_way(task) if task.parent_id else "")
+
+
 def _block_said(engine, task, answer: dict) -> str:
     """What a dispute's `block` takes up: its justification, with the texts it proposes over the person's criteria."""
     why = str(answer.get("justification") or "it cannot be answered here")
     if not answer.get("criteria") or not users_criteria(engine.graph, task):
         return why
     try:
-        return _put_to_him(task, _accepted_spec(engine, task, answer["criteria"], every=True), why)
+        return _disputed_to_him(engine, task, answer, why, block=True)
     except Exception:                                   # noqa: BLE001 — a malformed proposal takes no question back
         return why
+
+
+def _acceptance_barred(engine, task, answer: dict, spec: Spec, where, verbs) -> dict:
+    """What bars an acceptance installing `spec` before its signal — {status, why, dropped} — or {}."""
+    if why := _no_decision(engine, task, answer, spec):
+        # …with whose a text it changes beside is: told of the checks alone, the issuer carried the text on
+        return {"status": "unparsed", "why": ". ".join(filter(None, (why, narrowing_at_the_root(engine, task, spec))))}
+    # …AND IT MAY DROP ONLY WHAT THE DISPUTE QUESTIONED (§14.3's FM-2 answer removes one of two that
+    # cannot both hold) — at the root under AUTO, nothing at all.
+    asked = norm_words(engine.challenge_reason(task.id) or "")
+    dropped = [c.name for c in task.spec.criteria if c.name not in {k.name for k in spec.criteria}]
+    if unasked := [n for n in dropped if norm_words(n) - asked]:
+        return {"status": "would_narrow", "dropped": unasked, "why": f"it would drop {', '.join(unasked)}, which the dispute never questioned"}
+    bad = adding_to_the_disputed(engine, task, spec) or off_the_goal(engine, task, spec, answer, where, verbs)
+    return {"status": "would_narrow", "why": bad, "dropped": dropped} if bad else {}
 
 
 def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb=lambda s: None,
@@ -2300,31 +2381,23 @@ def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb
     except Exception as e:                              # noqa: BLE001 — a malformed contract is refused
         return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "refused",
                                                            "why": f"the corrected contract is malformed: {e}"})
-    if _goes_to_him(engine, task, spec, why := _no_decision(engine, task, answer, spec)):
-        return {"task_id": str(task_id), **_up(engine, task, _put_to_him(task, spec, _RIGHT))}
-    if why:
-        _cb(f"{task_id}: the issuer's acceptance decided nothing — the dispute stands")
-        return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "unparsed", "why": why})
-    # …AND IT MAY DROP ONLY WHAT THE DISPUTE QUESTIONED (§14.3's FM-2 answer removes one of two that
-    # cannot both hold) — at the root under AUTO, nothing at all.
-    asked = norm_words(engine.challenge_reason(task_id) or "")
-    dropped = [c.name for c in task.spec.criteria if c.name not in {k.name for k in spec.criteria}]
-    if unasked := [n for n in dropped if norm_words(n) - asked]:
-        _cb(f"{task_id}: the adjudication would DROP {', '.join(unasked)}, which the dispute never "
-            f"questioned — refused")
-        return _turned_back(engine, task_id, _A, issuer_id, {
-            "task_id": str(task_id), "status": "would_narrow", "dropped": unasked,
-            "why": f"it would drop {', '.join(unasked)}, which the dispute never questioned"})
-    if bad := adding_to_the_disputed(engine, task, spec) or off_the_goal(engine, task, spec, answer, where, verbs):
-        return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "would_narrow",
-                                                           "why": bad, "dropped": dropped})
-    spec, bad = _witnessed(engine, task_id, spec, verbs, _llm)
-    if bad:
-        return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "refused", "why": bad})
+    told, his = _told(engine, task), lambda: {"task_id": str(task_id), **_up(engine, task, _disputed_to_him(engine, task, answer, _RIGHT))}
+    barred = _acceptance_barred(engine, task, answer, spec, where, verbs)
+    if not barred:
+        spec, bad = _witnessed(engine, task_id, spec, verbs, _llm)
+        barred = {"status": "refused", "why": bad} if bad else {}
+    if barred:
+        _cb(f"{task_id}: the issuer's acceptance is refused: {barred['why']}")
+        return his() if _goes_to_him(engine, task, spec, barred["why"], told) else _turned_back(
+            engine, task_id, _A, issuer_id, {"task_id": str(task_id), **barred})
     send = lambda: _accepted(engine, task_id, issuer_id, spec, answer, where, verbs)
     ok, why = send()
     if said is not None:
         said["again"] = send
+    # …the same bar held by the engine's own door, as it holds a check once the work stands — by the log's refusals: an answer
+    # held for its review is on it as none
+    if not ok and _goes_to_him(engine, task, spec, why, told):
+        return his()
     # …WITH ITS REASON: 35 refusals of one node's acceptance (GB_sql_database_tn8rdk788 `value`, 180 min of re-challenges)
     # left the log saying only "REFUSED", and why could not be read back from the row
     engine.emit_info("issuer", f"{task_id}: dispute {'ACCEPTED' if ok else 'accept REFUSED'} by {issuer_id}"

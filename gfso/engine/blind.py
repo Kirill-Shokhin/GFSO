@@ -48,6 +48,9 @@ PLACE_DOWN_LIFTS = ("a new pin is shown by a derivation run where the project's 
                     "the pin — send the act again without the new pin — now, or the same act once the place is back, "
                     "which is the person's to bring back")
 
+#: What the refusal of a pin no derivation shows (`unshown`) says of a replaced probe its own derivation shows right.
+WAS_RIGHT = "the probe it replaces was right"
+
 #: Where a writer at a door with no `derivations` re-pins instead.
 _NO_DOOR = ("this act carries no `derivations`: send it again with them, or keep the pin")
 
@@ -177,7 +180,7 @@ def unshown(old: tuple, new_spec, derive: Optional[Callable] = None) -> Optional
         for q in (q for q in owing(was) if _pair(q) not in now):
             # …under the criterion that pinned it, whose inputs are the ones it runs over (the new one may lay none)
             if (out := derived(before, q, "the probe it replaces must be shown wrong")) is not None and shows(out, _expects(q)):
-                wrong.append(f"«{c.name}» `{q.command[:80]}`: the probe it replaces was right — its derivation "
+                wrong.append(f"«{c.name}» `{q.command[:80]}`: {WAS_RIGHT} — its derivation "
                              f"prints its expectation {_expects(q)[:200]!r}")
     return ("an expectation pinned once the work it validates stands, or on the user's goal under AUTO, is written blind to "
             "that work: shown by a derivation that does not run it (`derivations`: the criterion, the probe's command, "

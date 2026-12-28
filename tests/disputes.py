@@ -2,15 +2,18 @@
 the dispute of user-path-20261228-171541, its checks replaced by commands any host runs — and the parties' answers to it."""
 from __future__ import annotations
 
+import contextlib
+
 import gfso.tools as T
 from gfso import issuer as I
 from gfso.config import CALLER, SYSTEM, Principal
 from gfso.core.types import AgentId, Criteria, Signal, SignalData, Spec, State, TaskId
 from gfso.core.protocol.procedure import probes_from
 from gfso.tools_llm import TOOLS as LOCKED
-from tests.engines import HOLDER, _FakeLLM, _engine
+from tests.engines import HOLDER, _admit, _engine, _FakeLLM, _kid, _Roster
+from tests.support import criterion
 
-ROOT = TaskId("root")
+ROOT, PART = TaskId("root"), TaskId("root.part")
 #: the disputed criterion, its text as the system wrote it, the words of his it quotes, and the sentence that holds them
 W, TEXT, ASKED = "Печатает N самых частых слов", "Печатаются ровно N слов.", "печатает N самых частых слов"
 HIS = "Утилита python topwords.py ФАЙЛ N печатает N самых частых слов текстового файла, по одному в строке."
@@ -37,20 +40,35 @@ def words(name: str, text: str, *checks: dict) -> dict:
 
 
 def disputed(asked=ASKED, text: str = TEXT, goal: str = GOAL, reason: str = CANNOT, consent: bool = True,
-             issuer: str = SYSTEM):
-    """The goal issued by `issuer` — the system for him — to `exec-1` and challenged by it, after its consent or before."""
+             issuer: str = SYSTEM, checks: tuple = (OLD,), delivered: bool = False):
+    """The goal issued by `issuer` — the system for him — to `exec-1` and challenged by it, after its consent or before, or
+    after the FAIL of what it `delivered`."""
     e = _engine()
     if issuer == HOLDER:
         e.performs_in_chat(HOLDER)
     e.assign_task(ROOT, Spec(description=goal, criteria=(
-        Criteria(W, text, check=probes_from({"check": [OLD]}), asked=asked),
+        Criteria(W, text, check=probes_from({"check": list(checks)}), asked=asked),
         Criteria(OTHER, "Ни одной заглавной буквы.", check=probes_from({"check": [LOWER]}), asked="строчными буквами"))),
         AgentId("exec-1"), issuer=AgentId(issuer))
     e.wait_idle()
     if consent:
         assert T.signal(e, "root", "ACCEPT", "exec-1")["accepted"]
+    if delivered:
+        assert T.signal(e, "root", "DELIVER", "exec-1", result="r")["accepted"]
+        assert T.signal(e, "root", "FAIL", SYSTEM, failed_criteria=[W])["accepted"]
     challenge(e, reason)
     return e
+
+
+def part_of_his_plan():
+    """A goal under the plan he handed in, its one part consented to by its executor: (the engine, the executor)."""
+    e = _engine()
+    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
+    _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")))
+    e.give_users_plan("root")
+    who = str(e.graph.get_task(PART).assignee)
+    assert T.signal(e, "root", "ACCEPT", "exec-1")["accepted"] and T.signal(e, PART, "ACCEPT", who)["accepted"]
+    return e, who
 
 
 def challenge(e, reason: str = CANNOT) -> None:
@@ -72,6 +90,33 @@ def answer(e, *criteria: dict, decision: str = "accept", shown: bool = True, nod
     out = I.answer_the_challenge(e, node, by, _llm=llm)
     e.wait_idle()
     return out
+
+
+def accepting(*criteria: dict, derived: "dict | None" = None) -> dict:
+    """An acceptance stating `criteria`, each command's derivation printing what `derived` says it truly shows."""
+    return {"decision": "accept", "justification": "оспорено верно", "criteria": list(criteria), "derivations": [
+        {"criterion": n, "probe": cmd, "derived_by": f"expr {true} + 0"} for (n, cmd), true in (derived or {}).items()]}
+
+
+def settled(e, *answers: dict, node=ROOT, question: str = "dispute", by: str = SYSTEM) -> list:
+    """The machine issuer asked as the sweep asks it, until nothing is left to ask it: it gives `answers` in turn, the last
+    for ever. The packets it was given, one a turn."""
+    packets, script = [], iter(answers)
+    last = [None]
+
+    def machine(_model):
+        """Its next answer."""
+        last[0] = next(script, last[0])
+        llm = _FakeLLM(last[0])
+        llm.packets = packets
+        return llm
+    e.issuer_verbs = verbs = I.Verbs(llm=machine, busy=lambda *a: contextlib.nullcontext(), review=None, refine=None)
+    for _ in range(20):
+        if (node, question) not in I.open_questions(e):
+            break
+        I.settle(e, _Roster(), node, question, by, verbs)
+        e.wait_idle()
+    return packets
 
 
 def contract(e, node=ROOT) -> list:
@@ -121,9 +166,9 @@ def gate_on(monkeypatch) -> None:
     monkeypatch.setattr(I, "l2_gate_on", lambda graph: True, raising=False)
 
 
-def lapse(e) -> None:
-    """The bound of the wait the goal stands in passes: ESCALATED."""
-    t = e.graph.get_task(ROOT)
-    e.send_signal_sync(SignalData(signal=Signal.TIMEOUT, task_id=ROOT, visit=(t.state, t.state_entered_at)))
+def lapse(e, node=ROOT) -> None:
+    """The bound of the wait `node` stands in passes: ESCALATED."""
+    t = e.graph.get_task(node)
+    e.send_signal_sync(SignalData(signal=Signal.TIMEOUT, task_id=node, visit=(t.state, t.state_entered_at)))
     e.wait_idle()
-    assert e.graph.get_state(ROOT) == State.ESCALATED
+    assert e.graph.get_state(node) == State.ESCALATED

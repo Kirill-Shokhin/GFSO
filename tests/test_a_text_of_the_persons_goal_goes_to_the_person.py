@@ -14,9 +14,9 @@ import gfso.tools as T
 from gfso import issuer as I
 from gfso.config import SYSTEM
 from gfso.core.types import State, TaskId
-from tests.disputes import (ADDED, ASKED, FIXED, GOAL, HIS, LOWER, MIN, OLD, OTHER, ROOT, TEXT, W, answer,
-                            asked_of_the_person, challenge, contract, disputed, gate_on, he_signs, lapse,
-                            refused_whole, words)
+from tests.disputes import (ADDED, ASKED, FIXED, GOAL, HIS, LOWER, MIN, OLD, OTHER, PART, ROOT, TEXT, W, accepting, answer,
+                            asked_of_the_person, challenge, check, contract, disputed, gate_on, he_signs, his_step, lapse,
+                            part_of_his_plan, refused_whole, settled, words)
 from tests.engines import _admit, _engine, _kid
 from tests.support import criterion
 
@@ -97,6 +97,122 @@ def test_a_block_takes_the_question_up_with_the_text_it_proposes(texts):
     e.stop()
 
 
+#: a check of the person's in words, the same check spelled another way, and one that is not kept as it stands
+IN_WORDS = {"behaviour": "ровно N слов", "procedure": "Сочти слова вывода: их ровно N"}
+EXACT = {**OLD, "exact": True}
+RESPELLED = {**OLD, "command": "test -d ./ && echo 1"}
+_5 = f"«{W}» would be checked by `{ADDED['command']}`"
+_RIGHT = {(W, OLD["command"]): "1", (W, RESPELLED["command"]): "1", (W, ADDED["command"]): "5"}
+
+
+@pytest.mark.parametrize("delivered", [False, True], ids=["before the work", "after its FAIL"])
+@pytest.mark.parametrize("stood,given,said", [
+    ((OLD,), accepting(words(W, MIN, RESPELLED, ADDED), words(OTHER, "", {**LOWER, "command": "test -d ./ && echo 7"}), derived=_RIGHT),
+     (PROPOSED, _5)),
+    ((OLD, check(3)), accepting(words(W, MIN, ADDED), derived=_RIGHT), (PROPOSED, _5)),
+    ((IN_WORDS,), accepting(words(W, "", {**IN_WORDS, "procedure": "Сочти слова: их min(N, словарь)"})),
+     ("«Сочти слова: их min(N, словарь)»", "in place of «Сочти слова вывода: их ровно N»")),
+    ((OLD,), accepting(words(W, "", RESPELLED, ADDED), derived=_RIGHT), (_5,)),
+    ((EXACT,), accepting(words(W, "", OLD, ADDED), derived=_RIGHT), (_5,)),
+    ((EXACT,), accepting(words(W, "", OLD, ADDED), words(OTHER, "", {**LOWER, "exact": True}), derived=_RIGHT), (_5,)),
+    ((OLD,), accepting(words(W, "", FIXED)), (f"checked by `{FIXED['command']}`",)),
+], ids=["a text, every check spelled anew", "a text, fewer checks", "a check in words", "a right check spelled anew",
+        "a right check turned loose", "and one nobody questioned", "a check never derived"])
+def test_no_answer_to_a_dispute_ends_by_a_count(stood, given, said, delivered):
+    """The run's own dispute answered in each shape for ever: told once what bars it, the issuer that asks for it again has no
+    more to give, and he is asked with what it proposes. Each came back 24 times, then stood on his step with no question."""
+    e = disputed(checks=stood, delivered=delivered)
+    was = contract(e)
+    told = settled(e, given)
+    assert len(told) == 2 and I.TO_HIM in told[1], len(told)
+    assert contract(e) == was and e.graph.get_state(ROOT) == State.CHALLENGED and e.held_above(ROOT)
+    step = his_step(e)
+    assert step["mine"] and step["persons"] and "Proposed: " in step["directive"], step
+    assert all(s in step["directive"] for s in said), step["directive"]
+    e.stop()
+
+
+@pytest.mark.parametrize("first,then", [
+    (accepting(words(W, "", RESPELLED, ADDED), derived=_RIGHT), accepting(words(W, "", check(9)), derived=_RIGHT)),
+    (accepting(words(W, MIN, OLD), words(OTHER, "", check(8))), accepting(words(W, MIN, OLD), words(OTHER, "", check(9), check(8)))),
+    (accepting(words(W, MIN, OLD), words(OTHER, "", check(8))), accepting(words(W, MIN, FIXED))),
+], ids=["a right check called wrong", "a text beside other checks", "a text beside a corrected check"])
+def test_the_same_bar_is_met_again_in_other_words(first, then):
+    """What the answer asks for is read, not its wording: each second answer differs from the first."""
+    e = disputed()
+    was = contract(e)
+    assert len(settled(e, first, then)) == 2
+    assert contract(e) == was and e.held_above(ROOT) and "Proposed: " in e.asked_of_him(ROOT)
+    e.stop()
+
+
+@pytest.mark.parametrize("text", ["Флаг -N задаёт число слов.", "Флаг -n задаёт число слов", "Флаг –n задаёт число слов."],
+                         ids=["case", "the last stop", "a dash"])
+def test_a_block_proposes_a_text_by_every_mark_it_changes(text):
+    """What an acceptance takes for a copyist's slip is, sent up as a proposal, what is proposed."""
+    e = disputed(text="Флаг -n задаёт число слов.")
+    was = contract(e)
+    asked_of_the_person(e, answer(e, words(W, text, OLD), decision="block"), was, f"would read «{text}»")
+    e.stop()
+
+
+def _continued(*criteria: dict) -> dict:
+    """The next contract of a node whose time ran out."""
+    return {"move": "reassign", "justification": "time ran out", "extend_hours": 5, "criteria": list(criteria)}
+
+
+def _lapsed_goal():
+    e = disputed()
+    assert answer(e, decision="reject")["status"] == "rejected"
+    lapse(e)
+    return e, ROOT, SYSTEM, (words(W, "Утилита печатает ровно N слов.", OLD), words(W, "", OLD))
+
+
+def _lapsed_part():
+    e, _ = part_of_his_plan()
+    lapse(e, PART)
+    return e, PART, "exec-1", (criterion("k", "The K does hold"), {**criterion("k", "K holds"), "description": ""})
+
+
+@pytest.mark.parametrize("lapsed", [_lapsed_goal, _lapsed_part], ids=["the goal", "a part of his plan"])
+def test_a_paraphrase_over_a_clock_that_ran_out_is_the_machines_to_take_back(lapsed):
+    """No dispute stands behind it, so the text is no part of the question: refused by a bar the next answer lifts, and the
+    work goes on under the text as it stood — put to him, a clock and a paraphrase stopped the goal for a new plan."""
+    e, node, by, (paraphrase, kept) = lapsed()
+    was = contract(e, node)
+    told = settled(e, _continued(paraphrase), _continued(kept), node=node, question="escalation", by=by)
+    assert len(told) == 2 and I.HIS_TEXT in told[1] and "An empty `description` keeps the text" in told[1]
+    assert contract(e, node) == was and e.graph.get_state(node) == State.OFFERED
+    assert not e.held_above(ROOT) and e.graph.get_state(ROOT) in (State.OFFERED, State.EXECUTING)
+    e.stop()
+
+
+def test_a_paraphrase_asked_for_again_is_his_to_answer_with_no_new_plan():
+    """His RESOLVE_BLOCK continues the part as it stands: no cut is wrong, so none is asked of him, and what he answered is
+    not asked of him again before the machine is told."""
+    e, node, by, (paraphrase, kept) = _lapsed_part()
+    was = contract(e, node)
+    assert len(settled(e, _continued(paraphrase), node=node, question="escalation", by=by)) == 2
+    assert e.graph.get_state(ROOT) == State.BLOCKED and (ROOT, "external") not in I.open_questions(e)
+    step = his_step(e)
+    assert step["mine"] and step["persons"] and "would read «The K does hold»" in step["directive"], step
+    assert I.REPLAN not in step["directive"] and "RESOLVE_BLOCK" in step["directive"]
+    he_signs(e, "RESOLVE_BLOCK", action="continue it as it stands, more time")
+    assert e.graph.get_state(ROOT) == State.EXECUTING
+    assert len(settled(e, _continued(paraphrase), _continued(kept), node=node, question="escalation", by=by)) == 2
+    assert contract(e, node) == was and e.graph.get_state(node) == State.OFFERED
+    e.stop()
+
+
+def test_a_text_the_lapsed_dispute_does_not_question_is_refused_first():
+    e = disputed()
+    lapse(e)
+    was = contract(e)
+    told = settled(e, _continued(words(OTHER, "Как угодно.", LOWER)), _continued(), question="escalation")
+    assert len(told) == 2 and contract(e) == was and e.graph.get_state(ROOT) == State.OFFERED
+    e.stop()
+
+
 def test_his_words_put_back_are_not_walked_further(monkeypatch):
     """Cell 25: the text is his sentence now, so the next dispute over it is his."""
     gate_on(monkeypatch)
@@ -139,14 +255,8 @@ def test_a_text_he_installed_is_his(monkeypatch):
 
 def test_a_text_of_a_part_of_his_plan_blocks_the_goal_with_the_proposal():
     """Cell 30."""
-    e = _engine()
-    T.TOOLS["create_task"](e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
-    _admit(e, "root", _kid("root.part", ["g"], criterion("k", "K holds")))
-    e.give_users_plan("root")
-    assert T.signal(e, "root", "ACCEPT", "exec-1")["accepted"]
-    part = TaskId("root.part")
-    who = str(e.graph.get_task(part).assignee)
-    assert T.signal(e, part, "ACCEPT", who)["accepted"] and T.signal(e, part, "CHALLENGE", who, reason="k cannot be met")["accepted"]
+    (e, who), part = part_of_his_plan(), PART
+    assert T.signal(e, part, "CHALLENGE", who, reason="k cannot be met")["accepted"]
     e.wait_idle()
     was = contract(e, part)
     out = answer(e, {**criterion("k", "K, as it can be met")}, node=part, by="exec-1")

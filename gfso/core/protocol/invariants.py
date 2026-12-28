@@ -66,14 +66,16 @@ def word_normal(text: str) -> str:
 
 
 _NON_WORD = re.compile(r"[\W_]+")
-_QUOTES, _DASHES, _ENDS_A_WORD = re.compile(r"[«»„“”‘’`']"), re.compile(r"[‐‑‒–—−]"), re.compile(r"(?<=[\w\")\]}%])[.,;:!?…]+(?=\s|$)")
+#: the forms one mark is typed in, and the one stop that closes a text
+_QUOTES, _DASHES, _LAST_STOP = re.compile(r"[«»„“”]"), re.compile(r"[‐‑‒–—−]"), re.compile(r"(?<=[\w\"'`)\]}%])[.,;]$")
 
 
 def as_demanded(text: str) -> str:
-    """`text` as what it demands: case, ё/е, quote and dash forms, spacing and the punctuation that ends a word folded —
-    a copyist's slips —, every word, digit and operator kept: by `word_normal`, «N > 5» would be «N < 5»."""
-    said = unicodedata.normalize("NFC", str(text or "")).casefold().replace("ё", "е")
-    return " ".join(_ENDS_A_WORD.sub("", _DASHES.sub("-", _QUOTES.sub('"', said))).split())
+    """`text` as what it demands: only a copyist's slips folded — ё/е, the forms of a double quote and of a dash, spacing,
+    the stop that closes the whole text. Every word in its case, digit, operator and other mark is kept: by `word_normal`
+    «N > 5» would be «N < 5», and `-n` is not `-N`."""
+    said = unicodedata.normalize("NFC", str(text or "")).replace("ё", "е").replace("Ё", "Е")
+    return _LAST_STOP.sub("", " ".join(_DASHES.sub("-", _QUOTES.sub('"', said)).split()))
 
 
 def quoted_in(quote, text: str) -> bool:

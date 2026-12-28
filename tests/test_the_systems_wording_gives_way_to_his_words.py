@@ -99,6 +99,7 @@ def test_what_his_reading_finds_lost_is_asked_of_him_and_the_dispute_step_yields
     assert out["status"] == "refused" and contract(e) == was and e.graph.get_state(ROOT) == State.CHALLENGED, out
     (at,) = e.drafts.ids(ROOT)
     assert "keep waiting" in str(as_the_person(I._tools.next_steps, e)["steps"])
+    assert answer(e, words(W, HIS, OLD))["status"] == "refused" and not e.held_above(ROOT), "held for its review, not barred"
     with e.drafts.at(at):
         e._storage.store_critique(TaskId(draft_record_key(at)), json.dumps({
             "draft_key": e.draft_key(ROOT), "measured": True, "semantic_covered": False, "goal_obligations": [],
@@ -106,5 +107,6 @@ def test_what_his_reading_finds_lost_is_asked_of_him_and_the_dispute_step_yields
         e.asks_the_person(ROOT)
     step = his_step(e)
     assert step["mine"] and step["persons"] and "the words are ranked" in step["directive"], step
+    assert not e.asked_of_him(ROOT)
     assert "keep waiting" not in str(as_the_person(I._tools.next_steps, e))
     e.stop()
