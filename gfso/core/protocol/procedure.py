@@ -540,6 +540,14 @@ def check_bound_limit() -> float:
     return _config.state_bound("VALIDATING") or MAX_BOUND_S
 
 
+#: what an author is told `{inputs}` holds: each check's own files (`inputs_named_not_pinned`), an empty one refused where
+#: `empty_inputs` reads it as run or fed
+INPUTS_HELD = ("Under `{inputs}` the system lays the files THIS check pins and nothing else: no file of another check, and not "
+               "the work, which stands in the working directory, named by a relative path. A pinned file with nothing in it is "
+               "refused where the command feeds it as `< {inputs}/name`, or where it ends in `.py`, `.sh`, `.bash`, `.c`, `.h` "
+               "or `.sql` and the command names it, by a `*` or `?` pattern too (`{inputs}/*` covers `d1/e.py`): give it any "
+               "content")
+
 #: A pinned file a probe runs, sources, compiles or feeds on stdin — empty, it runs nothing. An empty file passed as an
 #: ARGUMENT is a case of its own (`tail -n 1 a e b`, a coreutils plan's probe) and stays admissible.
 _RUN_AS_CODE = re.compile(r"\.(?:c|h|sh|bash|py|sql)$")
