@@ -152,6 +152,7 @@ export const PLAN = {
     written: 'The plan',
     when: t => `written ${t}`,
     doc: path => `the document it names: ${path}`,
+    goalRest: 'the rest of the goal',
     docs: 'the documents it names, as they stood when the goal was set',
     criteria: 'What the goal is accepted by — agreed before the go',
     runs: c => `runs: ${c}`,
@@ -161,8 +162,8 @@ export const PLAN = {
     expect: (e, exact) => `expects${exact ? ' exactly' : ''}: ${e}`,
     parts: n => `It splits into ${n} part${n === 1 ? '' : 's'}`,
     after: ids => `split once ${ids.join(', ')} ${ids.length > 1 ? 'are' : 'is'} accepted`,
-    // …the review's own words: the go may run as it stands, the root's checks still decide, a failure there names no part
-    open: 'What its review leaves open — the go may still be given; a failure there will name no part',
+    // …the go may run as it stands, the root's checks still decide, a failure there names no part — save where the go refuses it
+    open: refused => `Criteria its parts may not secure — ${refused ? '' : 'the go may still be given; '}a failure there will name no part`,
     // …as the authoring said it: a criterion back to an earlier text, a part's deferral refused, a demand dropped
     takenBack: "What its repair changed or gave up while it was written",
     building: 'The go is given: the project is being built from this plan',
@@ -170,10 +171,14 @@ export const PLAN = {
     answer: 'Its answer:',
     refused: 'The go refuses it as it stands',
     notes: 'Notes and their answers',
-    undecided: 'What its review left undecided',
+    undecided: 'What the goal asks that its review left undecided',
     started: 'The command read as the start of the result',
+    cannotRun: 'Checks whose text bash refuses',
+    beyond: 'Criteria the request does not ask for',
+    notRun: 'Its checks were not run before the go',
     atContact: 'Yours to judge on the result',
-    go: 'A note or the go is given in the client the plan was asked in',
+    go: refused => `${refused ? 'The go is refused as it stands; a note is' : 'A note or the go is'} given in the client the plan was asked in`,
+    rest: n => `${n} more`,
 };
 
 // ── resources: what Docker holds for this installation (`GET /api/resources`) ──

@@ -20,6 +20,18 @@ const more = (k, summary, body, cls = '') => `<details class="cp-more${cls}" dat
     + `<div class="cp-body">${esc(body)}</div></details>`;
 const sec = (head, items, cls = '') => !items.length ? '' : `<section class="cp-sec${cls}"><h3>${esc(head)}</h3>${items.join('')}</section>`;
 const line = t => `<div class="cp-row"><span>${esc(t)}</span></div>`;
+// the review's findings as the door tells them (review.py `_told`): what was found, the review's own words one click away
+const WORDS = "in the review's words: ";
+const findings = (k, xs) => (xs || []).map((x, i) => { const at = x.indexOf(`; ${WORDS}`);
+    return at < 0 ? line(x) : more(`${k}|${i}`, `<span>${esc(x.slice(0, at))}</span>`, x.slice(at + 2)); });
+// …a check whose text bash refuses, bash's words and what to do one click away (decompose `_refused`)
+const REFUSES = ' is text bash refuses: ';
+const unread = (x, i) => { const [where, ...rest] = x.split(': its check ');
+    return rest.length && x.includes(REFUSES) ? more(`bash|${i}`, `<span>${esc(where)}</span>`, `its check ${rest.join(': its check ')}`) : line(x); };
+// …a long list shows its first few: 25 open rows put what the goal is accepted by two screens down (critic)
+const FEW = 5;
+const few = (k, rows) => rows.length <= FEW + 1 ? rows : [...rows.slice(0, FEW), `<details class="cp-more" data-k="${k}|rest">`
+    + `<summary><span>${esc(PLAN.rest(rows.length - FEW))}</span></summary>${rows.slice(FEW).join('')}</details>`];
 const first = t => String(t || '').split('\n')[0];
 // an answer's verdict on its note, as the round wrote it (`NOT ANSWERED`, `NOT REPAIRED`)
 const unmet = a => (String(a || '').match(/NOT (ANSWERED|REPAIRED)/) || [])[0];
@@ -27,33 +39,38 @@ const unmet = a => (String(a || '').match(/NOT (ANSWERED|REPAIRED)/) || [])[0];
 // …each document by its path where the server sends them apart (`documents: [{path, text}]`); else all of them in one
 // fold: a document's own `## ` headings cannot be told from the server's, and split there they read as documents that do
 // not exist (critic)
+const GOAL_ROWS = 8;
 function goal(text, documents) {
     const [own, docs = ''] = String(text || '').split(DOCS);
-    const named = documents?.length ? documents.map(d => more(`doc|${d.path}`, esc(PLAN.doc(d.path)), d.text))
+    const named = documents?.length ? documents.map(d => more(`doc|${d.path}`, `<span>${esc(PLAN.doc(d.path))}</span>`, d.text))
         : docs.trim() ? [more('doc|*', esc(PLAN.docs), docs.replace(/^[^\n]*\n+/, ''))] : [];
-    return `<div class="cp-goal">${esc(own.trim())}</div>` + named.join('');
+    // …a long goal by its first lines: whole, a specification put what decides the go seven screens down (critic)
+    const rows = own.trim().split('\n'), n = rows.length > GOAL_ROWS + 4 ? GOAL_ROWS : rows.length;
+    return `<div class="cp-goal">${esc(rows.slice(0, n).join('\n').trimEnd())}</div>`
+        + (n < rows.length ? more('goal|*', `<span>${esc(PLAN.goalRest)}</span>`, rows.slice(n).join('\n').trim()) : '') + named.join('');
 }
 
 export function written(p, go) {
-    const parts = p.parts || [], notes = p.notes || [];
+    const said = xs => (xs || []).map(line), refused = !!p.refused_by_the_go?.length, parts = p.parts || [], notes = p.notes || [];
     return `<header class="cp-title"><b>${PLAN.written}</b><span>${esc(PLAN.when(hm(p.written_at * 1e3)))}`
         // …over a standing graph it is a page opened from the header, and closed back to the graph
         + (rootOf(S.tasks) ? ` <button class="hq-mode" data-action="plan-toggle">${esc(PLAN.back)}</button>` : '') + '</span></header>'
         + goal(p.goal, p.documents)
         // …where the parts will run, said before the go is given: that is where the person decides it (row 5)
         + (heard().runs_on_host ? `<div class="cp-row cp-warn"><span>${esc(PLAN.host)}</span></div>` : '')
-        + sec(PLAN.refused, (p.refused_by_the_go || []).map(line), ' cp-red')
-        + sec(PLAN.takenBack, (p.taken_back || []).map(line), ' cp-warn')
+        + sec(PLAN.refused, few('refused', said(p.refused_by_the_go)), ' cp-red')
+        + sec(PLAN.cannotRun, few('bash', (p.cannot_run || []).map(unread)), ' cp-warn')
+        + sec(PLAN.takenBack, few('taken', said(p.taken_back)), ' cp-warn')
         // …an open criterion by its name, the review's reason under it (the server cuts it at 300 characters)
-        + sec(PLAN.open, (p.open || []).map((x, i) => { const [what, ...why] = x.split(' — ');
-            return why.length ? more(`open|${i}`, esc(what), why.join(' — ')) : line(x); }), ' cp-warn')
+        + sec(PLAN.open(refused), few('open', (p.open || []).map((x, i) => { const [what, ...why] = x.split(' — ');
+            return why.length ? more(`open|${i}`, `<span>${esc(what)}</span>`, why.join(' — ')) : line(x); })), ' cp-warn')
         // …the door's own sentence, sent for none too; each saying under its own heading: a bare row reads as the list's above it (critic)
-        + sec(PLAN.undecided, p.undecided ? [line(p.undecided_told)] : [], ' cp-warn')
+        + sec(PLAN.undecided, p.undecided ? [line(p.undecided_told), ...few('undecided', findings('undecided', p.undecided_named))] : [], ' cp-warn')
         // …what the review left that nothing gates on, a line each as the server tells it: unsaid, he would take it as checked (§8.3)
-        + sec(PLAN.atContact, (p.at_contact || []).map((x, i) => { const [what, ...why] = x.split("; in the review's words: ");
-            return why.length ? more(`contact|${i}`, esc(what), "in the review's words: " + why.join("; in the review's words: ")) : line(x); }), ' cp-warn')
+        + sec(PLAN.atContact, few('contact', findings('contact', p.at_contact)), ' cp-warn')
         // …the command read as the start of the result, over the checks it speaks of: read wrongly, it is seen before the go
-        + sec(PLAN.started, (p.his_command || []).map(line))
+        + sec(PLAN.started, said(p.his_command))
+        + sec(PLAN.beyond, few('beyond', said(p.beyond)), ' cp-warn')
         // …what the goal is accepted by, each criterion with its checks as agreed — what the go is given on (a critic, 11-19:
         // before the go the page showed only the goal); a name alone where the server sends no checks
         + sec(PLAN.criteria, (p.root_criteria || []).map(c => typeof c === 'string' ? line(c) : more(`crit|${c.name}`,
@@ -62,6 +79,7 @@ export function written(p, go) {
             [c.description, ...(c.check || []).map(k => [`– ${k.behaviour || k.command || ''}`, k.behaviour && k.command && `  ${PLAN.runs(k.command)}`,
                 !k.command && k.procedure && `  ${k.procedure}`,
                 k.expect ? `  ${PLAN.expect(k.expect, k.exact)}` : k.command && !k.exact && '  → exit 0'].filter(Boolean).join('\n'))].filter(Boolean).join('\n'))))
+        + sec(PLAN.notRun, said(p.not_run))
         + sec(PLAN.parts(parts.length), parts.map(x => more(`part|${x.id}`,
             `<span>${esc(x.name || x.id)}</span>${x.split_after?.length ? `<em>${esc(PLAN.after(x.split_after))}</em>` : ''}`
             + tally((x.criteria || []).length, (x.criteria || []).length === 1 ? 'criterion' : 'criteria'),
@@ -69,7 +87,7 @@ export function written(p, go) {
         + sec(PLAN.notes, notes.map((n, i) => more(`note|${i}`,
             `<span>${esc(first(n.note))}</span>${unmet(n.answer) ? `<em class="cp-bad">${esc(unmet(n.answer).toLowerCase())}</em>` : ''}`,
             `${n.note}\n\n${PLAN.answer}\n${n.answer || '—'}`)))
-        + (go ? '' : `<footer class="cp-foot">${esc(PLAN.go)}</footer>`);
+        + (go ? '' : `<footer class="cp-foot">${esc(PLAN.go(refused))}</footer>`);
 }
 
 // what runs now over the plan: an authoring, a note's round, or the go being built
