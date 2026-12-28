@@ -9,7 +9,7 @@ import weakref
 from typing import NamedTuple, Optional
 
 from gfso.engine.joins import NOT_ON_ITS_BRANCH
-from gfso.config import ONE_CALL, PERSONS_NAMES, how_it_is_waited
+from gfso.config import ONE_CALL, PERSONS_NAMES, VERDICT_FIELD_CHARS, how_it_is_waited
 from gfso.core.graph.model import is_its_executor, party_kind, root_of
 from gfso.core.graph.review import asked_again, at_contact, is_undecided, owners_answers
 from gfso.core.protocol.fsm import CHALLENGE_FROM_SAID
@@ -622,7 +622,7 @@ class NodeSteps:
                 and not self.engine.held_above(t.id)
             cand = (2, t, Action.RESOLVE,
                     f"'{t.id}' ({nm}) is CHALLENGED — its executor disputes the contract: "
-                    f"\"{(self.engine.challenge_reason(t.id) or '')[:400]}\". "
+                    f"\"{(self.engine.challenge_reason(t.id) or '')[:VERDICT_FIELD_CHARS]}\". "
                     # …AND AT AN AUTO ROOT THE SYSTEM ANSWERS THE DISPUTE while the run runs: told "nothing moves until you
                     # close it", a customer stopped the whole run to ask the person what the system closed a minute later
                     # (fresh install, run B, 2026-11-04)
@@ -631,7 +631,8 @@ class NodeSteps:
                     # …AND WHERE THE ISSUER IS THE PERSON, THE ANSWER IS THEIRS: told "This is YOURS", their agent
                     # answered the question it had put to them by its own CHALLENGE, in their name (critic, in-process)
                        f"{theirs}; nothing moves until it is closed: ACCEPT_CHALLENGE with the new spec if they find "
-                       f"the dispute right, or REJECT_CHALLENGE with their justification if the contract stands."
+                       f"the dispute right, REJECT_CHALLENGE with their justification if the contract stands, or CANCEL "
+                       f"if the goal is off."
                        if (theirs := self.engine.persons_answer(t.id)) else
                        f"This is YOURS and nothing moves until you close it: ACCEPT_CHALLENGE with the new spec if "
                        f"the dispute is right (the node returns to OFFERED and its executor consents afresh), or "
@@ -712,7 +713,7 @@ class NodeSteps:
         # gaps, the executor was held on repairs it does not owe while the issuer's step went unnamed (12-06, ten
         # directions of the dev graph): the state's own step names the move
         if t.state == State.CHALLENGED:
-            return False
+            return _its_answer_is_held(self.engine, t, held)
         # …where the plan gate HOLDS a child — the decomposer's own, or one the system would start (C9-L2): a child
         # another party takes may ACCEPT, so a step "its children cannot start" there says more than the gate (r13)
         _gating = (kids and self.engine.validates and not _passed(t)
@@ -1266,6 +1267,16 @@ def _held_by_check(t, check: str, held: list) -> bool:
     held.append(Wait(task_id=str(t.id), state=t.state.name, assignee=t.assignee, kind=kind, waits_on=(waits_on,),
                      why=why, opens_with=opens_with.format(task=t.id)).as_dict())
     return True
+
+
+def _its_answer_is_held(engine, t, held: list) -> bool:
+    """Is `t`'s dispute answered by a contract held for the person's answers? Recorded in `held`, no step of the dispute's:
+    `tools.with_the_kept` offers him that one, and told beside it that the system answers by itself he waited on himself."""
+    if ats := engine.drafts_its_person_answers(t.id):
+        held.append(Wait(task_id=str(t.id), state=t.state.name, assignee=t.assignee, kind="plan", waits_on=tuple(ats),
+                         why="its dispute is answered by a corrected contract held for the person's answers",
+                         opens_with="those answers: the contract lands with them").as_dict())
+    return bool(ats)
 
 
 def _waits_on_a_question_above(engine, t, held, memo: dict) -> bool:

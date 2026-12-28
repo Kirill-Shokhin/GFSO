@@ -17,13 +17,15 @@ and only the canon's moves as answers, each checked by code before anything is s
              promote, re-ASSIGN, or CANCEL
 
 `plan`, `repair` and `split` are the moves of the node's own executor (the author of its split and the issuer of
-its children); the other four are the node's issuer's. Under AUTO the root's criteria are append-only:
-the user's contract is changed only by the user — their text; a pinned check is re-pinned by an accepted dispute.
+its children); the other four are the node's issuer's. Under AUTO the root's criteria are the user's contract: a pinned
+check is re-pinned by an accepted dispute, a text of theirs is changed only by them — an answer that needs one changed
+goes to them with the text it proposes (`_goes_to_him`).
 """
 from __future__ import annotations
 
 import contextlib
 import dataclasses
+import json
 import logging
 import re
 import threading
@@ -47,11 +49,12 @@ from gfso.config import LIMIT_RETRY_S, SYSTEM, WATCH
 from gfso.core.graph.model import on_the_wall, project_max_iterations, project_now
 from gfso.core.graph.mutations import Schedule, producers_of
 from gfso.core.graph.review import (NO_VERDICT, UNDECIDED, finding_pool, finding_reasons, is_undecided, read_stamp,
-                                    review_read, undecided_key)
+                                    review_read, sentences_of, undecided_key)
 from gfso.core.handlers.structural import risks_naming_own_criteria
 from gfso.core.protocol.procedure import (BOUND_TEXT, COMMAND_TEXT, DERIVED_EXITS_0, EXACT_TEXT, EXPECT_TEXT, PROCEDURE_TEXT, as_read, inputs_token,
                                           materialize_inputs, same_probe, PROBE_S, pinned_files, probe_id, probe_key,
                                           probes_from as _checks_of, with_named_files, criterionless)
+from gfso.core.protocol.invariants import as_demanded, quoted_in, word_normal
 from gfso.core.protocol.accounting import not_decidable_as_written, refused_why
 from gfso.core.types import (AgentId, CONTACT_ROUND, Criteria, INPUTS_TOKEN, PlaceUnavailable, Register, RevisionReason,
                              Signal, SignalData, Spec, Stage, State, TaskId, register_of, set_aside_of,
@@ -72,7 +75,7 @@ from gfso.engine.turns import CAN_BLOCK, FREE_ANSWERS, STANDING, names
 from gfso.engine.frontier import refuted_reading, withheld_over
 from gfso.engine.parking import USERS_WAY
 from gfso.engine.undecided import Undecided, amid
-from gfso.engine.validation import (REPLAN, is_auto_root, users_criteria,
+from gfso.engine.validation import (REPLAN, is_auto_root, l2_gate_on, users_criteria,
                                     users_plan, users_split)
 from gfso.roster import default_agents
 from gfso.packets import must_show, answered_challenges, answered_blocks, answers_given, as_shown
@@ -267,10 +270,10 @@ def norm_words(text: str) -> set:
     initiative, which is the narrowing this refuses; matching on words rather than on an exact
     substring keeps `parser_accepts_any` inside a sentence about "the parser accepts any program".
     Short tokens are kept: a criterion may be called `c`, and dropping it unasked is the case."""
-    return {w for w in re.split(r"[^a-z0-9]+", str(text or "").lower()) if w}
+    return set(word_normal(text).split())
 
 
-def questioned(engine, task) -> frozenset:
+def _named(engine, task) -> frozenset:
     """The node's criteria its standing dispute questions: those its reason names, and those the FAIL it answers
     cites under the version in force — a CHALLENGE after a FAIL is that FAIL's repair (§11.2). The reason alone
     missed «Comment handling in lexical analysis» in "the root's comment handling criterion" (2026-10-14). And those one
@@ -286,6 +289,13 @@ def questioned(engine, task) -> frozenset:
             cited |= set(e.failed_criteria or ())
     return frozenset(c.name for c in task.spec.criteria
                      if c.name in cited or not norm_words(c.name) - asked or names_a_probe(said, c))
+
+
+def questioned(engine, task) -> frozenset:
+    """The node's criteria its standing dispute questions (`_named`) — all of them where none is recognised in it: whole
+    words are compared, so «строчных букв» names no «Вывод строчными буквами», and an issuer told that a true dispute
+    questions nothing here has only its rejection left."""
+    return _named(engine, task) or frozenset(c.name for c in task.spec.criteria)
 
 
 def names_a_probe(said: str, c) -> bool:
@@ -381,21 +391,26 @@ def _what_happened(engine, task) -> list[str]:
     return out
 
 
+#: how the refusal of an acceptance that changed nothing opens
+NOTHING = "your acceptance changed no criterion as it will stand, so it decided nothing"
+
+
 def _decided_nothing(engine, task, answer: dict) -> str:
     """Why an acceptance that changed nothing is no decision, and the move that is one: where the dispute questions a
     criterion, its re-pin — steered to REJECT there, an issuer rejected a true dispute (s17c)."""
-    if asked := sorted(questioned(engine, task)):
-        return (f"your acceptance changed no criterion as it will stand, so it decided nothing. The dispute questions "
+    if asked := sorted(_named(engine, task)):
+        return (f"{NOTHING}. The dispute questions "
                 f"{', '.join(asked)}: where its check fails correct work, ACCEPT with that "
                 f"criterion's disputed probe replaced by one whose expectation holds, every other probe carried")
-    return ("your acceptance changed no criterion as it will stand, so it decided nothing. Where the disputed probe "
-            "is no check of the contract — what a validator ran on an earlier delivery binds nothing — the dispute has "
+    return (f"{NOTHING}. Where the disputed probe "
+            "is no check of the contract — what a validator ran on an earlier delivery binds nothing — and every criterion "
+            "can be met as written, the dispute has "
             "nothing to take back: REJECT it saying so, and the executor delivers. Where a check of the contract is "
             "false on correct work, ACCEPT with that criterion replaced by one whose check holds")
 
 
 def _accepted_spec(engine, task, criteria: list, every: bool = False):
-    """The contract an acceptance's `criteria` install (`spec_with`) — additions only on the user's criteria, a check
+    """The contract an acceptance's `criteria` install (`spec_with`) — the user's criteria all kept, a check
     re-pinned only where the dispute questions it at an AUTO root; `every`: as if it questioned them all."""
     repin = (frozenset(c.name for c in task.spec.criteria) if every
              else questioned(engine, task) if is_auto_root(engine.graph, task) else frozenset())
@@ -425,8 +440,7 @@ def _no_decision(engine, task, answer: dict, spec) -> str:
         return (f"your acceptance re-pins {', '.join(left)}, which the dispute does not question — it names neither "
                 f"the criterion nor one of its probes, by its id or its behaviour quoted whole — so the acceptance is "
                 f"refused whole. A root check is re-pinned only where the dispute questions it "
-                f"({', '.join(sorted(asked)) or 'none here'}). Re-pin what it questions; where its ground is a check it "
-                f"does not name, REJECT naming that check's id, and the executor disputes it by name")
+                f"({', '.join(sorted(asked))}). Re-pin what it questions, every other check carried")
     # an acceptance that changes no criterion as it will stand answers nothing:
     # re-offered unchanged, it was challenged again ten times and the part closed by count (AUTO haiku coreutils,
     # root.build, 2026-10-12) — the criteria echoed back as they stand included (11 of them, same row)
@@ -615,11 +629,13 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
                + (f"\n\n{made} answer(s) were given on this split with nothing passed, delivered or heard from a person "
                   f"since; after {FREE_ANSWERS} it goes up without you. An answer that brings the same question back is none."
                   if (made := engine.turns(task.id, question in SPLIT_QUESTIONS)) else "")
-               + "\n\nAdmissible moves: " + ", ".join(f"`{m}`" for m in moves)
+               # …a dispute's answer is its own schema's, `block` always one of the three
+               + "\n\nAdmissible moves: " + ", ".join(f"`{m}`" for m in (q["moves"] if question == "dispute" else moves))
                + f"\n\nWrite every text you return in the same language as this sentence the user wrote: "
                  f"«{_users_sentence(engine, task)}» — even where other text in this packet is in another "
                  f"language"
-               + (f"\n\n## Your previous answer was REFUSED\n{refusal}\nAnswer again within the rules."
+               + (f"\n\n## Your previous answer was REFUSED\n"
+                  f"{_with_the_way_up(engine, task, refusal) if question == 'dispute' else refusal}\nAnswer again within the rules."
                   if refusal else ""))
     return "\n\n".join(out) + "\n"
 
@@ -722,8 +738,9 @@ MOVE_SCHEMA = {
         "move": {"type": "string"},
         "justification": {"type": "string", "description": "why — in terms of the contract and the goal"},
         "criteria": {**_CRITERIA, "description": "reassign / revise_child: the WHOLE criteria set as it "
-                     "will then stand, kept ones unchanged and included; split_off: only the criteria the child "
-                     "gains"},
+                     "will then stand, kept ones unchanged and included — on the user's goal and the parts of their "
+                     "plan a text you change is not installed: it goes to them as your proposal (an empty `description` "
+                     "keeps it); split_off: only the criteria the child gains"},
         "derivations": _DERIVATIONS,
         "child_id": {"type": "string", "description": "revise_child / drop_child / split_off: which child"},
         "covers": {"type": "array", "items": {"type": "string"},
@@ -780,9 +797,11 @@ ISSUER_SCHEMA = {
                           "description": "why — in terms of the contract. On a rejection this is "
                                          "what the executor is given to work from."},
         "criteria": {**_CRITERIA, "description":
-                     "ON ACCEPT ONLY, and only when the contract changes: on a node of a plan the user gave, only the "
-                     "criteria you ADD (the user's stand as written, and one you omit is kept); otherwise the WHOLE set "
-                     "as it will then stand, each with its pinned `check` — one you omit is dropped."},
+                     "ON ACCEPT, only when the contract changes: on a node of a plan the user gave, only the "
+                     "criteria you ADD; otherwise the WHOLE set "
+                     "as it will then stand, each with its pinned `check` — one you omit is dropped. On the user's goal and "
+                     "the parts of their plan the texts are theirs: an empty `description` keeps the text as it stands, and "
+                     "a criterion you omit is kept. ON BLOCK there: the criteria as you propose them to the user."},
         "derivations": _DERIVATIONS,
     },
     "required": ["decision", "justification"],
@@ -822,8 +841,11 @@ def spec_with(task, criteria: list, additions_only: bool = False, repin: frozens
     ones, so what the answer does not speak to (Dep glue, composition, pinned inputs) is carried, not
     silently dropped. A criterion the answer leaves out is dropped, except one whose check reads a producer's result
     (`depends_on`), which carries its Dep edge.
-    `additions_only`: every stored criterion's text stands exactly and none is dropped; the answer adds new names, and
-    re-pins the check of a criterion named in `repin` — the ones a dispute questioned — never with fewer probes. The
+    `additions_only`: no stored criterion is dropped; the answer adds new names, words a stored one where it demands
+    something else (`as_demanded`; a blank description is the standing text) — whether that text may stand is
+    `his_texts`'s to say of the answer whole: put back here in silence, the stored one was left beside a check that
+    contradicts it (user-path-20261228-171541) —, and re-pins the check of a criterion named in `repin` — the ones a
+    dispute questioned — never with fewer probes. The
     procedure is the issuer side's instrument, not the user's word: a probe its own criterion's text refutes was
     re-written eight times and dropped each time until the root closed by count (AUTO haiku sql_database, root
     «Comment handling», 2026-10-14); and the same answers restated every other criterion, one of them 3 probes → 1."""
@@ -833,9 +855,11 @@ def spec_with(task, criteria: list, additions_only: bool = False, repin: frozens
     stored = {c.name: c for c in task.spec.criteria}
     if additions_only:
         answered = {str(c.get("name", "")): _checks_of(c) for c in criteria}
+        texts = {str(c.get("name", "")): str(c.get("description") or "") for c in criteria}
+        said = lambda c: c.description if as_demanded(texts.get(c.name)) in ("", as_demanded(c.description)) else texts[c.name]
         pinned = lambda c, new: new if c.name in repin and len(new) >= len(c.check) else c.check
         return dataclasses.replace(task.spec, criteria=tuple(
-            dataclasses.replace(c, check=pinned(c, _probes(c, answered.get(c.name, ())))) for c in task.spec.criteria) + tuple(
+            dataclasses.replace(c, description=said(c), check=pinned(c, _probes(c, answered.get(c.name, ())))) for c in task.spec.criteria) + tuple(
             Criteria(c.get("name", ""), c.get("description", ""), check=_checks_of(c))
             for c in criteria if c.get("name") not in stored))
     named = {str(c.get("name", "")) for c in criteria}
@@ -871,21 +895,149 @@ def split_has_a_mover(engine, agents, task) -> bool:
     return system_splits(engine, task) or agents.get(str(engine.graph.issuer_of(task.id))) is None
 
 
-def narrowing_at_the_root(engine, task, new_spec: Spec) -> Optional[str]:
-    """Under AUTO the root's criteria are APPEND-ONLY for the system: the user's contract is changed
-    only by the user, and a machine that may drop or reword a root criterion can reach DONE on a goal
-    nobody asked for — the false "done" this mode is measured for. The pinned check is not that word: re-pinned only
-    by an accepted dispute over the criteria it questioned (`spec_with`), it passes the same admission gates and
-    stands on the log as a revision."""
-    if not is_auto_root(engine.graph, task):
+#: what opens the refusal of an answer that changes a text of the person's, and of one that only adds to a disputed
+#: contract — and what each is known by on the log (`_told`)
+HIS_TEXT = "a criterion's text on the person's goal, or on a part of their plan, is theirs"
+ONLY_ADDS = "an addition makes no contract that cannot be met one that can: every criterion and check must hold together (§2.2)"
+#: the move left where only the person's text ends a dispute; every refusal of an answer over their criteria names it
+#: (`_with_the_way_up`)
+TO_HIM = "`block`, with that text in `criteria`: nothing is changed, and it goes to the person as your proposal"
+
+
+def _worded_by_the_system(engine, task, c) -> bool:
+    """Is `c`'s text the system's writing alone: no act of the person's signed on this node installed it or left it
+    standing — his packet, his answer to a dispute, his rejection of one? Read off the log."""
+    text, by_system = None, False
+    for e in engine.audit_log(task.id):
+        if e.rejected or e.signal not in (Signal.ASSIGN, Signal.ACCEPT_CHALLENGE, Signal.REJECT_CHALLENGE):
+            continue
+        now = text if not e.spec else next((k.get("description") for k in json.loads(e.spec).get("criteria") or ()
+                                            if k.get("name") == c.name), None)
+        text, by_system = now, (by_system or now != text) and (e.by_system or str(e.source) == SYSTEM)
+    return by_system
+
+
+def _systems_wording(engine, task, c) -> Optional[str]:
+    """What the system may put in place of `c`'s text on the person's goal: "" — any text, of one nobody asked for
+    (`asked` blank); his own whole sentences that hold the words it quotes, where it worded them — a fragment drops
+    the negation or the condition it stood under —; None — nothing, the text being his: he signed it, it is his words
+    already, his plan's, of no quote, or no Level-2 reading would hear what the change loses."""
+    if (not is_auto_root(engine.graph, task) or users_plan(engine.graph) or c.asked is None
+            or not l2_gate_on(engine.graph) or not _worded_by_the_system(engine, task, c)):
         return None
-    word = lambda c: dataclasses.replace(c, check=())
-    new = {c.name: word(c) for c in new_spec.criteria}
-    if lost := [c.name for c in task.spec.criteria if new.get(c.name) != word(c)]:
-        return (f"under AUTO the root's criteria are the user's contract and are kept exactly; this "
-                f"answer drops or changes {', '.join(lost)}. Add criteria if the goal needs more; "
-                f"never remove or reword one.")
-    return None
+    if not c.asked.strip():
+        return ""
+    words = engine.persons_words(task) or ()
+    his = " ".join(dict.fromkeys(s for w in words for *_, s in sentences_of(w) if quoted_in(c.asked, s)))
+    return None if not his or any(as_demanded(c.description) in as_demanded(w) for w in (*words, his)) else his
+
+
+def _reworded(task, spec: Spec) -> dict:
+    """{criterion of the node: its text by `spec`, None where dropped} of those `spec` words otherwise."""
+    new = {c.name: c.description for c in spec.criteria}
+    return {c.name: new.get(c.name) for c in task.spec.criteria if new.get(c.name) != c.description}
+
+
+def his_texts(engine, task, spec: Spec) -> dict:
+    """Of the texts `spec` changes on the person's goal or a part of his plan (`_reworded`), those only he may — the one
+    rule every door reads. A machine that drops or rewords a criterion there can reach DONE on a goal nobody asked for,
+    the false "done" this mode is measured for; what it may put in place is `_systems_wording`'s."""
+    if not users_criteria(engine.graph, task):
+        return {}
+    changed = _reworded(task, spec)
+    own = {c.name: _systems_wording(engine, task, c) for c in task.spec.criteria if changed.get(c.name)}
+    return {n: text for n, text in changed.items()
+            if own.get(n) is None or own[n] and as_demanded(own[n]) != as_demanded(text)}
+
+
+def narrowing_at_the_root(engine, task, new_spec: Spec) -> Optional[str]:
+    """Why `new_spec` changes a text of the person's (`his_texts`) — or None. The pinned check is not that word: re-pinned
+    only by an accepted dispute over the criteria it questioned (`spec_with`), it passes the same admission gates and
+    stands on the log as a revision."""
+    if not (his := his_texts(engine, task, new_spec)):
+        return None
+    return (f"{HIS_TEXT}: this answer drops or rewords {', '.join(his)}, so it is refused whole. An empty `description` "
+            f"keeps the text" + ("; the checks are yours to replace where they are false" if is_auto_root(engine.graph, task)
+                                 else ""))
+
+
+def _replaces_a_check(task, spec: Spec) -> bool:
+    """Does `spec` say a standing check was wrong — one of the node's is gone from its criterion?"""
+    key = lambda p: (same_probe(p), p.exact, p.bound_s)
+    now = {c.name: set(map(key, c.check or ())) for c in spec.criteria}
+    return any(key(p) not in now[c.name] for c in task.spec.criteria if c.name in now for p in c.check or ())
+
+
+def _only_adds(engine, task, spec: Spec) -> bool:
+    """Does an acceptance at the person's goal leave every text and check standing and add to them? V is a conjunction, so
+    it answers no dispute that the contract cannot be met; what it adds chooses a reading that is his."""
+    return (is_auto_root(engine.graph, task) and spec.criteria != task.spec.criteria
+            and not _reworded(task, spec) and not _replaces_a_check(task, spec))
+
+
+def adding_to_the_disputed(engine, task, spec: Spec) -> Optional[str]:
+    """Why an acceptance that only adds to the disputed contract is refused whole (`_only_adds`) — or None."""
+    if not _only_adds(engine, task, spec):
+        return None
+    return (f"{ONLY_ADDS}. This acceptance only adds to the disputed contract, so it is refused whole. Where a check is false, "
+            f"replace that check; where the contract holds as written, `reject`, saying why")
+
+
+def _told(engine, task, bar: str) -> bool:
+    """Was an answer to the standing dispute refused with `bar` in its reason? Read off the log, so a restart keeps it."""
+    for e in reversed(engine.audit_log(task.id)):
+        if e.signal == Signal.CHALLENGE and not e.rejected:
+            return False
+        if e.rejected and bar in str(e.error or ""):
+            return True
+    return False
+
+
+def _goes_to_him(engine, task, spec: Spec, undecided: str = "") -> bool:
+    """Is an acceptance the person's to give? One that changes a text of his: at once where that text is what the dispute
+    questions and no check is said wrong — nothing else ends it —, else once the bar was named and the answer still
+    needs the text changed. One that only adds: once told that no addition ends it. One that decided nothing (`undecided`,
+    `_no_decision`'s reason): where it changed nothing, told what it may change and that the rest is his — it finds the
+    dispute right and has no more to give. By what the answer asks for, never by how many there were (§12.15 Φ3)."""
+    if undecided:
+        return undecided.startswith(NOTHING) and _told(engine, task, TO_HIM)
+    if his := his_texts(engine, task, spec):
+        return not _replaces_a_check(task, spec) and bool(questioned(engine, task) & set(his)) or _told(engine, task, HIS_TEXT)
+    return _only_adds(engine, task, spec) and _told(engine, task, ONLY_ADDS)
+
+
+def _with_the_way_up(engine, task, why: str) -> str:
+    """The refusal `why` of an answer over the person's criteria, with the moves left where no check is wrong (§12.16 (ii)):
+    his own sentence in place of the system's wording, and the question to him."""
+    if not why or not users_criteria(engine.graph, task) or TO_HIM in why:
+        return why
+    back = [f"«{c.name}» — «{his}»" for c in task.spec.criteria
+            if c.name in questioned(engine, task) and (his := _systems_wording(engine, task, c))]
+    return (why.rstrip(". ") + ". "
+            + (f"Where the system's own wording is what cannot be met, `accept` with the person's sentence, verbatim, as the "
+               f"`description`: {'; '.join(back)}. " if back else "") + f"Where only another text can be met, {TO_HIM}.")
+
+
+#: why a dispute the machine would accept is the person's
+_RIGHT = "The system finds its executor's dispute right, and no move of its own ends it"
+
+
+def _put_to_him(task, spec: Spec, why: str) -> str:
+    """The question the person is asked: why it is his, and what is proposed — every text, criterion and check of `spec`
+    the contract does not hold. His moves are the step's to name, by the state it is read in; a part's are its plan's."""
+    was, said = {c.name: c for c in task.spec.criteria}, []
+    for c in spec.criteria:
+        old = was.get(c.name)
+        if old is None:
+            said.append(f"a new criterion «{c.name}»: «{c.description}»")
+        elif c.description != old.description:
+            said.append(f"«{c.name}», now «{old.description}», would read «{c.description}»")
+        held = {same_probe(p) for p in (old.check if old else None) or ()}
+        said += [f"«{c.name}» would be checked by " + (f"`{p.command}` → {' ⏎ '.join(p.expect.splitlines()) or 'exit 0'}" if p.command
+                                                         else p.behaviour)
+                 for p in c.check or () if same_probe(p) not in held]
+    return (f"{why.strip().rstrip('.')}. Only the person changes what their goal demands, so the contract stands as it was."
+            + (f" Proposed: {'; '.join(said)}." if said else "") + (f" {_his_way(task)}" if task.parent_id else ""))
 
 
 def underived_at_the_root(engine, task, new_spec: Spec, answer: dict, where: Optional[str] = None,
@@ -1077,6 +1229,9 @@ def _reassign(engine, task, actor, answer, why, verbs, where=None):
         return False, bad
     spec = spec_with(task, answer["criteria"], additions_only=users_criteria(engine.graph, task),
                      split=_split_of(engine, task)) if answer.get("criteria") else task.spec
+    if task.state in STANDING and his_texts(engine, task, spec):
+        # …at once: a re-issue re-pins nothing, so a text of his in it is all it asks for — refused, it came back for ever
+        return False, _up(engine, task, _put_to_him(task, spec, "The system would continue it only under another text"))["why"]
     if bad := _turned_off_the_goal(engine, task, spec, actor, answer, verbs, where):
         return False, bad
     spec, bad = _witnessed(engine, task.id, spec, verbs)
@@ -2091,8 +2246,20 @@ _A, _R = Signal.ACCEPT_CHALLENGE, Signal.REJECT_CHALLENGE
 def _turned_back(engine, task_id: TaskId, sig, issuer_id: str, out: dict) -> dict:
     """An answer the system's own rule refused before its signal, put on the log with its reason
     (`Engine.record_refused_move`), so the issuer's next turn reads it (`refused_on_this_version`) — and returned."""
-    engine.record_refused_move(task_id, sig, issuer_id, str(out.get("why") or out.get("status")))
+    out = {**out, "why": _with_the_way_up(engine, engine.graph.get_task(task_id), str(out.get("why") or out.get("status")))}
+    engine.record_refused_move(task_id, sig, issuer_id, out["why"])
     return out
+
+
+def _block_said(engine, task, answer: dict) -> str:
+    """What a dispute's `block` takes up: its justification, with the texts it proposes over the person's criteria."""
+    why = str(answer.get("justification") or "it cannot be answered here")
+    if not answer.get("criteria") or not users_criteria(engine.graph, task):
+        return why
+    try:
+        return _put_to_him(task, _accepted_spec(engine, task, answer["criteria"], every=True), why)
+    except Exception:                                   # noqa: BLE001 — a malformed proposal takes no question back
+        return why
 
 
 def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb=lambda s: None,
@@ -2114,7 +2281,7 @@ def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb
         _cb(f"{task_id}: the issuer's adjudication decided nothing — the dispute stands")
         return {"task_id": str(task_id), "status": "unparsed"}
     if decision == "block":
-        return {"task_id": str(task_id), **_up(engine, task, str(answer.get("justification") or "it cannot be answered here"))}
+        return {"task_id": str(task_id), **_up(engine, task, _block_said(engine, task, answer))}
     if decision == "reject" and ran is not None and not _ran_a_shell(ran):
         # the dispute is not adjudicated yet: the question stands, asked again after its backoff
         return _turned_back(engine, task_id, _R, issuer_id, {
@@ -2133,7 +2300,9 @@ def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb
     except Exception as e:                              # noqa: BLE001 — a malformed contract is refused
         return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "refused",
                                                            "why": f"the corrected contract is malformed: {e}"})
-    if why := _no_decision(engine, task, answer, spec):
+    if _goes_to_him(engine, task, spec, why := _no_decision(engine, task, answer, spec)):
+        return {"task_id": str(task_id), **_up(engine, task, _put_to_him(task, spec, _RIGHT))}
+    if why:
         _cb(f"{task_id}: the issuer's acceptance decided nothing — the dispute stands")
         return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "unparsed", "why": why})
     # …AND IT MAY DROP ONLY WHAT THE DISPUTE QUESTIONED (§14.3's FM-2 answer removes one of two that
@@ -2146,7 +2315,7 @@ def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb
         return _turned_back(engine, task_id, _A, issuer_id, {
             "task_id": str(task_id), "status": "would_narrow", "dropped": unasked,
             "why": f"it would drop {', '.join(unasked)}, which the dispute never questioned"})
-    if bad := off_the_goal(engine, task, spec, answer, where, verbs):
+    if bad := adding_to_the_disputed(engine, task, spec) or off_the_goal(engine, task, spec, answer, where, verbs):
         return _turned_back(engine, task_id, _A, issuer_id, {"task_id": str(task_id), "status": "would_narrow",
                                                            "why": bad, "dropped": dropped})
     spec, bad = _witnessed(engine, task_id, spec, verbs, _llm)
@@ -2640,10 +2809,8 @@ def _its_persons(engine, task_id: TaskId) -> "dict | None":
     is let go. An authoring's landing is its own (`Engine.lands_kept`)."""
     if str(task_id) in engine.authorings.kept:
         return None
-    for at in engine.drafts.ids(task_id):
+    for at in engine.drafts_its_person_answers(task_id):
         with engine.drafts.at(at):
-            if not engine.drafts_review(task_id).get("persons"):
-                continue
             if engine.open_l2_findings(task_id):
                 return {"status": "unproductive", "move": "held", "why": f"{at} waits on its person's answers"}
             try:

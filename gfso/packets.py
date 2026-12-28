@@ -186,7 +186,7 @@ _OBSERVED = ("Before this session the system ran each check pinned to your crite
 #: a pin missing `-lm` travelled 24 min as BLOCK + 4 tech reports, 0 CHALLENGE in the row (GB_sql_database_tnkid4876,
 #: docs/notes/OWN_PLAN_REPLANNING_MOVES.md; §11.3)
 CHALLENGE_WHEN = ("\n## When the contract itself is wrong — CHALLENGE\n"
-                  "Call `signal` with CHALLENGE, its `reason` naming the criterion and the defect, the moment contact shows THIS "
+                  "Call `signal` with CHALLENGE, its `reason` naming the criterion by its exact name, or the check by its id, and the defect, the moment contact shows THIS "
                   "contract cannot be met as written: a pinned check that cannot pass on correct work (it does not "
                   "build or link as written, reads an input that is empty or absent, demands what the contract "
                   "contradicts), a criterion no procedure can decide. Its size is none of these: work larger than one session is worked, "

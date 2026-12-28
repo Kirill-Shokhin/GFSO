@@ -1591,15 +1591,22 @@ class Engine:
 
     def his_to_make(self, task_id) -> bool:
         """Is an issuer move on `task_id` the person's to make, asked of him — his word stands there (`guards_his_word`)
-        and the system does not make it for him? The door takes it from him either way."""
-        return self.guards_his_word(task_id) and not self._systems_over(task_id)
+        and the system does not make it for him, or could not answer what the node waits on (`held_above`)? The door takes
+        it from him either way."""
+        t = self._graph.get_task(TaskId(str(task_id)))
+        return self.guards_his_word(task_id) and (not self._systems_over(task_id) or (
+            t is not None and t.state in STANDING and self.held_above(task_id)))
 
     def persons_answer(self, task_id) -> str:
         """Where `task_id`'s issuer moves are the person's (`issued_by_the_person`), what a step offering one says first:
         told "This is YOURS … REJECT_CHALLENGE", their agent answered the question it had put to them, in their name
-        (critic, in-process). "" elsewhere."""
+        (critic, in-process). With the question itself, where the system left it to them (`asked_of_him`). "" elsewhere."""
+        if not self.his_to_make(task_id):
+            return ""
+        asked = self.asked_of_him(task_id)
         return (f"This is the person's to answer, not yours — the issuer of '{task_id}' is them (§10.1): show them the "
-                f"question, and send the move they choose, or they make it on their page" if self.his_to_make(task_id) else "")
+                f"question, and send the move they choose, or they make it on their page"
+                + (f". The question: {asked.rstrip('.')}" if asked else ""))
 
     def persons_verdict(self, task_id, lines: bool = True) -> str:
         """Where signing `task_id` is the person's — a root under `solo` or `semi`, its issuer being them (§10.1) — what
@@ -3124,7 +3131,7 @@ class Engine:
         up = t if split else self.climbs_to(task_id) if t is not None else None
         if t is None or up is not None and up.state in CAN_BLOCK:
             return False
-        return (self.spent(t.id, split) or self._said_he_cannot(t, up, split)
+        return (self.spent(t.id, split) or bool(self._said_he_cannot(t, up, split))
                 or not split and up is not None and self.carried_up(t))
 
     def _split_of(self, task_id, split: bool) -> tuple[str, bool]:
@@ -3174,9 +3181,16 @@ class Engine:
     def _cannot_line(task_id, split: bool) -> str:
         return f"{task_id}: {CANNOT.format('holder' if split else 'issuer')}"
 
-    def _said_he_cannot(self, t: Task, up: Optional[Task], split: bool) -> bool:
+    def _said_he_cannot(self, t: Task, up: Optional[Task], split: bool) -> str:
+        """His words that he cannot answer it (`he_cannot`), said in the wait that stands; "" where none are."""
         said = self.pipeline_log(1, self._cannot_line(t.id, split))
-        return bool(said) and at(said[-1]) > max(self._wait_began(t), self._wait_began(up) if up is not None else -1)
+        stands = said and at(said[-1]) > max(self._wait_began(t), self._wait_began(up) if up is not None else -1)
+        return said[-1]["message"].split(": ", 2)[-1] if stands else ""
+
+    def asked_of_him(self, task_id) -> str:
+        """What the machine that could not answer `task_id` left to the person, in its words; "" where it left nothing."""
+        t = self._graph.get_task(TaskId(str(task_id)))
+        return self._said_he_cannot(t, self.climbs_to(task_id), False) if t is not None else ""
 
     def _wait_began(self, t: Task) -> int:
         """Where in the log the wait `t` stands in began — the wait that lapsed into its issuer's decision and that
@@ -3675,6 +3689,14 @@ class Engine:
         if rec := self.drafts_review(node_id):
             self._storage.store_critique(TaskId(draft_record_key(self.drafts.held(node_id))),
                                          json.dumps({**rec, "persons": True}))
+
+    def drafts_its_person_answers(self, node_id) -> list[str]:
+        """The acts held on `node_id` whose review's questions are its person's (`asks_the_person`)."""
+        def persons(at) -> bool:
+            """Is the review of the draft `at` its person's to answer?"""
+            with self.drafts.at(at):
+                return bool(self.drafts_review(node_id).get("persons"))
+        return [at for at in self.drafts.ids(node_id) if persons(at)]
 
     def machine_decomposes(self, decomposer) -> bool:
         """Is a split's decomposer a machine — the system's party under AUTO, a registered machine executor, or a move the

@@ -125,11 +125,15 @@ def test_below_the_root_a_re_pin_before_the_work_stands_needs_no_derivation():
 ADDED = {"behaviour": "b2", "command": "./engine < r.sql", "expect": "Carol 70000.000"}
 
 
+FIXED = {"behaviour": "b", "command": "./engine < q.sql", "expect": "Alice 55000.000\nBob 60000.000\nCarol 70000.000"}
+
+
 def _accept_adding(e, *derivations):
+    """The disputed check corrected and derived, and a criterion added beside it: an addition alone answers no dispute."""
     llm = _FakeLLM({"decision": "accept", "justification": "the goal also asks for the top earner",
-                    "criteria": [{"name": "g", "description": "rows over 55000 after the raise", "check": [OLD]},
+                    "criteria": [{"name": "g", "description": "rows over 55000 after the raise", "check": [FIXED]},
                                  {"name": "g2", "description": "the top earner after the raise", "check": [ADDED]}],
-                    "derivations": list(derivations)})
+                    "derivations": [_derive(SQL_TRUTH, FIXED), *derivations]})
     out = I.answer_the_challenge(e, TaskId("root"), "user", _llm=llm)
     e.wait_idle()
     return out, e.graph.get_task(TaskId("root"))

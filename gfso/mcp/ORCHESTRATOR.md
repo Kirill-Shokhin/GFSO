@@ -51,7 +51,7 @@ person what its `say` asks. A `refine_plan(plan=path, note)` only for the person
 never make it yourself.
 7. **The end.** <!-- code -->`gfso wait project=<project>` in the background exits when the run needs you. <!-- chat -->After the
 go and after `plan`, hand the turn back to the person: read the run when they ask. <!-- both -->A stop or `stuck`
-goes to the person with its `directive`; on a goal the system accepts you do not intervene. Report the verdict (`get_verdict("root")`), the link and the end as its `say` asks.
+goes to the person with its `directive`; on a goal the system accepts you do not intervene, save a step that says it is the person's. Report the verdict (`get_verdict("root")`), the link and the end as its `say` asks.
 Holders, the loop, the workforce, a second goal: `protocol(section)`, when the person asks.
 
 <!-- reference -->

@@ -53,8 +53,11 @@ def test_a_reissued_contract_of_the_users_part_keeps_its_criteria():
     assert I.spec_with(part, loose, additions_only=False).criteria[0].description == "K, loosened"
     e.give_users_plan("root")
     assert users_criteria(e.graph, part), "a part of the user's plan is the user's"
-    spec = I.spec_with(part, loose, additions_only=users_criteria(e.graph, part))
-    assert spec.criteria[0].description == "K holds", "the system adds to the user's part, never rewrites it"
+    ok, why = I._reassign(e, part, "exec-1", {"criteria": loose}, "re-issue", None)
+    e.wait_idle()
+    now = e.graph.get_task(part.id)
+    assert not ok and I.HIS_TEXT in why, why
+    assert now.spec == part.spec and now.spec.criteria[0].description == "K holds", "never rewritten, in part or whole"
     e.stop()
 
 

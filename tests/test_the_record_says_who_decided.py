@@ -40,15 +40,13 @@ def _disputed_root():
 
 
 def _accepting(e):
-    """The issuer's model accepts the dispute: the root's criterion as it stands, and one added beside it — derived
-    without the work, as an expectation added at an AUTO root owes (`underived_at_the_root`)."""
-    kept = [{"name": c.name, "description": c.description,
-             "check": [{"behaviour": p.behaviour, "command": p.command, "expect": p.expect} for p in c.check]}
-            for c in e.graph.get_task(TaskId("root")).spec.criteria]
-    return I.Verbs(llm=lambda m: _FakeLLM({"decision": "accept", "justification": "the dispute holds; the goal needs more",
-                                           "criteria": kept + [criterion("extra", "E holds")],
-                                           "derivations": [{"criterion": "extra", "probe": "check extra",
-                                                            "derived_by": "echo it holds"}]}),
+    """The issuer's model accepts the dispute: the root's disputed check replaced — derived without the work, as an
+    expectation pinned at an AUTO root owes (`underived_at_the_root`), the one it replaces shown wrong."""
+    probe = {"behaviour": "b", "command": "test -d . && echo 6", "expect": "6"}
+    return I.Verbs(llm=lambda m: _FakeLLM({"decision": "accept", "justification": "the dispute holds",
+                                           "criteria": [{"name": "g", "description": "", "check": [probe]}],
+                                           "derivations": [{"criterion": "g", "probe": p, "derived_by": "expr 2 \\* 3"}
+                                                           for p in (probe["command"], "check g")]}),
                    busy=lambda *a: contextlib.nullcontext(), review=None, refine=None)
 
 

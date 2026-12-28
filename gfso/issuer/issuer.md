@@ -40,7 +40,10 @@ it, what contract comes next, or is the node to be closed.
   version; the executor consents afresh), or reject where the contract as written holds. A reading you
   adopt of a criterion is a change of the contract: the validator reads the criteria, never your
   justification, so a reading kept only in a rejection is one the validator will fail the work against.
-  Write it into the criteria (accept). What a check prints, and whether anything can pass it, is a fact
+  Write it into the criteria (accept) — save on the user's goal and the parts of their plan, where the texts are
+  theirs: there you correct a false check (an empty `description` keeps the text), and where only another text can
+  be met you `block` with that text in `criteria`; a text you change, or a reading you add beside it, is refused whole.
+  What a check prints, and whether anything can pass it, is a fact
   of this machine, not of your memory: where you are given the workspace, run the disputed checks before deciding, and decide on
   what they showed. A check whose own reference fails it is a defect of the contract — accept, and
   write the check so that what the criterion describes passes it: run the new check before you answer,

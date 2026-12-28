@@ -110,7 +110,8 @@ def test_under_auto_the_system_answers_the_roots_questions_and_may_not_narrow_it
 def test_under_auto_an_accepted_dispute_re_pins_a_root_probe_and_keeps_the_users_words():
     """The root's probe of «Comment handling» expected 5 tokens where its own text gives 6; the machine issuer accepted
     with the probe corrected eight times, the answer was cut to additions and read as «changed nothing», and the root
-    closed by count (AUTO haiku sql_database, 2026-10-14). The text is the user's word; the probe is the issuer's."""
+    closed by count (AUTO haiku sql_database, 2026-10-14). The text is the user's word; the probe is the issuer's: beside a
+    reworded text it is refused whole, and with the text left as it stands it lands."""
     e = _engine()
     two = {"name": "h", "description": "H holds", "check": criterion("h")["check"] * 2}
     two["check"] = [{**p, "command": f"{p['command']} # {i}"} for i, p in enumerate(two["check"])]
@@ -121,20 +122,25 @@ def test_under_auto_an_accepted_dispute_re_pins_a_root_probe_and_keeps_the_users
     T.signal(e, "root", "CHALLENGE", "exec-1", reason="g's pinned probe expects what g's own text refutes")
     e.wait_idle()
     probe = {"behaviour": "b", "command": "test -d . && echo 6", "expect": "6"}
-    llm = _FakeLLM({"decision": "accept", "justification": "the probe's expected output contradicts g's text",
-                    "criteria": [{"name": "g", "description": "G, loosened", "check": [probe]},
+    said = lambda text: _FakeLLM({"decision": "accept", "justification": "the probe's expected output contradicts g's text",
+                    "criteria": [{"name": "g", "description": text, "check": [probe]},
                                  {"name": "h", "description": "H holds", "check": [probe]}],
                     # the 6 the user's own text gives, computed without the work (`underived_at_the_root`)
                     "derivations": [{"criterion": "g", "probe": probe["command"], "derived_by": "expr 2 \\* 3"},
                                     {"criterion": "g", "probe": "check g", "derived_by": "expr 2 \\* 3"}]})
-    out = I.answer_the_challenge(e, TaskId("root"), "user", _llm=llm)
+    was = e.graph.get_task("root").spec
+    out = I.answer_the_challenge(e, TaskId("root"), "user", _llm=said("G, loosened"))
+    e.wait_idle()
+    assert out["status"] == "would_narrow" and I.HIS_TEXT in out["why"], out
+    assert e.graph.get_task("root").spec == was, "nothing of an answer refused is installed"
+    out = I.answer_the_challenge(e, TaskId("root"), "user", _llm=said(""))
     e.wait_idle()
     t = e.graph.get_task("root")
     assert out["status"] == "accepted", out
     assert t.state == State.OFFERED, "the corrected contract is re-consented (Inv-1)"
     g, h = t.spec.criteria[:2]
     assert [p.command for p in g.check] == [probe["command"]], "the disputed probe was re-pinned"
-    assert g.description == "G holds", "the user's word stands, whatever the answer says"
+    assert g.description == "G holds", "the user's word stands"
     assert [p.command for p in h.check] == stored_h, "a criterion nobody disputed keeps its probes"
     # a re-issue answers no dispute: it re-pins nothing at the root
     ok, why = I._reassign(e, t, "user", {"criteria": [{"name": "g", "description": "G holds", "check": [

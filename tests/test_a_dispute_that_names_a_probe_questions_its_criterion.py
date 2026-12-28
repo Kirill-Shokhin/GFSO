@@ -44,7 +44,7 @@ def _disputed(reason, other="other holds", cwd=(OLD,)):
 def _accept(e, name, probe, *more):
     """The issuer's acceptance re-pinning `name`'s probe, each expectation derived without the work."""
     llm = _FakeLLM({"decision": "accept", "justification": "the pin contradicts its own fixture",
-                    "criteria": [{"name": name, "description": "unchanged", "check": [probe, *more]}],
+                    "criteria": [{"name": name, "description": "", "check": [probe, *more]}],
                     "derivations": [{"criterion": name, "probe": probe["command"], "derived_by": "expr 1 + 1"},
                                     {"criterion": name, "probe": OLD["command"] if name == CWD else f"check {name}",
                                      "derived_by": "expr 1 + 1"}]})
@@ -123,7 +123,7 @@ def test_a_re_pin_not_taken_refuses_the_acceptance_whole_beside_an_addition(case
     by_hash = f"the pin #{probe_id(CWD, OLD).rsplit('#', 1)[1]} expects `1 a`"
     e = _disputed(QUOTED if case == "S7" else by_hash, cwd=(OLD, two))
     repin = ({"name": "other", "description": "O holds", "check": [NEW]} if case == "S7"
-             else {"name": CWD, "description": "unchanged", "check": [NEW]})
+             else {"name": CWD, "description": "", "check": [NEW]})
     out = _answer(e, repin, EXTRA, derived=[(repin["name"], NEW["command"]), (CWD, OLD["command"]),
                                             ("other", "check other"), ("extra", EXTRA["check"][0]["command"])])
     root = e.graph.get_task("root")
