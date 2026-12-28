@@ -39,7 +39,7 @@ def _llm_answering(*outs):
     def _call(system, user, **k):
         text, stop = next(it)
         asked.append(user)
-        llm.calls.append({"stop_reason": stop})
+        llm._book({"stop_reason": stop})
         return text
     llm._call = _call
     return llm, asked

@@ -26,7 +26,7 @@ from urllib.parse import urlparse
 
 from gfso.core.types import ExecutionPort, PlaceUnavailable, RecordUnread
 from . import credentials
-from .base import RecordingProvider, RoundOver
+from .base import Mine, RecordingProvider, RoundOver
 from .stats import TIMED_OUT, is_limit, is_unauthorized, refused_by_limit
 from .structured import holds_an_object
 from gfso.config import MODEL_DEFAULT, agent_trace_dir, subprocess_env
@@ -608,8 +608,8 @@ _REFUSED = {"token": f"{PROVIDER}'s token was refused: {_SET_TOKEN} (`claude log
             "api": f"{PROVIDER}'s API key was refused: set a working one with `gfso credential {PROVIDER} --kind api`"}
 
 
-class _Mine(threading.local):
-    """What one thread's call holds while it runs: its two-way stream (`_Pipe`) and its cap (`_Cap`), None between."""
+class _Mine(Mine):
+    """…and while it runs: its two-way stream (`_Pipe`) and its cap (`_Cap`), None between."""
     pipe = cap = None
 
 
@@ -681,7 +681,6 @@ class _Credentials:
         rec["credential"] = self._mine.name
         if rec.get("ended") == "unauthorized" and "remedy" not in rec:   # …`_no_store`'s has one, on a thread with no `kind` yet
             rec["remedy"] = _REFUSED[self._mine.kind]
-        self._mine.last = rec
         self._book(rec)
 
 

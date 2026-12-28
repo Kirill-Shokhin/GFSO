@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 import time
 
 from gfso.adapters.shell import REFUSED, UNREACHED
@@ -51,6 +52,12 @@ class RoundOver(Exception):
     """No process is started for a round the log has already ended (`reports.SessionCalls.over`)."""
 
 
+class Mine(threading.local):
+    """What one thread's call holds: its last record — one provider serves parallel calls (`parallel_safe`), whose
+    `calls[-1]` is whichever of them ended last."""
+    last = None
+
+
 class RecordingProvider(LLMProviderPort):
     """A provider that records its calls. Subclasses implement `_call` and, to hold agent roles, `agent_round`."""
     #: the resource's context budget in tokens (`budget.run`), None = its sessions hand over at the ceiling alone
@@ -68,11 +75,13 @@ class RecordingProvider(LLMProviderPort):
     #: what its session may call of the system (`reports.SessionCalls`), set by the frame that spawns it; None for a run
     #: that makes no move
     serves = None
+    _mine = Mine()
 
     def _book(self, rec: dict) -> None:
         """A call's record onto the ledger, with the budget its session ran under: the roster's setting changes later, and
         read back from it a past handover was drawn against a line it never had (ui stream, 2026-10-31)."""
         rec["context_budget"] = self.context_budget if self.budgeted else None
+        self._mine.last = rec
         self.calls.append(rec)
 
     def __init__(self, model: str):
@@ -162,16 +171,18 @@ class RecordingProvider(LLMProviderPort):
 
     def complete_structured(self, system: str, user: str, schema: dict) -> dict:
         """The port's structured contract: a dict satisfying `schema`'s required keys, {} on failure."""
+        self._mine.last = None
         text = self._call(system, user + schema_instruction(schema))
         parsed = parse_structured(text, schema)
         if parsed is not None:
             return parsed
-        if refused_by_limit(self.calls[-1:]):
+        own = self._mine.last
+        if refused_by_limit([own]):
             return {}                          # nothing ran: no reply to have failed parsing, nothing to retry
-        if self.calls:
-            self.calls[-1]["parse_failed"] = True  # keep the wasted attempt visible in stats
+        if own:
+            own["parse_failed"] = True  # keep the wasted attempt visible in stats
         if text:  # one repair retry with the failure fed back
-            cut = bool(self.calls) and self.calls[-1].get("stop_reason") == "max_tokens"
+            cut = bool(own) and own.get("stop_reason") == "max_tokens"
             parsed = parse_structured(self._call(system, user + schema_instruction(schema)
                                                  + (RETRY_SHORTER if cut else retry_suffix(text, schema))), schema)
             if parsed is not None:

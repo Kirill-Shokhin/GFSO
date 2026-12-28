@@ -551,8 +551,9 @@ class _Agreement:
         self.forget_gone(spec)
         if not self.on or not (due := self.to_check(spec)):
             return spec
-        self._contradictions(due)
-        return self._clauses_of(spec, due)
+        # …at once: both read `due`, and neither what the other finds
+        return fan(self.llm, (self._contradictions, lambda due: self._clauses_of(spec, due)), lambda ask: ask(due),
+                   Stage.AUTHORING_AGREE)[1]
 
     def _contradictions(self, due: list) -> None:
         """What each criterion `due` says that its own checks deny, its finding replaced (⊥ replaces nothing)."""
@@ -563,7 +564,6 @@ class _Agreement:
                  for n, c in due]
         out = self.llm.complete_structured(AGREE_PROMPT, f"# TASK\n{self.task}\n\n# CRITERIA AND THEIR CHECKS\n```json\n"
                                            f"{__import__('json').dumps(shown, ensure_ascii=False)}\n```", AGREE_SCHEMA)
-        tag_stage(self.llm, Stage.AUTHORING_AGREE)
         shown_keys = {(n, str(c.get("name"))) for n, c in due}
         if not isinstance(out, dict) or not isinstance(out.get("contradictions"), list):
             self.undecided |= shown_keys - set(self.found)      # ⊥ — said as such, never read as agreement
@@ -620,7 +620,6 @@ class _Agreement:
             listed = "\n".join(f"{i}. clause: {x['clause']}" for i, (_, _, x) in enumerate(left, 1))
             out = self.llm.complete_structured(STATED_PROMPT, f"# THE PERSON'S WORDS\n{_reference(self)}\n\n# CLAUSES\n"
                                                               f"{listed}{again}", STATED_SCHEMA)
-            tag_stage(self.llm, Stage.AUTHORING_AGREE)
             items = [y for y in (out.get("items") or () if isinstance(out, dict) else ()) if isinstance(y, dict)]
             for value in (False, True):         # …a clause answered both ways is not cut
                 named = {str(y.get("n")).strip() for y in items if y.get("stated") is value}
