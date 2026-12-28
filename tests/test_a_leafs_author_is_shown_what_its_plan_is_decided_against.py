@@ -131,7 +131,7 @@ def test_a_duty_only_another_reading_named_is_asked_once_more_by_name_where_no_c
 def test_a_duty_only_another_reading_named_left_unanswered_twice_is_planned_by_the_full_path():
     author, _ = _planned(ONE_ADDS, 2, f"{COUNTS}\n{EXITS}", misses=2)
     assert [k for k, _ in author.asked][:8] == [*ASKED_ONCE[:5], "fold", "search", "fold"]
-    assert "THIS GOAL IS A LEAF" not in author.of("fold")[2]
+    assert "THIS GOAL IS A LEAF" not in author.of("fold")[2] and all("writes a log to stderr" in f for f in author.of("fold")), "the full path is told it too"
 
 
 def test_a_numbered_obligation_another_reading_said_in_other_words_has_that_readings_clauses_too():

@@ -798,9 +798,11 @@ def decompose_spec(request: str, model: str = MODEL_DEFAULT,
         if _reads_as_a_leaf(llm, request, executor):
             round_ = words.read() if words else contract_read(llm, request)
             owed = _obligations_first(round_)
+            shown = _as_decided(owed, round_) if owed else ()
             if owed and not refused_by_limit(calls_of(llm)) and (
-                    spec := _leaf_spec(llm, request, *_as_decided(owed, round_), label, progress, executor, command())):
+                    spec := _leaf_spec(llm, request, *shown, label, progress, executor, command())):
                 return spec
+            owed = [g for part in shown for g in part] or owed      # …the full path is told what the leaf's fold left
         # …a refused call reads as "no leaf" too, and the search asked after it was refused again (a missing credential)
         if refused_by_limit(calls_of(llm)):
             return {}
