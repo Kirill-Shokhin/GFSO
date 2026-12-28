@@ -78,7 +78,7 @@ which the command finds under `{inputs}`). The fields are those of `Probe` (`gfs
 code of its LAST step alone: it holds exactly when its run exits 0, whatever it prints (`Probe.by_exit`) — so the issuer
 makes the program whose exit decides the last step (`O=$(mktemp -d); pytest -q > $O/log 2>&1; cat $O/log` is decided by `cat`). A pipe exits with
 its last stage, so an unescaped `|` written anywhere in such a command outside quotes, backticks and `$( … )` (in a subshell, a `<( … )` or a
-heredoc too; `||` is none) is refused: the issuer feeds a program by `< file`, writes its output to a file and ends with the program that decides, or writes
+heredoc too, and in double quotes inside double quotes, as `"$(… "…|…")"`; `||` is none) is refused: the issuer feeds a program by `< file`, writes its output to a file and ends with the program that decides, or writes
 `set -o pipefail;` in the command (a stage a closed pipe ends, as `| head`, then fails it too), or gives an
 `expect`. A program the run did not find (exit 126/127), unless the delivery lacks it by its path (`./prog`), leaves the
 check undecided: the place it runs in or the delivery may lack it. The probe and the run's record say `decided: exit`

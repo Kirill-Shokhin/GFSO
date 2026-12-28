@@ -543,10 +543,11 @@ def check_bound_limit() -> float:
 #: what an author is told `{inputs}` holds: each check's own files (`inputs_named_not_pinned`), an empty one refused where
 #: `empty_inputs` reads it as run or fed
 INPUTS_HELD = ("Under `{inputs}` the system lays the files THIS check pins and nothing else: no file of another check, and not "
-               "the work, which stands in the working directory, named by a relative path. A pinned file with nothing in it is "
-               "refused where the command feeds it as `< {inputs}/name`, or where it ends in `.py`, `.sh`, `.bash`, `.c`, `.h` "
-               "or `.sql` and the command names it, by a `*` or `?` pattern too (`{inputs}/*` covers `d1/e.py`): give it any "
-               "content")
+               "the work, which stands in the working directory, named by a relative path. A pinned file that is empty or only "
+               "blanks is refused where the command feeds it as `< {inputs}/name`, runs it as `bash {inputs}/name` (or `sh`, "
+               "`python`, `python3`, `source`, `.`) at the command's start or after `;`, `&`, `|` or `(` — either by the bare "
+               "`name` too —, or names it, by a `*` or `?` pattern too (`{inputs}/*` covers `d1/e.py`), where it ends in `.py`, "
+               "`.sh`, `.bash`, `.c`, `.h` or `.sql`: give it a line that is not blank (an empty stdin is `< /dev/null`)")
 
 #: A pinned file a probe runs, sources, compiles or feeds on stdin — empty, it runs nothing. An empty file passed as an
 #: ARGUMENT is a case of its own (`tail -n 1 a e b`, a coreutils plan's probe) and stays admissible.
@@ -595,9 +596,10 @@ def hollow_procedures(criteria: Iterable[Criteria]) -> dict[str, list[str]]:
 
 #: that rule as an author of a check and its refusal both say it — of `pipes_its_exit` as it runs, wider than its reason
 PIPE_REFUSED = ("a pipe exits with its last stage, so an unescaped `|` written anywhere outside quotes, backticks and "
-                "`$( … )` (in a subshell, a `<( … )` or a heredoc too; `||` is none) is refused in such a check unless the "
-                "command writes `set -o pipefail;`: feed a program by `< file`, write its output to a file, and end with the "
-                "program that decides")
+                "`$( … )` (in a subshell, a `<( … )` or a heredoc too, and in double quotes inside double quotes, as "
+                "`\"$(… \"…|…\")\"`; `||` is none) is refused in such a check unless the command "
+                "writes `set -o pipefail;`: feed a program by `< file`, write its output to a file, and end with the program that "
+                "decides")
 
 
 def piped_exits(criteria: Iterable[Criteria]) -> dict[str, list[str]]:
