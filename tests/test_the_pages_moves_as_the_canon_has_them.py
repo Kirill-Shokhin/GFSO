@@ -649,8 +649,9 @@ def test_the_pages_words_and_catch_alls_say_what_the_canon_does():
     panel, hints, header, projects = js("panel.js"), js("hints.js"), js("header.js"), js("projects.js")
     # W8 — with no step named under a mode, the issuer's catch-alls the engine names this page's are still offered
     assert "if (!steps.length) { const btns = signed([...open, ...moves]);" in panel
-    # W9 — on a graph people hold no deadline is suspended
-    assert "deadlines and timeouts still run on the wall" in hints and "no deadline is suspended" in header
+    # W9 — on a graph people hold no deadline is suspended: said by the engine's word of the project's time, guessed nowhere
+    # (what each state says: test_a_project_held_until_start_reads_as_waiting)
+    assert "Deadlines run on as always" in hints and "time_held" in header and "no timeout fires" not in hints
     # W10 — ESCALATED blames no party; W11 — the L2 way out is the split's, never lowering the parent's criteria
     assert "The executor stopped" not in hints and "A wait ran out or the rework budget was spent" in hints
     assert "EDIT the criteria this names" not in hints and "DECOMPOSE again" in hints

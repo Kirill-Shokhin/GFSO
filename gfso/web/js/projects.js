@@ -54,7 +54,7 @@ export async function deleteProject() {
 
 // Where the goal stands, in words a person reads without the canon: the brand's dot is the one real done,
 // and every way of NOT being delivered is marked — the runs looked for are often the ones that did not make it.
-function where(p, busy) {
+export function where(p, busy) {
     const r = p.goal;
     // a project with no goal yet but work on it is the system authoring its plan — at work, never «no goal yet» as if idle
     // (the author, 2026-10-30: «инфу о том что 7 докеров идут вижу … а самой строки в проектах нет»)
@@ -69,7 +69,9 @@ function where(p, busy) {
     const stop = p.stopped;
     // …its why on hover: written by whoever stopped it, it ran to a paragraph where every other status is a phrase
     // …a count its own mark (audit A5)
-    if (stop) return ['open', busy ? 'stopping' : 'stopped', stop.why, busy && [busy, 'still at work'], `by ${stop.by}`];
+    // …a server's start holds every project that stood, people's too: that is no one's stop, and whether anything waits for
+    // Start is said on the project's own page — the row says where the project stands
+    if (stop && !stop.hold) return ['open', busy ? 'stopping' : 'stopped', stop.why, busy && [busy, 'still at work'], `by ${stop.by}`];
     if (busy) return ['live', 'running', '', [busy, 'at work']];
     const since = p.t ? ` · last act ${when(p.t)}` : '';
     if (r.state === 'ESCALATED') return ['bad', `awaits a decision${since}`];

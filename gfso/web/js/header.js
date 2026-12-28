@@ -2,7 +2,7 @@
 // (each a chip that selects its first node), then the quality metrics folded into one chip whose
 // popover carries the meanings the server sends beside them.
 import {$, esc, coded, data, tally, daily, phone} from './dom.js';
-import {H, QUALITY, GRADES, doing, hover, PLAN} from './hints.js';
+import {H, QUALITY, GRADES, doing, hover, PLAN, CLOCK} from './hints.js';
 import {post, GOAL, PROJECT, FOCUS, TOP} from './api.js';
 import {S, taskOf, asGiven, heard, signsAs, lift, reader, mineNames, mineShown, viaWord, procs, begun, stateWord, issuerIsPerson, partyKind, viewTasks, inView, inside, agentName} from './state.js';
 import {label, closureNote, contested, MODES, terminal, delivered, modelName, cancelled, goalWord, nameOf} from './vocab.js';
@@ -125,29 +125,35 @@ const closures = (list, text, cls) => need(list.length, text, list.map(c => c.id
 // the stop's `at` is an ISO stamp, a working session's `since` epoch seconds (the in-flight registry's)
 const when = t => clockAt(typeof t === 'number' ? t * 1e3 : at(t));
 // …and none on a closed goal with nothing at work: there is nothing to stop or start (the author, 2026-10-30: «на done
-// проекте незачем висит кнопка stop») — nor the system's stop a server's start puts on every project that stood
-// WHERE THE SYSTEM HOLDS NOTHING — no mode, and no open node held by a party the system works (`machine`) — it starts
-// nothing: the run is the clock alone, and the switch and its question say so (the author's door). The difference is the
-// engine's own (who makes a party's moves), never "no mode": a no-mode node handed to an executor is dispatched (critic)
-const clockOnly = () => !S.graph.mode?.mode && !S.tasks.some(t => !terminal(t.state) && partyKind(t.assignee) === 'machine');
-function runSwitch(r) {
+// проекте незачем висит кнопка stop»)
+// WHERE THE SYSTEM WORKS NOTHING a run has nothing to stop: the engine's word (`system_carries_work`: a node it holds or issues,
+// work a holder gave to a session, a delivery its validator observes), and a process of it running here before any node
+const systemWorksHere = () => procs().length > 0 || !!S.runState?.system_carries_work;
+// …and what it still owes on a goal that ended, which a stop or a hold keeps from it: a refuted PASS it reopens, a result to
+// join, a step that waits for Start — and under anyone's stop, a cancelled goal's part its executor has not yet closed (critic)
+const owed = r => !!r.join_owed || !!S.frontier?.reopen_by_system?.length
+    || !!S.frontier?.steps?.some(x => x.waits_for_start || (x.action === 'confirm_cancel' && partyKind(x.performed_by) === 'machine'));
+const settled = r => terminal(rootOf(S.tasks)?.state) && !procs().length && !owed(r);
+// …a server's start holds every project that stood, people's too: there it keeps nothing from anyone, and says nothing
+const holdsNothing = r => r.hold && !systemWorksHere() && !owed(r);
+export function runSwitch(r) {
     // …but a stop someone made while the plan was written stands when the plan ends: it hid, and the Start with it (critic)
-    const held = r && r.state !== 'running' && r.by !== 'system';
-    if (!r || !(begun() || held) || (terminal(rootOf(S.tasks)?.state) && !procs().length)) return ['', ''];
-    const clock = clockOnly();
-    // …and on a graph the system carries nothing of, no switch while it runs: a packet's deadline is never suspended (§12.2)
-    // and there is no run to stop (engineering 2bfcbab: a server's start no longer stops it); a stop that still stands keeps
-    // its Start, the one way out of it
-    if (r.state === 'running') return clock ? ['', ''] : ['', `<button class="hd-run" data-action="run-stop"${H.stop}>stop</button>`];
+    const theirs = r && r.state !== 'running' && r.by !== 'system';
+    if (!r || !(begun() || theirs)) return ['', ''];
+    if (settled(r) || holdsNothing(r)) return ['', ''];
+    if (r.state === 'running') return systemWorksHere() ? ['', `<button class="hd-run" data-action="run-stop"${H.stop(r.time_held)}>stop</button>`] : ['', ''];
+    const works = (r.working || []).map(w => `${w.task_id ? nameOf(taskOf(w.task_id)) || w.task_id : 'the system'}: ${doing(w.verb, PROC_KIND[w.verb])}, since ${when(w.since)}`);
+    // …the words promise no session now: what waits may be the person's own answer first
+    if (r.hold) return [`<span class="hd-run-state"${H.waits(r.why, works)}>Held until Start</span>`,
+        `<button class="hd-run" data-action="run-start"${H.release}>start</button>`];
     // the count its own mark (audit A5); the tip headed by who and when, each session still at work by its node and what it
     // does — not the in-flight registry's verb and id joined by dots (A8, A9)
-    const text = r.state === 'stopping' ? `Stopping${tally(r.working.length, 'still at work')}` : clock ? 'Clock stopped' : 'Stopped';
+    const stopping = r.state === 'stopping', text = stopping ? `Stopping${tally(works.length, 'still at work')}` : 'Stopped';
     // …who moved it said with how it signed (`via`, the stop's own record): the page, a console's token, a local client
     const by = [r.by, viaWord(r.via)].filter(Boolean).join(' ');
-    const tip = r.state === 'stopping' ? H.stopping(by, when(r.at), r.why, r.working.map(w => `${w.task_id ? nameOf(taskOf(w.task_id)) || w.task_id : 'the system'}: ${doing(w.verb, PROC_KIND[w.verb])}, since ${when(w.since)}`))
-        : (clock ? H.clockStopped : H.stopped)(by, when(r.at), r.why);
-    return [`<span class="hd-run-state${r.state === 'stopping' ? ' live' : ''}"${tip}>${text}</span>`,
-        `<button class="hd-run" data-action="run-start"${clock ? H.clockStart : H.start}>${clock ? 'start clock' : 'start'}</button>`];
+    const tip = stopping ? H.stopping(by, when(r.at), r.why, works) : H.stopped(by, when(r.at), r.why, r.time_held);
+    return [`<span class="hd-run-state${stopping ? ' live' : ''}"${tip}>${text}</span>`,
+        `<button class="hd-run" data-action="run-start"${H.start(r.time_held)}>start</button>`];
 }
 // WHO HOLDS THE WORK, changed from the page: once a project has work, `set_mode` takes the change only from the person's
 // page (audit rows 3/10) — each other mode, and `in_chat` for the modes a person holds nodes in; nothing to a reader
@@ -166,24 +172,21 @@ export async function setMode(d) {
             .then(r => r.clone().json().then(b => (said = b?.say || '', r), () => r)), {what: `To ${to}`, ok: () => said && notice(spoken(said.replace(/^Tell the person:\s*/, '')))});   // …said to the person, as every engine sentence the page shows
 }
 // '' when the switch moved — the page then re-reads its header (main.js); signed by the page's session, `via` telling it from a console
+const sentence = t => t && `${t}. `;
 const switchRun = (verb, body) => act(post(`/api/run/${verb}`, body), {ok: null});
 export async function stopRun() {
-    const why = await askInPage('Stop this run? Nothing new starts — no executor, validator or issuer session'
-        + (clockOnly() ? '; deadlines and timeouts still run on the wall (on a graph people hold none is suspended).' : ', no timeout.')
-        + ` Sessions running now finish and their signals land; the graph is not changed. Signed as <b>${esc(S.me?.name || '')}</b>.`,
+    const why = await askInPage('Stop this run? Nothing new starts — no executor, validator or issuer session. '
+        + sentence(CLOCK.stopped(S.runState?.time_held))
+        + `Sessions running now finish and their signals land; the graph is not changed. Signed as <b>${esc(S.me?.name || '')}</b>.`,
         {yes: 'Stop', field: 'why — kept with the stop, shown to whoever looks (optional)'});
     return why === false ? false : switchRun('stop_project', {why});
 }
 // Start sets the system working again — under AUTO its issuer and executors act and spend — so it is asked, as Stop is
-export async function startRun() {
-    const auto = S.graph.mode?.mode === 'auto';
-    return await askInPage('Start this run again? The system starts sessions here once more'
-        + (auto ? ' — under AUTO its executors, validators and issuer act and spend on their own.' : '.')
-        + (clockOnly() ? ' Deadlines ran on the wall while it stood: on a graph people hold, no deadline is suspended.'
-            : ' The time it stood stopped does not count against any deadline.')
-        + ` Signed as <b>${esc(S.me?.name || '')}</b>.`, {yes: 'Start'})
-        && switchRun('start_project', {});
-}
+export const startAsks = r => (r?.hold ? 'Start this project? What is the system\'s to do here starts by itself again: its executor, validator and issuer sessions spend. Where every move is people\'s, nothing starts. '
+    : 'Start this run again? The system may start sessions here once more'
+        + (S.graph.mode?.mode === 'auto' ? ' — under AUTO its executors, validators and issuer act and spend on their own. ' : '. '))
+    + sentence(CLOCK.stood(r?.time_held)) + `Signed as <b>${esc(S.me?.name || '')}</b>.`;
+export const startRun = async () => await askInPage(startAsks(S.runState), {yes: 'Start'}) && switchRun('start_project', {});
 
 // The system's reports about ITSELF (a check contradicting its contract, a tool that cannot run): a quiet channel —
 // they stop and move nothing — so a quiet chip, and none at all while there is none.
@@ -222,7 +225,7 @@ function stalled(calls) {
     // …and a run the person stopped is not stalled: it is stopped, and says so beside the goal
     // …and a graph the system carries nothing of never stalls: its quiet is people's pace, not a run that stopped without an
     // end (the author, 11-15, on «stalled since» over a people's graph once its clock ran)
-    if (calls || clockOnly() || !run || !root || terminal(root.state) || busyNow(procs(), run.sessions)
+    if (calls || !systemWorksHere() || !run || !root || terminal(root.state) || busyNow(procs(), run.sessions)
         || S.runState?.state !== 'running') return '';
     // …the sessions' ends from the server's sum of the project where the calls one by one are not read (`last_at`, seconds)
     const last = Math.max(...run.audit.map(a => a.t), ...run.sessions.map(s => s.end), (S.usageAll?.last_at || 0) * 1e3, 0);

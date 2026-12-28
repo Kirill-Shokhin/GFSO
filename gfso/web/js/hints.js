@@ -24,6 +24,11 @@ import {statesIn, label, TOKENS, WRITES, nameOf} from './vocab.js';
 
 // ── the renderers ──
 const lines = xs => xs.flat(Infinity).filter(Boolean).map(String);
+// what the project's time does under a stop, as the engine says it (`time_held`); nothing where it does not
+export const CLOCK = {
+    stopped: held => held == null ? '' : held ? 'Its time is held: no deadline or timeout runs out meanwhile' : 'Deadlines run on as always',
+    stood: held => held == null ? '' : held ? 'The time it stood is left off every deadline and timeout' : 'Deadlines ran on while it stood',
+};
 // a hover on any element: the page's one tip reads `data-tip` (tip.js); the browser's own `title` box is never drawn
 export const hover = (head, ...rows) => head ? ` data-tip="${esc(lines([head, rows]).join('\n'))}"` : '';
 // a tip's card: the heading, a state badge where one is given, then one row per line — plain text, escaped here
@@ -213,16 +218,16 @@ export const H = {
     past: rows => hover('Made where no node was taken', "Never refused: counted as work the log has no node for, the system's own observation", rows),
     stuck: 'No actionable node and the root is not DONE',
     stalled: 'Nobody owes a move the engine names, and no one acts on any node — a run that stopped without an end; Events shows its last act',
-    stop: hover('Stop the run', 'Nothing new starts: no executor, validator or issuer session, no timeout',
-                'The sessions running now finish and their signals land'),
-    start: hover('Start the run again', 'The time it stood stopped is left off every deadline and timeout'),
+    // …what a stop does to deadlines is the engine's word (`time_held`): kept off them only where every wait is a machine's —
+    // where a person shares the clock it is the wall's, never suspended (§12.2)
+    stop: held => hover('Stop the run', 'Nothing new starts: no executor, validator or issuer session', CLOCK.stopped(held),
+                        'The sessions running now finish and their signals land'),
+    start: held => hover('Start the run again', CLOCK.stood(held)),
     stopping: (by, at, why, working) => hover(`By ${by}\t${at}`, why, `${working.length} still at work; each finishes and its signal lands:`, working),
-    stopped: (by, at, why) => hover(`By ${by}\t${at}`, why, 'Nothing runs and no timeout fires until it is started again'),
-    // …on a graph people hold the system runs nothing there: the switch holds its clock alone, and people's moves land
-    // …and a deadline is never suspended (§12.2): on a graph people hold the engine runs deadlines and timeouts on the wall
-    // whatever this switch says (audit 12-01, W9)
-    clockStart: hover('Start the clock again', 'The system may act here again; deadlines and timeouts ran on the wall while it stood'),
-    clockStopped: (by, at, why) => hover(`By ${by}\t${at}`, why, 'The system acts on nothing here; deadlines and timeouts still run on the wall, and every person\'s move lands'),
+    stopped: (by, at, why, held) => hover(`By ${by}\t${at}`, why, 'The system starts nothing meanwhile', CLOCK.stopped(held)),
+    // …a server's start holds what stood until Start: the engine's own sentence of what waits and what goes on
+    waits: (why, working) => hover('Held until Start', why, ...working.length ? ['At work, asked for by a party:', working] : []),
+    release: hover('Start', "What is the system's to do here starts by itself again; its sessions spend", "Where every move is people's, nothing starts"),
     // the mode: the three modes as items, this project's marked, then how this project's was set
     mode: (doc, mode, set, change = []) => pop('Who holds the work', "It decides which nodes a person holds and which the system does; once the project has work, only the person's page changes it.",
         [...Object.entries(doc).map(([m, text]) => ({head: cap(m), tag: m === mode ? 'this project' : '', on: m === mode, means: text})),
