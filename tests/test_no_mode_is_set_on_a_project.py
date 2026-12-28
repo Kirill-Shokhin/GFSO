@@ -85,7 +85,7 @@ def test_an_agent_working_in_its_chat_writes_its_own_plan_and_the_persons_reques
     name works in its chat and fills the plan with the person; the person's own request is the planner's."""
     asked = []
     monkeypatch.setattr(TL._planning, "author", lambda *a, **k: asked.append(a) or "")
-    monkeypatch.setattr(TL, "_plan_written", lambda text: {"path": "written"})
+    monkeypatch.setattr(TL, "_plan_written", lambda text, *_: {"path": "written"})
     monkeypatch.setattr(TL, "_PLANNING", {})
     e = _engine()
     e.performs_in_chat(AGENT.name)

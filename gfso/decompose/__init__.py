@@ -51,7 +51,7 @@ from gfso.config import ROOT_ID, MODEL_DEFAULT, agent_id, flag, sufficiency_at_a
 from gfso.core.graph.review import digest
 from gfso.critic.runner import (_undecided_obligations, critique_node, criterion_digest, draft_engine, drafting,
                                 WordsToBe, keep_the_authorings_reading, record_goal_reading, review_decomposition as critique_review,
-                                review_draft, the_authorings_reading, unpinned_clauses)
+                                read_with_its_split, review_draft, the_authorings_reading, unpinned_clauses)
 from gfso.engine.admission import ROOT_DRAFT
 
 REPAIR_ROUNDS = 2
@@ -1483,7 +1483,7 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
             raise
     land(engine, rid, act,
          review if whole else      # …a plan file's go: its admission, or its file's review (`tools_llm._the_landings_readers`)
-         _the_root_read_once(review or (lambda e, n: critique_review(e, TaskId(n), llm=llm)), reading, llm),
+         _the_root_read_once(review or (lambda e, n, read=None: critique_review(e, TaskId(n), llm=llm, read=read)), reading, llm),
          answer, spec, keep)
     keep_the_authorings_reading(engine, TaskId(str(rid)), reading)
     calls = list(calls_of(llm))
@@ -1496,11 +1496,16 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
 
 def _the_root_read_once(review, reading: "dict | None", llm):
     """`review` for the landing of an authoring — save a root it creates, whose goal the authoring already read in the
-    draft (`_close_the_goals_obligations`): that reading is taken where it stands (`runner.the_authorings_reading`)."""
+    draft (`_close_the_goals_obligations`): that reading is taken where it stands (`runner.the_authorings_reading`),
+    beside the split's where it is posed with one."""
     def read(engine: Engine, node: str) -> None:
         """The draft the landing names, read."""
-        if engine.draft(TaskId(node))[0] == ROOT_DRAFT and (reading or {}).get("goal_read"):
-            review_draft(engine, TaskId(node), llm, read=the_authorings_reading(reading))
+        kind, _, act, _ = engine.draft(TaskId(node))
+        goal = the_authorings_reading(reading) if kind == ROOT_DRAFT and (reading or {}).get("goal_read") else None
+        if goal and act.get("split"):
+            review(engine, node, read_with_its_split(goal))
+        elif goal:
+            review_draft(engine, TaskId(node), llm, read=goal)
         else:
             review(engine, node)
     return read

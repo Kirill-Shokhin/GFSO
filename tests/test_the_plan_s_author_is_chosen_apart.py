@@ -56,7 +56,7 @@ def test_the_plan_file_is_reviewed_on_the_systems_model_not_its_authors(monkeypa
     monkeypatch.setattr(TL._planning, "refine", lambda text, note, model, review, *a, **k: got.update(
         author=model, review=review) or "")
     monkeypatch.setattr(TL._planning, "text_of", lambda p: p)
-    monkeypatch.setattr(TL, "_plan_written", lambda text: {})
+    monkeypatch.setattr(TL, "_plan_written", lambda text, *_: {})
     written(TL.plan, e, "sort a file") if verb == "plan" else written(TL.refine_plan, e, "x", "a note")
     assert got == {"author": "claude-sonnet-5-5", "review": "claude-haiku-5-5"}
 

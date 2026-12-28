@@ -68,7 +68,7 @@ from gfso.engine.acts import NO_ROW_YET
 from gfso.engine.blind import WAS_RIGHT, unshown
 from gfso.derivations import derivation, deriving
 from gfso.engine.validation import Unread
-from gfso.engine.admission import DRAFTING, SPLIT_DRAFT
+from gfso.engine.admission import DRAFTING, ROOT_DRAFT, SPLIT_DRAFT, VERSION_DRAFT
 from gfso.engine.audit import RE_ISSUED, on_current_version
 from gfso.engine.audit import standing_block
 from gfso.engine.turns import CAN_BLOCK, FREE_ANSWERS, STANDING, names
@@ -2800,7 +2800,8 @@ def machine_answers(verbs: "Verbs | None"):
     given its OWN turn of the issuer on the plan question (`settle` with it in `focus`). A turn that changes the split
     returns it, landed and read anew; a challenge goes live on the node; a dispute is carried onto the draft's record. What
     it does not answer stays open — nothing is explored in a review's place —, its person's (`build.land`): so with a plan
-    handed in closed, of which it remakes nothing, and a root's packet, its goal the person's words. A review that could
+    handed in closed, of which it remakes nothing, and a root's packet, its goal the person's words — of a root posed
+    with its split it answers the split's findings, whose executor it is. A review that could
     not be had is made again after the backoff (`Unavailable`), and after `NO_VERDICT_RUNS` it is its person's."""
     def answer(engine, node: str, spec):
         """The machine's answers to the draft kept on `node`: the spec to land."""
@@ -2811,7 +2812,10 @@ def machine_answers(verbs: "Verbs | None"):
                               f"{rec.get('cause')}): it is read again")
         if left is None or NO_VERDICT in left:
             return spec          # …that the review cannot be had is answered by a person, never by the machine (§9.9)
-        if not left or verbs is None or draft[0] != SPLIT_DRAFT or engine.authorings.kept_record(node).get(
+        if draft[0] == ROOT_DRAFT:
+            who, left = str(draft[1][2]), [k for k in left if engine.whose_finding(tid, k) == str(draft[1][2])] if draft[2].get(
+                "split") else []
+        if not left or verbs is None or draft[0] == VERSION_DRAFT or engine.authorings.kept_record(node).get(
                 "build", {}).get("closed"):
             return spec
         with drafting(engine) as s:
@@ -2826,6 +2830,8 @@ def machine_answers(verbs: "Verbs | None"):
                     before = extract_spec(s, node)
                     out = settle(s, default_agents(), tid, "plan", who, verbs, focus=key)
                     if out.get("move") == "challenge" and (said := s.challenge_reason(tid)):
+                        if draft[0] == ROOT_DRAFT:      # …not issued yet: what its packet lacks is its person's to say
+                            break
                         _tools.signal(engine, node, "CHALLENGE", who, reason=said)    # …the packet's defect is its issuer's
                         break
                     if (now := extract_spec(s, node)) != before:

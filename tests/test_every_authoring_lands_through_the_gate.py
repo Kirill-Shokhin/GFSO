@@ -33,7 +33,7 @@ from tests.engines import old_record
 from tests.support import words_asked, words_read, criterion, issuer_sweep, make_engine, splits_before_the_draft_gate, first_step
 from tests.test_a_re_issued_dependency_does_not_stall_the_plan import _plan as _reissue_plan
 from tests.test_an_escalated_node_is_re_decomposed_by_its_issuer import _escalated
-from tests.test_a_packet_over_no_criteria_is_not_one import _Model, _PLAN
+from tests.test_a_packet_over_no_criteria_is_not_one import _Model, _PLAN, _Reads
 from tests.test_a_split_is_admitted_over_its_answered_review import RISKS
 from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan
 from tests.engines import _Roster
@@ -106,7 +106,8 @@ def test_a_machines_split_meets_the_same_gate_and_nothing_is_explored_for_it(mon
 
 
 def test_a_draft_that_moved_during_the_round_is_read_once_more(monkeypatch):
-    """A landing compares drafts by the split they leave: one a move meanwhile changed is another draft, read anew."""
+    """A landing compares drafts by the split they leave: one a move meanwhile changed is another draft, read anew — the
+    root's, posed with its split, for the two are read as one and the split's own landing reads nothing again."""
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: Checker())
     e = _engine()
     reviews = []
@@ -117,11 +118,11 @@ def test_a_draft_that_moved_during_the_round_is_read_once_more(monkeypatch):
     act, keep = authoring(e, GOAL, "root", assignee="user")
 
     def moved(spec):
-        """The act, over a split that moved after the root's reading and the split's."""
+        """The act, over a split that moved after its reading."""
         parts = [{**c, "description": c["description"] + " anew"} for c in spec["subtasks"]]
-        return act({**spec, "subtasks": parts} if len(reviews) >= 2 else spec)
+        return act({**spec, "subtasks": parts} if reviews else spec)
     land(e, "root", moved, review, None, _plan(), keep)
-    assert reviews == ["root", "root", "root"], reviews
+    assert reviews == ["root", "root"], reviews
     assert _kids(e) and all(admitted_over_its_review(e.graph, k) for k in _kids(e))
     e.stop()
 
@@ -252,8 +253,8 @@ def test_what_the_machine_spends_in_the_draft_is_on_the_projects_ledger(monkeypa
     e.stop()
 
 
-class Reading(_Model):
-    """The plan author, counting the readings of the root's own goal."""
+class Reading(_Reads):
+    """The plan author and its checker, counting the readings of the root's own goal."""
 
     def __init__(self, **k):
         super().__init__(**k)

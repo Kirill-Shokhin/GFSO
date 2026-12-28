@@ -209,7 +209,7 @@ def review_decomposition(engine, node_id: TaskId, llm=None, read=None, draft: bo
     the change did not touch it (`review.carried_findings`), and a round that could not be had is on its record."""
     used = llm or engine._llm
     if engine.drafts.pick(node_id) is not None:          # …a held act is read where it is named (`Drafts.read`)
-        return review_draft(engine, node_id, used)
+        return review_draft(engine, node_id, used, read)
     n0 = len(calls_of(used))          # this round's calls only: the engine's provider carries every earlier one
     _was = engine.graph.get_task(node_id)
     # what this round reads, stamped before it reads: an edit landing while the checker runs is one it did not read
@@ -556,7 +556,8 @@ def review_draft(engine, node_id: TaskId, llm=None, read=None) -> NodeCritique:
     stands — an engine over it that writes nothing to it (`drafting`), so the review reads what the act leaves, its
     context and the earlier record with its answers included — and recorded with the draft it read (`Engine.draft_key`),
     which the bar compares (§11.5): the draft's own record (`review.draft_record_key`), the standing split's review left
-    as it stands. A split is read by `critique_node`, a root as posed (`_root_reading`); `read`: a reading made elsewhere
+    as it stands. A split is read by `critique_node`, a root as posed (`_root_reading`), with the split it is posed with
+    (`read_with_its_split`) — what that split leaves then on its record, for its admission; `read`: a reading made elsewhere
     and taken as this one (a plan file's review). A review that could not be had — the checker refused, raised or
     unreadable — is recorded so, with its cause, its runs over the same draft counted (`no_verdict_runs`)."""
     draft, key, at = engine.draft(node_id), engine.draft_key(node_id), engine.drafts.held(node_id)
@@ -564,7 +565,8 @@ def review_draft(engine, node_id: TaskId, llm=None, read=None) -> NodeCritique:
     split = node is not None and bool(engine.graph.get_active_children(node_id))
     read = read or (functools.partial(critique_node, root=True) if split and (
                         draft[0] == VERSION_DRAFT or contract is not None and reads_less(node.spec, contract)) else
-                    critique_node if draft[0] == SPLIT_DRAFT else _root_reading)
+                    critique_node if draft[0] == SPLIT_DRAFT else read_with_its_split() if draft[2].get("split") else
+                    _root_reading)
     was = the_drafts_review(engine._storage, at)
 
     def had(*a) -> NodeCritique:
@@ -577,7 +579,7 @@ def review_draft(engine, node_id: TaskId, llm=None, read=None) -> NodeCritique:
     with drafting(engine) as scratch:
         if was:                  # …the draft's earlier review is its prior: its answers carry, its reading is reused
             scratch._storage.store_critique(node_id, json.dumps(was))
-        scratch.admit_a_draft(draft)
+        posed = scratch.admit_a_draft(draft)
         for w in engine.drafts.words(at):        # …what he said with the act, under the ids its landing keeps
             scratch.mint(**w)
         critique = review_decomposition(scratch, node_id, llm, read=had, draft=True)
@@ -585,7 +587,8 @@ def review_draft(engine, node_id: TaskId, llm=None, read=None) -> NodeCritique:
     limited = refused_by_limit(calls_of(llm)) if not rec.get("measured") else False       # …lifts by itself: no run of it
     runs = (was.get("no_verdict_runs", 0) if was.get("draft_key") == key else 0) + (not rec.get("measured") and not limited)
     engine._storage.store_critique(TaskId(draft_record_key(at)), json.dumps(
-        {**rec, "draft_key": key, "no_verdict_runs": runs, "at_creation": draft[0] != SPLIT_DRAFT and not split}))
+        {**rec, "draft_key": key, "no_verdict_runs": runs, "at_creation": draft[0] != SPLIT_DRAFT and not split,
+         **({"posed_with": posed} if posed else {})}))
     return critique
 
 
@@ -637,6 +640,16 @@ def _as_the_roots(node_id: TaskId, short: "_Reading") -> NodeCritique:
                         semantic_findings="\n".join([*map(undecided_line, short), *_beside_lines(short)]))
 
 
+def read_with_its_split(goal=None):
+    """The reading of a root posed with its split: the split's, and its own goal's beside it — `goal`, where its authoring
+    made that already."""
+    def read(engine, node_id: TaskId, llm=None) -> NodeCritique:
+        """The two read."""
+        split = _split_reading(engine, node_id, llm)
+        return split if split.semantic_covered is None else _with_its_root(split, (goal or _root_reading)(engine, node_id, llm))
+    return read
+
+
 def _with_its_root(split: NodeCritique, root: NodeCritique) -> NodeCritique:
     """A split's reading with its node's own goal's (`_root_reading`) made beside it: one reading of the two."""
     none = None in (split.semantic_covered, root.semantic_covered)
@@ -646,6 +659,7 @@ def _with_its_root(split: NodeCritique, root: NodeCritique) -> NodeCritique:
         residue=root.residue + split.residue, background=root.background + split.background,
         closed=root.closed + split.closed, goal_reading=root.goal_reading, goal_whole=root.goal_whole,
         ended=root.ended + split.ended, answers_read=root.answers_read + split.answers_read,
+        clauses_read={**(split.clauses_read or {}), **(root.clauses_read or {})} or None,
         semantic_findings="\n".join(filter(None, (split.semantic_findings, root.semantic_findings))))
 
 

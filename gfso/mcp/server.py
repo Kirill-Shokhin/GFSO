@@ -301,9 +301,10 @@ def _the_go_says(out: dict) -> str:
 def _unread_go(name: str, engine, kwargs) -> Optional[dict]:
     """The go is a plan file the customer read: a request making a new root would plan and run in one call, nobody
     reading the plan (the author: «пока заказчик не убедится… запускать нельзя») — save where the caller works in its
-    own chat, its request answered with the file to fill. Refused at this door only, lifted by the customer's own
-    `plan` first; the harnesses that plan and run in one call do not come through it."""
-    if name != "auto_decompose" or any(kwargs.get(k) is not None for k in ("plan", "spec", "writing")):
+    own chat, its request answered with the file to fill, or lands or takes back what is held: no plan is made. Refused
+    at this door only, lifted by the customer's own `plan` first; the harnesses that plan and run in one call do not come through it."""
+    if name != "auto_decompose" or any(kwargs.get(k) is not None for k in ("plan", "spec", "writing")) or (
+            kwargs.get("land") or kwargs.get("withdraw")):
         return None
     root = kwargs.get("root_id") or ROOT_ID
     if T.holds_its_work(engine, root, kwargs.get("assignee")) or any(str(t.id) == root for t in engine.all_tasks()):

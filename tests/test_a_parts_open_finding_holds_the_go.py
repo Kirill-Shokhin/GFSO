@@ -53,14 +53,15 @@ def test_the_go_waits_on_it_and_names_the_lift_that_works(monkeypatch, dispute):
     e.stop()
 
 
-def test_beside_the_goals_own_the_split_lands_over_no_silence(monkeypatch):
-    """The root waits on the goal's own; those answered, it lands and its split is read anew, never landed unread."""
+def test_beside_the_goals_own_the_goal_waits_for_both(monkeypatch):
+    """The goal's own and a part's are one plan's: the goal is issued over neither alone, so never without its split."""
     own = {"obligation": "prints totals", "admits": "none"}
     e, out = _go(monkeypatch, _plan(), {"undecided_obligations": [own, PART], "semantic_covered": False})
-    assert out["open_findings"] == ["undecided: prints totals"], "the root's creation reads the goal's own"
+    assert out["open_findings"] == ["undecided: prints totals", KEY], out
     T.dispute_finding(e, "root", "undecided: prints totals", "the counts are read one file at a time", agent="user")
-    again = TL.auto_decompose(e, root_id="root", land=True)         # …no checker answers here
-    assert again.get("kept") and e.graph.get_task(ROOT) is not None and not e.graph.get_active_children(ROOT), again
+    again = TL.auto_decompose(e, root_id="root", land=True)
+    assert again["held"] and again["open_findings"] == [KEY] and e.graph.get_task(ROOT) is None, again
+    assert not _lifted(e, again).get("error") and len(e.graph.get_active_children(ROOT)) == 2
     e.stop()
 
 

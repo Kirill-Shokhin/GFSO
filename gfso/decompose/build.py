@@ -265,12 +265,13 @@ def _this_round(engine, rid, changed, mappings, max_iterations, authored: tuple,
     return True
 
 
-def _this_round_with_its_fits(engine, d: dict, ns, rid, *round_) -> bool:
-    """`_this_round` — and, where its draft's review is owed, the parts' session fits and deferrals kept with the draft
+@contextlib.contextmanager
+def _fits_with_the_draft(engine, d: dict, ns, rid):
+    """Where the draft of an act made here is held, the parts' session fits and deferrals kept with it
     (`Engine.draft_then`): they are the plan its parent's review reads (`review.review_read`), written where it is
     read, and after the act where it lands."""
     try:
-        return _this_round(engine, rid, *round_)
+        yield
     except DraftUnreviewed:
         engine.draft_then(rid, lambda e: _record_the_session_fit(e, d, rid, ns))
         raise
@@ -489,10 +490,7 @@ def _build_graph_live(d: dict, request: str, engine: Engine, rid: TaskId,
     # else's root (correctly rejected by the issuer/executor guards).
     root_actor = A if existing is None else AgentId(existing.assignee)
     contract = None   # the root's contract as this round re-authors it — written with the split, never before it
-    if existing is None:
-        engine.assign_task(rid, Spec(request, root_crit, (), scope=scp, name=d.get("name", "")), A,
-                           max_iterations=max_iterations); engine.wait_idle()
-    elif not contract_fixed:   # …and only where the split's author is its issuer (`held_contract`)
+    if existing is not None and not contract_fixed:   # …and only where the split's author is its issuer (`held_contract`)
         # The decomposer OWNS the root's CRITERIA: it re-authors them to the derived V-set, so the child
         # `covers` mappings resolve against real criteria. An issuer's hand-written root criteria are
         # pseudo-criteria (untrusted) — keeping them would strand coverage (CHECK-1 fail). But the human's
@@ -531,12 +529,19 @@ def _build_graph_live(d: dict, request: str, engine: Engine, rid: TaskId,
     changed = _children_that_changed(engine, rid, children, mappings, dropped, deps)
     drops = _the_children_this_split_drops(engine, rid, children)
     changed, drops, contract = _keeping_what_moved(existing, contract, moved, changed, drops, mappings, dropped)
-    # a plan the model authored for a root a machine holds is that machine's decision (§9.7), though the customer's call
-    # runs it: the root's first ASSIGN above is his go, and a closed plan is his too. A party's own call is his
-    with system_decides(engine.machine_decomposes(root_actor) and not closed), amid(
+    if existing is None:        # …his go, posed with its split: held, it is held whole, and nothing of either is issued
+        with _fits_with_the_draft(engine, d, ns, rid):
+            engine.assign_task(rid, Spec(request, root_crit, (), scope=scp, name=d.get("name", "")), A,
+                               max_iterations=max_iterations, split=dict(
+                                   children=changed, criterion_mappings=mappings or None, max_iterations=max_iterations,
+                                   register=Register(authored) if (authored := _register_of(d)) else None,
+                                   deps={str(c[0]): deps[str(c[0])] for c in changed}, covers_risks=risks) if changed else None)
+            engine.wait_idle()
+    with system_decides(engine.system_admits(root_actor, closed)), amid(
             stands=[f"{rid}, issued"] * (existing is None)):
-        stands = _this_round_with_its_fits(engine, d, ns, rid, changed, mappings, max_iterations, _register_of(d),
-                                           drops, dropped, contract, deps, risks)
+        with _fits_with_the_draft(engine, d, ns, rid):
+            stands = _this_round(engine, rid, changed, mappings, max_iterations, _register_of(d), drops, dropped, contract,
+                                 deps, risks)
     if not stands:
         return engine, rid, dropped, None   # nothing of this split stands: no contract, no register, no consent
     _record_the_session_fit(engine, d, rid, ns)

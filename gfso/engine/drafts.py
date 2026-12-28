@@ -17,7 +17,7 @@ from gfso.config import SYSTEM, caller_id
 from gfso.core.graph import Graph
 from gfso.core.graph.model import project_deadline_s, project_now
 from gfso.core.graph.review import draft_record_key
-from gfso.core.types import (TERMINAL_STATES, AcceptedRiskItem, Criteria, DepEdge, Predictability, Probe, Register,
+from gfso.core.types import (TERMINAL_STATES, AcceptedRiskItem, Criteria, CriterionMapping, DepEdge, Predictability, Probe, Register,
                              RevisionReason, Spec, State, TaskId)
 
 from .admission import DRAFTING, ROOT_DRAFT, SPLIT_DRAFT, took_the_drafts_review
@@ -30,7 +30,7 @@ ENDED = "held-ended:"
 BOUND = "its bound passed with its reading unanswered: nothing of it was issued"
 #: the slot a goal's own Dep edges are held in, apart from its version (`Drafts.id`)
 EDGES = "a goal's edges"
-_KINDS = {c.__name__: c for c in (AcceptedRiskItem, Criteria, DepEdge, Predictability, Probe, Register, RevisionReason, Spec)}
+_KINDS = {c.__name__: c for c in (AcceptedRiskItem, Criteria, CriterionMapping, DepEdge, Predictability, Probe, Register, RevisionReason, Spec)}
 
 
 def _written(x):

@@ -19,7 +19,7 @@ from gfso.core.types import (Signal, State, SignalData, SignalOutcome, Refusal, 
                              settled_positive, Spec, Criteria, Probe, AcceptedRiskItem, Register, register_of, Task,
                              CheckResult, CriterionMapping, DepEdge, seams_apart, LLMProviderPort, AgentPort,
                              StoragePort, ClockPort, SystemClock, RunnerPort, ThreadRunner, TERMINAL_STATES,
-                             DoneReason, RevisionReason, the_system_decides)
+                             DoneReason, RevisionReason, system_decides, the_system_decides)
 from gfso.core.graph import Graph
 from gfso.core.graph.model import (admission_key, project_max_iterations, GENERATION, cycle_children, cycle_stands_without,
                                    dep_order_refutations, dep_scope, generation_of_task, start_waits, signs_as,
@@ -166,6 +166,20 @@ _PACKET_ACT = ("new_assignee", "deadline", "max_iterations", "justification")
 
 #: is the signal sent here a write of an admission that passed the bar (`Engine._admit`)?
 _ADMITTING: contextvars.ContextVar = contextvars.ContextVar("admitting", default=False)
+
+
+#: the split a root is posed with (`assign_task`), read at both its passes of the bar: the verb's and its signal's
+_POSED_WITH: contextvars.ContextVar = contextvars.ContextVar("posed_with", default=None)
+
+
+@contextlib.contextmanager
+def _posed_with(split: Optional[dict]):
+    """The root created here is posed with `split`."""
+    token = _POSED_WITH.set(split)
+    try:
+        yield
+    finally:
+        _POSED_WITH.reset(token)
 
 
 @contextlib.contextmanager
@@ -585,17 +599,14 @@ class Engine:
         one made as posed, lands it: it leaves once that write succeeds (`_landing`), and stays held where it is refused."""
         if not self._validate or not l2_gate_on(self._graph) or self._graph.setting(DRAFTING):
             return {}
-        caller = None if the_system_decides() else CALLER.get()
-        who = by or (caller.name if caller is not None else party)
-        signs = by is None and the_system_decides() or self.answers_for(party, who)
+        who, signs = self.signer(party, by)
         slot = EDGES if draft[0] == VERSION_DRAFT and draft[1][0] == "DEPS" else draft[0]
         at = self.drafts.pinned(node, slot) or self.drafts.id(node, slot, by or party)
         held = None if self.drafts.pinned(node, slot) else self._held(node, at)
         if stands is not None and held is None:
             return stands
         if not signs:           # …and no one else's act alters, replaces or lets go what a party holds
-            raise ValueError(f"{draft[0]} on {node} is {party}'s act, and '{who}' does not sign as {party}: nothing is "
-                             f"kept")
+            raise ValueError(self._not_his(draft[0], node, party, who))
         changed, over, items = ("", "", []) if held is None else self._over(node, at, held, draft)
         lands_held = (lambda said: self._lands(at, who, said)) if held is not None or self.drafts.pinned(node, slot) else (
             lambda said: None)
@@ -607,6 +618,10 @@ class Engine:
             lands_held(words)
             return stands
         rec = the_drafts_review(self._storage, at)
+        if draft[0] == SPLIT_DRAFT and rec.get("draft_key") != key and (
+                made := self.get_critique(node) or {}).get("posed_with") == key:    # …read with its root's creation, and answered
+            rec = {**{k: v for k, v in made.items() if k != "posed_with"}, "draft_key": key, "at_creation": False}
+            self._storage.store_critique(TaskId(draft_record_key(at)), json.dumps(rec))
         left = open_findings(rec) if rec.get("draft_key") == key else None
         words = self._held_words(at, node, slot)
         if left == []:          # …installed now: never undoing unsaid what was installed after it was held
@@ -629,6 +644,11 @@ class Engine:
                 plain(f"its review could not be had ({rec.get('cause')})" if rec.get("draft_key") == key else
                       "no review of this draft stands")) + f" — {self.lift_of(node)}", key, str(node), at, composed=over,
                               changed=changed)
+
+    @staticmethod
+    def _not_his(kind: str, node, party, who) -> str:
+        """The refusal of `who`'s act where it is `party`'s."""
+        return f"{kind} on {node} is {party}'s act, and '{who}' does not sign as {party}: nothing is kept"
 
     def _held_words(self, at: str, node, slot: str) -> list[dict]:
         """What the person said with the act `at` holds on `node`, with what the signal under way adds (`_SAID`), each
@@ -821,6 +841,13 @@ class Engine:
                 f"`auto_decompose(root_id='{node}', land=true)`; or its author takes it back, nothing of it issued: "
                 f"`auto_decompose(root_id='{node}', withdraw=true)`")
 
+    def signer(self, party, by=None) -> tuple:
+        """(who makes an act that is `party`'s — `by`, else a door's caller, else `party` himself —, does he sign as him):
+        the bar's one reading, asked too of a split before its goal is issued."""
+        caller = None if the_system_decides() else CALLER.get()
+        who = by or (caller.name if caller is not None else party)
+        return who, by is None and the_system_decides() or self.answers_for(party, who)
+
     def answers_for(self, party, who) -> bool:
         """Does `who` answer what is `party`'s — the party itself, or its person: the one it works for where it is the
         system's or his agent working in its chat (`in_chat_names`), any of his names where it is his (§10.1, §10.4)?"""
@@ -892,13 +919,17 @@ class Engine:
                              f"`auto_decompose(root_id='{t.parent_id}', land=true)` makes this act")
 
     def _root_over_its_review(self, task_id, spec: Spec, assignee, poser, **act) -> None:
-        """A root's creation at the bar, kept as posed."""
+        """A root's creation at the bar, kept as posed — with the split it is posed with. Landed where it is held, it stays
+        its poser's: another's landing neither takes it over nor lands it."""
         if self._graph.get_task(task_id) is None:
-            caller = None if the_system_decides() else CALLER.get()
-            by = str(caller.name if caller is not None else poser)      # …whose it is: the goal's, before it has a holder
+            split, held = _POSED_WITH.get(), self.drafts.kept_as(self.drafts.pinned(task_id, ROOT_DRAFT)).get("party")
+            who, signs = self.signer(held or poser)       # …whose it is: the goal's, before it has a holder
+            if held and not signs:
+                raise ValueError(self._not_his(ROOT_DRAFT, task_id, held, who))
+            by = str(held or who)
             with self._splits:
-                self._over_its_review(task_id, (ROOT_DRAFT, (task_id, spec, assignee), act, None),
-                                      _root_key(self._graph, task_id, spec), by, by=by)
+                self._over_its_review(task_id, (ROOT_DRAFT, (task_id, spec, assignee), {**act, **(
+                    {"split": split} if split else {})}, None), _root_key(self._graph, task_id, spec, split=split), by, by=by)
 
     def _split_over_its_review(self, parent_id, children: list, covers: dict, **act) -> dict:
         """What an act short of an admission would leave of `parent_id`'s split, at the bar — held as the admission that
@@ -959,6 +990,7 @@ class Engine:
         deadline: Optional[datetime] = None,
         issuer: Optional[AgentId] = None,
         covers: tuple = (),
+        split: Optional[dict] = None,
     ) -> Task:
         """Create a task and send ASSIGN signal. Convenience method. A root created here is issued only over a reading
         of its criteria against the person's words (`_over_its_review`), whoever creates it.
@@ -969,6 +1001,9 @@ class Engine:
 
         deadline completes the T=(spec, criteria, deadline) primitive (§2);
         without it CHECK-3 (deadline consistency) is vacuous.
+
+        `split`: the split a root is posed with (`decompose_task`'s arguments), drafted before its issue (§11.5): the
+        root is held on what a review of the two finds, never issued to lose its split after; its executor admits it next.
 
         `max_iterations` bounds the DELIVER→FAIL loop (§12.15) and is a field of the CONTRACT, not a
         property of the installation: the canon fixes the number by fiat (§12.15: "pinned by no
@@ -1021,8 +1056,9 @@ class Engine:
                 f"the issuer of '{task_id}' is its parent's executor ({parent.assignee}), not "
                 f"{issuer}: below a root the issuer is Del(parent) by definition (§10.1).")
         if parent is None:       # …before anything of it is written, its issuer included
-            self._root_over_its_review(task_id, spec, assignee, issuer or assignee, max_iterations=max_iterations,
-                                       deadline=deadline, issuer=issuer, covers=covers)
+            with _posed_with(split):
+                self._root_over_its_review(task_id, spec, assignee, issuer or assignee, max_iterations=max_iterations,
+                                           deadline=deadline, issuer=issuer, covers=covers)
         if issuer and parent is None and self._graph.get_task(task_id) is None:
             self.record_root_issuer(task_id, issuer)
         if why := dep_cycle_closed(self._graph, task_id, [e.from_id for e in seams]):
@@ -1030,7 +1066,7 @@ class Engine:
         source = (parent.assignee if parent and parent.assignee
                   else self._graph.issuer_of(task_id) if self._graph.get_task(task_id) is not None
                   else AgentId(self._storage.get_setting(root_issuer_key(task_id)) or assignee))
-        with amid(left=_edges_said(seams)):
+        with amid(left=_edges_said(seams)), _posed_with(split):
             a = self._landed(SignalData(
                 signal=Signal.ASSIGN, task_id=task_id, spec=spec, source=source,
                 assignee=assignee, parent_id=parent_id, deadline=deadline, max_iterations=max_iterations,
@@ -1749,7 +1785,7 @@ class Engine:
         if (other := self._named_by_another(node_id, criterion, kept)) is not None:
             with self.drafts.at(other):
                 return self._disputed(node_id, criterion, why, agent, rests_on, kind, decided_by, cites)
-        party = self.drafts.record(node_id)["party"] if kept else node.assignee
+        party = self.whose_finding(node_id, criterion) if kept else node.assignee
         if not self.answers_for(party, agent):
             raise ValueError(f"the findings on {node_id} are {party}'s to answer, or his person's (§9.7): '{agent}' is neither")
         if criterion == NO_VERDICT and (party_kind(self._graph, str(agent), self.workforce.roster()) == "machine"
@@ -1934,6 +1970,14 @@ class Engine:
             return ([*others, *([node.spec.description, *node.spec.scope] if node is not None else [])],
                     [(kids.get(part) or {}).get("goal") or ""])
         return others, ([node.spec.description, *node.spec.scope] if node is not None else [])
+
+    def whose_finding(self, node_id, criterion: str) -> str:
+        """Whose a finding of the act held on `node_id` is to answer: that act's party's — but of the split a root is posed
+        with, its executor's, whose the split is to admit (§9.7, §11.5); the goal's own obligations stay the poser's."""
+        kind, args, act, _ = self.draft(node_id)
+        own = {undecided_key(g) for g in self.drafts_review(node_id).get("undecided_obligations") or () if not g.get("part")}
+        return str(args[2]) if kind == ROOT_DRAFT and act.get("split") and criterion not in own else self.drafts.record(
+            node_id)["party"]
 
     def _named_by_another(self, node_id, criterion: str, kept: Optional[str]) -> Optional[str]:
         """Another draft kept on the node whose review names the finding, where the one a call is at does not."""
@@ -3592,14 +3636,21 @@ class Engine:
                     return str(cid)      # …among every child the held admission names: a later act composes with it
         return None
 
-    def admit_a_draft(self, draft: tuple, written: Optional[int] = None) -> None:
+    def admit_a_draft(self, draft: tuple, written: Optional[int] = None) -> Optional[str]:
         """Perform `draft` as `draft` keeps one: where a draft is reviewed, the split as it will stand, or the root as
-        posed (`critic.runner.review_draft`); where it lands, the act it was, written at the log's place `written`."""
+        posed (`critic.runner.review_draft`); where it lands, the act it was, written at the log's place `written`. Returns
+        what the split a root is posed with leaves (`split_key`), by which its own admission knows it was read."""
         kind, args, act, then = draft
         with self.shown(written):
             self._made_as_drafted(kind, args, act)
+            key = None
+            if kind == ROOT_DRAFT and (split := act.get("split")):
+                with system_decides(self.system_admits(args[2])):
+                    self.decompose_task(args[0], **split)
+                key = standing_key(self._graph, self._graph.get_task(args[0]))
         if then is not None:
             then(self)
+        return key
 
     def _made_as_drafted(self, kind, args, act) -> None:
         """The held act itself."""
@@ -3698,6 +3749,12 @@ class Engine:
                 return bool(self.drafts_review(node_id).get("persons"))
         return [at for at in self.drafts.ids(node_id) if persons(at)]
 
+    def system_admits(self, party, closed: bool = True) -> bool:
+        """Does the system itself admit the split of a node `party` holds — one it drives? A plan the model authored is that
+        machine's decision (§9.7), whoever's call runs it; a `closed` one its caller's, where he signs for `party`: who does
+        not signs his go alone, the split being the executor's to admit (§11.5)."""
+        return self.machine_decomposes(party) and not (closed and self.signer(party)[1])
+
     def machine_decomposes(self, decomposer) -> bool:
         """Is a split's decomposer a machine — the system's party under AUTO, a registered machine executor, or a move the
         system makes itself (`system_decides`) — in any mode? Whoever decomposes answers (§9.7): then the machine does."""
@@ -3706,7 +3763,8 @@ class Engine:
     def lands_kept(self, node) -> Optional[str]:
         """The machine that lands the authoring kept on `node` (a root's, not in the graph yet, included) — its
         decomposer, the node's executor, where a mode is set —, or None: it is a party's who decomposes, or its person's:
-        what its machine could not answer (`asks_the_person`), of the goal's own words or of a plan handed in closed."""
+        what its machine could not answer (`asks_the_person`), of the goal's own words or of a plan handed in closed. Of a
+        root posed with its split the split's findings are the machine's (`whose_finding`)."""
         kept, rec = self.authorings.kept.get(str(node)), self.authorings.kept_record(node)
         if kept is None or rec.get("refused") or self.drafts_review(node).get("persons"):
             return None
@@ -3714,7 +3772,9 @@ class Engine:
         who = str(t.assignee) if t is not None else kept[2].get("assignee")
         if not who or not self.machine_decomposes(who):
             return None
-        persons = self.open_l2_findings(TaskId(str(node)), draft=True) and (t is None or kept[2].get("closed"))
+        with self.drafts.read(node, True):
+            left = self.open_l2_findings(TaskId(str(node))) or ()
+            persons = left and kept[2].get("closed") or t is None and any(self.whose_finding(node, k) != who for k in left)
         return None if persons else str(who)
 
     def heard_in_a_scratch(self, node_id, heard: dict, keys) -> None:
@@ -3754,7 +3814,7 @@ class Engine:
             return self.draft_key_of_edges(self._graph.get_task(TaskId(args[1])), act["edges"])
         if kind != SPLIT_DRAFT:
             return _root_key(self._graph, *((args[0], args[1]) if kind == ROOT_DRAFT else args[1:3]),
-                             self.drafts.words(self.drafts.held(node_id)))
+                             self.drafts.words(self.drafts.held(node_id)), act.get("split"))
         node = self._graph.get_task(TaskId(str(node_id)))
         return None if node is None else split_key(self._graph, as_drafted(self._graph, node, *args[1:], **act))
 

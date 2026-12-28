@@ -45,13 +45,14 @@ from gfso.engine import unread
 from gfso.engine.acts import Act
 from gfso.decompose.build import build_graph_live, fits_whole
 from gfso.decompose.his_command import told as command_told
-from gfso.core.graph.review import (DOCUMENTS_NAMED, NO_VERDICT, UNDECIDED, asked_again, at_contact, obliges, open_findings,
-                                    undecided_count, undecided_key, undecided_line, undecided_named)
+from gfso.core.graph.review import (DOCUMENTS_NAMED, NO_VERDICT, UNDECIDED, asked_again, at_contact, finding_keys,
+                                    finding_reasons, obliges, open_findings, undecided_count, undecided_key,
+                                    undecided_line, undecided_named)
 from gfso.core.protocol.procedure import DERIVED_EXITS_0, probes_from
 from gfso.engine.events import emit_cb
 from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, SIGNERS, door_holder, door_role, register_lift, role_holder, signer_arg,
                                signer_due)
-from gfso.engine.validation import (JOINED_AFTER_START, depth_of, heard_on, is_auto_root, replan_refusal,
+from gfso.engine.validation import (JOINED_AFTER_START, depth_of, heard_on, is_auto_root, l2_gate_on, replan_refusal,
                                    in_chat_names)
 from gfso.core.graph.metrics import DIAGNOSTIC_MEANS
 from gfso.core.graph.model import (MAX_ITERATIONS_CEILING, signs_as, bounds_refusal, project_deadline_s, project_now,
@@ -187,8 +188,8 @@ def review_decomposition(engine: Engine, task_id: str, model: Optional[str] = No
         return _reviewed(engine, task_id, model)
 
 
-def _reviewed(engine: Engine, task_id: str, model: Optional[str]) -> dict:
-    """The review `review_decomposition` runs, of what is read here (`Drafts.read`)."""
+def _reviewed(engine: Engine, task_id: str, model: Optional[str], read=None) -> dict:
+    """The review `review_decomposition` runs, of what is read here (`Drafts.read`) — as `read` reads it, where given."""
     _cb = emit_cb(engine, "review")
     # ONE CHECK PER VERSION OF THE PLAN. The verb spends a model run, and nothing stopped a second
     # caller (or the frontier's own directive) from starting another over the same unchanged plan —
@@ -215,7 +216,7 @@ def _reviewed(engine: Engine, task_id: str, model: Optional[str]) -> dict:
         # "the round that actually regressed is the round where the delta reporting switched off".
         _prev_open = engine.stored_review_findings(TaskId(task_id))
         _prev_ts = (engine.get_critique(TaskId(task_id)) or {}).get("ts")
-        out = asdict(_critic_runner.review_decomposition(engine, TaskId(task_id), llm=llm))
+        out = asdict(_critic_runner.review_decomposition(engine, TaskId(task_id), llm=llm, read=read))
     except Exception as e:                      # noqa: BLE001 — no checker could be had for an act that waits on it
         if llm is not None or engine.drafts.pick(TaskId(task_id)) is None:
             raise
@@ -615,7 +616,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     planner = _decompose.default_llm(model, execution=execution_of(engine))   # the one door to the plan's transport
     try:        # …the acceptor recorded inside: whatever ends the go short, `heard_back` lets it go with the words
         assignee, executor, author = _held_as_the_mode_says(engine, root_id, assignee, executor,
-                                                            _split_author(engine, root_id, spec, author), issuer, planners, spec)
+                                                            _split_author(engine, root_id, spec, author), issuer, planners, spec, systems)
         res = decompose_into(engine, request, root_id=root_id, assignee=assignee or caller_id(),
                              child_assignee=executor, llm=planner,
                              depth=depth, model=model, fast=fast, progress=_cb,
@@ -713,7 +714,7 @@ def _say_who_issues(say, root_id: str, assignee: Optional[str], executor: Option
 
 def _held_as_the_mode_says(engine: Engine, root_id: str, assignee: Optional[str], executor: Optional[str],
                            author: Optional[str], issuer: Optional[str] = None, planners: bool = False,
-                           spec: Optional[dict] = None) -> tuple:
+                           spec: Optional[dict] = None, systems: bool = False) -> tuple:
     """(the root's Del, its children's, the split's author) as the go names them, its holders' defaults where it names
     none (`Engine.del_at`) — and, at a new root, who accepts the goal recorded before anything is built: the person or
     the system party for him (`issuer`, `Engine.goal_issuer`). One go writes the same holders and the same acceptor
@@ -741,6 +742,13 @@ def _held_as_the_mode_says(engine: Engine, root_id: str, assignee: Optional[str]
         raise ValueError(f"the goal's parts would be held and issued by its one executor, {assignee}: no seam between "
                          f"them (§10.3). Register a second executor (`register_agent(agent_id=<id>, kind=llm-executor, "
                          f"workdir=<workdir>)` in this project), or name the parts' holder (`executor=<id>`)")
+    if _root is None and (spec or {}).get("subtasks") and l2_gate_on(engine.graph) and not (
+            systems and engine.system_moves_for(assignee) or engine.signer(assignee)[1]):    # …before the goal is issued whole
+        me = caller_id()
+        raise ValueError(f"the split of a goal {assignee} holds is {assignee}'s to admit (§11.5), and '{me}' does not sign "
+                         f"as {assignee}, nothing issued: hold the goal yourself (`assignee='{me}', issuer='system'`), or give "
+                         f"the go on a plan the system wrote (`plan(request=<the goal>)`) with no holder named: an executor "
+                         f"the system drives holds it, and the system admits for him")
     if by is not None:              # …recorded only once the go stands: a refused go leaves no acceptor behind
         engine.record_root_issuer(TaskId(root_id), by)
     return assignee, str(kid) if kid is not None else None, author
@@ -782,12 +790,17 @@ def _the_landings_readers(engine: Engine, plan, goal: str, spec, root_id, said: 
     system planner's product, the engine's own checks run on it all the same. The go is refused first where his words
     ask what the plan does not carry. A file the planner wrote (`reviewed`) is that product: it lands over the review the
     planner ran over exactly it (`_the_files_review`), each finding it leaves open answered by the goal's person, to whom
-    it was shown with the plan — never remade by the machine under the go he gave. Anything else is read by the doors'
+    it was shown with the plan — never remade by the machine under the go he gave; the go of one who signs neither for him
+    nor for its executor is refused with his own lift (`_held_by_its_review`). Anything else is read by the doors'
     review, what stays open answered by whoever decomposes (§9.7): a machine by its own moves (`issuer.machine_answers`),
     a party by himself (None)."""
     beyond, joined = _the_gos_obligations(engine, plan, goal, spec, root_id, said) if plan is not None else ((), {})
     if beyond and not dispute.strip():
         return None, None, _held_by_the_go(root_id, plan, beyond), given
+    if (plan is not None and not given and engine.graph.get_task(TaskId(str(root_id))) is None
+            and (left := holds_the_go(plan, engine.graph)) and spec.get("subtasks")
+            and not engine.signer(_the_goals_holder(engine, assignee, True))[1]):
+        return None, None, _held_by_its_review(plan, left), given
     if given:
         changed = plan is not None and _the_planners(plan)
         return _admitted_by_its_go(str(said).strip(), dispute.strip(), changed), None, None, True
@@ -803,24 +816,57 @@ def _the_persons(engine: Engine, node: str, spec):
     return spec
 
 
-def _the_files_review(plan: str, heard: tuple = (), why: str = "", joined: Optional[dict] = None):
-    """The review the system's planner ran over exactly this file (`planning.author`), taken as the reading of each
-    draft its go lands — no model called: a root's creation reads the goal's undecided obligations; the split, the
-    criteria its parts leave unsecured and their conflicts, with the obligations where no root's creation read them.
-    `heard`: what the go's words oblige that no criterion carries, on every reading, each answered by the person's `why`
-    for running the plan as it stands. What his words were read to oblige — the file's reading, the go's joined to it
-    (`joined`, `_the_gos_obligations`) — lands with the root it creates, every utterance the go stands on recorded read."""
-    doc, rooted = _artifact.parse(_planning.text_of(plan)), set()
-    r, leaf = joined or doc["review"], not (doc["spec"] or {}).get("subtasks")
+def _the_files_findings(doc: dict) -> tuple:
+    """(what a leaf's review leaves to contact, the obligations the go owes, may its split be found short) of a plan file
+    `doc` (`artifact.parse`)."""
+    r, split = doc["review"], bool((doc["spec"] or {}).get("subtasks"))
     sents = {s["id"]: s for s in (r.get("goal_reading") or {}).get("sentences") or ()}
     # …A LEAF HAS NO SPLIT TO SECURE: an obligation of the goal no criterion writes is no failure of an atomic root's
     # validation but of the goal's setting, read at contact (§8.3) — residue, never the go's hold; a note's ask stays his
-    left = tuple(g for g in r.get("undecided_obligations") or () if leaf and _critic_runner.act_of(g) != "note"
-                 and obliges(g, sents))
+    gs = [g for g in r.get("undecided_obligations") or () if obliges(g, sents)]
+    left = tuple(g for g in gs if not split and _critic_runner.act_of(g) != "note")
+    return left, tuple(g for g in gs if g not in left), split
+
+
+def holds_the_go(plan: str, graph=None) -> dict:
+    """{finding: why} of what the review a plan file carries leaves open, where the gate holds its go on it (§11.5): {} for
+    a file its issuer's go admits, or with the gate off."""
+    if not l2_gate_on(graph) or not reviewed(plan):
+        return {}
+    doc = _artifact.parse(_planning.text_of(plan))
+    r, (_, owed, split) = doc["review"], _the_files_findings(doc)
+    if r.get("semantic_covered") is None:
+        return {NO_VERDICT: "its review could not be had, and a round runs it again"}
+    rec = {"undecided_obligations": owed, **({k: r.get(k) for k in ("criteria_verdicts", "conflicts")} if split else {})}
+    said = finding_reasons(rec)
+    return {k: str(said.get(k) or "") for k in finding_keys(rec)}
+
+
+def _held_by_its_review(plan: str, left: dict) -> dict:
+    """The go of one who may not answer the plan's open findings — they are its executor's or the person's (§9.7) — refused
+    before anything is issued, with the lift that is his own (§12.16 (ii)): the customer's note."""
+    path, note = str(_planning.kept(_planning.text_of(plan))), "; ".join(f"{k} — {w}" if w else k for k, w in left.items())
+    why = (f"the plan's review left {len(left)} finding(s) open, and the go is held until none is, nothing issued: {note}. "
+           f"Send them as the note, `refine_plan(plan={path}, note=<them>)`, then give the go on the new file, "
+           f"`auto_decompose(plan=<its path>)`")
+    return {"root_id": None, "subtasks": [], "refused": True, "error": why, "reason": why, "open_findings": list(left),
+            "lifts": {"refine": {"verb": "refine_plan", "plan": path, "note": note}}}
+
+
+def _the_files_review(plan: str, heard: tuple = (), why: str = "", joined: Optional[dict] = None):
+    """The review the system's planner ran over exactly this file (`planning.author`), taken as the reading of each
+    draft its go lands — no model called: a root's creation is read whole, with the split it is posed with, a split of a node that
+    stands by itself.
+    `heard`: what the go's words oblige that no criterion carries, on every reading, each answered by the person's `why`
+    for running the plan as it stands. What his words were read to oblige — the file's reading, the go's joined to it
+    (`joined`, `_the_gos_obligations`) — lands with the root it creates, every utterance the go stands on recorded read."""
+    doc = _artifact.parse(_planning.text_of(plan))
+    r = joined or doc["review"]
+    left, owed, split = _the_files_findings({**doc, "review": r})
+    sents = {s["id"]: s for s in (r.get("goal_reading") or {}).get("sentences") or ()}
     # …with what the review and the reading of the go's words left there, a leaf's or a split's: his to judge on the result
     told = left + tuple(g for g in r.get("residue") or () if obliges(g, sents))
-    owed = tuple(g for g in r.get("undecided_obligations") or () if g not in left and obliges(g, sents))
-    # …and each part's, its split's to secure: read with the split's draft, whichever draft read the goal's
+    # …and each part's, its split's to secure, under its part on whichever draft reads it
     parts = {str(g["part"]): {"part": str(g["part"]), "background": [], "closed": [],
                               **{k: [x for x in gs if x.get("part") == g["part"]] for k, gs in (("open", owed), ("residue", told))}}
              for g in owed + told if g.get("part")}
@@ -828,33 +874,28 @@ def _the_files_review(plan: str, heard: tuple = (), why: str = "", joined: Optio
     def read(engine: Engine, node: str) -> None:
         """The draft on `node` read by the file's review."""
         root = engine.draft(TaskId(node))[0] == _ROOT
-        over = not root and node in rooted            # …the split of the root just read: the goal's reading stands on it
-        if root:
-            rooted.add(node)
-        undecided = tuple(g for g in owed if not (root if g.get("part") else over)) + (() if over else tuple(heard))
-        residue = tuple(g for g in told if root or not over or g.get("part"))
-        verdicts = () if root else tuple(r.get("criteria_verdicts") or ())
-        conflicts = () if root else tuple(r.get("conflicts") or ())
+        undecided = owed + tuple(heard)
+        verdicts, conflicts = (tuple(r.get(k) or ()) if split or not root else () for k in ("criteria_verdicts", "conflicts"))
         gaps = undecided or conflicts or any(v.get("verdict") != "sufficient" for v in verdicts)
-        said, lines = "" if root else str(r.get("semantic_findings") or ""), map(_critic_runner.residue_line, told)
-        found = "\n".join([*(map(undecided_line, undecided) if root else filter(None, [said])),
+        said, lines = "" if root and not split else str(r.get("semantic_findings") or ""), map(_critic_runner.residue_line, told)
+        found = "\n".join([*filter(None, [said]), *(x for x in map(undecided_line, undecided if root else ()) if x not in said),
                            *(x for x in lines if x not in said)])
 
         def reading(scratch: Engine, *_) -> NodeCritique:
             """The file's review as the reading of the draft, over what the go stands on."""
-            kept = _critic_runner.landed_reading(scratch, TaskId(node), r if root else {}, undecided, residue)
+            kept = _critic_runner.landed_reading(scratch, TaskId(node), r if root else {}, undecided, told)
             # …each under the text it was read from: the part as this file states it
             read_of = [{**p, "goal": k.spec.description, "scope": [str(x) for x in k.spec.scope]}
                        if (k := scratch.graph.get_task(TaskId(i))) is not None else p for i, p in parts.items()]
             return NodeCritique(
                 node, gate_passed=bool(r.get("gate_passed", True)),
                 semantic_covered=None if r.get("semantic_covered") is None else not gaps, semantic_findings=found,
-                criteria_verdicts=verdicts, conflicts=conflicts, undecided_obligations=undecided, residue=residue,
-                goal_read=not over and bool(undecided or residue) or bool(root and r.get("goal_reading")),
-                parts_read=bool(parts and not root), parts_obligations=() if root else tuple(read_of), **kept)
+                criteria_verdicts=verdicts, conflicts=conflicts, undecided_obligations=undecided, residue=told,
+                goal_read=bool(undecided or told) or bool(root and r.get("goal_reading")),
+                parts_read=bool(parts), parts_obligations=tuple(read_of), **kept)
         _critic_runner.review_draft(engine, TaskId(node), read=reading)
-        # …only what this draft leaves open: an answer given on the root's creation is carried onto its split's reading
-        # of the same words (`carried_disputes`), and answering it again is refused
+        # …only what this draft leaves open: an answer given before is carried (`carried_disputes`), and answering it again
+        # is refused
         still = set(open_findings(engine.drafts_review(TaskId(node))) or ())
         for g in heard if r.get("semantic_covered") is not None else ():
             if undecided_key(g) in still:
@@ -907,9 +948,9 @@ def _held_by_the_go(root_id, plan: str, beyond: tuple) -> dict:
                     f"`auto_decompose(plan=…, user_said=…, dispute=<their reason>)`, recorded as their answer to each.")}
 
 
-def _the_doors_review(engine: Engine, node: str) -> None:
-    """The Level-2 review the doors run (`review_decomposition`) — of the draft a landing names."""
-    review_decomposition(engine, node)
+def _the_doors_review(engine: Engine, node: str, read=None) -> None:
+    """The Level-2 review the doors run (`review_decomposition`) — of the draft a landing names, as `read` reads it."""
+    _reviewed(engine, node, None, read) if read else review_decomposition(engine, node)
 
 
 def _admitted_by_its_go(said: str, dispute: str, changed: bool = False):
@@ -1430,7 +1471,7 @@ def plan(engine: Engine, request: str = "", model: Optional[str] = None, executo
                                     execution=execution_of(engine), ledger=engine.record_llm_usage)
         except NoPlan as no:
             return {"error": _no_plan(no, "plan")}
-        return _shown(engine, _plan_written(text))
+        return _shown(engine, _plan_written(text, engine.graph))
     return _once(("plan", engine.project_name, request, model, executor, depth, review_model or engine.system_model()),
                  write, engine)
 
@@ -1595,7 +1636,7 @@ def refine_plan(engine: Engine, plan: str = "", note: str = "", model: Optional[
         return _by_handle(writing, engine.project_name)
     if not plan or not note:
         return {"refused": True, "error": "refine_plan needs the plan and the note, or `writing=<handle>` to read one"}
-    if no := _answered(plan):
+    if no := _answered(plan, engine.graph):
         return no
     model = model or engine.planner_model()
 
@@ -1610,21 +1651,21 @@ def refine_plan(engine: Engine, plan: str = "", note: str = "", model: Optional[
             return {"error": _no_plan(no, "refine_plan")}
         except (ValueError, OSError) as e:
             return {"error": str(e)}
-        return _shown(engine, _plan_written(text))
+        return _shown(engine, _plan_written(text, engine.graph))
     return _once(("refine_plan", engine.project_name, plan, note, model, review_model or engine.system_model()), write,
                  engine)
 
 
-def _answered(plan: str) -> Optional[dict]:
+def _answered(plan: str, graph=None) -> Optional[dict]:
     """The refusal of a round over a file whose note is answered and whose go is not refused: three rounds of notes on a
     plan with nothing undecided took 8:28 of a 17-minute run and left it worse, undecided 0→1→8→3 (fresh client,
-    2026-11-09). A round its answer marks NOT ANSWERED, or a file the go refuses, is still the round's to repair."""
+    2026-11-09). A round its answer marks NOT ANSWERED, or a file the go refuses or is held on, is still the round's to repair."""
     try:
         p = _artifact.parse(_planning.text_of(plan))
     except (ValueError, OSError):
         return None                     # …the round's own reading says why it cannot read the file
     if not any("NOT ANSWERED" not in str(n.get("answer", "")) for n in p["notes"]) or \
-            _decompose.go_refusals(p["spec"], p["goal"]):
+            holds_the_go(plan, graph) or _decompose.go_refusals(p["spec"], p["goal"]):
         return None
     return {"refused": True, "error": "this plan already carries an answered note, and the go takes it as it stands: "
                                       "give the go (`auto_decompose(plan=path)`) and tell the person in one line what "
@@ -1692,7 +1733,7 @@ def _the_go(engine: Engine, plan: str, request: str, spec, root_id=ROOT_ID) -> t
 PLAN_TEXT_MAX = 400_000
 
 
-def _plan_written(text: str) -> dict:
+def _plan_written(text: str, graph=None) -> dict:
     """The plan file kept under the state directory by its content, with what the customer reads first and, last in the
     answer, the file's text to read it by. The text only reads: the note and the go take the file."""
     path = _planning.kept(text)
@@ -1705,7 +1746,7 @@ def _plan_written(text: str) -> dict:
     # customer read 40 minutes of plan, gave the go and met the refusal (c_compiler, 2026-11-11)
     refused = _decompose.go_refusals(p["spec"], p["goal"])
     his = _his_command(r, p["spec"], p["notes"])
-    command = f" Tell them: {' '.join(his[_planning.HIS_COMMAND])}" + ("" if _answered(text) else
+    command = f" Tell them: {' '.join(his[_planning.HIS_COMMAND])}" + ("" if _answered(text, graph) else
                                                 " A note can name the command to check by.") if his else ""
     if refused:
         # …a refined file still refused goes to the person, never into a loop
@@ -1745,7 +1786,7 @@ def _plan_written(text: str) -> dict:
                       f"accepted — made with those results in hand, their split rounds run after them and lengthen "
                       f"the run; " if deferred else "")
                    + "and any "
-                   "decision in the file they never asked for." + (f" {contact['at_contact_note']}" if contact else "") + unasked + command + pinned + " " + _after_the_plan(undecided, p["notes"], cannot),
+                   "decision in the file they never asked for." + (f" {contact['at_contact_note']}" if contact else "") + unasked + command + pinned + " " + _after_the_plan(undecided, p["notes"], cannot, list(holds_the_go(text, graph))),
             **({"text": text} if len(text) <= PLAN_TEXT_MAX else {})}
 
 
@@ -1845,16 +1886,22 @@ def written_plan(project, engine: Optional[Engine] = None) -> dict:
             "documents": _kept.documents(p["goal"])}
 
 
-def _after_the_plan(undecided: int, notes: list, cannot: int = 0) -> str:
+def _after_the_plan(undecided: int, notes: list, cannot: int = 0, held: list = ()) -> str:
     """What the customer does with a plan just read. A plan with nothing undecided went through three rounds of notes on
     points the person never raised, 8:28 of a 17-minute run, and came out worse, undecided 0→1→8→3 (fresh client, 2026-11-09).
     A note whose round its answer marks NOT ANSWERED is not spent (`planning.still_open`): told "answered", the customer
     gave the go on a plan its own review held open on the very criterion the round added (2026-11-13). A pinned check
     whose text bash refuses (`cannot`), left by the authoring's repair, is open like an undecided obligation — and the one
-    a note surely repairs: told "nothing is undecided", the go met it (s16b)."""
+    a note surely repairs: told "nothing is undecided", the go met it (s16b). `held`: the findings its go will be held on
+    (`holds_the_go`) — no run is promised over them."""
     go = "give the go, `auto_decompose(plan=path)`; the work then runs unattended: a few minutes on a small task, hours on a large one, say so."
     pins = (f"{_text_refused(cannot)}: review.{_planning.PINS}.cannot_run names each, with "
             "bash's words; a note naming them repairs them. " if cannot else "")
+    if held:
+        why, note = (("could not be had", "'read it again'") if held == [NO_VERDICT] else
+                     (f"left {len(held)} finding(s) open", "<the open lines of its [review]>"))
+        return (f"{pins}Its review {why}, so the go is held until that is answered: `refine_plan(plan=path, note={note})`, "
+                "then read the new file; or the person answers it on the go they give.")
     if notes and "NOT ANSWERED" in str(notes[-1].get("answer", "")) and any(
             "NOT ANSWERED" not in str(n.get("answer", "")) for n in notes[:-1]):
         return (pins + "The last note was NOT ANSWERED, and an earlier one was answered: another round is refused on "
@@ -1983,7 +2030,7 @@ def _written_past_its_call(fn):
             feed: let go before, a reader seeing it free read the authoring still writing."""
             with engine.authorings.writing(node, held=True):
                 out = answering(fn)(*a, **kw)
-            if out.get("error") and not engine.all_tasks():
+            if out.get("error") and not (engine.all_tasks() or engine.authorings.kept or engine.drafts.ids()):
                 out["error"] = (f"{out['error']} — project {engine.project_name} holds nothing: "
                                 f"`delete_project(name={engine.project_name})` removes it")
             if gone.is_set() and (why := out.get("error")):
