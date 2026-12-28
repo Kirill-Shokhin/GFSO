@@ -1134,11 +1134,13 @@ def refuted_said(engine, root_id=None) -> dict:
     reopen the goal still rests on (`uncovered`), whose re-decomposition around them — at a root, a new goal — nothing
     in the system makes and the mode locks at the door: no party in the graph can make either, so they are the run's
     customer's to hear (`tools_llm.needs_its_customer`); unsaid, COMPLETE never came and the run stood silent. And
-    `reopen_yours`, the open reopens that are the customer's own — the goal's issuer the person — which no step offers."""
+    `reopen_yours`, the open reopens that are the customer's own — the goal's issuer the person — which no step offers.
+    `reopen_by_system`: the refuted nodes whose reopen the system makes by itself — what waits for Start under a hold."""
     if not (ids := refuted_passes(engine, root_id)):
         return {}
     rs, held = refuted_reading(engine, ids), set(uncovered(engine, root_id))
-    others = [r for r in rs if r.open and not reopen_is_the_systems(engine, r)]
+    ours = [r.node for r in rs if r.open and reopen_is_the_systems(engine, r)]
+    others = [r for r in rs if r.open and r.node not in ours]
     unmade = [f"'{r.at.id}' for '{r.node}'" for r in others if _not_the_customers(engine, "reopen", str(r.at.id))]
     # …and the customer's own, a goal he accepts: no step offers a reopen, so unsaid it is a move of his nobody wakes him to
     yours = [f"'{r.at.id}' for '{r.node}'" for r in others if f"'{r.at.id}' for '{r.node}'" not in unmade]
@@ -1150,7 +1152,7 @@ def refuted_said(engine, root_id=None) -> dict:
             "refuted_passes_note": (f"{', '.join(ids)} stand(s) at PASS while the current recorded verdict for it is "
                                     f"FAIL (`get_verdict`); the record stays on the log (q_V's later fail, §15.4). "
                                     + "; ".join(recovery_said(engine, r) for r in rs) + f". {WITHHOLDS}."),
-            **({"reopen_unmade": unmade} if unmade else {}), **({"reopen_yours": yours} if yours else {}),
+            **({"reopen_by_system": ours} if ours else {}), **({"reopen_unmade": unmade} if unmade else {}), **({"reopen_yours": yours} if yours else {}),
             **({"recovery_unmade": past} if past else {})}
 
 

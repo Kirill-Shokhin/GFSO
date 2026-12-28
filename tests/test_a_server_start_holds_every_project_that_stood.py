@@ -354,6 +354,7 @@ def test_an_ended_project_whose_goal_is_refuted_is_reopened_only_after_its_start
         e = regs[-1].engine("old")
         _asked(e)
         assert e.graph.get_state(TaskId("root")) == State.DONE, "the system reopened it before Start"
+        assert TL.next_steps(e, actor="user")["reopen_by_system"] == ["root"], "what waits for Start is not named"
         TL.start_project(e, by="user")
         _asked(e)
         assert e.graph.get_state(TaskId("root")) != State.DONE, "Start left its reopen unmade: nothing was shown above"
