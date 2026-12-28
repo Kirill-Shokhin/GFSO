@@ -81,6 +81,9 @@ ASKED = ("the words of the TASK STATEMENT (the request, or a file it hands in) w
          "result does what those words ask — its exact output, its errors, its edge cases — quotes them; so does a "
          "child's finer criterion. Empty when no words of the statement demand it: then the requirement is the "
          "system's, not the person's, and the plan tells them so")
+#: …said over a list of obligations: handed the readings' wording, the author quoted that, which the rule finds nowhere
+ASKED_FROM_TASK = ("`asked` is copied word for word from # TASK: the part that states the demand, a part left out marked "
+                   "`…`. A line here is mostly a reading's wording of it, so it is not what to copy.")
 _NAME_DESC = {"type": "object", "properties": {
     "name": {"type": "string"}, "description": {"type": "string"},
     # THE PROCEDURE, WRITTEN WITH THE CRITERION AND BEFORE ANY WORK. A criterion is a DECIDABLE
@@ -634,7 +637,7 @@ def _owed_findings(gaps: list) -> str:
             "Each line is an obligation of the goal and a result that would break it. Author the split so that EVERY "
             "obligation is refused by a PINNED CHECK on the part that builds the behaviour (one check may decide "
             "several: prefer integrated programs compared against the reference over one-case probes). A requirement "
-            "written only as prose in a criterion decides nothing.\n"
+            "written only as prose in a criterion decides nothing. " + ASKED_FROM_TASK + "\n"
             + _listed(gaps, lambda n: "-")) if gaps else ""
 
 
@@ -662,7 +665,7 @@ def _leaf_findings(gaps: list, beside: list) -> str:
             "root criterion whose PINNED CHECKS refuse that result, and each root criterion names the obligation(s) it "
             "answers — several only where they state one demand again. A requirement written only as prose in a "
             "criterion decides nothing. The plan is decided clause by clause: the checks that answer a line refuse a "
-            "result that breaks any one `clause` under it.\n" + _listed(gaps, "{}.".format)
+            "result that breaks any one `clause` under it. " + ASKED_FROM_TASK + "\n" + _listed(gaps, "{}.".format)
             + (BESIDE + _listed(beside, lambda n: f"{len(gaps) + n}.") if beside else ""))
 
 
@@ -691,8 +694,8 @@ LEAF_SCHEMA = {**ATOMICITY_SCHEMA, "properties": {**ATOMICITY_SCHEMA["properties
 LEAF_FOLD = ("\n\n# THIS GOAL IS A LEAF (D = ∅)\nIt was read as one executor's whole with no independently deliverable "
              "parts, and the findings are only the obligations of its words. Emit NO subtasks, mappings, seams or "
              "deferrals, no risk register and no denial — a leaf has no split. Emit `name`, the root criteria — every "
-             "obligation listed answered by one, `obligations` the number(s) there it answers, its `asked` quoting the "
-             "words it comes from, each decided by its pinned checks — any `scope` the words exclude, and `whole_volume` / "
+             "obligation listed answered by one, `obligations` the number(s) there it answers, its `asked` copied word for "
+             "word from the part of # TASK it comes from, each decided by its pinned checks — any `scope` the words exclude, and `whole_volume` / "
              "`whole_fits_one_session`. Only where the goal proves to hold a part another agent could deliver and have "
              "accepted on its own, emit the parts as `add_subtasks`: the plan is then authored by the full path.")
 # …which obligations a criterion answers, said by the fold: `asked` cannot tell, two obligations quoting one sentence, and
