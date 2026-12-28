@@ -2,7 +2,8 @@
 neither reads the other's answer: on a provider that may be called so they are asked at once, on any other in order — the
 same calls, a failed or refused one meaning what it means alone.
 
-CONTROL: call `_contradictions` and `_clauses_of` in turn in `_Agreement.check` → the tests at once are red; drop
+CONTROL: call `_contradictions` and `_clauses_of` in turn in `_Agreement.check` → the tests at once are red; label
+the split by «the last call» in `runner._clauses` → the unrecorded split's is; drop
 `parallel_safe` from `stats.fan` → the ordered one is; read `calls[-1]` in `complete_structured` → the last is."""
 import json
 import threading
@@ -57,6 +58,24 @@ class Asked(Author, LLMProviderPort):
                            else super(Asked, self).complete_structured(system, user, schema))
 
 
+class Unspawned(Asked):
+    """…whose split fails with nothing on record while the other question still runs: that one answers only once the split
+    is asked again."""
+
+    def __init__(self):
+        super().__init__(fails=SPLIT)
+        self.meet, self.again, self.calls = threading.Barrier(1), threading.Event(), [{"stage": "audit-fold"}]
+
+    def tag_last(self, stage):
+        self.calls[-1]["stage"] = stage
+
+    def _asked(self, kind, *a):
+        if kind == SPLIT and SPLIT in self.said:
+            self.again.set()
+        assert kind != AGREE or self.again.wait(timeout=30)
+        return super()._asked(kind, *a)
+
+
 def _checked(e, llm):
     """rc1's description after the check of a plan where it states X;Y, Y pinned by nothing, and the check itself."""
     agree = D._Agreement(llm, e, "root", "ship wc", True, False)
@@ -93,6 +112,11 @@ def test_a_refused_reading_is_no_answer_and_leaves_the_other_its_own(e, kind, cu
     assert (("root", "rc1") in agree.undecided) == undecided and bool(agree.found) != undecided
 
 
+def test_a_split_that_left_no_record_relabels_no_earlier_call(e):
+    _checked(e, llm := Unspawned())
+    assert [c["stage"] for c in llm.calls] == ["audit-fold", Stage.AUTHORING_AGREE]
+
+
 def test_a_structured_answer_is_judged_by_its_own_call_beside_another():
     """Its reply cut at the limit, another call ending after it: asked for shorter still, and marked its own."""
     class Beside(RecordingProvider):
@@ -110,3 +134,17 @@ def test_a_structured_answer_is_judged_by_its_own_call_beside_another():
     schema = {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}
     assert llm.complete_structured("s", "u", schema) == {"a": "x"}
     assert llm.prompts[1].endswith(RETRY_SHORTER) and [bool(c.get("parse_failed")) for c in llm.calls] == [True, False, False]
+
+
+def test_a_structured_call_that_left_no_record_marks_no_earlier_one():
+    """The call before it, on the same thread, is not its own: neither marked unparsed nor read for why it was cut."""
+    class Unrecorded(RecordingProvider):
+        prompts = []
+
+        def _call(self, system, user):
+            self.prompts.append(user)
+            return "no json"
+    llm = Unrecorded("m")
+    llm._book(record(stop_reason="max_tokens"))
+    assert llm.complete_structured("s", "u", {"type": "object", "properties": {}, "required": ["a"]}) == {}
+    assert "parse_failed" not in llm.calls[0] and not llm.prompts[1].endswith(RETRY_SHORTER)

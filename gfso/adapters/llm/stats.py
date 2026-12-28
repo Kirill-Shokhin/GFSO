@@ -10,6 +10,7 @@ fake or a third-party provider must stay usable without growing them.
 """
 from __future__ import annotations
 
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from gfso.config import max_sessions
@@ -178,15 +179,42 @@ def readings(llm, n: int, read, stage: str) -> list:
     return fan(llm, range(n), lambda _: read(), stage)
 
 
+class _Slots(threading.local):
+    """The slots the fan item this thread runs holds one of; None outside a fan."""
+    held = None
+
+
+_SLOTS = _Slots()
+
+
+def _at_once(items: list, each) -> list:
+    """`each(item)` over `items`, no more running than the sessions the machine and the account are bounded to: a fan per
+    criterion is as wide as the plan. A fan inside an item of another runs under that one's slots — the item's own given
+    up while it waits —, so the bound is one however fans nest."""
+    outer = _SLOTS.held
+    slots = outer or threading.Semaphore(max_sessions())
+
+    def run(x):
+        with slots:
+            _SLOTS.held = slots
+            return each(x)
+    if outer:
+        outer.release()
+    try:
+        with ThreadPoolExecutor(min(len(items), max_sessions())) as pool:
+            return list(pool.map(run, items))
+    finally:
+        if outer:
+            outer.acquire()
+
+
 def fan(llm, items, each, stage: str) -> list:
     """`each(item)` over `items` — independent calls on one provider, at once where it says it may be called so
     (`parallel_safe`), in order otherwise; every call they made labelled `stage` (`readings` is n of the same)."""
     items, n0 = list(items), len(calls_of(llm))
     try:
         if len(items) > 1 and isinstance(llm, LLMProviderPort) and llm.parallel_safe:
-            # …within the sessions the machine and the account are bounded to: a fan per criterion is as wide as the plan
-            with ThreadPoolExecutor(min(len(items), max_sessions())) as pool:
-                return list(pool.map(each, items))
+            return _at_once(items, each)
         return [each(x) for x in items]
     finally:
         for c in calls_of(llm)[n0:]:

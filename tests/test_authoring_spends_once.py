@@ -5,6 +5,8 @@ import json
 import threading
 import time as _t
 
+import pytest
+
 import gfso.decompose as D
 from gfso.adapters.llm.headless import ClaudeCodeProvider
 from gfso.adapters.llm.stats import fan, readings
@@ -127,3 +129,46 @@ def test_a_fan_wider_than_the_sessions_bound_runs_within_it(monkeypatch):
     p = _P()
     assert fan(p, range(12), lambda i: p.complete(i), "s") == list(range(12))
     assert 1 < p.peak <= 3 and [c["stage"] for c in p.calls] == ["s"] * 12
+
+
+def test_a_fan_inside_a_fans_item_runs_within_the_one_bound(monkeypatch):
+    """Two questions asked at once, one of them a fan of its own, under a bound of two: never a third call live — each
+    waits for a third to stand beside it, and none does. CONTROL: a semaphore of its own for each fan → three stand."""
+    class _P(LLMProviderPort):
+        parallel_safe = True
+
+        def __init__(self):
+            self.live, self._l, self.third = 0, threading.Lock(), threading.Event()
+
+        def complete(self, prompt, context=None):
+            with self._l:
+                self.live += 1
+                if self.live > 2:
+                    self.third.set()
+            self.third.wait(0.3)
+            with self._l:
+                self.live -= 1
+            return prompt
+
+    monkeypatch.setenv("GFSO_MAX_SESSIONS", "2")
+    p = _P()
+    inner = lambda: fan(p, range(4), p.complete, "s")
+    assert fan(p, (lambda: p.complete("beside"), inner), lambda ask: ask(), "s") == ["beside", [0, 1, 2, 3]]
+    assert not p.third.is_set()
+
+
+def test_a_fan_whose_call_raises_labels_the_calls_it_made():
+    class _P(LLMProviderPort):
+        def __init__(self, at_once):
+            self.calls, self.parallel_safe = [{"stage": "before"}], at_once
+
+        def complete(self, prompt, context=None):
+            self.calls.append({})
+            if prompt:
+                raise ValueError(prompt)
+
+    for at_once in (True, False):
+        p = _P(at_once)
+        with pytest.raises(ValueError):
+            fan(p, (0, 1), p.complete, "s")
+        assert [c["stage"] for c in p.calls] == ["before", "s", "s"]

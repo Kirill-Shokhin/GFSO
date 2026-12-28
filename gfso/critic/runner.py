@@ -1785,16 +1785,18 @@ def _clauses(engine, task, llm, gs: list, part: bool, stage, retries: int = 0) -
                               + listing(given(g)) + "".join(f" — {RETOLD[w][0]}: {'; '.join(fs)}; {RETOLD[w][1]}"
                                                                    for w, fs in (g.get("_untold") or {}).items())
                               for i, g in enumerate(batch))
-            try:
-                parsed = parse_structured(llm.complete(
-                    prompt=f"{CLAUSES_MARK}\n{listed}\n\n{CLAUSES_ASK.strip()} Answer per number (`n`)."
-                           + schema_instruction(CLAUSES_SCHEMA),
-                    context="You split obligations into their clauses. Nothing else.") or "", CLAUSES_SCHEMA)
-            except Exception:
-                log.warning(f"splitting held findings into clauses failed on {task and task.id}", exc_info=True)
-                parsed = None
-            finally:
-                tag_stage(llm, stage)
+
+            def split():
+                """The batch's one call; None where it failed."""
+                try:
+                    return parse_structured(llm.complete(
+                        prompt=f"{CLAUSES_MARK}\n{listed}\n\n{CLAUSES_ASK.strip()} Answer per number (`n`)."
+                               + schema_instruction(CLAUSES_SCHEMA),
+                        context="You split obligations into their clauses. Nothing else.") or "", CLAUSES_SCHEMA)
+                except Exception:
+                    log.warning(f"splitting held findings into clauses failed on {task and task.id}", exc_info=True)
+            # …its own calls labelled, never «the last»: another question may be asked beside it, and a failed one books none
+            parsed = readings(llm, 1, split, stage)[0]
             got = {str(x.get("n", "")).strip(): x for x in (parsed or {}).get("items") or ()}
             for i, g in enumerate(batch, 1):
                 x = got.get(str(i)) or {}
