@@ -167,7 +167,7 @@ def test_an_exit_pin_that_can_exit_otherwise_is_admitted(cmd):
                                  "(pytest -q | tail -3)", "cd sub && (pytest -q | tail -3)"])
 def test_an_exit_pin_ending_in_a_pipe_is_refused_with_its_lifts(cmd):
     said = " ".join(admission_defects([Criteria("c", "d", check=(Probe("suite", cmd),))]))
-    assert "ends in a pipe" in said and "set -o pipefail;" in said and "`expect`" in said, said
+    assert "holds a `|`" in said and "set -o pipefail;" in said and "`expect`" in said, said
 
 
 def test_an_exit_pin_holding_on_the_base_is_named_a_guard_that_must_be_shown_it_can_fail(monkeypatch):

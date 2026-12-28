@@ -497,10 +497,9 @@ def admission_defects(criteria: Iterable[Criteria]) -> list[str]:
     out += [f"{k}: every probe it pins emits a constant ({', '.join(v)}) and cannot come out false, so the criterion "
             f"forbids nothing (§1.3, §9.6) and a PASS on it observes no work; pin a command that runs the delivery"
             for k, v in sorted(hollow_procedures(crit).items())]
-    out += [f"{k}: its check decided by its exit code ends in a pipe ({', '.join(v)}) — a pipe exits with its last "
-            f"stage, not the program before it, so a failing run would hold; make the program whose exit decides the "
-            f"last stage, or write `set -o pipefail;` before it yourself (a stage a closed pipe ends, as `| head`, then "
-            f"fails the run too), or give the check an `expect`"
+    out += [f"{k}: its check decided by its exit code holds a `|` ({', '.join(v)}) — {PIPE_REFUSED}; or write "
+            f"`set -o pipefail;` before it yourself (a stage a closed pipe ends, as `| head`, then fails the run too), or "
+            f"give the check an `expect`"
             for k, v in sorted(piped_exits(crit).items())]
     out += [f"{k}: {UNBOUNDED_CHECK} — {', '.join(v)}" for k, v in sorted(unrunnable_bounds(crit).items())]
     out += [f"{', '.join(v)}: two checks in words state one behaviour «{b}» — a check in words is performed by the "
@@ -584,6 +583,13 @@ def hollow_procedures(criteria: Iterable[Criteria]) -> dict[str, list[str]]:
         if cmds and all(map(cannot_fail, cmds)) and not any(p.in_words for p in c.check):
             out[c.name] = [p.command for p in cmds]
     return out
+
+
+#: that rule as an author of a check and its refusal both say it — of `pipes_its_exit` as it runs, wider than its reason
+PIPE_REFUSED = ("a pipe exits with its last stage, so an unescaped `|` written anywhere outside quotes, backticks and "
+                "`$( … )` (in a subshell, a `<( … )` or a heredoc too; `||` is none) is refused in such a check unless the "
+                "command writes `set -o pipefail;`: feed a program by `< file`, write its output to a file, and end with the "
+                "program that decides")
 
 
 def piped_exits(criteria: Iterable[Criteria]) -> dict[str, list[str]]:
@@ -766,8 +772,7 @@ EXACT_TEXT = ("true when `expect` is the COMPLETE output the command prints on c
 EXIT_DECIDES = "must exit 0 (decided by the exit code of its last step alone, whatever it prints)"
 EXPECT_TEXT = ("what the command's output must show; left empty (and not `exact`), the check is decided by the "
                "exit code of the command's LAST step alone — it holds exactly when the run exits 0, whatever it prints: make "
-               "the program whose exit decides the last step (`O=$(mktemp -d); pytest -q > $O/log 2>&1; cat $O/log` is decided by `cat`); a pipe "
-               "exits with its last stage, so one ending the command is refused unless it writes `set -o pipefail;`")
+               "the program whose exit decides the last step (`O=$(mktemp -d); pytest -q > $O/log 2>&1; cat $O/log` is decided by `cat`); " + PIPE_REFUSED)
 
 #: What a derivation's writer is told of its exit — one text for the refusal and for every author of one. A judge script's
 #: refusal, the true proof that its pin is wrong, exits non-zero as a broken step does: `set -e` keeps the two apart.
