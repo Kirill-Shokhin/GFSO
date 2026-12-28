@@ -166,6 +166,25 @@ def test_two_built_parts_a_repair_merges_leave_a_plan_the_go_takes(monkeypatch):
     assert D.go_refusals(spec, REQUEST) == []
 
 
+SPLIT_MAPS = {**CRITERIA, "mappings": TWO_PARTS["mappings"]}
+
+
+def test_an_empty_authoring_whose_repair_wrote_criteria_and_mappings_is_still_owed_its_parts(monkeypatch):
+    llm = Scripted(BY_NUMBER, SPLIT_MAPS, TWO_PARTS)
+    kids, spec, problems = _built(monkeypatch, llm, ())
+    assert "no such subtask id" in llm.told[1] and not any(LEAF in t for t in llm.told)
+    assert (sorted(kids), spec["mappings"], problems) == (["root.count", "root.read"], TWO_PARTS["mappings"], [])
+
+
+@pytest.mark.parametrize("first", [SPLIT_MAPS, {**SPLIT_MAPS, "root_criteria": [*FIXED, UNASKED]}],
+                         ids=["then-one-after-the-build", "then-one-before-it"])
+def test_an_empty_authoring_left_without_its_parts_says_so(monkeypatch, first):
+    llm = Scripted(BY_NUMBER, first, CRITERIA)
+    kids, _, problems = _built(monkeypatch, llm, ())
+    assert kids == [] and len(llm.told) > 1 and not any(LEAF in t for t in llm.told)
+    assert problems == [f"mapping '{m['criterion']}'->{m['child_id']}: no such subtask id" for m in TWO_PARTS["mappings"]]
+
+
 @pytest.mark.parametrize("repairs, said", [((MAPPED,), "2 mapping(s) with no part to name are not taken"),
                                            ((ONE_PART,), "its one part exts_py is folded into the whole")], ids=["mappings", "one-part"])
 def test_what_a_leafs_repair_wrote_and_was_not_taken_is_in_the_log(monkeypatch, repairs, said):

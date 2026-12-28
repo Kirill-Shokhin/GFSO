@@ -651,9 +651,9 @@ def _names(text: str, name: str) -> bool:
 
 
 def _is_a_leaf(spec: dict, contract_fixed: bool) -> bool:
-    """Is this plan, as it stands, a leaf's (D(t) = ∅, §2.4): criteria of its own and no part? Its shape alone is read,
-    before each repair: one a repair split is a leaf no more. Neither an empty plan nor a split asked of a node held as
-    issued is one: the parts either lacks are owed."""
+    """Has this plan a leaf's shape (D(t) = ∅, §2.4): criteria of its own and no part? Read of the plan as authored and
+    again before each repair, and a leaf only where both say so: an authoring that came back empty is owed its parts
+    whatever a repair writes, one a repair split is a leaf no more. Nor is a split asked of a node held as issued one."""
     return bool(spec.get("root_criteria")) and not spec.get("subtasks") and not contract_fixed
 
 
@@ -760,7 +760,7 @@ def _repaired_before_build(spec: dict, request: str, llm, executor: str, progres
     rewrote criteria is checked again. `closed`: the plan is the user's, handed in whole — refused as it stands, never
     rewritten by a model; a pin of it that cannot run is no refusal, said in its review."""
     spec = agree.check(spec)
-    history = [spec]
+    history, authored = [spec], _is_a_leaf(spec, contract_fixed)
     for r in range(REPAIR_ROUNDS):
         if not (refused := admission_refusals(spec, contract_fixed) + agree.repair()
                 + (pins.flags(spec, contract_fixed) if pins and not closed else [])
@@ -776,7 +776,7 @@ def _repaired_before_build(spec: dict, request: str, llm, executor: str, progres
         say_progress(f"{r + 1}/{REPAIR_ROUNDS} repairer: {len(refused)} probe(s) the admission refuses, seam(s) its "
                   f"files contradict or criteria their checks deny, before the build: "
                   + " | ".join(x[:140] for x in refused), progress)
-        leaf = _is_a_leaf(spec, contract_fixed)
+        leaf = authored and _is_a_leaf(spec, contract_fixed)
         fixed = audit_fix(llm, request, spec, refused, executor, leaf=leaf) or {}
         tag_stage(llm, f"{Stage.AUDIT_FIX}-pre-{r + 1}")
         history.append(spec)
@@ -854,6 +854,7 @@ def _build_verified(spec: dict, request: str, engine: Engine, root_id: str, assi
     over the base as it writes them (`PinsOnTheBase`); None, none run."""
     hold = (lambda d: held_contract(d, engine.graph.get_task(TaskId(root_id)))) if contract_fixed else (lambda d: d)
     agree = agree or _Agreement(llm, engine, root_id, request, False, contract_fixed)
+    authored = _is_a_leaf(spec, contract_fixed)
     spec = hold(_repaired_before_build(hold(spec), request, llm, executor, progress, contract_fixed, agree, closed, pins))
     _no_plan(spec, engine, root_id, llm, contract_fixed)
     if closed:
@@ -877,7 +878,7 @@ def _build_verified(spec: dict, request: str, engine: Engine, root_id: str, assi
             say_progress(f"{r + 1}/{REPAIR_ROUNDS} repairer: {len(problems)} problem(s) → corrective auditor (patch)…",
                       progress)
             enter_stage(llm, f"{r + 1}/{REPAIR_ROUNDS} repairer")
-            leaf = _is_a_leaf(spec, contract_fixed)
+            leaf = authored and _is_a_leaf(spec, contract_fixed)
             fixed = audit_fix(llm, request, spec, problems, executor, leaf=leaf)
             tag_stage(llm, f"{Stage.AUDIT_FIX}-{r + 1}")
             if not fixed:
