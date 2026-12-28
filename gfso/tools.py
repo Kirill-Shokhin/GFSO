@@ -1725,6 +1725,9 @@ def graph_read(engine: Engine, root_id: Optional[str] = None, depth: Optional[in
               # …and the mode scope it lies in, by the node he set it at, with the top it lies under (§10.4)
               **({"scope": s["node"], "mode_top": s["top"]} if (s := scope(t)) else {}),
               "parent_id": str(t.parent_id) if t.parent_id else None,
+              # …and at a root who issues it (§10.1: the goal's issuer, outside the graph) — below one it is the
+              # parent's holder, which the reader has; its kind is `parties`'
+              **({"issuer": str(i)} if not t.parent_id and (i := engine.graph.issuer_of(t.id)) else {}),
               **({"beneath": under[str(t.id)]} if under is not None else {})} for t in tasks]
     edges = [{"source": str(t.parent_id), "target": str(t.id), "type": "parent-child"}
              for t in tasks if t.parent_id and (inside is None or str(t.parent_id) in inside)]
