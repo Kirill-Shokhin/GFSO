@@ -836,7 +836,7 @@ def _repaired_before_build(spec: dict, request: str, llm, executor: str, progres
                                "(`open_plan=true`) for the system to repair")
         say_progress(f"{r + 1}/{REPAIR_ROUNDS} repairer: {len(refused)} probe(s) the admission refuses, seam(s) its "
                   f"files contradict or criteria their checks deny, before the build: "
-                  + " | ".join(x[:140] for x in refused), progress)
+                  + " | ".join(refused), progress)
         leaf = authored and _is_a_leaf(spec, contract_fixed)
         fixed = audit_fix(llm, request, spec, refused, executor, leaf=leaf) or {}
         tag_stage(llm, f"{Stage.AUDIT_FIX}-pre-{r + 1}")
