@@ -529,7 +529,7 @@ def test_a_pin_no_work_can_run_is_open_in_the_answer_never_nothing_undecided(not
 
 def test_once_the_note_round_is_spent_the_pins_stand_flagged_and_no_second_note_is_invited():
     said = TL._after_the_plan(0, [{"note": "n", "answer": "what changed"}], cannot=2)
-    assert "2 pinned check(s) still cannot run on any work" in said and "the go refuses them" in said, said
+    assert "2 pinned check(s) cannot run on any work" in said and "the go refuses them" in said, said
     assert "a note naming them" not in said and "refine_plan" not in said and "auto_decompose" in said, said
 
 

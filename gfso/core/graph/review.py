@@ -289,6 +289,11 @@ def undecided_count(rec: dict) -> str:
             + (f", {silent} of them with no usable answer this round" if silent else ""))
 
 
+def undecided_named(rec: dict) -> list[str]:
+    """Each obligation of the goal the review `rec` left undecided, as the person is told it (`_told`)."""
+    return [_told(g) for g in rec.get("undecided_obligations") or ()]
+
+
 #: the parts of a review's record its findings are named in, in `_findings`' order
 _NAMED = ("criteria_verdicts", "conflicts", "undecided_obligations")
 

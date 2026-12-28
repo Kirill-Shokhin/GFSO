@@ -10,7 +10,7 @@ import pytest
 
 from gfso import config, serverctl, signin, tools_llm as TL
 from gfso.api.server import create_app
-from gfso.decompose import artifact as A
+from gfso.decompose import PinsOnTheBase, artifact as A, planning
 from gfso.mcp.server import _with_ui_link
 from gfso.runtime import ProjectRegistry
 from tests.support import criterion, make_engine, written
@@ -21,7 +21,8 @@ from tests.engines import _engine
 from gfso.roster import publish_the_workforce
 
 KEYS = {"path", "written_at", "given_at", "goal", "executor", "parts", "root_criteria", "deps", "open", "taken_back",
-        "refused_by_the_go", "undecided", "undecided_told", "at_contact", "his_command", "notes", "documents"}
+        "refused_by_the_go", "undecided", "undecided_told", "undecided_named", "cannot_run", "beyond", "not_run", "at_contact", "his_command",
+        "notes", "documents"}
 
 
 def _client(monkeypatch, tmp_path):
@@ -67,6 +68,55 @@ def test_the_page_is_told_what_the_review_left_undecided_in_the_doors_words(home
     got = TL.written_plan(e.project_name, e)
     assert got["undecided"] == 2 and got["undecided_told"] == TL.undecided_count({"undecided_obligations": left})
     assert got["undecided_told"].endswith("1 of them with no usable answer this round")
+
+
+def _handed_over(review: dict, notes=()) -> tuple[dict, dict]:
+    """(the door's answer, the page's read) of one plan whose review is `review`."""
+    out, e = TL._plan_written(A.render(GOAL, _plan(), {"by": "m", **review}, notes=list(notes))), make_engine()
+    TL._kept.wrote(e.project_name, out["path"])
+    return out, TL.written_plan(e.project_name, e)
+
+
+TOLD = ("undecided_named", "cannot_run", "beyond", "not_run")
+
+
+def test_the_page_names_each_obligation_left_undecided_as_the_door_does(home):
+    """CONTROL: feed the page's `undecided_named` from `undecided_line` and it is red."""
+    left = [{"obligation": "it sorts", "admits": "an unsorted print"}, {"obligation": "it exits 2", "admits": "", "rechecked": False}]
+    out, page = _handed_over({"undecided_obligations": left})
+    assert page["undecided_named"] == out["undecided_named"] == [
+        "the review found no check that decides «it sorts»; in the review's words: «an unsorted print»",
+        "the review has no usable answer for «it exits 2» this round"]
+
+
+@pytest.mark.parametrize("notes", [(), [{"note": "n", "answer": "what changed"}]], ids=["written", "its note answered"])
+def test_the_page_says_a_check_no_work_can_run_as_the_door_and_the_go_do(home, monkeypatch, notes):
+    """The door's sentence, then each check in the words the go's own refusal quotes (`PinsOnTheBase.refusal`).
+    CONTROL: feed the page's `cannot_run` the bare lines and it is red."""
+    row = {"rc": 2, "bash_n": 2, "stdout": "", "stderr": "bash: -c: line 1: syntax error near unexpected token `('"}
+    monkeypatch.setattr("gfso.decompose.on_the_base", lambda ex, probes, *_: {(p.command, p.inputs): row for _, p in probes})
+    go = PinsOnTheBase(object(), "/b")
+    out, page = _handed_over({planning.PINS: {"cannot_run": go.flags(_plan())}}, notes)
+    said, *each = page["cannot_run"]
+    assert said in out["say"] and said.endswith("the go refuses them") and each, page["cannot_run"]
+    assert all(x in go.refusal(_plan()) for x in each)
+
+
+def test_the_page_marks_the_criteria_nobody_asked_for_as_the_door_does(home):
+    """CONTROL: feed the page's `beyond` the review's bare list and it is red."""
+    out, page = _handed_over({planning.BEYOND: ["root / utf8: reads UTF-8"]})
+    said, *each = page["beyond"]
+    assert said in out["say"] and "the system's own requirements" in said and each == out[planning.BEYOND]
+
+
+def test_the_page_says_which_checks_were_not_run_as_the_door_does(home):
+    """CONTROL: feed the page's `not_run` a count and it is red."""
+    out, page = _handed_over({planning.PINS: {"not_run": ["pins not run before the go: why", "another"]}})
+    assert page["not_run"] == out[planning.PINS]["not_run"] and page["not_run"][0] in out["say"]
+
+
+def test_a_plan_with_nothing_of_these_to_say_gives_the_page_empty_lists(home):
+    assert {k: _handed_over({})[1][k] for k in TOLD} == dict.fromkeys(TOLD, [])
 
 
 @pytest.fixture
