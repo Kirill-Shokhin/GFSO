@@ -32,8 +32,7 @@ from gfso.engine.joins import NOT_ON_ITS_BRANCH, Joins
 from gfso.reports import SessionCalls
 from gfso.sessions import run_consent, run_executor
 from gfso.workspaces import _ensure_place, _workspace, land_accepted, left_to_merge, node_workspace
-from gfso.roster import AgentRegistry
-from tests.engines import old_record
+from gfso.roster import AgentRegistry, publish_the_workforce
 from tests import test_one_session_carries_a_scope as S
 from tests.support import signalled, criterion, instrument_passes, make_engine, REGISTER, head_step
 
@@ -104,10 +103,10 @@ class _Validator:
         self.calls[-1]["stage"] = stage
 
 
-def _the_system_accepts(e):
-    """The person's goal set for an executor is his to accept unless a mode record has the system accept it for him
-    (§10.1, §10.4): AUTO's, so the system signs its instrument's verdict on it."""
-    old_record(e, "auto")
+def _the_system_accepts(e, agents):
+    """A goal a machine holds the system accepts for the person (§10.4, `Engine.goal_issuer`), and signs its instrument's
+    verdict on it: the roster is published before the goal is made, as registering an executor at the door does."""
+    publish_the_workforce(e, agents.list())
 
 
 def _plan(tmp_path, git=True, whole="kirill"):
@@ -122,7 +121,7 @@ def _plan(tmp_path, git=True, whole="kirill"):
                       ("val-1", "llm-validator")):
         agents.register(aid, kind, workdir=str(base), project="p")
     if whole == "exec-1":                   # …a system issuer: the goal the person sets an executor, the system his acceptor
-        _the_system_accepts(e)
+        _the_system_accepts(e, agents)
     T.create_task(e, "par", {"description": "the whole", "criteria": [criterion("g", "G holds")]}, assignee=whole)
     T.decompose(e, "par", [{"task_id": tid, "spec": {"description": f"part {tid}", "criteria": [criterion(f"{tid}_ok")]},
                             "assignee": ex, "covers": ["g"]} for tid, ex in (("a", "exec-2"), ("b", "exec-3"))],
@@ -739,7 +738,7 @@ def test_a_whole_a_person_holds_under_a_system_root_joins_the_roots_result_with_
     for aid, kind in (("exec-1", "llm-executor"), ("exec-2", "llm-executor"), ("exec-3", "llm-executor"),
                       ("exec-4", "llm-executor"), ("val-1", "llm-validator")):
         agents.register(aid, kind, workdir=str(base), project="p")
-    _the_system_accepts(e)
+    _the_system_accepts(e, agents)
     T.create_task(e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]}, assignee="exec-1")
     T.decompose(e, "root", [{"task_id": "c", "spec": {"description": "a leaf", "criteria": [criterion("c_ok")]},
                              "assignee": "exec-4", "covers": ["g"]},
