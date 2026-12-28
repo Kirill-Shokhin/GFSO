@@ -3,9 +3,10 @@ goal's issuer is him (§10.1), the choice of what his goal requires a criterion 
 
 user-path-20261228-171541: nothing was said to him while seven paid turns repeated what the contract refuses.
 
-CONTROLS: drop the replaced-check clause of `_goes_to_him` — a corrected check with a word beside it stops for him at
-once; drop its `_told` clauses — the refused answer comes back for ever; read `is_auto_root` in `his_texts` for
-`users_criteria` — a part of his plan is reworded; drop the branch of `_reassign` — the escalation is refused without end."""
+CONTROLS: drop the replaced-check clause of `_goes_to_him` — a corrected check with a word beside it stops for him at once;
+drop its `_told` clauses — the refused answer comes back for ever; drop its `_demands_anew` — a slip over the system's own
+check stops for him; read `is_auto_root` in `his_texts` for `users_criteria` — a part of his plan is reworded; drop the
+branch of `_reassign` — the escalation is refused without end."""
 from __future__ import annotations
 
 import pytest
@@ -115,12 +116,13 @@ _RIGHT = {(W, OLD["command"]): "1", (W, RESPELLED["command"]): "1", (W, ADDED["c
     ((OLD,), accepting(words(W, "", RESPELLED, ADDED), derived=_RIGHT), (_5,)),
     ((EXACT,), accepting(words(W, "", OLD, ADDED), derived=_RIGHT), (_5,)),
     ((EXACT,), accepting(words(W, "", OLD, ADDED), words(OTHER, "", {**LOWER, "exact": True}), derived=_RIGHT), (_5,)),
-    ((OLD,), accepting(words(W, "", FIXED)), (f"checked by `{FIXED['command']}`",)),
+    ((OLD,), accepting(words(OTHER, "", LOWER, check(8))), (f"«{OTHER}» would be checked by `{check(8)['command']}`",)),
 ], ids=["a text, every check spelled anew", "a text, fewer checks", "a check in words", "a right check spelled anew",
-        "a right check turned loose", "and one nobody questioned", "a check never derived"])
+        "a right check turned loose", "and one nobody questioned", "one more where nobody questioned"])
 def test_no_answer_to_a_dispute_ends_by_a_count(stood, given, said, delivered):
-    """The run's own dispute answered in each shape for ever: told once what bars it, the issuer that asks for it again has no
-    more to give, and he is asked with what it proposes. Each came back 24 times, then stood on his step with no question."""
+    """The run's own dispute answered for ever in each shape that asks for something of his: told once what bars it, the
+    issuer that asks for it again has no more to give, and he is asked with what it proposes. Each came back 24 times, then
+    stood on his step with no question."""
     e = disputed(checks=stood, delivered=delivered)
     was = contract(e)
     told = settled(e, given)
@@ -133,7 +135,7 @@ def test_no_answer_to_a_dispute_ends_by_a_count(stood, given, said, delivered):
 
 
 @pytest.mark.parametrize("first,then", [
-    (accepting(words(W, "", RESPELLED, ADDED), derived=_RIGHT), accepting(words(W, "", check(9)), derived=_RIGHT)),
+    (accepting(words(W, "", RESPELLED, ADDED), derived=_RIGHT), accepting(words(W, "", check(9), ADDED), derived=_RIGHT)),
     (accepting(words(W, MIN, OLD), words(OTHER, "", check(8))), accepting(words(W, MIN, OLD), words(OTHER, "", check(9), check(8)))),
     (accepting(words(W, MIN, OLD), words(OTHER, "", check(8))), accepting(words(W, MIN, FIXED))),
 ], ids=["a right check called wrong", "a text beside other checks", "a text beside a corrected check"])
@@ -143,6 +145,59 @@ def test_the_same_bar_is_met_again_in_other_words(first, then):
     was = contract(e)
     assert len(settled(e, first, then)) == 2
     assert contract(e) == was and e.held_above(ROOT) and "Proposed: " in e.asked_of_him(ROOT)
+    e.stop()
+
+
+_REPINNED = words(W, "", FIXED)
+_WRONG = {(W, OLD["command"]): "11", (W, FIXED["command"]): "2"}
+
+
+def _exits_1(answer: dict) -> dict:
+    """`answer`, each of its derivations printing what it did and failing."""
+    return {**answer, "derivations": [{**d, "derived_by": d["derived_by"] + "; exit 1"} for d in answer["derivations"]]}
+
+
+@pytest.mark.parametrize("delivered", [False, True], ids=["before the work", "after its FAIL"])
+@pytest.mark.parametrize("slip", [
+    accepting(_REPINNED), _exits_1(accepting(_REPINNED, derived=_WRONG)),
+    accepting(_REPINNED, words(OTHER, "", {**LOWER, "command": "test -d ./ && echo 7"}), derived=_WRONG),
+    accepting(_REPINNED, derived={**_WRONG, (W, OLD["command"]): "1"}),
+], ids=["no derivation", "a derivation that fails", "a check nobody questioned beside it", "the old check shown right"])
+def test_a_slip_over_the_systems_own_check_is_the_machines_however_often_it_is_told(slip, delivered):
+    """Nothing in the answer is his — a pin in place of the pin the system wrote —, so the same refusal met again is no word
+    of whose it is: asked, he read that only he changes what his goal demands, of a command he never wrote, and where the
+    derivation had shown that command right he was not told it."""
+    e = disputed(delivered=delivered)
+    assert len(settled(e, slip, slip, accepting(_REPINNED, derived=_WRONG))) == 3
+    assert e.graph.get_state(ROOT) == State.OFFERED and contract(e)[0] == (W, TEXT, [FIXED["command"]])
+    assert not e.held_above(ROOT) and not e.asked_of_him(ROOT)
+    e.stop()
+
+
+def test_a_right_check_called_wrong_is_the_machines_once_it_asks_for_nothing_more():
+    """The same bar named over an addition and met by a pin alone: what this answer asks for is read, not what the last did."""
+    e = disputed()
+    assert len(settled(e, accepting(words(W, "", RESPELLED, ADDED), derived=_RIGHT), accepting(words(W, "", check(9)), derived=_RIGHT),
+                       accepting(_REPINNED, derived=_WRONG))) == 3
+    assert e.graph.get_state(ROOT) == State.OFFERED and not e.asked_of_him(ROOT)
+    e.stop()
+
+
+_HIS_ALONE = "Only the person changes what their goal demands"
+
+
+@pytest.mark.parametrize("given,his", [
+    ([accepting(_REPINNED), accepting(words(W, "", OLD))], False),
+    ([{**accepting(_REPINNED), "decision": "block"}], False),
+    ([{**accepting(words(W, "", OLD, ADDED)), "decision": "block"}], True),
+    ([{**accepting(words(W, TEXT.rstrip("."), FIXED)), "decision": "block"}], True),
+], ids=["nothing changed after a slip", "a check sent up", "one more check sent up", "a text sent up, by its last mark"])
+def test_he_is_told_it_is_his_to_change_only_where_it_is(given, his):
+    e = disputed()
+    assert len(settled(e, *given)) == len(given) and e.held_above(ROOT)
+    asked = e.asked_of_him(ROOT)
+    assert (_HIS_ALONE in asked) is his and "contract stands as it was" in asked, asked
+    assert his or "no move of its own ends it" not in asked, asked
     e.stop()
 
 
