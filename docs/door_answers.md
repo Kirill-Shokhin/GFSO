@@ -763,8 +763,7 @@ you user · kind agent · signs as user · test
 ```answer usage_detail
 $0.00 · 0.0M tokens · 37 calls
 undecided-obligations · $0.00 · 15 calls
-l2_review · $0.00 · 10 calls
-l2-checker · $0.00 · 12 calls
+l2-checker · $0.00 · 22 calls
 ```
 
 ```answer agents_listed
