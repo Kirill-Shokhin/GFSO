@@ -183,6 +183,18 @@ def test_a_criterion_the_round_writes_from_the_note_is_the_persons(monkeypatch, 
     assert told == [] and planning.BEYOND not in p["review"], (told, p["review"])
 
 
+@pytest.mark.parametrize("words, said", [("utf8", ["root / utf8: utf8"]), ("reads my Cyrillic files", None)], ids=["as it was", "reworded"])
+def test_a_criterion_the_person_reworded_is_not_called_the_systems_again_by_a_refine(monkeypatch, no_model, words, said):
+    """The page dropped the line with the rewording; a round that leaves the criterion alone keeps it dropped.
+    CONTROL: keep `said` by the criterion's name in `beyond_said` and it is red."""
+    monkeypatch.setattr(D, "audit_fix", lambda *a, **k: {})
+    monkeypatch.setattr(D, "audit_fold", lambda *a, **k: {"add_root_criteria": [_crit("empty", NOTE)]})
+    monkeypatch.setattr(D._Agreement, "check", lambda self, spec: spec)
+    before = {planning.BEYOND: planning.beyond_said(_plan_of(ASKED, {**UTF8, "description": "utf8"}), GOAL)}
+    p = artifact.parse(planning.refine(artifact.render(GOAL, _plan_of(ASKED, {**UTF8, "description": words}), before), NOTE, "m"))
+    assert "empty" in {c["name"] for c in p["spec"]["root_criteria"]} and p["review"].get(planning.BEYOND) == said
+
+
 def test_a_plan_the_persons_agent_wrote_is_never_reviewed_by_a_refine_round(monkeypatch, no_model):
     """A hand-filled plan names no `asked`: the round's own criterion is read, the person's are not."""
     told, p = _refined(monkeypatch, _plan_of(_crit("top"), _crit("labels")), _crit("words", "most frequent words"))

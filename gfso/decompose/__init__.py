@@ -161,10 +161,15 @@ def beyond_the_request(spec: dict, request: str, unasked: bool = False) -> list[
             if ("asked" in c or unasked) and not quoted_in(c.get("asked"), request)]
 
 
+def beyond_line(node: str, c: dict) -> str:
+    """How a plan file says a criterion the request does not ask."""
+    return f"{node} / {c.get('name')}: {c.get('description', '')[:200]}"
+
+
 def still_beyond(said: list[str], spec: dict, request: str) -> list[str]:
-    """Those of `said` (`planning.beyond_said`) true of `spec` as it stands: the criterion is in it, as it was worded, and
+    """Those of `said` (`beyond_line`) true of `spec` as it stands: the criterion is in it, as it was worded, and
     still quotes nothing of the request."""
-    now = {f"{node} / {c.get('name')}: {c.get('description', '')[:200]}" for node, c in beyond_the_request(spec, request, True)}
+    now = {beyond_line(*x) for x in beyond_the_request(spec, request, True)}
     return [x for x in said if x in now]
 
 
@@ -205,9 +210,17 @@ _BROKEN = ("_gfso_tree() {{ {{ find . -path ./.git -prune -o -print; find . -pat
 
 #: the key of the texts bash refused before the go, {digest of the command: bash's words}: read against the file as it stands
 REFUSED_TEXTS = "refused_texts"
-#: why a plan's pins are read and not run before the go (`PinsOnTheBase.review`)
-BEFORE_THE_GO = ("a plan's checks are text its issuer has not read yet: bash read each one, running nothing "
-                 "of it")
+#: why a plan's pins are read and not run before the go, and why not even read (`not_run_before_the_go`)
+BEFORE_THE_GO = ("a plan's checks are text its issuer has not read yet: bash read each one as the plan was written, "
+                 "running nothing of it")
+NO_BASH = "no execution holds the project, and no bash reads a plan's pins"
+
+
+def not_run_before_the_go(pins: dict) -> list[str]:
+    """Why the checks of a plan did not run, off its record `pins` (`PinsOnTheBase.review`): the first line in today's words,
+    whatever the file was written with — it once foretold a run at the go —, those of single checks as they stand."""
+    said = pins.get("not_run") or []
+    return [f"pins not run before the go: {BEFORE_THE_GO if 'parsed' in pins else NO_BASH}", *said[1:]] if said else []
 
 
 class PinsOnTheBase:
@@ -229,8 +242,7 @@ class PinsOnTheBase:
         #: (command, inputs, mutation) → the check's row over the base its mutation broke (`_bite`)
         self.bitten: dict = {}
         self.base, self.standing = base, standing
-        self.not_run = (None if execution is not None else
-                        "no execution holds the project, and no bash reads a plan's pins")
+        self.not_run = None if execution is not None else NO_BASH
 
     @staticmethod
     def _pins(spec: dict, held: bool = False) -> list:

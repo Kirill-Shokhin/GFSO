@@ -1730,7 +1730,7 @@ def _plan_written(text: str) -> dict:
     contact = at_contact(r)
     return {"path": str(path), "chars": len(text), "parts": [s["id"] for s in p["spec"].get("subtasks") or ()],
             "undecided_obligations": undecided, **contact,
-            **({_planning.PINS: {**pins, **({"cannot_run": len(pins["cannot_run"])} if "cannot_run" in pins else {})}}
+            **({_planning.PINS: {**pins, **({"not_run": nr} if nr else {}), **({"cannot_run": len(pins["cannot_run"])} if "cannot_run" in pins else {})}}
                if pins else {}),
             **({_planning.BEYOND: beyond} if beyond else {}), **his,
             "covered": r.get("semantic_covered"), "notes": len(p["notes"]),
@@ -1755,12 +1755,13 @@ def _told_of_the_plan(p: dict) -> dict:
     and the criteria nobody asked for, each under the sentence that says what they are; why checks were not run. What the
     go refuses is `go_refusals`' to say, never foretold here."""
     pins = p["review"].get(_planning.PINS) or {}
-    refused = _decompose.PinsOnTheBase.still_refused(pins.get(_decompose.REFUSED_TEXTS) or {}, p["spec"])
+    texts = pins.get(_decompose.REFUSED_TEXTS)         # …a hand may have edited it: no table is none
+    refused = _decompose.PinsOnTheBase.still_refused(texts if isinstance(texts, dict) else {}, p["spec"])
     beyond = _decompose.still_beyond(p["review"].get(_planning.BEYOND) or [], p["spec"], p["goal"])
     return {"cannot_run": [_text_refused(len(refused)), *refused] if refused else [],
             "beyond": [f"{len(beyond)} criterion(s) state nothing their request asks: the system's own requirements, not "
                        "theirs", *beyond] if beyond else [],
-            "not_run": pins.get("not_run") or []}
+            "not_run": _decompose.not_run_before_the_go(pins)}
 
 
 def _text_refused(n: int) -> str:

@@ -13,7 +13,7 @@ from gfso import config, serverctl, signin, tools_llm as TL
 from gfso.adapters.execution import LocalExecution
 from gfso.api.server import create_app
 from gfso.core.protocol import procedure
-from gfso.decompose import BEFORE_THE_GO, PinsOnTheBase, artifact as A, planning
+from gfso.decompose import BEFORE_THE_GO, NO_BASH, PinsOnTheBase, artifact as A, planning
 from gfso.mcp.server import _with_ui_link
 from gfso.mcp.text import answer_text
 from gfso.runtime import ProjectRegistry
@@ -145,6 +145,7 @@ def test_a_check_whose_text_bash_refuses_is_said_as_that_and_no_refusal_foretold
     assert line.startswith(f"root / criterion counts: its check `{command}` is text bash refuses: bash: ")
     for x in (said, line, client.split("text:\n")[0]):
         assert "the go refuses" not in x and "cannot run on any work" not in x and "no work can" not in x, x
+    assert line in client and "cannot run on any work" not in client, "nor does the file, which the client reads whole"
 
 
 @needs_bash
@@ -156,8 +157,9 @@ def test_a_text_the_go_itself_refuses_is_said_by_its_own_function_alone(handed):
 
 @needs_bash
 def test_a_long_check_repaired_at_its_end_is_not_said_refused(handed, no_bash_on_the_server):
-    """CONTROL: key `REFUSED_TEXTS` by the command cut at 300 and it is red."""
+    """CONTROL: key `REFUSED_TEXTS` by the command cut at 300, where it is written, read or both, and it is red."""
     long = "echo " + "a" * 310 + "; "
+    assert len(handed(_counts(long + BAD))[1]["cannot_run"]) == 2, "unrepaired it is said"
     for edited in (_counts(long + "./wc2 nope"), lambda text: text.replace(BAD, "./wc2 nope")):    # …its review's lines too
         _, page, went = handed(_counts(long + BAD), edited)
         assert page["cannot_run"] == [] and went is None, went
@@ -180,6 +182,46 @@ def test_with_no_directory_registered_nothing_is_said_to_run_at_the_go(handed, n
     assert page["not_run"][0] in client and page["cannot_run"][0] in client
     assert not any("at the go" in x or "the go refuses" in x for x in [client, *page["not_run"], *page["cannot_run"]])
     assert "at the go" not in PinsOnTheBase(None).not_run
+
+
+#: how the files written before said it, with bash and without
+FORETOLD = "a plan's checks are text its issuer has not read yet: bash read each one, running nothing of it — they run once over the base at the go"
+
+
+@pytest.mark.parametrize("record, why", [({"parsed": 1, "cannot_run": []}, BEFORE_THE_GO), ({}, NO_BASH)], ids=["read", "no bash"])
+def test_a_file_written_with_the_run_foretold_is_said_in_todays_words(handed, monkeypatch, record, why):
+    """CONTROL: give the page and the door the stored `not_run` and it is red."""
+    monkeypatch.setattr(TL, "_work_places", lambda *a: [])
+    monkeypatch.setattr(TL, "validator_workdir", lambda *a, **k: None)
+    client, page, went = handed(_counts("./wc2 x"), **{planning.PINS: {**record, "not_run": [
+        f"pins not run before the go: {FORETOLD}", "`./wc2 x`: not run: bash could not read it"]}})
+    assert went is None and page["not_run"] == [f"pins not run before the go: {why}", "`./wc2 x`: not run: bash could not read it"]
+    assert page["not_run"][0] in client and "run once over the base at the go" not in client.split("text:\n")[0]
+
+
+def test_a_check_edited_since_is_not_said_read(handed, no_bash_on_the_server):
+    """Sound as it was written, spoiled by hand where no bash reads it again: the go refuses, and the line says when the
+    reading was. CONTROL: drop «as the plan was written» and it is red."""
+    _, page, went = handed(_counts("./wc2 x"), _counts(BAD))
+    assert went and page["cannot_run"] == [] and "bash read each one as the plan was written" in page["not_run"][0]
+
+
+def test_a_plan_answer_with_no_text_of_the_file_still_says_what_it_has(handed, monkeypatch, tmp_path):
+    """A plan handed in, and one past what an answer holds. CONTROL: read `out["text"]` in `text.plan` and both raise."""
+    unmapped = {**_counts("./wc2 x"), "subtasks": [{"id": "part", "name": "part", "description": "d", "criteria": [UTF8]}]}
+    out = TL.handed_in(_engine(), A.render(GOAL, unmapped, {}))
+    client = answer_text("plan", out)
+    assert out["refused_by_the_go"] and f"refused by the go: {out['refused_by_the_go'][0]}" in client and out["say"] in client
+    monkeypatch.setattr(TL, "PLAN_TEXT_MAX", 10)
+    client, page, _ = handed(_counts("./wc2 x", UTF8))
+    assert "beyond: root / utf8: reads UTF-8" in client and page["beyond"][0] in client and "read `text` whole" in client
+    assert "text:\n" not in client
+
+
+@pytest.mark.parametrize("texts", ["x", 5, ["x"]], ids=str)
+def test_a_spoiled_record_of_the_refused_texts_reads_as_none(handed, texts):
+    """CONTROL: hand `still_refused` the record unread and the page raises."""
+    assert handed(_counts("./wc2 x"), **{planning.PINS: {"parsed": 1, "refused_texts": texts}})[1]["cannot_run"] == []
 
 
 @pytest.mark.parametrize("edited", [_counts("./wc2 x"), _counts("./wc2 x", {**UTF8, "asked": GOAL.strip()}),

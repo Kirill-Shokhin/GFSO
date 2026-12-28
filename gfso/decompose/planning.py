@@ -172,13 +172,12 @@ def beyond_said(spec: dict, request: str, before: dict | None = None, said=()) -
     """Each criterion of `spec` the system wrote that the request (with the customer's notes) does not ask, as the plan
     file says it: its own requirement, not the person's (`decompose.beyond_the_request`). Read are the criteria written
     now — every one, or with the plan of `before`, those that differ from it; one standing as it was is said again only
-    where the plan's review `said` it, so a plan the person's agent wrote is never reviewed. Never a gate."""
+    where the plan's review `said` it of these words (`still_beyond`), so a plan the person's agent wrote is never reviewed. Never a gate."""
     was = {(n, c.get("name")): _decompose.criterion_key(c) for n, x in _parts(before or {}).items()
            for c in x.get("criteria") or ()}
-    kept = {x.split(":", 1)[0] for x in said}
+    kept = _decompose.still_beyond(said, spec, request)
     return [line for n, c in _decompose.beyond_the_request(spec, request, True)
-            if (line := f"{n} / {c.get('name')}: {c.get('description', '')[:200]}")
-            and (was.get((n, c.get("name"))) != _decompose.criterion_key(c) or line.split(":", 1)[0] in kept)]
+            if (line := _decompose.beyond_line(n, c)) in kept or was.get((n, c.get("name"))) != _decompose.criterion_key(c)]
 
 
 def _exact_kept(before: dict, after: dict) -> dict:
