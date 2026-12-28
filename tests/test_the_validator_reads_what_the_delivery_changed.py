@@ -20,10 +20,12 @@ from gfso.core.types import PlaceUnavailable, Signal, TaskId
 from gfso.delegate import Dispatcher
 from gfso.sessions import run_executor
 from gfso.validate import auto_validate
-from gfso.workspaces import _ensure_place, _workspace
+from gfso.workspaces import _ensure_place, _workspace, choose_hands
 from tests import test_a_node_works_in_its_own_place as NP
 from tests.support import declare
 from tests.test_a_chat_delivery_is_the_tree_it_handed_in import _commit, _git, _in_chat, _repo, _take
+from tests.test_a_holder_dispatches_its_work import _project
+from tests.test_how_a_node_is_worked_is_its_accepts import _two_parts
 
 
 class _Hears:
@@ -147,17 +149,28 @@ def _stand_early(e, agents, node: str) -> str:
     return NP._git(w[1], "rev-parse", "HEAD")
 
 
+def _held_part(tmp_path, monkeypatch) -> tuple:
+    """(engine, agents) — `root.a`, a part the person holds and hands to exec-1's sessions at his ACCEPT (`perform`): the
+    one holder the door takes an ACCEPT from whose place is the system's. A registered executor's own is the system's move
+    (§10.4), refused there from anyone."""
+    e, agents = _project(tmp_path, hands=None)
+    monkeypatch.setattr(TL, "default_agents", lambda: agents)
+    monkeypatch.setattr(IC, "default_agents", lambda: agents)
+    _two_parts(e)
+    return e, agents
+
+
 def test_a_holders_own_reason_stays_its_own_and_the_system_still_says_its_place_stood(tmp_path, monkeypatch):
     """A holder whose hands perform its node ACCEPTs with words of its own over a place that stood before: its words
     stay in its ACCEPT, and the system's line about that start is the system's, beside the commit it speaks of. RED
     while the holder's reason replaced the system's line and was read back as the record of the start."""
-    e, agents, _ = NP._plan(tmp_path, whole="exec-1")
-    monkeypatch.setattr(TL, "default_agents", lambda: agents)
-    monkeypatch.setattr(IC, "default_agents", lambda: agents)
-    head = _stand_early(e, agents, "a")
-    assert TL.TOOLS["signal"](e, "a", "ACCEPT", "exec-2", reason="taken as written")["accepted"]
-    accept = next(x for x in e.audit_log(TaskId("a")) if x.signal == Signal.ACCEPT and not x.rejected)
-    start, said = PA.start_record(e, "a")
+    e, agents = _held_part(tmp_path, monkeypatch)
+    assert choose_hands(e, "root.a", "exec-1")[0] is None      # …whose place it is, made before his ACCEPT
+    head = _stand_early(e, agents, "root.a")
+    out = TL.TOOLS["signal"](e, "root.a", "ACCEPT", "user", perform="exec-1", reason="taken as written")
+    assert out.get("accepted"), out
+    accept = next(x for x in e.audit_log(TaskId("root.a")) if x.signal == Signal.ACCEPT and not x.rejected)
+    start, said = PA.start_record(e, "root.a")
     e.stop()
     assert (accept.commit, accept.reason) == (head, "taken as written"), "the holder's ACCEPT is not its own"
     assert start == head and said.startswith("its place stood before this ACCEPT"), said
@@ -167,16 +180,17 @@ def test_a_holders_accept_is_taken_where_its_place_cannot_be_made_and_records_no
     """The ACCEPT is the holder's consent; the place made at it is the system's record of where the work starts. A
     place that cannot be made now records no start — never one guessed — and refuses no consent: its first session
     makes it, as before the place was made at the ACCEPT. RED while the place's error became the ACCEPT's."""
-    e, agents, _ = NP._plan(tmp_path, whole="exec-1")
-    monkeypatch.setattr(TL, "default_agents", lambda: agents)
-    monkeypatch.setattr(IC, "default_agents", lambda: agents)
+    e, _ = _held_part(tmp_path, monkeypatch)
+    asked = []
 
     def _cannot(*a, **k):
+        asked.append(a)
         raise OSError("no space left on device")
     monkeypatch.setattr(W, "ensure", _cannot)
-    out = TL.TOOLS["signal"](e, "a", "ACCEPT", "exec-2")
-    state, start = e.graph.get_state(TaskId("a")), PA.start_of(e, "a")
+    out = TL.TOOLS["signal"](e, "root.a", "ACCEPT", "user", perform="exec-1")
+    state, start = e.graph.get_state(TaskId("root.a")), PA.start_of(e, "root.a")
     e.stop()
+    assert asked, "no place was asked for at the ACCEPT: the case is not this one"
     assert out.get("accepted"), out
     assert state.name != "OFFERED" and start == "", (state, start)
 
