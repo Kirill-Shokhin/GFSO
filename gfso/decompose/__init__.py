@@ -743,12 +743,16 @@ def _required(criterion: dict, cap: int = 160) -> str:
 def _refilled(history: list, spec: dict) -> tuple[dict, list[str]]:
     """`spec` with each part a patch emptied as it last stood in `history`, and a line for each admitted criterion so come
     back: its every criterion was removed, the part was not — left empty, it went unsaid with its mapping, or nothing was
-    built (a critic's probe, 2026-12-29)."""
+    built (a critic's probe, 2026-12-29). A version holding a part of that id with no criterion shows none emptied: one
+    WRITTEN empty beside its namesake took the namesake's, and a plan the admission refused was built (same day)."""
+    def stood(pid) -> list:
+        """Part `pid`'s criteria in the latest version whose every part of that id has some."""
+        of = ([x.get("criteria") for x in h.get("subtasks") or () if x.get("id") == pid] for h in reversed(history))
+        return next((v[0] for v in of if v and all(v)), [])
     parts, said = [], []
     for k in spec.get("subtasks") or ():
         pid = k.get("id")
-        if not k.get("criteria") and (was := next((x["criteria"] for h in reversed(history) for x in h.get("subtasks") or ()
-                                                   if x.get("id") == pid and x.get("criteria")), None)):
+        if not k.get("criteria") and (was := stood(pid)):
             k = {**k, "criteria": was}
             said += [f"{pid} / {c.get('name')} comes back: every criterion of {pid} was removed, not the part"
                      for c in was if _admitted(c)]

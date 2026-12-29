@@ -108,6 +108,25 @@ def test_a_part_whose_every_criterion_the_answer_removes_stays(monkeypatch, besi
     assert {m["child_id"] for m in spec["mappings"]} == {"stats", "tocsv"} and "stats / mean comes back" in said[-1], said
 
 
+@pytest.mark.parametrize("beside", [[REFUSED], []], ids=["another still refused", "nothing else refused"])
+def test_a_criterion_the_admission_refused_does_not_come_back(monkeypatch, beside):
+    empties = {"remove_subtask_criteria": [{"child_id": "stats", "criterion": n} for n in ("mean", "rounds")]}
+    spec, _, said = repaired(monkeypatch, {}, empties, spec={**plan(), "subtasks": [
+        plan()["subtasks"][0], part("tocsv", crit("numbers"), *beside)]})
+    assert not D.admission_refusals(spec) and "stats / rounds leaves" in said[-1] and "rounds comes back" not in said[-1], said
+
+
+@pytest.mark.parametrize("answers", [(), ({}, {"subtasks": [part("tocsv", crit("numbers", "./prog --n"))]})],
+                         ids=["no answer", "an answer about another part"])
+def test_a_part_written_with_no_criterion_is_given_none_of_its_namesakes(monkeypatch, answers):
+    """No answer emptied it: written so beside a part of the same id, it was read as emptied and took that one's criteria,
+    and a plan the admission refused was built (2026-12-29). It stays empty, and the build refuses it (§2.2)."""
+    twice = {**plan(), "subtasks": [part("stats", crit("mean")), part("stats"), part("tocsv", crit("numbers"))]}
+    spec, _, said = repaired(monkeypatch, *answers, spec=twice)
+    assert [] in [k["criteria"] for k in spec["subtasks"] if k["id"] == "stats"], spec["subtasks"]
+    assert any("no criterion" in x for x in D.admission_refusals(spec)) and "comes back" not in "".join(said)
+
+
 @pytest.mark.parametrize("stats", [[REFUSED], []], ids=["its one criterion refused, then removed", "never had one"])
 def test_a_part_with_nothing_ever_admitted_is_said_by_its_id(monkeypatch, stats):
     spec, _, said = repaired(monkeypatch, {}, {"remove_subtask_criteria": [{"child_id": "stats", "criterion": "rounds"}]},
