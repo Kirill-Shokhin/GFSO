@@ -21,7 +21,7 @@ from gfso.core.protocol.invariants import (ON_NO_DELIVERY, OVER_A_PASS, PAST_BOU
                                           good_probes, left_out, probe_held, probes_of, spoken_verdict, underprobed,
                                           unobserved_of)
 from gfso.core.protocol.procedure import (PROBE_S, contains, inputs_token, pinned_probes, probe_id,
-                                          probe_key as _norm, procedure_digest, same_probe, tokenized)
+                                          lands, probe_key as _norm, procedure_digest, same_probe, tokenized)
 
 
 
@@ -424,7 +424,7 @@ def _resting_on(criteria: Sequence[Criteria], parts: Mapping | None) -> dict[str
     """{criterion (normalized): the ids of the pins it rests on} — its own, and a part's read at its parent."""
     rests: dict[str, list[str]] = {}
     for k, cs in [*((c.name, (c,)) for c in criteria or ()), *(parts or {}).items()]:
-        rests.setdefault(_norm(k), []).extend(probe_id(c.name, p) for c in cs for p in (c.check or ()))
+        rests.setdefault(_norm(k), []).extend(probe_id(c.name, p) for c in cs for p in (c.check or ()) if p.pins)
     return rests
 
 
@@ -474,11 +474,15 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
     ran = {cmd: _printed(seen.get(pid, o)) for pid, o in _copies(seen).items() if pid in held
            and (cmd := _as_run(pinned[pid])) not in rowless}
     by_record = _held_commands(pinned, seen, rowless)
+    # …a landing's settled checks its validation's time ran out before (`observe.run_checks`): said once, by number and id
+    unreached = {probe_id(c.name, p) for cs in (parts or {}).values() for c in cs if lands(c) for p in c.check or ()
+                 if p.pins} & {pid for pid, o in unseen.items() if str(o.get("note", "")).startswith(NOT_REACHED)}
     out = []
     for e in per_criterion or ():
         # …the system's marks are the engine's alone: a report cannot ⊥ its own FAIL nor speak as the system
         e = {k: v for k, v in e.items() if k not in (PAST_BOUND, PAST_WHOLE, UNDER_THE_DEFAULT, OVER_A_PASS,
-                                                     ON_NO_DELIVERY, SYSTEM_UNDECIDED, VALIDATORS_WORD)}
+                                                     ON_NO_DELIVERY, SYSTEM_UNDECIDED, VALIDATORS_WORD, SETTLED_LEFT_OUT,
+                                                     NEVER_RUN)}
         on = list(dict.fromkeys(rests.get(_norm(e.get("criterion")), ())))
         # …a command of the validator's that is a pin the system ran and recorded held, or quoted from its row: that run,
         # no shell of its own
@@ -507,7 +511,7 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
             # evidence is a decision this absence does not undo
             late = [pid for pid in blind if unseen[pid].get("timed_out")]
             why = [f"the system ran {'exact ' * pinned[pid].exact}pinned check {pid} itself and it "
-                   f"{unseen[pid].get('note')}: undecided" for pid in late]
+                   f"{unseen[pid].get('note')}: undecided" for pid in late if pid not in unreached]
             other = [f"the system's own run of {'exact ' * pinned[pid].exact}pinned check {pid} did not decide it "
                      f"({undecided_why(unseen[pid], pinned[pid].command)}): undecided — "
                      + ("its issuer re-pins it" if unseen[pid].get(UNPARSED) else
@@ -534,8 +538,34 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
                                     f"when the system runs it ({', '.join(edited)}), and the system's own run of the "
                                     f"pinned checks does not decide this criterion: the instrument's defect, not the "
                                     f"executor's — undecided"])
-        out.append(e)
+        if never := [pid for pid in on if pid in unreached]:
+            e = {**e, NEVER_RUN: never, "evidence": " | ".join(filter(None, [never_run_said(never), str(e.get("evidence") or "")]))}
+        out.append(said_left_out(e, parts))
     return out
+
+
+#: what a landing's entry says of its settled checks: those left out, each with why; those no run on this delivery reached
+SETTLED_LEFT_OUT, NEVER_RUN = "settled_checks_left_out", "settled_checks_never_run"
+#: the note of a check the time of the system's run ended before (`observe.run_checks`)
+NOT_REACHED = "not run: the observation's time ran out"
+
+
+def never_run_said(ids: Sequence[str]) -> str:
+    """The settled checks no run on this delivery reached, by number and id."""
+    return (f"{len(ids)} settled check(s) were never run on this delivery, the time of its validation spent: "
+            f"{', '.join(ids)}")
+
+
+def left_out_checks(parts: Mapping[str, Sequence[Criteria]] | None, criterion) -> list[str]:
+    """What is said of each settled check left out under a landing's `criterion` (`procedure.left_out`)."""
+    return [p.behaviour for n, cs in (parts or {}).items() if _norm(n) == _norm(criterion) for c in cs if lands(c)
+            for p in c.check or () if not p.pins]
+
+
+def said_left_out(e: Mapping, parts: Mapping[str, Sequence[Criteria]] | None) -> dict:
+    """The entry with the settled checks its landing left out, whoever made it: nothing is dropped unsaid."""
+    said = left_out_checks(parts, e.get("criterion"))
+    return {**e, SETTLED_LEFT_OUT: said} if said else dict(e)
 
 
 def _as_run(p: Probe | Mapping) -> str:
@@ -560,12 +590,12 @@ def _held(pinned: Mapping[str, Probe], seen: Mapping[str, Mapping]) -> set[str]:
     pinned with a longer one."""
     rows: dict = {}
     for pid, o in seen.items():
-        rows.setdefault(same_probe(pinned[pid]), []).append(_ran_held(o))
+        rows.setdefault(same_probe(pinned[pid]), []).append(ran_held(o))
     return {pid for pid, p in pinned.items()
-            if (_ran_held(seen[pid]) if pid in seen else all(rows.get(same_probe(p), [False])))}
+            if (ran_held(seen[pid]) if pid in seen else all(rows.get(same_probe(p), [False])))}
 
 
-def _ran_held(o: Mapping) -> bool:
+def ran_held(o: Mapping) -> bool:
     """Did the system's run `o` hold? Never one whose text bash could not parse: run line by line, a line before the one it
     refused printed what it pins, and the pin's whole text never ran."""
     return o.get("matched") is True and not o.get(UNPARSED)
@@ -574,7 +604,7 @@ def _ran_held(o: Mapping) -> bool:
 def _held_commands(pinned: Mapping[str, Probe], seen: Mapping[str, Mapping], rowless: set) -> dict[str, str]:
     """{command the system ran on this delivery, every row of it held and no pin of it without one: the outcome recorded}
     — pinned under two expectations, bounds or inputs, one of them not held or not run, it did not hold."""
-    not_held = rowless | {_as_run(pinned[pid]) for pid, o in seen.items() if not _ran_held(o)}
+    not_held = rowless | {_as_run(pinned[pid]) for pid, o in seen.items() if not ran_held(o)}
     return {cmd: pinned[pid].outcome for pid in seen if (cmd := _as_run(pinned[pid])) not in not_held}
 
 
@@ -796,6 +826,18 @@ def parts_not_shown_holding(parts: Mapping[str, Sequence[Criteria]], per_criteri
     return out
 
 
+def _out_of_time(e: Mapping) -> list[str]:
+    """What the entry says of the checks the system's time ran out on: a landing's no run reached (`NEVER_RUN`), and those
+    that ran and did not finish (`PAST_BOUND`)."""
+    late = [i for i in e.get(PAST_BOUND) or () if i not in (e.get(NEVER_RUN) or ())]
+    return ([never_run_said(e[NEVER_RUN])] if e.get(NEVER_RUN) else []) + ([
+        f"the system ran its pinned check(s) {', '.join(map(str, late))} and they did not finish within "
+        f"the time they were given — undecided"
+        + (f"; {', '.join(map(str, d))} under the system's default bound, {PROBE_S} s, their issuer having "
+           f"stated none (`bound_s`)" if (d := [i for i in e.get(UNDER_THE_DEFAULT) or () if i in late]) else "")]
+        if late else [])
+
+
 def unaccounted_for(task, per_criterion: Sequence[Mapping], by_hand: bool, validator_id,
                     internal: bool = False, dirs: Iterable[tuple[str, object]] = (),
                     parts: Mapping[str, Sequence[Criteria]] | None = None, departs: bool = False) -> dict[str, list[str]]:
@@ -826,12 +868,8 @@ def unaccounted_for(task, per_criterion: Sequence[Mapping], by_hand: bool, valid
     # decided nothing in finite time (A1 (i)), whoever validates — no PASS over it, and no FAIL either: an honest slow
     # check is no defect of the work (the first form landed it in `failed_criteria` and reworked honest work)
     for e in per_criterion or ():
-        if e.get(PAST_BOUND):
-            gaps.setdefault(str(e.get("criterion")), []).append(
-                f"the system ran its pinned check(s) {', '.join(map(str, e[PAST_BOUND]))} and they did not finish within "
-                f"the time they were given — undecided"
-                + (f"; {', '.join(map(str, d))} under the system's default bound, {PROBE_S} s, their issuer having "
-                   f"stated none (`bound_s`)" if (d := e.get(UNDER_THE_DEFAULT)) else ""))
+        if late := _out_of_time(e):
+            gaps.setdefault(str(e.get("criterion")), []).extend(late)
         # …nor a pass observed on no delivered tree: the same ⊥, the report's to redo; nor what the report itself says
         # nothing observed (`UNOBSERVED`): that conjunct has no value (§2.3), so no pass over it — and no FAIL either,
         # which names only what was observed not holding (Inv-3)

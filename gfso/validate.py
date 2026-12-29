@@ -32,8 +32,8 @@ from gfso.issuer import CONTACT_ROUND as _CONTACT, signal_ok as _signal, system_
 from gfso.core.types import (BATCH, HOST, LAID, OWNER, AgentId, LLMProviderPort, PlaceUnavailable, STRUCTURAL, AgentsRefused, Signal, Stage, State,
                              TaskId, Verdict, system_decides)
 from gfso.core.protocol.invariants import criterion_meant, red_set
-from gfso.core.protocol.procedure import criterionless, laid_down_dirs
-from gfso.core.protocol.accounting import NOT_ASKED_AGAIN, as_recorded, bottom_recorded, with_engine_observations
+from gfso.core.protocol.procedure import criterionless, laid_down_dirs, lands, probe_id, run_key
+from gfso.core.protocol.accounting import NOT_ASKED_AGAIN, as_recorded, bottom_recorded, ran_held, with_engine_observations
 from gfso.core.graph.model import generation_of_task, project_now, project_state_bound
 from gfso.observe import FRESH_S, OBSERVE_S, run_checks
 from gfso.places import cheap_to_ask
@@ -152,7 +152,8 @@ def _instrument_of(llm, model: str) -> tuple:
     return getattr(llm, "last_tool_calls", None), getattr(llm, "_model", None) or model
 
 
-def _keep_a_report_that_decided_nothing(engine, task_id: str, defects: str, text: str, claim=None) -> dict:
+def _keep_a_report_that_decided_nothing(engine, task_id: str, defects: str, text: str, claim=None,
+                                        settled_held: list = ()) -> dict:
     """Keep a report that produced no verdict on the node — the one store `get_verdict` reads and the one ⊥ rule
     counts (`after_no_verdict`) — and say so to the caller: under delegation the caller is the dispatcher, which reads
     a verdict and nothing else, and an ordinary user polled `get_verdict` for four minutes on a validation already
@@ -160,7 +161,7 @@ def _keep_a_report_that_decided_nothing(engine, task_id: str, defects: str, text
     if claim is not None and engine.delivered_since(TaskId(task_id), claim.log_at):
         return {"verdict": None, "stale": _of_an_earlier_delivery(task_id)}
     try:
-        engine.record_rejected_report(TaskId(task_id), defects, None)
+        engine.record_rejected_report(TaskId(task_id), defects, None, settled_held)
     except Exception:
         log.warning(f"could not keep the unreadable report on {task_id}", exc_info=True)
     return {"verdict": None, "report_text": text, "verdict_defects": defects,
@@ -833,7 +834,7 @@ def _claimed(engine: Engine, task_id):
 
 
 def _record_node(engine: Engine, task, entries: list, validator, llm, claim, model, workdir, scratch,
-                 unchecked: bool = False) -> dict:
+                 unchecked: bool = False, settled_held: list = ()) -> dict:
     """Record ONE node's own verdict over its entries — by `record_exec_verdict` over that node alone, so every gate a
     node's record passes (a verdict at all, pinned probes run, divergences, probes, underprobed) applies to
     it unchanged. {verdict, failed_criteria, validator}, or verdict None with the refusal.
@@ -862,7 +863,7 @@ def _record_node(engine: Engine, task, entries: list, validator, llm, claim, mod
         if engine.read_an_earlier(task.id, claim.generation, claim.log_at):   # …no ⊥ of the delivery made while it ran
             return {"verdict": None, "failed_criteria": [], "error": _of_an_earlier_delivery(task.id), "stale": True}
         try:
-            engine.record_rejected_report(task.id, str(e), entries)
+            engine.record_rejected_report(task.id, str(e), entries, settled_held)
         except Exception:
             log.warning(f"could not keep the refused report on {task.id}", exc_info=True)
         return {"verdict": None, "failed_criteria": [], "error": str(e),
@@ -919,20 +920,38 @@ def _observe_pins(engine: Engine, parts: list, workdir, tree: Optional[str], ex,
     observed. Laid over the report before it is recorded (`accounting.with_engine_observations`); the place itself is
     never run in. `procedure`: {node: the parts' procedure its run runs} (`ValidationClaim.parts`). `touched`: gets the
     delivered files the checks changed in their copies (`_validated_elsewhere`)."""
-    probes = [((str(task.id), pid), x[0], x[1]) for task, _, crits in parts
-              for _, items in owed_probes(engine, task, crits, procedure[str(task.id)]) for pid, x in items
-              if x[1].command.strip()]
+    owed = [((str(task.id), pid), *x) for task, _, crits in parts
+            for _, items in owed_probes(engine, task, crits, procedure[str(task.id)]) for pid, x in items
+            if x[1].command.strip()]
     # …the exact ones first: where the budget ends, the pins left unrun are ⊥ for their criteria (`PAST_BOUND`), and the
-    # next validation runs those alone, with the whole budget
-    probes.sort(key=lambda x: not x[2].exact)
+    # next validation runs those alone, with the whole budget — and a landing's own before its settled neighbours'
+    owed.sort(key=lambda x: (x[3] and lands(x[1]), not x[2].exact))
+    # …a landing's re-ask goes on from the settled checks an earlier run on this delivery held (`_held_before`)
+    before = {tid: _held_before(engine, tid) for tid in {x[0][0] for x in owed if lands(x[1])}}
+    held = {x[0]: {"matched": True, "rc": 0, "command": x[2].command, "expect": x[2].expect} for x in owed
+            if lands(x[1]) and run_key(x[2]) in before[x[0][0]]}
+    probes = [x[:3] for x in owed if x[0] not in held]
     # …and a delivery with no place has no system run at all: no rows, the role is the instrument (N7's exception);
     # a row is the system's ⊥, which no validator's run lifts
-    if not (probes and workdir):
+    if not (owed and workdir):
         return {}
     rows = dict(run_checks(ex, probes, workdir, validated_at(tree, workdir, ex),
                            _pins_budget(probes, _scope_cap(parts, engine.graph)), touched) if tree else [])
     why = "its inputs could not be laid" if ex.shell() else "no shell to run it in"
-    return {k: rows.get(k) or {"note": f"not run: {why}"} for k, _, _ in probes}
+    return held | {k: rows.get(k) or {"note": f"not run: {why}"} for k, _, _ in probes}
+
+
+def _held_before(engine: Engine, task_id) -> frozenset:
+    """The settled checks an earlier run on this delivery held (`procedure.run_key`), kept with the report that decided
+    nothing: a re-ask runs the ones after them. The same tree and the same command decide the same — run from the first
+    each time, the ones past the budget were reached by no round."""
+    return frozenset((engine.refused_report_for_this_delivery(task_id) or {}).get("settled_held") or ())
+
+
+def _held_now(claim, observed: dict) -> list[str]:
+    """The settled checks of `claim`'s landing its run, or one before it, held (`_held_before`)."""
+    return sorted({run_key(p) for cs in (claim.parts or {}).values() for c in cs if lands(c) for p in c.check
+                   if ran_held(observed.get((claim.key[0], probe_id(c.name, p))) or {})})
 
 
 def _pins_budget(probes: list, cap: Optional[int]) -> float:
@@ -1063,7 +1082,8 @@ def _validator_text(engine: Engine, llm, parts: list, workdir, scratch, inside: 
             ex.release(place)
 
 
-def _no_report(engine: Engine, top_id: str, llm, mine: list, text: str, claim, out: dict) -> dict:
+def _no_report(engine: Engine, top_id: str, llm, mine: list, text: str, claim, out: dict,
+               settled_held: list = ()) -> dict:
     """A pass whose report gave no entries: the stop that refused its call, or the report kept as one that decided
     nothing (`_keep_a_report_that_decided_nothing`), told by `mine`, the pass's own calls — one llm carries every pass
     of a scope."""
@@ -1099,7 +1119,7 @@ def _no_report(engine: Engine, top_id: str, llm, mine: list, text: str, claim, o
          + (f" ({_said[:120]!r})" if _said else " (nothing)")
          + ". That is a run that stopped, not a validation"
          if the_call_was_cut(llm, _said) else
-         "the validator's report did not parse — no verdict could be read from it"), text, claim))
+         "the validator's report did not parse — no verdict could be read from it"), text, claim, settled_held))
     return out
 
 
@@ -1156,7 +1176,8 @@ def _validation_pass(engine: Engine, top_id: str, nodes: list, claims: dict, wor
             f"only where the system's own run of the pinned checks decides the criterion")
     read = _unchecked(parts, unbuilt) if unbuilt else _entries_by_node(text, parts, _schema, inside is None)
     if read is None:
-        return _no_report(engine, top_id, llm, calls_of(llm)[n0:], text, claims.get(top_id), out), text
+        return _no_report(engine, top_id, llm, calls_of(llm)[n0:], text, claims.get(top_id), out,
+                          _held_now(claims[top_id], observed) if top_id in claims else ()), text
     entries, said = read
     # …over the entries what the system itself saw its pinned checks print (`_observe_pins`), laid by the engine, so the
     # record and the answer both read the same report
@@ -1168,7 +1189,8 @@ def _validation_pass(engine: Engine, top_id: str, nodes: list, claims: dict, wor
     # …a FAIL the build or the copy made ran no model: it names none (one never asked was signed as the validator)
     out["verdicts"] = {str(t.id): _record_node(engine, t, whole[str(t.id)], validator,
                                                None if unbuilt else llm, claims[str(t.id)],
-                                               None if unbuilt else model, workdir, scratch, unbuilt is not None)
+                                               None if unbuilt else model, workdir, scratch, unbuilt is not None,
+                                               _held_now(claims[str(t.id)], observed))
                        for t, _ in nodes}
     return out, text
 

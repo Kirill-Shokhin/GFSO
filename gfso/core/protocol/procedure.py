@@ -22,7 +22,7 @@ import functools
 import hashlib
 import os
 import re
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Mapping, Optional
@@ -861,6 +861,38 @@ BOUND_TEXT = (f"the seconds the system's own run of this command may take, its b
 UNBOUNDED_CHECK = ("a check's `bound_s` is seconds above 0 and at most the validation's own bound, T_validate (§12.2): "
                    "past it the validation cuts the run every time and it decides nothing, unbounded it is no finite "
                    "procedure (§12.15); state seconds inside it, or leave it out for the default")
+
+
+#: what its issuer's record says a landing's validation runs besides its own procedure (`Engine.set_runs`), and what any
+#: other node's does
+EVERY_SETTLED, ITS_OWN = "every settled check", "its own"
+
+
+@dataclass(frozen=True)
+class Settled(Criteria):
+    """A settled node's criterion as a landing's validation holds it (`validation.landing_procedure`): the commands it
+    runs again, or, pinning nothing, what is said of one left out."""
+
+
+def lands(c: Criteria) -> bool:
+    """Is this criterion a settled neighbour's a landing runs again — none of the landing's own nor of its parts'?"""
+    return isinstance(c, Settled)
+
+
+#: how a node settled before its work was in the plan recorded, in a command's place, what had been measured — that one
+#: form: every other row with a command is a command, and a check in words is its `procedure`
+PAST_MEASUREMENT = "read the evidence: "
+
+
+def left_out(node: str, name: str, p: Probe, why: str) -> Criteria:
+    """The settled check `p` of `node`, its criterion named `name`, as words that pin nothing: which it is and `why` no
+    landing runs it, said in the landing's record (`accounting.said_left_out`)."""
+    return Settled(name, check=(Probe(f"the settled check {probe_id(name, p)} of {node} {why}: «{p.command.strip()}»"),))
+
+
+def run_key(p: Probe) -> str:
+    """What one run of a check is of (`same_probe`), as a record keeps it."""
+    return hashlib.sha256(repr(same_probe(p)).encode("utf-8")).hexdigest()[:16]
 
 
 def same_probe(p: Probe) -> tuple:

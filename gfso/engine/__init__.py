@@ -43,9 +43,9 @@ from gfso.core.protocol.invariants import (decided_verdict, spoken_verdict, prob
                                            verdict_report_defects, unrun_probes, unobserved_of,
                                            PAST_BOUND, SYSTEM_UNDECIDED, UNOBSERVED)
 from gfso.core.protocol.procedure import (admission_defects, criterionless, probe_id, same_probe,
-                                          claim_digest, decision_digest, procedure_digest)
+                                          claim_digest, decision_digest, procedure_digest, EVERY_SETTLED, ITS_OWN)
 from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read as _parts_read, no_ask_changes,
-                                           left_undecided, what_left_it, PAST_WHOLE, PLACE, REPORT, WORDS, unaccounted_for, bottom_recorded, near_pins, refused_why, words_named)
+                                           left_undecided, what_left_it, PAST_WHOLE, PLACE, REPORT, WORDS, unaccounted_for, bottom_recorded, near_pins, refused_why, said_left_out, words_named)
 
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSON, PERSONS_NAMES, FOR_THE_PERSON, SYSTEM, CALLER, MODEL_DEFAULT,
                          VERDICT_FIELD_CHARS, agent_id as _config_agent_id, caller_id,
@@ -53,7 +53,7 @@ from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSON, PERSONS_NAMES, FOR_T
 from .acts import ANSWER_S, Act, Acts, Outcome, SYSTEM_ANSWER_S, move_of, of_another_version, standing
 from .turns import CANNOT, CAN_BLOCK, FREE_ANSWERS, STANDING, TURN, at, cites, counted, names, progress
 from .audit import (AuditLog, AuditEntry, BlockAnswer, VERSION_INSTALLING, begun_afresh, block_answers_heard, failed_on_current_version,
-                    standing_block, resolved_on_current_version, on_current_version)
+                    consented_on_current_version, standing_block, resolved_on_current_version, on_current_version)
 from .verdicts import (store_verdict, criterion_version, refuted_versions, ledger_read, ledger_write, CLOSING,
                        OVERRULED, REJECTED_REPORT, FAILED_THROUGH_PARTS, ever_pinned, released)
 from .frontier import (CHECKS_RUNNING, Frontier, listed, plain,
@@ -89,7 +89,7 @@ from .validation import (AdmissionRefused, DraftUnreviewed, _l0_holes, _l2_undis
                          scope_top as _scope_top, scope_members as _scope_members, split_owed as _split_owed,
                          deferral_refused as _deferral_refused, split_waits_on as _split_waits_on,
                          split_after as _split_after, checks_no_longer_run as _checks_no_longer_run,
-                         parts_procedure as _parts_procedure,
+                         parts_procedure as _parts_procedure, landing_key as _landing_key, landing_on as _landing_on,
                          settled_procedure as _settled_procedure, observation_binds as _observation_binds,
                          observation_standing, record_stands as _record_stands, delivered_since as _delivered_since,
                          of_this_delivery as _of_this_delivery, awaits_its_verdict as _awaits_its_verdict, redelivery_refusal,
@@ -2637,7 +2637,7 @@ class Engine:
 
         self.record_exec_verdict(
             task_id, verdict, list(failed_criteria or ()), str(reviewer),
-            per_criterion=[_entry(k, v) for k, v in (observed or {}).items()] or None,
+            per_criterion=[said_left_out(_entry(k, v), _parts) for k, v in (observed or {}).items()] or None,
             by_hand=True)
         # the probes said both holding and not (one observation, `same_probe`): recorded as not holding, named back
         return sorted(set().union(*(s[True] | s[False] for s in _said.values() if s[True] and s[False])))
@@ -2786,7 +2786,7 @@ class Engine:
                      self._events)
 
     def record_rejected_report(self, task_id: TaskId, defects: str,
-                               per_criterion: Optional[list] = None) -> None:
+                               per_criterion: Optional[list] = None, settled_held=()) -> None:
         """Keep a report the engine REFUSED to record as a verdict — as evidence, never as one.
 
         §2.3: ⊥ is not a pass, so a refused report stops the node and the issuer decides. They were
@@ -2804,7 +2804,8 @@ class Engine:
         system's (`SYSTEM_UNDECIDED`) — also counts as a `reading` of the validation's whole input
         (`validation_input`), and that count outlives the version: a re-issue presenting the same input again meets
         it (`refused_report_for_this_delivery`). One that read nothing — refused before a model ran, unparsed, cut — is
-        the instrument's, and stays its generation's alone."""
+        the instrument's, and stays its generation's alone. `settled_held`: a landing's settled checks its run held
+        (`validate._held_before`), which its re-ask on this delivery does not run again."""
         # …STAMPED WITH THE DELIVERY IT IS ABOUT, and counted per delivery. Without the stamp the
         # count is a lifetime total: a node that produced two ⊥, was reworked and re-delivered
         # cleanly still reads "two reports in a row could not decide" — advice about a delivery
@@ -2831,6 +2832,7 @@ class Engine:
                          "refusals": int(now.get("refusals", 0)) + 1,
                          **stamp(gen), **({"tree": tree} if tree else {}),
                          **({"reading": reading} if reading else {}),
+                         **({"settled_held": sorted(held)} if (held := {*settled_held, *(now.get("settled_held") or ())}) else {}),
                          "left": left, "left_before": self._answered_before(task_id),
                          "log_at": len(self._audit.get_entries()),
                          "ts": datetime.now().isoformat(sep=" ", timespec="seconds")})
@@ -4632,6 +4634,31 @@ class Engine:
             self.hear(at[1].id, "checker", said, node=str(task_id), checker=checker)
         return held
 
+    def set_runs(self, task_id: TaskId, runs: str, author: AgentId, said: str = "", on_his_page: bool = False) -> None:
+        """What a validation of `task_id` runs besides its own procedure — `EVERY_SETTLED`, the settled checks of the whole
+        plan (a landing's: `validation.landing_procedure`), or `ITS_OWN`: its issuer's, as who checks it is (§10.2), on
+        the record with its author, words and place in the log (Thm 11). Taken only while no consent to the version in
+        force stands: what decides a delivery is part of what its executor consents to (Inv-1). At a seam the person issues
+        it is lifted only on his page, as his validator is (`set_checker`)."""
+        if (t := self._graph.get_task(task_id)) is None:
+            raise ValueError(f"task {task_id} not found")
+        if not signs_as(self._graph.issuer_of(task_id), author):
+            raise ValueError(f"'{author}' is not the issuer of {task_id}: what its check runs is its issuer's choice — "
+                             f"'{self._graph.issuer_of(task_id)}' (§10.2)")
+        if runs not in (EVERY_SETTLED, ITS_OWN):
+            raise ValueError(f"'{runs}' names nothing a validation runs — one of '{EVERY_SETTLED}', '{ITS_OWN}'")
+        if runs == ITS_OWN and not on_his_page and _his_check(self._graph, t) is not None:
+            raise ValueError(f"{task_id} is a seam the person issues: its landing's checks are lifted only on his page")
+        key = _landing_key(task_id)
+        with self._storage.one_write:       # …no ACCEPT lands between the log read and the choice written
+            if consented_on_current_version(self._audit.get_entries(task_id)):
+                raise ValueError(f"{task_id} is {self._graph.get_state(task_id).name}, its version in force consented to: "
+                                 f"what decides its delivery is fixed before that consent (Inv-1) — revise it (`revise`), "
+                                 f"and say what its check runs before the new version is accepted")
+            self._storage.swap_settings(lambda get: {key: json.dumps([*json.loads(get(key) or "[]"), {
+                "log_at": len(self._audit), "by": str(author), "runs": runs, "said": str(said or "").strip(),
+                "at": datetime.now().isoformat()}])})
+
     def _record_checker(self, task_id, checker: str, author, said: str) -> None:
         """The issuer's choice of who checks `task_id`, on the record with its author, words or none, time and place in the
         signal log (Thm 11) — one write, and the only one: every reading of who checks is read off these records."""
@@ -4759,6 +4786,10 @@ class Engine:
         """The top of the one-session scope this node lies in, or None (`validation.scope_top`)."""
         t = self._graph.get_task(task_id)
         return _scope_top(self._graph, t) if t is not None else None
+
+    def lands(self, task_id: TaskId) -> bool:
+        """Is this node a landing (`set_runs`)?"""
+        return _landing_on(self._graph, self._graph.get_task(task_id)) is not None
 
     def parts_procedure(self, task_id: TaskId) -> dict:
         """{criterion: the pinned procedure of the DONE parts mapped to it} a validation of this node also runs

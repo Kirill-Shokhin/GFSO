@@ -10,8 +10,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Optional
 
-from gfso.core.protocol.procedure import EXACT_READ, EXIT_DECIDES, materialize_inputs, probe_id, same_probe
-from gfso.core.protocol.accounting import DECIDED, the_systems_run, undecided_why
+from gfso.core.protocol.procedure import EXACT_READ, EXIT_DECIDES, lands, materialize_inputs, probe_id, same_probe
+from gfso.core.protocol.accounting import DECIDED, left_out_checks, the_systems_run, undecided_why
 from gfso.core.types import EXECUTOR_STATES, INPUTS_TOKEN, Signal, TaskId, Verdict, files_at, set_aside_of
 from gfso.core.graph.review import owners_answers
 from gfso.critic.runner import reopened
@@ -611,7 +611,14 @@ def _criteria_text(engine: Engine, task, crits, workdir: Optional[str] = None, s
             ["    - (a SEAM criterion: give it its OWN `per_criterion` entry under this exact name, observed over the "
              "producer's real output)"]
             if c.depends_on else [])
-        lines += [_probe_line(*x) for _, x in items]
+        # …a landing's settled checks that held are one line: hundreds, each decided by the system's own row of it
+        again_held = {pid for pid, (pc, p, part) in items if part and lands(pc)
+                      and (s := (seen or {}).get((tid, pid)) or {}).get("matched") is True and the_systems_run(p, s)}
+        lines += [_probe_line(*x) for pid, x in items if pid not in again_held]
+        lines += [f"    - the system ran {len(again_held)} more check(s) settled nodes of the plan pin, on this delivery: "
+                  f"each holds, nothing of them to run or report"] if again_held else []
+        lines += [f"    - {n} more settled check(s) are left out, each by its decomposer's act or as the record of a past "
+                  f"measurement: said in the record"] if (n := len(left_out_checks(_parts, c.name))) else []
         # A PART'S PROBE SHOWN UNDER ANOTHER CRITERION serves this criterion too: one observation of it, one row
         again: dict = {}
         for pid in dict.fromkeys(probe_id(pc.name, p) for pc in _parts.get(c.name, ()) for p in (pc.check or ()) if p.pins):

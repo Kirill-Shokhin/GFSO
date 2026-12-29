@@ -2740,14 +2740,29 @@ def how_the_checker_signs(engine: Engine, task_id) -> str:
     return f"{who} signs by `gfso agent {who}` (a credential issued once)"
 
 
-def set_checker(engine: Engine, task_id: str, checker: str = "validator", user_said: str = "", agent: str = "") -> dict:
+def set_checker(engine: Engine, task_id: str, checker: str = "validator", user_said: str = "", agent: str = "",
+                runs: str = "") -> dict:
     """WHO CHECKS a node — `"self"`, its issuer himself (`validate_result` still checks it whenever called),
     `"validator"`, the project's validator observing each delivery by itself, its PASS standing on that record, or a
     party BY NAME (`get_task`'s `checker_choices`: never its executor), its PASS waiting on that party's
     `record_verdict`. Either way the signature is the issuer's (§10.2): the choice is his, signed by his name, his words
     asking for it (`user_said`) recorded where given. At a node he issues it is his at a seam too, §10.3 asking there
     only that the check is not the executor's: by default himself, and the validator between him and his own agent in
-    his chat. Below a mode scope's top it is that top's holder's own choice, the inner node's issuer (§10.3)."""
+    his chat. Below a mode scope's top it is that top's holder's own choice, the inner node's issuer (§10.3).
+    `runs`: instead, WHAT its check runs, who checks it left as it is — `"every settled check"` for a LANDING, the node
+    whose delivery becomes main: the command checks of every settled node of the plan run again on it —, or `"its own"`;
+    said before its executor accepts the version in force, after that only once it is revised."""
+    if runs:
+        try:
+            if checker != "validator":
+                raise ValueError("`checker` says who checks and `runs` what the check runs: one choice a call")
+            engine.set_runs(TaskId(task_id), str(runs), AgentId(agent or caller_id()), user_said,
+                            on_his_page=(p := CALLER.get()) is not None and p.a_page)
+        except ValueError as e:
+            return {"refused": True, "error": str(e)}
+        return {"task_id": task_id, "runs": runs, "say": f"a validation of {task_id} runs " + (
+            "every settled node's command checks again on what it delivers; a red one fails it"
+            if engine.lands(TaskId(task_id)) else "its own procedure and its parts'")}
     try:
         held = engine.set_checker(TaskId(task_id), str(checker), AgentId(agent or caller_id()), user_said,
                                   on_his_page=(p := CALLER.get()) is not None and p.a_page)

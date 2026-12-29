@@ -29,7 +29,7 @@ from dataclasses import replace
 
 from gfso.adapters import clock
 from gfso.adapters.hostpython import Unlent
-from gfso.core.protocol.accounting import UNDECLARED, UNPARSED
+from gfso.core.protocol.accounting import NOT_REACHED, UNDECLARED, UNPARSED
 from gfso.core.protocol.bash_grammar import ITSELF as _ITSELF, SYNTAX as _SYNTAX, said
 from gfso.config import SHELL_STARTUP, host_env, validator_python, work_env
 from gfso.core.types import HOST, IN_THE_WORKS_PATH, INPUTS_TOKEN, PlaceUnavailable
@@ -133,13 +133,13 @@ def run_checks(ex, probes, place: str, tree: Optional[str], budget: float, touch
             left = budget - (clock.awake() - t0 - sum(copying))
             ran[once] = (_fresh_run(ex, bash, c, p, tree, min(bound, left), place, copying, touched, base)
                          if left >= 1
-                         else {"note": "not run: the observation's time ran out"})
+                         else {"note": NOT_REACHED})
             # …not finished in the time it was given — its own bound, or what the observation's budget left it, or none
             # left at all —: it decided nothing in finite time, and the delivery's own code spends that budget, so a
             # looping check placed after slow honest ones fell to "the budget's cause" and the validator's word passed it
             # (critic over the first form, which marked only a check given its whole bound). `with_engine_observations`
             # reads it as ⊥ — no PASS, no FAIL —, and the next validation re-runs only the ⊥ criteria, with the whole budget
-            if str(ran[once].get("note", "")).startswith(("did not finish", "not run: the observation's time")):
+            if str(ran[once].get("note", "")).startswith(("did not finish", NOT_REACHED)):
                 # …whole where it had all it could be given — its bound, or the whole budget where that is shorter: a
                 # re-ask gives no more, and bounds stated past the validation's own were re-asked, each paid, to its end
                 # (critic over the stated bound); one cut behind others is re-run alone next, with the whole budget

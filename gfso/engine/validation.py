@@ -22,7 +22,8 @@ from gfso.core.protocol.validation import Role, required_role
 from gfso.core.protocol.invariants import (validate_fail_has_criteria, validate_reject_has_justification,
                                            fail_names_this_contract, verdict_word)
 from gfso.core.handlers.structural import run_structural
-from gfso.core.protocol.procedure import criteria_without_procedure, part_criteria, probe_id
+from gfso.core.protocol.procedure import (EVERY_SETTLED, PAST_MEASUREMENT, PROBE_S, Settled, criteria_without_procedure,
+                                          left_out, part_criteria, probe_id)
 from gfso.core.handlers.constraint import _parse_numeric_bound
 from gfso.core.graph import Graph
 from gfso.core.graph.mutations import producers_of, review_current, version_deadline
@@ -295,9 +296,80 @@ def footing(graph: Graph, task) -> list:
                if (p := graph.get_task(TaskId(e.from_id))) is not None])
 
 
+def landing_key(task_id) -> str:
+    """Where its issuer's choices of what a node's validation runs are recorded (`Engine.set_runs`), the latest speaking."""
+    return f"runs:{task_id}"
+
+
+def landing_on(graph: Graph, task) -> Optional[str]:
+    """The criterion a landing's settled neighbours are read under — its contract's first: a FAIL names criteria of the
+    contract (Inv-3), and the entry says which node's check is red — or None for a node that is no landing."""
+    made = json.loads(graph.setting(landing_key(task.id)) or "[]")
+    return task.spec.criteria[0].name if made and made[-1]["runs"] == EVERY_SETTLED and task.spec.criteria else None
+
+
 def parts_procedure(graph: Graph, task, audit) -> dict:
-    """{criterion of the whole: the pinned procedure of each part mapped to it (`part_criteria`)} — what a
-    validation of `task` runs over its delivered result besides its own procedure (`accounting.unrun_parts`).
+    """{criterion: the pinned procedure of others it rests on} — what a validation of `task` runs over its delivered
+    result besides its own procedure (`accounting.unrun_parts`): its settled parts' (`_mapped_procedure`), and for a
+    landing (`landing_on`) every settled node's (`landing_procedure`)."""
+    out = _mapped_procedure(graph, task, audit)
+    if (on := landing_on(graph, task)) and (settled := landing_procedure(graph, task, audit, procedure_with(task, out))):
+        out[on] = out.get(on, ()) + settled
+    return out
+
+
+def landing_procedure(graph: Graph, task, audit, own=()) -> tuple:
+    """The command checks of every settled node of `task`'s plan, each criterion named `<node>/<criterion>` — what a
+    landing's validation runs again on the tree that becomes main. A landing consumes main, and a defect that arose in
+    an accepted behaviour because the world moved is read in its consumer's own phases (§8.6, after): seven tests went
+    red on main in one day, each landed piece having passed its own checks and nothing having run its neighbours'.
+
+    Read when the validation begins, never listed at authoring: a list misses what settled since, the batch's own pieces
+    first. Undelivered directions do not stop the walk, an abandoned branch is out with all under it, a check in words is
+    no command. A command left out — retired, its part mapped to nothing, the record of a past measurement — is said by
+    node and check (`procedure.left_out`), never dropped. `own`: what this validation runs already. One command over one
+    set of inputs carries one bound, the longest any node states or `own`'s, so it runs once (`observe.run_checks`) and
+    every node pinning it reads that run."""
+    top, key = task, lambda p: (p.command.strip(), p.inputs)
+    while (up := graph.get_parent(top.id)) is not None:
+        top = up
+    kept, out, bound = [], [], {}
+    for node, crits, past, off in _settled_under(graph, audit, top):
+        for c in crits if node != str(task.id) else ():
+            why = {p: past or off.get(probe_id(c.name, p)) or (
+                "is left out, the record of a past measurement" if p.command.startswith(PAST_MEASUREMENT) else "")
+                for p in c.check if p.command.strip()}
+            out += [left_out(node, c.name, p, w) for p, w in why.items() if w]
+            if run := tuple(p for p, w in why.items() if not w):
+                kept.append(Settled(c.name, c.description, check=run))
+    for p in (p for c in kept for p in c.check):
+        bound[key(p)] = max(bound.get(key(p), 0), p.bound_s or PROBE_S)
+    bound |= {key(p): p.bound_s or PROBE_S for c in own for p in c.check or ()}
+    return tuple(replace(c, check=tuple(p if (p.bound_s or PROBE_S) == bound[key(p)] else replace(p, bound_s=bound[key(p)])
+                                        for p in c.check)) for c in kept) + tuple(out)
+
+
+def _settled_under(graph: Graph, audit, t, past: str = "", off: Optional[dict] = None):
+    """(node, its criteria as `part_criteria` names them, why the plan moved past it or "", {check: why it is retired})
+    for each settled node at or under `t` of the active plan. Past: a settled part mapped to no criterion of its whole —
+    its checks left that whole's procedure (§12.14), so no landing brings them back; one under it stands by its own
+    mapping. Retired: a check its whole's decomposer took off under every criterion the part is mapped to (`retired`), by
+    its id as seen from here — a nested part's carries its path, one node shorter at each step down."""
+    off = off or {}
+    if settled_positive(t):
+        yield str(t.id), part_criteria(t.id, t.spec.criteria), past, off
+    gone, names = retired(graph, audit, t), {c.name for c in t.spec.criteria}
+    for k in graph.get_active_children(t.id):
+        on = [gone.get((m.criterion_name, str(k.id)), {}) for m in t.criterion_mappings
+              if m.child_id == k.id and m.criterion_name in names]
+        ids = {**off, **{i: f"is left out, retired by {r['by']} ({r['why']})" for i, r in (on[0] if on else {}).items()
+                         if all(i in g for g in on)}}
+        yield from _settled_under(graph, audit, k, "" if on else f"is left out, {k.id} being mapped to no criterion of {t.id}",
+                                  {**ids, **{i.removeprefix(f"{k.id}/"): w for i, w in ids.items()}})
+
+
+def _mapped_procedure(graph: Graph, task, audit) -> dict:
+    """{criterion of the whole: the pinned procedure of each part mapped to it (`part_criteria`)}.
 
     Only the parts already DONE: a part still in VALIDATING is validated in the same run as its whole — a scope's
     one validation lays parts and whole over one artifact — and runs its procedure there under its own name; one
@@ -450,8 +522,9 @@ def retired_checks(graph: Graph, audit, t) -> list[dict]:
 
 def settled_procedure(graph: Graph, task, audit) -> tuple:
     """Every criterion whose pinned probes a validation of `task` runs over its delivery: its own, then its DONE
-    parts' (`parts_procedure`) — what a whole above it demands again of it."""
-    return procedure_with(task, parts_procedure(graph, task, audit))
+    parts' (`_mapped_procedure`) — what a whole above it demands again of it; what a landing ran of its neighbours' is
+    no procedure of its own."""
+    return procedure_with(task, _mapped_procedure(graph, task, audit))
 
 
 def procedure_with(task, parts: dict) -> tuple:
@@ -1319,7 +1392,9 @@ def _contact_reading(graph: Graph, task, rec: dict, audit) -> tuple[list, list, 
                  and (child := graph.get_task(cid)) is not None and child.state == State.DONE
                  and audit.last_at(cid) < fail_at]
         untouched = [k for k in still if k not in read_here.get(crit, ())]
-        if len(untouched) == len(coverers):
+        # …nor where a settled check of another node failed on this landing (`landing_procedure`): the delivery broke it
+        if len(untouched) == len(coverers) and (crit != landing_on(graph, task)
+                                                or set(read_here.get(crit, ())) <= set(map(str, coverers))):
             unrepaired.append(f"{crit} (covered by: {', '.join(untouched)})")
         if held := [k for k in still if k in read_here.get(crit, ())]:
             contested[crit] = held

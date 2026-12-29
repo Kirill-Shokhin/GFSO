@@ -25,8 +25,9 @@ from gfso.core.types import (HOST, INPUTS_TOKEN,
 from gfso.core.graph.metrics import DIAGNOSTIC_MEANS, Q_GRADES, Q_MEANS, alarm, vector
 from gfso.core.graph.model import door_off_s, on_the_wall, persons_over, root_issuer_key, root_of, signs_as, standing_split
 from gfso.core.graph.mutations import producers_of, readers_index
+from gfso.core.protocol.accounting import SETTLED_LEFT_OUT, left_out_checks
 from gfso.core.protocol.invariants import PURE_ASSENT, content_words, is_pure_assent, verdict_word
-from gfso.core.protocol.procedure import (EXIT_DECIDES, admission_defects, materialize_inputs, probe_id,
+from gfso.core.protocol.procedure import (EVERY_SETTLED, EXIT_DECIDES, admission_defects, materialize_inputs, probe_id,
                                           probes_from as _checks_of)
 from gfso.core.protocol.validation import P2P_SIGNALS, Role
 from gfso.config import (DEFAULT_PROJECT, PERSON, SYSTEM, data_dir as _data_dir, how_it_is_waited,
@@ -214,8 +215,10 @@ def task_out(t, engine: Engine, plan: bool = True, off: Optional[float] = None) 
                       # must account for too (`parts_procedure`): a person's PASS on a decomposed node was refused for
                       # them, and the page could not name them (ui critic, 2026-11-14)
                       **({"part_probes": [{"id": probe_id(pc.name, p), "criterion": pc.name, "check": p.behaviour or p.command}
-                                          for pc in parts for p in (pc.check or ())]}
+                                          for pc in parts for p in (pc.check or ()) if p.pins]}
                          if (parts := parts_of.get(c.name)) else {}),
+                      # …and how many settled checks its landing leaves out, the list in its record alone
+                      **({SETTLED_LEFT_OUT: _left_out_said(n, c.name)} if (n := len(left_out_checks(parts_of, c.name))) else {}),
                       # …AND THE COMPOSITION FUNCTION IT DECLARES (§2.4), for the same
                       # read-modify-write reason one line up: a field this door does not serve is a
                       # field the next `edit_criteria` silently drops.
@@ -411,6 +414,8 @@ def task_read(engine: Engine, task_id: str) -> Optional[dict]:
         out["first_contract"] = first
     if said := engine.serves_of(engine, t.id):                      # …and what its executor says its delivery serves
         out["serves"] = said
+    if engine.lands(t.id):                                            # …and that its validation is a landing's (`set_runs`)
+        out["runs"] = EVERY_SETTLED
     if made := engine.checker_choices(t.id):                         # …and who chose it, when, on what words
         out["checker_chosen"] = made
     if signs_as(engine.graph.issuer_of(t.id), caller_id()) and engine.checker_choosable(t.id):
@@ -606,6 +611,12 @@ def _trim_into(entries, keep: int, trimmed: list, label: str) -> list:
     return out
 
 
+def _left_out_said(n: int, where: str) -> str:
+    """A landing's settled checks left out, by number and where they are listed: hundreds, 143 KB in every answer."""
+    return (f"{n} — each by its node and check, with why, in this criterion's entry of its verdict "
+            f"(`get_verdict(task_id=task_id, criterion={where!r})`)")
+
+
 def _trim_per_criterion(entries, keep: int = VERDICT_FIELD_CHARS) -> tuple:
     """Shorten the two bulky prose fields of each entry; never drop an entry. (config.VERDICT_FIELD_CHARS)
 
@@ -628,6 +639,8 @@ def _trim_per_criterion(entries, keep: int = VERDICT_FIELD_CHARS) -> tuple:
             e2["evidence"], cut = _shorten(e.get("evidence"), keep, name)
             if cut:
                 trimmed.append(name)
+        if keep > 0 and e.get(SETTLED_LEFT_OUT):
+            e2[SETTLED_LEFT_OUT] = _left_out_said(len(e[SETTLED_LEFT_OUT]), name)
         raw = e.get("probe")
         probes = raw if isinstance(raw, (list, tuple)) else ([raw] if isinstance(raw, dict) else None)
         if probes is not None:
