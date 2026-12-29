@@ -175,6 +175,11 @@ def snapshot(source, at, execution, edits: Optional[list] = None, delivered: Opt
         _remove(at, execution)
 
 
+def check_out(source: Source, at, tree: str, commit: str, execution) -> None:
+    """`commit` checked out at `at` as `source` holds it, unbuilt (`_checkout`)."""
+    _checkout(source, Path(at), tree, commit, execution)
+
+
 def lend_to_copy(at: Path, execution) -> None:
     """A copy on this host its own interpreter (`lend_interpreter`); the installation's declared one not there is no
     copy, for a cause not the delivery's: `Lost` where no wait lifts it (`Unlent.lasting`)."""

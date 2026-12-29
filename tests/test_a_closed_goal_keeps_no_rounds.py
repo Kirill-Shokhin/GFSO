@@ -29,14 +29,15 @@ def _cleared(tmp_path, monkeypatch, holder_has_a_workdir=True):
     root = N(id="root", assignee="a")
     monkeypatch.setattr(e, "all_tasks", lambda: [])
     monkeypatch.setattr(WS, "llm_factory", lambda *a, **k: N(forget=lambda c: None))
-    monkeypatch.setattr(WS, "where_it_runs", lambda *a: N(stop=lambda: None))
     class Held(LocalExecution):                    # …a container execution's base and temp, its files on this host
         pass
     ex = Held()
     ex.base, ex.tmp = base, own / ".gfso-tmp"
     (ex.tmp / "node-1").mkdir(parents=True)
     monkeypatch.setattr(WS, "ContainerExecution", Held)
-    monkeypatch.setattr(WS, "execution_of", lambda *a: ex)
+    ex.stop = lambda: None
+    for name in ("where_it_runs", "container_of"):
+        monkeypatch.setattr(WS, name, lambda *a: ex)
     monkeypatch.setattr(WS, "_place_of", lambda e_, a, t: (str(base), None, None) if holder_has_a_workdir else None)
     WS.clear_workspaces(e, None, root)
     return e, base, own, rounds
@@ -57,7 +58,7 @@ def test_a_root_held_with_no_workdir_still_clears(tmp_path, monkeypatch):
 def test_the_container_stops_however_the_clearing_ends(monkeypatch):
     """A place gone mid-way raises out of the places' loop: the project's container still stops."""
     stops = []
-    monkeypatch.setattr(WS, "where_it_runs", lambda *a: N(stop=lambda: stops.append(1)))
+    monkeypatch.setattr(WS, "container_of", lambda *a: N(stop=lambda: stops.append(1)))
     def gone(*a):
         raise PlaceUnavailable("p", "its volume v is gone")
     monkeypatch.setattr(WS, "_remove_joined_places", gone)

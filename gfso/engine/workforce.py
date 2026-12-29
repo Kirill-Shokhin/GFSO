@@ -6,11 +6,12 @@ the dispatcher publishes the facts and the surfaces ask them here. It was five f
 beside the signal machine (sync audit, D-F10)."""
 from __future__ import annotations
 
+import json
 from typing import Callable, Optional
 
 from gfso.config import DEFAULT_PROJECT
-from gfso.core.graph.model import Graph
-from gfso.core.types import AgentId, TaskId
+from gfso.core.graph.model import CONTAINER_KEY, HOME_KEY, Graph, performed_at
+from gfso.core.types import VOLUME, AgentId, TaskId
 
 
 def pool_of(whose: dict, project: str) -> list[AgentId]:
@@ -18,6 +19,19 @@ def pool_of(whose: dict, project: str) -> list[AgentId]:
     registrations, else unscoped ones (`Workforce.executor_pool`)."""
     mine = sorted(a for a, p in whose.items() if p and p == project)
     return [AgentId(a) for a in (mine or sorted(a for a, p in whose.items() if not p))]
+
+
+def said_lost(node, name: str, at: Optional[dict]) -> str:
+    """The one sentence of a node whose performer is gone — a refusal's, a step's, the feed's —, its lifts with it."""
+    at = at or {}
+    # …performed on this host: its holder's chat takes nothing here that was not (`executions.refuse_lost`)
+    here = "execution" in at and at["execution"] is None
+    return (f"{node} was consented to for {name}, which is no role of this project now: no session of it starts"
+            + (", and its holder may do the work and DELIVER it from its own chat — or `register_agent` " if here else
+               " and no chat delivers in its place, and nothing of it runs on this host instead — `register_agent` ")
+            + f"{name} back"
+            + (f" (execution={at['execution']!r}, workdir='{at['workdir']}')" if at.get("execution") else "")
+            + ", and it goes on with no re-issue; or re-issue the node, whose next ACCEPT names who performs it")
 
 
 class Workforce:
@@ -36,7 +50,8 @@ class Workforce:
         self._validator_projects: dict[str, object] = {}
         self._executor_projects: dict = {}   # the roster's executors and whose each is (`publish_executor_pool`)
         self._executor_sessions: dict = {}   # …and what one session of each is
-        self._on_host: frozenset = frozenset()   # …and those naming no execution: they run on this machine
+        self._places: dict = {}              # …and where each works, as registered: {workdir, execution where it names one}
+        self._contained: frozenset = frozenset()   # …and the projects a role of whose declares an execution
         #: node id → the instrument bound to it {id, project, workdir}, published by
         #: the dispatcher each round (see `bound_validator`).
         self._bound_validators: dict = {}
@@ -107,18 +122,36 @@ class Workforce:
         """
         self._validator_projects = dict(whose or {})
 
-    def publish_executor_pool(self, whose: dict, sessions: Optional[dict] = None, on_host=()) -> None:
+    def publish_executor_pool(self, whose: dict, sessions: Optional[dict] = None, places: Optional[dict] = None,
+                              contained=()) -> None:
         """The dispatcher's answer to "which executors exist, and whose" — `{executor id: project or
         None}`, published beside the validators' for the same reason: the roster is the layer above's —
         and what one session of each is — its model and turn budget — the fact a decomposer estimates one session's
-        capacity against."""
+        capacity against —, where it works, and which projects declare a container."""
         self._executor_projects = dict(whose or {})
         self._executor_sessions = dict(sessions or {})
-        self._on_host = frozenset(on_host)
+        self._places, self._contained = dict(places or {}), frozenset(contained)
+
+    def place_of(self, agent_id) -> Optional[dict]:
+        """{workdir, execution where it names one} of a published executor this project may use, or None."""
+        return {"workdir": None, **self._places.get(str(agent_id), {})} if str(agent_id) in self.performers() else None
+
+    def performer_lost(self, task) -> Optional[str]:
+        """`said_lost` of a node whose record names a session's role the published roster holds no more, or for a container
+        holds as another project's, or None."""
+        rec, roster = performed_at(self._graph, task) or {}, self._graph.roster
+        name = rec.get("hands")
+        return said_lost(task.id, name, rec) if name and roster is not None and (name not in roster or bool(
+            rec.get("execution")) and self._executor_projects.get(name) not in (None, "", self._project())) else None
 
     def runs_on_host(self) -> bool:
-        """Does this project's work run on this machine, outside Docker — an executor of it naming no execution?"""
-        return any(p and p == self._project() and a in self._on_host for a, p in self._executor_projects.items())
+        """Does work the system dispatches here run on this machine, outside Docker — an executor of this project naming no
+        execution, where the project has no container (`executions.role_at`), its home, on its record or declared by a role?"""
+        home = json.loads(self._graph.setting(HOME_KEY) or "null")
+        return not (home and home["execution"] or self._graph.setting(CONTAINER_KEY) or self._graph.setting(VOLUME + "places")
+                    or self._project() in self._contained) and any(
+            p and p == self._project() and a in self._places and not self._places[a].get("execution")
+            for a, p in self._executor_projects.items())
 
     def executor_session(self, agent_id) -> str:
         """One session of a registered executor — its model, and its turn budget where the roster names one — or ''

@@ -65,7 +65,7 @@ def observing(graph) -> bool:
     return graph.setting("observe") != "0"
 
 
-def observe_place(engine, tasks, place: Optional[str], cap: Optional[int] = None) -> dict:
+def observe_place(engine, tasks, place: Optional[str], cap: Optional[int] = None, ex=None) -> dict:
     """{task id: [{criterion, behaviour, command, expect, rc, out, matched, note}]} — every check pinned to `tasks`'
     criteria run once, in contract order, in one checkout of the commit `place` stands on (`workspaces.standing`,
     read by its id: `adapters.snapshots`) with its inputs laid from the contract, where the project's work runs. A
@@ -75,7 +75,7 @@ def observe_place(engine, tasks, place: Optional[str], cap: Optional[int] = None
     probes = [(t, c, p) for t in tasks for c in t.spec.criteria for p in (c.check or ()) if p.command]
     if not (place and probes and observing(engine.graph)):
         return {}
-    ex, budget = execution_of(engine), min(OBSERVE_S, (cap or OBSERVE_S) // 4)
+    ex, budget = ex or execution_of(engine, None, tasks[0]), min(OBSERVE_S, (cap or OBSERVE_S) // 4)
     if not ex.shell():
         return {}
     # …nor a place holding nothing: what each check prints over no work tells a session nothing it does not see, and it
@@ -86,7 +86,7 @@ def observe_place(engine, tasks, place: Optional[str], cap: Optional[int] = None
     with ex.scratch("gfso-observe-", system=True) as tmp:
         try:
             # …the place's commit as it stands, read by its id: never a copy of the live tree
-            tree, commit, _ = standing(engine, tasks[0].id, place)
+            tree, commit, _ = standing(engine, tasks[0].id, place, ex)
             with snapshot(lambda: store.held(engine, ex, commit, (str(place), ex)), Path(tmp) / "place", ex,
                           delivered=(tree, commit, "")) as tree:
                 for t, row in run_checks(ex, probes, place, validated_at(tree, place, ex), budget):
@@ -221,12 +221,13 @@ def _fresh_run(ex, bash: str, c, p, tree: str, timeout: float, place: str, copyi
 BASE_PIN_S, BASE_S = 20, 120
 
 
-def on_the_base(ex, probes, base: str, budget: float = BASE_S) -> dict:
+def on_the_base(ex, probes, base: str, budget: float = BASE_S, lay=None) -> dict:
     """{(command, inputs): {rc, out, stdout, stderr} or {note}} — each distinct pin of `probes` [(criterion, probe)] run
     once over a copy of `base` (the person's committed tree, before any work), in any place, its inputs laid from the
     contract and named `{inputs}` again in what it printed. ONE copy and one container for them all, where an exact check
     of a delivery starts each from what the system laid (`_fresh_run`, 2.35 s a check): over no work, what one pin leaves
-    can hide a failure from a later one, never make one — the reader of these (`cannot_run`) only flags. Raises OSError
+    can hide a failure from a later one, never make one — the reader of these (`cannot_run`) only flags. `lay`: what lays the tree
+    judged, where it is a commit of a chat's and `ex` a container (`store.lay_out`). Raises OSError
     (or the execution's own refusal) where the base cannot be copied: then nothing ran."""
     if not (probes and (bash := ex.shell())):
         return {}
@@ -235,7 +236,7 @@ def on_the_base(ex, probes, base: str, budget: float = BASE_S) -> dict:
     with ex.scratch("gfso-base-pins-", system=True) as root:
         own = str(Path(root) / "copy")
         with ex.system_writes(root):
-            ex.copy_base(base, own)
+            (lay or (lambda at: ex.copy_base(base, at)))(own)
             lend_to_copy(own, ex)
             dirs = _laid(ex, Path(root) / f"inputs-{uuid.uuid4().hex[:12]}", todo)
         t0 = clock.awake()

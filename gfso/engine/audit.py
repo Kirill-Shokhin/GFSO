@@ -52,6 +52,9 @@ class AuditEntry:
     via: Optional[str] = None
     bound: Optional[str] = None    # a TIMEOUT's bound that fired (§12.2); a row written before this column says nothing
     move: Optional[str] = None     # which move it is (`acts.move_of`): a repeat of it is known by this
+    # …AND, AN ACCEPT'S, HOW THE VERSION IT BINDS IS PERFORMED: {execution (None: this host), workdir, by, hands}, `by` who
+    # made it, `chat`, `session` or `system`. None: another row's, or one from before the column
+    ran: Optional[dict] = None
 
 
 class AuditLog:
@@ -153,6 +156,7 @@ class AuditLog:
             "repository": e.repository, "build": e.build,
             "serves": None if e.serves is None else json.dumps(list(e.serves)), "by_system": e.by_system, "via": e.via,
             "bound": e.bound, "move": e.move, "self_validation": e.self_validation,
+            "ran": None if e.ran is None else json.dumps(e.ran),
         }
 
     @staticmethod
@@ -172,7 +176,7 @@ class AuditLog:
             commit=r.get("commit"), repository=r.get("repository"), build=r.get("build"),
             serves=None if r.get("serves") is None else tuple(json.loads(r["serves"])), by_system=bool(r.get("by_system")),
             via=r.get("via"), bound=r.get("bound"), move=r.get("move"),
-            self_validation=r.get("self_validation"),
+            self_validation=r.get("self_validation"), ran=json.loads(r["ran"]) if r.get("ran") else None,
         )
 
 

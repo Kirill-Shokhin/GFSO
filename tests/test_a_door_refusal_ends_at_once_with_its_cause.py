@@ -59,7 +59,7 @@ def test_a_delivery_with_no_scratch_to_be_copied_into_ends_at_once_with_its_caus
 def test_a_base_no_session_may_run_in_ends_at_once_with_its_cause(tmp_path, monkeypatch):
     e, agents = _delivered(tmp_path)
 
-    def refused(engine):
+    def refused(engine, task=None):
         raise AgentsRefused("base", "the base is a tree in a volume: no session of its project may run there")
     monkeypatch.setattr(VAL, "validation_execution", refused)
     assert VAL.auto_validate(e, "kid", agents, _llm=_LimitedProvider()) == VAL.BOTTOM

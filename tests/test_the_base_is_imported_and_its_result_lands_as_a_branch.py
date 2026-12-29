@@ -44,6 +44,12 @@ def _inside(x, *args) -> str:
     return r.stdout.strip()
 
 
+def _runs_in(monkeypatch, x) -> None:
+    """The project's work, its root's and its volume's, stands in the container `x`."""
+    for name in ("execution_of", "where_it_runs", "container_of"):
+        monkeypatch.setattr(WS, name, lambda *_: x)
+
+
 @pytest.fixture
 def user(tmp_path):
     """The user's repository on the host: CRLF checkout, a hook of theirs, a node branch left from before the base
@@ -137,7 +143,7 @@ def _joined(x) -> str:
 def test_live_the_import_is_the_roots_and_no_start_ever_imports_over_it(x, user, monkeypatch):
     """The critic's case: the project's first start comes before its root (`auto_decompose` reads places first); the
     root adopts that import; a restart in mid-root — a switch turned, Docker restarted — imports nothing."""
-    monkeypatch.setattr(WS, "execution_of", lambda engine, agents=None: x)
+    _runs_in(monkeypatch, x)
     e = _engine(x)
     x.run(["true"], cwd=str(x.base), timeout=120).check_returncode()
     first = _imported(x)
@@ -158,7 +164,7 @@ def test_live_the_import_is_the_roots_and_no_start_ever_imports_over_it(x, user,
 
 @live
 def test_live_a_new_root_imports_again_unless_the_earlier_one_still_works_there(x, user, monkeypatch):
-    monkeypatch.setattr(WS, "execution_of", lambda engine, agents=None: x)
+    _runs_in(monkeypatch, x)
     e = _engine(x, old := _root("old"))
     x.run(["true"], cwd=str(x.base), timeout=120).check_returncode()
     joined, kept = _joined(x), _inside(x, "rev-parse", "gfso/p/old")
@@ -223,7 +229,7 @@ def test_live_the_import_says_what_of_the_users_did_not_come_in(tmp_path, monkey
         _git(base / "sub", "remote", "set-url", "origin", str(tmp_path / "no-such-remote"))
         W.git(x.base, "update-index", "--cacheinfo", f"160000,{'1' * 40},sub", execution=x).check_returncode()
         _inside(x, "commit", "-qm", "moved the submodule")
-        monkeypatch.setattr(WS, "execution_of", lambda engine, agents=None: x)
+        _runs_in(monkeypatch, x)
         assert WS.land_accepted(e, None, SimpleNamespace(id="root")) is None, e.said
         assert _git(base, "rev-parse", "gfso/p/accepted") == _inside(x, "rev-parse", "HEAD")
         assert json.loads(e.graph.setting(WS.LANDED)) == {"branch": "gfso/p/accepted", "sha": _inside(x, "rev-parse", "HEAD"),
@@ -235,7 +241,7 @@ def test_live_the_import_says_what_of_the_users_did_not_come_in(tmp_path, monkey
 
 @live
 def test_live_landing_refuses_the_accepted_branch_checked_out_in_a_linked_worktree(x, user, monkeypatch, tmp_path):
-    monkeypatch.setattr(WS, "execution_of", lambda engine, agents=None: x)
+    _runs_in(monkeypatch, x)
     e = _engine(x)
     x.run(["true"], cwd=str(x.base), timeout=120).check_returncode()
     _joined(x)
@@ -264,7 +270,7 @@ def test_live_a_roots_pass_lands_on_the_accepted_branch_and_the_users_tree_and_b
                                             "git -c user.name=g -c user.email=g@g commit -qm accepted"],
                                cwd=str(x.base), timeout=120).check_returncode()
     accepted = _inside(x, "rev-parse", "HEAD")
-    monkeypatch.setattr(WS, "execution_of", lambda engine, agents=None: x)
+    _runs_in(monkeypatch, x)
     e = _engine(x)
     # …the PASS accepted another tree than the base's HEAD holds now (a leftover moved it): nothing lands (critic)
     e.accepted[:] = _inside(x, "rev-parse", "HEAD~1^{tree}"), accepted
@@ -304,7 +310,7 @@ def test_live_a_roots_pass_lands_on_the_accepted_branch_and_the_users_tree_and_b
 @live
 def test_live_a_root_reopened_lands_its_new_tree_on_the_accepted_branch_and_the_users_main_stays(x, user, monkeypatch):
     main, status = _git(user, "rev-parse", "main"), _git(user, "status", "--porcelain")
-    monkeypatch.setattr(WS, "execution_of", lambda engine, agents=None: x)
+    _runs_in(monkeypatch, x)
     e, root = _engine(x), SimpleNamespace(id="root")
     first = _joined(x)
     e.accepted[:] = _inside(x, "rev-parse", "HEAD^{tree}"), first
@@ -444,7 +450,7 @@ def test_live_a_chats_delivery_is_taken_in_its_parts_land_back_and_its_pass_name
     """in_chat under a container execution (IN_CHAT_MODE §0.1): the chat's delivery, recorded in the user's repository,
     is taken into the base its validator copies; the parts joined in the volume land back as a branch for the chat to merge;
     the root's PASS names the chat's own commit `accepted` — the user's branch, index and tree untouched throughout."""
-    monkeypatch.setattr(WS, "execution_of", lambda engine, agents=None: x)
+    _runs_in(monkeypatch, x)
     monkeypatch.setattr(WS, "performer", lambda engine, agents, party: (None, None))
     e = _engine(x)
     main, status = _git(user, "rev-parse", "main"), _git(user, "status", "--porcelain")
@@ -486,7 +492,7 @@ def test_live_a_chats_delivery_before_any_session_brings_the_place_up(x, user, m
     """Solo in_chat in a container project: the chat delivers before any session of the project started a container,
     and its admission met a volume not made yet (live inchat-live-1113-200443) — it brings the place up, the base
     imported."""
-    monkeypatch.setattr(WS, "execution_of", lambda engine, agents=None: x)
+    _runs_in(monkeypatch, x)
     _git(user, "add", "mine.txt")
     _git(user, "commit", "-qm", "the chat's work")
     tree, commit, _ = W.read_head(user)

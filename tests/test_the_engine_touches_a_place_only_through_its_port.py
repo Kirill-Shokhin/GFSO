@@ -35,6 +35,7 @@ HOSTS_OWN = {
     ("workspaces.py", "stands", "Path(where).is_dir()"): "a directory that is no node's place is a base",
     ("made.py", "made", "HOST.is_dir(place)"): "the legacy record's fallback, a host directory until V2",
     ("workspaces.py", "_place_of", "HOST.is_dir(str(old))"): "a host place laid out beside its base before the places moved into the installation (2026-11-15)",
+    ("workspaces.py", "_left_on_this_host", "HOST.is_dir(str(p))"): "a role's own place on this host, from before its project had a container",
     ("adapters/git.py", "is_top", "shutil.which('git')"): "this host's git",
     ("adapters/git.py", "is_top", "Path(base).is_dir()"): "a base: the user's repository, or a workdir asked of",
     ("adapters/execution.py", "Volume._import_base", "open(carried, 'rb')"): "the user's repository, carried in",

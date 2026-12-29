@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import json
 import logging
 import re
@@ -37,7 +38,8 @@ from typing import Optional
 
 from gfso import tools as _tools
 from gfso import store
-from gfso.workspaces import standing
+from gfso.executions import machine, turn, where_it_runs
+from gfso.workspaces import choose_hands, standing
 from gfso.adapters.execution import LocalExecution, scratch_of
 
 from gfso.adapters.snapshots import NotTheDelivery, Uncopied, validated_at, snapshot, swap
@@ -57,7 +59,7 @@ from gfso.core.protocol.procedure import (BOUND_TEXT, check_bound_limit, COMMAND
 from gfso.core.protocol.invariants import PAST_BOUND, as_demanded, quoted_in, word_normal
 from gfso.core.protocol.accounting import PLACE, REPORT, TIME, WORDS, not_decidable_as_written, refused_why
 from gfso.core.types import (AgentId, CONTACT_ROUND, Criteria, DoneReason, INPUTS_TOKEN, PlaceUnavailable, Register, RevisionReason,
-                             Signal, SignalData, Spec, Stage, State, TaskId, register_of, set_aside_of,
+                             Signal, SignalData, Spec, Stage, State, TaskId, consents_in, register_of, set_aside_of,
                              system_decides)
 from gfso.critic.runner import drafting
 from gfso.decompose.build import authoring, build_graph_live, land
@@ -164,7 +166,7 @@ class Verbs:
     review: object       # (engine, node id) -> the review's reply
     refine: object       # (engine, node id) -> the refine round's reply
     place: object = None  # (engine, agents, node id) -> the directory the node's work is in, or None
-    execution: object = None  # engine -> where its project's sessions and commands run (`ExecutionPort`), None = here
+    execution: object = None  # (engine) -> where a turn runs, and all it runs (`executions.turns_execution`), None = here
     # (engine, spec dict, node, llm) -> its new checks run over the base, the witnesses they need written by `llm` first;
     # raises ValueError where the go would refuse them — the one bar every door to a new contract meets (§12.16)
     bar: object = None
@@ -219,6 +221,16 @@ def _witnessed(engine, node, spec, verbs: "Verbs | None", llm=None):
 
 def _execution(engine, verbs: "Verbs | None"):
     return verbs.execution(engine) if verbs is not None and verbs.execution is not None else None
+
+
+def _a_turn(fn):
+    """`fn(engine, …)`, a turn of the system's issuer (`executions.turn`)."""
+    @functools.wraps(fn)
+    def call(engine, *a, **kw):
+        """`fn` inside the turn."""
+        with turn(engine):
+            return fn(engine, *a, **kw)
+    return call
 
 
 @system_decides()
@@ -1357,8 +1369,14 @@ def block_up(engine, up, own: str = "", his: bool = False) -> tuple[bool, str]:
         return False, f"{up.id} is {up.state.name}, where no BLOCK is admitted (§12.4)"
     parts = [t for i in engine.carried_to(up.id) if (t := engine.graph.get_task(TaskId(i))).state in STANDING]
     words = "\n".join([*(f"{t.id} ({t.state.name}): {_standing_words(engine, t)}" for t in parts), *([own] if own else [])])
-    if up.state == State.OFFERED and not (got := _signalled(engine, up.id, Signal.ACCEPT, str(up.assignee)))[0]:
-        return got
+    if up.state == State.OFFERED:
+        why, ran = choose_hands(engine, up.id, None, by="session")
+        if why:
+            return False, why
+        with consents_in(up.id, {**ran, "by": "system"}):      # …where that role's own sessions work
+            got = _signalled(engine, up.id, Signal.ACCEPT, str(up.assignee))
+        if not got[0]:
+            return got
     out = _signalled(engine, up.id, Signal.BLOCK, str(up.assignee), reason=words)
     if out[0] and (his or REPLAN in words):
         # …a block only the person's new cut ends is his at once: its issuer has no move that lands on it (a machine's
@@ -2356,6 +2374,7 @@ def _places(engine, verbs: "Verbs | None", where: "str | None", answer: dict) ->
                        if child and verbs is not None and verbs.place is not None else ())
 
 
+@_a_turn
 def apply_move(engine, task_id: TaskId, question: str, actor: str, answer: dict,
                verbs: "Verbs | None" = None, where: "str | None" = None) -> tuple[bool, str]:
     """Carry out ONE answer, or say why it is refused. Returns (done, why-not); raises `Undecided` where the log does not
@@ -2394,6 +2413,11 @@ def _ask(engine, task_id, question, actor, schema, refusal, verbs, _llm, where=N
     # …ALL THE VALIDATION LAYS, its parts' too (`validation_procedure`): laid its own alone, an issuer ruling on a
     # settled part's pins found no file and ruled on the text (c_compiler pp-rest, 2026-11-06)
     at_place, text, laid = ex or LocalExecution(), "", {}
+    # …the node worked on this host and the turn in the container: its commit is read where it stands, by its id, and what the
+    # turn is told of is the container's own base, never a path of this host
+    stood, stands_in = where, where_it_runs(engine, None, task_id) if where and ex else at_place
+    if where and machine(stands_in) != machine(at_place):
+        where = str(at_place.base)
     try:
         with (_contact_place(where, at_place, engine.project_name) if where else contextlib.nullcontext()) as tmp:
             laid = materialize_inputs(engine.validation_procedure(task_id), tmp, at_place.files) if tmp else {}
@@ -2409,16 +2433,16 @@ def _ask(engine, task_id, question, actor, schema, refusal, verbs, _llm, where=N
                     # executor holds now, not what it handed in (critic over the validated tree)
                     # …BY ITS ID, never the live tree: with nothing delivered, the place's commit as it stands —
                     # a place of the system's committed whole — kept and logged
-                    held = engine.delivered(task_id) or standing(engine, task_id, where)
+                    held = engine.delivered(task_id) or standing(engine, task_id, stood, stands_in)
                     # …built as its validator built it; a build that failed is no reason to withhold the ruling on the FAIL
                     # it made: the copy comes unbuilt, with the build's output (a dispute refused for it waited forever)
                     built: list = []
-                    with snapshot(lambda: store.held(engine, at_place, held[1], (str(where), at_place)),
+                    with snapshot(lambda: store.held(engine, at_place, held[1], (str(stood), stands_in)),
                                   Path(tmp) / "place", at_place, delivered=held, built=built, unbuilt_ok=True) as copy:
                         copy = validated_at(copy, where, at_place)      # …its own directory of the commit
                         text = llm.run_agent(_prompt(),
                                              CONTACT.format(where=copy, checkout=checkout_note(copy))
-                                             + swap(packet, where, copy)
+                                             + swap(packet if stood == where else swap(packet, stood, copy), where, copy)
                                              + (f"\n\nBefore you, the system built this copy as its validator did: "
                                                 f"{built[0]}\n" if built else ""),
                                              allowed_tools=CONTACT_TOOLS, cwd=copy, timeout=CONTACT_TIMEOUT_S)
@@ -2528,6 +2552,7 @@ def _acceptance_barred(engine, task, answer: dict, spec: Spec, where, verbs) -> 
     return {"status": "would_narrow", "why": bad, "dropped": dropped} if bad else {}
 
 
+@_a_turn
 def answer_the_challenge(engine, task_id: TaskId, issuer_id: str, _llm=None, _cb=lambda s: None,
                          refusal: str = "", verbs: "Verbs | None" = None, where: "str | None" = None,
                          said: "dict | None" = None) -> dict:
@@ -2655,6 +2680,7 @@ def _answers_nothing(engine, task, actor: str, answer: dict) -> dict:
     return {"status": "refused", "move": "reassign", "why": bad}
 
 
+@_a_turn
 def issuer_turn(engine, task_id: TaskId, question: str, actor: str, verbs: "Verbs | None" = None,
                 refusal: str = "", _llm=None, where: "str | None" = None, focus: str = "") -> dict:
     """ONE issuer answer: assemble, ask, check, act. `where` — the node's workspace — is the answer's contact; `focus`,
@@ -3060,6 +3086,7 @@ _HEARD = ("goal_reading", "goal_obligations", "parts_obligations", "undecided_ob
           "claims", "semantic_covered", "semantic_findings")
 
 
+@_a_turn
 def land_the_machines_move(engine, task_id: TaskId, verbs: "Verbs | None", move, tail=None) -> tuple[bool, str]:
     """`move()` — a move of the machine's — landed over its draft's review where the bar held it
     (`Engine._over_its_review`): on the node it is an act on (the node's split or packet, its parent's split), through the
@@ -3211,6 +3238,7 @@ def _split_round(engine, task_id: TaskId, actor: str, verbs: Verbs) -> dict:
 
 
 @system_decides()
+@_a_turn
 def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Verbs, focus: str = "") -> dict:
     """Answer one question: the review first where the plan has none current, else the issuer's answer,
     and one retry with its refusal quoted — each only while the question is still the one that was asked; `focus`, the

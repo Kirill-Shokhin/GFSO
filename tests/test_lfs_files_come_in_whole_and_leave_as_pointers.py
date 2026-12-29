@@ -187,7 +187,7 @@ def test_the_call_that_starts_the_work_says_what_the_agents_copy_lacks(tmp_path,
     base = _repo(tmp_path)
     (base / "mine.txt").write_text("not committed")
     x = ContainerExecution(f"t{time.time_ns()}", IMAGE, None, str(tmp_path / "state"), str(base), "p")
-    monkeypatch.setattr(TL, "execution_of", lambda engine, agents=None: x)
+    monkeypatch.setattr(TL, "execution_of", lambda *_: x)
     monkeypatch.setattr(TL._decompose, "default_llm", lambda *a, **k: None)
     monkeypatch.setattr(TL, "decompose_into", lambda engine, request, root_id, **kw: SimpleNamespace(
         root_id=root_id, holes=[], stats={"calls": 1}, d_md="", undecided_obligations=[], note="", goal_cuts={}))
@@ -207,7 +207,7 @@ def test_the_root_made_by_hand_says_what_the_agents_copy_lacks(tmp_path, monkeyp
     base = _repo(tmp_path)
     (base / "mine.txt").write_text("not committed")
     x = ContainerExecution(f"t{time.time_ns()}", IMAGE, None, str(tmp_path / "state"), str(base), "p")
-    monkeypatch.setattr(TL, "execution_of", lambda engine, agents=None: x)
+    monkeypatch.setattr(TL, "execution_of", lambda *_: x)
     # …a hand-made node's new checks run over the base at its creation, as at any go — in this volume, a live one
     monkeypatch.setattr(DEC, "on_the_base", lambda ex, todo, *_: {
         (p.command, p.inputs): {"rc": 1, "stdout": "", "stderr": "", "out": ""} for _, p in todo})

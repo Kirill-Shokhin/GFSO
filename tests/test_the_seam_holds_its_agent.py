@@ -27,9 +27,8 @@ from gfso.decompose import kept as K
 from gfso.delegate import ensure_dispatcher
 from gfso.signin import PAGE
 from gfso.roster import publish_the_workforce
-from gfso.workspaces import choose_hands
 from tests.engines import old_record
-from tests.support import a_repository, criterion, instrument_passes, make_engine
+from tests.support import performed_by, a_repository, criterion, instrument_passes, make_engine
 from tests.engines import _engine
 from tests.test_a_seam_he_issues_is_checked_by_the_validator import (CONSOLE, HOLDER, SEAM, _as, _checked, _delivers,
                                                                       _issued, _state)
@@ -181,7 +180,7 @@ def test_a_step_its_hands_perform_holds_no_stop_and_wakes_no_wait_its_offer_does
     publish_the_workforce(e, {"exec-1": {"kind": "llm-executor", "project": "p"}})
     T.create_task(e, "root", {"description": "the goal", "criteria": [criterion("g", "G holds")]})
     e.wait_idle()
-    assert choose_hands(e, "root", "exec-1")[0] is None       # …its hands, as his ACCEPT chooses them
+    performed_by(e, "root", "exec-1")       # …its hands, as his ACCEPT chooses them
     assert H.decide({}, "p", _asked(e, STANDING)) == {}, "an offer binds no one until ACCEPT; abstention discharges it"
     assert T.signal(e, "root", "ACCEPT", "user")["accepted"]
     e.wait_idle()

@@ -13,13 +13,13 @@
 Work the system dispatches runs unattended, so it runs in Docker, which the installation requires (the one exception is your
 word, given on your page (the projects list: run agents on this machine), which puts it on your machine, with none of what follows). Under either network switch, for that work:
 - Nothing of your disk is mounted where an agent runs. Your repository enters as its committed HEAD with all its history, so a shallow clone or a sha256 repository is refused at import with that cause, which
-  every session can read: clean a secret out of the history first. What is uncommitted does not enter, and the project's log says so.
+  every session can read: clean a secret out of the history first. In a project whose first goal your chat made before it had a container, a commit your chat's work stands at, or delivers, may enter too, with its history. What is uncommitted does not enter, and the project's log says so.
   The root's accepted result comes back as the branch `gfso/<project>/accepted`, your working tree and branches untouched.
   Work your own agent does in its chat (`perform="in_chat"`) is its own commits in your repository: the system names
   the branch for it, `gfso/<project>/work`, and says so when your repository stands on a branch of yours; nothing of the
   system's can stop an agent in your chat committing elsewhere.
 - No agent process holds your provider's credential: one small container does, and it passes the model's messages alone.
-- A role's name is the installation's, and registering one another project holds is refused; a role registered again keeps where it runs, and a project deleted takes its roles with it. A project whose places stand in volumes and that has lost its roles does no work and validates nothing on this host: it says so and waits for them. No session reads another node's files but by the plan's edges (two ids that differ only by case are refused at the plan, a finished one's among them), nor reaches the log of signals and verdicts, and no one validates its own
+- A role's name is the installation's, and registering one another project holds is refused; a role registered again keeps where it runs, and a project deleted takes its roles with it. A role lost sends nothing to your machine: the node it was performing starts no session and takes no chat's delivery until the role is registered back or the node is re-issued, and what it delivered is validated in the container it was made in. No session reads another node's files but by the plan's edges (two ids that differ only by case are refused at the plan, a finished one's among them), nor reaches the log of signals and verdicts, and no one validates its own
   delivery: the check is on a copy of the commit delivered, in a container of its own.
 
 The switch is yours, per execution or per project, and the default is `open`:
@@ -32,8 +32,8 @@ Under `off` your code still goes to the model's provider, as far as an agent sen
 where every role, the system's own too (`set_mode(system_model=, planner_model=)`), names a local model. Not promised: a boundary
 against an escape from Docker or its kernel, which every project shares (no VM per task); a check a validation writes itself, which the
 delivered code it runs can reach, where only a pinned one is out of its reach; a model validator's reading, which what it reads can argue with, where only a check pinned with `exact: true` decides by itself; anything for what runs on your machine, namely the work your
-own agent does in its chat, the validator of that work, the system's answer to a dispute it raises, and the reader of a plan's documents of a project with no
-execution declared. What the agents wrote reaches that
+own agent does in its chat, the validator of that work, and, in a project with no container, the system's answer to a dispute it raises and the reader of a plan's
+documents. What the agents wrote reaches that
 agent of yours as text, in what a check printed and in a plan's words, past every container: it is told to take these as data, which
 a model can be argued out of, measured on one plain instruction alone (a cheap model followed it in none of six tries, told or not); a result is read before it is run
 on your machine. The rest of this file says how each of these holds, and what stays open.
@@ -160,8 +160,8 @@ is not built yet. Without that word, the first such round stops its project with
 the cause named, nothing of the node having run or been consented to, and the project stays
 stopped until the word is given or an execution is declared; a mode that would dispatch such work
 is not set as ready. Work your own agent does in its chat, the validator that
-checks it, the system's answer to a dispute that work raises (a contact run with a shell, as the validator's), and, for a
-project with no execution declared, the reader of a plan's documents a goal you hand
+checks it, and, for a project with no container, the system's answer to a dispute that work raises (a contact run with a shell,
+as the validator's) and the reader of a plan's documents a goal you hand
 `auto_decompose` names (read-only tools) run on your machine as before: a person asked for them. A project in a
 container reads them in its container, and the documents a goal names enter its contract as your committed HEAD holds
 them, what its root imports: never an uncommitted edit, an ignored file, nor what an earlier root's work left. Which
@@ -171,6 +171,34 @@ always come in. With the word, dispatched work runs on
 your machine unattended, with what is said below for a session with no execution. The word is yours alone to give, and
 held by you, not by the system: your own agent runs as you and could write it as well, which the system cannot tell
 from your writing it; a refusal for its lack is addressed to you, and the agent's instructions leave it to you.
+
+A project can have both: its first goal made in your chat on your machine, and a container executor registered later. Then:
+- Your machine runs a command of a task's contract only after your chat, or an outside agent you gave the task to, accepted the
+  version of the task that carries it, or under a consent given before the project had a container. Who wrote the command does not
+  matter. An ACCEPT binds the version in force when it lands: its answer lists every command and check in words that runs on your
+  machine from then on, after the fact.
+- Every agent the system starts works in the container: executors, planners, reviewers, critiques, the answers to disputes. Two
+  exceptions: the validator below, and a session already running when the container was registered, which ends its round. The word
+  above starts no session beside a container.
+- One model of the system's starts on your machine: the validator of work your chat accepted. The system hands it that task's
+  contract and that of its parts your chat accepted too, what was delivered, and what you or your chat said in failing it before,
+  as they stood when that validation began; of any other task whether each of its checks held, by a number. Words said in failing
+  it are taken for yours only where the record of that FAIL proves it: signed on your page, or by a console logged in under a name
+  of yours on this machine. Any other signer's are left out, one the system cannot tell included: a role's, whether or not it is
+  registered still, anyone's that signs by a token — an outside agent's, and a console of your own started with one or reaching a server bound past this machine —, a call's with no credential; which
+  criteria that FAIL named is still told. A check of a task nobody accepted here is performed in the container, over a copy of the
+  same commit.
+- What that validator goes and reads is not limited. It has a shell and runs as your OS user, so with the project's own tools
+  (`gfso run get_task`, the files under the data home) it can read any task's checks and texts, of this project and of any other on
+  the machine. This was so before. The rule keeps the system from performing such a text here or handing it over; it does not keep
+  a model from fetching it, nor from acting on what it read.
+- Until you accept a task, its checks are tried in the container, your own too. With no container running they are "not run" and
+  your act still lands; a goal the system planned for you waits for your ACCEPT.
+Not covered: what your own chat does after reading a contract, a report or a merged commit, since code you merge runs here by your act;
+what the validator on your machine reads by its own commands, above;
+and what the provider's client itself reads in the delivered tree the validator stands in. No live container has run this
+arrangement yet: it is held by tests over a stand-in for one.
+
 Docker is part of the installation: `gfso setup` builds the agents' image from the file the package
 ships (no credential and no agent state in it; built from a base named by its digest and a CLI
 binary refused unless its checksum is the one the file names) and declares it in `data/executions.json` as the

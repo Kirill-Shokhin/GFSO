@@ -17,7 +17,7 @@ from gfso.config import work_env
 from gfso.core.protocol.procedure import materialize_inputs, probe_id, probe_key
 from gfso.core.types import IN_THE_WORKS_PATH, INPUTS_TOKEN
 from gfso.engine.blind import DERIVE
-from gfso.executions import execution_of
+from gfso.executions import before_consent, execution_at, in_a_turn, turns_execution
 from gfso.roster import default_agents
 from gfso.workspaces import validator_workdir
 
@@ -103,9 +103,11 @@ def deriving(given, where: Callable[[], tuple] = lambda: ((), None)):
 
 
 def deriving_at(engine, node, given):
-    """`deriving` at a door that knows only the node: where its work stands and how its project runs, read off the roster."""
+    """`deriving` at a door that knows only the node: where its work stands, and where a command of a version being written
+    runs — a turn's in the turn's place, a chat's where its bar does (`executions.before_consent`), never the node's."""
     def where() -> tuple:
-        """The node's place, and its project's execution."""
+        """The node's place, and its execution."""
         agents = default_agents()
-        return (validator_workdir(engine, agents, node),), execution_of(engine, agents)
+        return (validator_workdir(engine, agents, node),), (turns_execution(engine) if in_a_turn() else
+                                                            execution_at(engine, before_consent(engine, agents)))
     return deriving(given, where)

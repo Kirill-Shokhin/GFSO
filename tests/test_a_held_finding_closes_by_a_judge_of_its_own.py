@@ -345,9 +345,9 @@ def test_a_pin_the_base_cannot_resolve_reads_only_its_stated_behaviour(monkeypat
     _, base = _repo(tmp_path, BODY)
     _kept_in(monkeypatch, tmp_path)
     monkeypatch.setattr(R, "base_commit", lambda e, t: base)
-    monkeypatch.setattr(R, "execution_of", lambda e: None)
+    monkeypatch.setattr(R, "turns_execution", lambda *_: None)
     pin = lambda cmd: [N(name="c", check=(N(command=cmd),))]
-    said = lambda cmd: R._tests_run(None, None, pin(cmd))
+    said = lambda cmd: R._tests_run(N(all_tasks=list), None, pin(cmd))
     assert "the work writes it" in said("python -m pytest tests/test_not_yet.py")
     missing = said("python -m pytest tests/test_logs.py::test_not_written_yet")
     assert "the work writes it" in missing and "test_unrelated" not in missing, "a sibling read for a function not there"
@@ -381,7 +381,7 @@ def test_a_delivery_is_read_in_the_store_it_is_kept_in(engine, monkeypatch, tmp_
     asked = []
     monkeypatch.setattr(S, "file_at", lambda e, ex, commit, path: asked.append((commit, path)) or (True, BODY))
     k1 = type("T", (), {"id": TaskId("k1")})()
-    monkeypatch.setattr(engine.graph, "get_parent", lambda tid: engine.graph.get_task(ROOT))
+    monkeypatch.setattr(engine.graph, "get_parent", lambda tid: None if tid == ROOT else engine.graph.get_task(ROOT))
     assert R.reopened(engine, k1) == [] and asked == [("f" * 40, "tests/test_logs.py")]
 
 

@@ -26,8 +26,7 @@ from gfso.core.graph.model import CLOCK_BEAT_KEY, unrun_s
 from gfso.engine import loop
 from gfso.core.types import AgentId, Signal, SignalData, TaskId
 from tests.engines import old_record
-from gfso.workspaces import choose_hands
-from tests.support import REGISTER
+from tests.support import performed_by, REGISTER
 from tests.test_the_clock_holds_only_where_every_wait_is_a_machines import (
     DAY, _shift, a_tree, done, engine, framed, held, lapse, nobody_ran, ran, spec, state, tick)
 
@@ -102,7 +101,7 @@ def _dispatched():
     T.TOOLS["create_task"](e, "root", spec("root"))
     T.TOOLS["decompose"](e, "root", [{"task_id": "kid", "covers": ["a"], "spec": spec("kid")}], accepted_risks=REGISTER)
     e.wait_idle()
-    assert choose_hands(e, "kid", "exec-1")[0] is None      # …its hands, as its ACCEPT chooses them
+    performed_by(e, "kid", "exec-1")      # …its hands, as its ACCEPT chooses them
     assert str(e.graph.get_task(TaskId("kid")).assignee) == "user"
     cancelled(e, "kid", "user")
     return e, "kid"

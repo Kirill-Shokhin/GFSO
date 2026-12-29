@@ -2187,6 +2187,15 @@ class Volume:
         return v, image
 
 
+def execution_mounting(project: str, read) -> "dict | None":
+    """{execution, workdir} of the declared execution that mounts the volume the project's own record names (`read`: a
+    setting of it) — told by the name alone, which carries this home, the execution, the project and the base; None where
+    none declared does."""
+    named, base, p = read(VOLUME + "places"), read(VOLUME + "base"), component(project)
+    return next(({"execution": x, "workdir": base} for x in (executions() if base else ()) if named == Volume(
+        container_name(x, project), x, nodes_root(Path(base)) / p, Path(base), p).name), None)
+
+
 def export_places(project: str, record: dict, to: str) -> list:
     """The places of `project` as they stand, written under the host directory `to` in a directory named by the
     project — read with its volumes and its base gone, inert (`Volume.export`); what it could not carry. By the

@@ -499,6 +499,28 @@ def the_system_decides() -> bool:
     return _SYSTEM_DECIDES.get()
 
 
+#: the consent this call makes, not on the log yet: (the node, how its version will be performed) (`consents_in`)
+_CONSENT: ContextVar[tuple] = ContextVar("consent", default=(None, None))
+
+
+@contextmanager
+def consents_in(node, at: Optional[dict]):
+    """Around one ACCEPT of `node` being made: its row says `at` — {execution (None: this host), workdir, by, hands}, `by`
+    who made it: `chat`, `session` or `system` — (`SignalData.ran`), and its place is read of this call alone
+    (`consenting`), by no other until the row lands. On one thread, as `system_decides`."""
+    token = _CONSENT.set((str(node), at))
+    try:
+        yield at
+    finally:
+        _CONSENT.reset(token)
+
+
+def consenting(node) -> Optional[dict]:
+    """How this call's own ACCEPT of `node` says it is performed, not on the log yet, or None."""
+    to, at = _CONSENT.get()
+    return dict(at) if at is not None and to == str(node) else None
+
+
 @dataclass(frozen=True)
 class SignalData:
     """Data carried by a signal through the queue."""
@@ -561,6 +583,8 @@ class SignalData:
     by_system: bool = field(default_factory=_SYSTEM_DECIDES.get)   # `system_decides`, read where the signal is built
     # …and the credential the signer came through (`session`, a token's id, `default`), read where it is built too
     via: Optional[str] = field(default_factory=caller_via)
+    # …and, an ACCEPT's, how the version it binds is performed: {execution (None: this host), workdir, by, hands}
+    ran: Optional[dict] = field(default_factory=lambda: _CONSENT.get()[1])
     # …and what its sender reads its own outcome from (`engine.acts.Act`): no part of what it says
     act: Optional[object] = field(default=None, compare=False, repr=False)
 

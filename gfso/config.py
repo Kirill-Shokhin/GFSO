@@ -310,7 +310,19 @@ class Principal(typing.NamedTuple):
     @property
     def a_page(self) -> bool:
         """Whether this is a person's page: signed in, or admitted as this machine's user (`signin.principal_of`)."""
-        return self.via in ("session", "local-peer")
+        return self.via in PAGES
+
+
+#: the credentials of a person's page (`Principal.via`)
+PAGES = ("session", "local-peer")
+
+
+def signed_here(via: str | None) -> bool:
+    """Does the credential a move's row keeps (`Principal.via`) prove it the person's own or his chat's: his page's, or that of a
+    console that took its name on this machine (`signin.held`)? None is held by a session of the system's, nor given to a
+    container's call (`signin.STRANGER`). Anything else proves nothing: no credential, one kept on no row, a token, which is
+    wherever it was carried."""
+    return via in PAGES or str(via or "").startswith("as:")
 
 
 #: the one local person, owner of every name on this machine

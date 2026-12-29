@@ -28,7 +28,7 @@ from gfso.core.handlers.constraint import _parse_numeric_bound
 from gfso.core.graph import Graph
 from gfso.core.graph.mutations import producers_of, review_current, version_deadline
 from gfso.core.graph.review import HEARD_ON, SESSION_FIT, open_findings
-from gfso.core.graph.model import (chosen_checker, PAUSE_KEY, hands_at, perform_key, consented_version, is_its_executor, party_kind, signs_as, USERS_PLAN_KEY, USERS_PLAN_AT_KEY, admission_key, on_the_wall, project_now, coverage_at, coverage_history, standing_split, dep_scope, generation_of_task, non_leaf_ids, stamped_with,
+from gfso.core.graph.model import (chosen_checker, PAUSE_KEY, hands_at, perform_key, performed_at, consented_version, is_its_executor, party_kind, signs_as, USERS_PLAN_KEY, USERS_PLAN_AT_KEY, admission_key, on_the_wall, project_now, coverage_at, coverage_history, standing_split, dep_scope, generation_of_task, non_leaf_ids, stamped_with,
                                    recorded_by_an_appointed_observer, logged_criteria, parent_waits, unmaps_key, retires_key, GENERATION)
 from gfso.engine.unread import blocker as unread_blocker
 from gfso.engine.audit import VERSION_INSTALLING, on_current_version, standing_block
@@ -242,23 +242,34 @@ def left_its_review(storage, parent_id, child) -> None:
 def within_a_scope(graph: Graph, task) -> bool:
     """Is this node inside one executor session's scope — below the top of the scope it lies in (`scope_top`), every
     node of which is the top's executor's? Then it is that executor's internal work (§10.3, below κ): the scope's one
-    validation at its top carries it. A scope broken — a member handed to another executor, a Dep leaving and
+    validation at its top carries it. A scope broken — a member handed to another executor or performed otherwise than its
+    top (`performed_alike`), a Dep leaving and
     re-entering — starts its nodes as their own (`workspaces.session_scope`), and each is validated on its own: read
     off its parent's fit alone, a delivered member waited for a validation nobody would start (tn7a14284, 2026-10-20)."""
     top = scope_top(graph, task)
     return (top is not None and str(top.id) != str(task.id)
-            and all(str(m.assignee) == str(top.assignee) for m in scope_members(graph, top)))
+            and all(performed_alike(graph, m, top) for m in scope_members(graph, top)))
+
+
+def performed_alike(graph: Graph, a, b) -> bool:
+    """Would one session work both nodes — one Del, by the consent of each the same performer, and both where the one rule of
+    where work runs puts them (`executions.placed`, handed down: `Graph.places`), whatever either record says? One consented
+    to by nobody yet names no other performer: the session waits for its consent. Compared by Del alone, a part consented to
+    for a container was run and validated on this host with its whole, and one kept in chat in the container."""
+    x, y = performed_at(graph, a), performed_at(graph, b)
+    return str(a.assignee) == str(b.assignee) and (x is None or y is None or x.get("hands") == y.get("hands")) and (
+        graph.places is None or graph.places.one_place(a, b))
 
 
 def scope_top(graph: Graph, task, edges: "list | None" = None):
     """The top of the one-session scope `task` lies in — the highest node above it, through nodes of the same
-    Del, whose whole subtree one session of that executor carries and no declared Dep leaves and re-enters — or None
+    Del performed alike (`performed_alike`), whose whole subtree one session of that executor carries and no declared Dep leaves and re-enters — or None
     where `task` is in no such scope of more than one node. Within κ — what one executor session realizes and checks
     (§3.7) — the executor absorbs the structure and presents one result (§10.3); a Del change is a seam and ends the
     walk. A session starts whole, so over a subtree a Dep leaves and re-enters (a member feeding a producer another
     member waits on) it would wait on itself: its nodes start as their own. `edges`: E_Dep, when asked of many."""
     up = [task]
-    while ((p := graph.get_parent(up[-1].id)) is not None and str(p.assignee) == str(up[-1].assignee)
+    while ((p := graph.get_parent(up[-1].id)) is not None and performed_alike(graph, p, up[-1])
            and fits_one_session(graph, p.id)):
         up.append(p)
     return next((t for t in reversed(up) if graph.get_active_children(t.id) and fits_one_session(graph, t.id)
@@ -341,7 +352,7 @@ def landing_procedure(graph: Graph, task, audit, own=()) -> tuple:
                 for p in c.check if p.command.strip()}
             out += [left_out(node, c.name, p, w) for p, w in why.items() if w]
             if run := tuple(p for p, w in why.items() if not w):
-                kept.append(Settled(c.name, c.description, check=run))
+                kept.append(Settled(c.name, c.description, check=run, node=c.node))
     for p in (p for c in kept for p in c.check):
         bound[key(p)] = max(bound.get(key(p), 0), p.bound_s or PROBE_S)
     bound |= {key(p): p.bound_s or PROBE_S for c in own for p in c.check or ()}
@@ -2034,15 +2045,15 @@ def _deliver_rules(signal_data: SignalData, graph: Graph, audit) -> None:
 
 
 def fails_on_this_version(audit, task) -> list[dict]:
-    """Each FAIL of this packet version on `task`, oldest first — {by, by_system, criteria, said, tree}: who signed it,
-    what it names and the words recorded with it, and the tree of the delivery it answers (the DELIVER before it in the
+    """Each FAIL of this packet version on `task`, oldest first — {by, by_system, via, criteria, said, tree}: who signed it and
+    by which credential, what it names and the words recorded with it, and the tree of the delivery it answers (the DELIVER before it in the
     log; None where that recorded none). A revision installs a new version and starts afresh."""
     out, last = [], None
     for e in on_current_version(audit.get_entries(task.id)) if audit is not None else ():
         if e.signal == Signal.DELIVER:
             last = e.artifact
         elif e.signal == Signal.FAIL:
-            out.append({"by": str(e.source or ""), "by_system": bool(e.by_system), "criteria": list(e.failed_criteria),
+            out.append({"by": str(e.source or ""), "by_system": bool(e.by_system), "via": e.via, "criteria": list(e.failed_criteria),
                         "said": str(e.reason or e.justification or "").strip(), "tree": last})
     return out
 

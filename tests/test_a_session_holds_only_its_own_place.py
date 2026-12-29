@@ -329,7 +329,7 @@ def test_the_temp_laid_for_a_node_is_the_one_its_session_holds_now(project, monk
     to the temp that session holds, and once the place stands, to the place's (critic over the node temps)."""
     place = project.own / "a"
     task = SimpleNamespace(id="a", assignee="exec")
-    monkeypatch.setattr(WS, "execution_of", lambda engine, agents=None: project)
+    monkeypatch.setattr(WS, "execution_of", lambda *_: project)
     monkeypatch.setattr(WS, "performer", lambda engine, agents, who: (who, {"workdir": str(project.base)}))
     monkeypatch.setattr(WS, "node_workspace", lambda engine, agents, tid: None)
     before = WS.node_temp(SimpleNamespace(), task)
@@ -473,7 +473,7 @@ def test_an_issuer_does_not_rule_in_its_executors_place_where_places_stand_apart
         def tag_last(self, stage):
             pass
     verbs = I.Verbs(llm=None, busy=lambda *a: contextlib.nullcontext(), review=None, refine=None,
-                    execution=lambda en: _NoCopy())
+                    execution=lambda *_: _NoCopy())
     with pytest.raises(I.Unavailable):
         I._ask(e, TaskId("root"), "escalation", "exec-1", I.MOVE_SCHEMA, "", verbs, _Llm(), where=str(where))
     assert ran == []

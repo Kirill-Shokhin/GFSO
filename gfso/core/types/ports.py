@@ -311,6 +311,21 @@ class AgentsRefused(PlaceUnavailable):
     project; the door answers it with its cause (`STRUCTURAL`)."""
 
 
+class RoleLost(AgentsRefused):
+    """A node's performer is no role of its project now: its sessions and a chat's delivery in its place wait for the role,
+    or for a re-issue — no input of the node spent, the project's other nodes going on (`executions.refuse_lost`)."""
+
+
+class HeldForItsIssuer(RoleLost):
+    """A role's node consented to on this host before its project had a container: no session starts beside one, so its next
+    round waits for its issuer's re-issue (`sessions.unattended_here`)."""
+
+
+class TurnOver(RoleLost):
+    """A turn of the system's whose project got a container while it ran: ended with nothing written, asked again
+    (`executions.turn`)."""
+
+
 class FilesPort(ABC):
     """THE FILES OF A PLACE, read and written where the place is — an execution's (`ExecutionPort.files`): the system
     touches a node's place, a validator's copy, a scratch round, a temp or its own copies through these alone, since a

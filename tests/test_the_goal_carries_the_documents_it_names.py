@@ -117,7 +117,7 @@ def test_a_project_in_a_container_carries_its_documents_as_its_next_root_imports
     left = SimpleNamespace(base=str(base), files=SimpleNamespace(exists=lambda p: True, is_dir=lambda p: False,
                                                  read_bytes=lambda p, size=None: b"what the earlier root's executor wrote"))
     monkeypatch.setattr(TL, "staffed", lambda engine=None: reg)
-    monkeypatch.setattr(TL, "execution_of", lambda engine, agents=None: left)
+    monkeypatch.setattr(TL, "execution_of", lambda *_: left)
     e = make_engine(validate_signals=True, state_timeout=0)
     e.project_name = "p"
     carried = TL._named_documents(e, f"see spec.md, README.md and {(base / '.env').as_posix()}")
@@ -142,7 +142,7 @@ def test_the_place_reader_reads_no_base_its_projects_sessions_may_not_run_in(tmp
     """A volume of a base with no git, from before such bases were refused, gave the reader its `.env` (critic, read)."""
     said = []
     refused = SimpleNamespace(files=SimpleNamespace(), agents_refused=lambda: "no places of its own")
-    monkeypatch.setattr(TL, "execution_of", lambda engine, agents=None: refused)
+    monkeypatch.setattr(TL, "turns_execution", lambda *_: refused)
     monkeypatch.setattr(TL, "llm_factory", lambda *a, **k: pytest.fail("a reader started over a refused base"))
     e = SimpleNamespace(emit_info=lambda kind, text: said.append(text), project_name="p")
     assert TL._work_place_documents(e, "a summary", "m") == "" and "no places of its own" in said[-1]
@@ -158,7 +158,7 @@ def test_a_volume_holding_its_base_as_a_live_tree_is_refused_whatever_the_base_i
     record[E.VOLUME + E.IMPORTED] = '{"commit": "tree"}'
     assert "live tree" in x.agents_refused()
     e = SimpleNamespace(graph=SimpleNamespace(setting=lambda k: None))
-    VAL.execution_of, was = (lambda engine, agents=None: x), VAL.execution_of
+    VAL.execution_of, was = (lambda *_: x), VAL.execution_of
     try:
         with pytest.raises(E.PlaceUnavailable, match="live tree"):
             VAL.validation_execution(e)          # …its validator read that tree, `.env` and all (critic)
@@ -172,7 +172,7 @@ def test_a_volume_held_as_a_tree_binds_nothing_and_its_stop_does_not_lift_by_its
     x = E.ContainerExecution("e", "img", None, str(tmp_path / "state"), str(a_repository(tmp_path / "ws")), "p")
     record = {E.VOLUME + E.IMPORTED: '{"commit": "tree"}'}
     x.volume.record = (record.get, record.__setitem__)
-    monkeypatch.setattr(X, "where_it_runs", lambda engine, agents=None: x)
+    monkeypatch.setattr(X, "where_it_runs", lambda *_: x)
     monkeypatch.setattr(E, "_unavailable", lambda ex, storage: None)
     with pytest.raises(E.PlaceUnavailable, match="live tree"):
         X.execution_of(SimpleNamespace(graph=SimpleNamespace(setting=lambda k: None)))
@@ -209,7 +209,7 @@ def test_where_places_stand_apart_the_reader_works_beside_the_base_not_in_it(tmp
                             temp_root=lambda: str(tmp_path / "tmp"), agents_refused=lambda: None, base=str(tmp_path / "base"))
     monkeypatch.setattr(TL, "staffed", lambda engine=None: reg)
     monkeypatch.setattr(TL, "llm_factory", lambda model=None, **_: Reader())
-    monkeypatch.setattr(TL, "execution_of", lambda engine, agents=None: apart)
+    monkeypatch.setattr(TL, "turns_execution", lambda *_: apart)
     e = make_engine(validate_signals=True, state_timeout=0)
     e.project_name = "p"
     e.record_llm_usage = lambda *a, **k: None

@@ -214,7 +214,7 @@ def test_a_part_whose_offer_lapsed_is_continued_never_cancelled():
     assert "its contract never started" in I.issuer_context(e, b.id, "escalation")
     # …read off how it ENTERED the decision: a producer passing while the issuer's turn waited changes nothing about the
     # lapse (critic over 2d7a0e5)
-    e.graph.get_task(TaskId("root.a")).state = State.DONE
+    e.graph.update_task(TaskId("root.a"), state=State.DONE)
     assert "cancel" not in I.moves_for(e, b, "escalation")
     e.stop()
 

@@ -65,7 +65,7 @@ def test_the_default_is_not_taken_where_the_work_is_attended_or_placed_already(h
     e = _dispatching()
     assert _registered(e, home, "p-val", "llm-validator") is None, "a validator alone validates attended work"
     assert _registered(e, home, "p-x", execution="other") == "other"
-    assert _registered(e, home, "p-exec") is None, "a project runs in one execution: the one it declared"
+    assert _registered(e, home, "p-exec") == "other", "an executor beside the project's container works in it, not on this host"
     monkeypatch.setenv("GFSO_AGENTS_PATH", str(home / "agents-q.json"))     # …a project with no role yet
     monkeypatch.setattr(config, "local_agents", lambda: True)
     assert _registered(_dispatching(), home, "q-exec") is None, "the user's word for this host is the opt-out"

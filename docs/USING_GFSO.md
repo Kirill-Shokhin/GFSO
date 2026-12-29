@@ -572,6 +572,16 @@ session consents, a clean executor session of the project does the work in the n
 work in it, you change who holds it on the project's page (the mode in its header); an agent's connection, the CLI and a
 named token are refused.
 
+A project your chat began on your machine may get a container executor later (`register_agent(..., execution=<name>)`; its
+answer says what changes). From then on a task runs on your machine only by your chat's own ACCEPT of the version in force, or
+one given before the container; that ACCEPT's answer lists every command and check that will run there. Everything else runs
+in the container: `perform=<executor>` on an ACCEPT, every plan, review, critique and answer the system writes, and the
+checks of a version nobody has accepted yet, your own too — so a check has to run on both machines. With no container running
+such checks are "not run", the act lands and its answer says which (`checks_not_run`). A goal the system planned for you waits
+for your ACCEPT. A node an executor of your machine took before the container keeps what it delivered; its next round waits
+for the node's issuer to re-issue it, and what it left undelivered is carried into the container as a commit, or its place and
+branch are named in that answer.
+
 ### Which model runs a role, and on whose account
 
 Each role names its model as `provider/model` — `register_agent("<project>-exec", "llm-executor", model="ollama/qwen3:32b")`;

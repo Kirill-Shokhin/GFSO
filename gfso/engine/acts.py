@@ -34,7 +34,7 @@ NO_ROW_YET = ("its outcome is not on the log: the engine has not taken it yet an
 #: who carried a move and when, never what it says: no part of "the same move". An ACCEPT's commit is where the work
 #: started and a DELIVER's the one it hands in, both read by the system at each call: what a sender says of a commit is
 #: what it names (`Act.named`)
-_CARRIED = {"act", "by_system", "via", "visit", "bound"}
+_CARRIED = {"act", "by_system", "via", "visit", "bound", "ran"}
 _READ_BY_THE_SYSTEM = {Signal.ACCEPT: {"artifact", "commit", "repository"},
                        Signal.DELIVER: {"artifact", "commit", "repository"}}
 

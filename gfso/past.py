@@ -276,20 +276,28 @@ def serves_of(engine, node, commit: str = "") -> dict | None:
     of this contract (`its_criterion`), with those names}. A label its executor carries over the seam, shown to its readers as its words —
     never a verdict on a commit: which commits of a tree several nodes share are one node's is not decidable from a
     range, so none is ever said to serve nothing. `commits_unread` where no range is recorded yet. None with no DELIVER."""
-    t, tid = engine.graph.get_task(TaskId(str(node))), TaskId(str(node))
-    e = next((e for e in reversed(on_current_version(engine.audit_log(tid)))
+    t = engine.graph.get_task(TaskId(str(node)))
+    return with_its_commits(engine, t, said_to_serve(engine, node, commit), start_of(engine, node)) if t is not None else None
+
+
+def said_to_serve(engine, node, commit: str = "") -> dict | None:
+    """`serves_of` as the DELIVER alone says it: {commit, serves}, or None."""
+    e = next((e for e in reversed(on_current_version(engine.audit_log(TaskId(str(node)))))
               if e.signal == Signal.DELIVER and (not commit or e.commit == commit)), None)
-    if t is None or e is None:
-        return None
-    out = {"commit": e.commit, "serves": None if e.serves is None else list(e.serves)}
-    if not (e.commit and (base := start_of(engine, node))):
-        return out
-    if (rows := store.commits(engine, base, e.commit)) is None:
-        return {**out, "commits_unread": f"no range from {base[:12]} to {e.commit[:12]} is recorded yet: its DELIVER "
-                                         f"carries it, else its validation reads it"}
-    held = {c.name for c in t.spec.criteria}
-    return {**out, "commits": [{"commit": sha, "subject": subject, "serves": own} for sha, subject, named in rows
-                               if (own := [c for n in named if (c := its_criterion(n, str(tid), held))])]}
+    return e and {"commit": e.commit, "serves": None if e.serves is None else list(e.serves)}
+
+
+def with_its_commits(engine, task, said: dict | None, base: str) -> dict | None:
+    """`said` (`said_to_serve`) with the commits from `base`, where the work was taken, whose trailers name a criterion of
+    `task`'s version."""
+    if not (said and said["commit"] and base):
+        return said
+    if (rows := store.commits(engine, base, said["commit"])) is None:
+        return {**said, "commits_unread": f"no range from {base[:12]} to {said['commit'][:12]} is recorded yet: its DELIVER "
+                                          f"carries it, else its validation reads it"}
+    held = {c.name for c in task.spec.criteria}
+    return {**said, "commits": [{"commit": sha, "subject": subject, "serves": own} for sha, subject, named in rows
+                                if (own := [c for n in named if (c := its_criterion(n, str(task.id), held))])]}
 
 
 def its_criterion(named: str, node: str, held) -> str | None:

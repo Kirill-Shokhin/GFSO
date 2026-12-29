@@ -22,7 +22,7 @@ import functools
 import hashlib
 import os
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Mapping, Optional
@@ -845,8 +845,22 @@ def part_criteria(part_id, criteria: Iterable[Criteria]) -> tuple[Criteria, ...]
     """A part's criteria as its whole's validation demands them, each named `<part>/<criterion>` — so every
     probe id, inputs directory and `{inputs:<id>}` token is the part's own and never the whole's, whose
     probe may pin the same command under a criterion of the same name."""
-    return tuple(replace(c, name=f"{part_id}/{c.name}") for c in criteria or ()
+    return tuple(replace(_carried_by(part_id, c), name=f"{part_id}/{c.name}") for c in criteria or ()
                  if any(p.pins for p in (c.check or ())))
+
+
+@dataclass(frozen=True)
+class Carried(Criteria):
+    """A criterion of another node as a validation holds it: `node`, whose version carries it — a field, for its name is free
+    text, and one named `<another part>/…` made that part its carrier —, and `here`, whether that node's work was this
+    host's as the validation read it (`claims.begin_validation`)."""
+    node: str = ""
+    here: bool = False
+
+
+def _carried_by(node, c: Criteria) -> Carried:
+    """`c` with the node that carries it — the deepest: a part's own part's stays that part's."""
+    return c if isinstance(c, Carried) else Carried(**{f.name: getattr(c, f.name) for f in fields(Criteria)}, node=str(node))
 
 
 #: the seconds one pinned check the system runs may take, its build included, where its issuer stated none
@@ -869,7 +883,7 @@ EVERY_SETTLED, ITS_OWN = "every settled check", "its own"
 
 
 @dataclass(frozen=True)
-class Settled(Criteria):
+class Settled(Carried):
     """A settled node's criterion as a landing's validation holds it (`validation.landing_procedure`): the commands it
     runs again, or, pinning nothing, what is said of one left out."""
 

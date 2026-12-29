@@ -185,7 +185,7 @@ def test_a_place_that_cannot_be_told_is_refused_with_its_lift(tmp_path, monkeypa
     e, _ = _project(tmp_path, hands=None)
     _two_parts(e)
 
-    def _ends(engine, agents=None):
+    def _ends(*_):
         raise ends
     monkeypatch.setattr(WS, "execution_of", _ends)
     out = TL.TOOLS["signal"](e, "root.a", "ACCEPT", "user", perform="exec-1")

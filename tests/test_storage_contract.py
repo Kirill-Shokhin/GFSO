@@ -1,10 +1,14 @@
 """The StoragePort contract: the append-only signal log is MANDATORY CORE
 (state = fold(log) is conditioned on log completeness — a silently-dropping adapter cannot
 exist), and Criteria serialize in FULL (input/expected/n/timeout are contract content)."""
+import sys
+import threading
+
 import pytest
 
 from gfso.adapters.storage.memory import MemoryStorage
 from gfso.adapters.storage.sqlite import SqliteStorage
+from gfso.core.graph import Graph
 from gfso.core.types import TaskId, AgentId, Task, Spec, Criteria, State, StoragePort
 
 
@@ -49,3 +53,53 @@ def test_criteria_serialize_in_full_over_sqlite(tmp_path):
     s.save_task(t)
     back = s.get_task(TaskId("n")).spec.criteria[0]
     assert (back.input, back.expected, back.n, back.timeout) == ("ping", "pong", 3, 15)
+
+
+@pytest.fixture
+def often():
+    """Threads change places often, so what two of them may do to each other they do within a count of operations."""
+    was = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    yield
+    sys.setswitchinterval(was)
+
+
+def _at_once(*acts) -> None:
+    raised = []
+
+    def kept(act):
+        try:
+            act()
+        except Exception as e:          # noqa: BLE001 - raised in its thread, it would be said on no one's record
+            raised.append(e)
+    threads = [threading.Thread(target=kept, args=(a,)) for a in acts]
+    [t.start() for t in threads], [t.join() for t in threads]
+    assert not raised, raised
+
+
+def _node(i: str) -> Task:
+    return Task(id=TaskId(i), spec=Spec("x", ()), assignee=AgentId("w"), state=State.OFFERED)
+
+
+@pytest.mark.parametrize("make, times", [(MemoryStorage, 3000), (lambda: SqliteStorage(":memory:"), 300)], ids=["memory", "sqlite"])
+def test_two_writers_of_one_node_lose_nothing_of_each_others(often, make, times):
+    """`StoragePort.one_write`: each writes a field of its own and reads it back. A store that hands out copies and has no such
+    lock put the older copy of the one over what the other had written."""
+    g, lost = Graph(make()), []
+    g.save_task(_node("n"))
+
+    def writes(field):
+        for v in range(1, times + 1):
+            g.update_task(TaskId("n"), **{field: v})
+            if getattr(g.get_task(TaskId("n")), field) != v:
+                lost.append((field, v))
+    _at_once(lambda: writes("iteration"), lambda: writes("revisions"))
+    assert not lost, f"{len(lost)} of {2 * times} writes lost"
+
+
+@pytest.mark.parametrize("make, times", [(MemoryStorage, 1500), (lambda: SqliteStorage(":memory:"), 150)], ids=["memory", "sqlite"])
+def test_the_nodes_are_read_whole_while_one_is_added(often, make, times):
+    s = make()
+    _at_once(lambda: [s.save_task(_node(f"n{i}")) for i in range(times)],
+             lambda: [(s.get_all_tasks(), s.get_active_tasks(), s.task_view()) for _ in range(times // 10)])
+    assert len(s.get_all_tasks()) == times

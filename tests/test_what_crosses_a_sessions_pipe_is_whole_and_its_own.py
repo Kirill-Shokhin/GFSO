@@ -223,8 +223,8 @@ def test_the_parts_are_looked_for_in_the_commit_that_is_delivered(tmp_path, monk
     task = e.graph.get_task(ROOT)
     monkeypatch.setattr("gfso.workspaces.parts_of", lambda *a: ({"root.b": SimpleNamespace(state=State.DONE)}, set()))
     left = [("root.b", "gfso/p/b", "conflict", part)]
-    assert still_unjoined(e, ws, task.id, left, before) == ["root.b"]
-    assert still_unjoined(e, ws, task.id, left, part) == []
+    assert still_unjoined(e, ws, task.id, left, before, None) == ["root.b"]
+    assert still_unjoined(e, ws, task.id, left, part, None) == []
     e.stop()
 
 

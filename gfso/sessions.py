@@ -15,13 +15,14 @@ from gfso.core.graph.model import generation_of_task, hands_at, project_now
 from gfso.core.types import EXECUTOR_STATES, THIS_HOST, PlaceUnavailable, TaskId, Signal, Stage, State
 from gfso.engine.events import emit_cb, quoted
 from gfso.roster import AgentRegistry, _resolution_note, missing_workdir
-from gfso.executions import execution_of, where_it_runs
+from gfso.executions import execution_of, refuse_a_session_here, refuse_lost, where_it_runs
 from gfso.workspaces import _enter_workspace, conversation_of, parts_not_there, performer, place_start, project_llm
 from gfso.observe import observe_place
 from gfso.adapters import worktrees as W
 from gfso.adapters.execution import ended_past_disk, place_past_disk
 from gfso.packets import DELIVERED, HELD, UNMOVED, executor_packet, observed_lines, scope_order, scope_packet
 from gfso.engine import unread
+from gfso.engine.validation import performed_alike
 from gfso.reports import CONSENT, SessionCalls, SessionPlace
 
 
@@ -89,31 +90,31 @@ def _not_there(engine, agents, node_id, members, cwd, cap, _cb) -> tuple[list, i
     return lost, None if cap is None else cap - int((datetime.now() - t0).total_seconds())
 
 
-def _observed(engine, node_id, tasks, cwd, cap, _cb) -> tuple[dict, int | None]:
+def _observed(engine, node_id, tasks, cwd, cap, _cb, ex=None) -> tuple[dict, int | None]:
     """What the nodes' pinned checks print on the place before the session (`observe_place`), said in one line — in
     flight while it runs (a server read as idle was restarted under a spawn, see `run_executor`) — and the session's
     cap less the time it took: the session must still end inside its deadline (`_session_cap`)."""
     t0 = datetime.now()
     with flight("observation", engine, node_id):
-        seen = observe_place(engine, tasks, cwd, cap)
+        seen = observe_place(engine, tasks, cwd, cap, ex)
     if rows := [r for rs in seen.values() for r in rs]:
         _cb(f"{node_id}: observed its place before the session — {sum(bool(r.get('matched')) for r in rows)} of "
             f"{len(rows)} pinned check(s) print exactly what they must")
     return seen, None if cap is None else cap - int((datetime.now() - t0).total_seconds())
 
 
-def _fresh_disk(engine, agents, cwd) -> None:
+def _fresh_disk(engine, agents, cwd, task) -> None:
     """A session starts: an end of the disk's watch nobody read for its place — its idle container ended between
     sessions — is not this session's (critic: it named a later ordinary cut)."""
     if cwd:
-        ended_past_disk(where_it_runs(engine, agents).session(cwd))
+        ended_past_disk(where_it_runs(engine, agents, task).session(cwd))
 
 
-def _past_disk(engine, agents, cwd) -> tuple:
+def _past_disk(ex, cwd) -> tuple:
     """(past, ended) of a session that left no report: `past`, its place's directories past its node's bound now
     (`place_past_disk`) — which no redial or retry lifts, every session there ended again; `ended`, why the disk's watch
     ended this one, if it did (`ended_past_disk`) — said, and lifted by the next session where its layer alone held it."""
-    ex = where_it_runs(engine, agents).session(cwd) if cwd else None
+    ex = ex.session(cwd) if ex is not None and cwd else None
     return (place_past_disk(ex), ended_past_disk(ex)) if ex is not None else (None, None)
 
 
@@ -131,13 +132,13 @@ def _run_session(llm, system: str, user: str, cfg: dict, cap, cwd: str | None, s
 SHOWN_STATUS = 40
 
 
-def _machine_state(engine, tasks, cwd) -> str:
+def _machine_state(engine, tasks, cwd, ex) -> str:
     """The place as the system reads it for a session reopened on a handover (`budget.run`): what the nodes' checks
     print on it now and what the work changed in it — the state itself, where the note is only the closing session's
     word about it."""
-    rows = [r for rs in observe_place(engine, tasks, cwd).values() for r in rs]
-    st = W.git(cwd, "status", "--short", execution=execution_of(engine)).stdout.splitlines() if cwd else []
-    diff = W.git(cwd, "diff", "--stat", "HEAD", execution=execution_of(engine)).stdout.strip() if cwd else ""
+    rows = [r for rs in observe_place(engine, tasks, cwd, ex=ex).values() for r in rs]
+    st = W.git(cwd, "status", "--short", execution=ex).stdout.splitlines() if cwd else []
+    diff = W.git(cwd, "diff", "--stat", "HEAD", execution=ex).stdout.strip() if cwd else ""
     return ((observed_lines(rows) if rows else "")
             + (f"\n`git status --short` ({len(st)} path(s)):\n" + "\n".join(st[:SHOWN_STATUS])
                + (f"\n… and {len(st) - SHOWN_STATUS} more" if len(st) > SHOWN_STATUS else "") if st else "")
@@ -153,18 +154,18 @@ BY_CALL = ("\n\n# YOUR MOVE (mechanical requirement, not content guidance)\n"
 
 
 def _spawn(engine, node_id, executor_id: str, cfg: dict, _llm, role: str, prompt: str, packet: str, serves: SessionCalls,
-           verb: str, cwd, cap=None, work: bool = True, tasks: tuple = ()):
+           verb: str, cwd, cap=None, work: bool = True, tasks: tuple = (), ex=None):
     """THE ONE FRAME every role session runs in: the role's model, its prompt and packet, under the in-flight registry
     (`busy`), its spend booked to the node; `work` = the work tools under the session cap, its context handed over at its
     ceiling and the role's budget (`budget.run`) with `tasks`' machine state, else read-only (a consent reads, it does not
-    build). `serves`: what the session may call of the system; no text of it is read as its move. Returns (stats, llm, the
+    build). `ex`: where it began, to its end (`_begins_in`). `serves`: what the session may call of the system; no text of it is read as its move. Returns (stats, llm, the
     observation callback) — what the round MEANS is the caller's, read off the log."""
     _cb = emit_cb(engine, "delegate")
-    llm = _llm or project_llm(engine, cfg.get("model", MODEL_DEFAULT))
+    llm = _llm or project_llm(engine, cfg.get("model", MODEL_DEFAULT), None, node_id)
     if work:
         llm.on_tick = _cb
         llm.budgeted, llm.context_budget = True, cfg.get("context_budget")   # the resource's, declared with its role
-        llm.machine_state = lambda: _machine_state(engine, tasks, cwd)
+        llm.machine_state = lambda: _machine_state(engine, tasks, cwd, ex)
         llm.reads_as_report = lambda text: False        # …whatever it ends a round with is its note (`budget._as_note`)
     llm.serves, llm.stage_hint = serves, f"{node_id} {role}({executor_id})"
     system, user = (_PROMPTS / prompt).read_text(encoding="utf-8"), packet + BY_CALL
@@ -187,12 +188,25 @@ def _spawn(engine, node_id, executor_id: str, cfg: dict, _llm, role: str, prompt
     return stats, llm, _cb
 
 
-def unattended_here(engine, agents) -> None:
+def unattended_here(engine, agents, task) -> None:
     """THE WORK THE SYSTEM DISPATCHES IS DONE WITH NOBODY WATCHING — so it runs where its place allows it
     (`ExecutionPort.agents_refused`): refused before anything of it runs, the plan's checks of its place included; the
     refusal is its project's stop (`delegate._the_place_is_down`)."""
-    if why := execution_of(engine, agents).agents_refused():
+    refuse_lost(engine, agents, task)
+    refuse_a_session_here(engine, agents, task)
+    if why := execution_of(engine, agents, task).agents_refused():
         raise PlaceUnavailable(THIS_HOST, why)
+
+
+def _begins_in(engine, agents, tasks, versions: dict):
+    """The execution a session over `tasks` begins in, kept for all of it: what it is shown, observed and closes in — read
+    with the versions it works (`versions`), or None where one of them is another by now. Its place takes minutes to
+    make, and asked again after, a version consented to meanwhile put the last one's checks on another machine."""
+    with engine.graph.one_reading():
+        now = [engine.graph.get_task(t.id) for t in tasks]
+        if any(t is None or generation_of_task(t) != tuple(versions[str(x.id)]) for t, x in zip(now, tasks)):
+            return None
+        return execution_of(engine, agents, tasks[0])
 
 
 def _no_workdir(engine, task_id, executor_id: str, cfg: dict, _cb) -> dict | None:
@@ -233,33 +247,35 @@ def run_executor(engine, task_id: TaskId, executor_id: str, agents: AgentRegistr
     _cb = emit_cb(engine, "delegate")
     if no := _no_workdir(engine, task_id, executor_id, cfg, _cb):
         return no
-    unattended_here(engine, agents)
+    unattended_here(engine, agents, task)
+    if (ex := _begins_in(engine, agents, [task], {str(task_id): started_on})) is None:
+        return {"task_id": str(task_id), "status": "stale", "why": "its version moved as its round began"}
     cap = _session_cap(engine, [task])
     if late := _too_late(engine, task_id, cap):
         return late
     cwd, unjoined, ws = _enter_workspace(engine, agents, task, [task])
     lost, cap = _not_there(engine, agents, task_id, [task], cwd, cap, _cb)
-    seen, cap = _observed(engine, task_id, [task], cwd, cap, _cb)
+    seen, cap = _observed(engine, task_id, [task], cwd, cap, _cb, ex)
     if late := _too_late(engine, task_id, cap):
         return late
-    llm = _llm or project_llm(engine, cfg.get("model", MODEL_DEFAULT))
+    llm = _llm or project_llm(engine, cfg.get("model", MODEL_DEFAULT), None, task)
     # …the last moment before the session is paid for — on a consented node only: it signs no ACCEPT (the dispatcher did,
     # as the round began), and from OFFERED §12.4 admits no move of its but a challenge
     if why := stale(engine, task_id, started_on, task.assignee, CONSENTED):
         engine.emit_info("delegate", f"{task_id}: run is stale ({why}) — no session spawned")
         return {"task_id": str(task_id), "status": "stale", "why": why}
-    _fresh_disk(engine, agents, cwd)
+    _fresh_disk(engine, agents, cwd, task)
     _cb(f"{task_id}: executor {executor_id} spawned (workdir={cwd or 'cwd'}"
         + (f", cap {cap}s" if cap else "") + ")…")
-    serves = SessionCalls(SessionPlace(engine, task_id, executor_id, ws, started_on, unjoined), cap=cap)
+    serves = SessionCalls(SessionPlace(engine, task_id, executor_id, ws, started_on, unjoined, execution=ex), cap=cap)
     observed = lambda: _has_an_observer(engine, agents, task_id, hands or executor_id)
     # The dispatcher's own spawn is the LONGEST thing this server does — up to a fifteen-minute
     # `claude -p` — and it was the one path that never appeared in `busy`, so a reconcile arriving
     # from another session read the server as idle and restarted it mid-run.
     with serves.round(_cb):
         stats, llm, _cb = _spawn(engine, task_id, executor_id, cfg, llm, "executor", "executor.md",
-                                 executor_packet(engine, task, cwd, unjoined, seen, lost), serves,
-                                 "delegated_execution", cwd, cap, tasks=(task,))
+                                 executor_packet(engine, task, cwd, unjoined, seen, lost, ex), serves,
+                                 "delegated_execution", cwd, cap, tasks=(task,), ex=ex)
         return _by_the_log(engine, agents, serves, llm, cwd, stats, _cb, observed)
 
 
@@ -327,7 +343,7 @@ def _by_the_log(engine, agents, serves: SessionCalls, llm, cwd, stats, _cb, obse
             if p.superseded:
                 p.put_by(_cb)
         return {**out, "status": "superseded"}
-    past, ended = _past_disk(engine, agents, cwd)
+    past, ended = _past_disk(next(iter(serves.places.values())).execution, cwd)
     stopped = (engine.stops.paused() or {}).get("place")
     if serves.failed and not stopped and not refused_by_limit(calls):
         raise RuntimeError(serves.failed)
@@ -354,8 +370,10 @@ def run_consent(engine, task_id: TaskId, executor_id: str, agents: "AgentRegistr
     task = engine.graph.get_task(task_id)
     if task is None or task.state != State.OFFERED:
         return {"task_id": str(task_id), "status": "not_offered"}
-    unattended_here(engine, agents)
+    unattended_here(engine, agents, task)
     read_on = generation_of_task(task)
+    if (ex := _begins_in(engine, agents, [task], {str(task_id): read_on})) is None:
+        return {"task_id": str(task_id), "status": "stale", "why": "its version moved as its round began"}
     kids = "\n".join(f"- `{k.id}` ({k.label()}) — {k.state.name}; "
                      f"Del={k.assignee}" for k in engine.graph.get_active_children(task_id)) or "- none"
     # …IN ITS OWN PLACE, made now as its first session would make it (`_enter_workspace`): asked in the base, before
@@ -364,10 +382,10 @@ def run_consent(engine, task_id: TaskId, executor_id: str, agents: "AgentRegistr
     # commit it is made at is what its ACCEPT records as its work's start (`place_start`), before parts join it
     start = place_start(engine, agents, task)
     here = _enter_workspace(engine, agents, task, [task])[0] or cfg.get("workdir")
-    packet = (executor_packet(engine, task, here)
+    packet = (executor_packet(engine, task, here, ex=ex)
               + f"\n## The split under your node — built by its children, merged into your tree: what your criteria "
                 f"catch in it is yours to fix there, not a defect of your contract\n{kids}\n")
-    _fresh_disk(engine, agents, here)
+    _fresh_disk(engine, agents, here, task)
     # …on the version it read alone, its place's commit what the ACCEPT records as the work's start
     serves = SessionCalls(SessionPlace(engine, task_id, executor_id, started_on=read_on, start=start), moves=CONSENT)
     with serves.round(_cb := emit_cb(engine, "delegate")):
@@ -386,19 +404,23 @@ def run_scope_executor(engine, top_id: TaskId, executor_id: str, agents: AgentRe
     started_on = {str(t.id): generation_of_task(t) for t in order}   # before the place is entered (see run_executor)
     held = {str(t.id): t.assignee for t in order}
     todo = [t for t in order if t.state.name in EXECUTOR_STATES]
+    if not all(performed_alike(engine.graph, t, engine.graph.get_task(top_id)) for t in order):
+        return {"task_id": str(top_id), "status": "stale", "why": "a node of it is performed otherwise than its top now"}
     if not todo:
         return {"task_id": str(top_id), "status": "nothing_open"}
     if agents.get(executor_id) is None and any(t.state.name == "OFFERED" for t in todo):
         return {"task_id": str(top_id), "status": "not_consented"}
-    unattended_here(engine, agents)
+    unattended_here(engine, agents, top_id)
+    top = engine.graph.get_task(top_id)
+    if (ex := _begins_in(engine, agents, [top, *order], started_on)) is None:
+        return {"task_id": str(top_id), "status": "stale", "why": "a node of it moved as its round began"}
     _cb = emit_cb(engine, "delegate")
     cap = _session_cap(engine, todo)
     if late := _too_late(engine, top_id, cap):
         return late
-    top = engine.graph.get_task(top_id)
     cwd, unjoined, ws = _enter_workspace(engine, agents, top, order)
     lost, cap = _not_there(engine, agents, top_id, order, cwd, cap, _cb)
-    seen, cap = _observed(engine, top_id, todo, cwd, cap, _cb)
+    seen, cap = _observed(engine, top_id, todo, cwd, cap, _cb, ex)
     if late := _too_late(engine, top_id, cap):
         return late
     # …each node asked again at the last moment before the session is paid for (see run_executor): one moved by
@@ -409,13 +431,13 @@ def run_scope_executor(engine, top_id: TaskId, executor_id: str, agents: AgentRe
     todo, order = ([t for t in ts if str(t.id) not in moved] for ts in (todo, order))
     if not todo:
         return {"task_id": str(top_id), "status": "stale", "why": "; ".join(moved.values())}
-    _fresh_disk(engine, agents, cwd)
+    _fresh_disk(engine, agents, cwd, top)
     _cb(f"{top_id}: one executor session ({executor_id}) for the scope's open node(s) "
         f"{', '.join(str(t.id) for t in todo)}" + (f", cap {cap}s" if cap else "") + "…")
-    serves = SessionCalls(*(SessionPlace(engine, t.id, executor_id, ws, started_on[str(t.id)], unjoined) for t in todo),
+    serves = SessionCalls(*(SessionPlace(engine, t.id, executor_id, ws, started_on[str(t.id)], unjoined, execution=ex) for t in todo),
                           cap=cap, node=top_id, inside=[m.id for m in engine.scope_members(top_id)])
     with serves.round(_cb):
         stats, llm, _cb = _spawn(engine, top_id, executor_id, cfg, _llm, "scope-executor", "executor_scope.md",
-                                 scope_packet(engine, top, order, cwd, unjoined, seen, lost), serves,
-                                 "delegated_execution", cwd, cap, tasks=tuple(todo))
+                                 scope_packet(engine, top, order, cwd, unjoined, seen, lost, ex), serves,
+                                 "delegated_execution", cwd, cap, tasks=tuple(todo), ex=ex)
         return _by_the_log(engine, agents, serves, llm, cwd, stats, _cb, lambda: True)

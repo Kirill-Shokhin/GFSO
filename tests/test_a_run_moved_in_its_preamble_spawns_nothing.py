@@ -30,6 +30,7 @@ def _deliver(e):
                                            (lambda e: _revise(e, "t1", "hammer a DIFFERENT nail"), False),
                                            (lambda e: None, True)], ids=["delivered", "revised", "unmoved"])
 def test_a_node_moved_in_the_preamble_gets_no_session(tmp_path, monkeypatch, move, spawned):
+    monkeypatch.setenv("GFSO_AGENTS_PATH", str(tmp_path / "agents.json"))      # …the one roster every door reads
     e = _eng()
     agents = _agents(tmp_path, ("exec-1", "llm-executor"))
     _node(e, "t1")

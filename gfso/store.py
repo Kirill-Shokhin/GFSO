@@ -3,8 +3,9 @@ it was made in, and read BY THAT ID by every reader of it — the validator, the
 
 A commit id names its content wherever its objects are, so where they are held is a question of the cache, and the
 cache must outlive the place: the person removes or moves their directory, a node's place is cleared, a session
-rewrites or prunes the base it works in, and a delivery read from there was a delivery lost. ONE STORE PER PROJECT,
-never a copy per executor or per validator, a repository of the system's that no session mounts writable: in a container
+rewrites or prunes the base it works in, and a delivery read from there was a delivery lost. ONE STORE PER PLACE THE
+PROJECT'S WORK RUNS IN — its container's, this host's —, each commit in the one its node ran in (`KEPT`), read by the
+other through it; never a copy per executor or per validator, a repository of the system's that no session mounts writable: in a container
 the volume's `.gfso-store` beside the base — the base imported into it once, at the base's import —, on this host one
 under the data home — the person's own repository is theirs to remove. Its first keep brings the history once, every
 later one its new objects alone. The acts over it: `admit` a commit's objects, `keep` it by its id, read it back
@@ -12,6 +13,7 @@ later one its new objects alone. The acts over it: `admit` a commit's objects, `
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -24,21 +26,24 @@ from typing import Optional
 from gfso.adapters import git as G, hostrepo as H, lfs
 from gfso.adapters import worktrees as W
 from gfso.adapters.execution import IMPORTED, STORE_DIR, ContainerExecution, LocalExecution, component
-from gfso.adapters.snapshots import MISSING_OBJECT, Lost, Source
+from gfso.adapters.snapshots import MISSING_OBJECT, Lost, NotTheDelivery, Source, Uncopied, check_out
 from gfso.config import DEFAULT_PROJECT, data_dir
 from gfso.core.types import PROJECT_ID, VOLUME, Signal
+from gfso.executions import container_at, container_of, machine, where_it_runs
 
 #: the ref a kept commit is named by in the store: set once, never moved — a second keep of one id is the first
 KEEP = "refs/gfso/keep/"
 #: what keys, in a project's settings, the record of a keep: {"place": where it was made, "in": "volume" for a place of
-#: the project's volume, else this host's, "du_kib": what that place held on disk at the act} — the tree-bomb guard's
-#: comparator once the place is gone
+#: the project's volume, else this host's, "held": which store took it, "volume" or "host" (absent in a record from before
+#: a project had two: its home's), "du_kib": what that place held on disk at the act} — the tree-bomb guard's comparator
+#: once the place is gone. Where a commit is found is this record's to say, never the node's: the next ACCEPT overwrites
+#: how the node is performed, and a delivery made in the volume was looked for on this host after a REOPEN taken in chat
 KEPT = "kept:"
 #: how a keep's thread is named (`keep`)
 KEEPING = "gfso-keep-"
 #: where this host's stores stand under the data home
 STORES = "stores"
-IN_VOLUME = "volume"
+IN_VOLUME, ON_HOST = "volume", "host"
 #: how long one read or take of a delivery's history may run — the system's git bound over a large tree (`worktrees`)
 TAKE_S = 600
 #: what keys, in a project's settings, its repository — by its main worktree, which outlives every linked one
@@ -60,7 +65,7 @@ def _where(engine, ex, make: bool = True) -> tuple:
     session's container mounts it (`PlaceContainer._mounts`), so no executor deletes a keep or prunes what it names;
     the place brought up first — a chat delivers before any session ever started its container (live
     inchat-live-1113-200443). On this host one under the data home, named by the project's id: a project made again
-    under a deleted one's name keeps none of its deliveries. `ex`: the project's execution, as its caller holds it.
+    under a deleted one's name keeps none of its deliveries. `ex`: the execution the work is read in, as its caller holds it.
     `make` False: nothing written nor started — (None, …) where it does not stand yet on this host, and always in a
     container, whose reading starts it."""
     if isinstance(ex, ContainerExecution):
@@ -308,7 +313,8 @@ def _keep(engine, ex, commit: str, src, place, at, pack: Optional[str] = None) -
     with W.one_at_a_time(store):          # …the first record stands: two keeps of one id measured side by side
         if engine.graph.setting(KEPT + commit) is None:
             engine.graph.store_setting(KEPT + commit, json.dumps(
-                {"place": str(place), **({"in": IN_VOLUME} if isinstance(at, ContainerExecution) else {}), "du_kib": held,
+                {"place": str(place), **({"in": IN_VOLUME} if isinstance(at, ContainerExecution) else {}),
+                 "held": IN_VOLUME if ex is not None else ON_HOST, "du_kib": held,
                  **({"lfs_not_kept": lost} if lost else {})}))
 
 
@@ -319,11 +325,18 @@ def _keep_lfs(engine, store: str, ex, commit: str, src, at) -> list[str]:
     store, the system's own write: no node's growth against its disk bound (critic over 60d27c5)."""
     keeper = ex if ex is not None else LocalExecution()
     with keeper.system_writes(store):
-        if at is not None:
-            want = W.pointed(src, [commit], at)
-            return W.carry_lfs(W.base_of(str(src)) or str(src), src, store, want, at) if want else []
-        held, lost = H.lfs_held(Path(src), commit)
         into = str(Path(store) / ".git" / "lfs" / "objects")
+        if at is not None:
+            want, base = W.pointed(src, [commit], at), W.base_of(str(src)) or str(src)
+            if not want or machine(at) == machine(ex):
+                return W.carry_lfs(base, src, store, want, at) if want else []
+            # …out of the volume's store into this host's: through the port, each only where it is the pointer's object
+            got = {oid: W.lfs_object(base, src, oid, size, at) for oid, (size, _) in want.items()}
+            for oid, data in got.items():
+                if data is not None:
+                    keeper.files.write_bytes(lfs.path_in(into, oid), data)
+            return [path for oid, (_, path) in want.items() if got[oid] is None]
+        held, lost = H.lfs_held(Path(src), commit)
         for oid, f in held.items():
             if keeper.files.exists(to := lfs.path_in(into, oid)):
                 continue
@@ -340,17 +353,43 @@ def via(execution):
     return execution if isinstance(execution, ContainerExecution) else None
 
 
+def holder(engine, commit: str):
+    """The execution whose store took `commit`, by its own keep (`KEPT`) — the one running now waited for —: the project's
+    container, this host's (None), or its home's for a record from before a project had two, or for none at all."""
+    _kept_first(engine, commit)
+    at = json.loads(engine.graph.setting(KEPT + commit) or "{}").get("held")
+    return None if at == ON_HOST else container_of(engine) if at == IN_VOLUME else via(where_it_runs(engine))
+
+
+def made_in_the_volume(engine, commit: str) -> bool:
+    """Was `commit` made in a place of the project's container, by its keep (`KEPT`, waited for)? One a session delivered
+    with no keep on record — a DELIVER that named no repository — is taken for made there wherever a node's consent or the
+    home names a container: unread is what it would be."""
+    _kept_first(engine, commit)
+    if rec := json.loads(engine.graph.setting(KEPT + commit) or "{}"):
+        return rec.get("in") == IN_VOLUME
+    logged = [e for e in engine.audit_log() if e.commit == commit and e.signal == Signal.DELIVER and not e.rejected]
+    return bool(logged) and not any(e.repository for e in logged) and container_at(engine) is not None
+
+
 def _candidates(engine, commit: str, ex) -> list[tuple]:
-    """[(place, execution reading it)] a commit may still be read from, the record's first: where its keep recorded it
-    made, the repository its DELIVER logged, and the project's own — its volume's base, where a place of the
-    system's carried it (`W.commit_all`), or the repository it recorded on this host."""
-    rec = json.loads(engine.graph.setting(KEPT + commit) or "{}")
-    out = [(rec["place"], ex if rec.get("in") == IN_VOLUME else None)] if rec.get("place") else []
+    """[(place, execution reading it)] a commit may still be read from, the record's first: the store that took it where
+    `ex`'s did not (`holder`), where its keep recorded it made, the repository its DELIVER logged, and the project's own —
+    its volume's base, where a place of the system's carried it (`W.commit_all`), and the repository it recorded on this
+    host."""
+    rec, out, box = json.loads(engine.graph.setting(KEPT + commit) or "{}"), [], ex
+    if rec and machine(at := holder(engine, commit)) != machine(ex):
+        out.append((_where(engine, at)[0], at))
+    if box is None:
+        with contextlib.suppress(KeyError, ValueError):    # …its declaration unread: nothing is read there
+            box = container_of(engine)
+    if rec.get("place") and (rec.get("in") != IN_VOLUME or box is not None):
+        out.append((rec["place"], box if rec.get("in") == IN_VOLUME else None))
     out += [(e.repository, None) for e in engine.audit_log() if e.commit == commit and e.repository]
-    if ex is not None:
-        out.append((str(ex.base), ex))
-    elif repo := engine.graph.setting(REPOSITORY):
+    if ex is None and (repo := engine.graph.setting(REPOSITORY)):
         out.append((repo, None))
+    if box is not None:
+        out.append((str(box.base), box))
     return list(dict.fromkeys((p, x) for p, x in out if p))
 
 
@@ -498,17 +537,19 @@ def _credit(engine, store: str, ex, rec: dict) -> tuple:
 
 def give(engine, ex, commit: str, place, at=None) -> None:
     """`commit`, read by its id (`held`), whole in the git at `place` — objects only, no ref, no checkout: a join, a
-    landing, a place made again read it there. `ex`: the project's execution, where its store is; `at`: the one
+    landing, a place made again read it there. `ex`: the execution whose store it is read from (`holder`); `at`: the one
     `place`'s git runs in — a place of the system's read where it runs, never by this host's git; None for a person's
     repository on this host. Within a container carried by the one path between two repositories (`W.carry`), out of
     one onto this host by a bundle of the store's (`W.to_host`); on this host fetched by `place`'s git from the store, a
     repository of the system's alone, under no hook. `OSError` where it could not be given; `Absent` where no store
     holds it."""
+    # …into a place in the container it goes through the volume's store, its LFS objects with it, whichever store took it
+    ex = at if isinstance(at, ContainerExecution) else ex
     if W.git(place, "rev-list", "--objects", "--missing=error", "-1", commit, execution=at).returncode == 0:
         return
     store = held(engine, ex, commit).repo
     if isinstance(ex, ContainerExecution):
-        if at is not None:
+        if at is ex:
             W.carry(str(ex.base), store, place, commit, ex)
         elif why := W.to_host(store, KEEP + commit, place, ex):
             raise OSError(f"{place} could not take {commit[:12]} from the project's store: {why}")
@@ -519,6 +560,23 @@ def give(engine, ex, commit: str, place, at=None) -> None:
                                    execution=at).returncode:
         raise OSError(f"{place} could not take {commit[:12]} from the project's store: "
                       f"{(err or r.stderr or r.stdout or 'not whole there').strip()[-300:]}")
+
+
+def lay_out(engine, ex, commit: str, place, own: str) -> None:
+    """`commit`, in the git at `place` on this host, checked out at `own` where `ex` runs — the tree a bar in the container
+    judges a chat's version over, where the volume's base stands as it was imported. Taken into the volume's store and named
+    there; no delivery, so no keep of it is recorded (`KEPT`). `OSError` where it could not be."""
+    if not commit:
+        raise OSError(f"{place or 'the work'} holds no commit to run them over")
+    _take(engine, ex, commit, place, None)
+    at, ex = _where(engine, ex)
+    if (got := W.git(at, "update-ref", f"{KEEP}{commit}", commit, execution=ex)).returncode:
+        raise OSError(f"{commit[:12]} could not be named in the project's store: {got.stderr.strip()[-300:]}")
+    _keep_lfs(engine, at, ex, commit, place, None)
+    try:
+        check_out(Source(at, None, tuple(W.links_of(place, commit, None)), None, str(ex.base)), own, W.tree_of(place, commit), commit, ex)
+    except (NotTheDelivery, Uncopied) as e:
+        raise OSError(str(e)) from e
 
 
 def lay(engine, ex, commit: str, place, ref: str, at=None) -> None:

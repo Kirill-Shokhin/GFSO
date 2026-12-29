@@ -32,8 +32,8 @@ from gfso.inflight import flight, being_rewritten, in_flight
 from gfso.core.graph.model import generation_of_task, signs_as
 from gfso.core.protocol.procedure import probes_from as _checks_of
 from gfso.core.types import (TaskId, AgentId, Criteria, Signal, SignalData, Spec, State,
-                             Action, PlaceUnavailable, Verdict,
-                             EXECUTOR_STATES, SPAWNABLE_ACTIONS, passed, register_of, system_decides)
+                             Action, AgentsRefused, HeldForItsIssuer, PlaceUnavailable, RoleLost, Verdict,
+                             EXECUTOR_STATES, HOST, SPAWNABLE_ACTIONS, THIS_HOST, passed, register_of, system_decides)
 from gfso.issuer import (LIMIT_RETRY_S, Verbs, answer_open_questions, answer_owed_first, signal_ok as _signal, system_issues,
                           split_has_a_mover)
 from gfso.adapters.llm import credentials
@@ -44,13 +44,14 @@ from gfso.adapters.llm.chat import answers, is_address
 from gfso.roster import (AgentRegistry, _resolution_note, default_agents, missing_workdir, on_staffed,
                          publish_the_instruments, publish_the_workforce)
 from gfso.adapters.execution import release_rounds
-from gfso.executions import execution_of, where_it_runs
+from gfso.executions import (container_of, execution_of, hand_down, ours, performed_in, turns_execution, where_it_runs)
 from gfso.made import made
 from gfso.workspaces import (performer, _place_of, clear_workspaces, join_owed, join_whole,
-                             land_accepted, left_to_merge, node_workspace, place_stands, place_start, results_a_split_waits_on,
+                             land_accepted, left_to_merge, carried_over, node_workspace, place_stands, place_start, results_a_split_waits_on,
                              root_created, session_scope, stands, validator_workdir)
 from gfso.reports import SessionPlace, move
 from gfso.engine import unread
+from gfso.engine.workforce import said_lost
 from gfso.signin import THIS_PROCESS, alive
 from gfso.sessions import unattended_here, unread_streams, run_consent, run_executor, run_scope_executor, stale
 from gfso.validate import (ASK_AGAIN, NOT_STARTED, STANDALONE, auto_validate, auto_validate_scope,
@@ -110,10 +111,11 @@ def session_moved_nothing(engine, mark: dict) -> bool:
 
 def _the_place_is_down(engine, e: Exception) -> bool:
     """Did a round meet its execution place down outside a model call (a git or a copy in the container)? Then it is
-    the stop a booked call makes (`Engine.stop_for_the_place`), and the round answered nothing."""
-    if isinstance(e, PlaceUnavailable):
+    the stop a booked call makes (`Engine.stop_for_the_place`), and the round answered nothing. Not a refusal of one node
+    no wait lifts (`AgentsRefused`): its probe would answer at once, and the project's other nodes go on."""
+    if down := isinstance(e, PlaceUnavailable) and not isinstance(e, AgentsRefused):
         engine.stops.stop_for_the_place(e.place, str(e))
-    return isinstance(e, PlaceUnavailable)
+    return down
 
 
 def _contact_place(engine, agents, node) -> "str | None":
@@ -142,7 +144,7 @@ ISSUER_VERBS = Verbs(llm=llm_factory, busy=flight, review=_in_flight_as("review_
                          engine, root_id=node, depth=1, author=str(engine.graph.get_task(node).assignee),
                          _contact=results_a_split_waits_on(engine, default_agents(), node)),
                      place=lambda engine, agents, node: _contact_place(engine, agents, node),
-                     execution=lambda engine: execution_of(engine, default_agents()),
+                     execution=turns_execution,
                      bar=lambda engine, spec, node, llm: T.checks_over_the_base(engine, spec, node, llm))
 
 def confirm_system_cancellations(engine, agents: "AgentRegistry", in_flight=lambda t: False) -> None:
@@ -151,7 +153,7 @@ def confirm_system_cancellations(engine, agents: "AgentRegistry", in_flight=lamb
     bound. The in-flight state is the workspace as the executor left it: the system holds no other."""
     for t in engine.tasks_by_state(State.CANCELLING):
         cfg = agents.get(str(t.assignee or "")) or {}
-        if cfg.get("kind") == "llm-executor" and not in_flight(t):
+        if cfg.get("kind") == "llm-executor" and ours(engine, cfg) and not in_flight(t):
             move(engine, t.id, Signal.CONFIRM_CANCEL, str(t.assignee), SessionPlace(engine, t.id, str(t.assignee)),
                  in_flight="cancelled by its issuer; the workspace stands as the last round left it")
 
@@ -286,15 +288,37 @@ class Dispatcher:
         # whether this dispatcher's poll loop was ever started.
         self._engine.on_transition(self._on_bus)
 
-    def _refused_here(self) -> bool:
-        """Is the work this round would dispatch refused where the project runs (`sessions.unattended_here`)? Asked
+    def _refused_here(self, task_id) -> bool:
+        """Is this round of `task_id` refused where it runs (`sessions.unattended_here`)? Asked
         BEFORE its executor's ACCEPT, as the workdir is: then nothing is signalled — no obligation the executor never
         consented to — and the refusal is the project's stop; the round, freed, runs once the stop lifts."""
+        task = self._engine.graph.get_task(TaskId(str(task_id)))
         try:
-            unattended_here(self._engine, self._agents)
+            unattended_here(self._engine, self._agents, task_id)
+        except HeldForItsIssuer as e:
+            self._say_lost(task_id, str(e.why))
+            self._re_issued(task)
+            return True
         except PlaceUnavailable as e:
-            return _the_place_is_down(self._engine, e)
-        return False
+            if not _the_place_is_down(self._engine, e):
+                self._say_lost(task_id, str(e.why))
+            return True
+        # …its role taken by another project since the round was claimed: that one's performs nothing here
+        return task is not None and performer(self._engine, self._agents, task.assignee, task)[0] is None
+
+    def _re_issued(self, task) -> None:
+        """A node held for its issuer's re-issue, its issuer a machine: re-issued as it stands — its next consent is the
+        container's, and what its session left on this host is carried there or named."""
+        if task is None or not system_issues(self._engine, self._agents, task.id):
+            return
+        try:
+            with system_decides():
+                self._engine.revise(task.id, task.spec, self._engine.graph.issuer_of(task.id))
+            self._engine.wait_idle()
+            if said := carried_over(self._engine, self._agents, task.id):
+                self._engine.emit_info("delegate", f"{task.id}: re-issued — {said}")
+        except (ValueError, Undecided) as e:
+            self._engine.emit_info("delegate", f"{task.id}: not re-issued ({e}) — it waits for its issuer")
 
     def _deps_ready(self, task_id: TaskId, waits: "dict | None" = None) -> bool:
         """An executor spawn is useless before the node's Dep PRODUCERS deliver — it hits a missing
@@ -467,6 +491,9 @@ class Dispatcher:
         except Exception as e:                          # noqa: BLE001 — every end of a round is on the record
             if _the_place_is_down(self._engine, e):
                 return self._wait_out_limit(task_id, key, "the round's")
+            if isinstance(e, RoleLost):       # …gone as its round began: the round freed, it starts once the role is back
+                self._seen.discard(key)
+                return self._say_lost(task_id, str(e.why))
             log.exception(f"delegate: the round of {task_id} failed in the system: {e}")
             at = next(iter(traceback.extract_tb(e.__traceback__)[-1:]), None)
             what = f"{type(e).__name__}" + (f" at {Path(at.filename).name}:{at.lineno}" if at else "")
@@ -764,17 +791,7 @@ class Dispatcher:
                 continue
             hands, cfg = performer(self._engine, self._agents, s.get("assignee"), task)
             if cfg is None:
-                # Unregistered Del = a human (or an external system): the dispatcher stays passive,
-                # correctly — but said once, because a node that simply never starts looks like a
-                # broken dispatcher. The live case that made this matter: a plan repair ADDED a
-                # child, which was created with its author's own id rather than a registered
-                # executor's, and in a delegated run it landed on nobody at all.
-                self._say_once(
-                        f"unowned:{s['task_id']}#{s.get('assignee')}",
-                        f"{s['task_id']}: not started — Del is '{s.get('assignee')}', which is not a "
-                        f"registered executor, so this node waits for THAT party's own signals. "
-                        f"If it was meant to be delegated, `reassign` it to a registered role; if "
-                        f"it is yours, drive it yourself (`next_steps` carries its directive).")
+                self._say_whose_it_is(s, task)
                 continue
             if cfg.get("kind") != "llm-executor":
                 self._engine.emit_info("delegate",
@@ -790,6 +807,26 @@ class Dispatcher:
             started.append(s["task_id"])
             threading.Thread(target=self._run_guarded,
                              args=(TaskId(s["task_id"]), s["assignee"], it), daemon=True).start()
+
+    def _say_lost(self, task_id, why: str) -> None:
+        """Say, once, that nothing starts on a node whose performer is gone (`said_lost`)."""
+        self._say_once(f"lost:{why}", f"{task_id}: not started — {why}")
+
+    def _say_whose_it_is(self, s: dict, task) -> None:
+        """Say, once, why no session starts on a node with no role to perform it. Its consent names a session's role that is
+        gone: it waits for nobody else's signal, and nothing of it starts elsewhere. Else its Del is unregistered — a human,
+        or an external system: the dispatcher stays passive, correctly — but said once, because a node that simply never
+        starts looks like a broken dispatcher. The live case that made this matter: a plan repair ADDED a child, which was
+        created with its author's own id rather than a registered executor's, and in a delegated run it landed on nobody."""
+        at = performed_in(self._engine, self._agents, task)
+        if at is not None and at["lost"]:
+            return self._say_lost(task.id, said_lost(task.id, at["hands"], at))
+        self._say_once(
+            f"unowned:{s['task_id']}#{s.get('assignee')}",
+            f"{s['task_id']}: not started — Del is '{s.get('assignee')}', which is not a "
+            f"registered executor, so this node waits for THAT party's own signals. "
+            f"If it was meant to be delegated, `reassign` it to a registered role; if "
+            f"it is yours, drive it yourself (`next_steps` carries its directive).")
 
     def _owner_gone(self, s: dict, cfg: dict, hands: str) -> bool:
         """Is the party that registered the performing role gone? Nothing is cancelled and no state moves — the node
@@ -929,7 +966,7 @@ class Dispatcher:
             self._say_once(f"nowd:{top_id}:{executor_id}", f"{top_id}: scope session not started - the workdir "
                                                           f"registered for '{executor_id}' ('{gone}') is not a directory")
             return
-        if self._refused_here():
+        if self._refused_here(top_id):
             self._seen.discard(key)
             return
         if waits := self._with_the_engine(*members):
@@ -1214,7 +1251,7 @@ class Dispatcher:
                     f"signalled and the node is where it was; re-register the role against the "
                     f"directory the work is really in, and the next pass dispatches it.")
                 return
-            if self._refused_here():
+            if self._refused_here(task_id):
                 if (_t0 := self._engine.graph.get_task(task_id)) is not None:
                     self._seen.discard(self._round_key(_t0))
                 return
@@ -1583,7 +1620,7 @@ class Dispatcher:
             return
         try:
             if (w := _place_of(self._engine, self._agents, t)) is not None and made(self._engine, w[1]):
-                (ex := where_it_runs(self._engine, self._agents)).release(w[1])
+                (ex := where_it_runs(self._engine, self._agents, t)).release(w[1])
                 release_rounds(ex, w[1])
         except Exception as e:                          # noqa: BLE001 — tidying, said, never raised into a thread
             log.warning(f"delegate: {tid} ended; its place's containers were not ended: {e}")
@@ -1617,7 +1654,8 @@ class Dispatcher:
         if self._rested:
             return
         try:
-            where_it_runs(self._engine).stop()
+            if box := container_of(self._engine, self._agents):
+                box.stop()
             self._rested = True
         except (OSError, ValueError, subprocess.SubprocessError) as e:
             log.warning(f"the stopped project's containers could not be ended: {e}")
@@ -1679,12 +1717,21 @@ class Dispatcher:
 _DISPATCHERS: dict[int, Dispatcher] = {}
 
 
+def _why_down(engine, agents: AgentRegistry, place: str) -> "str | None":
+    """Why the place `place`, which stopped the project, cannot answer now, or None: a model server's address, else where
+    the project's home runs — or, that being this host and the stop another's, the container its nodes are performed in."""
+    if is_address(place):
+        return answers(place)
+    home = execution_of(engine, agents)
+    box = container_of(engine, agents) if home.files is HOST and place != THIS_HOST else None
+    return (box or home).unavailable(storage=True)
+
+
 def probes_handed(engine, agents: AgentRegistry) -> None:
     """`engine`'s stop handed what the system lifts it by (`Stops.lift_the_system_stop`): the place the project runs in,
     probed while it is down, and the credential store, read while an account's refusal stops it — by its dispatcher, or
     by its home's clock where none runs (`runtime.Clocks`)."""
-    engine.stops.probe_the_place_with(lambda place: (answers(place) if is_address(place)
-                                                    else execution_of(engine, agents).unavailable(storage=True)))
+    engine.stops.probe_the_place_with(lambda place: _why_down(engine, agents, place))
     engine.stops.probe_the_account_with(credentials.stamp)
 
 
@@ -1692,6 +1739,7 @@ def acts_handed(engine, agents: AgentRegistry) -> None:
     """`engine` handed the rules its dispatcher acts by, for whoever says what is owed and what a Start would begin: which
     passed root owes a join, which delivery a validator takes with nobody asking — at the engine's making
     (`runtime.build_engine_from_env`), so a read that starts no dispatcher answers as one would act."""
+    hand_down(engine)
     engine.joins.set_join_owed(lambda root: join_owed(engine, agents, root))
     engine.read_validations_with(lambda task: validation_starts(engine, agents, task))
 

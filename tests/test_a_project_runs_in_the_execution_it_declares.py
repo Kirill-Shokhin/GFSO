@@ -26,7 +26,8 @@ from tests.support import make_engine, a_repository, carry_nothing_in
 
 def _p(name, **settings):
     """An engine as `execution_of` reads it: its project's name and its own settings, which it may write."""
-    return SimpleNamespace(project_name=name, all_tasks=list, emit_info=lambda who, text: None, graph=SimpleNamespace(setting=settings.get, store_setting=settings.__setitem__))
+    return SimpleNamespace(project_name=name, all_tasks=list, audit_log=list, emit_info=lambda who, text: None, graph=SimpleNamespace(
+        setting=settings.get, store_setting=settings.__setitem__, swap_settings=lambda change: settings.update(change(settings.get))))
 
 
 @pytest.fixture
@@ -156,18 +157,18 @@ def test_set_mode_turns_the_switch_alone_and_at_once(monkeypatch):
     could be switched or the value is no switch (critics)."""
     e = make_engine()
     turned = []
-    monkeypatch.setattr(TL, "declaring_role", lambda engine, agents=None: None)
+    monkeypatch.setattr(TL, "container_at", lambda *_: None)
     assert "no container" in TL.set_mode(e, network="off")["error"]
-    monkeypatch.setattr(TL, "declaring_role", lambda engine, agents=None: {"execution": "t"})
+    monkeypatch.setattr(TL, "container_at", lambda *_: {"execution": "t"})
     monkeypatch.setattr(E, "_SWITCH", {})
     container = ContainerExecution("t", "img", "e.env", "state", ".", "p")
 
-    def lookup(engine, agents=None):
+    def lookup(engine, *_):
         own = engine.graph.setting("network")
         turned.append(own)
         container.way.switch(json.loads(own) if own else None)
         return container
-    monkeypatch.setattr(TL, "where_it_runs", lookup)
+    monkeypatch.setattr(TL, "container_of", lookup)
     got = TL.set_mode(e, network="off")
     assert project_mode(e.graph) is None and got["network_in_force"] == {"mode": "off", "hosts": []}
     for bad in ({"mode": "allowlist", "hosts": ["not a host"]}, "sideways", False, [], {}, 0, {"hosts": ["a.b"]}):
@@ -187,8 +188,8 @@ def test_a_switch_is_stored_where_the_declaration_does_not_read(monkeypatch):
     """D2: set_mode(network=…) raised on an unreadable declaration and the user's `off` did not land; the roster says
     a container is declared, the switch is stored, and the answer says the way out is shut."""
     e = make_engine()
-    monkeypatch.setattr(TL, "declaring_role", lambda engine, agents=None: {"execution": "t"})
-    monkeypatch.setattr(TL, "where_it_runs", lambda engine, agents=None: (_ for _ in ()).throw(KeyError("t")))
+    monkeypatch.setattr(TL, "container_at", lambda *_: {"execution": "t"})
+    monkeypatch.setattr(TL, "container_of", lambda *_: (_ for _ in ()).throw(KeyError("t")))
     got = TL.set_mode(e, network="off")
     assert not got.get("refused") and got["network_in_force"] == {"mode": "off", "hosts": []}
     assert json.loads(e.graph.setting("network")) == {"mode": "off"}

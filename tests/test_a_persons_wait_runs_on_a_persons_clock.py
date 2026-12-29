@@ -23,8 +23,7 @@ from gfso.sessions import _session_cap
 from gfso.engine.loop import state_bound_left
 from gfso.core.types import AgentId, Signal, SignalData, State, TaskId
 from tests.engines import old_record
-from gfso.workspaces import choose_hands
-from tests.support import criterion, make_engine, REGISTER
+from tests.support import performed_by, criterion, make_engine, REGISTER
 
 DAY = 86_400
 
@@ -261,7 +260,7 @@ def _dispatched():
     T.TOOLS["decompose"](e, "root", [_kid("kid", ["g"], criterion("k", "K"))], accepted_risks=REGISTER)
     e.wait_idle()
     for t in ("root", "kid"):
-        assert choose_hands(e, t, "exec-1")[0] is None      # …performed by its hands, as each ACCEPT chooses
+        performed_by(e, t, "exec-1")      # …performed by its hands, as each ACCEPT chooses
     return e
 
 
@@ -308,13 +307,13 @@ def test_a_semi_childs_challenge_waits_for_the_person_who_answers_it():
 
 def test_after_in_chat_turns_to_dispatch_a_hung_session_is_still_cut_on_the_servers_clock(tmp_path):
     """A tree made in the chat stands on a person's deadlines; dispatched afterwards, its session must not run for months."""
-    e, _ = _solo_in_chat(tmp_path)
+    e, repo = _solo_in_chat(tmp_path)
     try:
         kid = e.graph.get_task(TaskId("root.b"))
         assert (kid.deadline - datetime.now()).total_seconds() > 100 * DAY
-        e.workforce.publish_executor_pool({"exec-1": "p"})
-        e.workforce.publish_roster({**e.workforce.roster(), "exec-1": "llm-executor"})
-        assert choose_hands(e, "root.b", "exec-1")[0] is None
+        # …on the roster itself: published by hand, its dispatcher's next pass took it off under the consent
+        assert not TL.TOOLS["register_agent"](e, "exec-1", "llm-executor", workdir=str(repo)).get("refused")
+        performed_by(e, "root.b", "exec-1")
         kid = e.graph.get_task(TaskId("root.b"))
         assert _session_cap(e, [kid]) <= default_deadline_s(), "a hung session runs to the person's deadline"
     finally:
@@ -330,7 +329,7 @@ def test_a_projects_own_deadline_does_not_lift_the_cut_of_a_session_performing_f
         kid = e.graph.get_task(TaskId("kid"))
         assert (kid.deadline - datetime.now()).total_seconds() > 100 * DAY
         assert _session_cap(e, [kid]) <= default_deadline_s()
-        assert choose_hands(e, "root", "chat")[0] is None
+        performed_by(e, "root", None)
         in_chat = e.graph.get_task(TaskId("root"))
         assert _session_cap(e, [in_chat, kid]) <= default_deadline_s(), "one node of its scope performed for him is enough"
     finally:

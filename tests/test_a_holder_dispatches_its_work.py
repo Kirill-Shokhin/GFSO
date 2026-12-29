@@ -9,7 +9,7 @@ All with fake agent runners — no network.
 """
 from __future__ import annotations
 
-import json
+import os
 import subprocess
 import threading
 import time
@@ -25,12 +25,11 @@ from gfso.core.graph.model import generation_of_task
 from gfso.core.types import AgentId, Signal, State, TaskId
 from gfso.decompose.build import build_graph_live
 from gfso.delegate import Dispatcher
-from gfso.workspaces import choose_hands
 from tests.test_one_session_carries_a_scope import _drive
 from gfso.roster import AgentRegistry
 from gfso.config import VALIDATION_CLAIM_TTL
 from gfso.core.types.ports import SystemClock
-from tests.support import signalled, REGISTER, a_repository, criterion, make_engine
+from tests.support import performed_by, signalled, REGISTER, a_repository, criterion, make_engine
 from gfso.roster import publish_the_workforce
 
 
@@ -57,6 +56,7 @@ def _project(tmp_path, hands="exec-1"):
     e = make_engine(validate_signals=True, state_timeout=0)
     e.start()
     e.project_name = "p"
+    os.environ["GFSO_AGENTS_PATH"] = str(tmp_path / "agents.json")      # …the one roster every door reads, put back after
     agents = AgentRegistry(path=str(tmp_path / "agents.json"))
     a_repository(tmp_path)                # …a repository, as every directory a role is named in
     for aid, kind in (("exec-1", "llm-executor"), ("val-1", "llm-validator")):
@@ -66,7 +66,7 @@ def _project(tmp_path, hands="exec-1"):
                               "criteria": [criterion("g", "G holds")]})
     e.wait_idle()
     if hands:
-        assert choose_hands(e, "root", hands)[0] is None      # …as the holder's ACCEPT writes it
+        performed_by(e, "root", hands)      # …as the holder's ACCEPT writes it
     return e, agents
 
 
@@ -161,7 +161,7 @@ def _scoped(tmp_path):
                      "the goal", e, assignee="user")
     e.wait_idle()
     for t in ("root", "root.a", "root.b"):
-        assert choose_hands(e, t, "exec-1")[0] is None        # …each node's hands, as its ACCEPT chooses them
+        performed_by(e, t, "exec-1")        # …each node's hands, as its ACCEPT chooses them
     return e, agents
 
 

@@ -158,9 +158,9 @@ def relative_alternates(objects: Path, base_objects: Path, execution=None) -> No
 
 
 @_writes_into("place")
-def ensure(base, place, branch: str, start_from, execution=None, ground=lambda: None) -> bool:
+def ensure(base, place, branch: str, start_from, execution=None, ground=lambda: None, anew: bool = False) -> bool:
     """The node's own repository at `place` on `branch`, started from the commit `ground()`, asked under the base's lock,
-    of `start_from` — its HEAD where it names none or that repository no longer holds it — when it is not there yet. True when it was made now; a place that exists is reused as it stands (a rework round continues its own tree).
+    of `start_from` — its HEAD where it names none or that repository no longer holds it — when it is not there yet. `anew`: a branch of its name in the base is no start of it (one the caller may not check out here). True when it was made now; a place that exists is reused as it stands (a rework round continues its own tree).
 
     A REPOSITORY OF ITS OWN, not a worktree of the base's: a worktree writes the base's refs, objects and
     registrations, so a session in one place could move or break every other node's (NODE_ISOLATION_RESEARCH §6, G).
@@ -184,7 +184,7 @@ def ensure(base, place, branch: str, start_from, execution=None, ground=lambda: 
             for args in (("init", "-q"), *(("config", k, v) for k, v in own.items())):
                 if (r := git(place, *args, execution=execution)).returncode:
                     raise OSError(f"git {args[0]} in {place} failed: {r.stderr.strip()}")
-            _start(base, place, branch, start_from, execution, ground() or "HEAD")
+            _start(base, place, branch, start_from, execution, ground() or "HEAD", anew)
         except Exception:   # …a half-made place would be reused as it stands, empty, and its emptiness delivered
             _fs(execution).remove_tree(str(place))
             raise
@@ -329,13 +329,13 @@ def tree_past_place(ex, at, commit: str, held: int | None, base: tuple | None = 
             f"it names content its files do not hold, or files git lays with holes that a part delivered, and no copy of it is made")
 
 
-def _start(base, place: Path, branch: str, start_from, execution, rev: str = "HEAD") -> None:
-    """The new clone on `branch`: the base's commit of that name where it has one, else `rev` of `start_from` — a
+def _start(base, place: Path, branch: str, start_from, execution, rev: str = "HEAD", anew: bool = False) -> None:
+    """The new clone on `branch`: the base's commit of that name where it has one and it is not begun `anew`, else `rev` of `start_from` — a
     parent's place, whose commit comes over by bundle (`carry`): no container holds both places."""
     relative_alternates(place / ".git" / "objects", Path(base) / ".git" / "objects", execution)
     for name, kept in kept_out(base, execution).items():
         _fs(execution).files.write_bytes(str(place / ".git" / "info" / name), kept)
-    if git(base, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", execution=execution).returncode == 0:
+    if not anew and git(base, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", execution=execution).returncode == 0:
         start = carry(base, base, place, f"refs/heads/{branch}", execution)
     else:
         held = git(start_from, "cat-file", "-e", f"{rev}^{{commit}}", execution=execution).returncode == 0

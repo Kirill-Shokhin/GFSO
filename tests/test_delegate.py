@@ -242,7 +242,8 @@ def test_selfexecuted_delivery_also_autovalidated(tmp_path):
     assert e.graph.get_state(TaskId("s1")).name == "VALIDATING"    # observed, not signed for the person
 
 
-def test_a_challenge_and_a_session_that_signals_nothing(tmp_path):
+def test_a_challenge_and_a_session_that_signals_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("GFSO_AGENTS_PATH", str(tmp_path / "agents.json"))      # …the one roster every door reads
     e = _eng()
     agents = _agents(tmp_path, ("exec-1", "llm-executor"))
     _goal(e)
@@ -657,11 +658,12 @@ def test_auto_validate_reuses_fresh_recorded_verdict(tmp_path):
     e.stop()
 
 
-def test_inflight_validator_lock_suppresses_concurrent_duplicates(tmp_path):
+def test_inflight_validator_lock_suppresses_concurrent_duplicates(tmp_path, monkeypatch):
     """In-flight validator lock (registered debt — E3 it-2 live log: three parallel validators on
     one VALIDATING node): a second spawn on the same node generation (node, iteration, reopens)
     returns inflight=True WITHOUT running an agent; the dispatcher path reads it as 'rejected'
     (dedup key freed, the one no-verdict retry never burned); the lock releases after the run."""
+    monkeypatch.setenv("GFSO_AGENTS_PATH", str(tmp_path / "agents.json"))      # …the one roster every door reads
     e = _eng()
     _node(e)
     agents = _agents(tmp_path, ("exec-1", "llm-executor"), ("val-1", "llm-validator"))

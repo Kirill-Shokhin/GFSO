@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 
+import gfso.executions as X
 import gfso.tools as T
 import gfso.tools_llm as TL
 from gfso import decompose as DEC, delegate as D, issuer as I, sessions as S
@@ -51,7 +52,8 @@ def _place(tmp_path, monkeypatch):
     (base := tmp_path / "ws").mkdir(exist_ok=True)
     ex = E.ContainerExecution("e3-linux", "img", str(tmp_path / "env"), str(tmp_path / "state"), str(base), "p")
     monkeypatch.setattr(D, "execution_of", lambda *a, **k: ex)
-    monkeypatch.setattr(S, "project_llm", lambda engine, model, agents=None: ClaudeCodeProvider(model, execution=ex))
+    monkeypatch.setattr(X, "execution_at", lambda *a: ex)      # …and where every turn of the system's runs
+    monkeypatch.setattr(S, "project_llm", lambda engine, model, *_: ClaudeCodeProvider(model, execution=ex))
     return ex, docker
 
 
@@ -237,6 +239,7 @@ def _dead_place(tmp_path, monkeypatch):
     ex = E.ContainerExecution("e3-linux", "img", str(tmp_path / "env"), str(tmp_path / "state"), str(tmp_path / "ws"), "p")
     for m in (TL, VAL):                       # …the plan's reader and the validation door
         monkeypatch.setattr(m, "execution_of", lambda *a, **k: ex)
+    monkeypatch.setattr(X, "execution_at", lambda *a: ex)
     return ex
 
 

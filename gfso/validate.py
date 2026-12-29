@@ -18,10 +18,10 @@ from typing import Optional
 
 from gfso import past, store
 from gfso.llm import llm_factory, session_calls
-from gfso.executions import execution_of
+from gfso.executions import container_of, execution_of, machine, turns_execution, two_machines, where_it_runs
 from gfso.workspaces import validator_workdir
 from gfso.roster import AgentRegistry, default_agents
-from gfso.adapters import worktrees as W
+from gfso.adapters import clock, worktrees as W
 from gfso.adapters.snapshots import BuildFailed, NotTheDelivery, Uncopied, copy_of, validated_at, snapshot, swap
 from gfso.adapters.execution import NODES as _NODES, scratch_of
 from gfso.adapters.llm.stats import stat_line, calls_of, the_call_was_cut, what_cut, what_stopped
@@ -29,23 +29,23 @@ from gfso.adapters.llm.structured import parse_structured, schema_instruction
 from gfso.engine.acts import NO_ROW_YET
 from gfso.engine.undecided import Undecided
 from gfso.issuer import CONTACT_ROUND as _CONTACT, signal_ok as _signal, system_issues
-from gfso.core.types import (BATCH, HOST, LAID, OWNER, AgentId, LLMProviderPort, PlaceUnavailable, STRUCTURAL, AgentsRefused, Signal, Stage, State,
+from gfso.core.types import (BATCH, HOST, LAID, OWNER, AgentId, LLMProviderPort, PlaceUnavailable, STRUCTURAL, AgentsRefused, RoleLost, Signal, Stage, State,
                              TaskId, Verdict, system_decides)
 from gfso.core.protocol.invariants import criterion_meant, red_set
 from gfso.core.protocol.procedure import criterionless, laid_down_dirs, lands, probe_id, run_key
-from gfso.core.protocol.accounting import NOT_ASKED_AGAIN, as_recorded, bottom_recorded, ran_held, with_engine_observations
+from gfso.core.protocol.accounting import NOT_ASKED_AGAIN, NOT_REACHED, NOT_RUN_RC, as_recorded, bottom_recorded, ran_held, with_engine_observations, with_words_performed
 from gfso.core.graph.model import generation_of_task, project_now, project_state_bound
 from gfso.observe import FRESH_S, OBSERVE_S, run_checks
 from gfso.places import cheap_to_ask
 from gfso.engine import CheckRunning, Engine, unread
 from gfso.engine.events import emit_cb
 from gfso.engine.loop import state_bound_left
-from gfso.engine.validation import StaleRun, procedure_with, whole_waits_for_its_parts, within_a_scope
+from gfso.engine.validation import StaleRun, procedure_with, performed_alike, whole_waits_for_its_parts, within_a_scope
 from gfso.engine.closures import verdict_provenance
 from gfso.config import MODEL_DEFAULT, state_bound, validate_internal
 from gfso.packets import (BUILT, TECH_REPORT, UNCOPIED, last_deliver_result, scope_order,
                           scope_validator_packet, validator_packet, file_tech_reports, snapshot_note,
-                          change_text, serves_text, owed_probes)
+                          change_text, closed_list, handed, serves_text, owed_probes)
 from gfso.inflight import flight
 from gfso.tools import answering
 
@@ -224,13 +224,17 @@ def _no_start(llm, ended: str, place: str, error: str, structural: bool = False)
 
 
 
-def validation_execution(engine):
-    """Where a validation of this project runs, read ONCE for all of it — its model, scratch, exact checks and every batch: never the host
-    for a project whose places stand in volumes. Each read the roster again, and a role lost meanwhile put the later ones on the host. Work
-    in chat with no execution declared validates on the host, as it always did; a project that had one and lost its roles has only lost
-    its roles. Nor over a base no session of its project may run in (`agents_refused`): a volume holding a base as a tree gave its
+def validation_execution(engine, task=None):
+    """Where a validation of `task` runs — where its work was made (§10.2: the result as delivered) —, read ONCE for all of it — its model, scratch, exact checks and every batch: never the host
+    for a project whose places stand in volumes. Each read the roster again, and a role lost meanwhile put the later ones on the host. A
+    chat's work validates at the project's home. Nor over a base no session of its project may run in (`agents_refused`): a volume holding a base as a tree gave its
     validator its `.env` (critic)."""
-    if (ex := execution_of(engine)).files is not HOST and (why := ex.agents_refused()):
+    return _read_by_agents(execution_of(engine, None, task))
+
+
+def _read_by_agents(ex):
+    """`ex`, refused over a base no session of its project may run in (`agents_refused`)."""
+    if ex.files is not HOST and (why := ex.agents_refused()):
         raise AgentsRefused(str(ex.base), why)
     return ex
 
@@ -522,7 +526,7 @@ def _ready_to_validate(engine, task_id, deliverable, workdir, validator, model, 
     the validator say — and the first had grown into the body of the second.
     """
     workdir = workdir or _registered_workdir(engine, task_id, validator)
-    ex = validation_execution(engine)
+    ex = validation_execution(engine, task_id)
     read = engine.claims.delivery(task_id)     # …the delivery everything below is read of
     _stop, task, deliverable = _refuse_validation(engine, task_id, deliverable, workdir, _llm, ex)
     if _stop is not None:
@@ -535,7 +539,7 @@ def _ready_to_validate(engine, task_id, deliverable, workdir, validator, model, 
     # the claim names the delivery THIS run reads — the node's generation (§10.3 gate) — and where the log stood. Not
     # taken before the reading: a call about to be refused then read as a run in flight, and held off one that would run
     claim = _claimed(engine, task_id)
-    if claim is not None and claim.key != read:      # …FAILed or delivered again between: what was read is not claimed
+    if claim is not None and (claim.key != read or _elsewhere(claim, ex)):      # …FAILed, delivered or consented to again between: what was read is not claimed
         engine.claims.end_validation(claim)
         why = _of_an_earlier_delivery(task_id)
         return {"task_id": task_id, "state": task.state.name, "verdict": None, "stale": why, "error": why}, None
@@ -565,7 +569,7 @@ def _ready_to_validate(engine, task_id, deliverable, workdir, validator, model, 
                         "as it frees, so a hand run cannot win the race; after its one re-ask on this "
                         "delivery the ⊥ is recorded and said. Validating it yourself — `record_verdict` "
                         "with what you observed — is the door that does not queue behind it."}, None
-    return None, (task, deliverable, llm, _cb, claim, workdir, ex)
+    return None, (claim.handed.task, deliverable, llm, _cb, claim, workdir, ex)
 
 
 def runs_agents(llm) -> bool:
@@ -584,16 +588,18 @@ def read_only_run(engine: Engine, task_id: str, llm, system: str, prompt_of) -> 
     """(text, seen, model) of a read-only agent over the node's tree, validating nothing — the critic's (`critic.critique`): while
     the node is its executor's (OFFERED, EXECUTING, REWORKING) its place's HEAD, the work as it now stands — in rework the
     last DELIVER is the tree that failed —, from VALIDATING on the commit its last DELIVER recorded; checked out as a
-    validator's copy is (`snapshot` into a round of its own beside the place, `_validation_place`), stood in where the
+    validator's copy is (`snapshot` into a round of its own beside the place, `_validation_place`), in the turn's place, stood in where the
     place stands in it (`validated_at`), and run in with the validator's tools.
     `prompt_of(seen)` writes the run's prompt; `seen`: {place, tree, commit} of what the run was given, or {unseen: why}
     where no copy stood — the prompt then a one-shot over what it says, the tree read by no one; `model`: what it ran on,
     as a validator's record names it (`_instrument_of`)."""
     t, model = engine.graph.get_task(TaskId(task_id)), _instrument_of(llm, "")[1]
-    ex = validation_execution(engine)
-    place = validator_workdir(engine, default_agents(), t.id)
+    # …where its model runs: the turn's place, the work read out of the one it stands in through the store (`_read_by_id`)
+    ex, stands = _read_by_agents(turns_execution(engine)), where_it_runs(engine, None, t)
+    work = validator_workdir(engine, default_agents(), t.id)
+    place = str(ex.base) if work and machine(stands) != machine(ex) else work
     at_work = t.state in (State.OFFERED, State.EXECUTING, State.REWORKING)
-    of = ((*h, None) if (h := committed_head(place)) else None) if at_work else engine.delivered(t.id)
+    of = ((*h, None) if (h := committed_head(work)) else None) if at_work else engine.delivered(t.id)
     why = ("its provider runs no agents" if not runs_agents(llm) else
            "it has no place" if not place else
            f"{place} is not the top of a git repository with a commit" if of is None and at_work else
@@ -607,7 +613,7 @@ def read_only_run(engine: Engine, task_id: str, llm, system: str, prompt_of) -> 
             held.callback(ex.release, room)
             ex.files.mkdir(room)
             try:
-                copy = held.enter_context(snapshot(_read_by_id(engine, of, place, ex), Path(room) / "delivery", ex,
+                copy = held.enter_context(snapshot(_read_by_id(engine, of, work, ex, stands), Path(room) / "delivery", ex,
                                                    delivered=of, built=[], unbuilt_ok=True))
             except (Uncopied, NotTheDelivery, PlaceUnavailable) as e:
                 why = f"no copy of it: {e}"
@@ -826,11 +832,27 @@ def _of_an_earlier_delivery(task_id) -> str:
     return f"{task_id} moved on while this run read its earlier delivery: it answers nothing about what stands now"
 
 
+def _elsewhere(claim, ex) -> bool:
+    """Does the claim say its node's work is not where `ex`, read before it, runs — its version consented to again between?"""
+    return claim.here is not None and claim.here != (ex.files is HOST)
+
+
 def _claimed(engine: Engine, task_id):
     """The claim on the node's delivery, None where one is held: the log's place first, then what it names — read
-    before it, a delivery made in between was answered by a run over the earlier one's report."""
-    claim = engine.claims.begin_validation(TaskId(task_id))
-    return claim and claim.over((engine.delivered(TaskId(task_id)) or (None,))[0])
+    before it, a delivery made in between was answered by a run over the earlier one's report —, all its validation will
+    run and show of the node read with it, of one moment (`packets.Handed`), and asked of the engine by nothing after."""
+    with engine.graph.one_reading():
+        if not (claim := engine.claims.begin_validation(TaskId(task_id))):
+            return None
+        got = handed(engine, task_id)
+    return claim.over((got.delivered or (None,))[0], got)
+
+
+def _last_delivered(reads: dict) -> Optional[tuple]:
+    """(tree, commit, build) of the last of the deliveries `reads` ({node: its `Handed`}) holds — the tree their one place
+    stood at when it was last handed in —, None where none recorded a commit."""
+    last = max((r for r in reads.values() if r.delivered), key=lambda r: r.at, default=None)
+    return last and last.delivered
 
 
 def _record_node(engine: Engine, task, entries: list, validator, llm, claim, model, workdir, scratch,
@@ -886,8 +908,8 @@ def _scope_cap(batch: list, graph) -> Optional[int]:
 
 
 @contextmanager
-def _the_build(engine: Engine, parts: list, workdir, ex, built: list):
-    """THE ONE BUILD OF A VALIDATION: the commit DELIVER recorded for `parts`, checked out by its id in the system's own
+def _the_build(engine: Engine, parts: list, workdir, ex, built: list, delivered: Optional[tuple]):
+    """THE ONE BUILD OF A VALIDATION: the commit DELIVER recorded for `parts` (`delivered`, as its claim read it), checked out by its id in the system's own
     scratch and built there (`snapshot`), what ran appended to `built` — yielded for the system's run of the checks,
     each on a fresh copy of it (`observe.run_checks`), and the validator's, on a copy of its own (`copy_of`): one
     delivery, one build (§11.3). Built once per run, the validator built it again in its copy — two builds a
@@ -900,7 +922,6 @@ def _the_build(engine: Engine, parts: list, workdir, ex, built: list):
         return
     with ex.scratch("gfso-exact-", system=True) as tmp:
         ex.files.mkdir(str(at := Path(tmp) / "exact"))
-        delivered = engine.delivered(*(t.id for t, *_ in parts))
         # …the tree DELIVER recorded, built, and never `git clean`ed: one emptied a shared place's copy inside an
         # enclosing repository (critic over the fresh copy). State an executor's own run left in a place with no
         # recorded commit is the pin's to start clean of (`EXACT_TEXT`)
@@ -910,7 +931,7 @@ def _the_build(engine: Engine, parts: list, workdir, ex, built: list):
 
 
 def _observe_pins(engine: Engine, parts: list, workdir, tree: Optional[str], ex, procedure: dict,
-                  touched: Optional[set] = None) -> dict:
+                  touched: Optional[set] = None, model: str = MODEL_DEFAULT, reads: Optional[dict] = None) -> dict:
     """{(node, probe id): {matched, out, printed, note, …}} — what validating the criteria left to validate OWES
     (`packets.owed_probes`), run by the system itself ON THE DELIVERY: every pinned probe, own and parts', each on a
     fresh copy of `tree`, the built delivery (`_the_build`), with its inputs laid from the contract
@@ -918,34 +939,96 @@ def _observe_pins(engine: Engine, parts: list, workdir, tree: Optional[str], ex,
     is matched as a part of what it prints, and where it printed no part of its `expect` it failed
     (`accounting.the_systems_run`). A probe the system could not run is a row with a `note` and no `matched`, said in the record as not
     observed. Laid over the report before it is recorded (`accounting.with_engine_observations`); the place itself is
-    never run in. `procedure`: {node: the parts' procedure its run runs} (`ValidationClaim.parts`). `touched`: gets the
+    never run in. `procedure`: {node: the parts' procedure its run runs} (`ValidationClaim.parts`); `reads`: {node: `Handed`}. `touched`: gets the
     delivered files the checks changed in their copies (`_validated_elsewhere`)."""
-    owed = [((str(task.id), pid), *x) for task, _, crits in parts
-            for _, items in owed_probes(engine, task, crits, procedure[str(task.id)]) for pid, x in items
-            if x[1].command.strip()]
+    every = [((str(task.id), pid), *x) for task, _, crits in parts
+             for _, items in owed_probes(engine, task, crits, procedure[str(task.id)]) for pid, x in items]
+    # …by the place of the node that carries each, as the claim read it (`Carried.here`): on this host only what stands here
+    apart = {k for k, c, _, part in every if part and not c.here} if ex.files is HOST and workdir and two_machines(engine) else set()
+    owed = [x for x in every if x[2].command.strip()]
     # …the exact ones first: where the budget ends, the pins left unrun are ⊥ for their criteria (`PAST_BOUND`), and the
     # next validation runs those alone, with the whole budget — and a landing's own before its settled neighbours'
     owed.sort(key=lambda x: (x[3] and lands(x[1]), not x[2].exact))
     # …a landing's re-ask goes on from the settled checks an earlier run on this delivery held (`_held_before`)
-    before = {tid: _held_before(engine, tid) for tid in {x[0][0] for x in owed if lands(x[1])}}
-    held = {x[0]: {"matched": True, "rc": 0, "command": x[2].command, "expect": x[2].expect} for x in owed
+    before = {tid: _held_before(reads[tid]) for tid in {x[0][0] for x in owed if lands(x[1])}}
+    held = {x[0]: {"matched": True, "rc": 0, "command": x[2].command, "expect": x[2].expect, **({APART: True} if x[0] in apart else {})} for x in owed
             if lands(x[1]) and run_key(x[2]) in before[x[0][0]]}
     probes = [x[:3] for x in owed if x[0] not in held]
     # …and a delivery with no place has no system run at all: no rows, the role is the instrument (N7's exception);
     # a row is the system's ⊥, which no validator's run lifts
-    if not (owed and workdir):
+    words = [x[:3] for x in every if x[0] in apart and x[2].in_words]
+    if not ((owed or words) and workdir):
         return {}
-    rows = dict(run_checks(ex, probes, workdir, validated_at(tree, workdir, ex),
-                           _pins_budget(probes, _scope_cap(parts, engine.graph)), touched) if tree else [])
+    # …ONE BUDGET for both machines: what one has spent the other has not
+    t0, budget = clock.awake(), _pins_budget([*probes, *words], _scope_cap(parts, engine.graph))
+    here = [x for x in probes if x[0] not in apart]
+    rows = dict(run_checks(ex, here, workdir, validated_at(tree, workdir, ex), budget, touched) if tree and here else [])
     why = "its inputs could not be laid" if ex.shell() else "no shell to run it in"
-    return held | {k: rows.get(k) or {"note": f"not run: {why}"} for k, _, _ in probes}
+    out = held | {k: rows.get(k) or {"note": f"not run: {why}"} for k, _, _ in here}
+    return out | _run_in_the_container(engine, parts, [x for x in probes if x[0] in apart], words, model,
+                                       budget - (clock.awake() - t0), _last_delivered(reads)) if apart else out
 
 
-def _held_before(engine: Engine, task_id) -> frozenset:
+#: a check's row on this host where its node is not placed here: whether it held, and nothing of what it is or printed
+APART = "apart"
+
+
+def _run_in_the_container(engine: Engine, parts: list, probes: list, words: list, model: str, budget: float,
+                          delivered: Optional[tuple]) -> dict:
+    """{key: its row, marked `APART`} of the checks of a delivery validated on this host whose node no chat accepted
+    here: commands and checks in words alike run there, over a second copy of the same commit, in what is left of
+    the validation's budget. A container that is down, or a time that ended, leaves them «not run» — ⊥, never a FAIL of the
+    delivery, never this host's (SECURITY.md)."""
+    rows, t0 = {}, clock.awake()
+    left = lambda: budget - (clock.awake() - t0)
+    try:
+        box = container_of(engine)
+        with _the_build(engine, parts, str(box.base), box, [], delivered) as tree:
+            if left() >= 1:
+                rows = dict(run_checks(box, probes, str(box.base), tree, left())) if probes else {}
+            if words and left() >= 1:
+                rows |= _performed_there(engine, parts, words, model, box, tree, left())
+        why = NOT_REACHED
+    except (BuildFailed, NotTheDelivery, Uncopied, PlaceUnavailable, OSError, KeyError, ValueError, subprocess.SubprocessError) as e:
+        why = f"not run: the project's container could not run it ({type(e).__name__})"
+    # …one that found no program there decides nothing, and which it was is a word it printed: not said here
+    unfound = {"note": "not run: a program it needs is not in the container"}
+    return {k: {**(unfound if (r := rows.get(k) or {"note": why}).get("rc") in NOT_RUN_RC and not r.get("matched") else r), APART: True}
+            for k, _, _ in [*probes, *words]}
+
+
+_WORDS_SCHEMA = {"type": "object", "required": ["checks"], "properties": {"checks": {"type": "array", "items": {
+    "type": "object", "required": ["id"], "properties": {
+        "id": {"type": "string", "description": "the [id] of the PINNED PROCEDURE, exactly as given"},
+        "held": {"type": "boolean", "description": "true only if you performed it and it held; false only if you performed it "
+                                                   "and it did not hold; left out if you could not perform it"},
+        "printed": {"type": "string", "description": "the command you ran for it and what it printed"}}}}}}
+
+
+def _performed_there(engine: Engine, parts: list, words: list, model: str, box, tree: Optional[str], cap: float) -> dict:
+    """{key: {matched} or {note}} of the checks in words `words`, performed by a validator in the container over a copy of the
+    build `tree`: its text is a command to whoever reads it with a shell, so no validator of this host is handed it."""
+    llm, by = llm_factory(model, execution=box), {pid: (tid, pid) for (tid, pid), _, _ in words}
+    llm.stage_hint = f"{parts[0][0].id} words-validator"
+    try:
+        with copy_of(tree, Path(tree).parent / "words", box) as copy:
+            text = llm.run_agent(_prompt("validator.md"), (
+                f"# PERFORM EACH pinned procedure below over the delivered result in `{copy}`, and answer for each alone\n\n"
+                + "\n".join(f"- PINNED PROCEDURE [{pid}] — {p.behaviour}: {p.procedure}" for (_, pid), _, p in words)
+                + schema_instruction(_WORDS_SCHEMA)), allowed_tools=_VALIDATOR_TOOLS, cwd=copy, timeout=int(cap))
+    finally:
+        engine.record_llm_usage(Stage.VALIDATOR, llm, parts[0][0].id)
+    said = {str(x.get("id")): x.get("held") for x in (parse_structured(text or "", _WORDS_SCHEMA) or {}).get("checks") or ()
+            if isinstance(x, dict)}
+    return {key: {"matched": said[pid]} if isinstance(said.get(pid), bool) else {"note": "not run: no validator performed it"}
+            for pid, key in by.items()}
+
+
+def _held_before(read) -> frozenset:
     """The settled checks an earlier run on this delivery held (`procedure.run_key`), kept with the report that decided
     nothing: a re-ask runs the ones after them. The same tree and the same command decide the same — run from the first
     each time, the ones past the budget were reached by no round."""
-    return frozenset((engine.refused_report_for_this_delivery(task_id) or {}).get("settled_held") or ())
+    return frozenset(read.refused.get("settled_held") or ())
 
 
 def _held_now(claim, observed: dict) -> list[str]:
@@ -963,31 +1046,34 @@ def _pins_budget(probes: list, cap: Optional[int]) -> float:
     return asked if cap is None else min(asked, cap)
 
 
-def _change(engine: Engine, task, commit: str, ex) -> str:
+def _change(engine: Engine, task, commit: str, ex, read=None) -> str:
     """What `commit`, the delivery validated, changed since `task`'s work was taken (`packets.change_text`): from the
     commit the record says that work started at — an ACCEPT's, a chat's HEAD or the commit a place of the system's
     stood at (`workspaces.place_start`), its go for a root (`past.start_record`), with what that record says of it —
     read in the project's store, which holds the delivery once its validator's copy is read (`store.change`). A node whose
     work the record says no start of is said so, never a base inferred from where its branch happens to stand. With
-    it, what its executor says the delivery serves (`packets.serves_text`): its claim, never a place to probe."""
-    base, said = past.start_record(engine, task.id)
+    it, what its executor says the delivery serves (`packets.serves_text`): its claim, never a place to probe. `read`: the
+    node's `Handed`."""
+    read = read or handed(engine, task.id)
+    base, said = read.start
     past.record_ranges(engine, ex, commit)              # …one its DELIVER carried none of, or from a start moved since
-    off = serves_text(past.serves_of(engine, task.id, commit))
+    serves = read.serves if (read.serves or {}).get("commit") == commit else None
+    off = serves_text(past.with_its_commits(engine, task, serves, base))
     try:
         return change_text(commit, base or None, base and store.change(engine, ex, base, commit), said=said) + off
     except (OSError, subprocess.TimeoutExpired) as e:
         return change_text(commit, base or None, None, str(e), said=said) + off
 
 
-def _read_by_id(engine: Engine, delivered: Optional[tuple], workdir, ex):
+def _read_by_id(engine: Engine, delivered: Optional[tuple], workdir, ex, stands=None):
     """Where a validator's copy of `delivered` is read from, as `snapshot` reads it when the copy is taken: the project's
     store by its id, kept first if absent — from the
     validator's directory, where the work stands, else where its record says it was made (`store.held`). `Absent`, an
     `Uncopied`, where nothing holds it: no verdict. No commit recorded: the directory itself, which `snapshot` refuses
-    to copy as it stands."""
+    to copy as it stands. `stands`: the execution `workdir` is read in, where it is not `ex`."""
     if not (delivered and delivered[1]):
         return workdir
-    places = [(str(p), ex) for p in (workdir, W.base_of(str(workdir))) if p]   # …a node's place, its base
+    places = [(str(p), store.via(stands) if stands is not None else ex) for p in (workdir, W.base_of(str(workdir))) if p]   # …a node's place, its base
     return lambda: store.held(engine, ex, delivered[1], *places)
 
 
@@ -1029,23 +1115,26 @@ def _prompt(name: str) -> str:
 
 def _validator_text(engine: Engine, llm, parts: list, workdir, scratch, inside: Optional[frozenset], tree: Optional[str],
                     edits: Optional[list] = None, built: Optional[list] = None, ex=None,
-                    seen: Optional[dict] = None, procedure: Optional[dict] = None) -> str:
+                    seen: Optional[dict] = None, procedure: Optional[dict] = None, reads: Optional[dict] = None) -> str:
     """The validator's ONE report over the parts' deliveries — one call, whatever the contract's size (§2.3: V is one
     conjunction, nothing split): the system runs the pinned checks (`_observe_pins`), and
     the validator reads their rows (`seen`) instead of running them. A scope's parts stand each under its own heading
     (`inside` its members); a node validated on its own (`inside` None) gets its own packet, its contract whole. It works in a copy of `tree`, the validation's one build (`_the_build`): it
-    builds nothing, `built` says what the build ran. `procedure`: {node: the parts' procedure its run runs}."""
+    builds nothing, `built` says what the build ran. `procedure`: {node: the parts' procedure its run runs}; `reads`: {node: its
+    `Handed`}."""
     system = _prompt("validator.md")
-    ex, delivered = ex or validation_execution(engine), engine.delivered(*(t.id for t, *_ in parts))
+    reads = reads or {str(t.id): handed(engine, t.id) for t, *_ in parts}
+    ex, delivered = ex or validation_execution(engine, parts[0][0]), _last_delivered(reads)
+    closed = closed_list(engine, ex)
     if inside is not None:
         schema = _SCOPE_VALIDATOR_SCHEMA
         body = lambda place, changes=None: scope_validator_packet(engine, parts, workdir, place, inside, seen, changes,
-                                                                  procedure)
+                                                                  procedure, closed, reads)
     else:
         (task, deliverable, _), = parts
         schema = _VALIDATOR_SCHEMA
         body = lambda place, changes=None: validator_packet(engine, task, deliverable, workdir, place, seen=seen,
-                                                            changes=changes, procedure=procedure)
+                                                            changes=changes, procedure=procedure, closed=closed, reads=reads)
     # a run copies a node's own place; on this host never a shared directory with no git base: that is the user's whole
     # tree (a copy per validation was refused on one of 77k files), and nothing there is isolated to begin with. Where
     # places stand apart it copies whatever it validates, a root's base too; and wherever DELIVER recorded a commit, that
@@ -1072,7 +1161,7 @@ def _validator_text(engine: Engine, llm, parts: list, workdir, scratch, inside: 
         with copy_of(tree, Path(place) / "delivery", ex, edits, delivered[1]) as copy:
             here = validated_at(copy, workdir, ex)       # …the validator's own directory of the commit
             # …what the delivery changed, read once the store holds it: the build's reading kept it there
-            text = (swap(body(place, {str(t.id): _change(engine, t, delivered[1], ex) for t, *_ in parts})
+            text = (swap(body(place, {str(t.id): _change(engine, t, delivered[1], ex, reads[str(t.id)]) for t, *_ in parts})
                          + schema_instruction(schema), workdir, here)
                     + snapshot_note(here, (built or ["nothing"])[0], ex.carries_build(copy)))
             return swap(llm.run_agent(system, text, allowed_tools=_VALIDATOR_TOOLS, cwd=here, timeout=cap()),
@@ -1138,7 +1227,8 @@ def _validation_pass(engine: Engine, top_id: str, nodes: list, claims: dict, wor
     kept report and no `verdicts`."""
     parts = [(t, d, list(t.spec.criteria)) for t, d in nodes]
     procedure = {tid: c.parts for tid, c in claims.items()}
-    ex = ex or validation_execution(engine)
+    reads = {str(t.id): claims[str(t.id)].handed or handed(engine, t.id) for t, _ in nodes}
+    ex = ex or validation_execution(engine, top_id)
     n0 = len(calls_of(llm))          # …this pass's calls alone: one llm carries every pass of a scope (critic)
     # The validator runs WHERE THE WORK IS, with a private scratch BESIDE it (`_validation_place`): a shared scratch
     # let one run validate another's leftovers, and a scratch made the working directory opened the validator in an
@@ -1146,13 +1236,13 @@ def _validation_pass(engine: Engine, top_id: str, nodes: list, claims: dict, wor
     scratch = _validation_place(top_id, workdir, ex, engine.graph, engine.project_name)
     edits, built, unbuilt, touched, observed = [], [], None, set(), {}
     try:
-        with _the_build(engine, parts, workdir, ex, built) as tree:
-            if observed := _observe_pins(engine, parts, workdir, tree, ex, procedure, touched):
+        with _the_build(engine, parts, workdir, ex, built, _last_delivered(reads)) as tree:
+            if observed := _observe_pins(engine, parts, workdir, tree, ex, procedure, touched, model, reads):
                 _cb(f"{top_id}: the system ran {len(observed)} pinned check(s) on fresh copies "
                     f"of the delivery — {sum(o.get('matched') is True for o in observed.values())} print what they "
                     f"pin, {sum('matched' not in o for o in observed.values())} could not be run")
             text = _validator_text(engine, llm, parts, workdir, scratch, inside, tree, edits, built, ex, observed,
-                                   procedure)
+                                   procedure, reads)
     except ValueError as ex:
         return {"task_id": top_id, "error": str(ex)}, ""
     except (BuildFailed, NotTheDelivery) as ex:       # …the delivery's FAIL, nothing checked (`_unchecked`)
@@ -1181,9 +1271,10 @@ def _validation_pass(engine: Engine, top_id: str, nodes: list, claims: dict, wor
     entries, said = read
     # …over the entries what the system itself saw its pinned checks print (`_observe_pins`), laid by the engine, so the
     # record and the answer both read the same report
-    whole = {str(t.id): with_engine_observations(
+    whole = {str(t.id): with_words_performed(with_engine_observations(
         entries[str(t.id)], t.spec.criteria, procedure[str(t.id)],
-        {pid: o for (tid, pid), o in observed.items() if tid == str(t.id)}, moved[:10])
+        rows := {pid: o for (tid, pid), o in observed.items() if tid == str(t.id)}, moved[:10]),
+        t.spec.criteria, procedure[str(t.id)], rows)
         for t, _ in nodes}
     out["reports"] = {tid: {**said[tid], "per_criterion": whole[tid]} for tid in entries}
     # …a FAIL the build or the copy made ran no model: it names none (one never asked was signed as the validator)
@@ -1205,9 +1296,14 @@ def validate_scope(engine: Engine, top_id: str, workdir: Optional[str], validato
     one of them, and no verdicts where the report did not parse."""
     members = engine.scope_members(TaskId(top_id))
     nodes = [t for t in members if t.state.name == "VALIDATING" and (only is None or str(t.id) in only)]
-    ex = validation_execution(engine) if nodes else None    # …before a claim: refused past them, they stood held until a restart
+    # …of its top's session alone: one performed otherwise is validated where its own consent says, on its own
+    nodes = [t for t in nodes if t is members[0] or performed_alike(engine.graph, t, members[0])]
+    read = [engine.claims.delivery(t.id) for t in nodes]
+    nodes = [engine.graph.get_task(t.id) for t in nodes]       # …each as it stands from there on
+    ex = validation_execution(engine, top_id) if nodes else None    # …before a claim: refused past them, they stood held until a restart
     keys = [_claimed(engine, t.id) for t in nodes]
-    if not nodes or None in keys:
+    # …a member versioned or consented to again between: this run read another
+    if not nodes or None in keys or any(k.key != r or _elsewhere(k, ex) for k, r in zip(keys, read)):
         for k in keys:
             if k is not None:
                 engine.claims.end_validation(k)
@@ -1220,12 +1316,12 @@ def validate_scope(engine: Engine, top_id: str, workdir: Optional[str], validato
         # …EACH DELIVERY VALIDATED AS IT STOOD AT ITS DELIVER (§11.3): those of one recorded tree are one pass, one handed in
         # from another tree is validated on its own
         trees: dict = {}
-        for t, k in zip(nodes, keys):
-            trees.setdefault((engine.delivered(t.id) or (None,))[0], []).append((t, k))
+        for k in keys:
+            trees.setdefault((k.handed.delivered or (None,))[0], []).append((k.handed.task, k))
         out = {"task_id": str(top_id), "verdicts": {}}
         for of in trees.values():
             got, _ = _validation_pass(engine, str(top_id) if any(t.id == TaskId(top_id) for t, _ in of) else str(of[0][0].id),
-                                      [(t, last_deliver_result(engine, t.id) or "(none recorded)") for t, _ in of],
+                                      [(t, k.handed.report or "(none recorded)") for t, k in of],
                                       {str(t.id): k for t, k in of}, workdir, validator, model, llm, _cb,
                                       inside=frozenset(str(m.id) for m in members), ex=ex)
             got.pop("reports", None)
@@ -1375,6 +1471,8 @@ def auto_validate_scope(engine, top_id: TaskId, agents: AgentRegistry, _llm=None
                                      validator_workdir(engine, agents, top_id, named_validator=str(validator_id)),
                                      validator=str(validator_id), model=vcfg.get("model", MODEL_DEFAULT), _llm=_llm,
                                      only=missing)
+        except RoleLost:                     # …nothing asked, so nothing spent: again once the role is back
+            return "rejected"
         except AgentsRefused as e:
             out = {"error": str(e), STRUCTURAL: True}
         if out.get("inflight"):

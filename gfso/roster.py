@@ -601,5 +601,6 @@ def publish_the_workforce(engine, roster: dict) -> None:
                                        + (f", context budget {cfg['context_budget']} tokens"
                                           if cfg.get("context_budget") else "")
                                   for aid, cfg in roster.items() if cfg.get("kind") == "llm-executor"},
-                                 {aid for aid, cfg in roster.items()
-                                  if cfg.get("kind") == "llm-executor" and not cfg.get("execution")})
+                                 {aid: {k: cfg.get(k) for k in ("workdir", "execution") if cfg.get(k)} for aid, cfg in roster.items()
+                                  if cfg.get("kind") == "llm-executor"},
+                                 {cfg.get("project") for cfg in roster.values() if cfg.get("execution") and cfg.get("workdir")})

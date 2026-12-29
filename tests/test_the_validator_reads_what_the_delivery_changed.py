@@ -20,9 +20,9 @@ from gfso.core.types import PlaceUnavailable, Signal, TaskId
 from gfso.delegate import Dispatcher
 from gfso.sessions import run_executor
 from gfso.validate import auto_validate
-from gfso.workspaces import _ensure_place, _workspace, choose_hands
+from gfso.workspaces import _ensure_place, _workspace
 from tests import test_a_node_works_in_its_own_place as NP
-from tests.support import declare
+from tests.support import performed_by, declare
 from tests.test_a_chat_delivery_is_the_tree_it_handed_in import _commit, _git, _in_chat, _repo, _take
 from tests.test_a_holder_dispatches_its_work import _project
 from tests.test_how_a_node_is_worked_is_its_accepts import _two_parts
@@ -82,7 +82,7 @@ def test_the_patch_is_cut_at_its_cap_and_says_so(tmp_path, monkeypatch):
 
 
 def test_with_no_recorded_start_it_says_so_and_carries_no_diff(tmp_path, monkeypatch):
-    monkeypatch.setattr(PA, "start_record", lambda engine, node: ("", ""))   # …a delivery from before ACCEPT recorded it
+    monkeypatch.setattr(P, "start_record", lambda engine, node: ("", ""))   # …a delivery from before ACCEPT recorded it
     packet, _, head = _packet(tmp_path, "v1\n")
     assert f"No commit is recorded where this node's work was taken, so what {head[:12]} changed is not read" in packet
     assert "```diff" not in packet and "+v1" not in packet, "a diff against a guessed base was carried"
@@ -165,7 +165,7 @@ def test_a_holders_own_reason_stays_its_own_and_the_system_still_says_its_place_
     stay in its ACCEPT, and the system's line about that start is the system's, beside the commit it speaks of. RED
     while the holder's reason replaced the system's line and was read back as the record of the start."""
     e, agents = _held_part(tmp_path, monkeypatch)
-    assert choose_hands(e, "root.a", "exec-1")[0] is None      # …whose place it is, made before his ACCEPT
+    performed_by(e, "root.a", "exec-1")      # …whose place it is, made before his ACCEPT
     head = _stand_early(e, agents, "root.a")
     out = TL.TOOLS["signal"](e, "root.a", "ACCEPT", "user", perform="exec-1", reason="taken as written")
     assert out.get("accepted"), out
@@ -230,6 +230,7 @@ def test_a_wholes_change_still_carries_its_childrens_work(tmp_path, monkeypatch)
     """A whole's result is its split's (Thm 1): its children joining its place do not move its start, its validator
     reads their work in its change."""
     def _held(e, agents):
+        monkeypatch.setenv("GFSO_AGENTS_PATH", str(agents.path))          # …the one roster every door reads
         agents.register("exec-9", "llm-executor", workdir=str(tmp_path / "ws"), project="p")
         assert TL.TOOLS["signal"](e, "par", "ACCEPT", "exec-9")["accepted"]
     packet, _ = _validated(tmp_path, monkeypatch, "par", whole="exec-9", before=_held)

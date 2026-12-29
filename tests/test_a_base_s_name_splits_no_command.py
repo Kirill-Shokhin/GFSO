@@ -19,6 +19,7 @@ from gfso.adapters.worktrees import base_of
 from gfso.core.protocol.procedure import materialize_inputs, probe_id
 from gfso.core.types import INPUTS_TOKEN, VOLUME, Criteria, Probe, nodes_dir, nodes_root
 from gfso.packets import checkout_note
+from tests.support import make_engine
 
 IMAGE = "gfso-test-image"
 UNSAFE = ["word top", "частые слова", "a,b", "a'b$c(d)", "tilde~1", "100%", " lead"]
@@ -60,8 +61,9 @@ def test_the_command_a_container_reads_keeps_its_argv(tmp_path, name):
 @pytest.mark.parametrize("name", UNSAFE)
 def test_a_node_place_is_named_once_and_read_back_to_its_base(tmp_path, name):
     w = tmp_path / name
-    engine = SimpleNamespace(project_name="p", scope_top=lambda i: None, graph=None)
-    agents = SimpleNamespace(get=lambda k: {"workdir": str(w)})
+    engine = make_engine()
+    engine.project_name = "p"
+    agents = SimpleNamespace(get=lambda k: {"workdir": str(w)}, list=dict)
     base, place, branch = WS._place_of(engine, agents, SimpleNamespace(id="root", assignee="x"))
     assert re.fullmatch(r"\.gfso-nodes-[\w.~+@=-]+", Path(place).parents[1].name), place
     assert base_of(place) == str(w) and str(w) in checkout_note(place), "a packet names the base by its own name"

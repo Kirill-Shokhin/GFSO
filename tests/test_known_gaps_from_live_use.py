@@ -195,7 +195,7 @@ def test_the_frontier_names_the_node_that_blocks_the_root():
     T.signal(e, "leaf", "ACCEPT", "user")
     # the bound this test means, stated: the default now budgets an agent's rework loop (12),
     # and the subject here is the frontier's answer about an ESCALATED node, not the count
-    e.graph.get_task("leaf").max_iterations = 3
+    e.graph.update_task("leaf", max_iterations=3)
     for i in range(6):
         if e.graph.get_task("leaf").state.name == "ESCALATED":
             break
@@ -1113,7 +1113,7 @@ def test_a_parent_with_an_escalated_child_does_not_buy_a_validator_run():
     T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "kid", "criteria": [criterion("k", "K")]}, "assignee": "user", "covers": ["c1"]}], accepted_risks=REGISTER)
     T.signal(e, "kid", "ACCEPT", "user")
     T.signal(e, "kid", "DELIVER", "user", result="tried")
-    e.graph.get_task("kid").max_iterations = 3     # the budget this test means, stated: the default now sizes an agent's rework loop (12), and the subject here is the escalated child
+    e.graph.update_task("kid", max_iterations=3)     # the budget this test means, stated: the default now sizes an agent's rework loop (12), and the subject here is the escalated child
     for _ in range(4):                                  # exhaust the rework bound → ESCALATED
         T.signal(e, "kid", "FAIL", "user", failed_criteria=["k"])
         if e.graph.get_state(TaskId("kid")).name == "ESCALATED":
@@ -1564,7 +1564,7 @@ def test_a_node_the_graph_cannot_move_past_is_named_even_when_something_else_is_
     _root(e)
     T.decompose(e, "root", [{"task_id": "kid", "spec": {"description": "the work", "criteria": [criterion("k", "K")]}, "assignee": "worker", "covers": ["c1"]}], accepted_risks=REGISTER)
     T.signal(e, "kid", "ACCEPT", "worker")
-    e.graph.get_task("kid").max_iterations = 3     # the budget this test means, stated: the default now sizes an agent's rework loop (12), and the subject here is the escalated child
+    e.graph.update_task("kid", max_iterations=3)     # the budget this test means, stated: the default now sizes an agent's rework loop (12), and the subject here is the escalated child
     for _ in range(4):     # the default rework budget, spent to its end (§12.4)
         T.signal(e, "kid", "DELIVER", "worker", result="attempt")
         T.signal(e, "kid", "FAIL", "user", failed_criteria=["k"])

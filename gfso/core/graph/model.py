@@ -15,6 +15,7 @@ from gfso.config import (BOUNDED_STATES, CLIMBING_STATES, PERSON_BOUNDS, PERSON_
                          default_deadline_s, state_bound)
 
 from gfso.core.types import (
+    VOLUME, consenting,
     TaskId, AgentId, Task, State, Signal, Verdict,
     GuardContext, GraphContext, CheckResult, Recommendation,
     DispatchPayload, DepEdge, StoragePort, DEFAULT_MAX_ITERATIONS, TERMINAL_STATES,
@@ -426,9 +427,51 @@ def perform_key(task_id) -> str:
     return f"perform:{task_id}"
 
 
+#: what keys, in a project's settings, where runs what no session performs: {execution, workdir} (`executions.home_at`)
+HOME_KEY = "home_execution"
+#: …and the project's one container: {execution, workdir, log_at} (`the_containers_record`)
+CONTAINER_KEY = "container"
+
+
+def the_containers_record(get, at: dict, log_at: int) -> dict:
+    """The settings that record the project's container `at`, for one write with what names it first — its first start, or
+    the first ACCEPT for it —, {} where it is recorded: written once, never moved. `log_at`: the log's length before that
+    write, so an ACCEPT below it is from when the project had one machine; none said where its volumes stood before this
+    record was kept, and then no ACCEPT is."""
+    if get(CONTAINER_KEY):
+        return {}
+    return {CONTAINER_KEY: json.dumps({**{k: at[k] for k in ("execution", "workdir")},
+                                       **({} if get(VOLUME + "places") else {"log_at": log_at})})}
+
+
 def consented_version(task) -> list:
     """The version of a node an ACCEPT consents to: its reopenings and revisions — a rework inside it is no new one."""
     return [task.reopens, task.revisions]
+
+
+#: the signals that install a version of a node (`engine.audit.VERSION_INSTALLING`)
+_INSTALLS = (Signal.ASSIGN, Signal.ACCEPT_CHALLENGE)
+
+
+def consent_in_force(graph: Optional["Graph"], task) -> tuple:
+    """(where it stands in the log, the row) of the ACCEPT `task`'s version in force stands on, or (None, None) (§12.11: a
+    logged consent is its version's)."""
+    rows = graph.audit.placed(task.id) if graph is not None and graph.audit is not None and task is not None else ()
+    last = next((x for x in reversed(rows) if not x[1].rejected and (x[1].signal in _INSTALLS or x[1].signal == Signal.ACCEPT)),
+                (None, None))
+    return last if last[1] is not None and last[1].signal == Signal.ACCEPT else (None, None)
+
+
+def performed_at(graph: Optional["Graph"], task) -> Optional[dict]:
+    """How `task`'s version in force is performed — {hands, execution (null: this host), workdir, by} —, as the row of its
+    executor's ACCEPT says (`workspaces.choose_hands`), in the call making one the consent it makes (`consenting`); None
+    before one. Of a consent older than the row's column the setting `perform:<node>` says {hands, on} alone."""
+    if task is not None and (mine := consenting(task.id)) is not None:
+        return mine
+    if (row := consent_in_force(graph, task)[1]) is not None and row.ran is not None:
+        return row.ran
+    rec = json.loads(graph.setting(perform_key(task.id)) or "null") if graph is not None and task is not None else None
+    return rec if rec and rec.get("on") == consented_version(task) else None
 
 
 def hands_at(graph: Optional["Graph"], task) -> Optional[str]:
@@ -437,11 +480,10 @@ def hands_at(graph: Optional["Graph"], task) -> Optional[str]:
     signal its own (§10.1), and the work runs in a clean session the system starts after that consent — no seam inside
     one agent (§10.3), so how it performs is its own choice, made again with each version it consents to. In its own chat
     nothing structural keeps the work inside the contract (§16.9 exception 11); a session started only after consent
-    does. Before an ACCEPT of the version in force, the holder performs it in its own chat."""
-    if graph is None or task is None:
-        return None
-    rec = json.loads(graph.setting(perform_key(task.id)) or "null")
-    return rec["hands"] if rec and rec.get("on") == consented_version(task) else None
+    does. Before an ACCEPT of the version in force, the holder performs it in its own chat. A registered role performing
+    its own node is no holder's hands."""
+    hands = (performed_at(graph, task) or {}).get("hands")
+    return hands if hands and hands != str(task.assignee) else None
 
 
 #: the states the PERFORMER owns (§12.13: consented work binds the executor; the cancel's handshake is his) — under
@@ -566,7 +608,8 @@ def _by_consumer(edges) -> dict:
 
 class Graph:
     def __init__(self, storage: StoragePort):
-        self._storage = storage
+        # …and around several reads that are of one moment, no move of another thread saved between them
+        self._storage, self.one_reading = storage, storage.saved_together
         # the signal log, when a host holds one (`Engine` hands it in): consumption is read off it (`is_consumed`)
         self.audit = None
         # {node: (tree, commit, build)} a check before its delivery is validating now, when a host runs one (`Engine`)
@@ -583,7 +626,8 @@ class Graph:
         self.roster: Optional[dict] = None
         # DO THE SYSTEM'S ROLES CARRY THIS PROJECT'S WORK — handed by its engine (`Engine.system_carries_work`), the one
         # reading `time_holds` asks; None on a graph no engine runs
-        self.carries_work = None
+        # …and where this project's work runs, handed by whoever binds executions (`executions.hand_down`); None: nobody does
+        self.carries_work = self.places = None
 
     def setting(self, key: str, readings: bool = False) -> Optional[str]:
         """A setting of this graph's project as stored, or None — the user's choices for it (`set_mode`); of its

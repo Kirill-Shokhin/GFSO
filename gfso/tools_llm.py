@@ -21,21 +21,22 @@ import threading
 import time
 import contextvars
 from concurrent.futures import Future, wait as _settled_within
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from pathlib import Path
 from dataclasses import asdict
 from typing import Optional, Union
 
-from gfso import canon as _canon, past
+from gfso import canon as _canon, past, store
 from gfso.llm import llm_factory
-from gfso.executions import declaring_role, execution_of, where_it_runs
-from gfso.workspaces import choose_hands, no_repository, unvalidatable, record_repository, validator_workdir
+from gfso.executions import (before_consent, container_at, container_of, execution_at, execution_of, held_here, home_at, in_a_turn,
+                             performed_in, refuses, said_of_home, turn, turns_execution, two_machines)
+from gfso.workspaces import carried_over, choose_hands, no_repository, unvalidatable, record_repository, validator_workdir
 from gfso.roster import default_agents, publish_the_workforce, staffed
 from gfso.adapters import worktrees as W
 from gfso.adapters.execution import IMPORTED, ContainerExecution
 from gfso.adapters.hostrepo import committed, left_out
-from gfso.core.types import (HOST, TERMINAL_STATES, VOLUME, AgentId, Signal, State, TaskId, Stage,
-                             Verdict, passed)
+from gfso.core.types import (HOST, TERMINAL_STATES, VOLUME, AgentId, PlaceUnavailable, Signal, State, TaskId, Stage,
+                             Verdict, consents_in, passed)
 from gfso.places import cheap_to_ask
 from gfso.critic import critique as _critic_critique, runner as _critic_runner
 import gfso.decompose as _decompose
@@ -56,7 +57,7 @@ from gfso.engine.moves import (CHECKS, DOOR_KEYS, READS, SIGNERS, door_holder, d
 from gfso.engine.validation import (JOINED_AFTER_START, depth_of, heard_on, is_auto_root, l2_gate_on, replan_refusal,
                                    in_chat_names)
 from gfso.core.graph.metrics import DIAGNOSTIC_MEANS
-from gfso.core.graph.model import (MAX_ITERATIONS_CEILING, signs_as, bounds_refusal, project_deadline_s, project_now,
+from gfso.core.graph.model import (MAX_ITERATIONS_CEILING, hands_at, consent_in_force, signs_as, bounds_refusal, project_deadline_s, project_now,
                                    time_holds, witnessed_count)
 from gfso.adapters.llm.stats import stat_line, refused_by_limit, what_stopped
 from gfso.engine import PERSONS_WORDS, SAID_BESIDE, DraftUnreviewed, Engine
@@ -79,9 +80,9 @@ from gfso.config import (DEFAULT_EXECUTION, DEFAULT_PROJECT, ROOT_ID, MODEL_DEFA
                          ANSWER_WITHIN_SECONDS)
 from gfso.inflight import flight, in_flight
 from gfso.calls import timed
-from gfso.validate import validate_result, validation_execution
+from gfso.validate import validate_result
 from gfso.tools import answering
-from gfso.in_chat import (IN_WORK, RED_ON_THE_BASE, at_a_chats_place, back_to_their_branch, onto_the_work, switches_branches,
+from gfso.in_chat import (IN_WORK, RED_ON_THE_BASE, at_a_chats_place, back_to_their_branch, onto_the_work, switches_branches, where_a_chats_work_stands,
                           work_branch)
 
 log = logging.getLogger(__name__)
@@ -191,6 +192,12 @@ def review_decomposition(engine: Engine, task_id: str, model: Optional[str] = No
 
 def _reviewed(engine: Engine, task_id: str, model: Optional[str], read=None) -> dict:
     """The review `review_decomposition` runs, of what is read here (`Drafts.read`) — as `read` reads it, where given."""
+    with turn(engine):
+        return _read_by_a_checker(engine, task_id, model, read)
+
+
+def _read_by_a_checker(engine: Engine, task_id: str, model: Optional[str], read) -> dict:
+    """`_reviewed`, inside its turn."""
     _cb = emit_cb(engine, "review")
     # ONE CHECK PER VERSION OF THE PLAN. The verb spends a model run, and nothing stopped a second
     # caller (or the frontier's own directive) from starting another over the same unchanged plan —
@@ -205,7 +212,7 @@ def _reviewed(engine: Engine, task_id: str, model: Optional[str], read=None) -> 
                         "check can be asked again."}
     llm, _prev_open, _prev_ts = None, None, None
     try:
-        llm = llm_factory(model or engine.system_model(), execution=execution_of(engine))
+        llm = llm_factory(model or engine.system_model(), execution=turns_execution(engine))
         llm.on_tick = _cb
         llm.stage_hint = f"{task_id} L2-checker"
         _cb(f"{task_id}: L2 checker (causal entailment per parent criterion)…")
@@ -321,12 +328,13 @@ def critique(engine: Engine, task_id: str, angle: str = "", agent: Optional[str]
     nothing, signs nothing and is no check: it does not stand for `validate_result`."""
     if engine.graph.get_task(TaskId(task_id)) is None:
         return {"error": f"unknown task {task_id} — `get_graph` names this graph's tops"}
-    llm = llm_factory(engine.system_model(), execution=validation_execution(engine))
-    llm.stage_hint = f"{task_id} critique"
-    try:
-        run = _critic_critique.critique(engine, TaskId(task_id), llm, angle=angle, by=agent or caller_id())
-    finally:
-        engine.record_llm_usage(Stage.CRITIQUE, llm, TaskId(task_id))
+    with turn(engine):          # …handed every check in full, with a shell: its model and the copy it reads, both where a turn runs
+        llm = llm_factory(engine.system_model(), execution=turns_execution(engine))
+        llm.stage_hint = f"{task_id} critique"
+        try:
+            run = _critic_critique.critique(engine, TaskId(task_id), llm, angle=angle, by=agent or caller_id())
+        finally:
+            engine.record_llm_usage(Stage.CRITIQUE, llm, TaskId(task_id))
     return {"task_id": task_id, **run,
             "say": "each finding is a suspicion until you check it; confirmed, it goes by its channel as your own move. "
                    f"This run is on {task_id}'s record (`get_task` → `critiques`)"}
@@ -346,6 +354,11 @@ def _under_the_goal(docs: list) -> str:
             + "\n\n".join(f"## {d['path']}\n\n{d['text']}" for d in docs)) if docs else ""
 
 
+def _act_s_execution(engine: Engine):
+    """Where a step with no model in it runs for the act it serves: a turn's place inside one, else the project's home."""
+    return turns_execution(engine) if in_a_turn() else execution_of(engine)
+
+
 def _documents_named(engine: Engine, request: str) -> list:
     """The files a new goal's request names that stand in the place its work will be done — the workdirs of
     this project's registered roles — written out under the request, so the goal's contract carries them.
@@ -357,7 +370,7 @@ def _documents_named(engine: Engine, request: str) -> list:
     user's chat the tree as it stands; elsewhere what the new root imports, the user's committed HEAD (`committed`) — read
     from the live tree, a project in a container carried an uncommitted edit and an untracked `.env` to the provider (critic,
     ran); read from its volume, a second goal's contract quoted what the earlier root's executors left there (critic)."""
-    ex = execution_of(engine)
+    ex = _act_s_execution(engine)
     bases, files = _work_places(engine, ex), ex.files
     read = ((lambda b, p: files.read_bytes(str(p), _DOC_MAX + 1) if files.exists(str(p)) and not files.is_dir(str(p)) else None)
             if files is HOST else (lambda b, p: committed(b, p.relative_to(b).as_posix())))
@@ -408,7 +421,7 @@ def _work_place_documents(engine: Engine, request: str, model: str) -> str:
     interface that does not exist and, out of budget, `echo` in their place (AUTO haiku 4.5 sql_database,
     GB_sql_database_tmu9cb784, 0.09 held-out). Criteria take their content from contact with the work (d6, §4.1)."""
     named: list = []
-    ex = execution_of(engine)
+    ex = turns_execution(engine)
     # …not over a base no session of its project may run in: a volume of a base with no git, from before such bases
     # were refused, gave the reader its `.env` and ignored files, and the reader gave them to the provider (critic)
     if ex.files is not HOST and (why := ex.agents_refused()):
@@ -512,7 +525,23 @@ def _alone_on_its_subtree(fn):
     return _call
 
 
+def _a_turn_where_a_model_writes(fn):
+    """`auto_decompose` in one turn of the system's (`executions.turn`) — save a read by handle, an act landed or withdrawn, and
+    a plan its caller handed in closed, in which no model of the system's writes."""
+    sig = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    def _call(*a, **kw):
+        at = sig.bind_partial(*a, **kw).arguments
+        if any(at.get(k) for k in ("writing", "land", "withdraw")) or at.get("spec") is not None and not at.get("open_plan"):
+            return fn(*a, **kw)
+        with turn(at["engine"]):
+            return fn(*a, **kw)
+    return _call
+
+
 @_alone_on_its_subtree
+@_a_turn_where_a_model_writes
 def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
                    assignee: Optional[str] = None, executor: Optional[str] = None,
                    depth: int = 1, model: Optional[str] = None, fast: bool = False,
@@ -614,7 +643,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
         request = (request or "") + ("" if plan is not None else _named_documents(engine, f"{request} {found}"))
     # …his words at the go heard before the build: the root's Level-2 reading, run with it, reads them (`persons_words`)
     _heard_at_the_go(engine, user_said, root_id, plan)
-    planner = _decompose.default_llm(model, execution=execution_of(engine))   # the one door to the plan's transport
+    planner = _decompose.default_llm(model, execution=turns_execution(engine))   # the one door to the plan's transport
     try:        # …the acceptor recorded inside: whatever ends the go short, `heard_back` lets it go with the words
         assignee, executor, author = _held_as_the_mode_says(engine, root_id, assignee, executor,
                                                             _split_author(engine, root_id, spec, author), issuer, planners, spec, systems)
@@ -631,7 +660,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
                              review=review, answer=answer, whole=whole,
                              go=lambda s: pinned.update(checks_over_the_base(engine, s, root_id,
                                                                                   planner if systems else None)),
-                             pins=None if spec is not None else _decompose.PinsOnTheBase(execution_of(engine)), goal=_the_goals_record(plan, spec))
+                             pins=None if spec is not None else _decompose.PinsOnTheBase(turns_execution(engine)), goal=_the_goals_record(plan, spec))
     except (NoPlan, Unadmitted, DraftUnreviewed, Unread) as no:   # nothing built — or kept, its landing answered or read later
         return _not_landed(engine, root_id, no, request, model, executor or assignee)
     finally:
@@ -691,6 +720,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     out.update(_built_from_a_file(engine, plan, res.root_id, user_said))
     # …a plan written in this call, no file of it read first: his command said here, or nowhere
     return {**out, **({_planning.PINS: pinned} if pinned else {}),
+            **_awaits_his_accept(engine, res.root_id),
             **(_his_command(engine.get_critique(res.root_id) or {}, _decompose.extract_spec(engine, str(res.root_id)))
                if spec is None and fresh else {}), **(recorded_at_the_go(engine, given, user_said, res.root_id) if fresh else {})}
 
@@ -708,6 +738,16 @@ def _handed_as_a_file(engine: Engine, request: str, no: Unadmitted, model: str, 
     as the file `plan` writes, from which `refine_plan` goes on."""
     text = _planning.unbuilt(request, no, model, engine.workforce.executor_session(executor) if executor else "")
     return {"root_id": None, "subtasks": [], "holes": [], "stats": no.stats, **_shown(engine, _plan_written(text, engine.graph))}
+
+
+def _awaits_his_accept(engine: Engine, root_id) -> dict:
+    """What a landing that left `root_id` offered to a chat says in a project of two machines: the system sends no ACCEPT in his
+    name there (`build._consented`), his own is the move (§12.13)."""
+    t = engine.graph.get_task(TaskId(str(root_id)))
+    if t is None or t.state != State.OFFERED or not two_machines(engine) or performed_in(engine, None, t) is not None:
+        return {}
+    return {"accept": f"the system did not accept {root_id} in {t.assignee}'s name: his own ACCEPT is the move. Until it the "
+                      f"goal's checks run in the project's container; from it, on this machine, and the ACCEPT's answer lists each"}
 
 
 def _say_who_issues(say, root_id: str, assignee: Optional[str], executor: Optional[str]) -> None:
@@ -782,7 +822,7 @@ def _the_gos_obligations(engine: Engine, plan: str, goal: str, spec: dict, root_
     said, doc = str(said).strip(), _artifact.parse(_planning.text_of(plan))
     if not said or not reviewed(plan):
         return (), doc["review"]
-    llm = llm_factory(engine.system_model(), execution=execution_of(engine))
+    llm = llm_factory(engine.system_model(), execution=turns_execution(engine))
     # …in the order he said them, whatever else the project's log holds
     us = [*({**u, "at": 0} for u in engine.utterances_to_be(root_id, goal) if u["act"] not in ("go", "note")),
           *({"id": n["id"], "act": "note", "said": n["note"], "at": 0} for n in _planning.notes_of(doc["notes"])),
@@ -1029,8 +1069,9 @@ def _the_kept_authoring_lands(engine: Engine, root_id: str) -> dict:
             return _the_held_act_lands(engine, root_id)
     spec, request, build = engine.authorings.kept[str(root_id)]
     act, keep = _decompose.authoring(engine, request, root_id, **build)
+    said = {}
     if engine.authorings.kept_record(root_id).get("refused"):      # …its go was refused over its checks: they run again
-        _checked_over_the_base(engine, spec, root_id)
+        said = _checked_over_the_base(engine, spec, root_id)
     try:
         with engine.drafts.read(root_id, True):      # …the act it is kept as, whoever lands it
             _decompose.land(engine, root_id, act, _the_doors_review,
@@ -1038,7 +1079,8 @@ def _the_kept_authoring_lands(engine: Engine, root_id: str) -> dict:
     except (DraftUnreviewed, Unread) as no:
         return _not_landed(engine, root_id, no)
     return {"root_id": root_id, "subtasks": [{"id": str(c.id), "description": c.spec.description}
-                                             for c in engine.graph.get_active_children(TaskId(root_id))]}
+                                             for c in engine.graph.get_active_children(TaskId(root_id))],
+            **said, **_awaits_his_accept(engine, root_id)}
 
 
 def _lands_a_held_act(engine: Engine, node) -> bool:
@@ -1058,13 +1100,14 @@ def _the_held_act_lands(engine: Engine, node: str) -> dict:
     if not engine.answers_for(party, me):
         return {"refused": True, "error": f"the act held on {node} is {party}'s to land, or his person's, not {me}'s"}
     try:
-        _run_its_checks(engine, d, node)
+        said = _run_its_checks(engine, d, node)
         kind = engine.land_a_draft(node)
     except DraftUnreviewed as no:
         return _tools.held_for_its_review(engine, no)
     engine.wait_idle()
     return {"root_id": node, "landed": kind, "subtasks": [
-        {"id": str(c.id), "description": c.spec.description} for c in engine.graph.get_active_children(TaskId(node))]}
+        {"id": str(c.id), "description": c.spec.description} for c in engine.graph.get_active_children(TaskId(node))],
+            **said, **_awaits_his_accept(engine, node)}
 
 
 def _the_held_act_withdrawn(engine: Engine, node: str) -> dict:
@@ -1075,17 +1118,28 @@ def _the_held_act_withdrawn(engine: Engine, node: str) -> dict:
         return {"refused": True, "error": str(no)}
 
 
-def _run_its_checks(engine: Engine, draft: tuple, node) -> None:
+def _run_its_checks(engine: Engine, draft: tuple, node) -> dict:
     """The new checks of a held act over the base, at the moment it lands — as at any go."""
     specs = ([(c[0], c[1]) for c in draft[1][1]] if draft[0] == _SPLIT else [(node, draft[1][2 if draft[0] == _VERSION else 1])])
-    _checked_over_the_base(engine, {"subtasks": [{"id": i, "criteria": [
+    return _checked_over_the_base(engine, {"subtasks": [{"id": i, "criteria": [
         {"name": c.name, "check": [p.to_dict() for p in c.check]} for c in spec.criteria]} for i, spec in specs]}, node)
 
 
-def _checked_over_the_base(engine: Engine, spec: dict, node) -> None:
-    """`spec`'s new checks run over the base (`checks_over_the_base`), how each was shown it can fail said."""
-    if shown := checks_over_the_base(engine, spec, node).get("shown_to_fail"):
+def _checked_over_the_base(engine: Engine, spec: dict, node) -> dict:
+    """`spec`'s new checks run over the base (`checks_over_the_base`), how each was shown it can fail said — what the act's
+    answer adds: in a project of two machines, each check its container did not run, and why."""
+    got = checks_over_the_base(engine, spec, node)
+    if shown := got.get("shown_to_fail"):
         engine.emit_info("go", f"{node}: {'; '.join(shown)}")
+    left = [*(got.get("not_run") or ()), *(got.get("not_shown_to_fail") or ())] if two_machines(engine) else []
+    return {"checks_not_run": left} if left else {}
+
+
+def _with(out, said: dict):
+    """An act's answer `out`, or the first of a split's, with what its checks add to it (`_checked_over_the_base`)."""
+    if isinstance(out, list) and out:
+        return [_with(out[0], said), *out[1:]]
+    return {**out, **said} if said and isinstance(out, dict) else out
 
 
 #: the rounds the system's planner has at the go to write the witnesses its checks need (`_decompose.write_mutations`)
@@ -1094,24 +1148,35 @@ MUTATION_ROUNDS = 2
 
 def checks_over_the_base(engine: Engine, spec: dict, root_id, planner=None) -> dict:
     """AT THE GO, ONE MOMENT AND ONE CODE for every plan in every place — written by the system, in a file, or handed in
-    by a hand split (`_its_checks_first`): its issuer has read it, so each of its new checks runs once over the base in
-    the execution the project has. One that can run on no work refuses the go, its issuer's repair the lift
+    by a hand split (`_its_checks_first`): its issuer has read it, so each of its new checks runs once over the base. The
+    version it stands in is no one's by consent yet, so it runs where such a one does (`executions.before_consent`): in the
+    container of a project that has one, whoever wrote it and by whatever act. Asked of the project, a container session's
+    dispute, answered by a machine issuer, became a command on the person's machine (critic). One that can run on no work refuses the go, its issuer's repair the lift
     (§12.16 (ii)), as does one that holds there with nothing shown to fail it (`PinsOnTheBase.needing`) — where the
     system wrote the plan (`planner`), its planner writes those witnesses first, its own step, and they run again; what
     else it met is said (`PinsOnTheBase.review`)."""
-    ex = execution_of(engine)
+    beside, lay, tree = two_machines(engine), None, None
+    try:
+        ex = execution_at(engine, before_consent(engine))
+    except (PlaceUnavailable, KeyError, ValueError) as e:
+        if not beside:
+            raise
+        # …no move of the writer's lifts that: his act lands, and the project's other work goes on
+        return {"not_run": [f"not run over the base: the project's container cannot be told now ({e})"]}
+    if beside and (stood := where_a_chats_work_stands(engine, root_id)) is not None:
+        tree, lay = stood[1] and W.tree_of(*stood), lambda own: store.lay_out(engine, ex, stood[1], stood[0], own)
     places = [str(p) for p in _work_places(engine, ex)] or [w for w in [
         validator_workdir(engine, default_agents(), TaskId(str(root_id)))] if w]
     if not places:
         return {"not_run": ["not run over the base: no directory is registered for the project's work"]}
     standing = frozenset((p.command, p.inputs) for t in engine.all_tasks() for c in t.spec.criteria for p in c.check or ())
-    pins = _decompose.PinsOnTheBase(ex, places[0], standing)
+    pins = _decompose.PinsOnTheBase(ex, places[0], standing, lay)
     for _ in range(MUTATION_ROUNDS if planner is not None else 0):
         if not (needing := pins.needing(spec)) or not _decompose.write_mutations(planner, spec, needing):
             break
     if why := pins.refusal(spec):
         raise ValueError(why)
-    if W.is_repo_top(places[0]) and (
+    if tree or W.is_repo_top(places[0]) and (
             tree := W.git(places[0], "rev-parse", "--verify", "-q", "HEAD^{tree}").stdout.strip()):
         was = json.loads(engine.graph.setting(RED_ON_THE_BASE) or "{}")
         engine.graph.store_setting(RED_ON_THE_BASE, json.dumps(
@@ -1128,9 +1193,10 @@ def _its_checks_first(fn):
         kids = [c for c in children or () if isinstance(c, dict)] if isinstance(children, list) else []
         spec = {"subtasks": [{"id": c.get("task_id"), "criteria": (c.get("spec") or {}).get("criteria") or []}
                              for c in kids if isinstance(c.get("spec"), dict)]}
+        said = {}
         if spec["subtasks"] and not engine.review_owed(parent_id):
-            _checked_over_the_base(engine, spec, parent_id)
-        return fn(engine, parent_id, children, *a, **kw)
+            said = _checked_over_the_base(engine, spec, parent_id)
+        return _with(fn(engine, parent_id, children, *a, **kw), said)
     return split
 
 
@@ -1140,13 +1206,13 @@ def _its_packets_checks_first(fn):
     @functools.wraps(fn)
     def create(engine: Engine, task_id: str = "", spec=None, *a, **kw):
         """The node, refused where a new check of it can run on no work."""
-        at = kw.get("parent_id") or (a[1] if len(a) > 1 else None)
+        at, said = kw.get("parent_id") or (a[1] if len(a) > 1 else None), {}
         if isinstance(spec, dict) and not (task_id and engine.graph.get_task(TaskId(task_id))):
             named = task_id or _tools.held_id(engine, spec, at)
             if not engine.review_owed(at or named):
-                _checked_over_the_base(engine, {"subtasks": [{"id": named or ROOT_ID, "criteria": spec.get("criteria") or []}]},
-                                       at or named or ROOT_ID)
-        return fn(engine, task_id, spec, *a, **kw)
+                said = _checked_over_the_base(engine, {"subtasks": [{"id": named or ROOT_ID, "criteria": spec.get("criteria") or []}]},
+                                              at or named or ROOT_ID)
+        return _with(fn(engine, task_id, spec, *a, **kw), said)
     return create
 
 
@@ -1162,9 +1228,10 @@ def _its_new_contracts_checks_first(fn):
         crits = crits if isinstance(crits, list) else (spec or {}).get("criteria") if isinstance(spec, dict) else None
         # …always: a revision is held for its review only now and then (`_packet_over_its_review`), and one not held
         # passed unbarred where a leaf's review was owed (critic over 45d85e8c); one held runs them again as it lands
+        said = {}
         if isinstance(crits, list) and crits:
-            _checked_over_the_base(engine, {"subtasks": [{"id": task_id, "criteria": crits}]}, task_id)
-        return fn(engine, task_id, *a, **kw)
+            said = _checked_over_the_base(engine, {"subtasks": [{"id": task_id, "criteria": crits}]}, task_id)
+        return _with(fn(engine, task_id, *a, **kw), said)
     return changed
 
 
@@ -1486,7 +1553,8 @@ def plan(engine: Engine, request: str = "", model: Optional[str] = None, executo
         executor = None if str(executor) == caller_id() else executor
     # …the goal as the project's root will hold it — with the documents it names written under it, as the go would add
     # them — so the plan and its review are written against the contract the work will run on (critic)
-    docs = _documents_named(engine, request or "")
+    with turn(engine):
+        docs = _documents_named(engine, request or "")
     request = (request or "") + _under_the_goal(docs)
     # …kept apart by the goal they were written under: a document's own `## ` heading reads as a boundary in the text
     _kept.keep_documents(request, docs)
@@ -1494,9 +1562,10 @@ def plan(engine: Engine, request: str = "", model: Optional[str] = None, executo
     def write() -> dict:
         """The file written and kept, or why not."""
         try:
-            text = _planning.author(request, model, engine.workforce.executor_session(executor) if executor else "",
-                                    depth, review_model or engine.system_model(), emit_cb(engine, "plan"),
-                                    execution=execution_of(engine), ledger=engine.record_llm_usage)
+            with turn(engine):
+                text = _planning.author(request, model, engine.workforce.executor_session(executor) if executor else "",
+                                        depth, review_model or engine.system_model(), emit_cb(engine, "plan"),
+                                        execution=turns_execution(engine), ledger=engine.record_llm_usage)
         except NoPlan as no:
             return {"error": _no_plan(no, "plan")}
         return _shown(engine, _plan_written(text, engine.graph))
@@ -1672,9 +1741,10 @@ def refine_plan(engine: Engine, plan: str = "", note: str = "", model: Optional[
         """The refined file written and kept, or why not."""
         try:
             # …the review is the system's, on its model: a planner named stronger authors, it does not also review (critic)
-            text = _planning.refine(_planning.text_of(plan), note, model, review_model or engine.system_model(),
-                                    emit_cb(engine, "plan"),
-                                    execution=execution_of(engine), ledger=engine.record_llm_usage)
+            with turn(engine):
+                text = _planning.refine(_planning.text_of(plan), note, model, review_model or engine.system_model(),
+                                        emit_cb(engine, "plan"),
+                                        execution=turns_execution(engine), ledger=engine.record_llm_usage)
         except NoPlan as no:
             return {"error": _no_plan(no, "refine_plan")}
         except (ValueError, OSError) as e:
@@ -1983,7 +2053,7 @@ create_task.__signature__ = inspect.signature(_tools.create_task)
 def _not_imported(engine) -> dict:
     """What of the user's repository the agents' copy lacks (`left_out`), said in the answer of the call that starts
     the work — the import itself runs at a container's first start or on the root's thread, whose log no agent reads."""
-    ex = execution_of(engine)
+    ex = _act_s_execution(engine)
     return {"not_imported": said} if isinstance(ex, ContainerExecution) and (said := left_out(ex.volume.base)) else {}
 
 
@@ -2148,8 +2218,11 @@ def register_agent(engine: Engine, agent_id: str, kind: str, model: str = MODEL_
     is dispatchable, and when it lapses the dispatcher stops starting work for it — nothing is
     cancelled, no state moves, and the same owner returning resumes where the graph stood.
 
-    `execution` (optional) names where this project's sessions and commands run — an execution the server
-    DECLARES (its executions.json: a Linux container per project, say); one per project, and none = this host.
+    `execution` (optional) names where this role's sessions and commands run — an execution the server
+    DECLARES (its executions.json: a Linux container per project, say); one container per project, and none = where the
+    project runs already, else this host. Registered before the project's first goal it is where the whole project runs, its
+    chats' own deliveries too; after, where every executor's sessions run, and each plan, review and answer the system
+    writes, the chats' own work staying (`where_work_runs`; `held_on_this_host`: the live nodes a role took here before).
 
     `context_budget` (optional, tokens) is the executor's: a session whose context reaches it writes a handover note
     and a fresh session continues the task from it — whatever the model's provider offers (none = no budget).
@@ -2186,9 +2259,20 @@ def register_agent(engine: Engine, agent_id: str, kind: str, model: str = MODEL_
     # …a directory no delivery from it could be validated by, refused with its lift before anything is written
     if workdir and (why := no_repository(workdir, executor=kind == "llm-executor" and not execution)):
         return {"refused": True, "error": f"NOT registered — {why}"}
+    # …the project's home settled BEFORE the roster moves (`executions.home_at`): read after, it was this very role's.
+    # One its volumes do not tell is what this registration may lift
+    with suppress(PlaceUnavailable):
+        home_at(engine, agents)
+    if execution and (why := refuses(engine, agent_id, kind, execution, workdir)):
+        return {"refused": True, "error": f"NOT registered — {why}"}
     out = agents.register(agent_id, kind, model=model, workdir=workdir, validator=validator,
                           max_turns=max_turns, client=client, context_budget=context_budget,
                           project=engine.project_name, execution=execution)
+    if out.get("execution") and kind == "llm-executor":
+        with suppress(PlaceUnavailable):
+            out["where_work_runs"] = said_of_home(engine, agent_id, agents)
+            if live := held_here(engine, agents):
+                out["held_on_this_host"] = live     # …consented to before the container: each one's next round waits for its re-issue
     if kind == "external" and (p := CALLER.get()) is not None and p.person:
         signin.own(agent_id, p.person)           # …a person's kind is its registrant's to sign as
     publish_the_workforce(engine, agents.list())
@@ -2266,7 +2350,9 @@ def unregister_agent(engine: Engine, agent_id: str, workdir: Optional[str] = Non
     the id keeps its Del, a worker already running finishes, and nothing new starts for it; a node
     whose delivery that validator would have validated is validated by the next validator in scope, or by
     none; and a node the role ISSUED (its own decomposition) now waits for a person, because an
-    issuer counts as automated only while it is on the roster."""
+    issuer counts as automated only while it is on the roster. A node whose consent names the role as its performer in a
+    container (`performed_live`) starts no session and takes no chat's delivery until it is registered back or the node is
+    re-issued; what it delivered is validated where it was made, and no other node moves."""
     if not isinstance(agent_id, str) or not agent_id.strip():
         return {"error": f"agent_id must be the registered role's id (a non-empty string), got {agent_id!r}"}
     agent_id = agent_id.strip()
@@ -2279,6 +2365,9 @@ def unregister_agent(engine: Engine, agent_id: str, workdir: Optional[str] = Non
         return {"unregistered": None,
                 "error": f"{agent_id} was registered by project '{role['project']}', not this one — pass "
                          f"its `workdir` to show it is the role you staffed"}
+    if engine is not None:
+        with suppress(PlaceUnavailable):    # …settled before the roster moves; unread, registering back lifts it
+            home_at(engine)
     out = staffed().unregister(agent_id, workdir=workdir)
     if out.get("unregistered") and engine is not None:
         # …told where a role put on is told: published only by the dispatcher's round, a role taken off reached an open
@@ -2287,6 +2376,8 @@ def unregister_agent(engine: Engine, agent_id: str, workdir: Optional[str] = Non
         live = [t for t in engine.graph.active_tasks()]
         out["assigned_live"] = sorted(str(t.id) for t in live if str(t.assignee) == agent_id)
         # by the dispatcher's own reading of who issued a node (a root is its own issuer)
+        if two_machines(engine):
+            out["performed_live"] = sorted(str(t.id) for t in live if hands_at(engine.graph, t) == agent_id)
         out["issued_live"] = sorted(str(t.id) for t in live
                                     if str(engine.graph.issuer_of(t.id)) == agent_id)
     return out
@@ -2296,11 +2387,13 @@ def unregister_agent(engine: Engine, agent_id: str, workdir: Optional[str] = Non
 
 def _default_execution(engine: Engine, agents) -> Optional[str]:
     """WHERE A PROJECT'S EXECUTORS NAMING NO EXECUTION WORK: the installation's "default" (`gfso setup` declares it), so
-    delegation on a new install runs in a container with no hand step. A chat working in it too: its deliveries are kept
-    in the volume (`store.keep`) and its parts' work lands back (`workspaces._to_the_chat`). Not where the project
-    already runs somewhere, nor where the user said unattended work may run on this host."""
-    if _config_module.local_agents() or declaring_role(engine, agents) is not None:
+    delegation on a new install runs in a container with no hand step — the project's own container where it has one
+    (`container_at`): an executor beside it naming none would work on this host. Not where the user said unattended work
+    may run on this host."""
+    if _config_module.local_agents():
         return None
+    if at := container_at(engine, agents):
+        return at["execution"]
     try:
         return DEFAULT_EXECUTION if DEFAULT_EXECUTION in executions() else None
     except ValueError:
@@ -2573,9 +2666,9 @@ def set_mode(engine: Engine, mode: Optional[str] = None, boundary: Optional[int]
     settings = _settings_given(system_model, planner_model, l2_gate, deadline_s, observe, network, bounds, max_iterations)
     if isinstance(settings, str):
         return {"refused": True, "error": settings}
-    # …asked of the roster, not of the declaration: an unreadable declaration still names a container, whose switch the
-    # user must be able to store (it holds the way out shut meanwhile, `execution_of`)
-    if network is not None and declaring_role(engine) is None:
+    # …asked of the records, not of the declaration: an unreadable declaration still names a container, whose switch the
+    # user must be able to store (it holds the way out shut meanwhile, `executions._bound`)
+    if network is not None and container_at(engine) is None:
         return {"refused": True, "error": "this project's sessions run on this host — no execution is declared for its "
                                           "roles (`register_agent(agent_id=<agent_id>, kind=<kind>, execution=<execution>)`) "
                                           "— so there is no container whose network a switch could turn"}
@@ -2692,7 +2785,7 @@ def _turn_the_way_out(engine: Engine) -> dict:
     next session's lookup — a session already out under the old one stays out until then (critic). The switch IN FORCE,
     the declaration's ceiling applied: asked `open` under a declared `off`, the user must not read "open" (review)."""
     try:
-        mode, hosts = where_it_runs(engine).way.network
+        mode, hosts = container_of(engine).way.network
     except (ValueError, KeyError):
         mode, hosts = "off", ()             # an unreadable switch or declaration has shut the way out already
     return {"network_in_force": {"mode": mode, "hosts": list(hosts)}}
@@ -2917,13 +3010,19 @@ def _signal_once(engine: Engine, task_id: str, signal: str, source: str, **kw) -
     tid, sig, act = TaskId(task_id), str(signal).strip().upper(), kw.pop("_act", None) or Act()
     named, place = kw.pop("place", "") or None, kw.pop("_place", None)
     act.named = str(named or "")
-    # …how its executor performs the version it consents to, written before its place is read and undone if it lands not
+    # …how its executor performs the version it consents to: its row says it, once it lands
     if (perform := kw.pop("perform", "") or None) and sig != "ACCEPT":
         return {"accepted": False, "refused": True, "error": f"`perform` rides ACCEPT alone, not {sig}: how a node is "
                                                              f"performed is chosen with the consent to it"}, None
-    why, undo = choose_hands(engine, tid, perform) if sig == "ACCEPT" else (None, None)
-    if undo:
-        act.then(lambda ok: ok or undo())
+    if sig != "ACCEPT":
+        return _sent(engine, tid, task_id, signal, sig, source, act, named, place, None, kw)
+    why, ran = choose_hands(engine, tid, perform, "chat" if place is None else "session")
+    with consents_in(tid, ran):
+        return _sent(engine, tid, task_id, signal, sig, source, act, named, place, why, kw)
+
+
+def _sent(engine: Engine, tid, task_id: str, signal: str, sig: str, source: str, act: Act, named, place, why, kw: dict) -> tuple:
+    """`_signal_once`, its shape and its performer read: its place asked, and sent."""
     # …what its hands or its place refuse bars a new move alone: a repeat of one that stands, or is undecided, is that
     # one's outcome
     act.barred, said = (({"refused": True, "error": f"{why}: nothing was sent"}, {}) if why else place(sig) if place else
@@ -2946,7 +3045,20 @@ def _signal_once(engine: Engine, task_id: str, signal: str, source: str, **kw) -
         said["say"] = back
         # …and on the feed: signed from the person's page, the PASS's answer goes to the page, and the chat hears it there
         engine.emit_info("verdict", f"{tid}: {back}")
+    if out.get("accepted") and sig == "ACCEPT" and place is None:
+        said.update(_what_runs_here_now(engine, tid))
     return ({**out, **said} if said and out.get("accepted") else out), act.outcome.barred
+
+
+def _what_runs_here_now(engine: Engine, tid) -> dict:
+    """What a chat's ACCEPT that took `tid` to this host is told in a project of two machines: every command and check in words
+    of the version it bound, whoever wrote them — which may have landed since he read one (§12.3)."""
+    if not two_machines(engine) or (row := consent_in_force(engine.graph, t := engine.graph.get_task(tid))[1]) is None \
+            or (row.ran or {}).get("by") != "chat" or row.ran["execution"]:
+        return {}
+    return {"runs_on_this_machine": [f"{c.name}: `{(p.command or p.procedure).strip()}`" for c in t.spec.criteria
+                                     for p in c.check or () if p.pins],
+            "read": "these run on this machine from now: every command and check in words of the version you accepted"}
 
 
 #: …and `confirm`, the holder's answer to the reminder before a self-signed PASS (`unchecked_self_pass`); and `place`,
@@ -3247,13 +3359,27 @@ def _held_said(name: str, fn):
 
 # The COMPLETE transport registry the doors bind — every verb wrapped so none of them can raise
 # into one (`answering`, above), each signed by its call's credential (`_signed`).
+def _says_what_it_carries(name: str, fn):
+    """`fn`, a re-issue of a node, its answer saying what becomes of the work a role's session left in its place on this host
+    where the project has a container since (`workspaces.carried_over`)."""
+    if name not in ("revise", "reassign", "edit_criteria"):
+        return fn
+
+    @functools.wraps(fn)
+    def _call(engine, task_id, *a, **kw):
+        out = fn(engine, task_id, *a, **kw)
+        lands = isinstance(out, dict) and not (is_refusal(out) or out.get("held"))
+        return {**out, "undelivered_work": said} if lands and (said := carried_over(engine, default_agents(), task_id)) else out
+    return _call
+
+
 def _at_a_door(name: str, fn):
     """`fn` as a door calls it: off its call where it runs a model."""
     return (_written_past_its_call(fn) if name == "auto_decompose" else
             _off_the_call(name, fn, OFF_THE_CALL[name]) if name in OFF_THE_CALL else fn)
 
 
-TOOLS = {name: answering(_signed(name, timed(name, _mode_lock(name, _held_said(name, _at_a_door(name, fn))))))
+TOOLS = {name: answering(_signed(name, timed(name, _mode_lock(name, _held_said(name, _says_what_it_carries(name, _at_a_door(name, fn)))))))
          for name, fn in _RAW_TOOLS.items()}
 # The same verbs for the system's own in-process moves: answering, never locked — the mode hands the
 # work TO the system, so a lock here refused its own validation of every AUTO delivery (measured live).

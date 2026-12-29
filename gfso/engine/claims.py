@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from dataclasses import replace
 from typing import NamedTuple, Optional
 
 from gfso.config import VALIDATION_CLAIM_TTL
@@ -32,12 +33,19 @@ class ValidationClaim(NamedTuple):
     #: the parts' procedure it runs (`validation.parts_procedure`), named when it began — the system's run of the pins,
     #: the merge of what that run printed and the record all read this one, never the node's as it stands when the run
     #: lands: a re-admission unmapping a settled part mid-run then cannot drop what the run observed of it (the
-    #: 2026-10-04 escape), and a run begun after the unmap is not held to the part (§11.5, Thm 11)
+    #: 2026-10-04 escape), and a run begun after the unmap is not held to the part (§11.5, Thm 11). Each check with the
+    #: place of the node that carries it (`procedure.Carried.here`), read in one step with its text: asked again when the
+    #: check ran, it was the next version's, and the last one's command ran where nobody had accepted it
     parts: Optional[dict] = None
+    #: …and whether the validated node's own work was this host's then, by the same reading; None where nobody says
+    here: Optional[bool] = None
+    #: …and all else its validation shows of the node, by it too (`packets.Handed`): the version, the delivery, its words
+    handed: Optional[object] = None
 
-    def over(self, tree: Optional[str]) -> "ValidationClaim":
-        """The claim naming the tree it reads — read once the claim is held, so none is named from before it."""
-        return self._replace(tree=tree)
+    def over(self, tree: Optional[str], handed: Optional[object] = None) -> "ValidationClaim":
+        """The claim naming the tree it reads, with all its validation shows (`handed`) — read once the claim is held, so
+        none is named from before it."""
+        return self._replace(tree=tree, handed=handed)
 
 
 class Claims:
@@ -123,9 +131,19 @@ class Claims:
                 log.warning(f"the validation claim on {task_id} is older than "
                             f"{VALIDATION_CLAIM_TTL:.0f}s with nothing behind it — reclaiming")
             self._val_inflight[key] = self._clock.now()
-            t = self._graph.get_task(TaskId(str(task_id)))
-            return ValidationClaim(key, log_at, key[1:4], tree,
-                                   parts_procedure(self._graph, t, self._audit) if t is not None else {})
+            return ValidationClaim(key, log_at, key[1:4], tree, *self._owed(TaskId(str(task_id))))
+
+    def _owed(self, task_id: TaskId) -> tuple:
+        """(`ValidationClaim.parts`, its `here`) of the node as it stands — with no move saved between the versions read and
+        the consents they stand on."""
+        with self._graph.one_reading():
+            if (t := self._graph.get_task(task_id)) is None:
+                return {}, None
+            parts, where = parts_procedure(self._graph, t, self._audit), self._graph.places
+            if where is None:
+                return parts, None
+            at = {n: where.here(n) for n in {c.node for cs in parts.values() for c in cs}}
+            return {k: tuple(replace(c, here=at[c.node]) for c in cs) for k, cs in parts.items()}, where.here(t)
 
     def end_validation(self, key) -> None:
         """Release the in-flight validator claim taken by `begin_validation`. Idempotent: a key that is

@@ -544,6 +544,34 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
     return out
 
 
+def with_words_performed(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria],
+                         parts: Mapping[str, Sequence[Criteria]] | None, observed: Mapping | None) -> list:
+    """The report with the checks in words another validator performed, where this one was not handed them (`observed`:
+    {probe id: {matched} or {note}}, `validate._performed_there`), laid over it by the engine as its own run of a command is
+    (`with_engine_observations`): one that held is an observation of each criterion resting on it, or on a copy of it; one
+    that did not is that criterion's `fail` (Inv-2); one nobody performed leaves it ⊥ (§2.3)."""
+    every = _every_check(criteria, parts)
+    read = {same_probe(p): (p, observed[pid]) for pid, p in every if p.in_words and pid in (observed or {})}
+    ids, rests = dict(every), _resting_on(criteria, parts)
+    out = []
+    for e in per_criterion or ():
+        for pid in dict.fromkeys(i for i in rests.get(_norm(e.get("criterion")), ()) if same_probe(ids[i]) in read):
+            p, o = read[same_probe(ids[pid])]
+            why = f"the check in words {pid}, performed in the project's container over this delivery,"
+            if o.get("matched") is True:
+                e = {**e, "probe": [*probes_of(e), {"behaviour": p.behaviour, "command": f"perform {pid} in the container",
+                                                    "expect": "it held", PERFORMS: pid, SAID_HELD: True}]}
+            elif o.get("matched") is False:
+                e = {**e, "verdict": "fail", "divergences": [f"{why} did not hold", *(e.get("divergences") or ())],
+                     "evidence": " | ".join(filter(None, [f"{why} did not hold", str(e.get("evidence") or "")])),
+                     "probe": [*probes_of(e), {"behaviour": p.behaviour, "command": f"perform {pid} in the container",
+                                               "expect": "it did not hold", PERFORMS: pid, SAID_HELD: False}]}
+            elif spoken_verdict(e.get("verdict")) != "fail":
+                e = _on_no_delivery(dict(e), [f"{why} was not performed ({o.get('note') or 'not run'}): undecided"])
+        out.append(dict(e))
+    return out
+
+
 #: what a landing's entry says of its settled checks: those left out, each with why; those no run on this delivery reached
 SETTLED_LEFT_OUT, NEVER_RUN = "settled_checks_left_out", "settled_checks_never_run"
 #: the note of a check the time of the system's run ended before (`observe.run_checks`)

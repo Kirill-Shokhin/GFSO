@@ -25,13 +25,16 @@ import pytest
 from gfso.adapters import children, door, execution as E
 from gfso import config as C, roster as RO, runtime as RT, tools_llm as TL, workspaces as WS
 import gfso.executions as X
+import gfso.tools as T
 from gfso.engine import admission as AD
 from gfso.adapters import worktrees as W
 from gfso.mcp import server as S
 from gfso.adapters import netrecord as N
-from gfso.core.types import PlaceUnavailable
+from gfso.core.graph.model import HOME_KEY
+from gfso.core.types import PlaceUnavailable, TaskId
 from tests.test_a_session_holds_only_its_own_place import IMAGE, made, project  # noqa: F401 — a fixture
 import gfso.validate as VAL
+from tests.support import REGISTER, criterion, make_engine
 
 docker = pytest.mark.skipif(subprocess.run(["docker", "version"], capture_output=True).returncode != 0, reason="no Docker")
 
@@ -340,17 +343,33 @@ def test_two_pairs_that_spell_alike_have_two_stacks_and_a_plain_one_keeps_its_na
     assert E._stack_name("default", "p") == E.container_name("default", "p"), "an installation's own default: its containers keep their names"
 
 
+def _of_volumes(named="v"):
+    """A project with no role whose record names the volume `named` of its places, one no declared execution mounts."""
+    return SimpleNamespace(project_name="of-volumes", all_tasks=list, workforce=SimpleNamespace(place_of=lambda a: None), graph=SimpleNamespace(
+        setting=lambda k: named if k == E.VOLUME + "places" else None, get_parent=lambda i: None))
+
+
+def _at_work():
+    """A real engine over one goal its holder has taken and handed in."""
+    e = make_engine(validate_signals=True, state_timeout=0)
+    e.start()
+    e.project_name = "p"
+    TL.TOOLS["create_task"](e, "root", {"description": "the goal", "accepted_risks": REGISTER, "criteria": [criterion("g", "G holds")]})
+    for sig, said in (("ACCEPT", {}), ("DELIVER", {"result": "built it and ran it"})):
+        assert T.signal(e, "root", sig, "user", **said).get("accepted")
+    e.wait_idle()
+    return e
+
+
 def test_a_session_is_held_to_the_gate_at_the_reading_that_binds_it(monkeypatch):
     """The roster read again after the gate moved a session of a container project onto the host, under `off` (critic, ran)."""
-    monkeypatch.setattr(WS, "execution_of", lambda e, a=None: SimpleNamespace(agents_refused=lambda: "no word here"))
+    monkeypatch.setattr(WS, "execution_of", lambda *_: SimpleNamespace(agents_refused=lambda: "no word here"))
     monkeypatch.setattr(WS, "llm_factory", lambda *a, **k: pytest.fail("a model bound past the gate"))
     with pytest.raises(PlaceUnavailable, match="no word here"):
-        WS.project_llm(None, "m")
-    monkeypatch.setattr(X, "where_it_runs", lambda e, a=None: E.LocalExecution())
-    held = SimpleNamespace(graph=SimpleNamespace(setting=lambda k: "v" if k == E.VOLUME + "places" else None))
+        WS.project_llm(_at_work(), "m", None, "root")
+    held, free = _of_volumes(), _of_volumes(None)
     with pytest.raises(PlaceUnavailable, match="stand in volumes"):
         VAL.validation_execution(held)
-    free = SimpleNamespace(graph=SimpleNamespace(setting=lambda k: None))
     assert isinstance(VAL.validation_execution(free), E.LocalExecution), "work in chat validates on the host, as it did"
 
 
@@ -366,39 +385,37 @@ def test_a_validation_reads_where_it_runs_once():
 
 def test_the_systems_git_makes_no_place_on_the_host_for_a_project_in_volumes(monkeypatch):
     """A role lost between the gate and the place's making put the system's git in the user's own repository (critic, read)."""
-    monkeypatch.setattr(X, "where_it_runs", lambda e, a=None: E.LocalExecution())
     monkeypatch.setattr(WS, "_where_it_joins", lambda *a: None)
     monkeypatch.setattr(W, "ensure", lambda *a, **k: pytest.fail("a place made on the host"))
-    held = SimpleNamespace(graph=SimpleNamespace(setting=lambda k: "v" if k == E.VOLUME + "places" else None, get_parent=lambda i: None))
+    held = _of_volumes()
     with pytest.raises(PlaceUnavailable, match="stand in volumes"):
-        WS._ensure_place(held, None, SimpleNamespace(id="n"), ("base", "place", "b"))
+        WS._ensure_place(held, None, SimpleNamespace(id="n", assignee="ada", reopens=0, revisions=0), ("base", "place", "b"))
 
 
 def test_every_reading_that_binds_work_refuses_the_host_for_a_project_in_volumes(monkeypatch):
     """Held one call site at a time, a role lost after a gate still put a plan's reader on the user's live repository,
     its uncommitted files to the provider (critic, ran): the refusal is `execution_of`'s own, and only ending or
     freeing what runs reads past it."""
-    monkeypatch.setattr(X, "where_it_runs", lambda e, a=None: E.LocalExecution())
-    held = SimpleNamespace(graph=SimpleNamespace(setting=lambda k: "v" if k == E.VOLUME + "places" else None))
+    held, free = _of_volumes(), _of_volumes(None)
     with pytest.raises(PlaceUnavailable, match="stand in volumes"):
         X.execution_of(held)
     monkeypatch.setattr(TL, "_work_places", lambda e, ex=None: ["base"])
     with pytest.raises(PlaceUnavailable, match="stand in volumes"):
         TL._work_place_documents(held, "do it", "m")
-    free = SimpleNamespace(graph=SimpleNamespace(setting=lambda k: None))
     assert isinstance(X.execution_of(free), E.LocalExecution), "work in chat runs on the host, as it did"
 
 
-def test_a_validation_refused_its_place_holds_no_claim(monkeypatch, tmp_path):
+def test_a_validation_refused_its_place_holds_no_claim(tmp_path):
     """Refused after its claims were taken, a scope's validation left them held: its nodes read in flight until a restart."""
-    begun, ended = [], []
-    nodes = [SimpleNamespace(id="n", state=SimpleNamespace(name="VALIDATING"))]
-    engine = SimpleNamespace(scope_members=lambda t: nodes, claims=SimpleNamespace(
-        begin_validation=lambda t: begun.append(t) or "k", end_validation=ended.append))
-    monkeypatch.setattr(VAL, "validation_execution", lambda e: (_ for _ in ()).throw(PlaceUnavailable("host", "volumes")))
-    with pytest.raises(PlaceUnavailable):
-        VAL.validate_scope(engine, "top", str(tmp_path))
-    assert len(begun) == len(ended), "a claim held past the refusal"
+    e, begun, ended = _at_work(), [], []
+    begin, end = e.claims.begin_validation, e.claims.end_validation
+    e.claims.begin_validation = lambda *a: begun.append(a) or begin(*a)
+    e.claims.end_validation = lambda *a: ended.append(a) or end(*a)
+    assert VAL.validation_execution(e, "root") and e.graph.get_task(TaskId("root")).state.name == "VALIDATING"
+    e.graph.store_setting(HOME_KEY, ""), e.graph.store_setting(E.VOLUME + "places", "v")      # …its places in volumes nothing mounts
+    with pytest.raises(PlaceUnavailable, match="stand in volumes"):
+        VAL.validate_scope(e, "root", str(tmp_path))
+    assert len(begun) == len(ended) and not e.claims.validation_in_flight(TaskId("root")), "a claim held past the refusal"
 
 
 def test_a_role_another_project_holds_is_not_taken(data, tmp_path):

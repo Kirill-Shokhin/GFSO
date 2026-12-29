@@ -14,7 +14,6 @@ without a checker would. `tests/test_l2_gate.py` turns it back ON and owns that 
 """
 import atexit
 import contextlib
-import faulthandler
 import os
 import shutil
 import stat
@@ -23,6 +22,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -406,13 +406,26 @@ def _at_gfso(th) -> bool:
 HUNG_S = 240
 
 
+def _stacks_said(out) -> None:
+    """Every thread's stack into `out`, read by a thread that holds the interpreter's lock, as any Python code does.
+    `faulthandler.dump_traceback_later` reads them from a thread that holds none: a test past its bound that had not hung was
+    read while its frames changed under the reader, and the process ended with an access violation (`tests/test_a_test_past_its_bound_is_read_not_ended.py`).
+    A hang inside a C call that keeps the lock leaves no stack here."""
+    names = {th.ident: th.name for th in threading.enumerate()}
+    for ident, frame in sys._current_frames().items():
+        out.write(f"\nthread {names.get(ident, ident)} (most recent call last):\n{''.join(traceback.format_stack(frame))}")
+    out.flush()
+
+
 @pytest.fixture(autouse=True)
 def _a_hang_leaves_its_stacks(request):
     at = _TMP / f"hung-{os.getpid()}.txt"
     out = open(at, "w", encoding="utf-8")
     out.write(request.node.nodeid + "\n")
     out.flush()
-    faulthandler.dump_traceback_later(HUNG_S, file=out)
+    said = threading.Timer(HUNG_S, _stacks_said, (out,))
+    said.daemon = True
+    said.start()
     real = shutil.copytree
 
     def _noted(src, dst, *a, **kw):
@@ -427,7 +440,8 @@ def _a_hang_leaves_its_stacks(request):
         yield
     finally:
         shutil.copytree = real
-        faulthandler.cancel_dump_traceback_later()
+        said.cancel()
+        said.join()                    # …one that is writing ends before its file does
         out.close()
         at.unlink(missing_ok=True)     # …kept only by a test that never came back
 

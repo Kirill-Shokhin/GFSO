@@ -222,6 +222,9 @@ def test_a_wait_on_a_person_goes_on_under_the_hold(held, monkeypatch):
 
 
 def _hands(e) -> None:
+    agents = TL.default_agents()
+    agents.register("ex", "llm-executor", workdir=agents.list()["old-val"]["workdir"], project="old")
+    publish_the_workforce(e, agents.list())
     t = e.graph.get_task(TaskId("root"))
     e.graph.store_setting(perform_key(t.id), json.dumps({"hands": "ex", "on": consented_version(t)}))
     _sends(e, "root", "ACCEPT", "engineering")

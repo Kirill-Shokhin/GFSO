@@ -772,6 +772,9 @@ def _roster_of(monkeypatch, entries: dict):
         def get(self, agent_id):
             return entries.get(agent_id)
 
+        def list(self):
+            return dict(entries)
+
         def validator_for(self, executor_id, project=None):
             return next((aid for aid, cfg in entries.items()
                          if cfg.get("kind") == "llm-validator"), None)
@@ -877,7 +880,7 @@ def test_the_validators_process_cap_is_t_validate(monkeypatch):
     assert caps and all(4300 <= c <= 4321 for c in caps)
     # …and NO VALIDATOR OUTLIVES THE VISIT: a retry late in the same VALIDATING visit gets what is left
     t = e.graph.get_task(T.TaskId("n1"))
-    t.state_entered_at = t.state_entered_at - timedelta(seconds=4000)
+    e.graph.update_task(t.id, state_entered_at=t.state_entered_at - timedelta(seconds=4000))
     caps.clear()
     VAL.validate_result(e, "n1", _llm=_Capped("no report"))
     assert caps and all(c <= 321 for c in caps)

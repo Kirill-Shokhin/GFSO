@@ -52,7 +52,7 @@ from gfso.engine.closures import closure_of, closures, how_closed, verdict_prove
 import functools
 import inspect
 import logging
-from gfso.core.types import AgentsRefused, PlaceUnavailable, STRUCTURAL
+from gfso.core.types import AgentsRefused, PlaceUnavailable, RoleLost, TurnOver, STRUCTURAL
 
 
 # The verbs that may bring a PROJECT into existence — everything else answers "no such project"
@@ -1397,6 +1397,8 @@ def answering(fn):
         except Undecided as u:
             engine = sig.bind(*a, **kw).arguments.get("engine")
             return u.amid(then=_off_the_log(engine, u.task_id) if u.failed and engine is not None else "").answer()
+        except RoleLost as ex:               # …the role back lifts it: refused, nothing of the node spent
+            return {"error": str(ex), **({} if isinstance(ex, TurnOver) else {"waiting_on": [ex.place]})}
         except AgentsRefused as ex:          # …no wait lifts it: no stop, its cause said (`STRUCTURAL`)
             return {"error": str(ex), STRUCTURAL: True}
         except PlaceUnavailable as ex:
@@ -2967,7 +2969,7 @@ def reopen(engine: Engine, task_id: str, agent: str) -> Optional[dict]:
     if (shut := _reopen_gate(engine, t)) is not None:
         return shut
     was = t.state.name, (t.done_reason.name if t.done_reason else None)
-    out = task_out(engine.reopen(TaskId(task_id), AgentId(agent)), engine) or {}
+    out = task_out(t := engine.reopen(TaskId(task_id), AgentId(agent)), engine) or {}
     # SAY WHAT WAS DESTROYED. R′ drops the verdict by design — it is re-earned by fresh contact —
     # but the reply was an undifferentiated task dump, and a person who ran this to SEE whether it
     # would be refused found their finished root back in OFFERED, one reopen spent, with nothing in
@@ -3509,19 +3511,7 @@ def _mark_mine(engine: Engine, out: dict, me: Optional[str] = None) -> dict:
         # …a leaf's: a taken whole's step is its holder's own choice of the part to start, which no hands perform
         # (they skip a node with children) — told "performed by", the console stopped with the whole owed (critic, 11-23)
         if s["mine"] and (hands := performed_by_hands(engine, s, _t)):
-            # DISPATCH: consent is the holder's, the work its hands' — told so, or it builds the node in its chat
-            s["directive"] = ((f"ACCEPT it (consent is yours); then {hands} performs it in a clean session in the "
-                               f"node's place — do not build it yourself. | contract: ")
-                              if s.get("action") == Action.ACCEPT else
-                              f"PERFORMED BY {hands} — your consent stands and a clean session of the system does "
-                              f"the work and reports in your name; do not build it yourself. Your moves "
-                              f"here are the issuer's and the plan's. "
-                              f"{how_it_is_waited(engine.project_name, 'a move is yours')} | contract was: "
-                              ) + s.get("directive", "")
-            # …and the work its hands do is no move of the holder's until they report: as an observation the
-            # instrument makes by itself, not a step its wait wakes on, nor one its stop is held on (`gfso.hold`)
-            s["parallel_ok"], s["optional"] = False, s.get("optional") or s.get("action") != Action.ACCEPT
-            s["call"] = s.get("call") if s.get("action") == Action.ACCEPT else None
+            _performed_step(engine, s, _t, hands)
             continue
         if not s["mine"]:
             # …AND IT IS NOT A STEP TO FAN OUT EITHER. `parallel_ok` is documented as "delegate each
@@ -3557,6 +3547,27 @@ def _wait_for_start(engine: Engine, out: dict) -> None:
             own = checked and not s.get("optional") and not engine.system_moves_for(s.get("performed_by"))
             s["waits_for_start"], s["directive"] = True, said(
                 "CHECKED_AFTER_START" if own else "WAITS_FOR_START") + s["directive"]
+
+
+def _performed_step(engine: Engine, s: dict, t, hands: str) -> None:
+    """The step `s` of a node its holder dispatches, as he reads it: consent is his, the work its hands' — told so, or he
+    builds the node in his chat —, or, its performer gone, the holder's to lift (`Workforce.performer_lost`)."""
+    was = s.get("directive", "")
+    if lost := engine.workforce.performer_lost(t):
+        s["directive"], s["call"] = f"ITS PERFORMER IS GONE — {lost}. | contract was: {was}", None
+        return
+    s["directive"] = ((f"ACCEPT it (consent is yours); then {hands} performs it in a clean session in the "
+                       f"node's place — do not build it yourself. | contract: ")
+                      if s.get("action") == Action.ACCEPT else
+                      f"PERFORMED BY {hands} — your consent stands and a clean session of the system does "
+                      f"the work and reports in your name; do not build it yourself. Your moves "
+                      f"here are the issuer's and the plan's. "
+                      f"{how_it_is_waited(engine.project_name, 'a move is yours')} | contract was: "
+                      ) + was
+    # …and the work its hands do is no move of the holder's until they report: as an observation the
+    # instrument makes by itself, not a step its wait wakes on, nor one its stop is held on (`gfso.hold`)
+    s["parallel_ok"], s["optional"] = False, s.get("optional") or s.get("action") != Action.ACCEPT
+    s["call"] = s.get("call") if s.get("action") == Action.ACCEPT else None
 
 
 def performed_by_hands(engine: Engine, s: dict, t) -> Optional[str]:

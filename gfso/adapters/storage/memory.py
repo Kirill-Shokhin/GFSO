@@ -1,17 +1,24 @@
 """In-memory StoragePort implementation."""
 from __future__ import annotations
 
+import copy
+import threading
 from typing import Optional
 
 from gfso.core.types import (
     TaskId, Task, CheckResult, Recommendation, DepEdge,
     StoragePort, TERMINAL_STATES,
 )
-from gfso.config import PIPELINE_PAGE, USAGE_PAGE
+from gfso.config import PIPELINE_PAGE, USAGE_PAGE, Waited
 
 
 class MemoryStorage(StoragePort):
+    """Every node read is the reader's own, as `SqliteStorage` hands them: answered with the node kept, a writer setting fields
+    on it moved the version a validation had read under it. And under one lock, as there: a writer's read and its write are one
+    step (`one_write`), or a field set while the engine moves the node is put back by the older copy it moved."""
+
     def __init__(self):
+        self._lock = self._one_write = Waited(threading.RLock())
         self._tasks: dict[TaskId, Task] = {}
         self._children: dict[TaskId, list[TaskId]] = {}
         self._parent: dict[TaskId, TaskId] = {}
@@ -26,32 +33,46 @@ class MemoryStorage(StoragePort):
         self._pipeline: list[dict] = []
         self._audit_rows: list[dict] = []
 
+    def saved_together(self):
+        """`StoragePort.saved_together`: its lock held throughout, so what is read inside is of one moment."""
+        return self._lock
+
+    def swap_settings(self, change) -> None:
+        with self._lock:
+            super().swap_settings(change)
+
     def get_task(self, task_id: TaskId) -> Optional[Task]:
-        return self._tasks.get(task_id)
+        with self._lock:
+            return copy.copy(t) if (t := self._tasks.get(task_id)) is not None else None
 
     def save_task(self, task: Task) -> None:
-        self._tasks[task.id] = task
-        if task.parent_id is not None:
-            self._parent[task.id] = task.parent_id
-            self._children.setdefault(task.parent_id, [])
-            if task.id not in self._children[task.parent_id]:
-                self._children[task.parent_id].append(task.id)
+        with self._lock:
+            self._tasks[task.id] = copy.copy(task)
+            if task.parent_id is not None:
+                self._parent[task.id] = task.parent_id
+                self._children.setdefault(task.parent_id, [])
+                if task.id not in self._children[task.parent_id]:
+                    self._children[task.parent_id].append(task.id)
 
     def get_all_tasks(self) -> list[Task]:
-        return list(self._tasks.values())
+        with self._lock:
+            return [copy.copy(t) for t in self._tasks.values()]
+
+    def task_view(self) -> dict:
+        with self._lock:
+            return {str(i): t for i, t in self._tasks.items()}
 
     def get_children(self, task_id: TaskId) -> list[Task]:
-        child_ids = self._children.get(task_id, [])
-        return [self._tasks[cid] for cid in child_ids if cid in self._tasks]
+        with self._lock:
+            return [copy.copy(self._tasks[cid]) for cid in self._children.get(task_id, []) if cid in self._tasks]
 
     def get_parent(self, task_id: TaskId) -> Optional[Task]:
-        parent_id = self._parent.get(task_id)
-        if parent_id is None:
-            return None
-        return self._tasks.get(parent_id)
+        with self._lock:
+            return self.get_task(up) if (up := self._parent.get(task_id)) is not None else None
 
     def get_active_tasks(self) -> list[Task]:
-        return [t for t in self._tasks.values() if t.state not in TERMINAL_STATES]
+        with self._lock:
+            return [copy.copy(t) for t in self._tasks.values() if t.state not in TERMINAL_STATES]
 
     def get_check_results(self, task_id: TaskId) -> list[CheckResult]:
         return self._check_results.get(task_id, [])

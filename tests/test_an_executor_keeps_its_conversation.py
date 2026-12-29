@@ -143,7 +143,8 @@ def test_the_executor_round_names_its_nodes_conversation(monkeypatch):
     monkeypatch.setattr(S, "_run_session", lambda llm, system, user, cfg, cap, cwd, session=None: got.append(session) or "")
 
     class _E:
-        project_name = "proj"
+        project_name, all_tasks = "proj", list
+        graph = types.SimpleNamespace(get_task=lambda i: None, setting=lambda k: None)
         def record_llm_usage(self, *a): pass
         def emit_info(self, *a): pass
         def audit_log(self, task_id): return []

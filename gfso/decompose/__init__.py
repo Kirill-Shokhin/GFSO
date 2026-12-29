@@ -250,12 +250,14 @@ class PinsOnTheBase:
     `mutation` is, the base broken by it in a copy and the check seen to fail there by the system's run (`_bite`).
     Lives across an authoring's rounds, a pin run once not run again."""
 
-    def __init__(self, execution, base: str | None = None, standing: frozenset = frozenset()):
+    def __init__(self, execution, base: str | None = None, standing: frozenset = frozenset(), lay=None):
         #: `seen` holds the rows of pins that ran (`observe.ran`); `skipped` why the others did not — retried next round
         self.ex, self.seen, self.skipped, self.spent = execution, {}, {}, 0.0
         #: (command, inputs, mutation) → the check's row over the base its mutation broke (`_bite`)
         self.bitten: dict = {}
         self.base, self.standing = base, standing
+        #: what lays the tree they run over at a path, where that is not the base as it stands (`store.lay_out`)
+        self.over = {"lay": lay} if lay is not None else {}
         self.not_run = None if execution is not None else NO_BASH
 
     @staticmethod
@@ -325,7 +327,7 @@ class PinsOnTheBase:
                 got = next(iter(on_the_base(self.ex, [(c, replace(p, command=_BROKEN.format(
                     mutation=shlex.quote(p.mutation), check=p.command, unchanged=_UNCHANGED, reached=_REACHED)))],
                                             self.base,
-                                            left).values()), None)
+                                            left, **self.over).values()), None)
             except (OSError, RuntimeError, PlaceUnavailable, Uncopied, subprocess.TimeoutExpired) as e:
                 got = {"note": f"not run: the base could not be copied for its mutation ({str(e)[-200:]})"}
             self.spent += time.monotonic() - t0
@@ -409,7 +411,7 @@ class PinsOnTheBase:
             return
         t0 = time.monotonic()
         try:
-            rows = parsed(self.ex, todo) if self.base is None else on_the_base(self.ex, todo, self.base)
+            rows = parsed(self.ex, todo) if self.base is None else on_the_base(self.ex, todo, self.base, **self.over)
         except (OSError, RuntimeError, PlaceUnavailable, Uncopied, subprocess.TimeoutExpired) as e:
             # …this round's, not the plan's: what earlier rounds ran stands, and the next round copies the base again
             why = f"not run: the base could not be copied where the checks run ({str(e)[-200:]})"

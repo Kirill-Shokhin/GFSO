@@ -42,7 +42,7 @@ from gfso.core.types import TaskId, AgentId, Probe, AcceptedRiskItem, Criteria, 
 from gfso.engine import Engine
 from gfso.derivations import deriving_at
 from gfso.roster import default_agents
-from gfso.core.graph.model import generation_of_task
+from gfso.core.graph.model import consent_in_force, consented_version, generation_of_task, perform_key
 from gfso.reports import RUNNING, SessionCalls, SessionPlace
 from types import SimpleNamespace
 
@@ -216,6 +216,15 @@ def carried_by_the_system(engine: Engine) -> Engine:
     the kind of the parties holding live nodes, never a mode record (docs/notes/MODE_ON_THE_NODE.md step 6)."""
     engine.system_carries_work = lambda: True
     return engine
+
+
+def performed_by(e, tid, hands) -> None:
+    """`tid`'s version performed by the sessions of `hands` (None: in its holder's chat), as a project from before the place
+    was the ACCEPT's own row records it — and as that row says where a consent stands."""
+    t = e.graph.get_task(TaskId(str(tid)))
+    if (row := consent_in_force(e.graph, t)[1]) is not None and row.ran is not None:
+        row.ran["hands"] = hands
+    e.graph.store_setting(perform_key(t.id), json.dumps({"hands": hands, "on": consented_version(t)}))
 
 
 def make_engine(

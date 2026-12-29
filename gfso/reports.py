@@ -163,9 +163,12 @@ class SessionPlace:
     background commands, where its stream tells them."""
 
     def __init__(self, engine, task_id, executor_id, workspace: tuple | None = None, started_on: tuple | None = None,
-                 unjoined: list = (), start: dict | None = None):
+                 unjoined: list = (), start: dict | None = None, execution=None):
         self.engine, self.task_id, self.executor_id = engine, TaskId(str(task_id)), str(executor_id)
         self.workspace, self.started_on, self.unjoined = workspace, started_on, unjoined
+        # …WHERE IT BEGAN, for every act of the session's to its end: read again after a revision, its record in force no
+        # more, this host's git was turned on the container's place and the round broke, its node parked (critic)
+        self.execution = (execution or execution_of(engine, None, self.task_id)) if workspace is not None else None
         self.start, self.running, self.act = start or {}, (), None      # …`act`: the move being prepared, a session's
 
     @property
@@ -203,15 +206,15 @@ class SessionPlace:
             return self._no(f"a background command of yours is still running ({'; '.join(map(str, self.running))[:300]}): "
                             f"wait for its notification or stop it — through Bash, kill its process (`pkill -f "
                             f"'<its command line>'`, or `kill <its pid>`) — then call again")
-        ex = execution_of(self.engine)
+        ex = self.execution
         # …A MERGE LEFT HALF-DONE IS NO RESULT: committed, it concluded with the conflict markers in the files, and the
         # tree then contained the part's branch, so the hold below let it through (finder over 190f4db)
         if W.merging(self.workspace[0], self.workspace[1], execution=ex):
             return self._no("a merge left unfinished in its tree (conflicts unresolved): resolve each conflicted file "
                             "and commit the merge")
         (artifact, carried), unstaged = committed_place(self.engine, self.executor_id, self.workspace,
-                                                        f"gfso: {self.task_id} delivery")
-        if why := unstaged or _not_handed_in(self.engine, self.task_id, self.workspace, carried, self.unjoined):
+                                                        f"gfso: {self.task_id} delivery", ex)
+        if why := unstaged or _not_handed_in(self.engine, self.task_id, self.workspace, carried, self.unjoined, ex):
             return self._no(why)
         if self.act is not None and self.act.outcome.withdrawn:
             return self._no("its session ended while it was prepared; the work stands in its place")
@@ -232,7 +235,7 @@ class SessionPlace:
         _cb(f"{self.task_id}: its session's contract was revised while it worked — nothing signalled; the node waits "
             f"under its new version")
         if why := committed_place(self.engine, self.executor_id, self.workspace,
-                                  f"gfso: {self.task_id} work under a superseded version")[1]:
+                                  f"gfso: {self.task_id} work under a superseded version", self.execution)[1]:
             _cb(f"{self.task_id}: its work under the superseded version is not on the record — {why}")
 
 
@@ -426,30 +429,30 @@ class SessionCalls:
         return over
 
 
-def committed_place(engine, executor_id, workspace: tuple | None, message: str) -> tuple:
+def committed_place(engine, executor_id, workspace: tuple | None, message: str, execution) -> tuple:
     """((tree, commit), None) of the node's place committed whole (`W.commit_all`) — of Nones with no place —, or with why
     where its files could not be staged: nothing is then committed, nor handed in as though it were."""
     if workspace is None:
         return (None, None), None
     try:
-        return W.commit_all(workspace[0], workspace[1], message, executor_id, execution=execution_of(engine),
+        return W.commit_all(workspace[0], workspace[1], message, executor_id, execution=execution,
                             branch=workspace[2]), None
     except (W.NotStaged, W.NotCarried) as e:
         return (None, None), str(e)
 
 
-def _not_handed_in(engine, task_id, workspace: tuple | None, commit: str | None, unjoined: list) -> str | None:
+def _not_handed_in(engine, task_id, workspace: tuple | None, commit: str | None, unjoined: list, execution) -> str | None:
     """Why `commit` of the node's place is no delivery its executor may hand in — the cause it
     reads and lifts by its own moves (§12.16 ii) — or None."""
     # …ITS FILES IN ITS TREE: a nested repository is recorded as a commit, its files no part of the delivery, so no
     # validator's copy could be held to it — refused here, where its executor can still lift it, not at the copy, where the
     # node was re-asked blind until it escalated
-    if commit and (inner := W.nested(workspace[1], commit, execution=execution_of(engine))):
+    if commit and (inner := W.nested(workspace[1], commit, execution=execution)):
         return W.nested_cause(inner)
     # …AND IT CARRIES ITS PARTS' WORK. Told in its packet to merge four parts that conflicted, a root's executor
     # rewrote their files instead, never merged, and delivered a tree without the JOINs a part had passed on; its
     # deliveries failed until the run's ceiling (GB_sql_database_tn03ao788, 2026-10-16). Merging is its own move.
-    if left := still_unjoined(engine, workspace, task_id, unjoined, commit):
+    if left := still_unjoined(engine, workspace, task_id, unjoined, commit, execution):
         return (f"its tree does not contain the work of part(s) {', '.join(left)}, whose branch did not merge here: a "
                 f"whole is handed in as the integration of its parts (`git merge` each, resolve)")
     return None

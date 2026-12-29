@@ -20,11 +20,12 @@ from gfso.config import ROOT_ID, caller_id
 from gfso.core.graph.model import signs_as, standing_split
 from gfso.engine.validation import depth_of
 from gfso.roster import default_agents
-from gfso.workspaces import consent_start
+from gfso.executions import two_machines
+from gfso.workspaces import choose_hands, consent_start
 from gfso.core.protocol.procedure import probes_from as _checks_of
 from gfso.core.types import (
     Spec, Criteria, AcceptedRiskItem, CriterionMapping, TaskId, AgentId,
-    Signal, SignalData, State, Register, register_of, DepEdge, seams_apart, system_decides,
+    Signal, SignalData, State, Register, register_of, DepEdge, consents_in, seams_apart, system_decides,
 )
 
 log = logging.getLogger(__name__)
@@ -568,11 +569,19 @@ def _consented(engine: Engine, rid: TaskId, actor: AgentId) -> list[str]:
     time no one bounds, and which no landing reads off the log —, so no signal of the engine waits behind it; the ACCEPT
     then in an act of its own that the authoring's next landing reads past, only where it is still his to give and on
     the version it split — a root re-issued meanwhile is a version no landing of it read (Inv-1), said, not taken."""
-    start = consent_start(engine, default_agents(), engine.graph.get_task(rid))
-    with engine.authorings.landing(rid) as moved:
-        if (w := moved.get(str(rid))) and w[1] == REISSUED:
-            return [f"{rid}: {w[0]} re-issued it while its place was made — this authoring did NOT consent to that "
-                    f"version, which none of its landings read"]
-        if _consents(engine, rid, actor):
-            engine.send_signal_sync(SignalData(signal=Signal.ACCEPT, task_id=rid, source=actor, **start))
+    why, ran = choose_hands(engine, rid, None, by="system")
+    if why:
+        return [f"{rid}: NOT consented to — {why}"]
+    # …NEVER IN A PERSON'S NAME IN A PROJECT OF TWO MACHINES: his consent is what takes a version to his machine, and one sent
+    # for him is no reading of it. The node stays offered to him (§12.13), as the answer says (`tools_llm._awaits_his_accept`)
+    if ran["hands"] is None and two_machines(engine):
+        return []
+    with consents_in(rid, ran):
+        start = consent_start(engine, default_agents(), engine.graph.get_task(rid))
+        with engine.authorings.landing(rid) as moved:
+            if (w := moved.get(str(rid))) and w[1] == REISSUED:
+                return [f"{rid}: {w[0]} re-issued it while its place was made — this authoring did NOT consent to that "
+                        f"version, which none of its landings read"]
+            if _consents(engine, rid, actor):
+                engine.send_signal_sync(SignalData(signal=Signal.ACCEPT, task_id=rid, source=actor, **start))
     return []

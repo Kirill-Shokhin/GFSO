@@ -10,6 +10,7 @@ fake or a third-party provider must stay usable without growing them.
 """
 from __future__ import annotations
 
+import contextvars
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -202,7 +203,8 @@ def _at_once(items: list, each) -> list:
         outer.release()
     try:
         with ThreadPoolExecutor(min(len(items), max_sessions())) as pool:
-            return list(pool.map(run, items))
+            # …each in the context of whoever asked: what a turn of the system's holds is its readers' too (`executions.turn`)
+            return [f.result() for f in [pool.submit(contextvars.copy_context().run, run, x) for x in items]]
     finally:
         if outer:
             outer.acquire()

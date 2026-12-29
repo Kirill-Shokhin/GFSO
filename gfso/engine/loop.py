@@ -23,7 +23,7 @@ from gfso.core.protocol.procedure import admission_defects, criterionless
 from gfso.core.protocol.validation import required_role, Role
 from gfso.core.graph import Graph
 from gfso.core.graph.model import (dep_scope, hands_at, keep_the_beat, non_leaf_ids, project_clock, project_now, time_holds,
-                                   project_state_bound, standing_split, visit_age)
+                                   project_state_bound, standing_split, the_containers_record, visit_age)
 from gfso.core.graph.mutations import (apply as apply_mutation, close_unanswered_records, InvariantViolation,
                                        refuse_criteria_change, retire_if_moved)
 from gfso.core.handlers import run_all_checks, recommend
@@ -50,6 +50,7 @@ def _payload_fields(sd: SignalData, installed=None) -> dict:
         repository=sd.repository, build=sd.build, serves=sd.serves, by_system=(system := sd.by_system and required_role(sd.signal) == Role.ISSUER),
         via=None if system else sd.via, bound=sd.bound, move=move_of(sd),
         self_validation=str(sd.self_validation) if sd.self_validation else None,
+        ran=sd.ran if sd.signal == Signal.ACCEPT else None,
     )
 
 
@@ -342,6 +343,8 @@ def _saved(signal_data: SignalData, state: State, new_state: State, effects, gra
                 return None
         _execute_effects([x for x in effects if not isinstance(x, _SENT_ON) and not _waits_to_be_read(signal_data, x)],
                          graph, agents, llm, cascade.append)
+        if signal_data.signal == Signal.ACCEPT and (signal_data.ran or {}).get("execution"):
+            graph.swap_settings(lambda get: the_containers_record(get, signal_data.ran, len(audit)))
         entry = AuditEntry(
             timestamp=datetime.now(), task_id=signal_data.task_id,
             signal=signal_data.signal, old_state=state,

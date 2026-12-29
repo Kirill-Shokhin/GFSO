@@ -285,7 +285,8 @@ def _audit_row(r) -> dict:
         "via": r["via"] if "via" in r.keys() else None,
         "bound": r["bound"] if "bound" in r.keys() else None,
         "move": r["move"] if "move" in r.keys() else None,
-        "self_validation": r["self_validation"] if "self_validation" in r.keys() else None}
+        "self_validation": r["self_validation"] if "self_validation" in r.keys() else None,
+        "ran": r["ran"] if "ran" in r.keys() else None}
 
 
 def peek_project(db_path: str) -> Optional[dict]:
@@ -768,6 +769,7 @@ class SqliteStorage(_Writing, _KeptReading, _KeyedValues, _Critiques, _Serializa
         ("audit_log", "bound", "TEXT"),                      # §12.2: the bound a TIMEOUT fired on
         ("audit_log", "self_validation", "TEXT"),            # §11.2: what a DELIVER's sender says of it
         ("audit_log", "move", "TEXT"),                       # which move it is: its repeat is known by it
+        ("audit_log", "ran", "TEXT"),                        # where it was made, and by whom
     )
 
     def _init_tables(self):
@@ -1203,14 +1205,14 @@ class SqliteStorage(_Writing, _KeptReading, _KeyedValues, _Critiques, _Serializa
                 "INSERT INTO audit_log (ts, task_id, signal, old_state, new_state, effects_json, "
                 "rejected, error, source, reason, justification, result, failed_criteria_json, "
                 "action, in_flight, spec_json, revision_reason, artifact, delivered_commit, "
-                "delivered_repository, delivered_build, delivered_serves, by_system, via, bound, move, self_validation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "delivered_repository, delivered_build, delivered_serves, by_system, via, bound, move, self_validation, ran) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (row["ts"], row["task_id"], row["signal"], row.get("old_state"), row.get("new_state"),
                  json.dumps(row.get("effects") or []), int(bool(row.get("rejected"))), row.get("error"),
                  row.get("source"), row.get("reason"), row.get("justification"), row.get("result"),
                  json.dumps(row.get("failed_criteria") or []), row.get("action"), row.get("in_flight"),
                  row.get("spec"), row.get("revision_reason"),
                  row.get("artifact"), row.get("commit"), row.get("repository"), row.get("build"), row.get("serves"), int(bool(row.get("by_system"))),
-                 row.get("via"), row.get("bound"), row.get("move"), row.get("self_validation")))
+                 row.get("via"), row.get("bound"), row.get("move"), row.get("self_validation"), row.get("ran")))
 
     def load_audit(self) -> list[dict]:
         # …kept until the next entry: each reading of the log a move sets off read it whole again

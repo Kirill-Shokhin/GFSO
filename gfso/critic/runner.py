@@ -47,7 +47,7 @@ from gfso.core.protocol.invariants import as_demanded
 from gfso.core.protocol.procedure import EXACT_READ, OUTPUT_READ
 from gfso import store
 from gfso.core.types import CriticVerdict, PlaceUnavailable, Stage, State, TaskId
-from gfso.executions import execution_of
+from gfso.executions import turns_execution
 from gfso.past import start_of
 from gfso.engine import Engine
 from gfso.engine.admission import DRAFTING, SPLIT_DRAFT, VERSION_DRAFT, reads_less, the_drafts_review
@@ -1616,7 +1616,7 @@ def _reader(engine, commit: str):
     one read of a commit by its id (`store.file_at`) —, each path once; nothing read where the project's place does
     not answer."""
     try:
-        ex = execution_of(engine)
+        ex = turns_execution(engine)           # …a review is a turn: its reads run where it does
     except PlaceUnavailable:
         return lambda path: (False, None)
     cache: dict = {}
@@ -1705,15 +1705,21 @@ def moved_closings(rec: dict, read, part: Optional[str] = None) -> list[str]:
     return out
 
 
-def reopened(engine, task) -> list[str]:
+def reopened(engine, task, of: Optional[tuple] = None) -> list[str]:
     """`moved_closings` of the reviews over `task` — its own and its split parent's on it as a part — against its last
-    delivery, read where the delivery IS: the project's store (`store.file_at`), never a place's clone."""
-    commit = (engine.delivered(task.id) or (None, None))[1]
+    delivery, read where the delivery IS: the project's store (`store.file_at`), never a place's clone. `of`: the delivery and the two
+    reviews, as a validation read them."""
+    commit = ((of[0] if of else engine.delivered(task.id)) or (None, None))[1]
     if not commit:
         return []
-    read, parent = _reader(engine, commit), engine.graph.get_parent(task.id)
-    return (moved_closings(engine.get_critique(task.id) or {}, read)
-            + (moved_closings(engine.get_critique(parent.id) or {}, read, part=str(task.id)) if parent is not None else []))
+    read, (own, up) = _reader(engine, commit), of[1:] if of else reviews_over(engine, task)
+    return moved_closings(own, read) + moved_closings(up, read, part=str(task.id))
+
+
+def reviews_over(engine, task) -> tuple[dict, dict]:
+    """The Level-2 reviews on record over `task`: its own, and its split parent's."""
+    parent = engine.graph.get_parent(task.id)
+    return engine.get_critique(task.id) or {}, (engine.get_critique(parent.id) or {}) if parent is not None else {}
 
 
 def bodies_of(engine, task, criteria) -> dict:

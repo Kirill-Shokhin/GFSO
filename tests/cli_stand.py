@@ -28,8 +28,7 @@ from gfso.core.types import AgentId, TaskId
 from gfso.decompose.build import build_graph_live
 from gfso.roster import AgentRegistry, publish_the_workforce
 from tests.engines import old_record
-from gfso.workspaces import choose_hands
-from tests.support import LIMIT, REGISTER, criterion, hold_a_credential, make_engine, until
+from tests.support import performed_by, LIMIT, REGISTER, criterion, hold_a_credential, make_engine, until
 
 
 class _In(io.StringIO):
@@ -236,7 +235,7 @@ def project(tmp_path, mode=None, validator=False, parent=False, issuer=""):
     tid = TaskId("root.a" if parent else "root")
     holder = str(e.graph.get_task(tid).assignee)
     if mode in ("solo", "semi"):          # …the standing agent's node performed by its hands, as its ACCEPT chooses
-        assert choose_hands(e, tid, "exec-1")[0] is None
+        performed_by(e, tid, "exec-1")
     assert T.signal(e, str(tid), "ACCEPT", holder)["accepted"]
     return e, agents, base
 
@@ -245,7 +244,7 @@ def cap_sessions(monkeypatch, cap: int) -> None:
     """Each session's cap `cap` seconds, whole: the place's observation before it takes none of it."""
     monkeypatch.setattr(S, "_session_cap", lambda engine, tasks: cap)
     monkeypatch.setattr(S, "MIN_SESSION_S", 1)
-    monkeypatch.setattr(S, "_observed", lambda engine, node_id, tasks, cwd, c, _cb: ({}, c))
+    monkeypatch.setattr(S, "_observed", lambda engine, node_id, tasks, cwd, c, _cb, ex: ({}, c))
     monkeypatch.setattr(S, "_not_there", lambda engine, agents, node_id, members, cwd, c, _cb: ([], c))
 
 

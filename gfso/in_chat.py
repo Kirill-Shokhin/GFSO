@@ -15,12 +15,12 @@ from gfso import past, store
 from gfso.adapters import git as G, worktrees as W
 from gfso.adapters.execution import component
 from gfso.config import DEFAULT_PROJECT
-from gfso.core.types import HOST, Signal, State, TaskId
+from gfso.core.types import HOST, RoleLost, Signal, State, TaskId
 from gfso.engine import Engine
 from gfso.observe import holds, on_the_base, pin_key
 from gfso.places import cheap_to_ask
 from gfso.roster import default_agents
-from gfso.executions import execution_of
+from gfso.executions import execution_of, performed_in, refuse_lost
 from gfso.workspaces import accepted_branch, consent_start, performer, repository, validator_workdir
 
 
@@ -90,8 +90,8 @@ def _past(place, start: str, head: str) -> bool:
 RED_ON_THE_BASE = "red_on_the_base"
 
 
-def _red_over_the_start(engine: Engine, tid, place, start: str, commit: str) -> list:
-    """[(criterion, pin)] of `tid` a delivery of `commit` cannot pass where its tree is the start's — an empty delivery —
+def _red_over_the_start(engine: Engine, t, place, start: str, commit: str) -> list:
+    """[(criterion, pin)] of the node `t` a delivery of `commit` cannot pass where its tree is the start's — an empty delivery —
     and the pin, one the system decides alone, ran over that very tree at the go and did not hold (`RED_ON_THE_BASE`):
     the go's record alone. An unchanged tree is a delivery only where the node's checks can hold over it — the work
     committed before the go entered as the start —: refused elsewhere, its sender's lift the work itself (§12.16 (ii)).
@@ -100,16 +100,15 @@ def _red_over_the_start(engine: Engine, tid, place, start: str, commit: str) -> 
     rec = json.loads(engine.graph.setting(RED_ON_THE_BASE) or "{}")
     if not (start and rec.get("pins") and (at := tree(commit)) and at == tree(start) == rec.get("tree")):
         return []
-    red, t = set(rec["pins"]), engine.graph.get_task(TaskId(str(tid)))
+    red = set(rec["pins"])
     return [(c, p) for c in (t.spec.criteria if t else ()) for p in c.check or () if pin_key(p) in red]
 
 
-def _still_red_here(engine: Engine, place, commit: str, pins: list) -> tuple[list, bool]:
+def _still_red_here(ex, place, commit: str, pins: list) -> tuple[list, bool]:
     """(`pins` that still fail, whether they ran again): where the checks run on this host, what they read beyond the
     tree (a program, a service) may have changed since the go, so they run again over `place` standing on `commit`'s
     tree, and only one that fails again refuses — what the person installs meanwhile lifts it. Not run — another
     execution, another tree there, a copy that failed, no row —: as the go saw them."""
-    ex = execution_of(engine)
     if not (pins and ex.files is HOST and W.git(place, "rev-parse", "HEAD^{tree}").stdout.strip()
             == W.git(place, "rev-parse", f"{commit}^{{tree}}").stdout.strip()):
         return pins, False
@@ -127,7 +126,7 @@ def _held_over_the_start(engine: Engine, tid, place, start: str) -> bool:
     rec = json.loads(engine.graph.setting(RED_ON_THE_BASE) or "{}")
     return bool(start and rec.get("tree") and rec["tree"] == W.git(
         place, "rev-parse", "--verify", "-q", f"{start}^{{tree}}").stdout.strip()
-        and not _red_over_the_start(engine, tid, place, start, start))     # …the go's record: nothing runs to word a refusal
+        and not _red_over_the_start(engine, engine.graph.get_task(TaskId(str(tid))), place, start, start))     # …the go's record: nothing runs to word a refusal
 
 
 def _decided_by_no_tree(engine: Engine, tid) -> bool:
@@ -241,12 +240,27 @@ def chat_place(engine: Engine, source, tid, named):
         named or validator_workdir(engine, agents, tid) or repository(engine, agents))
 
 
+def where_a_chats_work_stands(engine: Engine, node) -> Optional[tuple]:
+    """(the git it is read in, its commit — '' where it has none) of the work a version being written over `node` is judged
+    against, a chat's: what its place stands on, or its recorded start where that place, a checkout streams share, stands on
+    no work of it; a goal not made yet, the repository its work goes in. None: a session's node, whose work starts where its
+    container's base stands."""
+    t = engine.graph.get_task(TaskId(str(node)))
+    if t is not None and performed_in(engine, None, t) is not None:
+        return None
+    place = chat_place(engine, t.assignee if t is not None else None, node, None)
+    if not (place and cheap_to_ask(place) and W.is_repo_top(place)):
+        return str(place or ""), ""
+    head, start = W.head(place) or "", past.start_of(engine, node)
+    return str(place), start if start and start != head and not _past(place, start, head) else head
+
+
 def _roots(repo, rev: str) -> set:
     """The root commits of `rev`'s history in the git at `repo` — empty where it does not hold `rev`."""
     return set(W.git(repo, "rev-list", "--max-parents=0", rev).stdout.split())
 
 
-def _unrelated(engine: Engine, place, commit: str) -> Optional[str]:
+def _unrelated(engine: Engine, ex, place, commit: str) -> Optional[str]:
     """Why `commit`, read in the git at `place`, is no commit of the project's repository — the repository it recorded
     holds no such object, and it shares no root commit with what the project holds: that repository, its volume's
     imported commit, the deliveries its store keeps — or None. Any git holding a commit of the project delivers it, a
@@ -260,7 +274,7 @@ def _unrelated(engine: Engine, place, commit: str) -> Optional[str]:
         return None
     known = ((_roots(rec, "HEAD") if rec else set())
              | (_roots(place, first) if (first := store.imported(engine)) else set())
-             | store.roots(engine, execution_of(engine)))
+             | store.roots(engine, ex))
     if not known or _roots(place, commit) & known:
         return None
     return (f"NOT delivered — commit {commit[:12]} at {place} shares no history with the project's repository"
@@ -289,6 +303,13 @@ def _read_for_the_record(engine: Engine, place, main, tid, commit: str):
     return lambda: [a() for a in acts]
 
 
+def _its_version(engine: Engine, tid) -> tuple:
+    """(the node, the execution its version's work is in), of one moment: git reads and its checks follow, and the keep comes
+    after the move has landed."""
+    with engine.graph.one_reading():
+        return engine.graph.get_task(TaskId(str(tid))), execution_of(engine, None, tid)
+
+
 def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str], serves=None) -> tuple[Optional[dict], dict]:
     """(why a chat's DELIVER of `rev` — named by its sender: a place's HEAD or a commit id —, read in the git at `top`,
     a repository's top, is refused — the answer's fields — or None; what it delivers: `_recorded`, the act that `keep`s
@@ -299,7 +320,7 @@ def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str], serves=None) 
     retried by the first reader (`store.held`). `serves`, the criteria its sender says its change serves: `[]` on a
     node no tree decides (`_decided_by_no_tree`) delivers the start, named or not: an event no tree holds is delivered
     on its sender's report, and what the system sees that may be work past the start is said beside it (`_work_seen`)."""
-    place, start = top, past.start_of(engine, tid)
+    place, start, (t, at) = top, past.start_of(engine, tid), _its_version(engine, tid)
     event = bool(start) and serves is not None and not serves and _decided_by_no_tree(engine, tid)
     if rev is None:
         if work := _work_tip(engine, tid, top):
@@ -320,7 +341,7 @@ def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str], serves=None) 
     # …git reads that need nothing of each other, run together and judged in this order: what refuses, and what the
     # accepted DELIVER records — one after another, each a git started on its answer
     inner, why, no, ahead, records = past.at_once(
-        lambda: W.nested(place, commit), lambda: store.shallow(place), lambda: _unrelated(engine, place, commit),
+        lambda: W.nested(place, commit), lambda: store.shallow(place), lambda: _unrelated(engine, at, place, commit),
         lambda: _past(place, start, commit), lambda: _read_for_the_record(engine, place, main, tid, commit))
     if inner:        # …refused where its sender lifts it, not FAILed at the copy
         return {"error": f"NOT delivered — {W.nested_cause(inner)}"}, {}
@@ -334,7 +355,7 @@ def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str], serves=None) 
             f"{commit[:12]} does not descend from {start[:12]}, the commit the work started from")
             + (f", and these stand uncommitted at {place}: {', '.join(left[:10])}{', …' if len(left) > 10 else ''}"
                if left else ""), offer=commit == start)}, {}
-    red, again = _still_red_here(engine, place, commit, _red_over_the_start(engine, tid, place, start, commit))
+    red, again = _still_red_here(at, place, commit, _red_over_the_start(engine, t, place, start, commit))
     if red := list(dict.fromkeys(c.name for c, _ in red)):
         return {"refused": True, "error": _unnamed(engine, tid, place, (
             f"{commit[:12]} changes nothing of the tree the work started from ({start[:12]}), and over that tree the "
@@ -344,15 +365,15 @@ def a_chats_delivery(engine: Engine, tid, top, rev: Optional[str], serves=None) 
                ": an unchanged tree cannot pass them")))}, {}
     pack = None
     try:
-        pack = store.admit(engine, execution_of(engine), commit, place)
+        pack = store.admit(engine, at, commit, place)
     except store.Unreadable as ex:
         return {"refused": True, "error": f"NOT delivered — {ex}, and DELIVER again. No validator was started"}, {}
     except (OSError, subprocess.TimeoutExpired) as ex:   # …the system's own reading failed: no cause of the sender's
         engine.emit_info("delivery", f"{tid}: the admission read of {commit[:12]} failed on the system's side ({ex}): "
                                      f"admitted, its keep reads it again")
     got = {"_recorded": (tree, commit, main), "range": records,
-           "keep": lambda: store.keep(engine, execution_of(engine), commit, place, place, pack=pack,
-                                      then=lambda: past.record_ranges(engine, execution_of(engine), commit)),
+           "keep": lambda: store.keep(engine, at, commit, place, place, pack=pack,
+                                      then=lambda: past.record_ranges(engine, at, commit)),
            "drop": lambda: store.discard(pack)}
     said = [notice] if switches_branches(engine, tid) and (notice := not_the_work(engine, place, commit)) else []
     if not ahead and (seen := _work_seen(engine, tid, place, start)):
@@ -438,7 +459,10 @@ def _read_for_a_deliver(engine: Engine, tid, source, named, commit, serves) -> t
     if not (taken or st in (State.VALIDATING, State.DONE)):      # …nothing is read before the work starts, or while it is held
         return engine.refusal_of(tid, Signal.DELIVER).as_dict(), {}
     try:
+        refuse_lost(engine, None, tid)
         no, got = _handed_in(engine, tid, place, named, commit, serves)
+    except RoleLost as ex:
+        no, got = {"refused": True, "error": f"NOT delivered — {ex}. No validator was started"}, {}
     except (OSError, subprocess.SubprocessError) as ex:
         no, got = {"refused": True, "error": f"NOT delivered — {place} could not be read ({ex}): name the work tree or "
                                              f"the commit of your work (`place=`)"}, {}
