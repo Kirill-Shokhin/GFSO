@@ -1420,7 +1420,7 @@ class Dispatcher:
     def _after_no_verdict(self, task_id: TaskId, key: str, ret, whose: str) -> None:
         """The one ⊥ rule's move (`validate.after_no_verdict`), for a node's validation and a scope's alike: nothing was
         asked — the round given back after the stop's wait, counting nothing —; the one re-ask on this delivery, at once;
-        or the ⊥ recorded — no further ask, VALIDATING's bound hands the node to its issuer (§12.2, §16.14)."""
+        or the ⊥ recorded — no further ask, its issuer's move (§12.13)."""
         if ret == NOT_STARTED:      # …its cause said where the validation was classified (`_classify_no_verdict`)
             return self._wait_out_limit(task_id, key, whose, " before any model ran")
         if ret == ASK_AGAIN:
@@ -1432,11 +1432,12 @@ class Dispatcher:
 
     def _wait_for_the_issuer(self, task_id: TaskId) -> None:
         """The ⊥ recorded (`validate.after_no_verdict`): no further validation of this delivered tree. ⊥ is no event
-        (§12.2): the node waits in VALIDATING, no verdict invented, until its bound hands it to its issuer with the
-        refused report's why (§16.14). Where the system issues it waits; a person issuing it is told on their frontier
-        now (`park_validation`) — waiting silently told them nothing (critic over cc4da2d)."""
+        (§12.2): the node stays in VALIDATING, no verdict invented, and its issuer, who owns it (§12.13), is asked now with
+        the refused report's why: the system's by the next pass (`Engine.undecided_with_its_issuer`), a person on their
+        frontier (`park_validation`) — left to VALIDATING's bound, a run stood silent 31 minutes (2026-12-28)."""
         self._engine.emit_info("delegate", f"{task_id}: its ⊥ on this delivery is recorded — no further validation of "
-                                           f"this delivered tree; VALIDATING's bound hands it to its issuer (§12.2)")
+                                           f"this delivered tree; its issuer is asked now (§12.13)")
+        self._dirty.set()
         if not system_issues(self._engine, self._agents, task_id):
             self._engine.parking.park_validation(task_id)
 

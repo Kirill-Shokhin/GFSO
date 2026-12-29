@@ -41,11 +41,11 @@ from gfso.core.protocol.fsm import available_signals, not_admissible_here, trans
 from gfso.core.protocol.validation import required_role, Role
 from gfso.core.protocol.invariants import (decided_verdict, spoken_verdict, probes_of, probes_that_expected_nothing,
                                            verdict_report_defects, unrun_probes, unobserved_of,
-                                           SYSTEM_UNDECIDED, UNOBSERVED)
+                                           PAST_BOUND, SYSTEM_UNDECIDED, UNOBSERVED)
 from gfso.core.protocol.procedure import (admission_defects, criterionless, probe_id, same_probe,
                                           claim_digest, decision_digest, procedure_digest)
 from gfso.core.protocol.accounting import (parts_not_shown_holding, parts_read as _parts_read, no_ask_changes,
-                                           unaccounted_for, bottom_recorded, near_pins, refused_why, words_named)
+                                           left_undecided, what_left_it, PAST_WHOLE, PLACE, REPORT, WORDS, unaccounted_for, bottom_recorded, near_pins, refused_why, words_named)
 
 from gfso.config import (PIPELINE_PAGE, USAGE_PAGE, PERSON, PERSONS_NAMES, FOR_THE_PERSON, SYSTEM, CALLER, MODEL_DEFAULT,
                          VERDICT_FIELD_CHARS, agent_id as _config_agent_id, caller_id,
@@ -1627,11 +1627,18 @@ class Engine:
 
     def his_to_make(self, task_id) -> bool:
         """Is an issuer move on `task_id` the person's to make, asked of him — his word stands there (`guards_his_word`)
-        and the system does not make it for him, or could not answer what the node waits on (`held_above`)? The door takes
-        it from him either way."""
+        and the system does not make it for him, or could not answer what the node waits on (`held_above`)? A delivery
+        waiting for its verdict is his where its validation left it undecided (`left_to_him`) or by the words that left it to
+        him, his record on it included (`asked_of_him`). The door takes it from him either way."""
         t = self._graph.get_task(TaskId(str(task_id)))
-        return self.guards_his_word(task_id) and (not self._systems_over(task_id) or (
-            t is not None and t.state in STANDING and self.held_above(task_id)))
+        return self.guards_his_word(task_id) and (not self._systems_over(task_id) or t is not None and (
+            t.state in STANDING and self.held_above(task_id)
+            or t.state == State.VALIDATING and (self.left_to_him(task_id) or bool(self.asked_of_him(task_id)))))
+
+    def left_to_him(self, task_id) -> bool:
+        """Is this undecided delivery the person's to answer in the system's place — left to him in words, or by turns of the
+        machine's that ran out (`held_above`)? Read off the words alone, a count that ended it showed him PASS or FAIL."""
+        return self._systems_over(task_id) and self.undecided_with_its_issuer(task_id) and self.held_above(task_id)
 
     def persons_answer(self, task_id) -> str:
         """Where `task_id`'s issuer moves are the person's (`issued_by_the_person`), what a step offering one says first:
@@ -2816,13 +2823,74 @@ class Engine:
         # …a re-ask that read nothing leaves the reading before it the delivery's, per criterion
         elif reading and not any(isinstance(x, dict) for x in per_criterion or ()):
             per_criterion = reading["per_criterion"]
+        left = left_undecided([x for x in per_criterion or () if isinstance(x, dict)],
+                              self._graph.get_task(task_id).spec.criteria)
         ledger_write(self._storage, task_id, REJECTED_REPORT,
                      {"defects": defects,
                          "per_criterion": list(per_criterion or ()),
                          "refusals": int(now.get("refusals", 0)) + 1,
                          **stamp(gen), **({"tree": tree} if tree else {}),
                          **({"reading": reading} if reading else {}),
+                         "left": left, "left_before": self._answered_before(task_id),
+                         "log_at": len(self._audit.get_entries()),
                          "ts": datetime.now().isoformat(sep=" ", timespec="seconds")})
+
+    def _answered_before(self, task_id: TaskId) -> list[str]:
+        """The criteria validations of this node left undecided and the machine issuer has since answered by a new version, all
+        its versions and deliveries together, back to a verdict on that criterion or a person's act on it (`_settled_on`): what
+        the next ⊥ is read against (`undecided_again`). The last ⊥'s alone, criteria undecided by turns (ka, kb, ka) were ended by a
+        counter; one delivered tree's alone, an executor that touched a file each round kept its question new for ever."""
+        rec = self.rejected_report(task_id) or {}
+        if "log_at" not in rec:
+            return []
+        acts, log = self._settled_on(task_id, rec["log_at"]), self._audit.get_entries()
+        own = max((i for i in range(rec["log_at"], len(log)) if not log[i].rejected and str(log[i].task_id) == str(task_id)
+                   and log[i].signal in VERSION_INSTALLING and self._by_a_machine(log[i])), default=-1)
+        return sorted({n for n in rec["left_before"] if n not in acts} | {n for n in rec["left"] if own > acts.get(n, -1)})
+
+    def _settled_on(self, task_id, since: int) -> dict[str, int]:
+        """{criterion of this node: where in the log, since it stood at `since`, it was last decided by a verdict or acted on by
+        a person}: a version of his that changes it, or his end of a block above whose words name the node and it."""
+        log, above, out = self._audit.get_entries(), set(self.above(task_id)), {}
+        named = [c.name for c in self._graph.get_task(TaskId(str(task_id))).spec.criteria]
+        for i in range(since, len(log)):
+            e = log[i]
+            if not e.rejected and str(e.task_id) == str(task_id) and e.signal in (Signal.PASS, Signal.FAIL):
+                out.update({n: i for n in self._decided_by(e, named)})
+            if e.rejected or required_role(e.signal) != Role.ISSUER or self._by_a_machine(e):
+                continue
+            before = [x for x in log[:i] if str(x.task_id) == str(e.task_id)]
+            if str(e.task_id) == str(task_id) and e.signal in VERSION_INSTALLING and e.spec:
+                was = next((x.spec for x in reversed(before) if not x.rejected and x.signal in VERSION_INSTALLING and x.spec), "")
+                old, new = ({c.get("name"): c for c in logged_criteria(v)} for v in (was, e.spec))
+                out.update({n: i for n in named if old.get(n) != new.get(n)})
+            elif str(e.task_id) in above and (b := standing_block(before)) is not None and names(b.reason, str(task_id)):
+                out.update({n: i for n in named if names(b.reason, n)})
+        return out
+
+    def _decided_by(self, verdict, named: list[str]) -> list[str]:
+        """Those of `named` a signed verdict decided: all by a PASS, by a FAIL those it cites and those its record passed."""
+        if verdict.signal == Signal.PASS:
+            return named
+        failed, rec = set(verdict.failed_criteria or ()), self.get_exec_verdict(verdict.task_id) or {}
+        if set(rec.get("failed_criteria") or ()) == failed:
+            failed |= {str(p.get("criterion")) for p in rec.get("per_criterion") or () if spoken_verdict(p.get("verdict")) == "pass"}
+        return [n for n in named if n in failed]
+
+    def acted_since_the_report(self, task_id) -> bool:
+        """Has a person acted on this node or above since the refused report standing on its delivery?"""
+        return self._persons_acts(task_id, (self.refused_report_for_this_delivery(task_id) or {}).get("log_at", 0))
+
+    def _persons_acts(self, task_id, since: int) -> bool:
+        """Has a person made an issuer's move on this node or one above it since the log stood at `since`?"""
+        about = {str(task_id), *self.above(task_id)}
+        return any(not e.rejected and str(e.task_id) in about and required_role(e.signal) == Role.ISSUER
+                   and not self._by_a_machine(e) for e in self._audit.get_entries()[since:])
+
+    def _by_a_machine(self, e) -> bool:
+        """Was this logged act the system's own, or a role's it drives?"""
+        return (e.by_system or e.source is None or str(e.source) == SYSTEM
+                or party_kind(self._graph, str(e.source), self._graph.roster) == "machine")
 
     def validation_input(self, task_id: TaskId) -> Optional[str]:
         """A 16-hex digest over what a validation of this node's delivery decides on: the delivered tree and the build
@@ -3112,6 +3180,18 @@ class Engine:
             return None
         return self.named_above(t)
 
+    def undecided_below(self, task_id) -> list[Task]:
+        """The undecided deliveries the standing BLOCK of `task_id` carries up, through the blocks between — [] once a person
+        has acted there or above since it was raised. The system's answer to that block changes nothing in the part's contract:
+        the most it could do is pass words down, and those would be the same system's that had no answer below; so the
+        question goes on up to the person, whose words come down instead."""
+        out: list = []
+        for t in (self._graph.get_task(TaskId(i)) for i in self.carried_to(task_id)):
+            if self.named_above(t) is not None:
+                out += [t] if self.undecided_with_its_issuer(t.id) else self.undecided_below(t.id)
+        raised = self.log_position(TaskId(str(task_id)), signal=Signal.BLOCK)
+        return [] if out and self._persons_acts(task_id, raised + 1) else out
+
     def asked_above(self, t: Task, memo: Optional[dict] = None) -> list[tuple[Task, str]]:
         """[(node, whose answer it waits on)] for each open question holding this node's BLOCK — or [].
 
@@ -3204,8 +3284,7 @@ class Engine:
         lines = self.pipeline_log(FREE_ANSWERS + len(inside), f"{node}: {'the goal: ' if goal else ''}{TURN}")
         if not lines:
             return 0
-        machine = lambda e: (e.by_system or e.source is None or str(e.source) == SYSTEM
-                             or party_kind(self._graph, str(e.source), self._graph.roster) == "machine")
+        machine = self._by_a_machine
         log = self._audit.get_entries()
         made = {}
         for i, e in enumerate(log):
@@ -3238,9 +3317,9 @@ class Engine:
 
     def _wait_began(self, t: Task) -> int:
         """Where in the log the wait `t` stands in began — the wait that lapsed into its issuer's decision and that
-        decision being one."""
+        decision being one, an undecided validation's asked in VALIDATING already."""
         was = self.lapsed_from(t.id)
-        return self.log_position(t.id, new_state=was if was in STANDING else t.state)
+        return self.log_position(t.id, new_state=was if was in STANDING or self.undecided_at_the_lapse(t.id) else t.state)
 
     def up_said(self, t: Task) -> str:
         """Where an issuer who cannot answer `t` takes its question, for the step that asks him; "" where nowhere."""
@@ -5095,22 +5174,72 @@ class Engine:
         """The moves `undecided_moves` offers, in its order — its first, the one lift a reader is named (`Move`)."""
         n, t = str(task_id), self._graph.get_task(task_id)
         here = t is not None and t.state == State.VALIDATING
-        # …his own record only where its door takes it from him: not on a seam he also executes (`reviewer_refused`)
-        signs = here and self.reviewer_refused(t, persons_over(self._graph.issuer_of(t.id))) is None
-        return [
+        # …his own record only where its door takes it from him: not on a seam he also executes (`reviewer_refused`), nor on the
+        # goal left to him, where the PASS he would sign on it is refused: no appointed observer decided it
+        signs = here and not self.left_to_him(n) and self.reviewer_refused(t, persons_over(self._graph.issuer_of(t.id))) is None
+        moves = [
             *([Move("record_verdict", n, f"record the verdict yourself with what you observed "
                                          f"(`record_verdict(task_id={n}, verdict=<verdict>, observed=<what you observed>)`), then sign it")] if signs else []),
             *([] if self.input_spent(task_id) else
-              [Move("revise", n, f"re-present it under its contract unchanged (`revise(task_id={n})`): what was read "
+              [Move("revise", n, f"re-present it under its contract unchanged (`revise(task_id={n}, deadline=<deadline>)`): what was read "
                                  f"decided nothing yet, and a re-presentation buys a fresh run of the validator")]),
             Move("edit_criteria", n, f"rewrite a criterion its delivery could not decide, or state what its check needs "
                                      f"— the bound it runs within (`bound_s`), what it reads (`edit_criteria(task_id={n}, criteria=<criteria>)`)"),
             *([Move("set_checker", n, f"re-assign its check — appoint who checks it (`set_checker(task_id={n}, checker=self or a "
                                       f"party)`, on the person's page where the seam is his)"
-                                      + ("" if here else f", then re-present it (`revise(task_id={n})`)"))]
+                                      + ("" if here else f", then re-present it (`revise(task_id={n}, deadline=<deadline>)`)"))]
               if self.checker_choosable(TaskId(n)) else []),
             Move("signal", n, f"or close it (`signal(task_id={n}, signal=CANCEL)`, which cascades the live subtree)",
                  Signal.CANCEL.name)]
+        if not self.left_to_him(n):
+            return moves
+        # …left to the person, first what ends it: his criterion, or the run again where none was named or its check could not run
+        left = self.what_left_it(n)
+        first = "revise" if left in ("", PLACE) and any(m.verb == "revise" for m in moves) else "edit_criteria"
+        return [self._his_words_for(m, left) for m in sorted(moves, key=lambda m: m.verb != first)]
+
+    def _his_words_for(self, m: Move, left: str) -> Move:
+        """A move as it is offered to the person an undecided goal was left to, by what left it so (`what_left_it`); a check
+        that ran out of its time beside that cause is given more by the same move."""
+        n, edit = m.node, f"(`edit_criteria(task_id={m.node}, criteria=<criteria>)`)"
+        said = {("revise", PLACE): f"have it run again once what stopped the check is repaired (`revise(task_id={n}, deadline=<deadline>)`, its contract unchanged)",
+                ("edit_criteria", PLACE): f"put another check in place of the one that could not run, its words kept {edit}",
+                ("edit_criteria", REPORT): f"say the criterion again in other words, or pin its check anew {edit}: a changed contract "
+                                           f"is read afresh, the same one is not",
+                ("edit_criteria", WORDS): f"say what the criterion means {edit}. That is also how you accept the delivery as it "
+                                          f"stands: reword it to say what does not matter — it is delivered again and validated "
+                                          f"by your words"}.get((m.verb, left))
+        late = [str(e.get("criterion")) for e in (self.refused_report_for_this_delivery(TaskId(n)) or {}).get("per_criterion") or ()
+                if e.get(PAST_BOUND) and e.get(PAST_WHOLE)] if said and m.verb == "edit_criteria" else []
+        more = f". The check of {', '.join(late)} ran out of its time: by the same call state the bound it needs (`bound_s`)" if late else ""
+        return Move(m.verb, m.node, said + more, m.signal, m.unmade) if said else m
+
+    def what_left_it(self, task_id) -> str:
+        """What left this delivery undecided, by the report standing on it (`accounting.what_left_it`)."""
+        t, rec = self._graph.get_task(TaskId(str(task_id))), self.refused_report_for_this_delivery(task_id) or {}
+        return what_left_it(rec.get("per_criterion") or (), t.spec.criteria) if t is not None else ""
+
+    def left_undecided(self, task_id) -> list[str]:
+        """The criteria the report standing on this delivery left undecided, by name."""
+        t, rec = self._graph.get_task(TaskId(str(task_id))), self.refused_report_for_this_delivery(task_id) or {}
+        return left_undecided(rec.get("per_criterion") or (), t.spec.criteria) if t is not None else []
+
+    def undecided_again(self, task_id) -> list[str]:
+        """Those of `left_undecided` the machine issuer has already answered once (`_answered_before`), no person having acted
+        on them since the ⊥: another answer of his is the same question again."""
+        rec = self.refused_report_for_this_delivery(task_id) or {}
+        if not (before := rec.get("left_before")):
+            return []
+        acts = self._settled_on(task_id, rec["log_at"])
+        return [n for n in self.left_undecided(task_id) if n in before and n not in acts]
+
+    def undecided_with_its_issuer(self, task_id) -> bool:
+        """Does this delivery wait on its issuer over a ⊥: its validation ended with no verdict and none is on the record, in
+        VALIDATING — where he has a move at once, its bound being the latest end of the wait (§12.2, §12.13) — or handed on
+        by that bound?"""
+        t = self._graph.get_task(TaskId(str(task_id)))
+        return t is not None and (t.state == State.VALIDATING and self.validation_spent(t.id)
+                                  and self.current_exec_verdict(t.id) is None or self.undecided_at_the_lapse(t.id))
 
     def undecided_at_the_lapse(self, task_id) -> bool:
         """Did VALIDATING's bound hand this node on over a ⊥ standing on its delivery (§12.2) — its re-ask spent or still
@@ -5287,6 +5416,11 @@ class Engine:
             if running := self.checks_running(t.id):
                 out.append({"task_id": str(t.id), "state": t.state.name, "why": CHECKS_RUNNING[running[0]][0],
                             "opens_with": "nothing: its verdict arrives by itself"})
+            elif self.undecided_with_its_issuer(t.id) and t.state == State.VALIDATING:
+                # …refused at the door, a run of its validator is no move here (`validation_spent`)
+                out.append({"task_id": str(t.id), "state": t.state.name,
+                            "why": f"is delivered and {self.undecided_said(t.id)}: its issuer is asked now",
+                            "opens_with": f"its issuer's answer: {self.undecided_moves(t.id)}"})
             elif t.state == State.VALIDATING:
                 out.append({"task_id": str(t.id), "state": t.state.name,
                             # …where a party or he himself is the check, the move is theirs (`instrument_checks`)
@@ -5334,11 +5468,13 @@ class Engine:
                          else "the ISSUER decides, and has these moves: ")
         # …a delivery its validation could not decide is no clock that ran out: told per criterion why, and the moves
         # that change the outcome (`undecided_moves`)
-        if self.undecided_at_the_lapse(task_id):
-            return (f"Its delivery is {self.undecided_said(task_id)} — {self.undecided_moves(task_id, lead=lead)}."
+        if self.undecided_with_its_issuer(task_id):
+            asked = theirs and self.asked_of_him(n)      # …which says what is undecided itself
+            return (("" if asked else f"Its delivery is {self.undecided_said(task_id)} — ") + self.undecided_moves(task_id, lead=lead) + "."
                     + (" Re-presented with the same tree and build under the same contract — its report reworded or "
                        "not —, the recorded ⊥ stands and no validator runs."
                        if self.input_spent(task_id) else "")
+                    + (" VALIDATING's bound hands it to the issuer in ESCALATED." if t.state == State.VALIDATING else "")
                     + " Silence closes it too, by the state's own timeout — it never drifts to PASS.")
         first = (f"raise the rework bound (`revise(task_id={task_id}, max_iterations=N)`; "
                  f"{t.iteration}/{t.max_iterations} spent) if the forecast was short rather than "

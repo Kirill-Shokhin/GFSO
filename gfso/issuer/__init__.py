@@ -51,11 +51,11 @@ from gfso.core.graph.mutations import Schedule, producers_of
 from gfso.core.graph.review import (NO_VERDICT, UNDECIDED, finding_pool, finding_reasons, is_undecided, read_stamp,
                                     review_read, sentences_of, undecided_key)
 from gfso.core.handlers.structural import risks_naming_own_criteria
-from gfso.core.protocol.procedure import (BOUND_TEXT, COMMAND_TEXT, DERIVED_EXITS_0, EXACT_TEXT, EXPECT_TEXT, PROCEDURE_TEXT, as_read, inputs_token,
+from gfso.core.protocol.procedure import (BOUND_TEXT, check_bound_limit, COMMAND_TEXT, DERIVED_EXITS_0, EXACT_TEXT, EXPECT_TEXT, PROCEDURE_TEXT, as_read, inputs_token,
                                           materialize_inputs, same_probe, PROBE_S, pinned_files, probe_id, probe_key,
                                           probes_from as _checks_of, with_named_files, criterionless)
-from gfso.core.protocol.invariants import as_demanded, quoted_in, word_normal
-from gfso.core.protocol.accounting import not_decidable_as_written, refused_why
+from gfso.core.protocol.invariants import PAST_BOUND, as_demanded, quoted_in, word_normal
+from gfso.core.protocol.accounting import PLACE, REPORT, TIME, WORDS, not_decidable_as_written, refused_why
 from gfso.core.types import (AgentId, CONTACT_ROUND, Criteria, INPUTS_TOKEN, PlaceUnavailable, Register, RevisionReason,
                              Signal, SignalData, Spec, Stage, State, TaskId, register_of, set_aside_of,
                              system_decides)
@@ -369,7 +369,9 @@ def _what_happened(engine, task) -> list[str]:
              + (f" · {a.reason}" if a.reason else "") + (f" · {a.justification}" if a.justification else "")
              for a in engine.audit_log(task.id) if not a.rejected]
     out = ["# What happened to it\n" + ("\n".join(trail[-TRAIL:]) or "- nothing yet")]
-    if told := answered_blocks(engine, [task]):
+    # …an undecided validation goes up as a block on the node above, so what answered it was said there
+    up = engine.climbs_to(task.id) if engine.undecided_with_its_issuer(task.id) else None
+    if told := answered_blocks(engine, [task, *([up] if up is not None else [])]):
         out.append(told.strip())
     if rec := engine.get_exec_verdict(task.id):
         said = {str(p.get("criterion")): p.get("evidence") for p in rec.get("per_criterion") or []}
@@ -585,22 +587,12 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
                       + "; ".join(f"«{i}»" for i in _flag) if _flag else ""))
     q, moves = QUESTIONS[question], moves_for(engine, task, question)
     out.append(f"# The question: {ask_of(engine, task, question)}"
-               + ("\n\nIts offer lapsed: its contract never started, and a lapse shows nothing infeasible (an executor "
+               + (_undecided_asks(engine, task) if lapsed_report(engine, task) and engine.validation_spent(task.id)
+                  and not _run_again(engine, task) else
+                  "\n\nIts offer lapsed: its contract never started, and a lapse shows nothing infeasible (an executor "
                   "that finds a contract so challenges it) — continue it with a new contract whose deadline leaves what it "
                   "waits on time; closing it is not a move here."
                   if _offer_lapsed(engine, task) else
-                  "\n\nIts delivery stands unvalidated: its validation read this delivery under this contract — the "
-                  "delivered tree and its build, the criteria and their checks — and decided nothing, its one re-ask "
-                  "spent; each criterion it "
-                  "did not pass is listed above under «Why its validation decided nothing» with what it asks of you. "
-                  "Only a change of what the validation reads changes that: rewrite a criterion not decidable as "
-                  "written, its check with it (`criteria`); state what a check needs — the bound it runs within "
-                  "(`bound_s`), what it reads — or re-pin it. `reassign` carries your answers and the executor "
-                  "re-delivers under them, validated then; a `reassign` changing none of it buys nothing: the same "
-                  "tree re-delivered under the same contract — its report reworded or not — is not run again: its "
-                  "recorded ⊥ stands and VALIDATING's bound hands the node back here. "
-                  "Closing it is not a move here."
-                  if lapsed_report(engine, task) and engine.input_spent(task.id) else
                   "\n\nIts delivery stands unvalidated: its validation was refused, and each criterion it did not "
                   "pass is listed above under «Why its validation decided nothing» with what it asks of you — rewrite "
                   "one not decidable as written, its check with it; state the bound a check past it needs, or re-pin "
@@ -638,6 +630,19 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
                   f"{_with_the_way_up(engine, task, refusal) if question == 'dispute' else refusal}\nAnswer again within the rules."
                   if refusal else ""))
     return "\n\n".join(out) + "\n"
+
+
+def _undecided_asks(engine, task) -> str:
+    """What a spent ⊥ asks of the machine issuer (`_left_as_it_was`)."""
+    return ("\n\nIts delivery stands unvalidated: its validation read this delivery under this contract — the delivered tree and "
+            "its build, the criteria and their checks — and decided nothing, its one re-ask spent; each criterion it did not "
+            "pass is listed above under «Why its validation decided nothing» with what it asks of you. Only a change of what "
+            "the validation reads changes that. `reassign` carries it in `criteria`, and the same executor re-delivers under "
+            "it, validated then: each criterion listed, under its own name, "
+            + (f"an empty `description` keeping its text. {_SECONDS}" if users_criteria(engine.graph, task) else
+               "with another text, another or a further check, or the bound its check needs (`bound_s`)")
+            + ". One left as it was is no answer: the same tree re-delivered under the same contract — its report reworded or "
+              "not — is not run again. Closing it is not a move here.")
 
 
 QUESTIONS = {
@@ -962,11 +967,15 @@ def narrowing_at_the_root(engine, task, new_spec: Spec) -> Optional[str]:
                                  if is_auto_root(engine.graph, task) and task.state == State.CHALLENGED else ""))
 
 
+def _pins(c) -> set:
+    """The checks a criterion pins, each with what decides it and the time it is given."""
+    return {(same_probe(p), p.exact, p.bound_s) for p in c.check or ()}
+
+
 def _replaces_a_check(task, spec: Spec) -> bool:
     """Does `spec` say a standing check was wrong — one of the node's is gone from its criterion?"""
-    key = lambda p: (same_probe(p), p.exact, p.bound_s)
-    now = {c.name: set(map(key, c.check or ())) for c in spec.criteria}
-    return any(key(p) not in now[c.name] for c in task.spec.criteria if c.name in now for p in c.check or ())
+    now = {c.name: _pins(c) for c in spec.criteria}
+    return any(_pins(c) - now[c.name] for c in task.spec.criteria if c.name in now)
 
 
 def _only_adds(engine, task, spec: Spec) -> bool:
@@ -1185,11 +1194,122 @@ def _validation_lapsed(engine, task) -> bool:
 
 
 def lapsed_report(engine, task) -> list:
-    """The refused report's entries where this node's validation lapsed over it — VALIDATING's bound passed with that
-    report on this delivery (§12.2) —, read for the why per criterion (`accounting.refused_why`); [] otherwise."""
-    # …the predicate `Engine.undecided_at_the_lapse` reads, through this module's own lapse (`_validation_lapsed`)
-    rec = (engine.refused_report_for_this_delivery(task.id) or {}) if _validation_lapsed(engine, task) else {}
+    """The refused report's entries where this node waits on its issuer over them (`_unjudged`), read for the why per criterion (`accounting.refused_why`); [] otherwise."""
+    rec = (engine.refused_report_for_this_delivery(task.id) or {}) if _unjudged(engine, task) else {}
     return list(rec.get("per_criterion") or ())
+
+
+def _unjudged(engine, task) -> bool:
+    """Does a delivery no verdict judged stand on this node, its issuer's to continue? No move discards it, nor hands it to
+    another executor (§12.16 (ii), §16.9 exception 4)."""
+    return engine.undecided_with_its_issuer(task.id) or _validation_lapsed(engine, task)
+
+
+#: how the refusal of an answer that leaves an undecided criterion as it was opens — known by it on the log (`_told`)
+UNCHANGED = "this answer leaves what the validation could not decide as it was"
+
+
+def _asks_what_is_his(engine, task, asks: Spec) -> bool:
+    """Does an answer over an undecided criterion of the person's change anything their contract demands? Whoever cannot decide
+    has found a defect of the spec (§7.1), and theirs is no one else's to repair: a check the machine added, or put in
+    place of one, chose the reading, the next validation passed on it, and their goal closed with nobody asked."""
+    demand = lambda s: {c.name: (as_demanded(c.description), {(same_probe(p), p.exact, as_demanded(p.behaviour)) for p in c.check or ()})
+                        for c in s.criteria}
+    return (engine.undecided_with_its_issuer(task.id) and users_criteria(engine.graph, task)
+            and demand(asks) != demand(task.spec))
+
+
+def _run_again(engine, task) -> bool:
+    """Has a person said go on since the system's check could not run on this delivery? What stands is then run afresh —
+    unless its input was read whole (`Engine.input_spent`): that buys no run, and his word stayed newer than the report for ever."""
+    return engine.what_left_it(task.id) == PLACE and engine.acted_since_the_report(task.id) and not engine.input_spent(task.id)
+
+
+def _reissued(engine, task, answer: dict) -> Spec:
+    """The contract a re-issue states, a criterion given no text keeping the one it has: blanked, it read as reworded. A check of
+    the person's takes what it states only where it ran out of time (`what_left_it`), its seconds then (`_asks_what_is_his`)."""
+    if not answer.get("criteria"):
+        return task.spec
+    repin = frozenset(engine.left_undecided(task.id)) if engine.what_left_it(task.id) == TIME else frozenset()
+    stands = {c.name: c.description for c in task.spec.criteria}
+    said = [{**c, "description": str(c.get("description") or "").strip() and c["description"] or stands.get(c.get("name"), "")}
+            for c in answer["criteria"]]
+    return spec_with(task, said, additions_only=users_criteria(engine.graph, task), repin=repin,
+                     split=_split_of(engine, task))
+
+
+#: what the machine may answer over an undecided criterion of the person's
+_SECONDS = ("The criteria are the user's: yours is only the time (`bound_s`) of a check said above to have run past its bound. "
+            "Anything else you state goes to them as your proposal, nothing installed")
+
+
+def _left_as_it_was(engine, task, answer: dict) -> str:
+    """Why a re-issue over a recorded ⊥ answers nothing: a criterion left undecided stands in it with its text, its checks and
+    their bounds — or not at all — or ''. Of those criteria alone: by the whole contract, a criterion added beside one
+    answered for it. What it demands of the person's is an answer, theirs to give."""
+    if not (engine.undecided_with_its_issuer(task.id) and engine.validation_spent(task.id)) \
+            or _run_again(engine, task) or _asks_what_is_his(engine, task, _stated(engine, task, answer)):
+        return ""
+    was, now = ({c.name: (as_demanded(c.description), _pins(c)) for c in s.criteria}
+                for s in (task.spec, _reissued(engine, task, answer)))
+    same = [n for n in engine.left_undecided(task.id) if n in was and (n not in now or now[n] == was[n])]
+    return "" if not same else (
+        f"{UNCHANGED}: {', '.join(same)}. Its validator reads the same words by the same checks and decides nothing again. "
+        + (_SECONDS if users_criteria(engine.graph, task) else
+           "State each, under its own name, with another text, another or a further check, or the bound its check needs (`bound_s`)")
+        + ". Where none is yours to give, `block`")
+
+
+def _undecided_up(engine, task, why: str) -> str:
+    """An undecided validation as it is put above its issuer: why it is there, and what was not decided, per criterion."""
+    return f"{why.strip().rstrip('.')}. Its delivery is {engine.undecided_said(task.id)}"
+
+
+#: why an undecided criterion of the person's is asked of them, by what left it so (`accounting.what_left_it`)
+_WHY_HIS = {WORDS: "What was not decided is a criterion of the user's, and only they say what it means (§7.1)",
+            PLACE: "The system's own check of it could not run or decided nothing where it ran, for the cause below; the words of "
+                   "the criterion are not in question",
+            REPORT: "The validator's report did not cover it, twice: the instrument's gap, not a fault found in the criterion. No "
+                    "validator reads the same input a third time, so what comes next is the user's to say"}
+
+
+def _past_its_issuer(engine, task) -> str:
+    """Why an undecided validation is above its machine issuer with no turn of his — or ''. A criterion of the person's is
+    theirs, save where a check only ran out of time (TIME); one he answered already, undecided again, he has no other
+    answer to; a report nobody could read names none, until a person has said go on."""
+    if not engine.undecided_with_its_issuer(task.id) or _run_again(engine, task):
+        return ""
+    report, spent, his = lapsed_report(engine, task), engine.validation_spent(task.id), users_criteria(engine.graph, task)
+    left = engine.what_left_it(task.id)
+    if his and (not_decidable_as_written(report) or spent and left in (PLACE, REPORT)):
+        why = _WHY_HIS[left]
+    elif again := spent and engine.undecided_again(task.id):
+        why = f"{', '.join(again)}: undecided again after its issuer changed it"
+    elif his and spent and left == WORDS:
+        why = _WHY_HIS[left]
+    elif spent and not report and not engine.acted_since_the_report(task.id):
+        return _undecided_up(engine, task, "Its validation decided nothing, twice")
+    else:
+        return ""
+    return _undecided_up(engine, task, why) + _his_way_out(engine, task, left)
+
+
+def _his_way_out(engine, task, left: str) -> str:
+    """The person's act that ends an undecided part of his plan, for the step that cannot name it: the run again, which his
+    answer to the block starts, where the check could not run and a run is still to be had; else a new cut."""
+    if not task.parent_id or not users_criteria(engine.graph, task):
+        return ""
+    return ". Once what stopped it is repaired, RESOLVE_BLOCK has it run again" \
+        if left == PLACE and not engine.input_spent(task.id) else f". {_his_way(task)}"
+
+
+def _over_the_limit(engine, task, answer: dict) -> str:
+    """Why seconds a re-issue gives a check that ran past its bound are none it can be given — or ''."""
+    late = {i for e in lapsed_report(engine, task) for i in e.get(PAST_BOUND) or ()}
+    over = [f"{c.name}: its check does not finish within the time a check may have, {limit:g} s at most (§12.2)"
+            for limit in [check_bound_limit()] for c in _stated(engine, task, answer).criteria for p in c.check or ()
+            if probe_id(c.name, p) in late and isinstance(p.bound_s, (int, float)) and p.bound_s > limit]
+    return "; ".join(over)
 
 
 def _lapsed_from(engine, task) -> Optional[State]:
@@ -1300,11 +1420,19 @@ def _reissue_barred(engine, task, spec: Spec, actor, bad: str) -> str:
     return _up(engine, task, _put_to_him(task, spec, "The system would continue it only under another text", way), his=True)["why"]
 
 
+def _proposed_to_him(engine, task, asks: Spec) -> str:
+    """Such an answer put to the person as the proposal it is (`_put_to_him`), at once: the contract stands as it was."""
+    return _up(engine, task, _put_to_him(
+        task, asks, _undecided_up(engine, task, "The system proposes what only they may demand"),
+        _his_way(task) if task.parent_id else ""), his=True)["why"]
+
+
 def _reassign(engine, task, actor, answer, why, verbs, where=None):
     if (bad := _carry(task, answer.get("criteria"), _split_of(engine, task))[1]):
         return False, bad
-    spec = spec_with(task, answer["criteria"], additions_only=users_criteria(engine.graph, task),
-                     split=_split_of(engine, task)) if answer.get("criteria") else task.spec
+    spec = _reissued(engine, task, answer)
+    if _asks_what_is_his(engine, task, asks := _stated(engine, task, answer)):
+        return False, _proposed_to_him(engine, task, asks)
     if task.state in STANDING and (bad := narrowing_at_the_root(engine, task, spec)):
         return False, _reissue_barred(engine, task, spec, actor, bad)
     if bad := _turned_off_the_goal(engine, task, spec, actor, answer, verbs, where):
@@ -1312,7 +1440,7 @@ def _reassign(engine, task, actor, answer, why, verbs, where=None):
     spec, bad = _witnessed(engine, task.id, spec, verbs)
     if bad:
         return False, bad
-    to = seam_keeping_executor(engine, task, bool(answer.get("another_executor")))
+    to = seam_keeping_executor(engine, task, bool(answer.get("another_executor")) and not _unjudged(engine, task))
     # …never below the node's own bound: an answer that asks no budget change changes none (critic)
     budget = min(max(1, int(answer.get("max_iterations") or task.max_iterations)),
                  max(REWORK_EXTENSION * project_max_iterations(engine.graph), task.max_iterations))
@@ -1824,6 +1952,8 @@ def _add_criterion(engine, task, actor, answer, why, verbs, where=None):
                        f"NEW check must probe")
     spec = dataclasses.replace(task.spec, criteria=task.spec.criteria + tuple(
         Criteria(c.get("name", ""), c.get("description", ""), check=_checks_of(c)) for c in new))
+    if _asks_what_is_his(engine, task, spec):
+        return False, _proposed_to_him(engine, task, spec)
     if bad := _turned_off_the_goal(engine, task, spec, actor, answer, verbs, where):
         return False, bad
     spec, bad = _witnessed(engine, task.id, spec, verbs)
@@ -1960,6 +2090,9 @@ def ask_of(engine, task, question: str) -> str:
         return f"{said}. Decide what happens to the node."
     if question == "parked" and task is not None and (note := engine.parking.execution_park_note(task)):
         return f"the executor's rounds on this node ended without any signal: {note}. Decide what happens to the node."
+    if question == "escalation" and task is not None and task.state == State.VALIDATING:
+        return ("the node is VALIDATING — its executor delivered, and the validation of that delivery ended with no verdict. "
+                "Only you decide what comes next: `reassign`, under a contract that can be decided.")
     return QUESTIONS[question]["ask"]
 
 
@@ -1972,8 +2105,11 @@ def moves_for(engine, task, question: str) -> tuple:
     and both are the user's — the system moving for them continues it by a re-ASSIGN, and silence closes it by its bound
     (§12.5). A machine issuer cancelled one "all 22 criteria pass" over the standing FAIL that escalated it
     (GB_sql_database_tncfrm404). `block` where the issuer's own node admits it: what he cannot answer goes up. A
-    split's holder BLOCKs on the node itself, which he executes."""
+    split's holder BLOCKs on the node itself, which he executes. A block that carries an undecided delivery up is answered
+    by no machine (`Engine.undecided_below`)."""
     moves = QUESTIONS[question]["moves"]
+    if question in ("external", "escalation") and task is not None and engine.undecided_below(task.id):
+        moves = ("block",)
     if question == "parked" and task is not None and engine.parking.execution_park_reason(task):
         # …a session in its place, by any move, is ended again (`execution_park_said`); none where only the user lifts it
         moves = ("cancel", "block")
@@ -1982,9 +2118,10 @@ def moves_for(engine, task, question: str) -> tuple:
         moves = tuple(m for m in moves if m != "drop_dependency")
     if "split_off" in moves and not (task is not None and _named_by_blocks(engine, task.id)):
         moves = tuple(m for m in moves if m != "split_off")
-    if "cancel" in moves and (users_criteria(engine.graph, task) or _offer_lapsed(engine, task)
-                              or _validation_lapsed(engine, task)):
+    if "cancel" in moves and (users_criteria(engine.graph, task) or _offer_lapsed(engine, task)):
         moves = tuple(m for m in moves if m != "cancel")
+    if question == "escalation" and _unjudged(engine, task):
+        moves = tuple(m for m in moves if m not in ("cancel", "redecompose"))
     # …nor `refine` on a plan question at an AUTO root (the user's criteria are mapped by the split it re-cuts), nor
     # twice on one node: each is a multi-minute round, and a machine issuer answered the same question with one after
     # another (instruction audit 2026-11-17, row 9)
@@ -2467,6 +2604,31 @@ def _the_challenge_answered(engine, task_id: TaskId, actor: str, _llm, refusal, 
     return {**said["out"], "status": "applied" if ok else said["out"]["status"], "why": why}
 
 
+def _taken_up(engine, task, answer: dict) -> dict:
+    """An issuer's `block`: his words, over an undecided validation with what was not decided and the texts he proposes."""
+    if not engine.undecided_with_its_issuer(task.id):
+        return _up(engine, task, str(answer.get("justification") or "it cannot be answered here"))
+    return _up(engine, task, _undecided_up(engine, task, _block_said(engine, task, answer)))
+
+
+def _answers_nothing(engine, task, actor: str, answer: dict) -> dict:
+    """A re-issue that leaves what was undecided as it was (`_left_as_it_was`): refused with what would answer it; told so
+    already in this wait, the question goes up — or {}."""
+    try:
+        bad, over = _left_as_it_was(engine, task, answer), _over_the_limit(engine, task, answer)
+        his = _asks_what_is_his(engine, task, _stated(engine, task, answer))
+    except ValueError:              # …malformed: the move's own refusal says how
+        return {}
+    if over and not his:            # …refused by the door each time, it was asked again until the turns ran out
+        return _up(engine, task, _undecided_up(engine, task, over) + _his_way_out(engine, task, TIME))
+    if not bad:
+        return {}
+    if any(UNCHANGED in was for was in _told(engine, task)):
+        return _up(engine, task, _undecided_up(engine, task, "Its issuer's answers leave it as it was"))
+    engine.record_refused_move(task.id, Signal.ASSIGN, actor, bad)
+    return {"status": "refused", "move": "reassign", "why": bad}
+
+
 def issuer_turn(engine, task_id: TaskId, question: str, actor: str, verbs: "Verbs | None" = None,
                 refusal: str = "", _llm=None, where: "str | None" = None, focus: str = "") -> dict:
     """ONE issuer answer: assemble, ask, check, act. `where` — the node's workspace — is the answer's contact; `focus`,
@@ -2481,10 +2643,13 @@ def issuer_turn(engine, task_id: TaskId, question: str, actor: str, verbs: "Verb
         return {"status": "gone"}
     # …he cannot answer it: up, or — where no BLOCK of his is admitted — it waits, and asking him again changes nothing
     if answer.get("move") == "block" and question in ISSUERS_QUESTIONS:
-        return _up(engine, engine.graph.get_task(task_id), str(answer.get("justification") or "it cannot be answered here"))
+        return _taken_up(engine, engine.graph.get_task(task_id), answer)
     if answer.get("move") == "block":
         return _blocked_itself(engine, engine.graph.get_task(task_id),
                                f"{task_id}'s {question}: {answer.get('justification') or 'it cannot be answered here'}")
+    if question == "escalation" and answer.get("move") == "reassign" and (
+            same := _answers_nothing(engine, engine.graph.get_task(task_id), actor, answer)):
+        return same
     before = _contract_checks(engine, task_id)
     tail = TAILS.get(str(answer.get("move")))
     done, why = land_the_machines_move(
@@ -2656,6 +2821,8 @@ def answer_owed_first(engine, agents, ended: set, task) -> Optional[str]:
     (`ended`, beside the ledger's rate), lets the validation start, the question asked on at its rate; and a turn that never ends waits no
     longer than VALIDATING's own bound, which hands the delivery to him (§16.14). A `gone` or a review still running is no
     turn ended: the next sweep asks."""
+    if engine.validation_spent(task.id):        # …no validation of it starts (`validate.after_no_verdict`)
+        return None
     question = dict(open_questions(engine)).get(task.id)
     if question is None or system_mover(engine, agents, task.id, question) is None:
         return None
@@ -2682,6 +2849,8 @@ def _open_questions(engine) -> list[tuple[TaskId, str]]:
             qs += ["unread"] * ob["noted"]
         elif t.state in by_state:
             qs.append(by_state[t.state])
+        elif t.state == State.VALIDATING and engine.undecided_with_its_issuer(t.id) and engine.owed_above(t) is None:
+            qs.append("escalation")
         elif (t.state == State.BLOCKED and not engine.block_clears_itself(t) and not _starved(engine, t)
               and not engine.block_is_the_splits(t.id)):
             qs.append("external")
@@ -3044,21 +3213,19 @@ def settle(engine, agents, task_id: TaskId, question: str, actor: str, verbs: Ve
                f"{what_contact_refuted(engine, task_id) or QUESTIONS[question]['ask'][:200]}) — only the user re-plans it: "
                f"{REPLAN}")
         return _blocked_itself(engine, task, why)     # …and the person's at once, no model asked (`block_up`)
-    # …A CRITERION OF THE USER'S THEIR VALIDATOR CANNOT DECIDE AS WRITTEN is theirs to rewrite: the system only adds to
-    # their criteria (`users_criteria`), and re-presented as written it is refused again
-    if (question == "escalation" and users_criteria(engine.graph, task)
-            and not_decidable_as_written(report := lapsed_report(engine, task))):
-        return _up(engine, task, f"{task_id}'s validation was refused over the user's criteria — "
-                   + "; ".join(refused_why(report, task.spec.criteria))
-                   + f" — a criterion not decidable as written is a defect of its text, not of the work; only the user "
-                     f"rewrites a criterion of theirs: {_his_way(task)}")
     if question == "parked" and engine.parking.execution_park_reason(task) and users_criteria(engine.graph, task):
         # …no move of the system's lifts it: the machine executor that cannot go on says so itself
         return _blocked_itself(engine, task, f"{engine.parking.execution_park_said(task)}; {USERS_WAY}")
+    if question == "escalation" and (why := _past_its_issuer(engine, task)):
+        return _up(engine, task, why)
     if question in ISSUERS_QUESTIONS and not [m for m in moves_for(engine, task, question) if m != "block"]:
-        return _up(engine, task, f"{task_id}: nothing the system may do answers it")
+        # …what a block carries up said again, where no answer of the system's changes it
+        return _up(engine, task, _standing_words(engine, task) if engine.undecided_below(task_id) else
+                   f"{task_id}: nothing the system may do answers it")
     if engine.spent(task_id, own := question in SPLIT_QUESTIONS):
         why = f"{FREE_ANSWERS} answers on this split, nothing passed, delivered or heard from a person since"
+        if question == "escalation" and engine.undecided_with_its_issuer(task_id):
+            why = _undecided_up(engine, task, why)
         return (_blocked_itself if own else _up)(engine, task, f"{task_id} ({question}): {why}")
     if question == "split":
         return _split_round(engine, task_id, actor, verbs)

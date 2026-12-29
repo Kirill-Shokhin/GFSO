@@ -15,7 +15,7 @@ from typing import Iterable, Mapping, Optional, Sequence
 from gfso.config import VALIDATOR_PYTHON
 from gfso.core.types import INPUTS_TOKEN, Criteria, Probe
 from gfso.core.graph.model import is_its_executor
-from gfso.core.protocol.invariants import (ON_NO_DELIVERY, OVER_A_PASS, PAST_BOUND, SYSTEM_HELD, SYSTEM_RAN, SYSTEM_UNDECIDED,
+from gfso.core.protocol.invariants import (ON_NO_DELIVERY, OVER_A_PASS, PAST_BOUND, SYSTEM_HELD, SYSTEM_RAN, SYSTEM_UNDECIDED, VALIDATORS_WORD,
                                           UNDER_THE_DEFAULT, UNOBSERVED,
                                           coverage_said, emits_a_constant,
                                           good_probes, left_out, probe_held, probes_of, spoken_verdict, underprobed,
@@ -271,7 +271,17 @@ UNREACHED_SPENT = ("nothing observed decides it on this delivery — the instrum
 
 
 def refused_why(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria] = (), spent: bool = False) -> list[str]:
-    """For each criterion a refused report left undecided — the criterion, its validator's word, its evidence, and what
+    """What a refused report left undecided, a line for each (`_refused`)."""
+    return [line for _, line in _refused(per_criterion, criteria, spent)]
+
+
+def left_undecided(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria]) -> list[str]:
+    """The names of the criteria a refused report left undecided (`refused_why` says why of each)."""
+    return list(dict.fromkeys(n for names, _ in _refused(per_criterion, criteria) for n in names))
+
+
+def _refused(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria] = (), spent: bool = False) -> list[tuple]:
+    """(the criteria it is about, the line) for each criterion a refused report left undecided — the criterion, its validator's word, its evidence, and what
     that class asks of the node's issuer (`WRITTEN_AS`, `PAST_ITS_BOUND`, `UNREACHED`) — THE one rendering, for the
     machine issuer's question and the person's frontier at the lapse (§12.2: the bound hands the node over; Thm 11: with
     why). Read off the report's own words AND its gaps: a criterion the validator called `pass` with a behaviour it named
@@ -280,6 +290,7 @@ def refused_why(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria] =
     its ⊥ is recorded, so no class is told a re-presentation helps."""
     unreached = UNREACHED_SPENT if spent else UNREACHED
     asks = lambda e: (WRITTEN_AS if str(e.get("criterion")) in not_decidable_as_written([e]) else
+                      f"its validator's own word is `{NOT_DECIDABLE}`: {WRITTEN_AS}" if e.get(VALIDATORS_WORD) == NOT_DECIDABLE else
                       PAST_ITS_BOUND if e.get(PAST_BOUND) and e.get(PAST_WHOLE) else
                       SYSTEM_COULD_NOT if e.get(SYSTEM_UNDECIDED) else unreached)
     unseen, unrun = underprobed(per_criterion), unrun_pinned(criteria, per_criterion) if criteria else {}
@@ -289,8 +300,8 @@ def refused_why(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria] =
     for e in per_criterion or ():
         c = str(e.get("criterion"))
         if spoken_verdict(e.get("verdict")) != "pass":
-            out.append(f"{c} — {spoken_verdict(e.get('verdict')) or 'no word'}: "
-                       f"«{str(e.get('evidence') or 'no evidence given').strip()[:400]}» — {asks(e)}")
+            out.append(([c], f"{c} — {spoken_verdict(e.get('verdict')) or 'no word'}: "
+                             f"«{str(e.get('evidence') or 'no evidence given').strip()[:400]}» — {asks(e)}"))
         elif gap := [*(f"named and observed by no labelled probe: {b}" for b in unseen.get(c, ())),
                      *(f"the report says nothing observed it: {b}" for b in unobserved_of(e)),
                      *(f"a divergence beside its pass, not observed or refuted — the report does not say which: {d}"
@@ -298,12 +309,36 @@ def refused_why(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria] =
                      *(f"pinned procedure in words performed and shown not holding: {p} — its criterion's fail"
                        if p in failed else f"pinned procedure in words not performed: {p}" if p in words else
                        f"pinned check not cited from the system's run: {p}" for p in unrun.get(c, ()))]:
-            out.append(f"{c} — pass, undecided: {'; '.join(gap)} — {unreached}")
+            out.append(([c], f"{c} — pass, undecided: {'; '.join(gap)} — {unreached}"))
     # …and what a report left out: one whose entries all pass was else told as «no reading of this delivery»
     names = [c.name for c in criteria or ()]
     if per_criterion and (missing := left_out(names, per_criterion)):
-        out.append(f"{coverage_said(names, missing)} — the instrument's gap, not the criteria's")
+        out.append((missing, f"{coverage_said(names, missing)} — the instrument's gap, not the criteria's"))
     return out
+
+
+#: what left a delivery undecided, by its record (`what_left_it`), the first that holds of any criterion
+WORDS, PLACE, REPORT, TIME = "words", "place", "report", "time"
+
+
+def what_left_it(per_criterion: Sequence[Mapping], criteria: Sequence[Criteria]) -> str:
+    """Why a refused report left its criteria undecided — THE one reading of the record for whose gap it is: WORDS, the
+    validator itself did not say pass, or said what it did not observe or saw differ; PLACE, the system's own run of the
+    check decided nothing where it ran; REPORT, the report left the criterion or a behaviour of it out; TIME, the check
+    ran past its bound and nothing else stands against it. "" where no criterion is named."""
+    said = {str(e.get("criterion")): e for e in per_criterion or ()}
+
+    def kind(e) -> str:
+        """The cause of one criterion's entry."""
+        if e is None:
+            return REPORT
+        if (e.get(VALIDATORS_WORD) or spoken_verdict(e.get("verdict"))) != "pass" or unobserved_of(e) or any(
+                str(d).strip() for d in e.get("divergences") or ()):
+            return WORDS
+        return PLACE if e.get(SYSTEM_UNDECIDED) or e.get(ON_NO_DELIVERY) else (
+            TIME if e.get(PAST_BOUND) and not underprobed([e]) else REPORT)
+    found = {kind(said.get(n)) for n in left_undecided(per_criterion, criteria)}
+    return next((k for k in (WORDS, PLACE, REPORT, TIME) if k in found), "")
 
 
 def bottom_recorded(rec: Optional[Mapping]) -> bool:
@@ -322,8 +357,8 @@ def no_ask_changes(gaps: Mapping[str, Sequence[str]], per_criterion: Sequence[Ma
     written = {c for c, b in gaps.items() if c not in bound and len(b) == 1 and str(b[0]).startswith(AS_WRITTEN)}
     if not gaps or set(gaps) != bound | written:
         return ""
-    return (f"{NOT_ASKED_AGAIN}: no further validation of this delivered tree changes it — VALIDATING's bound hands the "
-            f"node to its issuer (§12.2): " + "; ".join(f"{', '.join(sorted(cs))} — {asks}" for cs, asks in
+    return (f"{NOT_ASKED_AGAIN}: no further validation of this delivered tree changes it — its issuer is asked now "
+            f"(§12.13): " + "; ".join(f"{', '.join(sorted(cs))} — {asks}" for cs, asks in
                                                        ((bound, PAST_ITS_BOUND), (written, WRITTEN_AS)) if cs))
 
 
@@ -443,7 +478,7 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
     for e in per_criterion or ():
         # …the system's marks are the engine's alone: a report cannot ⊥ its own FAIL nor speak as the system
         e = {k: v for k, v in e.items() if k not in (PAST_BOUND, PAST_WHOLE, UNDER_THE_DEFAULT, OVER_A_PASS,
-                                                     ON_NO_DELIVERY, SYSTEM_UNDECIDED)}
+                                                     ON_NO_DELIVERY, SYSTEM_UNDECIDED, VALIDATORS_WORD)}
         on = list(dict.fromkeys(rests.get(_norm(e.get("criterion")), ())))
         # …a command of the validator's that is a pin the system ran and recorded held, or quoted from its row: that run,
         # no shell of its own
@@ -480,7 +515,7 @@ def with_engine_observations(per_criterion: Sequence[Mapping], criteria: Sequenc
             # …a text bash cannot parse is the check's own: no run of the system's lifts it, so the report is a reading
             # of the input, never re-presented for a fresh run (`Engine.input_spent`, §12.16 (ii))
             transient = [pid for pid in blind if pid not in late and not unseen[pid].get(UNPARSED)]
-            e = {**e, "verdict": "undecidable", "probe": probes,
+            e = {**e, "verdict": "undecidable", VALIDATORS_WORD: spoken_verdict(e.get("verdict")), "probe": probes,
                  **({PAST_BOUND: late, PAST_WHOLE: all(unseen[pid].get("whole") for pid in late)} if late else {}),
                  **({UNDER_THE_DEFAULT: d} if (d := [pid for pid in late if unseen[pid].get("bound_supplied")]) else {}),
                  **({ON_NO_DELIVERY: other} if other else {}), **({SYSTEM_UNDECIDED: transient} if transient else {}),
@@ -568,7 +603,7 @@ def _printed(o: Mapping) -> str:
 
 def _on_no_delivery(e: dict, why: list) -> dict:
     """`e` as ⊥ for its criterion, `why` its reasons (`ON_NO_DELIVERY`): a pass observed on no delivered tree."""
-    return {**e, "verdict": "undecidable", ON_NO_DELIVERY: [*(e.get(ON_NO_DELIVERY) or ()), *why],
+    return {**e, "verdict": "undecidable", VALIDATORS_WORD: e.get(VALIDATORS_WORD) or spoken_verdict(e.get("verdict")), ON_NO_DELIVERY: [*(e.get(ON_NO_DELIVERY) or ()), *why],
             "evidence": " | ".join(why + [str(e["evidence"])] if e.get("evidence") else why)}
 
 

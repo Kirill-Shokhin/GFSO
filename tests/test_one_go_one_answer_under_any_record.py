@@ -303,6 +303,18 @@ def test_his_words_on_another_block_do_not_open_his_cut(mode):
     e.stop()
 
 
+def _left_undecided(e) -> None:
+    """The part `root.core` delivered, its validator finding its first criterion not decidable as written."""
+    part = e.graph.get_task(TaskId("root.core"))
+    for sig, more in ((Signal.ACCEPT, {}), (Signal.DELIVER, {"result": "done"})):
+        e.send_signal_sync(SignalData(signal=sig, task_id=part.id, source=part.assignee, **more))
+    e.wait_idle()
+    assert e.graph.get_state(part.id) == State.VALIDATING
+    e.record_rejected_report(part.id, "NOT ASKED AGAIN", [
+        {"criterion": c.name, "verdict": "not_decidable" if c is part.spec.criteria[0] else "pass", "evidence": "names nothing to observe"}
+        for c in part.spec.criteria])
+
+
 @pytest.mark.parametrize("question", ["escalation", "dispute"])
 @pytest.mark.parametrize("mode", ["solo", "semi", "auto"])
 def test_a_part_of_his_plan_only_he_rewrites_blocks_until_his_plan(mode, question, monkeypatch):
@@ -311,9 +323,8 @@ def test_a_part_of_his_plan_only_he_rewrites_blocks_until_his_plan(mode, questio
     block, round after round (critic over 521d3bf2, 2 and 3)."""
     e = _his_plan(mode)
     monkeypatch.setattr(I, "_still_open", lambda *a: True)
-    monkeypatch.setattr(I, "lapsed_report", lambda *a: [{"criterion": "c1"}])
-    monkeypatch.setattr(I, "not_decidable_as_written", lambda r: {"c1": "names nothing to observe"})
-    monkeypatch.setattr(I, "refused_why", lambda *a, **k: ["c1: names nothing to observe"])
+    if question == "escalation":
+        _left_undecided(e)
     monkeypatch.setattr(I, "issuer_turn", lambda *a, **k: {"status": "unparsed"})
     out = I.settle(e, _agents_of(e), TaskId("root.core"), question, "exec-1", _verbs())
     assert out.get("move") == "block" and e.graph.get_state(ROOT) == State.BLOCKED, out
@@ -340,9 +351,8 @@ def test_a_block_on_his_plan_under_the_systems_acceptance_is_his_at_once(questio
             e.send_signal_sync(I.SignalData(signal=Signal.ACCEPT, task_id=t.id, source=t.assignee))
             e.wait_idle()
     monkeypatch.setattr(I, "_still_open", lambda *a: True)
-    monkeypatch.setattr(I, "lapsed_report", lambda *a: [{"criterion": "c1"}])
-    monkeypatch.setattr(I, "not_decidable_as_written", lambda r: {"c1": "names nothing to observe"})
-    monkeypatch.setattr(I, "refused_why", lambda *a, **k: ["c1: names nothing to observe"])
+    if question == "escalation":
+        _left_undecided(e)
     monkeypatch.setattr(I, "issuer_turn", lambda *a, **k: {"status": "unparsed"})
     out = I.settle(e, _agents_of(e), TaskId("root.core"), question, "exec-1", _verbs())
     assert out.get("move") == "block" and e.graph.get_state(ROOT) == State.BLOCKED, out

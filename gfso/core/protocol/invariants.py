@@ -30,6 +30,9 @@ ON_NO_DELIVERY = "on_no_delivery"
 #: …the pins of such an entry the system's run did not decide short of their bound (N7): the system's own fault, which
 #: the one re-ask on the same delivery meeting again leaves recorded as ⊥ for its issuer (`validate.after_no_verdict`)
 SYSTEM_UNDECIDED = "system_undecided"
+#: …and beside such a mark, the word the validator itself gave: overwritten, its «reads two ways» was lost under a check cut
+#: by its time, the seconds alone were given, and the next validation passed the person's goal unasked
+VALIDATORS_WORD = "validators_word"
 #: the marks of an entry whose non-pass word is the system's own, from its run of the pins — not the report's
 SYSTEMS_WORD = (OVER_A_PASS, PAST_BOUND, ON_NO_DELIVERY, SYSTEM_UNDECIDED)
 #: on a probe citing a pinned check the system's own run on the delivery matched: the system's observation, no command

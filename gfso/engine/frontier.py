@@ -15,6 +15,7 @@ from gfso.core.graph.review import asked_again, at_contact, is_undecided, owners
 from gfso.core.protocol.fsm import CHALLENGE_FROM_SAID
 from gfso.core.types import (Action, DoneReason, Signal, State, TERMINAL_STATES, WORK_STATES, Task, TaskId,
                              Verdict, Wait, settled_positive)
+from .audit import standing_block
 from .moves import PERSONS_MOVES, REASSIGN, Move, door_holder, door_role
 from .parking import USERS_WAY
 from .unread import blocker as unread_blocker
@@ -183,7 +184,8 @@ def call_of(m: Move) -> dict:
     """A `Move` offered in a directive's words as a step's call (`call`): the node by the argument its verb takes."""
     if m.signal:
         return signal(m.node, m.signal)
-    more = {"verdict": VERDICT} if m.verb == "record_verdict" else {}
+    # …a revision with no field to change is refused at the door: its deadline is the one that leaves the contract as it stands
+    more = {"record_verdict": {"verdict": VERDICT}, "revise": {"deadline": "<deadline>"}}.get(m.verb, {})
     return call(m.verb, **{{"decompose": "parent_id", "auto_decompose": "root_id"}.get(m.verb, "task_id"): m.node}, **more)
 
 
@@ -317,6 +319,10 @@ class NodeSteps:
                     signal(t.id, Signal.FAIL.name, failed_criteria=list(through)))
         if (_repair := self._plan_repair_before_signing(t, nm)) is not None:
             return _repair
+        if self.engine.left_to_him(t.id) and self.engine.his_to_make(t.id):
+            # …left to the person by the machine that issues for him: the question is answered, no verdict is signed
+            return (1, t, Action.RESOLVE, f"DECIDE on '{t.id}' ({nm}): {self.engine.issuer_moves_on(t.id)}",
+                    first_call(self.engine, self.engine.undecided_lifts(t.id)))
         # …AND WHETHER AN INSTRUMENT HAS ALREADY TRIED AND COME BACK WITH NOTHING. The engine
         # stores every refused report on the node, with a count, and tells the CALLER of
         # `validate_result` what it means — but the caller of a hand-driven validation is not
@@ -599,6 +605,8 @@ class NodeSteps:
             cand = (5, t, Action.RESOLVE,
                     f"'{t.id}' ({nm}) is BLOCKED"
                     + (f" on {', '.join(_bl)}" if _bl else "")
+                    + (f" with a delivery of its own undecided — «{standing_block(self.engine.audit_log(t.id)).reason}»"
+                       if not self.engine.asked_of_him(t.id) and self.engine.undecided_below(t.id) else "")
                     + (f". {theirs} (Inv-8: BLOCKED's owner is the issuer). If the "
                        if (theirs := self.engine.persons_answer(t.id)) else
                        ". It is YOURS to move (Inv-8: BLOCKED's owner is the issuer). If the ")
@@ -846,6 +854,7 @@ class NodeSteps:
         `Engine.his_to_make`): told only the call, an agent signed the person's verdict itself (critic over 92e50175). A
         check's run stays the agent's: labelled the person's, the run he is told to make was held back (over a3bda3a1)."""
         named = (REASSIGN,) if (move or {}).get("verb") == "reassign" else \
+            (Signal.ASSIGN.name,) if (move or {}).get("verb") == "edit_criteria" else \
             str((move or {}).get("signal") or "").split("|") if (move or {}).get("verb") == "signal" else ()
         if move is None or role != "issuer" or move.get("task_id", str(t.id)) != str(t.id) or not named \
                 or not set(named) <= set(PERSONS_MOVES) or not self.engine.his_to_make(t.id):
