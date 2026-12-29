@@ -18,7 +18,7 @@ from pathlib import PurePosixPath
 from typing import Iterable, Mapping, Optional
 
 from gfso.core.types import INPUTS_TOKEN, Criteria, Probe
-from gfso.core.protocol.shell import commands, substitution_end
+from gfso.core.protocol.shell import Op, commands, substitution_end, tokens
 
 
 #: What a probe's command runs, read as the shell would run it (`shell.commands`) — the guard below is about WHERE
@@ -511,6 +511,38 @@ def _bodies_run(runs: list, files: Mapping[str, str]) -> list[str]:
             out += [b for f, b in conftests.items() if (posixpath.dirname(f) + "/") in ("/", d + "/")
                     or d.startswith(posixpath.dirname(f) + "/")]
     return out
+
+
+def only_handed(cmd: str, files: Mapping[str, str]) -> set[str]:
+    """The pinned files `cmd` is PROVEN to only hand, as operands, to pinned Python programs — samples those programs
+    answer about, not code. Proven where the whole command is such runs one after another (`python {inputs}/judge.py
+    {inputs}/form.txt`, a `for` over one pattern included) and the file is no `.py` a program could import; whatever else
+    stands in it — a pipe, a redirection, a substitution, any other command — proves nothing, and every file is code:
+    a reader that listed the ways to run a file admitted each one it missed. What a pinned program itself does with
+    what it is handed is not read."""
+    handed, st = set(), {"here": None, "env": {}, "var": {}}
+    # …`${…}` and `$[…]` too: the reader keeps their text whole, a substitution inside them unrecorded
+    if any(t not in (";", "&&", "||", "\n") if isinstance(t, Op) else t.subs or "${" in t or "$[" in t
+           for t in tokens(cmd)):
+        return set()
+    for kind, *rest in commands(cmd):
+        words = [_expanded(w, st) for w in rest[0]] if kind == "cmd" else []
+        if words[:1] == ["for"] and len(words) == 4:
+            _for(words[1:], st)
+            continue
+        if words == ["done"]:
+            continue
+        run = _prefixed(list(words), st)[0]            # …a copy: it takes the prefix off the list it is given
+        if not run or not _INTERPRETER.fullmatch(PurePosixPath(run[0]).name):
+            return set()
+        _, mode, _, i = _interpreter_options(run)
+        program, operands = run[i:i + 1], [w for w in run[i + 1:] if INPUTS_TOKEN in w]
+        named = [{f for f in files if fnmatch.fnmatchcase(f"{INPUTS_TOKEN}/{f}", w)} for w in operands]
+        if mode or program not in [[f"{INPUTS_TOKEN}/{f}"] for f in files if f.endswith(".py")] or not all(named) or any(
+                INPUTS_TOKEN in w for w in words[:len(words) - len(run) + i]):
+            return set()
+        handed.update(*named)
+    return {f for f in handed if not f.endswith(".py")}
 
 
 def _files_of(probe: Probe) -> dict[str, str]:

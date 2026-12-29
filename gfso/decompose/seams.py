@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import re
 
+from gfso.core.protocol.probe_runs import only_handed
+from gfso.core.types import Probe
+
 
 class SeamFinding(str):
     """A seam finding: its text, with its kind (`RUNS`, `SEAM`, `SHARED`) and the part it is about held beside it — a
@@ -181,10 +184,16 @@ def refused_deferrals(spec: dict) -> dict[str, str]:
 _PATH = re.compile(r"(?<![\w}/.$-])\./([\w.+-][\w./+-]*)")
 
 
+def _checks(k: dict) -> list[tuple[str, dict]]:
+    """Each of a part's checks as (its command, its pinned files by name), read as every door's is (`Probe.of`): the
+    model's answer lists its files and a plan file maps them, and a rule reading only the map called a plan clean at its
+    build and refused it at the go."""
+    return [(p.command, dict(p.inputs)) for c in k.get("criteria") or () for p in map(Probe.of, c.get("check") or ())]
+
+
 def _paths(k: dict) -> set[str]:
     """The `./` paths a part's probes name — what its checks run or read in the work's tree."""
-    return {_norm(m) for c in k.get("criteria") or () for p in c.get("check") or ()
-            for m in _PATH.findall(str(p.get("command") or ""))}
+    return {_norm(m) for cmd, _ in _checks(k) for m in _PATH.findall(cmd)}
 
 
 _IMPORT = re.compile(r"^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import[ \t]+\(?([\w ,\t]+)|import[ \t]+([\w., \t]+))", re.M)
@@ -194,10 +203,11 @@ def _modules(k: dict) -> set[tuple[str, ...]]:
     """The Python modules a part's probes import — in the files pinned beside them and in their commands — each as
     the paths that would define it, the most specific first: `from myre.parser import parse` is `myre/parser/parse`,
     then `myre/parser`. A pin is a file the check runs, so what it imports is what the check runs, whatever `runs`
-    declares (a regex engine's parser pins ran `import myre; myre.compile`, whose package the api part wrote last)."""
-    texts = [str(p.get("command") or "") for c in k.get("criteria") or () for p in c.get("check") or ()]
-    texts += [str(b) for c in k.get("criteria") or () for p in c.get("check") or ()
-              for b in ((p.get("inputs") or {}).values() if isinstance(p.get("inputs"), dict) else ())]
+    declares (a regex engine's parser pins ran `import myre; myre.compile`, whose package the api part wrote last) —
+    all but a sample proven to be only handed to a pinned program (`only_handed`): two independent tools, each checked by
+    a judge tried on the text `import tocsv`, were refused at the go for it (2026-12-28)."""
+    texts = [t for cmd, pins in _checks(k)
+             for t in (cmd, *(pins[n] for n in pins.keys() - only_handed(cmd, pins)))]
     out = set()
     for t in texts:
         for frm, names, plain in _IMPORT.findall(t.replace("\\n", "\n").replace(";", "\n")):
