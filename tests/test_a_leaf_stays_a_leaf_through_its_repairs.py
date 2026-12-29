@@ -28,9 +28,9 @@ UNASKED = _crit("empty_dir", "An empty directory prints nothing.", "", "python3 
 SINGLE = "ls *.py | wc -l"
 #: …what a repair of a leaf is told
 LEAF = "THIS GOAL IS A LEAF (D = ∅): it carries no parts, mappings or seams"
-#: …what the repair makes of the criteria: the clause no check refused is pinned
+#: …what the repair makes of the criteria: the clause no check refused is pinned, the one nobody asked removed by name
 FIXED = [_crit("small_program", f"{SMALL} {ONE}", "Make a small utility", SINGLE, "wc -l < exts.py"), ARGUMENT]
-CRITERIA = {"root_criteria": FIXED}
+CRITERIA = {"root_criteria": FIXED, "remove_root_criteria_names": ["empty_dir"]}
 
 
 def _part(i, criteria=FIXED):
@@ -159,7 +159,7 @@ def test_two_built_parts_a_repair_merges_leave_a_plan_the_go_takes(monkeypatch):
     # …folded into the whole, the one left was gone from the spec while both stood in the graph the plan is written from
     shared = [{**p, "writes": ["exts.py"]} for p in TWO_PARTS["subtasks"]]
     two = {**TWO_PARTS, "subtasks": shared, "deps": []}
-    merged = {"subtasks": [{**shared[0], "criteria": FIXED}], "mappings": _maps("count", "count")}
+    merged = {"subtasks": [{**shared[0], "criteria": FIXED}], "mappings": _maps("count", "count"), "remove_subtask_ids": ["read"]}
     llm = Scripted(BY_NUMBER, two, {"mappings": two["mappings"]}, merged)
     kids, spec, _ = _built(monkeypatch, llm, written=True)
     assert kids == ["root.count"] and [k["id"] for k in spec["subtasks"]] == ["count"]

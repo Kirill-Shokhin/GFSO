@@ -148,8 +148,8 @@ def test_a_renamed_criterion_leaves_no_stale_finding():
             self.repairs.append(user)
             rc = _dash_named_plan(FIXED)["root_criteria"]
             rc[0] = dict(rc[0], name="head-forms")
-            return {"root_criteria": rc, "mappings": [{"criterion": "head-forms", "child_id": "a"},
-                                                      {"criterion": "rc2", "child_id": "b"}]}
+            return {"root_criteria": rc, "remove_root_criteria_names": ["rc1"],
+                    "mappings": [{"criterion": "head-forms", "child_id": "a"}, {"criterion": "rc2", "child_id": "b"}]}
     llm = _Renames()
     _, _, problems = _build(llm, authored=True)
     assert len(llm.repairs) == 1 and not any("rc1" in p for p in problems), (len(llm.repairs), problems)

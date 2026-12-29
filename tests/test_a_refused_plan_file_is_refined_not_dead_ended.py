@@ -27,12 +27,13 @@ def test_a_plan_the_admission_refuses_is_repaired_by_the_round(monkeypatch):
     assert not out["notes"][-1]["answer"].startswith("the plan is unchanged"), out["notes"][-1]["answer"]
 
 
-def test_a_repair_that_re_emits_part_of_a_list_drops_only_what_its_findings_name():
+def test_a_repair_that_re_emits_part_of_a_list_drops_only_what_it_removes():
     """A repair over a few refused probes re-emitted 3 of a plan's 38 criteria, and the rest were dropped silently
-    (V3_cc2, haiku): what the patch leaves out stays, unless a finding the repair answers names it."""
+    (V3_cc2, haiku): what the patch leaves out stays; an orphan part leaves where the patch removes it."""
     spec = {"subtasks": [{"id": "a"}, {"id": "b"}, {"id": "orphan"}],
             "root_criteria": [{"name": "x"}, {"name": "y", "check": []}]}
-    fixed = {"subtasks": [{"id": "a", "name": "fixed"}], "root_criteria": [{"name": "y", "check": ["p"]}]}
-    out = D._patched(spec, fixed, "CHECK-1b: part orphan addresses no criterion")
+    fixed = {"subtasks": [{"id": "a", "name": "fixed"}], "root_criteria": [{"name": "y", "check": ["p"]}],
+             "remove_subtask_ids": ["orphan"]}
+    out = D._patched(spec, fixed)
     assert [s["id"] for s in out["subtasks"]] == ["a", "b"] and out["subtasks"][0]["name"] == "fixed"
     assert [c["name"] for c in out["root_criteria"]] == ["y", "x"] and out["root_criteria"][0]["check"] == ["p"]

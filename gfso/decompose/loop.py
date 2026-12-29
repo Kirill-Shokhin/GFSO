@@ -273,7 +273,16 @@ AUDIT_SCHEMA = {
 
 # The repair call PATCHES: every field optional — the corrective audit re-emits ONLY what it changes
 # (a full-spec re-emission on a 16-subtask graph cost 33.7k output tokens / 312s, observed live).
-AUDIT_SCHEMA_PATCH = {**AUDIT_SCHEMA, "required": []}
+# …and what leaves the plan is named, by a repair and a fold alike: nothing leaves by being left out
+_REMOVALS = {
+    "remove_subtask_ids": {"type": "array", "items": {"type": "string"}, "description":
+        "Ballast / merged-away components (their mappings and seams are cleaned up automatically)."},
+    "remove_root_criteria_names": {"type": "array", "items": {"type": "string"}},
+    "remove_subtask_criteria": {"type": "array", "items": AUDIT_SCHEMA["properties"]["mappings"]["items"], "description":
+        "Criteria that leave a subtask (`child_id`), the old name of a renamed one too: one its new text only leaves out "
+        "stays."},
+}
+AUDIT_SCHEMA_PATCH = {**AUDIT_SCHEMA, "properties": {**AUDIT_SCHEMA["properties"], **_REMOVALS}, "required": []}
 
 _SUBTASK_ITEM = AUDIT_SCHEMA["properties"]["subtasks"]["items"]
 
@@ -290,11 +299,10 @@ FOLD_SCHEMA = {
             "NEW D components (genuinely new truth-makers). Same shape as subtasks."},
         "update_subtasks": {"type": "array", "items": _SUBTASK_ITEM, "description":
             "Sharpened EXISTING components, matched by id — each replaces its node wholesale "
-            "(re-emit the node complete: name, description, ALL its criteria)."},
-        "remove_subtask_ids": {"type": "array", "items": {"type": "string"}, "description":
-            "Ballast / merged-away components (their mappings and seams are cleaned up automatically)."},
+            "(re-emit the node complete: name, description, ALL its criteria), but a criterion it leaves out stays: "
+            "one leaves only by `remove_subtask_criteria`."},
+        **_REMOVALS,
         "add_root_criteria": {"type": "array", "items": _NAME_DESC},
-        "remove_root_criteria_names": {"type": "array", "items": {"type": "string"}},
         "add_mappings": {"type": "array", "items": AUDIT_SCHEMA["properties"]["mappings"]["items"]},
         "remove_mappings": {"type": "array", "items": AUDIT_SCHEMA["properties"]["mappings"]["items"]},
         "add_deps": {"type": "array", "items": AUDIT_SCHEMA["properties"]["deps"]["items"]},
@@ -415,42 +423,72 @@ def audit_fold(llm: LLMProviderPort, request: str, state_md: str, holes: str,
     return patch
 
 
-def _apply_removals(s: dict, patch: dict, ops: list) -> None:
-    """The removal phase of a fold, in place: subtasks, root criteria, mappings, risks.
+def apply_removals(s: dict, patch: dict, ops: list) -> None:
+    """The removal phase of a fold or a repair (`decompose._patched`), in place: subtasks, criteria, mappings, risks.
 
     Removals run FIRST and clean what referenced them (a removed subtask takes its mappings
     and seams with it — referential integrity by construction). Split out because the merge
     is three phases and only the first one is about taking things away.
     """
-    rm_ids = {str(x) for x in patch.get("remove_subtask_ids", [])} & {str(c.get("id")) for c in s["subtasks"]}
+    rm_ids = {str(x) for x in patch.get("remove_subtask_ids") or []} & {str(c.get("id")) for c in s.get("subtasks") or []}
     if rm_ids:
         s["subtasks"] = [c for c in s["subtasks"] if str(c.get("id")) not in rm_ids]
-        s["mappings"] = [m for m in s["mappings"] if str(m.get("child_id")) not in rm_ids]
-        s["deps"] = [d for d in s["deps"]
+        s["mappings"] = [m for m in s.get("mappings") or [] if str(m.get("child_id")) not in rm_ids]
+        s["deps"] = [d for d in s.get("deps") or []
                      if str(d.get("from")) not in rm_ids and str(d.get("to")) not in rm_ids]
         ops.append(f"-D {', '.join(sorted(rm_ids))}")
-    rm_rc = {str(x) for x in patch.get("remove_root_criteria_names", [])} \
-        & {str(c.get("name")) for c in s["root_criteria"]}
+    rm_rc = {str(x) for x in patch.get("remove_root_criteria_names") or []} \
+        & {str(c.get("name")) for c in s.get("root_criteria") or []}
     if rm_rc:
         s["root_criteria"] = [c for c in s["root_criteria"] if str(c.get("name")) not in rm_rc]
-        s["mappings"] = [m for m in s["mappings"] if str(m.get("criterion")) not in rm_rc]
-        ops.append(f"-V(root) {len(rm_rc)}")
+        s["mappings"] = [m for m in s.get("mappings") or [] if str(m.get("criterion")) not in rm_rc]
+        ops.append(f"-V(root) {quoted(sorted(rm_rc))}")
+    rm_pc = {(str(x.get("child_id")), str(x.get("criterion"))) for x in patch.get("remove_subtask_criteria") or []
+             if isinstance(x, dict)}
+    for i, part in enumerate(s.get("subtasks") or []):
+        leaves = lambda c: (str(part.get("id")), str(c.get("name"))) in rm_pc
+        if gone := [c.get("name") for c in part.get("criteria") or [] if leaves(c)]:
+            s["subtasks"] = [*s["subtasks"][:i], {**part, "criteria": [c for c in part["criteria"] if not leaves(c)]},
+                             *s["subtasks"][i + 1:]]
+            ops.append(f"-V({part.get('id')}) {quoted(gone)}")
     for key, tgt, idf in (("remove_mappings", "mappings",
                            lambda x: (str(x.get("criterion")), str(x.get("child_id")))),
                           ("remove_deps", "deps", lambda x: (str(x.get("from")), str(x.get("to"))))):
-        rm = {idf(x) for x in patch.get(key, [])}
+        if not (patch.get(key) and s.get(tgt)):
+            continue
+        rm = {idf(x) for x in patch[key]}
         kept = [x for x in s[tgt] if idf(x) not in rm]
         if len(kept) != len(s[tgt]):
             ops.append(f"-{tgt} {len(s[tgt]) - len(kept)}")
             s[tgt] = kept
     for key, tgt, idf in (("remove_accepted_risks_items", "accepted_risks", lambda x: str(x.get("item"))),
                           ("remove_scope_items", "scope", lambda x: str(x.get("item")))):
-        rm = {str(x) for x in patch.get(key, [])}
+        if not (patch.get(key) and s.get(tgt)):
+            continue
+        rm = {str(x) for x in patch[key]}
         kept = [x for x in s[tgt] if idf(x) not in rm]
         if len(kept) != len(s[tgt]):
             ops.append(f"-{tgt} {len(s[tgt]) - len(kept)}")
             s[tgt] = kept
 
+
+def quoted(names) -> str:
+    """Criteria as a progress line names them: a name may carry commas of its own."""
+    return ", ".join(f"«{n}»" for n in names)
+
+
+def with_left_out(part: dict, was: list, said: list) -> dict:
+    """`part` as a repair or a fold writes it again, with each criterion of `was` its new text leaves out, `said` by name:
+    taken wholesale, a two-part plan went from 12 criteria of its parts to 6 over its rounds, no line naming one, and its
+    go was held on what they had decided (2026-12-28). One leaves only where the answer removes it (`apply_removals`);
+    one written under a new name with the old not removed stands beside it — nothing in the answer ties the two."""
+    new = part.get("criteria") or []
+    here = {str(c.get("name")) for c in new if isinstance(c, dict)}
+    left = [c for c in was if str(c.get("name")) not in here]
+    if not left:
+        return part
+    said.append(f"{part.get('id')} keeps {quoted(c.get('name') for c in left)}, left out of its new text and not removed")
+    return {**part, "criteria": was if all(c in was for c in new) else [*new, *left]}
 
 
 def _no_empty_deferral(part: dict) -> dict:
@@ -476,7 +514,7 @@ def fold_merge(spec: dict, patch: dict) -> tuple[dict, list[str]]:
             s[k] = patch[k]
             ops.append(k)
 
-    _apply_removals(s, patch, ops)
+    apply_removals(s, patch, ops)
     # …derivations accumulate, a later one for a probe standing over an earlier (`derivations.derivation`): they change no
     # node, so no op
     if patch.get("derivations"):
@@ -484,10 +522,11 @@ def fold_merge(spec: dict, patch: dict) -> tuple[dict, list[str]]:
 
     files = _pinned_files(s)
     was = {str(c.get("id")): c.get("criteria") or [] for c in s["subtasks"]}
-    upd = {str(c.get("id")): _filling_named_inputs(_keeping_the_pinned_inputs(
+    kept: list[str] = []
+    upd = {str(c.get("id")): with_left_out(_filling_named_inputs(_keeping_the_pinned_inputs(
                dict(c, criteria=_asked_carried(c["criteria"], was.get(str(c.get("id"))) or []))
                if isinstance(c.get("criteria"), list) else c,
-               s["subtasks"]), files)
+               s["subtasks"]), files), was.get(str(c.get("id"))) or [], kept)
            for c in patch.get("update_subtasks", [])}
     changed = [str(c.get("id")) for c in s["subtasks"] if str(c.get("id")) in upd and upd[str(c.get("id"))] != c]
     if changed:
@@ -497,7 +536,7 @@ def fold_merge(spec: dict, patch: dict) -> tuple[dict, list[str]]:
         s["subtasks"] = [_no_empty_deferral(({"split_after": c["split_after"]} if c.get("split_after") else {})
                                             | upd[str(c.get("id"))]) if str(c.get("id")) in upd else c
                          for c in s["subtasks"]]
-        ops.append(f"~D {', '.join(changed)}")
+        ops += [f"~D {', '.join(changed)}", *kept]
     unknown_upd = [c for cid, c in upd.items() if cid not in {str(c.get("id")) for c in s["subtasks"]}]
 
     def _add(tgt: str, items: list, idf) -> None:
@@ -582,8 +621,9 @@ LEAF_FIX = "\n\nTHIS GOAL IS A LEAF (D = ∅): it carries no parts, mappings or 
 #: …and of what its patch does to the plan (`decompose._patched`)
 PATCHED = ("In `root_criteria` and `subtasks` give only the entries you change, each one complete, with all its checks and "
            "their `inputs`: it replaces the old entry of that name (a subtask's `id`). An entry left out of a list you emit "
-           "stays as it is, except one whose name stands whole anywhere in the problems' text: give that one back, changed or "
-           "not, or it leaves the plan. Every other field you emit replaces the old one wholesale.")
+           "stays as it is, and so does a criterion left out of a subtask you give again: an entry leaves the plan only where "
+           "you name it in `remove_subtask_ids`, `remove_root_criteria_names` or `remove_subtask_criteria` — the old name of "
+           "one you rename too. Every other field you emit replaces the old one wholesale.")
 
 
 def audit_fix(llm: LLMProviderPort, request: str, spec: dict, problems: list[str],

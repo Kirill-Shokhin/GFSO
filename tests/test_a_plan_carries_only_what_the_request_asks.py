@@ -64,7 +64,7 @@ def test_a_childs_finer_criterion_is_read_as_the_roots_are():
 def _built(monkeypatch, spec, on):
     told = []
     monkeypatch.setattr(D, "audit_fix", lambda llm, req, sp, problems, ex, **_: told.append(problems) or {
-        "root_criteria": [ASKED]})
+        "remove_root_criteria_names": ["utf8"]})
     e = make_engine()
     e.start()
     try:

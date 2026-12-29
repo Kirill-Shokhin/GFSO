@@ -174,28 +174,25 @@ PARTS = [{"id": i, "criteria": [A]} for i in ("left", "right")]
 SHORTER = _crit("first", "first", "", "new")
 
 
-@pytest.mark.parametrize("says, patch, named, field, then", [
-    ("it replaces the old entry of that name", {"root_criteria": [SHORTER]}, "", "root_criteria", [SHORTER, B, C]),
-    ("(a subtask's `id`)", {"subtasks": [{"id": "left"}]}, "", "subtasks", [{"id": "left"}, PARTS[1]]),
-    ("An entry left out of a list you emit stays as it is", {"root_criteria": [A]}, "secondary", "root_criteria", [A, B, C]),
-    ("except one whose name stands whole anywhere in the problems' text: give that one back, changed or not, or it leaves "
-     "the plan", {"root_criteria": [A]}, "first: a line of the second file", "root_criteria", [A, C]),
-    ("give that one back, changed or not", {"root_criteria": [A, B]}, "the second file", "root_criteria", [A, B, C]),
-    ("of a list you emit", {"scope": []}, "the second file", "root_criteria", [A, B, C]),
-    ("Every other field you emit replaces the old one wholesale", {"scope": ["z"]}, "", "scope", ["z"])])
-def test_a_patch_does_what_the_repair_is_told(says, patch, named, field, then):
+@pytest.mark.parametrize("says, patch, field, then, told", [
+    ("it replaces the old entry of that name", {"root_criteria": [SHORTER]}, "root_criteria", [SHORTER, B, C], ""),
+    ("(a subtask's `id`)", {"subtasks": [{"id": "left", "criteria": [SHORTER]}]}, "subtasks",
+     [{"id": "left", "criteria": [SHORTER]}, PARTS[1]], ""),
+    ("An entry left out of a list you emit stays as it is", {"root_criteria": [A]}, "root_criteria", [A, B, C], ""),
+    ("so does a criterion left out of a subtask you give again", {"subtasks": [{"id": "left", "criteria": [B]}]}, "subtasks",
+     [{"id": "left", "criteria": [B, A]}, PARTS[1]], "left keeps «first»"),
+    ("`remove_subtask_ids`", {"remove_subtask_ids": ["left"]}, "subtasks", [PARTS[1]], "-D left"),
+    ("`remove_root_criteria_names`", {"remove_root_criteria_names": ["second"]}, "root_criteria", [A, C], "-V(root) «second»"),
+    ("the old name of one you rename too", {"subtasks": [{"id": "left", "criteria": [B]}], "remove_subtask_criteria": [
+        {"child_id": "left", "criterion": "first"}]}, "subtasks", [{"id": "left", "criteria": [B]}, PARTS[1]],
+     "-V(left) «first»"),
+    ("Every other field you emit replaces the old one wholesale", {"scope": ["z"]}, "scope", ["z"], "")])
+def test_a_patch_does_what_the_repair_is_told(says, patch, field, then, told):
     was, said = {"root_criteria": [A, B, C], "subtasks": PARTS, "scope": ["x", "y"]}, []
     assert says in L.PATCHED
-    assert D._patched(was, patch, named, progress=said.append)[field] == then
-    lost = ["second"] if then == [A, C] else []
-    assert [re.search(r"repair: (.*) of root_criteria left out", x)[1] for x in said] == lost, "what leaves is said by name"
-
-
-def test_a_criterion_named_by_the_refusals_own_words_does_not_leave_unsaid():
-    (refusal,) = _refused("a | b")
-    said, output = [], _crit("output", "d", "", "x")
-    assert D._patched({"root_criteria": [A, output]}, {"root_criteria": [A]}, refusal, True, said.append)["root_criteria"] == [A]
-    assert len(said) == 1 and "output" in said[0]
+    assert set(patch) <= set(L.AUDIT_SCHEMA_PATCH["properties"]), "what it is told of, its answer's schema holds"
+    assert D._patched(was, patch, progress=said.append)[field] == then
+    assert len(said) == bool(told) and told in "".join(said), "what leaves, and what stays unasked, is said by name"
 
 
 READ_AGAIN = "After any change to it the criterion is read again whole, every clause of its description against its checks"

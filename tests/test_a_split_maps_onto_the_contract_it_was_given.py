@@ -99,6 +99,21 @@ def test_a_held_split_of_a_consumer_covers_its_criteria_and_owes_its_dep_edge_no
     e.stop()
 
 
+def test_a_repair_removes_no_criterion_of_a_contract_it_was_given(monkeypatch):
+    """The contract came back as issued and the mapping its removal took did not: the split was refused and nothing was
+    built (a critic's probe)."""
+    e, said = _goal(), []
+    loose = dict(criterion("a_ok", "a holds"), check=[{"behaviour": "b", "command": "cat {inputs}/none.txt", "expect": "x"}])
+    plan = dict(_PLAN, mappings=[{"criterion": "g", "child_id": "a"}], subtasks=[dict(_PLAN["subtasks"][0], criteria=[loose])])
+    answers = iter([{"remove_root_criteria_names": ["g"], "subtasks": _PLAN["subtasks"]}])
+    monkeypatch.setattr(DEC, "audit_fix", lambda *a, **k: next(answers, {}))
+    _, spec, problems = DEC._build_verified(plan, "", e, "root", "exec-1", None, progress=said.append, contract_fixed=True)
+    assert problems == [] and spec["mappings"] == plan["mappings"]
+    assert [str(k.id) for k in e.graph.get_active_children(TaskId("root"))] == ["root.a"]
+    assert any("«g»" in x and "as issued" in x for x in said) and not any("-V(root)" in x for x in said), said
+    e.stop()
+
+
 def test_every_door_names_the_author_itself():
     """Who authors a split decides whether a contract may be re-authored — a name the caller chose would let any agent
     claim to be any node's issuer (critic r5)."""

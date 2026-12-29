@@ -39,10 +39,10 @@ from gfso.adapters.llm.stats import calls_of, fan, refused_by_limit, tag_stage
 from gfso.llm import llm_factory
 from gfso.observe import BASE_PIN_S, BASE_S, cannot_run, holds, lacks, missing_program, on_the_base, parsed, pin_key, ran
 
-from .his_command import ask, names, only_the_start_is_new, typed
+from .his_command import ask, only_the_start_is_new, typed
 from .seams import deferral_problems, refused_deferrals, seam_problems, with_deferrals
 from gfso.inflight import staged
-from .loop import (decompose_spec, audit_fix, audit_fold, fold_merge, search,
+from .loop import (apply_removals, decompose_spec, audit_fix, audit_fold, fold_merge, quoted, search, with_left_out,
                    say_progress, stat_line, enter_stage, tag_stage, COVERED, AUDIT_SCHEMA, shape, AGREE_PROMPT, AGREE_SCHEMA,
                    AUDIT_PROMPT, executor_line)
 from .build import authoring, build_graph_live, held_contract, land, quiesced
@@ -689,26 +689,36 @@ def _is_a_leaf(spec: dict, contract_fixed: bool) -> bool:
     return bool(spec.get("root_criteria")) and not spec.get("subtasks") and not contract_fixed
 
 
-def _patched(spec: dict, fixed: dict, named: str = "", leaf: bool = False, progress=None) -> dict:
-    """PATCH semantics: a re-emitted field replaces the old one, omitted fields kept. A part or root criterion the patch
-    leaves out is dropped only where the findings it answers (`named`) name it — taken wholesale, a repair over a few
-    refused probes re-emitted 3 of a plan's 38 criteria and the rest were gone without a word (V3_cc2, haiku,
-    2026-11-01); one a finding names (an orphan part, a duplicate) leaves as the repair meant.
+def _patched(spec: dict, fixed: dict, leaf: bool = False, progress=None, contract_fixed: bool = False) -> dict:
+    """PATCH semantics: a re-emitted field replaces the old one, omitted fields kept. A part or a criterion the patch
+    leaves out stays — taken wholesale, a repair over a few refused probes re-emitted 3 of a plan's 38 criteria and the
+    rest were gone without a word (V3_cc2, haiku, 2026-11-01) — and leaves (an orphan part, a duplicate) only where the
+    patch removes it by name (`apply_removals`): read off the findings' text, every finding about a part named it, and a
+    repair that re-emitted only the other part deleted it whole (2026-12-28).
     `leaf`: the plan it patches is one (`_is_a_leaf`) and stays one unless the patch splits it in two or more: its one
     part is the whole, as at the authoring, and mappings and seams with no part to name are not taken. Handed on as
     problems, two such mappings had the next repair write the part they named: 95 calls, 22 min for a small utility."""
-    out = {**spec}
+    out, removed, stay = {**spec}, [], []
+    # …a contract held as issued loses no criterion here: `held_contract` gave it back, and not the mapping gone with it
+    if contract_fixed and (named := fixed.get("remove_root_criteria_names")):
+        say_progress(f"repair: the contract stands as issued — {quoted(named)} not removed from it", progress)
+        fixed = {k: v for k, v in fixed.items() if k != "remove_root_criteria_names"}
+    apply_removals(out, fixed, removed)
     for k in _fields(fixed):
-        out[k] = fixed[k]
-        key = _KEYED.get(k)
-        if key and isinstance(fixed[k], list) and isinstance(spec.get(k), list):
-            kept = {x.get(key) for x in fixed[k] if isinstance(x, dict)}
-            left = [x for x in spec[k] if isinstance(x, dict) and x.get(key) not in kept]
-            gone = [x for x in left if x.get(key) and names(named, str(x.get(key)))]
-            out[k] = fixed[k] + [x for x in left if x not in gone]
-            if gone:
-                say_progress(f"repair: {', '.join(str(x.get(key)) for x in gone)} of {k} left out of the patch and named in "
-                             f"the problems' text — not in the plan any more", progress)
+        key, was, out[k] = _KEYED.get(k), out.get(k), fixed[k]
+        if key and isinstance(fixed[k], list) and isinstance(was, list):
+            old = {x.get(key): x for x in was if isinstance(x, dict)}
+            here = {x.get(key) for x in fixed[k] if isinstance(x, dict)}
+            left = [x for x in was if isinstance(x, dict) and x.get(key) not in here]
+            out[k] = [with_left_out(x, old[x.get(key)].get("criteria") or [], stay)
+                      if k == "subtasks" and isinstance(x, dict) and x.get(key) in old else x for x in fixed[k]] + left
+            # …a new name among the root's may be an old one renamed: both stand, and that is said
+            if k == "root_criteria" and left and (new := [i for i in here if i not in old]):
+                stay.append(f"{ROOT_ID} keeps {quoted(x.get(key) for x in left)} beside the new {quoted(sorted(map(str, new)))}")
+    if removed:
+        say_progress(f"repair: removed by the patch, not in the plan as they stood: {'; '.join(removed)}", progress)
+    if stay:
+        say_progress(f"repair: {'; '.join(stay)}", progress)
     if leaf and not (whole := _one_part_is_the_whole(out)).get("subtasks"):
         if parts := out.get("subtasks"):
             say_progress(f"repair: the goal is a leaf — its one part {parts[0].get('id')} is folded into the whole", progress)
@@ -730,13 +740,30 @@ def _required(criterion: dict, cap: int = 160) -> str:
     return f"«{said[:cap]}{'…' if len(said) > cap else ''}»" if said else "(no description)"
 
 
+def _refilled(history: list, spec: dict) -> tuple[dict, list[str]]:
+    """`spec` with each part a patch emptied as it last stood in `history`, and a line for each admitted criterion so come
+    back: its every criterion was removed, the part was not — left empty, it went unsaid with its mapping, or nothing was
+    built (a critic's probe, 2026-12-29)."""
+    parts, said = [], []
+    for k in spec.get("subtasks") or ():
+        pid = k.get("id")
+        if not k.get("criteria") and (was := next((x["criteria"] for h in reversed(history) for x in h.get("subtasks") or ()
+                                                   if x.get("id") == pid and x.get("criteria")), None)):
+            k = {**k, "criteria": was}
+            said += [f"{pid} / {c.get('name')} comes back: every criterion of {pid} was removed, not the part"
+                     for c in was if _admitted(c)]
+        parts.append(k)
+    return {**spec, "subtasks": parts}, said
+
+
 def _taken_back(history: list, spec: dict, progress, contract_fixed: bool = False) -> dict:
     """`spec` as it may go to the build when no repair round follows: a criterion the admission refuses goes back to its
     latest admitted text in `history`, the versions before it, oldest first; one that never had any leaves, said here, and an admitted criterion
-    the last patch left out of that node comes back, nothing tying the two; a part left with no criterion leaves with its
-    seams. A refused probe ended a paid authoring at its build after the rounds were spent (E2 T03, 2026-11-02). Only at
-    the end of the rounds: taken back earlier, the next round is never told what it could still finish (critic)."""
-    out, undone = dict(spec), []
+    the last patch removed from that node comes back, said too, nothing tying the two; a part left with no criterion leaves
+    with its seams. A refused probe ended a paid authoring at its build after the rounds were spent (E2 T03, 2026-11-02).
+    Only at the end of the rounds: taken back earlier, the next round is never told what it could still finish (critic)."""
+    spec, undone = _refilled(history, spec)
+    out = dict(spec)
 
     def versions(of) -> list:
         """A node's criteria through `history`, the latest first."""
@@ -756,7 +783,9 @@ def _taken_back(history: list, spec: dict, progress, contract_fixed: bool = Fals
                 undone.append(f"{where} / {name} leaves: no version of it was admitted — it required: {_required(c)}")
                 left = True
         here = {c.get("name") for c in kept}
-        return kept + [c for c in of(history[-1]) or () if left and c.get("name") not in here and _admitted(c)]
+        back = [c for c in of(history[-1]) or () if left and c.get("name") not in here and _admitted(c)]
+        undone.extend(f"{where} / {c.get('name')} comes back: removed beside what was refused" for c in back)
+        return kept + back
 
     def part_of(pid):
         """Reads part `pid`'s criteria off a version of the spec."""
@@ -768,7 +797,7 @@ def _taken_back(history: list, spec: dict, progress, contract_fixed: bool = Fals
     if undone:
         parts, roots = {k.get("id") for k in out["subtasks"]}, {c.get("name") for c in out.get("root_criteria") or ()}
         undone += [f"{k.get('id')} leaves: the part goes with it, no criterion of it is left"
-                   for k in spec.get("subtasks") or () if k.get("criteria") and k.get("id") not in parts]
+                   for k in spec.get("subtasks") or () if k.get("id") not in parts]
         out["mappings"] = [m for m in spec.get("mappings") or () if m.get("child_id") in parts and m.get("criterion") in roots]
         out["deps"] = [d for d in spec.get("deps") or () if d.get("from") in parts and d.get("to") in parts]
     # …and a deferral still refused — or left with no producer by a part taken back — waits on nothing: its part is
@@ -846,7 +875,8 @@ def _repaired_before_build(spec: dict, request: str, llm, executor: str, progres
         fixed = audit_fix(llm, request, spec, refused, executor, leaf=leaf) or {}
         tag_stage(llm, f"{Stage.AUDIT_FIX}-pre-{r + 1}")
         history.append(spec)
-        spec = _patched(spec, fixed, " | ".join(map(str, refused)), leaf, progress)
+        spec = _patched(spec, fixed, leaf, progress, contract_fixed)
+        agree.forget_gone(spec)         # …a patch may only remove: nothing to check again, and no finding of what left
         if any(k in fixed for k in _CRITERIA_FIELDS):
             spec = agree.check(spec)
     return spec if closed else _taken_back(history, spec, progress, contract_fixed)
@@ -950,8 +980,8 @@ def _build_verified(spec: dict, request: str, engine: Engine, root_id: str, assi
             if not fixed:
                 break  # repair call failed — return the honest residue
             # …the build reads this patch at once and refuses it there: no round of its own would ever be told
-            spec = hold(_taken_back([spec], _patched(spec, fixed, " | ".join(map(str, problems)), leaf, progress),
-                                    progress, contract_fixed))
+            spec = hold(_taken_back([spec], _patched(spec, fixed, leaf, progress, contract_fixed), progress, contract_fixed))
+            agree.forget_gone(spec)
             patched = [k for k in fixed if k in _fields(fixed)]
             say_progress(f"{r + 1}/{REPAIR_ROUNDS} repairer {stat_line(llm)} · patched: {', '.join(patched)}", progress)
             if any(k in fixed for k in _CRITERIA_FIELDS):
@@ -1038,7 +1068,7 @@ def _dens_patch(patch: dict, root_id: str) -> dict:
                 for c in out[key]]
     if "remove_subtask_ids" in out:
         out["remove_subtask_ids"] = [dn(x) for x in out["remove_subtask_ids"]]
-    for key in ("add_mappings", "remove_mappings"):
+    for key in ("add_mappings", "remove_mappings", "remove_subtask_criteria"):
         if key in out:
             out[key] = [{**m, "child_id": dn(m.get("child_id", ""))} for m in out[key]]
     for key in ("add_deps", "remove_deps"):
