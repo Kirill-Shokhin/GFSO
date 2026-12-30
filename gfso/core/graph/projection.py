@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
 
-from gfso.core.types import AcceptedRiskItem, Task, CheckResult, DepEdge, Verdict, register_of
+from gfso.core.types import AcceptedRiskItem, Task, CheckResult, DepEdge, Probe, Verdict, register_of
 
 
 # === Sentinel markers — typed values, not bare string literals at use-sites ===
@@ -42,12 +42,12 @@ class CriterionView:
     # WHAT WILL BE RUN TO DECIDE IT. A projection that shows the criterion and not its procedure
     # shows an intention; the validator then writes its own, at validation time, which is the defect the
     # pinned `check` exists against (A1/§2, Inv-1 §12.3).
-    # (behaviour, command, expect, [the paths the probe pins]) — the NAMES, not the bodies: a
+    # Rendered (`pinned_lines`), a probe NAMES the files it pins and does not hold their bodies: a
     # projection is what a model reads to repair a plan, and a corpus of eighty programs inlined
     # into it would crowd out the plan itself. What it must not do is hide that `{inputs}` HAS a
     # referent — a reader who cannot see the files writes the next version of the command without
     # them.
-    check: tuple[tuple, ...] = ()
+    check: tuple[Probe, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -119,7 +119,7 @@ def build(
     dep_edges may be the full edge set; only sibling seams (both endpoints are
     children of `node`) are captured — this decomposition's internal structure.
     """
-    criteria = tuple(CriterionView(c.name, c.description, tuple(map(probe_view, c.check or ())))
+    criteria = tuple(CriterionView(c.name, c.description, tuple(c.check or ()))
                      for c in node.spec.criteria)
 
     if not children:
@@ -133,7 +133,7 @@ def build(
             id=str(c.id),
             description=c.spec.description,
             assignee=c.assignee,
-            criteria=tuple(CriterionView(cc.name, cc.description, tuple(map(probe_view, cc.check or ())))
+            criteria=tuple(CriterionView(cc.name, cc.description, tuple(cc.check or ()))
                            for cc in c.spec.criteria),
             # the packet's pre-fill, its issuer's word: the child's own split's register bounds its claim, not this split's
             accepted_risks=tuple(n.item for n in c.spec.set_aside),
@@ -209,14 +209,17 @@ def input_files(criteria) -> str:
                        for k, b in seen.items())
 
 
-def pinned_lines(check, indent: str) -> list[str]:
+def pinned_lines(check, indent: str, compared: bool = True) -> list[str]:
     """A criterion's pinned checks as the checker reads them — the parent's and the children's alike: a criterion IS
     what its procedure decides (A1(i)), and a checker shown the parent's probes and only the children's prose assessed the
-    prose (own-plan row 3: a child carrying the root's exact probe, and the checker naming one more instance for 98 min)."""
-    return [(f"{indent}- pinned check — {beh}: in words, performed by its validator: «{rest[1]}»"
-             if len(rest) > 1 and not str(cmd).strip() else f"{indent}- pinned check — {beh}: `{cmd}` → expect: {exp}"
+    prose (own-plan row 3: a child carrying the root's exact probe, and the checker naming one more instance for 98 min).
+    Each command check says what of its run is compared (`Probe.compared`); without `compared`, the text the stored
+    readings are keyed by (`critic.runner.criterion_digest`), which saying more to a reader does not move."""
+    return [(f"{indent}- pinned check — {p.behaviour}: in words, performed by its validator: «{p.procedure}»"
+             if p.in_words else f"{indent}- pinned check — {p.behaviour}: `{p.command}` → "
+             + (f"expect ({p.compared}): {p.outcome}" if compared else f"expect: {p.expect}")
              + (f" (`{{inputs}}` = {len(files)} file(s) pinned with this probe: {', '.join(files)})" if files else ""))
-            for beh, cmd, exp, *rest in (check or ()) for files in [rest[0] if rest else []]]
+            for p in check or () for files in [probe_view(p)[3]]]
 
 
 def _render_split(p, out: list) -> None:

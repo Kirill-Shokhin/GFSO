@@ -100,6 +100,11 @@ class Probe:
         return "exit 0" if self.by_exit else self.expect
 
     @property
+    def compared(self) -> str:
+        """What of a run of this command check is held against its `outcome`, as every reader of a plan is told it."""
+        return "its exit code alone" if self.by_exit else "the whole output" if self.exact else "a part of the output"
+
+    @property
     def pins(self) -> bool:
         """Does it pin a decision procedure at all — a command, or a procedure in words?"""
         return bool(self.command.strip() or self.procedure.strip())

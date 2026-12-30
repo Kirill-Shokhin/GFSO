@@ -764,9 +764,15 @@ def as_read(s: str) -> str:
 #: and failed six rounds the system's own runs had matched (gf-cc root.preprocessor.pp-rest, 2026-11-06).
 EXACT_READ = "whitespace runs count as one, `\\n` as a newline"
 
+#: Which output of a run is compared (`observe.printed`), said in these words to a check's author and to the readers of its
+#: plan: told «that, or that followed by its errors», a reader took a warning beside the right lines as more output, refused.
+OUTPUT_READ = ("its standard output alone, and its standard output followed by its errors, are each compared, and the check "
+               "holds when either matches: errors beside a standard output that matches do not fail it, and a match holds "
+               "whatever the exit code")
+
 #: What an author is told `exact` means — one text for every schema that pins a probe (`Probe.exact`).
 EXACT_TEXT = ("true when `expect` is the COMPLETE output the command prints on correct work (" + EXACT_READ
-              + ") — its standard output, or that followed by its errors; where the two streams "
+              + "); " + OUTPUT_READ + "; where the two streams "
               "alternate, merge them in the command (`2>&1`). The system then runs the command itself, as written, on "
               "the delivered tree in a fresh copy, and a different output fails the criterion whatever the validator "
               "says. So an exact command builds what it runs (`make -s prog && ./prog …`), creates any state it reads "

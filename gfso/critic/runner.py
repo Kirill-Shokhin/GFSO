@@ -43,6 +43,7 @@ from gfso.core.graph.review import (DEMANDED, DOCUMENTS_NAMED, REPLACED, SET_ASI
                                     obliges, review_read, sentence_state, sentences_of as _sentences, side_id, text_on,
                                     undecided_key, undecided_line, undecided_text, witness_pool)
 from gfso.core.graph.review import EITHER, FURTHER, NO_ANSWER, STILL_ADMITTED, TWICE, clauses_of as _clauses_of, joined_clauses, owed as _owed, said as _said, untold as _untold
+from gfso.core.protocol.procedure import EXACT_READ, OUTPUT_READ
 from gfso import store
 from gfso.core.types import CriticVerdict, PlaceUnavailable, Stage, State, TaskId
 from gfso.executions import execution_of
@@ -810,8 +811,9 @@ def _split_reading(engine, node_id: TaskId, llm=None) -> NodeCritique:
         return NodeCritique(nid, gate_passed=True)  # structurally clean; checker not run
 
     system = (Path(__file__).parent / "prompts" / "checker.md").read_text(encoding="utf-8")
-    user = (f"# DECOMPOSITION LEVEL UNDER CHECK\n{engine.project(node_id)}\n\n"
-            f"Assess EVERY parent criterion listed above — one entry each.")
+    user = (f"# DECOMPOSITION LEVEL UNDER CHECK\n{engine.project(node_id)}\n\n{COMPARED}\n\n"
+            + _files_fed([c for t in (task, *children) for c in t.spec.criteria])
+            + f"Assess EVERY parent criterion listed above — one entry each.")
     # SEVERAL READINGS ON THE FIRST CHECK, UNIONED — the same medicine the sufficiency half got, for
     # the same disease. Measured on the E3 arm 2026-08-22: with the contract no longer inflating (12
     # criteria, steady), the CHECKER still returned exactly one NEW finding per round, three rounds
@@ -1512,7 +1514,7 @@ def _witness(engine, task, llm, asked: list, pins: dict, stage) -> dict:
         crits = [c for _, c in shown]
         listed = "\n".join(f"{i + 1}. {c['admits']}" for i, (_, c) in enumerate(batch))
         labels = {(n, c.name): f"P{j}" for j, (n, c) in enumerate(shown, 1)}
-        user = ("# THE CHECKS\n" + "\n".join(_pins_only(shown, labels))
+        user = ("# THE CHECKS\n" + "\n".join(_pins_only(shown, labels)) + f"\n\n{COMPARED}"
                 + (f"\n\n# THE FILES THOSE CHECKS FEED (`{{inputs}}`)\n{files}" if (files := input_files(crits)) else "")
                 + (f"\n\n# THE TESTS THOSE CHECKS RUN, as the base holds them\n{tests}"
                    if (tests := _tests_run(engine, task, crits)) else "")
@@ -1542,7 +1544,7 @@ def _witness(engine, task, llm, asked: list, pins: dict, stage) -> dict:
 
 def criterion_digest(c) -> str:
     """A criterion as its clauses are read (`unpinned_clauses`): its text, its words asked and its pins."""
-    return digest(criterion_blocks([c])[0])
+    return digest(criterion_blocks([c], compared=False)[0])
 
 
 def unpinned_clauses(engine, task, llm, criteria, read: dict, stage) -> dict:
@@ -1696,7 +1698,7 @@ def _pins_only(pins, labels: dict) -> list[str]:
     its pins probe (A1(i), `PINS_DECIDE`); shown its description, the witness read «revise answers a refusal with a reply
     carrying it» as what a test checking only that revise does not raise checks, and closed what by hand is not decided
     (the six held findings of the dev graph, 2026-12-05)."""
-    return [f"- {labels[(n, c.name)]}:" + "".join("\n" + line for line in pinned_lines(map(probe_view, c.check or ()), "    "))
+    return [f"- {labels[(n, c.name)]}:" + "".join("\n" + line for line in pinned_lines(c.check, "    "))
             for n, c in pins]
 
 
@@ -2071,10 +2073,9 @@ def _parts_decided_by(engine, task, prior) -> str:
     pool = list({(n, c.name): (n, c) for k in parts for n, c in _pool(engine, task, read, str(k.id))}.values())
     blocks = "\n\n".join(map(_part_block, parts))
     crits = "\n".join(b for n, c in pool for b in criterion_blocks([c], f"[{n}] ")) or "- (none)"
-    files = input_files([c for _, c in pool])
     return (f"# THE PERSON'S WORDS\n{persons_words_above(engine, task)}\n\n# THE SPLIT OF {task.id}\n\n"
             f"# THE PARTS\n{blocks}\n\n# THE CRITERIA OF THE SPLIT NOW, EACH WITH ITS [node]\n{crits}\n\n"
-            + (f"# THE FILES THOSE PINNED CHECKS FEED (`{{inputs}}`, each once)\n{files}\n\n" if files else "")
+            + _files_fed([c for _, c in pool])
             + "Each obligation below is its [part]'s, read from the words above the split: any criterion of the split "
               "above decides it — the node's own, its part's or another part's.\n\n")
 
@@ -2085,6 +2086,14 @@ def _first_reading(g: dict) -> str:
     return str(g.get("first_reading", g.get("admits", "")))
 
 
+#: How a pinned command's output is compared, said to every reading that judges what a check refuses, beside the checks
+#: that each say what of the run it is (`Probe.compared`): untold, a reader cannot decide whether output printed beside
+#: the expected one passes, and what it finds nobody can settle.
+COMPARED = ("What of a pinned command's run is compared stands beside its `expect`. The whole output: an output that is the "
+            "`expect`, nothing more, less or other, matches. A part of the output: an output that shows the `expect` "
+            f"anywhere matches, whatever else it shows. Of a run compared in either way, {OUTPUT_READ}; {EXACT_READ}. Its "
+            "exit code alone: the check holds when the run exits 0, whatever it prints.")
+
 #: What a criterion decides, said to BOTH obligation readers — the first reading and the re-check. Said to the first
 #: alone, the re-check read the prose and cleared an unprobed clause the first had named (critic, measured 2/2).
 PINS_DECIDE = ("A criterion's run is its PINNED CHECKS, listed under it: where a criterion has pinned checks it decides "
@@ -2093,23 +2102,23 @@ PINS_DECIDE = ("A criterion's run is its PINNED CHECKS, listed under it: where a
                "read when the work is validated, never an undecided obligation. A pinned check IN WORDS (no command: "
                "its validator performs it) decides an obligation its criterion's `asked` — the goal's words the "
                "criterion states, shown under it — quotes: no command decides such a requirement, and the validator's "
-               "performing that check is its run.")
+               "performing that check is its run. " + COMPARED)
 
 
-def criterion_blocks(criteria, tag: str = "") -> list[str]:
+def criterion_blocks(criteria, tag: str = "", compared: bool = True) -> list[str]:
     """Each criterion with its pinned checks, one block apiece — what a criterion decides is what its pins probe (A1(i)),
     and a reader shown only the prose counted a clause no pin probes as decided (critic over e379c65)."""
     return [f"- {tag}{c.name}: {c.description}" + (f"\n    asked: «{c.asked}»" if c.asked else "")
-            + "".join("\n" + l for l in pinned_lines(map(probe_view, c.check or ()), "    ")) for c in criteria]
+            + "".join("\n" + l for l in pinned_lines(c.check, "    ", compared)) for c in criteria]
 
 
-def _split_blocks(engine, task) -> list[str]:
+def _split_blocks(engine, task, compared: bool = True) -> list[str]:
     """The criteria of the node's split — each MAPPED active child's, with its pinned checks. A goal obligation a child's
     pinned check probes is decided: joint sufficiency is carried by the children (§2.4, Thm 1), and the parent's
     validation re-runs the mapped parts' pins on the integrated result (`parts_procedure`); an unmapped DONE child's pins
     it never runs (critic over fe4a6fc). Assessed on the root's own pins alone, the gate opened 16–55 "undecided" findings
     on plans that reached held-out 1.0, 85–90 % of all it found (scratchpad/gatecal, 2026-10-31)."""
-    return [b for k in _mapped_kids(engine, task) for b in criterion_blocks(k.spec.criteria, f"[{k.id}] ")]
+    return [b for k in _mapped_kids(engine, task) for b in criterion_blocks(k.spec.criteria, f"[{k.id}] ", compared)]
 
 
 def _mapped_kids(engine, task) -> list:
@@ -2124,8 +2133,13 @@ def _split_criteria(engine, task) -> str:
 
 
 def _inputs_section(engine, task) -> str:
-    """The files the deciding pins feed, each once — what a probe over a `{inputs}` file decides is in the file."""
-    files = input_files(list(task.spec.criteria) + [c for k in _mapped_kids(engine, task) for c in k.spec.criteria])
+    """The files the goal's deciding pins feed (`_files_fed`)."""
+    return _files_fed([c for t in (task, *_mapped_kids(engine, task)) for c in t.spec.criteria])
+
+
+def _files_fed(criteria) -> str:
+    """The files the pins of `criteria` feed, each once — what a probe over a `{inputs}` file decides is in the file."""
+    files = input_files(criteria)
     return f"# THE FILES THOSE PINNED CHECKS FEED (`{{inputs}}`, each once, by the name its check gives it)\n{files}\n\n" \
         if files else ""
 
@@ -2138,7 +2152,8 @@ def _deciders(engine, task) -> list[str]:
     """What can decide the node's goal obligations — its own criteria and its split's, each with its pins — as digests.
     An obligation once decided stays decided while every one of these still stands: a pin added decides more, never
     less. One gone or changed — a child dropped or unmapped, a pin rewritten — may have been what decided it."""
-    return sorted(hashlib.sha256(b.encode()).hexdigest()[:16] for b in criterion_blocks(task.spec.criteria) + _split_blocks(engine, task))
+    return sorted(hashlib.sha256(b.encode()).hexdigest()[:16]
+                  for b in criterion_blocks(task.spec.criteria, compared=False) + _split_blocks(engine, task, compared=False))
 
 
 #: a split's parts read against the person's words: per part, what its goal obliges that no pin of its own probes
