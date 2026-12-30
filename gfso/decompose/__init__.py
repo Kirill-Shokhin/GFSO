@@ -730,6 +730,8 @@ class _Agreement:
     def _why_kept(self, due: dict) -> dict:
         """{sentence: why the person's words keep it, None where two readings say they do not state it} of `due`, {(…, as compared):
         (as written, its part's name, the text it stood in, marked)}: asked in its place, and once more in a call of its own after a «not stated»."""
+        if not due:
+            return {}
         root = root_of(self.engine.all_tasks())
         words = "\n\n".join(x for x in dict.fromkeys((root and root.spec.description, self.task, self.cuts.said.noted())) if x)
 
