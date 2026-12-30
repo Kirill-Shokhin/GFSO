@@ -798,7 +798,7 @@ def _the_landings_readers(engine: Engine, plan, goal: str, spec, root_id, said: 
     if beyond and not dispute.strip():
         return None, None, _held_by_the_go(root_id, plan, beyond), given
     if (plan is not None and not given and engine.graph.get_task(TaskId(str(root_id))) is None
-            and (left := holds_the_go(plan, engine.graph)) and spec.get("subtasks")
+            and (left := holds_the_go(plan, engine.graph)) and (spec.get("subtasks") or _kept_sentences(plan))
             and not engine.signer(_the_goals_holder(engine, assignee, True))[1]):
         return None, None, _held_by_its_review(plan, left), given
     if given:
@@ -824,8 +824,14 @@ def _the_files_findings(doc: dict) -> tuple:
     # …A LEAF HAS NO SPLIT TO SECURE: an obligation of the goal no criterion writes is no failure of an atomic root's
     # validation but of the goal's setting, read at contact (§8.3) — residue, never the go's hold; a note's ask stays his
     gs = [g for g in r.get("undecided_obligations") or () if obliges(g, sents)]
-    left = tuple(g for g in gs if not split and _critic_runner.act_of(g) != "note")
+    # …and so does a sentence of his kept against a repair, though the repairs left the plan no part (`decompose.cuts`)
+    left = tuple(g for g in gs if not split and _critic_runner.act_of(g) != "note" and not g.get("kept"))
     return left, tuple(g for g in gs if g not in left), split
+
+
+def _kept_sentences(plan: str) -> list:
+    """The sentences a plan file's review keeps in its parts against a repair, each an open finding."""
+    return _artifact.parse(_planning.text_of(plan))["review"].get(_decompose.KEPT) or []
 
 
 def holds_the_go(plan: str, graph=None) -> dict:
@@ -849,6 +855,8 @@ def _held_by_its_review(plan: str, left: dict) -> dict:
     why = (f"the plan's review left {len(left)} finding(s) open, and the go is held until none is, nothing issued: {note}. "
            f"Send them as the note, `refine_plan(plan={path}, note=<them>)`, then give the go on the new file, "
            f"`auto_decompose(plan=<its path>)`")
+    doc = _artifact.parse(_planning.text_of(plan))
+    why += "." * bool(lifts := _decompose.lifts_told(doc["review"], doc["spec"].get("subtasks"))) + lifts
     return {"root_id": None, "subtasks": [], "refused": True, "error": why, "reason": why, "open_findings": list(left),
             "lifts": {"refine": {"verb": "refine_plan", "plan": path, "note": note}}}
 
@@ -1748,6 +1756,8 @@ def _plan_written(text: str, graph=None) -> dict:
     his = _his_command(r, p["spec"], p["notes"])
     command = f" Tell them: {' '.join(his[_planning.HIS_COMMAND])}" + ("" if _answered(text, graph) else
                                                 " A note can name the command to check by.") if his else ""
+    held = list(holds_the_go(text, graph))
+    cut = _decompose.cuts_told(r, p["spec"].get("subtasks"), bool(held))
     if refused:
         # …a refined file still refused goes to the person, never into a loop
         return {"path": str(path), "chars": len(text), "refused_by_the_go": refused,
@@ -1757,7 +1767,7 @@ def _plan_written(text: str, graph=None) -> dict:
                         "before the note still stands, and its go is theirs to give." if p["notes"] else
                         "Do not give the go yet, and write to the person in one line that the plan needs one more round: "
                         f"the go refuses it as it stands ({len(refused)} point(s)). Send them as the note: "
-                        "`refine_plan(plan=path, note=<the points of refused_by_the_go>)`, then read the new file.") + command,
+                        "`refine_plan(plan=path, note=<the points of refused_by_the_go>)`, then read the new file.") + cut + command,
                 **his, **({"text": text} if len(text) <= PLAN_TEXT_MAX else {})}
     pins, told = r.get(_planning.PINS) or {}, _told_of_the_plan(p)
     # …what the pins did over the base, said where the customer reads first: a pin no work can run is a note, and pins
@@ -1786,7 +1796,7 @@ def _plan_written(text: str, graph=None) -> dict:
                       f"accepted — made with those results in hand, their split rounds run after them and lengthen "
                       f"the run; " if deferred else "")
                    + "and any "
-                   "decision in the file they never asked for." + (f" {contact['at_contact_note']}" if contact else "") + unasked + command + pinned + " " + _after_the_plan(undecided, p["notes"], cannot, list(holds_the_go(text, graph))),
+                   "decision in the file they never asked for." + (f" {contact['at_contact_note']}" if contact else "") + cut + unasked + command + pinned + " " + _after_the_plan(undecided, p["notes"], cannot, held),
             **({"text": text} if len(text) <= PLAN_TEXT_MAX else {})}
 
 

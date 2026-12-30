@@ -280,7 +280,9 @@ _REMOVALS = {
     "remove_root_criteria_names": {"type": "array", "items": {"type": "string"}},
     "remove_subtask_criteria": {"type": "array", "items": AUDIT_SCHEMA["properties"]["mappings"]["items"], "description":
         "Criteria that leave a subtask (`child_id`), the old name of a renamed one too: one its new text only leaves out "
-        "stays."},
+        "stays. What a removed one demanded leaves the subtask's `description` with it: give the subtask again without the "
+        "sentence that states it. A sentence taken out or changed stays as it was, beside what you write, where the TASK's words "
+        "ask it, or may; pin it then by a criterion of that subtask whose `asked` is that sentence word for word."},
 }
 AUDIT_SCHEMA_PATCH = {**AUDIT_SCHEMA, "properties": {**AUDIT_SCHEMA["properties"], **_REMOVALS}, "required": []}
 

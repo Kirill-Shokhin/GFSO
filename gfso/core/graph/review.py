@@ -67,6 +67,27 @@ def sentences_of(text: str) -> list[tuple[int, int, str]]:
     return out
 
 
+_OPEN = (("(", ")"), ("[", "]"), ("«", "»"), ("“", "”"))
+
+
+def _whole(piece: str) -> bool:
+    """Whether no bracket or quote is left open in `piece`."""
+    return all(piece.count(a) == piece.count(b) for a, b in _OPEN) and not any(piece.count(q) % 2 for q in '"`')
+
+
+def pieces_of(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """`text` as what stands before its first sentence and each (sentence, what parts it from the next), nothing lost: cut
+    as the person's words are (`sentences_of`), and at a `;`, by which a plan strings its demands into one — save in a worked
+    example, which is whole."""
+    at, shown = [], set(_examples(text))
+    for a, b, _ in sentences_of(text):
+        at.append(a)
+        if (a, b) not in shown:
+            at += (a + m.end() for m in re.finditer(r";\s+", text[a:b]) if _whole(text[a:a + m.start()]))
+    return text[:at[0]] if at else text, [re.fullmatch(r"(.*?)([.;]?\s*)", text[x:y], re.S).groups()
+                                          for x, y in zip(at, [*at[1:], len(text)])]
+
+
 def _examples(text: str) -> list[tuple[int, int]]:
     """Where `text`'s worked examples stand, each (start, end) with no space around it."""
     out, at = [], 0

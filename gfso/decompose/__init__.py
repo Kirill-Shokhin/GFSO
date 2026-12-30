@@ -25,6 +25,7 @@ import re
 import shlex
 import subprocess
 import time
+from collections import Counter
 from dataclasses import dataclass, field, replace
 
 from gfso.adapters.snapshots import Uncopied
@@ -39,6 +40,7 @@ from gfso.adapters.llm.stats import calls_of, fan, refused_by_limit, tag_stage
 from gfso.llm import llm_factory
 from gfso.observe import BASE_PIN_S, BASE_S, cannot_run, holds, lacks, missing_program, on_the_base, parsed, pin_key, ran
 
+from .cuts import DIFFER, GIVEN_UP, KEPT, NO_ANSWER, STATED, Cuts, Rewritten, cuts_told, lifts_told, marked, own_words
 from .his_command import ask, only_the_start_is_new, typed
 from .seams import deferral_problems, refused_deferrals, seam_problems, with_deferrals
 from gfso.inflight import staged
@@ -51,7 +53,7 @@ from gfso.config import ROOT_ID, MODEL_DEFAULT, agent_id, flag, sufficiency_at_a
 from gfso.core.graph.review import digest
 from gfso.critic.runner import (_undecided_obligations, critique_node, criterion_digest, draft_engine, drafting,
                                 WordsToBe, keep_the_authorings_reading, record_goal_reading, review_decomposition as critique_review,
-                                read_with_its_split, review_draft, the_authorings_reading, unpinned_clauses)
+                                read_with_its_split, rest_moved, review_draft, the_authorings_reading, unpinned_clauses)
 from gfso.engine.admission import ROOT_DRAFT
 
 REPAIR_ROUNDS = 2
@@ -184,13 +186,15 @@ def _reference(agree: "_Agreement") -> str:
 def _beyond(spec: dict, agree: "_Agreement") -> list[str]:
     """The repairer's line for each criterion of `spec` written now (`agree.to_check`) that the text it is written from
     does not ask (`beyond_the_request`): one standing in the graph as it was is no round's to check again — read
-    without its `asked`, a refined plan's every criterion was the system's, the person's own words sent to removal."""
+    without its `asked`, a refined plan's every criterion was the system's, the person's own words sent to removal. Nor is
+    one a part's kept sentence asks (`Cuts.pins_one`)."""
     now = {(n, c.get("name")) for n, c in agree.to_check(spec)}
     return [f"{node} / criterion {c.get('name')}: states nothing the request asks — its `asked` "
             f"({str(c.get('asked') or '')[:200]!r}) is not words of the request. The goal's criteria are the person's: "
             f"quote the request's words it states; or make it the form of the criterion whose words it serves; or "
             f"remove it, with every check that demands it"
-            for node, c in beyond_the_request(spec, _reference(agree), True) if (node, c.get("name")) in now]
+            for node, c in beyond_the_request(spec, _reference(agree), True)
+            if (node, c.get("name")) in now and not agree.cuts.pins_one(node, c, spec)]
 
 
 #: the head of `_bite`'s run when its mutation left the tree as it was
@@ -489,7 +493,8 @@ def criterion_key(c) -> tuple:
 #: before it cuts the clause (`_Agreement._clauses_of`)
 STATED_PROMPT = ("You are given the words a person said and numbered clauses a plan wrote. For each clause decide only "
                  "whether the person's words state or plainly imply it — a demand the person made. A clause the words do "
-                 "not name (a property added, a rule of how, a detail nobody asked) is not stated.")
+                 "not name (a property added, a rule of how, a detail nobody asked) is not stated. "
+                 "A clause that states several things is stated if the words ask any one of them.")
 STATED_SCHEMA = {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "items": {
     "type": "object", "required": ["n", "stated"], "properties": {
         "n": {"type": "string", "description": "the clause's number in the list"}, "stated": {"type": "boolean"}}}}}}
@@ -507,6 +512,53 @@ def _with(spec: dict, field: str, new: dict) -> dict:
                if "subtasks" in spec else {})}
 
 
+#: how a sentence a repair took out of a part is shown in the question: in its place, for «they exit 1 then» says nothing alone
+STANDS = ("\n   it stood in the part «{part}», whose whole description before a repair took it out reads, the sentence between "
+          "⟦ and ⟧:\n   | {text}")
+_stands = lambda s, part, text: (s, STANDS.format(part=part, text=text.replace("\n", "\n   | ")))          # noqa: E731
+
+
+#: whether a note of the person's touches a demand read before from his words — asked before those are read again: put to the
+#: general question at once, a note about something else let one wrong reading more end the hold
+NOTE_PROMPT = ("You are given a note a person wrote about a plan and numbered clauses, each a demand the plan holds as theirs. For each "
+               "clause decide only whether the note withdraws or changes it: says it is not wanted, or that it is to be otherwise. A "
+               "note about something else, one that asks for more beside it, and one that repeats it, does neither.")
+NOTE_SCHEMA = {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "items": {
+    "type": "object", "required": ["n", "changes"], "properties": {
+        "n": {"type": "string", "description": "the clause's number in the list"}, "changes": {"type": "boolean"}}}}}}
+#: the two questions put to his words: the prompt, what heads the words, the answer's schema and its field
+OF_HIS_WORDS = STATED_PROMPT, "THE PERSON'S WORDS", STATED_SCHEMA, "stated"
+OF_HIS_NOTE = NOTE_PROMPT, "THE PERSON'S NOTE", NOTE_SCHEMA, "changes"
+
+
+def _answers_on(llm, words: str, rows: dict, question: tuple = OF_HIS_WORDS) -> dict:
+    """{key: every answer given on it, True or False} of `rows`, {key: (clause, where it stood)}, asked `question` in one call
+    of the person's `words`, a clause named in the reply by its number or by its own text; those with no answer are asked
+    once more, alone, and one still without is absent."""
+    prompt, head, schema, field = question
+    said, left = {}, list(rows.items())
+    for again in ("", STATED_AGAIN):
+        if not left:
+            break
+        listed = "\n".join(f"{i}. clause: {clause}{place}" for i, (_, (clause, place)) in enumerate(left, 1))
+        out = llm.complete_structured(prompt, f"# {head}\n{words}\n\n# CLAUSES\n{listed}{again}", schema)
+        for y in (y for y in (out.get("items") or () if isinstance(out, dict) else ()) if isinstance(y, dict)):
+            for i, (key, (clause, _)) in enumerate(left, 1):
+                if str(y.get("n")).strip() in (str(i), clause.strip()) and isinstance(y.get(field), bool):
+                    said.setdefault(key, set()).add(y[field])
+        left = [x for x in left if x[0] not in said]
+    return said
+
+
+def _parts_by_id(spec: dict) -> dict:
+    """{(id, which of that id): part} of a spec, in order."""
+    seen, out = Counter(), {}
+    for k in spec.get("subtasks") or ():
+        out[(i := str(k.get("id")), seen[i])] = k
+        seen[i] += 1
+    return out
+
+
 class _Agreement:
     """Whether the criteria the system writes in this authoring say what their own checks deny — or say what no check of
     their own refuses (`unpinned_clauses`, the question the plan's review asks).
@@ -520,9 +572,11 @@ class _Agreement:
     ever the TASK it is checked against. Findings are kept per criterion: a re-checked criterion replaces its own, a failed
     call (⊥) changes none. One the TASK itself demands both ways is its author's (§9.7): reported, never repaired."""
 
-    def __init__(self, llm, engine: Engine, root_id: str, task: str, on: bool, contract_fixed: bool, asks: str = ""):
+    def __init__(self, llm, engine: Engine, root_id: str, task: str, on: bool, contract_fixed: bool, asks: str = "",
+                 cuts: "Cuts | None" = None):
         self.llm, self.engine, self.root_id, self.task, self.on, self.held = llm, engine, root_id, task, on, contract_fixed
         self.asks = asks        # …the customer's notes: they ask too (`_reference`)
+        self.cuts = cuts or Cuts()      # …what the repairs took out of the parts' descriptions
         self.found: dict[tuple, tuple[str, str]] = {}
         self.unpinned: dict[tuple, list] = {}       # …the clauses kept that no check of it refuses; `stated` True, or None: no answer
         self.tried: set[tuple] = set()              # …(criterion, clause) handed to a repair: one attempt each
@@ -613,20 +667,89 @@ class _Agreement:
         whole text this authoring writes from (`_reference`), never only the fragment the criterion quotes: a clause
         his request states elsewhere is his. One call, a clause named in its reply by its number or by its own text; those
         with no answer are asked once more, alone, and one still without is absent — ⊥, never read as not stated."""
-        said, left = {}, rows
-        for again in ("", STATED_AGAIN):
-            if not left:
-                break
-            listed = "\n".join(f"{i}. clause: {x['clause']}" for i, (_, _, x) in enumerate(left, 1))
-            out = self.llm.complete_structured(STATED_PROMPT, f"# THE PERSON'S WORDS\n{_reference(self)}\n\n# CLAUSES\n"
-                                                              f"{listed}{again}", STATED_SCHEMA)
-            items = [y for y in (out.get("items") or () if isinstance(out, dict) else ()) if isinstance(y, dict)]
-            for value in (False, True):         # …a clause answered both ways is not cut
-                named = {str(y.get("n")).strip() for y in items if y.get("stated") is value}
-                said |= {(key, x["clause"]): value for i, (key, _, x) in enumerate(left, 1)
-                         if named & {str(i), x["clause"].strip()}}
-            left = [(key, c, x) for key, c, x in left if (key, x["clause"]) not in said]
-        return said
+        said = _answers_on(self.llm, _reference(self), {(key, x["clause"]): (x["clause"], "") for key, _, x in rows})
+        return {at: True in answers for at, answers in said.items()}        # …a clause answered both ways is not cut
+
+    def described(self, was: dict, spec: dict, progress=None) -> dict:
+        """`spec`, a repair or a fold of `was`, each sentence it takes out of a part's description put to the person's words: it
+        leaves only where two readings made for this taking out, the second not shown the first, both say they do not state it
+        — said, and listed with the result it forbade. Any other answer keeps it where it stood, on record and as a finding that
+        holds the go (`Cuts`): of four criteria one repair removed as not asked, one was the person's demand (2026-12-29).
+        What went with its part is listed, unread."""
+        cuts, words, before, after = self.cuts, self.cuts.said.over(self.task), _parts_by_id(was), _parts_by_id(spec)
+        before |= {at: k for at in after if at not in before and (k := cuts.returned(at)) is not None}
+        for at, k in before.items():
+            if at not in after:
+                cuts.went(at, k, spec)
+        parts = {at: Rewritten(before[at], k) for at, k in after.items() if at in before}
+        why = {(at, key): cuts.recorded(p.id, key, words) for at, p in parts.items() for key in p.out}
+        his = {(at, key): (parts[at].id, key) for (at, key), kept in why.items()
+               if kept is None and cuts.awaits_his_note(parts[at].id, key, self.task)}
+        moved = self._moved_by_his_note(his.values())
+        why |= {k: cuts.recorded(*at, words) for k, at in his.items() if at not in moved}
+        why |= self._why_kept({(at, key): (parts[at].out[key], parts[at].name, marked(parts[at].was, key))
+                               for (at, key), kept in why.items() if kept is None})
+        for (at, key), kept in why.items():
+            p = parts[at]
+            node, s = f"{self.root_id}.{p.id}", p.out[key]
+            if kept is None:
+                say_progress(f"repair: «{s}» is cut from {p.id}, the person's words read twice as not asking it — it forbade: "
+                             f"{cuts.take(p, key, node, self.task)}", progress)
+            else:
+                cuts.keep(p, key, kept, words, node)
+                say_progress(f"repair: «{s}» stays in {p.id}, a finding on it open: {kept}", progress)
+        text = lambda at, p: p.description({k for (x, k), kept in why.items() if x == at and kept is None}, cuts.holds(p.id, p.was))
+        said = {at: x for at, p in parts.items() if (x := text(at, p)) != p.now}
+        return {**spec, "subtasks": [{**k, "description": said[at]} if at in said else k for at, k in after.items()]} if said else spec
+
+    def heard_again(self, spec: dict, progress=None) -> None:
+        """The kept sentences no repair of these rounds took out from the plan `spec`, asked again: each his later note is read to
+        withdraw or change, and each kept on no answer that stands in no part, where no taking out will ask it. Two «not
+        stated» over all his words end its finding, listed as given up by his note; a silence changes nothing."""
+        touched, silent = self.cuts.unheard(self.task, spec)
+        for (part, key), why in self._why_kept({at: self.cuts.place(*at) for at in [*self._moved_by_his_note(touched), *silent]}).items():
+            say_progress(f"«{self.cuts.place(part, key)[0]}» of {part}, read again over the person's words: "
+                         + (why or "they twice do not ask it, and its finding ends"), progress)
+            self.cuts.heard(part, key, why, self.task, spec)
+
+    def _moved_by_his_note(self, ats) -> list:
+        """Of the kept sentences `ats`, (part, as compared), those his notes since are read to withdraw or change: one question put to those
+        notes alone. On «no», on both answers and on none the record of the others stands."""
+        by, moved = {}, []
+        for at in ats:
+            by.setdefault("\n\n".join(self.cuts.since(*at, self.task)), []).append(at)
+        for note, group in by.items():
+            got = _answers_on(self.llm, note, {at: _stands(*self.cuts.place(*at)) for at in group}, OF_HIS_NOTE)
+            tag_stage(self.llm, Stage.AUTHORING_AGREE)
+            moved += [at for at in group if got.get(at) == {True}]
+            for at in group:
+                if at not in moved:
+                    self.cuts.answered(*at, self.cuts.said.over(self.task) if got.get(at) else None)
+        return moved
+
+    def _why_kept(self, due: dict) -> dict:
+        """{sentence: why the person's words keep it, None where two readings say they do not state it} of `due`, {(…, as compared):
+        (as written, its part's name, the text it stood in, marked)}: asked in its place, and once more in a call of its own after a «not stated»."""
+        root = root_of(self.engine.all_tasks())
+        words = "\n\n".join(x for x in dict.fromkeys((root and root.spec.description, self.task, self.cuts.said.noted())) if x)
+
+        def read(ats) -> dict:
+            """One reading of `ats`, in a call of its own; none asked, none made."""
+            if not ats:
+                return {}
+            got = _answers_on(self.llm, words, {at: _stands(*due[at]) for at in ats})
+            tag_stage(self.llm, Stage.AUTHORING_AGREE)
+            return got
+        first = read(list(due))
+        second = read([at for at in due if first.get(at) == {False}])
+
+        def kept(one, two) -> str | None:
+            """Why the first reading's answers `one`, and after a «not stated» the second's `two`, keep the sentence."""
+            if not one or one == {False} and not two:
+                return NO_ANSWER
+            said = one | (two or set())
+            return None if said == {False} else STATED if said == {True} else DIFFER
+        return {at: kept(first.get(at), second.get(at)) for at in due}
 
     _SIDE = {"description": "Change the check so it decides what the description says — the TASK takes its side.",
              "check": "Change the description to state what the check decides — the TASK takes the check's side."}
@@ -879,19 +1002,26 @@ def _repaired_before_build(spec: dict, request: str, llm, executor: str, progres
         fixed = audit_fix(llm, request, spec, refused, executor, leaf=leaf) or {}
         tag_stage(llm, f"{Stage.AUDIT_FIX}-pre-{r + 1}")
         history.append(spec)
-        spec = _patched(spec, fixed, leaf, progress, contract_fixed)
+        spec = agree.described(spec, _patched(spec, fixed, leaf, progress, contract_fixed), progress)
         agree.forget_gone(spec)         # …a patch may only remove: nothing to check again, and no finding of what left
         if any(k in fixed for k in _CRITERIA_FIELDS):
             spec = agree.check(spec)
-    return spec if closed else _taken_back(history, spec, progress, contract_fixed)
+    return spec if closed else agree.described(spec, _taken_back(history, spec, progress, contract_fixed), progress)
 
 
 def repaired_before_build(spec: dict, request: str, llm, executor: str, progress, engine: Engine, root_id: str,
-                          pins: "PinsOnTheBase | None" = None) -> dict:
+                          pins: "PinsOnTheBase | None" = None, asks: str = "", cuts: "Cuts | None" = None) -> dict:
     """`spec` with what the admission would refuse repaired by `llm` before anything is built — the refine of a plan
-    file the go refused, whose refusals are the round's first findings (`planning.refine`)."""
+    file the go refused, whose refusals are the round's first findings (`planning.refine`). `asks`, `cuts`: `refine_with`."""
     return _repaired_before_build(spec, request, llm, executor, progress, False,
-                                  _Agreement(llm, engine, root_id, request, False, False), pins=pins)
+                                  _Agreement(llm, engine, root_id, request, False, False, asks, cuts), pins=pins)
+
+
+def heard_again(engine: Engine, root_id, request: str, llm, cuts: Cuts, spec: dict, progress=None) -> None:
+    """The sentences kept in the parts of the plan `spec`, as a round left it: a finding whose refusing check it took away or changed is
+    open again, and those a taking out will not ask of are (`_Agreement.heard_again`)."""
+    cuts.settled(spec).reopen(str(root_id), lambda ended: rest_moved(engine, TaskId(str(root_id)), ended))
+    _Agreement(llm, engine, str(root_id), request, False, False, cuts=cuts).heard_again(spec, progress)
 
 
 def go_refusals(spec: dict, request: str, root_id: str = ROOT_ID, assignee: str | None = None,
@@ -984,7 +1114,8 @@ def _build_verified(spec: dict, request: str, engine: Engine, root_id: str, assi
             if not fixed:
                 break  # repair call failed — return the honest residue
             # …the build reads this patch at once and refuses it there: no round of its own would ever be told
-            spec = hold(_taken_back([spec], _patched(spec, fixed, leaf, progress, contract_fixed), progress, contract_fixed))
+            spec = agree.described(spec, hold(_taken_back([spec], _patched(spec, fixed, leaf, progress, contract_fixed),
+                                                          progress, contract_fixed)), progress)
             agree.forget_gone(spec)
             patched = [k for k in fixed if k in _fields(fixed)]
             say_progress(f"{r + 1}/{REPAIR_ROUNDS} repairer {stat_line(llm)} · patched: {', '.join(patched)}", progress)
@@ -1097,18 +1228,20 @@ SPLIT_DEFECT = ("Each is a criterion of this node that the parts' criteria do no
 
 
 def refine_with(engine: Engine, request: str, root_id: str, assignee: str, llm, findings: str, progress=None,
-                executor: str = "", pins: "PinsOnTheBase | None" = None, asks: str = "") -> tuple[bool, dict, list[str]]:
+                executor: str = "", pins: "PinsOnTheBase | None" = None, asks: str = "",
+                cuts: "Cuts | None" = None) -> tuple[bool, dict, list[str]]:
     """One refine round over the built graph with `findings` in hand — a customer's note, a review's list — folded
-    instead of searched for (`_refine_round`); `asks`, the customer's notes, which its criteria may quote."""
+    instead of searched for (`_refine_round`); `asks`, the customer's notes, which its criteria may quote; `cuts`, what the
+    plan's rounds took out of its parts' descriptions."""
     return _refine_round(engine, request, root_id, assignee, llm, progress=progress, executor=executor, findings=findings,
-                         pins=pins, asks=asks)
+                         pins=pins, asks=asks, cuts=cuts)
 
 
 def _refine_round(engine: Engine, request: str, root_id: str, assignee: str, llm,
                   progress=None, label: str = "1/1", executor: str = "",
                   contract_fixed: bool = False, findings: str = "",
                   agree: "_Agreement | None" = None, pins: "PinsOnTheBase | None" = None,
-                  asks: str = "") -> tuple[bool, dict, list[str]]:
+                  asks: str = "", cuts: "Cuts | None" = None) -> tuple[bool, dict, list[str]]:
     """ONE refinement application over the BUILT GRAPH as the state: BOTH roles read the graph's real
     projection (+ any current structural holes) — the one canonical textual read, no separate
     renderer; the auditor folds the findings in as a patch (ids normalized from the projection's
@@ -1189,11 +1322,12 @@ def _refine_round(engine: Engine, request: str, root_id: str, assignee: str, llm
     d, dep, v = shape(new_spec)
     say_progress(f"{label} auditor {stat_line(llm)} · |D| {d0}→{d} · |Dep| {dep0}→{dep} · "
               f"|V| {v0}→{v} · ops: {'; '.join(ops)}", progress)
+    agree = agree or _Agreement(llm, engine, root_id, request, True, contract_fixed, asks, cuts)
+    new_spec = agree.described(spec, new_spec, progress)
     try:
         rid, new_spec, problems = _build_verified(new_spec, request, engine, root_id, assignee, llm,
                                                   progress=progress, executor=executor, contract_fixed=contract_fixed,
-                                                  agree=agree or _Agreement(llm, engine, root_id, request, True,
-                                                                            contract_fixed, asks), pins=pins)
+                                                  agree=agree, pins=pins)
     except NoPlan as no:          # a round over a standing plan that authored no contract leaves that plan, said
         say_progress(f"{label} {no}", progress)
         return False, spec, [str(no)]
@@ -1393,6 +1527,8 @@ def _close_the_goals_obligations(engine, request, rid, assignee, llm, spec, hole
             if c.semantic_covered is not None:
                 unentailed = [v for v in c.criteria_verdicts or () if v.get("verdict") != "sufficient"]
                 gaps = list(c.undecided_obligations or ())
+                if agree is not None:
+                    agree.cuts.findings = gaps
                 say_progress(f"{rid}: the checker reads {len(unentailed)} root criteria unentailed, "
                           f"{len(gaps)} obligation(s) open", progress)
                 continue
@@ -1478,7 +1614,7 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
                    child_assignee: str | None = None, spec: dict | None = None,
                    executor: str = "", author: str | None = None, closed: bool = False,
                    contact: str = "", pins: "PinsOnTheBase | None" = None, review=None,
-                   answer=None, go=None, whole: bool = False) -> DecomposeResult:
+                   answer=None, go=None, whole: bool = False, cuts: "Cuts | None" = None) -> DecomposeResult:
     """Agent-facing: run the init search↔fold on `request`, build the result INTO a LIVE engine THROUGH
     the FSM (signals) under `root_id`, verify + repair until `list_holes` is clean (or return the
     residue honestly) — then apply `depth−1` refine operations over the BUILT graph (each verified;
@@ -1497,14 +1633,15 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
     (engine, node) reads the draft the landing names, `answer` (engine, node, spec) is the decomposer's answer to it —
     the machine's under AUTO; None, the caller's own, the landing's refusal his to lift. `go`(spec) runs the plan's new
     checks over the base before it lands — raising refuses the go. `whole`: `review` is the landing's whole reading, no
-    reading of its root taken — his go's admission of a plan its issuer gave whole, or the review its file carries."""
+    reading of its root taken — his go's admission of a plan its issuer gave whole, or the review its file carries.
+    `cuts` — told what the repairs took out of the parts' descriptions."""
     t0 = time.time()
     llm = llm or _default_llm(model)
     given = spec
     with drafting(engine) as draft:
         rid, spec, holes, note, _residue, held, clauses = _authored(draft, request, root_id, assignee, depth, llm,
                                                                     progress, fast, max_iterations, child_assignee,
-                                                                    given, executor, author, closed, contact, pins)
+                                                                    given, executor, author, closed, contact, pins, cuts)
         # …with what the authoring read of its criteria's clauses: the review asks that question again, of the same texts
         reading = {**got, "clauses_read": clauses} if (got := draft.get_critique(TaskId(str(rid)))) else got
     act, keep = authoring(engine, request, rid, assignee=assignee, max_iterations=max_iterations,
@@ -1551,7 +1688,7 @@ def _lacked_by(pins: "PinsOnTheBase | None"):
 
 
 def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, max_iterations, child_assignee, spec,
-              executor, author, closed, contact, pins) -> tuple:
+              executor, author, closed, contact, pins, cuts) -> tuple:
     """The authoring of `decompose_into`, written in the draft `engine`: (root id, spec, holes, note, residue, whether
     the split's author holds the contract as issued, what it read of its criteria's clauses)."""
     depth = max(1, depth)
@@ -1564,7 +1701,7 @@ def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, ma
     held = existing is not None and author is not None and not signs_as(engine.graph.issuer_of(existing.id), author)
     given, words = spec, None
     contract = _the_request(existing, request, held)    # the contract before this authoring: what its criteria are checked against
-    agree = _Agreement(llm, engine, root_id, contract, given is None, held)
+    agree = _Agreement(llm, engine, root_id, contract, given is None, held, cuts=cuts)
     if given is None and existing is not None and engine.graph.get_active_children(TaskId(root_id)):
         say_progress(f"{root_id} is already decomposed → {depth} refine round(s) over the existing graph",
                   progress)

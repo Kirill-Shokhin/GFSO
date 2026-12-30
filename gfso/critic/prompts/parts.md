@@ -17,6 +17,7 @@ For each part, list every obligation its goal states or plainly implies, read wi
 to a sentence of it. For each obligation give:
 - `part`: the part's id;
 - `obligation`: the obligation in the goal's own words;
+- `sentence`: the one sentence of the part's goal you read it from, copied as it stands;
 - `admits`: a result that breaks it. That is the obligation's falsifier.
 
 ## The discipline

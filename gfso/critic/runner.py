@@ -42,7 +42,8 @@ from gfso.core.graph.review import (DEMANDED, DOCUMENTS_NAMED, REPLACED, SET_ASI
                                     deciders, goal_key, grown, pool_labels, progress_baseline, read_stamp, pool_named,
                                     obliges, review_read, sentence_state, sentences_of as _sentences, side_id, text_on,
                                     undecided_key, undecided_line, undecided_text, witness_pool)
-from gfso.core.graph.review import EITHER, FURTHER, NO_ANSWER, STILL_ADMITTED, TWICE, clauses_of as _clauses_of, joined_clauses, owed as _owed, said as _said, untold as _untold
+from gfso.core.graph.review import EITHER, FURTHER, NO_ANSWER, STILL_ADMITTED, TWICE, clauses_of as _clauses_of, joined_clauses, owed as _owed, pieces_of, said as _said, untold as _untold
+from gfso.core.protocol.invariants import as_demanded
 from gfso.core.protocol.procedure import EXACT_READ, OUTPUT_READ
 from gfso import store
 from gfso.core.types import CriticVerdict, PlaceUnavailable, Stage, State, TaskId
@@ -1473,6 +1474,26 @@ def _witnessed(engine, task, llm, asked: list, named: dict, claimed: set, part: 
                                    said, stage) | {k: g for k, g in kept.items() if k not in claimed}
 
 
+def still_kept(engine, node_id: TaskId, llm, held: list) -> tuple[list, list]:
+    """Of the sentences `held` in the parts of the split `node_id` against a repair (`decompose.cuts.Cuts.held`), (those no check
+    of the split is found to refuse the result of (`_witnessed`), each with the clauses it was split into; those one is, each
+    with the criteria that did, `over`): no reading of the parts names one anew or ends it. Where the witness gives no
+    answer it stays."""
+    if not held:
+        return [], []
+    closed, kept = _witnessed(engine, engine.graph.get_task(node_id), llm, held, {}, set(), True, Stage.UNDECIDED_OBLIGATIONS)
+    ended = {_held(g): g["over"] for g in closed}
+    return ([{**g, **_said_clauses(kept[_held(g)])} for g in held if _held(g) not in ended],
+            [{**g, "over": ended[_held(g)]} for g in held if _held(g) in ended])
+
+
+def rest_moved(engine, node_id: TaskId, ended: list) -> list:
+    """Of the findings `ended` on the parts of the split `node_id`, those a criterion that refused which (`over`) is rewritten or gone."""
+    task = engine.graph.get_task(node_id)
+    read = review_read(engine.graph, task)
+    return [g for g in ended if _rests_moved(g, _blocks(engine, task, read, g["part"]))]
+
+
 def _unpinned_named(engine, task, llm, held: dict, pins: dict, named: dict, said: dict, stage) -> dict:
     """The findings `held` its owner claimed decided and the witness did not uphold, each naming what the criteria its
     claim names state that no pin of their own refuses (`unpinned_clauses`, read once per criterion's text through the
@@ -1512,7 +1533,7 @@ def _witness(engine, task, llm, asked: list, pins: dict, stage) -> dict:
         # …each by its node: by its name alone, a sibling's `tests_pass` claimed was shadowed by the part's own, never run
         shown = list({(n, c.name): (n, c) for g, _ in batch for n, c in pins[key(g)]}.values())
         crits = [c for _, c in shown]
-        listed = "\n".join(f"{i + 1}. {c['admits']}" for i, (_, c) in enumerate(batch))
+        listed = "\n".join(f"{i + 1}. {c['admits']}{_in_its_place(g)}" for i, (g, c) in enumerate(batch))
         labels = {(n, c.name): f"P{j}" for j, (n, c) in enumerate(shown, 1)}
         user = ("# THE CHECKS\n" + "\n".join(_pins_only(shown, labels)) + f"\n\n{COMPARED}"
                 + (f"\n\n# THE FILES THOSE CHECKS FEED (`{{inputs}}`)\n{files}" if (files := input_files(crits)) else "")
@@ -1782,6 +1803,14 @@ def _whose(x: dict) -> set:
     return {at[0] for c in cs if len(at := _ranged(c.get("of", ""))) == 1} | {str(c.get("clause", "")) for c in cs}
 
 
+def _in_its_place(g: dict) -> str:
+    """Where the sentence of a finding kept from a part stood (`decompose.cuts`), for the one who splits it and the one who runs its
+    results: «exits 1» names no case alone, and a check of another case was read to refuse it. '' for any other finding."""
+    text = str(g.get("stood") or "").replace("\n", "\n   | ")
+    return (f"\n   said of the sentence between ⟦ and ⟧ in this text, at each marked place, in the case it stands in there and no other — a "
+            f"check of another case, or of one of the places alone, does not refuse it:\n   | {text}") if text else ""
+
+
 def _clauses(engine, task, llm, gs: list, part: bool, stage, retries: int = 0) -> list:
     """`gs`, each with `told`, the clauses its witness runs (`review.clauses_of`): those its readings gave, else split now
     from the obligation's words and those clauses — no pin shown — in
@@ -1800,6 +1829,7 @@ def _clauses(engine, task, llm, gs: list, part: bool, stage, retries: int = 0) -
                               + (f" — it is broken by: {r}" if (r := _first_reading(g)) else "")
                               + listing(given(g)) + "".join(f" — {RETOLD[w][0]}: {'; '.join(fs)}; {RETOLD[w][1]}"
                                                                    for w, fs in (g.get("_untold") or {}).items())
+                              + _in_its_place(g)
                               for i, g in enumerate(batch))
 
             def split():
@@ -2162,6 +2192,8 @@ PARTS_SCHEMA = {
     "properties": {"gaps": {"type": "array", "items": {
         "type": "object",
         "properties": {"part": {"type": "string"}, "obligation": {"type": "string"}, "admits": {"type": "string"},
+                       "sentence": {"type": "string", "description": "the sentence of the part's goal it was read from, as it "
+                                                                     "stands there: one, up to its stop, its `;` or its line's end"},
                        "kind": {"type": "string", "enum": list(KINDS)}, "clauses": CLAUSES},
         "required": ["part", "obligation", "admits"]}}},
     "required": ["gaps"],
@@ -2517,7 +2549,8 @@ def _parts_read(engine, task, words: str, kids, llm, added: Optional[str] = None
     all the parts in one call (the author's cost rule: seven parts are not seven reads), SUFFICIENCY_READINGS such calls
     unioned and folded by their words within a part (`_fold`): {part: [{obligation, admits, clauses}]}, every part read
     named even where it obliges nothing, and what the readings set aside as background, each with its part. With
-    `added`, the person's words said after `words`: only what THEY add to each part. (None, ()) where no reading parsed."""
+    `added`, the person's words said after `words`: only what THEY add to each part. (None, ()) where no reading parsed.
+    `stated_by`: the sentence of the part a finding says it was read from, kept only where it is one, word for word."""
     system = (Path(__file__).parent / "prompts" / "parts.md").read_text(encoding="utf-8")
     parts = "\n\n".join(map(_part_block, kids))
     ask = ("Name, for each part, every obligation of its goal, each with the result that would break it." if added is None
@@ -2528,6 +2561,7 @@ def _parts_read(engine, task, words: str, kids, llm, added: Optional[str] = None
               + f"# ITS PARTS\n{parts}\n\n{ask}" + CLAUSES_ASK + schema_instruction(PARTS_SCHEMA))
     ids, told = {str(k.id) for k in kids}, _units(system, ask, CLAUSES_ASK, schema_instruction(PARTS_SCHEMA))
     own = {str(k.id): _obligation_words(_part_body(k.spec.description, k.spec.scope)) for k in kids}
+    sentences = {str(k.id): {as_demanded(s): " ".join(s.split()) for s, _ in pieces_of(k.spec.description)[1]} for k in kids}
     out, back, any_read = {i: [] for i in ids}, {i: [] for i in ids}, False
     staged(f"reading {len(kids)} part(s) against the person's words" + (" he added" if added is not None else ""))
 
@@ -2545,6 +2579,7 @@ def _parts_read(engine, task, words: str, kids, llm, added: Optional[str] = None
                 # …history, motive, cost, a hold, a line of the reader's own instructions: no duty, set aside and listed
                 _fold((back if echo or g.get("kind") == BACKGROUND else out)[i],
                       [{"obligation": str(g.get("obligation", "")), "admits": str(g.get("admits", "")),
+                        **({"stated_by": s} if (s := sentences[i].get(as_demanded(g.get("sentence")))) else {}),
                         **_said_clauses(g), **({"echo": True} if echo else {})}])
     return (out, tuple({**g, "part": i} for i in sorted(back) for g in back[i])) if any_read else (None, ())
 

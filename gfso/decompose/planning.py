@@ -49,14 +49,14 @@ def author(request: str, model: str, executor: str = "", depth: int = 1, review_
     holds the plan as BUILT (`extract_spec`), the shape a refine and the go read back, its pins read by bash, nothing run
     (`PinsOnTheBase`) — those that cannot run on any work repaired, what stays said in its review."""
     e, llm, back = scratch(), _decompose.default_llm(model, execution=execution), _TakenBack(progress)
-    pins = _decompose.PinsOnTheBase(execution)
+    pins, cuts = _decompose.PinsOnTheBase(execution), _decompose.Cuts()
     with _booked(ledger, llm):
         res = _decompose.decompose_into(e, request, root_id=ROOT_ID, assignee=agent_id(), depth=depth, model=model,
-                                        llm=llm, progress=back, executor=executor, pins=pins)
+                                        llm=llm, progress=back, executor=executor, pins=pins, cuts=cuts)
     spec = extract_spec(e, str(res.root_id))
-    return artifact.render(request, spec, back.into(_review(e, res.root_id, review_model or model, execution, ledger,
-                                                            beyond=beyond_said(spec, request),
-                                                            pins=pins.review(spec)), spec), executor=executor)
+    review = _review(e, res.root_id, review_model or model, execution, ledger, beyond=beyond_said(spec, request, cuts=cuts),
+                     pins=pins.review(spec), cuts=cuts)
+    return artifact.render(request, spec, cuts.into(back.into(review, spec), spec), executor=executor)
 
 
 def refine(text: str, note: str, model: str, review_model: str = "", progress=None, execution=None, ledger=None) -> str:
@@ -67,10 +67,16 @@ def refine(text: str, note: str, model: str, review_model: str = "", progress=No
     # never reached the file (critic over 1cfd354)
     e, llm, back = scratch(), _decompose.default_llm(model, execution=execution), _TakenBack(progress)
     pins = _decompose.PinsOnTheBase(execution)
+    notes = [*notes_of(p["notes"]), *([{"id": f"note{len(p['notes']) + 1}", "note": note, "his": signed_by_the_person(),
+                                        # …the findings of the plan his agent was told to send back are no word of his
+                                        **({"words": own} if (own := _decompose.own_words(note, p["review"])) != note else {})}]
+                                      if note.strip() else [])]
+    cuts = _decompose.Cuts(p["review"], notes)
+    noted = "\n\n".join(f"Note {i}: {n['note']}" for i, n in enumerate(notes, 1))
     # …a file the admission refuses is this round's to repair, never a dead end: the go's refusal sends the customer
     # here, and the round itself built the file first and died on the same refusal (V3_cc2, 2026-11-01)
     with _booked(ledger, llm):
-        spec = _decompose.repaired_before_build(p["spec"], p["goal"], llm, p["executor"], back, e, ROOT_ID, pins)
+        spec = _decompose.repaired_before_build(p["spec"], p["goal"], llm, p["executor"], back, e, ROOT_ID, pins, noted, cuts)
     _, rid, _ = build_graph_live(spec, p["goal"], e, root_id=ROOT_ID, assignee=agent_id())
     before = p["spec"]                          # the plan as the customer has it — what the answer says changed
     # …the review's verdicts on the root criteria too: handed only the goal's undecided obligations, the round never
@@ -79,21 +85,18 @@ def refine(text: str, note: str, model: str, review_model: str = "", progress=No
     gaps = {v["criterion"]: v for v in p["review"].get("criteria_verdicts") or ()
             if v.get("verdict") in ("insufficient", "uncertain")}
     split = [f"[{v['verdict']}] {c} — {v.get('why', '')}" for c, v in gaps.items()]
-    open_ = [undecided_line(g) for g in p["review"].get("undecided_obligations") or ()]
+    open_ = [undecided_line(g) for g in p["review"].get("undecided_obligations") or () if not g.get("kept")]
     # …AND WHAT THE NOTES REQUIRE, read as obligations by the gate's own question: handed only the note's prose, a round
     # carried seven of the eight operations it named, and no review read the eighth (`sub`): the reviews read the goal
     # alone, the AUTO run delivered an engine without it (FM-1.f, regex, haiku, 2026-11-13). The note is one more utterance
     # over the goal, read once over the file's reading (`runner.read_his_words`); what every earlier one obliges is on it
     # and handed again, since a later round may drop what carried it.
-    notes = [*notes_of(p["notes"]), *([{"id": f"note{len(p['notes']) + 1}", "note": note, "his": signed_by_the_person()}]
-                                      if note.strip() else [])]
     root = e.graph.get_task(TaskId(str(rid)))
     for n in notes:
         e.mint(rid, "note", n["note"], n["id"])
     runner.take_reading(e, root, p["review"])
     with _booked(ledger, llm):
         asked = runner.stated(e, root, runner.read_his_words(e, root.id, llm), "note")
-    noted = "\n\n".join(f"Note {i}: {n['note']}" for i, n in enumerate(notes, 1))
     findings = "# THE CUSTOMER'S NOTE ON THIS PLAN\n" + note.strip() + (
         "\n\n# WHAT THE CUSTOMER'S NOTES REQUIRE (a criterion with a pinned check probing it carries each)\n"
         + "\n".join(f"- {g.get('obligation')} — breaks if: {g.get('admits')}" for g in asked) if asked else "") + (
@@ -101,24 +104,27 @@ def refine(text: str, note: str, model: str, review_model: str = "", progress=No
         + "\n".join(split) if split else "") + (
         "\n\n# OBLIGATIONS OF THE GOAL NO PINNED CHECK DECIDES (the plan's review)\nA pinned check closes each: on "
         "the criterion that already states the clause — the root's, or that of the part that builds it; a new root "
-        "criterion only where none states it.\n" + "\n".join(open_) if open_ else "") + (
+        "criterion only where none states it.\n" + "\n".join(open_) if open_ else "") + cuts.to_answer() + (
         "\n\n# READ AT CONTACT (the plan's review): nothing is owed for what it says of these — the customer judges "
         "them on the result\n" + "\n".join(f"- {x}" for x in told) if (told := at_contact(p["review"]).get("at_contact")) else "")
     with _booked(ledger, llm):
         changed, made, problems = _decompose.refine_with(e, p["goal"], rid, agent_id(), llm,
                                                       findings, progress=back, executor=p["executor"], pins=pins,
-                                                      asks=noted)
+                                                      asks=noted, cuts=cuts)
     changed = changed or spec != p["spec"]        # …the repair before the build changed it too
     after = _exact_kept(before, extract_spec(e, str(rid)))
+    with _booked(ledger, llm):
+        _decompose.heard_again(e, rid, p["goal"], llm, cuts, after, back)
     pinned = pins.review(after)
     # …said as what it is: one round read the note TOGETHER with the review's open findings, so a change is the round's,
     # not proven the note's; and an unchanged plan is the system's answer to the note, the review below its reasons
     head = ("what the round that read this note (with the review's open findings) changed:" if changed else
             "the plan is unchanged: the round that read this note folded nothing into it — the plan as it stands, "
             "and the review below, are the answer; send a sharper note, or name a stronger model")
-    answer = [head] + (changes(before, after) if changed else [])
+    answer = [head] + (changes(before, after) if changed else []) + [
+        f"given up by the person's note, holding the go no more: «{x}»" for part, x in cuts.ended_by_him if not cuts.holds(part, x)]
     review = _review(e, rid, review_model or model, execution, ledger, pinned,
-                     beyond_said(after, p["goal"] + "\n\n" + noted, before, p["review"].get(BEYOND) or ()))
+                     beyond_said(after, p["goal"] + "\n\n" + noted, before, p["review"].get(BEYOND) or (), cuts), cuts)
     if left := unrepaired(before, after, [c for c, v in gaps.items() if v["verdict"] == "insufficient"]):
         wider = [c["name"] for c in after.get("root_criteria") or () if c["name"] not in _crits(_parts(before)[ROOT_ID])]
         answer.append(f"NOT REPAIRED — the review found the parts do not secure {', '.join(left)}, and the round "
@@ -132,14 +138,14 @@ def refine(text: str, note: str, model: str, review_model: str = "", progress=No
                       + ". The note is not spent: refine again with it (a sharper wording, or a stronger `model`)")
     said = {n["id"]: n for n in notes}
     told = p["notes"] + [{"note": note, "by": model, "answer": "\n".join(answer + [f"open: {x}" for x in problems])}]
-    told = [{**n, **{k: said[i][k] for k in ("id", "his")}} if (i := f"note{k}") in said else n for k, n in enumerate(told, 1)]
-    return artifact.render(p["goal"], after, back.into(review, after), told, p["executor"])
+    told = [{**n, **{k: said[i][k] for k in ("id", "his", "words") if k in said[i]}} if (i := f"note{k}") in said else n for k, n in enumerate(told, 1)]
+    return artifact.render(p["goal"], after, cuts.into(back.into(review, after), after), told, p["executor"])
 
 
 def notes_of(notes: list) -> list[dict]:
     """A plan file's notes with words, each {id, note, his}: its id its place (`note1`, …) where an earlier build wrote
     none, and his only where the file says the person's login sent it."""
-    return [{"id": n.get("id") or f"note{k}", "note": n["note"], "his": bool(n.get("his"))}
+    return [{"id": n.get("id") or f"note{k}", "note": n["note"], "his": bool(n.get("his")), **({"words": n["words"]} if "words" in n else {})}
             for k, n in enumerate(notes or (), 1) if str(n.get("note", "")).strip()]
 
 
@@ -168,16 +174,18 @@ def _pairs(s: dict) -> set:
     return {(m["criterion"], m["child_id"]) for m in s.get("mappings") or ()}
 
 
-def beyond_said(spec: dict, request: str, before: dict | None = None, said=()) -> list[str]:
+def beyond_said(spec: dict, request: str, before: dict | None = None, said=(), cuts: "_decompose.Cuts | None" = None) -> list[str]:
     """Each criterion of `spec` the system wrote that the request (with the customer's notes) does not ask, as the plan
     file says it: its own requirement, not the person's (`decompose.beyond_the_request`). Read are the criteria written
     now — every one, or with the plan of `before`, those that differ from it; one standing as it was is said again only
-    where the plan's review `said` it of these words (`still_beyond`), so a plan the person's agent wrote is never reviewed. Never a gate."""
+    where the plan's review `said` it of these words (`still_beyond`), so a plan the person's agent wrote is never reviewed. Never a gate. One that
+    pins a sentence kept in its part (`cuts`) is no such criterion while the sentence is kept, and is one once it is cut."""
     was = {(n, c.get("name")): _decompose.criterion_key(c) for n, x in _parts(before or {}).items()
            for c in x.get("criteria") or ()}
     kept = _decompose.still_beyond(said, spec, request)
-    return [line for n, c in _decompose.beyond_the_request(spec, request, True)
-            if (line := _decompose.beyond_line(n, c)) in kept or was.get((n, c.get("name"))) != _decompose.criterion_key(c)]
+    return [line for n, c in _decompose.beyond_the_request(spec, request, True) if not (cuts and cuts.pins_one(n, c, spec))
+            and ((line := _decompose.beyond_line(n, c)) in kept or was.get((n, c.get("name"))) != _decompose.criterion_key(c)
+                 or cuts and cuts.pinned_what_left(n, c, spec))]
 
 
 def _exact_kept(before: dict, after: dict) -> dict:
@@ -312,14 +320,20 @@ def _back_in(line: str, spec: dict) -> bool:
 
 
 def _review(e: Engine, rid, model: str, execution=None, ledger=None, pins: dict | None = None,
-            beyond: list | None = None) -> dict:
+            beyond: list | None = None, cuts: "_decompose.Cuts | None" = None) -> dict:
     """The Level-2 review of the plan, its open obligations those of the goal and of the customer's notes on it (`refine`)
     that no pinned check decides, each naming the sentence that states it, and the reading they are of (`_READING_KEYS`);
     with what bash read of its pins (`pins_on_the_base`, `PinsOnTheBase.review`) — written where the customer reads the
-    plan, never a gate."""
+    plan, never a gate. Each sentence kept in a part against a repair (`cuts`) is one of its open findings until a check of
+    the plan is found to refuse its result."""
     llm = llm_factory(model, execution=execution)
     with _booked(ledger, llm, Stage.L2_CHECK_PLAN):
         c = json.loads(json.dumps(asdict(runner.review_decomposition(e, TaskId(str(rid)), llm=llm)), default=str))
+        still, closed = runner.still_kept(e, TaskId(str(rid)), llm, cuts.settled(extract_spec(e, str(rid))).held(str(rid))) if cuts else ([], [])
+    if still or closed:
+        c["undecided_obligations"] = cuts.with_kept(str(rid), still, closed, c["undecided_obligations"] or [])
+        c["semantic_covered"] = c["semantic_covered"] and not still
+        c["semantic_findings"] = "\n".join(x for x in (c["semantic_findings"], *map(undecided_line, cuts.held(str(rid)))) if x)
     rec = e.get_critique(TaskId(str(rid))) or {}
     # …the residue off the record: a split's round reads no goal, and what that reading left to contact stands there
     return _no_nulls({"by": model, **{k: c[k] for k in _REVIEW_KEYS}, "residue": rec.get("residue", c["residue"]),
