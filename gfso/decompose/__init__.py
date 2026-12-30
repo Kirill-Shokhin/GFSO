@@ -32,7 +32,7 @@ from gfso.adapters.snapshots import Uncopied
 from gfso.core.types import Criteria, PlaceUnavailable, Probe, Signal, Stage, TaskId
 from gfso.engine import Engine, unread
 from gfso.core.graph.model import root_of, signs_as
-from gfso.engine.validation import is_auto_root, replan_refusal
+from gfso.engine.validation import goal_top, is_auto_root, replan_refusal
 from gfso.core.protocol.accounting import NOT_RUN_RC
 from gfso.core.protocol.invariants import quoted_in, word_normal
 from gfso.core.protocol.procedure import admission_defects, criterionless
@@ -40,7 +40,9 @@ from gfso.adapters.llm.stats import calls_of, fan, refused_by_limit, tag_stage
 from gfso.llm import llm_factory
 from gfso.observe import BASE_PIN_S, BASE_S, cannot_run, holds, lacks, missing_program, on_the_base, parsed, pin_key, ran
 
-from .cuts import DIFFER, GIVEN_UP, KEPT, NO_ANSWER, STATED, Cuts, Rewritten, cuts_told, lifts_told, marked, own_words, parts_by_id
+from .cuts import (DIFFER, GIVEN_UP, KEPT, NO_ANSWER, STATED, Cuts, Rewritten, cuts_told, lifts_told, marked, own_words,
+                   parts_by_id, without_the_plans)
+from .goal_cuts import GoalCuts, clause, criterion_of as _criterion, shown, stood, why_refused, without
 from .his_command import ask, only_the_start_is_new, typed
 from .seams import deferral_problems, refused_deferrals, seam_problems, with_deferrals
 from gfso.inflight import staged
@@ -50,6 +52,7 @@ from .loop import (apply_removals, decompose_spec, audit_fix, audit_fold, fold_m
 from .build import authoring, build_graph_live, held_contract, land, quiesced
 from .extract import extract_spec
 from gfso.config import ROOT_ID, MODEL_DEFAULT, agent_id, flag, sufficiency_at_authoring
+from gfso.core.graph.projection import input_files
 from gfso.core.graph.review import digest
 from gfso.critic.runner import (_undecided_obligations, critique_node, criterion_digest, draft_engine, drafting,
                                 WordsToBe, keep_the_authorings_reading, record_goal_reading, review_decomposition as critique_review,
@@ -74,6 +77,16 @@ class NoPlan(ValueError):
         self.stats = stats
 
 
+class Unadmitted(Exception):
+    """The plan holds a criterion of its goal that no admission takes and that is kept, for the person's words are not read
+    twice to leave it unasked: nothing is built of a plan less than the whole. `spec` is that plan, every part and mapping of
+    it, for the file it is written to; `goal`, its goal's record, and `cuts`, its parts'."""
+
+    def __init__(self, spec: dict, goal: GoalCuts, cuts: Cuts, stats: list):
+        super().__init__(f"the admission refuses the plan as it stands: {'; '.join(r['reason'] for r in goal.unadmitted(spec))}")
+        self.spec, self.goal, self.cuts, self.stats = spec, goal, cuts, stats
+
+
 @dataclass
 class DecomposeResult:
     engine: Engine
@@ -88,6 +101,8 @@ class DecomposeResult:
     #: named after the concept — concluded the plan was clean while the note in the same reply said
     #: eight obligations were undecided (HTTP door, wave 27, 2026-09-06).
     undecided_obligations: tuple = ()
+    #: what repairs took from the goal's criteria and which lines were kept against one (`GoalCuts.told_of`)
+    goal_cuts: dict = field(default_factory=dict)
 
 
 def _default_llm(model: str, execution=None):
@@ -145,13 +160,6 @@ def _nodes(spec: dict, held: bool = False) -> list[tuple[str, list]]:
         (str(k.get("id")), k.get("criteria") or []) for k in spec.get("subtasks") or []]
 
 
-def _criterion(c: dict) -> Criteria:
-    """A spec's criterion as the admission and the reading of its clauses (`unpinned_clauses`) read it: its name, its
-    words, the words it states and its checks."""
-    return Criteria(str(c.get("name", "")), str(c.get("description") or ""), asked=c.get("asked"),
-                    check=tuple(Probe.of(p) for p in c.get("check") or ()))
-
-
 def beyond_the_request(spec: dict, request: str, unasked: bool = False) -> list[tuple[str, dict]]:
     """[(node, criterion)] of `spec` whose `asked` — the request's words it says it states — is not in `request`, each
     part between `…` found there as written: no model reads it. A goal's criteria are the person's, and a capability
@@ -194,7 +202,9 @@ def _beyond(spec: dict, agree: "_Agreement") -> list[str]:
             f"quote the request's words it states; or make it the form of the criterion whose words it serves; or "
             f"remove it, with every check that demands it"
             for node, c in beyond_the_request(spec, _reference(agree), True)
-            if (node, c.get("name")) in now and not agree.cuts.pins_one(node, c, spec)]
+            if (node, c.get("name")) in now and not agree.cuts.pins_one(node, c, spec)
+            # …a line of the goal on record as his is not sent away: kept each time, it would leave no lift (§12.16 (ii))
+            and not (node == ROOT_ID and agree.goal and agree.goal.holds_a_record(c, agree.task))]
 
 
 #: the head of `_bite`'s run when its mutation left the tree as it was
@@ -501,6 +511,21 @@ STATED_SCHEMA = {"type": "object", "required": ["items"], "properties": {"items"
 #: …and what the one more call says of the clauses the first reply gave no answer for
 STATED_AGAIN = "\n\nA reply before gave these clauses no answer: answer each, its number in this list under `n`."
 
+#: …and the one question of a line a step took from the goal's criteria (`_Agreement.goal_held`)
+CUT_PROMPT = ("You are given the words a person said, the criteria of their goal as a repair would leave them, and numbered lines "
+              "the repair took from the goal, each marked ⟦ ⟧ inside its criterion as it was, beside that criterion as it would "
+              "stand. For each line decide only whether the person's words state or plainly imply something this line demands "
+              "that no criterion of the goal, as it would stand, demands any longer. A demand stands in the goal only where a "
+              "check decides it: words beside no check, and whatever is marked «decides nothing», demand nothing. A line that "
+              "demands several things is stated if the person's words ask any one of them. `stated`: true, or false where what "
+              "is given up is only what the words do not ask (a property added, a rule of how, a detail nobody named) or is "
+              "nothing. Where you cannot tell, leave the line out. `admits`: one concrete result the goal refused and would "
+              "now let pass, empty where you see none. `his_words`: where stated, the person's words that state it, copied.")
+CUT_SCHEMA = {**STATED_SCHEMA, "properties": {"items": {"type": "array", "items": {
+    "type": "object", "required": ["n", "stated", "admits"], "properties": {
+        **STATED_SCHEMA["properties"]["items"]["items"]["properties"], "admits": {"type": "string"},
+        "his_words": {"type": "string"}}}}}}
+
 
 def _with(spec: dict, field: str, new: dict) -> dict:
     """`spec` with the `field` of each criterion `new` names, (node, name), as it says."""
@@ -550,6 +575,30 @@ def _answers_on(llm, words: str, rows: dict, question: tuple = OF_HIS_WORDS) -> 
     return said
 
 
+def _asks_of_the_goal(llm, request: str, notes: str, rows: list, spec: dict) -> dict:
+    """One reading of the person's words, the `request` and the `notes` as a reader is shown them, on each taken line of `rows`
+    (place, line, its criterion as it was) over the goal of `spec`: {place: (the answers it gave, the result it named, his words
+    it quoted)}, a line it left out absent."""
+    crits = spec.get("root_criteria") or ()
+    text = lambda cs, mark="": "\n".join(f"   {x}" for c in cs for x in shown(c, mark)) or "   (removed)"
+    listed = "\n".join(f"{n}. clause: criterion «{c.get('name')}», as it was" + (
+        f" — the clause «{x.said}» of its words" if x.id.startswith("clause:") else "") + f":\n{text([c], x.id)}\n   as it would "
+        f"stand:\n{text([k for k in crits if k.get('name') == c.get('name')])}" for n, (_, x, c) in enumerate(rows, 1))
+    files = input_files(map(_criterion, [*(c for _, _, c in rows), *crits]))
+    out = llm.complete_structured(
+        CUT_PROMPT, f"# THE PERSON'S WORDS\n{request}\n\n" + (f"{notes}\n\n" if notes else "")
+        + "# THE GOAL'S CRITERIA AS THEY WOULD STAND\n" + "\n".join(f"«{c.get('name')}»\n{text([c])}" for c in crits)
+        + (f"\n\n# THE FILES THEIR CHECKS READ\n{files}" if files else "") + f"\n\n# CLAUSES\n{listed}", CUT_SCHEMA)
+    tag_stage(llm, Stage.AUTHORING_AGREE)
+    got: dict = {}
+    for y in (out.get("items") or () if isinstance(out, dict) else ()):
+        n = str(y.get("n", "")).strip() if isinstance(y, dict) else ""
+        if n.isdigit() and 0 < int(n) <= len(rows) and isinstance(y.get("stated"), bool):
+            answers, result, quote = got.get(i := rows[int(n) - 1][0], (set(), "", ""))
+            got[i] = answers | {y["stated"]}, result or str(y.get("admits") or "").strip(), quote or str(y.get("his_words") or "").strip()
+    return got
+
+
 class _Agreement:
     """Whether the criteria the system writes in this authoring say what their own checks deny — or say what no check of
     their own refuses (`unpinned_clauses`, the question the plan's review asks).
@@ -564,16 +613,21 @@ class _Agreement:
     call (⊥) changes none. One the TASK itself demands both ways is its author's (§9.7): reported, never repaired."""
 
     def __init__(self, llm, engine: Engine, root_id: str, task: str, on: bool, contract_fixed: bool, asks: str = "",
-                 cuts: "Cuts | None" = None):
+                 cuts: "Cuts | None" = None, goal: "GoalCuts | None" = None):
         self.llm, self.engine, self.root_id, self.task, self.on, self.held = llm, engine, root_id, task, on, contract_fixed
         self.asks = asks        # …the customer's notes: they ask too (`_reference`)
         self.cuts = cuts or Cuts()      # …what the repairs took out of the parts' descriptions
+        # …and what its steps take from the goal's criteria, wherever this authoring may write them: not a contract held as
+        # issued, not a node below the goal
+        self.goal = None if contract_fixed or engine is None or not goal_top(
+            engine.graph, engine.graph.get_task(TaskId(root_id))) else goal or GoalCuts()
         self.found: dict[tuple, tuple[str, str]] = {}
         self.unpinned: dict[tuple, list] = {}       # …the clauses kept that no check of it refuses; `stated` True, or None: no answer
         self.tried: set[tuple] = set()              # …(criterion, clause) handed to a repair: one attempt each
         self.clauses: dict = {}         # …what was read of the criteria's clauses, by `criterion_digest`: the review's
         self.undecided: set[tuple] = set()
         self.unplaced = 0
+        self.taken_up: dict | None = None       # …the plan the round in hand took up (`takes_up`)
         self.starts: list[dict] = []    # …his commands for the result no check may yet type: asked for once (`_typed_once`)
 
     def to_check(self, spec: dict) -> list[tuple[str, dict]]:
@@ -629,16 +683,24 @@ class _Agreement:
 
     def _clauses_of(self, spec: dict, due: list) -> dict:
         """`spec` with what each criterion `due` states: a clause no check of its own refuses (`unpinned_clauses`) that the
-        person's words are read not to state (`_stated`) is cut from its description, by rule, its description the clauses
-        that stay (A1(i), §2.2: the system's own words decide nothing nobody pins); one they state is the
-        repair's to pin, once (`repair`), and else read at contact (§8.3). No answer cuts nothing (⊥, §2.3): a clause
+        person's words are read not to state (`_stated`) is cut from its description, by rule, a part's description the clauses
+        that stay, the goal's less the clause's own words (A1(i), §2.2: the system's own words decide nothing nobody pins); where
+        the goal's do not hold them word for word it stays, holds nothing and is the repair's to take out, once (`GoalCuts.unasked`);
+        one they state is the repair's to pin, once (`repair`), and else read at contact (§8.3). No answer cuts nothing (⊥, §2.3): a clause
         `_stated` has none for stays as written, said in the `residue`; a criterion whose split gave none is left as
         written, and the review says so and reads it again (`runner._with_clauses_pinned`)."""
         crits = [(n, c, _criterion(c)) for n, c in due]
         self.clauses = unpinned_clauses(self.engine, self.engine.graph.get_task(TaskId(self.root_id)), self.llm,
                                         [(n, k) for n, _, k in crits], self.clauses, Stage.AUTHORING_AGREE)
         read = {(n, str(c.get("name"))): (c, xs) for n, c, k in crits if (xs := self.clauses.get(criterion_digest(k)))}
-        stated = self._stated([(key, c, x) for key, (c, xs) in read.items() for x in xs if not x["pinned"]])
+        loose = [(key, c, x) for key, (c, xs) in read.items() for x in xs if not x["pinned"]]
+        # …a clause of the goal kept on record is his under these words: no second reading of it
+        known = {(key, x["clause"]): True for key, _, x in loose if key[0] == ROOT_ID and self.goal
+                 and self.goal.recorded(clause(x["clause"]), self.task)}
+        stated = known | self._stated([r for r in loose if (r[0], r[2]["clause"]) not in known])
+        for key, _, x in loose if self.goal else ():
+            if key[0] == ROOT_ID and stated.get((key, x["clause"])) and (key, x["clause"]) not in known:
+                self.goal.keep(clause(x["clause"]), key[1], STATED, self.task)
         cut = {}
         for n, c, k in crits:
             key = (n, str(c.get("name")))
@@ -649,9 +711,46 @@ class _Agreement:
             if still := [{**x, "stated": stated.get((key, x["clause"]))} for x in kept if not x["pinned"]]:
                 self.unpinned[key] = still
             if len(kept) < len(read[key][1]):
-                cut[key] = "; ".join(x["clause"] for x in kept) or "; ".join(p.behaviour for p in k.check)
-                self.clauses[criterion_digest(_criterion({**c, "description": cut[key]}))] = kept
+                gone = [x["clause"] for x in read[key][1] if x not in kept]
+                cut[key], left = (without(str(c.get("description") or ""), gone) if n == ROOT_ID and self.goal else
+                                  ("; ".join(x["clause"] for x in kept), []))
+                cut[key] = cut[key] or "; ".join(p.behaviour for p in k.check)
+                self.clauses[at := criterion_digest(_criterion({**c, "description": cut[key]}))] = kept
+                if left:
+                    self.goal.not_asked(key[1], at, left, kept, self.task)
         return _with(spec, "description", cut)
+
+    @property
+    def stands(self) -> bool:
+        """Has the goal these steps write gone to the admission before?"""
+        return self.goal is not None and self.goal.base is not None
+
+    def takes_up(self, spec: dict) -> dict:
+        """`spec`, the plan a round of repairs takes up: what its goal says is compared when they end; and the cuts are counted from
+        it where nothing was before (`GoalCuts.begin`)."""
+        self.taken_up = spec
+        if self.goal:
+            self.goal.begin(spec)
+        return spec
+
+    def reviewed(self, unentailed: list, gaps: list, spec: dict) -> None:
+        """A review of the plan `spec` within the authoring found these: what a later step takes is read beside them."""
+        self.cuts.findings = gaps
+        if self.goal:
+            self.goal.found(unentailed, spec)
+
+    def settled(self, was: dict, spec: dict, progress=None, versions=()) -> dict:
+        """`spec`, what a repair or a fold made of the plan `was`, with what of the person's it took given back: of the goal's
+        criteria (`goal_held`) and of the parts' descriptions (`described`)."""
+        return self.described(was, self.goal_held(was, spec, progress, versions), progress)
+
+    def goal_held(self, was: dict, spec: dict, progress=None, versions=()) -> dict:
+        """`spec`, what a step made of the plan `was`, with each criterion of the goal given back whose line the step took and the
+        person's words are not twice read not to ask (`GoalCuts.settle`). Called after every writer of the goal's criteria,
+        over the goal as it is installed. `versions`: at the end of the rounds, the goal through them, the latest first (`stood`)."""
+        if self.goal is None:
+            return spec
+        return self.goal.settle(stood(was, spec, versions, self.taken_up or {}), spec, lambda rows, at: _asks_of_the_goal(self.llm, self.task, self.goal.said.noted(), rows, at), self.task, lambda m: say_progress(m, progress))
 
     def _stated(self, rows: list) -> dict:
         """{(criterion, clause): whether the person's words state it} of `rows` (criterion, its spec, the clause) — the
@@ -762,7 +861,7 @@ class _Agreement:
         itself demands both ways."""
         return [f"{line}. " + self._SIDE.get(takes, "The TASK leaves the point open: the description states what the "
                                                     "check decides.")
-                for line, takes in self.found.values() if takes != "both"] + self._to_pin()
+                for line, takes in self.found.values() if takes != "both"] + self._to_pin() + (self.goal.to_take_out() if self.goal else [])
 
     def _unpinned_line(self, key: tuple, x: dict) -> str:
         return (f"{key[0]} / criterion {key[1]}: its description states «{x['clause']}», which the person's words ask, "
@@ -960,6 +1059,19 @@ def _with_one_typing(spec: dict, patch: dict, start: str) -> dict | None:
     return None
 
 
+def _unadmitted(agree: "_Agreement", spec: dict) -> bool:
+    """Does the goal of `spec` keep a criterion the admission refuses?"""
+    return bool(agree.goal and agree.goal.unadmitted(spec))
+
+
+def _whole_or_nothing(agree: "_Agreement", spec: dict, progress=None) -> None:
+    """The rounds over, a plan that keeps what the admission refuses is not built of less (`Unadmitted`): what left with its parts
+    is read here, over the plan its file holds, for no build is there to read it over (`heard_again`)."""
+    if _unadmitted(agree, spec):
+        agree.heard_again(spec, progress)
+        raise Unadmitted(spec, agree.goal, agree.cuts, list(calls_of(agree.llm)))
+
+
 def _typed_once(spec: dict, request: str, llm, executor: str, progress, agree: _Agreement) -> dict:
     """`spec`, its author asked once in the whole authoring for a check started as the person's words start the result,
     where none is (`agree.starts`) — a start of one word has no launcher to put in another's place. From the answer a check is only added: all that stood stands, whatever the reading of
@@ -977,14 +1089,20 @@ def _typed_once(spec: dict, request: str, llm, executor: str, progress, agree: _
 
 
 def _repaired_before_build(spec: dict, request: str, llm, executor: str, progress, contract_fixed: bool,
-                           agree: _Agreement, closed: bool = False, pins: "PinsOnTheBase | None" = None) -> dict:
+                           agree: _Agreement, closed: bool = False, pins: "PinsOnTheBase | None" = None, note: str = "") -> dict:
     """What the admission would refuse, a seam its files contradict, a criterion its own checks deny (`agree`), a pin
     that cannot run on any work (`pins`) and a criterion the request does not ask (`beyond_the_request`), repaired
     before anything is built (bounded by REPAIR_ROUNDS); a patch that
     rewrote criteria is checked again. `closed`: the plan is the user's, handed in whole — refused as it stands, never
-    rewritten by a model; a pin of it that cannot run is no refusal, said in its review."""
+    rewritten by a model; a pin of it that cannot run is no refusal, said in its review. `note`: the customer's words on the
+    plan, given to the repair with the refusals. What each step takes from the goal's criteria is settled after it (`goal_held`); a plan whose kept criterion the
+    admission still refuses when the rounds end is not built (`Unadmitted`)."""
     drafted, authored = spec, _is_a_leaf(spec, contract_fixed)
-    spec = agree.check(_typed_once(spec, request, llm, executor, progress, agree))
+    spec = agree.check(asked := _typed_once(spec, request, llm, executor, progress, agree))
+    # …what the drafting trims before the goal first goes to the admission stood in no plan; of a goal that stands, it is a step
+    spec = agree.goal_held(asked, spec, progress) if agree.stands else agree.takes_up(spec)
+    if agree.taken_up is None:
+        agree.takes_up(asked)
     history = [drafted, spec]
     for r in range(REPAIR_ROUNDS):
         if not (refused := admission_refusals(spec, contract_fixed) + agree.repair()
@@ -1002,22 +1120,47 @@ def _repaired_before_build(spec: dict, request: str, llm, executor: str, progres
                   f"files contradict or criteria their checks deny, before the build: "
                   + " | ".join(refused), progress)
         leaf = authored and _is_a_leaf(spec, contract_fixed)
-        fixed = audit_fix(llm, request, spec, refused, executor, leaf=leaf) or {}
+        fixed = audit_fix(llm, request, spec, refused + ([f"THE CUSTOMER'S NOTES ON THIS PLAN, which the repair follows: {note}"]
+                                                         if note.strip() else []) + _told_kept(agree), executor, leaf=leaf) or {}
         tag_stage(llm, f"{Stage.AUDIT_FIX}-pre-{r + 1}")
         history.append(spec)
-        spec = agree.described(spec, _patched(spec, fixed, leaf, progress, contract_fixed), progress)
+        spec = agree.settled(spec, _patched(spec, fixed, leaf, progress, contract_fixed), progress)
         agree.forget_gone(spec)         # …a patch may only remove: nothing to check again, and no finding of what left
         if any(k in fixed for k in _CRITERIA_FIELDS):
-            spec = agree.check(spec)
-    return spec if closed else agree.described(spec, _taken_back(history, spec, progress, contract_fixed), progress)
+            spec = agree.goal_held(spec, agree.check(spec), progress)
+    if closed:
+        return spec
+    spec = agree.settled(spec, _taken_back(history, spec, progress, contract_fixed), progress, history[:0:-1])
+    _whole_or_nothing(agree, spec, progress)
+    return spec
+
+
+def _told_kept(agree: _Agreement) -> list[str]:
+    """What the next repair is told of the goal's lines kept against the one before, once."""
+    if not agree.goal:
+        return []
+    told, agree.goal.told = agree.goal.told, []
+    return told
 
 
 def repaired_before_build(spec: dict, request: str, llm, executor: str, progress, engine: Engine, root_id: str,
-                          pins: "PinsOnTheBase | None" = None, asks: str = "", cuts: "Cuts | None" = None) -> dict:
+                          pins: "PinsOnTheBase | None" = None, asks: str = "", cuts: "Cuts | None" = None,
+                          goal: "GoalCuts | None" = None, note: str = "") -> dict:
     """`spec` with what the admission would refuse repaired by `llm` before anything is built — the refine of a plan
-    file the go refused, whose refusals are the round's first findings (`planning.refine`). `asks`, `cuts`: `refine_with`."""
+    file the go refused, whose refusals are the round's first findings (`planning.refine`); `note`, its customer's notes as they
+    were sent, `asks`, what of them its criteria may quote; `cuts`, `goal`: `refine_with`."""
     return _repaired_before_build(spec, request, llm, executor, progress, False,
-                                  _Agreement(llm, engine, root_id, request, False, False, asks, cuts), pins=pins)
+                                  _Agreement(llm, engine, root_id, request, False, False, asks, cuts, goal), pins=pins, note=note)
+
+
+def unasked_again(engine: Engine, root_id, request: str, llm, asks: str, goal: GoalCuts) -> None:
+    """The clauses of the goal read as not asked under fewer words of his than he has said now (`GoalCuts.unasked`), read once more
+    over them all: one still not asked holds nothing, any other answer leaves it to the review, as a clause nobody read."""
+    if not (due := goal.unheard(request)):
+        return
+    agree = _Agreement(llm, engine, str(root_id), request, False, False, asks, goal=goal)
+    stated = _answers_on(llm, _reference(agree), {at: (at[1], "") for at in due})
+    goal.heard({x for (_, x), said in stated.items() if said == {False}}, request)
 
 
 def heard_again(engine: Engine, root_id, request: str, llm, cuts: Cuts, spec: dict, progress=None) -> None:
@@ -1028,13 +1171,14 @@ def heard_again(engine: Engine, root_id, request: str, llm, cuts: Cuts, spec: di
 
 
 def go_refusals(spec: dict, request: str, root_id: str = ROOT_ID, assignee: str | None = None,
-                max_iterations=None, child_assignee=None) -> list[str]:
+                max_iterations=None, child_assignee=None, review: dict | None = None) -> list[str]:
     """Everything the go refuses in a plan file as it stands, with no model: the admission's rules, then its split built
     where nothing is kept. ONE reading: the go refuses on it, `plan`'s answer names it before the go is given — the
-    answer read the rules alone, and a file with an unmapped criterion passed it and failed the go (critic)."""
+    answer read the rules alone, and a file with an unmapped criterion passed it and failed the go (critic). `review`, the
+    file's: a criterion of the goal kept though the admission refuses it is said with why, and whose move lifts it."""
     # …the rules first: a split they refuse cannot be built to read (the root's admission refuses it outright)
     if refused := admission_refusals(spec):
-        return refused
+        return [why_refused(x, review) for x in refused]
     with drafting() as trial:
         _, tid, dropped = build_graph_live(spec, request, trial, root_id=root_id, assignee=assignee or agent_id(),
                                            max_iterations=max_iterations, child_assignee=child_assignee)
@@ -1112,22 +1256,21 @@ def _build_verified(spec: dict, request: str, engine: Engine, root_id: str, assi
                       progress)
             enter_stage(llm, f"{r + 1}/{REPAIR_ROUNDS} repairer")
             leaf = authored and _is_a_leaf(spec, contract_fixed)
-            fixed = audit_fix(llm, request, spec, problems, executor, leaf=leaf)
+            fixed = audit_fix(llm, request, spec, problems + _told_kept(agree), executor, leaf=leaf)
             tag_stage(llm, f"{Stage.AUDIT_FIX}-{r + 1}")
             if not fixed:
                 break  # repair call failed — return the honest residue
             # …the build reads this patch at once and refuses it there: no round of its own would ever be told
-            spec = agree.described(spec, hold(_taken_back([spec], _patched(spec, fixed, leaf, progress, contract_fixed),
-                                                          progress, contract_fixed)), progress)
-            agree.forget_gone(spec)
+            spec = hold(_repatched(spec, fixed, leaf, progress, contract_fixed, agree))
             patched = [k for k in fixed if k in _fields(fixed)]
             say_progress(f"{r + 1}/{REPAIR_ROUNDS} repairer {stat_line(llm)} · patched: {', '.join(patched)}", progress)
-            if any(k in fixed for k in _CRITERIA_FIELDS):
-                spec = agree.check(spec)        # before the rebuild: what the patch rewrote still differs from the graph
-            eng, rid, dropped = build_graph_live(spec, request, engine, root_id=root_id, assignee=assignee,
-                                                 max_iterations=max_iterations,
-                                                 child_assignee=child_assignee, contract_fixed=contract_fixed)
+            # …a plan whose kept criterion the admission refuses is built by no round: the next one may still mend it
+            if not _unadmitted(agree, spec):
+                eng, rid, dropped = build_graph_live(spec, request, engine, root_id=root_id, assignee=assignee,
+                                                     max_iterations=max_iterations,
+                                                     child_assignee=child_assignee, contract_fixed=contract_fixed)
             problems = found()
+        _whole_or_nothing(agree, spec, progress)
         problems = problems + agree.residue()
         # "No problems" over an EMPTY build is vacuous, not clean — the checks had nothing to fail
         # on. Said as "verified clean", it read as a good decomposition to anyone watching the
@@ -1150,7 +1293,19 @@ def _build_verified(spec: dict, request: str, engine: Engine, root_id: str, assi
         # the session — two readings of one plan disagreeing about whether it was clean (wave 25,
         # 2026-09-05). Both were true; only one of them was qualified.
         say_progress(built_line(built, problems, len(spec.get("subtasks") or [])), progress)
+        # …at each build, not once the rounds end: the next round starts from what was built, and may end the authoring (`Unadmitted`)
+        agree.cuts.went(spec, extract_spec(engine, str(rid)))
         return rid, spec, problems
+
+
+def _repatched(spec: dict, fixed: dict, leaf: bool, progress, contract_fixed: bool, agree: _Agreement) -> dict:
+    """The built plan `spec` after a repair's patch `fixed`, what the admission refuses of it taken back — the build reads it at
+    once — and its criteria checked before the rebuild, what the patch rewrote still differing from the graph: what each of
+    these takes from the goal is settled after it."""
+    patch = agree.goal_held(spec, _patched(spec, fixed, leaf, progress, contract_fixed), progress)
+    spec = agree.described(spec, agree.goal_held(patch, _taken_back([spec], patch, progress, contract_fixed), progress, [spec]), progress)
+    agree.forget_gone(spec)
+    return agree.goal_held(spec, agree.check(spec), progress) if any(k in fixed for k in _CRITERIA_FIELDS) else spec
 
 
 def _no_plan(spec: dict, engine: Engine, root_id: str, llm, contract_fixed: bool) -> None:
@@ -1227,24 +1382,28 @@ _HELD = ("\n\n# THE NODE'S CRITERIA ARE FIXED — they are its issuer's contract
 SPLIT_DEFECT = ("Each is a criterion of this node that the parts' criteria do not jointly secure — a defect of the SPLIT, "
                 "repaired at the PARTS: give the parts that build it criteria with pinned checks that together secure "
                 "it, mapped to it (add_mappings), or sharpen theirs. A new root criterion repairs none of these; add one "
-                "only for a requirement the goal's criteria do not yet state.")
+                "only for a requirement the goal's criteria do not yet state. ")
+#: …and the other place such a finding may lie, while the goal's criteria are a draft of the person's words (§6.7, §14.2)
+OVER_STRICT = ("Where instead the root criterion itself demands more than the person's words state or plainly imply, change THAT "
+               "criterion to what they ask: name it in `remove_root_criteria_names` and give it whole, under the same name, "
+               "with its checks, in `add_root_criteria`. Never below those words: a change that gives up a demand they make "
+               "is undone, and each change of it is shown to the person before the go.")
 
 
 def refine_with(engine: Engine, request: str, root_id: str, assignee: str, llm, findings: str, progress=None,
                 executor: str = "", pins: "PinsOnTheBase | None" = None, asks: str = "",
-                cuts: "Cuts | None" = None) -> tuple[bool, dict, list[str]]:
+                cuts: "Cuts | None" = None, goal: "GoalCuts | None" = None) -> tuple[bool, dict, list[str]]:
     """One refine round over the built graph with `findings` in hand — a customer's note, a review's list — folded
     instead of searched for (`_refine_round`); `asks`, the customer's notes, which its criteria may quote; `cuts`, what the
-    plan's rounds took out of its parts' descriptions."""
+    plan's rounds took out of its parts' descriptions; `goal`, the record of its goal's criteria."""
     return _refine_round(engine, request, root_id, assignee, llm, progress=progress, executor=executor, findings=findings,
-                         pins=pins, asks=asks, cuts=cuts)
+                         agree=_Agreement(llm, engine, root_id, request, True, False, asks, cuts, goal), pins=pins)
 
 
 def _refine_round(engine: Engine, request: str, root_id: str, assignee: str, llm,
                   progress=None, label: str = "1/1", executor: str = "",
                   contract_fixed: bool = False, findings: str = "",
-                  agree: "_Agreement | None" = None, pins: "PinsOnTheBase | None" = None,
-                  asks: str = "", cuts: "Cuts | None" = None) -> tuple[bool, dict, list[str]]:
+                  agree: "_Agreement | None" = None, pins: "PinsOnTheBase | None" = None) -> tuple[bool, dict, list[str]]:
     """ONE refinement application over the BUILT GRAPH as the state: BOTH roles read the graph's real
     projection (+ any current structural holes) — the one canonical textual read, no separate
     renderer; the auditor folds the findings in as a patch (ids normalized from the projection's
@@ -1312,6 +1471,9 @@ def _refine_round(engine: Engine, request: str, root_id: str, assignee: str, llm
         say_progress(f"{label} searcher: ALREADY-COVERED — converged", progress)
         return False, extract_spec(engine, root_id), []
     spec = extract_spec(engine, root_id)
+    agree = agree or _Agreement(llm, engine, root_id, request, True, contract_fixed)
+    agree.takes_up(spec)
+    holes += "".join(f"\n- {x}" for x in _told_kept(agree))
     say_progress(f"{label} auditor (fold into the graph state)…", progress)
     enter_stage(llm, f"{label} auditor")
     patch = _dens_patch(audit_fold(llm, request, state_view, holes, executor=executor) or {}, root_id)
@@ -1325,8 +1487,7 @@ def _refine_round(engine: Engine, request: str, root_id: str, assignee: str, llm
     d, dep, v = shape(new_spec)
     say_progress(f"{label} auditor {stat_line(llm)} · |D| {d0}→{d} · |Dep| {dep0}→{dep} · "
               f"|V| {v0}→{v} · ops: {'; '.join(ops)}", progress)
-    agree = agree or _Agreement(llm, engine, root_id, request, True, contract_fixed, asks, cuts)
-    new_spec = agree.described(spec, new_spec, progress)
+    new_spec = agree.settled(spec, new_spec, progress)
     try:
         rid, new_spec, problems = _build_verified(new_spec, request, engine, root_id, assignee, llm,
                                                   progress=progress, executor=executor, contract_fixed=contract_fixed,
@@ -1387,6 +1548,8 @@ def _pin_by_part(engine, request, rid, assignee, llm, gaps, progress, executor, 
     obligations closed ~10% a round on haiku (256→230→223→227, c_compiler); part by part, 169→56→28, and the plan read
     24 undecided under the gate's reader where sonnet's own plan read 75 (2026-10-31)."""
     spec = extract_spec(engine, rid)
+    if agree:
+        agree.takes_up(spec)
     parts = spec.get("subtasks") or []
     sibs = "\n".join(f"- {p['id']}: {p.get('name', '')} — writes {', '.join(p.get('writes') or ()) or '?'}"
                      for p in parts)
@@ -1504,7 +1667,7 @@ def _close_the_goals_obligations(engine, request, rid, assignee, llm, spec, hole
         listed = "\n".join(f"- {g.get('obligation', '')}\n  a result passing every criterion yet breaking it: "
                            f"{g.get('admits', '')}" for g in gaps) + "".join(
             f"\n- root criterion {v.get('criterion')} is not entailed by the children mapped to it: {v.get('why')}"
-            for v in unentailed)
+            for v in unentailed) + (f"\n{OVER_STRICT}" if unentailed and words is not None else "")
         # …part by part first, each part taking what it builds; what that leaves — obligations no single part builds,
         # root criteria the children do not entail — is the split's seams, and goes to the round that may add a root
         # criterion for the integration and pin it on each child it maps to. Routed to the parts alone, Q_cc2's
@@ -1531,7 +1694,7 @@ def _close_the_goals_obligations(engine, request, rid, assignee, llm, spec, hole
                 unentailed = [v for v in c.criteria_verdicts or () if v.get("verdict") != "sufficient"]
                 gaps = list(c.undecided_obligations or ())
                 if agree is not None:
-                    agree.cuts.findings = gaps
+                    agree.reviewed(unentailed, gaps, extract_spec(engine, str(rid)))
                 say_progress(f"{rid}: the checker reads {len(unentailed)} root criteria unentailed, "
                           f"{len(gaps)} obligation(s) open", progress)
                 continue
@@ -1617,7 +1780,8 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
                    child_assignee: str | None = None, spec: dict | None = None,
                    executor: str = "", author: str | None = None, closed: bool = False,
                    contact: str = "", pins: "PinsOnTheBase | None" = None, review=None,
-                   answer=None, go=None, whole: bool = False, cuts: "Cuts | None" = None) -> DecomposeResult:
+                   answer=None, go=None, whole: bool = False, cuts: "Cuts | None" = None,
+                   goal: "GoalCuts | None" = None) -> DecomposeResult:
     """Agent-facing: run the init search↔fold on `request`, build the result INTO a LIVE engine THROUGH
     the FSM (signals) under `root_id`, verify + repair until `list_holes` is clean (or return the
     residue honestly) — then apply `depth−1` refine operations over the BUILT graph (each verified;
@@ -1637,14 +1801,15 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
     the machine's under AUTO; None, the caller's own, the landing's refusal his to lift. `go`(spec) runs the plan's new
     checks over the base before it lands — raising refuses the go. `whole`: `review` is the landing's whole reading, no
     reading of its root taken — his go's admission of a plan its issuer gave whole, or the review its file carries.
-    `cuts` — told what the repairs took out of the parts' descriptions."""
+    `cuts` — told what the repairs took out of the parts' descriptions; `goal`, the record of the goal's criteria a plan file
+    carries (`GoalCuts`). A plan whose kept criterion no admission takes is not built: `Unadmitted` carries it whole."""
     t0 = time.time()
     llm = llm or _default_llm(model)
-    given = spec
+    given, goal = spec, goal or GoalCuts()
     with drafting(engine) as draft:
         rid, spec, holes, note, _residue, held, clauses = _authored(draft, request, root_id, assignee, depth, llm,
                                                                     progress, fast, max_iterations, child_assignee,
-                                                                    given, executor, author, closed, contact, pins, cuts)
+                                                                    given, executor, author, closed, contact, pins, cuts, goal)
         # …with what the authoring read of its criteria's clauses: the review asks that question again, of the same texts
         reading = {**got, "clauses_read": clauses} if (got := draft.get_critique(TaskId(str(rid)))) else got
     act, keep = authoring(engine, request, rid, assignee=assignee, max_iterations=max_iterations,
@@ -1665,7 +1830,7 @@ def decompose_into(engine: Engine, request: str, root_id: str = ROOT_ID, assigne
     say_progress(f"total: {time.time() - t0:.0f}s wall · {total_out / 1000:.1f}k tokens · "
               f"{len(calls)} LLM calls", progress)
     return DecomposeResult(engine, rid, engine.project(rid), spec, holes, stats=calls, note=note,
-                           undecided_obligations=tuple(_residue))
+                           undecided_obligations=tuple(_residue), goal_cuts={} if held or closed else goal.told_of(spec))
 
 
 def _the_root_read_once(review, reading: "dict | None", llm):
@@ -1691,7 +1856,7 @@ def _lacked_by(pins: "PinsOnTheBase | None"):
 
 
 def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, max_iterations, child_assignee, spec,
-              executor, author, closed, contact, pins, cuts) -> tuple:
+              executor, author, closed, contact, pins, cuts, goal) -> tuple:
     """The authoring of `decompose_into`, written in the draft `engine`: (root id, spec, holes, note, residue, whether
     the split's author holds the contract as issued, what it read of its criteria's clauses)."""
     depth = max(1, depth)
@@ -1704,7 +1869,7 @@ def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, ma
     held = existing is not None and author is not None and not signs_as(engine.graph.issuer_of(existing.id), author)
     given, words = spec, None
     contract = _the_request(existing, request, held)    # the contract before this authoring: what its criteria are checked against
-    agree = _Agreement(llm, engine, root_id, contract, given is None, held, cuts=cuts)
+    agree = _Agreement(llm, engine, root_id, contract, given is None, held, cuts=cuts, goal=goal)
     if given is None and existing is not None and engine.graph.get_active_children(TaskId(root_id)):
         say_progress(f"{root_id} is already decomposed → {depth} refine round(s) over the existing graph",
                   progress)
@@ -1765,9 +1930,7 @@ def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, ma
     # criterion its checks deny — or one the TASK demands both ways (§9.7) — would otherwise end the authoring unsaid
     agree.forget_gone(spec)
     holes = list(holes) + [r for r in agree.residue() if r not in holes]
-    built = extract_spec(engine, str(rid))
-    agree.cuts.went(spec, built, unbuilt=True)
-    return rid, built, holes, note, _residue, held, agree.clauses
+    return rid, extract_spec(engine, str(rid)), holes, note, _residue, held, agree.clauses
 
 
 __all__ = ["authoring", "land", "decompose", "decompose_into", "decompose_spec", "refine",

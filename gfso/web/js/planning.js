@@ -61,6 +61,8 @@ export function written(p, go) {
         + sec(PLAN.refused, few('refused', said(p.refused_by_the_go)), ' cp-red')
         + sec(PLAN.cannotRun, few('bash', (p.cannot_run || []).map(unread)), ' cp-warn')
         + sec(PLAN.takenBack, few('taken', said(p.taken_back)), ' cp-warn')
+        // …what the goal lost to a repair: the text before and after, and what decided each line, one click away
+        + sec(PLAN.goalCuts, few('cut', (p.goal_cuts || []).map((x, i) => more(`cut|${i}`, `<span>${esc(PLAN.cut(x))}</span>`, PLAN.cutText(x)))), ' cp-warn')
         // …an open criterion by its name, the review's reason under it (the server cuts it at 300 characters)
         + sec(PLAN.open(refused), few('open', (p.open || []).map((x, i) => { const [what, ...why] = x.split(' — ');
             return why.length ? more(`open|${i}`, `<span>${esc(what)}</span>`, why.join(' — ')) : line(x); })), ' cp-warn')
@@ -79,6 +81,9 @@ export function written(p, go) {
             [c.description, ...(c.check || []).map(k => [`– ${k.behaviour || k.command || ''}`, k.behaviour && k.command && `  ${PLAN.runs(k.command)}`,
                 !k.command && k.procedure && `  ${k.procedure}`,
                 k.expect ? `  ${PLAN.expect(k.expect, k.exact)}` : k.command && !k.exact && '  → exit 0'].filter(Boolean).join('\n'))].filter(Boolean).join('\n'))))
+        // …and which of its lines were kept against a repair, each whole in its fold
+        + sec(PLAN.goalKept, few('kept', (p.goal_kept || []).map((x, i) => more(`kept|${i}`,
+            `<span>${esc(`${x.criterion}: ${x.line.replace(/^- /, '')}`)}</span>`, PLAN.keptText(x)))))
         + sec(PLAN.notRun, said(p.not_run))
         + sec(PLAN.parts(parts.length), parts.map(x => more(`part|${x.id}`,
             `<span>${esc(x.name || x.id)}</span>${x.split_after?.length ? `<em>${esc(PLAN.after(x.split_after))}</em>` : ''}`

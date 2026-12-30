@@ -82,7 +82,7 @@ def test_the_go_builds_the_project_from_the_file_as_it_stands(monkeypatch, tmp_p
     def built(engine, request, root_id, **kw):
         seen.update(request=request, spec=kw["spec"])
         T.TOOLS["create_task"](engine, root_id, {"description": request, "criteria": [criterion("g", "G holds")]})
-        return SimpleNamespace(root_id=TaskId(root_id), holes=[], stats={}, d_md="", undecided_obligations=[], note="")
+        return SimpleNamespace(root_id=TaskId(root_id), holes=[], stats={}, d_md="", undecided_obligations=[], note="", goal_cuts={})
     monkeypatch.setattr(TL, "decompose_into", built)
     path = tmp_path / "p.gfso"
     path.write_text(A.render(GOAL, _plan()), encoding="utf-8")

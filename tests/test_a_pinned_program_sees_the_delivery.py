@@ -276,6 +276,7 @@ def test_a_field_the_repairer_re_emits_as_null_keeps_the_plan_s_own(monkeypatch)
                                                                          "expect": "0"}]}]}], "mappings": []}
     built, rounds = [], iter([["a mapping drifted"], []])
     monkeypatch.setattr(D, "build_graph_live", lambda sp, *a, **k: built.append(sp) or (None, "root", []))
+    monkeypatch.setattr(D, "extract_spec", lambda *a: built[-1])       # …what stands is what was built last
     monkeypatch.setattr(D, "_problems", lambda *a, **k: next(rounds))
     monkeypatch.setattr(D, "audit_fix", lambda *a, **k: {"subtasks": None, "mappings": [{"criterion": "c", "child_id": "a"}]})
     D._build_verified(spec, "req", make_engine(), "root", "user", llm=None)

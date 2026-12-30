@@ -158,7 +158,6 @@ class Cuts:
         self.gone = self._shown((review or {}).get(GONE) or ())
         # …of them, each (part, as compared) since cut: that taking out had its two readings, and the text it is shown in stays whole
         self.settled_of_gone = {(x["part"], k) for x in self.cut if not x.get("still_stands") and not self._of(x["part"], k := as_demanded(x["sentence"]))}
-        self._went: set = set()                         # …which of `gone` these rounds took out
         self.ended_by_him: list = []                    # …(part, sentence) whose finding his notes ended in these rounds
         self._asked: set = set()                        # …the kept sentences these rounds put to his words,
         self._stands: set = set()                       # …and those whose record stands on a silence about his note
@@ -243,16 +242,15 @@ class Cuts:
             unread.setdefault(x["part"], []).append((x["sentence"], ".\n\n"))
         return {(p, 0): {"id": p, "name": p, "description": _text("", xs)} for p, xs in unread.items()} | {(g["id"], g.get("which", 0)): g for g in gone}
 
-    def went(self, was: dict, now: dict, unbuilt: bool = False) -> None:
+    def went(self, was: dict, now: dict) -> None:
         """The parts of the plan `was` that `now` has not are gone, as they last stood: what left with them is asked once, over
-        the plan the rounds leave (`left_with`). `unbuilt`: `now` is what was built of `was` — a split the admission refuses is not, and no
-        repair took its parts out; one a repair did stands as it left."""
+        the plan the rounds leave (`left_with`). `now` is what one step made of `was`: a repair, a fold, or the build — a split the
+        admission refuses is not built, and no repair took its parts out."""
         there = parts_by_id(now)
         for at, k in parts_by_id(was).items():
-            if at not in there and not (unbuilt and at in self._went):
+            if at not in there:
                 self.gone[at] = {"id": at[0], "name": str(k.get("name") or at[0]), "description": str(k.get("description") or ""),
                                  **({"which": at[1]} if at[1] else {})}
-                self._went.add(at)
                 self.settled_of_gone = {x for x in self.settled_of_gone if x[0] != at[0]}
 
     def left_with(self, spec: dict) -> list:
@@ -396,20 +394,26 @@ def _result(g: dict) -> str:
     return str(g["admits"]).partition(STILL_ADMITTED)[2] or str(g.get("first_reading") or g["admits"])
 
 
-def own_words(note: str, review: dict) -> str:
+def own_words(note: str, review: dict, more=()) -> str:
     """What `note` says of its own: less what of it repeats, word for word, a finding of the plan's `review`, which the answer over a held
-    plan tells its reader to send back as the note. Nothing repeated: the note as it is; words of his around one: it stays among them,
+    plan tells its reader to send back as the note, or a line of `more`, what else of the plan is so sent. Nothing repeated: the note as it is; words of his around one: it stays among them,
     marked as the plan's, for what he says of it is said of nothing without it."""
     gs, why = review.get("undecided_obligations") or (), finding_reasons(review)
     said = {*str(review.get("semantic_findings") or "").splitlines(), *(f"{k} — {w}" for k, w in why.items() if w), *undecided_named(review),
             *map(undecided_line, gs), *(k for k in why if k.startswith(UNDECIDED)),
-            *(x for g in gs if g.get("part") for x in (f"[undecided] {g['obligation']}", str(g["obligation"])))}
+            *(x for g in gs if g.get("part") for x in (f"[undecided] {g['obligation']}", str(g["obligation"]))), *more}
     whole, said = " ".join(note.split()), sorted((" ".join(x.split()) for x in said if x.strip()), key=len, reverse=True)
-    repeated = "|".join(map(re.escape, said)) or r"(?!)"
+    # …a dash in any of its forms, as texts are compared everywhere (`as_demanded`): a copyist types a plain one
+    repeated = "|".join(re.sub(r"\\?[‐‑‒–—−-]", "[‐‑‒–—−-]", re.escape(x)) for x in said) or r"(?!)"
     if not re.search(repeated, whole):
         return note
     return re.sub(repeated, lambda m: f"[quoted from the plan, no word of theirs: {m[0]}]", whole) if re.search(
         r"\w", re.sub(repeated, " ", whole)) else ""
+
+
+def without_the_plans(words: str) -> str:
+    """What `own_words` left of a note, less what it marked as the plan's: what a criterion may quote as asked."""
+    return re.sub(r"\[quoted from the plan, no word of theirs: (?:[^\[\]]|\[[^\[\]]*\])*\]", "", words)
 
 
 def cuts_told(review: dict, parts, held: bool) -> str:

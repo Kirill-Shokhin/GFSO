@@ -4,21 +4,27 @@ the go until a check is found to refuse its result. Listed unread, making the pa
 
 CONTROL (each run, each red — `cuts.Cuts`, `_Agreement.heard_again`): `planning.author` not calling `heard_again` → every authoring's; a part
 a repair took out not noted → the one node's; what stands in another part read too → the split's; a kept one read again → the recorded
-one's; one reading enough → «a no then …»; not kept after its answer → every kept one; what was not built not noted, by the authoring or by the
-refine → the refused split's; only the parts
+one's; one reading enough → «a no then …»; not kept after its answer → every kept one; what was not built not noted, by `_build_verified` →
+the authorings' of a refused split, by `_refined` → a refine's; noted where the rounds end alone → those of a next round; noted from the file, not from
+what was to be built → the one a repair wrote; only the parts
 these rounds took out asked of → the four of a later round; parts told apart by their id alone → the one id's; which of that id not written → its later
 round's; what was asked of a gone part asked again → «not asked again» of the silence's. That a part back in the plan is asked nothing as gone is held by `test_a_part_removed_and_given_again_within_one_refine_too`."""
+import functools
+
 import pytest
 
 import gfso.decompose as D
 from gfso import tools_llm as TL
 from gfso.critic.runner import OWN_WORDS
+from gfso.decompose import planning
 from gfso.decompose.cuts import CUT, DIFFER, ENDED, GONE, KEPT, LEFT, NO_ANSWER, STATED as WHY_STATED
 from tests.test_his_demand_is_not_cut_from_a_part import (BAD, BOTH, COUNTS, EXIT2, HIS, NO_PARTS, NOT, OPENS, OWN, SILENT, STATED, YES, asked,  # noqa: F401
                                                           core, cut, drafted, filed, folded, holds, kept, named_once, patched, plans, said,
                                                           split_in_two)
+from tests.test_an_over_strict_goal_is_repaired_at_the_goal import ALIGN, REFUSED, crit
 from tests.test_the_go_only_adds_to_the_plan import _probe
 
+OUT = "Prints the count on one line."
 HELD = [f"undecided: [root.core] {HIS[:-1]}"]
 EXIT1 = {**EXIT2, "description": "exits 1 on a missing file", "check": [_probe("./miss_test", "1")]}
 READS = pytest.mark.parametrize("read, why, calls", [(STATED, WHY_STATED, 1), (BOTH, DIFFER, 1), ((NOT, STATED), DIFFER, 2), (SILENT, NO_ANSWER, 2),
@@ -116,6 +122,50 @@ def test_so_does_one_of_a_split_the_admission_refuses_and_no_repair_mends(plans,
     p, llm, text = plans.author(plan, says, finds={}) if verb == "author" else plans.refine(filed(plan), says, {}, finds={})
     assert not p["spec"].get("subtasks"), "the case itself"
     _ends(p, llm, text, WHY_STATED, 1)
+
+
+def refused(*says):
+    """A plan whose two parts wait on each other: the admission takes no such split, and nothing is built of its parts."""
+    plan = drafted(says=says)
+    plan["deps"].append({"from": "io", "to": "core", "glue": "x", "reads": ["wc.c"]})
+    return plan
+
+
+#: a fold after which the plan is built of nothing: the criterion it adds to the goal is kept, and the admission refuses its check
+KEEPS_A_REFUSED_ONE = {"add_root_criteria": [crit("columns", "columns line up", REFUSED)], "add_mappings": [{"criterion": "columns", "child_id": "core"}]}
+MENDED = {"root_criteria": [crit("columns", "columns line up", ALIGN)]}
+
+
+@pytest.mark.parametrize("says, wrote", [((COUNTS, HIS), None), ((COUNTS, HIS), f"{HIS} {COUNTS}"), ((COUNTS,), f"{COUNTS} {HIS}")],
+                         ids=["no repair touches it", "a repair gives its part again", "a repair wrote it"])
+@pytest.mark.parametrize("fold", [KEEPS_A_REFUSED_ONE, {"name": "x"}], ids=["a plan nothing is built of", "a plan built as one node"])
+def test_so_does_one_of_a_split_refused_before_the_note_is_folded(plans, says, wrote, fold):
+    """The fold is over what was built, and the rounds may end in a plan that is not: noted at their end alone, it left unread."""
+    plan = refused(*says)
+    repairs = [patched(plan, wrote)] if wrote else []
+    p, llm, text = plans.refine(filed(plan), {HIS: STATED, **OWN}, fold, "line the columns up", repairs=repairs, finds={})
+    assert not p["spec"].get("subtasks") and ("not_read" in p["review"]) is (fold is KEEPS_A_REFUSED_ONE), "the case itself"
+    _ends(p, llm, text, WHY_STATED, 1)
+    p, llm, text = plans.refine(text, {HIS: NOT, **OWN}, {"name": "y"}, "", repairs=[MENDED], finds={})
+    assert "not_read" not in p["review"] and llm.read == [] and holds(text) == HELD, "the next round builds it, and asks nothing again"
+
+
+@pytest.mark.parametrize("fold", [KEEPS_A_REFUSED_ONE, {"name": "x"}], ids=["a plan nothing is built of", "a plan built as one node"])
+def test_so_does_one_of_a_first_split_refused_before_an_authorings_next_round(plans, monkeypatch, fold):
+    monkeypatch.setattr(planning, "author", functools.partial(planning.author, depth=2))
+    monkeypatch.setattr(D, "audit_fold", lambda *a, **k: fold)
+    p, llm, text = plans.author(refused(COUNTS, HIS), {HIS: STATED, **OWN}, finds={})
+    assert not p["spec"].get("subtasks") and ("not_read" in p["review"]) is (fold is KEEPS_A_REFUSED_ONE), "the case itself"
+    _ends(p, llm, text, WHY_STATED, 1)
+
+
+def test_of_a_part_the_next_round_writes_anew_both_texts_are_read(plans):
+    """Its split refused twice: what the fold left out of the part is asked against the first text, what it wrote in, of the second."""
+    first, then = refused(COUNTS, HIS), refused(COUNTS, OUT)
+    fold = {"add_subtasks": then["subtasks"], "add_mappings": then["mappings"], "add_deps": then["deps"]}
+    p, llm, text = plans.refine(filed(first), {HIS: STATED, OUT: STATED, **OWN}, fold, "", finds={})
+    assert not p["spec"].get("subtasks") and [x["sentence"] for x in p["review"][KEPT]] == [HIS[:-1], OUT[:-1]], "the case itself, and each kept"
+    assert [sum(s[:-1] in xs for xs in asked(llm)) for s in (HIS, OUT)] == [1, 1]
 
 
 @pytest.mark.parametrize("plan, repair", [({**drafted(), "subtasks": [], "mappings": [], "deps": [], "accepted_risks": []}, {}), (drafted(), {}),

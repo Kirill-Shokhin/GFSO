@@ -166,6 +166,11 @@ export const PLAN = {
     open: refused => `Criteria its parts may not secure — ${refused ? '' : 'the go may still be given; '}a failure there will name no part`,
     // …as the authoring said it: a criterion back to an earlier text, a part's deferral refused, a demand dropped
     takenBack: "What its repair changed or gave up while it was written",
+    goalCuts: "What a repair cut from the goal's criteria — a note can ask for it back",
+    cut: x => `${x.criterion} ${x.after.length ? 'was changed' : 'was removed'}${x.no_longer_checked == null ? '; what is no longer checked was not read' : x.no_longer_checked && `; no longer checked: ${x.no_longer_checked}`}`,
+    cutText: x => `before:\n${x.before.join('\n')}\n\nafter:\n${x.after.join('\n') || '(removed)'}\n\n${x.gone.map(g => `${g.line}\n  ${g.said}${g.kept_before ? `; kept before: ${g.kept_before}` : ''}`).join('\n')}`,
+    goalKept: "What of the goal was kept against a repair",
+    keptText: x => `${x.line}\n${x.why}${x.his_words ? `: «${x.his_words}»` : ''}\n\nthe repair would have left:\n${x.left.join('\n') || '(removed)'}\n\n${x.words ? 'It stays while your words are those it was read under. After any later note of yours, a repair that tries to cut it has it read again over all your words. A note of yours can give it up, sent in the client the plan was asked in' : 'It stays: whether your words ask for it was not settled. A repair that tries to cut it again has it read again, or a note of yours gives it up'}`,
     building: 'The go is given: the project is being built from this plan',
     host: "Its parts will run outside Docker, on the computer gfso serves from",
     answer: 'Its answer:',

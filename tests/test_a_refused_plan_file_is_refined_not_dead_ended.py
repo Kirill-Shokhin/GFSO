@@ -2,6 +2,7 @@
 round itself built the file first and died on the same refusal (V3_cc2, 2026-11-01): the advice was a dead end. The
 admission's refusals are the round's first findings, repaired before the build, and the answer says what changed."""
 import copy
+from types import SimpleNamespace
 
 import gfso.decompose as D
 from gfso.decompose import artifact as A, planning
@@ -18,7 +19,8 @@ def test_a_plan_the_admission_refuses_is_repaired_by_the_round(monkeypatch):
         shown.extend(refused)
         return {"root_criteria": good["root_criteria"]}
     monkeypatch.setattr(D, "audit_fix", fix)
-    monkeypatch.setattr(D, "default_llm", lambda *a, **k: object())
+    unasked = SimpleNamespace(complete_structured=lambda *a: {"items": [{"n": "1", "stated": False, "admits": ""}]})
+    monkeypatch.setattr(D, "default_llm", lambda *a, **k: unasked)
     monkeypatch.setattr(D, "refine_with", lambda *a, **k: (False, None, []))
     monkeypatch.setattr(planning, "_review", lambda *a, **k: {})
     out = A.parse(planning.refine(A.render(GOAL, bad), "pin what zz.c needs", "m"))

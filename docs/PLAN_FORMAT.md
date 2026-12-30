@@ -147,6 +147,16 @@ note nor the go reads the goal again:
   the findings that named no one sentence and were not taken.
 - `goal_obligations`: every obligation read, decided or not, each with the `sentence` that states it.
 
+What repairs did to the goal's own criteria, written only where one took something: `goal_cuts`, each criterion with a line
+that no longer stands as `{criterion, before, after, no_longer_checked, gone}` (its text line by line, `after` empty where it
+was removed; the results a reading named as no longer refused, empty where it named none, absent where no reading was made; and for each line gone what decided it);
+`goal_base`, the goal of the plan's first draft they are counted from; `goal_kept`, each line kept against a repair, with why,
+under which of the customer's words, and what the repair would have left; `goal_findings`, the findings a change of the goal
+left open, with the lines each is held on; `goal_unasked`, clauses read as not asked whose words the rule could not take
+out of a criterion: they hold nothing. A criterion of the goal that is kept and that the admission refuses is named in
+`goal_refused` with the check that was tried and the reason; nothing is built of such a plan, `not_read` says no review was made
+of it, and the go refuses it until a note has it mended or gives it up.
+
 An entry of `undecided_obligations` names its `sentence` too: one of a note starts with `note`. A file without these
 fields (an earlier build's) is read as before; its next note reads the goal with it, once.
 
@@ -154,7 +164,8 @@ fields (an earlier build's) is read as before; its next note reads the goal with
 
 `{id, note, his, by, answer}`: the note's id (`note1`, … by its place), the customer's note, whether the person's own login
 sent it, the model that answered it, and the answer, which is what the round changed in the plan stated mechanically
-(`planning.changes`), or that it changed nothing. At the go, the notes of his login are recorded with the goal as his words. A refine appends one; it never edits the
+(`planning.changes`), or that it changed nothing. A note that held lines of the plan itself (its findings, what its go
+refuses, an earlier answer) carries under `words` what is left without them, or with them marked: those lines are nobody's demand. At the go, the notes of his login are recorded with the goal as his words. A refine appends one; it never edits the
 earlier ones.
 
 ### `[inputs]` and how input files are named

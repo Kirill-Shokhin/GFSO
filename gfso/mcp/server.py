@@ -40,6 +40,7 @@ from gfso.runtime import ProjectRegistry
 from gfso.mcp import protocol as _PROTOCOL
 from gfso.tools import PARAM_CHOICES
 from gfso.mcp.text import answer_text
+from gfso.decompose.goal_cuts import CUTS, KEPT, goal_told
 from gfso.mcp.text import ASKED, SECTIONED
 from gfso import tools_llm as T                   # the COMPLETE action surface (structural + LLM verbs)
 
@@ -295,7 +296,8 @@ def _the_go_says(out: dict) -> str:
                if out.get("not_imported") else "")
             + ("Quote the goal the work is held to, verbatim (`goal_as_given`). " if out.get("goal_as_given") else "")
             + (f"Tell them: {out['at_contact_note']} " if out.get("at_contact_note") else "")
-            + (f"Tell them: {' '.join(out['his_command'])} " if out.get("his_command") else ""))
+            + (f"Tell them: {' '.join(out['his_command'])} " if out.get("his_command") else "")
+            + (f"{told} " if (told := goal_told(out.get(CUTS) or [], out.get(KEPT) or []).strip()) else ""))
 
 
 def _unread_go(name: str, engine, kwargs) -> Optional[dict]:

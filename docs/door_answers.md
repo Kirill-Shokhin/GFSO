@@ -107,9 +107,9 @@ Collections: the frontier, the graph, the reports, the flags, the moves on a nod
 
 A budget is in characters of the answer's text: a fixed part, plus a part per unit the answer holds. `text` counts the
 characters of a content the answer quotes whole — a criterion's words, the person's words, a rule's sentence, a plan,
-the ids a consequence names, another party's directive on the reader's work —: the form bounds the frame around a
-content, never the content. A form of type `any` is taken by an answer of any verb. Every answer, whatever its form and
-its path — a refusal, a held act, a section included —, may carry beside its form's fields the lines for the person
+what the go refuses in it, the ids a consequence names, another party's directive on the reader's work —: the form
+bounds the frame around a content, never the content. A form of type `any` is taken by an answer of any verb. Every
+answer, whatever its form and its path — a refusal, a held act, a section included —, may carry beside its form's fields the lines for the person
 (`say`, first), while a server's start holds the project what waits for its Start (`waits`: on a move that landed, a
 node and the frontier, there opened by a passed root's result its Start joins) and, to a chat client, what its run needs
 of its customer (`news`, last: nothing wakes a chat client), each whole, their characters on top of the budget; an answer
@@ -377,9 +377,12 @@ advance: auto_decompose(root_id=op.pg_n3, land=true)
 
 A plan is the one object whose meaning is its whole text: its customer answers for the result, and a plan file read
 from outside the person's folder stopped an AUTO client on a permission prompt. So its answer is its handle and size,
-the lines for the person first, then `refused by the go:` and `beyond:` (criteria the person never asked for), the
-text whole last; a plan past what one answer holds is read at its path. While it is written, its answer is its handle,
-and the frontier of its project names it under `plans` (the run's own home is written `<data>`, a handle `<handle>`):
+the lines for the person first, then `refused by the go:`, a `cut from the goal:` for each goal criterion a repair
+removed, reworded or loosened (its text before and after), and `beyond:` (criteria the person never asked for), the
+text whole last; a plan past what one answer holds is read at its path. An `auto_decompose` that built nothing, for the
+goal keeps a criterion the admission refuses, answers in this form too: the plan it wrote, for a note to mend.
+While a plan is written, its answer is its handle, and the frontier of its project names it under `plans` (the run's own
+home is written `<data>`, a handle `<handle>`):
 
 ```answer writing
 say: The plan is being written (about 3–8 minutes on a small task): `plan(writing="<handle>")` answers it once written, and `next_steps` names it under `plans`. `gfso wait project=plan` in the background exits when it is written; its output is the step that follows — read it when it exits, the exit notice alone does not carry it.

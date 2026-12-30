@@ -625,6 +625,14 @@ def keep_the_authorings_reading(engine, node_id: TaskId, rec: Optional[dict]) ->
         engine._graph._storage.store_critique(task.id, json.dumps(rec))
 
 
+def keep_clauses_read(engine, node_id: TaskId, read: dict) -> None:
+    """The clauses of some criteria of the node, {`criterion_digest`: clauses}, as they were read elsewhere: its review takes them
+    as it takes its own of a text that stands (`clauses_read`). None: nothing is written."""
+    if read:
+        rec = engine.get_critique(node_id) or {}
+        engine._graph._storage.store_critique(node_id, json.dumps({**rec, "clauses_read": {**(rec.get("clauses_read") or {}), **read}}))
+
+
 def _root_reading(engine, node_id: TaskId, llm=None) -> NodeCritique:
     """A root's criteria read against the person's words before its issue — its own goal's obligations no pinned check
     of its own criteria probes (FM-1.f, §8.3); nothing else is read of a packet not yet issued."""

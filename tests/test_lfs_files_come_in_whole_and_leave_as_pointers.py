@@ -190,7 +190,7 @@ def test_the_call_that_starts_the_work_says_what_the_agents_copy_lacks(tmp_path,
     monkeypatch.setattr(TL, "execution_of", lambda engine, agents=None: x)
     monkeypatch.setattr(TL._decompose, "default_llm", lambda *a, **k: None)
     monkeypatch.setattr(TL, "decompose_into", lambda engine, request, root_id, **kw: SimpleNamespace(
-        root_id=root_id, holes=[], stats={"calls": 1}, d_md="", undecided_obligations=[], note=""))
+        root_id=root_id, holes=[], stats={"calls": 1}, d_md="", undecided_obligations=[], note="", goal_cuts={}))
     e = _engine()
     e.record_llm_usage = lambda *a: None
     got = TL.auto_decompose(e, "the goal", spec={"name": "p"}, assignee="exec-1")

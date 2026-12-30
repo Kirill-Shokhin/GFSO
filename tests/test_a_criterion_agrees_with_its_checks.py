@@ -39,6 +39,8 @@ class _LLM:
                 return {}
             checked = user.split("# CRITERIA AND THEIR CHECKS", 1)[1]
             return _hit(self.takes) if SAYS in checked else {"contradictions": []}
+        if schema is DEC.CUT_SCHEMA:        # …what a repair takes from the goal's criterion is read: here, not asked by his words
+            return {"items": [{"n": str(i), "stated": False, "admits": ""} for i in (1, 2)]}
         assert schema is not FOLD_SCHEMA
         self.repairs.append(user)
         return {"root_criteria": _dash_named_plan(self.repair)["root_criteria"]} if self.repair else {}
@@ -143,7 +145,7 @@ def test_a_finding_outlives_the_round_that_found_it():
 def test_a_renamed_criterion_leaves_no_stale_finding():
     class _Renames(_LLM):
         def complete_structured(self, system, user, schema):
-            if schema is AGREE_SCHEMA:
+            if schema is AGREE_SCHEMA or schema is DEC.CUT_SCHEMA:
                 return super().complete_structured(system, user, schema)
             self.repairs.append(user)
             rc = _dash_named_plan(FIXED)["root_criteria"]

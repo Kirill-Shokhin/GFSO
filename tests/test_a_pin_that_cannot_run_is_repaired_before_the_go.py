@@ -269,9 +269,11 @@ def test_the_repair_round_is_told_with_bashs_words_and_a_pin_run_once_is_not_run
     pins = D.PinsOnTheBase(APART, "/b")
     e = make_engine()
     e.start()
+    # …the check repaired takes nothing the person's words ask
+    unasked = SimpleNamespace(complete_structured=lambda *a: {"items": [{"n": "1", "stated": False, "admits": ""}]})
     try:
         _, spec, _ = D._build_verified(_plan_of(_crit("a", S16B), _crit("b", "jq . out.json")), GOAL, e, "root", "user",
-                                       llm=None, pins=pins)
+                                       llm=unasked, pins=pins)
     finally:
         e.stop()
     assert len(told) == 1 and len(told[0]) == 1 and "y.(none)" in told[0][0] and "syntax error" in told[0][0], told
@@ -486,6 +488,9 @@ def test_the_customers_note_round_runs_the_pins_and_says_what_they_did(monkeypat
     told = []
     monkeypatch.setattr(D, "audit_fix", lambda llm, req, sp, problems, ex, **_: told.append(problems) or {
         "root_criteria": [_crit("a", FIXED)]})
+    # …the check repaired takes nothing the person's words ask
+    monkeypatch.setattr(planning._decompose, "default_llm", lambda *a, **k: SimpleNamespace(
+        complete_structured=lambda *a: {"items": [{"n": "1", "stated": False, "admits": ""}]}))
     rounds = []
     monkeypatch.setattr(D, "refine_with", lambda *a, **k: rounds.append(k.get("pins")) or (False, {}, []))
     text = artifact.render(GOAL, _plan_of(_crit("a", S16B)), {"by": "m"})

@@ -443,7 +443,9 @@ def apply_removals(s: dict, patch: dict, ops: list) -> None:
         & {str(c.get("name")) for c in s.get("root_criteria") or []}
     if rm_rc:
         s["root_criteria"] = [c for c in s["root_criteria"] if str(c.get("name")) not in rm_rc]
-        s["mappings"] = [m for m in s.get("mappings") or [] if str(m.get("criterion")) not in rm_rc]
+        # …one the same answer writes again under its name is changed, not gone: what is mapped to it stays
+        again = {str(c.get("name")) for k in ("root_criteria", "add_root_criteria") for c in patch.get(k) or () if isinstance(c, dict)}
+        s["mappings"] = [m for m in s.get("mappings") or [] if str(m.get("criterion")) not in rm_rc - again]
         ops.append(f"-V(root) {quoted(sorted(rm_rc))}")
     rm_pc = {(str(x.get("child_id")), str(x.get("criterion"))) for x in patch.get("remove_subtask_criteria") or []
              if isinstance(x, dict)}

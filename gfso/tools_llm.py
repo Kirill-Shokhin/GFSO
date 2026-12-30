@@ -40,7 +40,8 @@ from gfso.places import cheap_to_ask
 from gfso.critic import critique as _critic_critique, runner as _critic_runner
 import gfso.decompose as _decompose
 from gfso.adapters.execution import network_of, node_key
-from gfso.decompose import NoPlan, decompose_into, artifact as _artifact, planning as _planning, kept as _kept
+from gfso.decompose import GoalCuts, NoPlan, Unadmitted, decompose_into, artifact as _artifact, planning as _planning, kept as _kept
+from gfso.decompose.goal_cuts import CUTS as GOAL_CUTS, KEPT as GOAL_KEPT, NOT_READ, goal_told
 from gfso.engine import unread
 from gfso.engine.acts import Act
 from gfso.decompose.build import build_graph_live, fits_whole
@@ -595,7 +596,7 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     # …the system wrote the plan — now, a file its review ran over, or a draft handed in to be repaired: its planner
     # writes the witnesses its checks need at the go; a plan handed in as it stands meets the refusal, its own lift
     systems = (planners := by_the_planner(plan, spec)) or open_plan     # …the goal's holder by default (`_the_goals_holder`)
-    request, spec = (_the_go(engine, plan, request, spec, root_id) if plan is not None
+    request, spec = (_the_go(engine, plan, request, spec, root_id, open_plan) if plan is not None
                      else (request, spec))
     review, answer, held, whole = _the_landings_readers(engine, plan, request, spec, root_id, user_said, dispute,
                                                         assignee, not reviewed(plan) if plan is not None
@@ -630,9 +631,9 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
                              review=review, answer=answer, whole=whole,
                              go=lambda s: pinned.update(checks_over_the_base(engine, s, root_id,
                                                                                   planner if systems else None)),
-                             pins=None if spec is not None else _decompose.PinsOnTheBase(execution_of(engine)))
-    except (NoPlan, DraftUnreviewed, Unread) as no:   # nothing built — or kept, its landing answered or read later
-        return _not_landed(engine, root_id, no)
+                             pins=None if spec is not None else _decompose.PinsOnTheBase(execution_of(engine)), goal=_the_goals_record(plan, spec))
+    except (NoPlan, Unadmitted, DraftUnreviewed, Unread) as no:   # nothing built — or kept, its landing answered or read later
+        return _not_landed(engine, root_id, no, request, model, executor or assignee)
     finally:
         # …on every path: a build that raised took its calls with it, and a row's ledger showed no plan at all
         # while the plan's author and auditors had spent $0.56 (GB_sql_database_tmu9cb784)
@@ -651,7 +652,8 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
            "subtasks": [{"id": str(c.id), "description": c.spec.description} for c in kids],
            "holes": res.holes,
            "stats": res.stats,
-           "projection": res.d_md}  # the built root's projection markdown — the one canonical read
+           "projection": res.d_md,  # the built root's projection markdown — the one canonical read
+           **res.goal_cuts}              # …no go stood between a cut of his goal and this build: said in its answer
     # WHAT AN EMPTY `holes` DOES NOT MEAN. It answers the STRUCTURAL checks and nothing else, and a
     # caller who read it as "the plan is clean" walked into a twelve-finding gate with eight
     # obligations this same reply had already named in prose (HTTP door, wave 27, 2026-09-06: "two
@@ -691,6 +693,21 @@ def auto_decompose(engine: Engine, request: str = "", root_id: str = ROOT_ID,
     return {**out, **({_planning.PINS: pinned} if pinned else {}),
             **(_his_command(engine.get_critique(res.root_id) or {}, _decompose.extract_spec(engine, str(res.root_id)))
                if spec is None and fresh else {}), **(recorded_at_the_go(engine, given, user_said, res.root_id) if fresh else {})}
+
+
+def _the_goals_record(plan: Optional[str], spec: Optional[dict]) -> GoalCuts:
+    """The record of the goal's criteria a go stands on: the file's, a new one for a plan handed in or written now."""
+    if plan is None:
+        return GoalCuts()
+    p = _artifact.parse(_planning.text_of(plan))
+    return GoalCuts(p["review"], _planning.notes_of(p["notes"]), spec)
+
+
+def _handed_as_a_file(engine: Engine, request: str, no: Unadmitted, model: str, executor) -> dict:
+    """The answer of an authoring that built nothing because its goal keeps a criterion the admission refuses: its plan, whole,
+    as the file `plan` writes, from which `refine_plan` goes on."""
+    text = _planning.unbuilt(request, no, model, engine.workforce.executor_session(executor) if executor else "")
+    return {"root_id": None, "subtasks": [], "holes": [], "stats": no.stats, **_shown(engine, _plan_written(text, engine.graph))}
 
 
 def _say_who_issues(say, root_id: str, assignee: Optional[str], executor: Optional[str]) -> None:
@@ -842,7 +859,7 @@ def holds_the_go(plan: str, graph=None) -> dict:
     doc = _artifact.parse(_planning.text_of(plan))
     r, (_, owed, split) = doc["review"], _the_files_findings(doc)
     if r.get("semantic_covered") is None:
-        return {NO_VERDICT: "its review could not be had, and a round runs it again"}
+        return {NO_VERDICT: r.get(NOT_READ) or "its review could not be had, and a round runs it again"}
     rec = {"undecided_obligations": owed, **({k: r.get(k) for k in ("criteria_verdicts", "conflicts")} if split else {})}
     said = finding_reasons(rec)
     return {k: str(said.get(k) or "") for k in finding_keys(rec)}
@@ -921,11 +938,14 @@ def _the_decomposers_answers(engine: Engine, root_id, assignee=None, planners: b
             else None)
 
 
-def _not_landed(engine: Engine, root_id: str, no: Exception) -> dict:
-    """An authoring that built nothing (`NoPlan`: what was spent is still on the record), or one kept — its landing
+def _not_landed(engine: Engine, root_id: str, no: Exception, request: str = "", model: str = "", executor=None) -> dict:
+    """An authoring that built nothing (`NoPlan`: what was spent is still on the record; `Unadmitted`: its plan, whole, handed
+    over as its file), or one kept — its landing
     waiting on its author's answers (`DraftUnreviewed`), or on its review speaking (`Unread`)."""
     if isinstance(no, NoPlan):
         return {"root_id": None, "subtasks": [], "holes": [], "stats": no.stats, "error": _no_plan(no)}
+    if isinstance(no, Unadmitted):
+        return _handed_as_a_file(engine, request, no, model, executor)
     if isinstance(no, Unread):          # …nobody's to answer: its review is read again — by whoever lands it
         again = f"`auto_decompose(root_id='{root_id}', land=true)` lands it with no new authoring"
         return {"root_id": root_id, "subtasks": [], "kept": True, "reason": str(no),
@@ -1494,7 +1514,7 @@ def handed_in(engine: Engine, plan: str, root_id: str = ROOT_ID) -> dict:
     except ValueError as e:
         return {"refused": True, "error": f"the plan file does not read: {e}"}
     refused = [*((off,) if (off := off_its_contract(engine, p["spec"], root_id)) else ()),
-               *_decompose.go_refusals(p["spec"], p["goal"])]
+               *_decompose.go_refusals(p["spec"], p["goal"], review=p["review"])]
     out = {"path": str(_planning.kept(text)), "chars": len(text), "parts": [s["id"] for s in p["spec"].get("subtasks") or ()],
            "refused_by_the_go": refused,
            "say": ("The go refuses this file as it stands: repair the points of refused_by_the_go in it and hand it in "
@@ -1672,6 +1692,9 @@ def _answered(plan: str, graph=None) -> Optional[dict]:
         p = _artifact.parse(_planning.text_of(plan))
     except (ValueError, OSError):
         return None                     # …the round's own reading says why it cannot read the file
+    # …the person's own note on what the file lists of his goal is never refused: it is the move the file names for him
+    if signed_by_the_person() and any(_of_the_goal(p).values()):
+        return None
     if not any("NOT ANSWERED" not in str(n.get("answer", "")) for n in p["notes"]) or \
             holds_the_go(plan, graph) or _decompose.go_refusals(p["spec"], p["goal"]):
         return None
@@ -1712,9 +1735,10 @@ def reviewed(plan: str) -> bool:
     return _planning.was_reviewed(_planning.text_of(plan))
 
 
-def _the_go(engine: Engine, plan: str, request: str, spec, root_id=ROOT_ID) -> tuple[str, dict]:
+def _the_go(engine: Engine, plan: str, request: str, spec, root_id=ROOT_ID, open_plan: bool = False) -> tuple[str, dict]:
     """The goal and the plan a plan file holds, for the go on `root_id` — refused beside a second plan or another goal,
-    and at a contract given, off it (`off_its_contract`)."""
+    and at a contract given, off it (`off_its_contract`). A file the system's planner wrote that the admission refuses is refused
+    here with the lift that is one: its planner mends it by a note, and to hand it in open is none (§12.16 (ii))."""
     if spec is not None:
         raise ValueError("auto_decompose: pass the plan file (`plan`) or a spec (`spec`), not both")
     p = _artifact.parse(text := _planning.text_of(plan))
@@ -1725,6 +1749,9 @@ def _the_go(engine: Engine, plan: str, request: str, spec, root_id=ROOT_ID) -> t
     if (request or "").strip() and request.strip() != p["goal"].strip():
         raise ValueError("auto_decompose: `request` differs from the goal the plan file answers — the go builds "
                          "the plan for its own goal; leave `request` out, or plan the new goal anew")
+    if _the_planners(plan) and not open_plan and (wrong := _decompose.go_refusals(p["spec"], p["goal"], review=p["review"])):
+        raise ValueError("the plan is refused as it stands — " + " | ".join(wrong)
+                         + f". `refine_plan(plan={_planning.kept(text)}, note=<these>)` has the system's planner repair it")
     # …its review ran where it was written and its customer read it: a second one, over the same file, was minutes and
     # one more round of findings before any work (critic: no row ever ran this; every row of a plan handed in had the
     # gate off, as `set_mode` says of a plan verified where it was authored). And not closed after its build, for the
@@ -1752,12 +1779,13 @@ def _plan_written(text: str, graph=None) -> dict:
     deferred = [s["id"] for s in p["spec"].get("subtasks") or () if s.get("split_after")]
     # …WHAT THE GO WILL REFUSE, said now: the authoring's repair rounds can end with the file still refused, and the
     # customer read 40 minutes of plan, gave the go and met the refusal (c_compiler, 2026-11-11)
-    refused = _decompose.go_refusals(p["spec"], p["goal"])
+    refused = _decompose.go_refusals(p["spec"], p["goal"], review=r)
+    goals = {k: v for k, v in _of_the_goal(p).items() if v}
     his = _his_command(r, p["spec"], p["notes"])
     command = f" Tell them: {' '.join(his[_planning.HIS_COMMAND])}" + ("" if _answered(text, graph) else
                                                 " A note can name the command to check by.") if his else ""
     held = list(holds_the_go(text, graph))
-    cut = _decompose.cuts_told(r, p["spec"].get("subtasks"), bool(held))
+    cut = _decompose.cuts_told(r, p["spec"].get("subtasks"), bool(held)) + goal_told(goals.get(GOAL_CUTS) or [], goals.get(GOAL_KEPT) or [])
     if refused:
         # …a refined file still refused goes to the person, never into a loop
         return {"path": str(path), "chars": len(text), "refused_by_the_go": refused,
@@ -1768,7 +1796,7 @@ def _plan_written(text: str, graph=None) -> dict:
                         "Do not give the go yet, and write to the person in one line that the plan needs one more round: "
                         f"the go refuses it as it stands ({len(refused)} point(s)). Send them as the note: "
                         "`refine_plan(plan=path, note=<the points of refused_by_the_go>)`, then read the new file.") + cut + command,
-                **his, **({"text": text} if len(text) <= PLAN_TEXT_MAX else {})}
+                **his, **goals, **({"text": text} if len(text) <= PLAN_TEXT_MAX else {})}
     pins, told = r.get(_planning.PINS) or {}, _told_of_the_plan(p)
     # …what the pins did over the base, said where the customer reads first: a pin no work can run is a note, and pins
     # never run pass no one silently
@@ -1783,7 +1811,7 @@ def _plan_written(text: str, graph=None) -> dict:
             "undecided_obligations": undecided, **contact,
             **({_planning.PINS: {**pins, **({"not_run": nr} if nr else {}), **({"cannot_run": len(pins["cannot_run"])} if "cannot_run" in pins else {})}}
                if pins else {}),
-            **({_planning.BEYOND: beyond} if beyond else {}), **his,
+            **({_planning.BEYOND: beyond} if beyond else {}), **his, **goals,
             "covered": r.get("semantic_covered"), "notes": len(p["notes"]),
             "how_to_read": "read `text` whole, the file at `path` if there is none (the [inputs] at its end are the "
                            "checks' files, named by hash); "
@@ -1813,6 +1841,13 @@ def _told_of_the_plan(p: dict) -> dict:
             "beyond": [f"{len(beyond)} criterion(s) state nothing their request asks: the system's own requirements, not "
                        "theirs", *beyond] if beyond else [],
             "not_run": _decompose.not_run_before_the_go(pins)}
+
+
+def _of_the_goal(p: dict) -> dict:
+    """What repairs took from the goal's criteria and which of its lines were kept against one, of the plan `p`
+    (`artifact.parse`) as it stands, for the answer that hands it over and its page alike."""
+    cuts = GoalCuts(p["review"], goal=p["spec"])
+    return {GOAL_CUTS: cuts.entries(p["spec"]), GOAL_KEPT: cuts.kept_lines(p["spec"])}
 
 
 def _text_refused(n: int) -> str:
@@ -1887,8 +1922,8 @@ def written_plan(project, engine: Optional[Engine] = None) -> dict:
                                          for x in c.get("check") or ()]}
                               for c in spec.get("root_criteria") or ()],
             "deps": [[d["from"], d["to"]] for d in spec.get("deps") or ()],
-            "open": open_at_the_go(text), "taken_back": r.get("taken_back") or [],
-            "refused_by_the_go": _decompose.go_refusals(spec, p["goal"]), **{_planning.HIS_COMMAND: [], **_his_command(r, spec, p["notes"])},
+            "open": open_at_the_go(text), "taken_back": r.get("taken_back") or [], **_of_the_goal(p),
+            "refused_by_the_go": _decompose.go_refusals(spec, p["goal"], review=r), **{_planning.HIS_COMMAND: [], **_his_command(r, spec, p["notes"])},
             "undecided": len(r.get("undecided_obligations") or ()), "undecided_told": undecided_count(r),
             "undecided_named": undecided_named(r),
             "at_contact": at_contact(r).get("at_contact") or [], **_told_of_the_plan(p),

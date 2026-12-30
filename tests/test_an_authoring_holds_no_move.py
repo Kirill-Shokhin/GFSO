@@ -53,7 +53,7 @@ def written(monkeypatch, request):
             spec["root_criteria"] += [criterion("c2", "more")]
             spec["mappings"] += [{"criterion": "c2", "child_id": m["child_id"]} for m in spec["mappings"][:1]]
         _, rid, dropped = build_graph_live(spec, request, engine, root_id=root_id, assignee=assignee)
-        return SimpleNamespace(root_id=rid, holes=dropped, stats=[], d_md="", undecided_obligations=(), note=None)
+        return SimpleNamespace(root_id=rid, holes=dropped, stats=[], d_md="", undecided_obligations=(), note=None, goal_cuts={})
     monkeypatch.setattr(TL, "decompose_into", lands)
     e = _engine()
     TL.TOOLS["create_task"](e, "root", {"name": "root", "description": "the goal",
@@ -359,7 +359,7 @@ def test_no_round_is_paid_for_once_the_authored_node_is_re_issued(written, monke
     assert not out.get("error"), out
     with e.authorings.writing("root"):
         _, _, problems = D._build_verified(spec, "the goal", e, "root", "user", _Model(),
-                                           agree=SimpleNamespace(check=lambda s: None, residue=lambda: []))
+                                           agree=D._Agreement(None, e, "root", "the goal", False, False))
     assert paid == [] and e.authorings.held().keys() == {"root.c"}, problems
 
 

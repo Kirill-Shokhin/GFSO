@@ -16,6 +16,8 @@ import json
 import re
 import tomllib
 
+from gfso.core.types import Probe
+
 FORMAT = "gfso-plan/1"
 _FIT = ("volume", "fits_one_session", "split_after")
 _BARE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -30,6 +32,22 @@ def render(goal: str, spec: dict, review: dict | None = None, notes: list | None
     doc = {"format": FORMAT, "goal": goal, "plan": plan, "fit": fit, "review": review or {},
            "notes": list(notes or ()), "inputs": inputs}
     return _emit(doc)
+
+
+def filed(spec: dict) -> dict:
+    """`spec`, a plan as its author wrote it and no build read back, in the shape a file holds (`extract_spec`'s): the fields the
+    build reads of each row, its checks as the probe's one writer says them, and no mapping or seam that names nothing."""
+    row = lambda kind, x: {k: v for k, v in x.items() if k in _ROWS[kind] and v is not None}      # noqa: E731
+    crits = lambda cs: [{**row("criterion", c), "check": [Probe.of(p).to_dict() for p in c.get("check") or ()]} for c in cs or ()]     # noqa: E731
+    parts = [{**row("part", s), "criteria": crits(s.get("criteria")), **{k: s[k] for k in _FIT if s.get(k) is not None}}
+             for s in spec.get("subtasks") or ()]
+    names, ids = {c.get("name") for c in spec.get("root_criteria") or ()}, {s.get("id") for s in parts}
+    return {**{k: v for k, v in spec.items() if k in (*_PLAN, *(f"whole_{f}" for f in _FIT)) and v is not None},
+            "root_criteria": crits(spec.get("root_criteria")), "subtasks": parts,
+            "mappings": [row("mapping", m) for m in spec.get("mappings") or () if m.get("criterion") in names and m.get("child_id") in ids],
+            "deps": [row("dep", d) for d in spec.get("deps") or () if {d.get("from"), d.get("to")} <= ids],
+            "accepted_risks": [row("risk", r) for r in spec.get("accepted_risks") or ()],
+            "scope": [row("scope", x) for x in spec.get("scope") or ()]}
 
 
 def parse(text: str) -> dict:

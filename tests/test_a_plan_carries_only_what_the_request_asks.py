@@ -68,7 +68,8 @@ def _built(monkeypatch, spec, on):
     e = make_engine()
     e.start()
     try:
-        agree = D._Agreement(None, e, "root", GOAL, on, False)
+        unasked = SimpleNamespace(complete_structured=lambda *a: {"items": [{"n": n, "stated": False, "admits": ""} for n in "12"]})
+        agree = D._Agreement(unasked, e, "root", GOAL, on, False)
         monkeypatch.setattr(agree, "check", lambda s: s)
         _, out, _ = D._build_verified(spec, GOAL, e, "root", "user", llm=None, agree=agree)
     finally:

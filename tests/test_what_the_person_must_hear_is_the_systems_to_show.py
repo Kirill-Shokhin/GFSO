@@ -27,7 +27,7 @@ from tests.test_the_go_only_adds_to_the_plan import GOAL, _plan, go  # noqa: F40
 from tests.engines import _engine
 from gfso.roster import publish_the_workforce
 
-KEYS = {"path", "written_at", "given_at", "goal", "executor", "parts", "root_criteria", "deps", "open", "taken_back",
+KEYS = {"path", "written_at", "given_at", "goal", "executor", "parts", "root_criteria", "deps", "open", "taken_back", "goal_cuts", "goal_kept",
         "refused_by_the_go", "undecided", "undecided_told", "undecided_named", "cannot_run", "beyond", "not_run", "at_contact", "his_command",
         "notes", "documents"}
 

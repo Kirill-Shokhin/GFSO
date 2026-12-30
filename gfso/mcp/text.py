@@ -10,6 +10,7 @@ from collections import Counter, defaultdict
 from gfso import tools as TOOLS
 from gfso.config import ROOT_ID, caller_id
 from gfso.core.graph.review import finding_texts
+from gfso.decompose.goal_cuts import unchecked
 from gfso.engine import frontier as F
 
 #: the reads whose record `whole=true` lists by its sections
@@ -696,7 +697,8 @@ def criterion_verdict(out: dict, name: str) -> Answer:
 
 
 def work(verb: str, out: dict, args: dict, me=None) -> Answer:
-    """The system's work, the same move: where it ended in the call, the first line of what it made."""
+    """The system's work, the same move: where it ended in the call, the first line of what it made — a plan's file where
+    nothing was built of it."""
     if isinstance(out, list):       # …`decompose`: the parts it made counted, each read by `get_task`; what it left
         said = [f"{r.get('id')} replaces {value(r['replaces'])}" for r in out if r.get("replaces")] + [
             f"{k.replace('_', ' ')}: " + FIELD.join(f"{f} {value(v)}" for f, v in x.items())    # …readers to repoint
@@ -708,6 +710,8 @@ def work(verb: str, out: dict, args: dict, me=None) -> Answer:
         return a
     if out.get("writing"):
         return move(verb, out, args, me)
+    if out.get("path") and out.get("root_id", "") is None:
+        return plan(verb, out, args, me)
     failed = out.get("failed_criteria") or []
     open_n = out.get("open_count", len(out.get("open_findings") or ()))
     parts = out.get("subtasks") if isinstance(out, dict) else out
@@ -730,9 +734,15 @@ def plan(verb: str, out: dict, args: dict, me=None) -> Answer:
     if not out.get("text") and not out.get("path"):
         return move(verb, out, args, me)
     text, beyond, n = value(out.get("text")), value(out.get("beyond_the_request")), lambda k: len(v) if isinstance(v := out.get(k), (list, tuple, dict)) else v
-    a = Answer("plan", text=len(text) + len(beyond)).line(("plan", "plan"), ("path", out.get("path")), ("parts", n("parts") and f"parts {n('parts')}"),
+    goal = [f"cut from the goal: {e['criterion']}" + (f" · {said}" if (said := unchecked(e)) else "")
+            + "\nbefore: " + "\n".join(e["before"]) + "\nafter: " + ("\n".join(e["after"]) or "(removed)")
+            + "".join(f"\n«{g['line']}»: {g['said']}" for g in e["gone"]) for e in out.get("goal_cuts") or ()]
+    refused = value(out.get("refused_by_the_go"))
+    a = Answer("plan", text=len(text) + len(beyond) + len(refused) + sum(map(len, goal))).line(("plan", "plan"), ("path", out.get("path")), ("parts", n("parts") and f"parts {n('parts')}"),
            ("criteria", n("criteria") and f"criteria {n('criteria')}"))
-    a.line(("refused_by_the_go", out.get("refused_by_the_go") and f"refused by the go: {value(out['refused_by_the_go'])}"))
+    a.line(("refused_by_the_go", refused and f"refused by the go: {refused}"))
+    for cut in goal:
+        a.line(("goal_cuts", cut))
     a.line(("how_to_read", not text and out.get("how_to_read")))     # …past what an answer holds: read at its path
     return a.line(("beyond", beyond and f"beyond: {beyond}")).line(("text", text and "text:\n" + text))
 

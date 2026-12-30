@@ -67,6 +67,8 @@ class Author(Planned):
         if "root_criteria" in props:
             self.calls.append(("asked", user))
             return self.added
+        if schema is D.CUT_SCHEMA:          # …the checks a note's round typed anew take nothing his words ask
+            return {"items": [{"n": str(i), "stated": False, "admits": ""} for i in (1, 2)]}
         if "contradictions" in props:
             self.calls.append(("agree", user))
         return super().complete_structured(system, user, schema)

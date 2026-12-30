@@ -68,6 +68,9 @@ class Scripted:
         if prompt == D.STATED_PROMPT:
             self.calls.append("stated")
             return self.stated
+        if prompt == D.CUT_PROMPT:          # …what the repair takes from the goal is read against his words: not asked
+            self.calls.append("cut")
+            return {"items": [{"n": str(i), "stated": False} for i in range(1, 4)]}
         self.calls.append("repair")
         self.told.append(user)
         return copy.deepcopy(self.repairs.pop(0)) if self.repairs else {}
@@ -96,14 +99,15 @@ def _built(monkeypatch, llm, criteria=(PROGRAM, ARGUMENT, UNASKED), progress=Non
     (BY_TEXT, MAPPED, (PROGRAM, ARGUMENT, UNASKED)), (NOT_STATED, MAPPED, (PROGRAM, ARGUMENT, UNASKED)),
     (BY_TEXT, CRITERIA, (PROGRAM, ARGUMENT))],
     ids=["criteria-only", "mappings-by-number", "mappings-by-text", "mappings-not-stated", "criteria-only-none-unasked"])
-def test_a_leaf_repaired_with_mappings_to_no_part_stays_a_leaf_in_four_calls(monkeypatch, stated, repair, criteria):
+def test_a_leaf_repaired_with_mappings_to_no_part_stays_a_leaf_with_one_repair(monkeypatch, stated, repair, criteria):
     llm = Scripted(stated, repair, ENDS)
     kids, spec, problems = _built(monkeypatch, llm, criteria)
     assert (kids, spec["subtasks"], spec["mappings"], problems) == ([], [], [], [])
     assert spec["root_criteria"] == FIXED or stated is NOT_STATED, "the repair's criteria are kept"
     assert SINGLE in [p["command"] for p in spec["root_criteria"][0]["check"]]
     assert "empty_dir" not in [c["name"] for c in spec["root_criteria"]]
-    assert llm.calls == ["agree", "stated", "repair", "agree"]
+    # …two calls more where the repair took a criterion of the goal: whether his words ask it, read twice
+    assert llm.calls == ["agree", "stated", "repair", *(["cut"] * 2 if UNASKED in criteria else []), "agree"]
 
 
 def test_mappings_and_seams_with_no_part_are_not_the_next_repairs_problems(monkeypatch):

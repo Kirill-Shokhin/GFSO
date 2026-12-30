@@ -38,7 +38,7 @@ def test_a_plan_handed_in_open_is_a_draft_not_the_users_plan(monkeypatch):
     def built(engine, request, root_id, **kw):
         T.TOOLS["create_task"](engine, root_id, {"description": "the goal", "criteria": [criterion("g", "G holds")]},
                                assignee=kw["assignee"])
-        return SimpleNamespace(root_id=TaskId(root_id), holes=[], stats={}, d_md="", undecided_obligations=[], note="")
+        return SimpleNamespace(root_id=TaskId(root_id), holes=[], stats={}, d_md="", undecided_obligations=[], note="", goal_cuts={})
     monkeypatch.setattr(TL, "decompose_into", built)
     for open_plan, users in ((False, True), (True, False)):
         e = _engine()
