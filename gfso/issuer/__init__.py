@@ -56,7 +56,7 @@ from gfso.core.protocol.procedure import (BOUND_TEXT, check_bound_limit, COMMAND
                                           probes_from as _checks_of, with_named_files, criterionless)
 from gfso.core.protocol.invariants import PAST_BOUND, as_demanded, quoted_in, word_normal
 from gfso.core.protocol.accounting import PLACE, REPORT, TIME, WORDS, not_decidable_as_written, refused_why
-from gfso.core.types import (AgentId, CONTACT_ROUND, Criteria, INPUTS_TOKEN, PlaceUnavailable, Register, RevisionReason,
+from gfso.core.types import (AgentId, CONTACT_ROUND, Criteria, DoneReason, INPUTS_TOKEN, PlaceUnavailable, Register, RevisionReason,
                              Signal, SignalData, Spec, Stage, State, TaskId, register_of, set_aside_of,
                              system_decides)
 from gfso.critic.runner import drafting
@@ -605,6 +605,10 @@ def issuer_context(engine, task_id: TaskId, question: str, refusal: str = "", la
                   "nothing against the work — `reassign` keeping its contract re-presents it, the executor re-delivers "
                   "the same result and it is validated then; closing it is not a move here."
                   if _validation_lapsed(engine, task) else
+                  "\n\nThis is the user's goal under AUTO, its rework rounds spent: closing it is theirs, and so is what it "
+                  "demands. `reassign` with no `criteria` and a larger `max_iterations` continues it as it stands; a criterion, a "
+                  "check or a text you state goes to them as your proposal, nothing installed."
+                  if _rounds_spent_on_his_goal(engine, task) else
                   "\n\nThis is the user's goal under AUTO: closing it is theirs, not yours — continue it with a contract "
                   "it can be met under; unanswered, it closes by its bound."
                   if "cancel" in q["moves"] and "cancel" not in moves else
@@ -1209,13 +1213,21 @@ def _unjudged(engine, task) -> bool:
 UNCHANGED = "this answer leaves what the validation could not decide as it was"
 
 
+def _rounds_spent_on_his_goal(engine, task) -> bool:
+    """Did the rework rounds of a goal the system accepts for the person run out on a FAIL (§12.5)? What that hands over is a
+    question (§12.15 Φ3); the contract it stands on is theirs."""
+    return is_auto_root(engine.graph, task) and task.state == State.ESCALATED and task.done_reason == DoneReason.FAIL
+
+
 def _asks_what_is_his(engine, task, asks: Spec) -> bool:
-    """Does an answer over an undecided criterion of the person's change anything their contract demands? Whoever cannot decide
-    has found a defect of the spec (§7.1), and theirs is no one else's to repair: a check the machine added, or put in
-    place of one, chose the reading, the next validation passed on it, and their goal closed with nobody asked."""
+    """Does an answer over an undecided criterion of the person's, or over the spent rounds of their goal, change anything
+    their contract demands? Whoever cannot decide has found a defect of the spec (§7.1), and theirs is no one else's to
+    repair: a check the machine added, or put in place of one, chose the reading, the next validation passed on it, and
+    their goal closed with nobody asked."""
     demand = lambda s: {c.name: (as_demanded(c.description), {(same_probe(p), p.exact, as_demanded(p.behaviour)) for p in c.check or ()})
                         for c in s.criteria}
-    return (engine.undecided_with_its_issuer(task.id) and users_criteria(engine.graph, task)
+    return ((_rounds_spent_on_his_goal(engine, task)
+             or engine.undecided_with_its_issuer(task.id) and users_criteria(engine.graph, task))
             and demand(asks) != demand(task.spec))
 
 
@@ -1261,8 +1273,21 @@ def _left_as_it_was(engine, task, answer: dict) -> str:
 
 
 def _undecided_up(engine, task, why: str) -> str:
-    """An undecided validation as it is put above its issuer: why it is there, and what was not decided, per criterion."""
-    return f"{why.strip().rstrip('.')}. Its delivery is {engine.undecided_said(task.id)}"
+    """An undecided validation, or the spent rounds of the person's goal, as it is put above its issuer: why it is there, and
+    what was not decided or failed, per criterion."""
+    left = (_rounds_left(engine, task) if _rounds_spent_on_his_goal(engine, task) else
+            f"Its delivery is {engine.undecided_said(task.id)}")
+    return f"{why.strip().rstrip('.')}. {left}"
+
+
+def _rounds_left(engine, task) -> str:
+    """What the spent rounds left on the goal: each criterion its last FAIL names, and each its validation left undecided beside."""
+    failed = list(engine.fails_of(task.id)[-1].failed_criteria or ())
+    entries = [e for e in (engine.current_exec_verdict(task.id) or {}).get("per_criterion") or () if isinstance(e, dict)]
+    said = {str(e.get("criterion")): str(e.get("evidence") or "").strip()[:400] for e in entries}
+    lines = [f"{c} — fail" + (f": «{said[c]}»" if said.get(c) else "") for c in failed]
+    lines += refused_why([e for e in entries if str(e.get("criterion")) not in failed])
+    return f"Its rework rounds are spent ({task.iteration}/{task.max_iterations}): {' · '.join(lines)}"
 
 
 #: why an undecided criterion of the person's is asked of them, by what left it so (`accounting.what_left_it`)
@@ -2605,8 +2630,9 @@ def _the_challenge_answered(engine, task_id: TaskId, actor: str, _llm, refusal, 
 
 
 def _taken_up(engine, task, answer: dict) -> dict:
-    """An issuer's `block`: his words, over an undecided validation with what was not decided and the texts he proposes."""
-    if not engine.undecided_with_its_issuer(task.id):
+    """An issuer's `block`: his words, over an undecided validation or the spent rounds of the person's goal with what stands
+    there (`_undecided_up`) and the texts he proposes."""
+    if not (engine.undecided_with_its_issuer(task.id) or _rounds_spent_on_his_goal(engine, task)):
         return _up(engine, task, str(answer.get("justification") or "it cannot be answered here"))
     return _up(engine, task, _undecided_up(engine, task, _block_said(engine, task, answer)))
 
