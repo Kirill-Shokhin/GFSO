@@ -1,5 +1,5 @@
 """The plan's file names each sentence a repair took out of a part's description, with the part and the result it forbade,
-each kept against a repair with why and what stands beside it, and each that left the plan with its part, unread; the answer
+each kept against a repair with why and what stands beside it, and each that left the plan with its part as one or the other; the answer
 that hands the file over counts them: a cut said on a progress line alone is one the person gives his go without having
 heard. Numbers are those of `docs/notes/GO_HOLDS_DESIGN.md` §8.
 
@@ -7,7 +7,7 @@ CONTROL (each run, each red — `cuts.Cuts`): `into` left out of `planning.autho
 verb; the file's own lists not read back → the later round's; `agree.cuts.findings` not set at the authoring's check → its own;
 `cuts` not handed to `repaired_before_build` → the refused file's; a cut kept over its sentence written again → the later
 round's; the finding matched by shared words → the near one's; a sentence kept, ended or cut
-left in the unread list too → the one named once; a cut kept over its sentence written again and gone with its part → the last; `went` never → 34, 45; `cuts_told` left out → the answers'."""
+left in the unread list too → the one named once; a cut kept over its sentence written again and gone with its part → the last; `went` never → 34, 45, and three more; `cuts_told` left out → the answers'."""
 from types import SimpleNamespace
 
 import pytest
@@ -15,8 +15,8 @@ import pytest
 import gfso.decompose as D
 from gfso import tools_llm as TL
 from gfso.critic.runner import OWN_WORDS
-from gfso.decompose.cuts import CUT, ENDED, KEPT, LEFT, STATED as WHY_STATED, UNREAD
-from tests.test_his_demand_is_not_cut_from_a_part import (COUNTS, FOREIGN, HIS, LIB, LIBRARY, NOT, STATED, TWO, Model, core, drafted, filed,  # noqa: F401
+from gfso.decompose.cuts import CUT, ENDED, KEPT, LEFT, STATED as WHY_STATED
+from tests.test_his_demand_is_not_cut_from_a_part import (COUNTS, FOREIGN, HIS, LIB, LIBRARY, NOT, STATED, TWO, Model, asked, core, drafted, filed,  # noqa: F401
                                                           folded, holds, kept, named_once, patched, plans, said, split_in_two)
 from tests.test_the_go_only_adds_to_the_plan import _probe
 
@@ -101,10 +101,10 @@ def test_the_kept_lists_entry_says_why_what_it_forbade_what_stands_beside_it_and
 
 def test_45_a_part_split_in_two_lists_the_sentence_that_went_and_not_the_one_carried(plans):
     plan = drafted(says=(COUNTS, HIS))
-    p, llm, _ = plans.refine(filed(plan), {}, split_in_two(plan, HIS), finds={})
+    p, llm, _ = plans.refine(filed(plan), {COUNTS: NOT}, split_in_two(plan, HIS), finds={})
     assert {k["id"] for k in p["spec"]["subtasks"]} == {"bytes", "exits", "io"}, "the case itself"
-    assert p["review"][LEFT] == [{"part": "core", "sentence": COUNTS[:-1], "why": UNREAD}] and llm.read == []
-    assert not p["review"]["undecided_obligations"] and not {CUT, KEPT} & set(p["review"]), "nothing is opened on the one carried"
+    assert p["review"][CUT] == [{"part": "core", "sentence": COUNTS[:-1], "forbade": OWN_WORDS}] and asked(llm) == [[COUNTS[:-1]]] * 2
+    assert not p["review"]["undecided_obligations"] and not {LEFT, KEPT} & set(p["review"]), "nothing is opened on the one carried"
 
 
 def test_34_a_part_given_again_under_a_new_id_lists_what_its_new_text_leaves_out(plans):
@@ -115,12 +115,14 @@ def test_34_a_part_given_again_under_a_new_id_lists_what_its_new_text_leaves_out
                                                                 {**c, "depends_on": "counter"} for c in core({"spec": plan}, "io")["criteria"]]}],
                "mappings": [{"criterion": "counts", "child_id": "counter"}, {"criterion": "errors", "child_id": "io"}],
                "deps": [{"from": "counter", "to": "io", "glue": "opens", "reads": ["wc.c"]}]}
-    p, llm, text = plans.author(plan, {}, renamed, finds={})
-    assert [k["id"] for k in p["spec"]["subtasks"]] == ["counter", "io"] and llm.read == []
-    assert p["review"][LEFT] == [{"part": "core", "sentence": HIS[:-1], "why": UNREAD}]
-    assert f"1 left with a part that went, not read against their words (review.{LEFT})" in TL._plan_written(text)["say"]
+    p, llm, text = plans.author(plan, {HIS: STATED}, renamed, finds={})
+    assert [k["id"] for k in p["spec"]["subtasks"]] == ["counter", "io"] and asked(llm) == [[HIS[:-1]]]
+    assert [(x["part"], x["sentence"], x["why"]) for x in p["review"][KEPT]] == [("core", HIS[:-1], WHY_STATED)] and not {LEFT, CUT} & set(p["review"])
+    assert holds(text) == [f"undecided: [root.core] {HIS[:-1]}"]
+    assert f"1 stand(s) kept against a repair (review.{KEPT}), and 0 left with a part that went" in TL._plan_written(text)["say"]
     p, _, _ = plans.refine(text, {}, folded(p["spec"], f"{COUNTS} {HIS}", pid="counter"), finds={})
     assert LEFT not in p["review"], "written again, it is with the plan"
+    assert named_once(p, HIS[:-1]) == KEPT, "and its finding is of the place it came from"
 
 
 @pytest.mark.parametrize("refused", [False, True], ids=["a file the go takes", "one it refuses"])
@@ -147,27 +149,30 @@ def test_a_part_the_end_of_the_rounds_takes_back_leaves_its_sentences_listed(pla
     plan, bad = drafted(), {**LIB, "name": "bad", "asked": "counts lines", "check": [_probe("cat {inputs}/none.txt")]}
     plan["subtasks"].append({"id": "extra", "name": "extra", "description": f"{COUNTS} {HIS}", "criteria": [bad], "writes": ["x.c"]})
     plan["mappings"].append({"criterion": "errors", "child_id": "extra"})
-    p, llm, _ = plans.author(plan, {}, finds={})
+    p, llm, text = plans.author(plan, {HIS: STATED}, finds={})
     assert any("extra leaves" in x for x in p["review"]["taken_back"]), "the case itself"
-    assert p["review"][LEFT] == [{"part": "extra", "sentence": HIS[:-1], "why": UNREAD}] and llm.read == []
+    assert [(x["part"], x["sentence"], x["why"]) for x in p["review"][KEPT]] == [("extra", HIS[:-1], WHY_STATED)] and asked(llm) == [[HIS[:-1]]]
+    assert holds(text) == [f"undecided: [root.extra] {HIS[:-1]}"] and LEFT not in p["review"]
 
 
-@pytest.mark.parametrize("read, refuses, heading", [(STATED, {}, KEPT), (STATED, {"./lib_test": "standard library"}, ENDED), (None, {}, LEFT)],
+@pytest.mark.parametrize("read, refuses, heading", [(STATED, {}, KEPT), (STATED, {"./lib_test": "standard library"}, ENDED), (None, {}, CUT)],
                          ids=["kept, its finding open", "kept, a check ended it", "never taken out"])
 def test_each_sentence_of_a_part_that_went_is_named_once_under_what_was_read_of_it(plans, read, refuses, heading):
-    """The kept one was read: «not read against your words» is false of it, and it is not counted there."""
+    """The kept one was read, and is not read again; what no repair had taken out is read as it goes."""
     plan = drafted({**LIB, "asked": "counts lines"})
     text = filed(plan)
     if read:
         _, _, text = plans.refine(text, {LIBRARY: read}, folded(plan, COUNTS), finds={}, refuses=refuses)
-    p, _, text = plans.refine(text, {}, split_in_two(plan), "", finds={}, refuses=refuses)
-    assert named_once(p, LIBRARY[:-1]) == heading and named_once(p, COUNTS[:-1]) == LEFT
+    p, llm, text = plans.refine(text, {COUNTS: NOT, LIBRARY: NOT}, split_in_two(plan), "", finds={}, refuses=refuses)
+    assert named_once(p, LIBRARY[:-1]) == heading and named_once(p, COUNTS[:-1]) == CUT
+    assert asked(llm) == [[COUNTS[:-1], *[LIBRARY[:-1]] * (not read)]] * 2
     assert bool(holds(text)) is (heading == KEPT) and (heading != ENDED or list(p["review"][ENDED][0]["over"]))
-    assert f"and {1 + (heading == LEFT)} left with a part that went" in TL._plan_written(text)["say"]
+    say = TL._plan_written(text)["say"]
+    assert f"repairs cut {1 + (heading == CUT)} sentence(s)" in say and "and 0 left with a part that went" in say
 
 
 def test_a_cut_sentence_written_again_and_gone_with_its_part_unread_is_no_cut(plans):
     plan = drafted({**LIB, "check": [_probe("cat {inputs}/none.txt")]})
-    p, llm, _ = plans.refine(filed(plan), UNASKED, split_in_two(drafted()), finds={}, repairs=[
+    p, llm, _ = plans.refine(filed(plan), {COUNTS: NOT, LIBRARY: (NOT, NOT, STATED)}, split_in_two(drafted()), finds={}, repairs=[
         patched(plan, COUNTS), patched(plan, f"{COUNTS} {LIBRARY}", ("library",))])
-    assert len(llm.read) == 2 and named_once(p, LIBRARY[:-1]) == LEFT
+    assert asked(llm) == [[LIBRARY[:-1]]] * 2 + [[COUNTS[:-1], LIBRARY[:-1]], [COUNTS[:-1]]] and named_once(p, LIBRARY[:-1]) == KEPT

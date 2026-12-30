@@ -11,7 +11,7 @@ import gfso.decompose as D
 from gfso.critic.runner import criterion_digest
 from gfso.decompose.cuts import KEPT
 from tests.support import make_engine
-from tests.test_his_demand_is_not_cut_from_a_part import (BOTH, COUNTS, HIS, LIB, LIBRARY, NOT, SILENT, STATED, Model, core, cut,  # noqa: F401
+from tests.test_his_demand_is_not_cut_from_a_part import (BOTH, COUNTS, HIS, LIB, LIBRARY, NOT, OWN, SILENT, STATED, Model, core, cut,  # noqa: F401
                                                           drafted, filed, folded, kept, patched, plans, said, split_in_two)
 from tests.test_the_go_only_adds_to_the_plan import GOAL
 
@@ -94,7 +94,7 @@ def test_a_sentence_kept_in_a_part_since_split_may_still_be_pinned(plans, carrie
     fold = split_in_two(p["spec"], *[LIBRARY] * carried)
     fold["add_subtasks"][1]["criteria"].append(PINS)
     fold |= {"add_root_criteria": [{**PINS, "name": "whole"}], "add_mappings": [*fold["add_mappings"], {"criterion": "whole", "child_id": "bytes"}]}
-    p, llm, text = plans.refine(text, {}, fold, "", finds={})
+    p, llm, text = plans.refine(text, OWN, fold, "", finds={})
     assert set(_sent(llm)) == {"root / criterion whole"} and len(p["review"][KEPT]) == 1 and [g["kept"] for g in p["review"]["undecided_obligations"]] == [True]
     p, _, _ = plans.refine(text, {}, {"name": "wc three"}, "", finds={}, refuses=REFUSES)
     assert KEPT not in p["review"], "and its check ends the finding"

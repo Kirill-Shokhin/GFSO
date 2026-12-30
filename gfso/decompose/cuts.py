@@ -2,7 +2,8 @@
 secure nothing (§2.4) and are its planner's to cut; the person's are not (§8.3, FM-1.f), and only a reading of his words
 tells the two apart: a sentence leaves on two readings of them as not stating it (`_Agreement.described`), and any other
 answer keeps it where it stood, a finding on it holding the go. Texts are compared by identity (`as_demanded`), never by
-the words they share: «code 1» and «code 0» share all but one."""
+the words they share: «code 1» and «code 0» share all but one. A part that left is asked of the same way, once, over the plan
+the rounds leave (`_Agreement.heard_again`)."""
 from __future__ import annotations
 
 import re
@@ -14,13 +15,13 @@ from gfso.core.protocol.invariants import as_demanded
 from gfso.critic.runner import OWN_WORDS
 
 #: the review's keys: the sentences cut from the parts, those kept against a repair, those whose finding a check ended, those whose
-#: finding the person's note ended though they stand, and those that left with their part
-CUT, KEPT, ENDED, GIVEN_UP, LEFT = ("cut_from_parts", "kept_in_parts", "ended_by_a_check", "given_up_by_a_note",
-                                    "left_with_its_part")
+#: finding the person's note ended though they stand, those an earlier build listed unread with their part, and the parts that
+#: left, as they last stood: one given again is compared with that
+CUT, KEPT, ENDED, GIVEN_UP, LEFT, GONE = ("cut_from_parts", "kept_in_parts", "ended_by_a_check", "given_up_by_a_note",
+                                          "left_with_its_part", "parts_that_left")
 #: why a sentence is kept: the first two are answers, and stand; the last is none (⊥, §2.3), and is asked again
 STATED, DIFFER, NO_ANSWER = ("the person's words state or plainly imply it", "the readings of the person's words differ on it",
                              "a reading of the person's words gave no answer on it")
-UNREAD = "not read against your words"
 UNSIGNED = ("a note not recorded as yours does not withdraw it: a change asked through an agent not signed in as you stands "
             "beside it until you sign that note")
 
@@ -28,6 +29,15 @@ UNSIGNED = ("a note not recorded as yours does not withdraw it: a change asked t
 def _keys(text) -> list:
     """The sentences of `text` as they are compared."""
     return [as_demanded(s) for s, _ in pieces_of(str(text or ""))[1]]
+
+
+def parts_by_id(spec: dict) -> dict:
+    """{(id, which of that id): part} of a spec, in order."""
+    seen, out = Counter(), {}
+    for k in spec.get("subtasks") or ():
+        out[(i := str(k.get("id")), seen[i])] = k
+        seen[i] += 1
+    return out
 
 
 def _surplus(of: list, over: list) -> list[int]:
@@ -135,16 +145,20 @@ class Cuts:
     `cut`, each {part, sentence, forbade}; `kept`, each an open finding (`held`): {part, sentence, why, forbade, written,
     until, words, stood}, `words` what of the person's was read, `stood` the text it stood in, marked; `ended`, those a check was
     found to refuse, with the criteria that did, as they stood (`over`); `given_up`, those his note ended that still stand; and
-    `left`, those that went with their part. A kept one's answer is its record, its finding open or ended: it stands until a note of his
+    `left`, those of a part that went before its sentences were read. A kept one's answer is its record, its finding open or ended: it stands until a note of his
     is read to withdraw or change the demand. A «not stated» is recorded nowhere, each taking out needing its own, nor is a silence.
-    `said`: his words; `findings`, what a review last found open."""
+    `gone`: the parts that left, as they last stood, with which one given again is compared; `said`: his words; `findings`, what a review last
+    found open."""
 
     def __init__(self, review: dict | None = None, notes=()):
         self.cut, self.kept, self.ended, self.given_up, self.left, self.findings = (
             [dict(x) for x in (review or {}).get(k) or ()] for k in (CUT, KEPT, ENDED, GIVEN_UP, LEFT, "undecided_obligations"))
         self.said = Said(notes)
         self._let_go: tuple[list, list] = [], []        # …what of `kept` and `ended` a cut ended: back where the plan is not as cut
-        self._gone: dict = {}                           # …the parts these rounds took out, as they last stood
+        self.gone = self._shown((review or {}).get(GONE) or ())
+        # …of them, each (part, as compared) since cut: that taking out had its two readings, and the text it is shown in stays whole
+        self.settled_of_gone = {(x["part"], k) for x in self.cut if not x.get("still_stands") and not self._of(x["part"], k := as_demanded(x["sentence"]))}
+        self._went: set = set()                         # …which of `gone` these rounds took out
         self.ended_by_him: list = []                    # …(part, sentence) whose finding his notes ended in these rounds
         self._asked: set = set()                        # …the kept sentences these rounds put to his words,
         self._stands: set = set()                       # …and those whose record stands on a silence about his note
@@ -221,22 +235,38 @@ class Cuts:
         return next((_result(g) for g in self.findings if _names(g, node, key)), None) or next(
             (x["forbade"] for x in (*self.kept, *self.ended, *self.cut) if _is(x, part, key)), OWN_WORDS)
 
-    def went(self, at: tuple, part: dict, spec: dict) -> None:
-        """`part` is gone from the plan `spec`: its sentences that stand in none of the parts are listed, unread. One that stands
-        word for word in another has not left; what was kept of it is of the place it came from, and stays its finding."""
-        pid, self._gone[at] = str(part.get("id")), part
-        stands = {key for n in _stand(spec).values() for key in n}
-        lost = {k: " ".join(s.split()) for s, _ in pieces_of(str(part.get("description") or ""))[1] if (k := as_demanded(s)) not in stands}
-        self.cut, self.left = ([x for x in xs if not (x["part"] == pid and as_demanded(x["sentence"]) in lost)] for xs in (self.cut, self.left))
-        self.left += [{"part": pid, "sentence": s, "why": UNREAD} for s in lost.values()]
+    def _shown(self, gone) -> dict:
+        """{(id, which of that id): the part} of those the file says left. Of a part whose sentences an earlier build listed unread, those are all
+        the file has."""
+        unread: dict = {}
+        for x in self.left:
+            unread.setdefault(x["part"], []).append((x["sentence"], ".\n\n"))
+        return {(p, 0): {"id": p, "name": p, "description": _text("", xs)} for p, xs in unread.items()} | {(g["id"], g.get("which", 0)): g for g in gone}
 
-    def returned(self, at: tuple) -> dict | None:
-        """The part these rounds took out, as it last stood, where a repair gives it again: what its text has lost is taken out of a
-        part of the plan, not left with one."""
-        if (part := self._gone.pop(at, None)) is not None:
-            had = _keys(part.get("description"))
-            self.left = [x for x in self.left if not (x["part"] == at[0] and as_demanded(x["sentence"]) in had)]
-        return part
+    def went(self, was: dict, now: dict, unbuilt: bool = False) -> None:
+        """The parts of the plan `was` that `now` has not are gone, as they last stood: what left with them is asked once, over
+        the plan the rounds leave (`left_with`). `unbuilt`: `now` is what was built of `was` — a split the admission refuses is not, and no
+        repair took its parts out; one a repair did stands as it left."""
+        there = parts_by_id(now)
+        for at, k in parts_by_id(was).items():
+            if at not in there and not (unbuilt and at in self._went):
+                self.gone[at] = {"id": at[0], "name": str(k.get("name") or at[0]), "description": str(k.get("description") or ""),
+                                 **({"which": at[1]} if at[1] else {})}
+                self._went.add(at)
+                self.settled_of_gone = {x for x in self.settled_of_gone if x[0] != at[0]}
+
+    def left_with(self, spec: dict) -> list:
+        """The parts that left and are not in the plan `spec` the rounds leave, whichever round took them out — a sentence that stood in another part then
+        may stand in none now — each with its sentences that stand word for word in no part of it, were not cut since and no record keeps (`out`)."""
+        stand, there, gone = _stand(spec), parts_by_id(spec), []
+        for part in (g for at, g in self.gone.items() if at not in there):
+            p = Rewritten(part, {**part, "description": ""})
+            p.out = {k: s for k, s in p.out.items() if (p.id, k) not in self.settled_of_gone}
+            # …a cut of what the part said again before it left is no cut
+            self.cut = [x for x in self.cut if x["part"] != p.id or x.get("still_stands") or as_demanded(x["sentence"]) not in p.out]
+            p.out = {k: s for k, s in p.out.items() if not any(k in n for n in stand.values()) and not self._of(p.id, k)}
+            gone.append(p)
+        return gone
 
     def pins_one(self, node: str, criterion: dict, spec: dict) -> bool:
         """Whether `criterion` of the part `node` is asked by a sentence kept there, its finding open or ended — or kept in a
@@ -335,6 +365,7 @@ class Cuts:
                  KEPT: as_now(self.kept), ENDED: as_now(self.ended), GIVEN_UP: list(filter(here, self.given_up))}
         named = {(x["part"], as_demanded(x["sentence"])) for xs in lists.values() for x in xs}
         lists[LEFT] = [x for x in self.left if not here(x) and (x["part"], as_demanded(x["sentence"])) not in named]
+        lists[GONE] = [g for at, g in self.gone.items() if at not in parts_by_id(spec)]
         return {**review, **{k: v for k, v in lists.items() if v}}
 
 

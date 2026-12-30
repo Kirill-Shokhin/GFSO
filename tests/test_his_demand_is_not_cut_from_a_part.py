@@ -503,9 +503,9 @@ def test_a_kept_sentence_whose_part_is_split_is_still_asked_of_the_place_it_came
     """It stands word for word in one of the two: that one does not take the finding over."""
     plan = drafted(says=(COUNTS, HIS))
     p, _, text = plans.refine(filed(plan), {HIS: STATED}, folded(plan, COUNTS), finds={})
-    p, llm, text = plans.refine(text, {}, split_in_two(p["spec"], HIS), "", finds={})
+    p, llm, text = plans.refine(text, OWN, split_in_two(p["spec"], HIS), "", finds={})
     assert HIS in said(p, "exits") and [(x["part"], x["stood"]) for x in p["review"][KEPT]] == [("core", f"{COUNTS} ⟦{HIS[:-1]}⟧.")]
-    assert holds(text) == [f"undecided: [root.core] {HIS[:-1]}"] and llm.read == [] and not cut(p)
+    assert holds(text) == [f"undecided: [root.core] {HIS[:-1]}"] and asked(llm) == [[COUNTS[:-1]]] * 2 and cut(p) == [("core", COUNTS[:-1])]
 
 
 def split_in_two(plan, *carried):
@@ -649,10 +649,15 @@ def test_a_part_removed_and_given_again_within_one_refine_too(plans, read, stays
 NO_PARTS = {"remove_subtask_ids": ["core", "io"], "mappings": [], "deps": []}
 
 
+#: the plan's own sentences of `drafted`'s two parts, read so where a part of it leaves
+OPENS = "opens files and stdin"
+OWN = {COUNTS: NOT, OPENS: NOT}
+
+
 def to_a_leaf(plans, read, **k):
     """An authoring that keeps his sentence, its next repair taking out every part."""
     plan = drafted(BAD, says=(COUNTS, HIS))
-    p, llm, text = plans.author(plan, {HIS: read}, patched(plan, COUNTS), NO_PARTS, finds={}, **k)
+    p, llm, text = plans.author(plan, {HIS: read, **OWN}, patched(plan, COUNTS), NO_PARTS, finds={}, **k)
     assert not p["spec"].get("subtasks"), "the case itself"
     return p, llm, text
 
@@ -678,8 +683,8 @@ def test_and_in_a_refine_of_a_file_with_a_refused_check(plans):
     plan = drafted(BAD, says=(COUNTS, HIS))
     entry = {"part": "core", "sentence": HIS[:-1], "why": WHY_STATED, "forbade": OWN_WORDS, "written": [], "until": "u", "stood": f"{COUNTS} ⟦{HIS[:-1]}⟧.",
              "words": D.Cuts().said.over(GOAL)}
-    _, llm, text = plans.refine(filed(plan, {KEPT: [entry]}), {}, {}, "", finds={}, repairs=[NO_PARTS])
-    assert holds(text) and llm.read == []
+    _, llm, text = plans.refine(filed(plan, {KEPT: [entry]}), OWN, {}, "", finds={}, repairs=[NO_PARTS])
+    assert holds(text) == [f"undecided: [root.core] {HIS[:-1]}"] and asked(llm) == [[COUNTS[:-1], OPENS]] * 2
 
 
 def test_a_check_of_the_goal_that_quotes_his_words_ends_it_there(plans):
@@ -752,8 +757,9 @@ def nowhere(plans):
     """His sentence kept, its part split, and in neither of the two."""
     plan = drafted(says=(COUNTS, "It names the file.", "They exit 1 then."))
     p, _, text = plans.refine(filed(plan), {"They exit 1 then.": STATED}, folded(plan, f"{COUNTS} It names the file."), finds={})
-    p, llm, text = plans.refine(text, {}, split_in_two(p["spec"]), "", finds={})
-    assert [x["sentence"] for x in p["review"][KEPT]] == ["They exit 1 then"] and holds(text) and llm.read == []
+    p, llm, text = plans.refine(text, {**OWN, "It names the file.": NOT}, split_in_two(p["spec"]), "", finds={})
+    assert [x["sentence"] for x in p["review"][KEPT]] == ["They exit 1 then"] and holds(text)
+    assert asked(llm) == [[COUNTS[:-1], "It names the file"]] * 2, "the kept one has its answer"
     return p, text
 
 

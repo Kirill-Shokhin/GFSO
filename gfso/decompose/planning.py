@@ -53,7 +53,8 @@ def author(request: str, model: str, executor: str = "", depth: int = 1, review_
     with _booked(ledger, llm):
         res = _decompose.decompose_into(e, request, root_id=ROOT_ID, assignee=agent_id(), depth=depth, model=model,
                                         llm=llm, progress=back, executor=executor, pins=pins, cuts=cuts)
-    spec = extract_spec(e, str(res.root_id))
+        spec = extract_spec(e, str(res.root_id))
+        _decompose.heard_again(e, res.root_id, request, llm, cuts, spec, back)
     review = _review(e, res.root_id, review_model or model, execution, ledger, beyond=beyond_said(spec, request, cuts=cuts),
                      pins=pins.review(spec), cuts=cuts)
     return artifact.render(request, spec, cuts.into(back.into(review, spec), spec), executor=executor)
@@ -113,6 +114,7 @@ def refine(text: str, note: str, model: str, review_model: str = "", progress=No
                                                       asks=noted, cuts=cuts)
     changed = changed or spec != p["spec"]        # …the repair before the build changed it too
     after = _exact_kept(before, extract_spec(e, str(rid)))
+    cuts.went(before, after, unbuilt=True)
     with _booked(ledger, llm):
         _decompose.heard_again(e, rid, p["goal"], llm, cuts, after, back)
     pinned = pins.review(after)

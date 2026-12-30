@@ -40,7 +40,7 @@ from gfso.adapters.llm.stats import calls_of, fan, refused_by_limit, tag_stage
 from gfso.llm import llm_factory
 from gfso.observe import BASE_PIN_S, BASE_S, cannot_run, holds, lacks, missing_program, on_the_base, parsed, pin_key, ran
 
-from .cuts import DIFFER, GIVEN_UP, KEPT, NO_ANSWER, STATED, Cuts, Rewritten, cuts_told, lifts_told, marked, own_words
+from .cuts import DIFFER, GIVEN_UP, KEPT, NO_ANSWER, STATED, Cuts, Rewritten, cuts_told, lifts_told, marked, own_words, parts_by_id
 from .his_command import ask, only_the_start_is_new, typed
 from .seams import deferral_problems, refused_deferrals, seam_problems, with_deferrals
 from gfso.inflight import staged
@@ -550,15 +550,6 @@ def _answers_on(llm, words: str, rows: dict, question: tuple = OF_HIS_WORDS) -> 
     return said
 
 
-def _parts_by_id(spec: dict) -> dict:
-    """{(id, which of that id): part} of a spec, in order."""
-    seen, out = Counter(), {}
-    for k in spec.get("subtasks") or ():
-        out[(i := str(k.get("id")), seen[i])] = k
-        seen[i] += 1
-    return out
-
-
 class _Agreement:
     """Whether the criteria the system writes in this authoring say what their own checks deny — or say what no check of
     their own refuses (`unpinned_clauses`, the question the plan's review asks).
@@ -675,14 +666,13 @@ class _Agreement:
         leaves only where two readings made for this taking out, the second not shown the first, both say they do not state it
         — said, and listed with the result it forbade. Any other answer keeps it where it stood, on record and as a finding that
         holds the go (`Cuts`): of four criteria one repair removed as not asked, one was the person's demand (2026-12-29).
-        What went with its part is listed, unread."""
-        cuts, words, before, after = self.cuts, self.cuts.said.over(self.task), _parts_by_id(was), _parts_by_id(spec)
-        before |= {at: k for at in after if at not in before and (k := cuts.returned(at)) is not None}
-        for at, k in before.items():
-            if at not in after:
-                cuts.went(at, k, spec)
+        A part that left is noted: what went with it is asked once the rounds end (`heard_again`)."""
+        cuts, words, before, after = self.cuts, self.cuts.said.over(self.task), parts_by_id(was), parts_by_id(spec)
+        before |= {at: k for at in after if at not in before and (k := cuts.gone.get(at)) is not None}
+        cuts.went(was, spec)
         parts = {at: Rewritten(before[at], k) for at, k in after.items() if at in before}
-        why = {(at, key): cuts.recorded(p.id, key, words) for at, p in parts.items() for key in p.out}
+        since = {(at, key) for at in parts if at not in parts_by_id(was) for key in parts[at].out if (at[0], key) in cuts.settled_of_gone}
+        why = {(at, key): cuts.recorded(p.id, key, words) for at, p in parts.items() for key in p.out if (at, key) not in since}
         his = {(at, key): (parts[at].id, key) for (at, key), kept in why.items()
                if kept is None and cuts.awaits_his_note(parts[at].id, key, self.task)}
         moved = self._moved_by_his_note(his.values())
@@ -690,24 +680,35 @@ class _Agreement:
         why |= self._why_kept({(at, key): (parts[at].out[key], parts[at].name, marked(parts[at].was, key))
                                for (at, key), kept in why.items() if kept is None})
         for (at, key), kept in why.items():
-            p = parts[at]
-            node, s = f"{self.root_id}.{p.id}", p.out[key]
-            if kept is None:
-                say_progress(f"repair: «{s}» is cut from {p.id}, the person's words read twice as not asking it — it forbade: "
-                             f"{cuts.take(p, key, node, self.task)}", progress)
-            else:
-                cuts.keep(p, key, kept, words, node)
-                say_progress(f"repair: «{s}» stays in {p.id}, a finding on it open: {kept}", progress)
-        text = lambda at, p: p.description({k for (x, k), kept in why.items() if x == at and kept is None}, cuts.holds(p.id, p.was))
+            self._decided(parts[at], key, kept, "stays in", progress)
+        cut = since | {at for at, kept in why.items() if kept is None}
+        text = lambda at, p: p.description({k for x, k in cut if x == at}, cuts.holds(p.id, p.was))
         said = {at: x for at, p in parts.items() if (x := text(at, p)) != p.now}
         return {**spec, "subtasks": [{**k, "description": said[at]} if at in said else k for at, k in after.items()]} if said else spec
 
+    def _decided(self, part: Rewritten, key: str, kept: str | None, stays: str, progress) -> None:
+        """A sentence taken out of `part` is cut, or kept (`kept`, why) as an open finding, and said."""
+        node, s = f"{self.root_id}.{part.id}", part.out[key]
+        if kept is None:
+            say_progress(f"repair: «{s}» is cut from {part.id}, the person's words read twice as not asking it — it forbade: "
+                         f"{self.cuts.take(part, key, node, self.task)}", progress)
+        else:
+            self.cuts.keep(part, key, kept, self.cuts.said.over(self.task), node)
+            say_progress(f"repair: «{s}» {stays} {part.id}, a finding on it open: {kept}", progress)
+
     def heard_again(self, spec: dict, progress=None) -> None:
-        """The kept sentences no repair of these rounds took out from the plan `spec`, asked again: each his later note is read to
+        """What no taking out of these rounds asked, over the plan `spec` they leave: each sentence that left with its part, which leaves
+        as any other does; and the kept ones to be asked again — each his later note is read to
         withdraw or change, and each kept on no answer that stands in no part, where no taking out will ask it. Two «not
         stated» over all his words end its finding, listed as given up by his note; a silence changes nothing."""
         touched, silent = self.cuts.unheard(self.task, spec)
-        for (part, key), why in self._why_kept({at: self.cuts.place(*at) for at in [*self._moved_by_his_note(touched), *silent]}).items():
+        gone = {(p.id, key): p for p in self.cuts.left_with(spec) for key in p.out}
+        due = {at: self.cuts.place(*at) for at in [*self._moved_by_his_note(touched), *silent]} | {
+            (part, key): (p.out[key], p.name, marked(p.was, key)) for (part, key), p in gone.items()}
+        for (part, key), why in self._why_kept(due).items():
+            if p := gone.get((part, key)):
+                self._decided(p, key, why, "is kept though its part left:", progress)
+                continue
             say_progress(f"«{self.cuts.place(part, key)[0]}» of {part}, read again over the person's words: "
                          + (why or "they twice do not ask it, and its finding ends"), progress)
             self.cuts.heard(part, key, why, self.task, spec)
@@ -1020,8 +1021,8 @@ def repaired_before_build(spec: dict, request: str, llm, executor: str, progress
 
 
 def heard_again(engine: Engine, root_id, request: str, llm, cuts: Cuts, spec: dict, progress=None) -> None:
-    """The sentences kept in the parts of the plan `spec`, as a round left it: a finding whose refusing check it took away or changed is
-    open again, and those a taking out will not ask of are (`_Agreement.heard_again`)."""
+    """The sentences kept in the parts of the plan `spec`, as the rounds left it: a finding whose refusing check they took away or changed
+    is open again, and those no taking out asked of are, with those that left with their part (`_Agreement.heard_again`)."""
     cuts.settled(spec).reopen(str(root_id), lambda ended: rest_moved(engine, TaskId(str(root_id)), ended))
     _Agreement(llm, engine, str(root_id), request, False, False, cuts=cuts).heard_again(spec, progress)
 
@@ -1764,7 +1765,9 @@ def _authored(engine, request, root_id, assignee, depth, llm, progress, fast, ma
     # criterion its checks deny — or one the TASK demands both ways (§9.7) — would otherwise end the authoring unsaid
     agree.forget_gone(spec)
     holes = list(holes) + [r for r in agree.residue() if r not in holes]
-    return rid, extract_spec(engine, str(rid)), holes, note, _residue, held, agree.clauses
+    built = extract_spec(engine, str(rid))
+    agree.cuts.went(spec, built, unbuilt=True)
+    return rid, built, holes, note, _residue, held, agree.clauses
 
 
 __all__ = ["authoring", "land", "decompose", "decompose_into", "decompose_spec", "refine",
